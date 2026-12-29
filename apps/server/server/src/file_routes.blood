@@ -21,11 +21,11 @@ const FILE_PATHS: [(str, str, u32); 9] = [
 fn announce_files(root: corvi_files.Root) needs { corvi_base.News, corvi_changes.Errands } {
     corvi_base.News.announce("changes")
     if root is .Project { .. } { corvi_base.News.announce("projects") }
-    if root is .Workspace { .. } || root is .Checkout { .. } { corvi_changes.Errands.make_harnesses_again() }
+    if !(root is .Change { .. }) { corvi_changes.Errands.make_harnesses_again() }
 }
 
 fn answer_file(id: u32, ask: corvi_web.Ask) -> corvi_web.Answer
-    needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_projects.Couriers, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     match id {
         LIST_FILES => corvi_base.answer_json(200, corvi_api.TreeListing { entries: corvi_files.list(corvi_files.asked_root(ask)?, ask.query_value("dir") ?? "")? })
         ALL_FILES => {
@@ -50,11 +50,12 @@ fn answer_file(id: u32, ask: corvi_web.Ask) -> corvi_web.Answer
 
 /// What is asked for in a body, with the root that it is about.
 fn change_file(id: u32, ask: corvi_web.Ask) -> (corvi_files.Root, corvi_web.Answer)
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Couriers, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     if id == SAVE_FILE {
         let sent = corvi_base.read_body<corvi_api.FileSave>(ask)?
         let root = corvi_files.sent_root(sent.root)?
         let revision = corvi_files.save(root, sent.file, sent.text, sent.base)?
+        if root is .Project { workspace, project } { keep_saved(workspace, project, std.path.normalize(sent.file)) }
         return (root, corvi_base.answer_json(200, corvi_api.FileSaved { revision }))
     }
     if id == CREATE_FILE {

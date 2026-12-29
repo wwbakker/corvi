@@ -11,16 +11,16 @@ priv fn on_decision() -> (Model, str) {
     m.workspaces = ["Work"]
     m.workspace_ids = ["w"]
     m.config = Config {}
-    m.update(.Go(.Configuration))
+    m.update(.Go(.Places(.File)))
     m.follow()
     let index = corvi_api.ConfigIndex { files: [
         corvi_api.ConfigFile { path: "principles/simple.principle.md", kind: "principle", id: "principles/simple", key: "workspace:principles/simple", text: .Some(SIMPLE) }
         corvi_api.ConfigFile { path: "principles/decisions/files.decision.md", kind: "decision", id: "principles/decisions/files", key: "workspace:principles/decisions/files", text: .Some(FILES_TEXT) }
     ] }
-    m.config_heard(.Index { of: "Work" }, 200, std.json.encode(index))
+    m.config_heard(.Index { of: corvi_core.root_query(corvi_api.FileRoot { tag: "workspace", workspace: "w" }) }, 200, std.json.encode(index))
     m.update(.Files(.Focus(.File { path: "Work/principles/decisions/files.decision.md" })))
     let name = m.cabinet.browses[0].shown()
-    m.granted(.Opened { name: name.clone(), root: m.cabinet.browses[0].mounts[1].root.clone(), file: "principles/decisions/files.decision.md", is_read_only: false }, 200, file_text(FILES_TEXT))
+    m.granted(.Opened { name: name.clone(), root: m.cabinet.browses[0].mounts[0].root.clone(), file: "principles/decisions/files.decision.md", is_read_only: false }, 200, file_text(FILES_TEXT))
     m.update(.Config(.Mode(0)))
     let _ = m.sent()
     (m, name)

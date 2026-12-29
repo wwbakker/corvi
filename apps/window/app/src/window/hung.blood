@@ -11,9 +11,11 @@ pub struct HungItem {
     is_on: bool = false
     /// The menu stays open: several steps are several clicks.
     stays: bool = false
+    /// What is over it and those after it, for a list in parts.
+    group: str = ""
 }
 
-@derive(Eq, Show)
+@derive(Copy, Eq, Show)
 pub enum HungFrom {
     /// Under a control, or over it when there is no room.
     Control(ui.Id)
@@ -48,6 +50,8 @@ fn at_pointer(e: ui.InputEvent) -> HungFrom { .Pointer { x: e.rect.x + e.x, y: e
 fn item(name: str, move msg: Msg) -> HungItem { HungItem { name: name.clone(), msg } }
 
 const HUNG_ROW: f32 = 28.0
+/// How high the name over a part of the list is.
+const HUNG_GROUP: f32 = 24.0
 /// Between the menu and the edge of the window.
 const HUNG_EDGE: f32 = 6.0
 /// Between the menu and its control.
@@ -91,7 +95,23 @@ fn Model.hung_choice(m: Model, choice: Choice) -> Hung {
         _ => .Some(m.picked(choice))
     }
     let names = m.options_of(choice)
-    Hung { key: choice_key(choice), from: .Control(m.menu_button(choice)), items: choice_items(choice, names.view_of(), on), choice: .Some(choice) }
+    let items = choice_items(choice, names.view_of(), on)
+    if choice is .Workspace {
+        let first = 1 + m.workspace_ids.len()
+        if items.len() > 1 && first > 1 { items[1].group = "Workspaces" }
+        if items.len() > first { items[first].group = "Projects" }
+    }
+    Hung { key: choice_key(choice), from: .Control(m.menu_button(choice)), items: move items, choice: .Some(choice) }
+}
+
+/// How high the list is before an item, or all of it.
+fn hung_top(items: [HungItem], at: u64) -> f32 {
+    let top: f32 = 0.0
+    for i in 0..items.len() {
+        if i < at { top += HUNG_ROW }
+        if i <= at && !items[i].group.is_empty() { top += HUNG_GROUP }
+    }
+    top
 }
 
 priv fn phase_place(phase: Phase) -> Option<u64> {
@@ -175,9 +195,9 @@ fn Model.find_hung(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     if it.is_moved {
         it.is_moved = false
         if it.at is .Some(at) && scene.rect_of(hung_list()) is .Some(list) {
-            let top = at.to_f32() * HUNG_ROW - scene.scroll_of(hung_list())
+            let top = hung_top(it.menu.items, at) - scene.scroll_of(hung_list())
             let by = if top < 0.0 { top } else if top + HUNG_ROW > list.h { top + HUNG_ROW - list.h } else { 0.0 }
-            let most = (it.menu.items.len().to_f32() * HUNG_ROW - list.h).max(0.0)
+            let most = (hung_top(it.menu.items, it.menu.items.len()) - list.h).max(0.0)
             if by != 0.0 && scene.eph.scroll_by(hung_list(), by, most, m.now_ns) { is_new = true }
         }
     }
@@ -219,7 +239,7 @@ fn hung_menu(m: Model, p: Palette, mut v: ui.View<Msg>) {
     for one in it.menu.items { widest = widest.max(v.measure_text(one.name, ui.Font.sized(13.0, ui.FACE_REGULAR))) }
     let from = it.place ?? Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     let wide = (widest + 32.0).round().min(460.0).max(if from.w > 0.0 { from.w.max(120.0) } else { 170.0 })
-    let at = hung_place(from, wide, it.menu.items.len().to_f32() * HUNG_ROW + 10.0, ui.Size { w: v.width(), h: v.height() })
+    let at = hung_place(from, wide, hung_top(it.menu.items, it.menu.items.len()) + 10.0, ui.Size { w: v.width(), h: v.height() })
     let layer = v.style(ui.Style { overlay: true, blocks_input: false })
     v.stack("hung", ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
         v.rect("keys", ui.Box { w: .Fixed(1.0), h: .Fixed(1.0) })
@@ -235,7 +255,10 @@ fn hung_menu(m: Model, p: Palette, mut v: ui.View<Msg>) {
             v.col("panel", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h), style: panel }) { mut v =>
                 v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                     v.col("rows", ui.Box {}) { mut v =>
-                        for i in 0..it.menu.items.len() { hung_row(p, it.menu.items[i], i, it.at == .Some(i), mut v) }
+                        for i in 0..it.menu.items.len() {
+                            if !it.menu.items[i].group.is_empty() { v.row("group-$i", ui.Box { h: .Fixed(HUNG_GROUP), align: .Center, pad: ui.Insets.xy(9.0, 0.0) }) { mut v => heading(mut v, "name", it.menu.items[i].group.upper(), p.muted) } }
+                            hung_row(p, it.menu.items[i], i, it.at == .Some(i), mut v)
+                        }
                     }
                 }
             }

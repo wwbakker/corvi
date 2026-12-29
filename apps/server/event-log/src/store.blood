@@ -45,6 +45,8 @@ pub fn place_of(text: str) -> Option<Place> {
 pub struct Query {
     workspace: str = ""
     change: str = ""
+    /// Of the workspace that is asked for: another can have one with the same id.
+    project: str = ""
     kinds: Vec<str> = []
     before: Option<Place> = .None
     /// Only what happened later than this.
@@ -54,7 +56,7 @@ pub struct Query {
 
 fn Query.takes(query: Query, event: corvi_api.LoggedEvent) -> bool {
     // What is of no workspace is the server's own, and in the log of each.
-    (query.change.is_empty() || event.change == query.change) && (query.workspace.is_empty() || event.workspace.is_empty() || event.workspace == query.workspace)
+    (query.change.is_empty() || event.change == query.change) && (query.project.is_empty() || event.project == query.project && !event.workspace.is_empty()) && (query.workspace.is_empty() || event.workspace.is_empty() || event.workspace == query.workspace)
         && (query.kinds.is_empty() || query.kinds.contains(event.kind)) && (query.after.is_empty() || event.at > query.after)
 }
 

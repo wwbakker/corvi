@@ -51,7 +51,7 @@ fn answer_update(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
 /// Powers this computer off when it was armed and no agent works any more.
 fn attend_switch(shop: Shop) needs { Machine } {
     provide {
-        corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_changes.OnDisk(shop.books), Outfits
+        corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_changes.OnDisk(shop.books), corvi_changes.InProjects, corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_projects.Known, Outfits
         corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), corvi_change_workflow.InLounge(shop.lounge), AtWork
     } { shop.switch.attend(corvi_power.countdown(shop.keeper.places)) }
 }

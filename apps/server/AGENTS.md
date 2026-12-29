@@ -42,10 +42,11 @@ one program.
   messages. A record is only written through `Talks`, which also wakes who waits (`next`, `await_done`).
 - `orchestrator/` (`corvi_orchestrator`): picking up feedback. `tally.blood` counts who has a slot, from entries, changes
   and what agents say, and nothing of that is stored; the `Ledger` remembers starts and stops in memory only.
-  `standing.blood` is the standing agent of a project, which schedules use too.
-- `schedules/` (`corvi_schedules`): files in a project's folder that start an agent at set times. `timing.blood` has the
+  `pickup.blood` starts an agent of a project on it, an ordinary one.
+- `schedules/` (`corvi_schedules`): the prompts and scripts of a project that run at set times. `timing.blood` has the
   times, `looking.blood` what is due and `running.blood` a run. A run is claimed with a file first (`Shelf.claim`),
-  because two servers can share the folder.
+  because two servers can share the folder. What nobody clicks on runs only after `corvi_scripts.is_approved` with the
+  text that runs, read once.
 - `command-line/` (`corvi_command`): the `corvi` command and `corvi mcp`. Each operation is written down once, in the
   table of its group, and the arguments, the help and the tools for agents are made from that.
 - `hooks/` (`corvi_hooks`): what runs inside Claude Code and Antigravity. `corvi hook <agent> <event>` notes what the

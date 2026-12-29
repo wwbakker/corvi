@@ -55,9 +55,11 @@ test("a repository can join a change, which makes its worktree", async () => {
     "two",
   ]);
   expect((await api.get("/api/changes/NONE/checkouts")).status).toBe(404);
+  const remote = remoteOf(corvi.root(), "one");
+  // Each says which repository it is: by its remote, or else by its folder.
   expect((await api.get("/api/repos/recent")).body.entries).toEqual([
-    { path: one, name: "one", isRepo: true },
-    { path: two, name: "two", isRepo: true },
+    { path: one, name: "one", isRepo: true, repository: `file://${remote.replace(/\.git$/, "")}` },
+    { path: two, name: "two", isRepo: true, repository: two },
   ]);
 });
 

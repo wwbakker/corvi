@@ -121,6 +121,20 @@ fn clean_repositories(values: [std.json.Value]) -> Vec<std.json.Value> fails { c
     all
 }
 
+/// An entry for who asks for it. It says of each repository which one it is, so that nobody compares folders.
+pub fn Entry.view(entry: Entry) -> corvi_api.FeedbackEntry needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let view = entry.it.clone()
+    view.metadata.repositories = identified(view.metadata.repositories)
+    view
+}
+
+/// These repositories of an entry, each with what tells it from others.
+pub fn identified(repositories: [corvi_api.CheckoutSpec]) -> Vec<corvi_api.CheckoutSpec> needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let all: Vec<corvi_api.CheckoutSpec> = []
+    for one in repositories { all.push(corvi_api.CheckoutSpec { repository: corvi_changes.repository_id(one.path), ..one.clone() }) }
+    all
+}
+
 /// What a change that is made of an entry does with a repository of the change the entry was written in: the same one,
 /// from and to the same branches. The checkout and its branch are new, or two changes would share them.
 pub fn repository_from(checkout: corvi_changes.Checkout) -> corvi_api.CheckoutSpec { corvi_api.CheckoutSpec { path: checkout.path.clone(), base: checkout.base.clone(), target: checkout.target.clone() } }

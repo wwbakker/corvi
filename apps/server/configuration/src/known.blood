@@ -27,6 +27,8 @@ pub struct Known {
     files: Vec<ConfigFile>
     said: Vec<Said>
     skills: Vec<Skill>
+    /// What could not be read, which these may not be all because of.
+    gaps: Vec<str> = []
 }
 
 /// What a file says when it is a profile of a harness or a subagent.
@@ -42,8 +44,8 @@ fn wrong(problems: Vec<str>) -> Said { Said { problems: problems.clone() } }
 fn said_of(file: ConfigFile) -> Said {
     if !file.is_readable { return wrong(["cannot read this file"]) }
     match file.kind {
-        .Script => match read_script(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on }, .Err(reasons) => wrong(reasons) }
-        .Prompt => match read_prompt(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on }, .Err(reasons) => wrong(reasons) }
+        .Script => match read_script(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: it.timer.warnings(file.source) }, .Err(reasons) => wrong(reasons) }
+        .Prompt => match read_prompt(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: it.timer.warnings(file.source) }, .Err(reasons) => wrong(reasons) }
         .Harness | .Subagent => match read_profile(file.text, file.kind == .Subagent) { .Ok(it) => Said { label: it.label.clone(), is_off: !it.is_on, read: .AProfile { it } }, .Err(reasons) => wrong(reasons) }
         .Step => {
             let (step, reasons) = corvi_core.step_in(file.text)
@@ -142,13 +144,15 @@ fn Known.weigh_profiles(mut known: Known, workspace: str) needs { corvi_settings
 pub fn read_all(folders: [Folder]) -> Known needs { std.sys.Fs } {
     let files: Vec<ConfigFile> = []
     let skills: Vec<SkillFolder> = []
+    let gaps: Vec<str> = []
     for folder in folders {
-        let (more, those) = read_folder(folder)
-        for file in more { files.push(file.clone()) }
-        for skill in those { skills.push(skill.clone()) }
+        let there = read_folder(folder)
+        for file in there.files { files.push(file.clone()) }
+        for skill in there.skills { skills.push(skill.clone()) }
+        if !there.gap.is_empty() { gaps.push(there.gap.clone()) }
     }
     let said = files.map { it => said_of(it) }
-    Known { files, said, skills: skills_in(skills) }
+    Known { files, said, skills: skills_in(skills), gaps }
 }
 
 /// Reads the configuration in some folders, and says what is wrong with the workflows in it and with no others.

@@ -4,15 +4,16 @@
 
 ## Navigation
 
-The left column lists the selected workspace's pages, your ideas and your active changes. The
-workspace switcher sits beside the **Workspace** heading. Each change shows its state as a coloured
+The left column starts with [**Projects & Workspaces**](#projects--workspaces) and **Changes**. Under the heading
+**Changes** are the changes that are not finished, ideas too, the oldest first, and **+** starts a new one. The menu over the
+list picks what you work on: **All**, a workspace, or a project. It filters the list and the pages below it, and a new change
+starts in what is picked; **Events** has filters of its own. **Projects & Workspaces** always has everything. Each change shows its state as a coloured
 bar, an activity icon (a robot when it has an agent window, green while one is working; click it to
 open that window), its builds (▶) and its [workflow](changes.md#workflows) step, marked when the
 workflow is halted waiting for you. A waiting agent shows as a dot on its change and on its terminal
 tab. **Questions** counts the [questions](#questions) you have not answered, and **Events** lists
 [what happened](#events). **Leftovers**, the directories finished or abandoned changes left in the
-changes root, is listed only while there are any. **Projects** lists
-[what the workspace keeps](#projects) besides its changes.
+changes root, is listed only while there are any. **Projects & Workspaces** has a dot while an agent of a project waits for you.
 
 The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the power control
 ([Power down when done](terminals.md#power-down-when-done)), the update icon
@@ -20,7 +21,7 @@ The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the pow
 have started, a restart icon ([terminals](terminals.md#sessions-and-attachment)). Drag the column's
 edge to resize it. On a narrow window it is a drawer with a toggle.
 
-An unfinished wizard appears under **Ideas** as **New idea** or the title you typed; opening it
+An unfinished wizard is at the top of the list as **New idea** or the title you typed; opening it
 restores its draft.
 
 Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dashboard**, **Files**)
@@ -44,7 +45,8 @@ Press `Ctrl+Space` and every control you can reach grows a keycap: the column's 
 row on `Z X C V B`. Press one and it does what the control does. The keys follow where controls are,
 so a control that is not there takes no key.
 
-- `E` picks from **Ideas** and `R` from **Changes**. A group with several items is numbered `1`–`9` and
+- In the column `Q` is **Projects & Workspaces**, `W` **Changes**, `E` the **+** for a new change, `R` the menu of what is
+  shown and `T` a change from the list. A group with several items is numbered `1`–`9` and
   `0`; the arrows and `Enter` work too. Picking a change leaves the keys up, so the next key is the
   view or terminal you were on your way to. Opening a terminal or a menu item ends the mode.
 - The keys of a page are dealt out in the order you read it: `A` is at the top, and the next key is on the next
@@ -62,19 +64,19 @@ so a control that is not there takes no key.
   | `H`, then a number | In **Files**: the list, with its tabs, buttons, filter and tree |
   | `J` | In **Files**: the file beside it |
 
-- On a project's page `S`, `D`, `F` and `G` are the same, and `H` onwards is what the open view has.
+- On **Projects & Workspaces** `A`, `S`, `D` and `F` are the same: `A` opens **Actions** at once, and `D` has the terminals of
+  all projects. `G` is the tree with what is over it, by number, `H` the tabs of the project or the buttons of the file, and
+  `J` onwards what is under those.
 - On a new idea, `A` creates it, `S` discards it, `D` is the plan and `F` picks **Idea** or **Repositories**. On
   **Idea**, `G` to `L` go down the form. On **Repositories**, `G` is those used lately, `H` what is over the tree, `J` the
   tree, and `K` and `L` are for what you picked.
-- On the **Configuration** page, `A` to `G` are the buttons over the tree, `H` is the filter, `J` the tree, `K` what can be done
-  with the open file, and `L` the file.
 - `N` and `M` are Back and Forward, the last two of the bottom row; `B` is the restart icon of the terminal host, when it is
   there. `Escape` puts away one layer at a time; `Ctrl+Space` leaves the
   mode outright. The mode does not open while a dialog is open: a dialog has its own keys.
 
 ### Trees
 
-The files of a change, a project and the configuration, and the [directories you pick repositories from](#picking-repositories),
+The files of a change, the tree of **Projects & Workspaces**, and the [directories you pick repositories from](#picking-repositories),
 are trees with the same keys:
 
 | Key | What it does |
@@ -193,16 +195,28 @@ A change's state is yours to choose; Corvi does not infer it from pipelines, rev
 ## Reading Markdown
 
 A Markdown document you open has two modes, **Edit** and **View**: the plan, a `.md` file in **Files**, and
-one on the **Configuration** page, where a file with an editor of its own has **View** beside **Form** and
+one in **Projects & Workspaces**, where a file with an editor of its own has **View** beside **Form** and
 **Text**. `Ctrl+E` (`Cmd+E` on macOS) in the document switches between its source and **View**. They show the
 same draft at the same place, and the next document opens in the mode you chose last; files with an editor
 of their own remember theirs apart from the rest. Scripts have no **View**: what they
 hold is code.
 
 In **View**, web links open where your link setting says, and a link to a heading scrolls to it. In
-**Files** and on the **Configuration** page, a link to another file of the same checkout or workspace opens
-it. Images are shown as links, and a document's own HTML as text, so reading a document never loads or runs
+**Files** and in **Projects & Workspaces**, a link to another file of the same checkout, project or workspace
+opens it. Images are shown as links, and a document's own HTML as text, so reading a document never loads or runs
 anything it names.
+
+## Projects & Workspaces
+
+This page has everything that outlives a change: your projects, and the files of each project and workspace. One tree
+lists the projects, the workspaces and what Corvi ships ([Built-in](configuration.md#the-built-in-files)); archived projects
+are together at its end. What you pick opens beside it: a project with its tabs, or a file in the
+[editor](configuration.md#the-configuration-files). The arrow before a project unfolds its files.
+
+Over the page are the terminals of all projects, each named after its project. **+** asks for which project the new one is,
+and offers the one you used last. **Actions** has the prompts and scripts of the project whose terminal is in front, and
+says which one that is. As in a change, the terminal and the rest of the page can be side by side, or either of them alone:
+the button at the right edge puts the page away and brings it back.
 
 ## Projects
 
@@ -210,35 +224,68 @@ A change ends. A **project** is the place for what does not: notes, research, a 
 changes, an agent that keeps working on one subject. It belongs to a workspace, and has a folder of its
 own, a list of repositories it is about, terminals, and changes.
 
-**Projects** lists the workspace's projects, with where agents work or wait in them and how
-many of their changes are open. **New project** asks for a title and, if you like, repositories. A
-project's page is laid out as a change's: its terminals, and beside them one of its views.
+Projects are in [**Projects & Workspaces**](#projects--workspaces), each with a mark while an agent works or waits in it.
+**New project**, over the tree, asks for a title, a workspace and, if you like, repositories. A project has three tabs, and
+its files are under it in the tree. Scripts, prompts, workflows, profiles and skills among them
+are [configuration](configuration.md#the-configuration-files) of the project and its changes.
 
 - **Overview**: `PROJECT.md`, to read and edit, with the project's repositories, its last commit and its
   changes. **New change** opens the wizard with the project and its repositories filled in; a draft you had
   begun keeps what it has, and gets only what it lacks.
-- **Files**: the project's folder, with the file you pick beside it.
 - **Schedules**: what Corvi starts by itself in this project ([schedules](#schedules)).
 - **Orchestrator**: the pickup of this project's marked feedback, which its agent turns into changes
   ([automated pickup](#automated-pickup-and-the-orchestrator)).
 
-The terminals open in the project's folder, and take shells and agents as a change's do. Scripts, prompts
-and subagents are a change's.
+The terminals open in the project's folder, and take shells and agents as a change's do. Subagents are a change's.
 
 The folder is `~/corvi/projects/<workspace-id>/<project-id>/`, plain files you can open with anything.
-`PROJECT.md` is the whole record: its frontmatter holds `title`, `repositories` and `archived`, and its
-text says what the project is about. The project's agents read it first, and so do those of its changes.
+`PROJECT.md` is the whole record: its text says what the project is about, and its frontmatter holds the rest.
+The project's agents read it first, and so do those of its changes.
 Editing the title there renames the project; the folder keeps its name.
 
+| Field | What it says |
+| --- | --- |
+| `title` | the project's name |
+| `repositories` | the addresses of its repositories |
+| `archived` | `true` for a project that is put away |
+| `defaultWorkflow` | the workflow a new change of the project gets, before the workspace's |
+| `harnessProfileDefaults` | the profiles, `user` for terminals and `subagents`, before the workspace's |
+
+You pick a repository by its folder, and the project keeps the address of its `origin`, without a login that is in it. A
+repository without one is refused. The SSH and the HTTPS address of a repository are the same to Corvi. It finds the clone by
+itself: the one the workspace's changes used last, or else the nearest in the workspace's `repositoriesDirectory`,
+where it does not look in hidden folders or in other repositories. One it cannot find says **Not on this computer**;
+**Clone** puts it there. A folder in a record of an older Corvi became an address where the repository has one, and is
+marked where it has none.
+
 Corvi keeps the folder's history by itself, in a git repository of its own: it commits what changed once
-the files have been left alone for a minute, or after ten minutes when they never are. It never pushes, so
-the history stays on this computer.
+the files have been left alone for a minute, or after ten minutes when they never are. A file you save in Corvi
+is committed at once. The history stays on this computer, unless you share the project.
 
 - The history keeps what was in a file after you delete it, a password you pasted too.
 - A repository you clone into the folder would be recorded as a link, not as its files: add it to the
   project's `.gitignore`.
 - A new file over 50 MB is not committed, nor is anything else until you move it away or ignore it. The
   Overview says so.
+
+**Share a project** to have it on several computers, or outside this one. **Share…** on the Overview asks for the
+address of a repository, which has to be empty or have this project already. From then on Corvi pushes every commit there,
+and takes in what others pushed: when it starts, when you open the project, before a push, and every five minutes.
+
+- The whole history goes out: all that was ever in a file, a password you deleted since too.
+- Whoever can push there can change what agents on your computers are told. A prompt or script does not run
+  [by itself](#schedules) before you approve it on the computer that would run it.
+- Corvi never merges. When both sides have new commits it stops pushing and taking in, goes on committing, and says so on
+  the Overview. **Open terminal** there, merge, and Corvi goes on by itself.
+- A new file from there never takes the place of one of yours that is not in the history, such as one in `.gitignore`: the
+  Overview names it, and Corvi goes on once you moved it away.
+- Git cannot ask you for a password: use an SSH key, or a credential helper that has the login. What git says when the
+  repository refuses or cannot be reached is on the Overview, and Corvi tries again at the next check.
+- **Stop sharing** leaves the repository as it is, and Corvi no longer looks at it.
+
+**Import…**, over the tree, clones a shared project from its repository into a workspace, under the name of the
+repository. One without a `PROJECT.md` is refused. It then lists the scripts, harness profiles and schedules that came with
+it: read them before you use them.
 
 **Archive** puts a project away: its files stay to be read, no terminal opens in it, and its changes are
 left as they are. Close its terminals first. **Take out of the archive** brings
@@ -249,60 +296,77 @@ it back. To delete a project, delete its folder.
 
 ### Schedules
 
-A **schedule** gives an agent of the project work at set times, such as updating the dependencies every
-Monday at nine. **New schedule** on the project's **Schedules** view asks when, what the agent is asked, and
-which agent.
+A **schedule** is a prompt or a script of the project that runs at set times, such as updating the dependencies
+every Monday at nine. **New schedule** on the project's **Schedules** tab asks what runs, when, and its text.
 The view shows when each schedule runs next and how its last run went, turns one off and on, and starts one
 with **Run now**, which leaves its own times as they are.
 
-| Agent | What a run does |
-| --- | --- |
-| **A new agent each time** (the default) | Opens a terminal of the project on the workspace's default user harness profile. It knows nothing of earlier runs, and is closed as the next run starts |
-| **The project's standing agent** | Types the text into the one agent that also [picks up feedback](#automated-pickup-and-the-orchestrator), and starts it when it is not running. It remembers earlier runs. While it is busy or waits for you, the run waits |
+A prompt opens a terminal of the project with a new agent, on the project's default user harness profile or
+else the workspace's, whatever `target`, `start` and `submit` say. It knows nothing of earlier runs. For work on a repository's code
+the agent makes a change in the project with an agent of its own, on the project's `defaultWorkflow` unless the
+text names another. A script runs in a terminal of its own, and follows its `notify` and `keepOpen`. Both open
+behind what is on screen, in the project's folder, and are closed as the next run starts. The view links to the
+terminal and to the changes that a run made.
 
-Either way it happens behind what is on screen, in the project's folder. For work on a repository's code the
-agent makes a change in the project with an agent of its own, on the workspace's `defaultWorkflow` unless the
-text names another. The view links to the agent and to the changes it made. A change the standing agent makes
-counts for a run until it is done with that run's text.
-
-- A run is skipped until the one before it is finished: its agent has stopped, and the changes it made are
-  completed or cancelled. An agent that waits for your input is not finished. For the standing agent only
-  the changes count.
+- A run is skipped until the one before it is finished: its script or agent has stopped, and the changes it made
+  are completed or cancelled. An agent that waits for your input is not finished.
 - Schedules run while Corvi does. When a time passed while Corvi was closed or the computer slept, one run
   starts once it is back, however many times passed. Corvi does not wake the computer.
-- A schedule that is new, gets other times, or is turned on counts from then. In an archived project none
-  runs.
+- A schedule that is new, gets other times, is turned on or is approved counts from then. In an archived project
+  none runs.
 - A run starts on time, also when `orchestratorMaxActive` changes are working. With `waitForSlot` it waits
   until fewer are. The changes it makes count as any other.
 - A run that cannot start is not tried again. You get a notification, and the view says why.
 
-A schedule is a file in the project's folder itself, not in a folder in it: `<name>.schedule.md`. Delete the
-file to delete the schedule.
+A schedule is any prompt or script in the project's folder, or in a folder in it, with a `cron`. Delete the file
+to delete the schedule.
 
 ```markdown
 ---
-title: Update dependencies
+label: Update dependencies
 cron: 0 9 * * 1
+cronRunner: desk-7f3a
 ---
 Update every dependency to its latest version. Read the release notes of the major versions first.
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `title` | What it is called. Required |
-| `cron` | When: minute, hour, day of the month, month and day of the week. Required. Quote one that starts with `*` |
-| `timezone` | The time zone of `cron`, such as `Europe/Amsterdam`. The computer's own when left out |
+| `cron` | When: minute, hour, day of the month, month and day of the week. Quote one that starts with `*` |
+| `cronRunner` | The name of the one computer that runs it, by that computer's clock. Without it, nothing runs it by itself |
 | `waitForSlot` | `true` waits while `orchestratorMaxActive` changes are working |
-| `agent` | `standing` for the project's standing agent, `new` or left out for a new one each time |
-| `enabled` | `false` turns it off |
 
-`corvi project schedule <list|create|run>` does the same from a shell, and a change's or a project's agent has
-it in its `project` tool.
+The other fields are those of any [prompt or script](configuration.md#scripts-and-prompts). A computer's name is in
+**Settings → Remote → This computer**; **New schedule** fills in the one you are on. On another computer, **Edit** has a
+box to run it there instead.
+
+#### Approval
+
+A project can come from another computer, and somebody else can change it. Therefore nothing in it runs by itself
+until you have approved the file, on the computer that runs it. The Schedules view says **Needs approval** and
+shows the whole file, or what changed since you approved it last. You get a notification, once for each version.
+
+- An approval is for the file exactly as it is. After any change it needs another one.
+- Until then it does not run, with **Run now** neither. The times that pass are not made up for.
+- **New schedule** approves what you write as you save it, and so does **Edit** for a file that was approved. For
+  another file, **Edit** only saves: the dialog does not show all of it, so you approve it in the list.
+- The [editor](configuration.md#the-configuration-files) has **Save** and **Save and approve** for a prompt or a script that
+  runs by itself on this computer. The second is there when you approved the file before, or have its whole text in front of
+  you, under **Text**. `Ctrl+S` only saves.
+- A script of the project with [`onCreate`](configuration.md#scripts-and-prompts) needs an approval too, and is in the
+  same view.
+- You can approve from another computer, through a [remote workspace](configuration.md#workspaces), which is
+  paired. No command and no tool of an agent approves.
+
+An approval is about one file. It does not cover another file that a script starts, or the harness profile that an
+agent gets.
+
+`corvi project schedule <list|run>` lists and runs them from a shell, and a change's or a project's agent has it in
+its `project` tool.
 
 ## Feedback
 
-In the workspace section sits **Feedback**, a built-in page always present for every
-workspace. It records issues, improvements and ideas — whether the fix belongs in
+**Feedback** is a page of the column, there for every workspace. It records issues, improvements and ideas — whether the fix belongs in
 a repository, a tool, the process, a harness or Corvi itself — so they can be triaged later.
 
 Write an entry with the feedback icon in the column's bottom row, or with **New** on the page. Only a short description is required; kind (defaulting to `idea` for people and
@@ -320,7 +384,7 @@ new-change wizard, with every other choice; its tree is behind **Browse…** the
 Picking a change fills them in from its repositories — each as a new worktree on the new change's
 own branch, keeping what it starts from and merges into — until you edit them yourself.
 
-The page's list shows the selected workspace's entries newest first, filtered to `open` by default,
+The page's list shows the entries of the picked workspace newest first, or those whose repositories are all of the picked project, filtered to `open` by default,
 with a search box (text anywhere in the id, description, details, tags or comments, case ignored),
 filters for status (`open`, `done`, `dismissed`, `all`), kind, tag and source (`agent` or `user`),
 and a checkbox that keeps only the entries marked for automated pickup.
@@ -369,16 +433,16 @@ changes** applies it. The workflow is remembered for the workspace: the next ent
 marked entry is you taking it yourself: the mark goes, and the change is not the orchestrator's. Once
 the orchestrator has turned an entry into a change, its mark is fixed.
 
-Marked entries are picked up in a [project](#projects), by its **standing agent**: an ordinary terminal of
-the project, named "Project agent", of which there is one. You start that on the project's **Orchestrator**
-view. It takes only the entries whose repositories are all in the project's list. An entry that no project covers is
+Marked entries are picked up in a [project](#projects), by any agent of the project that is asked to. **Start** on
+the project's **Orchestrator** view opens a new one for it: an ordinary terminal of the project, on the project's
+default user harness profile or else the workspace's, with the instructions to pick up feedback. It takes only the entries whose repositories are
+all in the project's list. An entry that no project covers is
 picked up by nobody, and is tagged **no project** in the list: **Add to a project…** on the entry puts its
 repositories in a project, or in a new one. One
-that two projects cover goes to whichever starts it first.
+that two projects cover goes to whichever starts it first, and so does one that two agents of a project want: an
+entry becomes one change.
 
-**Start** opens it on the instructions to pick up feedback, on the harness profile the workspace names for it
-(the default user profile unless one is chosen). When it already runs, **Pick up again** types them
-into it, after clearing the session for instance. Close its terminal to stop it: the changes it started keep
+Close the agent's terminal to stop it: the changes it started keep
 running. It reads the project's queue, oldest
 first, and for each entry it starts: the entry becomes a change of the project (as **Convert to change**
 makes it), the change gets the entry's workflow, and an agent is started in it on the "Follow the
@@ -395,17 +459,16 @@ workspace's projects share these. The server refuses a start beyond either. A ch
 the next entry can start, after a cooldown (`orchestratorCooldownSeconds`, 60 unless set) that gives you
 time to answer. For a minute after the server starts, an agent it has not heard from yet counts as
 working. The view shows these counts and the changes the orchestrator started. The Feedback page's second
-tab, **Orchestrator**, has one line per project with how its agent stands, and edits the caps, the
-cooldown and the harness profile for this workspace
+tab, **Orchestrator**, has one line per project with its queue and its open changes, and edits the caps and the
+cooldown for this workspace
 ([settings](configuration.md#workflow-templates-and-workflow-steps)).
 
-It does not reach into a running change: a change that waits is yours to answer. When it needs your input
-itself, it notifies you as any agent does; that a turn of it is done does not, a scheduled one neither. It
-is not counted by [Power down when done](terminals.md#power-down-when-done); the agents it
-started are.
+It does not reach into a running change: a change that waits is yours to answer. The agent itself is one like any
+other: it notifies you when it is done or needs your input, and
+[Power down when done](terminals.md#power-down-when-done) waits for it while it works.
 
 Every agent in the project's terminals has the same tools, so any of them, a [scheduled](#schedules) one too,
-picks up marked feedback when you ask it to, and the standing agent does other work you ask for. The
+picks up marked feedback when you ask it to. The
 `orchestrator` operations (`queue`, `status`, `start`, `await`) are on the command line as
 `corvi orchestrator …` ([install](install.md)). Like `subagent await`, `orchestrator await` keeps
 asking through a server that is out of reach for a moment; only one still out of reach after five
@@ -454,19 +517,19 @@ halt before a step, or a user step ([workflows](changes.md#workflows)).
 **Events** lists what happened in the workspace, newest first: what agents, subagents,
 terminals, scripts, changes, workflows, questions, feedback and schedules did, when Corvi itself started, and when it could
 not convert what an older version stored.
-Filter by group and by change. Clicking an event opens the terminal it is about, or its change or project
+Filter by group, by change and by project. Clicking an event opens the terminal it is about, or its change or project
 once that terminal is gone. A terminal you closed reads "was closed", one that ended by itself keeps its
 exit code, and "was stopped" is one that a signal from outside Corvi ended.
 
 The server records the events as one line of JSON each in a file per day
 (in UTC): `~/.local/state/corvi/events/<day>.jsonl`. Only you can read them, since an event can quote an
-agent's last message, and a day is kept for 30 days. A remote workspace's events are kept by its own
+agent's last message, and a day is kept for 30 days. An event of a change says which project the change was in. A remote workspace's events are kept by its own
 server. An agent that reports its status only through the terminal's own escape sequence, not through
 `corvi status`, has no events of its own.
 
 `corvi events list` prints the same: in a change's terminal that change's events, in a project's
 its workspace's, and elsewhere everything. `--everything` lifts that limit, `--change` names another
-change, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the events as data.
+change, `--project` (with `--workspace`) a project and its changes, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the events as data.
 
 Which events also notify you is a setting: see [notifications](terminals.md#attention-notifications).
 

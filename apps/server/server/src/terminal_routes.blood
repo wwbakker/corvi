@@ -39,7 +39,7 @@ fn places_of_changes() -> Vec<corvi_terminals.Place> needs { corvi_changes.Chang
 
 fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.News, corvi_changes.Changes, corvi_orchestrator.Memories, corvi_questions.Bells, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        corvi_base.News, corvi_changes.Changes, corvi_questions.Bells, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     match found.id {
         TERMINALS => {
@@ -54,7 +54,7 @@ fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Ans
         }
         TERMINAL_STATUS => {
             let report = corvi_terminals.read_report(corvi_base.read_body<corvi_api.TerminalStatus>(ask)?)?
-            if corvi_terminals.Terminals.report(report)? { end_standing_turn(report.session) }
+            corvi_terminals.Terminals.report(report)?
             // What was answered while it worked can be told now.
             if report.status is .Some(status) { if !status.is_working { corvi_questions.Bells.ring(report.session) } }
             corvi_base.answer_json(200, corvi_api.Done {})
@@ -170,8 +170,7 @@ layer AtWork: corvi_power.Agents needs { corvi_change_workflow.Starts, corvi_cha
                 if !window.agent && !is_working { continue }
                 match corvi_terminals.owner_of(key) {
                     .Change { .. } => agents.push(corvi_power.Agent { label: window.label.clone(), is_working })
-                    // The standing agent waits most of the time, and what it started is a change's.
-                    .Project { id, .. } => { if window.standing.is_empty() { agents.push(corvi_power.Agent { label: "$id: ${window.label}", is_working }) } }
+                    .Project { id, .. } => agents.push(corvi_power.Agent { label: "$id: ${window.label}", is_working })
                 }
             }
         }

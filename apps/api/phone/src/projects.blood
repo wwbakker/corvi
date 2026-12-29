@@ -4,11 +4,37 @@ namespace corvi_api
 @derive(std.Json, Eq, Show)
 pub struct ProjectCommit { hash: str, subject: str, at: str }
 
+/// Where a project is shared, and how it stands there.
+@derive(std.Json, Eq, Show)
+pub struct ProjectRemote {
+    url: str
+    /// Whether Corvi uses it: git may know a remote that the user did not set here.
+    shared: bool
+    /// Commits to push, and to take in.
+    ahead: u64
+    behind: u64
+    /// When it was last the same or taken in.
+    @std.Json(omit_empty) checked: str = ""
+    @std.Json(omit_empty) problem: str = ""
+}
+
 /// How a project's files stand in the history that Corvi keeps of them.
 @derive(std.Json, Eq, Show)
 pub struct ProjectHistory {
     @std.Json(omit_empty) latest: Option<ProjectCommit> = .None
     uncommitted: u64 = 0
+    @std.Json(omit_empty) problem: str = ""
+    @std.Json(omit_empty) remote: Option<ProjectRemote> = .None
+}
+
+/// A repository of a project. `id` is the same for every clone of it, and for every way to write its address.
+@derive(std.Json, Eq, Show)
+pub struct ProjectRepository {
+    id: str = ""
+    /// Its address; a folder in a record of an older Corvi.
+    url: str
+    /// Its clone on the server's computer; empty for none.
+    @std.Json(omit_empty) path: str = ""
     @std.Json(omit_empty) problem: str = ""
 }
 
@@ -18,7 +44,9 @@ pub struct ProjectRecord {
     workspace: str
     path: str
     title: str
-    repositories: Vec<str>
+    /// A folder or an address of each, which is all that an older Corvi answers.
+    @std.Json(rename: "repositories") repository_names: Vec<str> = []
+    @std.Json(rename: "repositoryInfo", omit_empty) repository_info: Vec<ProjectRepository> = []
     archived: bool
     revision: str
     @std.Json(omit_empty) problem: str = ""

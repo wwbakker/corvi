@@ -2,7 +2,7 @@
 /// server says in its index.
 namespace corvi_core
 
-priv const SOURCES: [str; 3] = ["repository", "workspace", "builtin"]
+priv const SOURCES: [str; 4] = ["repository", "project", "workspace", "builtin"]
 
 pub struct Because { id: str, why: str }
 
@@ -12,7 +12,7 @@ pub struct Ground {
     /// "principle" or "decision".
     kind: str
     id: str
-    /// "repository", "workspace" or "builtin", and which repository.
+    /// "repository", "project", "workspace" or "builtin", and which repository.
     source: str
     origin: str
     summary: str
@@ -113,8 +113,8 @@ pub fn Pointing.fits(p: Pointing, id: str, source: str, origin: str, from: (str,
     if !p.rest.contains("/") && last_name(id) == p.rest { 1 } else { 0 }
 }
 
-/// Which files a reference names, out of how it fits each and their sources: a repository's before a workspace's
-/// before a built-in, and by path before by name.
+/// Which files a reference names, out of how it fits each and their sources: a repository's before a project's before a
+/// workspace's before a built-in, and by path before by name.
 pub fn Pointing.choose(p: Pointing, fits: [(str, u64)]) -> Vec<u64> {
     for one in SOURCES {
         if !p.of.is_empty() && p.of != one { continue }
@@ -127,8 +127,7 @@ pub fn Pointing.choose(p: Pointing, fits: [(str, u64)]) -> Vec<u64> {
     []
 }
 
-/// What a reference in a file of this source names: a repository's before a workspace's before a built-in, by name,
-/// by path, or by a key.
+/// What a reference in a file of this source names: the most specific place first, by name, by path, or by a key.
 pub fn reason_named(all: [Ground], reference: str, source: str, origin: str) -> Vec<u64> {
     let p = Pointing.read(reference)
     let from = (source.clone(), origin.clone())

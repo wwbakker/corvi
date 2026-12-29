@@ -31,8 +31,6 @@ pub struct Window {
     working: bool = false
     /// An agent was started in it that said nothing yet.
     @std.Json(omit_empty) silent: Option<bool> = .None
-    /// The pane of the project's one standing agent.
-    @std.Json(omit_empty) standing: str = ""
     active: bool
     /// It printed something since it was last looked at.
     activity: bool = false
@@ -45,4 +43,18 @@ pub struct Window {
     /// The harness profile it was started with.
     @std.Json(omit_empty) harness: str = ""
     @std.Json(rename: "agentSessions", omit_empty) sessions: Vec<OpenAgentSession> = []
+}
+
+/// What is done to a change's terminal windows.
+@derive(std.Json, Eq, Show)
+pub struct WindowAction {
+    action: str
+    @std.Json(omit_empty) window: str = ""
+    @std.Json(omit_empty) pane: str = ""
+    /// An absolute directory, or `change`.
+    @std.Json(omit_empty) directory: str = ""
+    @std.Json(omit_empty) direction: str = ""
+    @std.Json(omit_empty) title: Option<str> = .None
+    @std.Json(omit_empty) from: Option<u64> = .None
+    @std.Json(omit_empty) to: Option<u64> = .None
 }

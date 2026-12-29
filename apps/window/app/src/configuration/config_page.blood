@@ -1,25 +1,11 @@
-/// The Configuration page, and what a configuration file has beside its text wherever it is opened: a form with its
-/// fields, what each is for, and the built-in it is a copy of.
+/// What a configuration file has beside its text wherever it is opened: a form with its fields, what each is for, and the
+/// built-in it is a copy of.
 namespace corvi_desktop
-
-fn configuration_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        title_bar(m, mut v, p, "Configuration") { mut _v => {} }
-        sheet(mut v, p) { mut v =>
-            v.col("content", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
-                files_beside(m, p, "Files", mut v)
-            }
-        }
-    }
-    if m.dialog is .None && m.unkept().len() > 0 {
-        v.key(.Char { ch: 's' }, ui.Mods { ctrl: true }, .Config(.Save))
-        v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .Config(.Save))
-    }
-}
 
 /// The icon of a row of a tree.
 fn row_icon(m: Model, b: u64, row: TreeRow) -> Icon {
-    if row.is_mount && m.cabinet.browses[b].key != "configuration" { return .Branch }
+    if row.is_mount && m.cabinet.browses[b].key != PLACES_TREE { return .Branch }
+    if m.project_row(b, row.path) is .Some(_) { return .Projects }
     if row.is_folder { return if m.skill_entry(b, row.path) is .Some(_) { .Bolt } else { .Folder } }
     match m.cabinet.browses[b].config_kind(row.path) {
         "script" => .Terminal, "prompt" => .Questions, "harness" => .Harness, "subagent" => .Subagents, "step" => .Plan, "workflow" => .Workflow
@@ -49,10 +35,9 @@ fn config_tools(m: Model, p: Palette, b: u64, path: str, kind: str, name: str, m
         icon_button(mut v, p, "docs", .Questions, if m.has(.HideDocs) { "Show what the fields are for" } else { "Hide what the fields are for" }, if m.has(.HideDocs) { p.muted } else { p.text }, !m.has(.HideDocs), .Flip(.HideDocs))
     }
     save_tools(m, p, name, mut v)
-    if path.starts_with("$BUILTIN/") && m.cabinet.browses[b].key == "configuration" {
-        for i in 1..m.cabinet.browses[b].mounts.len() {
-            v.row_ix(i, ui.Box { w: .Hug }) { mut v => button(mut v, p, "copy", "Copy to ${m.cabinet.browses[b].mounts[i].name}", .Plain, .Config(.CopyTo { path: path.clone(), mount: i })) }
-        }
+    if path.starts_with("$BUILTIN/") && m.cabinet.browses[b].key == PLACES_TREE {
+        let from = HungFrom.Control(v.scope_id().child("copy"))
+        button(mut v, p, "copy", "Copy to…", .Plain, .Config(.AskCopy { path: path.clone(), from }))
     }
 }
 
@@ -71,7 +56,7 @@ fn Model.config_buttons(m: Model, b: u64, head: str) -> Vec<(ui.Id, Msg)> {
     let .File { path } = m.cabinet.browses[b].focus else { return out }
     let kind = m.cabinet.browses[b].config_kind(path)
     let name = m.cabinet.browses[b].shown()
-    let Some(paper) = m.paper(name) else { return out }
+    if m.paper(name) is .None { return out }
     if kind.is_empty() { return out }
     if m.config.trail.len() > 0 { out.push((under("$head/back"), .Config(.Return))) }
     if m.config.compared == path {
@@ -82,13 +67,8 @@ fn Model.config_buttons(m: Model, b: u64, head: str) -> Vec<(ui.Id, Msg)> {
         for i in 0..modes.len() { out.push((under("$head/mode/${modes[i]}"), .Config(.Mode(i)))) }
         if kind != "workflow" { out.push((under("$head/docs"), .Flip(.HideDocs))) }
     }
-    if m.papers[paper].is_by_hand && !m.papers[paper].is_kept() && m.papers[paper].sending is .None {
-        out.push((under("$head/revert"), .Config(.Revert)))
-        out.push((under("$head/save"), .Config(.Save)))
-    }
-    if m.config.compared != path && path.starts_with("$BUILTIN/") && m.cabinet.browses[b].key == "configuration" {
-        for i in 1..m.cabinet.browses[b].mounts.len() { out.push((under(head).index(i).child("copy"), .Config(.CopyTo { path: path.clone(), mount: i }))) }
-    }
+    for one in m.save_buttons(head) { out.push(one.clone()) }
+    if m.config.compared != path && path.starts_with("$BUILTIN/") && m.cabinet.browses[b].key == PLACES_TREE { out.push((under("$head/copy"), .Config(.AskCopy { path: path.clone(), from: .Control(under("$head/copy")) }))) }
     out
 }
 
@@ -96,15 +76,34 @@ priv fn save_tools(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
     if m.paper(name) is .Some(at) && m.papers[at].is_by_hand {
         let can_save = !m.papers[at].is_kept() && m.papers[at].sending is .None
         if can_save { button(mut v, p, "revert", "Revert", .Quiet, .Config(.Revert)) }
-        button(mut v, p, "save", if m.papers[at].sending is .Some(_) { "Saving…" } else { "Save" }, if can_save { .Primary } else { .Off }, .Config(.Save))
+        let approves = can_save && m.approves_file()
+        button(mut v, p, "save", if m.papers[at].sending is .Some(_) { "Saving…" } else { "Save" }, if approves { .Plain } else if can_save { .Primary } else { .Off }, .Config(.Save))
+        if approves { button(mut v, p, "approve", "Save and approve", .Primary, .Config(.SaveAndApprove)) }
     }
+}
+
+/// These buttons for the leader mode, as far as they do something now.
+fn Model.save_buttons(m: Model, head: str) -> Vec<(ui.Id, Msg)> {
+    let out: Vec<(ui.Id, Msg)> = []
+    let Some(at) = m.edited_here() else { return out }
+    if m.papers[at].sending is .Some(_) { return out }
+    out.push((under("$head/revert"), .Config(.Revert)))
+    out.push((under("$head/save"), .Config(.Save)))
+    if m.approves_file() { out.push((under("$head/approve"), .Config(.SaveAndApprove))) }
+    out
 }
 
 /// What is to know about the file, under its name.
 fn config_notes(m: Model, p: Palette, b: u64, path: str, kind: str, mut v: ui.View<Msg>) {
     let .Some(one) = m.config_entry(b, path) else { return }
     if path.starts_with("$BUILTIN/") {
-        prose(mut v, "shipped", "A ${corvi_core.kind_label(kind)} that comes with Corvi, read-only. Corvi does not use it from here: copy it to a workspace to use it there.", 12.0, p.muted)
+        prose(mut v, "shipped", "A ${corvi_core.kind_label(kind)} that comes with Corvi, read-only. Corvi does not use it from here: copy it to a workspace or a project to use it there.", 12.0, p.muted)
+    }
+    if m.awaits_approval() is .Some(project) {
+        v.row("approval", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            say(mut v, "text", "It does not run by itself before you approve it.", 12.0, ui.FACE_REGULAR, p.warn)
+            link_to(mut v, p, "schedules", "To the schedules", .Go(.Places(.Project { at: project, view: .Schedules })))
+        }
     }
     if one.builtin is .Some(it) && m.config.compared != path {
         v.row("copy", ui.Box { gap: 6.0, align: .Center }) { mut v =>
@@ -397,8 +396,8 @@ priv fn resolved_section(p: Palette, name: str, section: corvi_api.ResolvedSecti
 // --- The menu of a row
 
 /// What can be done with a configuration file or a folder of them, besides what can be with any.
-fn Model.config_items(m: Model, b: u64, row: TreeRow, mut out: Vec<HungItem>) {
-    if m.cabinet.browses[b].key != "configuration" { return }
+fn Model.config_items(m: Model, b: u64, row: TreeRow, from: HungFrom, mut out: Vec<HungItem>) {
+    if m.cabinet.browses[b].key != PLACES_TREE { return }
     let path = row.path.clone()
     if row.is_folder {
         if !m.cabinet.browses[b].is_closed(path) && !(m.skill_entry(b, path) is .Some(_)) { out.push(item("Import skills…", .Config(.AskImport(path.clone())))) }
@@ -414,10 +413,14 @@ fn Model.config_items(m: Model, b: u64, row: TreeRow, mut out: Vec<HungItem>) {
         out.push(item("Compare with the built-in", .Config(.Compare(path.clone()))))
         out.push(item("Open the built-in", .Config(.Follow("$BUILTIN/$name"))))
     }
-    for i in 1..m.cabinet.browses[b].mounts.len() {
-        let name = m.cabinet.browses[b].mounts[i].name.clone()
-        if !is_within(path, name) { out.push(item("Copy to $name", .Config(.CopyTo { path: path.clone(), mount: i }))) }
-    }
+    if m.copy_places(b, path).len() > 0 { out.push(item("Copy to…", .Config(.AskCopy { path: path.clone(), from }))) }
+}
+
+/// Where a file can be copied to: every project and workspace but its own.
+fn Model.copy_places(m: Model, b: u64, path: str) -> Vec<HungItem> {
+    let out: Vec<HungItem> = []
+    for one in m.cabinet.browses[b].mounts { if !one.is_fixed && !is_within(path, one.name) { out.push(item(one.name, .Config(.CopyTo { path: path.clone(), to: one.root.clone() }))) } }
+    out
 }
 
 // --- Dialogs

@@ -107,7 +107,7 @@ fn record_move(change: corvi_changes.Change, before: corvi_core.Flow, after: cor
 }
 
 /// Does something to the workflow of a change. Answers the phase that the change goes to with it, `""` for none.
-pub fn operate(change: corvi_changes.Change, operation: Operation, by: str) -> str needs { Desk } fails { Stop, corvi_base.Refusal } {
+pub fn operate(change: corvi_changes.Change, operation: Operation, by: str) -> str needs { Desk, corvi_changes.Projects } fails { Stop, corvi_base.Refusal } {
     must_be_open(change)?
     let before = existing(corvi_changes.read_file(change, FILE))?
     let file: Option<(corvi_core.FlowStep, str)> = .None
@@ -146,7 +146,7 @@ pub fn replace(change: corvi_changes.Change, text: str, revision: str) needs { c
 const HAS_ONE: str = "this change already has a workflow: detach it first"
 
 /// Gives a change a copy of a template. Answers the phase that the change goes to with it, `""` for none.
-pub fn attach(change: corvi_changes.Change, template: str, by: str) -> str needs { Desk } fails { corvi_base.Refusal } {
+pub fn attach(change: corvi_changes.Change, template: str, by: str) -> str needs { Desk, corvi_changes.Projects } fails { corvi_base.Refusal } {
     must_be_open(change)?
     // What happened in a workflow is not thrown away by accident.
     if !corvi_changes.read_file(change, FILE).trim().is_empty() { fail corvi_base.conflict(HAS_ONE) }
@@ -157,10 +157,11 @@ pub fn attach(change: corvi_changes.Change, template: str, by: str) -> str needs
     phase_of(rewrite_plainly(change, { before => if before.trim().is_empty() { .Ok(first.clone()) } else { no(corvi_base.conflict(HAS_ONE)) } })?)
 }
 
-/// The workflow that a new change starts with: the `chosen` one, `""` for none, or else the usual one of its workspace.
+/// The workflow that a new change starts with: the `chosen` one, `""` for none, or else the usual one of its project or its
+/// workspace.
 /// A change is there without it too, so this answers why it has none, and `""` when nothing is wrong.
-pub fn attach_first(change: corvi_changes.Change, chosen: Option<str>) -> str needs { Desk } {
-    let template = (chosen ?? workspace_of(change).scope.workflow.clone()).trim().clone()
+pub fn attach_first(change: corvi_changes.Change, chosen: Option<str>) -> str needs { Desk, corvi_changes.Projects } {
+    let template = (chosen ?? corvi_changes.within(workspace_of(change), corvi_changes.project_of(change)).scope.workflow.clone()).trim().clone()
     if template.is_empty() { return "" }
     if (try attach(change, template, "user")) is .Err(refusal) { refusal.message() } else { "" }
 }
@@ -173,13 +174,13 @@ pub fn detach(change: corvi_changes.Change) needs { corvi_base.News, corvi_chang
 }
 
 /// What an agent reads: the "overview" of its workflow, or the "step" that it is at.
-pub fn guide(change: corvi_changes.Change, part: str) -> corvi_core.FlowGuide needs { corvi_terminals.Terminals, std.sys.Fs } {
+pub fn guide(change: corvi_changes.Change, part: str) -> corvi_core.FlowGuide needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } {
     let read = read_of(change)
     let text = match read {
         .Nothing => NO_WORKFLOW
         .Unreadable { reasons } => "This change's workflow.yaml does not read:\n- ${std.text.join(reasons, "\n- ")}"
         .AFlow { flow } => {
-            let facts = corvi_scripts.facts_of(change, "")
+            let facts = corvi_scripts.facts_of(corvi_scripts.subject_of_change(change), "")
             // The step can be read, whatever is with the terminals.
             if part == "overview" { overview(flow, facts) } else { step_guide(flow, facts, corvi_scripts.setup_runs(change.id) ?? []) }
         }

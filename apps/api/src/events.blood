@@ -3,7 +3,7 @@ namespace corvi_api
 
 /// A kind of event, the group it is listed under, what people call it, and how it tells of itself until a setting says
 /// otherwise: "off" is in the log only, "toast" a message in Corvi, "silent" and "sound" a notification of the system.
-pub const EVENT_KINDS: [(str, str, str, str); 24] = [
+pub const EVENT_KINDS: [(str, str, str, str); 25] = [
     ("agent.working", "agents", "Agent starts working", "off")
     ("agent.input", "agents", "Agent needs your input", "sound")
     ("agent.done", "agents", "Agent is done", "sound")
@@ -23,7 +23,8 @@ pub const EVENT_KINDS: [(str, str, str, str); 24] = [
     ("question.answered", "questions", "Questions answered", "off")
     ("feedback.created", "feedback", "Feedback created", "off")
     ("feedback.converted", "feedback", "Feedback became a change", "off")
-    ("schedule.started", "schedules", "Schedule started an agent", "off")
+    ("schedule.approval", "schedules", "Schedule needs your approval", "sound")
+    ("schedule.started", "schedules", "Schedule started", "off")
     ("schedule.skipped", "schedules", "Scheduled run skipped", "off")
     // Nobody was there to see it fail.
     ("schedule.failed", "schedules", "Scheduled run failed", "silent")

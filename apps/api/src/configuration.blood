@@ -32,7 +32,12 @@ pub struct Skill {
 }
 
 @derive(std.Json, Eq, Show)
-pub struct ConfigIndex { files: Vec<ConfigFile>, @std.Json(omit_empty) skills: Vec<Skill> = [] }
+pub struct ConfigIndex {
+    files: Vec<ConfigFile>
+    @std.Json(omit_empty) skills: Vec<Skill> = []
+    /// What could not be read, so that these may not be all.
+    @std.Json(omit_empty) problems: Vec<str> = []
+}
 
 /// One place that names a file: how it reads now, and after the file moved.
 @derive(std.Json, Eq, Show)

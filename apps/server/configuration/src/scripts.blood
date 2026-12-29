@@ -12,12 +12,13 @@ pub struct Script {
     keeps_open: bool
     on_create: bool
     is_on: bool
+    timer: Timer = Timer {}
     body: str
 }
 
 /// A script, or why the file is none.
 pub fn read_script(text: str) -> Result<Script, Vec<str>> {
-    let reading = Reading { fields: fields_of(text) ?? return .Err([UNREADABLE]) }
+    let reading = Reading { fields: fields_of(text) ?? return .Err([unreadable(text)]) }
     let label = reading.label()
     let phases = reading.phases()
     let is_on = reading.flag("enabled", true)
@@ -35,8 +36,10 @@ pub fn read_script(text: str) -> Result<Script, Vec<str>> {
     let keeps_open = reading.flag("keepOpen", notify == "true")
     let on_create = reading.flag("onCreate", false)
     if reading.reasons.is_empty() && on_create && target != "new" { reading.reasons.push("onCreate: applies to a script with target: new") }
+    let body = body_of(text)
+    let timer = reading.timer(phases, body)
     if !reading.reasons.is_empty() { return .Err(reading.reasons) }
-    .Ok(Script { label, target, phases, notify, keeps_open, on_create, is_on, body: body_of(text) })
+    .Ok(Script { label, target, phases, notify, keeps_open, on_create, is_on, timer, body })
 }
 
 @derive(Eq, Show)
@@ -48,11 +51,12 @@ pub struct Prompt {
     is_submitted: bool
     phases: Vec<str>
     is_on: bool
+    timer: Timer = Timer {}
     body: str
 }
 
 pub fn read_prompt(text: str) -> Result<Prompt, Vec<str>> {
-    let reading = Reading { fields: fields_of(text) ?? return .Err([UNREADABLE]) }
+    let reading = Reading { fields: fields_of(text) ?? return .Err([unreadable(text)]) }
     let label = reading.label()
     let phases = reading.phases()
     let is_on = reading.flag("enabled", true)
@@ -64,6 +68,8 @@ pub fn read_prompt(text: str) -> Result<Prompt, Vec<str>> {
     if corvi_base.flag_field(reading.fields, "keepOpen") == .Some(true) { reading.reasons.push("keepOpen: applies to scripts") }
     if corvi_base.flag_field(reading.fields, "onCreate") == .Some(true) { reading.reasons.push("onCreate: applies to a script with target: new") }
     if reading.reasons.is_empty() && target == "new" && start.is_empty() { reading.reasons.push("start: required, or the prompt would land in a shell") }
+    let body = body_of(text)
+    let timer = reading.timer(phases, body)
     if !reading.reasons.is_empty() { return .Err(reading.reasons) }
-    .Ok(Prompt { label, target, start, is_submitted, phases, is_on, body: body_of(text) })
+    .Ok(Prompt { label, target, start, is_submitted, phases, is_on, timer, body })
 }

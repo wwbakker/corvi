@@ -34,6 +34,8 @@ priv const UPDATE_READY: i32 = 21
 priv const UPDATE_FAILED: i32 = 22
 /// One byte, 1 when Android has a question for the user, and the id of the app.
 priv const UPDATE_INSTALLING: i32 = 23
+/// The key of the project that was chosen last; empty for none.
+priv const REMEMBERED: i32 = 24
 
 priv const PAIR: u32 = 1
 priv const READ: u32 = 2
@@ -57,6 +59,7 @@ priv const WORKFLOWS_TAG: u32 = 7
 priv const CHANGE_MADE_TAG: u32 = 8
 priv const OFFER_TAG: u32 = 9
 priv const PROJECTS_TAG: u32 = 10
+priv const TERMINAL_MADE_TAG: u32 = 11
 /// How long an answer may take, in seconds. Making a change also makes its worktrees.
 priv const ANSWER_SECONDS: u32 = 20
 priv const MAKING_SECONDS: u32 = 120
@@ -72,6 +75,8 @@ priv const CANCEL_DICTATING: u32 = 17
 priv const DOWNLOAD_UPDATE: u32 = 18
 priv const INSTALL_UPDATE: u32 = 19
 priv const DROP_UPDATE: u32 = 20
+/// The key of the chosen project, to tell again when the app is opened.
+priv const REMEMBER: u32 = 21
 
 pub fn Resource.tag(r: Resource) -> u32 {
     match r { .Changes => 1, .Terminals => 2, .Questions => 3, .Projects => PROJECTS_TAG }
@@ -98,6 +103,7 @@ priv fn answered_of(data: [u8]) -> Option<Event> {
         WORKFLOWS_TAG => return .Some(.FormAnswered(.Workflows, tag / 256, status, body))
         CHANGE_MADE_TAG => return .Some(.ChangeMade(status, body))
         OFFER_TAG => return .Some(.Offered(status, body))
+        TERMINAL_MADE_TAG => return .Some(.TerminalMade(status, body))
         _ => {}
     }
     .Some(.Answered(resource_of(tag)?, status, body))
@@ -149,6 +155,7 @@ pub fn event_of(code: i32, data: [u8]) -> Option<Event> {
         SOCKET_FRAME | SOCKET_CLOSED => socket_event_of(code, data)
         NOTICES => .Some(.Notices(notices_of(data)?))
         OPENED => .Some(.Opened(owner_of(std.text.from_utf8_lossy(data))))
+        REMEMBERED => .Some(.Remembered(owner_of(std.text.from_utf8_lossy(data))))
         VOICE_STARTED | VOICE_SAID => voice_event_of(code, data)
         INSTALLED => .Some(.Installed(std.text.from_utf8_lossy(data)))
         UPDATE_PROGRESS => if data.len() == 0 { .None } else { .Some(.UpdateProgress(data[0].to_u32(), std.text.from_utf8_lossy(data[1..data.len()]))) }
@@ -228,6 +235,11 @@ pub fn encode(command: Command) -> (u32, std.bytes.Bytes) {
             (SEND_FRAME, out)
         }
         .SendAnswers { change, body } => post(ANSWERS_TAG, ANSWER_SECONDS, "/api/changes/${url_encoded(change)}/questions/answers", body)
+        .MakeTerminal(owner) => post(TERMINAL_MADE_TAG, ANSWER_SECONDS, owner.windows_path(), std.json.encode(corvi_api.WindowAction { action: "new" }))
+        .Remember(project) => {
+            out.push_str(project.key())
+            (REMEMBER, out)
+        }
         .SetNotices(on) => (SET_NOTICES, std.bytes.Bytes.from_vec([if on { 1 } else { 0 }]))
         .ReadForm { part, number, workspace } => (READ, form_read(part, number, workspace))
         .MakeChange(body) => post(CHANGE_MADE_TAG, MAKING_SECONDS, "/api/changes", body)

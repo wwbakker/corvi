@@ -1,4 +1,5 @@
-/// Where configuration is: what a workspace has, what the checkouts of a change have, and what Corvi ships to copy.
+/// Where configuration is: what a workspace has, what a project has, what the checkouts of a change have, and what Corvi
+/// ships to copy.
 namespace corvi_configuration
 
 /// A folder that is looked through, and what counts in it.
@@ -9,7 +10,7 @@ pub struct Folder {
     origin_label: str
     /// Empty for what Corvi ships.
     path: str
-    /// Where it is in its checkout, such as `.corvi/`; empty for a workspace.
+    /// Where it is in its checkout, such as `.corvi/`; empty for a workspace and a project.
     prefix: str = ""
     /// `docs/` has only principles and decisions, and no skills; `.corvi/` has all the others.
     is_docs: bool = false
@@ -37,6 +38,11 @@ pub fn folder_of(workspace: corvi_settings.Workspace) -> Folder needs { corvi_se
     Folder { source: .Workspace, origin: workspace.id.clone(), origin_label: workspace.name.clone(), path: workspace_folder(workspace.id) }
 }
 
+/// A project's own folder, all of which can have configuration.
+pub fn folder_of_project(project: corvi_changes.ProjectFacts) -> Folder {
+    Folder { source: .Project, origin: project.id.clone(), origin_label: project.title.clone(), path: project.folder.clone() }
+}
+
 /// The two folders of a checkout.
 pub fn checkout_folders(name: str, path: str) -> Vec<Folder> {
     [
@@ -48,9 +54,16 @@ pub fn checkout_folders(name: str, path: str) -> Vec<Folder> {
 /// What a workspace sees.
 pub fn workspace_folders(workspace: corvi_settings.Workspace) -> Vec<Folder> needs { corvi_settings.Settings } { [folder_of(workspace)] }
 
-/// What a change sees: that, and what its checkouts have.
-pub fn change_folders(change: corvi_changes.Change) -> Vec<Folder> needs { corvi_settings.Settings, std.sys.Fs } {
-    let all = workspace_folders(corvi_settings.Settings.now().workspace(change.workspace))
+/// What a project of a workspace sees; without a project, what the workspace sees.
+pub fn project_folders(workspace: corvi_settings.Workspace, project: Option<corvi_changes.ProjectFacts>) -> Vec<Folder> needs { corvi_settings.Settings } {
+    let all = workspace_folders(workspace)
+    if project is .Some(it) { all.push(folder_of_project(it)) }
+    all
+}
+
+/// What a change sees: what its workspace, its project and its checkouts have.
+pub fn change_folders(change: corvi_changes.Change) -> Vec<Folder> needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    let all = project_folders(corvi_settings.Settings.now().workspace(change.workspace), corvi_changes.project_of(change))
     for checkout in change.checkouts {
         let path = change.place_of(checkout)
         if !(std.sys.Fs.exists(path) ?? false) { continue }
@@ -65,12 +78,19 @@ pub struct SkillFolder { id: str, source: Source, origin: str, path: str, text: 
 
 pub const SKILL: str = "SKILL.md"
 
-/// A walk is not endless, whatever is in the folder.
-const MOST_ENTRIES: u64 = 5_000
-const MOST_DEEP: u64 = 16
+/// A walk is not endless, whatever is in the folder. Listing a folder is what takes time, not how much is in it.
+const MOST_FOLDERS: u64 = 5_000
+const MOST_ENTRIES: u64 = 200_000
 
 /// What is found in a folder.
-struct Walk { root: str, files: Vec<str> = [], skills: Vec<str> = [], seen: u64 = 0 }
+struct Walk { root: str, files: Vec<str> = [], skills: Vec<str> = [], ahead: Vec<str> = [], seen: u64 = 0, gap: str = "", is_large: bool = false }
+
+/// What there is in a folder. `gap` says what could not be read, and is empty when that is nothing: a file that is not here may
+/// be there after all, so nothing is removed on the word of a reading with a gap. With `is_large` that is only what is
+/// deepest in a folder with very much in it.
+pub struct Contents { files: Vec<ConfigFile> = [], skills: Vec<SkillFolder> = [], gap: str = "", is_large: bool = false }
+
+fn Walk.miss(mut walk: Walk, what: str) { if walk.gap.is_empty() { walk.gap = what.clone() } }
 
 /// Whether an entry is a file of the folder: itself, or as a link to one inside.
 fn Walk.is_file(walk: Walk, path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } {
@@ -80,11 +100,35 @@ fn Walk.is_file(walk: Walk, path: str, kind: std.sys.FileKind) -> bool needs { s
     if (try std.sys.Fs.lstat(to)) is .Ok(it) { it.kind == .File } else { false }
 }
 
-fn Walk.into(mut walk: Walk, folder: Folder, inside: str, depth: u64) needs { std.sys.Fs } {
-    if depth > MOST_DEEP { return }
+/// Goes through a folder one level after the other, so that a large one hides nothing beside it.
+fn Walk.through(mut walk: Walk, folder: Folder) needs { std.sys.Fs } {
+    walk.ahead = [""]
+    let at: u64 = 0
+    while at < walk.ahead.len() {
+        let inside = walk.ahead[at].clone()
+        if at >= MOST_FOLDERS || walk.seen >= MOST_ENTRIES {
+            walk.is_large = walk.gap.is_empty()
+            return walk.miss("there is too much in ${folder.path} to read it all: $inside and what comes after it was not looked at")
+        }
+        at += 1
+        walk.into(folder, inside)
+    }
+}
+
+fn Walk.into(mut walk: Walk, folder: Folder, inside: str) needs { std.sys.Fs } {
     let here = if inside.is_empty() { folder.path.clone() } else { "${folder.path}/$inside" }
-    let entries = std.sys.Fs.list(here) ?? []
+    let entries = match (try std.sys.Fs.list(here)) {
+        .Ok(it) => it
+        .Err(error) => {
+            // A workspace has no folder before something is in it, and one inside can go while this looks.
+            if error.kind != .NotFound || (inside.is_empty() && folder.source == .Project) { walk.miss("$here could not be read: ${corvi_base.io_failure(error)}") }
+            return
+        }
+    }
     entries.sort_by_key({ it => it.name.clone() })
+    walk.seen += entries.len()
+    // A repository that was cloned into a project has configuration for itself, not for the project.
+    if folder.source == .Project && !inside.is_empty() && entries.any({ it => it.name == ".git" }) { return }
     if folder.has_skills() && !inside.is_empty() {
         for entry in entries {
             if entry.name == SKILL && walk.is_file("$here/$SKILL", entry.kind) {
@@ -94,12 +138,10 @@ fn Walk.into(mut walk: Walk, folder: Folder, inside: str, depth: u64) needs { st
         }
     }
     for entry in entries {
-        walk.seen += 1
-        if walk.seen > MOST_ENTRIES { return }
         if entry.name.starts_with(".") { continue }
         let path = if inside.is_empty() { entry.name.clone() } else { "$inside/${entry.name}" }
         if entry.kind == .Dir {
-            walk.into(folder, path, depth + 1)
+            walk.ahead.push(path)
             continue
         }
         let kind = kind_of(entry.name) ?? continue
@@ -123,12 +165,12 @@ pub fn shipped_files() -> Vec<ConfigFile> {
 }
 
 /// The configuration files in a folder, and its skills.
-pub fn read_folder(folder: Folder) -> (Vec<ConfigFile>, Vec<SkillFolder>) needs { std.sys.Fs } {
-    if folder.source == .Shipped { return (shipped_files(), []) }
+pub fn read_folder(folder: Folder) -> Contents needs { std.sys.Fs } {
+    if folder.source == .Shipped { return Contents { files: shipped_files() } }
     let files: Vec<ConfigFile> = []
     let skills: Vec<SkillFolder> = []
     let walk = Walk { root: std.sys.Fs.resolve(folder.path) ?? folder.path.clone() }
-    walk.into(folder, "", 0)
+    walk.through(folder)
     walk.files.sort()
     walk.skills.sort()
     for relative in walk.files {
@@ -142,5 +184,5 @@ pub fn read_folder(folder: Folder) -> (Vec<ConfigFile>, Vec<SkillFolder>) needs 
         let text: Option<str> = if (try std.sys.Fs.read("$path/$SKILL")) is .Ok(bytes) { .Some(std.text.from_utf8_lossy(bytes)) } else { .None }
         skills.push(SkillFolder { id: id.clone(), source: folder.source, origin: folder.origin.clone(), path, text })
     }
-    (files, skills)
+    Contents { files, skills, is_large: walk.is_large, gap: walk.gap }
 }

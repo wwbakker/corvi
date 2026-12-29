@@ -18,11 +18,21 @@ const TERMINALS: str = """
 
 /// The windows of a project are listed under its own key.
 const PROJECT_TERMINALS: str = """
-{"new":[],"project/client/shop":[{"index":0,"id":"w9","label":"Project agent","detail":"","icon":"agent","state":"idle","busy":true,"agent":true,"working":false,"attention":true,"attentionReason":"input","active":true,"activity":false,"panes":["p9"],"activePane":"p9","standing":"p9"}]}
+{"new":[],"project/client/shop":[{"index":0,"id":"w9","label":"Claude","detail":"","icon":"agent","state":"idle","busy":false,"agent":true,"working":false,"attention":true,"attentionReason":"input","active":true,"activity":false,"panes":["p9"],"activePane":"p9"}]}
+"""
+
+/// What the app sends to open a terminal in a project, and what comes back: all of the project's.
+const NEW_TERMINAL: str = """
+{"action":"new"}
+"""
+
+const TERMINAL_MADE: str = """
+[{"index":0,"id":"w9","label":"Claude","detail":"","icon":"agent","state":"idle","busy":false,"agent":true,"working":false,"attention":true,"attentionReason":"input","active":false,"activity":false,"panes":["p9"],"activePane":"p9"},
+ {"index":1,"id":"w10","label":"zsh","detail":"","icon":"terminal","state":"idle","busy":false,"agent":false,"working":false,"attention":false,"active":true,"activity":false,"panes":["p10"],"activePane":"p10"}]
 """
 
 const PROJECTS: str = """
-{"projects":[{"id":"shop","workspace":"client","path":"/projects/client/shop","title":"Web shop","repositories":["/code/shop"],"archived":false,"revision":"a1"},
+{"projects":[{"id":"shop","workspace":"client","path":"/projects/client/shop","title":"Web shop","repositories":["/code/shop"],"repositoryInfo":[{"id":"github.com/acme/shop","url":"https://github.com/acme/shop.git","path":"/code/shop"}],"archived":false,"revision":"a1"},
  {"id":"done","workspace":"client","path":"/projects/client/done","title":"Done","repositories":[],"archived":true,"revision":"b2"},
  {"id":"shop","workspace":"own","path":"/projects/own/shop","title":"shop","repositories":[],"archived":false,"revision":"c3","problem":"PROJECT.md: title: required, a text"}]}
 """

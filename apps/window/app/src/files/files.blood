@@ -26,27 +26,27 @@ fn files_view(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-/// A project's Files view: the tree of its folder, and the file that is picked in it.
-fn project_files(m: Model, p: Palette, mut v: ui.View<Msg>) { files_beside(m, p, "Project folder", mut v) }
-
-/// A tree with only a name over it, and the file that is picked in it.
-fn files_beside(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
+/// The tree of all projects and workspaces, and beside it the project or the file that is picked in it.
+fn places_view(m: Model, p: Palette, place: Place, mut v: ui.View<Msg>) {
     let Some(b) = m.browse() else { return }
     v.row("files", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         if m.has(.HideList) { hidden_list(p, mut v) } else {
             v.col("side", ui.Box { w: .Fixed(m.side_w), h: .Fill, gap: 6.0, style: v.style(list_style(p)) }) { mut v =>
                 v.row("tabs", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v =>
-                    say(mut v, "name", name, 13.0, ui.FACE_SEMIBOLD, p.text)
+                    button(mut v, p, "new", "New project", .Plain, .Show(.NewProject))
+                    button(mut v, p, "import", "Import…", .Quiet, .Show(.ImportProject))
                     push(mut v)
                     icon_button(mut v, p, "go-to", .Search, "Go to file…", p.muted, false, .Files(.GoTo))
                     icon_button(mut v, p, "hide", .Back, "Hide the list", p.muted, false, .Flip(.HideList))
                 }
                 tree_view(m, p, b, mut v)
-                if m.screen is .Configuration { of_repositories(m, p, mut v) }
+                of_repositories(m, p, mut v)
             }
             side_edge(mut v)
         }
-        v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v => shown_view(m, p, b, mut v) }
+        v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
+            if place is .Project { at, view } && at < m.projects.len() { project_view(m, p, at, view, mut v) } else { shown_view(m, p, b, mut v) }
+        }
     }
 }
 
@@ -201,13 +201,12 @@ priv fn mark_of(m: Model, b: u64, locals: [corvi_api.LocalStatus], row: TreeRow)
 
 /// The mark of a row, its colour, and whether the row is of something that is not used.
 priv fn row_mark(m: Model, p: Palette, b: u64, locals: [corvi_api.LocalStatus], row: TreeRow) -> (str, ui.Color, bool) {
-    if m.screen is .Configuration { return m.config_mark(b, row, p) }
+    if m.screen is .Places(_) { return m.config_mark(b, row, p) }
     let mark = mark_of(m, b, locals, row)
     let color = mark_color(mark, p)
     (mark, color, false)
 }
 
-/// The tools over a tree, and its rows.
 /// The folder a new file is made in: the one the cursor is on or in.
 fn Model.tree_folder(m: Model, b: u64) -> str {
     let cursor = m.cabinet.browses[b].cursor.clone()
@@ -215,13 +214,14 @@ fn Model.tree_folder(m: Model, b: u64) -> str {
     parent_of(cursor)
 }
 
+/// The tools over a tree, and its rows.
 fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
     let cursor = m.cabinet.browses[b].cursor.clone()
     let rows = m.tree_rows(b)
     let dir = m.tree_folder(b)
     v.row("tools", ui.Box { gap: 2.0, align: .Center }) { mut v =>
         if !m.cabinet.browses[b].is_closed(dir) {
-            icon_button(mut v, p, "file", .Plus, if m.screen is .Configuration { "New…" } else { "New file" }, p.muted, false, .Files(.AskNew { dir: dir.clone(), is_folder: false }))
+            icon_button(mut v, p, "file", .Plus, if m.screen is .Places(_) { "New…" } else { "New file" }, p.muted, false, .Files(.AskNew { dir: dir.clone(), is_folder: false }))
             icon_button(mut v, p, "folder", .Folder, "New folder", p.muted, false, .Files(.AskNew { dir: dir.clone(), is_folder: true }))
         }
         icon_button(mut v, p, "fold", .Restore, "Collapse all folders", p.muted, false, .Files(.FoldAll))
@@ -237,7 +237,7 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
         }
     }
     let locals = m.cabinet.git.locals_in(m.cabinet.browses[b])
-    let shown = if m.cabinet.browses[b].focus is .File { path } { path.clone() } else { "" }
+    let shown = m.shown_row(b)
     v.stack("tree", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("rows", ui.Box { pad: ui.Insets.all(TREE_EDGE) }) { mut v =>
@@ -264,20 +264,22 @@ priv fn tree_row(m: Model, p: Palette, b: u64, row: TreeRow, at: u64, marked: (s
     let ground = if m.cabinet.takes(row.path) { tint(p.accent, 0.3) } else if is_picked || is_shown { p.selection } else { ui.Color.clear() }
     let is_carried = m.cabinet.carried is .Some(held) && (held.path == row.path || (is_picked && m.cabinet.picked.contains(held.path)))
     let path = row.path.clone()
+    let project = m.project_row(b, path)
     let is_locked = m.cabinet.browses[b].is_locked(path)
     let (mark, color, is_faint) = marked
     let is_cut = is_carried || m.cabinet.work.is_leaving(m.cabinet.browses[b], path)
     let look = RowLook {
         icon: row_icon(m, b, row), icon_color: if row.is_folder { p.info } else { p.muted }, face: if row.is_mount { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }
-        color: if is_cut || is_faint { p.faint } else if mark.is_empty() || m.screen is .Configuration { p.text } else { color }, mark: mark.clone(), mark_color: color
+        color: if is_cut || is_faint { p.faint } else if mark.is_empty() || m.screen is .Places(_) { p.text } else { color }, mark: mark.clone(), mark_color: color
         ground, hover: if is_shown || is_picked || m.cabinet.carried is .Some(_) { ground } else { p.hover }, is_shown, is_at
+        folds: if project is .Some(_) { .Some(.Files(.Unfold(path.clone()))) } else { .None }
     }
     tree_line(p, m.tree_keys(), row, at, look, mut v) { mut v =>
         // Without a click first: that folds a folder.
         let own = v.scope_id()
         if v.hover_within(own) || is_at { icon_button(mut v, p, "more", .More, "What can be done with ${row.name}", p.muted, m.hangs("tree $path"), .Files(.Menu { path: path.clone(), from: .Control(own.child("more")) })) }
     }
-    let picked = Msg.Files(if row.is_folder { .Unfold(path.clone()) } else { .Focus(.File { path: path.clone() }) })
+    let picked = if project is .Some(at) { Msg.Go(.Places(.Project { at, view: m.project_view_kept(at) })) } else { Msg.Files(if row.is_folder { .Unfold(path.clone()) } else { .Focus(.File { path: path.clone() }) }) }
     v.on_click(picked.clone())
     let is_any = m.cabinet.carried is .Some(_)
     if !is_locked || is_any {
@@ -299,8 +301,15 @@ priv fn tree_row(m: Model, p: Palette, b: u64, row: TreeRow, at: u64, marked: (s
     }
 }
 
+/// The row of the tree that is beside it: a file, or a project.
+priv fn Model.shown_row(m: Model, b: u64) -> str {
+    let .Some(at) = m.open_project() else { return m.cabinet.browses[b].focused() }
+    for one in m.cabinet.browses[b].mounts { if one.root == project_root(m.projects[at]) { return one.name.clone() } }
+    ""
+}
+
 /// What can be done with a row, with all rows that are picked, or with an empty path in the tree itself.
-fn Model.tree_items(m: Model, b: u64, path: str) -> Vec<HungItem> {
+fn Model.tree_items(m: Model, b: u64, path: str, from: HungFrom) -> Vec<HungItem> {
     let out: Vec<HungItem> = []
     let several = m.targets(b, path)
     if several.len() > 1 {
@@ -318,7 +327,7 @@ fn Model.tree_items(m: Model, b: u64, path: str) -> Vec<HungItem> {
     let dir = if found is .Some(row) && !row.is_folder { parent_of(path) } else { path.clone() }
     if m.cabinet.browses[b].spot(dir) is .None { for one in m.cabinet.browses[b].mounts { if m.cabinet.browses[b].is_closed(dir) && !m.cabinet.browses[b].is_closed(one.name) { dir = one.name.clone() } } }
     if !m.cabinet.browses[b].is_closed(dir) {
-        out.push(item(if m.screen is .Configuration { "New…" } else { "New file" }, .Files(.AskNew { dir: dir.clone(), is_folder: false })))
+        out.push(item(if m.screen is .Places(_) { "New…" } else { "New file" }, .Files(.AskNew { dir: dir.clone(), is_folder: false })))
         out.push(item("New folder", .Files(.AskNew { dir: dir.clone(), is_folder: true })))
     }
     let is_locked = m.cabinet.browses[b].is_locked(path)
@@ -331,7 +340,7 @@ fn Model.tree_items(m: Model, b: u64, path: str) -> Vec<HungItem> {
     if !m.cabinet.browses[b].is_closed(dir) && !clip.is_empty() { out.push(item(if clip.len() == 1 { "Paste ${last_part(clip[0])}" } else { "Paste ${clip.len()} entries" }, .Files(.Paste(dir.clone())))) }
     let .Some(row) = found else { return out }
     out.push(item("Copy path", .Files(.CopyPath(path.clone()))))
-    m.config_items(b, row, mut out)
+    m.config_items(b, row, from, mut out)
     if !is_locked { out.push(item("Delete…", .Files(.AskDelete(path.clone())))) }
     out
 }
@@ -343,7 +352,7 @@ priv fn hint_line(mut v: ui.View<Msg>, p: Palette, text: str) { prose(mut v, "no
 fn shown_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
     let name = m.cabinet.browses[b].shown()
     match m.cabinet.browses[b].focus.clone() {
-        .Nothing => hint_line(mut v, p, if m.cabinet.browses[b].key.starts_with("change ") { "Select a file to see what changed in it, a repository for all of it, or a file under Files to open it." } else { "Select a file to open it." })
+        .Nothing => hint_line(mut v, p, if m.cabinet.browses[b].key.starts_with("change ") { "Select a file to see what changed in it, a repository for all of it, or a file under Files to open it." } else { "Select a project or a file to open it." })
         .File { path } => file_view(m, p, b, path, name, mut v)
         .Repository { repo } => {
             let Some(at) = local_at(m.cabinet.git.locals_in(m.cabinet.browses[b]), repo) else { return }

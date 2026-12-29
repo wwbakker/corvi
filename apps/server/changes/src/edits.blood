@@ -1,9 +1,45 @@
 /// Making a change, and what a user can alter of it.
 namespace corvi_changes
 
-/// Whether a project takes new changes, for those who have projects.
+/// What others need to know of a project.
+@derive(Eq, Show)
+pub struct ProjectFacts {
+    id: str
+    workspace: str
+    title: str
+    folder: str
+    /// As its record names them: by their address.
+    repositories: Vec<str> = []
+    /// What it chose in the place of its workspace's settings; empty for nothing.
+    workflow: str = ""
+    user_profile: str = ""
+    subagent_profile: str = ""
+}
+
+/// A workspace as it is for a project, whose own choices come first.
+pub fn within(workspace: corvi_settings.Workspace, project: Option<ProjectFacts>) -> corvi_settings.Workspace {
+    let next = workspace.clone()
+    if project is .Some(it) {
+        if !it.workflow.is_empty() { next.scope.workflow = it.workflow.clone() }
+        if !it.user_profile.is_empty() { next.scope.user_profile = it.user_profile.clone() }
+        if !it.subagent_profile.is_empty() { next.scope.subagent_profile = it.subagent_profile.clone() }
+    }
+    next
+}
+
+/// Projects, for those that have them.
 pub shareable service Projects {
+    /// Refuses when a project takes no new changes.
     fn check(workspace: str, project: str) fails { corvi_base.Refusal };
+    /// All of a workspace, but for those in the archive.
+    fn of(workspace: str) -> Vec<ProjectFacts>;
+    /// One by its id, also from the archive; none when it is not there.
+    fn find(workspace: str, project: str) -> Option<ProjectFacts>;
+}
+
+/// The project that a change is in, as long as it is there.
+pub fn project_of(change: Change) -> Option<ProjectFacts> needs { Projects, corvi_settings.Settings } {
+    if change.project.is_empty() { .None } else { Projects.find(corvi_settings.Settings.now().workspace(change.workspace).id, change.project) }
 }
 
 /// Makes a change of what a client sent. Its checkouts are not there yet. `checkouts` are those of `sent` as they
@@ -96,4 +132,12 @@ pub fn edit(seen: Change, sent: corvi_api.ChangePatch, body: std.json.Value) -> 
     let change = Changes.edit(seen.id, .Some(seen.revision), { _ => .Ok(record.clone()) })?
     if phase != seen.phase { tell(change, "change.phase", "Moved from ${seen.phase.name()} to ${phase.name()}") }
     Edited { change, has_started }
+}
+
+/// Tells the event log which project a change is in.
+pub layer InProjects: corvi_event_log.Homes needs { Changes } {
+    fn project_of(change: str) -> str {
+        let found = (try Changes.find(change)).ok() ?? return ""
+        if found is .Some(it) { it.project.clone() } else { "" }
+    }
 }

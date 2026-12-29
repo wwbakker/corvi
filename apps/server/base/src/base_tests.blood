@@ -227,8 +227,8 @@ test "a body that is wrong is refused in words for who sent it" {
 }
 
 test "null takes a text out, and a field that is left out does not" {
-    for (text, said) in [("{\"revision\":\"r\"}", Option<str>.None), ("{\"revision\":\"r\",\"timezone\":null}", .Some("")), ("{\"revision\":\"r\",\"timezone\":\" UTC \"}", .Some("UTC"))] {
-        assert cleared(read_sent<corvi_api.ScheduleUpdate>(text, ["timezone"])?.timezone, std.json.Value.parse(text)?, "timezone") == said
+    for (text, said) in [("{\"title\":\"t\"}", Option<str>.None), ("{\"title\":\"t\",\"project\":null}", .Some("")), ("{\"title\":\"t\",\"project\":\" shop \"}", .Some("shop"))] {
+        assert cleared(read_sent<corvi_api.ChangePatch>(text, ["project"])?.project, std.json.Value.parse(text)?, "project") == said
     }
 }
 

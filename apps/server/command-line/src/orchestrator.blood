@@ -34,14 +34,6 @@ fn orchestrator_operations() -> Vec<Operation> {
                 text("workspace", "the project's workspace, by its id (default: the pane's own, else the default workspace)")
             ]
         }
-        Operation {
-            name: "orchestrator.screen", words: "orchestrator screen", tool: "orchestrator", is_for_projects: false, is_of_change: false, summary: "what the project's standing agent, which picks up feedback, shows now, as text"
-            takes: [
-                whole("lines", "how many rows of scrollback to print above the screen, 0 to 1000 (default 0: the screen alone)", 0, 1000)
-                text("project", "the project whose orchestrator it is, by its id (default: the pane's own project)")
-                text("workspace", "the project's workspace, by its id (default: the pane's own, else the default workspace)")
-            ]
-        }
     ]
 }
 
@@ -89,11 +81,6 @@ fn run_orchestrator(name: str, mut context: Context, given: Given) -> Outcome ne
             let outcome = shown(answer, "outcome")
             let text = "$outcome\n${status_text(corvi_base.field(answer, "status") ?? .Null)}"
             Outcome { value: answer, text, code: if outcome == "timeout" { TIMEOUT } else { 0 } }
-        }
-        "orchestrator.screen" => {
-            whose.push(("lines", lines_wanted(given)))
-            let screen = context.get("/orchestrator/pane/screen${query(whose)}")?
-            done(screen, screen_text(screen))
         }
         _ => fail unknown(name)
     }

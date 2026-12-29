@@ -1,6 +1,67 @@
 /// Projects, what runs in them at set times, and the orchestrator that turns marked feedback into changes.
 namespace corvi_core
 
+/// Whether both sides have commits, which somebody has to merge.
+pub fn is_parted(r: corvi_api.ProjectRemote) -> bool { r.ahead > 0 && r.behind > 0 }
+
+pub fn remote_told(r: corvi_api.ProjectRemote, now: std.time.Timestamp) -> str {
+    let parts: Vec<str> = []
+    for (count, what) in [(r.ahead, "to push"), (r.behind, "to take in")] { if count > 0 { parts.push("$count ${if count == 1 { "commit" } else { "commits" }} $what") } }
+    if parts.is_empty() {
+        if r.problem.is_empty() { parts.push(if r.checked.is_empty() { "Checking…" } else { "Up to date" }) } else if r.checked.is_empty() { parts.push("Not in touch yet") }
+    }
+    if !r.checked.is_empty() { parts.push("last in touch ${age(r.checked, now)}") }
+    std.text.join(parts, " · ")
+}
+
+/// What came with an imported project in one sentence, for who did not wait for the list.
+pub fn imported_told(it: corvi_api.ProjectImported) -> str {
+    let parts: Vec<str> = []
+    for (count, one, more) in [(it.scripts.len(), "script", "scripts"), (it.profiles.len(), "harness profile", "harness profiles"), (it.schedules.len(), "schedule", "schedules")] {
+        if count > 0 { parts.push("$count ${if count == 1 { one } else { more }}") }
+    }
+    if parts.is_empty() { "" } else { " Read what came with it before you use it: ${std.text.join(parts, ", ")}." }
+}
+
+/// `shop` of `https://github.com/acme/shop.git`.
+pub fn repository_name(r: corvi_api.ProjectRepository) -> str {
+    let from: u64 = 0
+    let to = r.url.len()
+    while to > 0 && r.url.byte(to - 1) == '/' { to -= 1 }
+    for i in 0..to { if r.url.byte(i) == '/' || r.url.byte(i) == ':' { from = i + 1 } }
+    let name = r.url[from..to].clone()
+    if name.ends_with(".git") && name.len() > 4 { name[0..name.len() - 4].clone() } else { name }
+}
+
+/// Whether it is the repository in a folder, of which the server said which one it is.
+pub fn is_repository_in(r: corvi_api.ProjectRepository, path: str, id: str) -> bool {
+    if !id.is_empty() && !r.id.is_empty() { return r.id == id }
+    !path.is_empty() && (r.path == path || r.url == path)
+}
+
+/// The repositories of a project, also from an older Corvi, which knows them by their folders.
+pub fn known_repositories(r: corvi_api.ProjectRecord) -> Vec<corvi_api.ProjectRepository> {
+    if !r.repository_info.is_empty() { return r.repository_info.clone() }
+    r.repository_names.map { it => corvi_api.ProjectRepository { url: it.clone(), path: if it.starts_with("/") || it.starts_with("~") { it.clone() } else { "" } } }
+}
+
+/// Whether a schedule runs on a computer, or what keeps it from that.
+@derive(Copy, Eq, Show) pub enum ScheduleStanding { Ready, Unapproved, Broken, Off, Elsewhere, Nowhere }
+
+/// Whether it is of an older Corvi, which does not answer the file, and runs all that it has without asking.
+priv fn is_older(s: corvi_api.Schedule) -> bool { s.content.is_empty() }
+
+/// Whether another computer has its times, or none, also when it is off or does more than run at set times.
+pub fn is_elsewhere(s: corvi_api.Schedule, machine: str) -> bool { !is_older(s) && !s.cron.is_empty() && (s.runner.is_empty() || s.runner != machine) }
+
+pub fn standing_of(s: corvi_api.Schedule, machine: str) -> ScheduleStanding {
+    if !s.problem.is_empty() { return .Broken }
+    if !s.enabled { return .Off }
+    let is_here = is_older(s) || (s.sets_up ?? false) || (!s.runner.is_empty() && s.runner == machine)
+    if is_here { return if s.approved { .Ready } else { .Unapproved } }
+    if s.runner.is_empty() { .Nowhere } else { .Elsewhere }
+}
+
 pub fn history_told(h: corvi_api.ProjectHistory, now: std.time.Timestamp) -> str {
     let last = if h.latest is .Some(it) { "Last commit: ${it.subject}, ${age(it.at, now)}" } else { "Nothing committed yet" }
     if h.uncommitted == 0 { last } else { "$last · ${h.uncommitted} ${if h.uncommitted == 1 { "file" } else { "files" }} to commit" }

@@ -13,6 +13,8 @@ pub enum Deed {
     Cancel
     Run { key: str, label: str, is_script: bool }
     CheatSheet
+    OpenProject
+    NewChange
 }
 
 /// An entry, and why it cannot be used now.
@@ -32,8 +34,33 @@ pub struct Asking {
 
 fn Phase.is_over(p: Phase) -> bool { p is .Completed | .Cancelled }
 
-/// The entries of the open change's menu.
-fn Model.offers(m: Model, at: u64) -> Vec<Offer> {
+/// The entries of the menu of a change or a project.
+fn Model.offers(m: Model, owner: Owner) -> Vec<Offer> {
+    let out = match owner { .Change(at) => m.change_offers(at), .Project(at) => m.project_offers(at) }
+    if owner is .Change(at) && m.changes[at].phase.is_over() { return out }
+    let in_front = m.terminal < m.terminals.len() && m.terminals[m.terminal].owner == owner
+    let is_agent = in_front && m.terminals[m.terminal].agent
+    let is_archived = owner is .Project(at) && m.projects[at].is_archived
+    // Those of another are not of this one.
+    if m.shelf.runnables_of == m.windows_key(owner) && !is_archived {
+        for one in m.shelf.scripts {
+            let why = if one.target == "active" && is_agent { "Switch to a shell first: this script runs in the terminal in front." } else { "" }
+            out.push(Offer { label: name_of(one), deed: .Run { key: one.key.clone(), label: one.label.clone(), is_script: true }, why_not: why })
+        }
+        for one in m.shelf.prompts {
+            let why = if one.target == "active" && !is_agent { "Switch to an agent's terminal first: this prompt goes into the one in front." } else { "" }
+            out.push(Offer { label: name_of(one), deed: .Run { key: one.key.clone(), label: one.label.clone(), is_script: false }, why_not: why })
+        }
+    }
+    out.push(Offer { label: "Terminal cheat sheet", deed: .CheatSheet })
+    out
+}
+
+priv fn Model.project_offers(m: Model, at: u64) -> Vec<Offer> {
+    [Offer { label: "Open the project", deed: .OpenProject }, Offer { label: "New change…", deed: .NewChange, why_not: if m.projects[at].is_archived { "The project is archived: take it out of the archive first." } else { "" } }]
+}
+
+priv fn Model.change_offers(m: Model, at: u64) -> Vec<Offer> {
     let id = m.changes[at].id.clone()
     let out: Vec<Offer> = [Offer { label: "Rename change…", deed: .Rename }, Offer { label: "Copy PR description", deed: .CopyDescription }]
     if m.changes[at].phase.is_over() { return out }
@@ -44,17 +71,6 @@ fn Model.offers(m: Model, at: u64) -> Vec<Offer> {
     out.push(Offer { label: "Harness profiles…", deed: .Profiles })
     out.push(Offer { label: if is_busy { "Ending…" } else { "Complete change" }, deed: .Complete, why_not: busy.clone() })
     out.push(Offer { label: "Cancel change…", deed: .Cancel, why_not: busy })
-    let in_front = m.terminal < m.terminals.len() && m.terminals[m.terminal].owner == .Change(at)
-    let is_agent = in_front && m.terminals[m.terminal].agent
-    for one in m.shelf.scripts {
-        let why = if one.target == "active" && is_agent { "Switch to a shell first: this script runs in the terminal in front." } else { "" }
-        out.push(Offer { label: name_of(one), deed: .Run { key: one.key.clone(), label: one.label.clone(), is_script: true }, why_not: why })
-    }
-    for one in m.shelf.prompts {
-        let why = if one.target == "active" && !is_agent { "Switch to an agent's terminal first: this prompt goes into the one in front." } else { "" }
-        out.push(Offer { label: name_of(one), deed: .Run { key: one.key.clone(), label: one.label.clone(), is_script: false }, why_not: why })
-    }
-    out.push(Offer { label: "Terminal cheat sheet", deed: .CheatSheet })
     out
 }
 
@@ -65,22 +81,47 @@ priv fn name_of(r: corvi_api.Runnable) -> str {
 
 /// The menu opens: which scripts and prompts there are is looked up then, as their files may be new.
 fn Model.look_up_runnables(mut m: Model) {
-    let Some(at) = m.open_change() else { return }
-    let of = change_path(m.changes[at].id)
-    m.wishes.push(Wish { request: corvi_core.Request.read("$of/scripts"), then: .Scripts })
-    m.wishes.push(Wish { request: corvi_core.Request.read("$of/prompts"), then: .Prompts })
+    let Some(owner) = m.open_owner() else { return }
+    let whose = m.windows_key(owner)
+    if m.shelf.runnables_of != whose {
+        m.shelf.runnables_of = whose.clone()
+        m.shelf.scripts = []
+        m.shelf.prompts = []
+    }
+    m.wishes.push(Wish { request: corvi_core.Request.read(m.owner_path(owner, "scripts", "")), then: .Scripts { whose: whose.clone() } })
+    m.wishes.push(Wish { request: corvi_core.Request.read(m.owner_path(owner, "prompts", "")), then: .Prompts { whose } })
 }
 
 fn Model.carry(mut m: Model, option: u64) {
-    let Some(at) = m.open_change() else { return }
-    let offers = m.offers(at)
+    let Some(owner) = m.open_owner() else { return }
+    let offers = m.offers(owner)
     if option >= offers.len() { return }
     if !offers[option].why_not.is_empty() {
         m.notice = offers[option].why_not.clone()
         return
     }
-    let id = m.changes[at].id.clone()
     match offers[option].deed {
+        .Run { key, label, is_script } => {
+            let window = if m.terminal < m.terminals.len() && m.terminals[m.terminal].owner == owner { m.terminals[m.terminal].window.clone() } else { "" }
+            m.wishes.push(Wish {
+                request: corvi_core.Request {
+                    method: "POST", path: m.owner_path(owner, if is_script { "scripts" } else { "prompts" }, "")
+                    body: std.json.encode(corvi_api.RunRequest { key: key.clone(), window })
+                }
+                then: .Ran { label: label.clone(), is_script }
+            })
+        }
+        .CheatSheet => m.dialog = .Some(.CheatSheet)
+        deed => match owner {
+            .Change(at) => m.carry_change(at, deed)
+            .Project(at) => if deed is .NewChange { m.update(.NewIdeaIn(at)) } else { m.go(.Places(.Project { at, view: m.project_view_kept(at) })) }
+        }
+    }
+}
+
+priv fn Model.carry_change(mut m: Model, at: u64, deed: Deed) {
+    let id = m.changes[at].id.clone()
+    match deed {
         .Rename => {
             m.write(.ChangeName, m.changes[at].title.clone())
             m.dialog = .Some(.RenameChange)
@@ -95,22 +136,12 @@ fn Model.carry(mut m: Model, option: u64) {
             m.pick_profiles()
             m.dialog = .Some(.ChangeProfiles)
         }
-        .CheatSheet => m.dialog = .Some(.CheatSheet)
         .Complete => m.end_change(.Complete, id, false)
         .Cancel => {
             m.asking = Asking { ending: .Cancel, change: id }
             m.dialog = .Some(.EndChange)
         }
-        .Run { key, label, is_script } => {
-            let window = if m.terminal < m.terminals.len() && m.terminals[m.terminal].owner == .Change(at) { m.terminals[m.terminal].window.clone() } else { "" }
-            m.wishes.push(Wish {
-                request: corvi_core.Request {
-                    method: "POST", path: "${change_path(id)}/${if is_script { "scripts" } else { "prompts" }}"
-                    body: std.json.encode(corvi_api.RunRequest { key: key.clone(), window })
-                }
-                then: .Ran { label: label.clone(), is_script }
-            })
-        }
+        _ => {}
     }
 }
 
@@ -239,7 +270,7 @@ fn Model.recent_workspace(m: Model) -> Option<str> {
     match m.screen {
         .NewIdea => .Some(m.idea_workspace())
         .Feedback { orchestrator: false } => if m.open_entry() is .Some(one) { .Some(one.metadata.workspace.clone()) } else { .None }
-        .Project { at, view: .Overview } => if at < m.projects.len() { .Some(m.projects[at].workspace.clone()) } else { .None }
+        .Places(.Project { at, view: .Overview }) => if at < m.projects.len() { .Some(m.projects[at].workspace.clone()) } else { .None }
         _ => .None
     }
 }
@@ -272,14 +303,16 @@ fn Model.take_typed_repository(mut m: Model) {
 
 // --- A new idea
 
-/// Read what the form offers in the workspace it is for.
+/// Read what the form offers in the workspace and the project it is for.
 fn Model.look_up_wizard(mut m: Model) {
-    m.want_wizard(m.idea_workspace())
+    let key = wizard_key(m.idea_workspace(), m.idea_project())
+    m.want_wizard(m.idea_workspace(), m.idea_project())
     // An entry of feedback may have asked for it before.
-    if (try m.shelf.wizards.get(m.idea_workspace())) is .Ok(it) && it != m.shelf.wizard { m.take_wizard(move it) }
+    if (try m.shelf.wizards.get(key)) is .Ok(it) && it != m.shelf.wizard { m.take_wizard(move it) }
     // A repository has profiles of its own; a checkout of the change's own has those that are committed.
     let asked: Vec<str> = []
     if !m.idea_workspace().is_empty() { asked.push("workspace=${corvi_core.escaped(m.idea_workspace())}") }
+    if !m.idea_project().is_empty() { asked.push("project=${corvi_core.escaped(m.idea_project())}") }
     for one in m.repos[0] { asked.push("repository=${corvi_core.escaped(one.path)}") }
     for one in m.repos[0] { if one.location == "new" { asked.push("trackedRepository=${corvi_core.escaped(one.path)}") } }
     let path = "/harness-profiles${if asked.is_empty() { "" } else { "?" }}${std.text.join(asked, "&")}"

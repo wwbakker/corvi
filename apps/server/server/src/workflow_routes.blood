@@ -1,4 +1,4 @@
-/// The addresses of a change's workflow, and of its scripts and prompts.
+/// The addresses of a change's workflow, and of the scripts and prompts of changes and projects.
 namespace corvi_server
 
 const WORKFLOW: u32 = 520
@@ -16,18 +16,27 @@ const WAITING_AGENT: u32 = 530
 const WORKFLOW_GUIDE: u32 = 531
 const WORKFLOW_LIBRARY: u32 = 532
 const WORKFLOW_POINTERS: u32 = 533
+const PROJECT_SCRIPTS: u32 = 534
+const RUN_PROJECT_SCRIPT: u32 = 535
+const PROJECT_PROMPTS: u32 = 536
+const SEND_PROJECT_PROMPT: u32 = 537
 
-const WORKFLOW_PATHS: [(str, str, u32); 14] = [
+const WORKFLOW_PATHS: [(str, str, u32); 18] = [
     ("GET", "/api/changes/:id/scripts", SCRIPTS), ("POST", "/api/changes/:id/scripts", RUN_SCRIPT), ("GET", "/api/changes/:id/prompts", PROMPTS), ("POST", "/api/changes/:id/prompts", SEND_PROMPT)
     ("GET", "/api/changes/:id/workflow", SHOW_WORKFLOW), ("PUT", "/api/changes/:id/workflow", REPLACE_WORKFLOW), ("DELETE", "/api/changes/:id/workflow", DETACH_WORKFLOW)
     ("POST", "/api/changes/:id/workflow/operations", OPERATE_WORKFLOW), ("POST", "/api/changes/:id/workflow/attach", ATTACH_WORKFLOW), ("POST", "/api/changes/:id/workflow/save-as", SAVE_WORKFLOW_AS)
     ("POST", "/api/changes/:id/workflow/agent", WAITING_AGENT), ("GET", "/api/changes/:id/workflow/guide", WORKFLOW_GUIDE), ("GET", "/api/changes/:id/workflow/library", WORKFLOW_LIBRARY)
-    ("GET", "/api/workflow-pointers", WORKFLOW_POINTERS)
+    ("GET", "/api/workflow-pointers", WORKFLOW_POINTERS), ("GET", "/api/projects/:id/scripts", PROJECT_SCRIPTS), ("POST", "/api/projects/:id/scripts", RUN_PROJECT_SCRIPT)
+    ("GET", "/api/projects/:id/prompts", PROJECT_PROMPTS), ("POST", "/api/projects/:id/prompts", SEND_PROJECT_PROMPT)
 ]
 
 /// A change with its terminals, for running something in them.
-fn stage_of(change: corvi_changes.Change) -> corvi_scripts.Stage needs { corvi_settings.Settings, std.sys.Fs } {
-    corvi_scripts.Stage { change: change.clone(), place: place_of_change(change), has_workflow: corvi_change_workflow.flow_of(change).is_some() }
+fn stage_of(change: corvi_changes.Change) -> corvi_scripts.Stage needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    corvi_scripts.Stage { of: corvi_scripts.subject_of_change(change), place: place_of_change(change), has_workflow: corvi_change_workflow.flow_of(change).is_some() }
+}
+
+fn stage_of_project(project: corvi_projects.Project) -> corvi_scripts.Stage needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+    corvi_scripts.Stage { of: corvi_scripts.subject_of_project(project.facts()), place: place_of_project(project.workspace, project.id), has_workflow: false }
 }
 
 fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
@@ -43,12 +52,22 @@ fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
         }
         return corvi_base.answer_json(200, all)
     }
+    if found.id >= PROJECT_SCRIPTS {
+        let workspace = workspace_asked(ask)?
+        let id = found.place("id") ?? ""
+        return match found.id {
+            PROJECT_SCRIPTS => scripts_answer(corvi_projects.must_find(workspace, id)?, .Script)
+            PROJECT_PROMPTS => scripts_answer(corvi_projects.must_find(workspace, id)?, .Prompt)
+            RUN_PROJECT_SCRIPT => run_asked(stage_of_project(corvi_projects.must_be_open(workspace, id)?), .Script, ask)?
+            _ => run_asked(stage_of_project(corvi_projects.must_be_open(workspace, id)?), .Prompt, ask)?
+        }
+    }
     let change = corvi_changes.must_find(found.place("id") ?? "")?
     match found.id {
-        SCRIPTS => corvi_base.answer_json(200, corvi_scripts.offers(change, .Script))
-        PROMPTS => corvi_base.answer_json(200, corvi_scripts.offers(change, .Prompt))
-        RUN_SCRIPT => run_asked(change, .Script, ask)?
-        SEND_PROMPT => run_asked(change, .Prompt, ask)?
+        SCRIPTS => corvi_base.answer_json(200, corvi_scripts.offers(corvi_scripts.subject_of_change(change), .Script))
+        PROMPTS => corvi_base.answer_json(200, corvi_scripts.offers(corvi_scripts.subject_of_change(change), .Prompt))
+        RUN_SCRIPT => run_asked(stage_of(change), .Script, ask)?
+        SEND_PROMPT => run_asked(stage_of(change), .Prompt, ask)?
         SHOW_WORKFLOW => corvi_base.answer_json(200, corvi_change_workflow.view(change))
         REPLACE_WORKFLOW => {
             let sent = corvi_base.read_body<corvi_api.FlowWrite>(ask)?
@@ -97,10 +116,14 @@ fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
     }
 }
 
-fn run_asked(change: corvi_changes.Change, kind: corvi_configuration.Kind, ask: corvi_web.Ask) -> corvi_web.Answer
-    needs { corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
+fn scripts_answer(project: corvi_projects.Project, kind: corvi_configuration.Kind) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    corvi_base.answer_json(200, corvi_scripts.offers(corvi_scripts.subject_of_project(project.facts()), kind))
+}
+
+fn run_asked(stage: corvi_scripts.Stage, kind: corvi_configuration.Kind, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs { corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
     let sent = corvi_base.read_body<corvi_api.RunRequest>(ask)?
-    corvi_base.answer_json(200, corvi_scripts.run(stage_of(change), kind, sent.key, sent.window)?)
+    corvi_base.answer_json(200, corvi_scripts.run(stage, kind, sent.key, sent.window)?)
 }
 
 /// What the rules of a workflow do not allow, with a reason that a client can act on.
@@ -125,14 +148,14 @@ fn follow_phase(seen: corvi_changes.Change, phase: str)
 }
 
 /// Makes new checkouts ready, and says in the log what could not be started.
-fn set_up_quietly(change: corvi_changes.Change, made: [str]) needs { corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn set_up_quietly(change: corvi_changes.Change, made: [str]) needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     for failure in corvi_scripts.set_up(stage_of(change), made) { corvi_base.complain("${change.id}: ${failure.error}") }
 }
 
 /// Starts the agents that waited for their change.
 fn attend_starts(shop: Shop) needs { Machine } {
     provide {
-        corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_changes.OnDisk(shop.books), Outfits
+        corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_changes.OnDisk(shop.books), corvi_changes.InProjects, corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_projects.Known, Outfits
         corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), corvi_harnesses.Trusting(shop.trusting), corvi_orchestrator.InLedger(shop.ledger), AsUser
     } { shop.lounge.attend() }
 }

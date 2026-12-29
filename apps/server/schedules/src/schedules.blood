@@ -1,4 +1,4 @@
-/// The schedules of a project as clients see and change them. Deleting one is deleting its file.
+/// What runs by itself in a project, as clients see and change it. Deleting one is deleting its file.
 namespace corvi_schedules
 
 /// What it takes to say what a run waits for.
@@ -6,59 +6,79 @@ bundle Asking = {
     corvi_change_workflow.Starts, corvi_changes.Changes, corvi_feedback.Entries, corvi_orchestrator.Memories, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs
 }
 
-fn view(project: corvi_projects.Project, file: File) -> corvi_api.Schedule needs { Asking } {
-    let read = try shelf_of(project.workspace, project.id).read(file.id)
+fn view(project: corvi_projects.Project, file: File) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } {
+    let read = try shelf_of(project.workspace, project.id).read(file.id())
     let memory: Option<Memory> = if read is .Ok(it) { it.clone() } else { .None }
+    let is_approved = is_approved(project, file)
     let view = corvi_api.Schedule {
-        id: file.id.clone(), file: "${file.id}$ENDING", title: file.id.clone(), cron: "", enabled: true, text: "", revision: file.revision.clone(), problem: file.problem.clone()
-        runs: if memory is .Some(it) { it.runs.clone() } else { [] }
+        id: file.id(), file: file.id(), kind: file.file.kind.word(), title: file.file.id.clone(), enabled: true, text: "", content: file.file.text.clone(), revision: file.revision(), approved: is_approved
+        approved_content: if is_approved { "" } else { corvi_scripts.approved_text(project.facts(), file.id()) }, problem: file.problem.clone(), runs: if memory is .Some(it) { it.runs.clone() } else { [] }
     }
-    let rule = file.rule ?? return view
-    view.title = rule.title.clone()
-    view.cron = rule.cron.clone()
-    view.timezone = rule.zone.clone()
-    view.enabled = rule.is_on
-    view.text = rule.text.clone()
-    if rule.waits { view.waits = .Some(true) }
-    if rule.is_standing { view.agent = "standing" }
+    let does = file.does ?? return view
+    let timer = does.timer()
+    view.title = does.title()
+    view.cron = timer.cron.clone()
+    view.runner = timer.runner.clone()
+    view.enabled = does.is_on()
+    view.text = does.text()
+    if timer.waits { view.waits = .Some(true) }
+    if does.sets_up() { view.sets_up = .Some(true) }
     if read is .Err(refusal) {
         view.problem = refusal.message()
         return view
     }
-    if !rule.is_on || project.is_archived { return view }
+    if !is_approved || !is_ours(project, does) { return view }
     let now = std.time.wall_ns()
-    let times = (try timing_of(rule.cron, rule.zone)).ok() ?? return view
-    if times.next(now) is .Some(at) { view.next = text_of(at) }
-    if look_at(rule, true, memory, now) is .Due { .. } { view.waiting = (try held_by(project, rule)).ok() ?? "" }
+    let cron = (try corvi_configuration.read_cron(timer.cron)).ok() ?? return view
+    if next_time(cron, now) is .Some(at) { view.next = text_of(at) }
+    if look_at(timer.cron, true, memory, now) is .Due { .. } { view.waiting = (try held_by(project, does)).ok() ?? "" }
     view
 }
 
-pub fn list(project: corvi_projects.Project) -> Vec<corvi_api.Schedule> needs { Asking } fails { corvi_base.Refusal } {
-    let all: Vec<corvi_api.Schedule> = []
-    for file in files_of(project)? { all.push(view(project, file)) }
-    all
+pub fn list(project: corvi_projects.Project) -> corvi_api.ScheduleList needs { Asking, corvi_base.Commands } {
+    let found = files_of(project)
+    corvi_api.ScheduleList { machine: corvi_settings.Settings.now().machine, problem: found.gap.clone(), schedules: found.files.map { it => view(project, it) } }
 }
 
 /// Its times count from now on, and not from the next look, which can be after the first of them. That does it again when this
-/// fails.
-fn settle(project: corvi_projects.Project, file: File) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } { if file.rule is .Some(rule) { let _ = try look_now(project, file.id, rule) } }
+/// fails. What was not approved until now has none to make up for, also when no look saw that it was not.
+fn settle(project: corvi_projects.Project, file: File, was_approved: bool) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    let does = file.does ?? return
+    if does.timer().cron.is_empty() { return }
+    if !was_approved { let _ = try shelf_of(project.workspace, project.id).edit(file.id(), { mut memory => memory.timing = OFF.clone() }) }
+    let _ = try look_now(project, file, does)
+}
 
-fn checked(id: str, text: str) -> File needs { std.sys.Fs } fails { corvi_base.Refusal } {
-    let file = file_from(id, text)
+/// Approves the text that the user just wrote, when they said so with it.
+fn approve_with(project: corvi_projects.Project, file: File, is_read: bool) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    if is_read { corvi_scripts.approve(project.facts(), file.id(), file.file.text)? }
+}
+
+/// The file with this text, when it is right and still runs by itself.
+fn checked(file: corvi_configuration.ConfigFile, text: str) -> File fails { corvi_base.Refusal } {
+    let file = file_from(corvi_configuration.ConfigFile { text: text.clone(), ..file.clone() }) ?? fail corvi_base.wrong("cron: required, or it does not run by itself")
     if !file.problem.is_empty() { fail corvi_base.wrong(file.problem) }
     file
 }
 
-/// Makes the file of a schedule, with a name from its title.
-pub fn create(project: corvi_projects.Project, draft: corvi_api.ScheduleCreate) -> corvi_api.Schedule needs { Asking } fails { corvi_base.Refusal } {
+/// Makes the file of a prompt or a script that this computer runs, with a name from its title.
+pub fn create(project: corvi_projects.Project, draft: corvi_api.ScheduleCreate) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let kind = if draft.kind.is_empty() { "prompt" } else { draft.kind }
+    if kind != "prompt" && kind != "script" { fail corvi_base.wrong("\"kind\" has to be prompt or script") }
     let id = corvi_changes.slug(draft.title, 60)
     if id.is_empty() { fail corvi_base.wrong("the title needs a letter or a digit: it names the file") }
+    let name = "$id.$kind.md"
+    let runner = if draft.runner is .Some(name) { name.clone() } else { corvi_settings.Settings.now().machine.clone() }
     let fields = corvi_api.ScheduleUpdate {
-        revision: "", title: .Some(draft.title.clone()), cron: .Some(draft.cron.clone()), text: .Some(draft.text.clone()), waits: .Some(draft.waits), agent: .Some(draft.agent.clone())
+        revision: "", title: .Some(draft.title.clone()), cron: .Some(draft.cron.clone()), runner: .Some(runner), text: .Some(draft.text.clone())
+        waits: .Some(draft.waits)
     }
-    let text = with_edits("", fields, .Some(draft.timezone.clone()))?
-    let file = checked(id, text)?
-    let path = path_of(project, id)?
+    let text = with_edits("", fields)?
+    // Nobody looks at it while it runs.
+    if kind == "script" { for (field, value) in [("target", "new"), ("notify", "on-failure")] { text = corvi_configuration.with_front(text, field, .Some(corvi_base.text_value(value))) ?? text } }
+    let path = "${project.folder}/$name"
+    let blank = corvi_configuration.ConfigFile { kind: if kind == "script" { .Script } else { .Prompt }, id, relative: name.clone(), source: .Project, origin: project.id.clone(), origin_label: project.title.clone(), path: path.clone() }
+    let file = checked(blank, text)?
     let done: Result<(), std.sys.IoError> = try {
         let new = std.sys.Fs.open(path, .CreateNew)?
         let written = try std.sys.Fs.write_all(new, std.bytes.of_str(text))
@@ -66,33 +86,57 @@ pub fn create(project: corvi_projects.Project, draft: corvi_api.ScheduleCreate) 
         written?
     }
     if done is .Err(error) {
-        if error.kind == .Exists { fail corvi_base.conflict("there is already a file $id$ENDING: choose another title") }
+        if error.kind == .Exists { fail corvi_base.conflict("there is already a file $name: choose another title") }
         fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}")
     }
-    shelf_of(project.workspace, project.id).forget(id)
-    settle(project, file)
+    shelf_of(project.workspace, project.id).forget(name)
+    approve_with(project, file, draft.approve)?
+    settle(project, file, false)
     view(project, file)
 }
 
-/// Edits the file, when it is still the version that the edit was made for.
-pub fn edit(project: corvi_projects.Project, id: str, edit: corvi_api.ScheduleUpdate, zone: Option<str>) -> corvi_api.Schedule needs { Asking } fails { corvi_base.Refusal } {
-    let path = path_of(project, id)?
+/// The file, when it is still the version that somebody means.
+fn must_be(project: corvi_projects.Project, id: str, revision: str) -> File needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let file = must_find(project, id)?
+    if file.revision() != revision { fail corvi_base.conflict("$id changed since you opened it: read it again first") }
+    file
+}
+
+/// Edits the file, when it is still the version that the edit was made for. Another text needs another approval.
+pub fn edit(project: corvi_projects.Project, id: str, edit: corvi_api.ScheduleUpdate) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let path = must_find(project, id)?.file.path
     corvi_changes.wait_for(path)
     defer corvi_changes.Changes.done_with(path)
-    let text = text_at(path, id)?
-    if corvi_changes.revision_of(text) != edit.revision { fail corvi_base.conflict("$id$ENDING changed since you opened it: read it again, then make the edit") }
-    let next = with_edits(text, edit, zone)?
-    let file = checked(id, next)?
-    if (try corvi_base.write_with(path, next, 0o644)) is .Err(error) { fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}") }
-    settle(project, file)
+    let before = must_be(project, id, edit.revision)?
+    let next = with_edits(before.file.text, edit)?
+    let file = checked(before.file, next)?
+    // A link to it stays one.
+    let at = std.sys.Fs.resolve(path) ?? path.clone()
+    if (try corvi_base.write_with(at, next, 0o644)) is .Err(error) { fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}") }
+    let was_approved = is_approved(project, before)
+    approve_with(project, file, edit.approve ?? false)?
+    settle(project, file, was_approved)
     view(project, file)
 }
 
-/// Runs one because somebody asks for it, which leaves its own times as they are.
-pub fn run_asked(project: corvi_projects.Project, id: str) -> corvi_api.Schedule needs { Running } fails { corvi_base.Refusal } {
-    let file = read_file(project, id)?
-    let rule = file.rule ?? fail corvi_base.wrong(file.problem)
-    let run = run(project, id, rule, std.time.wall_ns(), true)? ?? fail corvi_base.conflict("the project's standing agent is busy")
+/// The user read this version, and lets it run by itself here.
+pub fn approve(project: corvi_projects.Project, id: str, revision: str) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let file = must_be(project, id, revision)?
+    if !file.problem.is_empty() { fail corvi_base.wrong(file.problem) }
+    let was_approved = is_approved(project, file)
+    corvi_scripts.approve(project.facts(), file.id(), file.file.text)?
+    settle(project, file, was_approved)
+    view(project, file)
+}
+
+/// Runs one because somebody asks for it, on whichever computer that is. It leaves its own times as they are.
+pub fn run_asked(project: corvi_projects.Project, id: str) -> corvi_api.Schedule needs { Running, corvi_base.Commands, corvi_changes.Projects } fails { corvi_base.Refusal } {
+    let file = must_find(project, id)?
+    let does = file.does ?? fail corvi_base.wrong(file.problem)
+    if does.timer().cron.is_empty() { fail corvi_base.wrong("\"${does.title()}\" sets up new checkouts, and runs when there are any") }
+    // An agent can ask too, and it is not for an agent to say what runs here.
+    if !is_approved(project, file) { fail corvi_base.wrong("\"${does.title()}\" needs the user's approval first, on the Schedules tab of ${project.title}") }
+    let run = run(project, file, does, std.time.wall_ns(), true)?
     if run.outcome == "skipped" { fail corvi_base.conflict(run.detail) }
-    view(project, read_file(project, id)?)
+    view(project, must_find(project, file.id())?)
 }

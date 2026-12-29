@@ -73,10 +73,13 @@ fn is_as_file(flow: corvi_core.Flow, step: corvi_core.FlowStep, file: corvi_core
 }
 
 /// The files that a template on a shelf can point to: what Corvi ships, those of the workspace and, in a checkout, its
-/// own. None on the shelf of another workspace, whose files are not known here.
+/// own. A project's are not there for all that use the shelf. None on the shelf of another workspace, whose files are not known here.
 fn seen_from(known: corvi_configuration.Known, folder: corvi_configuration.Folder, workspace: str, at: u64) -> bool {
     if folder.source == .Workspace && folder.origin != workspace { return false }
-    known.files[at].source != .Repository || folder.source == .Repository && known.files[at].origin == folder.origin
+    match known.files[at].source {
+        .Shipped | .Workspace => true
+        .Repository | .Project => folder.source == known.files[at].source && known.files[at].origin == folder.origin
+    }
 }
 
 /// The template that a workflow is saved as. A block or a step that still says what its file says points to that file,
@@ -109,14 +112,17 @@ fn template_of(flow: corvi_core.Flow, known: corvi_configuration.Known, folder: 
 fn relative_in(folder: corvi_configuration.Folder, spot: Spot) -> str { "${folder.prefix}${spot.relative}" }
 
 /// Saves it, and answers its key with the library as it is then.
-pub fn save_as(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> corvi_api.FlowSaved needs { corvi_base.Commands, Desk } fails { corvi_base.Refusal } {
+pub fn save_as(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> corvi_api.FlowSaved needs { corvi_base.Commands, Desk, corvi_changes.Projects } fails { corvi_base.Refusal } {
     check_scope(save)?
     let can_overwrite = save.overwrite ?? false
     let flow = existing(corvi_changes.read_file(change, FILE))?
     let shelf = shelf_of(change, save)?
     let kind = if save.step.is_empty() { corvi_configuration.Kind.Workflow } else { corvi_configuration.Kind.Step }
-    let (files, _) = corvi_configuration.read_folder(shelf.folder)
+    let corvi_configuration.Contents { files, gap, is_large, .. } = corvi_configuration.read_folder(shelf.folder)
+    if !gap.is_empty() && !is_large { fail corvi_base.broken("whether \"${save.id}\" is there already is not known: $gap") }
     let spot = spot_in(files, shelf.folder, kind, save.id)?
+    // The reading does not reach the end of a very large folder.
+    if !spot.is_there && !can_overwrite && (try std.sys.Fs.lstat("${shelf.folder.path}/${spot.relative}")) is .Ok(_) { fail corvi_base.conflict("${spot.relative} already exists there: overwrite it, or pick another id") }
     if save.step.is_empty() {
         // The same id again is the same template. A name alone can turn out to be of another.
         if spot.is_there && !can_overwrite && spot.id != without_slashes(corvi_configuration.without_source(save.id)) {

@@ -65,20 +65,6 @@ pub struct TerminalEnd {
     @std.Json(omit_empty) signal: Option<u64> = .None
 }
 
-/// What is done to a change's terminal windows.
-@derive(std.Json, Eq, Show)
-pub struct WindowAction {
-    action: str
-    @std.Json(omit_empty) window: str = ""
-    @std.Json(omit_empty) pane: str = ""
-    /// An absolute directory, or `change`.
-    @std.Json(omit_empty) directory: str = ""
-    @std.Json(omit_empty) direction: str = ""
-    @std.Json(omit_empty) title: Option<str> = .None
-    @std.Json(omit_empty) from: Option<u64> = .None
-    @std.Json(omit_empty) to: Option<u64> = .None
-}
-
 /// What the agent in a terminal says that it is doing.
 @derive(std.Json, Eq, Show)
 pub struct TerminalStatus {

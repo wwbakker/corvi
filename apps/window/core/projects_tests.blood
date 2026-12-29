@@ -1,0 +1,26 @@
+namespace corvi_core
+
+fn repository(url: str) -> corvi_api.ProjectRepository { corvi_api.ProjectRepository { id: "host/shop", url: url.clone(), path: "/code/shop" } }
+
+test "a repository is called what its address ends with" {
+    for url in ["https://host/acme/shop.git", "git@host:acme/shop", "host:shop.git", "file:///srv/shop.git/", "/code/shop"] { std.test.assert_eq(url, repository_name(repository(url)), "shop") }
+}
+
+test "a folder is a project's repository by what the server says it is, and else by where it is" {
+    let shop = repository("https://host/acme/shop.git")
+    assert is_repository_in(shop, "/elsewhere/shop", "host/shop") && !is_repository_in(shop, "/code/shop", "host/other")
+    assert is_repository_in(shop, "/code/shop", "") && !is_repository_in(shop, "/code/other", "") && !is_repository_in(shop, "", "")
+}
+
+test "a Corvi from before addresses and approvals is read too" {
+    let old = std.json.decode<corvi_api.ProjectList>("{\"projects\":[{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[\"/code/shop\"],\"archived\":false,\"revision\":\"r1\"}]}")?
+    let known = known_repositories(old.projects[0])
+    assert known.len() == 1 && repository_name(known[0]) == "shop" && is_repository_in(known[0], "/code/shop", "")
+    // The info says more than the folder, and is what counts when it is there.
+    let new = std.json.decode<corvi_api.ProjectRecord>("{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[\"/code/shop\"],\"repositoryInfo\":[{\"id\":\"host/shop\",\"url\":\"git@host:shop\",\"path\":\"/code/shop\"}],\"archived\":false,\"revision\":\"r1\"}")?
+    assert known_repositories(new)[0].id == "host/shop"
+
+    let list = std.json.decode<corvi_api.ScheduleList>("{\"schedules\":[{\"id\":\"deps\",\"file\":\"deps.schedule.md\",\"title\":\"Deps\",\"cron\":\"0 9 * * 1\",\"enabled\":true,\"text\":\"Update.\",\"revision\":\"r1\",\"runs\":[]}]}")?
+    // It runs there, and asks for nothing.
+    assert standing_of(list.schedules[0], list.machine) is .Ready && !is_elsewhere(list.schedules[0], list.machine)
+}

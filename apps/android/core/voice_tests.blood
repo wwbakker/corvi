@@ -9,7 +9,7 @@ priv fn at_terminal() -> Model {
     receive(mut m, .Answered(.Changes, 200, CHANGES), mut out)
     receive(mut m, .Answered(.Questions, 200, QUESTIONS), mut out)
     press(mut m, .OpenChange("new"), mut out)
-    press(mut m, .OpenTerminal("p1"), mut out)
+    press(mut m, .OpenTerminal { owner: .Change { id: "new" }, session: "p1" }, mut out)
     m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
     receive(mut m, .Socket(1, .Screen("")), mut out)
     m

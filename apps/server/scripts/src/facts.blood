@@ -1,4 +1,4 @@
-/// What a text can say about its change without knowing it: `{id}`, `{plan}` and the others.
+/// What a text can say about its change and its project without knowing them: `{id}`, `{project_dir}` and the others.
 namespace corvi_scripts
 
 @derive(Copy, Eq, Show)
@@ -9,15 +9,59 @@ pub enum Reader {
     Shell
 }
 
-/// The names that a text can have between braces, with what they stand for. `checkout` is where the checkout is that the
-/// text came from, `""` when it came from none.
-pub fn facts_of(change: corvi_changes.Change, checkout: str) -> Vec<(str, str)> {
-    let names: Vec<str> = change.checkouts.map { it => it.name() }
-    let title: str = if !change.title.is_empty() { change.title.clone() } else if !change.branch.is_empty() { change.branch.clone() } else { change.id.clone() }
-    [
-        ("id", change.id.clone()), ("title", title), ("branch", change.branch.clone()), ("plan", "${change.folder}/${corvi_changes.PLAN}"), ("state", change.phase.name())
-        ("dir", change.folder.clone()), ("repos", std.text.join(names, ", ")), ("checkout", if checkout.is_empty() { change.folder.clone() } else { checkout.clone() })
-    ]
+/// Whose terminals something runs in: a change's, which can be in a project, or a project's own.
+@derive(Eq, Show)
+pub struct Subject {
+    change: Option<corvi_changes.Change> = .None
+    project: Option<corvi_changes.ProjectFacts> = .None
+    /// Of each repository of the project where it is on this computer, or else its address.
+    repositories: Vec<str> = []
+}
+
+fn repositories_of(project: Option<corvi_changes.ProjectFacts>) -> Vec<str> needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+    let all: Vec<str> = []
+    if project is .Some(it) {
+        for one in it.repositories {
+            let found = corvi_changes.locate(it.workspace, one)
+            all.push(if found.path.is_empty() { found.url } else { found.path })
+        }
+    }
+    all
+}
+
+pub fn subject_of_change(change: corvi_changes.Change) -> Subject
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    let project = corvi_changes.project_of(change)
+    Subject { change: .Some(change.clone()), repositories: repositories_of(project), project }
+}
+
+pub fn subject_of_project(project: corvi_changes.ProjectFacts) -> Subject needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+    Subject { project: .Some(project.clone()), repositories: repositories_of(.Some(project.clone())) }
+}
+
+fn Subject.phase(subject: Subject) -> Option<corvi_changes.Phase> { if subject.change is .Some(it) { .Some(it.phase) } else { .None } }
+
+fn Subject.folders(subject: Subject) -> Vec<corvi_configuration.Folder> needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    if subject.change is .Some(it) { return corvi_configuration.change_folders(it) }
+    let workspace = if subject.project is .Some(it) { it.workspace.clone() } else { "" }
+    corvi_configuration.project_folders(corvi_settings.Settings.now().workspace(workspace), subject.project)
+}
+
+/// The names that a text can have between braces, with what they stand for: all of them, whatever there is, so that none is
+/// left as it is written. `checkout` is where the checkout is that the text came from, `""` when it came from none.
+pub fn facts_of(subject: Subject, checkout: str) -> Vec<(str, str)> {
+    let facts: Vec<(str, str)> = [("id", ""), ("title", ""), ("branch", ""), ("plan", ""), ("state", ""), ("dir", ""), ("repos", ""), ("checkout", "")]
+    if subject.change is .Some(change) {
+        let names: Vec<str> = change.checkouts.map { it => it.name() }
+        let title: str = if !change.title.is_empty() { change.title.clone() } else if !change.branch.is_empty() { change.branch.clone() } else { change.id.clone() }
+        facts = [
+            ("id", change.id.clone()), ("title", title), ("branch", change.branch.clone()), ("plan", "${change.folder}/${corvi_changes.PLAN}"), ("state", change.phase.name())
+            ("dir", change.folder.clone()), ("repos", std.text.join(names, ", ")), ("checkout", if checkout.is_empty() { change.folder.clone() } else { checkout.clone() })
+        ]
+    }
+    let (id, title, folder) = if subject.project is .Some(it) { (it.id.clone(), it.title.clone(), it.folder.clone()) } else { ("", "", "") }
+    facts.append_cloned([("project_id", id), ("project_title", title), ("project_dir", folder), ("project_repos", std.text.join(subject.repositories, ", "))])
+    facts
 }
 
 fn quoted(value: str) -> str { "'${value.replace("'", "'\\''")}'" }

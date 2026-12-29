@@ -3,8 +3,10 @@ namespace corvi_server
 
 pub enum Errand {
     Fetch { change: str, path: str }
-    /// Looks whether files of projects have to be committed.
+    /// Looks whether files of projects have to be committed, and asks the remotes whose turn it is for news.
     LookAtProjects
+    /// Brings one project level with its remote.
+    Share { workspace: str, project: str }
     /// Runs the schedules that are due.
     LookAtSchedules
     TrimLogs
@@ -42,6 +44,10 @@ layer Sent(basket: Basket): corvi_changes.Errands {
     fn make_harnesses_again() { basket.add(.MakeHarnessesAgain) }
 }
 
+layer Carrying(basket: Basket): corvi_projects.Couriers {
+    fn send(workspace: str, project: str) { basket.add(.Share { workspace: workspace.clone(), project: project.clone() }) }
+}
+
 layer Finding(basket: Basket): corvi_trackers.azure.Finders {
     fn find(site: corvi_trackers.azure.Site, run: corvi_trackers.azure.Run) { basket.add(.Version { site: site.clone(), run: run.clone() }) }
 }
@@ -56,17 +62,21 @@ layer AtTheBell(hallway: corvi_web.Hallway, basket: Basket): corvi_questions.Bel
     }
 }
 
-/// Does one after the other until there will be no more.
-fn run_errands(shop: Shop) needs { Machine } {
+/// Does what is in this basket, one after the other, until there will be no more.
+fn run_errands(shop: Shop, basket: Basket) needs { Machine } {
     provide {
-        corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_changes.OnDisk(shop.books), corvi_projects.Watching(shop.drawer)
+        corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_changes.OnDisk(shop.books), corvi_changes.InProjects, corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_projects.Known, corvi_projects.Watching(shop.drawer)
         corvi_calls.Remembered(shop.memory), Outfits, corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InPanes, corvi_subagents.AtSwitchboard(shop.switchboard)
-        corvi_harnesses.Trusting(shop.trusting), corvi_feedback.OnShelf(shop.shelf), corvi_change_workflow.InLounge(shop.lounge), corvi_orchestrator.InLedger(shop.ledger)
+        corvi_harnesses.Trusting(shop.trusting), corvi_feedback.OnShelf(shop.shelf), corvi_change_workflow.InLounge(shop.lounge), corvi_orchestrator.InLedger(shop.ledger), Sent(shop.basket), Carrying(shop.post)
     } {
-        while shop.basket.next() is .Some(errand) {
+        while basket.next() is .Some(errand) {
             match errand {
                 .Fetch { change, path } => corvi_changes.fetch_for_card(change, path)
-                .LookAtProjects => corvi_projects.look_at_all()
+                .LookAtProjects => {
+                    corvi_projects.look_at_all()
+                    corvi_projects.share_all()
+                }
+                .Share { workspace, project } => corvi_projects.share_now(workspace, project)
                 .LookAtSchedules => corvi_schedules.look_at_all(shop.diary)
                 .TrimLogs => corvi_base.trim_logs(corvi_settings.Settings.places())
                 .MakeHarnessesAgain => make_harnesses_again()

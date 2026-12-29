@@ -184,7 +184,8 @@ pub fn read_checkout(value: std.json.Value) -> Checkout fails { corvi_base.Refus
         "existing" => .Existing { name: needed_text(plan, "name")? }
         other => fail corvi_base.wrong("no kind of branch \"$other\"")
     }
-    let record = corvi_base.with_field(value, "path", corvi_base.text_value(path))
+    // Which repository it is is said in answers, and comes back from who sends one on. It is not kept: it follows from the folder.
+    let record = corvi_base.without_field(corvi_base.with_field(value, "path", corvi_base.text_value(path)), IDENTITY)
     Checkout { path, is_new, is_clone: is_new && is_clone, branch, base: text_at(value, "base")?, target: text_at(value, "target")?, record }
 }
 

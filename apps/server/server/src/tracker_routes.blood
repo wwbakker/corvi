@@ -52,7 +52,7 @@ fn pages_of(workspace: corvi_settings.Workspace) -> Vec<corvi_api.ExtensionPage>
 
 fn answer_tracker(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Terminals
         std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     if found.id >= DESCRIPTION {
@@ -65,9 +65,10 @@ fn answer_tracker(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
         if found.id >= SERVICES { return answer_azure(found, workspace.id, ask)? }
         match found.id {
             WIZARD => {
+                let project = project_named(ask, workspace.id)?
                 let steps = wizard_steps().filter({ it => workspace.scope.has_extension(it.extension) })
                 corvi_base.answer_json(200, corvi_api.Wizard {
-                    steps, plan: workspace.scope.plan_template.clone(), workflows: corvi_change_workflow.templates_for(workspace), default_workflow: corvi_change_workflow.usual_template(workspace)
+                    steps, plan: workspace.scope.plan_template.clone(), workflows: corvi_change_workflow.templates_for(workspace, project), default_workflow: corvi_change_workflow.usual_template(workspace, project)
                 })
             }
             PAGES => corvi_base.answer_json(200, corvi_api.ExtensionPages { pages: pages_of(workspace) })

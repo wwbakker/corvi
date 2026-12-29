@@ -140,9 +140,7 @@
     "GET /api/identity": "Identity",
     "GET /api/orchestrator/await": "OrchestratorNews",
     "GET /api/orchestrator/overview": "OrchestratorOverview",
-    "GET /api/orchestrator/pane": "StandingAgent",
-    "POST /api/orchestrator/pane": "StandingAgent",
-    "GET /api/orchestrator/pane/screen": "TerminalScreen",
+    "POST /api/orchestrator/pickup": "OrchestratorPickup",
     "GET /api/orchestrator/settings": "OrchestratorSettings",
     "PATCH /api/orchestrator/settings": "OrchestratorSettings",
     "POST /api/orchestrator/start": "OrchestratorStart",
@@ -155,13 +153,23 @@
     "POST /api/projects": "ProjectDetail",
     "GET /api/projects/:id": "ProjectDetail",
     "PATCH /api/projects/:id": "ProjectDetail",
+    "POST /api/projects/:id/clone": "ProjectDetail",
+    "PUT /api/projects/:id/remote": "ProjectDetail",
+    "DELETE /api/projects/:id/remote": "ProjectDetail",
+    "POST /api/projects/:id/remote/check": "ProjectDetail",
+    "POST /api/project-imports": "ProjectImported",
     "GET /api/projects/:id/harness-profiles": "Profiles",
     "GET /api/projects/:id/harness-sessions": "HarnessSessionList",
     "POST /api/projects/:id/harness-window": "OpenedWindow",
+    "GET /api/projects/:id/prompts": ["PromptSummary"],
+    "POST /api/projects/:id/prompts": "RunResult",
     "GET /api/projects/:id/schedules": "ScheduleList",
     "POST /api/projects/:id/schedules": "Schedule",
     "PATCH /api/projects/:id/schedules/:schedule": "Schedule",
+    "POST /api/projects/:id/schedules/:schedule/approve": "Schedule",
     "POST /api/projects/:id/schedules/:schedule/run": "Schedule",
+    "GET /api/projects/:id/scripts": ["Runnable"],
+    "POST /api/projects/:id/scripts": "RunResult",
     "GET /api/projects/:id/terminal": "Url",
     "POST /api/projects/:id/terminal/attachments": "Attachment",
     "GET /api/projects/:id/terminal/screen": "TerminalScreen",
@@ -246,9 +254,15 @@
     "POST /api/power/disarm": "PowerTargets",
     "POST /api/projects": "ProjectCreate",
     "PATCH /api/projects/:id": "ProjectUpdate",
+    "POST /api/projects/:id/clone": "ProjectClone",
+    "PUT /api/projects/:id/remote": "ProjectClone",
+    "POST /api/project-imports": "ProjectClone",
     "POST /api/projects/:id/harness-window": "AgentStart",
+    "POST /api/projects/:id/prompts": "RunRequest",
     "POST /api/projects/:id/schedules": "ScheduleCreate",
     "PATCH /api/projects/:id/schedules/:schedule": "ScheduleUpdate",
+    "POST /api/projects/:id/schedules/:schedule/approve": "ScheduleApproval",
+    "POST /api/projects/:id/scripts": "RunRequest",
     "POST /api/projects/:id/terminal/windows": "WindowAction",
     "PUT /api/settings": "unknown",
     "POST /api/terminals/status": "TerminalStatus",
@@ -414,7 +428,8 @@
         ]
       },
       "base?": "string",
-      "target?": "string"
+      "target?": "string",
+      "repository?": "string"
     },
     "CommitRequest": { "message": "string", "files": { "*": ["string"] } },
     "CommitResult": {
@@ -440,11 +455,15 @@
       "overridden?": ["string"]
     },
     "CompletionReason": { "text": "string", "kind": { "=": ["forceable", "hard"] } },
-    "ConfigFileSource": { "=": ["workspace", "repository"] },
+    "ConfigFileSource": { "=": ["workspace", "project", "repository"] },
     "ConfigFileType": {
       "=": ["script", "prompt", "harness", "subagent", "step", "workflow", "principle", "decision"]
     },
-    "ConfigIndex": { "files": ["ConfigFile"], "skills?": ["Skill"] },
+    "ConfigIndex": {
+      "files": ["ConfigFile"],
+      "skills?": ["Skill"],
+      "problems?": ["string"]
+    },
     "ConfigFile": {
       "path": "string",
       "type": "ConfigFileType",
@@ -540,7 +559,7 @@
       "revokedAt?": "string"
     },
     "Devices": { "devices": ["Device"] },
-    "Directory": { "path": "string", "name": "string", "isRepo": "boolean" },
+    "Directory": { "path": "string", "name": "string", "isRepo": "boolean", "repository?": "string" },
     "Directories": { "path": "string", "entries": ["Directory"] },
     "ResolvedItem": {
       "name": "string",
@@ -588,6 +607,7 @@
         "question.answered",
         "feedback.created",
         "feedback.converted",
+        "schedule.approval",
         "schedule.started",
         "schedule.skipped",
         "schedule.failed",
@@ -795,7 +815,7 @@
       "userDefaultNote?": "string",
       "subagentDefaultNote?": "string"
     },
-    "HarnessProfileSource": { "=": ["harness", "workspace", "repository"] },
+    "HarnessProfileSource": { "=": ["harness", "workspace", "project", "repository"] },
     "Profile": {
       "key": "string",
       "id": "string",
@@ -984,42 +1004,31 @@
           "project": "string",
           "title": "string",
           "running": "boolean",
-          "agentStatus?": { "=": ["working", "waiting"] },
           "queued": "number",
           "open": "number"
         }
       ],
       "uncovered": ["string"]
     },
-    "StandingAgent": {
-      "workspace": "string",
-      "project": "string",
-      "running": "boolean",
-      "window?": "string",
-      "agentStatus?": { "=": ["working", "waiting"] },
-      "harness?": "string"
-    },
+    "OrchestratorPickup": { "window": "string" },
     "OrchestratorSettings": {
       "workspace": "string",
       "own": "OrchestratorValues",
       "effective": {
         "maxActive": "number",
         "maxOpen?": "number",
-        "cooldownSeconds": "number",
-        "harnessProfile": "string"
+        "cooldownSeconds": "number"
       }
     },
     "OrchestratorSettingsPatch": {
       "maxActive?": { "|": ["number", "null"] },
       "maxOpen?": { "|": ["number", "null"] },
-      "cooldownSeconds?": { "|": ["number", "null"] },
-      "harnessProfile?": { "|": ["string", "null"] }
+      "cooldownSeconds?": { "|": ["number", "null"] }
     },
     "OrchestratorValues": {
       "maxActive?": "number",
       "maxOpen?": "number",
-      "cooldownSeconds?": "number",
-      "harnessProfile?": "string"
+      "cooldownSeconds?": "number"
     },
     "EntryStart": { "entry": "string" },
     "OrchestratorStart": {
@@ -1086,10 +1095,12 @@
       "path": "string",
       "title": "string",
       "repositories": ["string"],
+      "repositoryInfo?": ["ProjectRepository"],
       "archived": "boolean",
       "revision": "string",
       "problem?": "string"
     },
+    "ProjectClone": { "url": "string" },
     "ProjectCreate": { "title": "string", "repositories?": ["string"], "about?": "string" },
     "ProjectDetail": {
       "id": "string",
@@ -1097,6 +1108,7 @@
       "path": "string",
       "title": "string",
       "repositories": ["string"],
+      "repositoryInfo?": ["ProjectRepository"],
       "archived": "boolean",
       "revision": "string",
       "problem?": "string",
@@ -1105,9 +1117,25 @@
     "ProjectHistory": {
       "latest?": { "hash": "string", "subject": "string", "at": "string" },
       "uncommitted": "number",
+      "problem?": "string",
+      "remote?": "ProjectRemote"
+    },
+    "ProjectImported": {
+      "project": "ProjectDetail",
+      "scripts": ["string"],
+      "profiles": ["string"],
+      "schedules": ["string"]
+    },
+    "ProjectRemote": {
+      "url": "string",
+      "shared": "boolean",
+      "ahead": "number",
+      "behind": "number",
+      "checked?": "string",
       "problem?": "string"
     },
     "ProjectList": { "projects": ["ProjectRecord"] },
+    "ProjectRepository": { "id": "string", "url": "string", "path?": "string", "problem?": "string" },
     "ProjectUpdate": {
       "revision": "string",
       "title?": "string",
@@ -1281,37 +1309,40 @@
     "Schedule": {
       "id": "string",
       "file": "string",
+      "kind": { "=": ["prompt", "script"] },
       "title": "string",
       "cron": "string",
-      "timezone?": "string",
+      "cronRunner?": "string",
+      "onCreate?": "boolean",
       "waitForSlot?": "boolean",
-      "agent?": "ScheduleAgent",
       "enabled": "boolean",
       "text": "string",
+      "content": "string",
       "revision": "string",
+      "approved": "boolean",
+      "approvedContent?": "string",
       "problem?": "string",
       "next?": "string",
-      "waiting?": { "=": ["slot", "agent"] },
+      "waiting?": { "=": ["slot"] },
       "runs": ["ScheduleRun"]
     },
-    "ScheduleAgent": { "=": ["new", "standing"] },
+    "ScheduleApproval": { "revision": "string" },
     "ScheduleCreate": {
+      "kind?": { "=": ["prompt", "script"] },
       "title": "string",
       "cron": "string",
+      "cronRunner?": "string",
       "text": "string",
-      "timezone?": "string",
       "waitForSlot?": "boolean",
-      "agent?": "ScheduleAgent"
+      "approve?": "boolean"
     },
-    "ScheduleList": { "schedules": ["Schedule"] },
+    "ScheduleList": { "machine": "string", "problem?": "string", "schedules": ["Schedule"] },
     "ScheduleRun": {
       "at": "string",
       "outcome": { "=": ["started", "skipped", "failed"] },
       "manual?": "boolean",
       "window?": "string",
-      "standing?": "boolean",
       "startedAt?": "string",
-      "endedAt?": "string",
       "changes?": ["string"],
       "detail?": "string"
     },
@@ -1320,11 +1351,11 @@
       "revision": "string",
       "title?": "string",
       "cron?": "string",
+      "cronRunner?": "string",
       "text?": "string",
-      "timezone?": { "|": ["string", "null"] },
       "waitForSlot?": "boolean",
-      "agent?": "ScheduleAgent",
-      "enabled?": "boolean"
+      "enabled?": "boolean",
+      "approve?": "boolean"
     },
     "Runnable": {
       "key": "string",
@@ -1363,13 +1394,13 @@
         "orchestratorMaxActive?": { "|": ["number", "null"] },
         "orchestratorMaxOpen?": { "|": ["number", "null"] },
         "orchestratorCooldownSeconds?": { "|": ["number", "null"] },
-        "orchestratorHarnessProfile?": "string",
         "worktreeCopy?": ["string"],
         "extensions?": ["string"],
         "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
         "disabledHarnesses?": ["string"],
         "env?": { "*": "string" },
         "devices?": ["unknown"],
+        "machineName?": "string",
         "remoteAccess?": "unknown",
         "migrations?": "unknown",
         "workspaces?": ["unknown"],
@@ -1390,12 +1421,12 @@
         "orchestratorMaxActive": "number",
         "orchestratorMaxOpen?": "number",
         "orchestratorCooldownSeconds": "number",
-        "orchestratorHarnessProfile": "string",
         "worktreeCopy": ["string"],
         "extensions?": ["string"],
         "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
         "env": { "*": "string" },
         "devices": ["DeviceRecord"],
+        "machineName": "string",
         "remoteAccess": { "enabled": "boolean", "port": "number" },
         "disabledHarnesses": ["string"],
         "workspaces": [
@@ -1417,7 +1448,6 @@
               "orchestratorMaxActive?": { "|": ["number", "null"] },
               "orchestratorMaxOpen?": { "|": ["number", "null"] },
               "orchestratorCooldownSeconds?": { "|": ["number", "null"] },
-              "orchestratorHarnessProfile?": "string",
               "worktreeCopy?": ["string"],
               "extensions?": ["string"],
               "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
@@ -1654,8 +1684,7 @@
       "agentSessions?": ["OpenAgentSession"],
       "agent?": "boolean",
       "working?": "boolean",
-      "silent?": "boolean",
-      "standing?": "string"
+      "silent?": "boolean"
     },
     "TerminalsResponse": { "*": ["Window"] },
     "Text": { "text?": "string" },
@@ -1844,7 +1873,6 @@
             "orchestratorMaxActive?": { "|": ["number", "null"] },
             "orchestratorMaxOpen?": { "|": ["number", "null"] },
             "orchestratorCooldownSeconds?": { "|": ["number", "null"] },
-            "orchestratorHarnessProfile?": "string",
             "worktreeCopy?": ["string"],
             "extensions?": ["string"],
             "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },

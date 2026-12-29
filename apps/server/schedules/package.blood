@@ -1,4 +1,4 @@
-/// Schedules: files of a project that say when an agent gets to work, and on what.
+/// Schedules: the prompts and scripts of a project that run by themselves.
 Package {
     name: "corvi_schedules"
     src: "src"
@@ -14,9 +14,9 @@ Package {
         Dep { name: "corvi_harnesses", source: .Path { path: "../harnesses" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_orchestrator", source: .Path { path: "../orchestrator" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_projects", source: .Path { path: "../projects" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "corvi_scripts", source: .Path { path: "../scripts" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_settings", source: .Path { path: "../settings" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_terminals", source: .Path { path: "../terminals" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "schedule", source: .Blood, caps: [.Clock] }
-        Dep { name: "time", source: .Blood, caps: [.Fs] }
     ]
 }

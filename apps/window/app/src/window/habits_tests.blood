@@ -28,12 +28,10 @@ test "a file with odd values still gives a window that can be used" {
 test "the workspace of the last time is picked once it is known" {
     let m = Model.empty()
     m.recall(corvi_core.Habits { workspace: "home", ..corvi_core.Habits.nothing() })
-    assert m.habits_now().workspace == "home"
+    assert m.picked(.Workspace) == 0 && m.habits_now().workspace == "home"
     m.workspace_ids = ["work", "home"]
-    m.recall_workspace()
     assert m.picked(.Workspace) == 2 && m.habits_now().workspace == "home"
-    m.picks[Choice.Workspace.slot()] = 0
-    m.recall_workspace()
+    m.update(.Pick { choice: .Workspace, option: 0 })
     assert m.picked(.Workspace) == 0 && m.habits_now().workspace.is_empty()
 }
 
@@ -52,7 +50,7 @@ test "a change comes back on the view it had" {
     m.update(.Go(.Change { at: 1, view: .Dashboard }))
     m.update(.Go(.Changes))
     assert m.view_kept(1) is .Dashboard && m.view_kept(0) is .Plan
-    m.update(.Go(.Project { at: 0, view: .Schedules }))
+    m.update(.Go(.Places(.Project { at: 0, view: .Schedules })))
     assert m.project_view_kept(0) is .Schedules
 }
 
@@ -74,11 +72,11 @@ test "a view that was put away stays away when its change comes back" {
     assert m.split is .Both
     // A view that had the page to itself has it again.
     m.update(.Arrange(.ViewOnly))
-    m.update(.Go(.Project { at: 0, view: .Schedules }))
+    m.update(.Go(.Places(.Project { at: 0, view: .Schedules })))
     m.update(.Arrange(.TerminalOnly))
     m.update(.Go(.Change { at: 2, view: .Plan }))
     assert m.split is .ViewOnly
-    m.update(.Go(.Project { at: 0, view: .Schedules }))
+    m.update(.Go(.Places(.Project { at: 0, view: .Schedules })))
     assert m.split is .TerminalOnly
 }
 
@@ -179,7 +177,7 @@ test "a new terminal offers what the last one was" {
     m.update(.Go(.Change { at: 0, view: .Plan }))
     m.recall(corvi_core.Habits { terminal_kind: "agent", terminal_profile: "harness:claude", terminal_place: "change", ..corvi_core.Habits.nothing() })
     m.update(.Show(.NewTerminal))
-    m.granted(.Profiles, 200, "{\"harnessProfiles\":[{\"key\":\"harness:pi\",\"label\":\"Pi\",\"harness\":\"pi\"},{\"key\":\"harness:claude\",\"label\":\"Claude\",\"harness\":\"claude\"}],\"selection\":{}}")
+    m.granted(.Profiles { whose: m.opening.asked.clone() }, 200, "{\"harnessProfiles\":[{\"key\":\"harness:pi\",\"label\":\"Pi\",\"harness\":\"pi\"},{\"key\":\"harness:claude\",\"label\":\"Claude\",\"harness\":\"claude\"}],\"selection\":{}}")
     assert m.opening.kind is .Agent && m.picked(.TerminalKind) == 2 && m.picked(.TerminalPlace) == 1
     m.update(.Opening(.Start(.Shell)))
     assert m.habits_now().terminal_kind == "shell" && m.habits_now().terminal_profile == "harness:claude" && m.habits_now().terminal_place == "change"

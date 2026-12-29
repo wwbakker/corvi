@@ -9,15 +9,17 @@ priv fn after(msgs: [Msg]) -> Model {
 test "every screen is one message away" {
     for scene in scenes() {
         let to: Screen = .Changes
-        for msg in scene.msgs { if msg is .Go(screen) { to = screen } }
+        for msg in scene.msgs { if msg is .Go(screen) { to = screen } else if to is .Places(_) && msg is .Files(.Focus(_)) { to = .Places(.File) } }
+        // What was imported is shown.
+        if scene.msgs.any({ msg => msg == .Project(.Import) }) { to = .Places(.Project { at: 2, view: .Overview }) }
         // Unsaved edits hold it up, and ask.
         assert after(scene.msgs).screen == to || after(scene.msgs).dialog == .Some(.Unsaved)
     }
 }
 
 test "back and forward walk the screens that were open" {
-    let m = after([.Go(.Projects), .Go(.Settings { page: 0 }), .Back])
-    assert m.screen == .Projects
+    let m = after([.Go(.Places(.File)), .Go(.Settings { page: 0 }), .Back])
+    assert m.screen == .Places(.File)
     m.update(.Back)
     assert m.screen == .Changes
     m.update(.Back)
@@ -62,9 +64,29 @@ test "escape closes a dialog's menu before the dialog" {
 }
 
 test "the workspace picked decides which work is shown" {
-    let m = after([.Pick { choice: .Workspace, option: 2 }])
-    assert !m.shows_workspace(0)
-    assert m.shows_workspace(1)
+    let m = Model.opened()
+    // Everything that is not finished is in one list, the oldest first.
+    let all = m.listed()
+    assert all.len() == 6 && all.map({ at => m.changes[at].id.clone() })[0] == "PROJ-119"
+    for at in all { assert !m.changes[at].phase.is_over() }
+    for i in 1..all.len() { assert m.changes[all[i - 1]].created <= m.changes[all[i]].created }
+    m.update(.Pick { choice: .Workspace, option: 2 })
+    assert m.scope == (Scope.Workspace("open-source")) && m.listed().len() == 2
+    for at in m.listed() { assert m.changes[at].workspace == 1 }
+    // After the workspaces come the projects.
+    let options = m.options_of(.Workspace)
+    let web = 0
+    for i in 0..options.len() { if options[i] == "The interface (Default workspace)" { web = i } }
+    assert web > 2
+    m.update(.Pick { choice: .Workspace, option: web })
+    assert m.scope == (Scope.Project { workspace: "default", id: "the-interface" }) && m.page_workspace() == "default"
+    assert m.listed().len() == 2 && m.picked(.Workspace) == web
+    for at in m.listed() { assert m.changes[at].project == "the-interface" }
+    // An idea starts in what is picked.
+    m.update(.NewIdeaHere)
+    assert m.screen == .NewIdea && m.idea_project() == "the-interface" && m.idea_workspace() == "default"
+    m.update(.Pick { choice: .Workspace, option: 0 })
+    assert m.scope is .All && m.listed().len() == 6
 }
 
 test "a step picked on a change brings its phase along" {
@@ -120,7 +142,7 @@ test "an idea without a name is not created" {
 
 test "a new project opens, and new feedback leads the list" {
     let m = after([.Type { field: .ProjectTitle, text: "Search" }, .CreateProject])
-    assert m.screen == .Project { at: 1, view: .Overview } && m.projects[1].title == "Search"
+    assert m.screen == .Places(.Project { at: 1, view: .Overview }) && m.projects[1].title == "Search"
     m.update(.Go(.Feedback { orchestrator: false }))
     m.update(.Pick { choice: .EntryKind, option: 2 })
     m.update(.Triage(.TakeUp(false)))
@@ -153,6 +175,9 @@ test "the events follow their filters" {
     assert m.events.len() == 2
     m.update(.Pick { choice: .EventSource, option: 2 })
     for e in m.events { assert e.change == m.changes[4].id }
+    m = after([.Go(.Events), .Pick { choice: .EventProject, option: 2 }])
+    assert m.events.len() == 4 && m.project_name(m.event_projects()[1]) == "The interface"
+    for e in m.events { assert e.project == "the-interface" }
 }
 
 test "a slug keeps letters and digits" {

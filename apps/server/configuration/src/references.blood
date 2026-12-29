@@ -3,9 +3,9 @@ namespace corvi_configuration
 
 /// Where a file comes from. What Corvi ships is only there to be read and copied: nothing outside it names one of those.
 @derive(Copy, Eq, Show)
-pub enum Source { Repository, Workspace, Shipped }
+pub enum Source { Repository, Project, Workspace, Shipped }
 
-pub fn Source.word(source: Source) -> str { match source { .Repository => "repository", .Workspace => "workspace", .Shipped => "builtin" } }
+pub fn Source.word(source: Source) -> str { match source { .Repository => "repository", .Project => "project", .Workspace => "workspace", .Shipped => "builtin" } }
 
 /// A configuration file, with its text.
 @derive(Eq, Show)
@@ -15,7 +15,7 @@ pub struct ConfigFile {
     id: str
     relative: str
     source: Source
-    /// The repository or workspace it comes from, and what people call that; empty for what Corvi ships.
+    /// The repository, project or workspace it comes from, and what people call that; empty for what Corvi ships.
     origin: str = ""
     origin_label: str = ""
     /// Where it is on disk; empty for what Corvi ships.
@@ -50,6 +50,7 @@ fn reference_in(text: str) -> Reference {
         let named = if parts.len() > 2 { after[parts[1].len() + 1..after.len()].clone() } else { after.clone() }
         match parts[0] {
             "repository" => return Reference { source: .Some(.Repository), origin: if parts.len() > 2 { parts[1].clone() } else { "" }, rest: named }
+            "project" => return Reference { source: .Some(.Project), rest: after }
             "workspace" => return Reference { source: .Some(.Workspace), rest: named }
             "builtin" => return Reference { source: .Some(.Shipped), rest: after }
             _ => {}
@@ -61,13 +62,19 @@ fn reference_in(text: str) -> Reference {
 /// What a reference says without where the file comes from.
 pub fn without_source(reference: str) -> str { reference_in(reference).rest }
 
+/// How specific a source is: more hides less.
+fn Source.rank(source: Source) -> u64 { match source { .Repository => 3, .Project => 2, .Workspace => 1, .Shipped => 0 } }
+
 /// The files that nothing more specific hides, by their place in the list, of those that `counts` says yes to. A file of a
-/// repository hides one with the same id of the workspace.
+/// repository hides one with the same id of the project or the workspace, and one of the project that of the workspace.
 pub fn most_specific(files: [ConfigFile], counts: |u64| -> bool) -> Vec<u64> {
-    let taken: Vec<str> = []
-    for i in 0..files.len() { if counts(i) && files[i].source == .Repository { taken.push(files[i].id.clone()) } }
     let all: Vec<u64> = []
-    for i in 0..files.len() { if counts(i) && (files[i].source == .Repository || !taken.contains(files[i].id)) { all.push(i) } }
+    for i in 0..files.len() {
+        if !counts(i) { continue }
+        let is_hidden = false
+        for j in 0..files.len() { if files[j].id == files[i].id && files[j].source.rank() > files[i].source.rank() && counts(j) { is_hidden = true } }
+        if !is_hidden { all.push(i) }
+    }
     all
 }
 
@@ -75,11 +82,12 @@ pub fn most_specific(files: [ConfigFile], counts: |u64| -> bool) -> Vec<u64> {
 @derive(Eq, Show)
 pub enum Match { None, One { at: u64 }, Several { all: Vec<u64> } }
 
-/// Looks a reference up among the files that `counts` says yes to. Those of repositories come before the workspace's.
+/// Looks a reference up among the files that `counts` says yes to. Those of repositories come first, then the project's, and
+/// then the workspace's.
 pub fn match_in(files: [ConfigFile], reference: str, viewer: Option<Viewer>, counts: |u64| -> bool) -> Match {
     let named = reference_in(reference)
     if named.rest.is_empty() { return .None }
-    for source in [Source.Repository, Source.Workspace, Source.Shipped] {
+    for source in [Source.Repository, Source.Project, Source.Workspace, Source.Shipped] {
         if named.source is .Some(only) && only != source { continue }
         let exact: Vec<u64> = []
         let loose: Vec<u64> = []

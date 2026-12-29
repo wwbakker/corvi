@@ -47,9 +47,8 @@ pub struct OrchestratorStatus {
 pub struct OrchestratorProject {
     project: str
     title: str
-    /// Whether its standing agent runs, and "working" or "waiting" when that said so.
-    running: bool
-    @std.Json(rename: "agentStatus", omit_empty) agent_status: str = ""
+    /// Always false. No agent is a project's orchestrator any more, and a client of before that needs the field.
+    running: bool = false
     queued: u64
     open: u64
 }
@@ -81,23 +80,15 @@ pub struct OrchestratorStart {
 @derive(std.Json, Eq, Show)
 pub struct OrchestratorNews { outcome: str, status: OrchestratorStatus }
 
-/// The standing agent of a project, which picks feedback up when the user asks it to.
+/// The window of the agent that was started to pick feedback up.
 @derive(std.Json, Eq, Show)
-pub struct StandingAgent {
-    workspace: str
-    project: str
-    running: bool
-    @std.Json(omit_empty) window: str = ""
-    @std.Json(rename: "agentStatus", omit_empty) status: str = ""
-    @std.Json(omit_empty) harness: str = ""
-}
+pub struct OrchestratorPickup { window: str }
 
 @derive(std.Json, Eq, Show)
 pub struct OrchestratorValues {
     @std.Json(rename: "maxActive", omit_empty) most_active: Option<u64> = .None
     @std.Json(rename: "maxOpen", omit_empty) most_open: Option<u64> = .None
     @std.Json(rename: "cooldownSeconds", omit_empty) cooldown: Option<u64> = .None
-    @std.Json(rename: "harnessProfile", omit_empty) profile: str = ""
 }
 
 /// Sets what it names. Null takes a value of the workspace's own back.
@@ -106,7 +97,6 @@ pub struct OrchestratorSettingsPatch {
     @std.Json(rename: "maxActive", omit_empty) most_active: Option<Option<u64>> = .None
     @std.Json(rename: "maxOpen", omit_empty) most_open: Option<Option<u64>> = .None
     @std.Json(rename: "cooldownSeconds", omit_empty) cooldown: Option<Option<u64>> = .None
-    @std.Json(rename: "harnessProfile", omit_empty) profile: Option<Option<str>> = .None
 }
 
 /// The entry that an agent is started for.

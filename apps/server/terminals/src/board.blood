@@ -152,7 +152,6 @@ fn Board.present(mut board: Board, place: Place, sessions: [Session], now_ms: u6
         let is_busy = false
         let is_working = false
         let is_silent = false
-        let standing = ""
         let talks: Vec<corvi_api.OpenAgentSession> = []
         for pane in records[i].panes {
             let session = find_session(shown, pane) ?? continue
@@ -168,7 +167,6 @@ fn Board.present(mut board: Board, place: Place, sessions: [Session], now_ms: u6
             if looks.busy { is_busy = true }
             if looks.working { is_working = true }
             if looks.agent && board.heard_of(session).is_none() && session.status.is_none() { is_silent = true }
-            if standing.is_empty() && session.fact(STANDING).is_some() { standing = pane.clone() }
             for said in records[i].conversations {
                 if said.pane == pane && said.incarnation == session.incarnation { talks.push(corvi_api.OpenAgentSession { pane: pane.clone(), harness: said.harness.clone(), session: said.session.clone() }) }
             }
@@ -180,7 +178,6 @@ fn Board.present(mut board: Board, place: Place, sessions: [Session], now_ms: u6
         window.busy = is_busy
         window.working = is_working
         window.silent = if is_silent { .Some(true) } else { .None }
-        window.standing = standing
         window.sessions = talks
         windows.push(window)
     }

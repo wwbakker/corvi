@@ -140,6 +140,6 @@ layer InPanes: corvi_questions.Agents needs { corvi_terminals.Terminals, std.sys
                 status.session_name = last.session_name.clone()
             }
         }
-        let _ = corvi_terminals.Terminals.report(corvi_terminals.Report { session, incarnation: agent.asker.incarnation, status: .Some(status) })?
+        corvi_terminals.Terminals.report(corvi_terminals.Report { session, incarnation: agent.asker.incarnation, status: .Some(status) })?
     }
 }

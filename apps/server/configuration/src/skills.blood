@@ -41,9 +41,7 @@ pub fn Skill.key(skill: Skill) -> str { key_of(skill.folder.source, skill.folder
 /// Whether harnesses get it.
 pub fn Skill.is_given(skill: Skill) -> bool { skill.problems.is_empty() && skill.hidden_by.is_empty() }
 
-fn rank(source: Source) -> u64 { match source { .Repository => 2, .Workspace => 1, .Shipped => 0 } }
-
-/// Reads the skills. Of two with one name in the same kind of place neither is given; a repository's hides the workspace's.
+/// Reads the skills. Of two with one name in the same kind of place neither is given; otherwise the most specific one is.
 pub fn skills_in(folders: [SkillFolder]) -> Vec<Skill> {
     let all: Vec<Skill> = []
     for folder in folders {
@@ -62,8 +60,11 @@ pub fn skills_in(folders: [SkillFolder]) -> Vec<Skill> {
             all[i].problems.push("another ${source.word()} skill is named \"${read[i].name}\": neither is given to a harness")
             continue
         }
-        let above = same.filter { it => rank(it.folder.source) > rank(source) }
-        if above.len() == 1 { all[i].hidden_by = above[0].key() }
+        for more in source.rank() + 1..Source.Repository.rank() + 1 {
+            // Two of one name there are not given, and hide nothing.
+            let above = same.filter { it => it.folder.source.rank() == more }
+            if above.len() == 1 && all[i].hidden_by.is_empty() { all[i].hidden_by = above[0].key() }
+        }
     }
     all
 }

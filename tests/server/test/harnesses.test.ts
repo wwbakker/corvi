@@ -429,3 +429,30 @@ test("a project starts a harness in its own folder, and has profiles and session
   const refused = await api.post("/api/projects/shop/harness-window", { harnessProfile: "workspace:none" });
   expect(refused.status).toBe(400);
 });
+
+test("a project can choose its own profiles, for itself, its changes and those still to be made", async () => {
+  const { path } = (await api.post("/api/projects", { title: "Chooses" })).body;
+  await Bun.write(join(path, "mine.harness.md"), "---\nlabel: Mine\nharness: pi\n---\n");
+  const record = join(path, "PROJECT.md");
+  const chosen = "title: Chooses\nharnessProfileDefaults:\n  user: project:mine";
+  await Bun.write(record, (await Bun.file(record).text()).replace("title: Chooses", chosen));
+  expect(
+    (await api.post("/api/changes", { id: "HP-CH", project: "chooses", state: "Ideation" })).status,
+  ).toBe(201);
+  const workspace = (await api.get("/api/projects/chooses")).body.workspace;
+  for (const where of [
+    "/api/projects/chooses/harness-profiles",
+    "/api/changes/HP-CH/harness-profiles",
+    `/api/harness-profiles?workspace=${workspace}&project=chooses`,
+    // The usual workspace goes without saying.
+    "/api/harness-profiles?project=chooses",
+  ]) {
+    const { harnessProfiles, ...more } = (await api.get(where)).body;
+    expect(keys(harnessProfiles)).toContain("project:mine");
+    // The choices for a new change are only listed: what is chosen by itself is said once there is one.
+    if (where.startsWith("/api/harness-profiles")) continue;
+    expect(more.selection.userDefault).toBe("project:mine");
+  }
+  const without = (await api.get(`/api/harness-profiles?workspace=${workspace}`)).body;
+  expect(JSON.stringify(without)).not.toContain("project:mine");
+});

@@ -1,10 +1,11 @@
 /// The history of a project's files: Corvi commits them to the project's own repository, so that there is a way back
-/// from anything that an agent or a person writes there while nobody looks. It never pushes.
+/// from anything that an agent or a person writes there while nobody looks. Where they go from there is in `sharing.blood`.
 namespace corvi_projects
 
-/// How long the files have to be left alone before they are committed, and the longest that a difference waits.
-const QUIET_MS: u64 = 60_000
-const LONGEST_MS: u64 = 600_000
+/// How often the projects are looked at, and how long files have to be left alone before they are committed.
+const USUAL_PACE_MS: u64 = 60_000
+/// The longest that a difference waits, in paces.
+const LONGEST: u64 = 10
 /// A new file over this is not committed: a history keeps it for good.
 const MOST_BYTES: u64 = 52_428_800
 /// How many files a commit names.
@@ -22,8 +23,11 @@ struct Watched {
     problem: str = ""
 }
 
-fn Watched.is_due(watched: Watched, now: u64) -> bool {
-    !watched.looks.is_empty() && (now >= watched.since + QUIET_MS || now >= watched.first + LONGEST_MS)
+/// A test has no minute to wait.
+pub fn pace_in(places: corvi_base.Places) -> u64 { std.num.parse_u64(places.set_variable("CORVI_PROJECTS_MS") ?? "") ?? USUAL_PACE_MS }
+
+fn Watched.is_due(watched: Watched, now: u64, pace: u64) -> bool {
+    !watched.looks.is_empty() && (now >= watched.since + pace || now >= watched.first + LONGEST * pace)
 }
 
 /// After a look at `now`.
@@ -42,18 +46,28 @@ pub shareable service Desk {
     fn keep(watched: Watched);
     /// One edit of a record at a time.
     fn in_turn(work: || -> Result<Project, corvi_base.Refusal>) -> Project fails { corvi_base.Refusal };
+    /// One commit or step forward at a time: two in one repository would refuse each other. Answers what `work` does.
+    fn alone(work: || -> str) -> str;
+    fn sharing(folder: str) -> Sharing;
+    /// Nobody else changes it between the look and the change. Answers how it was.
+    fn change_sharing(folder: str, change: |Sharing| -> Sharing) -> Sharing;
 }
 
-pub struct Drawer { writing: std.sync.Shared<std.sync.Mutex<u64>>, held: std.sync.Shared<std.sync.Mutex<Vec<Watched>>> }
+pub struct Drawer {
+    writing: std.sync.Shared<std.sync.Mutex<u64>>, moving: std.sync.Shared<std.sync.Mutex<u64>>, held: std.sync.Shared<std.sync.Mutex<Vec<Watched>>>
+    remotes: std.sync.Shared<std.sync.Mutex<Vec<Sharing>>>
+}
 
-pub fn Drawer.new() -> Drawer { Drawer { writing: std.sync.Shared.new_mutex(0), held: std.sync.Shared.new_mutex([]) } }
+pub fn Drawer.new() -> Drawer { Drawer { writing: std.sync.Shared.new_mutex(0), moving: std.sync.Shared.new_mutex(0), held: std.sync.Shared.new_mutex([]), remotes: std.sync.Shared.new_mutex([]) } }
 
-pub fn Drawer.share(drawer: Drawer) -> Drawer { Drawer { writing: drawer.writing.share(), held: drawer.held.share() } }
+pub fn Drawer.share(drawer: Drawer) -> Drawer { Drawer { writing: drawer.writing.share(), moving: drawer.moving.share(), held: drawer.held.share(), remotes: drawer.remotes.share() } }
 
 pub fn Drawer.release(move drawer: Drawer) {
-    let Drawer { writing, held } = move drawer
+    let Drawer { writing, moving, held, remotes } = move drawer
     std.sync.Shared.release_mutex(move writing)
+    std.sync.Shared.release_mutex(move moving)
     std.sync.Shared.release_mutex(move held)
+    std.sync.Shared.release_mutex(move remotes)
 }
 
 pub layer Watching(drawer: Drawer): Desk {
@@ -75,6 +89,30 @@ pub layer Watching(drawer: Drawer): Desk {
         drawer.writing.with_mutex { mut count =>
             count += 1
             work()?
+        }
+    }
+
+    fn alone(work: || -> str) -> str {
+        drawer.moving.with_mutex { mut count =>
+            count += 1
+            work()
+        }
+    }
+
+    fn sharing(folder: str) -> Sharing {
+        drawer.remotes.with_mutex { mut remotes =>
+            for one in remotes { if one.folder == folder { return one.clone() } }
+            Sharing { folder: folder.clone() }
+        }
+    }
+
+    fn change_sharing(folder: str, change: |Sharing| -> Sharing) -> Sharing {
+        drawer.remotes.with_mutex { mut remotes =>
+            let before = Sharing { folder: folder.clone() }
+            for one in remotes { if one.folder == folder { before = one.clone() } }
+            remotes = remotes.filter { it => it.folder != folder }
+            remotes.push(change(before))
+            before
         }
     }
 }
@@ -99,22 +137,26 @@ fn message_for(files: [corvi_api.ChangedFile]) -> str {
 }
 
 /// Commits all there is, or answers why not.
-fn commit(folder: str, message: str) -> str needs { corvi_base.Commands, std.sys.Fs } {
+fn commit(folder: str, message: str) -> str needs { Desk, corvi_base.Commands, std.sys.Fs } { Desk.alone({ => commit_now(folder, "", message) }) }
+
+/// Commits one file, or all with an empty path. Without a message it is told by the files.
+fn commit_now(folder: str, path: str, message: str) -> str needs { corvi_base.Commands, std.sys.Fs } {
     let done: Result<str, corvi_base.Refusal> = try {
         corvi_git.ensure_repository(folder)?
         if corvi_git.in_progress(corvi_git.must_be_repository(folder)?) is .Some(what) { return "git is in the middle of $what here: Corvi commits again once that is finished" }
-        let files = corvi_git.uncommitted(folder)?
+        let files = corvi_git.uncommitted(folder)?.filter { it => path.is_empty() || it.path == path }
         if files.is_empty() { return "" }
         let large = files.filter { it => (it.change == "untracked" || it.change == "added") && it.bytes > MOST_BYTES }
         if !large.is_empty() {
             let names = large.map { it => "${it.path} (${it.bytes / 1_048_576} MB)" }
             return "${std.text.join(names, ", ")} is too large to keep in the history: move it away or add it to .gitignore"
         }
-        let _ = corvi_git.commit_all(folder, message, "Corvi", "corvi@localhost")?
+        let words = if message.is_empty() { message_for(files) } else { message.clone() }
+        if path.is_empty() { let _ = corvi_git.commit_all(folder, words, "Corvi", "corvi@localhost")? } else { corvi_git.commit_one(folder, path, words, "Corvi", "corvi@localhost")? }
         ""
     }
     match done {
-        .Ok(_) => ""
+        .Ok(why) => why
         .Err(refusal) => refusal.message()
     }
 }
@@ -124,8 +166,15 @@ pub fn begin_history(project: Project) needs { Desk, corvi_base.Commands, std.sy
     Desk.keep(Watched { folder: project.folder.clone(), problem: commit(project.folder, "Create ${project.title}") })
 }
 
+/// The user saved this file, so it is committed at once, and not what an agent is still at beside it.
+pub fn keep_saved(project: Project, path: str) needs { Desk, corvi_base.Commands, std.sys.Fs } {
+    let problem = Desk.alone({ => commit_now(project.folder, path, "") })
+    // One that waits is tried again with the next look.
+    if !problem.is_empty() { Desk.keep(Watched { problem, ..Desk.watched(project.folder) }) }
+}
+
 /// Looks at one project's files, and answers whether there is something new to show.
-fn look_at(folder: str, now: u64) -> bool needs { Desk, corvi_base.Commands, std.sys.Fs } {
+fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Commands, std.sys.Fs } {
     let before = Desk.watched(folder)
     let found: Result<Vec<corvi_api.ChangedFile>, corvi_base.Refusal> = try {
         corvi_git.ensure_repository(folder)?
@@ -135,8 +184,14 @@ fn look_at(folder: str, now: u64) -> bool needs { Desk, corvi_base.Commands, std
     match found {
         .Ok(files) => {
             after = before.after(looks_of(folder, files), now)
-            if after.is_due(now) { after = Watched { problem: commit(folder, message_for(files)), ..after } }
-            if after.is_due(now) && after.problem.is_empty() { after = Watched { folder: folder.clone() } }
+            if after.is_due(now, pace) {
+                after = Watched { problem: commit(folder, message_for(files)), ..after }
+                if after.problem.is_empty() {
+                    after = Watched { folder: folder.clone() }
+                    // What is new goes out now.
+                    let _ = Desk.change_sharing(folder, { it => it.asked() })
+                }
+            }
         }
         .Err(refusal) => after.problem = refusal.message()
     }
@@ -147,9 +202,10 @@ fn look_at(folder: str, now: u64) -> bool needs { Desk, corvi_base.Commands, std
 /// Looks at every project that this server has, which also finds what was edited outside Corvi.
 pub fn look_at_all() needs { Desk, corvi_base.Commands, corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     let has_news = false
+    let pace = pace_in(corvi_settings.Settings.places())
     for workspace in corvi_settings.Settings.now().workspaces {
         if workspace.remote.is_some() { continue }
-        for project in all_in(workspace.id) { if look_at(project.folder, corvi_base.clock_ms()) { has_news = true } }
+        for project in all_in(workspace.id) { if look_at(project.folder, corvi_base.clock_ms(), pace) { has_news = true } }
     }
     if has_news { corvi_base.News.announce("projects") }
 }
@@ -161,8 +217,9 @@ pub fn history_of(project: Project) -> corvi_api.ProjectHistory needs { Desk, co
         corvi_git.uncommitted(project.folder)?.len()
     }
     let latest: Option<corvi_api.ProjectCommit> = if corvi_git.latest(project.folder) is .Some(it) { .Some(corvi_api.ProjectCommit { hash: it.hash, subject: it.subject, at: it.at }) } else { .None }
+    let remote = remote_of(project.folder)
     match count {
-        .Ok(files) => corvi_api.ProjectHistory { latest, uncommitted: files, problem: if files == 0 { "" } else { Desk.watched(project.folder).problem.clone() } }
-        .Err(refusal) => corvi_api.ProjectHistory { latest, problem: refusal.message() }
+        .Ok(files) => corvi_api.ProjectHistory { latest, remote, uncommitted: files, problem: if files == 0 { "" } else { Desk.watched(project.folder).problem.clone() } }
+        .Err(refusal) => corvi_api.ProjectHistory { latest, remote, problem: refusal.message() }
     }
 }

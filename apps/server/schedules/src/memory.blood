@@ -24,7 +24,10 @@ struct Shelf { folder: str }
 
 fn shelf_of(workspace: str, project: str) -> Shelf needs { corvi_settings.Settings } { Shelf { folder: "${corvi_settings.Settings.places().workspaces_data}/$workspace/schedules/$project" } }
 
-fn Shelf.path(shelf: Shelf, id: str) -> str { "${shelf.folder}/$id$RECORD_ENDING" }
+/// The start of the names of its files: a path has no place in a name.
+fn Shelf.stem(shelf: Shelf, id: str) -> str { "${shelf.folder}/${corvi_scripts.file_name_of(id)}" }
+
+fn Shelf.path(shelf: Shelf, id: str) -> str { "${shelf.stem(id)}$RECORD_ENDING" }
 
 /// None of one that was not seen before. That a file does not read is a refusal: as a new one its times would count again.
 fn Shelf.read(shelf: Shelf, id: str) -> Option<Memory> needs { std.sys.Fs } fails { corvi_base.Refusal } {
@@ -55,7 +58,7 @@ fn Shelf.edit(shelf: Shelf, id: str, edit: |mut Memory|) needs { corvi_changes.C
 
 /// The last run that started an agent: until that is finished, no other starts.
 fn Memory.last_started(memory: Memory) -> Option<corvi_api.ScheduleRun> {
-    for run in memory.runs { if !run.window.is_empty() { return .Some(run.clone()) } }
+    for run in memory.runs { if run.outcome == "started" { return .Some(run.clone()) } }
     .None
 }
 
@@ -74,14 +77,14 @@ fn began_at(run: corvi_api.ScheduleRun) -> str { if run.started_at.is_empty() { 
 /// A run of a schedule.
 struct Place { id: str, run: corvi_api.ScheduleRun }
 
-/// The runs that the agent in a window can still be at, the last first.
-fn Shelf.open_runs(shelf: Shelf, window: str) -> Vec<Place> needs { std.sys.Fs } {
+/// The runs that were started in this window, the last first.
+fn Shelf.runs_in(shelf: Shelf, window: str) -> Vec<Place> needs { std.sys.Fs } {
     let all: Vec<Place> = []
     for name in corvi_base.names_in(shelf.folder) ?? [] {
         if !name.ends_with(RECORD_ENDING) { continue }
-        let id = name[0..name.len() - RECORD_ENDING.len()].clone()
+        let id = corvi_scripts.path_in_name(name[0..name.len() - RECORD_ENDING.len()].clone())
         let memory = ((try shelf.read(id)).ok() ?? .None) ?? continue
-        for run in memory.runs { if run.window == window && run.ended_at.is_empty() { all.push(Place { id: id.clone(), run: run.clone() }) } }
+        for run in memory.runs { if run.window == window { all.push(Place { id: id.clone(), run: run.clone() }) } }
     }
     all.sort_by_key({ it => began_at(it.run) })
     all.reverse()
@@ -92,74 +95,52 @@ fn Shelf.edit_run(shelf: Shelf, place: Place, edit: |mut corvi_api.ScheduleRun|)
     shelf.edit(place.id, { mut memory => for i in 0..memory.runs.len() { if memory.runs[i].window == place.run.window && began_at(memory.runs[i]) == began_at(place.run) { edit(mut memory.runs[i]) } } })?
 }
 
-/// Remembers that the agent in this window made a change, when it did so for a schedule. The standing agent had many runs,
-/// of any schedule: the change is of the last, and of none once that ended. Answers whether there was one.
+/// Remembers that the agent in this window made a change, when it was started for a run. Answers whether it was.
 pub fn note_change(workspace: str, project: str, window: str, change: str) -> bool needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let shelf = shelf_of(workspace, project)
-    for place in shelf.open_runs(window) {
+    for place in shelf.runs_in(window) {
         shelf.edit_run(place, { mut run => run.changes.push(change.clone()) })?
         return true
     }
     false
 }
 
-/// The standing agent in this window ended its turn: what it does from now on is for somebody else. An agent that was started
-/// for a run has no other work, so that stays open. Answers whether there was one to end.
-pub fn end_runs(workspace: str, project: str, window: str) -> bool needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
-    let shelf = shelf_of(workspace, project)
-    let now = corvi_base.now_text()
-    let has_ended = false
-    for place in shelf.open_runs(window) {
-        if place.run.standing != .Some(true) { continue }
-        shelf.edit_run(place, { mut run => run.ended_at = now.clone() })?
-        has_ended = true
-    }
-    has_ended
-}
+fn Shelf.claim_path(shelf: Shelf, id: str, at: i64) -> str { "${shelf.stem(id)}$CLAIM${at / 1_000_000}" }
 
-fn Shelf.claim_path(shelf: Shelf, id: str, at: i64) -> str { "${shelf.folder}/$id$CLAIM${at / 1_000_000}" }
-
-/// Takes the run that is due at a time, for one caller only, whichever server that is in. Answers from when the schedule
-/// counted before; none when somebody else has it. It is marked as done before it is, so a server that stops halfway loses
-/// it, and never does it twice.
-fn Shelf.claim(shelf: Shelf, id: str, at: i64) -> Option<str> needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+/// Takes the run that is due at a time, for one caller only, whichever server that is in. Answers whether the caller has
+/// it. It is marked as done before it is, so a server that stops halfway loses it, and never does it twice.
+fn Shelf.claim(shelf: Shelf, id: str, at: i64) -> bool needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let path = shelf.claim_path(id, at)
     let done: Result<(), std.sys.IoError> = try {
         std.sys.Fs.make_dir_all(shelf.folder)?
         std.sys.Fs.close(move std.sys.Fs.open(path, .CreateNew)?)?
     }
     if done is .Err(error) {
-        if error.kind == .Exists { return .None }
+        if error.kind == .Exists { return false }
         fail corvi_base.broken("could not claim the run of $id: ${corvi_base.io_failure(error)}")
     }
-    let before: Option<str> = .None
+    let is_ours = false
     shelf.edit(id, { mut memory =>
         // Another server can have run it since the caller looked, or the user turned it off or changed its times.
         if ns_of(memory.since) < at {
-            before = .Some(memory.since.clone())
+            is_ours = true
             memory.since = text_of(at)
         }
     })?
     // Those of earlier runs, which this schedule is past.
-    for name in corvi_base.names_in(shelf.folder) ?? [] { if name.starts_with("$id$CLAIM") && "${shelf.folder}/$name" != path { let _ = try std.sys.Fs.remove("${shelf.folder}/$name") } }
-    before
-}
-
-/// Gives back a run that was claimed and did not happen: it is due again, unless the schedule was changed meanwhile.
-fn Shelf.unclaim(shelf: Shelf, id: str, at: i64, before: str) needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
-    shelf.edit(id, { mut memory => if memory.since == text_of(at) { memory.since = before.clone() } })?
-    let _ = try std.sys.Fs.remove(shelf.claim_path(id, at))
+    for name in corvi_base.names_in(shelf.folder) ?? [] { if "${shelf.folder}/$name".starts_with("${shelf.stem(id)}$CLAIM") && "${shelf.folder}/$name" != path { let _ = try std.sys.Fs.remove("${shelf.folder}/$name") } }
+    is_ours
 }
 
 fn Shelf.forget(shelf: Shelf, id: str) needs { std.sys.Fs } {
-    for name in corvi_base.names_in(shelf.folder) ?? [] { if name == "$id$RECORD_ENDING" || name.starts_with("$id$CLAIM") { let _ = try std.sys.Fs.remove("${shelf.folder}/$name") } }
+    for name in corvi_base.names_in(shelf.folder) ?? [] { if "${shelf.folder}/$name" == shelf.path(id) || "${shelf.folder}/$name".starts_with("${shelf.stem(id)}$CLAIM") { let _ = try std.sys.Fs.remove("${shelf.folder}/$name") } }
 }
 
 /// Forgets the schedules that are not there any more: one that is made later with the same name is a new one.
 fn Shelf.keep(shelf: Shelf, ids: [str]) needs { std.sys.Fs } {
     for name in corvi_base.names_in(shelf.folder) ?? [] {
         if !name.ends_with(RECORD_ENDING) { continue }
-        let id = name[0..name.len() - RECORD_ENDING.len()].clone()
+        let id = corvi_scripts.path_in_name(name[0..name.len() - RECORD_ENDING.len()].clone())
         if !ids.any({ it => it == id }) { shelf.forget(id) }
     }
 }

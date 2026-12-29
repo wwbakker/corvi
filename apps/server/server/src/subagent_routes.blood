@@ -46,7 +46,7 @@ const NO_TURN: str = "turn needs a positive message number"
 
 fn answer_subagent(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_harnesses.Trust, corvi_settings.Settings, corvi_subagents.Talks, corvi_terminals.Terminals
+        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_harnesses.Trust, corvi_settings.Settings, corvi_subagents.Talks, corvi_terminals.Terminals
         std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     let party = corvi_subagents.party_of(corvi_changes.must_find(found.place("id") ?? "")?)

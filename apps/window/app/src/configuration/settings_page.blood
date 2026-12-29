@@ -83,6 +83,7 @@ priv fn settings_page(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
     // What belongs to this computer has no scope.
     if page == REMOTE { return remote_access(m, p, mut v) }
     if page == DEVICES { return devices_page(m, p, mut v) }
+    if page == THIS_COMPUTER { return this_computer(m, p, mut v) }
     let extension: Option<corvi_api.Extension> = if page >= EXTENSION_PAGES && page - EXTENSION_PAGES < m.prefs.extensions.len() { .Some(m.prefs.extensions[page - EXTENSION_PAGES].clone()) } else { .None }
     scope_bar(m, p, page, extension, mut v)
     let why = m.no_fields(page, extension)
@@ -266,7 +267,6 @@ priv fn ideation_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     number_field(m, p, "orchestratorMaxActive", "Orchestrator: changes working at once", "How many changes of the workspace may have an agent working at the same time. One that waits for you, or that is finished, frees its place.", "3", 1, mut v)
     number_field(m, p, "orchestratorMaxOpen", "Orchestrator: changes open at most", "How many of the changes the orchestrators started may be open at once, working or waiting for you. Empty: no limit.", "no limit", 1, mut v)
     number_field(m, p, "orchestratorCooldownSeconds", "Orchestrator: cooldown, in seconds", "How long a change keeps its place after its agent stops working, so that an answer you type at once lets no other change start in between.", "60", 0, mut v)
-    setting_field(m, p, ["orchestratorHarnessProfile"], "Orchestrator: harness profile", "The harness profile of a project's agent that picks up feedback, by key (workspace:deep-review).", "default user harness profile", mut v)
 }
 
 priv fn environment_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
@@ -402,7 +402,7 @@ priv fn context_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     if m.prefs.is_new() {
         let is_on = !m.prefs.bare.contains(at)
         check(mut v, p, "builtins", "Copy in Corvi's built-in files", is_on, .Setting(.WithBuiltins(!is_on)))
-        prose(mut v, "builtins-about", "The prompts, workflow, steps and profiles that come with Corvi, as files of this workspace. Without them it starts empty; you can copy each one later, from Built-in in Configuration.", 11.5, p.muted)
+        prose(mut v, "builtins-about", "The prompts, workflow, steps and profiles that come with Corvi, as files of this workspace. Without them it starts empty; you can copy each one later, from Built-in in Projects & Workspaces.", 11.5, p.muted)
     }
     if m.prefs.contexts().len() > 0 { v.row("away", ui.Box {}) { mut v => button(mut v, p, "remove", "Remove this context", .Plain, .Setting(.RemoveContext)) } }
 }
@@ -431,6 +431,13 @@ priv fn remote_page(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         let now = corvi_core.json_text(now, ["workspace"]) ?? ""
         if !options.any({ one => one.0 == now }) { options.insert(0, (now.clone(), "Choose…")) ?? return }
         labelled(mut v, p, "which", "Workspaces on that server", "") { mut v => chooser(m, p, "remote", options.clone(), now, ["workspaces", "$at", "remote", "workspace"], mut v) }
+    }
+}
+
+priv fn this_computer(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    labelled(mut v, p, "machineName", "Name", "A prompt or script with a cron says by this name, in its cronRunner, which computer runs it. Under another name this computer runs none of those that name it now.") { mut v =>
+        let now = corvi_core.json_text(m.prefs.draft, ["machineName"]) ?? ""
+        entry_of(mut v, p, "entry", "Name", corvi_core.json_text(m.prefs.view, ["effective", "machineName"]) ?? "", .Fixed(32.0), false, now) { move text => Msg.Setting(.Put { path: ["machineName"], value: std.json.encode(text) }) }
     }
 }
 

@@ -2,7 +2,7 @@
 /// something cannot be read does not mean that nobody works there, which would free a slot.
 namespace corvi_orchestrator
 
-bundle Observing = { Memories, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_feedback.Entries, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs }
+bundle Observing = { Memories, corvi_base.Commands, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_feedback.Entries, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs }
 
 fn see(change: corvi_changes.Change, windows: [corvi_api.Window], party: corvi_subagents.Party) -> Sight needs { Observing } fails { corvi_base.Refusal } {
     let subagents = corvi_subagents.who_works(party)?
@@ -16,9 +16,23 @@ fn see(change: corvi_changes.Change, windows: [corvi_api.Window], party: corvi_s
     }
 }
 
+/// A project with what tells its repositories from others in the place of their addresses.
+fn known(project: corvi_projects.Project) -> corvi_projects.Project needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let next = project.clone()
+    next.repositories = []
+    for one in project.repositories { next.repositories.push(corvi_changes.identity_of(one)) }
+    next
+}
+
+fn known_entry(entry: corvi_feedback.Entry) -> corvi_api.FeedbackEntry needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let next = entry.it.clone()
+    next.metadata.repositories = corvi_feedback.identified(next.metadata.repositories)
+    next
+}
+
 fn read_workspace(id: str) -> Reading needs { Observing } fails { corvi_base.Refusal } {
     let workspace = corvi_settings.Settings.now().workspace(id)
-    let entries: Vec<corvi_api.FeedbackEntry> = corvi_feedback.Entries.all(workspace.id)?.map { it => it.it.clone() }
+    let entries: Vec<corvi_api.FeedbackEntry> = corvi_feedback.Entries.all(workspace.id)?.map { it => known_entry(it) }
     let changes = corvi_changes.Changes.all()
     // One whose record does not read is not among them, and that is not the same as gone.
     for entry in entries {
@@ -44,7 +58,7 @@ fn read_workspace(id: str) -> Reading needs { Observing } fails { corvi_base.Ref
 /// The status of the orchestrator of one project.
 pub fn status(workspace: str, project: str) -> corvi_api.OrchestratorStatus needs { Observing } fails { corvi_base.Refusal } {
     let project = corvi_projects.must_find(workspace, project)?
-    read_workspace(workspace)?.status(project, corvi_base.clock_ms())
+    read_workspace(workspace)?.status(known(project), corvi_base.clock_ms())
 }
 
 /// Whether fewer changes of a workspace are worked on than there may be.
@@ -55,15 +69,14 @@ pub fn has_slot(workspace: str) -> bool needs { Observing } fails { corvi_base.R
 
 /// All projects of a workspace beside each other.
 pub fn overview(workspace: str) -> corvi_api.OrchestratorOverview needs { Observing } fails { corvi_base.Refusal } {
-    let projects = corvi_projects.all_in(workspace).filter { it => !it.is_archived }
+    let projects = corvi_projects.all_in(workspace).filter { it => !it.is_archived }.map { it => known(it) }
     let reading = read_workspace(workspace)?
     let tally = reading.tally(corvi_base.clock_ms())
     let queue = oldest_first(reading.entries.filter { it => is_queued(it) })
     let all: Vec<corvi_api.OrchestratorProject> = []
     for project in projects {
-        let agent = standing_agent(project)?
         all.push(corvi_api.OrchestratorProject {
-            project: project.id.clone(), title: project.title.clone(), running: agent.is_some(), agent_status: if agent is .Some(it) { it.status() } else { "" }
+            project: project.id.clone(), title: project.title.clone()
             queued: queue.filter { it => covers(project, it) }.len(), open: tally.started.filter { it => it.project == project.id }.len()
         })
     }

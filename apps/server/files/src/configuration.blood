@@ -3,7 +3,7 @@ namespace corvi_files
 
 /// The configuration of a place; none where there is none.
 pub fn realm_of(root: Root) -> Option<corvi_configuration.Realm>
-    needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     match root {
         .Shipped => .Some(corvi_configuration.shipped_realm())
         .Workspace { workspace } => {
@@ -11,28 +11,34 @@ pub fn realm_of(root: Root) -> Option<corvi_configuration.Realm>
             .Some(corvi_configuration.workspace_realm(corvi_settings.Settings.now().workspace(workspace)))
         }
         .Checkout { change, repository } => corvi_configuration.checkout_realm(corvi_changes.must_find(change)?, repository)
-        .Change { .. } | .Project { .. } => .None
+        .Project { workspace, project } => {
+            must_be_here(workspace)?
+            .Some(corvi_configuration.project_realm(corvi_settings.Settings.now().workspace(workspace), corvi_projects.must_find(workspace, project)?.facts()))
+        }
+        .Change { .. } => .None
     }
 }
 
-/// Copies one file that Corvi ships into a workspace, or all that it does not have yet. Answers which.
+/// Copies one file that Corvi ships into a workspace or a project, or all that it does not have yet. Answers which.
 pub fn copy_builtins(root: Root, file: Option<str>) -> Vec<str>
-    needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
-    let refused = corvi_base.wrong("built-in files are copied into a workspace")
-    if !(root is .Workspace { .. }) { fail refused }
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let refused = corvi_base.wrong("built-in files are copied into a workspace or a project")
+    if !(root is .Workspace { .. } || root is .Project { .. }) { fail refused }
     let realm = realm_of(root)? ?? fail refused
+    // An archived project is not written in, and a workspace's folder may still have to be made.
+    let _ = place_to_fill(root)?
     let folder = realm.parts[0]
     if file is .Some(name) {
         corvi_configuration.copy_shipped(folder, name)?
         return [name.clone()]
     }
-    on_disk("the workspace's folder", try corvi_configuration.copy_missing(folder))?
+    on_disk("the folder", try corvi_configuration.copy_missing(folder))?
 }
 
 /// What names a file or folder. With `to`, how it would after a move; without, or when the move leaves this folder of
 /// configuration, all that would then name nothing.
 pub fn references_to(root: Root, from: str, to: Option<str>) -> Vec<corvi_configuration.Rewrite>
-    needs { corvi_changes.Changes, corvi_configuration.Pins, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_changes.Changes, corvi_changes.Projects, corvi_configuration.Pins, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let realm = realm_of(root)? ?? return []
     let (part, inside) = realm.part_of(from) ?? return []
     if to is .Some(path) {
@@ -45,7 +51,7 @@ pub fn references_to(root: Root, from: str, to: Option<str>) -> Vec<corvi_config
 
 /// Moves configuration, and rewrites what names it when asked. Answers how many references that were.
 pub fn move_configuration(root: Root, from: str, to: str, by_git: bool, is_rewriting: bool) -> (Placed, u64)
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_configuration.Pins, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_configuration.Pins, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     let plan: Option<corvi_configuration.Plan> = .None
     let rewrites: Vec<corvi_configuration.Rewrite> = []
     if realm_of(root)? is .Some(realm) {
@@ -95,7 +101,7 @@ fn is_skill(folder: str) -> bool needs { std.sys.Fs } {
 }
 
 /// The skills that can be copied into a place.
-pub fn importable_skills(root: Root) -> corvi_api.ImportableSkills needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn importable_skills(root: Root) -> corvi_api.ImportableSkills needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let all: Vec<corvi_api.ImportableSkill> = []
     if realm_of(root)? is .Some(realm) {
         for shop in shops_of(realm) {
@@ -118,9 +124,9 @@ pub fn importable_skills(root: Root) -> corvi_api.ImportableSkills needs { corvi
 
 /// Copies skills into a folder of the configuration, each a folder and a name in it. All of them can go there, or none does.
 pub fn import_skills(root: Root, into: str, skills: [(str, str)]) -> Vec<str>
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let into = relative(into)?
-    let refused = corvi_base.wrong("skills are copied into a workspace's configuration or a checkout's .corvi/")
+    let refused = corvi_base.wrong("skills are copied into the configuration of a workspace or a project, or a checkout's .corvi/")
     let realm = realm_of(root)? ?? fail refused
     let (part, _) = realm.part_of(into) ?? fail refused
     if !part.has_skills() { fail refused }

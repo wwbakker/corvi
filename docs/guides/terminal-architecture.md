@@ -66,8 +66,7 @@ Why the server keeps it: [server-owned screen](../principles/decisions/server-ow
 - The dot of a window in the background counts what its terminal printed since it was last shown. What an agent prints does
   not count.
 - A pane that was closed is remembered as closed, so a program that takes long to end does not bring it back.
-- A window belongs to a change or to a project. One of a project can be that of its standing agent, which is marked in the
-  metadata of its terminal (`standing`). The addresses under `/api/changes/<id>/terminal` and `/api/projects/<id>/terminal` do
+- A window belongs to a change or to a project. The addresses under `/api/changes/<id>/terminal` and `/api/projects/<id>/terminal` do
   the same for either.
 
 ## Agent status

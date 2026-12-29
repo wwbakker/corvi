@@ -164,7 +164,7 @@ priv fn attached() -> Model {
     let out: Vec<Command> = []
     let _ = got(mut m, .Changes, 200, CHANGES)
     press(mut m, .OpenChange("new"), mut out)
-    press(mut m, .OpenTerminal("p1"), mut out)
+    press(mut m, .OpenTerminal { owner: .Change { id: "new" }, session: "p1" }, mut out)
     m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
     let _ = on_socket(mut m, .Screen(""))
     m
@@ -174,7 +174,7 @@ test "a terminal is attached once its grid is known, at that size" {
     let m = paired()
     let out: Vec<Command> = []
     press(mut m, .OpenChange("new"), mut out)
-    press(mut m, .OpenTerminal("p1"), mut out)
+    press(mut m, .OpenTerminal { owner: .Change { id: "new" }, session: "p1" }, mut out)
     assert out.is_empty() && (m.terminal.link is .Opening)
     m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
     assert out == [Command.Attach { socket: 1, owner: .Change { id: "new" }, session: "p1", grid: Grid { cols: 50, rows: 30 }, delay_ms: 0 }]

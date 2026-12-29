@@ -42,12 +42,15 @@ fn oldest_first(entries: Vec<corvi_api.FeedbackEntry>) -> Vec<corvi_api.Feedback
     all
 }
 
-fn paths_of(entry: corvi_api.FeedbackEntry) -> Vec<str> { entry.metadata.repositories.map { it => std.path.normalize(it.path) } }
-
-/// The repositories of an entry that a project does not have.
+/// The folders of the repositories of an entry that a project does not have. Both say which repositories they are about, see
+/// `known`, and a folder is only compared when it is one without an address.
 fn foreign(project: corvi_projects.Project, entry: corvi_api.FeedbackEntry) -> Vec<str> {
-    let own: Vec<str> = project.repositories.map { it => std.path.normalize(it) }
-    paths_of(entry).filter { it => !own.contains(it) }
+    let all: Vec<str> = []
+    for one in entry.metadata.repositories {
+        let path = std.path.normalize(one.path)
+        if !project.repositories.contains(if one.repository.is_empty() { path } else { one.repository }) { all.push(path) }
+    }
+    all
 }
 
 fn covers(project: corvi_projects.Project, entry: corvi_api.FeedbackEntry) -> bool { !entry.metadata.repositories.is_empty() && foreign(project, entry).is_empty() }
@@ -55,7 +58,8 @@ fn covers(project: corvi_projects.Project, entry: corvi_api.FeedbackEntry) -> bo
 /// A change that was started from an entry.
 struct Started { change: corvi_api.OrchestratedChange, project: str }
 
-/// What was read of a workspace. A change that is finished or gone is not in it.
+/// What was read of a workspace. A change that is finished or gone is not in it. Of the repositories of its entries it says
+/// which they are.
 struct Reading {
     workspace: str
     most_active: u64

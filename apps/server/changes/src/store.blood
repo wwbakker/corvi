@@ -20,6 +20,9 @@ pub shareable service Changes {
     fn done_with(name: str);
     /// Whether this was not done for so long; who hears so does it now.
     fn is_due(name: str, every_ms: u64) -> bool;
+    /// What was found out before, by name, until the server stops; `""` for nothing.
+    fn remembered(name: str) -> str;
+    fn remember(name: str, what: str);
 }
 
 struct Held {
@@ -29,6 +32,7 @@ struct Held {
     said: Vec<str> = []
     /// When something was last done that is done now and then.
     done: Vec<(str, u64)> = []
+    found: Vec<(str, str)> = []
 }
 
 /// What the threads of the server share.
@@ -262,6 +266,17 @@ pub layer OnDisk(books: Books): Changes needs { corvi_settings.Settings, std.sys
             held.done.retain({ it => it.0 != name })
             held.done.push((name.clone(), now))
             true
+        }
+    }
+
+    fn remembered(name: str) -> str {
+        books.held.with_mutex { mut held => if held.found.find_index({ it => it.0 == name }) is .Some(at) { held.found[at].1.clone() } else { "" } }
+    }
+
+    fn remember(name: str, what: str) {
+        books.held.with_mutex { mut held =>
+            held.found.retain({ it => it.0 != name })
+            held.found.push((name.clone(), what.clone()))
         }
     }
 

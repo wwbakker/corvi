@@ -14,7 +14,7 @@ pub fn event_groups() -> Vec<EventGroup> {
         EventGroup { name: "Workflow", kinds: ["workflow.step", "workflow.halted"] }
         EventGroup { name: "Questions", kinds: ["question.asked", "question.answered"] }
         EventGroup { name: "Feedback", kinds: ["feedback.created", "feedback.converted"] }
-        EventGroup { name: "Schedules", kinds: ["schedule.started", "schedule.skipped", "schedule.failed"] }
+        EventGroup { name: "Schedules", kinds: ["schedule.approval", "schedule.started", "schedule.skipped", "schedule.failed"] }
         EventGroup { name: "Corvi", kinds: ["server.started", "migration.failed"] }
     ]
 }

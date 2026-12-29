@@ -69,7 +69,7 @@ fn Subagent.view(subagent: Subagent, sight: Sight, scene: Option<corvi_harnesses
 
 bundle Viewing = { corvi_settings.Settings, corvi_terminals.Terminals, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process }
 
-fn Party.view_all(party: Party, all: [Subagent]) -> Vec<corvi_api.Subagent> needs { Viewing } {
+fn Party.view_all(party: Party, all: [Subagent]) -> Vec<corvi_api.Subagent> needs { Viewing, corvi_changes.Projects } {
     let sights = party.sights()
     // It takes reading all profiles.
     let scene: Option<corvi_harnesses.Scene> = if all.any({ it => it.harness_profile.is_empty() }) { .Some(party.scene()) } else { .None }
@@ -79,12 +79,12 @@ fn Party.view_all(party: Party, all: [Subagent]) -> Vec<corvi_api.Subagent> need
 }
 
 /// All subagents of a change; none of a finished one, whose subagents are over.
-pub fn list(party: Party) -> corvi_api.Subagents needs { Viewing } {
+pub fn list(party: Party) -> corvi_api.Subagents needs { Viewing, corvi_changes.Projects } {
     let all = if party.change.is_finished() { [] } else { all_in(party.change.folder, false) ?? [] }
     corvi_api.Subagents { instances: party.view_all(all) }
 }
 
-pub fn show(party: Party, id: str) -> corvi_api.Subagent needs { Viewing } fails { corvi_base.Refusal } {
+pub fn show(party: Party, id: str) -> corvi_api.Subagent needs { Viewing, corvi_changes.Projects } fails { corvi_base.Refusal } {
     let one = must_find(party.change.folder, id)?
     party.view_all([one])[0].clone()
 }

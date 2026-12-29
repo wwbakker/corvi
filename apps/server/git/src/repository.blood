@@ -85,6 +85,9 @@ pub fn tracked_in(repository: str, folder: str) -> Option<Vec<str>> needs { corv
     .Some(all)
 }
 
+/// Every file of a repository that git knows.
+pub fn all_tracked(repository: str) -> Vec<str> needs { corvi_base.Commands } { run(repository, ["ls-files", "-z"]).out.split("\0").filter { it => !it.is_empty() } }
+
 pub fn is_ancestor(folder: str, ancestor: str, of: str) -> bool needs { corvi_base.Commands } {
     run(folder, ["merge-base", "--is-ancestor", ancestor.clone(), of.clone()]).is_ok()
 }
@@ -122,6 +125,9 @@ pub fn counts(folder: str, range: str) -> Option<(u64, u64)> needs { corvi_base.
 pub fn count_since(folder: str, from: str) -> u64 needs { corvi_base.Commands } {
     std.num.parse_u64(line(folder, ["rev-list", "--count", "$from..HEAD"]) ?? "") ?? 0
 }
+
+/// How many commits there are.
+pub fn count_all(folder: str) -> u64 needs { corvi_base.Commands } { std.num.parse_u64(line(folder, ["rev-list", "--count", "HEAD"]) ?? "") ?? 0 }
 
 /// What `origin` says is its default branch, as it is called here: `origin/main`.
 pub fn default_remote_branch(folder: str) -> Option<str> needs { corvi_base.Commands } {

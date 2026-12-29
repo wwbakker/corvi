@@ -54,8 +54,7 @@ fn Model.page_rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
     match m.screen {
         .AzureDevops => [(.AzureWatch, 10 * second), (.Azure, 60 * second)]
         .Change { view: .Dashboard, .. } => if m.at_work.len() > 0 { [(.Soon, second), (.Slow, 15 * second)] } else { [(.Slow, 15 * second), (.Soon, 15 * second)] }
-        .Projects | .Project { view: .Orchestrator, .. } | .Feedback { orchestrator: true } => [(.Orchestrators, 5 * second)]
-        .Project { view: .Files, .. } => [(.Files, 15 * second)]
+        .Places(.Project { view: .Orchestrator, .. }) | .Feedback { orchestrator: true } => [(.Orchestrators, 5 * second)]
         // You work on these files while you look.
         .Change { view: .Files, .. } => [(.Local, 3 * second), (.Files, 15 * second)]
         _ => []

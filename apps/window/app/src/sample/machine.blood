@@ -30,13 +30,20 @@ fn sample_phones() -> corvi_api.Phones {
 }
 
 fn sample_schedules() -> Vec<corvi_api.Schedule> {
+    let audit = "---\nlabel: Audit the licences\ncron: 0 8 1 * *\ncronRunner: desk-7f3a\n---\n./licences.sh\n"
     [
         corvi_api.Schedule {
-            id: "update-dependencies", file: "update-dependencies.schedule.md", title: "Update dependencies", cron: "0 9 * * 1", enabled: true, revision: "", next: "2026-11-23T09:00:00Z"
+            id: "update-dependencies.prompt.md", kind: "prompt", title: "Update dependencies", cron: "0 9 * * 1", runner: "desk-7f3a", enabled: true, revision: "", content: "", approved: true, next: "2026-11-23T09:00:00Z"
             text: "Update every dependency to its latest version. Read the release notes of the major versions first."
             runs: [corvi_api.ScheduleRun { at: "2026-11-16T09:00:00Z", outcome: "started", changes: ["PROJ-131"] }]
         }
-        corvi_api.Schedule { id: "tidy-notes", file: "tidy-notes.schedule.md", title: "Tidy the notes", cron: "30 17 * * 1-5", enabled: false, revision: "", text: "Tidy notes/.", agent: "standing", runs: [] }
+        corvi_api.Schedule {
+            id: "monthly/licences.script.md", kind: "script", title: "Audit the licences", cron: "0 8 1 * *", runner: "desk-7f3a", enabled: true, revision: "", text: "./licences.sh", approved: false, runs: []
+            content: audit.replace("./licences.sh", "./fetch.sh\n./licences.sh --all"), approved_content: audit
+        }
+        corvi_api.Schedule {
+            id: "tidy-notes.prompt.md", kind: "prompt", title: "Tidy the notes", cron: "30 17 * * 1-5", runner: "laptop-02c9", enabled: true, revision: "", content: "", approved: false, text: "Tidy notes/.", runs: []
+        }
     ]
 }
 
@@ -57,12 +64,12 @@ fn sample_overview(workspace: str) -> corvi_api.OrchestratorOverview {
     if workspace != "default" { return out }
     out.active = 1
     out.open = 1
-    out.projects = [corvi_api.OrchestratorProject { project: "the-interface", title: "The interface", running: true, agent_status: "working", queued: 2, open: 1 }]
+    out.projects = [corvi_api.OrchestratorProject { project: "the-interface", title: "The interface", queued: 2, open: 1 }]
     out
 }
 
 fn sample_orchestrator() -> corvi_api.OrchestratorSettings {
-    corvi_api.OrchestratorSettings { workspace: "default", own: corvi_api.OrchestratorValues {}, effective: corvi_api.OrchestratorValues { most_active: .Some(3), cooldown: .Some(60), profile: "harness:claude" } }
+    corvi_api.OrchestratorSettings { workspace: "default", own: corvi_api.OrchestratorValues {}, effective: corvi_api.OrchestratorValues { most_active: .Some(3), cooldown: .Some(60) } }
 }
 
 // --- Azure DevOps

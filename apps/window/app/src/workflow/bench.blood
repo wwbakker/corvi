@@ -1,5 +1,5 @@
 /// Workflows being edited: the one of a change, which is saved as you go, and a template, which is a file of the
-/// Configuration page and saved when you say so. The drawing says what it wants (`BenchSays`); here that is read, kept
+/// Projects & Workspaces page and saved when you say so. The drawing says what it wants (`BenchSays`); here that is read, kept
 /// and asked.
 namespace corvi_desktop
 
@@ -418,7 +418,7 @@ priv fn Model.follow_places(mut m: Model) {
     if m.bench.is_template { return }
     let b = m.have_config_tree()
     for one in m.cabinet.browses[b].mounts.clone() {
-        if one.root.tag == "workspace" && one.root.workspace == m.shelf.flow_workspace { m.follow_index(one.name, one.root) }
+        if one.root.tag == "workspace" && one.root.workspace == m.shelf.flow_workspace { m.follow_index(one.root) }
     }
 }
 
@@ -432,9 +432,9 @@ fn Model.there_already(m: Model, kind: str) -> Option<Vec<(str, str, str)>> {
         let .Some((i, _)) = m.cabinet.browses[b].spot(m.bench.path) else { return .None }
         let seen = m.seen_from(b, i)
         index = seen[seen.len() - 1].clone()
-        of = if m.cabinet.browses[b].key == "configuration" { "workspace:" } else { "repository:${m.cabinet.browses[b].mounts[i].name}:" }
+        of = match m.cabinet.browses[b].mounts[i].root.tag { "checkout" => "repository:${m.cabinet.browses[b].mounts[i].name}:", "project" => "project:", _ => "workspace:" }
     } else {
-        for browse in m.cabinet.browses { if browse.key == "configuration" { for one in browse.mounts { if one.root.tag == "workspace" && one.root.workspace == m.shelf.flow_workspace { index = one.name.clone() } } } }
+        index = corvi_core.root_query(corvi_api.FileRoot { tag: "workspace", workspace: m.shelf.flow_workspace.clone() })
         of = "workspace:"
     }
     let .Some(it) = m.config.indexes.get_view(index) else { return .None }
@@ -525,7 +525,7 @@ priv fn Model.save_for_others(mut m: Model, flow: corvi_core.Flow, step: str, st
         m.bench.following = .Some(.Block { steps: steps.clone(), reference, name, block })
     }
     m.bench.is_busy = true
-    let key = "${if root.tag == "checkout" { "repository" } else { "workspace" }}:$identity"
+    let key = "${if root.tag == "checkout" { "repository" } else { root.tag.clone() }}:$identity"
     let request = if old is .Some(_) { corvi_core.Request { method: "PUT", path: "/files/save${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileSave { root: root.clone(), file: to, text }) } }
     else { corvi_core.Request { method: "POST", path: "/files/create${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileCreate { root: root.clone(), file: to, kind: "file", content: text }) } }
     m.wishes.push(Wish { request, then: .Bench(.Made { key }) })
@@ -541,10 +541,8 @@ priv fn Model.open_flow_file(mut m: Model, kind: str, reference: str) {
             return
         }
         let .Some((i, _)) = m.cabinet.browses[b].spot(m.bench.path) else { return }
-        if m.cabinet.browses[b].key == "configuration" {
-            m.config_deed(.Follow(joined(m.cabinet.browses[b].mounts[i].name, files[to].path)))
-        } else if files[to].source == "repository" { m.config_deed(.Follow(joined(files[to].origin, files[to].path))) }
-        else { m.open_config(files[to].key) }
+        let path = m.path_seen(b, i, files[to].source, files[to].origin, files[to].path)
+        if path.is_empty() { m.open_config(files[to].key) } else { m.config_deed(.Follow(path)) }
         return
     }
     // A change knows the keys of the templates.
@@ -560,16 +558,17 @@ priv fn Model.open_flow_file(mut m: Model, kind: str, reference: str) {
     else { m.open_config(m.shelf.nameable[found[0]].clone()) }
 }
 
-/// Go to a file of the Configuration page by its key, once that page knows where it is.
+/// Go to a file of Projects & Workspaces by its key, once that page knows where it is.
 fn Model.open_config(mut m: Model, key: str) {
     if key.starts_with("repository:") {
         m.bench.refusal = "It is in the repository's own configuration: open it in this change's Files."
         return
     }
     m.config.awaited = key.clone()
+    m.config.awaited_project = if key.starts_with("project:") && m.open_change() is .Some(at) { m.changes[at].project.clone() } else { "" }
     // The library can still be that of a change you were at before.
     m.config.awaited_in = if m.open_change() is .Some(at) && m.changes[at].workspace < m.workspace_ids.len() { m.workspace_ids[m.changes[at].workspace].clone() } else { m.shelf.flow_workspace.clone() }
-    m.go(.Configuration)
+    m.go(.Places(.File))
     m.flags[Flag.AsForm.slot()] = true
     m.flags[Flag.FlowAsText.slot()] = false
     m.open_awaited()
@@ -577,11 +576,11 @@ fn Model.open_config(mut m: Model, key: str) {
 
 /// Open the file that was asked for, when its place is known by now.
 fn Model.open_awaited(mut m: Model) {
-    if m.config.awaited.is_empty() || !(m.screen is .Configuration) { return }
+    if m.config.awaited.is_empty() || !(m.screen is .Places(_)) { return }
     let b = m.have_config_tree()
     for mount in m.cabinet.browses[b].mounts.clone() {
-        if mount.root.tag == "workspace" && mount.root.workspace != m.config.awaited_in { continue }
-        let .Some(index) = m.config.indexes.get_view(mount.name) else { continue }
+        if mount.root.tag != "builtin" && (mount.root.workspace != m.config.awaited_in || mount.root.project != m.config.awaited_project) { continue }
+        let .Some(index) = m.config.indexes.get_view(corvi_core.root_query(mount.root)) else { continue }
         for one in index.files {
             if one.key != m.config.awaited { continue }
             m.config.awaited = ""

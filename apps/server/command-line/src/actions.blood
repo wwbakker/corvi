@@ -1,10 +1,10 @@
-/// The scripts and prompts of a change, and its terminals, to read.
+/// The scripts and prompts of a change or a project, and the terminals of a change, to read.
 namespace corvi_command
 
 fn script_operations() -> Vec<Operation> {
     [
         Operation {
-            name: "script.list", words: "script list", tool: "script", summary: "the scripts this change may run (their keys)"
+            name: "script.list", words: "script list", tool: "script", summary: "the scripts that may run here (their keys)"
         }
         Operation {
             name: "script.run", words: "script run", tool: "script", summary: "run one script, optionally in a named window"
@@ -20,7 +20,7 @@ fn script_operations() -> Vec<Operation> {
 fn prompt_operations() -> Vec<Operation> {
     [
         Operation {
-            name: "prompt.list", words: "prompt list", tool: "prompt", summary: "the prompts this change may send (their keys)"
+            name: "prompt.list", words: "prompt list", tool: "prompt", summary: "the prompts that may be sent here (their keys)"
         }
         Operation {
             name: "prompt.run", words: "prompt run", tool: "prompt", summary: "send one prompt, optionally into a named window"
@@ -85,12 +85,12 @@ fn run_action(name: str, mut context: Context, given: Given) -> Outcome needs { 
 }
 
 fn list_actions(context: Context, path: str) -> Outcome needs { Asking } fails { Failure } {
-    let all = context.get(context.of_change(path)?)?
+    let all = context.get(context.of_owner(path)?)?
     done(all, std.text.join([ "${shown(it, "key")}\t${shown(it, "label")}" for it in corvi_base.items_in(all)], "\n"))
 }
 
 fn run_one(context: Context, path: str, given: Given) -> std.json.Value needs { Asking } fails { Failure } {
-    context.post(context.of_change(path)?, object(given.all))?
+    context.post(context.of_owner(path)?, object(given.all))?
 }
 
 fn window_of(answer: std.json.Value) -> str {

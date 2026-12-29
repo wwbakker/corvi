@@ -97,6 +97,14 @@ test "a secret is shown as a mask, and the mask is no secret" {
     assert !saved(elsewhere, stored).encode().contains("t0ken")
 }
 
+test "a computer has a name of its own, and a save that says nothing of it keeps it" {
+    std.test.assert_eq("from its host", [machine_name("Omarchy.local", "7f3a"), machine_name("--", "7f3a")], ["omarchy-local-7f3a", "computer-7f3a"])
+    let file = with_machine(corvi_base.object_of([]), "desk-7f3a")
+    std.test.assert_eq("made once", with_machine(file, "other"), file)
+    std.test.assert_eq("kept", machine_in(saved(corvi_base.object_of([]), file)), "desk-7f3a")
+    std.test.assert_eq("changed", machine_in(saved(with_machine(corvi_base.object_of([]), "mine"), file)), "mine")
+}
+
 test "the secrets of a file go apart and come back, each to where it was" {
     let whole = json("{'extensionSettings': {'jira': {'project': 'P', 'token': 's3cret'}}, 'workspaces': [{'id': 'a', 'name': 'A', 'settings': {'extensionSettings': {'jira': {'token': 'other'}}}}, {'id': 'far', 'name': 'F', 'remote': {'url': 'http://a', 'workspace': 'w', 'token': 't0ken'}}, {'id': 'b', 'name': 'B'}], 'later': 1}")
     let (config, kept) = apart(whole)

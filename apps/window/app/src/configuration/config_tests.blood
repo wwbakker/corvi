@@ -12,10 +12,10 @@ priv fn on_config() -> Model {
     m.workspaces = ["Work/own"]
     m.workspace_ids = ["w"]
     m.config = Config {}
-    m.update(.Go(.Configuration))
+    m.update(.Go(.Places(.File)))
     m.follow()
-    m.config_heard(.Index { of: BUILTIN }, 200, "{\"files\":[{\"path\":\"plan.step.md\",\"type\":\"step\",\"id\":\"plan\",\"key\":\"builtin:plan\"}]}")
-    m.config_heard(.Index { of: "Work-own" }, 200, "{\"files\":[{\"path\":\"hello.prompt.md\",\"type\":\"prompt\",\"id\":\"hello\",\"key\":\"workspace:hello\",\"enabled\":false,\"problems\":[\"no\"]},{\"path\":\"plan.step.md\",\"type\":\"step\",\"id\":\"plan\",\"key\":\"workspace:plan\",\"builtin\":{\"key\":\"builtin:plan\",\"same\":false}}],\"skills\":[{\"path\":\"skills/review\",\"id\":\"skills/review\",\"name\":\"review\",\"key\":\"workspace:skills/review\"}]}")
+    m.config_heard(.Index { of: corvi_core.root_query(corvi_api.FileRoot { tag: "builtin" }) }, 200, "{\"files\":[{\"path\":\"plan.step.md\",\"type\":\"step\",\"id\":\"plan\",\"key\":\"builtin:plan\"}]}")
+    m.config_heard(.Index { of: corvi_core.root_query(corvi_api.FileRoot { tag: "workspace", workspace: "w" }) }, 200, "{\"files\":[{\"path\":\"hello.prompt.md\",\"type\":\"prompt\",\"id\":\"hello\",\"key\":\"workspace:hello\",\"enabled\":false,\"problems\":[\"no\"]},{\"path\":\"plan.step.md\",\"type\":\"step\",\"id\":\"plan\",\"key\":\"workspace:plan\",\"builtin\":{\"key\":\"builtin:plan\",\"same\":false}}],\"skills\":[{\"path\":\"skills/review\",\"id\":\"skills/review\",\"name\":\"review\",\"key\":\"workspace:skills/review\"}]}")
     let _ = m.sent()
     m
 }
@@ -25,7 +25,7 @@ priv fn Model.open_prompt(mut m: Model) -> str {
     m.follow()
     let name = m.cabinet.browses[0].shown()
     let (_, file) = m.cabinet.browses[0].spot("Work-own/hello.prompt.md") ?? (0, "")
-    m.granted(.Opened { name: name.clone(), root: m.cabinet.browses[0].mounts[1].root.clone(), file, is_read_only: false }, 200, text_of(PROMPT, "r1"))
+    m.granted(.Opened { name: name.clone(), root: m.cabinet.browses[0].mounts[0].root.clone(), file, is_read_only: false }, 200, text_of(PROMPT, "r1"))
     m.lay_form()
     let _ = m.sent()
     name
@@ -55,7 +55,7 @@ test "a row's menu says what can be done with it, and beside the rows what can b
         names.push("; ")
         m.update(.CloseMenu)
     }
-    std.test.assert_eq("what each offers", names, "New…, New folder, Rename or move…, Copy, Cut, Copy path, Turn on, Delete…, ; Copy, Copy path, Copy to Work-own, ; New…, New folder, ; ")
+    std.test.assert_eq("what each offers", names, "New…, New folder, Rename or move…, Copy, Cut, Copy path, Turn on, Delete…, ; Copy, Copy path, Copy to…, ; New…, New folder, ; ")
 }
 
 test "an edit waits for Save, and is undone by Revert" {
@@ -102,9 +102,9 @@ test "leaving with edits asks, and saves them on the way" {
     let name = m.open_prompt()
     m.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
     m.update(.Go(.Changes))
-    assert m.dialog == .Some(.Unsaved) && m.unsaved() == "Unsaved changes to hello.prompt.md" && m.screen is .Configuration
+    assert m.dialog == .Some(.Unsaved) && m.unsaved() == "Unsaved changes to hello.prompt.md" && m.screen is .Places(.File)
     m.update(.Setting(.SaveAndLeave))
-    assert m.sent().starts_with("PUT /files/save") && m.screen is .Configuration
+    assert m.sent().starts_with("PUT /files/save") && m.screen is .Places(.File)
     m.granted(.Kept { name }, 200, "{\"revision\":\"r2\"}")
     assert m.screen is .Changes && m.dialog is .None
     let again = on_config()
@@ -113,6 +113,47 @@ test "leaving with edits asks, and saves them on the way" {
     again.update(.Go(.Changes))
     again.update(.Setting(.DiscardAndLeave))
     assert again.screen is .Changes && again.words(other) == PROMPT
+}
+
+test "every way off the page asks about edits, and so does closing the window from another page" {
+    let away = [Msg.NewIdeaHere, .NewIdeaIn(0), .Project(.ShowChange("a")), .CloseWindow]
+    for msg in away {
+        let m = on_config()
+        let _ = m.open_prompt()
+        m.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
+        m.update(msg.clone())
+        assert m.dialog == .Some(.Unsaved) && m.screen is .Places(.File) && m.prefs.leaving == .Some(msg.clone())
+    }
+    // The page was left without asking, as when its change is made: the edits are still there to lose.
+    let m = on_config()
+    let name = m.open_prompt()
+    m.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
+    m.go(.Changes)
+    m.update(.Go(.Events))
+    assert m.screen is .Events && m.dialog is .None
+    m.update(.CloseWindow)
+    assert m.dialog == .Some(.Unsaved) && !m.wants_close
+    m.update(.Setting(.SaveAndLeave))
+    assert m.sent().contains("PUT /files/save") && !m.wants_close
+    m.granted(.Kept { name }, 200, "{\"revision\":\"r2\"}")
+    assert m.wants_close
+}
+
+test "no two places have the same name, and none shows how another server's is marked" {
+    let taken: Vec<str> = []
+    for id in ["shop", "laptop\u{1}shop", "server\u{1}shop"] { taken.push(folder_name("Shop (Home)", id, taken)) }
+    assert taken == ["Shop (Home)", "Shop (Home) (shop)", "Shop (Home) (shop 2)"]
+}
+
+test "places that swap their names keep what is open in them" {
+    let m = on_config()
+    m.workspaces = ["One", "Two"]
+    m.workspace_ids = ["w", "v"]
+    let b = m.have_config_tree()
+    m.cabinet.browses[b].open = ["One/a", "Two/b"]
+    m.workspaces = ["Two", "One"]
+    let _ = m.have_config_tree()
+    assert m.cabinet.browses[b].open == ["Two/a", "One/b"]
 }
 
 test "a move asks when other files name what moves, and a skill gets its folder's name" {
@@ -125,7 +166,7 @@ test "a move asks when other files name what moves, and a skill gets its folder'
     assert m.dialog == .Some(.MoveReferences) && m.sent().is_empty()
     m.update(.Config(.Move { rewrite: true }))
     assert m.sent() == "POST /config/move?workspace=w {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"w\"},\"from\":\"skills/review\",\"to\":\"skills/check\",\"rewrite\":true}\n"
-    m.config_heard(.Moved { from: "Work-own/skills/review", mount: 1 }, 200, "{\"file\":\"skills/check\",\"rewritten\":1}")
+    m.config_heard(.Moved { from: "Work-own/skills/review", mount: 0 }, 200, "{\"file\":\"skills/check\",\"rewritten\":1}")
     assert m.sent().contains("GET /files/read?root=workspace&workspace=w&file=skills%2Fcheck%2FSKILL.md \n")
     m.config_heard(.NameRead { path: "Work-own/skills/check/SKILL.md", name: "check" }, 200, text_of("---\nname: review\n---\nDo.\n", "r1"))
     assert m.sent().contains("\"text\":\"---\\nname: check\\n---\\nDo.\\n\",\"baseRevision\":\"r1\"")
@@ -145,11 +186,11 @@ test "a file that nothing names moves at once, and one is turned off, copied and
     assert m.sent().contains("target: agent\\nenabled: false\\n---")
     m.settle()
     let _ = m.sent()
-    m.update(.Config(.CopyTo { path: "Built-in/plan.step.md", mount: 1 }))
+    m.update(.Config(.CopyTo { path: "Built-in/plan.step.md", to: corvi_api.FileRoot { tag: "workspace", workspace: "w" } }))
     assert m.sent() == "POST /config/builtins?workspace=w {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"w\"},\"file\":\"plan.step.md\"}\n"
-    m.config_heard(.BuiltinCopied { file: "plan.step.md", mount: 1 }, 409, "{\"error\":\"Work-own has it already\"}")
+    m.config_heard(.BuiltinCopied { file: "plan.step.md", to: corvi_api.FileRoot { tag: "workspace", workspace: "w" } }, 409, "{\"error\":\"Work-own has it already\"}")
     assert m.notice == "Work-own has it already" && m.cabinet.browses[0].focus != .File { path: "Work-own/plan.step.md" }
-    m.config_heard(.BuiltinCopied { file: "plan.step.md", mount: 1 }, 200, "{\"copied\":[\"plan.step.md\"]}")
+    m.config_heard(.BuiltinCopied { file: "plan.step.md", to: corvi_api.FileRoot { tag: "workspace", workspace: "w" } }, 200, "{\"copied\":[\"plan.step.md\"]}")
     assert m.cabinet.browses[0].focus == .File { path: "Work-own/plan.step.md" }
     m.update(.Files(.AskNew { dir: "Work-own", is_folder: false }))
     m.picks[Choice.NewKind.slot()] = 2

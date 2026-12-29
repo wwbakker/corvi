@@ -9,10 +9,10 @@ pub struct Wish { request: corvi_core.Request, then: Then }
 pub enum Then {
     /// The windows of a change or a project after an action on them, which is not always news.
     Windows { whose: str }
-    /// The harness profiles of a change, for the dialog of a new terminal.
-    Profiles
-    /// The agent sessions of a change that can go on.
-    Sessions
+    /// The harness profiles of a change or a project, for the dialog of a new terminal, by whose they are.
+    Profiles { whose: str }
+    /// Its agent sessions that can go on.
+    Sessions { whose: str }
     Plan { change: str }
     /// A text was kept, by the name of its paper.
     Kept { name: str }
@@ -35,9 +35,9 @@ pub enum Then {
     Pointers
     Flow { change: str }
     Templates
-    /// What a change's menu runs, and what came of it.
-    Scripts
-    Prompts
+    /// What the menu of a change or a project runs, by whose it is, and what came of it.
+    Scripts { whose: str }
+    Prompts { whose: str }
     Ran { label: str, is_script: bool }
     Description
     Ended { change: str, ending: Ending }
@@ -52,7 +52,7 @@ pub enum Then {
     Notes { change: str }
     Summary { change: str }
     /// What a new idea in a workspace starts from, and the workflows there are.
-    Wizard { workspace: str }
+    Wizard { workspace: str, project: str }
     Recent { path: str }
     IdeaProfiles
     /// Files: a folder of a tree, a file, what git says, patches, shelves, and what came of doing something to them.
@@ -61,7 +61,7 @@ pub enum Then {
     Local { change: str, repo: str }
     Patch { path: str }
     Shelves { change: str }
-    AllFiles { mount: u64 }
+    AllFiles { of: corvi_api.FileRoot }
     Placed { from: str, kind: Placing }
     Assessed { path: str }
     Removed { path: str }
@@ -171,20 +171,8 @@ fn Model.granted(mut m: Model, then: Then, status: u64, body: str) {
 priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     match then {
-        .Profiles => if is_good && (try std.json.decode<corvi_api.Profiles>(body)) is .Ok(profiles) {
-            let kept: Vec<str> = []
-            if m.open_change() is .Some(at) { kept = [m.changes[at].shell_profile.clone(), m.changes[at].subagent_profile.clone()] }
-            profiles.all = corvi_core.offered(profiles.all.view_of(), kept.view_of())
-            m.profiles = move profiles
-            // What ran last is what is offered first.
-            if m.dialog == .Some(.NewTerminal) { m.recall_profile() }
-            if m.dialog == .Some(.ChangeProfiles) { m.pick_profiles() }
-            if m.picked(.TerminalKind) > m.profiles.all.len() { m.picks[Choice.TerminalKind.slot()] = 0 }
-        }
-        .Sessions => {
-            m.opening.is_read = true
-            if is_good && (try std.json.decode<Vec<corvi_api.HarnessSession>>(body)) is .Ok(sessions) { m.sessions = move sessions } else { m.opening.is_bad = true }
-        }
+        // Another project was picked since.
+        .Profiles { whose } | .Sessions { whose } => if whose == m.opening.asked { m.offered(then, is_good, body) }
         .Plan { change } => {
             let Ok(doc) = try std.json.decode<corvi_api.PlanDoc>(body) else {
                 if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
@@ -218,7 +206,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Provisioned { is_new } => m.provisioned(is_new, status, body)
         // What a click on a row did is told; what was only read again fails quietly.
         .Card { .. } | .CardRows { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
-        .Questions | .Events { .. } | .Entries | .Pointers | .Templates | .Scripts | .Prompts | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
+        .Questions | .Events { .. } | .Entries | .Pointers | .Templates | .Scripts { .. } | .Prompts { .. } | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
         | .Summary { .. } | .Wizard { .. } | .Recent { .. } | .IdeaProfiles | .Branches { .. } => if is_good { m.shelve(then, body) }
         .Listing { .. } | .Opened { .. } | .Local { .. } | .Patch { .. } | .Shelves { .. } | .AllFiles { .. } | .Placed { .. } | .Assessed { .. } | .Removed { .. } | .Committed | .Pushed
         | .ShelvedAway | .ShelfBack { .. } | .ShelfGone { .. } => m.filed(then, status, body)

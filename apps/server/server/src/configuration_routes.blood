@@ -43,7 +43,7 @@ fn split_actions(root: corvi_files.Root) -> corvi_web.Answer
 }
 
 fn answer_configuration(id: u32, ask: corvi_web.Ask) -> corvi_web.Answer
-    needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_configuration.Pins, corvi_changes.Errands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_configuration.Pins, corvi_changes.Errands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     match id {
         CONFIGURATION => {
             let kinds = asked_kinds(ask)?
@@ -69,7 +69,7 @@ fn answer_configuration(id: u32, ask: corvi_web.Ask) -> corvi_web.Answer
 
 /// What is asked for in a body, with the root that it is about.
 fn change_configuration(id: u32, ask: corvi_web.Ask) -> (corvi_files.Root, corvi_web.Answer)
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_configuration.Pins, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_configuration.Pins, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     if id == SPLIT_ACTIONS {
         let root = corvi_files.sent_root(corvi_base.read_body<corvi_api.ActionsSplitBody>(ask)?.root)?
         let answer = split_actions(root)?
