@@ -94,12 +94,13 @@ test("a server also starts on a disk where no file can be locked", async () => {
   try {
     const first = await startServer(root);
     expect(await first.stop()).toBe(0);
-    const all = await readdir(root, { recursive: true });
-    const lock = all.find((name) => /\.serves-[0-9a-f]{12}\.lock$/.test(name));
+    const state = join(root, "state", "corvi");
+    const all = await readdir(state);
+    const lock = all.find((name) => /^\.serves-[0-9a-f]{12}\.lock$/.test(name));
     if (lock === undefined) throw new Error(`no lock among ${all.join(", ")}`);
     // What is a folder cannot be locked as a file either.
-    await rm(join(root, lock));
-    await mkdir(join(root, lock));
+    await rm(join(state, lock));
+    await mkdir(join(state, lock));
     const second = await startServer(root);
     expect(pidAlive(second.pid)).toBe(true);
     expect(await second.stop()).toBe(0);
