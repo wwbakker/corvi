@@ -1,0 +1,51 @@
+/// The scripts that make a new checkout ready, such as one that installs what it depends on.
+namespace corvi_scripts
+
+/// The scripts to run now that the checkouts of these repositories were `made`. A checkout that is used in place is the
+/// user's own, and nothing is run for it.
+fn due(all: [Found], change: corvi_changes.Change, made: [str]) -> Vec<Found> {
+    let names: Vec<str> = []
+    for checkout in change.checkouts { if checkout.is_new && made.any({ it => it == checkout.path }) { names.push(checkout.name()) } }
+    if names.is_empty() { return [] }
+    offered(all, change.phase).filter({ it => (if it.does is .Script { it: script } { script.on_create } else { false }) && (it.file.source != .Repository || names.contains(it.file.origin)) })
+}
+
+/// Runs them, each in a window of its own, and does not wait for them. Answers those that could not be started, as parts
+/// of what is said about making the checkouts.
+pub fn set_up(stage: Stage, made: [str]) -> Vec<std.json.Value> needs { Terms } {
+    if made.is_empty() { return [] }
+    let failures: Vec<std.json.Value> = []
+    for script in due(read_kind(corvi_configuration.change_folders(stage.change), .Script), stage.change, made) {
+        if (try run_found(stage, script, "")) is .Err(refusal) { failures.push(corvi_changes.result_value("scripts", "${script.label}: ${refusal.message()}")) }
+    }
+    failures
+}
+
+@derive(Copy, Eq, Show)
+pub enum SetupState { Running, Done, Failed { code: u64 }, Stopped }
+
+/// How such a script is getting on, or how it ended.
+@derive(Eq, Show)
+pub struct SetupRun { label: str, window: str, state: SetupState }
+
+fn state_of(session: corvi_terminals.Session) -> SetupState {
+    let end = session.end ?? return .Running
+    if end.is_good() { return .Done }
+    if end.signal > 0 { return .Stopped }
+    if end.code is .Some(code) { .Failed { code } } else { .Stopped }
+}
+
+/// The last run of each script that set up a checkout of a change, by what the terminals of all changes say.
+fn runs_in(sessions: [corvi_terminals.Session], change: str) -> Vec<SetupRun> {
+    let last: Vec<(str, corvi_terminals.Session)> = []
+    for session in sessions {
+        if session.owner_key() != change { continue }
+        let key = session.fact(SETUP_KEY) ?? continue
+        if last.find_index({ it => it.0 == key }) is .Some(at) {
+            if session.created_at >= last[at].1.created_at { last[at] = (key, session.clone()) }
+        } else { last.push((key, session.clone())) }
+    }
+    last.map { it => SetupRun { label: it.1.fact(SETUP) ?? it.0.clone(), window: it.1.window(), state: state_of(it.1) } }
+}
+
+pub fn setup_runs(change: str) -> Vec<SetupRun> needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } { runs_in(corvi_terminals.Terminals.sessions()?, change) }

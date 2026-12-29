@@ -5,8 +5,8 @@
 ## Sessions and attachment
 
 A change's terminals are **host sessions**: one long-lived terminal host per Corvi state directory owns
-the shells, and the page attaches to them. Closing the page or restarting Corvi only detaches: the
-shells keep running, and the next page shows them with their scrollback. Completing or cancelling a
+the shells, and the window attaches to them. Closing the window or restarting Corvi only detaches: the
+shells keep running, and the next window shows them with their scrollback. Completing or cancelling a
 change ends its sessions. A machine reboot ends them all; agents can then
 [resume their conversation](#resuming-a-session).
 
@@ -16,7 +16,7 @@ subagent). Arriving at a change or its dashboard starts nothing.
 **One window at a time.** Opening the same terminal elsewhere takes it over: the first window keeps its
 last screen, says the terminal is open in another window, and offers **Take over**. A pane whose shell
 exited says that this shell ended; the change's other terminals are unaffected. Starting, connecting
-and reconnecting are connection states, not lost shells, and recover without a reload.
+and reconnecting are connection states, not lost shells, and recover by themselves.
 
 **The host's age.** Every checkout on this machine shares one host. When the running one was started by
 another checkout or another build, Corvi keeps it and shows a yellow icon in the navigation column's
@@ -46,7 +46,7 @@ session name wins over that, and a name you gave wins over everything.
   shell.
 
 While a change's terminal is on screen, what you type goes to it, also after you click a button or an
-empty part of the page. A dialog, a field, an editor, selected text, or a button you reached with `Tab`
+empty part of the window. A dialog, a field, an editor, selected text, or a button you reached with `Tab`
 keeps the keyboard while you use it.
 
 ## Reading a pane as text
@@ -112,9 +112,8 @@ bun run extension:install:opencode      # ~/.config/opencode/plugin/corvi.ts
 bun run extension:install:antigravity   # ~/.gemini/config/plugins/corvi
 ```
 
-`bun run extension:uninstall:<agent>` removes one. opencode takes a restart to pick up a change, agy a
-new session, pi `/reload`. A real file at the destination is left alone. The Claude Code and agy plugins need Node
-(22.6 or later) or Bun on `PATH`. `bun run extension:install:pi` only removes the global link older
+`bun run extension:uninstall:opencode` and `extension:uninstall:antigravity` remove them. opencode takes a restart to pick up a change, agy a
+new session, pi `/reload`. A real file at the destination is left alone. `bun run extension:install:pi` only removes the global link older
 versions made.
 
 The links point into a checkout, so installing from another one repoints them. The installed app keeps
@@ -143,33 +142,25 @@ fails, or another wrapper sets `CLAUDE_CONFIG_DIR` only when it runs `claude`, t
 - Shift-Enter, Ctrl-Enter, and their combination are sent using extended key sequences for
   applications that support them. Shift-Tab also passes through.
 - Drag to select (double-click a word, triple-click a line); middle-click pastes. When a mouse-aware program (pi) is running, hold
-  **Shift** (Linux) or **Option** (macOS) while dragging to select.
+  **Shift** while dragging to select.
 - Copy with Ctrl-Shift-C or the platform's command key (Cmd-C on macOS, Super-C on Linux), or the
   terminal convention Ctrl-Insert; paste with Ctrl-Shift-V or Cmd-V / Super-V, or Shift-Insert.
   Ctrl-C remains the shell's interrupt shortcut.
 - Pasting puts the clipboard's text into the terminal. When the clipboard holds an image (a
   screenshot) and no text, the paste uploads it and pastes its path instead; text wins when both
-  are there. A file copied in a file manager is not handed to the page by the browser, so drop it
-  instead. Plain Ctrl-V is not a paste: it reaches the program as `^V`, which is how pi reads the
+  are there. Files that were copied in a file manager are pasted as their paths. Plain Ctrl-V is not a paste: it reaches the program as `^V`, which is how pi reads the
   clipboard of the machine it runs on by itself.
-- A drop or a paste belongs to the terminal it was made on. If you switch away before an upload
-  finishes, its path is offered to copy instead of typed into the other one.
-- Dropping files onto the terminal uploads them and pastes their paths, quoted for the shell and
-  followed by a space — what a native terminal pastes for a drop, and what pi and other agents
-  read as an attachment. Dropped text is pasted as text. A folder cannot be dropped. Above 200 MB
-  in one drop or paste, Corvi asks before uploading. A failed upload says why and pastes nothing;
-  each such message stays until you dismiss it. A file dropped anywhere else in the window is
-  refused rather than opened by another program.
-- Uploads are stored in the change's directory, in `.attachments/` beside its checkouts and never
+- A paste belongs to the terminal it was made on, also when you switch away before the picture is stored.
+- Dropping a file on a terminal does nothing yet: copy and paste it.
+- Pictures are stored in the change's directory, in `.attachments/` beside its checkouts and never
   inside a repository, on the machine the terminal runs on — the remote one for a remote
   workspace, so the path works for the program that reads it. A name that is taken gets a number
   (`shot-1.png`); a clipboard image is named `paste-<date>-<time>.png`. Nothing is pruned while
   the change is open; the files travel with the change into the archive.
-- Programs can show images: the terminal draws kitty graphics, SIXEL and iTerm2's inline images.
+- Programs can show images, as kitty graphics.
   Every pane is started with `PI_IMAGE_PROTOCOL=kitty`, the one pi's fullscreen mode draws, unless
-  a harness profile or your environment already sets it (pi turns iTerm2 images off in
-  fullscreen). A reload or taking a terminal over starts without the images until the program
-  draws them again. Coming back to a window in the same page keeps kitty images, after a brief wiggle.
+  a harness profile or your environment already sets it. Taking a terminal over, or opening Corvi again, starts
+  without the images until the program draws them again.
 - Cmd/Ctrl-F finds in the terminal, Cmd/Ctrl +/-/0 changes the
   [text size](interface.md#text-size), as does the right-click menu, and a click on a link
   opens it as Settings → Window says ([Links](interface.md#links)). The font itself, and the Nerd Fonts icons programs print, are described under
@@ -181,7 +172,7 @@ An agent going from working to waiting notifies you, unless you are looking at t
 needs your input reads "Needs your input: …" with the usual sound; one whose turn is done shows its
 answer with a quieter sound. Claude Code, opencode and agy say which it is; pi says when its turn is
 done. A subagent never notifies: it waits for its orchestrator, not for you. A remote change's
-notification names its server. Notifications need an open page, or
+notification names its server. Notifications need an open window, or
 [the Android app](install.md#on-an-android-phone), which notifies you while you are away from the computer.
 
 **Settings → Notifications** says, per kind of [event](interface.md#events) and per workspace, how it
@@ -202,8 +193,8 @@ neither does a plain command such as a build. For the first minute after Corvi's
 has not heard from yet counts as working.
 
 Once the machine is quiet a 60-second countdown starts, and an agent that starts working cancels it
-until the machine is quiet again. **Disarm** stops it. The machine's own server runs the countdown, so a
-page need not stay open; closing the desktop app stops its server and disarms. A remote machine powers
+until the machine is quiet again. **Disarm** stops it. The machine's own server runs the countdown, and
+closing Corvi stops its server and disarms. A remote machine powers
 off on *its* own agents. A machine whose state cannot be read cannot be armed.
 
 If the power command fails, the dialog shows the reason and the machine is disarmed, not retried. On
@@ -212,7 +203,7 @@ macOS the first power-off may ask permission for System Events; approve it, or t
 ## Troubleshooting and safety
 
 A blank terminal whose session is alive points to the connection or the rendering, not to lost shells:
-the pane's own state says which. Check the server's log and the browser console. The terminal host's
+the pane's own state says which. Check Corvi's log. The terminal host's
 socket is `host.sock` in the state directory (`$XDG_STATE_HOME/corvi`), with the window registry
 `terminal-windows.json` beside it. What the host itself has to say, such as why it did not start, is in
 `host.sock.log` there.

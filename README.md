@@ -19,30 +19,23 @@ finished ones.
 
 ## Install
 
-Corvi runs on Apple silicon macOS and on Linux (x64 and arm64); Intel Macs are not supported. It
-needs `git`, `gh` and `az` for the integrations, [Bun](https://bun.sh) plus Node 24+ to build the
-page, and Clang to build the terminal host.
+Corvi runs on Apple silicon macOS and on Linux (x64 and arm64); Intel Macs are not supported. It is a
+native app, written in [Blood](https://github.com/anomalyco/blood) and built on your computer, for which it needs
+Git, [Bun](https://bun.sh) and Clang, and on Linux [some libraries](docs/manual/install.md#requirements). It uses `gh` and
+`az` for those integrations.
 
 ```bash
 git clone https://github.com/wwbakker/corvi.git
 cd corvi
-bun run setup
 bun run app:install
 ```
 
 `app:install` puts a real window on your machine — `~/Applications/Corvi.app` on macOS; a desktop
 entry, an icon and a `corvi` launcher on Linux — that starts its own server on a fresh port and
-stops it when the window closes. Quitting it never touches a server you started yourself.
+stops it when the window closes. Your terminals go on without it.
 
-To run it from the checkout instead:
-
-```bash
-bun run dev          # http://127.0.0.1:4000
-```
-
-There is no account and no cloud: Corvi is your machine, your CLIs and your credentials. The
-first run has the settings page at `/settings` for the paths and integrations, and
-[the manual](docs/manual/install.md) has the details.
+There is no account and no cloud: Corvi is your machine, your CLIs and your credentials. Paths and integrations are
+in its settings, and [the manual](docs/manual/install.md) has the details.
 
 Corvi can also run across more than one machine. An off-by-default external listener, published
 on your tailnet with `tailscale serve` and authenticated with paired-device tokens, lets another
@@ -62,7 +55,7 @@ bun run extension:install:opencode
 bun run extension:install:antigravity
 ```
 
-Each has a matching `bun run extension:uninstall:<agent>`. See
+See
 [the terminals manual](docs/manual/terminals.md#agent-status-and-the-reporter-protocol).
 
 ## Documentation
@@ -80,9 +73,9 @@ Each has a matching `bun run extension:uninstall:<agent>`. See
 ## Development
 
 ```bash
-bun run dev          # the server, with the page built first
-bun run dev:web      # watch the page and rebuild as you edit
-bun run test         # the full suite with isolated data and owned-resource cleanup
+bun run setup             # what the build and the tests need
+bun run sandbox:server    # a Corvi with files of its own, to try things
+bun run test              # every test, with files of its own
 bun run typecheck && bun run lint
 ```
 

@@ -1,4 +1,4 @@
-/// The parts of Corvi's API the app reads. `packages/contracts` defines them; keys not named here
+/// The parts of Corvi's API the app reads. `apps/api/shapes.json` has all of it; keys not named here
 /// are skipped, so the server may add fields freely.
 namespace corvi
 

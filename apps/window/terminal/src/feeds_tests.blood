@@ -1,0 +1,22 @@
+namespace corvi_desktop
+
+test "what is typed while a terminal's connection is lost waits for the next one" {
+    provide { std.sys.Host } {
+        // Nothing listens there.
+        let feeds = Feeds.to("127.0.0.1:1")
+        let said: Vec<Said> = []
+        let join = Ask.Join { id: "a", path: "/x?session=a", cols: 80, rows: 24 }
+        feeds.ask(.Write { id: "a", data: [1] }, mut said)
+        feeds.ask(join, mut said)
+        feeds.ask(.Write { id: "a", data: [2, 3] }, mut said)
+        feeds.ask(join, mut said)
+        feeds.ask(.Write { id: "a", data: [4] }, mut said)
+        std.test.assert_eq("dropped", said.len(), 2)
+        std.test.assert_eq("kept", feeds.take_kept("a"), [2, 3, 4])
+        feeds.ask(join, mut said)
+        feeds.ask(.Write { id: "a", data: [5] }, mut said)
+        feeds.ask(.Leave { id: "a" }, mut said)
+        std.test.assert_eq("left", feeds.take_kept("a"), [])
+        feeds.close()
+    }
+}

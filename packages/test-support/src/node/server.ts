@@ -2,7 +2,7 @@
  * A Corvi server process that shares nothing with the one you use: the environment that points
  * every path it writes at one directory, and the wait for the line that says where it listens.
  *
- * Used by the server tests (`apps/server/test/helpers.ts`, which re-exports it) and by
+ * Used by the tests of a server and by
  * `bun run sandbox:server` (`scripts/sandbox-server.ts`), so a test server and a sandbox are
  * isolated by the same list — a variable added here isolates both.
  */
@@ -10,9 +10,7 @@ import { accessSync, constants, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { isolatedEnv, withoutPaneVariables } from "./isolation.ts";
 
-/** The programs of the harnesses Corvi ships, as their implementations declare them
- * (`integrations/<harness>/harness/src`): this package imports no workspace, so they are written
- * out, and apps/server/test/harnessAvailability.test.ts pins them to the server's registry. */
+/** The programs of the harnesses that Corvi knows. */
 export const HARNESS_PROGRAMS = ["pi", "claude", "opencode", "agy"] as const;
 
 const onPath = (program: string, path: string): boolean =>
@@ -61,7 +59,7 @@ export const serverEnv = (
   ...extra,
 });
 
-/** The line a server prints once it listens: `corvi on <url>/` (apps/server/src/server.ts). */
+/** The line a server prints once it listens: `corvi on <url>/`. */
 const READY_LINE = /corvi on (http:\/\/127\.0\.0\.1:\d+)\//;
 
 /** Follow a spawned server's stdout and resolve with where it listens, without a trailing slash,

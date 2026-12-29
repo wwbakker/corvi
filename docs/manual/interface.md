@@ -11,7 +11,7 @@ open that window), its builds (▶) and its [workflow](changes.md#workflows) ste
 workflow is halted waiting for you. A waiting agent shows as a dot on its change and on its terminal
 tab. **Questions** counts the [questions](#questions) you have not answered, and **Events** lists
 [what happened](#events). **Leftovers**, the directories finished or abandoned changes left in the
-changes root, is listed only while there are any; `/leftovers` opens it either way. **Projects** lists
+changes root, is listed only while there are any. **Projects** lists
 [what the workspace keeps](#projects) besides its changes.
 
 The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the power control
@@ -24,9 +24,9 @@ An unfinished wizard appears under **Ideas** as **New idea** or the title you ty
 restores its draft.
 
 Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dashboard**, **Files**)
-open beside its terminal, and clicking a view's button again hides it. Each view has a URL, so deep
-links, reload, and browser Back work. Coming back to a change lands on the view you last had open
-there, until the app restarts. Leaving a page with unsaved edits asks first
+open beside its terminal, and clicking a view's button again hides it. The arrows at the bottom of the column
+are Back and Forward. Coming back to a change lands on the view you last had open
+there, until the app restarts. Leaving a page or closing Corvi with unsaved edits asks first
 ([saving settings](configuration.md#saving-settings)).
 
 Arriving at a change or a dashboard never starts a terminal: only **+**, its leader key, or work you
@@ -51,8 +51,8 @@ so a control that is not there takes no key.
   | Key | What it does |
   | --- | --- |
   | `A`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, then any others |
-  | `S` | **+**, a new terminal or web page |
-  | `D` | **Select terminal**: the change's windows and browser tabs, by number, arrows or `Enter` |
+  | `S` | **+**, a new terminal |
+  | `D` | A terminal of the change, by number |
   | `F`, `G`, `H` | The workflow step, the state, and the **Actions** menu |
   | `J` | **Maximize** or **Restore** the open view |
 
@@ -67,7 +67,7 @@ so a control that is not there takes no key.
 The terminal's own shortcuts are on its cheat sheet, in the **Actions** menu, and in
 [terminals](terminals.md#keyboard-and-clipboard).
 
-`Ctrl+Space` never reaches a shell or, in the desktop app, a browser tab's page. If the mode never
+`Ctrl+Space` never reaches a shell. If the mode never
 opens, an input method holds the key: on macOS **Select the previous input source** (System Settings →
 Keyboard → Keyboard Shortcuts → Input Sources), on Linux commonly fcitx5 or IBus. Rebind it there.
 
@@ -103,23 +103,19 @@ Corvi ships five dark themes, chosen in **Settings → Appearance & Behavior →
 - **Spaces**: every change lights the page with its own colour pair, derived from its id.
 - **Classic**: graphite surfaces and one blue accent, with no sky, glass or glow.
 
-The choice is kept in a browser cookie, so it applies to this browser on this machine. Another tab
-that is already open keeps its theme until it is reloaded. Dusk's sky moves slightly with the pointer;
-your system's reduced-motion setting stops it.
+The choice is kept on this computer, for its window. Dusk's sky moves slightly with the pointer; your system's
+reduced-motion setting stops it.
 
 ## Monospace font
 
-Terminals, the plan editor, diffs and identifiers share one monospace font. By default it is the
-system's (SF Mono or Menlo on macOS). **Settings → Appearance & Behavior → Appearance → Monospace
-font** puts an installed font in front of it: type the family name as the system lists it — Font
-Book on macOS, `fc-list : family` on Linux; the info icon beside the field says the same. A name
-that is not installed falls back to the default. Like the theme, the choice is kept in a cookie for
-this device and applies at once; a terminal picks it up when it is next shown.
+Terminals, the plan editor, diffs and identifiers share one monospace font: the one of your system. On Linux
+**Settings → Appearance & Behavior → Appearance → Monospace font** takes another one: type the family name as
+`fc-list : family` lists it. It applies the next time the window opens, and a name that is not installed falls back to
+the system's.
 
 Programs in a terminal often print [Nerd Fonts](https://www.nerdfonts.com) icons — pi's footer,
-prompts, file listings. Corvi serves a symbols font for them, whatever font is
-chosen. It is fetched by `bun install`; when that failed (no network) the icons show as boxes and the
-Appearance section says so. `bun run fonts` then `bun run build:web` fixes it.
+prompts, file listings. Corvi brings a font with them, for when yours has none. It is downloaded when Corvi is built; when
+that failed the icons show as boxes, until the next `bun run app:install`.
 
 ## Text size
 
@@ -129,22 +125,20 @@ and applied at once:
 - **Terminal text size**: the text in every terminal, from 8 to 32 pixels (13 by default). In a
   terminal, Cmd/Ctrl `+`, `-` and `0` make it larger, smaller and the default again, and so do
   **Larger text**, **Smaller text** and **Reset text size** in its right-click menu.
-- **Interface size**: the whole app window, terminals and browser tabs included, from 80% to 200%.
-  Outside a terminal the same keys change it, in a browser tab too. A large size in a small window gives the narrow layout, with the
-  navigation column as a drawer. In a browser the setting is not there: use the browser's own zoom.
+- **Interface size**: everything in the window, terminals included, from 80% to 200%, and to 150% on Linux. Outside a
+  terminal the same keys change it. A large size in a small window gives the narrow layout, with the navigation column
+  as a drawer.
 
 ## Change views
 
 A change's page has its name, id and branch in a title row, with its workflow step, its state and the
-**Actions** menu. Below it are its tabs: **+**, then its terminal windows and
-[browser tabs](#browser-tabs), in an order you set by dragging. In the desktop app you drag the window
-by the title row.
+**Actions** menu. Below it are its tabs: **+**, then its terminal windows, in an order you set by dragging.
 
 The views open in a panel beside the terminal, one at a time. Drag the edge between them to resize it.
 **Files** takes the whole page, as does every view when the window is too narrow for both; the shells
 keep running. **Maximize** gives the open view the whole page, and the views you open next too, until you
 **Restore** or hide one. A change
-with no window and no browser tab always shows a view.
+with no window always shows a view.
 
 - **Plan** is `PLAN.md`. **Edit** shows its Markdown source: Tab indents; Escape, then Tab, moves focus on
   instead. **View** shows it [as it reads](#reading-markdown). The text follows the file when an agent or
@@ -178,64 +172,13 @@ In **View**, web links open where your link setting says, and a link to a headin
 it. Images are shown as links, and a document's own HTML as text, so reading a document never loads or runs
 anything it names.
 
-## Browser tabs
-
-A change can keep web pages beside its terminals: its dev server, the pull request, a dashboard.
-Each is a **browser tab** in the tab row, among the windows, with a globe in place of the state
-mark. Picking one shows the page where the terminal was; picking a window gives the terminal back.
-
-**+** opens one: choose **Web page** (`3` with the keys showing) and type the address. A bare host is
-completed — `localhost:3000` opens `http://localhost:3000`, `example.com` opens
-`https://example.com` — and only `http` and `https` pages open. An agent opens one with its
-`browser` tool or `corvi browser open <url>` ([agent tools](install.md#agent-tools)); that tab lands
-at the row's end and leaves what you are looking at alone. A tab's right-click menu renames it (empty
-goes back to the page's own title) or closes it.
-
-Windows and browser tabs share one order: drag either kind past the other. A browser tab stays beside
-the window before it as windows open and move; when that window closes, the tab moves to the row's
-end.
-
-The tabs belong to the change, kept in its directory (`browser-tabs.json`): every device that opens
-the change sees the same ones, a restart keeps them, and they follow the page as you navigate — the
-address and title it was last at. A tab you have looked at stays loaded while you switch away; one you have not
-opened loads nothing until you, or an agent's read (below), open it.
-
-In the desktop app a tab is a browser of its own: any site loads, and sign-ins persist, in a
-profile shared by every change's tabs and kept apart from Corvi itself — and from your own browser,
-whose sign-ins it cannot see: sign in once in a tab and it stays signed in. It introduces itself to
-sites as Chrome, so sign-in pages that turn away embedded browsers let it in. A passkey on your
-phone is not offered, because the QR code for it is part of Chrome itself: choose the site's other way
-to sign in (for a Microsoft account, **Sign in another way**). The page gets no permission
-(camera, location, notifications), and a link that opens a new window opens in your system's
-browser. In a browser, a tab is a frame inside Corvi's page: a site that refuses to be framed —
-many do — shows an error there, and **open in your browser** is the way to it; back and forward
-are not offered, and only what you type in the address is kept: a frame's own navigation cannot be
-seen from Corvi's page. Corvi's own pages are not framed.
-
-The keyboard goes to the page while you work in it. In the desktop app `Ctrl+Space` still opens
-[leader mode](#keyboard) there, and the interface-size keys still work: the keys that follow are
-Corvi's, and leaving the mode gives the page its keyboard back. In a browser they wait until you
-click outside the frame. A tab in a remote workspace's change opens on the machine you are on:
-`localhost` there is yours, not the remote's.
-
-An agent can read a tab back, to check what its dev server shows: `corvi browser screenshot <id>`
-saves a picture of the page in the change's directory (`browser-captures/`, the newest 20 kept) and
-prints its path, and `corvi browser text <id>` prints the page's address, title and text. The
-desktop app reads the page, so it works while a window of the app has the change open — a tab
-never opened there is loaded out of sight for it — and not from a browser. Only a page on the
-machine's own loopback (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`) or on a private network
-address (`10.x`, `172.16–31.x`, `192.168.x`, IPv6 `fc00::/7`, written as the address, not a name) is
-read, and only when every frame in it is too, and it stayed where it was while it was read: a site
-on the internet you are signed in to in the tabs' profile never is, and the agent is told why. A
-private address can also be a router's or a NAS's admin page; a tab showing one can be read.
-
 ## Projects
 
 A change ends. A **project** is the place for what does not: notes, research, a plan for several
 changes, an agent that keeps working on one subject. It belongs to a workspace, and has a folder of its
 own, a list of repositories it is about, terminals, and changes.
 
-**Projects** (`/projects`) lists the workspace's projects, with where agents work or wait in them and how
+**Projects** lists the workspace's projects, with where agents work or wait in them and how
 many of their changes are open. **New project** asks for a title and, if you like, repositories. A
 project's page is laid out as a change's: its terminals, and beside them one of its views.
 
@@ -247,8 +190,8 @@ project's page is laid out as a change's: its terminals, and beside them one of 
 - **Orchestrator**: the pickup of this project's marked feedback, which its agent turns into changes
   ([automated pickup](#automated-pickup-and-the-orchestrator)).
 
-The terminals open in the project's folder, and take shells and agents as a change's do. Browser tabs,
-scripts, prompts and subagents are a change's.
+The terminals open in the project's folder, and take shells and agents as a change's do. Scripts, prompts
+and subagents are a change's.
 
 The folder is `~/corvi/projects/<workspace-id>/<project-id>/`, plain files you can open with anything.
 `PROJECT.md` is the whole record: its frontmatter holds `title`, `repositories` and `archived`, and its
@@ -326,13 +269,13 @@ it in its `project` tool.
 
 ## Feedback
 
-In the workspace section sits **Feedback** (`/feedback`), a built-in page always present for every
+In the workspace section sits **Feedback**, a built-in page always present for every
 workspace. It records issues, improvements and ideas — whether the fix belongs in
 a repository, a tool, the process, a harness or Corvi itself — so they can be triaged later.
 
 Write an entry with the feedback icon in the column's bottom row, or with **New** on the page. Only a short description is required; kind (defaulting to `idea` for people and
 `issue` for agents), Markdown details/examples, comma-separated tags, an optional change, the
-repositories and screenshots (via paste, drag-and-drop or file picker) are optional. Opened from the
+repositories and screenshots (pasted) are optional. Opened from the
 sidebar while a change is on screen, the dialog starts with that change picked. **Add** (or
 `Ctrl+Enter`) saves the entry; **Cancel** (or `Escape`) discards it.
 
@@ -350,7 +293,7 @@ and a checkbox that keeps only the entries marked for automated pickup.
 Selecting a row opens its detail panel, where every field — including auto-filled metadata
 (machine, change, harness, agent, session), the repositories and attached images — can be edited.
 **Save changes** writes only the fields you edited, and is off while there are none. What an agent
-or another window changes meanwhile shows in the open panel, except in a field you are editing:
+or somebody else changes meanwhile shows in the open panel, except in a field you are editing:
 then the panel names the field, and you either save your version over the other one or take the
 other one with **Discard my edit**.
 
@@ -440,9 +383,9 @@ in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/feedback
 
 ## Questions
 
-Below Feedback sits **Questions** (`/questions`), a built-in page for every workspace, with the
+Below Feedback sits **Questions**, a built-in page for every workspace, with the
 number of questions still waiting for you beside its name. It is where an agent's questions go
-when its change's workflow says so (**Questions: In Corvi** on the workflow, `questions: corvi` in
+when its change's workflow says so (**Questions** on the workflow, set to **In Corvi, without stopping the agent**, `questions: corvi` in
 its file; see [workflows](changes.md#questions)): the agent posts them, each with a few options
 and the one it recommends, and keeps working on its recommendations instead of stopping in its
 terminal.
@@ -474,14 +417,14 @@ halt before a step, or a user step ([workflows](changes.md#workflows)).
 
 ## Events
 
-**Events** (`/events`) lists what happened in the workspace, newest first: what agents, subagents,
+**Events** lists what happened in the workspace, newest first: what agents, subagents,
 terminals, scripts, changes, workflows, questions, feedback and schedules did, when Corvi itself started, and when it could
 not convert what an older version stored.
 Filter by group and by change. Clicking an event opens the terminal it is about, or its change or project
 once that terminal is gone. A terminal you closed reads "was closed", one that ended by itself keeps its
 exit code, and "was stopped" is one that a signal from outside Corvi ended.
 
-The server records the events, also while no page is open, as one line of JSON each in a file per day
+The server records the events as one line of JSON each in a file per day
 (in UTC): `~/.local/state/corvi/events/<day>.jsonl`. Only you can read them, since an event can quote an
 agent's last message, and a day is kept for 30 days. A remote workspace's events are kept by its own
 server. An agent that reports its status only through the terminal's own escape sequence, not through
@@ -493,21 +436,12 @@ change, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the e
 
 Which events also notify you is a setting: see [notifications](terminals.md#attention-notifications).
 
-## Desktop and browser
-
-The desktop application shows the same page as a browser, with native window controls, notifications,
-dialogs, and external-link handling.
-
 ## Links
 
-A web link — in a terminal, or on Corvi's own pages (the dashboard, an issue, a feedback entry) —
-opens on a click as **Settings → Window** says, one setting for each: **Open in a Corvi tab** (a
-browser tab of the change on screen, which then shows; the default), **Open in your browser**, or
-**Do nothing**. Away from a change, or in a finished one, a link meant for a tab opens in your
-browser instead. Right-click a link for both ways whatever the setting says: **Open in Corvi tab**
-and **Open in external browser** (and, on a page, **Copy link**). In a terminal a drag over a link
-still selects it, and a hyperlink a program prints opens the same way as an address it prints.
+A web link, in a terminal or on Corvi's own pages (the dashboard, an issue, a feedback entry), opens in your browser on a
+click. **Settings → Window** has a setting for each, to do nothing instead. Right-click a link to open or copy it whatever
+the setting says. In a terminal a drag over a link still selects it, and a hyperlink a program prints opens the same way as
+an address it prints.
 
-The context-menu setting controls the browser/desktop right-click menu, including the terminal's
-own menu and a window tab's menu. See [terminals](terminals.md) for keyboard and clipboard
-shortcuts.
+The **Right-click menu** setting turns the menus of links, terminals and their tabs off. The keys of a terminal are in
+[terminals](terminals.md#keyboard-and-clipboard).

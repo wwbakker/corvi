@@ -1,0 +1,146 @@
+/// `corvi hook <agent> <event>`: what an agent runs when something happens in it, with the event on the standard input.
+///
+/// It never gets in the agent's way. It writes small files, starts the reporter, and tells the end of a subagent's turn
+/// for as long as fits in the time that a hook has. Whatever goes wrong is written in Corvi's log, and it ends well.
+namespace corvi_hooks
+
+/// Ends before the agent ends the hook, which it does after 30 seconds.
+const BUDGET_MS: u64 = 15_000
+
+fn arguments() -> Vec<str> needs { std.sys.Env } {
+    let all: Vec<str> = []
+    while std.sys.Env.arg(all.len()) is .Some(word) { all.push(word.clone()) }
+    all
+}
+
+pub fn hook() needs { Telling } {
+    let places = corvi_base.places_of(std.sys.Env.vars())
+    let given = arguments()
+    let agent: Option<Agent> = if given.len() > 1 { agent_of(given[1]) } else { .None }
+    // It waits for an answer, and this one changes nothing.
+    if agent == .Some(.Antigravity) { let _ = try std.sys.Stdio.write_out(std.bytes.of_str("{}\n")) }
+    let session = places.set_variable("CORVI_SESSION_ID") ?? return
+    let log = log_of("${if given.len() > 1 { given[1] } else { "corvi" }} hook", places)
+    let .Some(agent) = agent else {
+        log.line("corvi hook needs claude or antigravity, and an event")
+        return
+    }
+    let event = if given.len() > 2 { given[2].clone() } else { "" }
+    let is_known = if agent == .Claude { CLAUDE_EVENTS.any { it => it == event } } else { ANTIGRAVITY_EVENTS.any { it => it == event } }
+    if !is_known { return }
+    if (try handle(agent, event, read_input(log), session, places, log)) is .Err(error) { log.line("${log.who}: ${corvi_base.io_failure(error)}") }
+}
+
+/// What a tool was called with can be nested deeper than JSON is read, and is of no use here.
+const DEEPEST: u64 = 100
+
+/// The same JSON, with nothing in what is nested deeper than `DEEPEST`.
+fn shallow(json: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let depth: u64 = 0
+    let is_text = false
+    let is_escaped = false
+    for letter in json {
+        if is_text {
+            if depth <= DEEPEST { out.push(letter) }
+            if is_escaped { is_escaped = false } else if letter == '\\' { is_escaped = true } else if letter == '"' { is_text = false }
+            continue
+        }
+        if letter == '"' { is_text = true }
+        if (letter == '}' || letter == ']') && depth > 0 { depth -= 1 }
+        // The brackets of the deepest that stays are outside of what goes.
+        if depth <= DEEPEST { out.push(letter) }
+        if letter == '{' || letter == '[' { depth += 1 }
+    }
+    out
+}
+
+fn read_input(log: Log) -> std.json.Value needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if std.sys.Stdio.is_tty(0) { return .Null }
+    let bytes = std.bytes.Bytes.new()
+    loop {
+        let count = std.sys.Stdio.read_in(mut bytes) ?? 0
+        if count > 0 { continue }
+        let text = std.text.from_utf8_lossy(bytes)
+        if text.trim().is_empty() { return .Null }
+        match (try std.json.decode_value_bytes(shallow(std.bytes.of_str(text)).view_of(), 2 * DEEPEST)) {
+            .Ok(value) => return value
+            .Err(_) => {
+                log.line("${log.who}: what the agent said is no JSON")
+                return .Null
+            }
+        }
+    }
+}
+
+fn meaning_of(agent: Agent, event: str, input: std.json.Value) -> Meaning needs { std.sys.Fs, std.sys.Random } {
+    let nonce = corvi_base.new_id()
+    if agent == .Claude { return claude_meaning(event, input, if claude_reads(event) { end_of(text_in(input, "transcript_path")) } else { .None }, nonce) }
+    let path = if event == "Stop" { text_in(input, "transcriptPath") } else { "" }
+    antigravity_meaning(event, input, start_of(path), end_of(path) ?? Lines {}, nonce)
+}
+
+fn handle(agent: Agent, event: str, input: std.json.Value, session: str, places: corvi_base.Places, log: Log) needs { Telling } fails { std.sys.IoError } {
+    let meaning = meaning_of(agent, event, input)
+    if meaning.state.is_none() { return }
+    let own = std.sys.Process.pid().to_u64()
+    let owner = owner_of(own)
+    match owner {
+        .Some(pid) => {
+            // Now, and not when the reporter gets to it: the user can allow the command before that.
+            if meaning.state is .Some(state) { if state.is_blocked {
+                let listed = state.clone()
+                listed.children = children_of(pid)
+                meaning.state = .Some(listed)
+            } }
+            let desk = Desk.at(agent, places, session, pid)
+            // The end of a turn is told also when this fails.
+            if (try desk.note(meaning)) is .Err(error) { log.line("${log.who}: $event not reported: ${corvi_base.io_failure(error)}") }
+            ensure_reporter(desk, agent, session, pid, log)
+        }
+        .None => log.line("${log.who}: cannot find the ${agent.name()} process above $own; $event not reported")
+    }
+    let subagent = places.set_variable("CORVI_SUBAGENT_ID") ?? return
+    let .Some(turn) = meaning.turn else { return }
+    let outbox = outbox_of(folder_for(agent, places), subagent.trim())
+    match outbox.deliver(turn.key, turn.words(subagent.trim()), time_setting(places, "CORVI_RELAY_BUDGET_MS", BUDGET_MS), places, log)? {
+        .Done => {}
+        .Refused { why } => log.line("${log.who}: Corvi refused the turn: $why")
+        .Waits { tries, why } => {
+            log.line("${log.who}: relaying the turn failed ($tries attempt(s)): $why; queued for the reporter")
+            if owner is .Some(pid) { ensure_reporter(Desk.at(agent, places, session, pid), agent, session, pid, log) }
+        }
+    }
+}
+
+/// Starts the reporter when there is none. It outlives this hook.
+fn ensure_reporter(desk: Desk, agent: Agent, session: str, owner: u64, log: Log) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let started = try {
+        if desk.has_reporter()? { return }
+        let command = std.sys.command(std.sys.Process.self_path()?)
+        for word in ["reporter", agent.name(), session.clone(), "$owner"] { command.args.push(word.clone()) }
+        // Not in a folder that somebody wants to remove.
+        command.cwd = "/"
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true })?
+        match move std.sys.IoChild.detach(move child) {
+            .Ok(_) => {}
+            .Err(kept) => {
+                let std.sys.IoDetachError { child, .. } = move kept
+                std.sys.IoChild.abort(move child)
+            }
+        }
+    }
+    if started is .Err(error) { log.line("${log.who}: cannot start the reporter: ${corvi_base.io_failure(error)}") }
+}
+
+/// `corvi reporter <agent> <session> <pid>`: the process that a hook starts.
+pub fn reporter() needs { Telling } {
+    let places = corvi_base.places_of(std.sys.Env.vars())
+    let given = arguments()
+    let owner: u64 = if given.len() == 4 { std.num.parse_u64(given[3]) ?? 0 } else { 0 }
+    let agent: Option<Agent> = if given.len() == 4 { agent_of(given[1]) } else { .None }
+    let .Some(agent) = agent else { return }
+    if owner == 0 { return }
+    let log = log_of("${agent.name()} reporter", places)
+    if (try report(agent, given[2], owner, places)) is .Err(error) { log.line("${log.who}: ${corvi_base.io_failure(error)}") }
+}

@@ -57,7 +57,7 @@ at `/settings` edits the same file.
 
 ## Settings and scopes
 
-The theme is not a setting in this file: it is a per-device browser preference, chosen in
+The theme is not a setting in this file: it is a preference of this computer's window, chosen in
 **Settings → Appearance & Behavior → Appearance** (see [themes](interface.md#themes)).
 
 Every setting exists at two scopes: at the top level of the file (the global level) and inside a
@@ -65,8 +65,8 @@ workspace's `settings`, where it overrides the global one key by key. The settin
 
 - `changesRoot`: one directory per active change.
 - `archiveRoot`: completed and cancelled change records/documents.
-- `repositoriesDirectory`: the directory browser's starting location, defaulting to your home.
-  It is not a confinement boundary: the browser can navigate to `/`.
+- `repositoriesDirectory`: where choosing a repository starts, your home unless set. It is
+  not a boundary: you can go up to `/`.
 - `worktreeCopy`: directory names to copy into new worktrees; see
   [what a new worktree inherits](changes.md#what-a-new-worktree-inherits).
 - `planTemplate`: the starting text of a new idea's `PLAN.md`, seeded into the wizard's plan
@@ -80,12 +80,10 @@ workspace's `settings`, where it overrides the global one key by key. The settin
   Absent, `agent.input`, `agent.done` and `script.ended` are `sound` and every other kind is `off`. A
   workspace overrides the kinds it names and inherits the rest. The names are the ones
   `corvi events list` prints.
-- `contextMenu`: whether right-clicking shows the browser's own menu. Absent means yes. The
-  terminal's own menu and a window tab's menu follow this setting too.
+- `contextMenu`: whether right-clicking a link, a terminal or its tab shows a menu. Absent means yes.
 - `terminalLinkClick`, `pageLinkClick`: what a left click on a web link does in a terminal, and in
-  Corvi's own pages: `tab` (a browser tab of the change on screen; the default), `external` (the
-  system's browser) or `none`. Where no change is on screen, `tab` opens the system's browser. A
-  value Corvi does not know reads as the default. See [Links](interface.md#links).
+  Corvi's own pages: `external` (it opens in your browser; the default) or `none`. A value Corvi does not know,
+  such as `tab` of older versions, reads as the default. See [Links](interface.md#links).
 - `extensions`: which of the included integrations exist in this scope. Absent means all of
   them; an empty list means none. See [integrations](integrations.md).
 - `extensionSettings`: the settings the extensions declare, under their own name.
@@ -119,7 +117,7 @@ say): its environment variable is a fallback rather than an override, so a store
 ## The Configuration view
 
 Scripts, prompts, workflow steps and templates, harness profiles and subagent profiles are files, and the
-sidebar's **Configuration** view (`/configuration`) is a file browser over them, with the open
+sidebar's **Configuration** view is a tree of them, with the open
 file's editor beside the tree. A file's extension says what it is:
 
 | Extension | What it is |
@@ -148,8 +146,8 @@ workflow step as one at the top. A file for every workspace is a file in each: t
 above them. A repository's files are the checkout's own, edited in the change's **Files** tab (the
 line under the tree links the active changes' tabs); they do not appear here. A remote
 workspace's folder is read through its own server, the first time it is opened. The button at the end of
-the tree's address bar hides the tree to give the editor its room, and the rail it leaves shows it
-again. Drag the edge between the two to size them, or focus it and use the arrow keys. Both are remembered.
+the tree's top row hides the tree to give the editor its room, and the rail it leaves shows it
+again. Drag the edge between the two to size them. Both are remembered.
 
 A file is named three ways wherever another file or a setting points to it: by its **name**
 (`strict`) when that names one file, by its **path** in its place without the extension
@@ -161,13 +159,12 @@ guessed: the file pointing to it is marked, with the candidates, until it says w
 from a starting text. Rename and move are the tree's own — the menu, `F2`, a drag, Cut and Paste —
 and when files point to what moves (a template's `step:` or `workflow:`, a subagent's
 `basedOnHarnessProfile:`, a workspace setting such as `defaultWorkflow`, or a change's harness
-profile selections) Corvi lists them first: **Rewrite** updates them in the same move, keeping the
-form each used; **Move only** leaves them pointing to the old name, marked until they are fixed.
+profile selections) Corvi lists them first: **Move and rewrite** updates them in the same move, keeping the
+form each used; **Move, leave them** leaves them pointing to the old name, marked until they are fixed.
 **Copy to** another place, in a file's menu, copies it there under the same path. A file that
 does not read is marked with why, as is one whose references do not resolve.
 
-A file opens in an editor with its fields' documentation beside it; completions and underlined
-mistakes help while you type. **Form**, **Text** and, for a file that is prose,
+A file opens in an editor with its fields' documentation beside it, and what is wrong with it above. **Form**, **Text** and, for a file that is prose,
 [**View**](interface.md#reading-markdown) switch between views of the same draft. The form
 rewrites only the field you change: your comments, the order of the keys and any key Corvi does not
 read stay as written, and choosing a field's default removes it from the file. A workflow template opens
@@ -183,14 +180,13 @@ yours to edit or turn off (`builtin:<name>` still names the shipped one).
 
 A workspace file that hides a built-in is marked **copy** while its text is still the shipped one and
 **edited** once changed. A later version's text never reaches your copy. Its menu has **Compare with the
-built-in**, **Open the built-in**, and **Reset to built-in**, which deletes your copy; a choice that stored
+built-in**, **Open the built-in**, and **Reset to the built-in…**, which deletes your copy; a choice that stored
 the file's own `workspace:` key then names nothing, and the question says so.
 
 **Compare with the built-in** (also a link above the file's editor) has two layouts, and Corvi remembers
 which you chose: **Unified** shows your file with the built-in's lines struck out above the ones you
-changed, **Side by side** shows the built-in on the left and your file on the right. You edit your file in
-either. **Use the built-in's** at a difference (the arrow between the texts, side by side) puts the
-built-in's lines in place of yours; nothing is written until **Save**. Corvi does not record which version
+changed, **Side by side** shows the built-in on the left and your file on the right. **Use the built-in's** at a difference puts the built-in's lines in place of yours; nothing is
+written until **Save**. To type, go back to the file. Corvi does not record which version
 a copy came from, so it cannot say which of the two changed a line.
 
 An older Corvi kept a **Global** folder of files beside the config file (`actions/`, `harnesses/`,
@@ -348,7 +344,7 @@ missing or cannot be used is not offered either.
 On the graph editor:
 
 - A step that points to a file is read-only, with **Edit step file** and **Make a copy**, which writes it
-  out in this template. A step written out is tagged **copy**; **Save to catalogue…** writes the step file
+  out in this template. A step written out is tagged **copy**; **Save to the catalogue…** writes the step file
   and points to it.
 - Drag one of the toolbox's **Workflows** onto the canvas to add it as a block. **Open template** opens
   the inner one, and **Write out here** replaces the block with its steps.
@@ -502,7 +498,7 @@ More ceremony up front, in exchange for never guessing where I/O happens.
 - `priority` (a principle's): where principles trade off, the lower number wins.
 - `reviewed`: when `context` was last checked against how things are (`YYYY-MM-DD`). A node with a
   context never reviewed, or not for a year, is marked (a warning, never an error): does its
-  context still hold? **Mark reviewed** on the card sets it to today.
+  context still hold? **It still holds: reviewed today** on the card sets it.
 - The body: a short trade-off, and links to the guides and code that carry it out.
 
 A workspace's principles and decisions live anywhere in its folder; a repository's live under its
@@ -552,7 +548,7 @@ are no change's and get the workspace's skills.
 
 ### Importing skills
 
-**Import skill…**, in a folder's menu in a workspace (or in a checkout's `.corvi/` in the Files
+**Import skills…**, in a folder's menu in a workspace (or in a checkout's `.corvi/` in the Files
 tab), copies skills you already have into it. It lists, by the folder they are in, the skills each
 program keeps on the machine that serves the workspace — `~/.claude/skills` (or
 `$CLAUDE_CONFIG_DIR/skills`), pi's `~/.pi/agent/skills` and `~/.agents/skills` — and those in a
@@ -651,7 +647,7 @@ where it was, and the server's log names it; a conversion that failed is tried a
 start, and is on the **Events** page.
 
 Leaving the settings page with unsaved edits asks first: **Save and leave**, **Discard and leave**, or
-**Stay**. Reloading the page does not ask, and loses them.
+**Stay**. Closing Corvi and **Restart now** ask the same.
 
 The server validates paths, workspace names/IDs, environment names, and worktree-copy names at
 both scopes. Relative location paths and entries such as `../.ssh` in `worktreeCopy` are refused.
@@ -663,7 +659,7 @@ GitHub and Azure DevOps use your CLI credentials (`gh auth login`, `az login`). 
 configured email and API token over HTTP basic authentication.
 
 `config.json` can hold secrets: a Jira token, and the device token of each remote workspace. It is saved
-with owner-only permissions (`0600`), and the page only ever receives a mask. Never share the file or an
+with owner-only permissions (`0600`), and a client only ever receives a mask. Never share the file or an
 unredacted log as a bug report.
 
 - A Jira `token` in settings takes precedence over the variable named by `tokenEnv` (default
@@ -708,7 +704,7 @@ The settings page's editor adds, pairs, edits and removes one; see
 
 One caveat for a remote server with several workspaces: a change read from it records the id this
 client knows it by, and some change-page calls — the extension issue pickers, the notes card, the
-repository browser — send that as `?workspace=`. The remote resolves an id it does not know to its
+choice of a repository — send that as `?workspace=`. The remote resolves an id it does not know to its
 first workspace, so those particular calls may read the wrong one; a remote server that hosts a
 single workspace (the common case) is unaffected.
 
@@ -722,7 +718,7 @@ Nothing is sent to the remote meanwhile, and nothing is queued or replayed when 
 
 - Editors hold their text without saving it, and the phase selector and action menus are disabled.
 - A terminal disconnects instead of taking input for a shell it cannot reach.
-- A save that never left the browser is reported as unsent. A write that may have reached the remote is
+- A save that was never sent is reported as unsent. A write that may have reached the remote is
   reported as an unknown outcome: check before repeating it.
 
 Corvi keeps checking, and when the workspace answers the data is re-read in place. A draft is saved when
@@ -755,7 +751,7 @@ A published server whose app is closed answers 502; a server nobody published re
 The workspace switcher filters changes and available features. **All work** is a filter, not a
 workspace. With no configured workspace, Corvi supplies a default. Changes without a recorded
 workspace belong to the first workspace. A direct link can still open a change outside the
-currently selected filter. Each browser window keeps its own selection.
+currently selected filter.
 
 The `extensions` list selects included features/integrations; the workspace's list overrides the
 global one. An omitted list enables all; an empty list enables none; a nonempty list is the
@@ -776,13 +772,11 @@ variable. Common variables include:
 | `CORVI_CONFIG` | Config file path |
 | `CORVI_ROOT`, `CORVI_ARCHIVE_ROOT` | Change and archive locations |
 | `CORVI_PROJECTS` | Where [projects](interface.md#projects) are kept, `~/corvi/projects` unless set. Not a setting |
-| `CORVI_REPOSITORIES_DIRECTORY` | Repository browser start |
-| `CORVI_PORT` | Development/server port; the desktop chooses its own |
+| `CORVI_REPOSITORIES_DIRECTORY` | Where choosing a repository starts |
+| `CORVI_PORT` | The port of `corvi serve`; the app chooses its own |
 | `CORVI_WORKTREE_COPY` | Worktree-copy names; empty disables copying |
-| `CORVI_CACHE` | Cache file path |
 | `CORVI_PARALLEL` | Maximum concurrent CLI operations, default 8 |
 | `CORVI_CLI_TIMEOUT` | CLI timeout in seconds, default 120; 0 disables |
-| `CORVI_TRACE` | CLI timing diagnostics |
 | `CORVI_JIRA_ASSIGNEE` | Jira assignee override |
 | `CORVI_JIRA_START_TRANSITION`, `CORVI_JIRA_DONE_TRANSITION` | Jira transition names |
 | `CORVI_AZURE_ORG`, `CORVI_AZURE_PROJECT`, `CORVI_AZURE_RUNS` | Azure organization/project and displayed run count |
@@ -802,8 +796,7 @@ There are two loopback listeners, and the difference between them is trust:
 - The **external listener** is a second loopback port, off by default (`remoteAccess.enabled`,
   port `4110`), that `tailscale serve` publishes on the tailnet as
   `https://<machine>.<tailnet>.ts.net`. Every request to it must present a paired device token,
-  as an `Authorization: Bearer` header (the gateway and CLI) or an `HttpOnly`, `Secure`,
-  `SameSite=Strict` cookie (the remote page). Only the two pairing routes
+  as an `Authorization: Bearer` header. Only the two pairing routes
   work without one.
 
 A paired device acts as you — full access,

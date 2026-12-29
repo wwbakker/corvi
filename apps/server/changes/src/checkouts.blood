@@ -1,0 +1,395 @@
+/// The checkouts of a change: making them, keeping them up to date, and taking them away.
+namespace corvi_changes
+
+/// What became of getting a checkout up to date.
+@derive(Eq, Show)
+pub enum Refresh {
+    Current
+    Advanced { to: str }
+    LeftAlone { reason: str }
+    FetchFailed { reason: str }
+    /// There was nothing to do, or no way to do it.
+    None { reason: str }
+}
+
+fn Refresh.word(refresh: Refresh) -> str {
+    match refresh { .Current => "current", .Advanced { .. } => "advanced", .LeftAlone { .. } => "left-alone", .FetchFailed { .. } => "fetch-failed", .None { .. } => "none" }
+}
+
+fn Refresh.detail(refresh: Refresh) -> str {
+    match refresh {
+        .Current => ""
+        .Advanced { to } => "to $to"
+        .LeftAlone { reason } => reason.clone()
+        .FetchFailed { reason } => reason.clone()
+        .None { reason } => reason.clone()
+    }
+}
+
+/// One checkout after it was made or looked at. `error` is empty when it is there.
+@derive(Eq, Show)
+struct Made { checkout: Checkout, refresh: Refresh, error: str = "" }
+
+/// In one sentence, for a person.
+fn Made.text(made: Made) -> str {
+    if made.refresh is .FetchFailed { reason } { return "fetch failed: $reason" }
+    if !made.error.is_empty() { return made.error.clone() }
+    match made.refresh {
+        .Current => "current"
+        .Advanced { to } => "advanced to $to"
+        .LeftAlone { reason } => "left-alone: $reason"
+        .FetchFailed { reason } => reason.clone()
+        .None { reason } => reason.clone()
+    }
+}
+
+/// What a client hears about making checkouts.
+@derive(Eq, Show)
+pub struct Provision {
+    /// A result for each thing that went wrong, or one that all went well.
+    results: Vec<std.json.Value> = []
+    refresh: Vec<std.json.Value> = []
+    /// The repositories that have a checkout now, for what is to be done in new ones.
+    checked_out: Vec<str> = []
+}
+
+/// How a step of making a change ended, as clients read it.
+pub fn result_value(integration: str, error: str) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [("integration", corvi_base.text_value(integration)), ("ok", corvi_base.flag_value(error.is_empty()))]
+    if !error.is_empty() { all.push(("error", corvi_base.text_value(error))) }
+    corvi_base.object_of(all)
+}
+
+fn has_entry(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat(path)) is .Ok(_) }
+
+/// The checkout itself, when it is there: a folder that only lies in some other repository is none.
+fn present(change: Change, checkout: Checkout) -> Option<corvi_git.Repository> needs { corvi_base.Commands, std.sys.Fs } {
+    let place = change.place_of(checkout)
+    if checkout.is_new && !has_entry("$place/.git") { return .None }
+    corvi_git.repository_at(place)
+}
+
+/// Whether the checkout is there.
+pub fn has_checkout(change: Change, checkout: Checkout) -> bool needs { corvi_base.Commands, std.sys.Fs } { present(change, checkout).is_some() }
+
+/// Where git is asked about the branches of a checkout: a clone knows its own, everything else shares the repository's.
+pub fn home_of(change: Change, checkout: Checkout) -> str needs { corvi_base.Commands, std.sys.Fs } {
+    if checkout.is_clone && present(change, checkout).is_some() { change.place_of(checkout) } else { checkout.path.clone() }
+}
+
+/// The branch that a checkout should be on. None for one that is not there, or that is on whatever it is on.
+pub fn branch_of(change: Change, checkout: Checkout, home: str) -> Option<str> needs { corvi_base.Commands } {
+    match checkout.branch {
+        .Own => .Some(change.branch.clone())
+        .Current => corvi_git.branch(checkout.path)
+        .Existing { name } => if (try corvi_git.choose(home, name)) is .Ok(chosen) { .Some(chosen.branch) } else { .None }
+    }
+}
+
+/// What the branch is brought up to: what its base has, or what its remote has when others work on it too.
+pub fn refresh_target(checkout: Checkout, home: str) -> Option<str> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let target = match checkout.branch {
+        .Current => ""
+        .Existing { name } => corvi_git.choose(home, name)?.remote_ref
+        .Own => if checkout.base.is_empty() { corvi_git.default_branch(home) ?? "" } else { checkout.base.clone() }
+    }
+    if target.is_empty() { .None } else if checkout.is_clone { .Some(corvi_git.ref_in_clone(home, target)) } else { .Some(target) }
+}
+
+/// Gets what the remote has, when there is that remote.
+fn fetch_if_there(folder: str, remote: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    if corvi_git.remotes(folder).contains(remote) { corvi_git.fetch(folder, remote)? }
+}
+
+fn not_made(checkout: Checkout, error: str) -> Made {
+    Made { checkout: checkout.clone(), refresh: .None { reason: "the checkout was not provisioned" }, error: error.clone() }
+}
+
+/// What the remote has could not be got, so nothing is made of what may be old.
+fn not_fetched(checkout: Checkout, reason: str) -> Made { Made { checkout: checkout.clone(), refresh: .FetchFailed { reason: reason.clone() }, error: reason.clone() } }
+
+/// Makes one checkout if it is not there, and brings it up to date.
+fn make(change: Change, checkout: Checkout) -> Made needs { corvi_base.Commands, std.sys.Fs } {
+    let source = checkout.path.clone()
+    let place = change.place_of(checkout)
+    if checkout.branch == .Current { return Made { checkout: checkout.clone(), refresh: .None { reason: "adopted as checked out" } } }
+    if (try corvi_git.must_be_repository(source)) is .Err(refusal) { return not_made(checkout, refusal.message()) }
+    let remote = "origin"
+    let wanted = corvi_git.Wanted { branch: change.branch.clone(), can_create: true, base: checkout.base.clone() }
+    if checkout.branch is .Existing { name } {
+        match (try corvi_git.choose(source, name)) {
+            .Ok(chosen) => { if !chosen.remote.is_empty() { remote = chosen.remote } }
+            .Err(refusal) => return not_made(checkout, refusal.message())
+        }
+        wanted = corvi_git.Wanted { branch: name.clone(), can_create: false }
+    }
+    if (try fetch_if_there(source, remote)) is .Err(refusal) { return not_fetched(checkout, refusal.message()) }
+    // The fetch can have brought or taken the branch.
+    let branch = branch_of(change, checkout, source) ?? return not_made(checkout, "branch not found: ${wanted.branch}")
+    if !checkout.is_new {
+        match (try corvi_git.switch_in_place(source, wanted)) {
+            .Ok(.Dirty) => return Made { checkout: checkout.clone(), refresh: .LeftAlone { reason: "uncommitted changes in the checkout" } }
+            .Ok(_) => {}
+            .Err(refusal) => return not_made(checkout, refusal.message())
+        }
+    } else if checkout.is_clone {
+        match (try corvi_git.add_clone(source, place, wanted)) {
+            .Ok(true) => {}
+            .Ok(false) => {
+                // One that was there has not seen what the source has now.
+                let fetched: Result<(), corvi_base.Refusal> = try {
+                    fetch_if_there(place, remote)?
+                    corvi_git.fetch_source(place)?
+                }
+                if fetched is .Err(refusal) { return not_fetched(checkout, refusal.message()) }
+            }
+            .Err(refusal) => return not_made(checkout, refusal.message())
+        }
+    } else if (try corvi_git.add_worktree(source, place, wanted)) is .Err(refusal) { return not_made(checkout, refusal.message()) }
+    if off_branch(place, branch) is .Some(reason) { return Made { checkout: checkout.clone(), refresh: .LeftAlone { reason: reason.clone() }, error: reason } }
+    match (try forward(checkout, home_of(change, checkout), place)) {
+        .Ok(refresh) => Made { checkout: checkout.clone(), refresh }
+        .Err(refusal) => Made { checkout: checkout.clone(), refresh: .None { reason: "not refreshed" }, error: refusal.message() }
+    }
+}
+
+/// Why a checkout is not on its branch; none when it is.
+fn off_branch(place: str, branch: str) -> Option<str> needs { corvi_base.Commands } {
+    match corvi_git.branch(place) {
+        .Some(on) => if on == branch { .None } else { .Some("the checkout is on $on, not $branch") }
+        .None => .Some("the checkout is not on $branch")
+    }
+}
+
+fn forward(checkout: Checkout, home: str, place: str) -> Refresh needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let target = refresh_target(checkout, home)? ?? return .None { reason: "nothing to fast-forward to" }
+    match corvi_git.fast_forward(place, target)? {
+        .Current => .Current
+        .Advanced { to } => .Advanced { to }
+        .LeftAlone { reason } => .LeftAlone { reason }
+    }
+}
+
+/// Brings one checkout up to date, when nothing of its own stands in the way.
+fn refresh(change: Change, checkout: Checkout) -> Refresh needs { corvi_base.Commands, std.sys.Fs } {
+    if checkout.branch == .Current { return .None { reason: "a branch adopted as checked out is never refreshed" } }
+    let home = home_of(change, checkout)
+    let place = change.place_of(checkout)
+    let branch = branch_of(change, checkout, home) ?? return .None { reason: "could not resolve the branch" }
+    if present(change, checkout).is_none() { return .LeftAlone { reason: "the checkout is not on $branch" } }
+    if off_branch(place, branch) is .Some(reason) { return .LeftAlone { reason } }
+    match (try corvi_git.status(place)) {
+        .Ok(status) => { if !status.is_clean() { return .LeftAlone { reason: "uncommitted changes in the checkout" } } }
+        .Err(_) => return .None { reason: "could not read the checkout" }
+    }
+    let remote = if checkout.branch is .Existing { name } { if (try corvi_git.choose(home, name)) is .Ok(it) { it.remote } else { "" } } else { "" }
+    let fetched: Result<(), corvi_base.Refusal> = try {
+        fetch_if_there(home, if remote.is_empty() { "origin" } else { remote })?
+        if checkout.is_clone { corvi_git.fetch_source(home)? }
+    }
+    if fetched is .Err(refusal) { return .FetchFailed { reason: refusal.message() } }
+    match (try forward(checkout, home, place)) {
+        .Ok(refresh) => refresh
+        .Err(refusal) => .LeftAlone { reason: refusal.message() }
+    }
+}
+
+/// Brings one checkout up to date because the user asked, and says why when that cannot be.
+pub fn fast_forward(change: Change, path: str) needs { Changes, corvi_base.Commands, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let checkout = change.checkout(path) ?? fail corvi_base.wrong("${last_part(path)} is not one of this change's repositories")
+    let lock = checkouts_of(change)
+    wait_for(lock)
+    defer Changes.done_with(lock)
+    match refresh(change, checkout) {
+        .Current | .Advanced { .. } => {}
+        .FetchFailed { reason } => fail corvi_base.wrong("could not fast-forward ${checkout.name()}: fetch failed: $reason")
+        other => fail corvi_base.wrong("could not fast-forward ${checkout.name()}: ${other.detail()}")
+    }
+}
+
+/// Shows a repository that is used in place in the change's folder too.
+fn link(change: Change, checkout: Checkout) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let at = "${change.folder}/${checkout.name()}"
+    if has_entry(at) { return }
+    if (try std.sys.Fs.symlink(checkout.path, at)) is .Err(error) { corvi_base.complain("could not link ${checkout.path} into ${change.folder}: ${corvi_base.io_failure(error)}") }
+}
+
+fn unlink(change: Change, checkout: Checkout) needs { std.sys.Fs } {
+    let at = "${change.folder}/${checkout.name()}"
+    if (try std.sys.Fs.read_link(at)) is .Ok(_) { let _ = try std.sys.Fs.remove(at) }
+}
+
+/// Makes the checkouts of a change that are named, or all of them.
+pub fn provision(change: Change, only: Option<Vec<str>>) -> Provision
+    needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    let lock = checkouts_of(change)
+    wait_for(lock)
+    defer Changes.done_with(lock)
+    provide { Operations(change.id) } { provision_now(change, only)? }
+}
+
+/// The same, for who has the checkouts already.
+fn provision_now(change: Change, only: Option<Vec<str>>) -> Provision
+    needs { Journal, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    let copied = corvi_settings.Settings.now().workspace(change.workspace).scope.worktree_copy
+    let answer = Provision {}
+    for checkout in change.checkouts {
+        if only is .Some(paths) { if !paths.contains(checkout.path) { continue } }
+        let id = "${change.id}:${checkout.name()}"
+        let label = "checkout ${checkout.name()}"
+        note(id, label, .Running, "")?
+        // An idea showed the repository where its worktree comes now.
+        if checkout.is_new { unlink(change, checkout) }
+        let made = make(change, checkout)
+        if !checkout.is_new { link(change, checkout) }
+        if checkout.is_new && made.error.is_empty() { copy_tooling(checkout.path, change.place_of(checkout), copied) }
+        note(id, label, if made.error.is_empty() { .Done } else { .Failed }, made.text())?
+        if made.error.is_empty() { answer.checked_out.push(checkout.path.clone()) } else { answer.results.push(result_value("git", "${checkout.name()}: ${made.text()}")) }
+        let told: Vec<(str, std.json.Value)> = [
+            ("repositoryId", corvi_base.text_value(id)), ("directoryName", corvi_base.text_value(checkout.name())), ("state", corvi_base.text_value(made.refresh.word()))
+        ]
+        if !made.refresh.detail().is_empty() { told.push(("detail", corvi_base.text_value(made.refresh.detail()))) }
+        answer.refresh.push(corvi_base.object_of(told))
+    }
+    if answer.results.is_empty() { answer.results.push(result_value("git", "")) }
+    answer
+}
+
+/// What would be lost if a checkout went; none when nothing would.
+pub struct Unsafe { kind: str, text: str }
+
+pub fn unsafe_to_remove(change: Change, checkout: Checkout) -> Option<Unsafe> needs { corvi_base.Commands, std.sys.Fs } {
+    if present(change, checkout).is_none() { return .None }
+    let place = change.place_of(checkout)
+    let dangers = match (try corvi_git.dangers(place, corvi_git.branch(place), false)) {
+        .Ok(it) => it
+        .Err(refusal) => return .Some(Unsafe { kind: "dirty", text: refusal.message() })
+    }
+    if dangers.is_empty() { return .None }
+    let texts: Vec<str> = dangers.map { it => it.text.clone() }
+    .Some(Unsafe { kind: dangers[0].loss.word(), text: std.text.join(texts, "; ") })
+}
+
+/// The checkouts of a change as its repository editor shows them.
+pub fn checkouts_view(change: Change) -> std.json.Value needs { corvi_base.Commands, std.sys.Fs } {
+    let all: Vec<std.json.Value> = []
+    for checkout in change.checkouts {
+        let one = corvi_base.with_field(checkout.record, "name", corvi_base.text_value(checkout.name()))
+        if unsafe_to_remove(change, checkout) is .Some(found) {
+            one = corvi_base.with_field(one, "unsafe", corvi_base.object_of([("kind", corvi_base.text_value(found.kind)), ("text", corvi_base.text_value(found.text))]))
+        }
+        all.push(one)
+    }
+    corvi_base.list_of(all)
+}
+
+/// The checkouts of a change as they are on disk.
+pub fn repositories_view(change: Change) -> std.json.Value needs { corvi_base.Commands, std.sys.Fs } {
+    let state = if change.phase == .Ideation { "Concept" } else if change.phase.is_finished() { "Archived" } else { "Active" }
+    let all: Vec<std.json.Value> = []
+    for checkout in change.checkouts {
+        let place = change.place_of(checkout)
+        let is_there = present(change, checkout).is_some()
+        let found: Vec<(str, std.json.Value)> = [("_tag", corvi_base.text_value(if is_there { "Present" } else { "Missing" }))]
+        if is_there {
+            if corvi_git.branch(place) is .Some(branch) { found.push(("branch", corvi_base.text_value(branch))) }
+            if corvi_git.head(place) is .Some(head) { found.push(("head", corvi_base.text_value(head))) }
+        }
+        all.push(corvi_base.object_of([
+            ("repositoryId", corvi_base.text_value("${change.id}:${checkout.name()}")), ("directoryName", corvi_base.text_value(checkout.name())), ("state", corvi_base.text_value(state))
+            ("checkoutLocation", corvi_base.text_value(place)), ("checkout", corvi_base.object_of(found))
+        ]))
+    }
+    corvi_base.list_of(all)
+}
+
+/// Whether a folder that was a checkout is none any more: git took its part away and could not delete the files.
+fn is_no_checkout(place: str) -> bool needs { std.sys.Fs } {
+    if !has_entry(place) { return false }
+    if !has_entry("$place/.git") { return true }
+    let text = (corvi_base.read_if_there("$place/.git") ?? .None) ?? return false
+    if !text.starts_with("gitdir: ") { return false }
+    let own = text[8..text.len()].trim()
+    let folder = if own.starts_with("/") { own.clone() } else { "$place/$own" }
+    let all = std.path.parent(folder) ?? return false
+    let shared = std.path.parent(all) ?? return false
+    last_part(all) == "worktrees" && !has_entry(folder) && has_entry(shared)
+}
+
+/// Takes a checkout away, and answers what is worth telling. The branch that Corvi made goes with it once it landed.
+fn remove(change: Change, checkout: Checkout) -> Vec<str> needs { Sessions, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = change.place_of(checkout)
+    if !checkout.is_new || present(change, checkout).is_none() {
+        unlink(change, checkout)
+        return []
+    }
+    let notes: Vec<str> = Sessions.let_go(place)?.map { it => "${checkout.name()}: $it" }
+    if checkout.is_clone { corvi_git.remove_clone(place)? } else { corvi_git.remove_worktree(checkout.path, place)? }
+    notes
+}
+
+/// Whether the change's branch stays in a repository after its checkout went, because it has work of its own.
+fn drop_branch(change: Change, checkout: Checkout) -> bool needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    if checkout.branch != .Own || corvi_git.repository_at(checkout.path).is_none() { return false }
+    corvi_git.delete_landed_branch(checkout.path, change.branch)?
+}
+
+/// Why something is asked about first: the repository, and what would be lost there.
+pub struct Question { repository: str, text: str }
+
+/// The answer to a client that has to insist.
+pub fn questions_value(questions: [Question]) -> std.json.Value {
+    let names: Vec<str> = []
+    let reasons: Vec<std.json.Value> = []
+    for one in questions {
+        if !one.repository.is_empty() && !names.contains(one.repository) { names.push(one.repository.clone()) }
+        reasons.push(corvi_base.object_of([("repository", corvi_base.text_value(one.repository)), ("text", corvi_base.text_value(one.text))]))
+    }
+    corvi_base.object_of([("needsForce", corvi_base.texts_value(names)), ("reasons", corvi_base.list_of(reasons))])
+}
+
+pub enum Chosen {
+    Ask { questions: Vec<Question> }
+    Done { change: Change, provision: Provision, notes: Vec<str> }
+}
+
+/// Gives a change other checkouts. Those that are no longer wanted, or in another way, go first.
+pub fn set_checkouts(change: Change, wanted: [Checkout], can_force: bool) -> Chosen
+    needs { Changes, Sessions, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    let going: Vec<Checkout> = []
+    for one in change.checkouts { if !std.slice.to_vec(wanted).any({ it => it.is_same(one) }) { going.push(one.clone()) } }
+    let coming: Vec<str> = []
+    for one in wanted { if !change.checkouts.any({ it => it.is_same(one) }) { coming.push(one.path.clone()) } }
+    let lock = checkouts_of(change)
+    wait_for(lock)
+    defer Changes.done_with(lock)
+    let questions: Vec<Question> = []
+    let lost: Vec<str> = []
+    for one in going {
+        let found = unsafe_to_remove(change, one) ?? continue
+        if found.kind == "dirty" && one.is_new { lost.push("${one.name()}: ${found.text}") } else { questions.push(Question { repository: one.name(), text: found.text }) }
+    }
+    if !lost.is_empty() { fail corvi_base.wrong("${std.text.join(lost, "; ")} — revert or commit them first") }
+    if !questions.is_empty() && !can_force { return .Ask { questions } }
+    let updated = Changes.edit(change.id, .Some(change.revision), { before => .Ok(with_checkouts(before.record, wanted)) })?
+    let notes: Vec<str> = []
+    let left: Vec<std.json.Value> = []
+    for one in going {
+        let place = change.place_of(one)
+        let removed: Result<(), corvi_base.Refusal> = try {
+            for note in remove(change, one)? { notes.push(note.clone()) }
+            // One in place stays as it is, with its branches.
+            if one.is_new { let _ = drop_branch(change, one)? }
+        }
+        if removed is .Err(refusal) {
+            let advice = if one.is_new && is_no_checkout(place) {
+                "what is left is no longer a checkout: delete $place, then the repository can be checked out again"
+            } else { "its git data may still be there: to try again, add the repository back and remove it" }
+            left.push(result_value("git", "${one.name()} was left behind: ${refusal.message()} — $advice"))
+        }
+    }
+    let provision = provide { Operations(change.id) } { provision_now(updated, .Some(coming))? }
+    for one in provision.results { left.push(one.clone()) }
+    provision.results = left
+    .Done { change: updated, provision, notes }
+}

@@ -1,0 +1,8 @@
+/// HTTP and WebSockets for a server that few use and that has much to wait for: every connection has a thread of
+/// its own, so what answers a request may wait. It knows nothing of Corvi.
+Package {
+    name: "corvi_web"
+    src: "src"
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }]
+}

@@ -1,0 +1,92 @@
+/// What happened, and what the agents report about themselves.
+namespace corvi_command
+
+const MOST_EVENTS: i64 = 500
+
+/// Every kind of event that there is.
+fn kinds() -> Vec<str> {
+    [
+        "agent.working", "agent.input", "agent.done", "subagent.created", "subagent.replied", "terminal.opened", "terminal.ended", "script.ended", "change.created", "change.phase", "change.completed", "change.cancelled"
+        "change.reopened", "workflow.step", "workflow.halted", "question.asked", "question.answered", "feedback.created", "feedback.converted", "schedule.started", "schedule.skipped", "schedule.failed", "server.started", "migration.failed"
+    ]
+}
+
+fn event_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "events.list", words: "events list", tool: "setup", is_of_change: false, summary: "what happened, newest first: agents, terminals, changes, workflows, questions and feedback"
+            takes: [
+                words("kind", "only these kinds of event (${std.text.join(kinds(), ", ")})")
+                whole("limit", "how many events at most, up to 500", -9007199254740991, 9007199254740991)
+                flag("everything", "true for every change's events, not only this one's")
+            ]
+        }
+    ]
+}
+
+fn status_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "status", words: "status", tool: "", is_of_change: false, summary: "this host session's agent status (identity from the pty)"
+            takes: [
+                text("status", "working, waiting or clear").one_of(["working", "waiting", "clear"]).needed()
+                text("reason", "why it is waiting: done (the turn settled) or input (it needs you); only with waiting").one_of(["done", "input"])
+                text("name", "the agent's name: its harness id")
+                text("sessionName", "the agent session's title")
+                text("agentSession", "the agent's own id of the session it has open, which it resumes that session by")
+                text("message", "the first sentence of the last answer")
+                flag("blocked", "waiting on a prompt the user has to answer, not at the end of a turn")
+            ]
+            places: ["status"]
+        }
+    ]
+}
+
+fn list_events(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let which: Vec<(str, str)> = []
+    if !given.flag("everything") {
+        match context.role {
+            .Change { id } => which.push(("change", id.clone()))
+            .Project { workspace, .. } => which.push(("workspace", workspace.clone()))
+            .Nobody => {}
+        }
+    }
+    for kind in given.words("kind") { which.push(("kind", kind.clone())) }
+    if given.whole("limit") is .Some(limit) { which.push(("limit", "$limit")) }
+    let page = context.get("/event-log${query(which)}")?
+    let lines: Vec<str> = []
+    for it in corvi_base.items_field(page, "events") {
+        let whose = corvi_base.text_field(it, "change") ?? corvi_base.text_field(it, "project") ?? "-"
+        let what = if corvi_base.text_field(it, "detail") is .Some(detail) { "${shown(it, "title")}: $detail" } else { shown(it, "title") }
+        // An event is one line, whatever an agent wrote.
+        lines.push("${shown(it, "at")}\t${shown(it, "kind")}\t${one_line(whose)}\t${one_line(what)}")
+    }
+    done(page, if lines.is_empty() { "no events" } else { std.text.join(lines, "\n") })
+}
+
+/// Every run of white space as one space.
+pub fn one_line(text: str) -> str {
+    let out = ""
+    let is_space = false
+    for c: u32 in text.chars() {
+        if c <= 32 || c == 0xa0 || c == 0x2028 || c == 0x2029 || c == 0xfeff {
+            if !is_space { out.push(" ") }
+            is_space = true
+        } else {
+            out.push_scalar(c)
+            is_space = false
+        }
+    }
+    out
+}
+
+fn tell_status(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let session = session_of(context.places) ?? fail .Own {
+        why: "no Corvi session: CORVI_SESSION_ID and CORVI_SESSION_INCARNATION are not set (run this inside a Corvi terminal)", code: FAILED
+    }
+    let body = corvi_base.fields_of(session)
+    for (key, value) in given.all { if value != corvi_base.flag_value(false) { body.push((key.clone(), value.clone())) } }
+    let _ = context.post("/terminals/status", object(body))?
+    let status = given.text("status") ?? ""
+    done(object([("ok", corvi_base.flag_value(true)), ("status", str_value(status))]), "status $status")
+}

@@ -1,0 +1,230 @@
+/// A subagent and all that was said with it, as it is on disk: a folder in that of its change, with a record and a file
+/// for each message.
+namespace corvi_subagents
+
+pub const FOLDER: str = "subagents"
+const RECORD: str = "session.json"
+/// Who a message is from. All but its own are for the subagent.
+pub const ITSELF: str = "subagent"
+const LONGEST_FAILURE: u64 = 300
+
+/// Something that happened to it: "created", "opened", "closed", "turn_started", "turn_settled" or "continued".
+@derive(Eq, Show)
+pub struct Logged { kind: str, at: str, note: str = "" }
+
+@derive(Eq, Show)
+pub struct Message {
+    /// From 1. What one is asked is also called a turn, by this number.
+    number: u64
+    from: str
+    at: str
+    body: str
+    pane: str = ""
+    /// Who sends it again with the same key gets what is there.
+    key: str = ""
+    /// The message that this is the reply to; 0 when it does not say.
+    replies_to: u64 = 0
+    /// Why there is no reply; empty when there is one.
+    failed: str = ""
+}
+
+/// What is empty or 0 is not there.
+@derive(Eq, Show)
+pub struct Subagent {
+    id: str
+    change: str
+    /// The key of its profile.
+    profile: str
+    label: str
+    /// The harness profile it was made with, when somebody chose that: "profile" or "change". Without it, what is usual
+    /// at the moment it starts counts.
+    harness_profile: str = ""
+    chosen_by: str = ""
+    harness: str
+    model: str = ""
+    effort: str = ""
+    created_by: str
+    created_at: str
+    window: str = ""
+    /// The last message that the agent was given.
+    given: u64 = 0
+    /// The message that it works on now.
+    turn: u64 = 0
+    /// For a message that was typed: the window it went to, which is empty while that is still opening.
+    turn_window: Option<str> = .None
+    created_key: str = ""
+    log: Vec<Logged> = []
+    messages: Vec<Message> = []
+}
+
+pub fn number_in(value: std.json.Value, key: str) -> u64 { if corvi_base.field(value, key) is .Some(.Number { value }) { std.num.parse_u64(value.text) ?? 0 } else { 0 } }
+
+fn text_in(value: std.json.Value, key: str) -> str { corvi_base.text_field(value, key) ?? "" }
+
+fn put_text(mut all: Vec<(str, std.json.Value)>, key: str, text: str) { if !text.is_empty() { all.push((key.clone(), corvi_base.text_value(text))) } }
+
+fn put_number(mut all: Vec<(str, std.json.Value)>, key: str, number: u64) { if number > 0 { all.push((key.clone(), std.json.Value.from_u64(number))) } }
+
+fn put_flag(mut all: Vec<(str, std.json.Value)>, key: str, is_on: bool) { if is_on { all.push((key.clone(), corvi_base.flag_value(true))) } }
+
+fn Logged.value(one: Logged) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [("kind", corvi_base.text_value(one.kind)), ("at", corvi_base.text_value(one.at))]
+    put_text(mut all, "note", one.note)
+    corvi_base.object_of(all)
+}
+
+pub fn Message.value(message: Message) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [
+        ("number", std.json.Value.from_u64(message.number)), ("role", corvi_base.text_value(message.from)), ("at", corvi_base.text_value(message.at)), ("body", corvi_base.text_value(message.body))
+    ]
+    put_text(mut all, "pane", message.pane)
+    put_text(mut all, "key", message.key)
+    put_number(mut all, "inReplyTo", message.replies_to)
+    put_text(mut all, "failed", message.failed)
+    corvi_base.object_of(all)
+}
+
+/// What both the record and its clients say of it.
+fn Subagent.head(subagent: Subagent) -> Vec<(str, std.json.Value)> {
+    let all: Vec<(str, std.json.Value)> = [
+        ("id", corvi_base.text_value(subagent.id)), ("changeId", corvi_base.text_value(subagent.change)), ("profile", corvi_base.text_value(subagent.profile)), ("label", corvi_base.text_value(subagent.label))
+    ]
+    put_text(mut all, "harnessProfileKey", subagent.harness_profile)
+    put_text(mut all, "harnessProfileFrom", subagent.chosen_by)
+    put_text(mut all, "harness", subagent.harness)
+    put_text(mut all, "model", subagent.model)
+    put_text(mut all, "effort", subagent.effort)
+    put_text(mut all, "createdBy", subagent.created_by)
+    put_text(mut all, "createdAt", subagent.created_at)
+    all
+}
+
+fn Subagent.record(subagent: Subagent) -> str {
+    let all = subagent.head()
+    put_text(mut all, "window", subagent.window)
+    put_number(mut all, "deliveredThrough", subagent.given)
+    put_number(mut all, "inFlight", subagent.turn)
+    if subagent.turn_window is .Some(window) { all.push(("inFlightWindow", corvi_base.text_value(window))) }
+    put_text(mut all, "createdKey", subagent.created_key)
+    all.push(("log", corvi_base.list_of(subagent.log.map { it => it.value() })))
+    corvi_base.pretty(corvi_base.object_of(all))
+}
+
+/// None when it is no record.
+fn read_record(text: str) -> Option<Subagent> {
+    let value = (try std.json.Value.parse(text)).ok() ?? return .None
+    let subagent = Subagent {
+        id: text_in(value, "id"), change: text_in(value, "changeId"), profile: text_in(value, "profile"), label: text_in(value, "label"), harness_profile: text_in(value, "harnessProfileKey")
+        chosen_by: text_in(value, "harnessProfileFrom"), harness: text_in(value, "harness"), model: text_in(value, "model"), effort: text_in(value, "effort")
+        created_by: text_in(value, "createdBy"), created_at: text_in(value, "createdAt"), window: text_in(value, "window"), given: number_in(value, "deliveredThrough")
+        turn: number_in(value, "inFlight"), turn_window: corvi_base.text_field(value, "inFlightWindow"), created_key: text_in(value, "createdKey")
+    }
+    for one in corvi_base.items_field(value, "log") { subagent.log.push(Logged { kind: text_in(one, "kind"), at: text_in(one, "at"), note: text_in(one, "note") }) }
+    if subagent.id.is_empty() || subagent.harness.is_empty() { .None } else { .Some(subagent) }
+}
+
+fn Message.file_name(message: Message) -> str {
+    let number = "${message.number}"
+    "${if number.len() < 3 { "000"[0..3 - number.len()] } else { "" }}$number-${message.from}.md"
+}
+
+/// The number and the sender in the name of a file; none when it is no message.
+fn message_named(name: str) -> Option<(u64, str)> {
+    let dash = (try name.find("-")).ok() ?? return .None
+    let number = std.num.parse_u64(name[0..dash]) ?? 0
+    for from in ["orchestrator", "user", ITSELF] { if number > 0 && name[dash + 1..name.len()] == "$from.md" { return .Some((number, from.clone())) } }
+    .None
+}
+
+/// Why there is no reply, in one line that is never empty.
+fn failure_line(text: str) -> str {
+    let words = text.replace("\n", " ").replace("\t", " ").replace("\r", " ").split(" ").filter { it => !it.is_empty() }
+    let line = std.text.join(words, " ")
+    if line.is_empty() { return "the harness gave no reason" }
+    if line.char_count() <= LONGEST_FAILURE { return line }
+    let out = ""
+    let count: u64 = 0
+    for c: u32 in line.chars() {
+        count += 1
+        if count < LONGEST_FAILURE { out.push_scalar(c) }
+    }
+    "${out.trim_end()}…"
+}
+
+/// Nothing in the lines over a message can end them.
+fn one_line(text: str) -> str { text.replace("\r", " ").replace("\n", " ") }
+
+fn Message.text(message: Message) -> str {
+    let head = "from: ${message.from}\nat: ${message.at}\n"
+    if !message.pane.is_empty() { head.push("pane: ${one_line(message.pane)}\n") }
+    if !message.key.is_empty() { head.push("key: ${one_line(message.key)}\n") }
+    if message.replies_to > 0 { head.push("in_reply_to: ${message.replies_to}\n") }
+    if !message.failed.is_empty() { head.push("failed: ${message.failed}\n") }
+    "---\n$head---\n${message.body}\n"
+}
+
+/// None for a file that is damaged.
+fn read_message(text: str, number: u64, from: str) -> Option<Message> {
+    let text = text.replace("\r\n", "\n")
+    if !text.starts_with("---\n") { return .None }
+    let rest = text[4..text.len()].clone()
+    let end = (try rest.find("\n---\n")).ok() ?? (if rest.ends_with("\n---") { rest.len() - 4 } else { return .None })
+    let message = Message { number, from: from.clone(), at: "", body: if end + 5 <= rest.len() { rest[end + 5..rest.len()].trim().clone() } else { "" } }
+    let head = rest[0..end].clone()
+    for line in head.split("\n") {
+        let colon = (try line.find(":")).ok() ?? continue
+        let value = line[colon + 1..line.len()].trim().clone()
+        match line[0..colon].trim() {
+            "at" => { message.at = value }
+            "pane" => { message.pane = value }
+            "key" => { message.key = value }
+            "in_reply_to" => { message.replies_to = std.num.parse_u64(value) ?? 0 }
+            "failed" => { message.failed = value }
+            _ => {}
+        }
+    }
+    if message.at.is_empty() { .None } else { .Some(message) }
+}
+
+pub fn folder_of(change_folder: str, id: str) -> str { "$change_folder/$FOLDER/$id" }
+
+/// None when it is not there. A record that does not read is a refusal, so that nobody takes its agent for gone.
+fn read_subagent(change_folder: str, id: str) -> Option<Subagent> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    if !corvi_base.is_path_segment(id) { return .None }
+    let folder = folder_of(change_folder, id)
+    let subagent = match (try corvi_base.read_if_there("$folder/$RECORD")) {
+        .Ok(.Some(text)) => read_record(text) ?? fail corvi_base.broken("$folder/$RECORD does not read")
+        .Ok(.None) => return .None
+        .Err(error) => fail corvi_base.broken("a subagent cannot be read: ${corvi_base.io_failure(error)}")
+    }
+    for entry in std.sys.Fs.list(folder) ?? [] {
+        let (number, from) = message_named(entry.name) ?? continue
+        if read_message(std.sys.Fs.read_text("$folder/${entry.name}") ?? "", number, from) is .Some(message) { subagent.messages.push(message) }
+    }
+    subagent.messages.sort_by_key { it => it.number }
+    .Some(subagent)
+}
+
+/// All of a change, the oldest first. Those that do not read are left out, or refused when that matters.
+pub fn all_in(change_folder: str, is_strict: bool) -> Vec<Subagent> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let names = match (try std.sys.Fs.list("$change_folder/$FOLDER")) {
+        .Ok(entries) => entries.map { it => it.name.clone() }
+        .Err(error) => {
+            if is_strict && error.kind != .NotFound { fail corvi_base.broken("the subagents cannot be read: ${corvi_base.io_failure(error)}") }
+            return []
+        }
+    }
+    names.sort()
+    let all: Vec<Subagent> = []
+    for name in names {
+        match (try read_subagent(change_folder, name)) {
+            .Ok(found) => if found is .Some(one) { all.push(one) }
+            .Err(refusal) => { if is_strict { fail refusal } }
+        }
+    }
+    all
+}
+
+pub fn must_find(change_folder: str, id: str) -> Subagent needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    read_subagent(change_folder, id)? ?? fail corvi_base.missing("no such subagent: $id")
+}

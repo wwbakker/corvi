@@ -1,0 +1,80 @@
+/// Windows with an agent.
+namespace corvi_harnesses
+
+const STANDING_LABEL: str = "Project agent"
+
+/// What a window with an agent is asked to be.
+pub struct Wish {
+    /// A profile, by its key or as a file would name it.
+    profile: str
+    /// `current` for that of the active window, `change` or nothing for the owner's, or a path.
+    folder: str = ""
+    /// The session to go on with, and of which harness it is.
+    session: str = ""
+    session_harness: str = ""
+    prompt: str = ""
+    /// Work that Corvi starts for the user: it opens behind, and only when its agent can tell how it goes.
+    is_work: bool = false
+    /// It is the project's one agent that picks up work.
+    is_standing: bool = false
+}
+
+pub fn read_wish(body: std.json.Value) -> Wish fails { corvi_base.Refusal } {
+    let wish = Wish { profile: corvi_base.text_field(body, "harnessProfile") ?? fail corvi_base.wrong("harnessProfile is needed: the key of a harness profile") }
+    if corvi_base.field(body, "directory") is .Some(it) { if it is .Str { value } { wish.folder = value.clone() } else { fail corvi_base.wrong("directory has to be text") } }
+    if corvi_base.field(body, "resume") is .Some(it) {
+        wish.session = corvi_base.text_field(it, "sessionId") ?? ""
+        wish.session_harness = corvi_base.text_field(it, "harness") ?? ""
+        if wish.session.is_empty() || wish.session_harness.is_empty() { fail corvi_base.wrong("resume needs a harness and a sessionId") }
+    }
+    wish
+}
+
+/// Whether a session can go on in this window.
+fn Scene.check_session(scene: Scene, fit: Fit, wish: Wish) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    if wish.session_harness != fit.harness { fail corvi_base.wrong("a ${wish.session_harness} session cannot be resumed by harness profile \"${fit.label}\" (${fit.harness})") }
+    if !can_resume(fit.harness) { fail corvi_base.wrong("${fit.harness} cannot resume a session by its id") }
+    let root = scene.place.folder
+    let folder = std.path.normalize(wish.folder)
+    if !wish.folder.starts_with("/") || !(is_within(root, folder) || is_within(std.sys.Fs.resolve(root) ?? root.clone(), folder)) {
+        fail corvi_base.wrong("a resumed session opens in the directory it ran in, inside the ${if scene.place.owner is .Project { .. } { "project" } else { "change" }}")
+    }
+}
+
+/// The profile that it runs with; a refusal when it cannot be opened as things are now.
+pub fn Scene.check(scene: Scene, wish: Wish) -> Fit needs { corvi_settings.Settings, std.sys.Fs, std.sys.Process } fails { corvi_base.Refusal } {
+    let fit = if (try scene.fit_key(wish.profile)) is .Ok(it) { it } else { scene.must_fit(scene.key_for(wish.profile)?)? }
+    if scene.workspace.scope.disabled_harnesses.contains(fit.harness) { if corvi_configuration.harness_named(fit.harness) is .Some(it) { fail corvi_base.wrong(corvi_configuration.harness_problem(it, scene.workspace.id)) } }
+    if !wish.session.is_empty() { scene.check_session(fit, wish)? }
+    if wish.is_work {
+        let problem = extension_problem(fit.harness)
+        if !problem.is_empty() { fail corvi_base.wrong("an agent on ${fit.harness} here would never tell Corvi whether it is working: $problem") }
+    }
+    fit
+}
+
+/// Opens it, and answers the id of the window.
+pub fn Scene.open(scene: Scene, wish: Wish) -> str
+    needs { Making, corvi_terminals.Terminals, Trust } fails { corvi_base.Refusal } {
+    let fit = scene.check(wish)?
+    let launch = scene.launch(fit)?
+    let folder = match wish.folder {
+        "" | "change" => scene.place.folder.clone()
+        "current" => corvi_terminals.Terminals.folder_of_active(scene.place)?
+        _ => std.path.normalize(wish.folder)
+    }
+    if !folder.starts_with("/") { fail corvi_base.wrong("directory has to be a full path") }
+    let start = WindowStart {
+        harness: fit.harness.clone(), folder: folder.clone(), model: fit.fields.model.clone(), effort: fit.fields.effort.clone(), prompt: wish.prompt.clone(), manners: scene.manners.clone(), resumed: wish.session.clone()
+        new_session: if fit.harness == "opencode" { new_opencode_session() } else { "" }, has_plugin: has_extension(fit.harness)
+    }
+    let command = window_command(start)
+    if !launch.warning.is_empty() { command = "printf '%s\\n' ${shell_word(launch.warning)}; $command" }
+    Trust.give(fit.harness, scene.trusted, folder)
+    let facts: Vec<(str, str)> = [(corvi_terminals.AGENT, fit.harness.clone())]
+    if wish.is_standing { facts.push((corvi_terminals.STANDING, "true")) }
+    corvi_terminals.Terminals.open(scene.place, corvi_terminals.Opening {
+        words: [corvi_settings.Settings.places().set_variable("SHELL") ?? "/bin/sh", "-c", command.clone()], folder, is_behind: wish.is_work, label: if wish.is_standing { STANDING_LABEL } else { fit.label.clone() }
+        command, harness: fit.key.clone(), conversation: wish.session.clone(), env: launch.env, facts
+    })?
+}

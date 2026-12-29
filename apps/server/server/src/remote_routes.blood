@@ -1,0 +1,60 @@
+/// The workspaces of other Corvis.
+namespace corvi_server
+
+const REMOTES: u32 = 700
+const AVAILABILITY: u32 = 701
+const RETRY: u32 = 702
+const PAIR_REMOTE: u32 = 703
+
+/// Everything under this is asked of another Corvi, whatever it is asked with.
+const RELAY: str = "/remote/:source/*"
+
+const REMOTE_PATHS: [(str, str, u32); 8] = [
+    ("GET", RELAY, REMOTES), ("POST", RELAY, REMOTES), ("PUT", RELAY, REMOTES), ("PATCH", RELAY, REMOTES), ("DELETE", RELAY, REMOTES)
+    ("GET", "/api/remotes/availability", AVAILABILITY), ("POST", "/api/remotes/:source/availability/retry", RETRY)
+    ("POST", "/api/workspaces/pair-remote", PAIR_REMOTE)
+]
+
+fn answer_remote(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_remotes.Remotes } fails { corvi_base.Refusal } {
+    match found.id {
+        RETRY => corvi_base.answer_json(200, corvi_remotes.Remotes.retry(found.place("source") ?? "")?)
+        // It has a token in it, which nothing on the way may keep.
+        PAIR_REMOTE => corvi_base.answer_json(201, corvi_remotes.Remotes.pair(ask)?).with("cache-control", "no-store")
+        _ => corvi_base.answer_json(200, corvi_remotes.Remotes.availability())
+    }
+}
+
+linear struct Follower { number: u64, shop: Shop }
+
+fn Follower.work(move follower: Follower)
+    needs { corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
+    let Follower { number, shop } = move follower
+    provide { corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room) } { shop.neighbours.follow(number) }
+    Shop.release(move shop)
+}
+
+/// Has a thread follow each of the other Corvis, until the server stops.
+fn attend_neighbours(shop: Shop)
+    needs { corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Threads } {
+    let followers: Vec<std.sys.Thread<()>> = []
+    while shop.neighbours.next() is .Some(number) {
+        let at: u64 = 0
+        while at < followers.len() {
+            if !followers[at].is_finished() {
+                at += 1
+                continue
+            }
+            if move (try followers.swap_remove(at)) is .Ok(done) { std.sys.Thread.join(move done) }
+        }
+        match move std.sys.Thread.spawn(Follower { number, shop: shop.share() }, { move follower => follower.work() }) {
+            .Ok(thread) => followers.push(move thread)
+            .Err(refused) => {
+                let std.sys.Thread.SpawnError { arg, .. } = move refused
+                let Follower { shop, .. } = move arg
+                Shop.release(move shop)
+                corvi_base.complain("no thread is left to follow another Corvi")
+            }
+        }
+    }
+    std.Vec.drain_with(move followers) { move one => std.sys.Thread.join(move one) }
+}

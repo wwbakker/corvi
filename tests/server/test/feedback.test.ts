@@ -1,0 +1,398 @@
+/** Feedback: ideas and issues kept per workspace, one file each, until one becomes a change. */
+import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { until, waitFor } from "@corvi/test-support/wait";
+import { repository } from "../src/repositories.ts";
+import { suite } from "../src/suite.ts";
+
+const corvi = suite("suite-feedback", {
+  config: {
+    workspaces: [
+      { id: "alpha", name: "Alpha" },
+      { id: "beta", name: "Beta" },
+    ],
+  },
+});
+const { api } = corvi;
+
+const folder = (workspace = "alpha"): string => join(corvi.root(), "workspaces-data", workspace, "feedback");
+const stored = (id: string, workspace = "alpha"): Promise<any> =>
+  // eslint-disable-line @typescript-eslint/no-explicit-any
+  corvi.json("workspaces-data", workspace, "feedback", `${id}.json`);
+
+/** Add an entry and answer it as the server does. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const add = async (body: object, query = ""): Promise<any> => {
+  const made = await api.post(`/api/feedback${query}`, body);
+  expect(made.status).toBe(201);
+  return made.body;
+};
+
+const ids = async (query = ""): Promise<string[]> =>
+  (await api.get(`/api/feedback${query}`)).body.entries.map((entry: { id: string }) => entry.id);
+
+test("a new entry is one readable file in its workspace, and answered as it is stored", async () => {
+  const stream = await corvi.events();
+  const before = stream.received.length;
+  const entry = await add({ description: "  First idea ", tags: ["ui", " ui ", ""] });
+  expect(entry.id).toMatch(/^\d{8}-\d{6}-[a-z0-9]{4}$/);
+  expect(entry).toMatchObject({
+    kind: "idea",
+    status: "open",
+    source: "user",
+    description: "First idea",
+    tags: ["ui"],
+    images: [],
+    comments: [],
+    metadata: { workspace: "alpha", repositories: [] },
+  });
+  expect(entry.metadata.machine).toBeTruthy();
+  expect(entry.updatedAt).toBe(entry.createdAt);
+  expect(await corvi.file("workspaces-data", "alpha", "feedback", `${entry.id}.json`)).toBe(
+    `${JSON.stringify(entry, null, 2)}\n`,
+  );
+  expect((await api.get(`/api/feedback/${entry.id}`)).body).toEqual(entry);
+  await stream.next(({ event }) => event === "feedback", before);
+
+  const fromAgent = await add({ description: "It fails", source: "agent" });
+  expect(fromAgent.kind).toBe("issue");
+});
+
+test("a workspace has its own entries, newest first", async () => {
+  const one = await add({ description: "one" }, "?workspace=beta");
+  const two = await add({ description: "two" }, "?workspace=beta");
+  const three = await add({ description: "three" }, "?workspace=beta");
+  expect(await ids("?workspace=beta")).toEqual([three.id, two.id, one.id]);
+  expect(await ids()).not.toContain(one.id);
+  expect((await api.get(`/api/feedback/${one.id}`)).status).toBe(404);
+  expect((await api.get(`/api/feedback/${one.id}?workspace=beta`)).status).toBe(200);
+});
+
+test("the list is filtered by status, kind, source, tag and text", async () => {
+  const slow = await add({
+    description: "Typing lags",
+    kind: "issue",
+    source: "agent",
+    details: "On the Second screen",
+    tags: ["speed"],
+  });
+  const dark = await add({ description: "Darker colours", tags: ["look"] });
+  const only = async (query: string): Promise<string[]> =>
+    (await ids(`?${query}`)).filter((id) => [slow.id, dark.id].includes(id));
+  expect(await only("kind=issue")).toEqual([slow.id]);
+  expect(await only("source=user")).toEqual([dark.id]);
+  expect(await only("tag=look")).toEqual([dark.id]);
+  expect(await only("q=second")).toEqual([slow.id]);
+  await api.patch(`/api/feedback/${dark.id}`, { status: "done" });
+  expect(await only("status=done")).toEqual([dark.id]);
+  expect(await only("status=open&kind=issue")).toEqual([slow.id]);
+  for (const wrong of ["status=later", "kind=wish", "source=nobody"])
+    expect((await api.get(`/api/feedback?${wrong}`)).status).toBe(400);
+});
+
+test("what no entry can be made of is refused, and nothing is stored", async () => {
+  const before = await readdir(folder());
+  for (const body of [
+    {},
+    { description: "   " },
+    { description: "x", kind: "wish" },
+    { description: "x", imagePaths: ["not/absolute.png"] },
+    { description: "x", imagePaths: [join(corvi.root(), "nothing.png")] },
+    { description: "x", repositories: [{ path: "" }] },
+  ])
+    expect((await api.post("/api/feedback", body)).status).toBe(400);
+  expect((await api.post("/api/feedback", { description: "x", change: "NOPE" })).status).toBe(404);
+  expect(await readdir(folder())).toEqual(before);
+});
+
+test("an entry made from a change takes the change's workspace and repositories", async () => {
+  const path = await repository(corvi.root(), "from-change");
+  const spec = { path, location: "new", branch: { kind: "change" } };
+  const change = { id: "FB-1", title: "One", state: "Ideation", workspace: "beta", checkouts: [spec] };
+  expect((await api.post("/api/changes", change)).status).toBe(201);
+  const entry = await add({ description: "Seen here", change: "FB-1", source: "agent" });
+  expect(entry.metadata).toMatchObject({ workspace: "beta", changeId: "FB-1", repositories: [spec] });
+  expect(await ids("?change=FB-1")).toContain(entry.id);
+  // The same change, but said to be about no repository.
+  const none = await add({ description: "In general", change: "FB-1", repositories: [] });
+  expect(none.metadata.repositories).toEqual([]);
+  expect((await api.get("/api/feedback?change=NOPE")).status).toBe(404);
+});
+
+test("an edit changes what it names, and an empty value takes a field out", async () => {
+  const entry = await add({ description: "Before", details: "Long story", tags: ["a"], kind: "issue" });
+  const edited = await api.patch(`/api/feedback/${entry.id}`, { description: "After", tags: ["b", "b"] });
+  expect(edited.status).toBe(200);
+  const { updatedAt, ...rest } = edited.body;
+  const { updatedAt: _, ...was } = entry;
+  expect(rest).toEqual({ ...was, description: "After", tags: ["b"] });
+  expect(updatedAt >= entry.updatedAt).toBe(true);
+  const cleared = await api.patch(`/api/feedback/${entry.id}`, { details: null });
+  expect(cleared.body).not.toHaveProperty("details");
+  expect(await stored(entry.id)).toEqual(cleared.body);
+  for (const wrong of [{ description: " " }, { status: "later" }, { note: { text: "why" } }])
+    expect((await api.patch(`/api/feedback/${entry.id}`, wrong)).status).toBe(400);
+  expect((await api.patch("/api/feedback/20260101-000000-aaaa", { kind: "idea" })).status).toBe(404);
+});
+
+test("a file edited or written by hand is what the server reads next", async () => {
+  const entry = await add({ description: "Mine" });
+  const file = `workspaces-data/alpha/feedback/${entry.id}.json`;
+  await corvi.write(file, { ...entry, description: "Changed by hand" });
+  expect((await api.get(`/api/feedback/${entry.id}`)).body.description).toBe("Changed by hand");
+  // Entries from before comments existed have no such field.
+  const { comments: _, ...old } = { ...entry, id: "20200102-030405-abcd" };
+  await corvi.write("workspaces-data/alpha/feedback/20200102-030405-abcd.json", old);
+  await corvi.write("workspaces-data/alpha/feedback/20200102-030405-dddd.json", "{ not json");
+  await corvi.write("workspaces-data/alpha/feedback/notes.json", old);
+  const listed = await ids();
+  expect(listed).toContain("20200102-030405-abcd");
+  expect(listed).not.toContain("20200102-030405-dddd");
+  const said = await api.post("/api/feedback/20200102-030405-abcd/comments", { text: "Still true" });
+  expect(said.status).toBe(201);
+  expect(said.body.comments).toHaveLength(1);
+  // One that does not read is not gone, and is not written over.
+  expect((await api.get("/api/feedback/20200102-030405-dddd")).status).toBe(500);
+  expect((await api.patch("/api/feedback/20200102-030405-dddd", { kind: "idea" })).status).toBe(500);
+  expect(await corvi.file("workspaces-data/alpha/feedback/20200102-030405-dddd.json")).toBe("{ not json");
+  await rm(join(folder(), "20200102-030405-dddd.json"));
+});
+
+test("an id is only ever a name in the folder", async () => {
+  await corvi.write("workspaces-data/alpha/secret.json", { description: "no" });
+  for (const id of ["..%2Fsecret", "secret", "nothing", "20260101-000000-aaaa"]) {
+    expect((await api.get(`/api/feedback/${id}`)).status).toBe(404);
+    expect((await api.delete(`/api/feedback/${id}`)).status).toBe(404);
+  }
+  expect(existsSync(join(corvi.root(), "workspaces-data/alpha/secret.json"))).toBe(true);
+});
+
+test("comments are added and taken away, and a status can come with a word", async () => {
+  const { id } = await add({ description: "Talk about it" });
+  const one = await api.post(`/api/feedback/${id}/comments`, { text: " First " });
+  expect(one.status).toBe(201);
+  expect(one.body.comments).toMatchObject([{ source: "user", text: "First" }]);
+  const two = await api.post(`/api/feedback/${id}/comments`, { text: "Second", source: "agent" });
+  const [first, second] = two.body.comments;
+  expect(second).toMatchObject({ source: "agent", text: "Second" });
+  expect(second.id).not.toBe(first.id);
+  expect((await api.post(`/api/feedback/${id}/comments`, { text: " " })).status).toBe(400);
+  const without = await api.delete(`/api/feedback/${id}/comments/${first.id}`);
+  expect(without.body.comments).toEqual([second]);
+  expect((await api.delete(`/api/feedback/${id}/comments/${first.id}`)).status).toBe(404);
+  const done = await api.patch(`/api/feedback/${id}`, { status: "done", note: { text: "Fixed it" } });
+  expect(done.body.status).toBe("done");
+  expect(done.body.comments[1]).toMatchObject({ text: "Fixed it", status: "done" });
+  expect((await stored(id)).comments).toEqual(done.body.comments);
+});
+
+test("comments made at the same moment are all kept", async () => {
+  const { id } = await add({ description: "Busy" });
+  const texts = Array.from({ length: 8 }, (_, at) => `comment ${at}`);
+  await Promise.all(texts.map((text) => api.post(`/api/feedback/${id}/comments`, { text })));
+  const { comments } = (await api.get(`/api/feedback/${id}`)).body;
+  expect(comments.map((comment: { text: string }) => comment.text).sort()).toEqual(texts);
+  expect(new Set(comments.map((comment: { id: string }) => comment.id)).size).toBe(texts.length);
+});
+
+test("an image is kept beside its entry, under a name that was free", async () => {
+  const { id } = await add({ description: "Look" });
+  const send = (name: string, bytes: string): ReturnType<typeof api.post> =>
+    api.post(`/api/feedback/${id}/images?name=${encodeURIComponent(name)}`, bytes);
+  const first = await send("shot.png", "one");
+  expect(first.status).toBe(201);
+  expect(first.body.images).toEqual(["shot.png"]);
+  expect((await send("shot.png", "two")).body.images).toEqual(["shot.png", "shot-1.png"]);
+  // A path is only its last part.
+  expect((await send("../../out.png", "three")).body.images).toEqual(["shot.png", "shot-1.png", "out.png"]);
+  expect((await readdir(join(folder(), id))).sort()).toEqual(["out.png", "shot-1.png", "shot.png"]);
+  expect((await send("empty.png", "")).status).toBe(400);
+
+  const image = await api.get(`/api/feedback/${id}/images/shot-1.png`);
+  expect([image.status, image.text]).toEqual([200, "two"]);
+  expect(image.headers.get("content-type")).toBe("image/png");
+  // An image is anyone's file: it is shown, never run.
+  expect(image.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(image.headers.get("content-security-policy")).toContain("default-src 'none'");
+  await writeFile(join(folder(), id, "unlisted.png"), "x");
+  expect((await api.get(`/api/feedback/${id}/images/unlisted.png`)).status).toBe(404);
+
+  const without = await api.delete(`/api/feedback/${id}/images/shot-1.png`);
+  expect(without.body.images).toEqual(["shot.png", "out.png"]);
+  expect(existsSync(join(folder(), id, "shot-1.png"))).toBe(false);
+  expect((await api.delete(`/api/feedback/${id}/images/shot-1.png`)).status).toBe(404);
+});
+
+test("images are copied from files on this machine", async () => {
+  await mkdir(join(corvi.root(), "shots"), { recursive: true });
+  const path = join(corvi.root(), "shots", "screen.png");
+  await writeFile(path, "pixels");
+  const entry = await add({ description: "With a picture", imagePaths: [path] });
+  expect(entry.images).toEqual(["screen.png"]);
+  expect(await Bun.file(join(folder(), entry.id, "screen.png")).text()).toBe("pixels");
+  expect(existsSync(path)).toBe(true);
+});
+
+test("a merge gathers the others into one entry and leaves each pointing to it", async () => {
+  const path = await repository(corvi.root(), "merged");
+  const target = await add({ description: "Slow", details: "Typing lags.", tags: ["speed"] });
+  const source = await add({
+    description: "Also slow",
+    details: "In the list.",
+    tags: ["list", "speed"],
+    repositories: [{ path, location: "new", branch: { kind: "change" } }],
+  });
+  for (const { id } of [target, source]) await api.post(`/api/feedback/${id}/images?name=shot.png`, id);
+  const early = (await api.post(`/api/feedback/${source.id}/comments`, { text: "Me too" })).body;
+  // Two of the same millisecond have no order.
+  const said = Date.parse(early.comments[0].createdAt);
+  await waitFor("the clock to move on", () => Promise.resolve(Date.now() > said));
+  await api.post(`/api/feedback/${target.id}/comments`, { text: "Later" });
+
+  const merged = await api.post(`/api/feedback/${target.id}/merge`, { sources: [source.id] });
+  expect(merged.status).toBe(200);
+  const { entry } = merged.body;
+  expect(entry).toMatchObject({
+    id: target.id,
+    status: "open",
+    details: `Typing lags.\n\n### Merged from ${source.id}\n\nAlso slow\n\nIn the list.`,
+    tags: ["speed", "list"],
+    images: ["shot.png", "shot-1.png"],
+    metadata: { repositories: [{ path }] },
+  });
+  expect(entry.comments.map((comment: { text: string }) => comment.text)).toEqual(["Me too", "Later"]);
+  expect((await api.get(`/api/feedback/${target.id}/images/shot-1.png`)).text).toBe(source.id);
+  const left = (await api.get(`/api/feedback/${source.id}`)).body;
+  expect(left).toMatchObject({ status: "done", mergedInto: target.id, images: ["shot.png"] });
+  expect(merged.body.merged).toEqual([source.id]);
+
+  const other = await add({ description: "Other" });
+  const refuse = async (into: string, sources: string[], status = 400): Promise<void> => {
+    expect((await api.post(`/api/feedback/${into}/merge`, { sources })).status).toBe(status);
+  };
+  await refuse(other.id, []);
+  await refuse(other.id, [other.id]);
+  await refuse(other.id, [target.id, target.id]);
+  await refuse(other.id, [source.id]);
+  await refuse(source.id, [other.id]);
+  await refuse(other.id, ["20260101-000000-aaaa"], 404);
+  expect((await api.get(`/api/feedback/${other.id}`)).body).toEqual(other);
+});
+
+test("an entry becomes a change whose plan says all that the entry said", async () => {
+  const path = await repository(corvi.root(), "convert");
+  const entry = await add({
+    description: "Darker colours\nFor the evening.",
+    details: "See the picture.",
+    kind: "idea",
+    repositories: [{ path, location: "new", branch: { kind: "change" } }],
+  });
+  await api.post(`/api/feedback/${entry.id}/images?name=night.png`, "pixels");
+  await api.post(`/api/feedback/${entry.id}/comments`, { text: "Yes please" });
+  const converted = await api.post(`/api/feedback/${entry.id}/convert`);
+  expect(converted.status).toBe(201);
+  const { changeId } = converted.body;
+  expect(changeId).toBe("darker-colours");
+  expect(converted.body.entry).toMatchObject({ status: "done", convertedTo: changeId });
+  expect((await stored(entry.id)).convertedTo).toBe(changeId);
+
+  const change = (await api.get(`/api/changes/${changeId}`)).body;
+  expect(change).toMatchObject({ title: "Darker colours", state: "Ideation" });
+  const plan = await corvi.file("changes", changeId, "PLAN.md");
+  expect(plan).toStartWith("# Darker colours\n");
+  for (const part of [
+    "For the evening.",
+    "## Details",
+    "See the picture.",
+    "## Comments",
+    "Yes please",
+    "## Images",
+    "![night.png](feedback-images/night.png)",
+  ])
+    expect(plan).toContain(part);
+  expect(await corvi.file("changes", changeId, "feedback-images", "night.png")).toBe("pixels");
+  expect(existsSync(join(corvi.root(), "changes", changeId, "convert", ".git"))).toBe(true);
+
+  // A converted entry is finished: not converted again, and not merged either.
+  expect((await api.post(`/api/feedback/${entry.id}/convert`)).status).toBe(409);
+  const other = await add({ description: "Darker colours" });
+  expect((await api.post(`/api/feedback/${other.id}/merge`, { sources: [entry.id] })).status).toBe(400);
+  // The same title again gets a name of its own.
+  expect((await api.post(`/api/feedback/${other.id}/convert`)).body.changeId).toBe("darker-colours-2");
+  const kinds = async (): Promise<string[]> =>
+    (await api.get("/api/event-log?kind=feedback.converted&limit=5")).body.events.map(
+      (event: { kind: string }) => event.kind,
+    );
+  await until(async () => (await kinds()).length, 2);
+}, 60_000);
+
+test("an entry asked to be converted twice at once becomes one change", async () => {
+  const { id } = await add({ description: "Only once" });
+  const answers = await Promise.all([1, 2, 3].map(() => api.post(`/api/feedback/${id}/convert`)));
+  expect(answers.map(({ status }) => status).sort()).toEqual([201, 409, 409]);
+  const changes = (await api.get("/api/changes")).body;
+  expect(changes.filter(({ title }: { title: string }) => title === "Only once")).toHaveLength(1);
+});
+
+test("a conversion that fails leaves no change, and the entry can be converted later", async () => {
+  const { id } = await add({ description: "Lost picture" });
+  await api.post(`/api/feedback/${id}/images?name=lost.png`, "pixels");
+  await rm(join(folder(), id, "lost.png"));
+  expect((await api.post(`/api/feedback/${id}/convert`)).status).toBe(500);
+  expect((await api.get("/api/changes/lost-picture")).status).toBe(404);
+  expect((await api.get(`/api/feedback/${id}`)).body).toMatchObject({ status: "open" });
+  await writeFile(join(folder(), id, "lost.png"), "found");
+  expect((await api.post(`/api/feedback/${id}/convert`)).body.changeId).toBe("lost-picture");
+});
+
+test("an entry marked for pickup needs a workflow and a repository, and its change follows that workflow", async () => {
+  const path = await repository(corvi.root(), "pickup");
+  const { id } = await add({ description: "Pick me up" });
+  const mark = (body: object): ReturnType<typeof api.patch> => api.patch(`/api/feedback/${id}`, body);
+  expect((await mark({ pickup: { workflow: "feature" } })).status).toBe(400);
+  const metadata = { repositories: [{ path, location: "new", branch: { kind: "change" } }] };
+  expect((await mark({ metadata, pickup: { workflow: " " } })).status).toBe(400);
+  const marked = await mark({ metadata, pickup: { workflow: "feature" } });
+  expect(marked.status).toBe(200);
+  expect(marked.body.pickup).toMatchObject({ workflow: "feature" });
+  // The last repository cannot go while it is marked.
+  expect((await mark({ metadata: { repositories: [] } })).status).toBe(400);
+  expect((await mark({ pickup: null })).body).not.toHaveProperty("pickup");
+  await mark({ pickup: { workflow: "feature" } });
+  const { changeId, entry } = (await api.post(`/api/feedback/${id}/convert`)).body;
+  expect(entry).not.toHaveProperty("pickup");
+  expect((await api.get(`/api/changes/${changeId}/workflow`)).body.workflow).toMatchObject({
+    template: expect.stringContaining("feature"),
+    current: "plan",
+  });
+});
+
+test("an agent asked for on a change without a workflow is not started, and the answer says why", async () => {
+  const { id } = await add({ description: "No steps" });
+  const { body, status } = await api.post(`/api/feedback/${id}/convert`, { startAgent: true });
+  expect(status).toBe(201);
+  expect(body).toMatchObject({ changeId: "no-steps", agentStarted: false });
+  expect(body.agentProblem).toContain("no workflow");
+});
+
+test("a deleted entry is gone with its images", async () => {
+  const stream = await corvi.events();
+  const { id } = await add({ description: "Never mind" });
+  await api.post(`/api/feedback/${id}/images?name=a.png`, "x");
+  const before = stream.received.length;
+  const gone = await api.delete(`/api/feedback/${id}`);
+  expect([gone.status, gone.body]).toEqual([200, { deleted: id }]);
+  expect(await readdir(folder())).not.toContain(`${id}.json`);
+  expect(existsSync(join(folder(), id))).toBe(false);
+  await stream.next(({ event }) => event === "feedback", before);
+  expect((await api.delete(`/api/feedback/${id}`)).status).toBe(404);
+});
+
+test("the entries are still there after a restart", async () => {
+  const listed = (await api.get("/api/feedback")).body;
+  await corvi.restart();
+  await waitFor("the server", async () => (await api.get("/api/feedback")).status === 200);
+  expect((await api.get("/api/feedback")).body).toEqual(listed);
+});

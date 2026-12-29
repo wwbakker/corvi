@@ -1,0 +1,133 @@
+/// The folders whose files a client can reach, and what may be done in each.
+namespace corvi_files
+
+/// Which folder is meant, as a client says it.
+@derive(Eq, Show)
+pub enum Root {
+    Change { change: str }
+    Checkout { change: str, repository: str }
+    Project { workspace: str, project: str }
+    Workspace { workspace: str }
+    /// What Corvi ships of configuration, which is in the program and in no folder.
+    Shipped
+}
+
+pub const SHIPPED_IS_FIXED: str = "the shipped files are read-only: copy one to change it"
+
+/// The folder with what is true of it now.
+@derive(Eq, Show)
+pub struct Place {
+    root: Root
+    /// Without links; empty for what is shipped.
+    folder: str
+    /// Checkouts inside it, which are browsed as places of their own.
+    fenced: Vec<str> = []
+    /// Why nothing is written here; empty when it may be.
+    read_only: str = ""
+    /// Whether git says which files there are.
+    is_git: bool = false
+    change: Option<corvi_changes.Change> = .None
+}
+
+/// A root in the words of a client: `ask` gives each of them, `""` for none.
+fn root_from(kind: str, ask: |str| -> str) -> Root fails { corvi_base.Refusal } {
+    let change = ask("change")
+    let workspace = ask("workspace")
+    match kind {
+        "change" => if change.is_empty() { fail corvi_base.wrong("the change root needs change") } else { .Change { change } }
+        "checkout" => {
+            let repository = ask("repo")
+            if change.is_empty() || repository.is_empty() { fail corvi_base.wrong("the checkout root needs change and repo") }
+            .Checkout { change, repository }
+        }
+        "project" => {
+            let project = ask("project")
+            if workspace.is_empty() || project.is_empty() { fail corvi_base.wrong("the project root needs workspace and project") }
+            .Project { workspace, project }
+        }
+        "workspace" => if workspace.is_empty() { fail corvi_base.wrong("the workspace root needs workspace") } else { .Workspace { workspace } }
+        "builtin" => .Shipped
+        _ => fail corvi_base.wrong("no such root: ${if kind.is_empty() { "(none)" } else { kind.clone() }}")
+    }
+}
+
+/// The root in a query.
+pub fn asked_root(ask: corvi_web.Ask) -> Root fails { corvi_base.Refusal } {
+    root_from(ask.query_value("root") ?? "", { name => ask.query_value(name) ?? "" })?
+}
+
+/// The root in a body, under `key`.
+pub fn sent_root(body: std.json.Value, key: str) -> Root fails { corvi_base.Refusal } {
+    let sent = corvi_base.field(body, key) ?? fail corvi_base.wrong("\"$key\" is missing")
+    root_from(corvi_base.text_field(sent, "_tag") ?? "", { name => corvi_base.text_field(sent, name) ?? "" })?
+}
+
+/// A path without links, or as it is when it leads nowhere.
+fn real(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.resolve(path) ?? path.clone() }
+
+/// The path under a folder, `""` for the folder itself; none when it is outside.
+fn under(folder: str, path: str) -> Option<str> {
+    if path == folder { return .Some("") }
+    if path.starts_with("$folder/") { .Some(path[folder.len() + 1..path.len()].clone()) } else { .None }
+}
+
+/// Where a workspace keeps its configuration. The folder may not be there yet.
+pub fn workspace_folder(workspace: str) -> str needs { corvi_settings.Settings } { corvi_configuration.workspace_folder(workspace) }
+
+fn must_be_here(id: str) needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+    for workspace in corvi_settings.Settings.now().workspaces {
+        if workspace.id != id { continue }
+        if workspace.remote.is_some() { fail corvi_base.wrong("$id is a remote workspace: its own server holds its files") }
+        return
+    }
+    fail corvi_base.missing("no such workspace: $id")
+}
+
+fn finished(change: corvi_changes.Change) -> str { if change.is_finished() { "this change is finished: its files are read-only" } else { "" } }
+
+fn checkout_of(change: corvi_changes.Change, repository: str) -> str needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    if change.checkout(repository) is .Some(checkout) {
+        let folder = change.place_of(checkout)
+        if std.sys.Fs.exists(folder) ?? false { return folder }
+    }
+    fail corvi_base.wrong("no worktree for ${change.branch} in $repository")
+}
+
+/// The place as it is now.
+pub fn place_of(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    match root {
+        .Change { change } => {
+            let change = corvi_changes.must_find(change)?
+            let folder = real(change.folder)
+            let fenced: Vec<str> = []
+            for checkout in change.checkouts {
+                let inside = under(folder, real(change.place_of(checkout))) ?? ""
+                if !inside.is_empty() { fenced.push(inside) }
+            }
+            Place { root: root.clone(), folder, fenced, read_only: finished(change), change: .Some(change) }
+        }
+        .Checkout { change, repository } => {
+            let change = corvi_changes.must_find(change)?
+            Place { root: root.clone(), folder: real(checkout_of(change, repository)?), read_only: finished(change), is_git: true, change: .Some(change) }
+        }
+        .Project { workspace, project } => {
+            must_be_here(workspace)?
+            let found = corvi_projects.must_find(workspace, project)?
+            let folder = real(found.folder)
+            let is_git = (try corvi_git.ensure_repository(folder)) is .Ok(_)
+            Place { root: root.clone(), folder, read_only: if found.is_archived { "this project is archived: its files are read-only" } else { "" }, is_git }
+        }
+        .Workspace { workspace } => {
+            must_be_here(workspace)?
+            Place { root: root.clone(), folder: real(workspace_folder(workspace)) }
+        }
+        .Shipped => Place { root: .Shipped, folder: "", read_only: SHIPPED_IS_FIXED }
+    }
+}
+
+/// The same for writing in it.
+pub fn place_to_write(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = place_of(root)?
+    if !place.read_only.is_empty() { fail corvi_base.wrong(place.read_only) }
+    place
+}

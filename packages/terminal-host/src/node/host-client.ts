@@ -417,8 +417,8 @@ const connectAndInfo = async (socketPath: string): Promise<{ client: HostClient;
 };
 
 /** The host as a command line names it: its program, from whichever checkout started it, and the
- * scripts it was before: `host/main.ts` of this package, of a `workers` package and of
- * `@corvi/terminals`, and the server's `src/terminals/host/main.ts`. A host started from any of them is a host, and the server
+ * scripts it was before: `host/main.ts` of this package, of a `workers` and
+ * a `terminals` package, and the server's `src/terminals/host/main.ts`. A host started from any of them is a host, and the server
  * adopts it through its socket. The proof that a pid is *our* host is the socket path in
  * the same command line; the entry only says the process is a host at all. Accepting any of them
  * keeps a host that is briefly unresponsive from reading as unverified, having its records

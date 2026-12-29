@@ -1,0 +1,297 @@
+/// The workflow that a change follows: reading it, moving through it, and editing the change's own copy. All that is
+/// done here is done by the agent.
+namespace corvi_command
+
+fn workflow_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "workflow.show", words: "workflow show", tool: "workflow", summary: "the whole workflow, read once: its instructions, every step and its ways out, where it stands"
+        }
+        Operation {
+            name: "workflow.step", words: "workflow step", tool: "workflow", summary: "the current step: its instructions, its ways out, and the note that led here"
+        }
+        Operation {
+            name: "workflow.done", words: "workflow done", tool: "workflow", summary: "finish the current step, through one of its outcomes when it has several"
+            takes: [
+                text("outcome", "the outcome to leave through, when the step has several (approved, changes-requested, …)")
+                text("note", "a note for the next step: what was done, or what to fix")
+            ]
+            places: ["outcome", "note"]
+        }
+        Operation {
+            name: "workflow.proceed", words: "workflow proceed", tool: "workflow", summary: "release a halt, once the user said continue"
+        }
+        Operation {
+            name: "workflow.jump", words: "workflow jump", tool: "workflow", summary: "move the current step by hand (halts do not apply)"
+            takes: [
+                text("step", "a step's id, as workflow show lists it").filled().needed()
+            ]
+            places: ["step"]
+        }
+        Operation {
+            name: "workflow.halt", words: "workflow halt", tool: "workflow", summary: "turn a step's halt (stop before entering it) on or off"
+            takes: [
+                text("step", "a step's id, as workflow show lists it").filled().needed()
+                text("halt", "on or off").one_of(["on", "off"]).needed()
+            ]
+            places: ["step", "halt"]
+        }
+        Operation {
+            name: "workflow.add", words: "workflow add", tool: "workflow", summary: "copy a workflow step into this workflow, optionally right after a step"
+            takes: [
+                text("template", "the workflow step to copy, by id or key (workflow library lists them)").filled().needed()
+                text("after", "the step it goes after: spliced into that step's one way out")
+            ]
+            places: ["template"]
+        }
+        Operation {
+            name: "workflow.remove", words: "workflow remove", tool: "workflow", summary: "take a step out (its ways in reconnect to its one way out; the start moves to the step after it)"
+            takes: [
+                text("step", "a step's id, as workflow show lists it").filled().needed()
+            ]
+            places: ["step"]
+        }
+        Operation {
+            name: "workflow.connect", words: "workflow connect", tool: "workflow", summary: "add an edge between two steps (or from a step to the end)"
+            takes: [
+                text("from", "the step the edge leaves").filled().needed()
+                text("to", "the step the edge goes to; without it the edge ends the workflow")
+                text("outcome", "which of the step's outcomes the edge takes (needed when it has several ways out; several may lead to the same step, or to the end). connect adds a name the step does not list yet")
+            ]
+            places: ["from", "to"]
+        }
+        Operation {
+            name: "workflow.disconnect", words: "workflow disconnect", tool: "workflow", summary: "remove an edge, named by its target or its outcome; naming neither removes the unnamed edge that ends the workflow"
+            takes: [
+                text("from", "the step the edge leaves").filled().needed()
+                text("to", "the step the edge goes to; without it the edge ends the workflow")
+                text("outcome", "which of the step's outcomes the edge takes (needed when it has several ways out; several may lead to the same step, or to the end). connect adds a name the step does not list yet")
+            ]
+            places: ["from", "to"]
+        }
+        Operation {
+            name: "workflow.instructions", words: "workflow instructions", tool: "workflow", summary: "replace the workflow's own instructions, or one step's"
+            takes: [
+                text("step", "the step whose instructions to replace; without it, the workflow's own")
+                text("text", "the new instructions").needed()
+            ]
+            text: "text"
+        }
+        Operation {
+            name: "workflow.export", words: "workflow export", tool: "workflow", summary: "the workflow's file, as YAML"
+        }
+        Operation {
+            name: "workflow.import", words: "workflow import", tool: "workflow", summary: "replace the workflow's file whole (the history is kept)"
+            takes: [
+                text("content", "the whole workflow file, as YAML").needed()
+                text("revision", "the revision export answered: refused when the file moved since")
+            ]
+            text: "content"
+        }
+        Operation {
+            name: "workflow.library", words: "workflow library", tool: "workflow", summary: "the workflow templates this change can attach and the workflow steps it can add"
+        }
+        Operation {
+            name: "workflow.attach", words: "workflow attach", tool: "workflow", summary: "give this change a workflow, copied from a workflow template"
+            takes: [
+                text("template", "the workflow template, by id or key").filled().needed()
+            ]
+            places: ["template"]
+        }
+        Operation {
+            name: "workflow.detach", words: "workflow detach", tool: "workflow", summary: "take the workflow off this change; its history goes with it"
+            takes: [
+                flag("force", "confirm that the history goes too")
+            ]
+        }
+        Operation {
+            name: "workflow.on", words: "workflow on", tool: "workflow", summary: "turn the workflow back on, where it was: follow it again"
+        }
+        Operation {
+            name: "workflow.off", words: "workflow off", tool: "workflow", summary: "turn the workflow off while the user works by hand; it keeps where it is and its history"
+        }
+        Operation {
+            name: "workflow.saveAs", words: "workflow save-as", tool: "workflow", summary: "save this workflow's graph as a workflow template, or one of its steps as a workflow step"
+            takes: [
+                text("id", "the file's name or path, without its .workflow.yaml (a template) or .step.md (a step)").filled().needed()
+                text("step", "save this step as a workflow step, instead of the whole workflow as a template")
+                text("scope", "where to save it: workspace (the change's own unless named) or repository").one_of(["workspace", "repository"]).needed()
+                text("workspace", "the workspace's id, with scope workspace")
+                text("repository", "the change repository's name, with scope repository")
+                flag("overwrite", "replace an existing file the id names: with step, a workflow step (every template that points to it changes); without, a template at another path that a bare name finds")
+            ]
+            places: ["id"]
+        }
+    ]
+}
+
+fn run_workflow(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let step = given.text("step") ?? ""
+    match name {
+        "workflow.show" => overview(context)?
+        "workflow.step" => {
+            let guide = context.get(context.of_change("/workflow/guide?part=step")?)?
+            done(corvi_base.field(guide, "workflow") ?? .Null, shown(guide, "text"))
+        }
+        "workflow.done" => finish_step(context, given)?
+        "workflow.proceed" => step_after(context, "halt released", operate(context, "proceed", [])?)?
+        "workflow.jump" => step_after(context, "jumped to $step", operate(context, "jump", [("step", str_value(step))])?)?
+        "workflow.halt" => {
+            let halt = given.text("halt") ?? ""
+            edited("halt $halt for $step", operate(context, "halt", [("step", str_value(step)), ("on", corvi_base.flag_value(halt == "on"))])?)
+        }
+        "workflow.add" => {
+            let template = given.text("template") ?? ""
+            let more: Vec<(str, std.json.Value)> = [("template", str_value(template))]
+            put_text(mut more, "after", given.text("after"))
+            edited("added $template${if given.text("after") is .Some(after) { " after $after" } else { "" }}", operate(context, "add", more)?)
+        }
+        "workflow.remove" => edited("removed $step", operate(context, "remove", [("step", str_value(step))])?)
+        "workflow.connect" => {
+            let more: Vec<(str, std.json.Value)> = [("from", str_value(given.text("from") ?? ""))]
+            put_text(mut more, "to", given.set_text("to"))
+            put_text(mut more, "outcome", given.text("outcome"))
+            edited("connected ${given.text("from") ?? ""} → ${given.text("to") ?? "end"}", operate(context, "connect", more)?)
+        }
+        "workflow.disconnect" => {
+            let more: Vec<(str, std.json.Value)> = [("from", str_value(given.text("from") ?? ""))]
+            put_text(mut more, "to", given.set_text("to"))
+            put_text(mut more, "outcome", given.set_text("outcome"))
+            let end = given.set_text("to") ?? given.set_text("outcome") ?? "end"
+            edited("disconnected ${given.text("from") ?? ""} → $end", operate(context, "disconnect", more)?)
+        }
+        "workflow.instructions" => {
+            let more: Vec<(str, std.json.Value)> = [("text", str_value(given.text("text") ?? ""))]
+            put_text(mut more, "step", given.text("step"))
+            edited(if given.has("step") { "instructions of $step replaced" } else { "workflow instructions replaced" }, operate(context, "instructions", more)?)
+        }
+        "workflow.export" => {
+            let answer = context.get(context.of_change("/workflow")?)?
+            let text = shown(answer, "text")
+            if text.trim().is_empty() { fail .Own { why: "this change has no workflow", code: FAILED } }
+            done(object([("text", str_value(text)), ("revision", corvi_base.field(answer, "revision") ?? .Null)]), text.trim_end())
+        }
+        "workflow.import" => {
+            let body: Vec<(str, std.json.Value)> = [("text", str_value(given.text("content") ?? ""))]
+            put_text(mut body, "revision", given.text("revision"))
+            edited("workflow replaced", context.send("PUT", context.of_change("/workflow")?, .Some(object(body)), "")?)
+        }
+        "workflow.library" => library(context)?
+        "workflow.attach" => {
+            let _ = context.post(context.of_change("/workflow/attach")?, object([("template", str_value(given.text("template") ?? "")), ("by", str_value("agent"))]))?
+            overview(context)?
+        }
+        "workflow.detach" => {
+            if !given.flag("force") { fail .Own { why: "detaching discards the workflow and its history — rerun with ${context.face.enabled("force")}", code: REFUSED } }
+            let _ = context.send("DELETE", context.of_change("/workflow")?, .None, "")?
+            done(object([("detached", corvi_base.flag_value(true))]), "workflow detached")
+        }
+        "workflow.on" => step_after(context, "workflow on", operate(context, "active", [("on", corvi_base.flag_value(true))])?)?
+        "workflow.off" => {
+            let answer = operate(context, "active", [("on", corvi_base.flag_value(false))])?
+            done(corvi_base.field(answer, "workflow") ?? .Null, "workflow off")
+        }
+        "workflow.saveAs" => {
+            let answer = context.post(context.of_change("/workflow/save-as")?, object(given.all))?
+            let key = corvi_base.field(answer, "key") ?? .Null
+            done(object([("key", key), ("id", str_value(given.text("id") ?? "")), ("scope", str_value(given.text("scope") ?? ""))]), "saved ${shown(answer, "key")}")
+        }
+        _ => fail unknown(name)
+    }
+}
+
+fn operate(context: Context, operation: str, more: [(str, std.json.Value)]) -> std.json.Value needs { Asking } fails { Failure } {
+    let all: Vec<(str, std.json.Value)> = [("op", str_value(operation))]
+    for (key, value) in more { all.push((key.clone(), value.clone())) }
+    context.post(context.of_change("/workflow/operations")?, object([("operation", object(all)), ("by", str_value("agent"))]))?
+}
+
+fn edited(said: str, answer: std.json.Value) -> Outcome {
+    let warnings = corvi_base.texts_in(corvi_base.field(answer, "warnings") ?? .Null)
+    done(corvi_base.field(answer, "workflow") ?? .Null, if warnings.is_empty() { said.clone() } else { "$said\nwarnings:\n  ${std.text.join(warnings, "\n  ")}" })
+}
+
+/// After a move, the step it led to is what an agent needs next.
+fn step_after(context: Context, said: str, answer: std.json.Value) -> Outcome needs { Asking } fails { Failure } {
+    let guide = context.get(context.of_change("/workflow/guide?part=step")?)?
+    done(corvi_base.field(answer, "workflow") ?? .Null, "$said\n\n${shown(guide, "text")}")
+}
+
+fn step_label(workflow: std.json.Value, id: str) -> str {
+    for step in corvi_base.items_field(workflow, "steps") { if shown(step, "id") == id { return corvi_base.text_field(step, "label") ?? id } }
+    id.clone()
+}
+
+fn step_name(workflow: std.json.Value, id: str) -> str {
+    let label = step_label(workflow, id)
+    if label == id { "\"$id\"" } else { "\"$label\" ($id)" }
+}
+
+/// Which step was finished, how, and where the workflow is now.
+fn finished(workflow: std.json.Value) -> str {
+    let history = corvi_base.items_field(workflow, "history")
+    if history.is_empty() { return "step finished" }
+    let last = history[history.len() - 1].clone()
+    if shown(last, "event") != "done" { return "step finished" }
+    let step = step_name(workflow, shown(last, "step"))
+    let through = if corvi_base.text_field(last, "outcome") is .Some(outcome) { " via $outcome" } else { "" }
+    let status = shown(workflow, "status")
+    if status == "finished" { return "Finished $step$through: the workflow is finished." }
+    "Finished $step$through → ${if status == "waiting" { "halted before" } else { "now at" }} ${step_name(workflow, shown(workflow, "current"))}."
+}
+
+fn finish_step(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let more: Vec<(str, std.json.Value)> = []
+    put_text(mut more, "outcome", given.text("outcome"))
+    put_text(mut more, "note", given.text("note"))
+    let failure = match (try operate(context, "done", more)) {
+        .Ok(answer) => return step_after(context, finished(corvi_base.field(answer, "workflow") ?? .Null), answer)?
+        .Err(failure) => failure
+    }
+    let outcome = given.text("outcome") ?? ""
+    let reason = if failure is .Refused { body, .. } { shown(body, "reason") } else { "" }
+    if outcome.trim().is_empty() || given.has("note") { fail failure }
+    // It was refused, so nothing changed, and a text for a step without named outcomes can only be the note.
+    if reason == "no-outcomes" {
+        let answer = operate(context, "done", [("note", str_value(outcome))])?
+        let said = finished(corvi_base.field(answer, "workflow") ?? .Null)
+        return step_after(context, "$said The step has no named outcomes: your text was taken as the note.", answer)?
+    }
+    if reason == "unknown-outcome" {
+        let call = context.face.call("workflow.done", [("outcome", str_value("<outcome>")), ("note", str_value("<note>"))])
+        fail .Own { why: "${failure.message()} — if \"$outcome\" was meant as a note, it goes after the outcome: $call", code: REFUSED }
+    }
+    fail failure
+}
+
+fn overview(context: Context) -> Outcome needs { Asking } fails { Failure } {
+    let guide = context.get(context.of_change("/workflow/guide?part=overview")?)?
+    let workflow = corvi_base.field(guide, "workflow") ?? .Null
+    let text = shown(guide, "text")
+    done(workflow, if is_out_of_reach(context, workflow) { "$text\n\n$OUT_OF_REACH" } else { text })
+}
+
+const OUT_OF_REACH: str = "This workflow sends questions through Corvi, but this pane was opened before it did: it has no\ninbox tool and is not told when the user answers. Do not put a question to the user in your\nreply: nobody is watching this terminal. Run `corvi inbox ask` as a shell command instead, and\nrun `corvi inbox read` yourself after each step. A window the user restarts gets the tool\n(Corvi's Questions page names the ones to restart)."
+
+/// Whether the workflow sends questions through Corvi and this pane of the change does not know. Where questions go is
+/// settled when a pane opens. Those of a subagent are its replies.
+fn is_out_of_reach(context: Context, workflow: std.json.Value) -> bool {
+    if shown(workflow, "questions") != "corvi" || asks_through_corvi(context.places) { return false }
+    if context.places.set_variable("CORVI_SUBAGENT_ID").is_some() { return false }
+    if pane_role(context.places) is .Change { id } { context.role == .Change { id: id.trim() } } else { false }
+}
+
+/// Whether this pane asks its user through Corvi.
+fn asks_through_corvi(places: corvi_base.Places) -> bool { places.variable("CORVI_QUESTIONS") == .Some("corvi") }
+
+fn library(context: Context) -> Outcome needs { Asking } fails { Failure } {
+    let library = context.get(context.of_change("/workflow/library")?)?
+    let lines: Vec<str> = ["templates:"]
+    for one in corvi_base.items_field(library, "templates") { lines.push("  ${shown(one, "key")}\t${shown(one, "label")}") }
+    lines.push("steps:")
+    for one in corvi_base.items_field(library, "steps") {
+        let halts = if corvi_base.flag_field(one, "halt") == .Some(true) { ", halts" } else { "" }
+        lines.push("  ${shown(one, "key")}\t${shown(one, "label")} (${shown(one, "kind")}$halts)")
+    }
+    done(library, std.text.join(lines, "\n"))
+}

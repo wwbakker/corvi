@@ -1,0 +1,203 @@
+/// The feedback of a workspace: that of the change it is about, or that of the project.
+namespace corvi_command
+
+fn feedback_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "feedback.create", words: "feedback create", tool: "feedback", summary: "log an issue, improvement or idea for this workspace"
+            takes: [
+                text("description", "a short statement of the issue or idea").filled().needed()
+                text("kind", "issue, improvement or idea (default: issue)").one_of(["issue", "improvement", "idea"])
+                text("details", "optional Markdown: examples, failing commands, error output or snippets")
+                words("tags", "optional free-form tags")
+                words("images", "optional local file paths of screenshots or images to copy in")
+            ]
+            places: ["description"]
+        }
+        Operation {
+            name: "feedback.list", words: "feedback list", tool: "feedback", summary: "list feedback entries in this workspace, newest first"
+            takes: [
+                text("status", "filter by status: open, done or dismissed").one_of(["open", "done", "dismissed"])
+                text("kind", "filter by kind: issue, improvement or idea").one_of(["issue", "improvement", "idea"])
+                text("tag", "filter to entries carrying this tag")
+                text("source", "filter by who wrote it: agent or user").one_of(["agent", "user"])
+                text("search", "filter to entries that say this text (case ignored) in their id, description, details, tags or comments")
+            ]
+        }
+        Operation {
+            name: "feedback.get", words: "feedback get", tool: "feedback", summary: "show one feedback entry in full"
+            takes: [
+                text("id", "the feedback entry's id").filled().needed()
+            ]
+            places: ["id"]
+        }
+        Operation {
+            name: "feedback.update", words: "feedback update", tool: "feedback", summary: "edit a feedback entry's description, kind, details or tags"
+            takes: [
+                text("id", "the feedback entry's id").filled().needed()
+                text("description", "the updated short statement")
+                text("kind", "issue, improvement or idea").one_of(["issue", "improvement", "idea"])
+                text("details", "the updated Markdown details (empty string clears)")
+                words("tags", "the updated list of tags")
+            ]
+            places: ["id"]
+        }
+        Operation {
+            name: "feedback.comment", words: "feedback comment", tool: "feedback", summary: "add a comment to a feedback entry: what you found, why it waits, a reply"
+            takes: [
+                text("id", "the feedback entry's id").filled().needed()
+                text("text", "the comment").filled().needed()
+            ]
+            places: ["id", "text"]
+        }
+        Operation {
+            name: "feedback.set-status", words: "feedback set-status", tool: "feedback", summary: "change a feedback entry's status (open, done or dismissed), with an optional note saying why"
+            takes: [
+                text("id", "the feedback entry's id").filled().needed()
+                text("status", "the new status: open, done or dismissed").one_of(["open", "done", "dismissed"]).needed()
+                text("note", "why: kept as a comment on the entry that names the new status").filled()
+            ]
+            places: ["id", "status"]
+        }
+        Operation {
+            name: "feedback.merge", words: "feedback merge", tool: "feedback", summary: "merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done"
+            takes: [
+                text("id", "the entry to merge into, which stays").filled().needed()
+                words("sources", "the ids of the entries to merge into it, in the order it takes them in").filled().needed()
+            ]
+            places: ["id", "sources"]
+        }
+        Operation {
+            name: "feedback.delete", words: "feedback delete", tool: "feedback", summary: "permanently delete a feedback entry and its images"
+            takes: [
+                text("id", "the feedback entry's id").filled().needed()
+            ]
+            places: ["id"]
+        }
+        Operation {
+            name: "feedback.convert", words: "feedback convert", tool: "feedback", summary: "turn a feedback entry into an idea change and mark it done"
+            takes: [
+                text("id", "the feedback entry's id").filled().needed()
+                flag("startAgent", "true to start an agent in the new change on its workflow")
+            ]
+            places: ["id"]
+        }
+    ]
+}
+
+fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let id = given.text("id") ?? ""
+    let one = "/feedback/${encoded(id)}"
+    let whose: Vec<(str, str)> = match context.role {
+        .Change { id } => [("change", id.clone())]
+        .Project { workspace, .. } => [("workspace", workspace.clone())]
+        .Nobody => fail mistake("no change given — pass ${context.face.change()}, or run inside a change directory")
+    }
+    let of = query(whose)
+    match name {
+        "feedback.create" => {
+            let body: Vec<(str, std.json.Value)> = [("description", str_value(given.text("description") ?? "")), ("source", str_value("agent"))]
+            // From a change, the server knows the rest. An agent of a project writes for its workspace.
+            if context.role is .Change { id } { body.push(("change", str_value(id))) }
+            for key in ["kind", "details", "tags"] { if given.value(key) is .Some(value) { body.push((key.clone(), value.clone())) } }
+            if session_of(context.places) is .Some(session) { body.push(("session", session.clone())) }
+            if given.has("images") { body.push(("imagePaths", corvi_base.texts_value(given.words("images").map { it => context.path(it) }))) }
+            let entry = context.post("/feedback$of", object(body))?
+            done(entry, "created feedback ${shown(entry, "id")} (${shown(entry, "kind")})")
+        }
+        "feedback.list" => {
+            for key in ["status", "kind", "tag", "source"] { whose.push((key.clone(), given.text(key) ?? "")) }
+            whose.push(("q", given.text("search") ?? ""))
+            let entries = corvi_base.field(context.get("/feedback${query(whose)}")?, "entries") ?? .Null
+            let lines = [entry_line(it) for it in corvi_base.items_in(entries)]
+            done(entries, if lines.is_empty() { "no feedback entries" } else { std.text.join(lines, "\n") })
+        }
+        "feedback.get" => {
+            let entry = context.get("$one$of")?
+            done(entry, entry_text(entry))
+        }
+        "feedback.update" => {
+            let body: Vec<(str, std.json.Value)> = []
+            for key in ["description", "kind", "details", "tags"] { if given.value(key) is .Some(value) { body.push((key.clone(), value.clone())) } }
+            if given.text("details") == .Some("") { body = body.map { it => if it.0 == "details" { ("details", std.json.Value.Null) } else { it.clone() } } }
+            let entry = context.send("PATCH", "$one$of", .Some(object(body)), "")?
+            done(entry, "updated feedback ${shown(entry, "id")}")
+        }
+        "feedback.comment" => {
+            let entry = context.post("$one/comments$of", object(written(context, given.text("text") ?? "")))?
+            done(entry, "commented on feedback ${shown(entry, "id")}")
+        }
+        "feedback.set-status" => {
+            let body: Vec<(str, std.json.Value)> = [("status", str_value(given.text("status") ?? ""))]
+            if given.text("note") is .Some(note) { body.push(("note", object(written(context, note)))) }
+            let entry = context.send("PATCH", "$one$of", .Some(object(body)), "")?
+            done(entry, "${shown(entry, "id")}: ${shown(entry, "status")}")
+        }
+        "feedback.merge" => {
+            let answer = context.post("$one/merge$of", object([("sources", corvi_base.texts_value(given.words("sources")))]))?
+            let merged = corvi_base.texts_in(corvi_base.field(answer, "merged") ?? .Null)
+            done(answer, "merged ${std.text.join(merged, ", ")} into ${shown(corvi_base.field(answer, "entry") ?? .Null, "id")}")
+        }
+        "feedback.delete" => {
+            let answer = context.send("DELETE", "$one$of", .None, "")?
+            done(answer, "deleted feedback ${shown(answer, "deleted")}")
+        }
+        "feedback.convert" => {
+            let body = if given.flag("startAgent") { object([("startAgent", corvi_base.flag_value(true))]) } else { object([]) }
+            let answer = context.post("$one/convert$of", body)?
+            let lines: Vec<str> = ["converted $id to change ${shown(answer, "changeId")}"]
+            if corvi_base.text_field(answer, "workflowProblem") is .Some(why) { lines.push("it has no workflow: $why") }
+            if is_true(answer, "agentStarted") { lines.push("an agent starts on the workflow once the change is set up") }
+            if corvi_base.text_field(answer, "agentProblem") is .Some(why) { lines.push("agent not started: $why") }
+            done(answer, std.text.join(lines, "\n"))
+        }
+        _ => fail unknown(name)
+    }
+}
+
+/// A text of this agent, with where it came from.
+fn written(context: Context, text: str) -> Vec<(str, std.json.Value)> {
+    let all: Vec<(str, std.json.Value)> = [("text", str_value(text)), ("source", str_value("agent"))]
+    if session_of(context.places) is .Some(session) { all.push(("session", session.clone())) }
+    all
+}
+
+fn tags_of(entry: std.json.Value) -> str {
+    let tags = corvi_base.texts_in(corvi_base.field(entry, "tags") ?? .Null)
+    if tags.is_empty() { "" } else { " [${std.text.join(tags, ", ")}]" }
+}
+
+fn entry_line(entry: std.json.Value) -> str {
+    let went = if is_set(entry, "convertedTo") { " -> ${shown(entry, "convertedTo")}" } else if is_set(entry, "mergedInto") { " (merged into ${shown(entry, "mergedInto")})" } else { "" }
+    "${shown(entry, "id")}\t${shown(entry, "status")}\t${shown(entry, "kind")}\t${shown(entry, "source")}\t${shown(entry, "description")}${tags_of(entry)}$went"
+}
+
+fn entry_text(entry: std.json.Value) -> str {
+    let about = corvi_base.field(entry, "metadata") ?? .Null
+    let lines: Vec<str> = ["${shown(entry, "id")} (${shown(entry, "kind")}, ${shown(entry, "status")}, ${shown(entry, "source")})", shown(entry, "description")]
+    if is_set(entry, "details") { lines.append_cloned(["", shown(entry, "details")]) }
+    let tags = corvi_base.texts_in(corvi_base.field(entry, "tags") ?? .Null)
+    if !tags.is_empty() { lines.append_cloned(["", "tags: ${std.text.join(tags, ", ")}"]) }
+    let from: Vec<str> = ["workspace=${shown(about, "workspace")}"]
+    for (word, key) in [("machine", "machine"), ("change", "changeId"), ("repositories", ""), ("harness", "harness"), ("agent", "agent"), ("session", "sessionName")] {
+        let value = if key.is_empty() { repositories_of(about) } else { shown(about, key) }
+        if !value.is_empty() { from.push("$word=$value") }
+    }
+    lines.append_cloned(["", "context: ${std.text.join(from, " ")}"])
+    let images = corvi_base.texts_in(corvi_base.field(entry, "images") ?? .Null)
+    if !images.is_empty() { lines.push("images: ${std.text.join(images, ", ")}") }
+    if is_set(entry, "convertedTo") { lines.push("converted to: ${shown(entry, "convertedTo")}") }
+    if is_set(entry, "mergedInto") { lines.push("merged into: ${shown(entry, "mergedInto")}") }
+    let comments = corvi_base.items_field(entry, "comments")
+    if !comments.is_empty() { lines.append_cloned(["", "comments:"]) }
+    for it in comments {
+        let marked = if is_set(it, "status") { ", marked ${shown(it, "status")}" } else { "" }
+        lines.push("- ${shown(it, "id")} ${corvi_base.text_field(it, "agent") ?? shown(it, "source")}, ${shown(it, "createdAt")}$marked: ${shown(it, "text")}")
+    }
+    std.text.join(lines, "\n")
+}
+
+fn repositories_of(about: std.json.Value) -> str {
+    let paths = [shown(it, "path") for it in corvi_base.items_field(about, "repositories")]
+    std.text.join(paths, ",")
+}

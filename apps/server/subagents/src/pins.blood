@@ -1,0 +1,31 @@
+/// The profiles that subagents were made from, for when their files move.
+namespace corvi_subagents
+
+const PROFILE: str = "profile"
+const HARNESS: str = "harnessProfileKey"
+
+pub layer OfSubagents: corvi_configuration.Pins needs { Talks, corvi_changes.Changes, std.sys.Fs } {
+    fn of_change(change: corvi_changes.Change) -> Vec<corvi_configuration.Pin> {
+        let all: Vec<corvi_configuration.Pin> = []
+        for one in all_in(change.folder, false) ?? [] {
+            all.push(corvi_configuration.Pin { owner: one.id.clone(), field: PROFILE, kind: .Subagent, value: one.profile.clone(), place: "subagent ${one.id}" })
+            if !one.harness_profile.is_empty() { all.push(corvi_configuration.Pin { owner: one.id.clone(), field: HARNESS, kind: .Harness, value: one.harness_profile.clone(), place: "subagent ${one.id} (its harness)" }) }
+        }
+        all
+    }
+
+    fn rewrite(change: str, pin: corvi_configuration.Pin, value: str) fails { corvi_base.Refusal } {
+        let _ = Talks.edit(corvi_changes.must_find(change)?.folder, pin.owner, { mut it =>
+            // It can have another one by now.
+            if pin.field == PROFILE && it.profile == pin.value {
+                it.profile = value.clone()
+                return true
+            }
+            if pin.field == HARNESS && it.harness_profile == pin.value {
+                it.harness_profile = value.clone()
+                return true
+            }
+            false
+        })?
+    }
+}

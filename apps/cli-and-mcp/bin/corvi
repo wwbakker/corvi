@@ -1,38 +1,16 @@
 #!/bin/sh
-# The Corvi CLI's entry: `corvi`, wherever a Corvi terminal finds it.
+# `corvi` in a terminal that a Corvi of before opened, whose server was in TypeScript.
 #
-# A Corvi terminal carries this directory on its PATH because the server puts it in front of its
-# own PATH (putCliOnPath, apps/server/src/capabilities/env.ts), and the terminal host starts every
-# session from that environment. The shim never shadows anything: where a `corvi` already resolves
-# (the Linux launcher, or another checkout's shim), the server leaves PATH alone and that one
-# keeps winning, `start`/`stop` and all. Self-locating, through symlinks: the checkout this file
-# really lives in is the checkout whose CLI runs, so nothing is baked in at install time.
-#
-# Everything after the command name is the CLI's own (apps/cli-and-mcp/src/main.ts): bare `corvi`
-# prints its usage, and `corvi change`, `corvi script`, `corvi prompt`, `corvi subagent` print theirs.
+# Such a terminal has this folder on its PATH, and it goes on after the update. An agent in it then still says how it is
+# doing, and can still use Corvi. Nothing else needs this file: a terminal of today finds the installed program.
 set -eu
 
-# Resolved through symlinks first: a linked copy self-locates beside the link, and there is no
-# main.ts there.
-SELF="$0"
-while [ -L "$SELF" ]; do
-    link=$(readlink "$SELF")
-    case "$link" in
-        /*) SELF="$link" ;;
-        *) SELF="$(dirname -- "$SELF")/$link" ;;
-    esac
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd -P)
+for PROGRAM in \
+    "${XDG_DATA_HOME:-$HOME/.local/share}/corvi/app/corvi" \
+    "$HOME/Applications/Corvi.app/Contents/Resources/programs/corvi" \
+    "$ROOT/apps/server/out/corvi"; do
+    [ -x "$PROGRAM" ] && exec "$PROGRAM" "$@"
 done
-DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
-MAIN="$DIR/../src/main.ts"
-
-# The runner, resolved exactly like the Linux launcher's: Node with type stripping where it
-# exists, Bun otherwise (docs/manual/install.md lists both as requirements).
-if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e "process.exit(0)" >/dev/null 2>&1; then
-    exec node --experimental-strip-types "$MAIN" "$@"
-fi
-if command -v bun >/dev/null 2>&1; then
-    exec bun "$MAIN" "$@"
-fi
-
-echo "corvi needs node (24+, with type stripping) or bun on PATH" >&2
+echo "corvi: Corvi is not installed. Run 'bun run app:install' in $ROOT." >&2
 exit 1

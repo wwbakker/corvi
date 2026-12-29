@@ -1,0 +1,157 @@
+/// The Azure DevOps of a workspace, asked through its own program `az`.
+namespace corvi_trackers.azure
+
+const DEFAULTS_SECONDS: u64 = 300
+
+/// Where the questions of a workspace go. Two of them can answer the same question differently, so what is remembered
+/// is remembered for one of these.
+@derive(Eq, Show)
+pub struct Site {
+    workspace: str
+    organization: str
+    project: str
+    /// Why `az` did not say the organisation or the project that the settings leave to it.
+    unresolved: str = ""
+}
+
+/// How the pipelines of a workspace are called and what they are given.
+@derive(Eq, Show)
+struct Conventions {
+    build: str = "build-"
+    deploy: str = "deploy-"
+    version: str = "dockerTag"
+    environment: str = "environment"
+    /// In the order they are deployed to.
+    environments: Vec<str> = ["accept", "production"]
+}
+
+fn setting(workspace: str, key: str) -> str needs { corvi_settings.Settings } {
+    (corvi_settings.Settings.now().workspace(workspace).scope.extension_text(corvi_settings.Settings.places(), "azure-devops", key) ?? "").trim().clone()
+}
+
+fn settings_list(workspace: str, key: str) -> Vec<str> needs { corvi_settings.Settings } {
+    corvi_settings.Settings.now().workspace(workspace).scope.extension_list(corvi_settings.Settings.places(), "azure-devops", key)
+}
+
+fn conventions_of(workspace: str) -> Conventions needs { corvi_settings.Settings } {
+    let found = Conventions {}
+    let names = settings_list(workspace, "pipeline")
+    if names.len() == 2 {
+        found.build = names[0].clone()
+        found.deploy = names[1].clone()
+    }
+    let version = setting(workspace, "versionParameter")
+    if !version.is_empty() { found.version = version }
+    let environment = setting(workspace, "environmentParameter")
+    if !environment.is_empty() { found.environment = environment }
+    let environments = settings_list(workspace, "environments")
+    if !environments.is_empty() { found.environments = environments }
+    found
+}
+
+/// Whether `az` changes nothing with this. What is not known here is taken for something that does.
+fn only_reads(words: [str]) -> bool {
+    let verb = ""
+    for word in words {
+        if word.starts_with("-") { break }
+        verb = word.clone()
+    }
+    // Without a method, invoking is reading.
+    if verb == "invoke" { return !words.any({ it => it == "--http-method" }) }
+    verb == "list" || verb == "show" || (verb == "configure" && words.any({ it => it == "-l" }))
+}
+
+/// Runs `az`. A failure is told as one line, with the part of the command that says what was asked.
+fn az(words: [str]) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let all: Vec<str> = ["az"]
+    let question = "az"
+    let is_option = false
+    for word in words {
+        is_option = is_option || word.starts_with("-")
+        if !is_option { question.push(" $word") }
+        all.push(word.clone())
+    }
+    // Without this it first looks on the internet for an extension that is not installed, for half a minute.
+    let ran = corvi_base.Commands.run(corvi_base.Order { words: all, env: [("AZURE_EXTENSION_USE_DYNAMIC_INSTALL", "no")], is_only_reading: only_reads(all) })
+    if ran.is_ok() { return ran.out }
+    let said = corvi_trackers.first_line(ran.complaint())
+    fail corvi_base.wrong("$question failed: ${if said.is_empty() { "exit code ${ran.code}" } else { said }}")
+}
+
+/// The same for an answer in JSON, which is only an answer when it reads as `T`: what cannot be read is no empty
+/// project. Only when `az` says nothing at all there is nothing, which `none` stands for.
+fn az_json<T: std.Json>(words: [str], none: str) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let all = std.slice.to_vec(words)
+    all.append_cloned(["-o", "json"])
+    let said = az(all)?
+    if said.trim().is_empty() { return none.clone() }
+    if (try std.json.decode<T>(said)) is .Ok(_) { return said }
+    let line = corvi_trackers.first_line(said)
+    fail corvi_base.wrong("az answered something unreadable: ${line[0..std.text.floor_char_boundary(line, 120)]}")
+}
+
+fn decoded<T: std.Json>(text: str) -> T fails { corvi_base.Refusal } {
+    match move (try std.json.decode<T>(text)) {
+        .Ok(it) => it
+        .Err(_) => fail corvi_base.wrong("az answered something unreadable")
+    }
+}
+
+/// What `az devops configure` holds under a name: the whole rest of the line, as a project can have spaces.
+fn configured(text: str, name: str) -> str {
+    for line in text.split("\n") {
+        let equals = line.find("=") ?? continue
+        if line[0..equals].trim() == name { return line[equals + 1..line.len()].trim().clone() }
+    }
+    ""
+}
+
+/// How long `az` may take over what it only has to read from a file.
+const LOCAL_SECONDS: u64 = 10
+
+/// Where the questions of a workspace go now. `is_live` asks `az` again for what the settings leave to it.
+fn site_of(workspace: str, is_live: bool) -> Site needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings } {
+    let site = Site { workspace: workspace.clone(), organization: setting(workspace, "organization"), project: setting(workspace, "project") }
+    if !site.organization.is_empty() && !site.project.is_empty() { return site }
+    let key = "az:defaults:$workspace"
+    if is_live { corvi_calls.Answers.forget(key) }
+    match (try corvi_calls.Answers.remember(key, DEFAULTS_SECONDS, { => try { provide { corvi_base.Within(LOCAL_SECONDS) } { az(["devops", "configure", "-l"])? } } })) {
+        .Err(refusal) => site.unresolved = refusal.message()
+        .Ok(text) => {
+            if site.organization.is_empty() { site.organization = configured(text, "organization") }
+            if site.project.is_empty() { site.project = configured(text, "project") }
+        }
+    }
+    site
+}
+
+fn Site.key(site: Site, what: str) -> str { "az:${site.workspace}@${site.organization}/${site.project}:$what" }
+
+/// A command with the options that say where it goes.
+fn Site.asking(site: Site, words: [str]) -> Vec<str> {
+    let all = std.slice.to_vec(words)
+    if !site.organization.is_empty() { all.append_cloned(["--organization", site.organization.clone()]) }
+    if !site.project.is_empty() { all.append_cloned(["--project", site.project.clone()]) }
+    all
+}
+
+/// The same for what `az` has no command for. There the project is a part of the address.
+fn Site.invoking(site: Site, area: str, resource: str, route: Vec<str>, query: Vec<str>) -> Vec<str> {
+    let all: Vec<str> = ["devops", "invoke", "--area", area.clone(), "--resource", resource.clone(), "--api-version", "7.0", "--route-parameters", "project=${site.project}"]
+    all.append_cloned(route)
+    if !query.is_empty() {
+        all.push("--query-parameters")
+        all.append_cloned(query)
+    }
+    if !site.organization.is_empty() { all.append_cloned(["--organization", site.organization.clone()]) }
+    all
+}
+
+/// Where a run can be looked at.
+fn Site.run_url(site: Site, run: u64) -> str {
+    if site.organization.is_empty() || site.project.is_empty() { return "" }
+    let url = "${site.organization}/"
+    std.url.encode_component(mut url, site.project)
+    url.push("/_build/results?buildId=$run")
+    url
+}

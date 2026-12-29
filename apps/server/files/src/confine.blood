@@ -1,0 +1,204 @@
+/// Keeps every path inside its place, whatever it says and whatever links are on the way.
+namespace corvi_files
+
+/// A path on disk without links in it, and as its place names it.
+@derive(Eq, Show)
+pub struct Spot { path: str, inside: str }
+
+/// What the disk says no to, in the words of whoever asked about `what`.
+fn disk(what: str, error: std.sys.IoError) -> corvi_base.Refusal {
+    match error.kind {
+        .NotFound => corvi_base.missing("$what is not there")
+        .NotDir => corvi_base.wrong("$what is not a folder")
+        .IsDir => corvi_base.wrong("$what is a folder")
+        .Exists => corvi_base.conflict("$what is there already")
+        .Denied | .NotPermitted => corvi_base.wrong("$what may not be read or written here")
+        _ => corvi_base.broken("$what: ${corvi_base.io_failure(error)}")
+    }
+}
+
+/// What an operation on disk gave, or its refusal.
+fn on_disk<T>(what: str, move done: Result<T, std.sys.IoError>) -> T fails { corvi_base.Refusal } {
+    match move done { .Ok(it) => it, .Err(error) => fail disk(what, error) }
+}
+
+/// What is in a folder. A name that is no UTF-8 cannot be shown or asked about, and is never left out in silence: what
+/// was not seen would be lost by a move or a deletion.
+fn entries_in(what: str, path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let all = on_disk(what, try std.sys.Fs.list_lossless(path))?
+    if !all.invalid.is_empty() { fail corvi_base.wrong("$what holds a name that is not UTF-8 (${std.text.from_utf8_lossy(all.invalid[0])}): rename it first") }
+    all.entries.clone()
+}
+
+/// A path that a client sent, with `.` and `..` worked out; `""` for the place itself.
+pub fn relative(path: str) -> str fails { corvi_base.Refusal } {
+    if path.starts_with("/") || path.contains("\0") { fail corvi_base.wrong("not a path inside the folder: $path") }
+    let parts: Vec<str> = []
+    for part in path.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part != ".." {
+            parts.push(part.clone())
+            continue
+        }
+        if parts.is_empty() { fail corvi_base.wrong("not a path inside the folder: $path") }
+        parts = std.slice.to_vec(parts[0..parts.len() - 1])
+    }
+    if parts.contains(".git") { fail corvi_base.wrong("the repository's .git directory is not browsable") }
+    std.text.join(parts, "/")
+}
+
+/// How the place names a path without links; refused when it is not the place's to show.
+fn Place.name_of(place: Place, path: str) -> str fails { corvi_base.Refusal } {
+    let inside = under(place.folder, path) ?? fail corvi_base.wrong("it points outside its folder")
+    if inside.split("/").any({ it => it == ".git" }) { fail corvi_base.wrong("the repository's .git directory is not browsable") }
+    for checkout in place.fenced {
+        if inside == checkout || inside.starts_with("$checkout/") { fail corvi_base.wrong("it is a checkout: browse it under its repository") }
+    }
+    inside
+}
+
+/// The same, with the file that was asked for in the refusal.
+fn Place.name_for(place: Place, asked: str, path: str) -> str fails { corvi_base.Refusal } {
+    match (try place.name_of(path)) { .Ok(inside) => inside, .Err(refusal) => fail corvi_base.wrong("$asked: ${refusal.message()}") }
+}
+
+/// Where a path leads in the end; none when nothing is there.
+fn leads_to(path: str) -> Option<str> needs { std.sys.Fs } {
+    let to = (try std.sys.Fs.resolve(path))
+    if to is .Ok(real) { if std.sys.Fs.exists(real) ?? false { return .Some(real) } }
+    .None
+}
+
+/// What is there, by the way of its links.
+pub fn Place.find(place: Place, asked: str) -> Spot needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let what: str = if asked.is_empty() { "the folder" } else { asked.clone() }
+    let _ = on_disk(what, try corvi_base.stat_of("${place.folder}/$asked"))?
+    let path = on_disk(what, try std.sys.Fs.resolve("${place.folder}/$asked"))?
+    Spot { inside: place.name_for(asked, path)?, path }
+}
+
+fn is_record(inside: str) -> bool { !inside.contains("/") && inside.lower().ends_with(".json") }
+
+fn is_shelf(inside: str) -> bool { inside.split("/")[0].lower() == "shelves" }
+
+fn Place.is_change(place: Place) -> bool { place.root is .Change { .. } }
+
+/// Whether the change itself writes this file.
+fn Place.owns(place: Place, inside: str) -> bool { place.is_change() && is_record(inside) }
+
+fn Place.shelves(place: Place, inside: str) -> bool { place.is_change() && is_shelf(inside) }
+
+/// Refuses what only the change itself writes.
+fn Place.must_be_free(place: Place, asked: str, inside: str) fails { corvi_base.Refusal } {
+    if place.owns(inside) { fail corvi_base.wrong("$asked is the change's own record: it is read-only here") }
+    if place.shelves(inside) { fail corvi_base.wrong("$asked: the change's shelves are managed from the Shelves list") }
+}
+
+/// Refuses a new name that has another use.
+fn Place.must_be_nameable(place: Place, asked: str, inside: str) fails { corvi_base.Refusal } {
+    if place.owns(inside) { fail corvi_base.wrong("$asked is a name the change's own records take") }
+    if place.shelves(inside) { fail corvi_base.wrong("$asked is where the change keeps its shelves") }
+    let is_configuration = match place.root {
+        .Workspace { .. } => true
+        .Checkout { .. } => corvi_configuration.holds_checkout_configuration(inside)
+        _ => false
+    }
+    let problem = if is_configuration { corvi_configuration.path_problem(inside) } else { "" }
+    if !problem.is_empty() { fail corvi_base.wrong("$asked: $problem") }
+}
+
+fn first_of(parts: [str], count: u64) -> str { std.text.join(std.slice.to_vec(parts[0..count]), "/") }
+
+/// Where something new can go: nothing is there, or only `source` under the same name in other letters, on a disk
+/// that does not tell capitals apart. The folders on the way need not be there.
+pub fn Place.find_new(place: Place, asked: str, source: Option<Entry>) -> Spot needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    if asked.is_empty() { fail corvi_base.wrong("a file needs a name") }
+    let parts = asked.split("/")
+    let there = parts.len() - 1
+    let folder = ""
+    loop {
+        let above = first_of(parts, there)
+        let candidate = "${place.folder}${if above.is_empty() { "" } else { "/$above" }}"
+        if leads_to(candidate) is .Some(real) {
+            let is_folder = if (try corvi_base.stat_of(real)) is .Ok(it) { it.kind == .Dir } else { false }
+            if !is_folder { fail corvi_base.wrong("$asked: $above is not a folder") }
+            folder = real
+            break
+        }
+        // A link that leads nowhere would otherwise be taken for a folder that is still to be made.
+        if std.sys.Fs.exists(candidate) ?? false { fail corvi_base.wrong("$asked: $above is a link that leads nowhere") }
+        if there == 0 { fail corvi_base.wrong("$asked: its folder is not there") }
+        there -= 1
+    }
+    let rest = std.text.join(std.slice.to_vec(parts[there..parts.len()]), "/")
+    let path = "$folder/$rest"
+    let inside = place.name_for(asked, path)?
+    place.must_be_nameable(asked, inside)?
+    if (try std.sys.Fs.lstat(path)) is .Ok(found) {
+        let is_same = if source is .Some(it) { path != it.path && path.lower() == it.path.lower() && found.inode == it.stat.inode && found.dev == it.stat.dev } else { false }
+        if !is_same { fail corvi_base.conflict("$asked is there already") }
+    }
+    Spot { path, inside }
+}
+
+/// Where the repositories of the change are: the checkouts, and what they come from.
+fn Place.repositories(place: Place) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    if place.change is .Some(change) {
+        for checkout in change.checkouts {
+            all.push(real(checkout.path))
+            all.push(real(change.place_of(checkout)))
+        }
+    }
+    all
+}
+
+/// The first of these links that leads to a repository of the change.
+fn Place.link_to_repository(place: Place, links: [str]) -> Option<str> needs { std.sys.Fs } {
+    if links.is_empty() || !place.is_change() { return .None }
+    let repositories = place.repositories()
+    for link in links { if repositories.contains(real(link)) { return .Some(link.clone()) } }
+    .None
+}
+
+/// Why a link may not stand where it does, such as "links outside its folder"; empty when it may.
+fn Place.link_problem(place: Place, link: str) -> str needs { std.sys.Fs } {
+    if place.link_to_repository([link.clone()]).is_some() { return "links to a repository of this change" }
+    let to = leads_to(link) ?? return "links outside its folder"
+    let Ok(inside) = try place.name_of(to) else { return "links outside its folder" }
+    if place.owns(inside) { return "links to the change's own record" }
+    if place.shelves(inside) { return "links into the change's shelves" }
+    ""
+}
+
+/// Something that is there, itself when it is a link.
+@derive(Eq, Show)
+pub struct Entry { path: str, inside: str, stat: std.sys.Stat }
+
+fn Entry.is_folder(entry: Entry) -> bool { entry.stat.kind == .Dir }
+
+/// The entry at a path. When it is to be changed, it may not be what the place needs where it is.
+pub fn Place.entry(place: Place, asked: str, is_changed: bool) -> Entry needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let name = corvi_changes.last_part(asked)
+    let above = if name.len() < asked.len() { asked[0..asked.len() - name.len() - 1].clone() } else { "" }
+    let path = "${place.find(above)?.path}/$name"
+    let inside = place.name_for(asked, path)?
+    let stat = on_disk(asked, try std.sys.Fs.lstat(path))?
+    if is_changed {
+        place.must_be_free(asked, inside)?
+        if place.root is .Project { .. } && inside == corvi_projects.RECORD { fail corvi_base.wrong("$asked is what makes this folder a project: archive the project instead") }
+    }
+    if stat.kind == .Symlink {
+        if leads_to(path) is .Some(to) {
+            if (try place.name_of(to)) is .Ok(it) { if place.owns(it) { fail corvi_base.wrong("$asked is the change's own record: it is read-only here") } }
+        }
+        if place.link_to_repository([path.clone()]).is_some() { fail corvi_base.wrong("$asked links to a repository of this change: it stays where it is") }
+    }
+    Entry { path, inside, stat }
+}
+
+/// A checkout that a folder has in it.
+fn Place.checkout_in(place: Place, inside: str) -> Option<str> {
+    for checkout in place.fenced { if checkout.starts_with("$inside/") { return .Some(checkout.clone()) } }
+    .None
+}

@@ -1,0 +1,217 @@
+/// What a client asks, and what it is answered.
+namespace corvi_web
+
+/// The largest body of a request.
+pub const LARGEST_BODY: u64 = 268_435_456
+/// What a body in parts may have around its parts.
+const MOST_AROUND: u64 = 16_777_216
+/// The most bytes that a request can be.
+const MOST_REQUEST: u64 = LARGEST_BODY + 2 * MOST_AROUND
+
+@derive(Eq, Show)
+pub struct Ask {
+    method: str
+    /// As it was sent: a `%2F` in a name is not yet a `/`.
+    path: str
+    query: str = ""
+    headers: Vec<(str, str)> = []
+    body: Vec<u8> = []
+}
+
+pub fn Ask.header(ask: Ask, name: str) -> Option<str> {
+    for (key, value) in ask.headers {
+        if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), name) { return .Some(value.clone()) }
+    }
+    .None
+}
+
+/// Every header with this name, for when more than the first counts.
+pub fn Ask.headers_named(ask: Ask, name: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for (key, value) in ask.headers { if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), name) { all.push(value.clone()) } }
+    all
+}
+
+/// Whether a header that is a list of words has this one, such as `Connection: keep-alive, Upgrade`.
+pub fn Ask.header_has(ask: Ask, name: str, word: str) -> bool {
+    let value = ask.header(name) ?? return false
+    for part in value.split(",") {
+        let part = part.trim()
+        if std.bytes.eq_ignore_ascii_case(part, 0, part.len(), word) { return true }
+    }
+    false
+}
+
+/// A value of the query. The first one counts, and one that is not well written is given as it stands there: it is
+/// refused then, and not overlooked.
+pub fn Ask.query_value(ask: Ask, name: str) -> Option<str> {
+    for pair in ask.query.split("&") {
+        let at = std.text.find_byte_in(pair, 0, pair.len(), 61)
+        let key = decoded(pair[0..at], true) ?? continue
+        if key != name { continue }
+        let raw = if at < pair.len() { pair[at + 1..pair.len()].clone() } else { "" }
+        return .Some(decoded(raw, true) ?? raw)
+    }
+    .None
+}
+
+/// Every value of the query with this name, for one that can be there more than once.
+pub fn Ask.query_values(ask: Ask, name: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for pair in ask.query.split("&") {
+        let at = std.text.find_byte_in(pair, 0, pair.len(), 61)
+        if (decoded(pair[0..at], true) ?? "") != name { continue }
+        let raw = if at < pair.len() { pair[at + 1..pair.len()].clone() } else { "" }
+        all.push(decoded(raw, true) ?? raw)
+    }
+    all
+}
+
+/// The body, when it is text.
+pub fn Ask.text(ask: Ask) -> Option<str> {
+    match (try std.bytes.to_str(ask.body)) {
+        .Ok(text) => .Some(text.clone())
+        .Err(_) => .None
+    }
+}
+
+/// What stands in a URL for this text; none when it is not well written. In a query a `+` is a space.
+pub fn decoded(text: str, is_query: bool) -> Option<str> {
+    let out = ""
+    let result: Result<(), std.Malformed> = if is_query { try std.url.decode_component(text, mut out) } else { try std.url.decode_segment(text, mut out) }
+    match result {
+        .Ok(()) => .Some(out)
+        .Err(_) => .None
+    }
+}
+
+@derive(Eq, Show)
+pub struct Answer {
+    status: u16
+    headers: Vec<(str, str)> = []
+    body: Vec<u8> = []
+}
+
+pub fn Answer.empty(status: u16) -> Answer { Answer { status } }
+
+pub fn Answer.text(status: u16, text: str) -> Answer {
+    Answer { status, headers: [("content-type", "text/plain;charset=UTF-8")], body: std.slice.to_vec(std.bytes.of_str(text)) }
+}
+
+/// `text` is JSON already.
+pub fn Answer.json(status: u16, text: str) -> Answer {
+    Answer { status, headers: [("content-type", "application/json;charset=utf-8")], body: std.slice.to_vec(std.bytes.of_str(text)) }
+}
+
+pub fn Answer.with(move answer: Answer, name: str, value: str) -> Answer {
+    answer.headers.push((name.clone(), value.clone()))
+    answer
+}
+
+/// A header of ours cannot break the message it is in: what may not stand in one is left out.
+pub fn push_header(mut out: std.bytes.Bytes, name: str, value: str) {
+    out.push_str(name)
+    out.push_str(": ")
+    for byte in std.bytes.of_str(value) {
+        if byte >= 32 && byte != 127 || byte == 9 { out.push_byte(byte) }
+    }
+    out.push_str("\r\n")
+}
+
+fn push_head(mut out: std.bytes.Bytes, status: u16, headers: [(str, str)]) {
+    let line = http.status_line(status)
+    // Another server's answer can have one without a usual name.
+    out.push_str(if line.is_empty() { "HTTP/1.1 $status \r\n" } else { line })
+    for (name, value) in headers { push_header(mut out, name, value) }
+}
+
+/// The whole answer. One to `HEAD` has the length of the body, and not the body.
+fn push_answer(mut out: std.bytes.Bytes, answer: Answer, is_head: bool, is_last: bool) {
+    push_head(mut out, answer.status, answer.headers)
+    if answer.status != 204 && answer.status != 304 { push_header(mut out, "content-length", "${answer.body.len()}") }
+    if is_last { push_header(mut out, "connection", "close") }
+    out.push_str("\r\n")
+    if !is_head { out.push_bytes(answer.body) }
+}
+
+/// What the client's bytes hold.
+enum Step {
+    More
+    Whole { ask: Ask, used: u64, is_last: bool }
+    /// The head is there, and the client waits for a word before it sends the body.
+    Expects
+    Refused { status: u16 }
+}
+
+fn text_of(bytes: [u8], span: std.bytes.Span) -> Option<str> {
+    let start = span.off.to_u64()
+    match (try http.text(bytes, start, start + span.len.to_u64())) {
+        .Ok(text) => .Some(text)
+        .Err(_) => .None
+    }
+}
+
+/// How far a body in parts was read, so that what arrived is read once.
+struct Parts {
+    decoder: http.ChunkedDecoder
+    body: std.bytes.Bytes
+    used: u64 = 0
+    /// How large the body may be, once there is a head to tell by.
+    room: Option<u64> = .None
+}
+
+/// What the head says, without its body. None when it is not well written.
+fn ask_of(bytes: [u8], head: http.RequestHead) -> Option<Ask> {
+    let target = text_of(bytes, head.target) ?? return .None
+    let split = head.path_len.to_u64()
+    if !target.starts_with("/") || split > target.len() || !target.is_char_boundary(split) { return .None }
+    let lines = text_of(bytes, head.headers) ?? return .None
+    let headers: Vec<(str, str)> = []
+    for line in lines.split("\r\n") {
+        let at = std.text.find_byte_in(line, 0, line.len(), 58)
+        if at < line.len() { headers.push((line[0..at].clone(), line[at + 1..line.len()].trim().clone())) }
+    }
+    .Some(Ask {
+        method: head.method.name().clone()
+        path: target[0..split].clone()
+        query: if split < target.len() { target[split + 1..target.len()].clone() } else { "" }
+        headers
+    })
+}
+
+/// The next request as far as its head, when all of that is there.
+fn read_head(bytes: [u8]) -> Option<Ask> {
+    let scan: u64 = 0
+    if http.next_head(bytes, mut scan) is .Whole { head, .. } { ask_of(bytes, head) } else { .None }
+}
+
+/// The next request at the front of `bytes`. `parts` is of this request alone, and kept while more of it arrives.
+fn read_ask(bytes: [u8], has_answered: bool, mut parts: Parts) -> Step {
+    let scan: u64 = 0
+    let (head, end) = match http.next_head(bytes, mut scan) {
+        .More => return .More
+        .Refused { status, .. } => return .Refused { status }
+        .Whole { head, end } => (head, end)
+    }
+    let ask = ask_of(bytes, head) ?? return .Refused { status: 400 }
+    let room = parts.room ?? LARGEST_BODY
+    let used = end
+    if head.chunked {
+        let count = try { parts.decoder.feed_bounded(bytes[end + parts.used..bytes.len()], mut parts.body, room)? } catch {
+            http.BodyTooLarge { .. } => return .Refused { status: 413 }
+            http.BadReply { .. } => return .Refused { status: 400 }
+        }
+        parts.used += count
+        if parts.used > parts.body.len() + MOST_AROUND { return .Refused { status: 413 } }
+        used += parts.used
+        if !parts.decoder.is_done() { return if head.expect_continue && !has_answered { .Expects } else { .More } }
+        ask.body = std.mem.take(mut parts.body).into_vec()
+    } else {
+        if head.content_length > room { return .Refused { status: 413 } }
+        if bytes.len() - end < head.content_length { return if head.expect_continue && !has_answered { .Expects } else { .More } }
+        ask.body = std.slice.to_vec(bytes[end..end + head.content_length])
+        used += head.content_length
+    }
+    // Who wants another protocol and does not get it may not be understood after that.
+    .Whole { ask, used, is_last: !head.keep_alive || ask.header("upgrade").is_some() }
+}

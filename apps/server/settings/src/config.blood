@@ -1,0 +1,144 @@
+/// The config file as it is read: tolerant, because people edit it, and one wrong part does not cost the rest.
+namespace corvi_settings
+
+/// Where a workspace is that another computer's Corvi has.
+@derive(Eq, Show)
+pub struct Remote { url: str, workspace: str, token: Option<str> }
+
+/// A context to work in, such as a client.
+@derive(Eq, Show)
+pub struct Workspace {
+    id: str
+    name: str
+    /// What applies in it.
+    scope: Scope
+    remote: Option<Remote>
+    /// As clients read it, but for its secrets.
+    priv said: std.json.Value
+}
+
+/// What it says itself, as the file has it.
+pub fn Workspace.own(workspace: Workspace) -> std.json.Value { corvi_base.field(workspace.said, "settings") ?? corvi_base.object_of([]) }
+
+/// Another device that may use this server.
+@derive(std.Json, Eq, Show)
+pub struct Device {
+    id: str
+    name: str
+    @std.Json(rename: "tokenHash") token_hash: str
+    @std.Json(rename: "createdAt") created_at: str
+    @std.Json(rename: "lastSeenAt", omit_empty) last_seen_at: Option<str> = .None
+    @std.Json(rename: "revokedAt", omit_empty) revoked_at: Option<str> = .None
+}
+
+/// The second port, for devices that are paired.
+@derive(std.Json, Copy, Eq, Show)
+pub struct RemoteAccess { enabled: bool, port: u16 }
+
+const REMOTE_PORT: u16 = 4110
+
+/// The config file and the environment, as the rest of the server reads them.
+@derive(Eq, Show)
+pub struct Config {
+    /// What applies where no workspace says otherwise.
+    scope: Scope
+    workspaces: Vec<Workspace>
+    devices: Vec<Device>
+    remote_access: RemoteAccess
+    /// The conversions of old files that are done.
+    migrations: Vec<str>
+    /// What this version of Corvi does not know.
+    priv unknown: Vec<(str, std.json.Value)>
+}
+
+/// The workspace with this id, or the first, where all belongs that names none.
+pub fn Config.workspace(config: Config, id: str) -> Workspace {
+    for one in config.workspaces { if one.id == id { return one.clone() } }
+    config.workspaces[0].clone()
+}
+
+/// A word: letters, digits, `_`, `.` and `-`.
+pub fn is_word(text: str) -> bool {
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-') { return false }
+    }
+    !text.is_empty()
+}
+
+fn remote_in(workspace: std.json.Value) -> Option<Remote> {
+    let remote = corvi_base.field(workspace, "remote") ?? return .None
+    let url = corvi_base.text_field(remote, "url") ?? return .None
+    let there = corvi_base.text_field(remote, "workspace") ?? return .None
+    if !is_word(there) { return .None }
+    let token = corvi_base.field(remote, "token") ?? return .Some(Remote { url, workspace: there, token: .None })
+    if token is .Str { value } { .Some(Remote { url, workspace: there, token: .Some(value) }) } else { .None }
+}
+
+fn workspace_in(value: std.json.Value, scope: Scope, places: corvi_base.Places) -> Option<Workspace> {
+    let id = corvi_base.text_field(value, "id") ?? return .None
+    let name = corvi_base.text_field(value, "name") ?? return .None
+    if id.is_empty() || name.is_empty() { return .None }
+    let said = value.clone()
+    let remote = remote_in(value)
+    if remote.is_none() { said = corvi_base.without_field(said, "remote") }
+    let own = corvi_base.field(value, "settings") ?? .Null
+    if own.is_object() {
+        for key in PATHS {
+            if corvi_base.text_field(own, key) is .Some(path) {
+                own = if absolute(places, path) is .Some(full) { corvi_base.with_field(own, key, corvi_base.text_value(full)) } else { corvi_base.without_field(own, key) }
+            }
+        }
+        said = corvi_base.with_field(said, "settings", own)
+    }
+    .Some(Workspace { id, name, scope: scope.with(places, own), remote, said })
+}
+
+fn devices_in(file: std.json.Value) -> Vec<Device> {
+    let all: Vec<Device> = []
+    for one in corvi_base.items_field(file, "devices") {
+        // Another version of Corvi gave devices roles, and let such a one do less than any may here.
+        if corvi_base.field(one, "role") is .Some(_) { continue }
+        if (try std.json.decode<Device>(one.encode())) is .Ok(device) { all.push(device) }
+    }
+    all
+}
+
+fn remote_access_in(file: std.json.Value) -> Option<RemoteAccess> {
+    let said = corvi_base.field(file, "remoteAccess") ?? return .None
+    let enabled = corvi_base.flag_field(said, "enabled") ?? return .None
+    let port = whole(corvi_base.field(said, "port") ?? return .None) ?? return .None
+    if port < 1 || port > 65_535 { .None } else { .Some(RemoteAccess { enabled, port: port.to_u16() }) }
+}
+
+pub fn migrations_in(file: std.json.Value) -> Vec<str> { corvi_base.texts_in(corvi_base.field(file, "migrations") ?? .Null) }
+
+/// What is in effect with this file.
+pub fn read_config(file: std.json.Value, places: corvi_base.Places) -> Config {
+    let scope = defaults(places).with(places, file)
+    let workspaces: Vec<Workspace> = []
+    for one in corvi_base.items_field(file, "workspaces") { if workspace_in(one, scope, places) is .Some(it) { workspaces.push(it) } }
+    if workspaces.is_empty() {
+        let said = corvi_base.object_of([("id", corvi_base.text_value("default")), ("name", corvi_base.text_value("Default workspace"))])
+        workspaces.push(Workspace { id: "default", name: "Default workspace", scope: scope.clone(), remote: .None, said })
+    }
+    Config {
+        scope, workspaces, devices: devices_in(file)
+        remote_access: remote_access_in(file) ?? RemoteAccess { enabled: false, port: REMOTE_PORT }
+        migrations: migrations_in(file), unknown: corvi_base.fields_of(file).filter { it => !is_known(it.0) }
+    }
+}
+
+/// The file at `path`: an empty object when there is none, and `.None` when it is no config file.
+pub fn read_file(path: str) -> Option<std.json.Value> needs { std.sys.Fs } {
+    let text = match (try corvi_base.read_if_there(path)) {
+        .Ok(.Some(text)) => text
+        .Ok(.None) => return .Some(corvi_base.object_of([]))
+        .Err(_) => return .None
+    }
+    let value = match (try std.json.Value.parse(text)) {
+        .Ok(value) => value
+        .Err(_) => return .None
+    }
+    if value.is_object() && shape_problems(value).is_empty() { .Some(value) } else { .None }
+}

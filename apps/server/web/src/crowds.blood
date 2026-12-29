@@ -1,0 +1,39 @@
+/// Clients who are told the same.
+namespace corvi_web
+
+pub struct Crowd { all: std.sync.Shared<std.sync.Mutex<Vec<Postbox>>> }
+
+pub fn Crowd.new() -> Crowd { Crowd { all: std.sync.Shared.new_mutex(Vec.new<Postbox>()) } }
+
+pub fn Crowd.share(crowd: Crowd) -> Crowd { Crowd { all: crowd.all.share() } }
+
+pub fn Crowd.release(move crowd: Crowd) {
+    let Crowd { all } = move crowd
+    std.sync.Shared.release_mutex_with(move all, { move all =>
+        Vec.drain_with<Postbox>(move all) { move one => Postbox.release(move one) }
+    })
+}
+
+pub fn Crowd.join(crowd: Crowd, move post: Postbox) { crowd.all.with_mutex { mut all => all.push(move post) } }
+
+/// Tells everyone, forgets who is gone, and answers how many are left.
+pub fn Crowd.tell(crowd: Crowd, message: Message) -> u64 {
+    crowd.all.with_mutex { mut all =>
+        let at: u64 = 0
+        while at < all.len() {
+            if all[at].send(message.clone()) { at += 1 } else { if move (try all.swap_remove(at)) is .Ok(gone) { Postbox.release(move gone) } }
+        }
+        all.len()
+    }
+}
+
+/// How many there are, without who is gone.
+pub fn Crowd.count(crowd: Crowd) -> u64 {
+    crowd.all.with_mutex { mut all =>
+        let at: u64 = 0
+        while at < all.len() {
+            if !all[at].is_closed() { at += 1 } else { if move (try all.swap_remove(at)) is .Ok(gone) { Postbox.release(move gone) } }
+        }
+        all.len()
+    }
+}

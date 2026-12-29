@@ -1,0 +1,414 @@
+/** A change's workflow: the steps its agent follows, kept as `workflow.yaml` in the change's folder. */
+import { expect, test } from "bun:test";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { until, waitFor } from "@corvi/test-support/wait";
+import { agentIn, agentStandIn, agentWindows } from "../src/agents.ts";
+import { repository } from "../src/repositories.ts";
+import { suite } from "../src/suite.ts";
+
+const corvi = suite("suite-workflow", {
+  config: {
+    workspaces: [{ id: "alpha", name: "Alpha" }],
+    harnessProfileDefaults: { user: "builtin:claude" },
+  },
+  before: (root) => agentStandIn(root, "claude"),
+});
+const { api } = corvi;
+
+/** The steps the tests walk: a plan, the work, and a review that can send it back. */
+const REVIEWED = `# Kept by hand.
+label: Reviewed
+start: plan
+steps:
+  - { id: plan, label: Plan, phase: Ideation, instructions: "Write {plan} for {id}." }
+  - { id: build, label: Build, phase: Implementation }
+  - { id: review, label: Review, phase: Verification, kind: user }
+edges:
+  - { from: plan, to: build }
+  - { from: build, to: review }
+  - { from: review, to: build, outcome: changes-requested }
+  - { from: review, outcome: approved }
+`;
+
+const change = async (id: string, more: object = {}): Promise<string> => {
+  const made = await api.post("/api/changes", { id, state: "Ideation", ...more });
+  expect(made.status).toBe(201);
+  return `/api/changes/${id}`;
+};
+/** A change whose workflow file was written by hand. */
+const following = async (id: string, text = REVIEWED): Promise<string> => {
+  const path = await change(id);
+  await corvi.write(`changes/${id}/workflow.yaml`, text);
+  return path;
+};
+const operate = (path: string, operation: object, by = "user"): ReturnType<typeof api.post> =>
+  api.post(`${path}/workflow/operations`, { operation, by });
+/** An operation that must succeed, and the workflow after it. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const moved = async (path: string, operation: object, by = "user"): Promise<any> => {
+  const done = await operate(path, operation, by);
+  expect([done.status, done.status === 200 ? "" : done.text]).toEqual([200, ""]);
+  return done.body.workflow;
+};
+const phase = async (path: string): Promise<string> => (await api.get(path)).body.state;
+const file = async (id: string): Promise<any> =>
+  // eslint-disable-line @typescript-eslint/no-explicit-any
+  Bun.YAML.parse(await corvi.file("changes", id, "workflow.yaml"));
+
+test("a change without a workflow says so, and a template gives it one", async () => {
+  const path = await change("WF-1");
+  expect((await api.get(`${path}/workflow`)).body).toMatchObject({ workflow: null, text: "" });
+  expect((await operate(path, { op: "done" })).status).toBe(400);
+  expect((await api.get(`${path}/workflow/guide?part=overview`)).body.workflow).toBeNull();
+  expect((await api.post(`${path}/workflow/attach`, { template: "nothing" })).status).toBe(400);
+
+  const stream = await corvi.events();
+  const before = stream.received.length;
+  const attached = await api.post(`${path}/workflow/attach`, { template: "feature" });
+  expect(attached.status).toBe(200);
+  expect(attached.body.workflow).toMatchObject({
+    label: "Feature",
+    current: "plan",
+    status: "running",
+    active: true,
+    history: [{ event: "start", step: "plan", by: "user" }],
+  });
+  await stream.next(({ event }) => event === "changes", before);
+  // The change has a copy of its own, with the text of every step in it.
+  const own = await file("WF-1");
+  expect(own.steps.map(({ id }: { id: string }) => id)).toEqual(["plan", "implement", "review"]);
+  for (const step of own.steps) expect(step.instructions.length).toBeGreaterThan(20);
+  expect(own).toMatchObject({ current: "plan", status: "running" });
+  expect(attached.body.text).toBe(await corvi.file("changes", "WF-1", "workflow.yaml"));
+  expect((await api.post(`${path}/workflow/attach`, { template: "feature" })).status).toBe(409);
+});
+
+test("a file written by hand is followed from its start, and the work moves the change's phase", async () => {
+  const path = await following("WF-2");
+  const read = (await api.get(`${path}/workflow`)).body;
+  expect(read.workflow).toMatchObject({ current: "plan", status: "running", active: true, history: [] });
+  expect(read.text).toBe(REVIEWED);
+
+  const built = await moved(path, { op: "done", note: "planned" }, "agent");
+  expect(built).toMatchObject({
+    current: "build",
+    history: [{ event: "done", step: "plan", to: "build", note: "planned", by: "agent" }],
+  });
+  expect(await phase(path)).toBe("Implementation");
+  await moved(path, { op: "done" }, "agent");
+  expect(await phase(path)).toBe("Verification");
+  // Back for another round, then to the end.
+  await moved(path, { op: "done", outcome: "changes-requested", note: "a test" });
+  expect(await phase(path)).toBe("Implementation");
+  await moved(path, { op: "done" }, "agent");
+  const finished = await moved(path, { op: "done", outcome: "approved" });
+  expect(finished).toMatchObject({ current: "review", status: "finished" });
+  const kept = await file("WF-2");
+  expect(kept.status).toBe("finished");
+  expect(kept.history.map(({ step, to, outcome }: Record<string, string>) => [step, to, outcome])).toEqual([
+    ["plan", "build", undefined],
+    ["build", "review", undefined],
+    ["review", "build", "changes-requested"],
+    ["build", "review", undefined],
+    ["review", undefined, "approved"],
+  ]);
+});
+
+test("a step that cannot be finished this way is refused, with a reason an agent can act on", async () => {
+  const path = await following("WF-3");
+  const refused = async (operation: object, by = "agent"): Promise<string> => {
+    const before = await corvi.file("changes", "WF-3", "workflow.yaml");
+    const answer = await operate(path, operation, by);
+    expect(answer.status).toBe(400);
+    expect(typeof answer.body.error).toBe("string");
+    expect(await corvi.file("changes", "WF-3", "workflow.yaml")).toBe(before);
+    return answer.body.reason;
+  };
+  expect(await refused({ op: "done", outcome: "all good" })).toBe("no-outcomes");
+  expect(await refused({ op: "done", outcome: "approved" })).toBe("unknown-outcome");
+  expect(await refused({ op: "proceed" })).toBe("not-halted");
+  expect(await refused({ op: "jump", step: "nowhere" })).toBe("unknown-step");
+  await moved(path, { op: "jump", step: "review" });
+  expect(await refused({ op: "done", outcome: "approved" })).toBe("user-step");
+  expect(await refused({ op: "done" }, "user")).toBe("needs-outcome");
+  expect(await refused({ op: "done", outcome: "maybe" }, "user")).toBe("unknown-outcome");
+  await moved(path, { op: "done", outcome: "approved" });
+  expect(await refused({ op: "done", outcome: "approved" }, "user")).toBe("finished");
+  expect((await operate(path, { op: "dance" })).status).toBe(400);
+  expect((await operate(path, { op: "jump", step: "plan" }, "somebody")).status).toBe(400);
+});
+
+test("a halt stops the work before its step until the user says to go on", async () => {
+  const path = await following("WF-4");
+  await moved(path, { op: "halt", step: "build", on: true });
+  expect(await moved(path, { op: "done" }, "agent")).toMatchObject({ current: "build", status: "waiting" });
+  // It has not begun, so the change is not in its phase yet.
+  expect(await phase(path)).toBe("Ideation");
+  expect((await operate(path, { op: "done" }, "agent")).body.reason).toBe("halted");
+  expect((await api.get(`${path}/workflow/guide?part=step`)).body.text).toContain("HALTED");
+  expect((await api.get("/api/workflow-pointers")).body["WF-4"]).toEqual({
+    step: "build",
+    label: "Build",
+    status: "waiting",
+  });
+  expect(await moved(path, { op: "proceed" })).toMatchObject({ current: "build", status: "running" });
+  expect(await phase(path)).toBe("Implementation");
+  const kinds = async (): Promise<string[]> =>
+    (await api.get("/api/event-log?change=WF-4")).body.events
+      .map((event: { kind: string }) => event.kind)
+      .filter((kind: string) => kind.startsWith("workflow."));
+  await waitFor("the log", async () => (await kinds()).includes("workflow.halted"));
+  expect((await kinds()).filter((kind) => kind === "workflow.halted")).toHaveLength(1);
+});
+
+test("a workflow turned off keeps its place, and is nobody's to follow meanwhile", async () => {
+  const path = await following("WF-5");
+  await moved(path, { op: "done" });
+  expect(await moved(path, { op: "active", on: false })).toMatchObject({ active: false, current: "build" });
+  expect((await file("WF-5")).active).toBe(false);
+  expect((await operate(path, { op: "done" }, "agent")).body.reason).toBe("off");
+  expect((await api.get("/api/workflow-pointers")).body).not.toHaveProperty("WF-5");
+  expect((await api.get(`${path}/workflow/guide?part=step`)).body.text).toContain("OFF");
+  expect(await moved(path, { op: "active", on: true })).toMatchObject({ active: true, current: "build" });
+  expect(await file("WF-5")).not.toHaveProperty("active");
+  expect((await api.get("/api/workflow-pointers")).body["WF-5"].step).toBe("build");
+});
+
+test("the steps are changed one at a time, and a phase set by hand stays", async () => {
+  const path = await following("WF-6");
+  await api.patch(path, { state: "Blocked" });
+  const between = await moved(path, { op: "add", template: "commit-pr-checks", after: "build" });
+  expect(between.edges).toContainEqual({ from: "build", to: "commit-pr-checks" });
+  expect(between.edges).toContainEqual({ from: "commit-pr-checks", to: "review" });
+  await moved(path, { op: "remove", step: "commit-pr-checks" });
+  const added = await moved(path, { op: "add", template: "human-review" });
+  expect(added.steps.map(({ id }: { id: string }) => id)).toContain("human-review");
+  await moved(path, { op: "connect", from: "human-review", to: "plan", outcome: "changes-requested" });
+  await moved(path, { op: "instructions", step: "build", text: "Build it well." });
+  await moved(path, { op: "instructions", text: "Be brief." });
+  const changed = await file("WF-6");
+  expect(changed.instructions.trim()).toBe("Be brief.");
+  const build = changed.steps.find(({ id }: { id: string }) => id === "build");
+  expect(build.instructions.trim()).toBe("Build it well.");
+  expect(changed.edges).toContainEqual({ from: "human-review", to: "plan", outcome: "changes-requested" });
+  await moved(path, { op: "disconnect", from: "human-review", to: "plan", outcome: "changes-requested" });
+  const without = await moved(path, { op: "remove", step: "human-review" });
+  expect(without.steps).toHaveLength(3);
+  expect(JSON.stringify(without.edges)).not.toContain("human-review");
+  expect(await phase(path)).toBe("Blocked");
+  // The step the work is at cannot be taken away under it.
+  expect((await operate(path, { op: "remove", step: "plan" })).body.reason).toBe("invalid");
+});
+
+test("the whole text is written against the version it was read from, and keeps where the work is", async () => {
+  const path = await following("WF-7");
+  await moved(path, { op: "done", note: "planned" }, "agent");
+  const { text, revision } = (await api.get(`${path}/workflow`)).body;
+  const write = (body: object): ReturnType<typeof api.put> => api.put(`${path}/workflow`, body);
+  const renamed = text.replace("label: Reviewed", "label: Renamed");
+  const first = await write({ text: renamed, revision });
+  expect(first.status).toBe(200);
+  expect(first.body.revision).not.toBe(revision);
+  expect((await write({ text, revision })).status).toBe(409);
+  expect((await write({ text: "label: [", revision: first.body.revision })).status).toBe(400);
+  // What was done is not the text's to say.
+  const rewritten = await write({ text: REVIEWED });
+  expect(rewritten.body.workflow).toMatchObject({
+    label: "Reviewed",
+    current: "build",
+    history: [{ step: "plan", note: "planned" }],
+  });
+  const gone = REVIEWED.replaceAll("build", "make");
+  const lost = await write({ text: gone });
+  expect([lost.status, lost.body.reason]).toEqual([400, "invalid"]);
+  // A step that was only renamed takes the place of the old one.
+  expect((await write({ text: `${gone}current: make\n` })).body.workflow.current).toBe("make");
+});
+
+test("a file that does not read is shown with what is wrong, and left alone", async () => {
+  const text = "label: Broken\nstart: nowhere\nsteps:\n  - { id: plan, label: Plan }\nedges: []\n";
+  const path = await following("WF-8", text);
+  const { workflow, problems, revision, text: shown } = (await api.get(`${path}/workflow`)).body;
+  expect(workflow).toBeNull();
+  expect(problems.length).toBeGreaterThan(0);
+  expect(shown).toBe(text);
+  expect((await operate(path, { op: "done" })).status).toBe(400);
+  expect(await corvi.file("changes", "WF-8", "workflow.yaml")).toBe(text);
+  // The page's editor can put it right.
+  const fixed = await api.put(`${path}/workflow`, { text: REVIEWED, revision });
+  expect(fixed.body.workflow.current).toBe("plan");
+});
+
+test("an agent reads the whole once and its step as it gets there, with the change's names filled in", async () => {
+  const path = await following("WF-9");
+  const guide = async (part: string): Promise<string> =>
+    (await api.get(`${path}/workflow/guide?part=${part}`)).body.text;
+  for (const label of ["Plan", "Build", "Review"]) expect(await guide("overview")).toContain(label);
+  expect(await guide("step")).toContain(
+    `Write ${join(corvi.root(), "changes", "WF-9", "PLAN.md")} for WF-9.`,
+  );
+  await moved(path, { op: "jump", step: "review" });
+  await moved(path, { op: "done", outcome: "changes-requested", note: "Add a test." });
+  expect(await guide("step")).toContain("Add a test.");
+  expect((await api.get(`${path}/workflow/guide?part=all`)).status).toBe(400);
+});
+
+test("a workflow is saved as a template for others, and one step as a step", async () => {
+  const path = await following("WF-10");
+  await moved(path, { op: "done" });
+  const saved = await api.post(`${path}/workflow/save-as`, { id: "mine", scope: "workspace" });
+  expect([saved.status, saved.body.key]).toEqual([200, "workspace:mine"]);
+  const library = async (): Promise<{ templates: { key: string }[]; steps: { key: string }[] }> =>
+    (await api.get(`${path}/workflow/library`)).body;
+  const keys = (entries: readonly { key: string }[]): string[] => entries.map(({ key }) => key);
+  expect(keys((await library()).templates)).toEqual(
+    expect.arrayContaining(["builtin:feature", "workspace:mine"]),
+  );
+  // The template is a start for others: how far this change is stays out of it.
+  const other = await change("WF-11", { workflow: "mine" });
+  expect((await api.get(`${other}/workflow`)).body.workflow).toMatchObject({
+    label: "Reviewed",
+    current: "plan",
+  });
+
+  const step = { id: "my-plan", step: "plan", scope: "workspace" };
+  expect((await api.post(`${path}/workflow/save-as`, step)).body.key).toBe("workspace:my-plan");
+  expect(keys((await library()).steps)).toEqual(
+    expect.arrayContaining(["builtin:human-review", "workspace:my-plan"]),
+  );
+  // The step says from now on which file it is from.
+  expect((await file("WF-10")).steps[0].step).toBe("my-plan");
+  // Others may point to that file, so it is replaced only on request.
+  expect((await api.post(`${path}/workflow/save-as`, step)).status).toBe(409);
+  expect((await api.post(`${path}/workflow/save-as`, { ...step, overwrite: true })).status).toBe(200);
+  expect((await api.post(`${path}/workflow/save-as`, { ...step, id: "other", step: "nowhere" })).status).toBe(
+    400,
+  );
+});
+
+test("a workflow taken off leaves the change with none", async () => {
+  const path = await following("WF-12");
+  const gone = await api.delete(`${path}/workflow`);
+  expect([gone.status, gone.body.workflow]).toEqual([200, null]);
+  expect((await api.get(`${path}/workflow`)).body.workflow).toBeNull();
+  expect((await api.get("/api/workflow-pointers")).body).not.toHaveProperty("WF-12");
+  expect((await api.post(`${path}/workflow/attach`, { template: "feature" })).status).toBe(200);
+});
+
+test("a change made with a workflow starts on it in the phase it was given, and an unknown one is told", async () => {
+  await corvi.write("workspaces/alpha/late.workflow.yaml", REVIEWED.replace("start: plan", "start: build"));
+  const path = await change("WF-13", { workflow: "late" });
+  expect((await api.get(`${path}/workflow`)).body.workflow.current).toBe("build");
+  expect(await phase(path)).toBe("Ideation");
+  const made = await api.post("/api/changes", { id: "WF-14", state: "Ideation", workflow: "nothing" });
+  expect(made.status).toBe(201);
+  expect(made.body.provision).toContainEqual(
+    expect.objectContaining({ integration: "workflow", ok: false, error: expect.any(String) }),
+  );
+});
+
+test("a finished change's workflow is read, not moved", async () => {
+  const path = await following("WF-15");
+  expect((await api.post(`${path}/cancel`, {})).status).toBe(200);
+  expect((await api.get(`${path}/workflow`)).body.workflow.label).toBe("Reviewed");
+  expect((await operate(path, { op: "done" })).status).toBe(409);
+  expect((await api.get("/api/workflow-pointers")).body).not.toHaveProperty("WF-15");
+});
+
+test("an agent waits for the scripts that set the change up, unless it is told to go or to stay away", async () => {
+  await corvi.write(
+    "workspaces/alpha/install.script.md",
+    "---\nlabel: Install\ntarget: new\nonCreate: true\n---\nwhile [ ! -e go ]; do sleep 0.05; done\n",
+  );
+  const source = await repository(corvi.root(), "setup");
+  const checkouts = [{ path: source, location: "new", branch: { kind: "change" } }];
+  const make = (id: string): Promise<string> =>
+    change(id, { checkouts, workflow: "feature", startAgent: true });
+  const waits = async (path: string): Promise<unknown> => (await api.get(`${path}/workflow`)).body.agentWaits;
+  const agents = (id: string): Promise<readonly string[]> =>
+    agentWindows(corvi.root(), `CORVI_CHANGE_ID=${id}`);
+
+  const waiting = await make("WF-20");
+  expect(await waits(waiting)).toBe(true);
+  expect((await api.get(`${waiting}/workflow/guide?part=step`)).body.text).toContain("Install");
+  expect(await agents("WF-20")).toEqual([]);
+  await writeFile(join(corvi.root(), "changes", "WF-20", "go"), "");
+  await waitFor("the agent", async () => (await agents("WF-20")).length === 1);
+  const agent = await agentIn(corvi.root(), api, (await agents("WF-20"))[0] ?? "");
+  expect(agent.arguments).toContain("workflow");
+  expect(await waits(waiting)).toBeUndefined();
+
+  const now = await make("WF-21");
+  expect((await api.post(`${now}/workflow/agent`, { waiting: "start" })).status).toBe(200);
+  await waitFor("the agent", async () => (await agents("WF-21")).length === 1);
+
+  const never = await make("WF-22");
+  const dropped = await api.post(`${never}/workflow/agent`, { waiting: "drop" });
+  expect([dropped.status, dropped.body.agentWaits]).toEqual([200, undefined]);
+  await until(() => waits(never), undefined);
+  expect(await agents("WF-22")).toEqual([]);
+  // With none waiting there is nothing to do, and that is no failure.
+  expect((await api.post(`${never}/workflow/agent`, { waiting: "drop" })).status).toBe(200);
+  expect((await api.post(`${never}/workflow/agent`, { waiting: "maybe" })).status).toBe(400);
+}, 60_000);
+
+/** As somebody writes it who knows what each step is for. */
+const REMARKED = `# Ours, for the shop.
+label: Reviewed
+start: plan
+steps:
+  # Never skip this one.
+  - { id: plan, label: Plan, instructions: "Write {plan} for {id}." } # short
+
+  - id: build
+    label: Build   # the work itself
+    instructions: |
+      Build it.
+
+      - and test it
+  # Somebody else looks.
+  - id: review
+    label: Review
+edges:
+  - { from: plan, to: build }
+  - { from: build, to: review } # always
+`;
+
+test("what was written by hand stays when the workflow moves on or is edited", async () => {
+  const path = await following("WF-30", REMARKED);
+  const text = (): Promise<string> => corvi.file("changes", "WF-30", "workflow.yaml");
+  await moved(path, { op: "done" });
+  const after = await text();
+  expect(after.startsWith(REMARKED)).toBe(true);
+  expect(await file("WF-30")).toMatchObject({ current: "build" });
+
+  await moved(path, { op: "halt", step: "review", on: true });
+  expect(await text()).toBe(after.replace("    label: Review\n", "    label: Review\n    halt: true\n"));
+  await moved(path, { op: "halt", step: "review", on: false });
+  expect(await text()).toBe(after);
+
+  await moved(path, { op: "remove", step: "review" });
+  const less = await text();
+  expect(less).toContain("  # Never skip this one.\n  - { id: plan, label: Plan,");
+  expect(less).toContain("label: Build   # the work itself\n");
+  expect(less).not.toContain("Somebody else looks");
+  expect((await file("WF-30")).steps.map(({ id }: { id: string }) => id)).toEqual(["plan", "build"]);
+
+  await moved(path, { op: "add", template: "human-review" });
+  expect((await text()).startsWith(less.slice(0, less.indexOf("edges:")))).toBe(true);
+  expect((await file("WF-30")).steps).toHaveLength(3);
+
+  // The first one goes: where the others stand is written now, as it no longer follows from their number.
+  await moved(path, { op: "remove", step: "plan" });
+  const last = await text();
+  expect(last).toContain("label: Build   # the work itself\n");
+  expect(last).not.toContain("Never skip");
+  expect((await file("WF-30")).steps[0]).toMatchObject({ id: "build", position: { x: 0, y: 140 } });
+
+  // One that is written as a whole keeps its own remarks.
+  const { revision } = (await api.get(`${path}/workflow`)).body;
+  const given = (await text()).replace("# Ours, for the shop.", "# Ours, for all shops.");
+  expect((await api.put(`${path}/workflow`, { text: given, revision })).status).toBe(200);
+  expect(await text()).toBe(given);
+});

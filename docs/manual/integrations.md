@@ -62,13 +62,13 @@ use its title for the change, and close it on completion.
 The **Files** tab has a list on the left, in two tabs, and what you pick in it on the right:
 
 - **Git** groups local file changes by repository, with **Commit…**, **Push** and the shelves.
-- **Files** is a browser of the change's files.
+- **Files** shows the change's files.
 
-Click a tab, or use the arrow keys on it. **Go to file…**, beside them, works from both. Drag the edge
-between the list and the right side to size them, or focus it and use the arrow keys; the width is kept
+**Go to file…**, beside them, works from both. Drag the edge
+between the list and the right side to size them; the width is kept
 for every change. The button at the end of the tabs' row hides the list, leaving a narrow rail with the
-button that shows it again; that is kept for every change too. On a narrow page the list is above instead. Coming back to a change's Files tab, from
-another view or another change, finds the tab and the file or diff you left; a restart or a reload
+button that shows it again; that is kept for every change too. In a narrow window the list is above instead. Coming back to a change's Files tab, from
+another view or another change, finds the tab and the file or diff you left; a restart
 starts on Git with nothing open.
 
 In **Git**, selecting a file shows its diff. Clean repositories remain visible. Staged and unstaged
@@ -103,24 +103,23 @@ status letter, and folders that contain one carry a dot. The file on the right i
 with the folders opened to it, also when it was picked in **Git** or with **Go to file…**. Selecting a
 file opens it on the right:
 
-- An image (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG) is shown at most at its own size,
+- An image (PNG, JPEG, GIF, WebP, BMP) is shown at most at its own size,
   with its dimensions underneath.
 - A text file opens in the source editor, colored when its language is one the plan editor knows.
   It saves shortly after you stop typing, like the plan. A file that changed on disk since it was
-  read, for example because an agent wrote it, is not overwritten: a banner offers **Reload** or
+  read, for example because an agent wrote it, is not overwritten: a banner offers **Take theirs** or
   **Keep mine**. A Markdown file can also be [read as a document](interface.md#reading-markdown).
 - A binary file, a text file over 1 MB, or an image over 10 MB is described but not opened.
 
 **Go to file…** finds a file anywhere in the change — the change folder and every
-checkout, as the browser lists them — by a few characters of its name, typed in order: `rvfl`
+checkout, as the tree lists them — by a few characters of its name, typed in order: `rvfl`
 finds `review/files.ts`. Matches in the file's own name and at the starts of words rank first.
 Arrow keys move, and Enter opens the file.
 
-The browser's toolbar makes a **New file** or **New folder** in the folder the cursor is in, and its
-menu (right-click, or the keyboard's menu key) renames, moves, copies, pastes and deletes; its
-keyboard mark lists the keys. Something already there is never overwritten: the name field says so
+The tree's toolbar makes a **New file** or **New folder** in the folder the cursor is in, and its
+menu (right-click) renames, moves, copies, pastes and deletes. Something already there is never overwritten: the name field says so
 and stays open. Git lists neither an empty folder nor what it ignores, so a new path git ignores is
-made with a note that the browser will not show it. A copy keeps each file's mode and copies a
+made with a note that the tree will not show it. A copy keeps each file's mode and copies a
 folder's links as links. Files are copied and moved between the change folder and a repository, and
 between repositories, as within one: a file moved out of a repository shows there as deleted, and as
 new where it went, to commit in each. A copy or a move that would leave a link pointing outside its repository or the change folder, at
@@ -135,11 +134,11 @@ made, and nothing is made in, copied into or moved into its shelves. In the chan
 shelves, a link to one of the change's repositories or checkouts, and a folder holding a checkout
 stay where they are.
 
-**Delete** (the browser's, or **Delete…** beside an open file's path) deletes a file or a folder
+**Delete** (the tree's, or **Delete…** beside an open file's path) deletes a file or a folder
 with everything in it. There is no trash, so it asks first, and names what git cannot bring back:
-unstaged edits, untracked files, and ignored files, which the browser does not show. In the change
+unstaged edits, untracked files, and ignored files, which the tree does not show. In the change
 folder, which is not in git, that is everything. When those files change before you confirm,
-nothing is deleted and the browser says so; asked again, the question names what is at stake now.
+nothing is deleted and Corvi says so; asked again, the question names what is at stake now.
 A tracked file then shows as deleted, to commit like any other change. A link is deleted, never
 what it points at. Not deleted from here: the change's `.json` records, its shelves (the Shelves
 list deletes those), and a folder holding a checkout, a link to one of the change's repositories or

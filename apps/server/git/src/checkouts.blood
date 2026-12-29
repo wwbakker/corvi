@@ -1,0 +1,266 @@
+/// Making and removing a checkout of a branch: a worktree beside the repository, a clone of it, or the repository's
+/// own checkout. A folder that is there already is never changed: it can have work in it.
+namespace corvi_git
+
+/// Which branch, and what to do when it is not there.
+@derive(Eq, Show)
+pub struct Wanted {
+    /// The branch, or how the user named one that exists.
+    branch: str
+    /// Whether to make it; otherwise it has to be here or on a remote.
+    can_create: bool
+    /// Where a new branch starts; empty for the default branch.
+    base: str = ""
+}
+
+fn start_of(folder: str, wanted: Wanted) -> Option<str> needs { corvi_base.Commands } {
+    if wanted.base.is_empty() { default_branch(folder) } else { .Some(wanted.base.clone()) }
+}
+
+pub fn add_worktree(source: str, folder: str, wanted: Wanted) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let _ = must_be_repository(source)?
+    if repository_at(folder).is_some() { return }
+    let branch = wanted.branch.clone()
+    let args: Vec<str> = ["worktree", "add", folder.clone(), branch.clone()]
+    if !wanted.can_create {
+        let chosen = choose(source, wanted.branch)?
+        branch = chosen.branch.clone()
+        args = if !has_branch(source, branch)? && !chosen.remote_ref.is_empty() {
+            ["worktree", "add", "--track", "-b", branch.clone(), folder.clone(), chosen.remote_ref.clone()]
+        } else { ["worktree", "add", folder.clone(), branch.clone()] }
+    } else if !has_branch(source, branch)? {
+        args = ["-c", "branch.autoSetupMerge=false", "worktree", "add", "-b", branch.clone(), folder.clone()]
+        if start_of(source, wanted) is .Some(base) { args.push(base) }
+    }
+    let _ = must(source, args)?
+    let on = corvi_git.branch(folder) ?? ""
+    if on != branch { fail corvi_base.wrong("created checkout is not attached to $branch") }
+}
+
+/// What was done with the repository's own checkout.
+@derive(Copy, Eq, Show)
+pub enum Switched { Already, Dirty, Done }
+
+/// Switches the repository's own checkout to the branch, unless there is uncommitted work in it.
+pub fn switch_in_place(source: str, wanted: Wanted) -> Switched needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let _ = must_be_repository(source)?
+    let chosen = if wanted.can_create { Chosen { branch: wanted.branch.clone() } } else { choose(source, wanted.branch)? }
+    let name = chosen.branch.clone()
+    if branch(source) == .Some(name.clone()) { return .Already }
+    if !status(source)?.is_clean() { return .Dirty }
+    let args: Vec<str> = ["switch"]
+    if has_branch(source, name)? { args.push(name.clone()) } else if !chosen.remote_ref.is_empty() {
+        args = ["switch", "--create", name.clone(), "--track", chosen.remote_ref.clone()]
+    } else {
+        args = ["switch", "--create", name.clone()]
+        if start_of(source, wanted) is .Some(base) {
+            args.push("--no-track")
+            args.push(base)
+        }
+    }
+    let _ = must(source, args)?
+    .Done
+}
+
+/// How a clone calls the repository it was made from, when that has remotes of its own.
+pub const SOURCE_REMOTE: str = "source"
+/// Where a clone has written down which repository that is.
+const SOURCE_KEY: str = "corvi.source"
+
+/// What `git clone` decides for the new repository itself.
+const OWN_CORE: [str; 8] = [
+    "core.repositoryformatversion", "core.bare", "core.worktree", "core.logallrefupdates", "core.filemode", "core.ignorecase"
+    "core.precomposeunicode", "core.symlinks"
+]
+
+/// Whether a setting of the source is for its clone too: who commits and how, the remotes, the hooks. Not what
+/// describes the source's own files and branches.
+fn goes_to_clone(key: str) -> bool {
+    for section in ["branch.", "extensions.", "submodule.", "corvi."] { if key.starts_with(section) { return false } }
+    for own in OWN_CORE { if key == own { return false } }
+    true
+}
+
+/// Makes a clone with the branch checked out. Whether it was made now; one that is there already stays as it is.
+pub fn add_clone(source: str, folder: str, wanted: Wanted) -> bool needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let from = must_be_repository(source)?
+    if repository_at(folder).is_some() { return false }
+    // Refused before anything is made: what is in the folder is the user's.
+    if !(corvi_base.names_in(folder) ?? []).is_empty() { fail corvi_base.wrong("$folder is not empty") }
+    if remotes(from.top).contains(SOURCE_REMOTE) {
+        fail corvi_base.wrong("the repository has a remote named $SOURCE_REMOTE, which a clone needs for the repository itself: rename that remote, or use a worktree")
+    }
+    // Decided before anything is made, so that a branch that is nowhere leaves nothing behind.
+    let chosen = if wanted.can_create { Chosen { branch: wanted.branch.clone() } } else { choose(source, wanted.branch)? }
+    let is_local = has_branch(source, chosen.branch)?
+    let base: Option<str> = if is_local { .None } else { start_of(source, wanted) }
+    let done: Result<(), corvi_base.Refusal> = try {
+        let remote = clone(from, folder)?
+        check_out(folder, remote, chosen, is_local, base)?
+    }
+    if done is .Err(refusal) {
+        // It has only what the source has. One that is half made would stand in the way of the next try.
+        let _ = try std.sys.Fs.remove_tree(folder)
+        fail refusal
+    }
+    true
+}
+
+/// Clones without checking anything out, and answers what the source is called in it.
+fn clone(source: Repository, folder: str) -> str needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let names = remotes(source.top)
+    // Work is measured against `origin`, and pushed to it. That is the source when it has no remote.
+    let called = if names.is_empty() { "origin" } else { SOURCE_REMOTE }
+    let _ = must(source.top, ["clone", "--quiet", "--local", "--no-checkout", "--origin", called.clone(), source.top.clone(), folder.clone()])?
+    // The branch it made is a copy of one that lives in the source, and would only grow old here.
+    if branch(folder) is .Some(first) { let _ = run(folder, ["update-ref", "-d", "refs/heads/$first"]) }
+    for entry in run(source.top, ["config", "--local", "--list", "-z"]).out.split("\0") {
+        if entry.is_empty() { continue }
+        let at = std.text.find_byte_in(entry, 0, entry.len(), 10)
+        let key = entry[0..at].clone()
+        if !goes_to_clone(key) { continue }
+        // A key without a value says yes.
+        let value = if at < entry.len() { entry[at + 1..entry.len()].clone() } else { "true" }
+        let _ = must(folder, ["config", "--local", "--add", key.clone(), value.clone()])?
+    }
+    let _ = must(folder, ["config", "--local", SOURCE_KEY, source.top.clone()])?
+    if !names.is_empty() {
+        // What the source knows of its remotes, so that nothing here needs the network.
+        let _ = must(folder, ["fetch", "--quiet", called.clone(), "+refs/remotes/*:refs/remotes/*", "^refs/remotes/*/HEAD"])?
+        for name in names {
+            if line(source.top, ["symbolic-ref", "--quiet", "refs/remotes/$name/HEAD"]) is .Some(target) {
+                let _ = must(folder, ["symbolic-ref", "refs/remotes/$name/HEAD", target.clone()])?
+            }
+        }
+        // A branch can be on both now, and `git switch` has to know which is meant.
+        if names.contains("origin") { let _ = must(folder, ["config", "--local", "checkout.defaultRemote", "origin"])? }
+    }
+    if (try std.sys.Fs.read("${source.common_folder}/info/exclude")) is .Ok(bytes) {
+        let copied: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all("$folder/.git/info")?
+            corvi_base.write_with("$folder/.git/info/exclude", bytes, 0o644)?
+        }
+        if copied is .Err(error) { fail corvi_base.broken(corvi_base.io_failure(error)) }
+    }
+    called
+}
+
+fn check_out(folder: str, remote: str, chosen: Chosen, is_local: bool, base: Option<str>) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let name = chosen.branch.clone()
+    if !is_local && !chosen.remote_ref.is_empty() {
+        let _ = must(folder, ["switch", "--quiet", "--create", name.clone(), "--track", chosen.remote_ref.clone()])?
+        return
+    }
+    // A branch of the source, with what was never pushed. A base on a remote is called the same here.
+    let from = if is_local { "$remote/$name" } else if base is .Some(it) { if has_ref(folder, it) { it.clone() } else { "$remote/$it" } } else { "$remote/HEAD" }
+    let _ = must(folder, ["switch", "--quiet", "--create", name.clone(), "--no-track", from.clone()])?
+    if is_local && has_ref(folder, "origin/$name") { let _ = must(folder, ["branch", "--quiet", "--set-upstream-to=origin/$name", name.clone()])? }
+}
+
+/// The repository that a clone of Corvi's was made from; refuses for anything else.
+pub fn source_of(folder: str) -> str needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let clone = must_be_repository(folder)?
+    if line(folder, ["rev-parse", "--show-prefix"]).is_some() { fail corvi_base.wrong("not the top of a repository") }
+    if clone.is_worktree() { fail corvi_base.wrong("a linked worktree, not a clone") }
+    line(folder, ["config", "--local", "--get", SOURCE_KEY]) ?? fail corvi_base.wrong("not a clone Corvi made")
+}
+
+/// What a clone calls something that the source calls `name`: the source's own branches are under its remote there.
+pub fn ref_in_clone(folder: str, name: str) -> str needs { corvi_base.Commands, std.sys.Fs } {
+    if has_ref(folder, name) || (try source_of(folder)) is .Err(_) { return name.clone() }
+    for remote in [SOURCE_REMOTE, "origin"] { if has_ref(folder, "$remote/$name") { return "$remote/$name" } }
+    name.clone()
+}
+
+/// Gets the source's own branches again.
+pub fn fetch_source(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    if remotes(folder).contains(SOURCE_REMOTE) { fetch(folder, SOURCE_REMOTE)? }
+}
+
+/// Removes a clone, after its branches are put into the source.
+pub fn remove_clone(folder: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let source = source_of(folder)?
+    if repository_at(source).is_none() { fail corvi_base.wrong("the repository it was cloned from, $source, is gone: its commits would have nowhere to go") }
+    return_branches(folder, source)?
+    if (try std.sys.Fs.remove_tree(folder)) is .Err(error) { fail corvi_base.broken("could not delete the clone: ${corvi_base.io_failure(error)}") }
+}
+
+fn return_branches(clone: str, source: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    for one in lines_of(must(clone, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"])?) {
+        let parts = one.split(" ")
+        if parts.len() != 2 || !parts[1].starts_with("refs/heads/") { continue }
+        let (commit, name) = (parts[0].clone(), parts[1].clone())
+        // The source has it, or more.
+        if is_ancestor(source, commit, name) { continue }
+        // Not forced: the source only gets a branch that is new there or behind.
+        if run(source, ["fetch", "--quiet", clone.clone(), "$name:$name"]).is_ok() { continue }
+        // It has other commits, or is checked out there. Both are kept.
+        let _ = must(source, ["fetch", "--quiet", clone.clone(), "+$name:refs/heads/corvi-kept/${name[11..name.len()]}-${commit[0..8]}"])?
+    }
+    // So that the source can tell what landed. A branch that it knows more of stays.
+    if remotes(clone).contains(SOURCE_REMOTE) {
+        let _ = run(source, ["fetch", "--quiet", clone.clone(), "refs/remotes/*:refs/remotes/*", "^refs/remotes/$SOURCE_REMOTE/*", "^refs/remotes/*/HEAD"])
+    }
+}
+
+/// Removes a worktree with all that is in it. `folder` can be the worktree itself. That git cannot is not the fault of
+/// who asked.
+pub fn remove_worktree(source: str, folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    if (try must(source, ["worktree", "remove", "--force", folder.clone()])) is .Err(refusal) { fail corvi_base.broken(refusal.message()) }
+}
+
+/// Deletes a branch when all it has is in the default branch. Whether it is still there.
+pub fn delete_landed_branch(source: str, name: str) -> bool needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    if default_branch(source) is .Some(base) { if has_landed(source, name, base, true) { let _ = run(source, ["branch", "-D", name.clone()]) } }
+    has_branch(source, name)?
+}
+
+/// What removing a checkout would lose.
+@derive(Copy, Eq, Show)
+pub enum Loss {
+    /// Changes to files that git knows: nothing takes those away.
+    Uncommitted
+    Untracked
+    /// Commits that no remote has, and that are not in the default branch.
+    Unpushed
+}
+
+pub fn Loss.word(loss: Loss) -> str {
+    match loss { .Uncommitted => "dirty", .Untracked => "untracked", .Unpushed => "unpushed" }
+}
+
+@derive(Eq, Show)
+pub struct Danger {
+    loss: Loss
+    text: str
+    /// What exactly was seen. A yes of the user counts for this alone.
+    facts: str
+}
+
+/// What would be lost with a checkout. `is_captured` when the uncommitted work is kept somewhere else.
+pub fn dangers(folder: str, branch: Option<str>, is_captured: bool) -> Vec<Danger> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let _ = must_be_repository(folder)?
+    let at = head(folder) ?? "unborn"
+    let all: Vec<Danger> = []
+    if !is_captured {
+        let tracked: Vec<str> = []
+        let untracked: Vec<str> = []
+        for entry in status(folder)?.entries { if entry.kind == .Untracked { untracked.push(entry.path.clone()) } else { tracked.push(entry.path.clone()) } }
+        if !tracked.is_empty() { return [Danger { loss: .Uncommitted, text: "uncommitted changes: ${some_paths(tracked)}", facts: "dirty:$at" }] }
+        if !untracked.is_empty() { all.push(Danger { loss: .Untracked, text: "untracked files: ${some_paths(untracked)}", facts: "untracked:$at:${std.text.join(untracked, "\0")}" }) }
+    }
+    let name = branch ?? {
+        all.push(Danger { loss: .Unpushed, text: "a detached checkout", facts: "detached:$at" })
+        return all
+    }
+    let follows = upstream(folder)
+    if follows is .Counted { ahead, .. } { if ahead == 0 { return all } }
+    if default_branch(folder) is .Some(base) { if has_landed(folder, name, base, true) { return all } }
+    let (text, facts) = match follows {
+        .Counted { ahead, .. } => ("$ahead unpushed commit(s)", "$ahead")
+        .Unknown => ("the upstream comparison is unavailable", "none")
+        .Without => ("commits that were never pushed", "none")
+    }
+    all.push(Danger { loss: .Unpushed, text, facts: "unpushed:$at:$facts" })
+    all
+}

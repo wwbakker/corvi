@@ -1,0 +1,11 @@
+/// Typing a turn to an agent that sits at its prompt.
+namespace corvi_terminals
+
+/// How long a program gets to take in what was pasted, before the key that sends it.
+const PASTE_MS: i64 = 150
+
+/// Types this and sends it; false when there is no such terminal any more. What stood on the line is taken away first. A
+/// paste stays text, as long as nothing in it ends the paste.
+pub fn type_turn(id: str, text: str) -> bool needs { Terminals } fails { corvi_base.Refusal } {
+    Terminals.send(id, "\x15\x1b[200~$text\x1b[201~", PASTE_MS)?
+}

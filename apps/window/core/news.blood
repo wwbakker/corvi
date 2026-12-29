@@ -1,0 +1,73 @@
+/// The server's news (`/api/events`): that something changed, not how. Whoever shows it reads it again.
+namespace corvi_core
+
+/// What makes something that was read old, so that it is read again.
+@derive(Copy, Eq, Hash, Show)
+pub enum Topic {
+    // The server says so, by these names: `test/contracts.test.ts` compares them with the ones that it sends.
+    Changes
+    Windows
+    Update
+    Power
+    Feedback
+    Projects
+    Questions
+    EventLog
+    // It follows from other news, or from what was done in this window.
+    Agents
+    Settings
+    // The clock says so, while it is on screen.
+    Summaries
+    Soon
+    Slow
+    Orchestrators
+    Local
+    Files
+    AzureNow
+    Azure
+    AzureWatch
+    AzureBuilds
+    Phones
+    // It stays as it is.
+    Never
+}
+
+/// The names of the server's news. What it tells and is not in here changes nothing that is shown.
+const SERVER_TOPICS: [(str, Topic); 8] = [
+    ("changes", .Changes), ("windows", .Windows), ("update", .Update), ("power", .Power), ("feedback", .Feedback)
+    ("projects", .Projects), ("questions", .Questions), ("event-log", .EventLog)
+]
+
+pub fn topic_named(name: str) -> Option<Topic> {
+    for (one, topic) in SERVER_TOPICS { if one == name { return .Some(topic) } }
+    .None
+}
+
+@derive(Eq, Show)
+pub struct News { name: str, data: str = "" }
+
+/// Take the news that is complete from the stream's body.
+pub fn Reader.take_news(mut r: Reader) -> Vec<News> {
+    let found: Vec<News> = []
+    let used: u64 = 0
+    let at: u64 = 0
+    let one = News { name: "" }
+    loop {
+        let Some((end, next)) = line_in(r.body.view_of()[at..r.body.len()]) else { break }
+        let line = std.text.from_utf8_lossy(r.body.view_of()[at..at + end])
+        at += next
+        if line.is_empty() {
+            if !one.name.is_empty() { found.push(one.clone()) }
+            one = News { name: "" }
+            used = at
+        } else if line.starts_with("event:") {
+            one.name = line[6..line.len()].trim()
+        } else if line.starts_with("data:") {
+            if !one.data.is_empty() { one.data.push("\n") }
+            let from: u64 = if line.starts_with("data: ") { 6 } else { 5 }
+            one.data.push(line[from..line.len()])
+        }
+    }
+    r.body.consume(used)
+    found
+}

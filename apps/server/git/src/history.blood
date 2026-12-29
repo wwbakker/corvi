@@ -1,0 +1,23 @@
+/// A repository that Corvi keeps for a folder of its own, as a way back from whatever is written there.
+namespace corvi_git
+
+/// Makes the folder a repository when it is none, so that git never answers for one around it.
+pub fn ensure_repository(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    // The top of its own checkout, whatever links lead to it.
+    if line(folder, ["rev-parse", "--show-cdup"]).is_none() && run(folder, ["rev-parse", "--show-toplevel"]).is_ok() { return }
+    let _ = must(folder, ["init", "--quiet"])?
+}
+
+@derive(Eq, Show)
+pub struct Commit { hash: str, subject: str, at: str }
+
+/// The last commit; none before the first.
+pub fn latest(folder: str) -> Option<Commit> needs { corvi_base.Commands } {
+    let said = line(folder, ["log", "-1", "--format=%h%x00%s%x00%cI"]) ?? return .None
+    let parts = said.split("\0")
+    if parts.len() < 3 { return .None }
+    .Some(Commit { hash: parts[0].clone(), subject: parts[1].clone(), at: parts[2].clone() })
+}
+
+/// Every file that differs from the last commit.
+pub fn uncommitted(folder: str) -> Vec<ChangedFile> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } { changed_files(folder)? }

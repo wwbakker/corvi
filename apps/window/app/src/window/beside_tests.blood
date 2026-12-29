@@ -1,0 +1,269 @@
+namespace corvi_desktop
+
+/// A folder with a `corvi` that does `line`, and the window's own server from there.
+fn served_by(temp: std.r#test.TempDir, line: str) -> Served needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } fails { std.sys.IoError } {
+    let folder = temp.path()
+    let program = "$folder/corvi"
+    std.sys.Fs.write(program, std.bytes.of_str("#!/bin/sh\necho \"$$*\" >>'$folder/started'\n$line\n"))?
+    let _ = told_by(["chmod", "+x", program])
+    let places = corvi_base.places_of([("HOME", folder.clone()), ("SHELL", "/bin/sh")])
+    Served.start(beside_of("$folder/corvi-window"), places)?
+}
+
+/// How often it was started, once that is `count` or two seconds are over.
+fn starts(temp: std.r#test.TempDir, count: u64) -> u64 needs { std.sys.Clock, std.sys.Fs } {
+    let seen: u64 = 0
+    for _i in 0..200 {
+        seen = (std.sys.Fs.read_text("${temp.path()}/started") ?? "").split("\n").len() - 1
+        if seen >= count { break }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    seen
+}
+
+/// Looks after it until another process than `before` runs, as the window does.
+fn started_again(mut served: Served, before: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
+    for _i in 0..300 {
+        let _ = served.look_after()
+        if !served.child.is_empty() && served.child[0].pid().to_u64() != before { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+fn moved_over(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
+    for _i in 0..300 {
+        if !served.is_own { return }
+        let _ = served.look_after()
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+fn in_trouble(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
+    for _i in 0..300 {
+        let _ = served.look_after()
+        if !served.trouble().is_empty() { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+test "a server that ends is started again, on the same port, and ends with the window" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let served = served_by(temp, "exec sleep 60")?
+        std.test.assert_eq("started", starts(temp, 1), 1)
+        let host = served.host.clone()
+        // It is given time to start.
+        std.test.assert_eq("soon", served.look_after(), .Some(LOOK_AGAIN_MS))
+        let pid = served.child[0].pid().to_u64()
+        let _ = try std.sys.Process.kill(pid, 9)
+        started_again(mut served, pid)
+        std.test.assert_eq("again", starts(temp, 2), 2)
+        std.test.assert_eq("same place", served.host.clone(), host)
+        assert served.trouble().is_empty()
+        let second = served.child[0].pid().to_u64()
+        assert second != pid
+        served.end()
+        assert (try std.sys.Process.kill(second, 0)).is_err()
+    }
+}
+
+test "a server that does not start is told, with where to look" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let served = served_by(temp, "echo no such port; exit 3")?
+        in_trouble(mut served)
+        assert served.trouble().contains(served.places.log())
+        assert (std.sys.Fs.read_text(served.places.log()) ?? "").contains("no such port")
+        served.end()
+    }
+}
+
+test "one that ends late without an answer did not start either" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let served = served_by(temp, "exit 3")?
+        for _i in 0..2 {
+            if !served.child.is_empty() { until_gone(served.child[0].pid().to_u64()) }
+            served.began_ns = std.sys.Clock.now() - STARTED_NS
+            let _ = served.look_after()
+        }
+        assert served.trouble().contains("does not start")
+        served.end()
+    }
+}
+
+test "the server is started by the login shell, without what the window arranged for itself" {
+    let beside = Beside { programs: "/it's/app", bundle: "", window: "/it's/app/corvi-window" }
+    std.test.assert_eq("plain", server_line(beside, 4100, 7, .None), "exec env CORVI_PORT=4100 CORVI_APP_KIND=app CORVI_WINDOW=7 '/it'\\''s/app/corvi' serve")
+    assert server_line(beside, 1, 7, .Some("")).starts_with("exec env -u CORVI_WINDOW_FONTS -u FONTCONFIG_FILE CORVI_PORT")
+    assert server_line(beside, 1, 7, .Some("/my/fonts")).contains(" FONTCONFIG_FILE='/my/fonts' ")
+}
+
+test "on macOS the programs are in the app" {
+    let beside = beside_of("/Applications/Corvi.app/Contents/MacOS/Corvi")
+    std.test.assert_eq("programs", beside.programs.clone(), "/Applications/Corvi.app/Contents/Resources/programs")
+    std.test.assert_eq("bundle", beside.bundle.clone(), "/Applications/Corvi.app")
+    assert server_line(beside, 1, 7, .None).contains(" CORVI_APP_BUNDLE='/Applications/Corvi.app' ")
+    assert beside_of("/home/me/app/corvi-window").bundle.is_empty()
+}
+
+test "a server that keeps silent is told, until it answers" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let served = served_by(temp, "exec sleep 60")?
+        let _ = served.look_after()
+        assert served.trouble().is_empty()
+        served.began_ns = std.sys.Clock.now() - STARTED_NS
+        std.test.assert_eq("left to the window", served.look_after(), .None)
+        assert served.trouble().contains("login shell")
+        served.has_answered = true
+        let _ = served.look_after()
+        assert served.trouble().is_empty()
+        served.end()
+    }
+}
+
+test "a second window uses the server of the first, and has its own when that is gone" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        std.sys.Fs.write("${temp.path()}/corvi", std.bytes.of_str("#!/bin/sh\nexec sleep 60\n"))?
+        let _ = told_by(["chmod", "+x", "${temp.path()}/corvi"])
+        let places = corvi_base.places_of([("HOME", temp.path().clone()), ("SHELL", "/bin/sh")])
+        std.sys.Fs.make_dir_all(places.state)?
+        let first = std.num.parse_u64(told_by(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $$!"]))?
+        let socket = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        let port = std.sys.Net.local_port(socket) ?? 0
+        let _ = try std.sys.Fs.write("${places.state}/corvi-app-$port.json", std.bytes.of_str("{\"port\":$port,\"pid\":$first}"))
+        let found = Served.shared(beside_of("${temp.path()}/corvi-window"), places)
+        std.sys.Net.close_quiet(move socket)
+        let .Some(second) = move found else {
+            assert false
+            return
+        }
+        std.test.assert_eq("same", second.host.clone(), "127.0.0.1:$port")
+        std.test.assert_eq("nothing to do", second.look_after(), .None)
+        assert second.child.is_empty()
+        let _ = try std.sys.Process.kill(first, 9)
+        until_gone(first)
+        // A third window was sooner, and starts one.
+        let .Some(turn) = move turn_to_start(places) else {
+            assert false
+            return
+        }
+        std.test.assert_eq("not now", second.look_after(), .Some(LOOK_AGAIN_MS))
+        assert !second.is_own && second.child.is_empty()
+        give_up(move turn)
+        std.test.assert_eq("own", second.look_after(), .Some(LOOK_AGAIN_MS))
+        assert second.is_own && second.child.len() == 1 && second.host == "127.0.0.1:$port"
+        second.end()
+    }
+}
+
+test "a server that crashed is left to its own window" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let places = corvi_base.places_of([("HOME", temp.path().clone()), ("SHELL", "/bin/sh")])
+        std.sys.Fs.make_dir_all(places.state)?
+        // The server is gone, and the window that started it, which this process is, is not.
+        std.sys.Fs.write("${places.state}/corvi-app-4100.json", std.bytes.of_str("{\"port\":4100,\"pid\":0,\"window\":${std.sys.Process.pid()}}"))?
+        let second = Served { beside: beside_of("${temp.path()}/corvi-window"), places: places.clone(), is_own: false, host: "127.0.0.1:4100", port: 4100 }
+        std.test.assert_eq("left alone", second.look_after(), .None)
+        assert !second.is_own && second.child.is_empty()
+        second.end()
+    }
+}
+
+test "windows that open together have one server" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        std.sys.Fs.write("${temp.path()}/corvi", std.bytes.of_str("#!/bin/sh\nexec sleep 60\n"))?
+        let _ = told_by(["chmod", "+x", "${temp.path()}/corvi"])
+        let places = corvi_base.places_of([("HOME", temp.path().clone()), ("SHELL", "/bin/sh")])
+        let first = Served.shared_or_started(beside_of("${temp.path()}/corvi-window"), places)?
+        assert first.is_own && first.turn.len() == 1
+        // Its server is not there yet, so it still has the turn.
+        assert turn_is_taken(places)
+        first.answered()
+        assert !turn_is_taken(places)
+        first.end()
+    }
+}
+
+/// A `corvi` that does `line`, and what a window knows of it.
+fn programs_in(temp: std.r#test.TempDir, line: str) -> (Beside, corvi_base.Places) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Fs.write("${temp.path()}/corvi", std.bytes.of_str("#!/bin/sh\n$line\n"))?
+    let _ = told_by(["chmod", "+x", "${temp.path()}/corvi"])
+    let places = corvi_base.places_of([("HOME", temp.path().clone()), ("SHELL", "/bin/sh")])
+    std.sys.Fs.make_dir_all(places.state)?
+    (beside_of("${temp.path()}/corvi-window"), places)
+}
+
+test "a window goes on with the server that another one started elsewhere, and not with one for development" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let (beside, places) = programs_in(temp, "exit 1")?
+        let socket = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move socket)
+        let port = std.sys.Net.local_port(socket)?
+        let record = "${places.state}/corvi-app-$port.json"
+        let pid = std.sys.Process.pid()
+        std.sys.Fs.write(record, std.bytes.of_str("{\"port\":$port,\"pid\":$pid}"))?
+        // Its own is refused, as the other works with the files.
+        let own = Served.start(beside, places)?
+        in_trouble(mut own)
+        assert own.is_own
+        let _ = try std.sys.Fs.write(record, std.bytes.of_str("{\"port\":$port,\"pid\":$pid,\"window\":1}"))
+        moved_over(mut own)
+        assert !own.is_own && !own.has_answered && own.trouble().is_empty()
+        std.test.assert_eq("own", own.host.clone(), "127.0.0.1:$port")
+        own.end()
+        // The server that it shared is gone, and the window that had it began again on another port.
+        let shared = Served { beside: beside.clone(), places: places.clone(), is_own: false, host: "127.0.0.1:1", port: 1 }
+        std.test.assert_eq("soon", shared.look_after(), .Some(LOOK_AGAIN_MS))
+        std.test.assert_eq("shared", shared.host.clone(), "127.0.0.1:$port")
+        assert !shared.is_own && shared.child.is_empty() && !turn_is_taken(places)
+        shared.end()
+    }
+}
+
+test "a window whose server fails or is late lets another one try" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let (beside, places) = programs_in(temp, "exit 1")?
+        let failing = Served.shared_or_started(beside, places)?
+        assert turn_is_taken(places)
+        in_trouble(mut failing)
+        assert !turn_is_taken(places)
+        failing.end()
+        let _ = programs_in(temp, "exec sleep 60")?
+        let late = Served.shared_or_started(beside, places)?
+        let _ = late.look_after()
+        assert turn_is_taken(places)
+        late.began_ns = std.sys.Clock.now() - STARTED_NS
+        let _ = late.look_after()
+        assert !turn_is_taken(places)
+        late.end()
+    }
+}
+
+fn turn_is_taken(places: corvi_base.Places) -> bool needs { std.sys.Fs } {
+    let .Some(turn) = move turn_to_start(places) else { return true }
+    give_up(move turn)
+    false
+}
+
+fn until_gone(pid: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    for _i in 0..300 {
+        if !corvi_base.is_running(pid) { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}

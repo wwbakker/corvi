@@ -1,0 +1,133 @@
+/// What the events of Claude Code mean.
+namespace corvi_hooks
+
+const CLAUDE_EVENTS: [str; 9] = [
+    "SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Notification", "ElicitationResult", "Stop", "StopFailure", "SessionEnd"
+]
+
+/// The end of the transcript is only needed for these.
+fn claude_reads(event: str) -> bool { event == "Stop" || event == "StopFailure" || event == "SessionStart" }
+
+/// `nonce` names a turn that nothing else names.
+fn claude_meaning(event: str, input: std.json.Value, end: Option<Lines>, nonce: str) -> Meaning {
+    let change = claude_change(event, input) ?? return Meaning {}
+    let transcript = end ?? Lines {}
+    change.session = text_in(input, "session_id")
+    if event == "Stop" || event == "SessionStart" { change.name = claude_title(transcript) }
+    if event == "Stop" && change.message.is_empty() { change.message = first_sentence(claude_answer(transcript), MOST_LETTERS) }
+    let is_stop = event == "Stop" || event == "StopFailure"
+    // From after the answer, and not from the end: what was written since can be a turn already.
+    if is_stop && change.status == .Waiting && end.is_some() {
+        change.watch = .Some(Watch { transcript: text_in(input, "transcript_path"), offset: claude_answered_at(transcript) ?? transcript.end })
+    }
+    Meaning {
+        state: .Some(change), is_only_news: event == "PostToolUse" || event == "PostToolUseFailure" || event == "ElicitationResult"
+        is_new_session: event == "SessionStart" || event == "SessionEnd", turn: claude_turn(event, input, transcript, nonce)
+    }
+}
+
+fn claude_change(event: str, input: std.json.Value) -> Option<State> {
+    let said = first_sentence(text_in(input, "last_assistant_message"), MOST_LETTERS)
+    match event {
+        // It has said nothing yet, so nothing is done.
+        "SessionStart" => .Some(State { status: .Waiting })
+        "UserPromptSubmit" | "PostToolUse" | "PostToolUseFailure" | "ElicitationResult" => .Some(State { status: .Working })
+        "Notification" => {
+            let kind = text_in(input, "notification_type")
+            // An idle session was waiting already.
+            if kind != "permission_prompt" && kind != "elicitation_dialog" && kind != "agent_needs_input" { return .None }
+            .Some(State { status: .Waiting, reason: "input", message: first_sentence(text_in(input, "message"), MOST_LETTERS), is_blocked: true })
+        }
+        "Stop" => {
+            let left = background_work(input)
+            // That work wakes the session when it ends.
+            if !left.is_empty() { return .Some(State { status: .Working, message: waiting_on(left) }) }
+            .Some(State { status: .Waiting, reason: "done", message: said })
+        }
+        "StopFailure" => .Some(State { status: .Waiting, reason: "input", message: said })
+        "SessionEnd" => .Some(State { status: .Clear })
+        _ => .None
+    }
+}
+
+/// How Claude Code describes the watch that it keeps on each artifact it published. It keeps it for the rest of the
+/// session, so it is no work that ends.
+const ARTIFACT_WATCH: str = "live updates for artifact "
+
+/// What runs on in the background, by its description. A wake-up at a set time is not among it.
+fn background_work(input: std.json.Value) -> Vec<str> {
+    let all: Vec<str> = []
+    for task in corvi_base.items_field(input, "background_tasks") {
+        if !(task is .Object { .. }) { continue }
+        let about = text_in(task, "description")
+        if !about.starts_with(ARTIFACT_WATCH) { all.push(about) }
+    }
+    all
+}
+
+fn waiting_on(work: Vec<str>) -> str {
+    let count = if work.len() == 1 { "1 background task" } else { "${work.len()} background tasks" }
+    let first = first_sentence(work[0], 120)
+    first_sentence(if first.is_empty() { "Waiting on $count" } else { "Waiting on $count: $first" }, MOST_LETTERS)
+}
+
+/// The text of the last answer.
+fn claude_answer(lines: Lines) -> str {
+    let last = ""
+    for (_, line) in lines.all {
+        if text_in(line, "type") != "assistant" { continue }
+        let content = corvi_base.field(corvi_base.field(line, "message") ?? .Null, "content") ?? continue
+        let parts: Vec<str> = []
+        if content is .Str { value } { parts.push(value.clone()) }
+        for part in corvi_base.items_in(content) { if text_in(part, "type") == "text" { parts.push(text_in(part, "text")) } }
+        let text = std.text.join(parts, " ")
+        if !text.trim().is_empty() { last = text }
+    }
+    last
+}
+
+/// Where the last thing that Claude wrote ends.
+fn claude_answered_at(lines: Lines) -> Option<u64> {
+    let at: Option<u64> = .None
+    for (end, line) in lines.all { if text_in(line, "type") == "assistant" { at = .Some(end) } }
+    at
+}
+
+/// The last name that the user gave, or else the last that Claude Code made.
+fn claude_title(lines: Lines) -> str {
+    let (given, made) = ("", "")
+    for (_, line) in lines.all {
+        match text_in(line, "type") {
+            "custom-title" => if corvi_base.text_field(line, "customTitle") is .Some(title) { given = title.clone() }
+            "ai-title" => if corvi_base.text_field(line, "aiTitle") is .Some(title) { made = title.clone() }
+            _ => {}
+        }
+    }
+    corvi_command.one_line(if given.is_empty() { made } else { given }).trim().clone()
+}
+
+/// Whether one of these lines begins a turn: a prompt, a task that ended and a wake-up all have a place in the order of
+/// turns. The output of a command such as `/config` has none.
+fn begins_turn(lines: Lines) -> bool {
+    lines.all.any { it => text_in(it.1, "type") == "user" && (corvi_base.field(it.1, "turnPosition") ?? .Null) is .Object { .. } }
+}
+
+/// The turn that is over. The key has the event in it: a turn that failed may not be in the transcript yet, and would
+/// otherwise have the key of the one before it.
+fn claude_turn(event: str, input: std.json.Value, lines: Lines, nonce: str) -> Option<Turn> {
+    let is_failure = event == "StopFailure"
+    if !is_failure && (event != "Stop" || !background_work(input).is_empty()) { return .None }
+    let entry = ""
+    for (_, line) in lines.all { if !text_in(line, "uuid").is_empty() { entry = text_in(line, "uuid") } }
+    let session = text_in(input, "session_id")
+    let whose = if session.is_empty() || entry.is_empty() { nonce.clone() } else { "$session-$entry" }
+    let given = corvi_base.text_field(input, "last_assistant_message")
+    if !is_failure { return .Some(Turn { key: "claude-stop-$whose", text: given ?? claude_answer(lines) }) }
+    let said = (given ?? "").trim().clone()
+    let why = if said.is_empty() { text_in(input, "error").trim().clone() } else { said }
+    // The last answer in the transcript is that of an earlier turn.
+    .Some(Turn {
+        key: "claude-failure-$whose", text: if why.is_empty() { "(the turn failed)" } else { "(the turn failed: $why)" }
+        failed: .Some(if why.is_empty() { "Claude Code gave no reason" } else { why })
+    })
+}

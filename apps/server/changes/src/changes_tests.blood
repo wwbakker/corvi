@@ -1,0 +1,223 @@
+namespace corvi_changes
+
+/// Everything a change needs, in a folder of the test's own. Git is as every computer has it.
+struct Bench { root: str, keeper: corvi_settings.Keeper, runner: corvi_base.Runner, room: corvi_base.Newsroom, writing: std.sync.Shared<std.sync.Mutex<u64>>, books: Books }
+
+fn Bench.open(root: str) -> Bench needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let places = corvi_base.places_of([
+        ("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"), ("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json")
+        ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1")
+        ("GIT_AUTHOR_NAME", "Tester"), ("GIT_AUTHOR_EMAIL", "tester@example.com"), ("GIT_COMMITTER_NAME", "Tester"), ("GIT_COMMITTER_EMAIL", "tester@example.com")
+        ("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "init.defaultBranch"), ("GIT_CONFIG_VALUE_0", "main")
+    ])
+    std.sys.Fs.make_dir_all("$root/config")?
+    std.sys.Fs.write("$root/config/config.json", std.bytes.of_str("{\"changesRoot\":\"$root/changes\",\"archiveRoot\":\"$root/archive\"}"))?
+    Bench {
+        root: root.clone(), keeper: corvi_settings.Keeper.open(places), runner: corvi_base.Runner.new(places), room: corvi_base.Newsroom.new()
+        writing: std.sync.Shared.new_mutex(0), books: Books.new()
+    }
+}
+
+fn Bench.close(move bench: Bench) {
+    let Bench { keeper, runner, room, writing, books, .. } = move bench
+    corvi_settings.Keeper.release(move keeper)
+    corvi_base.Runner.release(move runner)
+    corvi_base.Newsroom.release(move room)
+    std.sync.Shared.release_mutex(move writing)
+    Books.release(move books)
+}
+
+/// Every repository has a pull request, and merging the one with this name goes wrong.
+layer Merging(refuses: str): Trackers {
+    fn readiness(change: Change, checkout: Checkout, is_fresh: bool) -> Readiness fails { corvi_base.Refusal } { .Ready { number: 7 } }
+    fn merge(change: Change, checkout: Checkout, number: u64) -> str fails { corvi_base.Refusal } {
+        if checkout.name() == refuses { fail corvi_base.wrong("the base branch was modified") }
+        "merged ${checkout.name()}"
+    }
+    fn steps(change: Change) -> Vec<(str, str)> { [("ticket", "close the ticket")] }
+    fn run_step(change: Change, step: str) -> str fails { corvi_base.Refusal } { "" }
+    fn loose_ends(change: Change) -> Vec<str> fails { corvi_base.Refusal } { fail corvi_base.wrong("away") }
+}
+
+layer Nobody: Sessions {
+    fn stop(change: Change) fails { corvi_base.Refusal } {}
+    fn keep_transcripts(change: Change) -> str fails { corvi_base.Refusal } { "2 sessions" }
+    fn let_go(folder: str) -> Vec<str> fails { corvi_base.Refusal } { [] }
+    fn forget(change: Change) {}
+}
+
+layer AnyProject: Projects { fn check(workspace: str, project: str) fails { corvi_base.Refusal } {} }
+
+fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+
+fn message_of<T>(result: Result<T, corvi_base.Refusal>) -> str { match result { .Ok(_) => "", .Err(it) => it.message() } }
+
+fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+
+fn is_at(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat(path)) is .Ok(_) }
+
+/// A repository with one commit on `main`.
+fn repository(root: str, name: str) -> str needs { corvi_base.Commands, std.sys.Fs } fails { std.sys.IoError, corvi_base.Refusal } {
+    let folder = "$root/$name"
+    std.sys.Fs.make_dir_all(folder)?
+    let _ = corvi_git.must(folder, ["init", "--quiet"])?
+    write("$folder/a.txt", "one\n")?
+    let _ = corvi_git.commit(folder, "first", ["a.txt"])?
+    folder
+}
+
+fn body_of(id: str, paths: [str]) -> std.json.Value {
+    let checkouts: Vec<str> = []
+    for path in paths { checkouts.push("{\"path\":\"$path\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}") }
+    json("{\"id\":\"$id\",\"checkouts\":[${std.text.join(checkouts, ",")}]}")
+}
+
+/// The states of the steps that were written, in their order.
+fn steps_in(value: std.json.Value) -> str {
+    let all: Vec<str> = []
+    for step in corvi_base.items_in(value) { all.push("${corvi_base.text_field(step, "id") ?? ""} ${corvi_base.text_field(step, "state") ?? ""}") }
+    std.text.join(all, ", ")
+}
+
+test "a name for a folder is made of a title in any script" {
+    assert slug("Fix: the café's Grüße!", 60) == "fix-the-cafe-s-gru-e"
+    assert slug("  --  ", 60) == ""
+    assert slug("Ångström Žižek", 60) == "angstrom-zizek"
+    assert slug("one two three", 8) == "one-two"
+}
+
+test "a path in a file is another only where it stands as a whole" {
+    assert with_path("/r/app/x /r/app-two /r/app\"", "/r/app", "/c/app") == "/c/app/x /r/app-two /c/app\""
+    assert with_path("nothing", "/r/app", "/c/app") == "nothing"
+}
+
+test "a record is written on what was read, keeps what is unknown, and one of a newer Corvi is only read" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-changes")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), OnDisk(bench.books) } {
+            let made = Changes.create(json("{\"id\":\"A-1\",\"branch\":\"A-1\",\"state\":\"Ideation\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"mine\":[1]}"))?
+            assert made.revision == 1
+            assert message_of(try Changes.create(made.record)) == "change already exists: A-1"
+            let next = Changes.edit("A-1", .Some(1), { it => .Ok(with_text(it.record, "title", "Named")) })?
+            assert next.revision == 2 && next.name() == "Named" && corvi_base.items_field(next.record, "mine").len() == 1
+            let late = try Changes.edit("A-1", .Some(1), { it => .Ok(it.record.clone()) })
+            assert message_of(late) == "A-1 changed since it was read (expected revision 1, found 2): reload the change and try again"
+            let gone = try Changes.edit("A-2", .Some(1), { it => .Ok(it.record.clone()) })
+            assert message_of(gone) == "A-2 is no longer on disk: reload the change and try again"
+            assert Changes.find("../A-1")?.is_none()
+
+            std.sys.Fs.make_dir_all("${folder.path()}/changes/NEW")?
+            write("${folder.path()}/changes/NEW/change.json", "{\"id\":\"NEW\",\"branch\":\"NEW\",\"createdAt\":\"2027-01-01T00:00:00.000Z\",\"formatVersion\":9,\"checkouts\":[]}")?
+            std.sys.Fs.make_dir_all("${folder.path()}/changes/BAD")?
+            write("${folder.path()}/changes/BAD/change.json", "{ no")?
+            // The newest first, and without the one that does not read.
+            assert std.text.join(Changes.all().map { it => it.id.clone() }, " ") == "NEW A-1"
+            assert message_of(try Changes.find("BAD")).starts_with("malformed change.json")
+            let newer = try Changes.edit("NEW", .None, { it => .Ok(it.record.clone()) })
+            assert message_of(newer).contains("written by a newer version of Corvi (record format 9, this one writes 3)")
+            assert message_of(try save_plan(must_find("NEW")?, "x", .None)).contains("newer version")
+        }
+    }
+}
+
+test "a merge that fails stops completing, and doing it again goes on from there" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-changes")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        let bench = Bench.open(root)?
+        defer Bench.close(move bench)
+        provide {
+            corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), corvi_base.Telling(bench.room), corvi_event_log.Written(bench.writing), OnDisk(bench.books)
+            Nobody, AnyProject
+        } {
+            let paths = [repository(root, "one")?, repository(root, "two")?]
+            let change = create(body_of("C-1", paths))?
+            assert provision(change, .None)?.checked_out.len() == 2
+            let first = provide { Merging("two") } { try complete(change, false) }
+            assert message_of(first) == "the base branch was modified"
+            let progress = completion_progress(change)
+            assert steps_in(corvi_base.field(progress, "steps") ?? .Null).starts_with("check done, merge:${paths[0]} done, merge:${paths[1]} failed, ticket waiting, worktrees waiting")
+            assert corvi_base.text_field(progress, "error") == .Some("the base branch was modified")
+            // The change is still what it was, and can be completed now.
+            assert must_find("C-1")?.phase == .Implementation && is_at("${change.folder}/one/a.txt")
+            let done = provide { Merging("") } { complete(change, false)? }
+            assert if done is .Done { change, notes, .. } { change.phase == .Completed && std.text.join(notes, ", ") == "merged one, merged two" } else { false }
+            let ended = must_find("C-1")?
+            assert ended.folder == "$root/archive/C-1" && !is_at("${ended.folder}/one") && !is_at(change.folder)
+            assert !corvi_git.has_branch(paths[0], "C-1")?
+            let again = provide { Merging("") } { try complete(ended, true) }
+            assert message_of(again) == "cannot complete: already completed"
+            assert message_of(try reopen(ended)) == "change C-1 is completed: only a cancelled change can be reopened"
+        }
+    }
+}
+
+test "cancelling puts work aside and keeps commits, asks first, and reopening takes it all back" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-changes")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        let bench = Bench.open(root)?
+        defer Bench.close(move bench)
+        provide {
+            corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), corvi_base.Telling(bench.room), corvi_event_log.Written(bench.writing), OnDisk(bench.books)
+            Merging(""), Nobody, AnyProject
+        } {
+            let made = create(body_of("X-1", [repository(root, "app")?]))?
+            let _ = provision(made, .None)?
+            let place = "${made.folder}/app"
+            write("$place/b.txt", "mine\n")?
+            let _ = corvi_git.commit(place, "second", ["b.txt"])?
+            write("$place/a.txt", "changed\n")?
+            let change = edit(made, json("{\"state\":\"Verification\"}"))?.change
+            assert message_of(try edit(change, json("{\"state\":\"Cancelled\"}"))) == "Cancelled is what completing or cancelling a change sets"
+
+            let asked = cancel(change, false)?
+            assert if asked is .Asks { answer } { std.text.join(corvi_base.texts_in(corvi_base.field(answer, "needsForce") ?? .Null), " ") == "app" } else { false }
+            // While one thing is done to a change, nothing else is.
+            assert Changes.begin("ending:X-1")
+            assert message_of(try cancel(change, true)) == "change X-1 already has an operation in progress"
+            Changes.done_with("ending:X-1")
+
+            let ended = cancel(change, true)?
+            let loose = if ended is .Done { loose, .. } { loose.clone() } else { [] }
+            assert loose.contains("the uncommitted work in app is shelved; reopening the change applies it") && loose.contains("the branch X-1 is kept in app")
+            assert loose.contains("could not read the open pull requests and issues")
+            let cancelled = must_find("X-1")?
+            assert cancelled.folder == "$root/archive/X-1" && cancelled.cancelled_from == "Verification" && !is_at("${cancelled.folder}/app")
+            assert shelves(cancelled)?.len() == 1 && shelves(cancelled)?[0].reason == "cancel"
+
+            let reopened = reopen(cancelled)?
+            assert reopened.change.phase == .Verification && reopened.change.completed_at.is_empty() && reopened.change.folder == "$root/changes/X-1"
+            assert corvi_base.read_if_there("$place/a.txt")? == .Some("changed\n") && corvi_base.read_if_there("$place/b.txt")? == .Some("mine\n")
+            assert shelves(reopened.change)?.is_empty()
+            assert message_of(try reopen(reopened.change)) == "change X-1 is not cancelled (Verification): there is nothing to reopen"
+        }
+    }
+}
+
+test "what came up after the user insisted stops a checkout from going" {
+    let seen = [Reason { repository: "app", text: "1 commit is only here", facts: "abc" }]
+    assert was_accepted(seen, seen) && was_accepted([], seen)
+    assert !was_accepted([Reason { repository: "app", text: "2 commits are only here", facts: "abc def" }], seen)
+    assert !was_accepted([Reason { repository: "app", text: "uncommitted", is_hard: true, facts: "abc" }], seen)
+}
+
+test "a folder that git no longer has as a worktree is no checkout" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-changes")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        std.sys.Fs.make_dir_all("$root/app/.git/worktrees/x")?
+        std.sys.Fs.make_dir_all("$root/left")?
+        assert !is_no_checkout("$root/nowhere") && is_no_checkout("$root/left")
+        write("$root/left/.git", "gitdir: $root/app/.git/worktrees/x\n")?
+        assert !is_no_checkout("$root/left")
+        write("$root/left/.git", "gitdir: $root/app/.git/worktrees/y\n")?
+        assert is_no_checkout("$root/left")
+    }
+}

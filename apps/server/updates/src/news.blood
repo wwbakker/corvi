@@ -1,0 +1,141 @@
+/// What is new for the app, and whether it can take it.
+namespace corvi_updates
+
+@derive(std.Json, Eq, Show)
+struct Commit { sha: str, subject: str, @std.Json(omit_empty) url: str = "" }
+
+@derive(std.Json, Eq, Show)
+struct Worktree { path: str, @std.Json(omit_empty) branch: str, @std.Json(omit_empty) head: str, main: bool, current: bool }
+
+/// What there is to know, whether anything runs or not.
+@derive(Eq, Show)
+struct Outlook {
+    /// Why the app cannot renew itself at all; empty when it can.
+    reason: str = ""
+    behind: u64 = 0
+    commits: Vec<Commit> = []
+    compare_url: str = ""
+    /// Why it cannot take what is new as things are now.
+    refusal: str = ""
+    /// The newest commit there is.
+    tip: str = ""
+    worktrees: Vec<Worktree> = []
+    linked: Vec<str> = []
+}
+
+/// Where the pages of a repository are, for one on GitHub. Only there is it known what they are called.
+fn web_page(remote: str) -> Option<str> {
+    let address = remote.trim().clone()
+    if address.ends_with("/") { address = address[0..address.len() - 1].clone() }
+    if address.ends_with(".git") { address = address[0..address.len() - 4].clone() }
+    for start in ["https://github.com/", "http://github.com/", "ssh://git@github.com/", "ssh://git@github.com:", "git@github.com:", "git@github.com/"] {
+        if address.starts_with(start) && address.len() > start.len() { return .Some("https://github.com/${address[start.len()..address.len()]}") }
+    }
+    .None
+}
+
+/// Why this server cannot build anything; empty when it can.
+fn App.obstacle(app: App, places: corvi_base.Places) -> str needs { std.sys.Fs } {
+    if !app.is_installed { return "not running as the installed app" }
+    if corvi_base.program_path(places, "git").is_none() || corvi_base.program_path(places, "bun").is_none() { return "git and bun must be on PATH" }
+    ""
+}
+
+fn App.worktrees(app: App) -> Vec<Worktree> needs { corvi_base.Commands, std.sys.Fs } {
+    let all: Vec<Worktree> = []
+    for one in corvi_git.worktrees(app.root) ?? [] {
+        if one.is_bare || one.is_prunable { continue }
+        all.push(Worktree { path: one.path.clone(), branch: one.branch.clone(), head: one.head.clone(), main: one.is_main, current: app.runs_from(one.path) })
+    }
+    all
+}
+
+/// Looks at the checkout. With `is_fresh` it asks the remote first; without, this costs nothing.
+fn App.look(app: App, places: corvi_base.Places, is_fresh: bool) -> Outlook needs { corvi_base.Commands, std.sys.Fs } {
+    let obstacle = app.obstacle(places)
+    if !obstacle.is_empty() { return Outlook { reason: obstacle } }
+    let outlook = Outlook { worktrees: app.worktrees(), linked: app.linked_extensions() }
+    if (try app.look_at_branch(is_fresh, mut outlook)) is .Err(refusal) { outlook.reason = "could not read the checkout: ${refusal.message()}" }
+    outlook
+}
+
+fn App.look_at_branch(app: App, is_fresh: bool, mut outlook: Outlook) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    if outlook.worktrees.is_empty() {
+        outlook.reason = "the app is not running from a git repository"
+        return
+    }
+    let .Some(branch) = corvi_git.branch(app.root) else {
+        outlook.reason = "the checkout is on a detached HEAD"
+        return
+    }
+    let .Some(remote_branch) = corvi_git.default_remote_branch(app.root) else {
+        outlook.reason = "the checkout has no remote default branch to update from"
+        return
+    }
+    let usual = remote_branch["origin/".len()..remote_branch.len()].clone()
+    if branch != usual {
+        outlook.reason = "not on the $usual branch"
+        return
+    }
+    // What was new last time is still known when the remote cannot be asked now.
+    let is_asked = !is_fresh || (try corvi_git.fetch(app.root, "origin")) is .Ok(_)
+    let (ahead, behind): (u64, u64) = if corvi_git.upstream(app.root) is .Counted { ahead, behind } { (ahead, behind) } else { (0, 0) }
+    if behind == 0 { return }
+    outlook.behind = behind
+    let page = web_page(corvi_git.remote_url(app.root, "origin") ?? "")
+    for line in corvi_git.lines_of(corvi_git.must(app.root, ["log", "--format=%H%x1f%s", "HEAD..@{upstream}"])?) {
+        let at = line.find("\x1f") ?? continue
+        let sha = line[0..at].clone()
+        outlook.commits.push(Commit { url: if page is .Some(page) { "$page/commit/$sha" } else { "" }, sha, subject: line[at + 1..line.len()].clone() })
+    }
+    if outlook.commits.len() > 0 { outlook.tip = outlook.commits[0].sha.clone() }
+    if page is .Some(page) { outlook.compare_url = "$page/compare/${corvi_git.head(app.root) ?? ""}...${outlook.tip}" }
+    outlook.refusal = if !is_asked { "could not reach the remote" } else if !corvi_git.status(app.root)?.is_clean() { "uncommitted changes in the checkout" } else if ahead > 0 {
+        "$ahead unpushed commit(s) in the checkout"
+    } else { "" }
+}
+
+@derive(std.Json, Eq, Show)
+struct Progress {
+    @std.Json(rename: "startedAt") started_at: str
+    @std.Json(rename: "finishedAt", omit_empty) finished_at: str
+    steps: Vec<Step>
+    @std.Json(omit_empty) error: str
+}
+
+/// All of it, as clients read it.
+@derive(std.Json, Eq, Show)
+pub struct Status {
+    eligible: bool
+    @std.Json(omit_empty) reason: str
+    @std.Json(rename: "checkedAt", omit_empty) checked_at: str
+    behind: u64
+    commits: Vec<Commit>
+    @std.Json(rename: "compareUrl", omit_empty) compare_url: str
+    @std.Json(omit_empty) refusal: str
+    progress: Option<Progress>
+    /// An update has finished, and what runs is still what was there before it.
+    @std.Json(rename: "restartPending") restart_pending: bool
+    @std.Json(omit_empty) worktrees: Option<Vec<Worktree>>
+    @std.Json(rename: "installedExtensions", omit_empty) linked: Option<Vec<str>>
+    @std.Json(rename: "installingWorktree", omit_empty) installing_worktree: str = ""
+    @std.Json(rename: "installingExtensions", omit_empty) installing_extensions: Option<bool> = .None
+}
+
+fn status_of(app: App, outlook: Outlook, journal: Option<Journal>, checked_at: str) -> Status {
+    let has_worktrees = !outlook.worktrees.is_empty()
+    let status = Status {
+        eligible: outlook.reason.is_empty(), reason: outlook.reason.clone(), checked_at: checked_at.clone(), behind: outlook.behind, commits: outlook.commits.clone()
+        compare_url: outlook.compare_url.clone(), refusal: outlook.refusal.clone(), progress: .None, restart_pending: false
+        worktrees: if has_worktrees { .Some(outlook.worktrees.clone()) } else { .None }, linked: if has_worktrees { .Some(outlook.linked.clone()) } else { .None }
+    }
+    if journal is .Some(journal) {
+        status.progress = .Some(Progress {
+            started_at: journal.started_at.clone(), finished_at: journal.finished_at.clone(), steps: journal.steps.clone(), error: journal.error.clone()
+        })
+        status.restart_pending = !journal.is_unfinished() && moment_of(journal.finished_at) >= app.started
+        status.installing_worktree = journal.worktree.clone()
+        status.installing_extensions = journal.extensions
+    }
+    status
+}

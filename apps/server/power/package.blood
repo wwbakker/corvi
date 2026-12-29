@@ -1,0 +1,11 @@
+/// Powering this computer off once no agent works any more, and asking the computers of other Corvis to do the same.
+Package {
+    name: "corvi_power"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "corvi_base", source: .Path { path: "../base" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "corvi_calls", source: .Path { path: "../calls" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
+        Dep { name: "corvi_settings", source: .Path { path: "../settings" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+    ]
+}

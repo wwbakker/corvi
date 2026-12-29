@@ -1,0 +1,9 @@
+/// Git, by its own program: reading a checkout, making and removing one, and moving work in and out of it.
+Package {
+    name: "corvi_git"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "corvi_base", source: .Path { path: "../base" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+    ]
+}

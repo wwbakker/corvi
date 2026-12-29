@@ -1,0 +1,315 @@
+/// The rules of a workflow: how it reads, how it moves, and what an agent is told.
+namespace corvi_change_workflow
+
+const AT: str = "2026-12-02T10:00:00.000Z"
+
+const FEATURE: str = "label: Feature
+instructions: Commit between steps.
+start: plan
+steps:
+  - { id: plan, label: Plan, instructions: \"Plan {id}.\" }
+  - { id: implement, label: Implement }
+  - { id: review, label: Review }
+  - { id: human, label: Human review, kind: user, halt: true }
+edges:
+  - { from: plan, to: implement }
+  - { from: implement, to: review }
+  - { from: review, to: implement, outcome: changes-requested }
+  - { from: review, to: human, outcome: approved }
+  - { from: human, to: implement, outcome: changes-requested }
+  - { from: human, outcome: approved }
+"
+
+fn by(who: str) -> Actor { Actor { by: who.clone(), at: AT } }
+
+fn start(text: str) -> corvi_core.Flow { started(corvi_core.flow_in(text, "feature").flow, "feature", by("user")) }
+
+/// The workflow after some operations of the agent, which all have to be allowed.
+fn after(flow: corvi_core.Flow, operations: [Operation]) -> corvi_core.Flow fails { Stop } { after_by(flow, "agent", operations)? }
+
+fn after_by(flow: corvi_core.Flow, who: str, operations: [Operation]) -> corvi_core.Flow fails { Stop } {
+    let now = flow.clone()
+    for one in operations { now = moved(now, one, by(who))? }
+    now
+}
+
+/// Why something is not done: its reason and its words.
+fn refused(flow: corvi_core.Flow, who: str, operation: Operation) -> str { told(try moved(flow, operation, by(who))) }
+
+fn told(done: Result<corvi_core.Flow, Stop>) -> str { match done { .Ok(_) => "allowed", .Err(it) => "${it.reason}: ${it.message}" } }
+
+fn done(outcome: str) -> Operation { .Done { outcome: outcome.clone(), note: "" } }
+
+fn edges(flow: corvi_core.Flow) -> str {
+    let all: Vec<str> = []
+    for one in flow.edges { all.push("${one.from}>${one.to}${if one.outcome.is_empty() { "" } else { ":${one.outcome}" }}") }
+    std.text.join(all, " ")
+}
+
+fn ids(flow: corvi_core.Flow) -> str {
+    let all: Vec<str> = []
+    for one in flow.steps { all.push(one.id.clone()) }
+    std.text.join(all, " ")
+}
+
+fn reasons(text: str) -> str {
+    match read_text(text) {
+        .Nothing => "nothing"
+        .AFlow { .. } => "a workflow"
+        .Unreadable { reasons } => std.text.join(reasons, "\n")
+    }
+}
+
+test "a file without a place is a workflow at its start" {
+    let read = read_text("steps:\n  - { id: a, label: 12 }\n  - { id: b }\nedges:\n  - { from: a, to: b }\n")
+    let flow = if read is .AFlow { flow } { flow } else { start(FEATURE) }
+    std.test.assert_eq("where it is", "${flow.label} ${flow.start} ${flow.current} ${flow.status} ${flow.active}", "workflow a a running true")
+    std.test.assert_eq("a number is a text", flow.steps[0].label, "12")
+    std.test.assert_eq("a name for want of another", flow.steps[1].label, "b")
+    assert flow.steps[1].position == corvi_core.Position { x: 0.0, y: 140.0 }
+    std.test.assert_eq("an empty file", reasons("  \n"), "nothing")
+}
+
+test "a file that does not read says of every field what is wrong" {
+    let text = "questions: slack\nsteps:\n  - { id: 'a b', kind: robot, halt: 3, phase: Done, outcomes: [x, x] }\n  - { step: plan, id: b }\n  - 7\n  - { id: c, workflow: other, label: C, position: { x: a } }\nedges: nope\nhistory:\n  - { event: slept, by: agent }\nstatus: odd\nactive: 1\n"
+    std.test.assert_eq("reasons", reasons(text), "questions: corvi or harness
+status: running, waiting or finished
+active: true or false
+steps[0].id: \"a b\" is not a name Corvi can use (letters, digits, . _ -)
+steps[0].kind: agent or user
+steps[0].halt: true or false
+steps[0].phase: Ideation, Implementation, Verification, Blocked or none
+steps[0].outcomes: \"x\" is listed twice
+steps[1]: a change's workflow holds the whole step (label, instructions): \"step: plan\" alone is a template's reference
+steps[2]: a step (id, label, kind, …)
+steps[3].workflow: only a workflow template points to another one; a change's workflow holds its steps
+steps[3].position: { x: <number>, y: <number> }
+edges: a list
+history[0].event: start, done, proceed or jump")
+    std.test.assert_eq("a list", reasons("- one\n"), "a YAML mapping (label, instructions, questions, subagents, start, steps, edges)")
+    std.test.assert_eq("no YAML", reasons("{ unclosed"), "not YAML: this does not read")
+    std.test.assert_eq("nowhere", reasons("steps: [{ id: a, label: A }]\ncurrent: b\n"), "current: \"b\" is not a step")
+}
+
+test "a workflow reads back as it was written" {
+    let flow = after(start(FEATURE), [Operation.Done { outcome: "", note: "line one\nline two: \"yes\"" }, .Instructions { step: "", text: "Commit.\n\n  Push. " }, .Active { is_on: false }])?
+    let odd = after(flow, [Operation.Instructions { step: "review", text: "- a: b\n# no remark\n\ttab \x07 bell\r\n'" }])?
+    for one in [flow, odd] {
+        let read = read_text(one.file_text())
+        assert read == .AFlow { flow: one.clone() }
+    }
+}
+
+test "a few lines that would be endless do not read" {
+    let text = "a: &a [x, x, x, x, x, x, x, x, x, x]\n"
+    for i in 0..8 { text.push("k$i: &${"bcdefghij"[i..i + 1]} [${std.text.join(["*a", "*a", "*a", "*a", "*a", "*a", "*a", "*a", "*a", "*a"], ", ").replace("*a", "*${"abcdefghij"[i..i + 1]}")}]\n") }
+    std.test.assert_eq("it stops", reasons(text), "not YAML: this does not read")
+}
+
+test "a workflow moves along its ways, halts where a step says so, and ends" {
+    let flow = after(start(FEATURE), [done(""), done("")])?
+    std.test.assert_eq("there", flow.current, "review")
+    std.test.assert_eq("which way", refused(flow, "agent", done("")), "needs-outcome: \"Review\" needs an outcome: changes-requested, approved")
+    std.test.assert_eq("no such way", refused(flow, "agent", done("maybe")), "unknown-outcome: \"Review\" has no outcome \"maybe\": changes-requested, approved")
+    flow = after(flow, [Operation.Done { outcome: "changes-requested", note: "  add tests  " }])?
+    assert flow.history[flow.history.len() - 1] == corvi_core.FlowEvent { event: "done", step: "review", to: "implement", outcome: "changes-requested", note: "add tests", by: "agent", at: AT }
+    flow = after(flow, [done(""), done("approved")])?
+    std.test.assert_eq("halted", "${flow.current} ${flow.status} ${visits(flow, "implement")}", "human waiting 2")
+    std.test.assert_eq("not yet", refused(flow, "user", done("approved")), "halted: \"Human review\" is halted: wait for the user to say continue, then proceed")
+    flow = after(flow, [Operation.Proceed])?
+    std.test.assert_eq("not the agent's", refused(flow, "agent", done("approved")), "user-step: \"Human review\" is a user step: only the user can finish it")
+    flow = after_by(flow, "user", [done("approved")])?
+    std.test.assert_eq("the end", "${flow.current} ${flow.status}", "human finished")
+    std.test.assert_eq("no more", refused(flow, "user", done("")), "finished: the workflow is finished")
+}
+
+test "a refusal has a reason that a client can act on" {
+    let flow = start(FEATURE)
+    std.test.assert_eq("a note in the place of an outcome", refused(flow, "agent", done("fixed it")), "no-outcomes: \"Plan\" has no named outcomes: finish it without one")
+    std.test.assert_eq("the outcome of another step", refused(flow, "agent", done("approved ")), "unknown-outcome: \"Plan\" has no named outcomes: finish it without one")
+    let last = after(flow, [Operation.Disconnect { from: "plan", to: "implement", outcome: "" }])?
+    std.test.assert_eq("the last step", refused(last, "agent", done("fixed it")), "no-outcomes: \"Plan\" is the last step: it has no outcome \"fixed it\"")
+    std.test.assert_eq("nothing halts", refused(flow, "agent", .Proceed), "not-halted: nothing is halted: the workflow is not waiting")
+    std.test.assert_eq("no step", refused(flow, "agent", .Jump { step: "nope" }), "unknown-step: no step \"nope\"")
+    std.test.assert_eq("off", refused(after(flow, [Operation.Active { is_on: false }])?, "agent", done("")), "off: the workflow is off: turn it on first")
+}
+
+test "an outcome that is listed and leads nowhere is not the end" {
+    let flow = start("steps:\n  - { id: a, label: A, outcomes: [good, bad] }\n  - { id: b, label: B }\nedges:\n  - { from: a, to: b, outcome: good }\n")
+    std.test.assert_eq("not connected", refused(flow, "agent", done("bad")), "invalid: the outcome \"bad\" of \"A\" is not connected: connect it to a step or to the end first")
+    let one = start("steps:\n  - { id: a, label: A, outcomes: [good, bad] }\n  - { id: b, label: B }\nedges:\n  - { from: a, to: b }\n")
+    std.test.assert_eq("one way for all", after(one, [done("bad")])?.current, "b")
+    std.test.assert_eq("without saying which", after(one, [done("")])?.current, "b")
+}
+
+test "without the halt that it waits at a workflow goes on, and a jump does not halt" {
+    let flow = after(start(FEATURE), [Operation.Jump { step: "human" }])?
+    std.test.assert_eq("a jump", flow.status, "running")
+    flow = after(flow, [Operation.Jump { step: "review" }, done("approved")])?
+    std.test.assert_eq("halted", flow.status, "waiting")
+    flow = after(flow, [Operation.Halt { step: "human", is_on: false }])?
+    std.test.assert_eq("goes on", "${flow.status} ${flow.history[flow.history.len() - 1].event} ${flow.steps[3].halt}", "running proceed false")
+}
+
+fn file() -> corvi_core.FlowStep { corvi_core.step_in("---\nlabel: Second review\nhalt: true\n---\nLook again.\n").0.clone() }
+
+test "a step that is added after another comes in between" {
+    let flow = added(start(FEATURE), file(), "review", "plan")?
+    std.test.assert_eq("ways", edges(flow), "implement>review review>implement:changes-requested review>human:approved human>implement:changes-requested human>:approved plan>review-2 review-2>implement")
+    let step = flow.steps[flow.steps.len() - 1].clone()
+    std.test.assert_eq("it knows its file", "${step.id} ${step.step} ${step.label} ${step.halt} ${step.instructions}", "review-2 review Second review true Look again.")
+    assert step.position.y == 140.0 && flow.steps[1].position.y == 280.0
+    std.test.assert_eq("several ways", told(try added(start(FEATURE), file(), "x", "review")), "invalid: \"Review\" has several ways out: add the step without \"after\" and connect it")
+    let alone = added(start(FEATURE), file(), "team/Code review", "")?
+    let last = alone.steps[4].clone()
+    std.test.assert_eq("alone", "${last.id} ${last.step}", "step team/Code review")
+    assert last.position.y == 560.0
+}
+
+test "a step that is taken out leaves its ways connected" {
+    std.test.assert_eq("where it is", refused(start(FEATURE), "agent", .Remove { step: "plan" }), "invalid: \"Plan\" is the current step: jump elsewhere first")
+    let flow = after(start(FEATURE), [Operation.Remove { step: "implement" }])?
+    std.test.assert_eq("steps", ids(flow), "plan review human")
+    std.test.assert_eq("ways", edges(flow), "plan>review review>human:approved human>review:changes-requested human>:approved")
+}
+
+test "the start goes on to where it led, or to the first step that is left" {
+    let flow = after(start(FEATURE), [Operation.Jump { step: "review" }])?
+    std.test.assert_eq("next", after(flow, [Operation.Remove { step: "plan" }])?.start, "implement")
+    let loose = after(flow, [Operation.Disconnect { from: "plan", to: "implement", outcome: "" }])?
+    std.test.assert_eq("where it led", after(loose, [Operation.Connect { from: "plan", to: "human", outcome: "" }, .Remove { step: "plan" }])?.start, "human")
+    std.test.assert_eq("the first", after(loose, [Operation.Remove { step: "plan" }])?.start, "implement")
+    std.test.assert_eq("another step", after(flow, [Operation.Remove { step: "implement" }])?.start, "plan")
+}
+
+test "a connection that nobody could follow is refused" {
+    let refusal = refused(start(FEATURE), "agent", .Connect { from: "plan", to: "review", outcome: "" })
+    assert refusal.starts_with("invalid: \"plan\" has several ways out")
+    let flow = after(start(FEATURE), [Operation.Disconnect { from: "human", to: "", outcome: "approved" }])?
+    assert !edges(flow).contains("human>:")
+    assert edges(after(flow, [Operation.Connect { from: "human", to: "", outcome: " approved " }])?).ends_with(" human>:approved")
+    let listed = start("steps:\n  - { id: a, label: A, outcomes: [good] }\n  - { id: b, label: B }\nedges:\n  - { from: a, to: b, outcome: good }\n")
+    std.test.assert_eq("a new outcome is listed", std.text.join(after(listed, [Operation.Connect { from: "a", to: "", outcome: "bad" }])?.steps[0].outcomes, " "), "good bad")
+}
+
+test "a way is taken out by where it leads, by its outcome, or as the end" {
+    let flow = start("steps:\n  - { id: a, label: A }\n  - { id: b, label: B }\nedges:\n  - { from: a, to: b, outcome: x }\n  - { from: a, to: b, outcome: y }\n  - { from: b }\n")
+    std.test.assert_eq("which", refused(flow, "agent", .Disconnect { from: "a", to: "b", outcome: "" }), "needs-outcome: \"a\" leads to \"b\" by several outcomes, name one: x, y")
+    std.test.assert_eq("one", edges(after(flow, [Operation.Disconnect { from: "a", to: "b", outcome: "x" }])?), "a>b:y b>")
+    std.test.assert_eq("the end", edges(after(flow, [Operation.Disconnect { from: "b", to: "", outcome: "" }])?), "a>b:x a>b:y")
+    std.test.assert_eq("no end", refused(flow, "agent", .Disconnect { from: "a", to: "", outcome: "" }), "invalid: no edge from \"a\" that ends the workflow")
+}
+
+test "a workflow that is off keeps its place, and can be arranged" {
+    let halted = after(start(FEATURE), [done(""), done(""), done("approved")])?
+    let off = after(halted, [Operation.Active { is_on: false }])?
+    assert off.history == halted.history
+    std.test.assert_eq("not on", refused(off, "user", .Proceed), "off: the workflow is off: turn it on first")
+    let there = after(off, [Operation.Halt { step: "review", is_on: true }, .Jump { step: "plan" }])?
+    std.test.assert_eq("moved by hand", "${there.active} ${there.current} ${there.status}", "false plan running")
+}
+
+test "a workflow that is written whole keeps what happened and where it is" {
+    let before = after(start(FEATURE), [done("")])?
+    let next = before.clone()
+    next.label = "Another"
+    next.history = []
+    next.current = "plan"
+    next.status = "finished"
+    next.active = false
+    let now = replaced(.Some(before.clone()), next)?
+    std.test.assert_eq("what it says", now.label, "Another")
+    assert now.history == before.history
+    std.test.assert_eq("where it is", "${now.current} ${now.status} ${now.active}", "implement running true")
+    let renamed = before.clone()
+    renamed.rename_step("implement", "build")
+    std.test.assert_eq("another name", replaced(.Some(before.clone()), renamed)?.current, "build")
+    let shorter = after(before, [Operation.Jump { step: "review" }, .Remove { step: "implement" }])?
+    std.test.assert_eq("taken away", told(try replaced(.Some(before.clone()), shorter)), "invalid: \"implement\" is the step the workflow is at: it cannot be removed (jump elsewhere first)")
+}
+
+test "work on a step begins when the workflow gets there and nothing halts it" {
+    let first = start(FEATURE)
+    let second = after(first, [done("")])?
+    assert has_arrived(first, second) && !has_halted(first, second)
+    let review = after(second, [done("")])?
+    let halted = after(review, [done("approved")])?
+    assert !has_arrived(review, halted) && has_halted(review, halted)
+    let on = after(halted, [Operation.Proceed])?
+    assert has_arrived(halted, on) && !has_halted(halted, on)
+    let edited = after(on, [Operation.Instructions { step: "human", text: "Look." }])?
+    assert !has_arrived(on, edited) && !has_halted(on, edited)
+    assert !has_arrived(on, after_by(on, "user", [done("approved")])?)
+}
+
+fn facts() -> Vec<(str, str)> { [("id", "CH-1")] }
+
+test "the guide says where the agent is, what to do and how to go on" {
+    let flow = after(start(FEATURE), [done(""), done(""), Operation.Done { outcome: "changes-requested", note: "missing tests" }])?
+    let step = step_guide(flow, facts(), [])
+    for part in [
+        "Current step: \"Implement\" (implement, agent step)\nArrived from \"Review\" via changes-requested: missing tests\n", "Ways out:\n  → Review (review)\n"
+        "\n\nWhen it is done: `workflow done`, optionally with a note.\nWorkflow instructions (for every step): `workflow show`."
+    ] { assert step.contains(part) }
+    let whole = overview(flow, facts())
+    for part in [
+        "Workflow \"Feature\" (from template feature)\nAt \"Implement\" (implement), running.\n\nWorkflow instructions (they apply to every step):\n  Commit between steps.\n\nSteps:\n"
+        "> implement: \"Implement\" (agent step) — done 1×\n      → Review (review)\n", "human: \"Human review\" (user step, halts before entering)\n", "      approved → (end of the workflow)\n"
+        "`workflow done` and `workflow proceed` answer with the step they lead to"
+    ] { assert whole.contains(part) }
+    assert !whole.contains("inbox") && !whole.contains("subagent")
+    assert step_guide(start(FEATURE), facts(), []).contains("Instructions:\n  Plan CH-1.\n")
+}
+
+test "the guide of a workflow that halts, ended or is off gives no instructions" {
+    let halted = after(start(FEATURE), [done(""), done(""), Operation.Done { outcome: "approved", note: "looks good" }])?
+    assert step_guide(halted, facts(), []).contains("looks good\n\nHALTED: the workflow stops before this step.") && !step_guide(halted, facts(), []).contains("Ways out")
+    // The note is still what led there.
+    assert step_guide(after(halted, [Operation.Proceed])?, facts(), []).contains("looks good")
+    let ended = after_by(after(halted, [Operation.Proceed])?, "user", [done("approved")])?
+    assert step_guide(ended, facts(), []).ends_with("The workflow is finished. Nothing more to do in it.")
+    let off = after(start(FEATURE), [Operation.Active { is_on: false }])?
+    assert step_guide(off, facts(), []).starts_with("THIS WORKFLOW IS OFF") && !step_guide(off, facts(), []).contains("Plan CH-1.")
+    assert overview(off, facts()).starts_with("THIS WORKFLOW IS OFF") && overview(off, facts()).contains("\nOff, at \"Plan\" (plan, running).\n")
+}
+
+fn delegating(field: str) -> corvi_core.Flow { start("${field}steps:\n  - { id: a, label: A, instructions: \"Have it reviewed: `corvi subagent create <key>`.\" }\nedges: []\n") }
+
+test "the agent is told whom to ask and to whom to give work" {
+    assert overview(delegating("questions: corvi\n"), []).contains("Ask the user through Corvi's inbox (`inbox ask`")
+    assert overview(delegating("subagents: corvi\n"), []).ends_with("not to\nyour harness's own.")
+    let own = step_guide(delegating("subagents: harness\n"), [], [])
+    assert (own.find("give the same task") ?? 9_999) < (own.find("Instructions:") ?? 0)
+    assert step_guide(delegating("subagents: none\n"), [], []).contains("do that part\nyourself")
+    for quiet in ["", "subagents: corvi\n"] { assert !step_guide(delegating(quiet), [], []).contains("This workflow") }
+}
+
+test "a terminal is told what the workflow says, also when that is nothing" {
+    let steps = "steps: [{ id: a, label: A }]\n"
+    assert rules_in("") == ([], [(QUESTIONS, "harness")])
+    assert rules_in("steps: 7\nquestions: corvi\n") == ([], [(QUESTIONS, "harness")])
+    assert rules_in("questions: corvi\nsubagents: none\n$steps") == ([("CORVI_QUESTIONS", "corvi"), ("CORVI_SUBAGENTS", "none")], [(QUESTIONS, "corvi")])
+}
+
+test "the step says which checkouts are not ready" {
+    let runs = [
+        corvi_scripts.SetupRun { label: "Install", window: "w-1", state: .Running }, corvi_scripts.SetupRun { label: "Build", window: "w-2", state: .Failed { code: 3 } }
+        corvi_scripts.SetupRun { label: "Fetch", window: "w-3", state: .Stopped }, corvi_scripts.SetupRun { label: "Copy", window: "w-4", state: .Done }
+    ]
+    let text = step_guide(start(FEATURE), facts(), runs)
+    assert text.contains("\n\nThe change's new worktrees are still being set up:\n  \"Install\" is running in window w-1\nDo not run")
+    assert text.contains("did not succeed:\n  \"Build\" failed with exit code 3 (window w-2)\n  \"Fetch\" was stopped\n`corvi terminal screen")
+    assert !text.contains("Copy") && !text.contains("w-3")
+    assert !step_guide(start(FEATURE), facts(), [runs[3].clone()]).contains("worktree")
+}
+
+test "an operation of a client is read with every field in its place" {
+    let ok = read_operation(std.json.Value.parse("{\"op\":\"done\",\"outcome\":\"good\"}") ?? .Null)?
+    assert ok == .Done { outcome: "good", note: "" }
+    for (text, why) in [
+        ("{}", "\"op\" is missing"), ("{\"op\":\"fly\"}", "unknown workflow operation: fly"), ("{\"op\":\"halt\",\"step\":\"a\"}", "\"on\" has to be true or false"), ("{\"op\":\"done\",\"note\":3}", "\"note\" has to be text")
+    ] {
+        let said = match (try read_operation(std.json.Value.parse(text) ?? .Null)) { .Ok(_) => "", .Err(refusal) => refusal.message() }
+        std.test.assert_eq(text, said, why)
+    }
+}

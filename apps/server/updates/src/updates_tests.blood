@@ -1,0 +1,40 @@
+namespace corvi_updates
+
+test "commits have a page on GitHub only" {
+    for remote in ["https://github.com/someone/corvi.git", "git@github.com:someone/corvi.git", "ssh://git@github.com/someone/corvi", "https://github.com/someone/corvi/"] {
+        assert web_page(remote) == .Some("https://github.com/someone/corvi")
+    }
+    for remote in ["", "/srv/corvi.git", "https://github.com/", "https://github.com.example/a/b", "https://gitlab.com/a/b.git"] { assert web_page(remote) == .None }
+}
+
+fn app(bundle: str) -> App {
+    App { root: "/corvi", is_installed: true, bundle: bundle.clone(), android: "/data/android", journal: "/state/app-update.json", started: 1_000, extensions: [] }
+}
+
+test "an app that is one bundle is replaced where it is" {
+    assert app("").install_command() == ["bun", "run", "app:install"]
+    let command = app("/Applications/Corvi.app").install_command()
+    assert command[command.len() - 2] == "--in-place"
+    assert command[command.len() - 1] == "/Applications/Corvi.app"
+}
+
+test "only what was done already is taken over from before" {
+    let before = Journal { started_at: "", steps: steps_of(true, false, true) }
+    before.steps[0].state = DONE
+    before.steps[1].state = FAILED
+    let journal = Journal { started_at: "", steps: steps_of(true, true, false) }
+    journal.go_on_from(before)
+    assert journal.steps.map({ it => it.state.clone() }) == [DONE, WAITING, WAITING, WAITING]
+}
+
+/// Whether a restart is asked for by an update that ended so.
+fn finished(at: str, error: str) -> bool {
+    status_of(app(""), Outlook {}, .Some(Journal { started_at: "", finished_at: at.clone(), error: error.clone(), steps: [] }), "").restart_pending
+}
+
+test "a restart is asked for by what finished well since the start" {
+    assert finished("1970-01-01T00:00:01.000Z", "")
+    assert !finished("1970-01-01T00:00:00.999Z", "")
+    assert !finished("1970-01-01T00:00:02.000Z", "no luck")
+    assert !finished("", "")
+}

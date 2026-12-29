@@ -1,0 +1,99 @@
+/// Deleting, in two steps: what would be lost, and the deletion for whoever saw that.
+namespace corvi_files
+
+/// How many lost files are named.
+const NAMED: u64 = 20
+
+/// What is in a folder, by paths under it. A link is a file, and is not followed.
+@derive(Eq, Show)
+struct Survey {
+    files: Vec<str> = []
+    links: Vec<str> = []
+    /// The first folder with a `.git`, where the survey stopped.
+    repository: Option<str> = .None
+}
+
+fn survey_of(asked: str, folder: str) -> Survey needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let survey = Survey {}
+    let pending: Vec<str> = [""]
+    let at: u64 = 0
+    while at < pending.len() {
+        let inside = pending[at].clone()
+        at += 1
+        for entry in entries_in(asked, joined(folder, inside))? {
+            if entry.name == ".git" {
+                survey.repository = .Some(inside)
+                return survey
+            }
+            let path = "${prefix_of(inside)}${entry.name}"
+            if entry.kind == .Dir {
+                pending.push(path)
+                continue
+            }
+            if entry.kind == .Symlink { survey.links.push(path.clone()) }
+            survey.files.push(path)
+        }
+    }
+    survey
+}
+
+/// What a deletion takes, and which of it cannot be had back.
+@derive(Eq, Show)
+pub struct Assessment {
+    file: str
+    is_folder: bool
+    files: u64
+    /// Each path, and why git does not have it.
+    lost: Vec<(str, str)>
+    revision: str
+    /// Where it is.
+    path: str
+}
+
+pub fn Assessment.value(it: Assessment) -> std.json.Value {
+    let lost: Vec<std.json.Value> = []
+    for (path, reason) in it.lost {
+        if lost.len() < NAMED { lost.push(corvi_base.object_of([("path", corvi_base.text_value(path)), ("reason", corvi_base.text_value(reason))])) }
+    }
+    corvi_base.object_of([
+        ("file", corvi_base.text_value(it.file)), ("kind", corvi_base.text_value(if it.is_folder { "folder" } else { "file" })), ("files", std.json.Value.from_u64(it.files))
+        ("lost", corvi_base.list_of(lost)), ("lostCount", std.json.Value.from_u64(it.lost.len())), ("revision", corvi_base.text_value(it.revision))
+    ])
+}
+
+pub fn assess(root: Root, file: str) -> Assessment needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = place_to_write(root)?
+    let name = relative(file)?
+    if name.is_empty() { fail corvi_base.wrong("the folder itself is not deleted") }
+    let entry = place.entry(name, true)?
+    let survey = Survey { files: [""] }
+    if entry.is_folder() {
+        if place.checkout_in(entry.inside) is .Some(checkout) { fail corvi_base.wrong("$name holds the checkout $checkout: it is not deleted from here") }
+        survey = survey_of(name, entry.path)?
+        if survey.repository is .Some(inner) { fail corvi_base.wrong("${joined(name, inner)} is a repository of its own: it is not deleted from here") }
+        for link in survey.links {
+            if place.link_to_repository([joined(entry.path, link)]).is_some() { fail corvi_base.wrong("$name/$link links to a repository of this change: it stays where it is") }
+        }
+    }
+    let candidates = if place.is_git { corvi_git.unrecoverable(place.folder, entry.inside)? } else {
+        let all: Vec<(str, str)> = []
+        for path in survey.files { all.push((joined(entry.inside, path), "not-in-git")) }
+        all
+    }
+    let lost: Vec<(str, str)> = []
+    let facts: Vec<str> = ["${entry.is_folder()} ${entry.inside}"]
+    for (path, reason) in candidates {
+        let Ok(stat) = try std.sys.Fs.lstat("${place.folder}/$path") else { continue }
+        let is_folder = stat.kind == .Dir
+        lost.push((if is_folder { "$path/" } else { path.clone() }, reason.clone()))
+        facts.push(if is_folder { "$path $reason" } else { "$path $reason ${stat.len} ${stat.modified.ns}" })
+    }
+    Assessment { file: name, is_folder: entry.is_folder(), files: survey.files.len(), lost, revision: corvi_changes.revision_of(std.text.join(facts, "\n")), path: entry.path }
+}
+
+/// Deletes what was assessed, when it would still lose the same.
+pub fn delete(root: Root, file: str, revision: str) needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let it = assess(root, file)?
+    if it.revision != revision { fail corvi_base.conflict("${it.file} changed since you were asked: nothing was deleted") }
+    on_disk(it.file, if it.is_folder { try std.sys.Fs.remove_tree(it.path) } else { try std.sys.Fs.remove(it.path) })?
+}

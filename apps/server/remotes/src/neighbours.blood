@@ -1,0 +1,193 @@
+/// How it is with the other Corvis, as far as this one knows. Each has a thread that follows its events for as long as
+/// its workspace is in the settings: while those come it is there, and clients hear them through this Corvi.
+namespace corvi_remotes
+
+@derive(Eq, Show)
+enum Status {
+    Checking
+    Available
+    /// `kind` is for programs, and `message` for people. Neither has anything in it of what the other one said.
+    Unavailable { kind: str, message: str }
+}
+
+struct Entry {
+    /// Which one it is. Whoever takes the place of another in the settings gets a new number.
+    number: u64
+    source: str
+    remote: corvi_settings.Remote
+    /// Clients keep what they know of a workspace under this. It says nothing of the address or the token.
+    generation: str
+    status: Status
+    revision: u64
+    /// Somebody wants to know it again, now.
+    is_asked: bool
+    /// Wakes the thread that follows it.
+    post: Option<corvi_web.Postbox>
+}
+
+struct Standing { instance: str, revision: u64 = 0, last: u64 = 0, all: Vec<Entry> = [] }
+
+/// What the threads of the server share.
+pub struct Neighbours {
+    standing: std.sync.Shared<std.sync.Mutex<Standing>>
+    /// The numbers of those who are to be followed.
+    calls: std.sync.Shared<std.sync.Channel<u64>>
+}
+
+pub fn Neighbours.new() -> Neighbours needs { std.sys.Random } {
+    Neighbours { standing: std.sync.Shared.new_mutex(Standing { instance: corvi_base.new_id() }), calls: std.sync.Shared.new(std.sync.Channel.unbounded<u64>()) }
+}
+
+pub fn Neighbours.share(all: Neighbours) -> Neighbours { Neighbours { standing: all.standing.share(), calls: all.calls.share() } }
+
+pub fn Neighbours.release(move all: Neighbours) {
+    let Neighbours { standing, calls } = move all
+    std.sync.Shared.release_mutex_with(move standing) { move standing =>
+        let Standing { all, .. } = move standing
+        Vec.drain_with<Entry>(move all) { move one => Entry.dismiss(move one) }
+    }
+    std.sync.Shared.release_with(move calls) { move calls => std.sync.Channel.release(move calls) }
+}
+
+/// Lets whoever follows it stop.
+fn Entry.dismiss(move entry: Entry) {
+    let Entry { post, .. } = move entry
+    if move post is .Some(post) {
+        post.close()
+        corvi_web.Postbox.release(move post)
+    }
+}
+
+/// The next one that is to be followed, by its number. None when the server stops.
+pub fn Neighbours.next(all: Neighbours) -> Option<u64> { all.calls.with { calls => if (try calls.recv()) is .Ok(number) { .Some(number) } else { .None } } }
+
+/// Nobody is followed any more.
+pub fn Neighbours.close(all: Neighbours) {
+    all.calls.with { calls => calls.close() }
+    let gone: Vec<Entry> = all.standing.with_mutex { mut standing => std.mem.replace(mut standing.all, Vec.new<Entry>()) }
+    Vec.drain_with<Entry>(move gone) { move one => Entry.dismiss(move one) }
+}
+
+fn Standing.index(standing: Standing, number: u64) -> Option<u64> {
+    for i in 0..standing.all.len() { if standing.all[i].number == number { return .Some(i) } }
+    .None
+}
+
+fn Standing.index_of(standing: Standing, source: str) -> Option<u64> {
+    for i in 0..standing.all.len() { if standing.all[i].source == source { return .Some(i) } }
+    .None
+}
+
+fn Status.view(status: Status) -> std.json.Value {
+    let (tag, all): (str, Vec<(str, std.json.Value)>) = match status {
+        .Checking => ("checking", [])
+        .Available => ("available", [])
+        .Unavailable { kind, message } => ("unavailable", [("reason", corvi_base.object_of([("_tag", corvi_base.text_value(kind)), ("message", corvi_base.text_value(message))]))])
+    }
+    corvi_base.put(mut all, "_tag", corvi_base.text_value(tag))
+    corvi_base.object_of(all)
+}
+
+fn Entry.view(entry: Entry) -> std.json.Value {
+    corvi_base.object_of([
+        ("source", corvi_base.text_value(entry.source)), ("status", entry.status.view())
+        ("generation", corvi_base.text_value(entry.generation)), ("revision", std.json.Value.from_u64(entry.revision))
+    ])
+}
+
+fn Standing.view(standing: Standing) -> std.json.Value {
+    let all: Vec<std.json.Value> = []
+    for i in 0..standing.all.len() { all.push(standing.all[i].view()) }
+    corvi_base.object_of([
+        ("instance", corvi_base.text_value(standing.instance)), ("revision", std.json.Value.from_u64(standing.revision)), ("availability", corvi_base.list_of(all))
+    ])
+}
+
+/// Every client hears of it, in the order in which it went.
+fn Standing.publish(mut standing: Standing) needs { corvi_base.News } {
+    standing.revision += 1
+    corvi_base.News.tell("availability", standing.view().encode())
+}
+
+fn Standing.set(mut standing: Standing, at: u64, status: Status) needs { corvi_base.News } {
+    standing.all[at].status = status.clone()
+    standing.all[at].revision += 1
+    standing.publish()
+}
+
+/// Has it looked at again, unless it is there. False when no such workspace is followed.
+fn Standing.ask(mut standing: Standing, source: str) -> bool {
+    let at = standing.index_of(source) ?? return false
+    if standing.all[at].status == .Available { return true }
+    standing.all[at].is_asked = true
+    if standing.all[at].post is .Some(post) { post.wake() }
+    true
+}
+
+/// Follows the workspaces that the settings have now, and no others.
+fn Neighbours.apply(all: Neighbours) needs { corvi_base.News, corvi_settings.Settings, std.sys.Random } {
+    let gone: Vec<Entry> = all.standing.with_mutex { mut standing =>
+        let wanted: Vec<(str, corvi_settings.Remote)> = []
+        for workspace in corvi_settings.Settings.now().workspaces { if workspace.remote is .Some(remote) { wanted.push((workspace.id.clone(), remote.clone())) } }
+        let gone: Vec<Entry> = Vec.new<Entry>()
+        let has_changed = false
+        let at: u64 = 0
+        while at < standing.all.len() {
+            let is_wanted = wanted.any { it => it.0 == standing.all[at].source && it.1 == standing.all[at].remote }
+            if is_wanted {
+                at += 1
+                continue
+            }
+            if move (try standing.all.remove(at)) is .Ok(entry) { gone.push(move entry) }
+            has_changed = true
+        }
+        for (source, remote) in wanted {
+            if standing.index_of(source).is_some() { continue }
+            standing.last += 1
+            let number = standing.last
+            standing.all.push(Entry {
+                number, source: source.clone(), remote: remote.clone(), generation: corvi_base.new_id(), status: .Checking, revision: 0, is_asked: false, post: .None
+            })
+            all.calls.with { calls => { let _ = calls.send(number) } }
+            has_changed = true
+        }
+        if has_changed { standing.publish() }
+        move gone
+    }
+    Vec.drain_with<Entry>(move gone) { move one => Entry.dismiss(move one) }
+}
+
+// --- What the thread that follows one of them says
+
+/// Where it is, for who is going to follow it and is woken with `post`. None when it is gone already.
+fn Neighbours.take(all: Neighbours, number: u64, move post: corvi_web.Postbox) -> Option<(str, corvi_settings.Remote)> {
+    let (found, unused): (Option<(str, corvi_settings.Remote)>, Option<corvi_web.Postbox>) = all.standing.with_mutex { mut standing =>
+        match standing.index(number) {
+            .None => (.None, .Some(move post))
+            .Some(at) => {
+                let before: Option<corvi_web.Postbox> = std.mem.replace(mut standing.all[at].post, .Some(move post))
+                (.Some((standing.all[at].source.clone(), standing.all[at].remote.clone())), move before)
+            }
+        }
+    }
+    if move unused is .Some(post) { corvi_web.Postbox.release(move post) }
+    found
+}
+
+fn Neighbours.set(all: Neighbours, number: u64, status: Status) needs { corvi_base.News } {
+    all.standing.with_mutex { mut standing => if standing.index(number) is .Some(at) { standing.set(at, status) } }
+}
+
+/// Passes an event of it on.
+fn Neighbours.pass_on(all: Neighbours, number: u64, event: str, data: str) needs { corvi_base.News } {
+    all.standing.with_mutex { mut standing =>
+        let at = standing.index(number) ?? return
+        let said = [("source", corvi_base.text_value(standing.all[at].source)), ("event", corvi_base.text_value(event)), ("data", corvi_base.text_value(data))]
+        corvi_base.News.tell("source", corvi_base.object_of(said).encode())
+    }
+}
+
+/// Whether somebody wants to know it again. It is asked once.
+fn Neighbours.is_asked(all: Neighbours, number: u64) -> bool {
+    all.standing.with_mutex { mut standing => if standing.index(number) is .Some(at) { std.mem.replace(mut standing.all[at].is_asked, false) } else { false } }
+}

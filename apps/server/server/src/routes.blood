@@ -1,0 +1,196 @@
+/// Every address the server answers, and who does.
+namespace corvi_server
+
+const SETTINGS: u32 = 1
+const SAVE_SETTINGS: u32 = 2
+const WORKSPACES: u32 = 3
+const EVENTS: u32 = 4
+const LISTENERS: u32 = 5
+const EVENT_LOG: u32 = 6
+const NOTICES: u32 = 7
+const DESK: u32 = 8
+
+fn paths() -> Vec<corvi_web.Path> {
+    let all: Vec<corvi_web.Path> = []
+    for (method, path, id) in [
+        ("GET", "/api/settings", SETTINGS), ("PUT", "/api/settings", SAVE_SETTINGS), ("GET", "/api/workspaces", WORKSPACES)
+        ("GET", "/api/events", EVENTS), ("GET", "/api/events/listeners", LISTENERS), ("GET", "/api/event-log", EVENT_LOG)
+        ("GET", "/api/notices", NOTICES), ("POST", "/api/desk", DESK)
+    ] { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in DEVICE_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in MACHINE_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in ORCHESTRATOR_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in LEFTOVER_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in FEEDBACK_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in QUESTION_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in REMOTE_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in CARD_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in FILE_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in CONFIGURATION_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in TERMINAL_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in PROJECT_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in SUBAGENT_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in HARNESS_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in TRACKER_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in WORKFLOW_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in CHANGE_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    all
+}
+
+/// These come every few seconds, and would bury what matters in the log.
+fn is_quiet(path: str) -> bool { path == "/api/terminals/status" || path == "/api/desk" }
+
+fn host_of(authority: str) -> str {
+    if authority.starts_with("[") { return authority[0..(authority.find("]") ?? authority.len() - 1) + 1].clone() }
+    authority[0..authority.find(":") ?? authority.len()].clone()
+}
+
+/// This port is for this computer alone, and answers to its own names only.
+fn is_own_name(host: str) -> bool { host == "127.0.0.1" || host == "localhost" || host == "[::1]" }
+
+/// Whether the request is not of another website than `site`. Browsers say where one came from; programs say nothing.
+/// Whatever says it more than once has to say this site each time.
+fn is_from(ask: corvi_web.Ask, site: str) -> bool {
+    let sites = ask.headers_named("sec-fetch-site")
+    if !sites.all({ it => it == "same-origin" || it == "none" }) { return false }
+    ask.headers_named("origin").all({ it => std.text.ascii_lower_str(it) == site })
+}
+
+fn not_for_others() -> corvi_web.Reply { .Answer { answer: corvi_web.Answer.text(403, "not for another site") } }
+
+/// In front of the port for this computer: nobody else's website gets in, whatever name it gave this computer.
+layer Inside: corvi_web.Site needs { corvi_web.Site } {
+    fn visit(mut visit: corvi_web.Visit) -> corvi_web.Reply {
+        let host = std.text.ascii_lower_str(visit.ask.header("host") ?? "")
+        if !is_own_name(host_of(host)) || !is_from(visit.ask, "http://$host") { return not_for_others() }
+        corvi_web.Site.visit(mut visit)
+    }
+}
+
+/// Answers every request, for as long as nothing more special does.
+layer Front(table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>): corvi_web.Site
+    needs {
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Errands
+        corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers, corvi_configuration.Pins, corvi_devices.Devices, SecondPort, corvi_event_log.EventLog, corvi_event_log.Watchman, corvi_feedback.Entries
+        corvi_feedback.Starts, corvi_harnesses.Trust, corvi_orchestrator.Memories, corvi_power.Power, corvi_projects.Desk, corvi_questions.Agents, corvi_questions.Bells, corvi_remotes.Remotes, corvi_settings.Settings, corvi_subagents.Talks
+        corvi_terminals.Outfitter, corvi_terminals.Terminals, corvi_trackers.azure.Finders, corvi_updates.Updates, corvi_voice.Voice, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll
+        std.sys.Process, std.sys.Random, std.sys.Stdio
+    } {
+    fn visit(mut visit: corvi_web.Visit) -> corvi_web.Reply {
+        let method = visit.ask.method.clone()
+        let path = visit.ask.path.clone()
+        let place = table.with_mutex { mut all => corvi_web.find_path(all, method, path) }
+        let found = match place {
+            .Found { found } => found
+            .Nowhere => return .Answer { answer: corvi_base.missing("no such route: $path").answer() }
+            .WrongMethod { allowed } => {
+                let said = corvi_base.object_of([("error", corvi_base.text_value("$path does not take $method"))])
+                return .Answer { answer: corvi_base.answer_json(405, said).with("allow", std.text.join(allowed, ", ")) }
+            }
+        }
+        match found.id {
+            EVENTS => {
+                corvi_base.tell_client(mut visit)
+                return .Done
+            }
+            NOTICES => {
+                corvi_event_log.tell_device(mut visit)
+                return .Done
+            }
+            CHANGE_SOCKET => return attend_terminal(mut visit, found)
+            PROJECT_SOCKET => return attend_terminal(mut visit, found)
+            REMOTES => return corvi_remotes.Remotes.relay(mut visit, found.place("source") ?? "", "/${rest_of(found)}")
+            NEXT_NOTICE => return attend_agent(mut visit, found)
+            AWAIT_SUBAGENTS => return attend_subagents(mut visit, found)
+            AWAIT_ORCHESTRATOR => return attend_orchestrator(mut visit)
+            NEXT_MESSAGE => return attend_subagents(mut visit, found)
+            VOICE => return corvi_voice.Voice.listen(mut visit)
+            _ => {}
+        }
+        let answer = match (try answer(found, visit.ask)) {
+            .Ok(it) => it
+            .Err(refusal) => refusal.answer()
+        }
+        if method != "GET" && method != "HEAD" && !is_quiet(path) { corvi_base.say("$method $path ${answer.status}") }
+        .Answer { answer }
+    }
+}
+
+/// What `*` stood for, as it was sent: whoever it is for reads it.
+fn rest_of(found: corvi_web.Found) -> str {
+    for (name, value) in found.places { if name == "*" { return value.clone() } }
+    ""
+}
+
+fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs {
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Errands
+        corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers, corvi_configuration.Pins, corvi_devices.Devices, SecondPort, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_feedback.Starts
+        corvi_harnesses.Trust, corvi_orchestrator.Memories, corvi_power.Power, corvi_projects.Desk, corvi_questions.Bells, corvi_remotes.Remotes, corvi_settings.Settings, corvi_subagents.Talks, corvi_terminals.Outfitter, corvi_terminals.Terminals
+        corvi_trackers.azure.Finders, corvi_updates.Updates, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    if found.id >= REMOTES { return answer_remote(found, ask)? }
+    if found.id >= LEFTOVERS { return answer_leftovers(found)? }
+    if found.id >= SCHEDULES { return answer_schedule(found, ask)? }
+    if found.id >= ORCHESTRATOR { return answer_orchestrator(found, ask)? }
+    if found.id >= VOICE { return answer_machine(found, ask)? }
+    if found.id >= FEEDBACK { return answer_feedback(found, ask)? }
+    if found.id >= QUESTIONS { return answer_question(found, ask)? }
+    if found.id >= WORKFLOW { return answer_workflow(found, ask)? }
+    if found.id >= DEVICES { return answer_device(found, ask)? }
+    if found.id >= SUBAGENTS { return answer_subagent(found, ask)? }
+    if found.id >= HARNESSES { return answer_harness(found, ask)? }
+    if found.id >= TRACKERS { return answer_tracker(found, ask)? }
+    if found.id >= TERMINALS { return answer_terminals(found, ask)? }
+    if found.id >= PROJECTS && found.id <= EDIT_PROJECT { return answer_project(found, ask)? }
+    if found.id >= LIST_FILES && found.id <= DELETE_FILE { return answer_file(found.id, ask)? }
+    if found.id >= CONFIGURATION && found.id <= MOVE_CONFIGURATION { return answer_configuration(found.id, ask)? }
+    if found.id >= CHANGES { return answer_change(found, ask)? }
+    match found.id {
+        SETTINGS => corvi_base.answer_json(200, corvi_settings.settings_view(SecondPort.status().view()))
+        SAVE_SETTINGS => {
+            corvi_settings.save(corvi_base.object_body(ask)?)?
+            SecondPort.apply(true)
+            corvi_remotes.Remotes.apply()
+            corvi_base.answer_json(200, corvi_settings.settings_view(SecondPort.status().view()))
+        }
+        WORKSPACES => corvi_base.answer_json(200, corvi_base.object_of([("workspaces", corvi_settings.workspaces_view()), ("platform", corvi_base.text_value(platform()))]))
+        LISTENERS => {
+            let count = corvi_base.News.followers()
+            corvi_base.answer_json(200, corvi_base.object_of([("listeners", std.json.Value.from_u64(count)), ("watching", corvi_base.flag_value(count > 0))]))
+        }
+        EVENT_LOG => event_log(ask)?
+        _ => {
+            let report = match (try std.json.decode<corvi_api.DeskReport>(ask.text() ?? "")) {
+                .Ok(it) => it
+                .Err(bad) => fail corvi_base.wrong(bad.format())
+            }
+            corvi_base.News.use_desk(report)
+            corvi_base.answer_json(200, corvi_base.object_of([("ok", corvi_base.flag_value(true))]))
+        }
+    }
+}
+
+fn platform() -> str { if std.os.macos() { "mac" } else { "linux" } }
+
+fn event_log(ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_event_log.EventLog, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let query = corvi_event_log.Query { change: ask.query_value("change") ?? "" }
+    if ask.query_value("workspace") is .Some(id) { query.workspace = corvi_settings.Settings.now().workspace(id).id }
+    for kind in ask.query_values("kind") {
+        if !corvi_api.is_event_kind(kind) { fail corvi_base.wrong("no event kind \"$kind\"") }
+        query.kinds.push(kind.clone())
+    }
+    if ask.query_value("limit") is .Some(text) {
+        let limit = std.num.parse_u64(text) ?? 0
+        if limit < 1 || limit > 500 { fail corvi_base.wrong("limit must be a whole number from 1 to 500") }
+        query.limit = limit
+    }
+    if ask.query_value("before") is .Some(text) {
+        query.before = corvi_event_log.place_of(text)
+        if query.before.is_none() { fail corvi_base.wrong("before must be a page's own `older`") }
+    }
+    match (try corvi_event_log.EventLog.read(query)) {
+        .Ok(page) => corvi_web.Answer.json(200, std.json.encode(page))
+        .Err(error) => fail corvi_base.broken("the event log could not be read: ${corvi_base.io_failure(error)}")
+    }
+}

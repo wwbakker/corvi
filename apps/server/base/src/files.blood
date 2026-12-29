@@ -1,0 +1,73 @@
+/// Files that a reader never sees half written.
+namespace corvi_base
+
+/// Replaces a file as a whole, readable by its owner alone.
+pub fn write_private(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_with(path, text, 0o600)?
+}
+
+/// Replaces a file as a whole. A new one gets `mode`, and one that is there gets it too.
+pub fn write_with(path: str, text: [u8], mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (pid, nonce) = std.sys.Fs.temp_seed(path)
+    let beside = "$path.$pid.$nonce.tmp"
+    let done: Result<(), std.sys.IoError> = try {
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(beside), .CreateNew, mode)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, text)?
+    }
+    let done = if done is .Ok(_) { try std.sys.Fs.rename(beside, path) } else { done }
+    if done is .Err(error) {
+        let _ = try std.sys.Fs.remove(beside)
+        fail error
+    }
+}
+
+/// Makes a folder that only its owner can look into, and those above it that are not there as usual.
+pub fn make_private_folder(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if (try std.path.parent(path)) is .Ok(above) { std.sys.Fs.make_dir_all(above)? }
+    if (try std.sys.Fs.create_dir_mode(path, 0o700)) is .Err(error) { if error.kind != .Exists { fail error } }
+}
+
+/// Adds to the end of a file, which is made when it is not there, for its owner alone.
+pub fn append_private(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Append, 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, text)?
+}
+
+/// The text of a file; `.None` when it is not there. What is no UTF-8 in it is shown as such.
+pub fn read_if_there(path: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    match (try std.sys.Fs.read(path)) {
+        .Ok(bytes) => .Some(std.text.from_utf8_lossy(bytes))
+        .Err(error) => if error.kind == .NotFound || error.kind == .NotDir { .None } else { fail error }
+    }
+}
+
+/// What is at a path, also when that is a link to it.
+pub fn stat_of(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? }
+
+/// The names in a folder, sorted; none when there is no such folder.
+pub fn names_in(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    match (try std.sys.Fs.list(folder)) {
+        .Ok(entries) => entries.map { entry => entry.name.clone() }
+        .Err(error) => if error.kind == .NotFound || error.kind == .NotDir { [] } else { fail error }
+    }
+}
+
+/// What tells one version of a file from the next without reading it. "absent" when there is none.
+pub fn signature_of(path: str) -> str needs { std.sys.Fs } {
+    match (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))) {
+        .Ok(it) => "${it.modified.ns}:${it.len}:${it.inode}"
+        .Err(_) => "absent"
+    }
+}
+
+/// Whether a name is one part of a path, so that what is made of it stays in its folder.
+pub fn is_path_segment(name: str) -> bool {
+    if name.is_empty() || name == "." || name == ".." { return false }
+    for i in 0..name.len() { if name.byte(i) == '/' || name.byte(i) == '\\' || name.byte(i) == 0 { return false } }
+    true
+}
+
+/// An id that nothing else has.
+pub fn new_id() -> str needs { std.sys.Random } { if (try std.Uuid.v4()) is .Ok(id) { id.text() } else { std.Uuid.nil().text() } }

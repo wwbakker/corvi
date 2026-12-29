@@ -1,0 +1,221 @@
+/// Saving a workflow for others to use, and starting an agent once its change is ready.
+namespace corvi_change_workflow
+
+const PLANNED: str = "label: Feature\nstart: plan\nsteps:\n  - { id: plan, step: plan, position: { x: 0, y: 0 } }\n  - { id: review, label: Review, instructions: Review it., position: { x: 0, y: 150 } }\nedges:\n  - { from: plan, to: review }\n"
+const BOTH: str = "label: Both\nstart: feature\nsteps:\n  - { id: feature, workflow: feature, position: { x: 0, y: 0 } }\n  - { id: complete, label: Complete, instructions: Complete it., position: { x: 0, y: 160 } }\nedges:\n  - { from: feature, to: complete }\n"
+const OUTER: str = "label: Outer\nstart: both\nsteps:\n  - { id: both, workflow: both, position: { x: 0, y: 0 } }\n"
+
+/// The folder of the workspace "home" with these files.
+fn workspace_folder(root: str) -> corvi_configuration.Folder { corvi_configuration.Folder { source: .Workspace, origin: "home", origin_label: "", path: "$root/home" } }
+
+fn checkout_folder(root: str, name: str) -> corvi_configuration.Folder {
+    corvi_configuration.Folder { source: .Repository, origin: name.clone(), origin_label: name.clone(), path: "$root/$name/.corvi", prefix: ".corvi/" }
+}
+
+fn put(folder: corvi_configuration.Folder, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder.path)?
+    std.sys.Fs.write("${folder.path}/$name", std.bytes.of_str(text))?
+}
+
+fn plan_file(instructions: str) -> str { "---\nlabel: Plan\n---\n$instructions\n" }
+
+/// The workflow of a change that began with a template.
+fn begun(known: corvi_configuration.Known, id: str) -> corvi_core.Flow fails { corvi_base.Refusal } {
+    let at = find_template(known, id)?
+    started(known.template(at) ?? fail corvi_base.wrong("not usable"), id, by("user"))
+}
+
+fn saved(flow: corvi_core.Flow, known: corvi_configuration.Known, folder: corvi_configuration.Folder, id: str) -> corvi_core.Flow {
+    template_of(flow, known, folder, "home", Spot { relative: "", id: id.clone(), key: corvi_configuration.key_of(folder.source, folder.origin, id), is_there: false }, id)
+}
+
+/// Its steps, each with the file or the template that it points to.
+fn pointers(flow: corvi_core.Flow) -> str {
+    let all: Vec<str> = []
+    for one in flow.steps { all.push("${one.id}${if one.step.is_empty() { "" } else { "=${one.step}" }}${if one.workflow.is_empty() { "" } else { "*${one.workflow}" }}") }
+    std.text.join(all, " ")
+}
+
+test "a step points to its file as long as it says the same, and the template can see that file" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-saving")?
+        defer folder.close_quiet()
+        let home = workspace_folder(folder.path())
+        let shop = checkout_folder(folder.path(), "shop")
+        let other = checkout_folder(folder.path(), "other")
+        put(home, "feature.workflow.yaml", PLANNED)?
+        put(home, "plan${corvi_configuration.Kind.Step.ending()}", plan_file("Plan it."))?
+        let known = corvi_configuration.know_workflows([shop.clone(), other.clone(), home.clone()])
+        let flow = begun(known, "feature")?
+        std.test.assert_eq("the same", pointers(saved(flow, known, home, "mine")), "plan=plan review")
+        std.test.assert_eq("a repository sees the workspace", pointers(saved(flow, known, shop, "mine")), "plan=plan review")
+        let elsewhere = corvi_configuration.Folder { source: .Workspace, origin: "work", origin_label: "", path: "" }
+        std.test.assert_eq("another workspace does not", pointers(saved(flow, known, elsewhere, "mine")), "plan review")
+        let edited = after(flow, [Operation.Instructions { step: "plan", text: "Plan it another way." }])?
+        std.test.assert_eq("edited", pointers(saved(edited, known, home, "mine")), "plan review")
+        assert saved(edited, known, home, "mine").template_text().contains("Plan it another way.")
+        // The file of a repository is for templates of that repository.
+        put(shop, "plan${corvi_configuration.Kind.Step.ending()}", plan_file("Plan it there."))?
+        let with_shop = corvi_configuration.know_workflows([shop.clone(), other.clone(), home.clone()])
+        let there = after(flow, [Operation.Instructions { step: "plan", text: "Plan it there." }])?
+        std.test.assert_eq("its own", pointers(saved(there, with_shop, shop, "mine")), "plan=plan review")
+        std.test.assert_eq("another repository", pointers(saved(there, with_shop, other, "mine")), "plan review")
+        std.test.assert_eq("the workspace", pointers(saved(there, with_shop, home, "mine")), "plan review")
+    }
+}
+
+test "a block becomes its template again, unless a template would contain itself" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-saving")?
+        defer folder.close_quiet()
+        let home = workspace_folder(folder.path())
+        for (name, text) in [("feature.workflow.yaml", PLANNED), ("both.workflow.yaml", BOTH), ("outer.workflow.yaml", OUTER), ("plan${corvi_configuration.Kind.Step.ending()}", plan_file("Plan it."))] { put(home, name, text)? }
+        let known = corvi_configuration.know_workflows([home.clone()])
+        let flow = begun(known, "outer")?
+        std.test.assert_eq("written out", pointers(flow), "both.feature.plan=plan both.feature.review both.complete")
+        std.test.assert_eq("another id", pointers(saved(flow, known, home, "mine")), "both*both")
+        std.test.assert_eq("itself", pointers(saved(flow, known, home, "both")), "both.feature*feature both.complete")
+        std.test.assert_eq("inside the other", pointers(saved(flow, known, home, "feature")), "both.feature.plan=plan both.feature.review both.complete")
+        let edited = after(flow, [Operation.Instructions { step: "both.complete", text: "Another end." }])?
+        std.test.assert_eq("edited", pointers(saved(edited, known, home, "mine")), "both.feature*feature both.complete")
+    }
+}
+
+/// Where a name goes in a folder, or why nowhere.
+fn spot_told(files: [corvi_configuration.ConfigFile], name: str) -> str {
+    let folder = corvi_configuration.Folder { source: .Workspace, origin: "home", origin_label: "", path: "" }
+    match (try spot_in(files, folder, .Workflow, name)) { .Ok(it) => "${it.relative} ${it.key} ${it.is_there}", .Err(refusal) => refusal.message() }
+}
+
+test "a name finds the file that has it, or is a new one" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-saving")?
+        defer folder.close_quiet()
+        let home = workspace_folder(folder.path())
+        for part in ["team", "old"] { put(corvi_configuration.Folder { path: "${home.path}/$part", ..home.clone() }, "ship.workflow.yaml", PLANNED)? }
+        put(corvi_configuration.Folder { path: "${home.path}/team", ..home.clone() }, "check.workflow.yaml", PLANNED)?
+        let (files, _) = corvi_configuration.read_folder(home)
+        std.test.assert_eq("its name", spot_told(files, "check"), "team/check.workflow.yaml workspace:team/check true")
+        std.test.assert_eq("its key", spot_told(files, "workspace:team/ship"), "team/ship.workflow.yaml workspace:team/ship true")
+        std.test.assert_eq("new", spot_told(files, "/new/one/"), "new/one.workflow.yaml workspace:new/one false")
+        assert spot_told(files, "ship").starts_with("\"ship\" names several ") && spot_told(files, "ship").ends_with(" — name one by its path")
+        std.test.assert_eq("nothing", spot_told(files, " / ".trim()), "name the file")
+        std.test.assert_eq("hidden", spot_told(files, "a/.b"), "\"a/.b\": a hidden name is not read as configuration")
+        for wrong in ["../x", "a//b", "a/./b", "a:b"] { std.test.assert_eq(wrong, "${spot_told(files, wrong).contains("workspace:")}", "false") }
+    }
+}
+
+fn told_of(known: corvi_configuration.Known, name: str) -> str { match (try find_template(known, name)) { .Ok(at) => known.files[at].key(), .Err(refusal) => refusal.message() } }
+
+test "a template that is named says why it cannot be used" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-saving")?
+        defer folder.close_quiet()
+        let home = workspace_folder(folder.path())
+        put(home, "good.workflow.yaml", PLANNED.replace("step: plan", "label: Plan"))?
+        put(home, "broken.workflow.yaml", "label: Broken\nsteps: 7\n")?
+        put(home, "off.workflow.yaml", "enabled: false\n${PLANNED.replace("step: plan", "label: Plan").replace("Feature", "Off")}")?
+        let known = corvi_configuration.know_workflows([home.clone()])
+        std.test.assert_eq("good", told_of(known, "good"), "workspace:good")
+        std.test.assert_eq("off", told_of(known, "off"), "workflow template \"Off\" is turned off")
+        std.test.assert_eq("off by its key", told_of(known, "workspace:off"), "workspace:off")
+        assert told_of(known, "broken").starts_with("workflow template \"broken\" cannot be used: ")
+        assert told_of(known, "nope").starts_with("no workflow template \"nope\": ") && told_of(known, "nope").contains("good")
+        let offered: Vec<str> = offered_templates(known).map { at => known.files[at].id.clone() }
+        assert offered == ["good"]
+    }
+}
+
+/// Every agent that is started is written down in a file.
+layer Notebook(path: str): Agents needs { std.sys.Fs } {
+    fn check(change: corvi_changes.Change, is_behind: bool) fails { corvi_base.Refusal } {}
+    fn open(change: corvi_changes.Change, prompt: str, is_behind: bool) fails { corvi_base.Refusal } {
+        let before = (try std.sys.Fs.read_text(path)).ok() ?? ""
+        let _ = try std.sys.Fs.write(path, std.bytes.of_str("$before${change.id}: $prompt\n"))
+    }
+}
+
+/// A lounge, and folders of its own for the changes "A" and "B" and the cancelled "C".
+struct Bench { keeper: corvi_settings.Keeper, room: corvi_base.Newsroom, books: corvi_changes.Books, lounge: Lounge }
+
+fn Bench.open(root: str, wait: str) -> Bench needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let places = corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_SETUP_WAIT_MS", wait.clone())])
+    std.sys.Fs.make_dir_all("$root/config")?
+    std.sys.Fs.write("$root/config/config.json", std.bytes.of_str("{\"changesRoot\":\"$root/changes\",\"archiveRoot\":\"$root/archive\"}"))?
+    for (id, state) in [("A", "Ideation"), ("B", "Ideation"), ("C", "Cancelled")] {
+        std.sys.Fs.make_dir_all("$root/changes/$id")?
+        std.sys.Fs.write("$root/changes/$id/change.json", std.bytes.of_str("{\"id\":\"$id\",\"branch\":\"$id\",\"state\":\"$state\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"}"))?
+    }
+    Bench { keeper: corvi_settings.Keeper.open(places), room: corvi_base.Newsroom.new(), books: corvi_changes.Books.new(), lounge: Lounge.new(places) }
+}
+
+fn Bench.close(move bench: Bench) {
+    let Bench { keeper, room, books, lounge } = move bench
+    corvi_settings.Keeper.release(move keeper)
+    corvi_base.Newsroom.release(move room)
+    corvi_changes.Books.release(move books)
+    Lounge.release(move lounge)
+}
+
+fn notes(path: str) -> str needs { std.sys.Fs } { (try std.sys.Fs.read_text(path)).ok() ?? "" }
+
+test "an agent waits until its change is ready, and one that is dropped or whose change ended never starts" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-starts")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path(), "")?
+        defer Bench.close(move bench)
+        let path = "${folder.path()}/notes"
+        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), InLounge(bench.lounge), Notebook(path) } {
+            for id in ["A", "B", "C"] { Starts.hold(id, "go", false)? }
+            // It is the same start, and not another one.
+            Starts.hold("A", "again", false)?
+            assert Starts.is_waiting("A") && Starts.is_held("A") && !Starts.is_held("D")
+            bench.lounge.look({ _ => false })
+            std.test.assert_eq("nobody yet", notes(path), "")
+            Starts.drop("B")
+            assert !Starts.is_held("B")
+            bench.lounge.look({ _ => true })
+            std.test.assert_eq("only the first", notes(path), "A: go\n")
+            assert !Starts.is_held("A") && !Starts.is_held("C")
+        }
+    }
+}
+
+test "an agent that is told to go does not wait, and nobody is held once the server stops" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-starts")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path(), "")?
+        defer Bench.close(move bench)
+        let path = "${folder.path()}/notes"
+        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), InLounge(bench.lounge), Notebook(path) } {
+            Starts.hold("A", "go", true)?
+            Starts.hold("B", "go", true)?
+            Starts.start_now("A")
+            assert !Starts.is_waiting("A") && Starts.is_held("A")
+            // Too late to be dropped.
+            Starts.drop("A")
+            bench.lounge.look({ _ => false })
+            std.test.assert_eq("told to go", notes(path), "A: go\n")
+            assert Starts.is_waiting("B")
+            bench.lounge.close()
+            assert !Starts.is_held("B") && (try Starts.hold("A", "go", false)) is .Err(_) && !Starts.is_held("A")
+        }
+    }
+}
+
+test "no agent waits longer than it may" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-starts")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path(), "0")?
+        defer Bench.close(move bench)
+        let path = "${folder.path()}/notes"
+        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), InLounge(bench.lounge), Notebook(path) } {
+            Starts.hold("A", "go", true)?
+            bench.lounge.look({ _ => false })
+            std.test.assert_eq("long enough", notes(path), "A: go\n")
+        }
+    }
+}

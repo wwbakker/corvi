@@ -1,0 +1,126 @@
+/// One request to another Corvi, and its answer as it comes in.
+namespace corvi_remotes
+
+const LARGEST_HEAD: u64 = 65_536
+
+linear struct Exchange { wire: Wire, outbox: Outbox, reply: Reply }
+
+/// `path` is what comes after the address of the other one, and begins with a slash.
+fn Exchange.start(target: Target, method: str, path: str, headers: [(str, str)], body: [u8], patience: u64) -> Exchange
+    needs { corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Net } fails { Unreached } {
+    let out = std.bytes.Bytes.new()
+    out.push_str("$method ${target.base}$path HTTP/1.1\r\n")
+    corvi_web.push_header(mut out, "host", target.authority)
+    corvi_web.push_header(mut out, "connection", "close")
+    if !target.token.is_empty() { corvi_web.push_header(mut out, "authorization", "Bearer ${target.token}") }
+    for (name, value) in headers { corvi_web.push_header(mut out, name, value) }
+    if body.len() > 0 || method != "GET" && method != "HEAD" { corvi_web.push_header(mut out, "content-length", "${body.len()}") }
+    out.push_str("\r\n")
+    out.push_bytes(body)
+    let wire = Wire.open(target, patience)?
+    Exchange { wire: move wire, outbox: Outbox { all: move out }, reply: Reply { is_head_only: method == "HEAD" } }
+}
+
+fn Exchange.close(move exchange: Exchange) needs { corvi_tls.Curl, std.sys.Net } {
+    let Exchange { wire, .. } = move exchange
+    Wire.close(move wire)
+}
+
+/// Sends and hears what it can now. False when there is nothing to do but wait.
+fn Exchange.go_on(mut exchange: Exchange) -> bool needs { corvi_tls.Curl, std.sys.Net } {
+    // It can have answered without all of the request, and hung up: then the answer is what counts.
+    let _ = exchange.outbox.push(exchange.wire)
+    match exchange.wire.read() {
+        .Bytes(bytes) => exchange.reply.hear(bytes)
+        .Nothing => return false
+        .End => exchange.reply.end()
+        .Failed => { exchange.reply.state = .Broken }
+    }
+    true
+}
+
+@derive(Copy, Eq, Show)
+enum State { Open, Whole, Broken }
+
+struct Reply {
+    is_head_only: bool = false
+    state: State = .Open
+    /// What was heard and is not in `body` yet.
+    raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    head: Option<http.ReplyHead> = .None
+    decoder: http.ChunkedDecoder = http.ChunkedDecoder.new()
+    /// How much is to come, when that was said.
+    missing: u64 = 0
+    /// What came of the body. Whoever uses it empties it.
+    body: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+fn Reply.hear(mut reply: Reply, bytes: [u8]) {
+    if reply.state != .Open { return }
+    reply.raw.push_bytes(bytes)
+    while reply.head.is_none() { if !reply.read_head() { return } }
+    let .Some(head) = reply.head else { return }
+    if reply.is_head_only {
+        reply.state = .Whole
+        return
+    }
+    match head.framing {
+        .Empty => { reply.state = .Whole }
+        .UntilClose => {
+            reply.body.push_bytes(reply.raw.view_of())
+            reply.raw.clear()
+        }
+        .Sized { .. } => {
+            let count = std.num.min(reply.missing, reply.raw.len())
+            reply.body.push_bytes(reply.raw.view_of()[0..count])
+            reply.raw.clear()
+            reply.missing -= count
+            if reply.missing == 0 { reply.state = .Whole }
+        }
+        .Chunked => match (try reply.decoder.feed(reply.raw.view_of(), mut reply.body)) {
+            .Ok(count) => {
+                reply.raw.consume(count)
+                if reply.decoder.is_done() { reply.state = .Whole }
+            }
+            .Err(_) => { reply.state = .Broken }
+        }
+    }
+}
+
+/// Reads the head when all of it is there. False when there is nothing more to read now.
+fn Reply.read_head(mut reply: Reply) -> bool {
+    let all = reply.raw.len()
+    if std.bytes.find(reply.raw.view_of(), 0, all, std.bytes.of_str("\r\n\r\n")) == all {
+        if all > LARGEST_HEAD { reply.state = .Broken }
+        return false
+    }
+    let head = (try http.parse_reply_head(reply.raw.view_of(), reply.is_head_only)).ok()
+    let .Some(head) = head else {
+        reply.state = .Broken
+        return false
+    }
+    reply.raw.consume(head.body_start)
+    // The other one says first that it is busy, or that the body may come.
+    if head.status < 200 { return true }
+    if head.framing is .Sized { len } { reply.missing = len }
+    reply.head = .Some(head)
+    true
+}
+
+/// The other one hung up.
+fn Reply.end(mut reply: Reply) {
+    if reply.state != .Open { return }
+    let is_whole = if reply.head is .Some(head) { head.framing == .UntilClose } else { false }
+    reply.state = if is_whole { .Whole } else { .Broken }
+}
+
+fn headers_of(head: http.ReplyHead) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    for line in head.headers.split("\r\n") {
+        let at = std.text.find_byte_in(line, 0, line.len(), ':')
+        if at < line.len() { all.push((line[0..at].trim().lower(), line[at + 1..line.len()].trim().clone())) }
+    }
+    all
+}
+
+fn is_redirect(status: u16) -> bool { status == 301 || status == 302 || status == 303 || status == 307 || status == 308 }

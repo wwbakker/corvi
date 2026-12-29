@@ -1,0 +1,60 @@
+/// The addresses of projects.
+namespace corvi_server
+
+const PROJECTS: u32 = 200
+const CREATE_PROJECT: u32 = 201
+const PROJECT: u32 = 202
+const EDIT_PROJECT: u32 = 203
+
+const PROJECT_PATHS: [(str, str, u32); 4] = [
+    ("GET", "/api/projects", PROJECTS), ("POST", "/api/projects", CREATE_PROJECT), ("GET", "/api/projects/:id", PROJECT), ("PATCH", "/api/projects/:id", EDIT_PROJECT)
+]
+
+/// The workspace that a request about projects names, by itself or by one of its changes; the first without either.
+/// One that is not here is refused, instead of a project made in the wrong place.
+fn workspace_asked(ask: corvi_web.Ask) -> str needs { corvi_changes.Changes, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let config = corvi_settings.Settings.now()
+    let change = (ask.query_value("change") ?? "").trim()
+    let named = (ask.query_value("workspace") ?? "").trim()
+    let workspace = config.workspace(if change.is_empty() { named.clone() } else { corvi_changes.must_find(change)?.workspace })
+    if change.is_empty() && !named.is_empty() && workspace.id != named { fail corvi_base.missing("no such workspace: $named") }
+    if workspace.remote.is_some() { fail corvi_base.wrong("the workspace ${workspace.id} is hosted on another server: its projects are there") }
+    workspace.id
+}
+
+fn project_answer(status: u16, project: corvi_projects.Project) -> corvi_web.Answer needs { corvi_base.Commands, corvi_projects.Desk, std.sys.Fs } {
+    let all = project.fields()
+    all.push(("history", corvi_projects.history_of(project)))
+    corvi_base.answer_json(status, corvi_base.object_of(all))
+}
+
+fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
+    let workspace = workspace_asked(ask)?
+    match found.id {
+        PROJECTS => {
+            let all: Vec<std.json.Value> = []
+            for project in corvi_projects.all_in(workspace) { all.push(corvi_base.object_of(project.fields())) }
+            good([("projects", corvi_base.list_of(all))])
+        }
+        CREATE_PROJECT => {
+            let project = corvi_projects.create(workspace, corvi_base.object_body(ask)?)?
+            corvi_projects.begin_history(project)
+            corvi_base.News.announce("projects")
+            project_answer(201, project)
+        }
+        PROJECT => project_answer(200, corvi_projects.must_find(workspace, found.place("id") ?? "")?)
+        _ => {
+            let id = found.place("id") ?? ""
+            let body = corvi_base.object_body(ask)?
+            if corvi_base.flag_field(body, "archived") == .Some(true) {
+                // An archived project has no page where they could be seen.
+                let count = corvi_terminals.Terminals.windows(place_of_project(workspace, id))?.len()
+                if count > 0 { fail corvi_base.conflict("${if count == 1 { "a terminal is" } else { "$count terminals are" }} open in this project: close what is open, then archive it") }
+            }
+            let project = corvi_projects.edit(workspace, id, body)?
+            corvi_base.News.announce("projects")
+            project_answer(200, project)
+        }
+    }
+}

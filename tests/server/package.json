@@ -1,0 +1,10 @@
+{
+  "name": "@corvi/server-suite",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@corvi/server": "workspace:*",
+    "@corvi/test-support": "workspace:*"
+  }
+}

@@ -1,0 +1,69 @@
+/// What the agents of a change ask the user, and what they are told of the answers.
+namespace corvi_api
+
+/// The most questions that are asked at once, and how many options each has.
+pub const MOST_QUESTIONS: u64 = 4
+pub const FEWEST_OPTIONS: u64 = 2
+pub const MOST_OPTIONS: u64 = 4
+/// How long the short label of a question can be.
+pub const LONGEST_HEADER: u64 = 12
+
+@derive(std.Json, Eq, Show)
+pub struct QuestionOption {
+    label: str
+    /// What choosing it means, and what it costs.
+    description: str
+    /// The agent goes on with this one until the user says otherwise.
+    @std.Json(omit_empty) recommended: Option<bool> = .None
+}
+
+/// The terminal of the agent that asked. One that is used again has another `incarnation`.
+@derive(std.Json, Eq, Show)
+pub struct Asker { @std.Json(rename: "sessionId") session: str, incarnation: u64 }
+
+@derive(std.Json, Eq, Show)
+@std.Json(rename_all: "lowercase")
+pub enum QuestionState { Open, Answered, Withdrawn }
+
+/// One of the options, or the user's own words.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "kind")
+pub enum GivenAnswer {
+    @std.Json(rename: "option") Choice { label: str, at: str }
+    @std.Json(rename: "text") Words { text: str, at: str }
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Question {
+    /// Its number in the change, from 1. None is used twice.
+    id: u64
+    question: str
+    header: str
+    options: Vec<QuestionOption>
+    /// The agent stopped for the answer.
+    @std.Json(omit_empty) wait: Option<bool> = .None
+    state: QuestionState
+    @std.Json(omit_empty) answer: Option<GivenAnswer> = .None
+    @std.Json(omit_empty) asker: Option<Asker> = .None
+    @std.Json(rename: "createdAt") created_at: str
+    @std.Json(rename: "updatedAt") updated_at: str
+}
+
+/// A question as an agent asks it. Exactly one option is recommended.
+@derive(std.Json, Eq, Show)
+pub struct NewQuestion { question: str, header: str, options: Vec<QuestionOption>, @std.Json(omit_empty) wait: Option<bool> = .None }
+
+@derive(std.Json, Eq, Show)
+pub struct NewQuestions { questions: Vec<NewQuestion>, @std.Json(omit_empty) session: Option<Asker> = .None }
+
+/// The user's answer to one question.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "kind")
+pub enum AnswerInput {
+    @std.Json(rename: "option") Choice { id: u64, label: str }
+    @std.Json(rename: "text") Words { id: u64, text: str }
+}
+
+/// Answers that are given together: all are taken, or none.
+@derive(std.Json, Eq, Show)
+pub struct AnswerInputs { answers: Vec<AnswerInput> }

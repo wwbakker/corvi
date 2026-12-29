@@ -1,0 +1,76 @@
+namespace corvi_calls
+
+linear struct Desk { listener: std.os.Fd, answers: Vec<str> }
+
+/// Gives each caller the next answer, and says what they all asked.
+fn Desk.serve(move desk: Desk) -> str needs { std.sys.Net } {
+    let Desk { listener, answers } = move desk
+    defer std.sys.Net.close_quiet(move listener)
+    let asked = std.bytes.Bytes.new()
+    for answer in answers {
+        let caller = (try std.sys.Net.accept(listener)).ok() ?? break
+        defer std.sys.Net.close_quiet(move caller)
+        let from = asked.len()
+        while !is_whole(std.text.from_utf8_lossy(asked.view_of()[from..])) {
+            if ((try std.sys.Net.recv(caller, mut asked)).ok() ?? 0) == 0 { break }
+        }
+        let _ = try std.sys.Net.send(caller, std.bytes.of_str(answer))
+    }
+    std.text.from_utf8_lossy(asked.view_of())
+}
+
+fn is_whole(text: str) -> bool {
+    let end = text.find("\r\n\r\n") ?? return false
+    !text.contains("content-length: 5") || text.len() >= end + 9
+}
+
+test "a call says what was answered, follows nothing and knows its limits" {
+    provide { std.sys.Host, std.sys.Threads.Live, corvi_tls.Curl, http.DnsLookup, Outside } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        let port = (try std.sys.Net.local_port(listener)).ok() ?? 0
+        let answers: Vec<str> = [
+            "HTTP/1.1 201 Created\r\nX-Kind: a\r\nContent-Length: 3\r\n\r\nyé"
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:$port/other\r\nContent-Length: 0\r\n\r\n"
+            "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n${std.text.repeat("x", 1000)}"
+            "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx"
+        ]
+        let desk = match move std.sys.Thread.spawn(Desk { listener: move listener, answers }, { move desk => desk.serve() }) {
+            .Ok(desk) => move desk
+            .Err(refused) => {
+                let std.sys.Thread.SpawnError { arg, error } = move refused
+                let _ = arg.serve()
+                fail error
+            }
+        }
+        let first = try Calls.send(Call { method: "PUT", url: "http://127.0.0.1:$port/a?b=c%20d", headers: [("content-type", "text/x"), ("x-a", "1")], body: "hello" })
+        let second = refusal(Call { url: "http://127.0.0.1:$port/away" })
+        let third = refusal(Call { url: "http://127.0.0.1:$port/long", most_bytes: 999 })
+        let fourth = refusal(Call { url: "http://127.0.0.1:$port/half" })
+        let asked = std.sys.Thread.join(move desk)
+        assert first == .Ok(Heard { status: 201, headers: [("x-kind", "a"), ("content-length", "3")], body: "yé" })
+        std.test.assert_eq("a redirect", second, "answered 302")
+        assert third.contains("longer than 999")
+        assert fourth.contains("broke")
+        assert asked.starts_with("PUT /a?b=c%20d HTTP/1.1\r\n")
+        assert asked.contains("hello")
+        assert !asked.contains("/other")
+    }
+}
+
+fn refusal(call: Call) -> str needs { Calls } {
+    match (try Calls.send(call)) {
+        .Ok(heard) => "answered ${heard.status}"
+        .Err(refused) => refused.why
+    }
+}
+
+test "what cannot be asked is refused" {
+    provide { std.sys.Host, corvi_tls.Curl, http.DnsLookup, Outside } {
+        for url in ["", "jira.example.com", "ftp://localhost/", "file:///etc/hosts", "http://"] {
+            std.test.assert_eq(url, if refusal(Call { url: url.clone() }).starts_with("answered") { "answered" } else { "refused" }, "refused")
+        }
+        assert refusal(Call { method: "BREW", url: "http://localhost/" }).contains("BREW")
+        assert refusal(Call { url: "http://localhost/", headers: [("a", "b\r\nc: d")] }).contains("cannot be sent")
+        assert refusal(Call { url: "http://127.0.0.1:1/" }).starts_with("could not connect")
+    }
+}

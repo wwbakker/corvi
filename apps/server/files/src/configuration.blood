@@ -1,0 +1,173 @@
+/// The configuration in a place: moving its files with what names them, and copying skills into it.
+namespace corvi_files
+
+/// The configuration of a place; none where there is none.
+pub fn realm_of(root: Root) -> Option<corvi_configuration.Realm>
+    needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    match root {
+        .Shipped => .Some(corvi_configuration.shipped_realm())
+        .Workspace { workspace } => {
+            must_be_here(workspace)?
+            .Some(corvi_configuration.workspace_realm(corvi_settings.Settings.now().workspace(workspace)))
+        }
+        .Checkout { change, repository } => corvi_configuration.checkout_realm(corvi_changes.must_find(change)?, repository)
+        .Change { .. } | .Project { .. } => .None
+    }
+}
+
+/// What names a file or folder. With `to`, how it would after a move; without, or when the move leaves this folder of
+/// configuration, all that would then name nothing.
+pub fn references_to(root: Root, from: str, to: Option<str>) -> Vec<corvi_configuration.Rewrite>
+    needs { corvi_changes.Changes, corvi_configuration.Pins, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let realm = realm_of(root)? ?? return []
+    let (part, inside) = realm.part_of(from) ?? return []
+    if to is .Some(path) {
+        if realm.part_of(path) is .Some((other, target)) {
+            if other == part { return if inside.is_empty() { [] } else { corvi_configuration.rewrites_for(realm, corvi_configuration.plan_move(part, inside, target), false) } }
+        }
+    }
+    corvi_configuration.rewrites_for(realm, corvi_configuration.plan_move(part, inside, inside), true)
+}
+
+/// Moves configuration, and rewrites what names it when asked. Answers how many references that were.
+pub fn move_configuration(root: Root, from: str, to: str, by_git: bool, is_rewriting: bool) -> (Placed, u64)
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_configuration.Pins, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    let plan: Option<corvi_configuration.Plan> = .None
+    let rewrites: Vec<corvi_configuration.Rewrite> = []
+    if realm_of(root)? is .Some(realm) {
+        if is_rewriting && realm.part_of(from) is .Some((part, inside)) && realm.part_of(to) is .Some((other, target)) {
+            if part == other && !inside.is_empty() {
+                let made = corvi_configuration.plan_move(part, inside, target)
+                rewrites = corvi_configuration.rewrites_for(realm, made, false)
+                plan = .Some(made)
+            }
+        }
+    }
+    let placed = move_to(root, from, to, .None, by_git)?
+    (placed, if plan is .Some(made) { corvi_configuration.apply(rewrites, made) } else { 0 })
+}
+
+/// A folder that skills are copied from, and how people see it.
+@derive(Eq, Show)
+struct Shop { folder: str, label: str }
+
+/// Where programs keep skills of their own: on this computer, and in the repositories that are worked on here.
+fn shops_of(realm: corvi_configuration.Realm) -> Vec<Shop> needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+    let all: Vec<Shop> = []
+    if realm.of == .Shipped { return all }
+    let places = corvi_settings.Settings.places()
+    for folder in corvi_configuration.own_skill_folders(places) {
+        let label = if folder.starts_with("${places.home}/") { "~${folder[places.home.len()..folder.len()]}" } else { folder.clone() }
+        all.push(Shop { folder: folder.clone(), label })
+    }
+    let checkouts: Vec<(str, str)> = []
+    if realm.change is .Some(change) {
+        for one in change.checkouts { checkouts.push((one.name(), change.place_of(one))) }
+    } else {
+        for change in corvi_changes.Changes.all() {
+            if change.is_finished() || corvi_settings.Settings.now().workspace(change.workspace).id != realm.workspace { continue }
+            for one in change.checkouts { checkouts.push((one.name(), one.path.clone())) }
+        }
+    }
+    for (name, path) in checkouts {
+        let shop = Shop { folder: "$path/${corvi_configuration.CHECKOUT_SKILLS}", label: "$name/${corvi_configuration.CHECKOUT_SKILLS}" }
+        if !all.any({ it => it.folder == shop.folder }) { all.push(shop) }
+    }
+    all
+}
+
+fn is_skill(folder: str) -> bool needs { std.sys.Fs } {
+    if (try corvi_base.stat_of("$folder/${corvi_configuration.SKILL}")) is .Ok(it) { it.kind == .File } else { false }
+}
+
+/// The skills that can be copied into a place.
+pub fn importable_skills(root: Root) -> std.json.Value needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let all: Vec<std.json.Value> = []
+    if realm_of(root)? is .Some(realm) {
+        for shop in shops_of(realm) {
+            let names = corvi_base.names_in(shop.folder) ?? []
+            names.sort()
+            for name in names {
+                if name.starts_with(".") || !is_skill("${shop.folder}/$name") { continue }
+                let one: Vec<(str, std.json.Value)> = [
+                    ("folder", corvi_base.text_value(shop.folder)), ("folderLabel", corvi_base.text_value(shop.label)), ("name", corvi_base.text_value(name))
+                ]
+                let text: Option<str> = corvi_base.read_if_there("${shop.folder}/$name/${corvi_configuration.SKILL}") ?? .None
+                match corvi_configuration.read_skill(text, name) {
+                    .Ok(description) => one.push(("description", corvi_base.text_value(description)))
+                    .Err(problems) => one.push(("problems", corvi_base.texts_value(problems)))
+                }
+                all.push(corvi_base.object_of(one))
+            }
+        }
+    }
+    corvi_base.object_of([("skills", corvi_base.list_of(all))])
+}
+
+/// Copies skills into a folder of the configuration, each a folder and a name in it. All of them can go there, or none does.
+pub fn import_skills(root: Root, into: str, skills: [(str, str)]) -> Vec<str>
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let into = relative(into)?
+    let refused = corvi_base.wrong("skills are copied into a workspace's configuration or a checkout's .corvi/")
+    let realm = realm_of(root)? ?? fail refused
+    let (part, _) = realm.part_of(into) ?? fail refused
+    if !part.has_skills() { fail refused }
+    let shops = shops_of(realm)
+    let place = place_to_fill(root)?
+    let steps = into.split("/")
+    for i in 0..steps.len() {
+        let folder = first_of(steps, i + 1)
+        if !into.is_empty() && is_skill("${place.folder}/$folder") { fail corvi_base.wrong("$folder is a skill: skills are not copied into one") }
+    }
+    let goal: str = if into.is_empty() { "the top" } else { into.clone() }
+    let planned: Vec<(str, str, str)> = []
+    for (folder, name) in skills {
+        if !shops.any({ it => it.folder == folder }) { fail corvi_base.wrong("$folder is not a folder skills are copied from") }
+        if name.is_empty() || name.starts_with(".") || name.contains("/") { fail corvi_base.wrong("\"$name\" is not a skill's name") }
+        let from = "$folder/$name"
+        if !is_skill(from) { fail corvi_base.wrong("$from is not a skill: it has no ${corvi_configuration.SKILL}") }
+        let path = joined(into, name)
+        if into.is_empty() { path = name.clone() }
+        if planned.any({ it => it.1 == path }) { fail corvi_base.conflict("two skills named \"$name\" cannot both go to $goal") }
+        let spot = match (try place.find_new(path, .None)) {
+            .Ok(it) => it
+            .Err(refusal) => fail (if refusal is .Conflict { .. } { corvi_base.conflict("a skill named \"$name\" is already in $goal") } else { refusal })
+        }
+        if !spot.inside.starts_with(part.prefix) { fail corvi_base.wrong("$path leads outside the configuration (${spot.inside})") }
+        planned.push((from, path, spot.path))
+    }
+    for (from, path, target) in planned {
+        let there = make_way(path, target)?
+        // Another request can have made it just now, and then it is not for this one to remove.
+        if (try std.sys.Fs.create_dir_mode(target, 0o777)) is .Err(error) {
+            unmake_way(there, target)
+            fail (if error.kind == .Exists { corvi_base.conflict("a skill named \"${std.path.file_name(path) ?? path}\" is already in $goal") } else { disk(path, error) })
+        }
+        if (try copy_whole(path, from, target, 0)) is .Err(refusal) {
+            let _ = try std.sys.Fs.remove_tree(target)
+            unmake_way(there, target)
+            fail refusal
+        }
+    }
+    planned.map { it => it.1.clone() }
+}
+
+/// Links in a folder of links can go round.
+const MOST_DEEP: u64 = 16
+
+/// Copies what is in a folder into another, with what its links lead to in their place.
+fn copy_whole(what: str, from: str, to: str, depth: u64) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    if depth > MOST_DEEP { fail corvi_base.wrong("$what has too many folders in each other") }
+    for entry in entries_in(what, from)? {
+        let inside = "$what/${entry.name}"
+        let real = on_disk(inside, try std.sys.Fs.resolve("$from/${entry.name}"))?
+        match on_disk(inside, try corvi_base.stat_of(real))?.kind {
+            .Dir => {
+                on_disk(inside, try std.sys.Fs.create_dir_mode("$to/${entry.name}", 0o777))?
+                copy_whole(inside, real, "$to/${entry.name}", depth + 1)?
+            }
+            .File => { let _ = on_disk(inside, try std.sys.Fs.copy_file_with(real, "$to/${entry.name}", std.sys.CopyOptions { overwrite: .FailIfExists }))? }
+            _ => fail corvi_base.wrong("$inside is neither a file nor a folder: it is not copied")
+        }
+    }
+}

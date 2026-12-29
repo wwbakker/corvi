@@ -1,0 +1,181 @@
+/// The operations as tools for agents: one for each group, that takes an `operation` and all that its operations take. A
+/// tool for each operation, or a union of what they take, is more than the harnesses accept. What an operation needs is
+/// checked when it is called.
+namespace corvi_command
+
+/// The pane that a harness runs in, as it was when that started.
+@derive(Eq, Show)
+struct Pane {
+    role: Role
+    /// Whether its questions go through Corvi.
+    asks: bool = false
+    /// Where its agent delegates, when that is said.
+    subagents: str = ""
+    project_folder: str = ""
+}
+
+fn Pane.of(role: Role, places: corvi_base.Places) -> Pane {
+    Pane {
+        role: role.clone(), asks: asks_through_corvi(places), subagents: places.variable("CORVI_SUBAGENTS") ?? ""
+        project_folder: places.variable("CORVI_CHANGE_PROJECT_DIR") ?? ""
+    }
+}
+
+/// Only the pane of a change can be told not to.
+fn Pane.has_subagents(pane: Pane) -> bool { !(pane.role is .Change { .. }) || (pane.subagents != "harness" && pane.subagents != "none") }
+
+fn Pane.tools(pane: Pane) -> Vec<str> {
+    if pane.role is .Project { .. } { return ["project", "orchestrator", "feedback", "change"] }
+    let all: Vec<str> = ["change", "workflow"]
+    if pane.has_subagents() { all.push("subagent") }
+    all.append_cloned(["script", "prompt", "terminal", "setup", "feedback"])
+    if pane.role is .Change { .. } && pane.asks { all.push("inbox") }
+    all
+}
+
+/// The operations of a tool in this pane.
+fn Pane.operations(pane: Pane, tool: str) -> Vec<Operation> {
+    let is_project = pane.role is .Project { .. }
+    operations().filter { it => it.tool == tool && (!is_project || it.is_for_projects) }
+}
+
+/// A tool as `tools/list` tells of it.
+fn Pane.tool(pane: Pane, name: str) -> std.json.Value {
+    let own = pane.operations(name)
+    let lines: Vec<str> = [guidance(name, pane), "", "Operations (required fields in parentheses):"]
+    let keys: Vec<str> = []
+    let fields: Vec<str> = []
+    for operation in own {
+        let needed: Vec<str> = []
+        for field in operation.takes {
+            if field.is_needed { needed.push(field.key.clone()) }
+            if !has(fields, field.key) { fields.push(field.key.clone()) }
+        }
+        lines.push("- ${operation_key(operation)}${if needed.is_empty() { "" } else { " (${std.text.join(needed, ", ")})" }}: ${operation.summary}")
+        keys.push(operation_key(operation))
+    }
+    let which = object([("type", str_value("string")), ("enum", corvi_base.texts_value(keys)), ("description", str_value("which operation to run; the description lists each one"))])
+    let properties: Vec<(str, std.json.Value)> = [("operation", which)]
+    for key in fields { properties.push((key.clone(), property(own, key))) }
+    // The feedback of a project's pane is that of its workspace, whichever change it came from.
+    let is_of_workspace = name == "feedback" && pane.role is .Project { .. }
+    if own.any({ it => it.is_of_change }) && !is_of_workspace {
+        let about = match pane.role {
+            .Change { id } => "the change to act on, by id (default: this pane's change, $id)"
+            .Project { .. } => "the change to act on, by id"
+            .Nobody => "the change to act on, by id (default: the change of the working directory)"
+        }
+        properties.push(("change", object([("type", str_value("string")), ("description", str_value(about))])))
+    }
+    let schema = object([("type", str_value("object")), ("properties", object(properties)), ("required", corvi_base.texts_value(["operation"]))])
+    object([("name", str_value(name)), ("description", str_value(std.text.join(lines, "\n"))), ("inputSchema", schema)])
+}
+
+/// A field for all the operations that take it. A rule that they do not all have is left out.
+fn property(own: [Operation], key: str) -> std.json.Value {
+    let uses: Vec<(str, Field)> = []
+    for operation in own { if operation.field(key) is .Some(field) { uses.push((operation_key(operation), field.clone())) } }
+    let shared = rules_of(uses[0].1).filter { rule => uses.all { it => rules_of(it.1).any { other => other == rule } } }
+    let first = uses[0].1.about.clone()
+    let about = if uses.all({ it => it.1.about == first }) {
+        "$first (${std.text.join(uses.map { it => it.0.clone() }, ", ")})"
+    } else { std.text.join(uses.map { it => "${it.0}: ${it.1.about}" }, "; ") }
+    shared.push(("description", str_value(about)))
+    object(shared)
+}
+
+/// What a value of a field has to be, as JSON Schema says it.
+fn rules_of(field: Field) -> Vec<(str, std.json.Value)> {
+    let filled = ("minLength", std.json.Value.from_u64(1))
+    match field.kind {
+        .Text => {
+            let all: Vec<(str, std.json.Value)> = [("type", str_value("string"))]
+            if !field.values.is_empty() { all.push(("enum", corvi_base.texts_value(field.values))) }
+            if field.is_filled { all.push(filled) }
+            all
+        }
+        .Flag => [("type", str_value("boolean"))]
+        .Whole => if field.least == 1 {
+            [("type", str_value("integer")), ("maximum", number(field.most)), ("exclusiveMinimum", number(0))]
+        } else { [("type", str_value("integer")), ("minimum", number(field.least)), ("maximum", number(field.most))] }
+        .Words => {
+            let each: Vec<(str, std.json.Value)> = [("type", str_value("string"))]
+            if field.is_filled { each.push(filled) }
+            if !field.each.is_empty() { each.push(("description", str_value(field.each))) }
+            [("type", str_value("array")), ("items", object(each))]
+        }
+        .Questions => {
+            let option = shape([("label", one("string")), ("description", one("string")), ("recommended", one("boolean"))], ["label", "description"])
+            let question = shape([("question", one("string")), ("header", one("string")), ("options", list(option)), ("wait", one("boolean"))], ["question", "header", "options"])
+            [("anyOf", corvi_base.list_of([list(question), one("string")]))]
+        }
+    }
+}
+
+fn number(value: i64) -> std.json.Value { std.json.Value.parse("$value") ?? .Null }
+
+fn one(kind: str) -> std.json.Value { object([("type", str_value(kind))]) }
+
+fn list(of: std.json.Value) -> std.json.Value { object([("type", str_value("array")), ("items", of.clone())]) }
+
+fn shape(properties: [(str, std.json.Value)], needed: Vec<str>) -> std.json.Value {
+    object([("type", str_value("object")), ("properties", object(properties)), ("required", corvi_base.texts_value(needed)), ("additionalProperties", corvi_base.flag_value(true))])
+}
+
+/// What a call answers: a text, and whether it failed. Only the text, as a harness that also gets a value shows its
+/// model that instead, and the values are for programs.
+@derive(Eq, Show)
+struct Said { text: str, is_failed: bool = false }
+
+/// Runs one call. Whatever goes wrong is an answer that says so, as the command line would.
+fn call_tool(pane: Pane, tool: str, given: std.json.Value, places: corvi_base.Places, folder: str, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> Said needs { Asking } {
+    let own = pane.operations(tool)
+    let wanted = corvi_base.text_field(given, "operation") ?? ""
+    let found: Option<Operation> = .None
+    for it in own { if operation_key(it) == wanted { found = .Some(it.clone()) } }
+    let operation = found ?? return Said { text: "$tool needs operation: one of ${std.text.join(own.map { it => operation_key(it) }, ", ")}", is_failed: true }
+    match (try run_tool(operation, given, places, folder, stopped)) {
+        .Ok(text) => Said { text }
+        .Err(failure) => {
+            let command = Face.Tool.command(operation)
+            let text = match failure {
+                .Own { why, .. } => why.clone()
+                .Unreached { why } => "$command could not reach the server: $why"
+                .Refused { why, .. } => "$command was refused: $why"
+            }
+            Said { text, is_failed: true }
+        }
+    }
+}
+
+fn run_tool(operation: Operation, fields: std.json.Value, places: corvi_base.Places, folder: str, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> str
+    needs { Asking } fails { Failure } {
+    let command = Face.Tool.command(operation)
+    let raw: Vec<(str, std.json.Value)> = []
+    let foreign: Vec<str> = []
+    let change: std.json.Value = .Null
+    for (key, value) in corvi_base.fields_of(fields) {
+        // Some harnesses fill in every field that there is.
+        if key == "operation" || value == .Null { continue }
+        if key == "change" { change = value.clone() } else {
+            if operation.field(key).is_none() { foreign.push(key.clone()) }
+            raw.push((key.clone(), value.clone()))
+        }
+    }
+    let named = if change is .Str { value } { value.clone() } else { "" }
+    if change != .Null {
+        if !operation.is_of_change { fail mistake("$command does not take change: it acts on no one change") }
+        if named.is_empty() { fail mistake("$command needs ${Face.Tool.change()}") }
+    }
+    if !foreign.is_empty() {
+        let taken = operation.takes.map { it => it.key.clone() }
+        fail mistake("$command does not take ${std.text.join(foreign, ", ")}${if taken.is_empty() { "" } else { " (it takes ${std.text.join(taken, ", ")})" }}")
+    }
+    let given = prepare(operation, raw, .Tool, true)?
+    let context = Context.open(operation, "", role_of(named, places, folder), places, folder, .Tool, stopped)?
+    defer Context.release(move context)
+    let outcome = perform(operation, mut context, given)?
+    let text = if outcome.text.is_empty() { "(none)" } else { outcome.text.clone() }
+    let notice = inbox_notice(operation, context)
+    if notice.is_empty() { text } else { "$text\n\n$notice" }
+}

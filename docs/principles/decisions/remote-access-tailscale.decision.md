@@ -11,7 +11,7 @@ context: >
 reviewed: 2026-12-18
 ---
 
-The server never binds a network interface: an off-by-default external loopback listener is published with `tailscale serve`, and a paired device token authenticates it. A device token grants full access as the owning user — the same trust the loopback listener already has; read-only and per-workspace scopes are deferred, not designed away. The local server stays the page's single origin and acts as the gateway to remote workspaces (`/remote/<source>/…`), so the token and the page's origin stay server-side. Trust keys on the listener, not the peer address.
+The server never binds a network interface: an off-by-default external loopback listener is published with `tailscale serve`, and a paired device token authenticates it. A device token grants full access as the owning user — the same trust the loopback listener already has; read-only and per-workspace scopes are deferred, not designed away. A client asks everything of its own server, also for remote workspaces (`/remote/<source>/…`), so the token stays with that server. Trust keys on the listener, not the peer address.
 
 ## Rules
 

@@ -1,0 +1,165 @@
+/// What `corvi` can do. Each operation is written down once, and both the command line and the tools for agents are
+/// made from that. The tables are in the file of each group, beside what the operations do.
+namespace corvi_command
+
+@derive(Copy, Eq, Show)
+enum Kind { Text, Whole, Flag, Words, Questions }
+
+/// Something an operation is given.
+@derive(Eq, Show)
+struct Field {
+    key: str
+    kind: Kind
+    /// Words that follow "needs" in a sentence.
+    about: str
+    is_needed: bool = false
+    /// Empty text will not do. Of `Words`: none of them.
+    is_filled: bool = false
+    /// Only these.
+    values: Vec<str> = []
+    least: i64 = 0
+    most: i64 = 0
+    /// Of `Words`: what each one is.
+    each: str = ""
+}
+
+fn text(key: str, about: str) -> Field { Field { key: key.clone(), kind: .Text, about: about.clone() } }
+
+fn flag(key: str, about: str) -> Field { Field { key: key.clone(), kind: .Flag, about: about.clone() } }
+
+fn words(key: str, about: str) -> Field { Field { key: key.clone(), kind: .Words, about: about.clone() } }
+
+fn whole(key: str, about: str, least: i64, most: i64) -> Field { Field { key: key.clone(), kind: .Whole, about: about.clone(), least, most } }
+
+fn questions_field(about: str) -> Field { Field { key: "questions", kind: .Questions, about: about.clone() } }
+
+fn Field.needed(field: Field) -> Field {
+    let it = field.clone()
+    it.is_needed = true
+    it
+}
+
+fn Field.filled(field: Field) -> Field {
+    let it = field.clone()
+    it.is_filled = true
+    it
+}
+
+fn Field.one_of(field: Field, values: Vec<str>) -> Field {
+    let it = field.clone()
+    it.values = values.clone()
+    it
+}
+
+fn Field.of_each(field: Field, about: str) -> Field {
+    let it = field.clone()
+    it.each = about.clone()
+    it
+}
+
+@derive(Eq, Show)
+struct Operation {
+    /// As the code and the tools call it: `project.schedule.list`.
+    name: str
+    /// As one types it: `project schedule list`.
+    words: str
+    /// The tool that has it. Without one it is for Corvi's own parts in the agents, and no model is offered it.
+    tool: str
+    /// Whether that tool has it in the pane of a project too, when both have the tool.
+    is_for_projects: bool = true
+    /// Whether it is about one change.
+    is_of_change: bool = true
+    summary: str
+    takes: Vec<Field> = []
+    /// Those that can be given without their flag, in this order. The last can be a list, which takes all that is left.
+    places: Vec<str> = []
+    /// Other flags, and what they give.
+    aliases: Vec<(str, str)> = []
+    /// What is read from a file or from the standard input.
+    text: str = ""
+}
+
+fn Operation.field(operation: Operation, key: str) -> Option<Field> {
+    for it in operation.takes { if it.key == key { return .Some(it.clone()) } }
+    .None
+}
+
+fn Operation.has_place(operation: Operation, key: str) -> bool { operation.places.any { it => it == key } }
+
+/// All of them, in the order in which they are shown.
+fn operations() -> Vec<Operation> {
+    let all: Vec<Operation> = []
+    for group in [
+        change_operations(), workflow_operations(), script_operations(), prompt_operations(), terminal_operations(), subagent_operations()
+        setup_operations(), feedback_operations(), inbox_operations(), orchestrator_operations(), project_operations(), event_operations(), status_operations()
+    ] { for it in group { all.push(it.clone()) } }
+    all
+}
+
+/// How an operation ended.
+@derive(Eq, Show)
+struct Outcome {
+    /// For `--json`.
+    value: std.json.Value
+    /// For a person, or a model.
+    text: str
+    code: u8 = 0
+}
+
+fn done(value: std.json.Value, text: str) -> Outcome { Outcome { value: value.clone(), text: text.clone() } }
+
+/// What a command ends with. Scripts and Corvi's parts in the agents read these.
+const FAILED: u8 = 1
+/// The command itself is wrong.
+const MISTAKE: u8 = 2
+const NO_SERVER: u8 = 3
+const REFUSED: u8 = 4
+/// Something was waited for that will not come.
+const LOST: u8 = 5
+/// Something was waited for that has not come yet.
+const TIMEOUT: u8 = 6
+
+@derive(Eq, Show)
+enum Failure {
+    /// Found out here.
+    Own { why: str, code: u8 }
+    /// No server answered this.
+    Unreached { why: str }
+    /// The server's own answer.
+    Refused { why: str, status: u16, body: std.json.Value }
+}
+
+fn mistake(why: str) -> Failure { .Own { why: why.clone(), code: MISTAKE } }
+
+fn Failure.message(failure: Failure) -> str {
+    match failure { .Own { why, .. } | .Unreached { why } | .Refused { why, .. } => why.clone() }
+}
+
+fn Failure.code(failure: Failure) -> u8 {
+    match failure {
+        .Own { code, .. } => code
+        .Unreached { .. } => NO_SERVER
+        .Refused { status, .. } => if status == 400 || status == 404 || status == 409 { REFUSED } else { FAILED }
+    }
+}
+
+/// Runs one that was given what it takes.
+fn perform(operation: Operation, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let group = words_in(operation)[0].clone()
+    match group {
+        "change" => run_change(operation.name, mut context, given)?
+        "workflow" => run_workflow(operation.name, mut context, given)?
+        "script" | "prompt" | "terminal" => run_action(operation.name, mut context, given)?
+        "subagent" => if operation.tool == "setup" { run_setup(operation.name, mut context, given)? } else { run_subagent(operation.name, mut context, given)? }
+        "harness" | "workspace" | "setup" => run_setup(operation.name, mut context, given)?
+        "feedback" => run_feedback(operation.name, mut context, given)?
+        "inbox" => run_inbox(operation.name, mut context, given)?
+        "orchestrator" => run_orchestrator(operation.name, mut context, given)?
+        "project" => run_project(operation.name, mut context, given)?
+        "events" => list_events(context, given)?
+        "status" => tell_status(context, given)?
+        _ => fail unknown(operation.name)
+    }
+}
+
+fn unknown(name: str) -> Failure { .Own { why: "nothing here does $name", code: FAILED } }

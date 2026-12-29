@@ -1,0 +1,56 @@
+/// What a device proves itself with. It gets a token once, and only a hash of it is kept.
+namespace corvi_devices
+
+const COOKIE: str = "corvi_device"
+/// A year. What ends the trust in a device is that it is revoked.
+const COOKIE_SECONDS: u64 = 31_536_000
+
+/// Nothing that anybody can guess is made when the system has nothing random to give.
+fn random_bytes(count: u64) -> Vec<u8> needs { std.sys.Random } fails { corvi_base.Refusal } {
+    match (try std.sys.Random.bytes(count)) {
+        .Ok(bytes) => bytes
+        .Err(_) => fail corvi_base.broken("this computer gives no random numbers now")
+    }
+}
+
+fn new_token() -> str needs { std.sys.Random } fails { corvi_base.Refusal } { std.enc.base64_str(random_bytes(32)?, .UrlNoPad) }
+
+/// 64 random bits, to be typed over within minutes.
+fn new_pairing_code() -> str needs { std.sys.Random } fails { corvi_base.Refusal } { std.enc.hex_str_in(random_bytes(8)?, .Upper) }
+
+fn hash_of(token: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(token))) }
+
+/// The device that has this token and was not revoked. It takes as long for a token that is nearly right as for any other.
+fn holder_in(devices: [corvi_settings.Device], token: str) -> Option<corvi_settings.Device> {
+    let hash = hash_of(token)
+    let found: Option<corvi_settings.Device> = .None
+    for device in devices {
+        if std.crypto.ct_eq(std.bytes.of_str(hash), std.bytes.of_str(device.token_hash)) && device.revoked_at.is_none() { found = .Some(device.clone()) }
+    }
+    found
+}
+
+fn bearer_in(header: str) -> str {
+    let word = "bearer"
+    if header.len() <= word.len() || !std.bytes.eq_ignore_ascii_case(header, 0, word.len(), word) { return "" }
+    let rest = header[word.len()..header.len()].clone()
+    if rest.starts_with(" ") || rest.starts_with("\t") { rest.trim().clone() } else { "" }
+}
+
+fn cookie_in(header: str) -> Option<str> {
+    for part in header.split(";") {
+        let part = part.trim()
+        let at = std.text.find_byte_in(part, 0, part.len(), '=')
+        if at < part.len() && part[0..at].trim() == COOKIE { return .Some(part[at + 1..part.len()].trim().clone()) }
+    }
+    .None
+}
+
+/// The token that a request brings: programs have it in `Authorization`, which counts when it is there, and pages in a cookie.
+fn token_of(ask: corvi_web.Ask) -> Option<str> {
+    if ask.header("authorization") is .Some(header) { return .Some(bearer_in(header)) }
+    cookie_in(std.text.join(ask.headers_named("cookie"), ";"))
+}
+
+/// For a page, which cannot read it. It is only sent over a safe connection, and to nobody else's page.
+pub fn cookie_of(token: str) -> str { "$COOKIE=$token; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=$COOKIE_SECONDS" }

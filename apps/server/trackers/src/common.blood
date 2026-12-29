@@ -1,0 +1,68 @@
+/// What the trackers share.
+namespace corvi_trackers
+
+/// What is found by going down these keys; `.Null` when it ends somewhere.
+fn at(value: std.json.Value, keys: [str]) -> std.json.Value {
+    let here = value.clone()
+    for key in keys { here = corvi_base.field(here, key) ?? .Null }
+    here
+}
+
+fn text_at(value: std.json.Value, keys: [str]) -> str { if at(value, keys) is .Str { value } { value } else { "" } }
+
+fn number_at(value: std.json.Value, keys: [str]) -> Option<u64> { at(value, keys).as_u64() }
+
+/// JSON that somebody else wrote; `.Null` when it is none.
+fn read_json(text: str) -> std.json.Value { (try std.json.Value.parse(text)).ok() ?? .Null }
+
+fn first_line(text: str) -> str {
+    let text = text.trim()
+    text[0..text.find("\n") ?? text.len()].trim().clone()
+}
+
+/// The parts that say something, as one line of a card.
+fn joined(parts: [str]) -> str { std.text.join(std.slice.to_vec(parts).filter({ it => !it.is_empty() }), " · ") }
+
+/// The state of several things: what went wrong decides, then what is not over yet.
+fn worst(states: [str]) -> str {
+    let states = std.slice.to_vec(states)
+    for state in ["error", "pending", "warn", "ok"] { if states.contains(state) { return state.clone() } }
+    "none"
+}
+
+fn counted(count: u64, what: str) -> str { if count == 1 { "1 $what" } else { "$count ${what}s" } }
+
+/// A moment that somebody else wrote down.
+fn moment_ms(moment: str) -> Option<u64> {
+    let at = (try std.time.parse_rfc3339(moment)).ok() ?? return .None
+    .Some(std.num.max(at.ns / 1_000_000, 0).to_u64())
+}
+
+/// How long before `now` it was, as people say it; `""` for no moment.
+fn ago(moment: str, now_ms: u64) -> str {
+    let then = moment_ms(moment) ?? return ""
+    let minutes = (std.u64.saturating_sub(now_ms, then) + 30_000) / 60_000
+    if minutes < 1 { return "just now" }
+    if minutes < 60 { return "${minutes}m ago" }
+    let hours = (minutes + 30) / 60
+    if hours < 24 { "${hours}h ago" } else { "${(hours + 12) / 24}d ago" }
+}
+
+fn workspace_of(change: corvi_changes.Change) -> str needs { corvi_settings.Settings } { corvi_settings.Settings.now().workspace(change.workspace).id }
+
+/// The environment that programs get in a workspace.
+fn environment_of(workspace: str) -> Vec<(str, str)> needs { corvi_settings.Settings } { corvi_settings.Settings.now().workspace(workspace).scope.env.clone() }
+
+/// Writes down what a change is linked to in a tracker, instead of what it was linked to there.
+fn link(change: corvi_changes.Change, tracker: str, value: std.json.Value) -> corvi_changes.Change needs { corvi_changes.Changes } fails { corvi_base.Refusal } {
+    corvi_changes.Changes.edit(change.id, .None, { now =>
+        if (try must_be_open(now)) is .Err(refusal) { return .Err(refusal) }
+        let all = corvi_base.field(now.record, "extensions") ?? corvi_base.object_of([])
+        .Ok(corvi_base.with_field(now.record, "extensions", corvi_base.with_field(all, tracker, value)))
+    })?
+}
+
+/// Refuses a change whose links are only a record any more.
+fn must_be_open(change: corvi_changes.Change) fails { corvi_base.Refusal } {
+    if change.is_finished() { fail corvi_base.wrong("this change is finished: its links are read-only") }
+}

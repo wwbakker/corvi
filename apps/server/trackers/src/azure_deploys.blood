@@ -1,0 +1,384 @@
+/// What is deployed where. Nothing of it is stored: the last run of a pipeline that was given an environment says what
+/// is on it.
+namespace corvi_trackers.azure
+
+const RUNS_SECONDS: u64 = 15
+/// So many builds are offered. What is older is no deploy but a step back.
+const OFFERED: u64 = 5
+
+/// Everything about a service that a question of the page needs.
+struct Service {
+    site: Site
+    conventions: Conventions
+    name: str
+    pipeline: Definition
+    build: Option<Definition>
+}
+
+/// These have no pipeline that only builds: every merge goes to the first environment by itself.
+fn Service.deploys_itself(service: Service) -> bool { service.name.ends_with("-app") }
+
+/// A question about runs, and under which name its answer is remembered.
+struct RunsAsked { key: str, words: Vec<str> }
+
+fn Site.recent_runs(site: Site, pipeline: u64) -> RunsAsked {
+    RunsAsked { key: site.key("runs:$pipeline"), words: site.asking(["pipelines", "runs", "list", "--pipeline-ids", "$pipeline", "--top", "50"]) }
+}
+
+/// The last good builds of a branch. In a busy week there are more builds of other branches than one question lists.
+fn Site.good_runs(site: Site, pipeline: u64, branch: str) -> RunsAsked {
+    RunsAsked {
+        key: site.key("good:$pipeline:$branch")
+        words: site.asking(["pipelines", "runs", "list", "--pipeline-ids", "$pipeline", "--branch", "refs/heads/$branch", "--status", "completed", "--result", "succeeded", "--top", "3"])
+    }
+}
+
+/// What `az` says now, for who decides on it. A failure is one, and takes nothing away of what was known.
+fn live<T: std.Json>(key: str, seconds: u64, words: [str]) -> T needs { corvi_base.Commands, corvi_calls.Answers } fails { corvi_base.Refusal } {
+    let text = az_json<T>(words, "[]")?
+    corvi_calls.Answers.note(key, text, seconds)
+    decoded<T>(text)?
+}
+
+/// The runs as they were a moment ago, or as they are now. When `az` does not say the latter, what was known is better
+/// than nothing.
+fn RunsAsked.read(asked: RunsAsked, is_fresh: bool) -> Vec<Run> needs { corvi_base.Commands, corvi_calls.Answers } fails { corvi_base.Refusal } {
+    if is_fresh {
+        match move (try live<Vec<Run>>(asked.key, RUNS_SECONDS, asked.words)) {
+            .Ok(runs) => return newest_first(move runs)
+            .Err(refusal) => {
+                let known = corvi_calls.Answers.remember(asked.key, RUNS_SECONDS, { => .Err(refusal.clone()) })?
+                return newest_first(decoded<Vec<Run>>(known)?)
+            }
+        }
+    }
+    let text = corvi_calls.Answers.remember(asked.key, RUNS_SECONDS, { => try az_json<Vec<Run>>(asked.words, "[]") })?
+    newest_first(decoded<Vec<Run>>(text)?)
+}
+
+/// Every pipeline of the project. `is_fresh` asks now, and then a failure is told instead of an old list.
+fn Site.all_pipelines(site: Site, is_fresh: bool) -> Vec<Definition> needs { corvi_base.Commands, corvi_calls.Answers } fails { corvi_base.Refusal } {
+    let words = site.asking(["pipelines", "list"])
+    if is_fresh { return live<Vec<Definition>>(site.key("pipelines"), DEFINITIONS_SECONDS, words)? }
+    decoded<Vec<Definition>>(corvi_calls.Answers.remember(site.key("pipelines"), DEFINITIONS_SECONDS, { => try az_json<Vec<Definition>>(words, "[]") })?)?
+}
+
+fn named(pipelines: [Definition], name: str) -> Option<Definition> {
+    for one in pipelines { if one.name == name { return .Some(one.clone()) } }
+    .None
+}
+
+fn Definition.shown(pipeline: Definition) -> corvi_api.Pipeline { corvi_api.Pipeline { id: pipeline.id, name: pipeline.name.clone() } }
+
+fn no_site(site: Site) -> Option<str> {
+    let missing = if site.project.is_empty() { "project" } else if site.organization.is_empty() { "organisation" } else { return .None }
+    .Some(if site.unresolved.is_empty() { "no Azure DevOps $missing configured — run `az devops configure`" } else { site.unresolved.clone() })
+}
+
+/// The services of a workspace, which are its pipelines that deploy, and the environments they deploy to.
+pub fn services(workspace: str, is_fresh: bool) -> corvi_api.AzureServices needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings } {
+    let site = site_of(workspace, false)
+    let conventions = conventions_of(workspace)
+    let answer = corvi_api.AzureServices { environments: conventions.environments.clone() }
+    if no_site(site) is .Some(why) {
+        answer.error = why
+        return answer
+    }
+    let pipelines = match move (try site.all_pipelines(is_fresh)) {
+        .Ok(it) => it
+        .Err(refusal) => {
+            answer.error = refusal.message()
+            return answer
+        }
+    }
+    if pipelines.is_empty() {
+        answer.error = "no pipelines in ${site.project}"
+        return answer
+    }
+    for one in pipelines {
+        if !one.name.starts_with(conventions.deploy) { continue }
+        let name = one.name[conventions.deploy.len()..one.name.len()].clone()
+        let build: Option<corvi_api.Pipeline> = if named(pipelines, "${conventions.build}$name") is .Some(it) { .Some(it.shown()) } else { .None }
+        answer.services.push(corvi_api.AzureService { name, pipeline: one.shown(), build })
+    }
+    answer.services.sort_by({ a, b => a.name.cmp(b.name) })
+    answer.target = .Some(corvi_api.AzureTarget { organization: site.organization, project: site.project })
+    answer
+}
+
+/// Refuses when a page was read from another Azure DevOps or another pipeline than there is now: what it offers to
+/// deploy would go somewhere else.
+fn must_be_target(site: Site, pipeline: Option<Definition>, expected: corvi_api.DeployTarget) fails { corvi_base.Refusal } {
+    if site.organization != expected.organization || site.project != expected.project {
+        let now = if no_site(site).is_some() { "not configured" } else { "${site.organization} ${site.project}" }
+        fail corvi_base.conflict("Azure DevOps is now $now, not the ${expected.organization} ${expected.project} this page showed — reload the page")
+    }
+    let id = if pipeline is .Some(it) { it.id } else { 0 }
+    if id != expected.pipeline || pipeline.is_none() {
+        let now = if pipeline is .Some(it) { "${it.name} (${it.id})" } else { "gone" }
+        fail corvi_base.conflict("the deploy pipeline is $now, not the ${expected.pipeline} this page showed — reload the page")
+    }
+}
+
+fn service_in(site: Site, conventions: Conventions, name: str, pipelines: [Definition], expected: corvi_api.DeployTarget) -> Service fails { corvi_base.Refusal } {
+    let pipeline = named(pipelines, "${conventions.deploy}$name")
+    must_be_target(site, pipeline, expected)?
+    let pipeline = pipeline ?? fail corvi_base.missing("no deploy pipeline for $name")
+    Service { site: site.clone(), conventions: conventions.clone(), name: name.clone(), pipeline, build: named(pipelines, "${conventions.build}$name") }
+}
+
+/// The service that a page asks about.
+fn service_of(workspace: str, name: str, expected: corvi_api.DeployTarget) -> Service
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let site = site_of(workspace, false)
+    service_in(site, conventions_of(workspace), name, site.all_pipelines(false)?, expected)?
+}
+
+/// Under which name a run was given its version: the one of the settings, or else the only one besides the environment.
+fn Conventions.version_key(conventions: Conventions, run: Run) -> Option<str> {
+    if (corvi_base.text_field(run.parameters, conventions.version) ?? "") != "" { return .Some(conventions.version.clone()) }
+    let others: Vec<str> = []
+    for (name, _) in corvi_base.fields_of(run.parameters) { if name != conventions.environment { others.push(name.clone()) } }
+    if others.len() == 1 { .Some(others[0].clone()) } else { .None }
+}
+
+/// The version that a run was given; empty when it does not say.
+fn Conventions.version_given(conventions: Conventions, run: Run) -> str { corvi_base.text_field(run.parameters, conventions.version_key(run) ?? return "") ?? "" }
+
+/// What an environment holds. The last run says so, also when it failed: that is news.
+fn Service.held(service: Service, runs: [Run], environment: str, now: u64) -> corvi_api.Deployed {
+    let own = std.slice.to_vec(runs).filter({ it => it.was_given(service.conventions.environment, environment) })
+    if own.is_empty() { return corvi_api.Deployed { environment: environment.clone(), state: "none", detail: "never deployed" } }
+    let last = own[0].clone()
+    let version = service.conventions.version_given(last)
+    let word = if version.is_empty() { "?" } else { version.clone() }
+    let ago = corvi_trackers.ago(last.finish(), now)
+    let held = corvi_api.Deployed { environment: environment.clone(), version, at: last.finish(), state: "ok", detail: ago.clone(), url: service.site.run_url(last.id) }
+    if !last.is_over() {
+        held.at = last.start()
+        held.state = "pending"
+        held.detail = "deploying $word"
+    } else if !last.is_good() {
+        held.state = "error"
+        held.detail = "$word failed $ago"
+        // What was there before is still there.
+        held.version = ""
+        for run in own { if held.version.is_empty() && run.is_good() { held.version = service.conventions.version_given(run) } }
+    }
+    held
+}
+
+fn Service.all_held(service: Service, runs: [Run], now: u64) -> Vec<corvi_api.Deployed> { service.conventions.environments.map { it => service.held(runs, it, now) } }
+
+/// What each environment of a service holds.
+pub fn deployments(workspace: str, name: str, expected: corvi_api.DeployTarget, is_fresh: bool) -> corvi_api.Deployments
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    let service = service_of(workspace, name, expected)?
+    let now = corvi_base.clock_ms()
+    let asked = service.site.recent_runs(service.pipeline.id)
+    let held = service.all_held(asked.read(is_fresh)?, now)
+    if !held.any({ it => it.state == "pending" }) { return corvi_api.Deployments { environments: held } }
+    // Somebody waits for what is on its way, so that is never told from memory.
+    if !is_fresh { held = service.all_held(asked.read(true)?, now) }
+    let usual = service.site.usual_time_of(service.pipeline.id)
+    for i in 0..held.len() { if held[i].state == "pending" { held[i].expected_ms = usual } }
+    corvi_api.Deployments { environments: held }
+}
+
+@derive(std.Json, Eq, Show)
+struct Source { name: Option<str> = .None, @std.Json(rename: "defaultBranch") branch: Option<str> = .None }
+@derive(std.Json, Eq, Show)
+struct Shown { id: u64, repository: Option<Source> = .None }
+
+/// Where the text of a pipeline is, as its repository and the branch it runs from when nobody says one.
+fn Site.source_of(site: Site, pipeline: u64) -> (str, str) needs { corvi_base.Commands, corvi_calls.Answers } fails { corvi_base.Refusal } {
+    let words = site.asking(["pipelines", "show", "--id", "$pipeline"])
+    let text = corvi_calls.Answers.remember(site.key("source:$pipeline"), DEFINITIONS_SECONDS, { => try az_json<Shown>(words, "{\"id\":$pipeline}") })?
+    let source = decoded<Shown>(text)?.repository ?? return ("", "")
+    let branch = source.branch ?? ""
+    ((source.name ?? "").clone(), if branch.starts_with("refs/heads/") { branch["refs/heads/".len()..branch.len()].clone() } else { branch.clone() })
+}
+
+/// The day and the count, or the time, of a version that is made of those: `20260818.4` or `20261201_145352_119a132`.
+/// Two of the same kind can be put in order without knowing their builds.
+fn kind_of(version: str) -> str {
+    let dots = version.split(".")
+    if dots.len() == 2 && dots[0].len() == 8 && is_number(dots[0]) && is_number(dots[1]) { return "count" }
+    let bars = version.split("_")
+    if bars.len() == 3 && bars[0].len() == 8 && bars[1].len() == 6 && is_number(bars[0]) && is_number(bars[1]) { "time" } else { "" }
+}
+
+fn is_number(text: str) -> bool { !text.is_empty() && std.slice.to_vec(std.bytes.of_str(text)).all({ it => is_digit(it) }) }
+
+/// The versions of the last good builds, without those that did not say one.
+fn Service.good_builds(service: Service, runs: [Run]) -> Vec<(Run, str)> needs { corvi_base.Commands, corvi_calls.Answers, Finders } {
+    let good = std.slice.to_vec(runs).filter({ it => it.is_good() })
+    good.truncate(OFFERED)
+    let versions = service.site.versions_of(good)
+    let all: Vec<(Run, str)> = []
+    for i in 0..good.len() { if !versions[i].is_empty() { all.push((good[i].clone(), versions[i].clone())) } }
+    all
+}
+
+/// The newest build of the default branch, which is what an environment with something older is missing.
+pub fn main_builds(workspace: str, name: str, expected: corvi_api.DeployTarget, is_fresh: bool) -> corvi_api.MainBuilds
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, Finders } fails { corvi_base.Refusal } {
+    let service = service_of(workspace, name, expected)?
+    let nothing = corvi_api.MainBuilds {}
+    if service.deploys_itself() { return nothing }
+    let site = service.site.clone()
+    let build = service.build.clone() ?? return nothing
+    // Without an answer there is nothing to compare with, which is no reason to refuse.
+    let (_, branch) = site.source_of(build.id) ?? return nothing
+    if branch.is_empty() { return nothing }
+    let newest: Option<corvi_api.MainBuild> = .None
+    // Mostly the newest says its version, and then the others need not be looked into.
+    for run in site.good_runs(build.id, branch).read(is_fresh)? {
+        let version = site.version_of(run)
+        if version.is_empty() { continue }
+        newest = .Some(corvi_api.MainBuild { run: run.id, version, branch: branch.clone(), finished_at: run.finish(), url: site.run_url(run.id) })
+        break
+    }
+    let found = newest.clone() ?? return nothing
+    let kind = kind_of(found.version)
+    let held = service.all_held(site.recent_runs(service.pipeline.id).read(false)?, corvi_base.clock_ms())
+    let is_clear = held.all({ it => it.version.is_empty() || it.version == found.version || (!kind.is_empty() && kind_of(it.version) == kind) })
+    if is_clear { return corvi_api.MainBuilds { newest } }
+    let known: Vec<corvi_api.KnownBuild> = []
+    for (run, version) in service.good_builds(site.recent_runs(build.id).read(is_fresh)?) { known.push(corvi_api.KnownBuild { run: run.id, version: version.clone() }) }
+    corvi_api.MainBuilds { newest, known }
+}
+
+fn Service.offer(service: Service, run: Run, version: str) -> corvi_api.Buildable {
+    corvi_api.Buildable {
+        run: run.id, number: run.number.clone(), version: version.clone(), branch: run.branch(), finished_at: run.finish(), url: service.site.run_url(run.id)
+    }
+}
+
+/// The versions there are to deploy, the newest first, and the builds that are still busy with one.
+pub fn versions(workspace: str, name: str, expected: corvi_api.DeployTarget, is_fresh: bool) -> Vec<corvi_api.Buildable>
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, Finders } fails { corvi_base.Refusal } {
+    let service = service_of(workspace, name, expected)?
+    let deploys = service.site.recent_runs(service.pipeline.id)
+    if service.deploys_itself() { return service.accepted(deploys.read(is_fresh)?) }
+    let build = service.build.clone() ?? return []
+    let runs = service.site.recent_runs(build.id).read(is_fresh)?
+    let held = service.all_held(deploys.read(is_fresh)?, corvi_base.clock_ms())
+    let busy = runs.filter({ it => !it.is_over() })
+    let usual: Option<u64> = if busy.is_empty() { .None } else { service.site.usual_time_of(build.id) }
+    let all: Vec<corvi_api.Buildable> = []
+    for run in busy {
+        let offer = service.offer(run, "")
+        offer.running = .Some(true)
+        offer.started_at = run.start()
+        offer.expected_ms = usual
+        all.push(offer)
+    }
+    for (run, version) in service.good_builds(runs) {
+        let offer = service.offer(run, version)
+        offer.deployed_to = held.filter({ it => it.version == version }).map { it => it.environment.clone() }
+        all.push(offer)
+    }
+    all
+}
+
+/// For a service that deploys itself: what went to the first environment. A deploy knows its version before it begins.
+fn Service.accepted(service: Service, runs: [Run]) -> Vec<corvi_api.Buildable> needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings } {
+    let first = service.conventions.environments[0].clone()
+    let all: Vec<corvi_api.Buildable> = []
+    for run in runs {
+        let version = service.conventions.version_given(run)
+        if !run.was_given(service.conventions.environment, first) || version.is_empty() || all.any({ it => it.version == version }) { continue }
+        let offer = service.offer(run, version)
+        offer.deployed_to = [first.clone()]
+        offer.running = .Some(!run.is_over())
+        if !run.is_over() {
+            offer.started_at = run.start()
+            offer.expected_ms = service.site.usual_time_of(service.pipeline.id)
+        }
+        all.push(offer)
+        if all.len() == OFFERED { break }
+    }
+    all
+}
+
+/// The branches that the pipeline of a service can be run from. Without them one can still be typed, so what is wrong is
+/// only told.
+pub fn pipeline_branches(workspace: str, name: str, expected: corvi_api.DeployTarget) -> corvi_api.PipelineBranches
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    let answer = corvi_api.PipelineBranches {}
+    let site = site_of(workspace, false)
+    let pipelines = match move (try site.all_pipelines(false)) {
+        .Ok(it) => it
+        .Err(refusal) => {
+            answer.error = refusal.message()
+            return answer
+        }
+    }
+    let service = service_in(site, conventions_of(workspace), name, pipelines, expected)?
+    let read = try {
+        let (repository, branch) = site.source_of(service.pipeline.id)?
+        answer.default = branch
+        if repository.is_empty() { fail corvi_base.wrong("${service.pipeline.name} has no repository to read branches from") }
+        corvi_trackers.github.branches_of(workspace, repository)?
+    }
+    match move read {
+        .Ok(branches) => answer.branches = branches
+        .Err(refusal) => answer.error = refusal.message()
+    }
+    answer
+}
+
+/// Refuses a version for an environment when the one before does not hold it: production gets what was tried.
+fn Service.must_be_tried(service: Service, runs: [Run], version: str, environment: str, now: u64) fails { corvi_base.Refusal } {
+    let before: Option<str> = .None
+    for one in service.conventions.environments {
+        if one == environment { break }
+        before = .Some(one.clone())
+    }
+    let before = before ?? return
+    let held = service.held(runs, before, now)
+    if held.version == version && held.state == "ok" { return }
+    let there = if held.version.is_empty() { "nothing" } else { held.version }
+    fail corvi_base.wrong("${service.name}: $version is not on $before ($there is, ${held.detail}) — deploy it there first")
+}
+
+/// What is to go where. `branch` is where the pipeline itself is read from; empty for its own one.
+@derive(Eq, Show)
+pub struct Wanted { service: str, version: str, environment: str, branch: str = "", target: corvi_api.DeployTarget }
+
+/// Starts a deploy, and answers its run and where that can be looked at. Nothing here is decided on what was known a
+/// moment ago.
+pub fn deploy(workspace: str, wanted: Wanted) -> (u64, str)
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    let Wanted { service: name, version, environment, branch, target } = wanted.clone()
+    let conventions = conventions_of(workspace)
+    if !conventions.environments.contains(environment) { fail corvi_base.wrong("unknown environment: $environment") }
+    let site = site_of(workspace, true)
+    if no_site(site) is .Some(why) { fail corvi_base.wrong(why) }
+    let service = service_in(site, conventions, name, site.all_pipelines(true)?, target)?
+    let asked = site.recent_runs(service.pipeline.id)
+    let runs = match move (try live<Vec<Run>>(asked.key, RUNS_SECONDS, asked.words)) {
+        .Ok(it) => newest_first(move it)
+        .Err(refusal) => fail corvi_base.wrong("$name: could not read what ${service.pipeline.name} deployed where, so nothing was deployed — ${refusal.message()}")
+    }
+    service.must_be_tried(runs, version, environment, corvi_base.clock_ms())?
+    // The pipeline shows by its last run how it calls the version.
+    let key = conventions.version.clone()
+    for run in runs {
+        if conventions.version_key(run) is .Some(it) {
+            key = it
+            break
+        }
+    }
+    let words: Vec<str> = ["pipelines", "run", "--id", "${service.pipeline.id}"]
+    if !branch.is_empty() { words.append_cloned(["--branch", branch.clone()]) }
+    words.append_cloned(["--parameters", "$key=$version", "${conventions.environment}=$environment"])
+    let said = az_json<Started>(site.asking(words), "{}")?
+    corvi_calls.Answers.forget(asked.key)
+    let run = decoded<Started>(said)?.id ?? fail corvi_base.wrong("the deploy was started, but az did not say its run")
+    (run, site.run_url(run))
+}
+
+@derive(Copy, std.Json, Eq, Show)
+struct Started { id: Option<u64> = .None }

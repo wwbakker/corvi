@@ -1,0 +1,186 @@
+/// The addresses of terminals: of a change, of a project, and of all together.
+namespace corvi_server
+
+const TERMINALS: u32 = 240
+const TERMINAL_HOST: u32 = 241
+const RESTART_HOST: u32 = 242
+const TERMINAL_STATUS: u32 = 243
+/// From here on they are of one owner, which `terminal_place` finds.
+const CHANGE_TERMINAL: u32 = 250
+const CHANGE_WINDOWS: u32 = 251
+const CHANGE_WINDOW_ACT: u32 = 252
+const CHANGE_SCREEN: u32 = 253
+const CHANGE_ATTACHMENT: u32 = 254
+const CHANGE_SOCKET: u32 = 255
+/// The same for a project, this much further.
+const OF_PROJECT: u32 = 10
+const PROJECT_SOCKET: u32 = 265
+
+const TERMINAL_PATHS: [(str, str, u32); 16] = [
+    ("GET", "/api/terminals", TERMINALS), ("GET", "/api/terminals/host", TERMINAL_HOST), ("POST", "/api/terminals/host/restart", RESTART_HOST), ("POST", "/api/terminals/status", TERMINAL_STATUS)
+    ("GET", "/api/changes/:id/terminal", CHANGE_TERMINAL), ("GET", "/api/changes/:id/terminal/windows", CHANGE_WINDOWS), ("POST", "/api/changes/:id/terminal/windows", CHANGE_WINDOW_ACT)
+    ("GET", "/api/changes/:id/terminal/screen", CHANGE_SCREEN), ("POST", "/api/changes/:id/terminal/attachments", CHANGE_ATTACHMENT), ("GET", "/api/changes/:id/terminal/socket", CHANGE_SOCKET)
+    ("GET", "/api/projects/:id/terminal", CHANGE_TERMINAL + OF_PROJECT), ("GET", "/api/projects/:id/terminal/windows", CHANGE_WINDOWS + OF_PROJECT), ("POST", "/api/projects/:id/terminal/windows", CHANGE_WINDOW_ACT + OF_PROJECT)
+    ("GET", "/api/projects/:id/terminal/screen", CHANGE_SCREEN + OF_PROJECT), ("POST", "/api/projects/:id/terminal/attachments", CHANGE_ATTACHMENT + OF_PROJECT), ("GET", "/api/projects/:workspace/:id/terminal/socket", CHANGE_SOCKET + OF_PROJECT)
+]
+
+/// What a terminal of this change needs to know.
+fn place_of_change(change: corvi_changes.Change) -> corvi_terminals.Place needs { corvi_settings.Settings } { corvi_subagents.party_of(change).place }
+
+fn place_of_project(workspace: str, id: str) -> corvi_terminals.Place needs { corvi_settings.Settings } {
+    corvi_terminals.Place { owner: .Project { workspace: workspace.clone(), id: id.clone() }, workspace: workspace.clone(), folder: "${corvi_settings.Settings.places().projects}/$workspace/$id" }
+}
+
+fn places_of_changes() -> Vec<corvi_terminals.Place> needs { corvi_changes.Changes, corvi_settings.Settings } {
+    let all: Vec<corvi_terminals.Place> = []
+    for change in corvi_changes.Changes.all() { all.push(place_of_change(change)) }
+    all
+}
+
+fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs {
+        corvi_base.News, corvi_changes.Changes, corvi_orchestrator.Memories, corvi_questions.Bells, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    match found.id {
+        TERMINALS => {
+            let all: Vec<(str, std.json.Value)> = []
+            for (key, windows) in corvi_terminals.Terminals.everything(places_of_changes())? { all.push((key.clone(), value_of(windows))) }
+            corvi_base.answer_json(200, corvi_base.object_of(all))
+        }
+        TERMINAL_HOST => corvi_base.answer_json(200, corvi_terminals.Terminals.host()?)
+        RESTART_HOST => {
+            corvi_terminals.Terminals.restart_host()?
+            corvi_base.answer_json(200, corvi_terminals.Terminals.host()?)
+        }
+        TERMINAL_STATUS => {
+            let report = corvi_terminals.read_report(corvi_base.object_body(ask)?)?
+            if corvi_terminals.Terminals.report(report)? { end_standing_turn(report.session) }
+            // What was answered while it worked can be told now.
+            if report.status is .Some(status) { if !status.is_working { corvi_questions.Bells.ring(report.session) } }
+            good([("ok", corvi_base.flag_value(true))])
+        }
+        _ => {
+            if found.id >= CHANGE_TERMINAL + OF_PROJECT {
+                let workspace = workspace_asked(ask)?
+                let id = found.place("id") ?? ""
+                // What runs can be seen as long as it runs. Something new is only for an open project.
+                let is_reading = found.id == CHANGE_WINDOWS + OF_PROJECT || found.id == CHANGE_SCREEN + OF_PROJECT
+                if is_reading { let _ = corvi_projects.must_find(workspace, id)? } else { let _ = corvi_projects.must_be_open(workspace, id)? }
+                return answer_owner(found.id - OF_PROJECT, place_of_project(workspace, id), ask)?
+            }
+            let change = corvi_changes.must_find(found.place("id") ?? "")?
+            let is_reading = found.id == CHANGE_WINDOWS || found.id == CHANGE_SCREEN
+            if change.is_finished() && !is_reading { fail corvi_base.wrong("this change is completed: its terminal is gone") }
+            answer_owner(found.id, place_of_change(change), ask)?
+        }
+    }
+}
+
+fn in_path(name: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, name)
+    out
+}
+
+/// What is asked of the terminals of one change or project; `id` is that of a change's address.
+fn answer_owner(id: u32, place: corvi_terminals.Place, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
+    match id {
+        CHANGE_TERMINAL => {
+            if corvi_terminals.Terminals.trouble() is .Some(why) { fail corvi_base.broken(why) }
+            let path = match place.owner {
+                .Change { id } => "changes/${in_path(id)}"
+                .Project { workspace, id } => "projects/${in_path(workspace)}/${in_path(id)}"
+            }
+            good([("url", corvi_base.text_value("/api/$path/terminal/socket"))])
+        }
+        CHANGE_WINDOWS => corvi_base.answer_json(200, value_of(corvi_terminals.Terminals.windows(place)?))
+        CHANGE_WINDOW_ACT => corvi_base.answer_json(200, value_of(corvi_terminals.Terminals.act(place, corvi_terminals.read_act(corvi_base.object_body(ask)?)?)?))
+        CHANGE_SCREEN => corvi_base.answer_json(200, value_of(corvi_terminals.Terminals.screen(place, terminal_asked(ask)?, rows_asked(ask)?)?))
+        _ => {
+            let is_ignored = place.owner is .Project { .. }
+            good([("path", corvi_base.text_value(corvi_terminals.keep_attachment(place.folder, ask.query_value("name") ?? "", ask.body, is_ignored)?))])
+        }
+    }
+}
+
+fn terminal_asked(ask: corvi_web.Ask) -> corvi_terminals.Target fails { corvi_base.Refusal } {
+    let window = ask.query_value("window") ?? ""
+    let pane = ask.query_value("pane") ?? ""
+    if !window.is_empty() && !pane.is_empty() { fail corvi_base.wrong("name a window or a pane, not both") }
+    if !pane.is_empty() { .Pane { id: pane } } else if !window.is_empty() { .Window { id: window } } else { .Active }
+}
+
+fn rows_asked(ask: corvi_web.Ask) -> u64 fails { corvi_base.Refusal } {
+    let rows = std.num.parse_u64(ask.query_value("lines") ?? "0") ?? std.u64.MAX
+    if rows > corvi_api.MOST_ROWS_ABOVE { fail corvi_base.wrong("lines must be a whole number from 0 to ${corvi_api.MOST_ROWS_ABOVE}") }
+    rows
+}
+
+/// The socket of a terminal, for as long as its client has it open.
+fn attend_terminal(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi_web.Reply
+    needs { corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    let id = found.place("id") ?? ""
+    let place: Result<corvi_terminals.Place, corvi_base.Refusal> = try {
+        if found.id == PROJECT_SOCKET {
+            let workspace = found.place("workspace") ?? ""
+            let _ = corvi_projects.must_be_open(workspace, id)?
+            return corvi_terminals.show_terminal(mut visit, place_of_project(workspace, id))
+        }
+        let change = corvi_changes.must_find(id)?
+        if change.is_finished() { fail corvi_base.missing("no terminal for this change") }
+        place_of_change(change)
+    }
+    match place {
+        .Ok(place) => corvi_terminals.show_terminal(mut visit, place)
+        .Err(refusal) => .Answer { answer: refusal.answer() }
+    }
+}
+
+/// How a terminal is now that something was written down about.
+layer InWindows: corvi_event_log.Watchman needs { corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals } {
+    fn still(event: corvi_api.LoggedEvent) -> Option<corvi_api.Notice> {
+        if !event.project.is_empty() { return corvi_terminals.Terminals.still(place_of_project(event.workspace, event.project), event.window) }
+        let change = (corvi_changes.Changes.find(event.change) ?? .None) ?? return .None
+        corvi_terminals.Terminals.still(place_of_change(change), event.window)
+    }
+}
+
+layer InTerminals: corvi_changes.Sessions needs { corvi_base.Commands, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    fn stop(change: corvi_changes.Change) fails { corvi_base.Refusal } { corvi_terminals.Terminals.stop(.Change { id: change.id.clone() })? }
+    fn keep_transcripts(change: corvi_changes.Change) -> str fails { corvi_base.Refusal } {
+        let (count, notes) = corvi_harnesses.keep_sessions(change.folder)?
+        for note in notes { corvi_base.complain("the sessions of ${change.id}: $note") }
+        let told = if count == 1 { "1 session" } else { "$count sessions" }
+        if notes.is_empty() { told } else { "$told; ${std.text.join(notes, "; ")}" }
+    }
+    fn let_go(folder: str) -> Vec<str> fails { corvi_base.Refusal } { corvi_harnesses.let_go_of(folder)? }
+    fn forget(change: corvi_changes.Change) { corvi_harnesses.forget_state(change.id) }
+}
+
+/// Which agents work here, for powering this computer off.
+layer AtWork: corvi_power.Agents needs { corvi_change_workflow.Starts, corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } {
+    fn all() -> Vec<corvi_power.Agent> fails { corvi_base.Refusal } {
+        let is_settling = corvi_terminals.Terminals.is_settling()
+        let agents: Vec<corvi_power.Agent> = []
+        let owners: Vec<str> = []
+        for (key, windows) in corvi_terminals.Terminals.everything(places_of_changes())? {
+            owners.push(key.clone())
+            for window in windows {
+                let is_working = window.working || is_settling && window.silent == .Some(true)
+                if !window.agent && !is_working { continue }
+                match corvi_terminals.owner_of(key) {
+                    .Change { .. } => agents.push(corvi_power.Agent { label: window.label.clone(), is_working })
+                    // The standing agent waits most of the time, and what it started is a change's.
+                    .Project { id, .. } => { if window.standing.is_empty() { agents.push(corvi_power.Agent { label: "$id: ${window.label}", is_working }) } }
+                }
+            }
+        }
+        corvi_terminals.check_owners(owners)?
+        for change in corvi_changes.Changes.all() {
+            for (label, is_working) in corvi_subagents.who_works(corvi_subagents.party_of(change))? { agents.push(corvi_power.Agent { label: label.clone(), is_working }) }
+            // One that waits for its change is about to work.
+            if corvi_change_workflow.Starts.is_held(change.id) { agents.push(corvi_power.Agent { label: change.name(), is_working: true }) }
+        }
+        agents
+    }
+}

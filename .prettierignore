@@ -3,9 +3,6 @@
 *.md
 
 node_modules
-apps/web/dist
-shots
-test-artifacts
 assets
 .idea
 *.log
@@ -16,3 +13,6 @@ apps/android/app/mac
 apps/android/app/ui_*.h
 apps/android/out
 packages/terminal-host/out
+apps/server/out
+apps/server/speech/whisper
+tests/server/expected

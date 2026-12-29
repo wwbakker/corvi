@@ -1,0 +1,232 @@
+/// Running other programs, such as git: a few at once, never for ever, and not with what is only the server's.
+namespace corvi_base
+
+/// One program to run. It gets no input and no terminal, so one that wants to ask something fails instead.
+@derive(Eq, Show)
+pub struct Order {
+    /// The program and its arguments. No shell reads them.
+    words: Vec<str>
+    /// The folder it runs in; empty for the server's own.
+    folder: str = ""
+    /// Added to its environment.
+    env: Vec<(str, str)> = []
+    /// How long it may take: `.None` for what is usual, 0 for as long as it wants.
+    seconds: Option<u64> = .None
+    /// Whether it may go on after this: a program that opens a window for the user. It is only looked at for a moment, to
+    /// see whether it fails, and what it says is not kept.
+    may_stay: bool = false
+    /// Whether it only reads, and may be cut off when the server stops. For what can take long, as it asks another computer
+    /// or goes over a whole disk. Who asked is told that it failed.
+    is_only_reading: bool = false
+}
+
+/// How a program ended. One that could not be started ended with 127, as a shell says, and one that took too long
+/// with 124.
+@derive(Eq, Show)
+pub struct Ran { code: u64, out: str, err: str }
+
+pub fn Ran.is_ok(ran: Ran) -> bool { ran.code == 0 }
+
+/// What it said, for people: without colours and space around it.
+pub fn Ran.text(ran: Ran) -> str { plain(ran.out) }
+
+/// What it said was wrong; when it only said something else, that.
+pub fn Ran.complaint(ran: Ran) -> str {
+    let said = plain(ran.err)
+    if said.is_empty() { plain(ran.out) } else { said }
+}
+
+pub shareable service Commands {
+    fn run(order: Order) -> Ran
+}
+
+/// What limits all programs together.
+pub struct Runner {
+    gate: std.sync.Shared<std.sync.Semaphore>
+    environment: Vec<(str, str)>
+    seconds: u64
+    is_closing: std.sync.Shared<std.sync.Atomic<bool>>
+}
+
+const AT_ONCE: u64 = 8
+const USUAL_SECONDS: u64 = 120
+
+pub fn Runner.new(places: Places) -> Runner {
+    let at_once = std.num.parse_u64(places.set_variable("CORVI_PARALLEL") ?? "") ?? AT_ONCE
+    Runner {
+        gate: std.sync.Shared.new(std.sync.Semaphore.new(std.num.max(at_once, 1))), environment: environment_for_programs(places.environment)
+        seconds: std.num.parse_u64(places.set_variable("CORVI_CLI_TIMEOUT") ?? "") ?? USUAL_SECONDS
+        is_closing: std.sync.Shared.new(std.sync.Atomic.new(false))
+    }
+}
+
+pub fn Runner.share(runner: Runner) -> Runner {
+    Runner { gate: runner.gate.share(), environment: runner.environment.clone(), seconds: runner.seconds, is_closing: runner.is_closing.share() }
+}
+
+/// The server stops: programs that only read are cut off, and no more of them start.
+pub fn Runner.close(runner: Runner) { runner.is_closing.with { it => it.store(true, .Release) } }
+
+pub fn Runner.release(move runner: Runner) {
+    let Runner { gate, is_closing, .. } = move runner
+    std.sync.Shared.release(move gate)
+    std.sync.Shared.release(move is_closing)
+}
+
+/// The server's own environment without what was meant for the server: a Corvi that a program starts is another one.
+pub fn environment_for_programs(environment: [(str, str)]) -> Vec<(str, str)> {
+    let kept: Vec<(str, str)> = []
+    for (name, value) in environment {
+        if !name.starts_with("CORVI_") && name != "NODE_ENV" && name != "ELECTRON_RUN_AS_NODE" { kept.push((name.clone(), value.clone())) }
+    }
+    kept
+}
+
+/// Sets variables, over those with the same name.
+pub fn set_variables(mut into: Vec<(str, str)>, more: [(str, str)]) {
+    for (name, value) in more {
+        into.retain({ it => it.0 != name })
+        into.push((name.clone(), value.clone()))
+    }
+}
+
+pub layer Running(runner: Runner): Commands needs { std.sys.Process } {
+    fn run(order: Order) -> Ran {
+        runner.gate.with { gate => gate.with_permit(1, { => runner.run_now(order) }) }
+    }
+}
+
+/// Around a `Commands`: every program gets these too, such as those of a workspace.
+pub layer InEnvironment(env: Vec<(str, str)>): Commands needs { Commands } {
+    fn run(order: Order) -> Ran {
+        let next = order.clone()
+        next.env = env.clone()
+        set_variables(mut next.env, order.env)
+        Commands.run(next)
+    }
+}
+
+/// Around a `Commands`: no program takes longer than this.
+pub layer Within(seconds: u64): Commands needs { Commands } {
+    fn run(order: Order) -> Ran {
+        let next = order.clone()
+        next.seconds = .Some(seconds)
+        Commands.run(next)
+    }
+}
+
+fn Runner.run_now(runner: Runner, order: Order) -> Ran needs { std.sys.Process } {
+    if order.words.is_empty() { return Ran { code: 127, out: "", err: "no program was named" } }
+    let env = runner.environment.clone()
+    set_variables(mut env, order.env)
+    let command = std.sys.command(order.words[0])
+    for i in 1..order.words.len() { command.args.push(order.words[i].clone()) }
+    command.cwd = order.folder.clone()
+    command.env = .Some(env.map { it => "${it.0}=${it.1}" })
+    let seconds = order.seconds ?? runner.seconds
+    command.timeout_ns = seconds * 1_000_000_000
+    if order.may_stay { return leave_running(order.words[0], command) }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true, detached: true }
+    let ended = try {
+        if order.is_only_reading && runner.is_cut_off() { return cut_off(order) }
+        let child = std.sys.spawn_io(command, options)?
+        while order.is_only_reading {
+            // What it says meanwhile is kept. One that takes too long is told by the end.
+            if (try child.wait_within(LOOK_AGAIN_NS)) is .Ok(.None) {
+                if !runner.is_cut_off() { continue }
+                std.sys.IoChild.abort(move child)
+                return cut_off(order)
+            }
+            break
+        }
+        std.sys.IoChild.close(move child)?
+    }
+    match ended {
+        .Ok(it) => Ran { code: code_of(it.status), out: it.stdout, err: it.stderr }
+        .Err(error) => {
+            if error.kind == .TimedOut { return Ran { code: 124, out: "", err: "${std.text.join(order.words, " ")} timed out after $seconds seconds" } }
+            Ran { code: 127, out: "", err: "could not run ${order.words[0]}: ${error.kind.message()}" }
+        }
+    }
+}
+
+/// How often a program that only reads is asked whether it may go on.
+const LOOK_AGAIN_NS: u64 = 100_000_000
+
+fn Runner.is_cut_off(runner: Runner) -> bool { runner.is_closing.with { it => it.load(.Acquire) } }
+
+const CUT_OFF: u64 = 143
+
+/// Whether it was ended before it could answer, which says nothing about what it was asked.
+pub fn Ran.is_cut_off(ran: Ran) -> bool { ran.code == CUT_OFF }
+
+fn cut_off(order: Order) -> Ran { Ran { code: CUT_OFF, out: "", err: "${order.words[0]} was cut off, as Corvi stops" } }
+
+/// How long a program that may stay is looked at, to see whether it fails.
+const LOOK_AT_NS: u64 = 3_000_000_000
+
+fn leave_running(name: str, command: std.sys.Command) -> Ran needs { std.sys.Process } {
+    let order = command.clone()
+    order.timeout_ns = 0
+    // It outlives this, so nothing of it is read.
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let ended = try {
+        let child = std.sys.spawn_io(order, options)?
+        if (try child.wait_within(LOOK_AT_NS)) is .Ok(.Some(exit)) {
+            let _ = try std.sys.IoChild.close_exit(move child)
+            let code = code_of(exit)
+            Ran { code, out: "", err: if code == 0 { "" } else { "$name ended with code $code" } }
+        } else {
+            match move std.sys.IoChild.detach(move child) {
+                .Ok(_) => {}
+                .Err(kept) => {
+                    let std.sys.IoDetachError { child, .. } = move kept
+                    std.sys.IoChild.abort(move child)
+                }
+            }
+            Ran { code: 0, out: "", err: "" }
+        }
+    }
+    match ended { .Ok(ran) => ran, .Err(error) => Ran { code: 127, out: "", err: "could not run $name: ${error.kind.message()}" } }
+}
+
+fn code_of(exit: std.sys.Exit) -> u64 {
+    match exit {
+        .Code { code } => code.to_u64()
+        .Signal { number } => 128 + number.to_u64()
+        .Unknown => 1
+    }
+}
+
+/// Text of a program without its colours and the space around it.
+pub fn plain(text: str) -> str {
+    if !text.contains("\x1b[") { return text.trim().clone() }
+    let kept = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        if text.byte(at) == 0x1b && at + 1 < text.len() && text.byte(at + 1) == '[' {
+            let end = at + 2
+            while end < text.len() && ((text.byte(end) >= '0' && text.byte(end) <= '9') || text.byte(end) == ';') { end += 1 }
+            if end < text.len() && text.byte(end) == 'm' {
+                kept.push(text[from..at])
+                from = end + 1
+                at = from
+                continue
+            }
+        }
+        at += 1
+    }
+    kept.push(text[from..text.len()])
+    kept.trim().clone()
+}
+
+/// Where a program would be started from: the first with its name on PATH that may run.
+pub fn program_path(places: Places, name: str) -> Option<str> needs { std.sys.Fs } {
+    for folder in (places.variable("PATH") ?? "").split(":") {
+        if folder.is_empty() { continue }
+        let path = "$folder/$name"
+        if (try stat_of(path)) is .Ok(it) { if it.kind == .File && it.mode & 0o111 != 0 { return .Some(path) } }
+    }
+    .None
+}

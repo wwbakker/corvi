@@ -1,0 +1,107 @@
+/// What a client asks of another Corvi through this one: `/remote/<workspace>/…`. The client does not know the token.
+namespace corvi_remotes
+
+/// Until the client leaves.
+const FOREVER_MS: u64 = 31_536_000_000
+
+/// What is between two servers, and not for whoever is behind them.
+const OF_CONNECTION: [str; 9] = ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "trailers", "transfer-encoding", "upgrade"]
+/// What a browser says of this Corvi, and proves itself with to it. The other Corvi would see another website in it.
+const OF_CLIENT: [str; 6] = ["host", "authorization", "cookie", "content-length", "origin", "referer"]
+
+fn is_one_of(name: str, all: [str]) -> bool { all.any { it => it == name } }
+
+fn passed_headers(ask: corvi_web.Ask) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    for (name, value) in ask.headers {
+        let lower = std.text.ascii_lower_str(name)
+        if is_one_of(lower, OF_CONNECTION) || is_one_of(lower, OF_CLIENT) || lower.starts_with("sec-fetch-") || ask.header_has("connection", lower) { continue }
+        all.push((lower, value.clone()))
+    }
+    all
+}
+
+/// What of the other one's answer is for the client. Its cookie is not: that would take the place of this Corvi's own.
+fn passed_back(head: http.ReplyHead) -> Vec<(str, str)> { headers_of(head).filter({ it => !is_one_of(it.0, OF_CONNECTION) && it.0 != "set-cookie" }) }
+
+/// Reads that are answered once there is something to tell, which can be minutes.
+fn may_wait(path: str) -> bool {
+    if path == "/api/orchestrator/await" { return true }
+    let parts: Vec<str> = []
+    for part in path.split("/") { parts.push(part.clone()) }
+    if parts.len() < 6 || parts[1] != "api" || parts[2] != "changes" { return false }
+    if parts[4] == "inbox" { return parts.len() == 6 && parts[5] == "next" }
+    parts[4] == "subagents" && (parts.len() == 6 && parts[5] == "await" || parts.len() == 7 && parts[6] == "next")
+}
+
+/// How a request went: whether the other one should be looked at again.
+struct Relayed { reply: corvi_web.Reply, is_doubtful: bool }
+
+fn failed(status: u16, message: str) -> Relayed { Relayed { reply: .Answer { answer: corvi_web.Answer.text(status, message) }, is_doubtful: true } }
+
+fn unreached(trouble: Trouble) -> Relayed { if trouble == .Unanswered { failed(504, "the remote read did not answer in time") } else { failed(502, trouble.message()) } }
+
+/// `patience` is for connecting, and for the head of an answer that only reads. How long work takes is not ours to say.
+fn relay(mut visit: corvi_web.Visit, target: Target, path: str, patience: u64) -> Relayed
+    needs { corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let is_read = visit.ask.method == "GET" || visit.ask.method == "HEAD"
+    let until = corvi_web.now_ms() + (if is_read && !may_wait(path) { patience } else { FOREVER_MS })
+    let whole = if visit.ask.query.is_empty() { path.clone() } else { "$path?${visit.ask.query}" }
+    match move (try Exchange.start(target, visit.ask.method, whole, passed_headers(visit.ask), visit.ask.body, patience)) {
+        .Err(it) => unreached(it.trouble)
+        .Ok(exchange) => {
+            let relayed = pass_answer(mut visit, mut exchange, until)
+            visit.unwatch()
+            Exchange.close(move exchange)
+            relayed
+        }
+    }
+}
+
+fn pass_answer(mut visit: corvi_web.Visit, mut exchange: Exchange, until: u64) -> Relayed needs { corvi_tls.Curl, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    while exchange.reply.head.is_none() {
+        if exchange.reply.state == .Broken { return unreached(.Unreachable) }
+        if exchange.go_on() { continue }
+        visit.watch(exchange.wire.fd(), true, exchange.outbox.count() > 0)
+        match visit.pause(until) {
+            .Late => return unreached(.Unanswered)
+            .Over => return Relayed { reply: .Done, is_doubtful: false }
+            _ => {}
+        }
+    }
+    let .Some(head) = exchange.reply.head.clone() else { return unreached(.Unreachable) }
+    if is_redirect(head.status) { return failed(502, "the remote redirected the gateway; redirects are not followed") }
+    pass_body(mut visit, mut exchange, head)
+    Relayed { reply: .Done, is_doubtful: head.status == 401 || head.status == 403 }
+}
+
+fn hex(count: u64) -> str {
+    let last = std.text.from_utf8_lossy([std.enc.hex_digit_lower(count % 16)])
+    if count < 16 { last } else { "${hex(count / 16)}$last" }
+}
+
+/// As it comes, so that events are heard when they happen. A body of unknown length goes in parts, so that the client
+/// can tell when one broke off.
+fn pass_body(mut visit: corvi_web.Visit, mut exchange: Exchange, head: http.ReplyHead) needs { corvi_tls.Curl, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let is_in_parts = !exchange.reply.is_head_only && (head.framing == .Chunked || head.framing == .UntilClose)
+    let headers = passed_back(head)
+    if is_in_parts {
+        headers.retain({ it => it.0 != "content-length" })
+        headers.push(("transfer-encoding", "chunked"))
+    }
+    visit.begin(head.status, headers)
+    loop {
+        let part = std.mem.replace(mut exchange.reply.body, std.bytes.Bytes.new())
+        if part.len() > 0 {
+            if is_in_parts { visit.write("${hex(part.len())}\r\n") }
+            visit.write_bytes(part.view_of())
+            if is_in_parts { visit.write("\r\n") }
+        }
+        if exchange.reply.state != .Open { break }
+        if visit.owes_much() && !visit.settle() { return }
+        if exchange.go_on() { continue }
+        visit.watch(exchange.wire.fd(), true, exchange.outbox.count() > 0)
+        if visit.pause(corvi_web.now_ms() + FOREVER_MS) == .Over { return }
+    }
+    if is_in_parts && exchange.reply.state == .Whole { visit.write("0\r\n\r\n") }
+}

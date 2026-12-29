@@ -1,11 +1,7 @@
 node_modules
 *.log
 .DS_Store
-shots/
 /.idea/
-apps/web/dist
-apps/web/fonts
 .test-run-result
 .offload/
-apps/server/whisper-stream/target
 packages/terminal-host/out/

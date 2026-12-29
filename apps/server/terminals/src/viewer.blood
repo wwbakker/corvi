@@ -1,0 +1,41 @@
+/// A client that has a terminal open. It gets the screen first and then what is printed, as bytes; what it sends as
+/// bytes is typed.
+namespace corvi_terminals
+
+const LARGEST_SIDE: u64 = 1_000
+
+fn side_in(text: Option<str>, usual: u64) -> u64 {
+    let given = if text is .Some(text) { std.num.parse_u64(text) ?? 0 } else { 0 }
+    if given == 0 { usual } else { std.num.min(given, LARGEST_SIDE) }
+}
+
+/// Answers a request for the socket of a terminal: the one it names, or the active one.
+pub fn show_terminal(mut visit: corvi_web.Visit, place: Place) -> corvi_web.Reply needs { Terminals, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let target: Target = if visit.ask.query_value("session") is .Some(id) { .Pane { id } } else { .Active }
+    let session = match (try Terminals.find(place, target)) {
+        .Ok(session) => session
+        .Err(refusal) => return .Answer { answer: refusal.answer() }
+    }
+    let cols = side_in(visit.ask.query_value("cols"), 80)
+    let rows = side_in(visit.ask.query_value("rows"), 24)
+    if visit.upgrade() is .Err(answer) { return .Answer { answer } }
+    let number = Terminals.show(session, cols, rows, visit.postbox())
+    loop {
+        match visit.listen(corvi_web.now_ms() + 3_600_000) {
+            // One that cannot be typed into ended, and then its client is told so.
+            .Bytes { bytes } => { let _ = try Terminals.write(session.id, bytes) }
+            .Text { text } => {
+                let said = std.json.Value.parse(text) ?? continue
+                if corvi_base.text_field(said, "type") != .Some("resize") { continue }
+                let cols = count_in(said, "cols") ?? continue
+                let rows = count_in(said, "rows") ?? continue
+                Terminals.resize(session, std.num.clamp(cols, 1, LARGEST_SIDE), std.num.clamp(rows, 1, LARGEST_SIDE))
+            }
+            .Late => {}
+            .Other => {}
+            .Over => break
+        }
+    }
+    Terminals.leave(session, number)
+    .Done
+}

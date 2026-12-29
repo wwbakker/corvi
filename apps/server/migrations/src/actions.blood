@@ -1,0 +1,131 @@
+/// A folder `actions/` held scripts and prompts together, and a line `kind:` in each said which it was. Now
+/// `scripts/` and `prompts/` have them, and the name of the file says it.
+namespace corvi_migrations
+
+const OLD: str = "actions"
+
+/// A file that stayed where it was, and why.
+@derive(Eq, Show)
+pub struct Left { path: str, why: str }
+
+/// What a split did, in paths from the folder that was split.
+@derive(Eq, Show)
+pub struct Split { moved: Vec<(str, str)> = [], left: Vec<Left> = [] }
+
+/// The folder for a script or prompt; empty for any other file.
+fn new_folder(path: str) -> str {
+    let name = std.path.file_name(path) ?? ""
+    if name.len() > 10 && name.ends_with(".script.md") { "scripts" } else if name.len() > 10 && name.ends_with(".prompt.md") { "prompts" } else { "" }
+}
+
+/// The files and the folders below `folder`, as paths from there, the deepest folders first. Links are neither.
+fn walk(folder: str, below: str, mut files: Vec<str>, mut folders: Vec<str>) needs { std.sys.Fs } {
+    for name in corvi_base.names_in(if below.is_empty() { folder } else { "$folder/$below" }) ?? [] {
+        let path = if below.is_empty() { name.clone() } else { "$below/$name" }
+        match kind_at("$folder/$path") ?? .None {
+            .Some(.Dir) => {
+                walk(folder, path, mut files, mut folders)
+                folders.push(path)
+            }
+            .Some(.File) => files.push(path)
+            _ => {}
+        }
+    }
+}
+
+fn remove_if_empty(folder: str) needs { std.sys.Fs } {
+    let names = (try std.sys.Fs.list(folder)).ok() ?? return
+    if names.is_empty() { let _ = try std.sys.Fs.remove(folder) }
+}
+
+/// The text without the lines `kind:` between its first two `---`.
+fn without_kind(text: str) -> str {
+    let lines = text.split("\n")
+    if lines.is_empty() || lines[0].trim_end() != "---" { return text.clone() }
+    let kept: Vec<str> = []
+    let is_inside = true
+    for i in 0..lines.len() {
+        let line = lines[i]
+        if i > 0 && is_inside {
+            if line.trim_end() == "---" { is_inside = false } else if line.starts_with("kind") && line[4..line.len()].trim_start().starts_with(":") { continue }
+        }
+        kept.push(line.clone())
+    }
+    if is_inside { text.clone() } else { std.text.join(kept, "\n") }
+}
+
+/// Whether a folder on the way to `path` is a link, or something else than a folder.
+fn leaves(root: str, path: str) -> bool needs { std.sys.Fs } {
+    let at = root.clone()
+    let parts = path.split("/")
+    for i in 0..parts.len() - 1 {
+        at.push("/${parts[i]}")
+        match (try kind_at(at)) {
+            .Ok(.None) => return false
+            .Ok(.Some(.Dir)) => {}
+            _ => return true
+        }
+    }
+    false
+}
+
+/// Splits `actions/` in `root`, which is the folder of a workspace or the `.corvi/` of a checkout. Files are never
+/// replaced, and nothing is moved through a link.
+pub fn split_actions(root: str) -> Split needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let done = Split {}
+    if !is_folder(root) { return done }
+    let old = "$root/$OLD"
+    if is_folder(old) {
+        let files: Vec<str> = []
+        let folders: Vec<str> = []
+        walk(old, "", mut files, mut folders)
+        for path in files {
+            let folder = new_folder(path)
+            if folder.is_empty() { continue }
+            let to = "$folder/$path"
+            let is_there = match (try kind_at("$root/$to")) {
+                .Ok(it) => it.is_some()
+                .Err(_) => true
+            }
+            let why = if is_there { "$to is already there" } else if leaves(root, to) { "a folder on the way to $to is a link" } else { "" }
+            if why.is_empty() {
+                let moved: Result<(), std.sys.IoError> = try {
+                    std.sys.Fs.make_dir_all(std.path.parent("$root/$to") ?? root)?
+                    std.sys.Fs.rename("$old/$path", "$root/$to")?
+                }
+                if moved is .Err(error) { why = "it could not be moved to $to: ${corvi_base.io_failure(error)}" }
+            }
+            if why.is_empty() { done.moved.push(("$OLD/$path", to)) } else { done.left.push(Left { path: "$OLD/$path", why }) }
+        }
+        for folder in folders { remove_if_empty("$old/$folder") }
+        remove_if_empty(old)
+    }
+    let files: Vec<str> = []
+    let folders: Vec<str> = []
+    walk(root, "", mut files, mut folders)
+    for path in files {
+        if new_folder(path).is_empty() { continue }
+        let changed: Result<(), std.sys.IoError> = try {
+            let bytes = std.sys.Fs.read("$root/$path")?
+            // A text in another encoding is not rewritten.
+            if (try std.text.from_utf8_slice(bytes)) is .Ok(text) {
+                let kept = without_kind(text)
+                if kept != text { corvi_base.write_with("$root/$path", kept, std.sys.Fs.lstat("$root/$path")?.mode.to_u32() & 0o777)? }
+            }
+        }
+        if changed is .Err(error) { corvi_base.complain("$root/$path: its kind: line could not be taken out: ${corvi_base.io_failure(error)}") }
+    }
+    done
+}
+
+/// Whether a split would change something in `actions/`: it has a script or prompt, or nothing at all.
+pub fn has_actions(root: str) -> bool needs { std.sys.Fs } {
+    let old = "$root/$OLD"
+    if !is_folder(root) || !is_folder(old) { return false }
+    let names = (try std.sys.Fs.list(old)).ok() ?? return false
+    if names.is_empty() { return true }
+    let files: Vec<str> = []
+    let folders: Vec<str> = []
+    walk(old, "", mut files, mut folders)
+    files.any({ path => !new_folder(path).is_empty() })
+}

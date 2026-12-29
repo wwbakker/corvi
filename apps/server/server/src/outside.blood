@@ -1,0 +1,214 @@
+/// The second port, for devices that are paired. It answers what the first one does, to who has a token. Like the first
+/// it is only reached from this computer itself: something else, such as Tailscale, brings the others here.
+namespace corvi_server
+
+/// How it is with the port.
+@derive(Eq, Show)
+pub struct PortStatus {
+    is_wanted: bool
+    /// The one that is listened on.
+    port: Option<u16>
+    /// Why there is none, when it is wanted.
+    error: str
+}
+
+pub shareable service SecondPort {
+    /// Opens, moves or closes the port as the settings say, and what Tailscale publishes with it. Without `is_again` it
+    /// does nothing when they say the same as last time.
+    fn apply(is_again: bool);
+    fn status() -> PortStatus;
+    fn tailscale(wish: Wish) -> corvi_tailscale.Status fails { corvi_base.Refusal };
+}
+
+@derive(Copy, Eq, Show)
+pub enum Wish { Tell, Publish, Unpublish }
+
+/// What the threads of the server share. One of them attends to the port: it is told which one in `orders`, and says in
+/// `answers` how that went.
+pub struct Outside {
+    /// What the settings said last time. Held while something changes, so that one thing changes at a time.
+    applied: std.sync.Shared<std.sync.Mutex<Option<corvi_settings.RemoteAccess>>>
+    status: std.sync.Shared<std.sync.Mutex<PortStatus>>
+    /// Closes the door that was opened last.
+    bell: std.sync.Shared<std.sync.Mutex<Option<corvi_web.Postbox>>>
+    orders: std.sync.Shared<std.sync.Channel<Option<u16>>>
+    answers: std.sync.Shared<std.sync.Channel<Opened>>
+    /// Held by whoever asks Tailscale something, which can take long.
+    asking: std.sync.Shared<std.sync.Mutex<u64>>
+}
+
+struct Opened { port: Option<u16>, error: str }
+
+fn Outside.new() -> Outside {
+    let nothing: Option<corvi_settings.RemoteAccess> = .None
+    let silent: Option<corvi_web.Postbox> = .None
+    Outside {
+        applied: std.sync.Shared.new_mutex(nothing), status: std.sync.Shared.new_mutex(PortStatus { is_wanted: false, port: .None, error: "" })
+        bell: std.sync.Shared.new_mutex(move silent)
+        orders: std.sync.Shared.new(std.sync.Channel.unbounded<Option<u16>>()), answers: std.sync.Shared.new(std.sync.Channel.unbounded<Opened>())
+        asking: std.sync.Shared.new_mutex(0)
+    }
+}
+
+fn Outside.share(outside: Outside) -> Outside {
+    Outside {
+        applied: outside.applied.share(), status: outside.status.share(), bell: outside.bell.share(), orders: outside.orders.share(), answers: outside.answers.share()
+        asking: outside.asking.share()
+    }
+}
+
+fn release_bell(move bell: Option<corvi_web.Postbox>) { if move bell is .Some(bell) { corvi_web.Postbox.release(move bell) } }
+
+fn Outside.release(move outside: Outside) {
+    let Outside { applied, status, bell, orders, answers, asking } = move outside
+    std.sync.Shared.release_mutex(move applied)
+    std.sync.Shared.release_mutex(move status)
+    std.sync.Shared.release_mutex(move asking)
+    std.sync.Shared.release_mutex_with(move bell) { move bell => release_bell(move bell) }
+    std.sync.Shared.release_with(move orders) { move all => std.sync.Channel.release(move all) }
+    std.sync.Shared.release_with(move answers) { move all => std.sync.Channel.release(move all) }
+}
+
+fn Outside.ring(outside: Outside) { outside.bell.with_mutex { mut bell => if bell is .Some(bell) { bell.close() } } }
+
+fn Outside.hang(outside: Outside, move bell: corvi_web.Postbox) {
+    let before: Option<corvi_web.Postbox> = outside.bell.with_mutex { mut now => std.mem.replace(mut now, .Some(move bell)) }
+    release_bell(move before)
+}
+
+/// Ends it for good, when the server stops. A door that is just being opened is waited for.
+fn Outside.close(outside: Outside) {
+    outside.orders.with { all => all.close() }
+    outside.applied.with_mutex { mut _applied => outside.ring() }
+    outside.answers.with { all => all.close() }
+}
+
+/// Has the door closed that is open, and one at this port opened.
+fn Outside.open(outside: Outside, port: Option<u16>) -> Opened {
+    outside.ring()
+    let gone = Opened { port: .None, error: "nothing attends to it" }
+    if (outside.orders.with { all => all.send(port) }) is .Err(_) { return gone }
+    if (outside.answers.with { all => try all.recv() }) is .Ok(opened) { opened } else { gone }
+}
+
+fn Outside.answer(outside: Outside, opened: Opened) { outside.answers.with { all => { let _ = all.send(opened.clone()) } } }
+
+/// Has Tailscale lead to the port as it is now.
+fn Outside.follow_tailscale(outside: Outside) needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    outside.asking.with_mutex { mut _asking =>
+        corvi_tailscale.follow(corvi_settings.Settings.places(), corvi_tailscale.Port { listening: outside.at().port, wanted: corvi_settings.Settings.now().remote_access.port })
+    }
+}
+
+fn Outside.at(outside: Outside) -> PortStatus { outside.status.with_mutex { mut status => status.clone() } }
+
+pub layer Second(outside: Outside, basket: Basket): SecondPort needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    fn apply(is_again: bool) {
+        let is_new = outside.applied.with_mutex { mut applied =>
+            let wanted = corvi_settings.Settings.now().remote_access
+            if !is_again && applied == .Some(wanted) { return false }
+            applied = .Some(wanted)
+            let port: Option<u16> = if wanted.enabled { .Some(wanted.port) } else { .None }
+            if port.is_none() || outside.at().port != port {
+                let Opened { port, error } = outside.open(port)
+                outside.status.with_mutex { mut status => status = PortStatus { is_wanted: wanted.enabled, port, error: error.clone() } }
+                if !error.is_empty() { corvi_base.complain("no other device can use Corvi: $error") }
+            }
+            true
+        }
+        // It asks a program that can take long, and whoever applies this has more to do.
+        if is_new { basket.add(.FollowTailscale) }
+    }
+
+    fn status() -> PortStatus { outside.at() }
+
+    fn tailscale(wish: Wish) -> corvi_tailscale.Status fails { corvi_base.Refusal } {
+        let places = corvi_settings.Settings.places()
+        let done: Result<corvi_tailscale.Status, corvi_base.Refusal> = outside.asking.with_mutex { mut _asking =>
+            let port = corvi_tailscale.Port { listening: outside.at().port, wanted: corvi_settings.Settings.now().remote_access.port }
+            try {
+                match wish {
+                    .Tell => corvi_tailscale.status(places, port)
+                    .Publish => corvi_tailscale.publish(places, port)?
+                    .Unpublish => corvi_tailscale.unpublish(places, port)?
+                }
+            }
+        }
+        done?
+    }
+}
+
+fn PortStatus.url(status: PortStatus) -> str { if status.port is .Some(port) { "http://127.0.0.1:$port/" } else { "" } }
+
+fn PortStatus.view(status: PortStatus) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [("enabled", corvi_base.flag_value(status.is_wanted)), ("listening", corvi_base.flag_value(status.port.is_some()))]
+    if status.port is .Some(port) {
+        all.push(("port", std.json.Value.from_u64(port.to_u64())))
+        all.push(("url", corvi_base.text_value(status.url())))
+    }
+    if !status.error.is_empty() { all.push(("error", corvi_base.text_value(status.error))) }
+    corvi_base.object_of(all)
+}
+
+/// Attends to the port, whichever it is, until there are no more orders. Who came in through the one before leaves
+/// meanwhile: it can be a device that asked for the change, and that is still to hear of it.
+fn attend_outside(shop: Shop) needs { Machine } {
+    let leavers = corvi_web.Leavers.none()
+    while (shop.outside.orders.with { all => try all.recv() }) is .Ok(order) {
+        let .Some(port) = order else {
+            shop.outside.answer(Opened { port: .None, error: "" })
+            continue
+        }
+        match move (try corvi_web.Door.open(std.sys.SocketAddr.localhost(port))) {
+            .Ok(door) => {
+                shop.outside.hang(door.postbox())
+                shop.outside.answer(Opened { port: .Some(port), error: "" })
+                door.take(move leavers)
+                let_in(mut door, shop, true)
+                leavers = corvi_web.Door.shut(move door)
+            }
+            .Err(error) => shop.outside.answer(Opened { port: .None, error: "port $port cannot be used: ${error.kind.message()}" })
+        }
+    }
+    corvi_web.Leavers.wait(move leavers)
+}
+
+const PAIR: str = "/api/devices/pair"
+const REDEEM: str = "/api/devices/pairing-codes/redeem"
+const SESSION: str = "/api/devices/session"
+/// More than a request to pair needs.
+const ROOM_FOR_STRANGERS: u64 = 16_384
+
+/// The path without a slash at its end, which changes nothing. What is written in any other way is another path.
+fn plain_path(ask: corvi_web.Ask) -> str { if ask.path.len() > 1 && ask.path.ends_with("/") { ask.path[0..ask.path.len() - 1].clone() } else { ask.path.clone() } }
+
+/// Whether another website asks. A proxy says which name this computer goes by, and whether that was over TLS nobody says.
+fn is_from_page_here(ask: corvi_web.Ask) -> bool {
+    let host = std.text.ascii_lower_str(ask.header("host") ?? "")
+    is_from(ask, "https://$host") || is_from(ask, "http://$host")
+}
+
+fn unauthorized() -> corvi_web.Reply { .Answer { answer: corvi_web.Answer.text(401, "unauthorized") } }
+
+/// In front of the port for other devices: whoever has no token can do nothing here but get one with a pairing code.
+layer Paired: corvi_web.Site needs { corvi_devices.Devices, corvi_web.Site } {
+    fn visit(mut visit: corvi_web.Visit) -> corvi_web.Reply {
+        let path = plain_path(visit.ask)
+        if visit.ask.method == "POST" && (path == PAIR || path == REDEEM) {
+            if !is_from_page_here(visit.ask) { return not_for_others() }
+            return .Answer { answer: pair_from_outside(visit.ask, path == REDEEM) }
+        }
+        let entry = corvi_devices.Devices.enter(visit.ask, visit.postbox()) ?? return unauthorized()
+        let reply = if !is_from_page_here(visit.ask) {
+            not_for_others()
+        } else if visit.ask.method == "GET" && path == SESSION {
+            .Answer { answer: session_of(entry.device) }
+        } else { corvi_web.Site.visit(mut visit) }
+        corvi_devices.Devices.leave(entry)
+        // One that was revoked meanwhile is told nothing any more, but that it revoked a device: that can be itself.
+        if visit.ask.method != "DELETE" && reply is .Answer { .. } && !corvi_devices.Devices.knows(visit.ask) { return unauthorized() }
+        reply
+    }
+
+    fn room(head: corvi_web.Ask) -> u64 { if corvi_devices.Devices.knows(head) { corvi_web.LARGEST_BODY } else { ROOM_FOR_STRANGERS } }
+}

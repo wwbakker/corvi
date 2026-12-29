@@ -1,0 +1,59 @@
+/// Which skills a terminal gets: those of Corvi, and those that the harness has itself.
+namespace corvi_harnesses
+
+/// The program's own that stay: all but `names`, or only those.
+struct OwnSkills { has_all: bool, names: Vec<str> }
+
+fn has_harness_skills(section: corvi_configuration.Section) -> bool { section.mode != "corvi" && section.mode != "none" }
+
+fn has_corvi_skills(section: corvi_configuration.Section) -> bool { section.mode != "harness" && section.mode != "none" }
+
+/// Whether an entry names a skill, or is a folder that has it.
+fn names_skill(entry: str, skill: corvi_configuration.Skill) -> bool { if entry.contains("/") { is_within(entry, skill.folder.path) } else { entry == skill.name } }
+
+/// Those of Corvi's that a section gives. Its places are full paths.
+fn given_skills(skills: [corvi_configuration.Skill], section: corvi_configuration.Section) -> Vec<corvi_configuration.Skill> {
+    let all: Vec<corvi_configuration.Skill> = []
+    for skill in skills {
+        let is_wanted = has_corvi_skills(section) || section.include.any { it => names_skill(it, skill) }
+        if is_wanted && !section.exclude.any({ it => names_skill(it, skill) }) { all.push(skill.clone()) }
+    }
+    all
+}
+
+/// A folder is only for a harness that reads folders, so it is left out here.
+fn own_skills(section: corvi_configuration.Section, given: [str]) -> OwnSkills {
+    let has_all = has_harness_skills(section)
+    let names: Vec<str> = []
+    for entry in if has_all { section.exclude.clone() } else { section.include.clone() } {
+        if entry.contains("/") || given.any({ it => it == entry }) || (!has_all && section.exclude.contains(entry)) { continue }
+        names.push(entry.clone())
+    }
+    OwnSkills { has_all, names }
+}
+
+/// What makes the folder a plugin of claude.
+const PLUGIN: str = "{\"name\":\"corvi-skills\",\"version\":\"0.0.0\",\"description\":\"The skills Corvi gives this pane\"}"
+
+/// Makes a folder of links to skills, so that an edit of one reaches an agent that runs. It is called after what is in
+/// it: others make another folder, and nothing changes in one that an agent reads. Nothing without skills.
+fn write_skills(root: str, skills: [corvi_configuration.Skill]) -> str needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+    if skills.is_empty() { return "" }
+    let all: Vec<(str, str)> = []
+    for skill in skills { all.push((skill.name.clone(), skill.folder.path.clone())) }
+    all.sort_by_key { it => it.0.clone() }
+    let told = PLUGIN.clone()
+    for (name, path) in all { told.push("\0$name\0$path") }
+    let hash = std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(told)))[0..16].clone()
+    let folder = "$root/$hash"
+    if std.sys.Fs.exists(folder)? { return folder }
+    let beside = "$root/.$hash.${corvi_base.new_id()}.tmp"
+    defer { let _ = try std.sys.Fs.remove_tree(beside) }
+    std.sys.Fs.make_dir_all("$beside/skills")?
+    std.sys.Fs.make_dir_all("$beside/.claude-plugin")?
+    corvi_base.write_with("$beside/.claude-plugin/plugin.json", PLUGIN, 0o644)?
+    for (name, path) in all { std.sys.Fs.symlink(path, "$beside/skills/$name")? }
+    // Another can have made it meanwhile, with the same in it.
+    if (try std.sys.Fs.rename(beside, folder)) is .Err(error) { if !(std.sys.Fs.exists(folder) ?? false) { fail error } }
+    folder
+}

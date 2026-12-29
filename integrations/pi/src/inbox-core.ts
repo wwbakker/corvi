@@ -9,7 +9,7 @@
  *
  * Each agent integration is loaded outside Corvi's module graph and carries its own copy of this
  * module (`integrations/pi/src/inbox-core.ts` and `integrations/opencode/src/inbox-core.ts`).
- * `tests/integration/app/relayParity.test.ts` pins the two copies byte-for-byte identical so they cannot drift.
+ * `integrations/pi/test/same-as-opencode.test.ts` pins the two copies byte-for-byte identical so they cannot drift.
  */
 
 /** What one CLI call produced. */

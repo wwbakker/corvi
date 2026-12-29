@@ -1,0 +1,184 @@
+/// What an operation runs with, and how it asks the server.
+namespace corvi_command
+
+bundle Asking = { corvi_calls.Calls, std.sys.Clock, std.sys.Fs, std.sys.Process }
+
+/// Longer than the server holds any request.
+const PATIENCE_MS: u64 = 330_000
+
+struct Context {
+    server: Candidate
+    /// The change that the server has to have, or nothing.
+    about: str
+    /// What `--server` said.
+    flag: str
+    role: Role
+    places: corvi_base.Places
+    /// Where it was called: a path is seen from there.
+    folder: str
+    face: Face
+    patience_ms: u64 = PATIENCE_MS
+    /// Whether whoever called has given up.
+    stopped: std.sync.Shared<std.sync.Atomic<bool>>
+}
+
+/// Finds the server for an operation.
+fn Context.open(operation: Operation, flag: str, role: Role, places: corvi_base.Places, folder: str, face: Face, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> Context
+    needs { Asking } fails { Failure } {
+    let change = if role is .Change { id } { if operation.is_of_change { id.clone() } else { "" } } else { "" }
+    let server = find_server(candidates(flag, places), change)?
+    Context { server, about: change, flag: flag.clone(), role: role.clone(), places: places.clone(), folder: folder.clone(), face, stopped: stopped.share() }
+}
+
+fn Context.release(move context: Context) {
+    let Context { stopped, .. } = move context
+    std.sync.Shared.release(move stopped)
+}
+
+fn Context.is_stopped(context: Context) -> bool { context.stopped.with { it => it.load(.Acquire) } }
+
+/// The change that it is about.
+fn Context.change(context: Context) -> str fails { Failure } {
+    match context.role {
+        .Change { id } => id.clone()
+        .Project { .. } => fail mistake("no change given — pass ${context.face.change()}: a project's pane belongs to no change")
+        .Nobody => fail mistake("no change given — pass ${context.face.change()}, or run inside a change directory")
+    }
+}
+
+/// A path under that change.
+fn Context.of_change(context: Context, rest: str) -> str fails { Failure } { "/changes/${encoded(context.change()?)}$rest" }
+
+/// A path as the caller sees it, whole.
+fn Context.path(context: Context, path: str) -> str { std.path.normalize(if path.starts_with("/") { path.clone() } else { "${context.folder}/$path" }) }
+
+fn encoded(text: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, text)
+    out
+}
+
+/// `?a=1&b=2`, without what is empty.
+fn query(all: [(str, str)]) -> str {
+    let out = ""
+    for (key, value) in all {
+        if value.is_empty() { continue }
+        out.push(if out.is_empty() { "?" } else { "&" })
+        out.push("$key=${encoded(value)}")
+    }
+    out
+}
+
+fn Context.get(context: Context, path: str) -> std.json.Value needs { corvi_calls.Calls } fails { Failure } { context.send("GET", path, .None, "")? }
+
+fn Context.post(context: Context, path: str, body: std.json.Value) -> std.json.Value needs { corvi_calls.Calls } fails { Failure } {
+    context.send("POST", path, .Some(body.clone()), "")?
+}
+
+/// One request. With a `key` the server does something only once, however often it is asked with it.
+fn Context.send(context: Context, method: str, path: str, body: Option<std.json.Value>, key: str) -> std.json.Value needs { corvi_calls.Calls } fails { Failure } {
+    let call = corvi_calls.Call { method: method.clone(), url: "${context.server.url}/api$path", timeout_ms: context.patience_ms }
+    if body is .Some(value) {
+        call.body = value.encode()
+        call.headers.push(("content-type", "application/json"))
+    }
+    if !key.is_empty() { call.headers.push(("idempotency-key", key.clone())) }
+    let heard = (try corvi_calls.Calls.send_until(call, context.stopped)).ok() ?? fail .Unreached { why: "the server could not be reached" }
+    if !(heard.header("content-type") ?? "").contains("json") {
+        fail .Refused { why: "the server has no $path — it is probably running older code, restart it", status: heard.status, body: .Null }
+    }
+    let answer = std.json.Value.parse(heard.body) ?? fail .Refused { why: "the server's answer cannot be read", status: heard.status, body: .Null }
+    if heard.is_ok() { return answer }
+    fail .Refused { why: corvi_base.text_field(answer, "error") ?? "request failed: ${heard.status}", status: heard.status, body: answer.clone() }
+}
+
+/// Looks where the server went. One that the caller named is never left.
+fn Context.look_again(mut context: Context) needs { Asking } {
+    if context.server.is_named() { return }
+    if find_again(candidates(context.flag, context.places), context.about) is .Some(found) { context.server = found.clone() }
+}
+
+/// Waits, unless the caller gives up.
+fn Context.pause(context: Context, ms: u64) needs { std.sys.Clock } {
+    let until = corvi_web.now_ms() + ms
+    while !context.is_stopped() {
+        let now = corvi_web.now_ms()
+        if now >= until { return }
+        std.sys.Clock.sleep(std.time.millis(std.num.min(until - now, 100).to_i64()))
+    }
+}
+
+/// Asks something that waits, and asks again while no server can be reached: one that starts again has another port.
+/// Only for what changes nothing. `path` gets how long there is left. After `until` it fails, and says that nobody
+/// knows `what` and how to go on.
+fn Context.keep_asking(mut context: Context, until: u64, what: str, again: str, path: |u64| -> str) -> std.json.Value needs { Asking } fails { Failure } {
+    let since: Option<u64> = .None
+    let pause: u64 = 500
+    loop {
+        match (try context.get(path(left(until)))) {
+            .Ok(value) => return value
+            .Err(failure) => {
+                if !(failure is .Unreached { .. }) || context.is_stopped() { fail failure }
+                let now = corvi_web.now_ms()
+                if since.is_none() { since = .Some(now) }
+                if now >= until {
+                    let gone = duration(std.num.max((now - (since ?? now) + 500) / 1_000, 1))
+                    fail .Own { why: "the server could not be reached for $gone, so Corvi could not tell $what. Call $again again once the server answers.", code: NO_SERVER }
+                }
+                context.pause(std.num.min(pause, left(until)))
+                pause = std.num.min(pause * 2, 5_000)
+                context.look_again()
+                if context.is_stopped() { fail failure }
+            }
+        }
+    }
+}
+
+/// How many milliseconds there are until then.
+fn left(until: u64) -> u64 needs { std.sys.Clock } { until.saturating_sub(corvi_web.now_ms()) }
+
+/// `4m 30s`
+fn duration(seconds: u64) -> str {
+    let minutes = seconds / 60
+    let rest = seconds % 60
+    if minutes == 0 { "${rest}s" } else if rest == 0 { "${minutes}m" } else { "${minutes}m ${rest}s" }
+}
+
+/// `12m ago`, or nothing for what is no time.
+fn ago(time: str) -> str needs { std.sys.Clock } {
+    let at = (try std.time.parse_rfc3339(time)).ok() ?? return ""
+    let seconds = std.num.max((std.time.wall_ns() - at.ns) / 1_000_000_000, 0)
+    let minutes = (seconds + 30) / 60
+    let hours = (minutes + 30) / 60
+    if minutes < 1 { "just now" } else if minutes < 60 { "${minutes}m ago" } else if hours < 24 { "${hours}h ago" } else { "${(hours + 12) / 24}d ago" }
+}
+
+/// The first of the two that is there.
+fn either(one: Option<str>, other: Option<str>) -> Option<str> { if one.is_some() { one.clone() } else { other.clone() } }
+
+fn object(all: [(str, std.json.Value)]) -> std.json.Value { corvi_base.object_of(all) }
+
+fn str_value(text: str) -> std.json.Value { corvi_base.text_value(text) }
+
+/// Adds a text when there is one, an empty one too.
+fn put_text(mut all: Vec<(str, std.json.Value)>, key: str, value: Option<str>) {
+    if value is .Some(value) { all.push((key.clone(), corvi_base.text_value(value))) }
+}
+
+/// A field as words for a line: nothing when it is not there.
+fn shown(value: std.json.Value, key: str) -> str {
+    match corvi_base.field(value, key) ?? .Null {
+        .Null => ""
+        .Str { value } => value.clone()
+        it => it.encode()
+    }
+}
+
+fn is_set(value: std.json.Value, key: str) -> bool { !shown(value, key).is_empty() }
+
+/// The terminal session that this runs in, for who asked or wrote something.
+fn session_of(places: corvi_base.Places) -> Option<std.json.Value> {
+    let id = places.set_variable("CORVI_SESSION_ID") ?? return .None
+    let number = (try std.num.parse_u64(places.set_variable("CORVI_SESSION_INCARNATION") ?? "")).ok() ?? return .None
+    .Some(object([("sessionId", str_value(id)), ("incarnation", std.json.Value.from_u64(number))]))
+}

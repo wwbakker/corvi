@@ -1,0 +1,110 @@
+/// What the server tells its clients by itself: that something changed (`/api/events`), and what somebody should hear
+/// of. A change is told by name only; whoever shows it reads it again.
+namespace corvi_base
+
+/// Nobody touched Corvi for so long: they are away, whatever window is in front.
+const AWAY_MS: u64 = 120_000
+/// How often a window that is used says so.
+const REPORT_MS: u64 = 20_000
+
+struct Use { page: str, at: u64, has_left: bool }
+
+pub shareable service News {
+    /// Tells everyone that something changed.
+    fn announce(name: str);
+    /// The same, with what is to be known of it.
+    fn tell(name: str, data: str);
+    /// Tells the windows and the phones that listen; they decide whether they show it.
+    fn notify(notice: corvi_api.Notice);
+    /// Everyone who follows the changes.
+    fn follow(move post: corvi_web.Postbox);
+    /// Those who follow the notices alone get them as JSON.
+    fn follow_notices(move post: corvi_web.Postbox);
+    fn followers() -> u64;
+    fn use_desk(report: corvi_api.DeskReport);
+    /// When somebody last used Corvi, in milliseconds since 1970; 0 when nobody did.
+    fn last_use() -> u64;
+    fn is_at_desk() -> bool;
+}
+
+/// What the threads of the server share.
+pub struct Newsroom { everyone: corvi_web.Crowd, listeners: corvi_web.Crowd, desk: std.sync.Shared<std.sync.Mutex<Option<Use>>> }
+
+pub fn Newsroom.new() -> Newsroom {
+    let nobody: Option<Use> = .None
+    Newsroom { everyone: corvi_web.Crowd.new(), listeners: corvi_web.Crowd.new(), desk: std.sync.Shared.new_mutex(nobody) }
+}
+
+pub fn Newsroom.share(room: Newsroom) -> Newsroom {
+    Newsroom { everyone: room.everyone.share(), listeners: room.listeners.share(), desk: room.desk.share() }
+}
+
+pub fn Newsroom.release(move room: Newsroom) {
+    let Newsroom { everyone, listeners, desk } = move room
+    corvi_web.Crowd.release(move everyone)
+    corvi_web.Crowd.release(move listeners)
+    std.sync.Shared.release_mutex(move desk)
+}
+
+/// The time in milliseconds since 1970.
+pub fn clock_ms() -> u64 needs { std.sys.Clock } { (std.time.wall_ns() / 1_000_000).to_u64() }
+
+/// Milliseconds since some moment, for how long things take: it goes on evenly when somebody sets the computer's time.
+pub fn steady_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+/// An event as it goes over the stream.
+pub fn event_text(name: str, data: str) -> str { "event: $name\ndata: $data\n\n" }
+
+pub layer Telling(room: Newsroom): News needs { std.sys.Clock } {
+    fn announce(name: str) { let _ = room.everyone.tell(.Text { text: event_text(name, "") }) }
+
+    fn tell(name: str, data: str) { let _ = room.everyone.tell(.Text { text: event_text(name, data) }) }
+
+    fn notify(notice: corvi_api.Notice) {
+        let text = std.json.encode(notice)
+        let _ = room.everyone.tell(.Text { text: event_text("notify", text) })
+        let _ = room.listeners.tell(.Text { text })
+    }
+
+    fn follow(move post: corvi_web.Postbox) { room.everyone.join(move post) }
+
+    fn follow_notices(move post: corvi_web.Postbox) { room.listeners.join(move post) }
+
+    fn followers() -> u64 { room.everyone.count() + room.listeners.count() }
+
+    fn use_desk(report: corvi_api.DeskReport) {
+        let now = clock_ms()
+        room.desk.with_mutex { mut last =>
+            if report.using {
+                last = .Some(Use { page: report.page.clone(), at: now, has_left: false })
+            } else if last is .Some(use) {
+                // From one window to another, the one that is left can report last. A window is also left when the
+                // screen locks, long after the user went: only soon after a use did they leave it themselves.
+                if use.page == report.page { last = .Some(Use { page: use.page.clone(), at: if now >= use.at && now - use.at <= REPORT_MS { now } else { use.at }, has_left: true }) }
+            }
+        }
+        // What happens next has a later time than this, so that nobody takes it for seen.
+        if !report.using { std.sys.Clock.sleep(std.time.millis(1)) }
+    }
+
+    fn last_use() -> u64 { room.desk.with_mutex { mut last => if last is .Some(use) { use.at } else { 0 } } }
+
+    fn is_at_desk() -> bool {
+        let now = clock_ms()
+        room.desk.with_mutex { mut last => if last is .Some(use) { !use.has_left && now < use.at + AWAY_MS } else { false } }
+    }
+}
+
+/// What an answer says that goes on as long as the client stays.
+pub const STREAM_HEADERS: [(str, str); 3] = [("content-type", "text/event-stream"), ("cache-control", "no-cache"), ("x-accel-buffering", "no")]
+
+/// A client is told at least this often that the connection lives.
+const PING_MS: u64 = 5_000
+
+/// Follows everything until the client leaves.
+pub fn tell_client(mut visit: corvi_web.Visit) needs { News, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    News.follow(visit.postbox())
+    visit.stream(STREAM_HEADERS)
+    visit.write(event_text("open", ""))
+    while visit.pause(corvi_web.now_ms() + PING_MS) == .Late { visit.write(": ping\n\n") }
+}

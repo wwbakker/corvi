@@ -1,0 +1,176 @@
+/// Looking around in a place, and reading and saving its files.
+namespace corvi_files
+
+const TEXT_LIMIT: u64 = 1_048_576
+const IMAGE_LIMIT: u64 = 10_485_760
+/// As many as a client lists for finding one by name.
+const MOST_FILES: u64 = 50_000
+
+const IMAGES: [(str, str); 9] = [
+    (".png", "image/png"), (".jpg", "image/jpeg"), (".jpeg", "image/jpeg"), (".gif", "image/gif"), (".webp", "image/webp"), (".avif", "image/avif")
+    (".bmp", "image/bmp"), (".ico", "image/x-icon"), (".svg", "image/svg+xml")
+]
+
+fn image_type(path: str) -> Option<str> {
+    let name = path.lower()
+    for (ending, kind) in IMAGES { if name.ends_with(ending) { return .Some(kind.clone()) } }
+    .None
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Listed { name: str, path: str, kind: str }
+
+fn listed(prefix: str, name: str, is_folder: bool) -> Listed { Listed { name: name.clone(), path: "$prefix$name", kind: if is_folder { "directory" } else { "file" } } }
+
+/// Folders first, each by name as people sort them.
+fn in_order(all: Vec<Listed>) -> Vec<Listed> {
+    let sorted = all.clone()
+    sorted.sort_by_key({ it => "${if it.kind == "file" { "1" } else { "0" }}${it.name.lower()}\0${it.name}" })
+    sorted
+}
+
+fn prefix_of(folder: str) -> str { if folder.is_empty() { "" } else { "$folder/" } }
+
+/// What is directly in a folder, of all files that git names under it.
+fn level_of(files: [str], folder: str) -> Vec<Listed> {
+    let prefix = prefix_of(folder)
+    let names: std.Set<str> = std.Set.new()
+    let all: Vec<Listed> = []
+    for file in files {
+        if !file.starts_with(prefix) { continue }
+        let rest = file[prefix.len()..file.len()].clone()
+        let end = rest.find("/") ?? rest.len()
+        let name = rest[0..end].clone()
+        if names.contains(name) { continue }
+        names.insert(name.clone())
+        all.push(listed(prefix, name, end < rest.len()))
+    }
+    in_order(all)
+}
+
+/// What is directly in a folder on disk, with where each leads. What leads out of the place is left out.
+fn level_on_disk(place: Place, path: str, folder: str) -> Vec<(Listed, str)> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let found: Vec<(Listed, str)> = []
+    for entry in on_disk(if folder.is_empty() { "the folder" } else { folder.clone() }, try std.sys.Fs.list(path))? {
+        if entry.name == ".git" { continue }
+        let to = leads_to("$path/${entry.name}") ?? continue
+        if (try place.name_of(to)) is .Err(_) { continue }
+        let Ok(stat) = try corvi_base.stat_of(to) else { continue }
+        if stat.kind == .Dir || stat.kind == .File { found.push((listed(prefix_of(folder), entry.name, stat.kind == .Dir), to)) }
+    }
+    found
+}
+
+/// What is in one folder.
+pub fn list(root: Root, folder: str) -> Vec<Listed> needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = place_of(root)?
+    let folder = relative(folder)?
+    if place.root == .Shipped {
+        if !folder.is_empty() { fail corvi_base.missing("$folder is not there") }
+        return shipped_names().map { it => listed("", it, false) }
+    }
+    if place.is_git { return level_of(corvi_git.files_under(place.folder, folder)?, folder) }
+    // A workspace has no folder before its first file.
+    if folder.is_empty() && place.root is .Workspace { .. } && !(std.sys.Fs.exists(place.folder) ?? false) { return [] }
+    let all: Vec<Listed> = []
+    for (one, _) in level_on_disk(place, place.find(folder)?.path, folder)? { all.push(one.clone()) }
+    in_order(all)
+}
+
+fn shipped_names() -> Vec<str> {
+    let all: Vec<str> = []
+    for (name, _) in corvi_configuration.SHIPPED { all.push(name.clone()) }
+    all
+}
+
+/// All files on disk, a level at a time, until there are more than `most`. A link that leads back is followed once.
+fn files_on_disk(place: Place, most: u64) -> Vec<str> needs { std.sys.Fs } {
+    let files: Vec<str> = []
+    let seen: std.Set<str> = std.Set.new()
+    let pending: Vec<(str, str)> = [(place.folder.clone(), "")]
+    let at: u64 = 0
+    while at < pending.len() && files.len() <= most {
+        let (path, folder) = pending[at].clone()
+        at += 1
+        if seen.contains(path) { continue }
+        seen.insert(path.clone())
+        for (one, to) in level_on_disk(place, path, folder) ?? [] { if one.kind == "file" { files.push(one.path.clone()) } else { pending.push((to.clone(), one.path.clone())) } }
+    }
+    files
+}
+
+/// Every file of a place, and whether there are more than that.
+pub fn list_all(root: Root) -> (Vec<str>, bool) needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = place_of(root)?
+    let files = if place.root == .Shipped { shipped_names() } else if place.is_git { corvi_git.files_under(place.folder, "")? } else { files_on_disk(place, MOST_FILES) }
+    files.sort_by_key({ it => it.lower() })
+    let is_cut = files.len() > MOST_FILES
+    (if is_cut { std.slice.to_vec(files[0..MOST_FILES]) } else { files }, is_cut)
+}
+
+/// What a file is, for showing it.
+@derive(Eq, Show)
+pub enum Content {
+    Text { text: str, revision: str, bytes: u64 }
+    Image { kind: str, data: str, bytes: u64 }
+    Binary { bytes: u64 }
+    TooLarge { bytes: u64, limit: u64 }
+}
+
+pub fn Content.value(content: Content) -> std.json.Value {
+    let bytes = match content { .Text { bytes, .. } | .Image { bytes, .. } | .Binary { bytes } | .TooLarge { bytes, .. } => bytes }
+    let more: Vec<(str, std.json.Value)> = match content {
+        .Text { text, revision, .. } => [("_tag", corvi_base.text_value("Text")), ("text", corvi_base.text_value(text)), ("revision", corvi_base.text_value(revision))]
+        .Image { kind, data, .. } => [("_tag", corvi_base.text_value("Image")), ("mime", corvi_base.text_value(kind)), ("base64", corvi_base.text_value(data))]
+        .Binary { .. } => [("_tag", corvi_base.text_value("Binary"))]
+        .TooLarge { limit, .. } => [("_tag", corvi_base.text_value("TooLarge")), ("limit", std.json.Value.from_u64(limit))]
+    }
+    more.push(("bytes", std.json.Value.from_u64(bytes)))
+    corvi_base.object_of(more)
+}
+
+/// The text of a file; none when it is no text.
+fn text_in(data: [u8]) -> Option<str> {
+    for byte in data { if byte == 0 { return .None } }
+    if (try std.text.from_utf8_slice(data)) is .Ok(text) { .Some(text) } else { .None }
+}
+
+fn content_of(data: [u8]) -> Content {
+    let bytes = data.len()
+    if text_in(data) is .Some(text) { .Text { revision: corvi_changes.revision_of(text), text, bytes } } else { .Binary { bytes } }
+}
+
+pub fn read(root: Root, file: str) -> Content needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = place_of(root)?
+    let name = relative(file)?
+    if place.root == .Shipped {
+        for (known, text) in corvi_configuration.SHIPPED { if known == name { return content_of(std.bytes.of_str(text)) } }
+        fail corvi_base.missing("$name is not there")
+    }
+    let spot = place.find(name)?
+    let stat = on_disk(file, try corvi_base.stat_of(spot.path))?
+    if stat.kind != .File { fail corvi_base.wrong("$file is not a file") }
+    let kind = image_type(spot.path)
+    let limit = if kind.is_some() { IMAGE_LIMIT } else { TEXT_LIMIT }
+    if stat.len > limit { return .TooLarge { bytes: stat.len, limit } }
+    let data = on_disk(file, try std.sys.Fs.read(spot.path))?
+    if kind is .Some(kind) { .Image { kind, data: std.enc.base64_str(data, .Standard), bytes: data.len() } } else { content_of(data) }
+}
+
+/// Writes over a file that is there and is text. With `expected`, only when that is the version that was read.
+/// Answers the new version.
+pub fn save(root: Root, file: str, text: str, expected: Option<str>) -> str
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = place_to_write(root)?
+    let name = relative(file)?
+    let spot = place.find(name)?
+    place.must_be_free(name, spot.inside)?
+    let stat = on_disk(name, try corvi_base.stat_of(spot.path))?
+    if stat.kind != .File { fail corvi_base.wrong("$name is not a file") }
+    let refusal = corvi_base.wrong("$name is not a text file the editor opens")
+    if stat.len > TEXT_LIMIT || image_type(spot.path).is_some() { fail refusal }
+    let before = text_in(on_disk(name, try std.sys.Fs.read(spot.path))?) ?? fail refusal
+    if expected is .Some(it) { if corvi_changes.revision_of(before) != it { fail corvi_base.conflict("$name changed on disk: reload it before saving") } }
+    on_disk(name, try corvi_base.write_with(spot.path, text, (stat.mode & 0o7777).to_u32()))?
+    corvi_changes.revision_of(text)
+}

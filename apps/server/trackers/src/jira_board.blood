@@ -1,0 +1,142 @@
+/// The issues on the board of a workspace, for choosing one to make a change of.
+namespace corvi_trackers.jira
+
+/// What is read of an issue: with all its fields it is a hundred times as much.
+const FIELDS: str = "summary,status,assignee,issuetype"
+/// So many at once.
+const PAGE: u64 = 100
+/// Nobody has so many: a Jira that never says which page is the last would be asked for ever.
+const MOST_BOARDS: u64 = 1_000
+
+/// Epics and subtasks are not something to work on by themselves.
+fn types() -> Vec<str> needs { corvi_settings.Settings } {
+    let said = corvi_settings.Settings.places().set_variable("CORVI_JIRA_ISSUE_TYPES") ?? "Story,Bug"
+    let all: Vec<str> = []
+    for name in said.split(",") { if !name.trim().is_empty() { all.push(name.trim().lower()) } }
+    all
+}
+
+fn issue_from(said: std.json.Value, sprint: str) -> corvi_api.JiraIssue {
+    corvi_api.JiraIssue {
+        key: corvi_trackers.text_at(said, ["key"]), summary: corvi_trackers.text_at(said, ["fields", "summary"]).trim().clone()
+        assignee: corvi_trackers.text_at(said, ["fields", "assignee", "displayName"]), status: corvi_trackers.text_at(said, ["fields", "status", "name"])
+        type: corvi_trackers.text_at(said, ["fields", "issuetype", "name"]), sprint: sprint.clone()
+    }
+}
+
+/// The issues that a query of Jira's own language finds, up to `most`.
+fn Site.search(site: Site, jql: str, most: u64) -> Vec<corvi_api.JiraIssue> needs { corvi_calls.Calls } fails { corvi_base.Refusal } {
+    let found: Vec<corvi_api.JiraIssue> = []
+    let next = ""
+    loop {
+        let query: Vec<(str, str)> = [("jql", jql.clone()), ("fields", FIELDS), ("maxResults", "${std.num.min(most - found.len(), PAGE)}")]
+        if !next.is_empty() { query.push(("nextPageToken", next.clone())) }
+        let page = site.get("/rest/api/3/search/jql", query)?
+        let issues = corvi_base.items_field(page, "issues")
+        for one in issues { if found.len() < most { found.push(issue_from(one, "")) } }
+        next = corvi_trackers.text_at(page, ["nextPageToken"])
+        if next.is_empty() || issues.is_empty() || found.len() >= most { return found }
+    }
+}
+
+/// `project` is where the board lives; empty for one of a person, or that lives nowhere.
+@derive(Eq, Show)
+struct Board { id: u64, name: str, project: str = "", project_id: str = "" }
+
+fn Site.boards(site: Site, by: str) -> Vec<Board> needs { corvi_calls.Calls } fails { corvi_base.Refusal } {
+    let found: Vec<Board> = []
+    loop {
+        let page = site.get("/rest/agile/1.0/board", [(by.clone(), site.project.clone()), ("startAt", "${found.len()}")])?
+        let boards = corvi_base.items_field(page, "values")
+        for one in boards {
+            found.push(Board {
+                id: corvi_trackers.number_at(one, ["id"]) ?? continue, name: corvi_trackers.text_at(one, ["name"]), project: corvi_trackers.text_at(one, ["location", "projectKey"])
+                project_id: if corvi_trackers.number_at(one, ["location", "projectId"]) is .Some(id) { "$id" } else { "" }
+            })
+        }
+        if boards.is_empty() || corvi_base.flag_field(page, "isLast") != .Some(false) || found.len() >= MOST_BOARDS { return found }
+    }
+}
+
+/// The only one there is; none when there is none. Of several nobody but the user can say which.
+fn only_one(project: str, boards: [Board]) -> Option<u64> fails { corvi_base.Refusal } {
+    if boards.is_empty() { return .None }
+    if boards.len() == 1 { return .Some(boards[0].id) }
+    let names: Vec<str> = std.slice.to_vec(boards).map { it => "${it.name} (${it.id})" }
+    fail corvi_base.wrong("project $project has ${boards.len()} boards: ${std.text.join(names, ", ")} — set Board in Settings")
+}
+
+/// Of the boards that show issues of the project. One that lives in another project would show the sprints of that one.
+fn choose_showing(project: str, boards: [Board]) -> u64 fails { corvi_base.Refusal } {
+    let all = std.slice.to_vec(boards)
+    let own = all.filter({ it => it.project.is_empty() || std.text.ascii_upper_str(it.project) == project || it.project_id == project })
+    if only_one(project, own)? is .Some(id) { return id }
+    if all.is_empty() { fail corvi_base.wrong("no board in project $project — set Board in Settings") }
+    let names: Vec<str> = all.map { it => "${it.name} (${it.id}) in ${it.project}" }
+    fail corvi_base.wrong("no board in project $project; its filter names ${std.text.join(names, ", ")} — set Board in Settings")
+}
+
+fn Site.find_board(site: Site) -> str needs { corvi_calls.Calls } fails { corvi_base.Refusal } {
+    let own = only_one(site.project, site.boards("projectLocation")?)?
+    "${own ?? choose_showing(site.project, site.boards("projectKeyOrId")?)?}"
+}
+
+/// The id of the board: the one that was set, or the one of the project.
+fn Site.board_id(site: Site) -> str needs { corvi_calls.Answers, corvi_calls.Calls } fails { corvi_base.Refusal } {
+    if !site.board.is_empty() { return site.board.clone() }
+    if site.project.is_empty() { fail corvi_base.wrong("no Jira board for this workspace — set Project or Board in Settings") }
+    corvi_calls.Answers.remember("jira:${site.key}:board", KNOWN_SECONDS, { => try site.find_board() })?
+}
+
+@derive(Eq, Show)
+struct Sprint { id: u64, name: str, started_at: str }
+
+fn Site.sprints(site: Site, states: str) -> Vec<Sprint> needs { corvi_calls.Answers, corvi_calls.Calls } fails { corvi_base.Refusal } {
+    let said = site.get("/rest/agile/1.0/board/${site.board_id()?}/sprint", [("state", states.clone())])?
+    let all: Vec<Sprint> = []
+    for one in corvi_base.items_field(said, "values") {
+        all.push(Sprint { id: corvi_trackers.number_at(one, ["id"]) ?? continue, name: corvi_trackers.text_at(one, ["name"]), started_at: corvi_trackers.text_at(one, ["startDate"]) })
+    }
+    all
+}
+
+fn Site.read_board(site: Site) -> corvi_api.JiraBoard needs { corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let board = corvi_api.JiraBoard {}
+    let board_id = site.board_id()?
+    for sprint in site.sprints(corvi_settings.Settings.places().set_variable("CORVI_JIRA_SPRINT_STATES") ?? "active,future")? {
+        let said = site.get("/rest/agile/1.0/board/$board_id/sprint/${sprint.id}/issue", [("fields", FIELDS), ("maxResults", "$PAGE")])?
+        for one in corvi_base.items_field(said, "issues") { board.issues.push(issue_from(one, sprint.name)) }
+    }
+    // Without a project this would be all that waits in the whole of Jira.
+    if site.project.is_empty() { fail corvi_base.wrong("no Jira project for this workspace — set Project in Settings") }
+    for one in site.search("project = \"${site.project}\" AND sprint is EMPTY AND statusCategory != Done ORDER BY rank", PAGE)? { board.issues.push(one.clone()) }
+    let types = types()
+    board.issues.retain({ it => types.contains(it.type.lower()) })
+    for one in board.issues { if !one.sprint.is_empty() && !board.sprints.contains(one.sprint) { board.sprints.push(one.sprint.clone()) } }
+    board
+}
+
+fn Site.view_key(site: Site) -> str { "jira:${site.key}:view" }
+
+/// What there is to choose from. `is_fresh` asks Jira again.
+pub fn board_view(workspace: corvi_settings.Workspace, is_fresh: bool) -> corvi_api.JiraBoard needs { corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings } {
+    let base_url = address_of(setting(workspace, "server")) ?? ""
+    let read = try {
+        let site = site_of(workspace)?
+        if is_fresh { corvi_calls.Answers.forget(site.view_key()) }
+        corvi_calls.Answers.remember(site.view_key(), KNOWN_SECONDS, { =>
+            match (try site.read_board()) {
+                .Ok(board) => .Ok(std.json.encode(board))
+                .Err(refusal) => .Err(refusal)
+            }
+        })?
+    }
+    match read {
+        .Err(refusal) => corvi_api.JiraBoard { base_url, error: refusal.message() }
+        .Ok(text) => {
+            let board = (try std.json.decode<corvi_api.JiraBoard>(text)).ok() ?? corvi_api.JiraBoard {}
+            board.base_url = base_url
+            board
+        }
+    }
+}

@@ -1,0 +1,186 @@
+namespace corvi_base
+
+test "an object keeps its order and what it does not know" {
+    let value = std.json.Value.parse("{\"b\":1.10,\"a\":{\"x\":null},\"b\":2}") ?? .Null
+    assert field(value, "b") is .Some(.Number { value }) && value.text == "2"
+    std.test.assert_eq("set", with_field(value, "a", text_value("é\n")).encode(), "{\"b\":2,\"a\":\"é\\n\"}")
+    std.test.assert_eq("removed", without_field(value, "b").encode(), "{\"a\":{\"x\":null}}")
+    std.test.assert_eq("pretty", pretty(object_of([("a", list_of([flag_value(true)])), ("b", list_of([])), ("c", object_of([]))])), "{\n  \"a\": [\n    true\n  ],\n  \"b\": [],\n  \"c\": {}\n}\n")
+    assert field(text_value("x"), "a") is .None && fields_of(.Null).is_empty()
+}
+
+test "a log that is too long loses its oldest lines, and who writes to it goes on" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-log")?
+        defer folder.close_quiet()
+        let path = "${folder.path()}/log"
+        trim_log(path, 20, 10)?
+        assert read_if_there(path)? is .None
+        let writer = std.sys.Fs.open(path, .Append)?
+        defer std.sys.Fs.close_quiet(move writer)
+        std.sys.Fs.write_all(writer, "one\ntwo\nthree\nfour\n")?
+        trim_log(path, 19, 10)?
+        std.test.assert_eq("not too long", read_if_there(path)? ?? "", "one\ntwo\nthree\nfour\n")
+        trim_log(path, 18, 10)?
+        std.test.assert_eq("whole lines", read_if_there(path)? ?? "", "four\n")
+        std.sys.Fs.write_all(writer, "five\n")?
+        std.test.assert_eq("goes on", read_if_there(path)? ?? "", "four\nfive\n")
+        std.sys.Fs.write_all(writer, "a line without an end")?
+        trim_log(path, 18, 3)?
+        std.test.assert_eq("no line ends", read_if_there(path)? ?? "", "end")
+    }
+}
+
+test "a time is written to the millisecond" {
+    std.test.assert_eq("early", time_text(std.time.Timestamp { ns: 1_767_225_600_007_999_999 }), "2026-01-01T00:00:00.007Z")
+    std.test.assert_eq("late", time_text(std.time.Timestamp { ns: 1_767_225_599_999_000_000 }), "2025-12-31T23:59:59.999Z")
+}
+
+test "the environment says where the files are" {
+    let usual = places_of([("HOME", "/h")])
+    std.test.assert_eq("config", usual.config, "/h/.config/corvi/config.json")
+    std.test.assert_eq("state", usual.state, "/h/.local/state/corvi")
+    std.test.assert_eq("projects", usual.projects, "/h/corvi/projects")
+    std.test.assert_eq("workspaces", usual.workspaces_data, "/h/.local/share/corvi/workspaces")
+    let own = places_of([("HOME", "/h"), ("XDG_STATE_HOME", "/s"), ("CORVI_CONFIG", "/c.json"), ("CORVI_PROJECTS", " ")])
+    std.test.assert_eq("state", own.state, "/s/corvi")
+    std.test.assert_eq("config", own.config, "/c.json")
+    std.test.assert_eq("projects", own.projects, "/h/corvi/projects")
+    std.test.assert_eq("home", own.expand("~/a/../b"), "/h/b")
+    std.test.assert_eq("somebody else", own.expand("~them/a"), "~them/a")
+}
+
+test "a file is replaced as a whole" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-base")?
+        defer folder.close_quiet()
+        let path = "${folder.path()}/a.json"
+        assert read_if_there(path)? is .None
+        write_with(path, "one", 0o644)?
+        write_private(path, "two")?
+        append_private(path, "three")?
+        assert read_if_there(path)? == .Some("twothree")
+        assert std.sys.Fs.lstat(path)?.mode & 0o777 == 0o600
+        // Nothing of the writing is left beside it.
+        assert names_in(folder.path())? == ["a.json"]
+        let before = signature_of(path)
+        append_private(path, "!")?
+        assert signature_of(path) != before && signature_of("$path/none") == "absent"
+    }
+}
+
+test "a name stays in its folder" {
+    for good in ["a", "a.b", "...", "é"] { assert is_path_segment(good) }
+    for bad in ["", ".", "..", "a/b", "a\\b", "\0"] { assert !is_path_segment(bad) }
+}
+
+test "each refusal has its status" {
+    for (refusal, status) in [(missing("x"), 404u16), (wrong("x"), 400), (conflict("x"), 409), (broken("x"), 500), (Refusal.TooOften { message: "x", wait: 3 }, 429)] {
+        assert refusal.answer().status == status
+    }
+    std.test.assert_eq("insist", std.text.from_utf8_lossy(Refusal.Conflict { message: "x", needs_force: true }.answer().body), "{\"error\":\"x\",\"needsForce\":true}")
+}
+
+fn order(words: [str]) -> Order { Order { words: std.slice.to_vec(words) } }
+
+test "a program runs, says how it ended, and gets no input" {
+    let runner = Runner.new(places_of([("PATH", "/usr/bin:/bin"), ("CORVI_PORT", "1"), ("A", "1"), ("B", "1"), ("CORVI_CLI_TIMEOUT", "1")]))
+    defer Runner.release(move runner)
+    provide { std.sys.SystemProcess, Running(runner), InEnvironment([("B", "2"), ("C", "2")]) } {
+        let ran = Commands.run(Order { words: ["sh", "-c", "cat; pwd; echo \"$$A$$B$$C$$CORVI_PORT\"; echo bad >&2; exit 3"], folder: "/usr", env: [("C", "3")] })
+        assert ran == Ran { code: 3, out: "/usr\n123\n", err: "bad\n" }
+        std.test.assert_eq("complaint", ran.complaint(), "bad")
+        assert Commands.run(order(["corvi-has-no-such-program"])).code == 127
+        assert Commands.run(Order { words: ["true"], folder: "/no/such/folder" }).code == 127
+        assert Commands.run(order(["sh", "-c", "kill -9 $$$$"])).code == 137
+        // What it started goes with it.
+        let late = Commands.run(order(["sh", "-c", "sleep 30 & sleep 30"]))
+        assert late.code == 124
+        std.test.assert_eq("late", late.err, "sh -c sleep 30 & sleep 30 timed out after 1 seconds")
+        // One that opens a window is only looked at.
+        std.test.assert_eq("failed", Commands.run(Order { words: ["sh", "-c", "exit 4"], may_stay: true }).complaint(), "sh ended with code 4")
+        std.test.assert_eq("stayed", Commands.run(Order { words: ["sleep", "4"], may_stay: true }).code, 0)
+        assert Commands.run(order(["sh", "-c", "head -c 300000 /dev/zero | tr '\\000' x"])).out.len() == 300_000
+    }
+}
+
+fn close_soon(move runner: Runner) needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.millis(200))
+    runner.close()
+    Runner.release(move runner)
+}
+
+test "when the server stops, programs that only read are cut off, and others are not" {
+    let runner = Runner.new(places_of([("PATH", "/usr/bin:/bin")]))
+    defer Runner.release(move runner)
+    provide { std.sys.Host, std.sys.Threads.Live, Running(runner) } {
+        let slow = Order { words: ["sh", "-c", "sleep 20 & echo a; sleep 20"], is_only_reading: true }
+        assert Commands.run(Order { words: ["sh", "-c", "echo a; echo b >&2; exit 3"], is_only_reading: true }) == Ran { code: 3, out: "a\n", err: "b\n" }
+        std.test.assert_eq("late", Commands.run(Order { seconds: .Some(1), ..slow.clone() }).code, 124)
+        let thread = match move std.sys.Thread.spawn(runner.share(), { move own => close_soon(own) }) {
+            .Ok(thread) => move thread
+            .Err(refused) => {
+                let std.sys.Thread.SpawnError { arg, .. } = move refused
+                Runner.release(move arg)
+                assert false
+                return
+            }
+        }
+        let began = steady_ms()
+        std.test.assert_eq("cut off", Commands.run(slow).code, 143)
+        assert steady_ms() - began < 3_000
+        std.sys.Thread.join(move thread)
+        std.test.assert_eq("no more", Commands.run(Order { words: ["echo"], is_only_reading: true }).code, 143)
+        std.test.assert_eq("others", Commands.run(order(["echo", "a"])).out, "a\n")
+    }
+}
+
+test "text for people has no colours" {
+    std.test.assert_eq("coloured", plain(" \x1b[1;31mred\x1b[0m é\x1b[ \n"), "red é\x1b[")
+    std.test.assert_eq("plain", plain("a\n"), "a")
+}
+
+test "a file that is given keeps its name, but never its folder" {
+    for (given, name) in [("shot.png", "shot.png"), ("../../out.png", "out.png"), ("C:\\x\\a b.txt", "a b.txt"), ("..", "attachment"), ("", "attachment"), ("a\u{7}b", "ab")] {
+        std.test.assert_eq(given, given_name(given), name)
+    }
+    let long = given_name("${std.text.repeat("x", 300)}.png")
+    assert long.len() == LONGEST_NAME && long.ends_with(".png")
+}
+
+test "a file that is given never takes the place of another" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-given")?
+        defer temp.close_quiet()
+        let folder = "${temp.path()}/new"
+        for (given, name) in [("shot.png", "shot.png"), ("a/shot.png", "shot-1.png"), ("shot.png", "shot-2.png"), ("plain", "plain"), ("plain", "plain-1")] {
+            std.test.assert_eq(given, keep_given(folder, given, std.bytes.of_str(name))?, name)
+        }
+        assert read_if_there("$folder/shot-1.png")? == .Some("shot-1.png")
+        std.test.assert_eq("a copy", keep_copy(folder, "shot.png", "$folder/plain")?, "shot-3.png")
+        assert read_if_there("$folder/shot-3.png")? == .Some("plain") && read_if_there("$folder/shot.png")? == .Some("shot.png")
+        assert (try keep_copy(folder, "x", "$folder/nothing")) is .Err(_)
+        assert read_if_there("$folder/x")? is .None
+    }
+}
+
+test "a process that ended runs no more, also when nobody noticed" {
+    assert has_ended("12 (a) b) Z 1 12") && !has_ended("12 (Z) S 1 12") && !has_ended("")
+    provide { std.sys.Host } { assert is_running(std.sys.Process.pid().to_u64()) && !is_running(0) }
+}
+
+test "the servers of a state folder are the ones that run" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-servers")?
+        defer temp.close_quiet()
+        let places = places_of([("HOME", temp.path().clone()), ("XDG_STATE_HOME", temp.path().clone())])
+        std.sys.Fs.make_dir_all(places.state)?
+        let own = std.sys.Process.pid().to_u64()
+        for (name, text) in [("corvi-app-4100.json", "{\"port\":4100,\"pid\":$own}"), ("corvi-app-4000.json", "{\"port\":4000,\"pid\":$own}"), ("corvi-app-1.json", "{\"port\":1,\"pid\":0}"), ("corvi-app-2.json", "no")] {
+            std.sys.Fs.write("${places.state}/$name", std.bytes.of_str(text))?
+        }
+        assert servers_in(places) == [(4000, own), (4100, own)]
+        std.sys.Fs.write("${places.state}/corvi-app-4200.json", std.bytes.of_str("{\"port\":4200,\"pid\":0,\"window\":7}"))?
+        assert keeper_of(places, 4100) == own && keeper_of(places, 4200) == 7 && keeper_of(places, 2) == 0 && keeper_of(places, 5) == 0
+    }
+}

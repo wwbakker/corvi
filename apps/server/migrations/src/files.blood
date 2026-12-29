@@ -1,0 +1,57 @@
+/// Finding and rewriting files. What is not there is passed over; what cannot be read or written fails, so that the
+/// migration is tried again at the next start.
+namespace corvi_migrations
+
+/// What stands at a path, a link as itself; `.None` when nothing does.
+fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { std.sys.IoError } {
+    match (try std.sys.Fs.lstat(path)) {
+        .Ok(it) => .Some(it.kind)
+        .Err(error) => if error.kind == .NotFound || error.kind == .NotDir { .None } else { fail error }
+    }
+}
+
+fn is_folder(path: str) -> bool needs { std.sys.Fs } { (kind_at(path) ?? .None) == .Some(.Dir) }
+
+/// The folder of every change, at work and archived.
+fn change_folders(config: corvi_settings.Config) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parents: Vec<str> = [config.scope.changes_root.clone(), config.scope.archive_root.clone()]
+    for one in config.workspaces { for root in [one.scope.changes_root.clone(), one.scope.archive_root.clone()] { if !parents.contains(root) { parents.push(root.clone()) } } }
+    let found: Vec<str> = []
+    for parent in parents {
+        for name in corvi_base.names_in(parent)? {
+            let folder = "$parent/$name"
+            if kind_at("$folder/change.json")? is .Some(_) { found.push(folder) }
+        }
+    }
+    found
+}
+
+/// Rewrites the object in a file with what `change` makes of it. A file with something else in it stays as it is.
+fn edit_file(path: str, change: |std.json.Value| -> std.json.Value) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let value = std.json.Value.parse(std.text.from_utf8_lossy(std.sys.Fs.read(path)?)) ?? .Null
+    if !value.is_object() {
+        corvi_base.complain("$path was left as it is: it does not hold a JSON object")
+        return
+    }
+    let next = change(value)
+    if next == value { return }
+    let mode = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.mode.to_u32() & 0o777
+    corvi_base.write_with(path, corvi_base.pretty(next), mode)?
+}
+
+fn without(value: std.json.Value, keys: [str]) -> std.json.Value {
+    let kept: Vec<(str, std.json.Value)> = []
+    let has_any = false
+    for one in corvi_base.fields_of(value) {
+        let is_one = false
+        for key in keys { if one.0 == key { is_one = true } }
+        if is_one { has_any = true } else { kept.push(one.clone()) }
+    }
+    if has_any { corvi_base.object_of(kept) } else { value.clone() }
+}
+
+/// Whether a later Corvi wrote this record, which then is not ours to change.
+fn is_newer(record: std.json.Value) -> bool {
+    let format = corvi_base.field(record, "formatVersion") ?? return false
+    (format.as_f64() ?? 0.0) > 3.0
+}

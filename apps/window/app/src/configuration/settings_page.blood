@@ -1,0 +1,584 @@
+/// Settings on screen: its pages at the left, and the fields of the one that is open for the scope that is picked.
+namespace corvi_desktop
+
+/// The page's group and name; the first one when there is no such page.
+priv fn Model.section(m: Model, page: u64) -> (str, str) {
+    if page >= EXTENSION_PAGES && page - EXTENSION_PAGES < m.prefs.extensions.len() { return ("Extensions", m.prefs.extensions[page - EXTENSION_PAGES].title.clone()) }
+    let at = if page < SECTIONS.len() { page } else { LOCATIONS }
+    (SECTIONS[at].0.clone(), SECTIONS[at].1.clone())
+}
+
+fn settings_screen(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
+    let can_save = m.prefs.is_dirty() && !m.prefs.is_saving
+    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        title_bar(m, mut v, p, "Settings") { mut v =>
+            if m.prefs.has_saved && !m.prefs.is_dirty() { say(mut v, "saved", "saved", 12.5, ui.FACE_REGULAR, p.nav_muted) }
+            button(mut v, p, "save", if m.prefs.is_saving || m.config.is_leaving { "Saving…" } else { "Save" }, if can_save { .Primary } else { .Off }, .Setting(.Save))
+        }
+        sheet(mut v, p) { mut v =>
+            v.row("content", ui.Box { w: .Fill, h: .Fill, gap: 22.0, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
+                v.scroll("pages", ui.Box { w: .Fixed(212.0), h: .Fill }) { mut v =>
+                    v.col("inside", ui.Box { gap: 2.0 }) { mut v => settings_list(m, p, page, mut v) }
+                }
+                let line = v.style(ui.Style { bg: .Some(p.line) })
+                v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+                v.scroll("settings", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.col("inside", ui.Box { gap: 14.0, max_w: 720.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 8.0, bottom: 24.0, specified: true } }) { mut v =>
+                        settings_page(m, p, page, mut v)
+                    }
+                }
+            }
+        }
+    }
+    confirm_save(mut v, can_save)
+}
+
+/// Ctrl+S saves, as in any file.
+priv fn confirm_save(mut v: ui.View<Msg>, can_save: bool) {
+    if !can_save { return }
+    v.key(.Char { ch: 's' }, ui.Mods { ctrl: true }, .Setting(.Save))
+    v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .Setting(.Save))
+}
+
+priv fn settings_list(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
+    entry(m, mut v, p, .SettingsFilter, "filter", "Filter", "Filter", .Fixed(32.0))
+    let filter = m.text(.SettingsFilter).trim().lower()
+    let group = ""
+    let found = false
+    let pages: Vec<u64> = []
+    for i in 0..SECTIONS.len() {
+        pages.push(i)
+        if i == EXTENSIONS { for one in m.prefs.pages() { pages.push(EXTENSION_PAGES + one) } }
+    }
+    for i in pages {
+        let (inside, name) = m.section(i)
+        // The name of a group finds all that is in it.
+        if !filter.is_empty() && !name.lower().contains(filter) && !inside.lower().contains(filter) { continue }
+        found = true
+        if inside != group {
+            group = inside.clone()
+            v.spacer("above-${i}", .Fill, .Fixed(6.0))
+            say(mut v, "group-${i}", group, 12.5, ui.FACE_REGULAR, p.muted)
+        }
+        let on = i == page
+        v.row_ix(i, ui.Box { pad: ui.Insets { left: 14.0, top: 0.0, right: 6.0, bottom: 0.0, specified: true } }) { mut v =>
+            let st = v.style(ui.Style {
+                bg: .Some(if on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if on { p.selection } else { p.hover })
+                radius: 5.0, pad: ui.Insets.xy(8.0, 0.0), text_trim: .Cap, ..ink(12.5, ui.FACE_REGULAR, p.text)
+            })
+            v.button_box("open", name, .Fill, .Fixed(26.0), st, .Go(.Settings { page: i }))
+        }
+    }
+    if !found { say(mut v, "none", "Nothing matches.", 12.5, ui.FACE_REGULAR, p.muted) }
+}
+
+priv fn settings_page(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
+    let (group, name) = m.section(page)
+    say(mut v, "title", "$group › $name", 14.5, ui.FACE_SEMIBOLD, p.text)
+    if page == APPEARANCE { return appearance(m, p, mut v) }
+    if m.prefs.view.is_empty() {
+        if m.prefs.problem.is_empty() { say(mut v, "reading", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) } else { prose(mut v, "problem", m.prefs.problem, 13.0, p.error) }
+        return
+    }
+    if page != DEVICES { prose(mut v, "intro", "Written to ${corvi_core.json_text(m.prefs.view, ["path"]) ?? ""}, which you can also edit by hand. Saving takes effect at once.", 12.5, p.muted) }
+    if !m.prefs.problem.is_empty() { prose(mut v, "problem", m.prefs.problem, 13.0, p.error) }
+    // What belongs to this computer has no scope.
+    if page == REMOTE { return remote_access(m, p, mut v) }
+    if page == DEVICES { return devices_page(m, p, mut v) }
+    let extension: Option<corvi_core.Extension> = if page >= EXTENSION_PAGES && page - EXTENSION_PAGES < m.prefs.extensions.len() { .Some(m.prefs.extensions[page - EXTENSION_PAGES].clone()) } else { .None }
+    scope_bar(m, p, page, extension, mut v)
+    let why = m.no_fields(page, extension)
+    if !why.is_empty() { return prose(mut v, "why", why, 13.0, p.muted) }
+    if extension is .Some(one) { return extension_page(m, p, one, mut v) }
+    match page {
+        CONTEXTS => context_page(m, p, mut v)
+        LOCATIONS => {
+            directory_field(m, p, "changesRoot", "Changes root", "One directory per change: its worktrees and its change.json.", mut v)
+            directory_field(m, p, "archiveRoot", "Archive root", "Where completed changes are moved, so the changes root holds the work in flight.", mut v)
+            directory_field(m, p, "repositoriesDirectory", "Repositories directory", "Where the repository browser opens. It can walk anywhere on the machine from there.", mut v)
+        }
+        2 => worktrees_page(m, p, mut v)
+        3 => ideation_page(m, p, mut v)
+        4 => environment_page(m, p, mut v)
+        HARNESS_DEFAULTS => harness_defaults(m, p, mut v)
+        HARNESS_LIST => harness_list(m, p, mut v)
+        8 => window_page(m, p, mut v)
+        NOTIFICATIONS => notifications_page(m, p, mut v)
+        EXTENSIONS => {
+            prose(mut v, "help", "What this scope has at all: cards, pages, hooks. What is off is not there, rather than empty.", 13.0, p.muted)
+            let on = m.prefs.extensions_in(m.prefs.scope)
+            for one in m.prefs.extensions { check(mut v, p, one.name, one.title, on.contains(one.name), .Setting(.Extension { name: one.name.clone(), on: !on.contains(one.name) })) }
+            give_back(m, p, ["extensions"], mut v)
+        }
+        _ => {}
+    }
+}
+
+/// The scopes to pick from: everything, then the workspaces; for an integration those that run it.
+priv fn scope_bar(m: Model, p: Palette, page: u64, extension: Option<corvi_core.Extension>, mut v: ui.View<Msg>) {
+    let names = m.prefs.scopes()
+    v.row("scopes", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+        if page != CONTEXTS { tab(mut v, p, "Global", m.prefs.scope is .None, .Setting(.Scope(.None))) }
+        for i in 0..names.len() {
+            if extension is .Some(one) && !m.prefs.extensions_in(.Some(i)).contains(one.name) { continue }
+            v.row_ix(i, ui.Box { w: .Hug }) { mut v => tab(mut v, p, names[i], m.prefs.scope == .Some(i), .Setting(.Scope(.Some(i)))) }
+        }
+        if page == CONTEXTS { button(mut v, p, "add", "+ Add a context", .Quiet, .Setting(.AddContext)) }
+    }
+}
+
+/// Why the scope on screen has no fields here; empty when it has.
+priv fn Model.no_fields(m: Model, page: u64, extension: Option<corvi_core.Extension>) -> str {
+    let names = m.prefs.scopes()
+    let name = if m.prefs.scope is .Some(at) && at < names.len() { names[at].clone() } else { "this workspace" }
+    if page == CONTEXTS { return if m.prefs.scope is .None { "A context is a workspace: a client, or your own projects. Pick one above, or add one." } else { "" } }
+    if m.prefs.is_remote() { return "The settings of $name are on the server that has it. Edit them there." }
+    if extension is .Some(one) && m.prefs.scope is .Some(_) && !m.prefs.extensions_in(m.prefs.scope).contains(one.name) { return "${one.title} is off in $name. Turn it on under Enabled extensions to edit its settings here." }
+    ""
+}
+
+// --- Fields
+
+/// The way back to what is said for all workspaces, when this one says something else.
+priv fn give_back(m: Model, p: Palette, key: [str], mut v: ui.View<Msg>) {
+    if m.prefs.scope is .None || m.prefs.own(key) is .None { return }
+    v.row("back", ui.Box {}) { mut v => button(mut v, p, "global", "Use Global's", .Quiet, .Setting(.Drop(m.prefs.path(key)))) }
+}
+
+priv fn locked_name(m: Model, key: [str], label: str) -> str { if m.prefs.lock(key) is .Some(by) { "$label — set by $by" } else { label.clone() } }
+
+/// A field over a text of the scope on screen; what applies anyway is its hint.
+priv fn setting_field(m: Model, p: Palette, key: [str], label: str, help: str, fallback: str, mut v: ui.View<Msg>) {
+    labelled(mut v, p, key[key.len() - 1], locked_name(m, key, label), help) { mut v => setting_box(m, p, key, label, fallback, mut v) }
+}
+
+priv fn setting_box(m: Model, p: Palette, key: [str], label: str, fallback: str, mut v: ui.View<Msg>) {
+    let inherited = words_in(m.prefs.inherited(key)) ?? ""
+    let hint = if inherited.is_empty() { fallback.clone() } else { inherited }
+    if m.prefs.lock(key) is .Some(_) { return fixed_box(mut v, p, "entry", hint) }
+    let path = m.prefs.path(key)
+    entry_of(mut v, p, "entry", label, hint, .Fixed(32.0), false, words_in(m.prefs.own(key)) ?? "") { move text => Msg.Setting(.Put { path: path.clone(), value: std.json.encode(text) }) }
+}
+
+/// A value that is not edited here.
+priv fn fixed_box(mut v: ui.View<Msg>, p: Palette, key: str, text: str) {
+    let st = v.style(ui.Style { bg: .Some(p.raise), border_w: 1.0, border: .Some(p.line), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
+    v.row(key, ui.Box { h: .Fixed(32.0), align: .Center, style: st }) { mut v => clipped(mut v, "text", text, 13.0, ui.FACE_REGULAR, p.muted) }
+}
+
+priv fn directory_field(m: Model, p: Palette, key: str, label: str, help: str, mut v: ui.View<Msg>) {
+    labelled(mut v, p, key, locked_name(m, [key.clone()], label), help) { mut v =>
+        v.row("row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            setting_box(m, p, [key.clone()], label, "", mut v)
+            let from = if words_in(m.prefs.own([key.clone()])) is .Some(own) { click_of(own) } else { "" }
+            let browse = SettingDeed.Browse { destination: .Setting(m.prefs.path([key.clone()])), from, workspace: m.prefs.saved_scope() }
+            button(mut v, p, "browse", "Browse…", if m.prefs.lock([key.clone()]) is .Some(_) { .Off } else { .Plain }, .Setting(move browse))
+        }
+    }
+}
+
+/// A whole number of at least `least`; what is no such number is not taken.
+priv fn number_field(m: Model, p: Palette, key: str, label: str, help: str, fallback: str, least: u64, mut v: ui.View<Msg>) {
+    labelled(mut v, p, key, locked_name(m, [key.clone()], label), help) { mut v =>
+        let inherited = m.prefs.inherited([key.clone()]) ?? ""
+        let hint = if inherited.is_empty() || inherited == "null" { fallback.clone() } else { inherited }
+        if m.prefs.lock([key.clone()]) is .Some(_) { return fixed_box(mut v, p, "entry", hint) }
+        let now = m.prefs.own([key.clone()]) ?? ""
+        let path = m.prefs.path([key.clone()])
+        entry_of(mut v, p, "entry", label, hint, .Fixed(32.0), false, if now == "null" { "" } else { now.clone() }) { move text =>
+            if text.trim().is_empty() { return Msg.Setting(.Drop(path.clone())) }
+            let value = if whole_number(text) is .Some(it) && it >= least { "$it" } else { now.clone() }
+            if value.is_empty() { Msg.Setting(.Drop(path.clone())) } else { Msg.Setting(.Put { path: path.clone(), value }) }
+        }
+    }
+}
+
+/// Short texts in a row each, in an order that can matter.
+priv fn list_field(m: Model, p: Palette, key: [str], label: str, help: str, hint: str, mut v: ui.View<Msg>) {
+    let own = m.prefs.own(key)
+    let all = corvi_core.json_texts(own ?? m.prefs.inherited(key) ?? "[]", []) ?? []
+    let path = m.prefs.path(key)
+    let is_locked = m.prefs.lock(key) is .Some(_)
+    labelled(mut v, p, key[key.len() - 1], locked_name(m, key, label), help) { mut v =>
+        if m.prefs.scope is .Some(_) && own is .None { say(mut v, "inherited", "From Global.", 12.0, ui.FACE_REGULAR, p.muted) }
+        for i in 0..all.len() {
+            v.row_ix(i, ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                if is_locked { return fixed_box(mut v, p, "entry", all[i]) }
+                entry_of(mut v, p, "entry", "$label ${i + 1}", hint, .Fixed(32.0), false, all[i]) { move text =>
+                    let edited = all.clone()
+                    edited[i] = move text
+                    Msg.Setting(.Put { path: path.clone(), value: std.json.encode(edited) })
+                }
+                let less = all.clone()
+                let _ = less.remove(i) ?? return
+                icon_button(mut v, p, "remove", .Close, "Remove ${all[i]}", p.muted, false, .Setting(.Put { path: path.clone(), value: std.json.encode(less) }))
+            }
+        }
+        if !is_locked {
+            let more = all.clone()
+            more.push("")
+            v.row("more", ui.Box { gap: 8.0 }) { mut v =>
+                button(mut v, p, "add", "+ Add", .Quiet, .Setting(.Put { path: path.clone(), value: std.json.encode(more) }))
+                if m.prefs.scope is .Some(_) && own is .Some(_) { button(mut v, p, "global", "Use Global's", .Quiet, .Setting(.Drop(path.clone()))) }
+            }
+        }
+    }
+}
+
+/// A decision: for a workspace it can be that for all.
+priv fn flag_field(m: Model, p: Palette, key: str, label: str, help: str, mut v: ui.View<Msg>) {
+    let on = (m.prefs.own([key.clone()]) ?? m.prefs.inherited([key.clone()]) ?? "true") != "false"
+    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+        let from = if m.prefs.scope is .Some(_) && m.prefs.own([key.clone()]) is .None { " — from Global" } else { "" }
+        check(mut v, p, "check", "$label$from", on, .Setting(.Put { path: m.prefs.path([key.clone()]), value: if on { "false" } else { "true" } }))
+        prose(mut v, "help", help, 11.5, p.muted)
+        give_back(m, p, [key.clone()], mut v)
+    }
+}
+
+/// A select whose options are values of the file; the empty one takes back what this scope says.
+priv fn chooser(m: Model, p: Palette, key: str, options: Vec<(str, str)>, now: str, path: Vec<str>, mut v: ui.View<Msg>) {
+    let names: Vec<str> = []
+    let on: u64 = 0
+    for i in 0..options.len() {
+        names.push(options[i].1.clone())
+        if options[i].0 == now { on = i }
+    }
+    v.col("chooser", ui.Box { w: .Fixed(340.0), gap: 4.0 }) { mut v =>
+        hung_select(m, mut v, p, "setting $key", names.view_of(), .Some(on), p.line, false, names[on]) { at => if options[at].0.is_empty() { Msg.Setting(.Drop(path.clone())) } else { Msg.Setting(.Put { path: path.clone(), value: std.json.encode(options[at].0) }) } }
+    }
+}
+
+// --- Pages
+
+priv fn worktrees_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    list_field(m, p, ["worktreeCopy"], "Copied from the repository", "What an IDE and a build tool keep, with the paths in it rewritten to the worktree. Not what a build makes: an old copy of that is worse than none.", ".idea", mut v)
+    if m.prefs.scope is .Some(_) || m.prefs.lock(["worktreeCopy"]) is .Some(_) { return }
+    let usual = corvi_core.json_at(m.prefs.view, ["toolingDefault"]) ?? "[]"
+    v.row("usual", ui.Box {}) { mut v =>
+        button(mut v, p, "restore", "Restore the defaults (${std.text.join(corvi_core.json_texts(usual, []) ?? [], " ")})", .Quiet, .Setting(.Put { path: ["worktreeCopy"], value: usual.clone() }))
+    }
+}
+
+priv fn ideation_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    labelled(mut v, p, "template", "Plan template", "The first text of a new idea's PLAN.md, in Markdown. Nothing is filled in. A lone # makes the first thing you type the name of the change.") { mut v =>
+        v.col("text", ui.Box { h: .Fixed(210.0) }) { mut v => paper_view(m, p, TEMPLATE, words_in(m.prefs.inherited(["planTemplate"])) ?? "", mut v) }
+    }
+    setting_field(m, p, ["defaultWorkflow"], "Default workflow", "The workflow template a new change starts on, by id (feature) or key (builtin:feature). Empty: new changes start without one.", "none", mut v)
+    number_field(m, p, "orchestratorMaxActive", "Orchestrator: changes working at once", "How many changes of the workspace may have an agent working at the same time. One that waits for you, or that is finished, frees its place.", "3", 1, mut v)
+    number_field(m, p, "orchestratorMaxOpen", "Orchestrator: changes open at most", "How many of the changes the orchestrators started may be open at once, working or waiting for you. Empty: no limit.", "no limit", 1, mut v)
+    number_field(m, p, "orchestratorCooldownSeconds", "Orchestrator: cooldown, in seconds", "How long a change keeps its place after its agent stops working, so that an answer you type at once lets no other change start in between.", "60", 0, mut v)
+    setting_field(m, p, ["orchestratorHarnessProfile"], "Orchestrator: harness profile", "The harness profile of a project's agent that picks up feedback, by key (workspace:deep-review).", "default user harness profile", mut v)
+}
+
+priv fn environment_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    prose(mut v, "help", "Added to every gh, az and Jira call made here: GH_CONFIG_DIR for another GitHub account, AZURE_CONFIG_DIR for another tenant, JIRA_API_TOKEN for another site.", 13.0, p.muted)
+    let all = m.prefs.variables()
+    for i in 0..all.len() {
+        v.row_ix(i, ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            let (name, value) = all[i]
+            entry_of(mut v, p, "name", "Name ${i + 1}", "GH_CONFIG_DIR", .Fixed(32.0), true, name) { move text => Msg.Setting(.Variable { at: i, name: move text, value: value.clone() }) }
+            entry_of(mut v, p, "value", "Value of $name", "~/.config/gh-client", .Fixed(32.0), true, value) { move text => Msg.Setting(.Variable { at: i, name: name.clone(), value: move text }) }
+            icon_button(mut v, p, "remove", .Close, "Remove $name", p.muted, false, .Setting(.DropVariable(i)))
+        }
+    }
+    for (name, value) in m.prefs.other_variables() {
+        v.row("other-$name", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            fixed_box(mut v, p, "name", name)
+            fixed_box(mut v, p, "value", value)
+            say(mut v, "from", "from Global", 12.0, ui.FACE_REGULAR, p.muted)
+        }
+    }
+    v.row("more", ui.Box {}) { mut v => button(mut v, p, "add", "+ Add", .Quiet, .Setting(.AddVariable)) }
+}
+
+/// Where a harness profile is from: what its key starts with.
+priv fn source_of(key: str) -> str { key[0..key.find(":") ?? key.len()].clone() }
+
+priv fn harness_defaults(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    for (kind, label, help) in [
+        ("user", "Shell panes", "What a new terminal's shell gets, and what a change's own choice starts from.")
+        ("subagents", "New subagents", "What a new subagent starts when its profile names none.")
+    ] {
+        let key = ["harnessProfileDefaults", kind.clone()]
+        let now = words_in(m.prefs.own(key)) ?? ""
+        let options: Vec<(str, str)> = [("", "Default (${words_in(m.prefs.inherited(key)) ?? "the default harness"})")]
+        let is_there = now.is_empty()
+        for one in corvi_core.offered(m.prefs.choices.view_of(), [now.clone()]) {
+            if one.key == now { is_there = true }
+            options.push((one.key.clone(), "${one.told()} (${source_of(one.key)})"))
+        }
+        if !is_there { options.push((now.clone(), "$now (not available in this scope)")) }
+        labelled(mut v, p, kind, label, help) { mut v => chooser(m, p, kind, options.clone(), now, m.prefs.path(key), mut v) }
+    }
+}
+
+priv fn harness_list(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    prose(mut v, "help", "The programs a pane can run. One that is off, or not installed here, is not offered, and nothing starts it; a shell still opens.", 13.0, p.muted)
+    let .Some(all) = m.prefs.harnesses else {
+        if m.prefs.problem.is_empty() { say(mut v, "looking", "Looking for the harnesses…", 13.0, ui.FACE_REGULAR, p.muted) }
+        return
+    }
+    if !all.note.is_empty() { prose(mut v, "note", "${all.note}.", 13.0, p.muted) }
+    let off = m.prefs.disabled()
+    for one in all.harnesses {
+        v.col(one.id, ui.Box { gap: 2.0 }) { mut v =>
+            check(mut v, p, "on", "${one.label}${if one.default { " (default)" } else { "" }}", !off.contains(one.id), .Setting(.Harness { id: one.id.clone(), on: off.contains(one.id) }))
+            prose(mut v, "about", one.told(), 11.5, p.muted)
+        }
+    }
+    give_back(m, p, ["disabledHarnesses"], mut v)
+}
+
+/// A file can also say `tab`, from when Corvi had tabs for web pages: that is your browser now.
+const CLICKS: [(str, str); 2] = [("external", "Open in your browser"), ("none", "Do nothing")]
+
+priv fn click_of(value: str) -> str { if value == "none" { "none" } else { "external" } }
+
+/// A name in the middle of a sentence: "Corvi" stays as it is.
+priv fn in_sentence(name: str) -> str { "${name[0..1].lower()}${name[1..name.len()]}" }
+
+priv fn window_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    flag_field(m, p, "contextMenu", "Right-click menu", "What a right click on a tab, a link or a terminal can do. Off, the program in the terminal gets the click.", mut v)
+    for (key, label, help) in [
+        ("terminalLinkClick", "Clicking a link in a terminal", "")
+        ("pageLinkClick", "Clicking a link in Corvi's pages", "Links on the dashboard, in issues and in feedback.")
+    ] {
+        let options: Vec<(str, str)> = []
+        let fallback = click_of(words_in(m.prefs.inherited([key.clone()])) ?? "")
+        for (id, name) in CLICKS { if m.prefs.scope is .None && id == "external" || m.prefs.scope is .Some(_) && id == fallback { options.push(("", "${if m.prefs.scope is .None { "Default" } else { "Global's" }} (${in_sentence(name)})")) } }
+        if options.is_empty() { options.push(("", "Default")) }
+        for (id, name) in CLICKS { options.push((id.clone(), name.clone())) }
+        labelled(mut v, p, key, label, help) { mut v => chooser(m, p, key, options.clone(), words_in(m.prefs.own([key.clone()])) ?? "", m.prefs.path([key.clone()]), mut v) }
+    }
+}
+
+priv fn notifications_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    flag_field(m, p, "notificationSound", "Play a sound", "For the notifications below that have one. Whether a desktop notification appears at all is up to your desktop.", mut v)
+    for group in corvi_core.event_groups() {
+        v.col("group-${group.name}", ui.Box { gap: 8.0 }) { mut v =>
+            say(mut v, "name", group.name, 13.0, ui.FACE_SEMIBOLD, p.text)
+            for kind in corvi_core.EVENT_KINDS {
+                if !group.kinds.contains(kind.id) { continue }
+                let fallback = kind.level.clone()
+                if m.prefs.scope is .Some(_) && words_in(m.prefs.inherited(["notifications", kind.id.clone()])) is .Some(level) && corvi_core.level_name(level) is .Some(_) { fallback = level }
+                let options: Vec<(str, str)> = [("", "${if m.prefs.scope is .None { "Default" } else { "Global's" }} (${in_sentence(corvi_core.level_name(fallback) ?? "")})")]
+                for (id, name) in corvi_core.LEVELS { options.push((id.clone(), name.clone())) }
+                v.row(kind.id, ui.Box { gap: 12.0, align: .Start }) { mut v =>
+                    v.row("label", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v => say(mut v, "text", kind.label, 13.0, ui.FACE_REGULAR, p.text) }
+                    chooser(m, p, kind.id, options.clone(), words_in(m.prefs.own(["notifications", kind.id.clone()])) ?? "", m.prefs.path(["notifications", kind.id.clone()]), mut v)
+                }
+            }
+        }
+    }
+}
+
+priv fn extension_page(m: Model, p: Palette, one: corvi_core.Extension, mut v: ui.View<Msg>) {
+    for field in one.settings {
+        let key = ["extensionSettings", one.name.clone(), field.key.clone()]
+        if field.is_list ?? false { list_field(m, p, key, field.label, field.hint, field.placeholder, mut v) } else { setting_field(m, p, key, field.label, field.hint, field.placeholder, mut v) }
+    }
+}
+
+/// A field over a text of a workspace itself, rather than of its settings.
+priv fn context_field(m: Model, p: Palette, key: [str], label: str, help: str, hint: str, mut v: ui.View<Msg>) {
+    let path: Vec<str> = ["workspaces", "${m.prefs.scope ?? 0}"]
+    for part in key { path.push(part.clone()) }
+    let now = corvi_core.json_text(m.prefs.draft, path.view_of())
+    // Until it is in the file, the workspace every installation has is shown.
+    let text = if now is .Some(it) { it.clone() } else if m.prefs.contexts().is_empty() { if key[0] == "id" { "default" } else { "Default workspace" } } else { "" }
+    labelled(mut v, p, key[key.len() - 1], label, help) { mut v =>
+        entry_of(mut v, p, "entry", label, hint, .Fixed(32.0), false, text) { move typed => Msg.Setting(.Put { path: path.clone(), value: std.json.encode(typed) }) }
+    }
+}
+
+priv fn context_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let at = m.prefs.scope ?? 0
+    context_field(m, p, ["name"], "Name", "What this context is called: a client, or your own projects.", "Client", mut v)
+    context_field(m, p, ["id"], "Id", "Written in every change made here. Changes keep the old one when you change it, and are then of no workspace.", "", mut v)
+    let is_remote = m.prefs.is_remote()
+    let path: Vec<str> = ["workspaces", "$at", "remote"]
+    check(mut v, p, "remote", "Hosted on another server", is_remote, if is_remote { .Setting(.Drop(path.clone())) } else { .Setting(.HostElsewhere) })
+    prose(mut v, "about", "A workspace another Corvi server has. Its settings are there; this computer only shows it.", 11.5, p.muted)
+    if is_remote { remote_page(m, p, at, mut v) }
+    if m.prefs.contexts().len() > 0 { v.row("away", ui.Box {}) { mut v => button(mut v, p, "remove", "Remove this context", .Plain, .Setting(.RemoveContext)) } }
+}
+
+priv fn remote_page(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    context_field(m, p, ["remote", "url"], "Remote address", "The other server's address, as its Tailscale serve publishes it.", "https://machine.tailnet.ts.net", mut v)
+    context_field(m, p, ["remote", "workspace"], "Remote workspace", "That server's own id for it, not the id above.", "default", mut v)
+    context_field(m, p, ["remote", "token"], "Device token", "Kept in this computer's settings file, and covered here. It stays as long as you leave the cover.", "", mut v)
+    let was = corvi_core.json_at(m.prefs.file(), ["workspaces", "$at", "remote"]) ?? ""
+    let now = corvi_core.json_at(m.prefs.draft, ["workspaces", "$at", "remote"]) ?? ""
+    let is_moved = !was.is_empty() && (corvi_core.json_text(was, ["url"]) != corvi_core.json_text(now, ["url"]) || corvi_core.json_text(was, ["workspace"]) != corvi_core.json_text(now, ["workspace"]))
+    if is_moved && corvi_core.json_text(was, ["token"]) is .Some(_) && corvi_core.json_text(was, ["token"]) == corvi_core.json_text(now, ["token"]) {
+        prose(mut v, "moved", "It is another server or workspace now, so the token that is kept is not for it. Saving clears it; pair with that server for one of its own.", 13.0, p.warn)
+    }
+    labelled(mut v, p, "pair", "Pair with that server", "") { mut v =>
+        v.row("row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            entry(m, mut v, p, .PairingCode, "code", "Pairing code", "its pairing code: Settings › Devices", .Fixed(32.0))
+            entry(m, mut v, p, .DeviceName, "name", "This device's name", "this device's name (optional)", .Fixed(32.0))
+            let is_ready = !m.text(.PairingCode).trim().is_empty() && !(corvi_core.json_text(now, ["url"]) ?? "").is_empty() && !m.prefs.is_busy
+            button(mut v, p, "do", if m.prefs.is_busy { "Pairing…" } else { "Pair" }, if is_ready { .Primary } else { .Off }, .Setting(.Pair))
+        }
+    }
+    if m.prefs.remotes.len() > 0 {
+        let options: Vec<(str, str)> = []
+        for one in m.prefs.remotes { options.push((one.id.clone(), "${one.name} (${one.id})")) }
+        let now = corvi_core.json_text(now, ["workspace"]) ?? ""
+        if !options.any({ one => one.0 == now }) { options.insert(0, (now.clone(), "Choose…")) ?? return }
+        labelled(mut v, p, "which", "Workspaces on that server", "") { mut v => chooser(m, p, "remote", options.clone(), now, ["workspaces", "$at", "remote", "workspace"], mut v) }
+    }
+}
+
+priv fn remote_access(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let is_on = corvi_core.json_flag(m.prefs.draft, ["remoteAccess", "enabled"]) ?? false
+    let port = whole_number(corvi_core.json_at(m.prefs.draft, ["remoteAccess", "port"]) ?? "") ?? 4110
+    check(mut v, p, "on", "Enable remote access", is_on, .Setting(.Put { path: ["remoteAccess"], value: "{\"enabled\":${!is_on},\"port\":$port}" }))
+    prose(mut v, "help", "Your phone, or another Corvi, reaches this one over your own Tailscale network, and nowhere else. Every device is paired first. Off, nothing is reachable, whatever Tailscale publishes.", 13.0, p.muted)
+    labelled(mut v, p, "port", "Port", "Only on this computer; Tailscale publishes it. Another port is used once you save.") { mut v =>
+        entry_of(mut v, p, "entry", "Port", "4110", .Fixed(32.0), false, m.prefs.port ?? "$port") { move text => Msg.Setting(.Port(move text)) }
+    }
+    let is_listening = corvi_core.json_flag(m.prefs.view, ["remoteAccessStatus", "listening"]) ?? false
+    if is_on && !is_listening && !m.prefs.is_dirty() { prose(mut v, "silent", corvi_core.json_text(m.prefs.view, ["remoteAccessStatus", "error"]) ?? "Nothing listens on this port.", 13.0, p.error) }
+    labelled(mut v, p, "tailscale", "Tailscale", "") { mut v =>
+        let .Some(it) = m.prefs.tailscale else { return say(mut v, "reading", "Looking…", 13.0, ui.FACE_REGULAR, p.muted) }
+        if !it.available { say(mut v, "none", "Tailscale is not installed on this computer.", 13.0, ui.FACE_REGULAR, p.muted) }
+        else if !it.running { say(mut v, "none", "Tailscale is not connected.", 13.0, ui.FACE_REGULAR, p.muted) }
+        else if !it.url.is_empty() {
+            v.row("published", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                button(mut v, p, "open", it.url, .Quiet, .OpenUrl(it.url.clone()))
+                on_link(m, mut v, it.url)
+                button(mut v, p, "stop", "Stop publishing", if m.prefs.is_busy { .Off } else { .Plain }, .Setting(.Publish(false)))
+            }
+        } else {
+            let can_publish = is_listening && !m.prefs.is_busy && it.blocked.is_empty()
+            v.row("publish", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                button(mut v, p, "do", if m.prefs.is_busy { "Publishing…" } else { "Publish to Tailscale" }, if can_publish { .Primary } else { .Off }, .Setting(.Publish(true)))
+                if !is_listening { say(mut v, "first", "Save with remote access enabled first.", 12.5, ui.FACE_REGULAR, p.muted) }
+            }
+        }
+        if !it.error.is_empty() { prose(mut v, "error", it.error, 13.0, if it.blocked.is_empty() { p.muted } else { p.error }) }
+        if it.blocked == "mixed" { prose(mut v, "mixed", "Another program publishes on this address too, so Corvi leaves it alone. Take it away with: tailscale serve --https=443 off. Then publish again.", 13.0, p.muted) }
+    }
+}
+
+priv fn devices_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    if !m.prefs.problem.is_empty() { prose(mut v, "problem", m.prefs.problem, 13.0, p.error) }
+    labelled(mut v, p, "code", "Pairing code", "On the other device, open Corvi's address and type the code. It works once.") { mut v =>
+        if m.prefs.code is .Some(it) {
+            v.row("made", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                say(mut v, "code", it.code, 22.0, ui.FACE_MONO, p.text)
+                button(mut v, p, "copy", "Copy", .Plain, .Setting(.CopyCode))
+                say(mut v, "until", "until ${m.shelf.zone.second(it.expires_at)}", 12.5, ui.FACE_REGULAR, p.muted)
+            }
+        }
+        v.row("make", ui.Box {}) { mut v => button(mut v, p, "do", if m.prefs.is_busy { "Creating…" } else if m.prefs.code is .Some(_) { "Create another" } else { "Create a pairing code" }, if m.prefs.is_busy { .Off } else if m.prefs.code is .Some(_) { .Plain } else { .Primary }, .Setting(.MakeCode)) }
+    }
+    say(mut v, "paired", "Paired devices", 12.5, ui.FACE_REGULAR, p.muted)
+    let .Some(all) = m.prefs.devices else { return say(mut v, "reading", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
+    if all.is_empty() { return say(mut v, "none", "No device is paired yet.", 13.0, ui.FACE_REGULAR, p.muted) }
+    card(mut v, p, "devices") { mut v =>
+        for one in all {
+            v.row(one.id, ui.Box { h: .Fixed(32.0), gap: 12.0, align: .Center }) { mut v =>
+                say(mut v, "name", one.name, 13.5, ui.FACE_MEDIUM, if one.revoked_at.is_empty() { p.text } else { p.muted })
+                let seen = if one.seen_at.is_empty() { "never seen" } else { "seen ${m.shelf.zone.minute(one.seen_at)}" }
+                clipped(mut v, "about", if one.revoked_at.is_empty() { "paired ${m.shelf.zone.minute(one.created_at)} · $seen" } else { "revoked ${m.shelf.zone.minute(one.revoked_at)}" }, 12.5, ui.FACE_REGULAR, p.muted)
+                if one.revoked_at.is_empty() { button(mut v, p, "revoke", "Revoke", if m.prefs.is_busy { .Off } else { .Plain }, .Setting(.Revoke(one.id.clone()))) }
+            }
+        }
+    }
+}
+
+// --- Dialogs
+
+/// What happens to the edits, asked before a page is left.
+fn unsaved_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, m.unsaved())
+    prose(mut v, "help", "The edits are not in the file yet. Save them on the way out, leave them behind, or stay here.", 13.0, p.muted)
+    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+        push(mut v)
+        button(mut v, p, "stay", "Stay", .Plain, .CloseDialog)
+        button(mut v, p, "discard", "Discard and leave", .Plain, .Setting(.DiscardAndLeave))
+        let is_saving = m.prefs.is_saving || m.config.is_leaving
+        button(mut v, p, "do", if is_saving { "Saving…" } else { "Save and leave" }, if is_saving { .Off } else { .Primary }, .Setting(.SaveAndLeave))
+        if !is_saving { v.key(.Enter, ui.Mods {}, .Setting(.SaveAndLeave)) }
+    }
+}
+
+fn directory_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Choose a directory")
+    walker(m, p, mut v)
+    actions(m, mut v, p, "Use this directory", if m.walk.at.is_empty() || m.walk.is_reading { .Off } else { .Primary }, .Setting(.UseDirectory))
+}
+
+/// The directory the walk is at, and those in it to go into.
+fn walker(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    v.row("at", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
+        let up = parent_of(m.walk.at)
+        if !m.walk.at.is_empty() && m.walk.at != "/" { icon_button(mut v, p, "up", .Back, "Up", p.text, false, .Setting(.Walk(if up.is_empty() { "/" } else { up }))) }
+        clipped(mut v, "path", m.walk.at, 13.0, ui.FACE_MONO, p.text)
+    }
+    if !m.walk.problem.is_empty() { prose(mut v, "problem", m.walk.problem, 13.0, p.error) }
+    let st = v.style(well_style(p))
+    v.col("inside", ui.Box { h: .Fixed(300.0), style: st }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(6.0) }) { mut v =>
+            v.col("rows", ui.Box { gap: 1.0 }) { mut v =>
+                if m.walk.inside.is_empty() { say(mut v, "none", if m.walk.is_reading { "Reading…" } else { "No directories in it." }, 12.5, ui.FACE_REGULAR, p.muted) }
+                for i in 0..m.walk.inside.len() {
+                    let one = m.walk.inside[i].clone()
+                    // A click on a repository takes it, when that is what is looked for.
+                    let is_found = one.is_repo && m.is_looking()
+                    let is_taken = is_found && m.is_picked(one.path)
+                    file_row(mut v, p, i, if one.is_repo { .Branch } else { .Folder }, one.name, if is_taken { "added" } else { "" }, is_taken, if is_found { m.taking(one.path) } else { .Setting(.Walk(one.path.clone())) })
+                }
+            }
+        }
+    }
+    check(mut v, p, "hidden", "Show hidden directories", m.walk.is_hidden, .Setting(.Hidden))
+}
+
+fn appearance(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    prose(mut v, "help", "The theme and the text sizes belong to this device, and a choice applies at once. There is nothing to save here.", 13.0, p.muted)
+    for i in 0..LOOKS.len() {
+        let look = LOOKS[i]
+        let on = m.look == look
+        let st = v.style(ui.Style { border: .Some(if on { p.accent } else { p.line }), hover_border: .Some(p.accent), pad: ui.Insets.all(10.0), border_w: if on { 2.0 } else { 1.0 }, ..card_style(p) })
+        v.row_ix(i, ui.Box { gap: 14.0, align: .Center, style: st }) { mut v =>
+            v.on_click(.Wear(look))
+            v.describe(if on { ui.SELECTED } else { 0 }, look.name())
+            let hues: Hues = match look {
+                .Dusk => Hues { from: 0x0a1499, to: 0xe0560f }, .Ultramarine => Hues { from: 0x0b17c4, to: 0x060a3f }
+                .Raven => Hues { from: 0x000000, to: 0x000000 }, .Spaces => Hues { from: 0x3a1fd6, to: 0xfd7b14 }
+                .Classic => Hues { from: 0x1c1f25, to: 0x316dca }
+            }
+            let swatch = v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(hues.from), to: rgb(hues.to), vertical: look is .Dusk }), radius: 5.0 })
+            v.rect("swatch", ui.Box { w: .Fixed(116.0), h: .Fixed(52.0), style: swatch })
+            v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+                v.row("name", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    say(mut v, "text", look.name(), 13.5, ui.FACE_SEMIBOLD, p.text)
+                    if look is .Dusk { pill(mut v, "default", "default", p.muted) }
+                }
+                prose(mut v, "about", look.about(), 12.5, p.muted)
+            }
+        }
+    }
+    let size = m.habits.interface_size
+    size_row(mut v, p, "interface", "Interface size", "$size%", size == 100, .Interface(.Smaller), .Interface(.Larger), .Interface(.Normal))
+    size_row(mut v, p, "size", "Terminal text size", "${m.terminal_pt} px", m.terminal_pt == corvi_core.TERMINAL_TEXT, .Terminal(.Smaller), .Terminal(.Larger), .Terminal(.Normal))
+    let key = if std.os.macos() { "Command" } else { "Ctrl" }
+    prose(mut v, "keys", "$key with + and − changes the terminal's text while you type in one, and the interface elsewhere. $key with 0 makes it 100% again.", 12.5, p.muted)
+    if std.os.macos() { return }
+    labelled(mut v, p, "font", "Monospace font", "For the terminals, code and patches. It applies the next time the window opens.") { mut v => entry(m, mut v, p, .MonoFont, "entry", "Monospace font", "the system's", .Fixed(34.0)) }
+}
+
+priv fn size_row(mut v: ui.View<Msg>, p: Palette, key: str, name: str, now: str, is_normal: bool, smaller: HabitDeed, larger: HabitDeed, normal: HabitDeed) {
+    labelled(mut v, p, key, name, "") { mut v =>
+        v.row("row", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            button(mut v, p, "smaller", "−", .Plain, .Habit(smaller.clone()))
+            say(mut v, "now", now, 13.0, ui.FACE_REGULAR, p.text)
+            button(mut v, p, "bigger", "+", .Plain, .Habit(larger.clone()))
+            if !is_normal { button(mut v, p, "normal", "Reset", .Quiet, .Habit(normal.clone())) }
+        }
+    }
+}

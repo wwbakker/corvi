@@ -1,0 +1,56 @@
+/// Whose terminals they are.
+namespace corvi_terminals
+
+const OF_PROJECT: str = "project/"
+
+@derive(Eq, Show)
+pub enum Owner {
+    Change { id: str }
+    Project { workspace: str, id: str }
+}
+
+/// Its name in the records, in the host, and in the list of all windows.
+pub fn Owner.key(owner: Owner) -> str {
+    match owner {
+        .Change { id } => id.clone()
+        .Project { workspace, id } => "$OF_PROJECT$workspace/$id"
+    }
+}
+
+pub fn owner_of(key: str) -> Owner {
+    if key.starts_with(OF_PROJECT) {
+        let rest = key[OF_PROJECT.len()..key.len()].clone()
+        if (try rest.find("/")) is .Ok(at) { return .Project { workspace: rest[0..at].clone(), id: rest[at + 1..rest.len()].clone() } }
+    }
+    .Change { id: key.clone() }
+}
+
+pub fn Owner.words(owner: Owner) -> str {
+    match owner {
+        .Change { id } => "change $id"
+        .Project { workspace, id } => "project $id of $workspace"
+    }
+}
+
+/// An owner, and what of it a terminal needs to know.
+@derive(Eq, Show)
+pub struct Place {
+    owner: Owner
+    workspace: str
+    folder: str
+    /// Of a change: the folder of its project, when it has one.
+    project_folder: str = ""
+}
+
+/// Something that happened to a terminal, for the event log.
+fn Session.event(session: Session, kind: str, title: str) -> corvi_event_log.Happening {
+    let event = corvi_event_log.Happening { kind: kind.clone(), title: title.clone(), workspace: session.fact("workspace") ?? "", window: session.window() }
+    match owner_of(session.owner_key()) {
+        .Change { id } => { event.change = id }
+        .Project { workspace, id } => {
+            event.workspace = workspace
+            event.project = id
+        }
+    }
+    event
+}

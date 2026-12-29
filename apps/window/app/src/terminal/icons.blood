@@ -1,0 +1,8 @@
+/// The symbols in the terminal in front.
+namespace corvi_desktop
+
+/// Paint the plain symbols in the terminal in front out of our own font.
+fn Model.paint_marks(mut m: Model) {
+    let .Some(font) = m.icon_font.marks else { return }
+    if m.front() is .Some(at) { m.consoles[at].paint_marks(font) }
+}

@@ -1,0 +1,222 @@
+/// Entries on disk, a file each, in a folder of their workspace. The pictures of one are in a folder beside it with its
+/// name. So agents that write at the same moment never write one file, and a file that does not read costs one entry.
+namespace corvi_feedback
+
+pub shareable service Entries {
+    /// All that read, the newest first.
+    fn all(workspace: str) -> Vec<Entry> fails { corvi_base.Refusal };
+    fn find(workspace: str, id: str) -> Entry fails { corvi_base.Refusal };
+    fn create(draft: Draft) -> Entry fails { corvi_base.Refusal };
+    /// Writes what `edit` makes of an entry as it is at that moment.
+    fn edit(workspace: str, id: str, edit: |Entry| -> Result<std.json.Value, corvi_base.Refusal>) -> Entry fails { corvi_base.Refusal };
+    /// Adds what somebody says. With a status, `edit` gives the entry that at the same time.
+    fn remark(workspace: str, id: str, remark: Remark, status: Option<corvi_api.FeedbackStatus>, edit: |Entry| -> Result<std.json.Value, corvi_base.Refusal>) -> Entry fails { corvi_base.Refusal };
+    /// Keeps a picture with an entry, under its name or one with a number: bytes, or a copy of a file.
+    fn add_image(workspace: str, id: str, name: str, image: Image) -> Entry fails { corvi_base.Refusal };
+    fn remove_image(workspace: str, id: str, name: str) -> Entry fails { corvi_base.Refusal };
+    fn merge(workspace: str, id: str, sources: [str]) -> Entry fails { corvi_base.Refusal };
+    fn delete(workspace: str, id: str) fails { corvi_base.Refusal };
+    /// Takes an entry to make a change of it: nobody else can do that, merge it or delete it until `let_go`.
+    fn take(workspace: str, id: str) -> Entry fails { corvi_base.Refusal };
+    fn let_go(workspace: str, id: str);
+}
+
+pub enum Image { Bytes { bytes: Vec<u8> }, File { path: str } }
+
+struct Held {
+    /// When the last entry was created, in milliseconds since 1970.
+    last: u64 = 0
+    /// The entries of which a change is being made.
+    taken: Vec<str> = []
+}
+
+/// What the threads of the server share. Who has the lock is the only one that writes entries: a merge writes several.
+pub struct Shelf { held: std.sync.Shared<std.sync.Mutex<Held>>, machine: str }
+
+/// `machine` is the name of this computer, which a new entry gets.
+pub fn Shelf.new(machine: str) -> Shelf { Shelf { held: std.sync.Shared.new_mutex(Held {}), machine: machine.clone() } }
+
+pub fn Shelf.share(shelf: Shelf) -> Shelf { Shelf { held: shelf.held.share(), machine: shelf.machine.clone() } }
+
+pub fn Shelf.release(move shelf: Shelf) {
+    let Shelf { held, .. } = move shelf
+    std.sync.Shared.release_mutex(move held)
+}
+
+fn folder_of(workspace: str) -> str needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+    if !corvi_base.is_path_segment(workspace) { fail corvi_base.wrong("not a workspace id: $workspace") }
+    "${corvi_settings.Settings.places().workspaces_data}/$workspace/feedback"
+}
+
+fn no_entry(id: str) -> corvi_base.Refusal { corvi_base.missing("no feedback entry $id") }
+
+fn read_at(folder: str, id: str) -> Entry needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    if !is_id(id) { fail no_entry(id) }
+    let text = match (try corvi_base.read_if_there("$folder/$id.json")) {
+        .Ok(it) => it ?? fail no_entry(id)
+        .Err(error) => fail corvi_base.broken("could not read feedback $id: ${corvi_base.io_failure(error)}")
+    }
+    let entry = (try read_entry(std.json.Value.parse(text) ?? .Null)).ok() ?? fail corvi_base.broken("feedback $id is not a readable entry")
+    // The file says which entry it is, or an edit would write into another one.
+    if entry.it.id != id { fail corvi_base.broken("feedback $id is not a readable entry") }
+    entry
+}
+
+fn save(folder: str, record: std.json.Value) -> Entry needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let entry = read_entry(record)?
+    let done: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.make_dir_all(folder)?
+        corvi_base.write_with("$folder/${entry.it.id}.json", corvi_base.pretty(record), 0o644)?
+    }
+    if done is .Err(error) { fail corvi_base.broken("could not save feedback ${entry.it.id}: ${corvi_base.io_failure(error)}") }
+    entry
+}
+
+fn save_edited(folder: str, record: std.json.Value) -> Entry needs { std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    // Never before the last one: a new entry can be dated a little ahead, to come after the one before it.
+    let now = corvi_base.now_text()
+    let last = corvi_base.text_field(record, "updatedAt") ?? ""
+    save(folder, corvi_base.with_field(record, "updatedAt", corvi_base.text_value(if last > now { last } else { now })))?
+}
+
+fn now() -> std.time.Timestamp needs { std.sys.Clock } { std.time.Timestamp { ns: std.time.wall_ns() } }
+
+/// Where a picture of an entry is. A name that somebody wrote into the file by hand is never a path.
+pub fn image_path(workspace: str, entry: Entry, name: str) -> str needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+    if !entry.it.images.contains(name) || !corvi_base.is_path_segment(name) { fail corvi_base.missing("feedback ${entry.it.id} has no image $name") }
+    "${folder_of(workspace)?}/${entry.it.id}/$name"
+}
+
+fn with_images(entry: Entry, images: [str]) -> std.json.Value { corvi_base.with_field(entry.record, "images", corvi_base.texts_value(images)) }
+
+pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    fn all(workspace: str) -> Vec<Entry> fails { corvi_base.Refusal } {
+        let folder = folder_of(workspace)?
+        let names = match (try corvi_base.names_in(folder)) {
+            .Ok(it) => it
+            .Err(error) => fail corvi_base.broken("could not list feedback: ${corvi_base.io_failure(error)}")
+        }
+        let all: Vec<Entry> = []
+        for name in names {
+            if !name.ends_with(".json") { continue }
+            if (try read_at(folder, name[0..name.len() - 5])) is .Ok(entry) { all.push(entry) }
+        }
+        all.sort_by_key({ it => "${it.it.created_at} ${it.it.id}" })
+        all.reverse()
+        all
+    }
+
+    fn find(workspace: str, id: str) -> Entry fails { corvi_base.Refusal } { read_at(folder_of(workspace)?, id)? }
+
+    fn create(draft: Draft) -> Entry fails { corvi_base.Refusal } {
+        let folder = folder_of(draft.workspace)?
+        shelf.held.with_mutex { mut held =>
+            // Later than the one before it, or two of the same millisecond would be listed in any order.
+            let at = std.num.max(corvi_base.clock_ms(), held.last + 1)
+            let time = std.time.Timestamp { ns: at.to_i64() * 1_000_000 }
+            let entry = save(folder, record_of(draft, shelf.machine, new_id(time)?, corvi_base.time_text(time))?)?
+            held.last = at
+            entry
+        }
+    }
+
+    fn edit(workspace: str, id: str, edit: |Entry| -> Result<std.json.Value, corvi_base.Refusal>) -> Entry fails { corvi_base.Refusal } {
+        let folder = folder_of(workspace)?
+        shelf.held.with_mutex { _ => save_edited(folder, edit(read_at(folder, id)?)?)? }
+    }
+
+    fn remark(workspace: str, id: str, remark: Remark, status: Option<corvi_api.FeedbackStatus>, edit: |Entry| -> Result<std.json.Value, corvi_base.Refusal>) -> Entry fails { corvi_base.Refusal } {
+        let folder = folder_of(workspace)?
+        shelf.held.with_mutex { _ =>
+            let entry = read_at(folder, id)?
+            let at = now()
+            save_edited(folder, with_remark(entry, edit(entry)?, remark, status, new_id(at)?, corvi_base.time_text(at))?)?
+        }
+    }
+
+    fn add_image(workspace: str, id: str, name: str, image: Image) -> Entry fails { corvi_base.Refusal } {
+        let folder = folder_of(workspace)?
+        shelf.held.with_mutex { _ =>
+            let entry = read_at(folder, id)?
+            let kept = match image {
+                .Bytes { bytes } => corvi_base.keep_given("$folder/$id", name, bytes)?
+                .File { path } => corvi_base.keep_copy("$folder/$id", name, path)?
+            }
+            let images = entry.it.images.clone()
+            images.retain({ it => it != kept })
+            images.push(kept)
+            save_edited(folder, with_images(entry, images))?
+        }
+    }
+
+    fn remove_image(workspace: str, id: str, name: str) -> Entry fails { corvi_base.Refusal } {
+        let folder = folder_of(workspace)?
+        shelf.held.with_mutex { _ =>
+            let entry = read_at(folder, id)?
+            let path = image_path(workspace, entry, name)?
+            if (try std.sys.Fs.remove(path)) is .Err(error) { if error.kind != .NotFound { fail corvi_base.broken("could not remove $name: ${corvi_base.io_failure(error)}") } }
+            save_edited(folder, with_images(entry, entry.it.images.filter { it => it != name }))?
+        }
+    }
+
+    fn merge(workspace: str, id: str, sources: [str]) -> Entry fails { corvi_base.Refusal } {
+        if sources.is_empty() { fail corvi_base.wrong("a merge needs at least one entry to merge in") }
+        for i in 0..sources.len() {
+            if sources[i] == id { fail corvi_base.wrong("feedback $id cannot be merged into itself") }
+            for j in 0..i { if sources[i] == sources[j] { fail corvi_base.wrong("an entry is named twice in the merge") } }
+        }
+        let folder = folder_of(workspace)?
+        shelf.held.with_mutex { mut held =>
+            let target = read_at(folder, id)?
+            let all: Vec<Entry> = []
+            for source in sources { all.push(read_at(folder, source)?) }
+            can_merge(target, held.taken.contains("$workspace/$id"))?
+            for one in all { can_merge(one, held.taken.contains("$workspace/${one.it.id}"))? }
+            // What is refused is refused before a picture is copied.
+            let _ = merged(target, all, [])?
+            let images = target.it.images.clone()
+            for one in all { for name in one.it.images { images.push(corvi_base.keep_copy("$folder/$id", name, image_path(workspace, one, name)?)?) } }
+            // First the target. When this is cut off, a source is still open whose text is in the target too, and
+            // nothing is lost.
+            let entry = save_edited(folder, merged(target, all, images)?)?
+            for one in all {
+                let record = corvi_base.with_field(corvi_base.without_field(one.record, "pickup"), "status", value_of(corvi_api.FeedbackStatus.Done))
+                let _ = save_edited(folder, corvi_base.with_field(record, "mergedInto", corvi_base.text_value(id)))?
+            }
+            entry
+        }
+    }
+
+    fn delete(workspace: str, id: str) fails { corvi_base.Refusal } {
+        let folder = folder_of(workspace)?
+        shelf.held.with_mutex { mut held =>
+            let _ = read_at(folder, id)?
+            if held.taken.contains("$workspace/$id") { fail corvi_base.conflict("feedback $id is being turned into a change") }
+            let gone: Result<(), std.sys.IoError> = try {
+                if (try corvi_base.stat_of("$folder/$id")) is .Ok(_) { std.sys.Fs.remove_tree("$folder/$id")? }
+                std.sys.Fs.remove("$folder/$id.json")?
+            }
+            if gone is .Err(error) { fail corvi_base.broken("could not delete feedback $id: ${corvi_base.io_failure(error)}") }
+        }
+    }
+
+    fn take(workspace: str, id: str) -> Entry fails { corvi_base.Refusal } {
+        let folder = folder_of(workspace)?
+        shelf.held.with_mutex { mut held =>
+            let entry = read_at(folder, id)?
+            if !entry.it.converted_to.is_empty() { fail corvi_base.conflict(already_change(entry)) }
+            if !entry.it.merged_into.is_empty() { fail corvi_base.conflict("feedback $id was merged into ${entry.it.merged_into}: convert that one instead") }
+            if held.taken.contains("$workspace/$id") { fail corvi_base.conflict("feedback $id is being turned into a change already") }
+            held.taken.push("$workspace/$id")
+            entry
+        }
+    }
+
+    fn let_go(workspace: str, id: str) { shelf.held.with_mutex { mut held => held.taken.retain({ it => it != "$workspace/$id" }) } }
+}
+
+fn can_merge(entry: Entry, is_taken: bool) fails { corvi_base.Refusal } {
+    if is_taken { fail corvi_base.wrong("feedback ${entry.it.id} is being turned into a change") }
+    if !entry.it.converted_to.is_empty() { fail corvi_base.wrong(already_change(entry)) }
+    if !entry.it.merged_into.is_empty() { fail corvi_base.wrong("feedback ${entry.it.id} was already merged into ${entry.it.merged_into}") }
+}

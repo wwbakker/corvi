@@ -1,0 +1,42 @@
+/// The room beside the buttons that macOS draws over the window, at its top left. Elsewhere, and in full screen, there are
+/// none.
+namespace corvi_desktop
+
+extern service Buttons {
+    fn reach(mut right: f32, mut bottom: f32) = "corvi_window_buttons";
+}
+
+/// Between the last button and what is drawn beside it.
+const BESIDE_BUTTONS: f32 = 12.0
+
+fn buttons_now() -> Room needs { Buttons } {
+    let right: f32 = 0.0
+    let bottom: f32 = 0.0
+    Buttons.reach(mut right, mut bottom)
+    Room { w: right, h: bottom }
+}
+
+/// The room inside a part at the top of the window that begins at `from`: `least`, or more for what it has to stay clear of.
+fn Model.past_buttons(m: Model, from: f32, least: f32) -> f32 {
+    // The line about a server is above it then.
+    if m.lost_source() is .Some(_) { return least }
+    m.clear_of_buttons(from, least)
+}
+
+/// They stay as large as they are when the interface grows.
+fn Model.clear_of_buttons(m: Model, from: f32, least: f32) -> f32 {
+    if m.habits.buttons.w <= 0.0 { return least }
+    least.max((m.habits.buttons.w + BESIDE_BUTTONS) * 100.0 / m.habits.interface_size.to_f32() - from)
+}
+
+/// The sides of the bar above a page. Beside the column it is clear of the buttons, beside the rail of a narrow window not.
+fn Model.bar_sides(m: Model, side: f32) -> ui.Insets {
+    let left = if m.is_narrow() && !m.drawer { m.past_buttons(RAIL, side) } else { side }
+    ui.Insets { left, top: 0.0, right: side, bottom: 0.0, specified: true }
+}
+
+/// Where the raven of the rail begins: under the buttons, which are wider than the rail.
+fn Model.rail_top(m: Model) -> f32 {
+    if m.habits.buttons.h <= 0.0 || m.lost_source() is .Some(_) { return 9.0 }
+    (m.habits.buttons.h + 6.0) * 100.0 / m.habits.interface_size.to_f32()
+}

@@ -1,0 +1,37 @@
+/// Starting an entry that waits: it becomes a change with the workflow of the entry, and an agent starts on that.
+namespace corvi_orchestrator
+
+/// Two at once would both take the last slot.
+const STARTING: str = "orchestrator-starts"
+
+/// Once the change is made it stays. What goes wrong after that is in the answer, and the change is the user's to go on with:
+/// it takes no slot.
+pub fn start(workspace: str, project: str, entry: str) -> corvi_api.OrchestratorStart
+    needs {
+        Observing, corvi_base.Commands, corvi_base.News, corvi_change_workflow.Agents, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Starts, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    corvi_changes.wait_for(STARTING)
+    defer corvi_changes.Changes.done_with(STARTING)
+    let project = corvi_projects.must_be_open(workspace, project)?
+    let found = corvi_feedback.Entries.find(workspace, entry)?
+    let reading = read_workspace(workspace)?
+    let obstacle = obstacle(reading.status(project, corvi_base.clock_ms()), project, found.it)
+    if !obstacle.is_empty() { fail corvi_base.conflict(obstacle) }
+    let workflow = if found.it.pickup is .Some(pickup) { pickup.workflow.clone() } else { "" }
+    provide { corvi_base.InEnvironment(corvi_settings.Settings.now().workspace(workspace).scope.env.clone()) } {
+        let change = corvi_feedback.convert(workspace, entry, .Orchestrator { project: project.id })?.change
+        let answer = corvi_api.OrchestratorStart { change: change.id.clone(), entry: entry.clone(), started: false }
+        // For the user and not by them: what they look at stays in front. An agent that could not tell whether it works is
+        // refused, for its slot would be free while it does.
+        let done: Result<(), corvi_base.Refusal> = try {
+            let _ = corvi_change_workflow.attach(change, workflow, "agent")?
+            corvi_change_workflow.start_agent(change, true)?
+        }
+        match done {
+            .Ok(_) => { answer.started = true }
+            .Err(refusal) => { answer.problem = refusal.message() }
+        }
+        corvi_base.News.announce("changes")
+        answer
+    }
+}

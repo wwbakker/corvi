@@ -6,10 +6,10 @@ Start with [AGENTS.md](../AGENTS.md).
 
 | Guide | Owns |
 | --- | --- |
-| [Architecture](guides/architecture.md) | Package responsibilities, dependency direction, runtime and UI composition |
+| [Architecture](guides/architecture.md) | The programs and packages, which uses which, and how long things live |
 | [Terminal](guides/terminal-architecture.md) | The pty host, the window registry, the server-owned screen, the status channel, subagents and the power monitor |
-| [API design](guides/api-design.md) | Public capabilities, schemas, errors, review checklist |
-| [Effect conventions](guides/effect-conventions.md) | Service construction, execution, state and resource ownership |
+| [API design](guides/api-design.md) | What packages and the server offer, and the shapes of the HTTP API |
+| [Writing Blood](guides/writing-blood.md) | The compiler, services, failures and files in Corvi's Blood code |
 | [Style](guides/style.md) | Naming, typing, module organization, comments |
 | [Testing](guides/testing.md) | Verification, fixtures, process safety, and looking at the interface |
 | [Principles and decisions](principles/README.md) | Why the rules are what they are |
@@ -39,4 +39,4 @@ Start with [AGENTS.md](../AGENTS.md).
 - **Package `AGENTS.md` files** hold what is true of one package.
 - **Code comments** explain contracts and non-obvious constraints, not the history of the code.
 
-Link only to files that exist, and check links when moving or deleting documentation.
+Link only to files that exist: `bun run references` checks it.

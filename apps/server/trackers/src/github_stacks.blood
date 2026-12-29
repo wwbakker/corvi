@@ -1,0 +1,87 @@
+/// Merging, and stacks of pull requests that build on each other: something GitHub is still trying out.
+namespace corvi_trackers.github
+
+const STACKS_API: str = "X-GitHub-Api-Version: 2026-03-10"
+const MERGE_MS: u64 = 300_000
+
+@derive(Eq, Show)
+struct Stack { number: u64, size: u64, position: u64 }
+
+fn Stack.text(stack: Stack) -> str { "${stack.position} of ${stack.size} in stack #${stack.number}" }
+
+/// Merges a pull request as one commit, and answers what is worth telling about it.
+pub fn merge(change: corvi_changes.Change, checkout: corvi_changes.Checkout, number: u64) -> str
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    if !corvi_changes.has_checkout(change, checkout) { fail corvi_base.wrong("no worktree for ${change.branch} in ${checkout.path}") }
+    let hub = hub_of(change, checkout)
+    defer forget_pull(change, checkout)
+    // One of a stack is merged in another way, so nothing is merged before it is known.
+    let repository = hub.must(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"])?
+    let pull = corvi_trackers.read_json(hub.must(["api", "repos/$repository/pulls/$number"])?)
+    if corvi_trackers.at(pull, ["stack"]).is_null() {
+        let _ = hub.must(["pr", "merge", "$number", "--squash"])?
+        return ""
+    }
+    let note = hub.merge_stacked(repository, number)?
+    if note.is_empty() { note } else { "${checkout.name()} #$number: $note" }
+}
+
+/// Merging one of a stack merges all below it too, so GitHub does it by itself and is asked how far it is.
+fn Hub.merge_stacked(hub: Hub, repository: str, number: u64) -> str
+    needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } {
+    let place = "repos/$repository/pulls/$number/merge-async"
+    let begun = hub.run(["api", "--method", "PUT", "-H", STACKS_API, place.clone(), "-f", "merge_method=squash", "-f", "merge_action=default"])?
+    let state = corvi_trackers.read_json(begun.out)
+    let id = corvi_trackers.text_at(state, ["details", "uuid"])
+    // It also fails when somebody began the same merge, whose id it then gives.
+    if !begun.is_ok() && id.is_empty() { fail corvi_base.wrong("could not start the merge of #$number: ${begun.complaint()}") }
+    let until = corvi_base.clock_ms() + MERGE_MS
+    while corvi_trackers.text_at(state, ["status"]) == "pending" && !id.is_empty() {
+        if corvi_base.clock_ms() > until {
+            if hub.is_merged(repository, number)? { return "" }
+            fail corvi_base.wrong("the merge of #$number is still running after 5m")
+        }
+        std.sys.Clock.sleep(std.time.seconds(1))
+        let next = hub.maybe(["api", "-H", STACKS_API, "$place/$id"])
+        state = corvi_trackers.read_json(next)
+        if corvi_trackers.text_at(state, ["status"]).is_empty() {
+            // No answer does not mean that it still runs. The pull request itself knows.
+            if hub.is_merged(repository, number)? { return "" }
+            fail corvi_base.wrong("lost track of the merge of #$number")
+        }
+    }
+    match corvi_trackers.text_at(state, ["status"]) {
+        "merged" => ""
+        "enqueued" => "added to the merge queue"
+        _ => {
+            let why = corvi_trackers.text_at(state, ["details", "message"])
+            fail corvi_base.wrong("could not merge #$number: ${if why.is_empty() { "the merge failed" } else { why }}")
+        }
+    }
+}
+
+fn Hub.is_merged(hub: Hub, repository: str, number: u64) -> bool
+    needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } {
+    match (try hub.run(["api", "repos/$repository/pulls/$number", "-q", ".merged"])) {
+        .Ok(ran) => ran.text() == "true"
+        .Err(refusal) => fail corvi_base.wrong("could not confirm the merge of #$number: ${refusal.message()}")
+    }
+}
+
+/// Puts a new pull request on the one for the branch it builds on, so that reviewers see their order. Where there is
+/// none, or GitHub has no stacks, nothing is lost.
+fn Hub.stack_on(hub: Hub, branch: str, number: u64) needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock, std.sys.Stdio } {
+    let repository = hub.maybe(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"])
+    let listed = corvi_base.items_in(corvi_trackers.read_json(hub.maybe(["pr", "list", "--head", branch.clone(), "--state", "open", "--json", "number", "--limit", "1"])))
+    if repository.is_empty() || listed.is_empty() { return }
+    let below = corvi_trackers.number_at(listed[0], ["number"]) ?? return
+    let pull = match (try hub.must(["api", "repos/$repository/pulls/$below", "-H", STACKS_API])) {
+        .Ok(said) => corvi_trackers.read_json(said)
+        .Err(refusal) => return corvi_base.complain("could not stack #$number onto #$below: ${refusal.message()}")
+    }
+    let words: Vec<str> = ["api", "-X", "POST", "-H", STACKS_API]
+    if corvi_trackers.number_at(pull, ["stack", "number"]) is .Some(stack) {
+        words.append_cloned(["repos/$repository/stacks/$stack/add", "-F", "pull_requests[]=$number"])
+    } else { words.append_cloned(["repos/$repository/stacks", "-F", "pull_requests[]=$below", "-F", "pull_requests[]=$number"]) }
+    if (try hub.must(words)) is .Err(refusal) { corvi_base.complain("could not stack #$number onto #$below: ${refusal.message()}") }
+}

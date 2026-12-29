@@ -1,0 +1,174 @@
+/// The turns of a subagent on their way to the server, so that none is lost while it does not answer for a moment.
+///
+/// A hook writes a turn down before it tells it. One that the server did not take in time stays, and the reporter tells
+/// it, the oldest first. The outbox is that of the subagent: an agent that starts later in its pane goes on with it.
+namespace corvi_hooks
+
+/// Everything here that asks the server.
+bundle Telling = { corvi_calls.Calls, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
+
+struct Outbox { folder: str }
+
+fn outbox_of(folder: str, subagent: str) -> Outbox { Outbox { folder: "$folder/outbox/${file_name(subagent)}" } }
+
+@derive(Eq, Show)
+struct Queued {
+    path: str
+    key: str
+    words: Vec<str>
+    at: u64
+    /// Until then the hook that wrote it is telling it.
+    not_before: u64
+}
+
+fn Outbox.add(outbox: Outbox, key: str, words: Vec<str>, now: u64, not_before: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "${outbox.folder}/${file_name(key)}.json"
+    let text = corvi_base.object_of([
+        ("key", corvi_base.text_value(key)), ("args", corvi_base.texts_value(words)), ("at", std.json.Value.from_u64(now)), ("notBefore", std.json.Value.from_u64(not_before))
+    ]).encode()
+    std.sys.Fs.make_dir_all(outbox.folder)?
+    // Somebody can clear the empty folder away in between.
+    if (try corvi_base.write_private(path, text)) is .Err(_) {
+        std.sys.Fs.make_dir_all(outbox.folder)?
+        corvi_base.write_private(path, text)?
+    }
+    path
+}
+
+/// What waits, the oldest first. A file that is no turn would hold up all the others.
+fn Outbox.all(outbox: Outbox, log: Log) -> Vec<Queued> needs { Telling } {
+    let all: Vec<Queued> = []
+    for name in corvi_base.names_in(outbox.folder) ?? [] {
+        if !name.ends_with(".json") { continue }
+        let path = "${outbox.folder}/$name"
+        let text = (corvi_base.read_if_there(path) ?? .None) ?? continue
+        let value = std.json.Value.parse(text) ?? .Null
+        let words = corvi_base.texts_in(corvi_base.field(value, "args") ?? .Null)
+        let at = (corvi_base.field(value, "at") ?? .Null).as_u64()
+        if words.is_empty() || at.is_none() {
+            log.line("turn outbox: dropping $path, which is not a turn")
+            remove(path)
+            continue
+        }
+        all.push(Queued {
+            path, key: corvi_base.text_field(value, "key") ?? "", words, at: at ?? 0, not_before: (corvi_base.field(value, "notBefore") ?? .Null).as_u64() ?? 0
+        })
+    }
+    all.sort_by_key({ it => (it.at, it.path.clone()) })
+    all
+}
+
+/// How long one try may take.
+const CALL_MS: u64 = 15_000
+/// Less than this and a server that is there would still be too late.
+const LEAST_CALL_MS: u64 = 1_000
+
+fn time_for(deadline: Option<u64>) -> u64 needs { std.sys.Clock } {
+    let left = (deadline ?? 0xffff_ffff_ffff).saturating_sub(corvi_base.steady_ms())
+    std.num.max(LEAST_CALL_MS, std.num.min(CALL_MS, left))
+}
+
+/// How long to wait after a try that failed: from a second to half a minute, and not the same for everybody.
+fn pause_after(tries: u64, chance: u64) -> u64 {
+    let most = std.num.min(1_000 << std.num.min(tries, 5), 30_000)
+    most / 2 + chance % (most / 2 + 1)
+}
+
+fn next_pause(tries: u64) -> u64 needs { std.sys.Clock } { pause_after(tries, std.rand.splitmix_mix(corvi_base.steady_ms())) }
+
+@derive(Eq, Show)
+enum Delivery { Done, Refused { why: str }, Waits { tries: u64, why: str } }
+
+/// Tells a turn that has just ended, for as long as a hook may take.
+fn Outbox.deliver(outbox: Outbox, key: str, words: Vec<str>, budget_ms: u64, places: corvi_base.Places, log: Log) -> Delivery needs { Telling } fails { std.sys.IoError } {
+    let now = corvi_base.steady_ms()
+    let deadline = now + budget_ms
+    // Replies keep their order, so behind others it is the reporter's at once.
+    let is_behind = outbox.all(log).any { it => it.key != key }
+    let written = corvi_base.clock_ms()
+    let path = outbox.add(key, words, written, if is_behind { written } else { written + budget_ms + LEAST_CALL_MS })?
+    if is_behind { return .Waits { tries: 0, why: "older turns are still waiting" } }
+    let tries: u64 = 0
+    loop {
+        let why = match (try corvi_command.tell(words, places, time_for(.Some(deadline)))) {
+            .Ok(_) => {
+                remove(path)
+                return .Done
+            }
+            .Err(failed) => {
+                if failed.is_final {
+                    remove(path)
+                    return .Refused { why: failed.why.clone() }
+                }
+                failed.why.clone()
+            }
+        }
+        let pause = next_pause(tries)
+        tries += 1
+        if corvi_base.steady_ms() + pause + LEAST_CALL_MS > deadline { return .Waits { tries, why } }
+        std.sys.Clock.sleep(std.time.millis(pause.to_i64()))
+    }
+}
+
+/// No hook has this long to tell a turn. A time that is further away was written before the computer's clock was set back.
+const LONGEST_TELLING_MS: u64 = 60_000
+
+fn Queued.is_with_its_hook(turn: Queued, now: u64) -> bool { now < turn.not_before && turn.not_before - now <= LONGEST_TELLING_MS }
+
+/// How often a reporter that keeps failing says so.
+const SAY_EVERY_MS: u64 = 30_000
+
+/// A reporter's side of it.
+struct Courier { outbox: Outbox, tries: u64 = 0, due: u64 = 0, said: u64 = 0 }
+
+/// Tells the oldest turn, when it is time for it. No other overtakes it.
+fn Courier.step(mut courier: Courier, deadline: Option<u64>, places: corvi_base.Places, log: Log) needs { Telling } {
+    let now = corvi_base.steady_ms()
+    if now < courier.due { return }
+    let all = courier.outbox.all(log)
+    if all.is_empty() || all[0].is_with_its_hook(corvi_base.clock_ms()) { return }
+    let oldest = all[0].clone()
+    let failed: Option<corvi_command.Unheard> = match (try corvi_command.tell(oldest.words, places, time_for(deadline))) {
+        .Ok(_) => .None
+        .Err(it) => .Some(it)
+    }
+    if failed is .Some(it) {
+        if !it.is_final {
+            courier.tries += 1
+            if courier.tries == 1 || corvi_base.steady_ms() - courier.said >= SAY_EVERY_MS {
+                courier.said = corvi_base.steady_ms()
+                log.line("${log.who}: relaying queued turn ${oldest.key} failed (attempt ${courier.tries}): ${it.why}")
+            }
+            courier.due = corvi_base.steady_ms() + next_pause(courier.tries - 1)
+            return
+        }
+        log.line("${log.who}: dropped queued turn ${oldest.key}: ${it.why}")
+    } else if courier.tries > 0 { log.line("${log.who}: relayed queued turn ${oldest.key} after ${courier.tries + 1} attempts") }
+    remove(oldest.path)
+    courier.tries = 0
+    courier.due = 0
+}
+
+/// Goes on until nothing is left, or until `deadline`.
+fn Courier.finish(mut courier: Courier, deadline: u64, places: corvi_base.Places, log: Log) needs { Telling } {
+    while corvi_base.steady_ms() < deadline {
+        if courier.outbox.all(log).is_empty() { return }
+        courier.step(.Some(deadline), places, log)
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    let left = courier.outbox.all(log).len()
+    if left > 0 { log.line("${log.who}: exiting with $left turn(s) still queued in ${courier.outbox.folder}") }
+}
+
+/// Nobody waits for a reply this long.
+const OLD_TURN_NS: i64 = 86_400_000_000_000
+
+/// Clears away the turns that nobody could tell for a day, and the outboxes that are empty.
+fn sweep_outboxes(folder: str) needs { std.sys.Clock, std.sys.Fs } {
+    for subagent in corvi_base.names_in("$folder/outbox") ?? [] {
+        let one = "$folder/outbox/$subagent"
+        for name in corvi_base.names_in(one) ?? [] { if is_older("$one/$name", OLD_TURN_NS) { remove("$one/$name") } }
+        // It fails when something is in it.
+        let _ = try std.sys.Fs.remove(one)
+    }
+}

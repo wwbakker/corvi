@@ -6,18 +6,18 @@
  *                                              every language, and hears which one is spoken
  *   bun run voice:setup --model /path/to.bin   a model that is here already, which is copied
  *
- * It builds `apps/server/whisper-stream`, which needs Rust, CMake and Clang, and puts it with the model
- * where the server looks (`voicePlaces`). Running it again replaces both; a running Corvi uses them from
- * the next recording on.
+ * It builds `whisper-stream` (`apps/server/speech`), which needs CMake and Clang, and puts it with the model
+ * where the server looks: with the files of the installed app, whose updates leave them alone. Running it again replaces
+ * both; a running Corvi uses them from the next recording on.
  */
 import { copyFile, mkdir, rename, rm } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { isMac } from "@corvi/configuration/node";
-import { voicePlaces } from "../apps/server/src/voice/server/places.ts";
+import { Refusal } from "@corvi/blood/node/blood";
+import { buildSpeech } from "@corvi/server/node/speech";
 
 const MODELS = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
-const SOURCE = resolve(import.meta.dirname, "../apps/server/whisper-stream");
 
 const fail = (message: string): never => {
   console.error(`voice:setup: ${message}`);
@@ -35,26 +35,6 @@ const place = async (path: string, write: (part: string) => Promise<unknown>): P
   }
 };
 
-/** The C++ headers of a Mac's command line tools can be older than its SDK's, which whisper.cpp needs. */
-const macEnvironment = (): Record<string, string> => {
-  const sdk = Bun.spawnSync(["xcrun", "--show-sdk-path"]).stdout.toString().trim();
-  return { CFLAGS: `-isysroot ${sdk}`, CXXFLAGS: `-isysroot ${sdk} -I${sdk}/usr/include/c++/v1` };
-};
-
-const build = async (program: string): Promise<void> => {
-  for (const tool of ["cargo", "cmake", "clang"])
-    if (Bun.which(tool) === null) fail(`${tool} is needed to build it, and is not installed`);
-  const command = ["cargo", "build", "--release", "--locked", ...(isMac ? ["--features", "metal"] : [])];
-  const { exited } = Bun.spawn(command, {
-    cwd: SOURCE,
-    // Beside the source, whatever the user's own Cargo settings say: it is copied from there.
-    env: { ...process.env, ...(isMac ? macEnvironment() : {}), CARGO_TARGET_DIR: join(SOURCE, "target") },
-    stdio: ["ignore", "inherit", "inherit"],
-  });
-  if ((await exited) !== 0) fail("the build failed");
-  await place(program, (part) => copyFile(join(SOURCE, "target", "release", "whisper-stream"), part));
-};
-
 const download = async (name: string, part: string): Promise<void> => {
   const response = await fetch(`${MODELS}/ggml-${name}.bin`);
   if (!response.ok) fail(`there is no model "${name}" to download (${response.status})`);
@@ -62,10 +42,15 @@ const download = async (name: string, part: string): Promise<void> => {
 };
 
 const { values } = parseArgs({ options: { model: { type: "string", default: "base.en" } } });
-const { program, model } = voicePlaces();
-await mkdir(dirname(program), { recursive: true });
+const folder = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "corvi", "voice");
+const program = join(folder, "whisper-stream");
+const model = join(folder, "model.bin");
+await mkdir(folder, { recursive: true });
 console.log("building whisper-stream…");
-await build(program);
+await place(program, buildSpeech).catch((failure: unknown) => {
+  if (failure instanceof Refusal) fail(failure.message);
+  throw failure;
+});
 console.log(`getting the model ${values.model}…`);
 await place(model, (part) =>
   values.model.endsWith(".bin") ? copyFile(resolve(values.model), part) : download(values.model, part),

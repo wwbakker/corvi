@@ -1,0 +1,90 @@
+/// What the server remembers of agents that were started: when, and when they were last seen at work. It is in memory only.
+/// A restart costs a start and a cooldown of about a minute, in which a silent agent counts as working anyway.
+namespace corvi_orchestrator
+
+/// How long a change that was just started counts as worked on, before its agent said anything.
+const START_MS: u64 = 60_000
+/// How long a standing agent that was just given a text counts as busy with it.
+const TAKES_UP_MS: u64 = 60_000
+
+@derive(Eq, Show)
+struct Memory {
+    change: str
+    /// When its agent was started, and when one was last seen at work, by the clock of the server.
+    started_at: Option<u64> = .None
+    worked_at: Option<u64> = .None
+}
+
+/// A text for a standing agent, by its terminal.
+struct Given { pane: str, at: u64 }
+
+struct Pages { changes: Vec<Memory> = [], given: Vec<Given> = [] }
+
+/// What the threads of the server share.
+pub struct Ledger { pages: std.sync.Shared<std.sync.Mutex<Pages>> }
+
+pub fn Ledger.new() -> Ledger { Ledger { pages: std.sync.Shared.new_mutex(Pages {}) } }
+
+pub fn Ledger.share(ledger: Ledger) -> Ledger { Ledger { pages: ledger.pages.share() } }
+
+pub fn Ledger.release(move ledger: Ledger) {
+    let Ledger { pages } = move ledger
+    std.sync.Shared.release_mutex(move pages)
+}
+
+pub shareable service Memories {
+    /// The agent of this change was started for the user.
+    fn note_start(change: str);
+    /// Notes whether agents of a change work now, and answers what is remembered of it.
+    fn note(change: str, is_working: bool) -> Memory;
+    /// Forgets all changes but these.
+    fn keep(changes: [str]);
+    /// The agent in this terminal was given a text, or is done with it.
+    fn give(pane: str);
+    fn is_done(pane: str);
+    fn takes_up(pane: str) -> bool;
+}
+
+fn Pages.of(pages: Pages, change: str) -> Memory { if pages.changes.find_index({ it => it.change == change }) is .Some(at) { pages.changes[at].clone() } else { Memory { change: change.clone() } } }
+
+fn Pages.set(mut pages: Pages, memory: Memory) {
+    pages.changes.retain({ it => it.change != memory.change })
+    pages.changes.push(memory.clone())
+}
+
+pub layer InLedger(ledger: Ledger): Memories needs { std.sys.Clock } {
+    fn note_start(change: str) { let now = corvi_web.now_ms(); ledger.pages.with_mutex { mut pages => pages.set(Memory { change: change.clone(), started_at: .Some(now) }) } }
+
+    fn note(change: str, is_working: bool) -> Memory {
+        let now = corvi_web.now_ms()
+        ledger.pages.with_mutex { mut pages =>
+            let memory = pages.of(change)
+            if is_working {
+                memory.worked_at = .Some(now)
+                pages.set(memory)
+            }
+            memory
+        }
+    }
+
+    fn keep(changes: [str]) {
+        let now = corvi_web.now_ms()
+        // One that was started just now can be newer than what the caller saw.
+        ledger.pages.with_mutex { mut pages => pages.changes.retain({ it => (it.started_at ?? 0) + START_MS > now || changes.any({ id => id == it.change }) }) }
+    }
+
+    fn give(pane: str) {
+        let now = corvi_web.now_ms()
+        ledger.pages.with_mutex { mut pages =>
+            pages.given.retain({ it => it.pane != pane && std.u64.saturating_sub(now, it.at) < TAKES_UP_MS })
+            pages.given.push(Given { pane: pane.clone(), at: now })
+        }
+    }
+
+    fn is_done(pane: str) { ledger.pages.with_mutex { mut pages => pages.given.retain({ it => it.pane != pane }) } }
+
+    fn takes_up(pane: str) -> bool {
+        let now = corvi_web.now_ms()
+        ledger.pages.with_mutex { mut pages => pages.given.any({ it => it.pane == pane && std.u64.saturating_sub(now, it.at) < TAKES_UP_MS }) }
+    }
+}

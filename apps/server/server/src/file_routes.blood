@@ -1,0 +1,73 @@
+/// The addresses of files.
+namespace corvi_server
+
+const LIST_FILES: u32 = 210
+const ALL_FILES: u32 = 211
+const READ_FILE: u32 = 212
+const SAVE_FILE: u32 = 213
+const CREATE_FILE: u32 = 214
+const MOVE_FILE: u32 = 215
+const COPY_FILE: u32 = 216
+const ASSESS_FILE: u32 = 217
+const DELETE_FILE: u32 = 218
+
+const FILE_PATHS: [(str, str, u32); 9] = [
+    ("GET", "/api/files/list", LIST_FILES), ("GET", "/api/files/all", ALL_FILES), ("GET", "/api/files/read", READ_FILE), ("PUT", "/api/files/save", SAVE_FILE)
+    ("POST", "/api/files/create", CREATE_FILE), ("POST", "/api/files/move", MOVE_FILE), ("POST", "/api/files/copy", COPY_FILE)
+    ("GET", "/api/files/deletion", ASSESS_FILE), ("DELETE", "/api/files", DELETE_FILE)
+]
+
+/// Tells everybody that files changed; who shows a project listens for its projects too.
+fn announce_files(root: corvi_files.Root) needs { corvi_base.News, corvi_changes.Errands } {
+    corvi_base.News.announce("changes")
+    if root is .Project { .. } { corvi_base.News.announce("projects") }
+    if root is .Workspace { .. } || root is .Checkout { .. } { corvi_changes.Errands.make_harnesses_again() }
+}
+
+fn answer_file(id: u32, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    match id {
+        LIST_FILES => {
+            let all = corvi_files.list(corvi_files.asked_root(ask)?, ask.query_value("dir") ?? "")?
+            corvi_web.Answer.json(200, "{\"entries\":${std.json.encode(all)}}")
+        }
+        ALL_FILES => {
+            let (files, is_cut) = corvi_files.list_all(corvi_files.asked_root(ask)?)?
+            good([("files", corvi_base.texts_value(files)), ("truncated", corvi_base.flag_value(is_cut))])
+        }
+        READ_FILE => corvi_base.answer_json(200, corvi_files.read(corvi_files.asked_root(ask)?, asked(ask, "file")?)?.value())
+        ASSESS_FILE => corvi_base.answer_json(200, corvi_files.assess(corvi_files.asked_root(ask)?, asked(ask, "file")?)?.value())
+        DELETE_FILE => {
+            let root = corvi_files.asked_root(ask)?
+            corvi_files.delete(root, asked(ask, "file")?, asked(ask, "revision")?)?
+            announce_files(root)
+            good([])
+        }
+        _ => {
+            let body = corvi_base.object_body(ask)?
+            let root = corvi_files.sent_root(body, "root")?
+            let answer = change_file(id, root, body)?
+            announce_files(root)
+            answer
+        }
+    }
+}
+
+/// What is asked for in a body.
+fn change_file(id: u32, root: corvi_files.Root, body: std.json.Value) -> corvi_web.Answer
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    if id == SAVE_FILE {
+        let revision = corvi_files.save(root, needed(body, "file")?, needed(body, "text")?, corvi_base.text_field(body, "baseRevision"))?
+        return good([("revision", corvi_base.text_value(revision))])
+    }
+    if id == CREATE_FILE {
+        let kind = corvi_base.text_field(body, "kind") ?? "file"
+        if kind != "file" && kind != "folder" { fail corvi_base.wrong("\"kind\" has to be \"file\" or \"folder\"") }
+        return corvi_base.answer_json(200, corvi_files.create(root, needed(body, "file")?, kind == "folder", corvi_base.text_field(body, "content") ?? "")?.value())
+    }
+    let to_root: Option<corvi_files.Root> = if corvi_base.field(body, "toRoot").is_some() { .Some(corvi_files.sent_root(body, "toRoot")?) } else { .None }
+    let from = needed(body, "from")?
+    let to = needed(body, "to")?
+    let placed = if id == MOVE_FILE { corvi_files.move_to(root, from, to, to_root, is_set(body, "git")?)? } else { corvi_files.copy(root, from, to, to_root)? }
+    corvi_base.answer_json(200, placed.value())
+}

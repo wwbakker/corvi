@@ -1,0 +1,239 @@
+/// A change's life: how it is made, what its dashboard shows, what can be run in it, and how it ends.
+/// Keys not named here are skipped.
+namespace corvi_core
+
+/// Something a card's row offers; `arg` goes back to the integration.
+@derive(std.Json, Eq, Show)
+pub struct WidgetAction {
+    id: str
+    label: str
+    @std.Json(omit_empty) arg: str
+    /// What to ask before it is done.
+    @std.Json(omit_empty) confirm: str
+}
+
+/// A row of a card: a repository, a pull request, a build, with rows of its own.
+@derive(std.Json, Eq, Show)
+pub struct WidgetItem {
+    label: str
+    @std.Json(omit_empty) detail: str
+    @std.Json(omit_empty) url: str
+    /// "ok", "pending", "warn", "none" or "error".
+    @std.Json(omit_empty) state: str
+    @std.Json(omit_empty) actions: Vec<WidgetAction>
+    @std.Json(omit_empty) menu: Vec<WidgetAction>
+    @std.Json(omit_empty) at: str
+    @std.Json(omit_empty) children: Vec<WidgetItem>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Widget {
+    title: str
+    state: str
+    summary: str
+    items: Vec<WidgetItem>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct RepoItems { items: Vec<WidgetItem> }
+
+@derive(std.Json, Eq, Show)
+pub struct CardInfo {
+    name: str
+    title: str
+    /// Its rows are read for each repository by itself.
+    @std.Json(rename: "perRepo") per_repo: bool
+    /// It has something of the change to set.
+    @std.Json(omit_empty) editable: Option<bool>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct CardAct { @std.Json(omit_empty) arg: str }
+
+@derive(std.Json, Eq, Show)
+pub struct Present { @std.Json(omit_empty) branch: str, @std.Json(omit_empty) head: str }
+
+/// What is really on disk of a repository of a change.
+@derive(std.Json, Eq, Show)
+pub struct CheckoutFacts {
+    @std.Json(rename: "directoryName") name: str
+    state: str
+    checkout: Present
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SummaryFact { id: str, label: str, @std.Json(omit_empty) state: str }
+
+@derive(std.Json, Eq, Show)
+pub struct Summary {
+    facts: Vec<SummaryFact>
+    /// How its builds do.
+    @std.Json(omit_empty) state: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Text { @std.Json(omit_empty) text: str }
+
+/// A step of something that can stop half way.
+@derive(std.Json, Eq, Show)
+pub struct OperationStep {
+    label: str
+    /// "waiting", "running", "done" or "failed".
+    state: str
+    @std.Json(omit_empty) detail: str
+}
+
+/// How the completion of a change goes, or where it stopped.
+@derive(std.Json, Eq, Show)
+pub struct Progress {
+    @std.Json(rename: "finishedAt", omit_empty) finished_at: str
+    steps: Vec<OperationStep>
+    @std.Json(omit_empty) error: str
+    @std.Json(omit_empty) forced: Option<bool>
+    @std.Json(omit_empty) overridden: Vec<str>
+}
+
+/// A script or a prompt of a change's menu.
+@derive(std.Json, Eq, Show)
+pub struct Runnable {
+    key: str
+    label: str
+    /// "active", "agent" or "new": the window it goes to.
+    target: str
+    source: str
+    @std.Json(rename: "sourceLabel", omit_empty) source_label: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct RunRequest { key: str, @std.Json(omit_empty) window: str }
+
+@derive(std.Json, Eq, Show)
+pub struct RunWindow { id: str, @std.Json(omit_empty) label: str }
+
+@derive(std.Json, Eq, Show)
+pub struct RunResult { submitted: bool, started: bool, window: Option<RunWindow> }
+
+/// What the user is told after a run.
+pub fn RunResult.told(r: RunResult, label: str, is_script: bool) -> str {
+    let place = "the terminal"
+    if r.window is .Some(w) { place = if w.label.is_empty() { w.id.clone() } else { w.label.clone() } }
+    if r.started { return if is_script { "Running “$label” in a new window." } else { "Started a window and pasted “$label”." } }
+    if is_script { return "Running “$label” in $place." }
+    if r.submitted { "Sent to $place." } else { "Pasted into $place: read it and send it." }
+}
+
+/// Which branch a checkout is on: "change" for the change's own, "current" for where the repository is, or "existing".
+@derive(std.Json, Eq, Show)
+pub struct Branch { kind: str = "change", @std.Json(omit_empty) name: str = "" }
+
+/// A repository of a change, and how it takes part. The server's own keys that are not here come from its defaults.
+@derive(std.Json, Eq, Show)
+pub struct CheckoutSpec {
+    path: str
+    /// "new" for a checkout of the change's own, "original" for the repository itself.
+    location: str = "new"
+    /// "worktree" when empty, or "clone".
+    @std.Json(omit_empty) kind: str = ""
+    branch: Branch = Branch {}
+    @std.Json(omit_empty) base: str = ""
+    @std.Json(omit_empty) target: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ReposRequest { checkouts: Vec<CheckoutSpec>, @std.Json(omit_empty) force: Option<bool> }
+
+@derive(std.Json, Eq, Show)
+pub struct Force { @std.Json(omit_empty) force: Option<bool> }
+
+@derive(std.Json, Eq, Show)
+pub struct NewChange {
+    @std.Json(omit_empty) id: str = ""
+    @std.Json(omit_empty) title: str
+    @std.Json(omit_empty) branch: str = ""
+    checkouts: Vec<CheckoutSpec> = []
+    @std.Json(omit_empty) workspace: str = ""
+    @std.Json(omit_empty) project: str = ""
+    state: str = "Ideation"
+    @std.Json(rename: "userHarnessProfile", omit_empty) user_harness: str = ""
+    @std.Json(rename: "subagentHarnessProfile", omit_empty) subagent_harness: str = ""
+    plan: str
+    /// The empty string is none, so it is always said.
+    workflow: str
+    @std.Json(rename: "startAgent", omit_empty) start_agent: Option<bool> = Option.None
+    extensions: Links = Links {}
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Provision { integration: str, ok: bool, @std.Json(omit_empty) error: str }
+
+/// A change that was made or whose repositories were edited, and what did not work of it.
+@derive(std.Json, Eq, Show)
+pub struct Provisioned { change: Change, provision: Vec<Provision> }
+
+/// What went wrong while a change's parts were made; empty when nothing did.
+pub fn Provisioned.trouble(p: Provisioned) -> str {
+    let out = ""
+    for one in p.provision {
+        if one.ok { continue }
+        if !out.is_empty() { out.push("; ") }
+        out.push("${one.integration}: ${if one.error.is_empty() { "failed" } else { one.error.clone() }}")
+    }
+    out
+}
+
+/// What a change that ended leaves to say.
+@derive(std.Json, Eq, Show)
+pub struct Ended { @std.Json(omit_empty) notes: Vec<str>, @std.Json(omit_empty) loose: Vec<str> }
+
+@derive(std.Json, Eq, Show)
+pub struct WorkflowChoice { key: str, id: str, label: str }
+
+/// What the form of a new idea starts from.
+@derive(std.Json, Eq, Show)
+pub struct Wizard {
+    @std.Json(omit_empty) steps: Vec<IdeaStep> = []
+    @std.Json(rename: "planTemplate") plan: str = ""
+    @std.Json(omit_empty) workflows: Vec<WorkflowChoice> = []
+    @std.Json(rename: "defaultWorkflow", omit_empty) default_workflow: str = ""
+}
+
+/// The harness profiles of a workspace.
+@derive(std.Json, Eq, Show)
+pub struct HarnessList { @std.Json(rename: "harnessProfiles") all: Vec<Profile> }
+
+@derive(std.Json, Eq, Show)
+pub struct Directory { path: str, name: str, @std.Json(rename: "isRepo") is_repo: bool }
+
+@derive(std.Json, Eq, Show)
+pub struct Directories { @std.Json(omit_empty) path: str, entries: Vec<Directory> }
+
+/// The branches of a repository, and the one work starts from.
+@derive(std.Json, Eq, Show)
+pub struct BranchList { branches: Vec<str>, @std.Json(omit_empty) default: str }
+
+@derive(std.Json, Eq, Show)
+pub struct Reason {
+    text: str
+    /// "hard" when no word of yours goes past it.
+    @std.Json(omit_empty) kind: str
+    @std.Json(omit_empty) repository: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ToMerge { repo: str, number: u64 }
+
+/// Why a change did not end or change its repositories, when you may say that it should anyway.
+@derive(std.Json, Eq, Show)
+pub struct Hurdle {
+    @std.Json(omit_empty) reasons: Vec<Reason>
+    @std.Json(rename: "toMerge", omit_empty) to_merge: Vec<ToMerge>
+    @std.Json(rename: "needsForce", omit_empty) needs_force: Vec<str>
+}
+
+/// The question in a refusal, when it is one.
+pub fn hurdle_of(status: u64, body: str) -> Option<Hurdle> {
+    if status != 409 { return .None }
+    let Ok(it) = try std.json.decode<Hurdle>(body) else { return .None }
+    if it.reasons.len() == 0 { for one in it.needs_force { it.reasons.push(Reason { text: one.clone(), kind: "", repository: "" }) } }
+    if it.reasons.len() == 0 { .None } else { .Some(it) }
+}

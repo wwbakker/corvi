@@ -20,5 +20,5 @@ reviewed: 2026-12-27
 | A change names its project; the project does not list its changes | One side holds the link, so the two cannot disagree. |
 
 The store is `apps/server/src/projects/server/store.ts`; the record's shape is
-`packages/contracts/src/projects.ts`. How its files are kept is
+`apps/server/projects`. How its files are kept is
 [project-history-by-corvi](project-history-by-corvi.decision.md).

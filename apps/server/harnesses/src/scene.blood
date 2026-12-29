@@ -1,0 +1,87 @@
+/// Whose terminals agents run in, a change's or a project's, and the profiles there are for them.
+namespace corvi_harnesses
+
+pub struct Scene {
+    place: corvi_terminals.Place
+    workspace: corvi_settings.Workspace
+    folders: Vec<corvi_configuration.Folder>
+    known: corvi_configuration.Known
+    /// The keys of the profiles that the change itself chose; empty for none.
+    user_profile: str = ""
+    subagent_profile: str = ""
+    /// The folder that an agent is trusted with, and all in it.
+    trusted: str
+    manners: Manners = Manners {}
+}
+
+/// A profile with all that it is based on, and the places in it as full paths.
+@derive(Eq, Show)
+pub struct Fit {
+    key: str
+    id: str
+    source: str
+    origin: str
+    source_label: str
+    label: str
+    harness: str
+    fields: corvi_configuration.ProfileFields
+    chain: Vec<Link>
+    warnings: Vec<corvi_configuration.Misfit>
+}
+
+@derive(Eq, Show)
+pub struct Link { key: str, id: str, label: str, source: str, source_label: str }
+
+pub fn scene_of_change(change: corvi_changes.Change, place: corvi_terminals.Place, manners: Manners) -> Scene needs { corvi_settings.Settings, std.sys.Fs } {
+    let folders = corvi_configuration.change_folders(change)
+    Scene {
+        place: place.clone(), workspace: corvi_settings.Settings.now().workspace(change.workspace), known: corvi_configuration.read_all(folders), folders
+        user_profile: corvi_base.text_field(change.record, "userHarnessProfile") ?? "", subagent_profile: corvi_base.text_field(change.record, "subagentHarnessProfile") ?? ""
+        trusted: std.path.parent(change.folder) ?? change.folder.clone(), manners: manners.clone()
+    }
+}
+
+/// A project has no checkouts, so only what its workspace has. Its agents ask and delegate in their own way.
+pub fn scene_of_project(place: corvi_terminals.Place) -> Scene needs { corvi_settings.Settings, std.sys.Fs } {
+    let workspace = corvi_settings.Settings.now().workspace(place.workspace)
+    let folders = corvi_configuration.workspace_folders(workspace)
+    Scene { place: place.clone(), known: corvi_configuration.read_all(folders), folders, workspace, trusted: place.folder.clone() }
+}
+
+/// For who still chooses, with the folders of what they chose.
+pub fn scene_of_folders(workspace: corvi_settings.Workspace, folders: Vec<corvi_configuration.Folder>) -> Scene needs { std.sys.Fs } {
+    let place = corvi_terminals.Place { owner: .Change { id: "" }, workspace: workspace.id.clone(), folder: "" }
+    Scene { place, workspace: workspace.clone(), known: corvi_configuration.read_all(folders), folders: folders.clone(), trusted: "" }
+}
+
+fn Scene.label_of(scene: Scene, at: u64) -> str { if scene.known.profile(at) is .Some(it) { it.label.clone() } else { "" } }
+
+/// The harness profile that a reference names, with `over` it what a subagent profile says.
+pub fn Scene.fit(scene: Scene, reference: str, viewer: Option<corvi_configuration.Viewer>, over: corvi_configuration.ProfileFields) -> Fit
+    needs { corvi_settings.Settings } fails { corvi_configuration.Unresolved } {
+    let found = scene.known.resolve(reference, viewer, over)?
+    let file = scene.known.files[found.chain[0]]
+    let chain: Vec<Link> = []
+    for at in found.chain {
+        let one = scene.known.files[at]
+        chain.push(Link { key: one.key(), id: one.id.clone(), label: scene.label_of(at), source: one.source.word(), source_label: one.origin_label.clone() })
+    }
+    Fit {
+        key: file.key(), id: file.id.clone(), source: file.source.word(), origin: file.origin.clone(), source_label: file.origin_label.clone(), label: chain[0].label.clone(), harness: found.harness.clone()
+        fields: fields_at(found.fields, base_of(scene.folders, file), corvi_settings.Settings.places().home), chain, warnings: found.warnings.clone()
+    }
+}
+
+/// The same for a key that is kept somewhere.
+pub fn Scene.fit_key(scene: Scene, key: str) -> Fit needs { corvi_settings.Settings } fails { corvi_configuration.Unresolved } { scene.fit(key, .None, corvi_configuration.ProfileFields {})? }
+
+/// The same, or a refusal that names it.
+pub fn Scene.must_fit(scene: Scene, key: str) -> Fit needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+    match (try scene.fit_key(key)) {
+        .Ok(it) => it
+        .Err(unresolved) => fail corvi_base.wrong("harness profile \"$key\": ${unresolved.message}")
+    }
+}
+
+/// The skills that Corvi can give here.
+fn Scene.skills(scene: Scene) -> Vec<corvi_configuration.Skill> { scene.known.skills.filter { it => it.is_given() } }

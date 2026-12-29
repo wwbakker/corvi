@@ -15,23 +15,16 @@ supported.
 - A window's first prompt is submitted by the plugin, through opencode's server
   (`src/first-prompt.ts`): opencode's own `--prompt` can run on another model, or stay unsent.
 - Corvi's tools are not this plugin's: opencode gets them from the pane's `OPENCODE_CONFIG_CONTENT`
-  (`@corvi/opencode-harness`).
+  (`apps/server/harnesses/src/dress.blood`).
 - Corvi's own errors go to the app log (`CORVI_LOG`), never to the pane's screen.
 
-`src/relay-core.ts`, `src/inbox-core.ts`, `src/node/log.ts` and `firstSentence` are copies pinned equal
-to other integrations' (the table in [pi's notes](../pi/AGENTS.md)): a fix goes into every copy in the
-same commit.
-
-## The Corvi side
-
-`harness/` is opencode's Corvi side, `@corvi/opencode-harness`: its `HarnessImplementation`, the
-config layer and the session CLI, its transcripts and the built-in `opencode` profile. It runs in
-Corvi's server, not in opencode.
+`src/relay-core.ts`, `src/inbox-core.ts`, `src/node/log.ts` and `firstSentence` are the same as pi's
+([its notes](../pi/AGENTS.md)): a fix goes into both.
 
 ## Does not own
 
-The protocol's vocabulary (docs/manual/terminals.md) or Corvi's reader for it
-(`@corvi/agents/presenter`).
+How opencode is started, its configuration in a pane, and its sessions (`apps/server/harnesses`). The words of the protocol ([the
+manual](../../docs/manual/terminals.md#agent-status-and-the-reporter-protocol)).
 
 ## Dependencies
 
@@ -40,5 +33,5 @@ None: no packages, and of Node only `node:fs` (the log sink's synchronous append
 
 ## Verification
 
-`tests/integration/app/opencodeContract.test.ts` runs the plugin in the installed opencode, and is
-skipped without one: run it after an opencode update.
+`tests/server/test/opencode.test.ts` runs the plugin in the installed opencode with a real server, and is skipped
+without one: run it after an opencode update.

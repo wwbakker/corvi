@@ -1,0 +1,148 @@
+/// What Azure DevOps has deployed where.
+namespace corvi_core
+
+/// What an environment holds, or is getting.
+@derive(std.Json, Eq, Show)
+pub struct Deployed {
+    environment: str
+    @std.Json(omit_empty) version: str
+    @std.Json(omit_empty) at: str
+    /// "ok", "pending" while it deploys, "error" when the last one failed.
+    state: str
+    detail: str
+    @std.Json(omit_empty) url: str
+    @std.Json(rename: "expectedMs", omit_empty) expected_ms: Option<f64>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Pipeline { id: u64, name: str }
+
+@derive(std.Json, Eq, Show)
+pub struct AzureService { name: str, pipeline: Pipeline, @std.Json(omit_empty) build: Option<Pipeline> }
+
+/// These deploy to the first environment on every merge, by themselves.
+pub fn AzureService.deploys_itself(s: AzureService) -> bool { s.name.ends_with("-app") }
+/// Whether there is a newest build of the default branch to ask for.
+pub fn AzureService.has_main(s: AzureService) -> bool { s.build is .Some(_) && !s.deploys_itself() }
+
+@derive(std.Json, Eq, Show)
+pub struct AzureTarget { organization: str, project: str }
+
+@derive(std.Json, Eq, Show)
+pub struct AzureServices {
+    services: Vec<AzureService>
+    /// In the order they are deployed to.
+    environments: Vec<str>
+    @std.Json(omit_empty) target: Option<AzureTarget>
+    @std.Json(omit_empty) error: str
+}
+
+/// Where a service deploys to. The server refuses when its own answer is another by then.
+@derive(std.Json, Eq, Show)
+pub struct DeployTarget { organization: str, project: str, @std.Json(rename: "pipelineId") pipeline: u64 }
+
+pub fn AzureServices.target_of(s: AzureServices, service: str) -> Option<DeployTarget> {
+    let .Some(target) = s.target else { return .None }
+    for one in s.services {
+        if one.name == service { return .Some(DeployTarget { organization: target.organization.clone(), project: target.project.clone(), pipeline: one.pipeline.id }) }
+    }
+    .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Deployments { environments: Vec<Deployed> }
+
+@derive(std.Json, Eq, Show)
+pub struct KnownBuild { @std.Json(rename: "runId") run: u64, version: str }
+
+@derive(std.Json, Eq, Show)
+pub struct MainBuild { @std.Json(rename: "runId") run: u64, version: str, branch: str, @std.Json(rename: "finishedAt", omit_empty) finished_at: str }
+
+@derive(std.Json, Eq, Show)
+pub struct MainBuilds { @std.Json(omit_empty) newest: Option<MainBuild>, known: Vec<KnownBuild> }
+
+/// A build that can be deployed, or that will be once it is done.
+@derive(std.Json, Eq, Show)
+pub struct Buildable {
+    @std.Json(rename: "runId") run: u64
+    @std.Json(rename: "buildNumber") number: str
+    @std.Json(omit_empty) version: str
+    branch: str
+    @std.Json(rename: "finishedAt", omit_empty) finished_at: str
+    @std.Json(rename: "deployedTo") deployed_to: Vec<str>
+    @std.Json(omit_empty) running: Option<bool>
+    @std.Json(rename: "startedAt", omit_empty) started_at: str
+    @std.Json(rename: "expectedMs", omit_empty) expected_ms: Option<f64>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct PipelineBranches { @std.Json(omit_empty) default: str, branches: Vec<str>, @std.Json(omit_empty) error: str }
+
+@derive(std.Json, Eq, Show)
+pub struct DeployRequest { version: str, environment: str, target: DeployTarget, @std.Json(omit_empty) branch: str }
+
+@derive(Copy, Eq, Show) pub enum Standing { Behind, Current, Ahead, Unknown, Nothing }
+
+/// A part of a version that is all digits, this many of them; none for another. No length for any.
+pub fn digits(part: str, long: u64) -> Option<u64> {
+    if part.is_empty() || part.len() > 18 || (long > 0 && part.len() != long) { return .None }
+    let out: u64 = 0
+    for i in 0..part.len() {
+        let one = part.byte(i)
+        if one < '0' || one > '9' { return .None }
+        out = out * 10 + (one - '0').to_u64()
+    }
+    .Some(out)
+}
+
+/// The kind, the day and the count or time of a version made of those: `20260818.4` or `20261201_145352_119a132`.
+priv fn dated(version: str) -> Option<(u8, u64, u64)> {
+    let dots: Vec<str> = []
+    for one in version.split(".") { dots.push(one.clone()) }
+    if dots.len() == 2 && digits(dots[0], 8) is .Some(day) && digits(dots[1], 0) is .Some(count) { return .Some((0, day, count)) }
+    let bars: Vec<str> = []
+    for one in version.split("_") { bars.push(one.clone()) }
+    if bars.len() == 3 && digits(bars[0], 8) is .Some(day) && digits(bars[1], 6) is .Some(time) { return .Some((1, day, time)) }
+    .None
+}
+
+/// Where an environment stands beside the newest build of the default branch. A guess is worse than nothing: what
+/// cannot be ordered is unknown.
+pub fn standing(version: str, main: MainBuilds) -> Standing {
+    let .Some(newest) = main.newest else { return .Nothing }
+    if version.is_empty() { return .Nothing }
+    if version == newest.version { return .Current }
+    if dated(version) is .Some((kind, day, count)) && dated(newest.version) is .Some((other_kind, other_day, other_count)) && kind == other_kind {
+        if day != other_day { return if day < other_day { .Behind } else { .Ahead } }
+        if count != other_count { return if count < other_count { .Behind } else { .Ahead } }
+        return .Unknown
+    }
+    let before: u64 = 0
+    let after: u64 = 0
+    for one in main.known {
+        if one.version != version { continue }
+        if one.run < newest.run { before += 1 } else if one.run > newest.run { after += 1 } else { return .Unknown }
+    }
+    if before > 0 && after == 0 { .Behind } else if after > 0 && before == 0 { .Ahead } else { .Unknown }
+}
+
+/// The promotion a row asks for: the version of an environment that the next one has not got.
+pub fn promotion(columns: [str], held: [Deployed]) -> Option<(str, str)> {
+    for i in 1..columns.len() {
+        let before: Option<Deployed> = .None
+        let here: Option<Deployed> = .None
+        for one in held {
+            if one.environment == columns[i - 1] { before = .Some(one.clone()) }
+            if one.environment == columns[i] { here = .Some(one.clone()) }
+        }
+        if before is .Some(from) && here is .Some(to) && from.state == "ok" && !from.version.is_empty() && from.version != to.version { return .Some((from.version.clone(), to.environment.clone())) }
+    }
+    .None
+}
+
+/// Which environments a version is on, for sure.
+pub fn settled_on(version: str, held: [Deployed]) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in held { if one.state == "ok" && one.version == version { out.push(one.environment.clone()) } }
+    out
+}

@@ -1,0 +1,315 @@
+/// The window's loop over a Corvi server: it hears the window, the news, the answers and every terminal, and sleeps
+/// when none of them has anything to say.
+namespace corvi_desktop
+
+struct Session {
+    live: Live
+    server: corvi_core.Server = corvi_core.Server {}
+    /// The connections to watch.
+    handles: Vec<i32> = []
+    /// When to open the news again, while nothing listens to it.
+    listen_ns: Option<u64> = Option.None
+    /// When to keep what changed of the window, and when to ask the desktop whether a notification was clicked.
+    keep_ns: Option<u64> = Option.None
+    ask_ns: Option<u64> = Option.None
+    /// The stream of news ended, or never opened.
+    is_unheard: bool = false
+}
+
+/// Carry out what the core asks for.
+priv fn Session.carry_out(mut s: Session, mut calls: Calls, commands: Vec<corvi_core.Command>, mut told: Vec<Told>) needs { std.sys.Net } {
+    for command in commands {
+        match command {
+            .Read { what, of } => calls.start(corvi_core.Request.read(corvi_core.asked_of(of, what.path())), .Read { what, of: of.clone() }, mut told)
+            .Listen { after_ms: 0 } => calls.start(corvi_core.Request.read("/events"), .News, mut told)
+            .Listen { after_ms } => s.listen_ns = .Some(s.live.m.now_ns + after_ms * 1_000_000)
+        }
+    }
+}
+
+/// Take in what the server told, and ask for what follows from it. True when the lists on screen may be others now.
+fn Session.take_in(mut s: Session, mut calls: Calls, move told: Vec<Told>) -> bool needs { std.sys.Net } {
+    let is_new = false
+    // An answer can lead to a request that fails at once, which is told again.
+    let waiting = move told
+    while waiting.len() > 0 {
+        let commands: Vec<corvi_core.Command> = []
+        for one in waiting {
+            match one {
+                .News(passed) => {
+                    let (source, news) = passed.opened()
+                    if news.name == "notify" {
+                        s.live.m.call(source, news.data)
+                        is_new = true
+                    }
+                    if news.name == "availability" { is_new = true }
+                    if news.name == "open" { s.live.m.outdate_all(source) } else if corvi_core.topic_named(news.name) is .Some(topic) { s.live.m.outdate_from(source, topic) }
+                    s.server.heard(source, news, mut commands)
+                }
+                .Quiet => {
+                    s.is_unheard = true
+                    s.server.lost(mut commands)
+                }
+                .Granted { then, source, status, body } => {
+                    s.live.m.hearing = source.clone()
+                    s.live.m.granted(then, status, body)
+                    // The workspaces are in the settings.
+                    if then == .Setting(.Saved) && status == 200 { for what in [corvi_core.Resource.Workspaces, .Changes, .Availability] { s.server.read(what, "", mut commands) } }
+                    if then is .Windows { whose } && status == 200 { s.server.heard_windows(whose, body) }
+                    is_new = true
+                }
+                .Answer { what, of, status, body } => {
+                    s.server.answered(what, of, status, body, mut commands)
+                    is_new = true
+                }
+            }
+        }
+        for source in std.mem.take(mut s.server.renewed) { s.live.m.outdate_all(source) }
+        waiting = []
+        s.carry_out(mut calls, commands, mut waiting)
+    }
+    if s.live.m.reach != s.server.reach {
+        s.live.m.reach = s.server.reach
+        is_new = true
+    }
+    is_new
+}
+
+/// Send what was typed in the last moment, and wait for the server to have it, though not for long.
+fn Session.finish(mut s: Session, mut calls: Calls, mut feeds: Feeds) needs { std.sys.Net, std.sys.Clock, std.sys.Random } {
+    s.live.m.hasten()
+    let said: Vec<Said> = []
+    for ask in std.mem.take(mut s.live.m.asks) { if ask is .Write { .. } { feeds.ask(ask, mut said) } }
+    for _i in 0..300 {
+        s.live.m.keep_what_is_due()
+        let told: Vec<Told> = []
+        for wish in std.mem.take(mut s.live.m.wishes) { if wish.request.method != "GET" && !s.live.m.is_kept_back(wish) { calls.start(wish.request, .Wish(wish.then.clone()), mut told) } }
+        let _ = calls.turn(mut told)
+        let _ = s.take_in(mut calls, move told)
+        let _ = feeds.turn(mut said)
+        let is_done = !feeds.is_behind() && s.live.m.wishes.is_empty() && !s.live.m.is_keeping() && !calls.is_changing()
+        if is_done || !(s.server.reach is .Here) { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+        s.live.m.now_ns += 10_000_000
+    }
+}
+
+/// This computer's distance to UTC over the last year: what is shown is no older, or has only its day.
+priv fn zone_here() -> corvi_core.Zone needs { std.sys.Clock } {
+    let hour: i64 = 3_600_000_000_000
+    let zone = corvi_core.Zone {}
+    let now = std.sys.Clock.wall().ns
+    let last: Option<i64> = .None
+    for day in 0..400i64 {
+        let from = now - (400 - day) * 24 * hour
+        let Ok(offset) = try std.sys.Clock.zone_offset(std.time.Timestamp { ns: from + 24 * hour }) else { continue }
+        if last == .Some(offset) { continue }
+        // It changed within this day: to the hour.
+        let at = from
+        for step in 0..24i64 {
+            if (try std.sys.Clock.zone_offset(std.time.Timestamp { ns: at })) is .Ok(own) && own == offset { break }
+            at = from + (step + 1) * hour
+        }
+        zone.shifts.push((at - at % hour, offset))
+        last = .Some(offset)
+    }
+    zone
+}
+
+/// How the window ended.
+@derive(Copy, Eq, Show)
+pub enum Ended {
+    /// It could not be opened.
+    Unopened
+    Closed
+    /// To begin again, with the version that was installed meanwhile.
+    Restart
+}
+
+/// Run the window over that server until it closes. A server of its own ends after the window is gone.
+///
+/// `memory` is the file with what the window remembers of the last time; without one it starts fresh, and keeps nothing.
+pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -> Ended needs { ui.WindowHost, Buttons, ui.desktop.Host, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random } {
+    let host = served.host.clone()
+    defer served.end()
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    let calls = Calls { host: host.clone() }
+    defer calls.close()
+    let feeds = Feeds.to(host)
+    defer feeds.close()
+    let outside = Outside { before: plainly(served.places) }
+    defer outside.close()
+    let keeper = Keeper.at(memory)
+    m.recall(keeper.kept)
+    m.can_restart = served.is_own
+    // About what it will be, as it is only known once the window was drawn.
+    if std.os.macos() { m.habits.buttons = Room { w: 70.0, h: 24.0 } }
+    m.shelf.zone = zone_here()
+    m.shelf.now = std.sys.Clock.wall()
+    let s = Session { live: Live { m: move m } }
+    for i in 0..s.live.m.faces.len() { r.font(ui.FACE_USER + i.to_u8(), s.live.m.faces[i]) }
+    s.live.m.now_ns = r.now_ns()
+    let has_opened = false
+    let has_started = false
+    // What was last said of a server that does not start.
+    let told_trouble = ""
+    r.wake_now()
+    while r.next(
+        mut s,
+        { s, mut shell =>
+            shell.window(ui.app.MAIN, title, 1280.0, 840.0)
+            // Without this it closes at once.
+            if !s.live.m.unsaved().is_empty() {
+                shell.on_close(.CloseWindow)
+                shell.on_quit(.CloseWindow)
+            }
+            for fd in s.handles { shell.fd(fd, .Listen) }
+            if s.live.m.next_tick() is .Some(deadline) { shell.at("terminal", deadline, .Wake) }
+            if s.live.m.blink.next(s.live.m.now_ns) is .Some(deadline) { shell.at("cursor", deadline, .Wake) }
+            if s.live.m.next_poll() is .Some(deadline) { shell.at("poll", deadline, .Wake) }
+            if s.listen_ns is .Some(deadline) { shell.at("news", deadline, .Wake) }
+            if s.keep_ns is .Some(deadline) { shell.at("memory", deadline, .Wake) }
+            if s.ask_ns is .Some(deadline) { shell.at("desktop", deadline, .Wake) }
+            if s.live.is_behind { shell.at("server", s.live.m.now_ns + RETRY_NS, .Wake) }
+        },
+        { _id, s, mut v => draw(s.live.m, mut v) },
+        { mut s, move msg, mut cmds =>
+            if !(msg is .Listen | .Wake) { s.live.is_unsettled = true }
+            s.live.m.now_ns = ui.WindowHost.now_ns()
+            if !s.live.m.is_only_pointing(msg) { s.live.m.blink.wake(s.live.m.now_ns) }
+            on(mut s.live.m, move msg, mut cmds)
+            s.live.m.paint_marks()
+        },
+    ) {
+        if !has_opened && !r.is_open(ui.app.MAIN) { return .Unopened }
+        has_opened = true
+        if s.live.m.wants_restart || s.live.m.wants_close { break }
+        s.live.m.tick(r.now_ns())
+        if s.live.m.blink.turn(s.live.m.now_ns) { r.invalidate(ui.app.MAIN) }
+        s.live.m.poll()
+        for url in std.mem.take(mut s.live.m.opens) { if !outside.open(url) { s.live.m.notice = "The address could not be opened: $url" } }
+        let told: Vec<Told> = []
+        if !has_started {
+            has_started = true
+            let commands: Vec<corvi_core.Command> = []
+            s.server.start(mut commands)
+            s.carry_out(mut calls, commands, mut told)
+        }
+        if s.listen_ns is .Some(at) && s.live.m.now_ns >= at {
+            s.listen_ns = .None
+            calls.start(corvi_core.Request.read("/events"), .News, mut told)
+        }
+        let has_more = calls.turn(mut told)
+        let is_told = s.take_in(mut calls, move told)
+        if std.mem.take(mut s.is_unheard) {
+            let soon = served.look_after()
+            if served.host != calls.host {
+                calls.host = served.host.clone()
+                feeds.move_to(served.host)
+            }
+            if soon is .Some(soon_ms) { s.listen_ns = .Some(s.live.m.now_ns + soon_ms * 1_000_000) }
+            let trouble = served.trouble()
+            if !trouble.is_empty() && s.live.m.notice != trouble {
+                s.live.m.notice = trouble.clone()
+                told_trouble = trouble
+                r.invalidate(ui.app.MAIN)
+            }
+        }
+        if s.server.reach is .Here && !served.has_answered {
+            if s.live.m.notice == told_trouble { s.live.m.notice = "" }
+            served.answered()
+            s.live.m.can_restart = served.is_own
+        }
+        if is_told {
+            s.live.m.adopt(s.server)
+            r.invalidate(ui.app.MAIN)
+            s.live.is_unsettled = true
+        }
+        let said: Vec<Said> = []
+        if feeds.turn(mut said) { has_more = true }
+        for one in said { s.live.m.hear(one) }
+        s.live.m.refresh()
+        let window = r.window(ui.app.MAIN)
+        if window != s.live.window {
+            s.live.window = window
+            s.live.is_unsettled = true
+        }
+        if window is .Some(it) {
+            s.live.m.habits.is_focused = it.focused
+            s.live.m.habits.window = Room { w: it.w, h: it.h }
+        }
+        let calls_out = std.mem.take(mut s.live.m.habits.calls)
+        for one in calls_out { outside.notify(one, s.live.m.called_from(one), s.live.m.now_ns) }
+        for key in outside.turn() {
+            s.live.m.answer_call(key)
+            r.invalidate(ui.app.MAIN)
+            s.live.is_unsettled = true
+        }
+        if s.live.m.wants_picture {
+            s.live.m.wants_picture = false
+            outside.look_at_clipboard(!s.live.m.unsure.is_empty())
+        }
+        if s.live.m.triage.wants_picture {
+            s.live.m.triage.wants_picture = false
+            s.live.m.triage.is_awaiting = true
+            s.live.m.triage.problem = ""
+            outside.look_at_clipboard(!s.live.m.triage.unsure.is_empty())
+        }
+        let copied = std.mem.take(mut outside.files)
+        if s.live.m.triage.is_awaiting && (!copied.is_empty() || std.mem.take(mut outside.is_bare)) {
+            s.live.m.triage.is_awaiting = false
+            let found = picture_files(copied.view_of())
+            if found.is_empty() { s.live.m.paste_no_picture() } else { s.live.m.triage.unsure = "" }
+            for path in found {
+                if (try std.sys.Fs.read(path)) is .Ok(data) { s.live.m.take_entry_picture(last_part(path), data) } else { s.live.m.triage.problem = "${last_part(path)} could not be read." }
+            }
+            r.invalidate(ui.app.MAIN)
+            s.live.is_unsettled = true
+        }
+        else if !s.live.m.triage.is_awaiting { s.live.m.paste_found(copied.view_of(), std.mem.take(mut outside.is_bare)) }
+        if std.mem.take(mut outside.picture) is .Some(picture) { s.live.m.attach(picture) }
+        s.ask_ns = if outside.is_waiting(s.live.m.now_ns) { .Some(s.live.m.now_ns + ASK_NS) } else { .None }
+        keeper.turn(s.live.m.habits_now(), s.live.m.now_ns)
+        s.keep_ns = keeper.due_ns
+        let Some(at) = r.find_slot(ui.app.MAIN) else { continue }
+        let Some(slot) = r.take_slot(at) else { continue }
+        let has_changed = s.live.look(mut slot)
+        s.live.m.refresh()
+        if has_changed || said.len() > 0 || s.live.m.take_stale() { slot.session.invalidate() }
+        r.restore_slot(at, move slot)
+        let has_joined = false
+        let refused: Vec<Said> = []
+        for ask in std.mem.take(mut s.live.m.asks) {
+            if ask is .Join { .. } { has_joined = true }
+            feeds.ask(ask, mut refused)
+        }
+        for one in refused { s.live.m.hear(one) }
+        s.live.m.shelf.now = std.sys.Clock.wall()
+        s.live.m.follow()
+        let unheard: Vec<Told> = []
+        for wish in std.mem.take(mut s.live.m.wishes) { if !s.live.m.is_kept_back(wish) { calls.start(wish.request, .Wish(wish.then.clone()), mut unheard) } }
+        if calls.turn(mut unheard) { has_more = true }
+        if s.take_in(mut calls, move unheard) {
+            s.live.m.adopt(s.server)
+            r.invalidate(ui.app.MAIN)
+        }
+        if has_joined { let _ = r.send(mut s, ui.app.MAIN, .TypeHere, { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
+        // What was asked now goes out now.
+        let late: Vec<Said> = []
+        if feeds.turn(mut late) { has_more = true }
+        for one in late { s.live.m.hear(one) }
+        if late.len() > 0 { s.live.is_unsettled = true }
+        s.live.is_behind = calls.is_behind() || feeds.is_behind()
+        s.handles = calls.handles()
+        s.handles.append_move(feeds.handles())
+        if s.live.is_unsettled || has_changed || has_more {
+            s.live.is_unsettled = false
+            r.wake_now()
+        }
+    }
+    // What changed in the last moment is kept too.
+    s.finish(mut calls, mut feeds)
+    keeper.keep(s.live.m.habits_now())
+    if !has_opened { .Unopened } else if s.live.m.wants_restart { .Restart } else { .Closed }
+}

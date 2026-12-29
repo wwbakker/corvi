@@ -1,0 +1,117 @@
+/// Picking feedback up for a project: what waits, what was started, and starting the next.
+namespace corvi_command
+
+fn orchestrator_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "orchestrator.queue", words: "orchestrator queue", tool: "orchestrator", is_of_change: false, summary: "the entries marked for automated pickup that are still waiting, oldest first"
+            takes: [
+                text("project", "the project whose orchestrator it is, by its id (default: the pane's own project)")
+                text("workspace", "the project's workspace, by its id (default: the pane's own, else the default workspace)")
+            ]
+        }
+        Operation {
+            name: "orchestrator.status", words: "orchestrator status", tool: "orchestrator", is_of_change: false, summary: "the changes the orchestrator started (working or waiting), the cap and the free slots"
+            takes: [
+                text("project", "the project whose orchestrator it is, by its id (default: the pane's own project)")
+                text("workspace", "the project's workspace, by its id (default: the pane's own, else the default workspace)")
+            ]
+        }
+        Operation {
+            name: "orchestrator.start", words: "orchestrator start", tool: "orchestrator", is_of_change: false, summary: "turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free"
+            takes: [
+                text("entry", "the feedback entry's id, as queue prints it").filled().needed()
+                text("project", "the project whose orchestrator it is, by its id (default: the pane's own project)")
+                text("workspace", "the project's workspace, by its id (default: the pane's own, else the default workspace)")
+            ]
+            places: ["entry"]
+        }
+        Operation {
+            name: "orchestrator.await", words: "orchestrator await", tool: "orchestrator", is_of_change: false, summary: "block until the status changes (a slot frees, a change settles, the queue changes); answers timeout after five minutes"
+            takes: [
+                text("since", "the revision of the status you last read: answers at once when it is already different (default: wait for a change from now)")
+                text("project", "the project whose orchestrator it is, by its id (default: the pane's own project)")
+                text("workspace", "the project's workspace, by its id (default: the pane's own, else the default workspace)")
+            ]
+        }
+        Operation {
+            name: "orchestrator.screen", words: "orchestrator screen", tool: "orchestrator", is_for_projects: false, is_of_change: false, summary: "what the project's standing agent, which picks up feedback, shows now, as text"
+            takes: [
+                whole("lines", "how many rows of scrollback to print above the screen, 0 to 1000 (default 0: the screen alone)", 0, 1000)
+                text("project", "the project whose orchestrator it is, by its id (default: the pane's own project)")
+                text("workspace", "the project's workspace, by its id (default: the pane's own, else the default workspace)")
+            ]
+        }
+    ]
+}
+
+/// As long as the server holds a request for this.
+const ORCHESTRATOR_PARK_MS: u64 = 300_000
+
+fn run_orchestrator(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let workspace = either(given.set_text("workspace"), context.role.workspace())
+    let project = either(given.set_text("project"), context.role.project_in(workspace))
+    let whose: Vec<(str, str)> = match project {
+        .Some(project) => [("workspace", workspace ?? ""), ("project", project.clone())]
+        .None => {
+            let list = named("project.list") ?? fail unknown("project.list")
+            fail mistake("each project has its own orchestrator: name the project (${context.face.command(list)} prints them)")
+        }
+    }
+    let of = query(whose)
+    match name {
+        "orchestrator.queue" => {
+            let status = context.get("/orchestrator/status$of")?
+            let queue = corvi_base.items_field(status, "queue")
+            let lines = [queue_line(it) for it in queue]
+            let value = object([("queue", corvi_base.list_of(queue)), ("freeSlots", corvi_base.field(status, "freeSlots") ?? .Null), ("revision", corvi_base.field(status, "revision") ?? .Null)])
+            done(value, if lines.is_empty() { "the queue is empty" } else { std.text.join(lines, "\n") })
+        }
+        "orchestrator.status" => {
+            let status = context.get("/orchestrator/status$of")?
+            done(status, status_text(status))
+        }
+        "orchestrator.start" => {
+            let answer = context.post("/orchestrator/start$of", object([("entry", str_value(given.text("entry") ?? ""))]))?
+            let from = "${shown(answer, "changeId")} from ${shown(answer, "entryId")}"
+            if is_true(answer, "started") { done(answer, "started $from") } else {
+                let why = corvi_base.text_field(answer, "problem") ?? "unknown"
+                Outcome { value: answer, text: "made $from, but its agent was not started: $why — it holds no slot and is the user's to start", code: FAILED }
+            }
+        }
+        "orchestrator.await" => {
+            // It only looks, so it can be asked again for as long as the server would have held it.
+            let park = std.num.parse_u64(context.places.set_variable("CORVI_ORCHESTRATOR_AWAIT_MS") ?? "") ?? ORCHESTRATOR_PARK_MS
+            whose.push(("since", given.text("since") ?? ""))
+            let path = "/orchestrator/await${query(whose)}"
+            let again = context.face.call("orchestrator.await", given.all)
+            let answer = context.keep_asking(corvi_web.now_ms() + park, "how the workspace stands", again, { _ => path.clone() })?
+            let outcome = shown(answer, "outcome")
+            let text = "$outcome\n${status_text(corvi_base.field(answer, "status") ?? .Null)}"
+            Outcome { value: answer, text, code: if outcome == "timeout" { TIMEOUT } else { 0 } }
+        }
+        "orchestrator.screen" => {
+            whose.push(("lines", lines_wanted(given)))
+            let screen = context.get("/orchestrator/pane/screen${query(whose)}")?
+            done(screen, screen_text(screen))
+        }
+        _ => fail unknown(name)
+    }
+}
+
+fn queue_line(entry: std.json.Value) -> str {
+    let workflow = shown(corvi_base.field(entry, "pickup") ?? .Null, "workflow")
+    let repositories = repositories_of(corvi_base.field(entry, "metadata") ?? .Null)
+    "${shown(entry, "id")}\t${shown(entry, "kind")}\tworkflow=$workflow\trepositories=$repositories\t${shown(entry, "description")}${tags_of(entry)}"
+}
+
+fn status_text(status: std.json.Value) -> str {
+    let open = if is_set(status, "maxOpen") { ", ${shown(status, "open")} of ${shown(status, "maxOpen")} open" } else { "" }
+    let queued = corvi_base.items_field(status, "queue").len()
+    let lines: Vec<str> = ["${shown(status, "active")} of ${shown(status, "maxActive")} working$open, ${shown(status, "freeSlots")} free; $queued queued (revision ${shown(status, "revision")})"]
+    for it in corvi_base.items_field(status, "changes") { lines.push("${shown(it, "changeId")}\t${shown(it, "state")}${cooling(it)}\t${shown(it, "title")}") }
+    for it in corvi_base.items_field(status, "others") { lines.push("${shown(it, "changeId")}\tworking${cooling(it)}, not started by this orchestrator\t${shown(it, "title")}") }
+    std.text.join(lines, "\n")
+}
+
+fn cooling(it: std.json.Value) -> str { if is_set(it, "coolingUntil") { " (cooling down until ${shown(it, "coolingUntil")})" } else { "" } }

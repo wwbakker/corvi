@@ -1,0 +1,19 @@
+/// Files that the user gives to a terminal, such as a picture, which are kept in the folder of its owner.
+namespace corvi_terminals
+
+const ATTACHMENTS: str = ".attachments"
+
+/// Keeps `bytes` under `given`, or that with a number when it is taken. Answers the path.
+pub fn keep_attachment(folder: str, given: str, bytes: [u8], is_ignored: bool) -> str needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    if bytes.is_empty() { fail corvi_base.wrong("an attachment needs a body") }
+    if (try corvi_base.stat_of(folder)) is .Err(_) { fail corvi_base.wrong("the directory $folder is gone") }
+    let place = "$folder/$ATTACHMENTS"
+    if is_ignored {
+        let ignored: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all(place)?
+            corvi_base.write_with("$place/.gitignore", std.bytes.of_str("*\n"), 0o644)?
+        }
+        if ignored is .Err(error) { fail corvi_base.broken("could not store ${corvi_base.given_name(given)}: ${corvi_base.io_failure(error)}") }
+    }
+    "$place/${corvi_base.keep_given(place, given, bytes)?}"
+}

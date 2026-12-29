@@ -1,0 +1,117 @@
+/// What every terminal of Corvi has in its environment for the agents that are started there, also by hand.
+namespace corvi_harnesses
+
+const CLAUDE_PLUGINS: str = "CLAUDE_CODE_PLUGIN_DIRS"
+pub const SKILLS_FOLDER: str = "CORVI_SKILLS_DIR"
+const LAYER: str = "OPENCODE_CONFIG_CONTENT"
+/// More than the longest that `corvi mcp` waits for a subagent, in milliseconds: opencode has one limit for all it does.
+const TOOL_LIMIT_MS: u64 = 1_860_000
+
+fn value_in(env: [(str, str)], name: str) -> str {
+    for (key, value) in env { if key == name { return value.clone() } }
+    ""
+}
+
+/// What the terminal says about the agent in it.
+pub fn manners_in(env: [(str, str)]) -> Manners {
+    let subagents = value_in(env, "CORVI_SUBAGENTS")
+    Manners { asks_through_corvi: value_in(env, "CORVI_QUESTIONS") == "corvi", has_own_subagents: subagents != "corvi" && subagents != "none" }
+}
+
+/// The variables that `corvi mcp` needs, for a harness that starts it with less than it has itself.
+fn tool_environment(env: [(str, str)]) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = []
+    for (name, value) in env { if !value.is_empty() && (name.starts_with("CORVI_") || name == "XDG_STATE_HOME") { corvi_base.put(mut all, name, corvi_base.text_value(value)) } }
+    corvi_base.object_of(all)
+}
+
+/// The configuration that opencode has in the environment; none when it is not an object, which is the user's to mend.
+fn layer_in(text: str) -> Option<std.json.Value> {
+    if text.trim().is_empty() { return .Some(corvi_base.object_of([])) }
+    let value = (try std.json.Value.parse(text)).ok() ?? return .None
+    if value.is_object() { .Some(value) } else { .None }
+}
+
+fn rule(action: str, resource: str, effect: str) -> std.json.Value {
+    corvi_base.object_of([("action", corvi_base.text_value(action)), ("resource", corvi_base.text_value(resource)), ("effect", corvi_base.text_value(effect))])
+}
+
+/// The layer with more rules at the end, where they count most. Rules that are no list are the user's.
+fn with_rules(layer: std.json.Value, rules: [std.json.Value]) -> std.json.Value {
+    let all = corvi_base.items_field(layer, "permissions")
+    if corvi_base.field(layer, "permissions") is .Some(there) { if there is .List { .. } {} else if there is .Null {} else { return layer.clone() } }
+    for one in rules { all.push(one.clone()) }
+    corvi_base.with_field(layer, "permissions", corvi_base.list_of(all))
+}
+
+/// Without opencode's own question tool. A plain text there counts for every tool.
+fn without_questions(permission: Option<std.json.Value>) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = match permission {
+        .Some(.Str { value }) => [("*", corvi_base.text_value(value))]
+        .Some(it) => corvi_base.fields_of(it)
+        .None => []
+    }
+    corvi_base.put(mut all, "question", corvi_base.text_value("deny"))
+    corvi_base.object_of(all)
+}
+
+/// What opencode gets of Corvi: its tools, its skills, and which of its own tools it goes without.
+fn opencode_layer(env: [(str, str)], skills: str) -> str {
+    let text = value_in(env, LAYER)
+    let layer = layer_in(text) ?? return text
+    let manners = manners_in(env)
+    // The questions of a subagent are its replies.
+    if manners.asks_through_corvi && value_in(env, "CORVI_SUBAGENT_ID").is_empty() { layer = corvi_base.with_field(layer, "permission", without_questions(corvi_base.field(layer, "permission"))) }
+    if !manners.has_own_subagents { layer = with_rules(layer, [rule("subagent", "*", "deny")]) }
+    let there = corvi_base.field(layer, "skills")
+    let is_list = if there is .Some(it) { it is .List { .. } } else { true }
+    if !skills.is_empty() && is_list {
+        let path = corvi_base.text_value("$skills/skills")
+        let all = corvi_base.items_field(layer, "skills").filter { it => it != path }
+        all.push(path)
+        layer = corvi_base.with_field(layer, "skills", corvi_base.list_of(all))
+    }
+    let servers = corvi_base.fields_of(corvi_base.field(layer, "mcp") ?? .Null)
+    corvi_base.put(mut servers, "corvi", corvi_base.object_of([
+        ("type", corvi_base.text_value("local")), ("command", corvi_base.texts_value(["corvi", "mcp"])), ("environment", tool_environment(env)), ("enabled", corvi_base.flag_value(true))
+        ("timeout", std.json.Value.from_u64(TOOL_LIMIT_MS)), ("codemode", corvi_base.flag_value(false))
+    ]))
+    corvi_base.with_field(layer, "mcp", corvi_base.object_of(servers)).encode()
+}
+
+/// The folders of claude's plugins: Corvi's own, its skills, and those that were there.
+fn claude_plugins(existing: str, integrations: str, skills: str) -> str {
+    let all: Vec<str> = ["$integrations/claude"]
+    if !skills.is_empty() { all.push(skills.clone()) }
+    for one in existing.split(":") { if !one.is_empty() && !all.contains(one) { all.push(one.clone()) } }
+    std.text.join(all, ":")
+}
+
+/// The environment of a terminal, ready for every harness.
+pub fn dressed(env: Vec<(str, str)>, integrations: str) -> Vec<(str, str)> {
+    // An opencode that Corvi itself was started from is not the one in the terminal.
+    let all = env.filter { it => it.0 != "OPENCODE_SESSION_ID" }
+    let skills = value_in(all, SKILLS_FOLDER)
+    let plugins = claude_plugins(value_in(all, CLAUDE_PLUGINS), integrations, skills)
+    let layer = opencode_layer(all, skills)
+    corvi_base.set_variables(mut all, [(CLAUDE_PLUGINS, plugins), (LAYER, layer)])
+    if value_in(all, "PI_IMAGE_PROTOCOL").is_empty() { corvi_base.set_variables(mut all, [("PI_IMAGE_PROTOCOL", "kitty")]) }
+    all
+}
+
+/// The variables that a profile for opencode adds: its model, and which skills of opencode are hidden.
+fn opencode_variables(existing: str, fields: corvi_configuration.ProfileFields, given: [str]) -> Vec<(str, str)> {
+    let layer = layer_in(existing) ?? return []
+    if !fields.model.is_empty() { layer = corvi_base.with_field(layer, "model", corvi_base.text_value(fields.model)) }
+    let rules: Vec<std.json.Value> = []
+    let own = own_skills(fields.skills, given)
+    if own.has_all {
+        for name in own.names { rules.push(rule("skill", name, "deny")) }
+    } else {
+        rules.push(rule("skill", "*", "deny"))
+        for name in given { rules.push(rule("skill", name, "allow")) }
+        for name in own.names { rules.push(rule("skill", name, "allow")) }
+    }
+    if !rules.is_empty() { layer = with_rules(layer, rules) }
+    if rules.is_empty() && fields.model.is_empty() { [] } else { [(LAYER, layer.encode())] }
+}

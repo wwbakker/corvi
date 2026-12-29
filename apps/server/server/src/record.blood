@@ -1,0 +1,39 @@
+/// Where this server can be found: a file for each port in the state folder, `corvi-app-<port>.json`. The window and
+/// the `corvi` command read them, and ask a server whether it is there before they believe one.
+namespace corvi_server
+
+@derive(std.Json, Eq, Show)
+struct Record {
+    url: str
+    port: u16
+    pid: u32
+    /// The window that started it and starts it again, or 0.
+    window: u64 = 0
+    @std.Json(rename: "startedAt") started_at: str
+    /// Where paired devices come in, when they can.
+    @std.Json(rename: "remoteUrl", omit_empty) remote_url: str = ""
+}
+
+fn record_path(places: corvi_base.Places, port: u16) -> str { "${places.state}/corvi-app-$port.json" }
+
+/// Removes the records of servers that are gone. One that does not read names no process, and stays.
+fn sweep_records(places: corvi_base.Places) needs { std.sys.Fs, std.sys.Process } {
+    for name in corvi_base.names_in(places.state) ?? [] {
+        if !name.starts_with("corvi-app-") || !name.ends_with(".json") { continue }
+        let path = "${places.state}/$name"
+        let text = (corvi_base.read_if_there(path) ?? .None) ?? continue
+        // Only the process counts: another version can say more or less of the rest.
+        let pid = (corvi_base.field(std.json.Value.parse(text) ?? .Null, "pid") ?? .Null).as_u64() ?? 0
+        if pid > 0 && !corvi_base.is_running(pid) { let _ = try std.sys.Fs.remove(path) }
+    }
+}
+
+/// A server that cannot be found this way still serves.
+fn write_record(places: corvi_base.Places, port: u16, remote_url: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let record = Record { url: "http://127.0.0.1:$port/", port, pid: std.sys.Process.pid(), window: window_of(places), started_at: corvi_base.now_text(), remote_url: remote_url.clone() }
+    let written: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.make_dir_all(places.state)?
+        corvi_base.write_with(record_path(places, port), std.json.encode(record), 0o644)?
+    }
+    if written is .Err(error) { corvi_base.complain("could not record this server for others to find: ${corvi_base.io_failure(error)}") }
+}

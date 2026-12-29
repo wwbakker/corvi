@@ -280,8 +280,8 @@ priv fn phase_rank(phase: str) -> u64 {
     }
 }
 
-/// The unfinished changes in the order the desktop lists them (`byWorkOrder` in
-/// `packages/changes`): by phase, then newest first.
+/// The unfinished changes in the order the desktop lists them:
+/// by phase, then newest first.
 pub fn running(move all: Vec<Change>) -> Vec<Change> {
     let live: Vec<Change> = []
     for c in move all { if !c.is_finished() { live.push(move c) } }

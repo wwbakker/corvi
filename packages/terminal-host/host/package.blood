@@ -4,7 +4,7 @@ Package {
     name: "terminal_host"
     src: "src"
     entry: "terminal_host.main"
-    toolchain: "0.0.25"
+    toolchain: "0.0.26"
     caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
     deps: [Dep { name: "pty", source: .Blood, allow_ffi: true, caps: [] }]
     ffi: Ffi {

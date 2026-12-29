@@ -1,0 +1,140 @@
+/// Running a script or a prompt in a terminal of its change.
+namespace corvi_scripts
+
+/// What a terminal is opened with for a script that sets up a new checkout: what it is called, and its key.
+const SETUP: str = "setup"
+const SETUP_KEY: str = "setupKey"
+/// The prompt that tells an agent to follow the workflow of its change.
+pub const WORKFLOW_PROMPT: str = "workflow"
+
+bundle Terms = { corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs }
+
+/// A change with its terminals. The caller says where those are, and whether the change has a workflow.
+pub struct Stage { change: corvi_changes.Change, place: corvi_terminals.Place, has_workflow: bool }
+
+fn is_agent(window: corvi_api.Window) -> bool { window.icon == "agent" }
+
+fn no_window() -> corvi_base.Refusal { corvi_base.wrong("no window to run this in") }
+
+/// The window that somebody is at: the one they name, or else the active one.
+fn window_here(windows: [corvi_api.Window], asked: str) -> Option<corvi_api.Window> {
+    if !asked.is_empty() { for one in windows { if one.id == asked { return .Some(one.clone()) } } }
+    for one in windows { if one.active { return .Some(one.clone()) } }
+    .None
+}
+
+/// The same for an agent: the one somebody is at, or else the first.
+fn agent_near(windows: [corvi_api.Window], asked: str) -> Option<corvi_api.Window> {
+    if window_here(windows, asked) is .Some(here) { if is_agent(here) { return .Some(here) } }
+    for one in windows { if is_agent(one) { return .Some(one.clone()) } }
+    .None
+}
+
+/// Pastes a text as one piece, so that its lines are not taken for keys. Nothing in it can end the paste.
+fn pasted(text: str) -> str { "\x1b[200~${text.replace("\x1b", "")}\x1b[201~" }
+
+fn paste(window: str, pane: str, text: str, is_submitted: bool) needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } {
+    let is_there = if is_submitted { corvi_terminals.Terminals.send(pane, pasted(text), 0)? } else { corvi_terminals.Terminals.write(pane, std.bytes.of_str(pasted(text)))? }
+    if !is_there { fail corvi_base.wrong("no live terminal for window $window") }
+}
+
+fn paste_there(window: corvi_api.Window, text: str, is_submitted: bool) -> corvi_api.RunResult needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } {
+    paste(window.id, window.active_pane, text, is_submitted)?
+    corvi_api.RunResult { submitted: is_submitted, started: false, window: corvi_api.RunWindow { id: window.id.clone(), label: window.label.clone() } }
+}
+
+fn when(notify: str) -> corvi_terminals.When { if notify == "true" { .Always } else if notify == "on-failure" { .OnFailure } else { .Never } }
+
+/// How the window of a script is opened. One that is told about and not kept still stays when it fails: nobody can see
+/// why without it.
+fn opening_of(script: corvi_configuration.Script, key: str, text: str) -> corvi_terminals.Opening {
+    let is_told = script.notify != "false"
+    let facts: Vec<(str, str)> = []
+    let is_named = script.keeps_open || is_told
+    if is_named { facts.push((corvi_terminals.SCRIPT, script.label.clone())) }
+    // The window goes when it ends well, so only the terminal can say that it did.
+    if script.notify == "true" && !script.keeps_open { facts.push((corvi_terminals.ANNOUNCED, script.label.clone())) }
+    if script.on_create { facts.append_cloned([(SETUP, script.label.clone()), (SETUP_KEY, key.clone())]) }
+    corvi_terminals.Opening {
+        script: text.clone(), command: text.clone(), is_behind: true, stays: if script.keeps_open { .Always } else if is_told { .OnFailure } else { .Never }
+        label: if is_named { script.label.clone() } else { "" }, is_told: if is_named { when(script.notify) } else { .Never }, facts
+    }
+}
+
+fn dressed(place: corvi_terminals.Place, opening: corvi_terminals.Opening) -> corvi_terminals.Opening needs { corvi_terminals.Outfitter } {
+    let (harness, env) = corvi_terminals.Outfitter.of_shell(place)
+    corvi_terminals.Opening { harness, env, ..opening.clone() }
+}
+
+fn new_window(id: str) -> corvi_api.RunWindow { corvi_api.RunWindow { id: id.clone() } }
+
+fn run_script(stage: Stage, script: corvi_configuration.Script, key: str, text: str, asked: str) -> corvi_api.RunResult needs { Terms } fails { corvi_base.Refusal } {
+    if script.target == "new" {
+        let id = corvi_terminals.Terminals.open(stage.place, dressed(stage.place, opening_of(script, key, text)))?
+        return corvi_api.RunResult { submitted: true, started: true, window: new_window(id) }
+    }
+    let windows = corvi_terminals.Terminals.windows_or_open(stage.place, dressed(stage.place, corvi_terminals.Opening {}))?
+    let here = window_here(windows, asked) ?? fail no_window()
+    if is_agent(here) { fail corvi_base.wrong("\"${script.label}\" runs in a shell; \"${here.label}\" is an agent window") }
+    paste_there(here, text, true)?
+}
+
+fn send_prompt(stage: Stage, prompt: corvi_configuration.Prompt, text: str, asked: str) -> corvi_api.RunResult needs { Terms } fails { corvi_base.Refusal } {
+    if prompt.target != "new" {
+        let windows = corvi_terminals.Terminals.windows(stage.place)?
+        if prompt.target == "active" {
+            let here = window_here(windows, asked) ?? fail no_window()
+            if !is_agent(here) { fail corvi_base.wrong("\"${prompt.label}\" pastes into an agent window; \"${here.label}\" is a shell") }
+            return paste_there(here, text, prompt.is_submitted)?
+        }
+        if agent_near(windows, asked) is .Some(agent) { return paste_there(agent, text, prompt.is_submitted)? }
+    }
+    if prompt.start.is_empty() { fail no_window() }
+    let opening = corvi_terminals.Opening { script: prompt.start.clone(), command: prompt.start.clone(), is_behind: true, facts: [(corvi_terminals.AGENT, "agent")] }
+    let id = corvi_terminals.Terminals.open(stage.place, dressed(stage.place, opening))?
+    paste(id, id, text, prompt.is_submitted)?
+    corvi_api.RunResult { submitted: prompt.is_submitted, started: true, window: new_window(id) }
+}
+
+/// Where the checkout is that a file came from; `""` for a file of no repository.
+fn checkout_of(change: corvi_changes.Change, file: corvi_configuration.ConfigFile) -> str {
+    if file.source != .Repository { return "" }
+    if change.checkout_named(file.origin) is .Some(checkout) { change.place_of(checkout) } else { "" }
+}
+
+fn run_found(stage: Stage, found: Found, asked: str) -> corvi_api.RunResult needs { Terms } fails { corvi_base.Refusal } {
+    let facts = facts_of(stage.change, checkout_of(stage.change, found.file))
+    match found.does {
+        .Script { it } => run_script(stage, it, found.file.key(), fill(it.body, facts, .Shell), asked)?
+        .Prompt { it } => {
+            if corvi_changes.last_part(found.file.id) == WORKFLOW_PROMPT && !stage.has_workflow {
+                fail corvi_base.wrong("\"${it.label}\" needs a workflow: attach one on the change's Workflow tab first")
+            }
+            send_prompt(stage, it, fill(it.body, facts, .Person), asked)?
+        }
+    }
+}
+
+/// Runs a script, or sends a prompt, as its file is now. `window` is the one that somebody is at, `""` for the active one.
+pub fn run(stage: Stage, kind: corvi_configuration.Kind, name: str, window: str) -> corvi_api.RunResult needs { Terms } fails { corvi_base.Refusal } {
+    if !stage.change.completed_at.is_empty() { fail corvi_base.wrong("this change is completed: its terminal is gone") }
+    let all = read_kind(corvi_configuration.change_folders(stage.change), kind)
+    run_found(stage, named(all, name, if kind == .Script { "script" } else { "prompt" }, stage.change.phase)?, window)?
+}
+
+/// The text of a prompt for this change, to start an agent with.
+pub fn prompt_text(change: corvi_changes.Change, name: str) -> str needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let all = read_kind(corvi_configuration.change_folders(change), .Prompt)
+    match corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) {
+        .One { at } => {
+            let text = if all[at].does is .Prompt { it } { it.body.clone() } else { "" }
+            fill(text, facts_of(change, checkout_of(change, all[at].file)), .Person)
+        }
+        .None => fail corvi_base.wrong("there is no \"$name\" prompt to start the agent on: restore it in Configuration")
+        .Several { all: places } => {
+            let keys: Vec<str> = []
+            for at in places { keys.push(all[at].file.key()) }
+            fail corvi_base.wrong("\"$name\" names several prompts (${std.text.join(keys, ", ")}): keep one")
+        }
+    }
+}

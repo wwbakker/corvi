@@ -1,0 +1,130 @@
+namespace corvi_web
+
+fn path(method: str, path: str, id: u32) -> Path { Path { method: method.clone(), path: path.clone(), id } }
+
+fn found(paths: [Path], method: str, asked: str) -> str {
+    match find_path(paths, method, asked) {
+        .Found { found } => {
+            let said = "${found.id}"
+            for (name, value) in found.places { said.push(" $name=$value") }
+            said
+        }
+        .Nowhere => "nowhere"
+        .WrongMethod { allowed } => "only ${std.text.join(allowed, " ")}"
+    }
+}
+
+test "a path is found by what is literally there" {
+    let paths = [
+        path("GET", "/", 1), path("GET", "/api/changes/:id", 2), path("PATCH", "/api/changes/:id", 3)
+        path("GET", "/api/changes/new", 4), path("GET", "/api/files/*", 5), path("GET", "/api/files/:id/text", 6)
+    ]
+    std.test.assert_eq("a place", found(paths, "GET", "/api/changes/a%20b"), "2 id=a%20b")
+    std.test.assert_eq("another method", found(paths, "PATCH", "/api/changes/a"), "3 id=a")
+    std.test.assert_eq("a slash at the end", found(paths, "GET", "/api/changes/a/"), "2 id=a")
+    std.test.assert_eq("two slashes", found(paths, "GET", "/api/changes/a//"), "nowhere")
+    std.test.assert_eq("nothing in the place", found(paths, "GET", "/api/changes/"), "nowhere")
+    std.test.assert_eq("the literal one", found(paths, "GET", "/api/changes/new"), "4")
+    std.test.assert_eq("the literal one has no other method", found(paths, "PATCH", "/api/changes/new"), "only GET")
+    std.test.assert_eq("all that is left", found(paths, "GET", "/api/files/a/b"), "5 *=a/b")
+    std.test.assert_eq("more of it literally", found(paths, "GET", "/api/files/a/text"), "6 id=a")
+    std.test.assert_eq("a head is a get", found(paths, "HEAD", "/"), "1")
+    let place = Found { id: 0, places: [("id", "a%2Fb+c"), ("bad", "%zz"), ("half", "%c3")] }
+    assert place.place("id") == .Some("a/b+c")
+    assert place.place("bad") is .None
+    assert place.place("half") is .None
+}
+
+fn nothing_read() -> Parts { Parts { decoder: http.ChunkedDecoder.new(), body: std.bytes.Bytes.new() } }
+
+fn read(text: str) -> str {
+    let parts = nothing_read()
+    match read_ask(std.bytes.of_str(text), false, mut parts) {
+        .More => "more"
+        .Expects => "expects"
+        .Refused { status } => "$status"
+        .Whole { ask, used, is_last } => "${ask.method} ${ask.path} ${ask.query} ${ask.text() ?? "?"} $used of ${text.len()} $is_last"
+    }
+}
+
+test "a request is read once it is whole" {
+    let get = "GET /a/b?x=1&y HTTP/1.1\r\nHost: a\r\n\r\n"
+    std.test.assert_eq("a get", read(get), "GET /a/b x=1&y  36 of 36 false")
+    std.test.assert_eq("two of them", read("$get$get"), "GET /a/b x=1&y  36 of 72 false")
+    for end in 0..get.len() { std.test.assert_eq("half", read(get[0..end]), "more") }
+    let post = "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\nConnection: close\r\n\r\n"
+    std.test.assert_eq("no body yet", read("${post}abc"), "more")
+    std.test.assert_eq("a body", read("${post}abcd"), "POST /  abcd 70 of 70 true")
+    let parts = "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+    std.test.assert_eq("half a part", read("${parts}3\r\nab"), "more")
+    std.test.assert_eq("no last part", read("${parts}3\r\nabc\r\n"), "more")
+    std.test.assert_eq("parts", read("${parts}3\r\nabc\r\n1\r\nd\r\n0\r\n\r\n"), "POST /  abcd 75 of 75 false")
+    std.test.assert_eq("a word first", read("PUT / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 4\r\n\r\n"), "expects")
+}
+
+test "what is no request is refused" {
+    for bad in [
+        "GET / HTTP/1.1\r\n\r\n", "GET / HTTP/1.1\r\nHost: [\r\n\r\n", "GET / HTTP/1.1\r\nHost: a b\r\n\r\n", "GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n"
+        "hello\r\n\r\n", "GET a HTTP/1.1\r\nHost: a\r\n\r\n", "GET /é HTTP/1.1\r\nHost: a\r\n\r\n", "\x16\x03\x01\r\n\r\n"
+        "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: -1\r\n\r\n", "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 99999999999999999999\r\n\r\n"
+        "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+        "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n", "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\na"
+        "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 999999999999\r\n\r\n"
+    ] {
+        let said = read(bad)
+        std.test.assert_eq(bad, if said.starts_with("4") || said.starts_with("5") { "refused" } else { said }, "refused")
+    }
+}
+
+@tag("seeded")
+test "no bytes at all end the server" (_seed: u64, mut tape: std.Tape) {
+    // Pieces that mean something here, and any byte.
+    let pieces = ["GET ", "/", "%", "?", " HTTP/1.1", "\r\n", "Host: a", "Content-Length: ", "Transfer-Encoding: chunked", "0", "9", "f", ":", "\r\n\r\n", "é"]
+    let bytes: Vec<u8> = if tape.pick(2) == 0 { [] } else { std.slice.to_vec(std.bytes.of_str("POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n")) }
+    for _ in 0..tape.pick(30) {
+        let at = tape.pick(pieces.len() + 1)
+        if at < pieces.len() { bytes.push_bytes(std.bytes.of_str(pieces[at])) } else { bytes.push(tape.pick(256).to_u8()) }
+    }
+    let parts = nothing_read()
+    let used = match read_ask(bytes, false, mut parts) {
+        .Whole { used, .. } => used
+        _ => 0
+    }
+    assert used <= bytes.len()
+    // It says the same when the bytes come one after another.
+    let parts = nothing_read()
+    for end in 0..bytes.len() + 1 {
+        match read_ask(bytes[0..end], false, mut parts) {
+            .More => {}
+            .Whole { used: again, .. } => {
+                assert again == used
+                break
+            }
+            _ => {
+                assert used == 0
+                break
+            }
+        }
+    }
+}
+
+test "a query says what stands in it" {
+    let ask = Ask { method: "GET", path: "/", query: "a=1&b=x%20y+z&c&a=2&d=%zz&=e&é=1" }
+    assert ask.query_value("a") == .Some("1")
+    assert ask.query_value("b") == .Some("x y z")
+    assert ask.query_value("c") == .Some("")
+    assert ask.query_value("d") == .Some("%zz")
+    assert ask.query_value("f") is .None
+    assert ask.query_value("é") == .Some("1")
+    assert ask.query_values("a") == ["1", "2"]
+    assert ask.query_values("c") == [""] && ask.query_values("d") == ["%zz"] && ask.query_values("f").is_empty()
+}
+
+test "an answer cannot say more than its headers" {
+    let out = std.bytes.Bytes.new()
+    push_answer(mut out, Answer.text(200, "hé").with("x-name", "a\r\nset-cookie: b"), false, true)
+    std.test.assert_eq("text", std.text.from_utf8_lossy(out.view_of()), "HTTP/1.1 200 OK\r\ncontent-type: text/plain;charset=UTF-8\r\nx-name: aset-cookie: b\r\ncontent-length: 3\r\nconnection: close\r\n\r\nhé")
+    out.clear()
+    push_answer(mut out, Answer.text(200, "hé"), true, false)
+    assert std.text.from_utf8_lossy(out.view_of()).ends_with("content-length: 3\r\n\r\n")
+}

@@ -1,0 +1,98 @@
+namespace corvi_settings
+
+/// JSON, written here with `'` for its quotes.
+fn quoted(text: str) -> str { text.replace("'", "\"") }
+
+fn json(text: str) -> std.json.Value { std.json.Value.parse(quoted(text)) ?? .Null }
+
+fn places(more: [(str, str)]) -> corvi_base.Places {
+    let all: Vec<(str, str)> = [("HOME", "/home/me")]
+    for one in more { all.push(one.clone()) }
+    corvi_base.places_of(all)
+}
+
+fn config(text: str) -> Config { read_config(json(text), places([])) }
+
+test "without a file everything has a default" {
+    let it = config("{}")
+    std.test.assert_eq("changes", it.scope.changes_root, "/home/me/corvi/changes")
+    std.test.assert_eq("repositories", it.scope.repositories, "/home/me")
+    assert it.scope.has_sound && it.scope.most_active == 3 && it.scope.most_open is .None && it.scope.cooldown == 60
+    assert it.scope.worktree_copy.len() == 6 && it.scope.has_extension("jira")
+    assert it.remote_access == RemoteAccess { enabled: false, port: 4110 }
+    std.test.assert_eq("workspace", it.workspace("gone").id, "default")
+}
+
+test "the environment decides over a workspace, a workspace over the rest" {
+    let text = "{'changesRoot': '~/all/', 'repositoriesDirectory': '/all', 'planTemplate': '# All', 'env': {'A': '1', 'B': '1'}, 'extensions': ['git'], 'notifications': {'agent.done': 'off', 'agent.input': 'loud'}, 'extensionSettings': {'jira': {'project': 'ALL', 'server': 'all'}}, 'workspaces': [{'id': 'one', 'name': 'One', 'settings': {'changesRoot': '/one', 'repositoriesDirectory': '/one', 'planTemplate': '', 'env': {'B': '2'}, 'extensions': [], 'notifications': {'agent.done': 'later'}, 'extensionSettings': {'jira': {'project': 'ONE'}}, 'orchestratorMaxOpen': 2.0}}]}"
+    let there = places([("CORVI_ROOT", "/of/the/environment"), ("CORVI_JIRA_ASSIGNEE", "them")])
+    let it = read_config(json(text), there)
+    let one = it.workspace("one").scope
+    std.test.assert_eq("environment", one.changes_root, "/of/the/environment")
+    std.test.assert_eq("workspace", one.repositories, "/one")
+    std.test.assert_eq("rest", it.scope.repositories, "/all")
+    std.test.assert_eq("a text can be empty", one.plan_template, "")
+    assert one.env == [("A", "1"), ("B", "2")]
+    assert one.notifications == [("agent.done", "off")]
+    assert it.scope.has_extension("git") && !it.scope.has_extension("jira") && !one.has_extension("git")
+    assert one.most_open == .Some(2) && it.scope.most_open is .None
+    assert one.extension_text(there, "jira", "project") == .Some("ONE")
+    assert one.extension_text(there, "jira", "server") == .Some("all")
+    assert one.extension_text(there, "jira", "assignee") == .Some("them")
+    assert one.extension_text(there, "jira", "email") is .None
+    std.test.assert_eq("without it", config(text).scope.changes_root, "/home/me/all")
+}
+
+/// A setting of Jira in a workspace whose own ones are these.
+fn inherited(own: str, key: str) -> Option<str> {
+    let all = "{'extensionSettings': {'jira': {'server': 'all', 'token': 'secret'}}, 'workspaces': [{'id': 'one', 'name': 'One', 'settings': {'extensionSettings': {'jira': $own}}}]}"
+    config(all).workspace("one").scope.extension_text(places([]), "jira", key)
+}
+
+test "a workspace inherits what it leaves empty, but no secret when it names its own" {
+    assert inherited("{'server': ''}", "server") == .Some("all")
+    assert inherited("{'server': 'own'}", "token") == .Some("secret")
+    assert inherited("{'tokenEnv': 'MINE'}", "token") is .None
+    assert inherited("{'tokenEnv': 'MINE', 'token': 'own'}", "token") == .Some("own")
+}
+
+test "one wrong part does not cost the rest" {
+    let it = config("{'planTemplate': '# Rest', 'remoteAccess': {'enabled': true, 'port': 'many'}, 'later': 1, 'devices': ['none', {'id': 'half'}, {'id': 'd', 'name': 'D', 'tokenHash': 'h', 'createdAt': 't'}, {'id': 'e', 'name': 'E', 'tokenHash': 'h', 'createdAt': 't', 'role': 'x'}], 'workspaces': ['none', {'id': 'nameless'}, {'id': 'good', 'name': 'Good', 'settings': {'repositoriesDirectory': 'relative'}}, {'id': 'odd', 'name': 'Odd', 'remote': {'url': 1}}]}")
+    std.test.assert_eq("rest", it.scope.plan_template, "# Rest")
+    assert it.devices.len() == 1 && it.devices[0].id == "d"
+    assert !it.remote_access.enabled && it.workspaces.len() == 2
+    std.test.assert_eq("workspaces", corvi_base.list_of(it.workspaces.map { one => one.said.clone() }).encode(), quoted("[{'id':'good','name':'Good','settings':{}},{'id':'odd','name':'Odd'}]"))
+}
+
+test "what cannot be saved says why" {
+    let it = places([])
+    for bad in [
+        "[]", "'text'", "{'changesRoot': 'not/absolute'}", "{'env': {'NOT-A-NAME': 'x'}}", "{'env': {'': 'x'}}", "{'worktreeCopy': ['a/path']}"
+        "{'extensions': ['github', 'github']}", "{'orchestratorMaxActive': 0}", "{'orchestratorMaxActive': 1.5}", "{'notificationSound': 'yes'}"
+        "{'remoteAccess': {'enabled': true, 'port': 70000}}", "{'workspaces': [{'id': 'two words', 'name': 'Two'}]}", "{'workspaces': {}}"
+        "{'workspaces': [{'id': 'far', 'name': 'Far', 'remote': null}]}", "{'workspaces': [{'id': 'far', 'name': 'Far', 'remote': {'url': 'file:///etc/passwd', 'workspace': 'w'}}]}"
+        "{'workspaces': [{'id': 'far', 'name': 'Far', 'remote': {'url': 'http://a', 'workspace': '../x'}}]}", "{'workspaces': [7]}"
+        "{'workspaces': [{'id': 'one', 'name': 'One', 'settings': {'archiveRoot': 'relative'}}]}", "{'extensionSettings': {'jira': {'token': 1}}}"
+    ] { std.test.assert_eq(bad, problems(json(bad), it).is_empty(), false) }
+    for good in ["{}", "{'changesRoot': '', 'env': {'_A1': 'x'}, 'orchestratorMaxOpen': null, 'later': []}", "{'workspaces': [{'id': 'far', 'name': 'Far', 'remote': {'url': 'https://a:1/', 'workspace': 'w.1'}}]}"] {
+        std.test.assert_eq(good, std.text.join(problems(json(good), it), "; "), "")
+    }
+}
+
+test "a save clears what it does not name, and keeps what is not the client's" {
+    let stored = json("{'planTemplate': 'x', 'later': {'a': null}, 'newer': {'b': 1}, 'devices': [1], 'migrations': ['m'], 'workspaces': [{'id': 'a', 'name': 'A'}]}")
+    let after = saved(json("{'contextMenu': false, 'env': {}, 'defaultWorkflow': '', 'devices': [2], 'migrations': []}"), stored)
+    std.test.assert_eq("kept", after.encode(), quoted("{'newer':{'b':1},'contextMenu':false,'workspaces':[{'id':'a','name':'A'}],'devices':[1],'migrations':['m']}"))
+    std.test.assert_eq("cleared", saved(json("{'workspaces': []}"), stored).encode(), quoted("{'newer':{'b':1},'workspaces':[],'devices':[1],'migrations':['m']}"))
+    std.test.assert_eq("nothing", saved(json("{}"), json("{}")).encode(), quoted("{}"))
+}
+
+test "a secret is shown as a mask, and the mask is no secret" {
+    let stored = json("{'extensionSettings': {'jira': {'token': 's3cret', 'project': 'P'}}, 'workspaces': [{'id': 'a', 'name': 'A', 'settings': {'extensionSettings': {'jira': {'token': 'other'}}}}, {'id': 'far', 'name': 'F', 'remote': {'url': 'http://a', 'workspace': 'w', 'token': 't0ken'}}]}")
+    let shown = masked(stored)
+    for secret in ["s3cret", "other", "t0ken"] { assert !shown.encode().contains(secret) }
+    std.test.assert_eq("sent back", saved(shown, stored).encode(), stored.encode())
+    std.test.assert_eq("for none", saved(shown, json("{}")).encode(), quoted("{'extensionSettings':{'jira':{'project':'P'}},'workspaces':[{'id':'a','name':'A','settings':{'extensionSettings':{'jira':{}}}},{'id':'far','name':'F','remote':{'url':'http://a','workspace':'w'}}]}"))
+    let elsewhere = json(shown.encode().replace("http://a", "http://b"))
+    assert !saved(elsewhere, stored).encode().contains("t0ken")
+}

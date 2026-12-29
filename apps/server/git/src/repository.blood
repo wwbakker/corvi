@@ -1,0 +1,256 @@
+/// A repository and what is true of it now. Every function gets a folder in a checkout, and refuses with git's own
+/// words. A question that git answers with no, such as whether a branch is there, is no refusal.
+namespace corvi_git
+
+pub fn run(folder: str, args: [str]) -> corvi_base.Ran needs { corvi_base.Commands } {
+    let words: Vec<str> = ["git"]
+    for arg in args { words.push(arg.clone()) }
+    corvi_base.Commands.run(corvi_base.Order { words, folder: folder.clone() })
+}
+
+/// What git said, when it did it.
+pub fn must(folder: str, args: [str]) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let ran = run(folder, args)
+    if ran.is_ok() { return ran.out }
+    let said = ran.complaint()
+    fail corvi_base.wrong(if said.is_empty() { "git ${args[0]} failed" } else { said })
+}
+
+/// One line that git answered; none when it said no.
+fn line(folder: str, args: [str]) -> Option<str> needs { corvi_base.Commands } {
+    let ran = run(folder, args)
+    let said = ran.out.trim()
+    if ran.is_ok() && !said.is_empty() { .Some(said.clone()) } else { .None }
+}
+
+/// Yes or no, by how git ended.
+fn answers(folder: str, args: [str]) -> bool needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let ran = run(folder, args)
+    if ran.code > 1 { fail corvi_base.wrong(if ran.complaint().is_empty() { "git ${args[0]} failed" } else { ran.complaint() }) }
+    ran.code == 0
+}
+
+pub fn lines_of(text: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for one in text.split("\n") { if !one.trim().is_empty() { all.push(one.trim().clone()) } }
+    all
+}
+
+@derive(Eq, Show)
+pub struct Repository {
+    /// The top of the checkout.
+    top: str
+    /// Its own `.git`, and the one it shares with the repository's other worktrees.
+    git_folder: str
+    common_folder: str
+}
+
+pub fn Repository.is_worktree(repository: Repository) -> bool { repository.git_folder != repository.common_folder }
+
+/// The repository that a folder is in.
+pub fn repository_at(folder: str) -> Option<Repository> needs { corvi_base.Commands, std.sys.Fs } {
+    let there = corvi_base.stat_of(folder) ?? return .None
+    if there.kind != .Dir { return .None }
+    let said = run(folder, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"])
+    let all = lines_of(said.out)
+    // A bare repository has the first two, and no top.
+    if all.len() < 2 { return .None }
+    .Some(Repository { git_folder: all[0].clone(), common_folder: all[1].clone(), top: if all.len() > 2 { all[2].clone() } else { folder.clone() } })
+}
+
+pub fn must_be_repository(folder: str) -> Repository needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    repository_at(folder) ?? fail corvi_base.wrong("$folder is not a repository")
+}
+
+pub fn head(folder: str) -> Option<str> needs { corvi_base.Commands } { line(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]) }
+
+/// The branch that is checked out; none when no branch is.
+pub fn branch(folder: str) -> Option<str> needs { corvi_base.Commands } { line(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]) }
+
+pub fn has_branch(folder: str, name: str) -> bool needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    answers(folder, ["show-ref", "--verify", "--quiet", "refs/heads/$name"])?
+}
+
+/// Whether a name stands for a commit here.
+pub fn has_ref(folder: str, name: str) -> bool needs { corvi_base.Commands } { run(folder, ["rev-parse", "--verify", "--quiet", "$name^{commit}"]).is_ok() }
+
+/// The files in a folder of a repository that git knows, relative to that folder; none when it is no repository.
+pub fn tracked_in(repository: str, folder: str) -> Option<Vec<str>> needs { corvi_base.Commands } {
+    let ran = run(repository, ["ls-files", "-z", "--", folder.clone()])
+    if !ran.is_ok() { return .None }
+    let all: Vec<str> = []
+    for path in ran.out.split("\0") { if path.starts_with("$folder/") { all.push(path[folder.len() + 1..path.len()].clone()) } }
+    .Some(all)
+}
+
+pub fn is_ancestor(folder: str, ancestor: str, of: str) -> bool needs { corvi_base.Commands } {
+    run(folder, ["merge-base", "--is-ancestor", ancestor.clone(), of.clone()]).is_ok()
+}
+
+pub fn remotes(folder: str) -> Vec<str> needs { corvi_base.Commands } { lines_of(run(folder, ["remote"]).out) }
+
+pub fn remote_url(folder: str, remote: str) -> Option<str> needs { corvi_base.Commands } { line(folder, ["remote", "get-url", remote.clone()]) }
+
+/// How the branch stands to the one it follows on a remote.
+@derive(Copy, Eq, Show)
+pub enum Upstream {
+    /// It follows none.
+    Without
+    /// It follows one that cannot be compared, such as one that was never fetched: not the same as being level.
+    Unknown
+    Counted { ahead: u64, behind: u64 }
+}
+
+pub fn upstream(folder: str) -> Upstream needs { corvi_base.Commands } {
+    let name = branch(folder) ?? return .Without
+    if !run(folder, ["config", "--get", "branch.$name.remote"]).is_ok() { return .Without }
+    if counts(folder, "HEAD...@{upstream}") is .Some(found) { .Counted { ahead: found.0, behind: found.1 } } else { .Unknown }
+}
+
+/// How many commits only the left side of `a...b` has, and only the right side.
+pub fn counts(folder: str, range: str) -> Option<(u64, u64)> needs { corvi_base.Commands } {
+    let said = line(folder, ["rev-list", "--left-right", "--count", range.clone()]) ?? return .None
+    let parts = said.replace("\t", " ").split(" ")
+    if parts.len() != 2 { return .None }
+    let left = std.num.parse_u64(parts[0]) ?? return .None
+    let right = std.num.parse_u64(parts[1]) ?? return .None
+    .Some((left, right))
+}
+
+pub fn count_since(folder: str, from: str) -> u64 needs { corvi_base.Commands } {
+    std.num.parse_u64(line(folder, ["rev-list", "--count", "$from..HEAD"]) ?? "") ?? 0
+}
+
+/// What `origin` says is its default branch, as it is called here: `origin/main`.
+pub fn default_remote_branch(folder: str) -> Option<str> needs { corvi_base.Commands } {
+    let name = line(folder, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]) ?? return .None
+    if name.starts_with("refs/remotes/origin/") { .Some(name["refs/remotes/".len()..name.len()].clone()) } else { .None }
+}
+
+/// Where work lands: the default branch of the remote, or a `main` or `master` of its own.
+pub fn default_branch(folder: str) -> Option<str> needs { corvi_base.Commands } {
+    if default_remote_branch(folder) is .Some(name) { return .Some(name) }
+    for name in ["main", "master"] { if run(folder, ["show-ref", "--verify", "--quiet", "refs/heads/$name"]).is_ok() { return .Some(name.clone()) } }
+    .None
+}
+
+/// The same, asking the remote once when it was never written down.
+pub fn default_branch_asked(folder: str) -> Option<str> needs { corvi_base.Commands } {
+    if default_remote_branch(folder).is_none() && remotes(folder).contains("origin") { let _ = run(folder, ["remote", "set-head", "origin", "-a"]) }
+    default_branch(folder)
+}
+
+/// Something git is in the middle of in this checkout, in words.
+pub fn in_progress(repository: Repository) -> Option<str> needs { std.sys.Fs } {
+    for (name, what) in [
+        ("index.lock", "another git command"), ("MERGE_HEAD", "a merge"), ("rebase-merge", "a rebase"), ("rebase-apply", "a rebase")
+        ("CHERRY_PICK_HEAD", "a cherry-pick"), ("REVERT_HEAD", "a revert")
+    ] { if (try std.sys.Fs.lstat("${repository.git_folder}/$name")) is .Ok(_) { return .Some(what.clone()) } }
+    .None
+}
+
+@derive(Eq, Show)
+pub struct Worktree {
+    path: str
+    /// Empty when no branch is checked out there.
+    branch: str = ""
+    head: str = ""
+    /// The repository's own checkout, not one linked to it.
+    is_main: bool = false
+    is_bare: bool = false
+    is_prunable: bool = false
+}
+
+pub fn worktrees(folder: str) -> Vec<Worktree> needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    worktrees_in(must(folder, ["worktree", "list", "--porcelain", "-z"])?)
+}
+
+fn worktrees_in(said: str) -> Vec<Worktree> {
+    let all: Vec<Worktree> = []
+    for part in said.split("\0") {
+        if part.starts_with("worktree ") {
+            all.push(Worktree { path: part[9..part.len()].clone(), is_main: all.is_empty() })
+            continue
+        }
+        if all.is_empty() { continue }
+        let last = all.len() - 1
+        if part.starts_with("HEAD ") { all[last].head = part[5..part.len()].clone() }
+        if part.starts_with("branch refs/heads/") { all[last].branch = part[18..part.len()].clone() }
+        if part == "bare" { all[last].is_bare = true }
+        if part == "prunable" || part.starts_with("prunable ") { all[last].is_prunable = true }
+    }
+    all
+}
+
+/// A branch that was chosen by name: what it is called here, and where on a remote it is followed.
+@derive(Eq, Show)
+pub struct Chosen {
+    branch: str
+    /// Such as `origin/work`; empty when no remote has it.
+    remote_ref: str = ""
+    remote: str = ""
+}
+
+/// Finds a branch by its name here, by its name on a remote (`origin/work`), or by one that a single remote has.
+pub fn choose(folder: str, name: str) -> Chosen needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let refs = must(folder, ["for-each-ref", "--format=%(refname)%09%(upstream)%09%(symref)", "refs/heads", "refs/remotes"])?
+    choose_from(refs, remotes(folder), name)?
+}
+
+fn choose_from(refs: str, remotes: [str], name: str) -> Chosen fails { corvi_base.Refusal } {
+    let here: Vec<(str, str)> = []
+    let there: Vec<str> = []
+    for one in refs.split("\n") {
+        let parts = one.split("\t")
+        if parts.len() < 3 { continue }
+        if parts[0].starts_with("refs/heads/") { here.push((parts[0][11..parts[0].len()].clone(), parts[1].clone())) }
+        // `origin/HEAD` only points at another.
+        if parts[0].starts_with("refs/remotes/") && parts[2].trim().is_empty() { there.push(parts[0][13..parts[0].len()].clone()) }
+    }
+    // A name that is here counts, also when it looks like one on a remote.
+    for (branch, follows) in here {
+        if branch != name { continue }
+        let wanted = if follows.starts_with("refs/remotes/") { follows[13..follows.len()].clone() } else { "origin/$name" }
+        if (!follows.is_empty() && !follows.starts_with("refs/remotes/")) || !there.contains(wanted) { return Chosen { branch: branch.clone() } }
+        return Chosen { branch: branch.clone(), remote: remote_in(remotes, wanted), remote_ref: wanted }
+    }
+    let found: Vec<str> = []
+    if there.contains(name) { found.push(name.clone()) } else { for one in there { if one == "${remote_in(remotes, one)}/$name" { found.push(one.clone()) } } }
+    if found.is_empty() { fail corvi_base.wrong("branch not found: $name") }
+    if found.len() > 1 { fail corvi_base.wrong("ambiguous remote branch: $name") }
+    let remote = remote_in(remotes, found[0])
+    if remote.is_empty() { fail corvi_base.wrong("branch has no configured remote: $name") }
+    let branch = found[0][remote.len() + 1..found[0].len()].clone()
+    for (one, follows) in here {
+        if one == branch && !follows.is_empty() && follows != "refs/remotes/${found[0]}" {
+            fail corvi_base.wrong("local branch $branch tracks $follows, not refs/remotes/${found[0]}")
+        }
+    }
+    Chosen { branch, remote, remote_ref: found[0].clone() }
+}
+
+/// The remote that a branch such as `origin/work` is on. The longest name counts, because one can have a slash.
+fn remote_in(remotes: [str], branch: str) -> str {
+    let best = ""
+    for remote in remotes { if branch.starts_with("$remote/") && remote.len() > best.len() { best = remote.clone() } }
+    best
+}
+
+/// Whether what a branch has is in `base` too, whatever way it got there.
+///
+/// Cheap proofs first: it is behind, or each of its commits is there as an equal one. A squash of several is found by
+/// merging them on trial, which is only done when it is asked for. What cannot be read is no proof.
+pub fn has_landed(folder: str, branch: str, base: str, thorough: bool) -> bool needs { corvi_base.Commands } {
+    if !has_ref(folder, base) || !has_ref(folder, branch) { return false }
+    if is_ancestor(folder, branch, base) { return true }
+    let cherry = run(folder, ["cherry", base.clone(), branch.clone()])
+    if !cherry.is_ok() { return false }
+    let marks = lines_of(cherry.out)
+    if !marks.is_empty() && marks.all({ it => it.starts_with("-") }) { return true }
+    if !thorough { return false }
+    let merged = run(folder, ["merge-tree", "--write-tree", base.clone(), branch.clone()])
+    if !merged.is_ok() { return false }
+    let tree = lines_of(merged.out)
+    let target = line(folder, ["rev-parse", "$base^{tree}"]) ?? return false
+    !tree.is_empty() && tree[0] == target
+}

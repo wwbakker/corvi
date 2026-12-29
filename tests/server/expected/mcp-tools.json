@@ -1,0 +1,1618 @@
+{
+  "change": {
+    "instructions": "This pane belongs to Corvi change OP-1. These tools are its control plane: the change's record, subagents, scripts, prompts and configuration. To delegate work, use the subagent tool: create or send, then await the turn you sent, then read its result. Ask the user through the inbox tool (`inbox ask`, or `corvi inbox ask` in a shell), never in the terminal: nobody is watching it. Give each question your recommendation and continue on it, unless the step says to stop for the user: then ask with `wait` on the question, and stop.",
+    "tools": [
+      {
+        "name": "change",
+        "description": "The Corvi change this pane works on (OP-1): its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: every change\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set a changed one up again\n- repository.remove (name): drop a repository by the name repository list prints",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "create",
+                "show",
+                "complete",
+                "cancel",
+                "phase",
+                "repository.list",
+                "repository.add",
+                "repository.remove"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the new change's id, e.g. PROJ-123 (create)"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the change's title (create)"
+            },
+            "branch": {
+              "type": "string",
+              "description": "create: the branch its checkouts use (default: the id); repository.add: change: the change's own branch (the default); current: the one checked out; existing: one named by branchName"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "the workspace it belongs to (default: a project's own in its pane, else the default workspace) (create)"
+            },
+            "project": {
+              "type": "string",
+              "description": "the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane) (create)"
+            },
+            "workflow": {
+              "type": "string",
+              "description": "the workflow template it starts with, by id or key; \"\" for none (default: the defaultWorkflow setting) (create)"
+            },
+            "plan": {
+              "type": "string",
+              "description": "its PLAN.md, as Markdown: what the change is to do (create)"
+            },
+            "repositories": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the absolute paths of the repositories it gets, each as a new worktree on its own branch (create)"
+            },
+            "startAgent": {
+              "type": "boolean",
+              "description": "true to start an agent in the new change on its workflow, once it is set up (create)"
+            },
+            "force": {
+              "type": "boolean",
+              "description": "true to go ahead and discard work nobody else has, when the refusal asked for it (complete, cancel, repository.add, repository.remove)"
+            },
+            "phase": {
+              "type": "string",
+              "enum": [
+                "Ideation",
+                "Implementation",
+                "Verification",
+                "Blocked"
+              ],
+              "description": "the phase to move to: Ideation, Implementation, Verification, Blocked (phase)"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the repository's path (relative to the working directory) (repository.add)"
+            },
+            "location": {
+              "type": "string",
+              "enum": [
+                "new",
+                "original"
+              ],
+              "description": "new: a checkout Corvi owns (the default); original: the repository's own checkout (repository.add)"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "clone",
+                "worktree"
+              ],
+              "description": "with location new. clone: a whole repository of its own; worktree: one linked to the repository, sharing its branches (the default) (repository.add)"
+            },
+            "branchName": {
+              "type": "string",
+              "description": "the existing branch to use, with branch existing (repository.add)"
+            },
+            "base": {
+              "type": "string",
+              "description": "the ref the change's branch is created from (repository.add)"
+            },
+            "target": {
+              "type": "string",
+              "description": "the ref the change merges into (repository.add)"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the repository's name, as repository list prints it (repository.remove)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: this pane's change, OP-1)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "workflow",
+        "description": "This change's own workflow: the steps it works through, where it stands, and editing this change's copy. If this change has a workflow, call show once to learn it (its instructions apply to every step), then step to read the step you are at, and follow that step's instructions. Finish a step with done (naming the outcome when it has several ways out, with an optional note for the next step); done and proceed answer with the step they lead to, so there is no need to call step after them. When told a step is halted, stop and wait for the user; when they say continue, call proceed. A user step is the user's to finish: stop and wait. A workflow that is off is the user working without it: do not follow it unless they ask. Reusable workflow templates and workflow steps are under setup, not here.\n\nOperations (required fields in parentheses):\n- show: the whole workflow, read once: its instructions, every step and its ways out, where it stands\n- step: the current step: its instructions, its ways out, and the note that led here\n- done: finish the current step, through one of its outcomes when it has several\n- proceed: release a halt, once the user said continue\n- jump (step): move the current step by hand (halts do not apply)\n- halt (step, halt): turn a step's halt (stop before entering it) on or off\n- add (template): copy a workflow step into this workflow, optionally right after a step\n- remove (step): take a step out (its ways in reconnect to its one way out; the start moves to the step after it)\n- connect (from): add an edge between two steps (or from a step to the end)\n- disconnect (from): remove an edge, named by its target or its outcome; naming neither removes the unnamed edge that ends the workflow\n- instructions (text): replace the workflow's own instructions, or one step's\n- export: the workflow's file, as YAML\n- import (content): replace the workflow's file whole (the history is kept)\n- library: the workflow templates this change can attach and the workflow steps it can add\n- attach (template): give this change a workflow, copied from a workflow template\n- detach: take the workflow off this change; its history goes with it\n- on: turn the workflow back on, where it was: follow it again\n- off: turn the workflow off while the user works by hand; it keeps where it is and its history\n- saveAs (id, scope): save this workflow's graph as a workflow template, or one of its steps as a workflow step",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "show",
+                "step",
+                "done",
+                "proceed",
+                "jump",
+                "halt",
+                "add",
+                "remove",
+                "connect",
+                "disconnect",
+                "instructions",
+                "export",
+                "import",
+                "library",
+                "attach",
+                "detach",
+                "on",
+                "off",
+                "saveAs"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "outcome": {
+              "type": "string",
+              "description": "done: the outcome to leave through, when the step has several (approved, changes-requested, …); connect: which of the step's outcomes the edge takes (needed when it has several ways out; several may lead to the same step, or to the end). connect adds a name the step does not list yet; disconnect: which of the step's outcomes the edge takes (needed when it has several ways out; several may lead to the same step, or to the end). connect adds a name the step does not list yet"
+            },
+            "note": {
+              "type": "string",
+              "description": "a note for the next step: what was done, or what to fix (done)"
+            },
+            "step": {
+              "type": "string",
+              "description": "jump: a step's id, as workflow show lists it; halt: a step's id, as workflow show lists it; remove: a step's id, as workflow show lists it; instructions: the step whose instructions to replace; without it, the workflow's own; saveAs: save this step as a workflow step, instead of the whole workflow as a template"
+            },
+            "halt": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ],
+              "description": "on or off (halt)"
+            },
+            "template": {
+              "type": "string",
+              "minLength": 1,
+              "description": "add: the workflow step to copy, by id or key (workflow library lists them); attach: the workflow template, by id or key"
+            },
+            "after": {
+              "type": "string",
+              "description": "the step it goes after: spliced into that step's one way out (add)"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the step the edge leaves (connect, disconnect)"
+            },
+            "to": {
+              "type": "string",
+              "description": "the step the edge goes to; without it the edge ends the workflow (connect, disconnect)"
+            },
+            "text": {
+              "type": "string",
+              "description": "the new instructions (instructions)"
+            },
+            "content": {
+              "type": "string",
+              "description": "the whole workflow file, as YAML (import)"
+            },
+            "revision": {
+              "type": "string",
+              "description": "the revision export answered: refused when the file moved since (import)"
+            },
+            "force": {
+              "type": "boolean",
+              "description": "confirm that the history goes too (detach)"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the file's name or path, without its .workflow.yaml (a template) or .step.md (a step) (saveAs)"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "workspace",
+                "repository"
+              ],
+              "description": "where to save it: workspace (the change's own unless named) or repository (saveAs)"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "the workspace's id, with scope workspace (saveAs)"
+            },
+            "repository": {
+              "type": "string",
+              "description": "the change repository's name, with scope repository (saveAs)"
+            },
+            "overwrite": {
+              "type": "boolean",
+              "description": "replace an existing file the id names: with step, a workflow step (every template that points to it changes); without, a template at another path that a bare name finds (saveAs)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: this pane's change, OP-1)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "subagent",
+        "description": "Persistent subagents for this change: delegate work and collect the replies. To delegate: setup subagent.profile.list for the profile keys; create (answers the first message number); send (answers the message number n, the turn to await: a message number, not a count of turns); await with ids [id] and turn n, until that turn is settled; result with id and turn n for the reply. Await the turn you sent rather than polling show or result. await waits up to waitSeconds (30 minutes when not given; 0 reports how they stand now), then answers timeout with how each subagent stands: one still working (a long review) is normal, so await again, or pass a shorter waitSeconds to check in sooner. It is no reason to spawn another. await keeps waiting through a server that is briefly out of reach; if it ends saying the server could not be reached, the subagents may still be working: await again. screen shows a subagent's pane as text: read it when one seems stuck, asks something or has ended. Your client may move a long await to the background and hand you its answer later as a notification: that await is still running, so do not call await again for the same turn while you wait for it.\n\nOperations (required fields in parentheses):\n- list: the change's subagents and their state\n- show (id): one subagent\n- screen (id): what a subagent's pane shows now, as text, or last showed when its window ended\n- create (profile): create a subagent from a profile, open it and send the first message\n- open (id): open a subagent's window; it starts only on a message still waiting for it\n- close (id): close a subagent's window (presence only; never starts work)\n- send (id, text): append a message and deliver it as a turn; answers the message number to await\n- await: wait until one (or all) of the subagents can be processed, or one named turn is settled (its reply follows); a timeout lists how each stands\n- result (id): the latest subagent message, or the reply to one turn",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "show",
+                "screen",
+                "create",
+                "open",
+                "close",
+                "send",
+                "await",
+                "result"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the subagent's id, as list prints it (show, screen, open, close, send, result)"
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000,
+              "description": "how many rows of scrollback to print above the screen, 0 to 1000 (default 0: the screen alone) (screen)"
+            },
+            "profile": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the subagent profile's key, as setup subagent.profile.list prints it (e.g. workspace:reviewer) (create)"
+            },
+            "prompt": {
+              "type": "string",
+              "description": "the first message, after the profile's own initial prompt (create)"
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "description": "a key that makes a retried call a no-op: the same key answers the first call's result (create, send)"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the message to deliver (send)"
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "description": "the subagent's id, as list prints it"
+              },
+              "description": "the subagents to wait for (none: every subagent of the change) (await)"
+            },
+            "all": {
+              "type": "boolean",
+              "description": "true to wait until all of them can be processed, not just one (await)"
+            },
+            "any": {
+              "type": "boolean",
+              "description": "true to wait until any one of them can be processed (the default) (await)"
+            },
+            "turn": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0,
+              "description": "await: the message number of the turn to wait for, with exactly one subagent (a positive integer); result: the message number of the turn whose reply to read (a positive integer)"
+            },
+            "waitSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1800,
+              "description": "how long to wait in seconds, 0 to 1800 (0: report how they stand now); 300 on the command line and 1800 as a tool when not given (await)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: this pane's change, OP-1)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "script",
+        "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts this change may run (their keys)\n- run (key): run one script, optionally in a named window",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "run"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the script's key, as script list prints it (run)"
+            },
+            "window": {
+              "type": "string",
+              "description": "the window to run it in (default: the script's own) (run)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: this pane's change, OP-1)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "prompt",
+        "description": "The prompts this change may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts this change may send (their keys)\n- run (key): send one prompt, optionally into a named window",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "run"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the prompt's key, as prompt list prints it (run)"
+            },
+            "window": {
+              "type": "string",
+              "description": "the window to send it to (default: the prompt's own) (run)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: this pane's change, OP-1)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "terminal",
+        "description": "This change's terminal windows, to read: list them, then screen with a window's id for what it shows as text, with lines for the scrollback above it. Use it to see how a command or a script's window is doing. It only looks: nothing is typed, and the user's view does not change. Without a window it reads the active one, which may be your own. A subagent's pane is easier by its id: the subagent tool's screen.\n\nOperations (required fields in parentheses):\n- list: this change's terminal windows: id, name, what runs in each, and which is active\n- screen: what a terminal window shows now, as text (or last showed, when it ended recently)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "screen"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "window": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the window's id, as terminal list prints it (default: the active window) (screen)"
+            },
+            "pane": {
+              "type": "string",
+              "minLength": 1,
+              "description": "one pane of a split window, by its id (a window alone reads its focused pane) (screen)"
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000,
+              "description": "how many rows of scrollback to print above the screen, 0 to 1000 (default 0: the screen alone) (screen)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: this pane's change, OP-1)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "setup",
+        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the Configuration view, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, kind, halt, phase and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), their built-in profiles, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "script.files",
+                "prompt.files",
+                "subagent.profile.list",
+                "harness.list",
+                "harness.profile.list",
+                "harness.profile.show",
+                "workspace.list",
+                "workflow-templates.list",
+                "workflow-steps.list",
+                "events.list"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the harness profile's key, path or name (harness.profile.show)"
+            },
+            "kind": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "how many events at most, up to 500 (events.list)"
+            },
+            "everything": {
+              "type": "boolean",
+              "description": "true for every change's events, not only this one's (events.list)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: this pane's change, OP-1)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "feedback",
+        "description": "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context (workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server; only description is required for create.\n\nOperations (required fields in parentheses):\n- create (description): log an issue, improvement or idea for this workspace\n- list: list feedback entries in this workspace, newest first\n- get (id): show one feedback entry in full\n- update (id): edit a feedback entry's description, kind, details or tags\n- comment (id, text): add a comment to a feedback entry: what you found, why it waits, a reply\n- set-status (id, status): change a feedback entry's status (open, done or dismissed), with an optional note saying why\n- merge (id, sources): merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done\n- delete (id): permanently delete a feedback entry and its images\n- convert (id): turn a feedback entry into an idea change and mark it done",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "create",
+                "list",
+                "get",
+                "update",
+                "comment",
+                "set-status",
+                "merge",
+                "delete",
+                "convert"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "description": {
+              "type": "string",
+              "description": "create: a short statement of the issue or idea; update: the updated short statement"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "improvement",
+                "idea"
+              ],
+              "description": "create: issue, improvement or idea (default: issue); list: filter by kind: issue, improvement or idea; update: issue, improvement or idea"
+            },
+            "details": {
+              "type": "string",
+              "description": "create: optional Markdown: examples, failing commands, error output or snippets; update: the updated Markdown details (empty string clears)"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "create: optional free-form tags; update: the updated list of tags"
+            },
+            "images": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "optional local file paths of screenshots or images to copy in (create)"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "done",
+                "dismissed"
+              ],
+              "description": "list: filter by status: open, done or dismissed; set-status: the new status: open, done or dismissed"
+            },
+            "tag": {
+              "type": "string",
+              "description": "filter to entries carrying this tag (list)"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "agent",
+                "user"
+              ],
+              "description": "filter by who wrote it: agent or user (list)"
+            },
+            "search": {
+              "type": "string",
+              "description": "filter to entries that say this text (case ignored) in their id, description, details, tags or comments (list)"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "get: the feedback entry's id; update: the feedback entry's id; comment: the feedback entry's id; set-status: the feedback entry's id; merge: the entry to merge into, which stays; delete: the feedback entry's id; convert: the feedback entry's id"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the comment (comment)"
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "description": "why: kept as a comment on the entry that names the new status (set-status)"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "the ids of the entries to merge into it, in the order it takes them in (merge)"
+            },
+            "startAgent": {
+              "type": "boolean",
+              "description": "true to start an agent in the new change on its workflow (convert)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: this pane's change, OP-1)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "inbox",
+        "description": "Your questions for the user, and their answers. In this pane, ask the user through this tool and never in the terminal: nobody is watching it. ask posts your questions, each with a few options and the one you recommend, and returns at once; continue on your recommendations without waiting. The user confirms or changes the answers in Corvi when they get to it. A confirmed recommendation tells you nothing new and is never announced. An answer that differs is announced at the end of a later Corvi tool result (or typed to you when you have stopped): read it with read, then redo the work it changes. read also says how many questions are still open and how many were confirmed, so nothing unread does not mean nobody answered. Ask only what you cannot decide from the code and the plan, and only what changes what you build.\n\nOperations (required fields in parentheses):\n- ask (questions): ask the user questions, each with options and your recommendation, and go on working\n- read: the user's answers you have not read yet, which this marks read, and how many questions are still open or confirmed\n- questions: every question of this change, with what to work on for each\n- withdraw (id): take back a question that no longer matters",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "ask",
+                "read",
+                "questions",
+                "withdraw"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "questions": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "question": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": "string"
+                      },
+                      "options": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "description": {
+                              "type": "string"
+                            },
+                            "recommended": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "description"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
+                      "wait": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "question",
+                      "header",
+                      "options"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "description": "the questions, 1 to 4: each { question, header (a label of at most 12 characters), options: 2 to 4 of { label, description, recommended }, wait }, with recommended: true on exactly one option; do not add an 'other' option, the user can always answer in their own words. wait: true only for a question you cannot go on without, such as permission to go past a limit your step sets: you then stop until it is answered, and the recommendation is what you propose (on the command line: the list as JSON) (ask)"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "the question's number (withdraw)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: this pane's change, OP-1)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      }
+    ]
+  },
+  "project": {
+    "instructions": "This pane belongs to the Corvi project shop of the workspace main, and to no change. Your working directory is the project's folder: read PROJECT.md in it first. What you write there is kept, and Corvi commits it by itself. The project tool says more; the change and feedback tools make changes and log feedback for the workspace, and the orchestrator tool picks up marked feedback when you are asked to.",
+    "tools": [
+      {
+        "name": "project",
+        "description": "The Corvi project this pane belongs to is shop, and your working directory is its folder. Read PROJECT.md there before anything else: it says what the project is about, and names its repositories. What you write in this folder is kept: documentation, notes, anything that must outlast this session. Corvi commits it for you once it has been quiet for a minute, and never pushes it, so do not commit it yourself. Files that are not worth keeping go in .gitignore. A project is a long-lived folder of a workspace, beside its changes: list them, show one for its folder and read its files there, or create one. A schedule of a project (schedule.list, schedule.create, schedule.run) starts an agent of it at set times: make one only when the user asks for it.\n\nOperations (required fields in parentheses):\n- list: the workspace's projects, each with its folder\n- show: a project's folder, repositories and last commit; its files are read as files\n- create (title): make a project: a folder with a PROJECT.md and a history of its own\n- schedule.list: a project's schedules: when each runs next and how its last run went\n- schedule.create (title, cron, text): make a schedule: at its times an agent of the project gets its text. It is a file, <name>.schedule.md in the project's folder: edit or delete that to change it\n- schedule.run (schedule): run a schedule now, whatever its times: refused while an earlier run is not finished (its agent, or a change it made)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "show",
+                "create",
+                "schedule.list",
+                "schedule.create",
+                "schedule.run"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "archived": {
+              "type": "boolean",
+              "description": "true to list the archived ones too (list)"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "the workspace's id (default: this pane's own, else the default workspace) (list, show, create, schedule.list, schedule.create, schedule.run)"
+            },
+            "id": {
+              "type": "string",
+              "description": "the project's id (default: this pane's own project, or its change's) (show)"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "description": "create: the project's title, which names its folder too; schedule.create: what it is called: it names the file"
+            },
+            "repositories": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the paths of the repositories it is about (relative to the working directory) (create)"
+            },
+            "about": {
+              "type": "string",
+              "description": "what it is about, as Markdown: the text of its PROJECT.md (create)"
+            },
+            "project": {
+              "type": "string",
+              "description": "the project's id (default: this pane's own project, or its change's) (schedule.list, schedule.create, schedule.run)"
+            },
+            "cron": {
+              "type": "string",
+              "minLength": 1,
+              "description": "when: minute, hour, day of the month, month, day of the week (0 9 * * 1 is Mondays at nine) (schedule.create)"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "description": "what the agent is asked, as Markdown. It can make a change for it (schedule.create)"
+            },
+            "timezone": {
+              "type": "string",
+              "description": "the time zone of the times, such as Europe/Amsterdam (default: the computer's) (schedule.create)"
+            },
+            "waitForSlot": {
+              "type": "boolean",
+              "description": "true to wait while the workspace has as many changes working as orchestratorMaxActive allows (default: start on time) (schedule.create)"
+            },
+            "agent": {
+              "type": "string",
+              "enum": [
+                "new",
+                "standing"
+              ],
+              "description": "new for a new agent each time, standing for the project's standing agent, which remembers earlier runs and takes the text once it is free (default: new) (schedule.create)"
+            },
+            "schedule": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the schedule's id, as project schedule list prints it (schedule.run)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "orchestrator",
+        "description": "Picking up feedback, which any agent of a project can do: do it only when you are asked to. Feedback entries the user marked for automated pickup wait in a queue: those about this project's repositories only. Each becomes a change of this project that follows its workflow, worked by an agent of its own. Only a few may be working at once (the cap, which the workspace's other projects share), and the server refuses a start beyond it. The loop: status (the cap, the free slots, the changes you started) and queue (what waits, with repositories and details); merge first, then start: when queued entries report the same thing or closely related ones that belong in one change, merge them into one (the feedback tool's merge, into the oldest queued one), and look with the feedback tool's list and its search for open entries that duplicate a queued one, to merge into it too. The entry merged into stays queued and is the one you start; the others are done. Then, while a slot is free and something is queued, choose an entry and start it; await with the revision status gave you, and look again when it answers. You choose which entry and when. Prefer the oldest unless there is a reason not to. Do not run two entries together that would edit the same code: they would conflict when merged, so let the first finish (its change leaves status) before starting the second. A large refactor runs alone: start nothing else until it is done. A change that is waiting holds no slot: it wants its user, or its work is finished and awaits a merge (small work often is, within a minute of its start); that is theirs to act on, not yours, and you need not check which. A change whose agent just stopped stays working (cooling down) for a while, so a quick answer from its user finds its slot still there. When the user caps the open changes too, waiting ones count against that cap until they are completed or cancelled; freeSlots already accounts for both caps. A start that answers started false made the change but not its agent: note it and go on. await answers timeout after five minutes: check status and await again. When you hold an entry back, say why in a comment on it (the feedback tool's comment), so the user sees it. When the queue is empty and nothing you started is working, say what was started and stop. When nothing is working and every entry still queued is held back for a change that waits on its user, stop too, saying which entries wait for which change: an await would only time out.\n\nOperations (required fields in parentheses):\n- queue: the entries marked for automated pickup that are still waiting, oldest first\n- status: the changes the orchestrator started (working or waiting), the cap and the free slots\n- start (entry): turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free\n- await: block until the status changes (a slot frees, a change settles, the queue changes); answers timeout after five minutes",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "queue",
+                "status",
+                "start",
+                "await"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "project": {
+              "type": "string",
+              "description": "the project whose orchestrator it is, by its id (default: the pane's own project) (queue, status, start, await)"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "the project's workspace, by its id (default: the pane's own, else the default workspace) (queue, status, start, await)"
+            },
+            "entry": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the feedback entry's id, as queue prints it (start)"
+            },
+            "since": {
+              "type": "string",
+              "description": "the revision of the status you last read: answers at once when it is already different (default: wait for a change from now) (await)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "feedback",
+        "description": "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context (workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server; only description is required for create. While you pick up feedback, read an entry in full before you start it, comment on one you hold back, and turn an entry into a change only through the orchestrator tool's start, which keeps to the cap: convert and delete are for when the user asks for them.\n\nOperations (required fields in parentheses):\n- create (description): log an issue, improvement or idea for this workspace\n- list: list feedback entries in this workspace, newest first\n- get (id): show one feedback entry in full\n- update (id): edit a feedback entry's description, kind, details or tags\n- comment (id, text): add a comment to a feedback entry: what you found, why it waits, a reply\n- set-status (id, status): change a feedback entry's status (open, done or dismissed), with an optional note saying why\n- merge (id, sources): merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done\n- delete (id): permanently delete a feedback entry and its images\n- convert (id): turn a feedback entry into an idea change and mark it done",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "create",
+                "list",
+                "get",
+                "update",
+                "comment",
+                "set-status",
+                "merge",
+                "delete",
+                "convert"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "description": {
+              "type": "string",
+              "description": "create: a short statement of the issue or idea; update: the updated short statement"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "improvement",
+                "idea"
+              ],
+              "description": "create: issue, improvement or idea (default: issue); list: filter by kind: issue, improvement or idea; update: issue, improvement or idea"
+            },
+            "details": {
+              "type": "string",
+              "description": "create: optional Markdown: examples, failing commands, error output or snippets; update: the updated Markdown details (empty string clears)"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "create: optional free-form tags; update: the updated list of tags"
+            },
+            "images": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "optional local file paths of screenshots or images to copy in (create)"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "done",
+                "dismissed"
+              ],
+              "description": "list: filter by status: open, done or dismissed; set-status: the new status: open, done or dismissed"
+            },
+            "tag": {
+              "type": "string",
+              "description": "filter to entries carrying this tag (list)"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "agent",
+                "user"
+              ],
+              "description": "filter by who wrote it: agent or user (list)"
+            },
+            "search": {
+              "type": "string",
+              "description": "filter to entries that say this text (case ignored) in their id, description, details, tags or comments (list)"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "get: the feedback entry's id; update: the feedback entry's id; comment: the feedback entry's id; set-status: the feedback entry's id; merge: the entry to merge into, which stays; delete: the feedback entry's id; convert: the feedback entry's id"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the comment (comment)"
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "description": "why: kept as a comment on the entry that names the new status (set-status)"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "the ids of the entries to merge into it, in the order it takes them in (merge)"
+            },
+            "startAgent": {
+              "type": "boolean",
+              "description": "true to start an agent in the new change on its workflow (convert)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "change",
+        "description": "The Corvi changes on this server: list them, show one by its id as change, or make a new idea. Work on a repository's code belongs in a change, not in this project's folder: create one with the work as its plan, the repositories it needs, and startAgent true for an agent of its own to do it. A queued feedback entry becomes one through the orchestrator tool's start instead.\n\nOperations (required fields in parentheses):\n- list: every change\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "create",
+                "show"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the new change's id, e.g. PROJ-123 (create)"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the change's title (create)"
+            },
+            "branch": {
+              "type": "string",
+              "description": "the branch its checkouts use (default: the id) (create)"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "the workspace it belongs to (default: a project's own in its pane, else the default workspace) (create)"
+            },
+            "project": {
+              "type": "string",
+              "description": "the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane) (create)"
+            },
+            "workflow": {
+              "type": "string",
+              "description": "the workflow template it starts with, by id or key; \"\" for none (default: the defaultWorkflow setting) (create)"
+            },
+            "plan": {
+              "type": "string",
+              "description": "its PLAN.md, as Markdown: what the change is to do (create)"
+            },
+            "repositories": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the absolute paths of the repositories it gets, each as a new worktree on its own branch (create)"
+            },
+            "startAgent": {
+              "type": "boolean",
+              "description": "true to start an agent in the new change on its workflow, once it is set up (create)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      }
+    ]
+  },
+  "none": {
+    "instructions": "Corvi's control plane for a change: its record, subagents, scripts, prompts and configuration. To delegate work, use the subagent tool: create or send, then await the turn you sent, then read its result.",
+    "tools": [
+      {
+        "name": "change",
+        "description": "The Corvi change this pane works on: its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: every change\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set a changed one up again\n- repository.remove (name): drop a repository by the name repository list prints",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "create",
+                "show",
+                "complete",
+                "cancel",
+                "phase",
+                "repository.list",
+                "repository.add",
+                "repository.remove"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the new change's id, e.g. PROJ-123 (create)"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the change's title (create)"
+            },
+            "branch": {
+              "type": "string",
+              "description": "create: the branch its checkouts use (default: the id); repository.add: change: the change's own branch (the default); current: the one checked out; existing: one named by branchName"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "the workspace it belongs to (default: a project's own in its pane, else the default workspace) (create)"
+            },
+            "project": {
+              "type": "string",
+              "description": "the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane) (create)"
+            },
+            "workflow": {
+              "type": "string",
+              "description": "the workflow template it starts with, by id or key; \"\" for none (default: the defaultWorkflow setting) (create)"
+            },
+            "plan": {
+              "type": "string",
+              "description": "its PLAN.md, as Markdown: what the change is to do (create)"
+            },
+            "repositories": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the absolute paths of the repositories it gets, each as a new worktree on its own branch (create)"
+            },
+            "startAgent": {
+              "type": "boolean",
+              "description": "true to start an agent in the new change on its workflow, once it is set up (create)"
+            },
+            "force": {
+              "type": "boolean",
+              "description": "true to go ahead and discard work nobody else has, when the refusal asked for it (complete, cancel, repository.add, repository.remove)"
+            },
+            "phase": {
+              "type": "string",
+              "enum": [
+                "Ideation",
+                "Implementation",
+                "Verification",
+                "Blocked"
+              ],
+              "description": "the phase to move to: Ideation, Implementation, Verification, Blocked (phase)"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the repository's path (relative to the working directory) (repository.add)"
+            },
+            "location": {
+              "type": "string",
+              "enum": [
+                "new",
+                "original"
+              ],
+              "description": "new: a checkout Corvi owns (the default); original: the repository's own checkout (repository.add)"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "clone",
+                "worktree"
+              ],
+              "description": "with location new. clone: a whole repository of its own; worktree: one linked to the repository, sharing its branches (the default) (repository.add)"
+            },
+            "branchName": {
+              "type": "string",
+              "description": "the existing branch to use, with branch existing (repository.add)"
+            },
+            "base": {
+              "type": "string",
+              "description": "the ref the change's branch is created from (repository.add)"
+            },
+            "target": {
+              "type": "string",
+              "description": "the ref the change merges into (repository.add)"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the repository's name, as repository list prints it (repository.remove)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: the change of the working directory)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "workflow",
+        "description": "This change's own workflow: the steps it works through, where it stands, and editing this change's copy. If this change has a workflow, call show once to learn it (its instructions apply to every step), then step to read the step you are at, and follow that step's instructions. Finish a step with done (naming the outcome when it has several ways out, with an optional note for the next step); done and proceed answer with the step they lead to, so there is no need to call step after them. When told a step is halted, stop and wait for the user; when they say continue, call proceed. A user step is the user's to finish: stop and wait. A workflow that is off is the user working without it: do not follow it unless they ask. Reusable workflow templates and workflow steps are under setup, not here.\n\nOperations (required fields in parentheses):\n- show: the whole workflow, read once: its instructions, every step and its ways out, where it stands\n- step: the current step: its instructions, its ways out, and the note that led here\n- done: finish the current step, through one of its outcomes when it has several\n- proceed: release a halt, once the user said continue\n- jump (step): move the current step by hand (halts do not apply)\n- halt (step, halt): turn a step's halt (stop before entering it) on or off\n- add (template): copy a workflow step into this workflow, optionally right after a step\n- remove (step): take a step out (its ways in reconnect to its one way out; the start moves to the step after it)\n- connect (from): add an edge between two steps (or from a step to the end)\n- disconnect (from): remove an edge, named by its target or its outcome; naming neither removes the unnamed edge that ends the workflow\n- instructions (text): replace the workflow's own instructions, or one step's\n- export: the workflow's file, as YAML\n- import (content): replace the workflow's file whole (the history is kept)\n- library: the workflow templates this change can attach and the workflow steps it can add\n- attach (template): give this change a workflow, copied from a workflow template\n- detach: take the workflow off this change; its history goes with it\n- on: turn the workflow back on, where it was: follow it again\n- off: turn the workflow off while the user works by hand; it keeps where it is and its history\n- saveAs (id, scope): save this workflow's graph as a workflow template, or one of its steps as a workflow step",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "show",
+                "step",
+                "done",
+                "proceed",
+                "jump",
+                "halt",
+                "add",
+                "remove",
+                "connect",
+                "disconnect",
+                "instructions",
+                "export",
+                "import",
+                "library",
+                "attach",
+                "detach",
+                "on",
+                "off",
+                "saveAs"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "outcome": {
+              "type": "string",
+              "description": "done: the outcome to leave through, when the step has several (approved, changes-requested, …); connect: which of the step's outcomes the edge takes (needed when it has several ways out; several may lead to the same step, or to the end). connect adds a name the step does not list yet; disconnect: which of the step's outcomes the edge takes (needed when it has several ways out; several may lead to the same step, or to the end). connect adds a name the step does not list yet"
+            },
+            "note": {
+              "type": "string",
+              "description": "a note for the next step: what was done, or what to fix (done)"
+            },
+            "step": {
+              "type": "string",
+              "description": "jump: a step's id, as workflow show lists it; halt: a step's id, as workflow show lists it; remove: a step's id, as workflow show lists it; instructions: the step whose instructions to replace; without it, the workflow's own; saveAs: save this step as a workflow step, instead of the whole workflow as a template"
+            },
+            "halt": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ],
+              "description": "on or off (halt)"
+            },
+            "template": {
+              "type": "string",
+              "minLength": 1,
+              "description": "add: the workflow step to copy, by id or key (workflow library lists them); attach: the workflow template, by id or key"
+            },
+            "after": {
+              "type": "string",
+              "description": "the step it goes after: spliced into that step's one way out (add)"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the step the edge leaves (connect, disconnect)"
+            },
+            "to": {
+              "type": "string",
+              "description": "the step the edge goes to; without it the edge ends the workflow (connect, disconnect)"
+            },
+            "text": {
+              "type": "string",
+              "description": "the new instructions (instructions)"
+            },
+            "content": {
+              "type": "string",
+              "description": "the whole workflow file, as YAML (import)"
+            },
+            "revision": {
+              "type": "string",
+              "description": "the revision export answered: refused when the file moved since (import)"
+            },
+            "force": {
+              "type": "boolean",
+              "description": "confirm that the history goes too (detach)"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the file's name or path, without its .workflow.yaml (a template) or .step.md (a step) (saveAs)"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "workspace",
+                "repository"
+              ],
+              "description": "where to save it: workspace (the change's own unless named) or repository (saveAs)"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "the workspace's id, with scope workspace (saveAs)"
+            },
+            "repository": {
+              "type": "string",
+              "description": "the change repository's name, with scope repository (saveAs)"
+            },
+            "overwrite": {
+              "type": "boolean",
+              "description": "replace an existing file the id names: with step, a workflow step (every template that points to it changes); without, a template at another path that a bare name finds (saveAs)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: the change of the working directory)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "subagent",
+        "description": "Persistent subagents for this change: delegate work and collect the replies. To delegate: setup subagent.profile.list for the profile keys; create (answers the first message number); send (answers the message number n, the turn to await: a message number, not a count of turns); await with ids [id] and turn n, until that turn is settled; result with id and turn n for the reply. Await the turn you sent rather than polling show or result. await waits up to waitSeconds (30 minutes when not given; 0 reports how they stand now), then answers timeout with how each subagent stands: one still working (a long review) is normal, so await again, or pass a shorter waitSeconds to check in sooner. It is no reason to spawn another. await keeps waiting through a server that is briefly out of reach; if it ends saying the server could not be reached, the subagents may still be working: await again. screen shows a subagent's pane as text: read it when one seems stuck, asks something or has ended. Your client may move a long await to the background and hand you its answer later as a notification: that await is still running, so do not call await again for the same turn while you wait for it.\n\nOperations (required fields in parentheses):\n- list: the change's subagents and their state\n- show (id): one subagent\n- screen (id): what a subagent's pane shows now, as text, or last showed when its window ended\n- create (profile): create a subagent from a profile, open it and send the first message\n- open (id): open a subagent's window; it starts only on a message still waiting for it\n- close (id): close a subagent's window (presence only; never starts work)\n- send (id, text): append a message and deliver it as a turn; answers the message number to await\n- await: wait until one (or all) of the subagents can be processed, or one named turn is settled (its reply follows); a timeout lists how each stands\n- result (id): the latest subagent message, or the reply to one turn",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "show",
+                "screen",
+                "create",
+                "open",
+                "close",
+                "send",
+                "await",
+                "result"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the subagent's id, as list prints it (show, screen, open, close, send, result)"
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000,
+              "description": "how many rows of scrollback to print above the screen, 0 to 1000 (default 0: the screen alone) (screen)"
+            },
+            "profile": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the subagent profile's key, as setup subagent.profile.list prints it (e.g. workspace:reviewer) (create)"
+            },
+            "prompt": {
+              "type": "string",
+              "description": "the first message, after the profile's own initial prompt (create)"
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "description": "a key that makes a retried call a no-op: the same key answers the first call's result (create, send)"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the message to deliver (send)"
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "description": "the subagent's id, as list prints it"
+              },
+              "description": "the subagents to wait for (none: every subagent of the change) (await)"
+            },
+            "all": {
+              "type": "boolean",
+              "description": "true to wait until all of them can be processed, not just one (await)"
+            },
+            "any": {
+              "type": "boolean",
+              "description": "true to wait until any one of them can be processed (the default) (await)"
+            },
+            "turn": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0,
+              "description": "await: the message number of the turn to wait for, with exactly one subagent (a positive integer); result: the message number of the turn whose reply to read (a positive integer)"
+            },
+            "waitSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1800,
+              "description": "how long to wait in seconds, 0 to 1800 (0: report how they stand now); 300 on the command line and 1800 as a tool when not given (await)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: the change of the working directory)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "script",
+        "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts this change may run (their keys)\n- run (key): run one script, optionally in a named window",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "run"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the script's key, as script list prints it (run)"
+            },
+            "window": {
+              "type": "string",
+              "description": "the window to run it in (default: the script's own) (run)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: the change of the working directory)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "prompt",
+        "description": "The prompts this change may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts this change may send (their keys)\n- run (key): send one prompt, optionally into a named window",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "run"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the prompt's key, as prompt list prints it (run)"
+            },
+            "window": {
+              "type": "string",
+              "description": "the window to send it to (default: the prompt's own) (run)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: the change of the working directory)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "terminal",
+        "description": "This change's terminal windows, to read: list them, then screen with a window's id for what it shows as text, with lines for the scrollback above it. Use it to see how a command or a script's window is doing. It only looks: nothing is typed, and the user's view does not change. Without a window it reads the active one, which may be your own. A subagent's pane is easier by its id: the subagent tool's screen.\n\nOperations (required fields in parentheses):\n- list: this change's terminal windows: id, name, what runs in each, and which is active\n- screen: what a terminal window shows now, as text (or last showed, when it ended recently)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "screen"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "window": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the window's id, as terminal list prints it (default: the active window) (screen)"
+            },
+            "pane": {
+              "type": "string",
+              "minLength": 1,
+              "description": "one pane of a split window, by its id (a window alone reads its focused pane) (screen)"
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000,
+              "description": "how many rows of scrollback to print above the screen, 0 to 1000 (default 0: the screen alone) (screen)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: the change of the working directory)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "setup",
+        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the Configuration view, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, kind, halt, phase and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), their built-in profiles, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "script.files",
+                "prompt.files",
+                "subagent.profile.list",
+                "harness.list",
+                "harness.profile.list",
+                "harness.profile.show",
+                "workspace.list",
+                "workflow-templates.list",
+                "workflow-steps.list",
+                "events.list"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the harness profile's key, path or name (harness.profile.show)"
+            },
+            "kind": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "how many events at most, up to 500 (events.list)"
+            },
+            "everything": {
+              "type": "boolean",
+              "description": "true for every change's events, not only this one's (events.list)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: the change of the working directory)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "feedback",
+        "description": "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context (workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server; only description is required for create.\n\nOperations (required fields in parentheses):\n- create (description): log an issue, improvement or idea for this workspace\n- list: list feedback entries in this workspace, newest first\n- get (id): show one feedback entry in full\n- update (id): edit a feedback entry's description, kind, details or tags\n- comment (id, text): add a comment to a feedback entry: what you found, why it waits, a reply\n- set-status (id, status): change a feedback entry's status (open, done or dismissed), with an optional note saying why\n- merge (id, sources): merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done\n- delete (id): permanently delete a feedback entry and its images\n- convert (id): turn a feedback entry into an idea change and mark it done",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "create",
+                "list",
+                "get",
+                "update",
+                "comment",
+                "set-status",
+                "merge",
+                "delete",
+                "convert"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "description": {
+              "type": "string",
+              "description": "create: a short statement of the issue or idea; update: the updated short statement"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "issue",
+                "improvement",
+                "idea"
+              ],
+              "description": "create: issue, improvement or idea (default: issue); list: filter by kind: issue, improvement or idea; update: issue, improvement or idea"
+            },
+            "details": {
+              "type": "string",
+              "description": "create: optional Markdown: examples, failing commands, error output or snippets; update: the updated Markdown details (empty string clears)"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "create: optional free-form tags; update: the updated list of tags"
+            },
+            "images": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "optional local file paths of screenshots or images to copy in (create)"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "done",
+                "dismissed"
+              ],
+              "description": "list: filter by status: open, done or dismissed; set-status: the new status: open, done or dismissed"
+            },
+            "tag": {
+              "type": "string",
+              "description": "filter to entries carrying this tag (list)"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "agent",
+                "user"
+              ],
+              "description": "filter by who wrote it: agent or user (list)"
+            },
+            "search": {
+              "type": "string",
+              "description": "filter to entries that say this text (case ignored) in their id, description, details, tags or comments (list)"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "get: the feedback entry's id; update: the feedback entry's id; comment: the feedback entry's id; set-status: the feedback entry's id; merge: the entry to merge into, which stays; delete: the feedback entry's id; convert: the feedback entry's id"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the comment (comment)"
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "description": "why: kept as a comment on the entry that names the new status (set-status)"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "the ids of the entries to merge into it, in the order it takes them in (merge)"
+            },
+            "startAgent": {
+              "type": "boolean",
+              "description": "true to start an agent in the new change on its workflow (convert)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: the change of the working directory)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      }
+    ]
+  }
+}

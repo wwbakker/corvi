@@ -1,0 +1,99 @@
+/// The schedules of a project as clients see and change them. Deleting one is deleting its file.
+namespace corvi_schedules
+
+/// What it takes to say what a run waits for.
+bundle Asking = {
+    corvi_change_workflow.Starts, corvi_changes.Changes, corvi_feedback.Entries, corvi_orchestrator.Memories, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs
+}
+
+fn view(project: corvi_projects.Project, file: File) -> corvi_api.Schedule needs { Asking } {
+    let read = try shelf_of(project.workspace, project.id).read(file.id)
+    let memory: Option<Memory> = if read is .Ok(it) { it.clone() } else { .None }
+    let view = corvi_api.Schedule {
+        id: file.id.clone(), file: "${file.id}$ENDING", title: file.id.clone(), cron: "", enabled: true, text: "", revision: file.revision.clone(), problem: file.problem.clone()
+        runs: if memory is .Some(it) { it.runs.clone() } else { [] }
+    }
+    let rule = file.rule ?? return view
+    view.title = rule.title.clone()
+    view.cron = rule.cron.clone()
+    view.timezone = rule.zone.clone()
+    view.enabled = rule.is_on
+    view.text = rule.text.clone()
+    if rule.waits { view.waits = .Some(true) }
+    if rule.is_standing { view.agent = "standing" }
+    if read is .Err(refusal) {
+        view.problem = refusal.message()
+        return view
+    }
+    if !rule.is_on || project.is_archived { return view }
+    let now = std.time.wall_ns()
+    let times = (try timing_of(rule.cron, rule.zone)).ok() ?? return view
+    if times.next(now) is .Some(at) { view.next = text_of(at) }
+    if look_at(rule, true, memory, now) is .Due { .. } { view.waiting = (try held_by(project, rule)).ok() ?? "" }
+    view
+}
+
+pub fn list(project: corvi_projects.Project) -> Vec<corvi_api.Schedule> needs { Asking } fails { corvi_base.Refusal } {
+    let all: Vec<corvi_api.Schedule> = []
+    for file in files_of(project)? { all.push(view(project, file)) }
+    all
+}
+
+/// Its times count from now on, and not from the next look, which can be after the first of them. That does it again when this
+/// fails.
+fn settle(project: corvi_projects.Project, file: File) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } { if file.rule is .Some(rule) { let _ = try look_now(project, file.id, rule) } }
+
+fn checked(id: str, text: str) -> File needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let file = file_from(id, text)
+    if !file.problem.is_empty() { fail corvi_base.wrong(file.problem) }
+    file
+}
+
+/// Makes the file of a schedule, with a name from its title.
+pub fn create(project: corvi_projects.Project, draft: std.json.Value) -> corvi_api.Schedule needs { Asking } fails { corvi_base.Refusal } {
+    check_edit(draft)?
+    for name in ["title", "cron", "text"] { if corvi_base.text_field(draft, name).is_none() { fail corvi_base.wrong("\"$name\" is missing") } }
+    let id = corvi_changes.slug(corvi_base.text_field(draft, "title") ?? "", 60)
+    if id.is_empty() { fail corvi_base.wrong("the title needs a letter or a digit: it names the file") }
+    let text = with_edits("", corvi_base.without_field(draft, "enabled"))?
+    let file = checked(id, text)?
+    let path = path_of(project, id)?
+    let done: Result<(), std.sys.IoError> = try {
+        let new = std.sys.Fs.open(path, .CreateNew)?
+        let written = try std.sys.Fs.write_all(new, std.bytes.of_str(text))
+        std.sys.Fs.close(move new)?
+        written?
+    }
+    if done is .Err(error) {
+        if error.kind == .Exists { fail corvi_base.conflict("there is already a file $id$ENDING: choose another title") }
+        fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}")
+    }
+    shelf_of(project.workspace, project.id).forget(id)
+    settle(project, file)
+    view(project, file)
+}
+
+/// Edits the file, when it is still the version that the edit was made for.
+pub fn edit(project: corvi_projects.Project, id: str, edit: std.json.Value) -> corvi_api.Schedule needs { Asking } fails { corvi_base.Refusal } {
+    check_edit(edit)?
+    let revision = corvi_base.text_field(edit, "revision") ?? fail corvi_base.wrong("\"revision\" is missing: it says which version the edit is for")
+    let path = path_of(project, id)?
+    corvi_changes.wait_for(path)
+    defer corvi_changes.Changes.done_with(path)
+    let text = text_at(path, id)?
+    if corvi_changes.revision_of(text) != revision { fail corvi_base.conflict("$id$ENDING changed since you opened it: read it again, then make the edit") }
+    let next = with_edits(text, edit)?
+    let file = checked(id, next)?
+    if (try corvi_base.write_with(path, next, 0o644)) is .Err(error) { fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}") }
+    settle(project, file)
+    view(project, file)
+}
+
+/// Runs one because somebody asks for it, which leaves its own times as they are.
+pub fn run_asked(project: corvi_projects.Project, id: str) -> corvi_api.Schedule needs { Running } fails { corvi_base.Refusal } {
+    let file = read_file(project, id)?
+    let rule = file.rule ?? fail corvi_base.wrong(file.problem)
+    let run = run(project, id, rule, std.time.wall_ns(), true)? ?? fail corvi_base.conflict("the project's standing agent is busy")
+    if run.outcome == "skipped" { fail corvi_base.conflict(run.detail) }
+    view(project, read_file(project, id)?)
+}

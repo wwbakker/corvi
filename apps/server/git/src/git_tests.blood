@@ -1,0 +1,231 @@
+namespace corvi_git
+
+/// Git as every computer has it, without what this one's user configured.
+fn runner() -> corvi_base.Runner {
+    corvi_base.Runner.new(corvi_base.places_of([
+        ("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"), ("HOME", "/nowhere"), ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1")
+        ("GIT_AUTHOR_NAME", "Tester"), ("GIT_AUTHOR_EMAIL", "tester@example.com"), ("GIT_COMMITTER_NAME", "Tester"), ("GIT_COMMITTER_EMAIL", "tester@example.com")
+        ("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "init.defaultBranch"), ("GIT_CONFIG_VALUE_0", "main")
+    ]))
+}
+
+fn write(folder: str, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write("$folder/$name", std.bytes.of_str(text))? }
+
+fn commit_file(folder: str, name: str, text: str) needs { corvi_base.Commands, std.sys.Fs } fails { std.sys.IoError, corvi_base.Refusal } {
+    write(folder, name, text)?
+    let _ = commit(folder, "write $name", [name.clone()])?
+}
+
+/// A repository with one commit, and the bare one that is its `origin`.
+fn with_remote(root: str) -> str needs { corvi_base.Commands, std.sys.Fs } fails { std.sys.IoError, corvi_base.Refusal } {
+    let app = "$root/app"
+    std.sys.Fs.make_dir_all(app)?
+    let _ = must(root, ["init", "--quiet", "--bare", "remote.git"])?
+    let _ = must(app, ["init", "--quiet"])?
+    commit_file(app, "a.txt", "one\n")?
+    let _ = must(app, ["remote", "add", "origin", "$root/remote.git"])?
+    let _ = push(app, "main")?
+    let _ = must(app, ["remote", "set-head", "origin", "main"])?
+    app
+}
+
+fn wanted(branch: str) -> Wanted { Wanted { branch: branch.clone(), can_create: true } }
+fn existing(branch: str) -> Wanted { Wanted { branch: branch.clone(), can_create: false } }
+
+fn refusal_of(result: Result<(), corvi_base.Refusal>) -> str { match result { .Ok(_) => "", .Err(it) => it.message() } }
+
+test "a worktree has its own branch, and is removed with it once that landed" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let app = with_remote(folder.path())?
+            let there = "${folder.path()}/there"
+            add_worktree(app, there, wanted("work"))?
+            assert branch(there) == .Some("work")
+            assert upstream(there) == .Without
+            assert (repository_at(there) ?? fail corvi_base.wrong("no repository")).is_worktree()
+            assert worktrees(app)?.map { it => (it.branch.clone(), it.is_main) } == [("main", true), ("work", false)]
+            assert dangers(there, .Some("work"), false)?.is_empty()
+
+            commit_file(there, "b.txt", "two\n")?
+            write(there, "new name.txt", "x")?
+            assert dangers(there, .Some("work"), false)?.map { it => (it.loss, it.text.clone()) } == [
+                (.Untracked, "untracked files: new name.txt"), (.Unpushed, "commits that were never pushed")
+            ]
+            write(there, "a.txt", "changed\n")?
+            assert dangers(there, .Some("work"), false)?.map { it => it.text.clone() } == ["uncommitted changes: a.txt"]
+            assert dangers(there, .Some("work"), true)?.map { it => it.loss.word() } == ["unpushed"]
+            // Existing already: nothing is done to it.
+            add_worktree(app, there, wanted("other"))?
+            assert branch(there) == .Some("work")
+
+            assert delete_landed_branch(app, "work")?
+            // The same change under another commit, as a squash makes it.
+            write(app, "b.txt", "two\n")?
+            write(app, "c.txt", "three\n")?
+            let _ = commit(app, "squashed", ["b.txt", "c.txt"])?
+            let _ = push(app, "main")?
+            assert has_landed(app, "work", "origin/main", true)
+            assert !has_landed(app, "work", "origin/main", false)
+            remove_worktree(app, there)?
+            assert repository_at(there).is_none()
+            assert !delete_landed_branch(app, "work")?
+        }
+    }
+}
+
+test "a clone is its source's equal, and gives its branches back" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let app = with_remote(folder.path())?
+            let there = "${folder.path()}/there"
+            let _ = must(app, ["config", "user.name", "Somebody"])?
+            let _ = must(app, ["branch", "local-only"])?
+            write(app, ".git/info/exclude", "ignored\n")?
+            assert add_clone(app, there, wanted("work"))?
+            assert !add_clone(app, there, wanted("work"))?
+            assert branch(there) == .Some("work")
+            assert source_of(there)? == app
+            assert remotes(there).contains("origin") && remotes(there).contains(SOURCE_REMOTE)
+            assert remote_url(there, "origin") == remote_url(app, "origin")
+            assert default_branch(there) == .Some("origin/main")
+            assert !has_branch(there, "main")?
+            assert ref_in_clone(there, "local-only") == "source/local-only"
+            assert ref_in_clone(app, "local-only") == "local-only"
+            assert line(there, ["config", "user.name"]) == .Some("Somebody")
+            assert is_ignored(there, "ignored")?
+
+            commit_file(there, "b.txt", "two\n")?
+            let mine = head(there)
+            // The source got another branch of that name meanwhile.
+            let _ = must(app, ["branch", "work"])?
+            let _ = must(app, ["switch", "--quiet", "work"])?
+            commit_file(app, "other.txt", "other\n")?
+            remove_clone(there)?
+            assert repository_at(there).is_none()
+            let commit = mine ?? ""
+            assert line(app, ["rev-parse", "corvi-kept/work-${commit[0..8]}"]) == .Some(commit)
+            assert refusal_of(try remove_clone(app)) == "not a clone Corvi made"
+
+            // One that cannot be made leaves nothing.
+            assert add_clone(app, there, wanted("no good..name")) ?? true
+            assert (try std.sys.Fs.stat(there)) is .Err(_)
+        }
+    }
+}
+
+test "a branch is found here, on a remote, or not at all" {
+    let refs = "refs/heads/main\trefs/remotes/origin/main\t\nrefs/heads/mine\t\t\nrefs/heads/odd\trefs/remotes/origin/elsewhere\t\nrefs/remotes/origin/HEAD\t\trefs/remotes/origin/main\nrefs/remotes/origin/main\t\t\nrefs/remotes/origin/theirs\t\t\nrefs/remotes/origin/both\t\t\nrefs/remotes/far/away/both\t\t\nrefs/remotes/origin/odd\t\t\n"
+    let remotes: Vec<str> = ["origin", "far/away"]
+    assert choose_from(refs, remotes, "main")? == Chosen { branch: "main", remote: "origin", remote_ref: "origin/main" }
+    assert choose_from(refs, remotes, "mine")? == Chosen { branch: "mine" }
+    assert choose_from(refs, remotes, "theirs")? == Chosen { branch: "theirs", remote: "origin", remote_ref: "origin/theirs" }
+    assert choose_from(refs, remotes, "far/away/both")? == Chosen { branch: "both", remote: "far/away", remote_ref: "far/away/both" }
+    let refused: Vec<str> = []
+    for name in ["nothing", "both", "HEAD", "origin/odd"] { if (try choose_from(refs, remotes, name)) is .Err(it) { refused.push(it.message()) } }
+    assert refused == ["branch not found: nothing", "ambiguous remote branch: both", "branch not found: HEAD", "local branch odd tracks refs/remotes/origin/elsewhere, not refs/remotes/origin/odd"]
+}
+
+test "work is put aside as a patch and comes back as it was" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let app = with_remote(folder.path())?
+            let patch = "${folder.path()}/changes.patch"
+            assert capture(app, patch)? == .Clean
+            // What the user configured does not matter to a patch.
+            let _ = must(app, ["config", "diff.noprefix", "true"])?
+            let _ = must(app, ["config", "color.ui", "always"])?
+            write(app, "a.txt", "no end of line")?
+            write(app, "[n]ew é.txt", "new\n")?
+            write(app, "n.bin", "\0\x01")?
+            let Captured.Work { files, branch, bytes, .. } = capture(app, patch)? else { fail corvi_base.wrong("nothing captured") }
+            assert files.map { it => (it.path.clone(), it.change.clone(), it.bytes) } == [("[n]ew é.txt", "untracked", 4u64), ("a.txt", "modified", 14), ("n.bin", "untracked", 2)]
+            assert branch == "main" && bytes > 100
+            assert apply(app, patch)? is .NotClean { .. }
+
+            write(app, "n.txt", "later\n")?
+            assert refusal_of(try discard(app, patch, files)) == "changed since it was captured: n.txt"
+            std.sys.Fs.remove("$app/n.txt")?
+            discard(app, patch, files)?
+            assert status(app)?.is_clean()
+            assert std.sys.Fs.read_text("$app/a.txt")? == "one\n"
+
+            assert apply(app, patch)? == .Done
+            assert std.sys.Fs.read_text("$app/a.txt")? == "no end of line"
+            assert status(app)?.entries.map { it => (it.path.clone(), it.change(), it.staged.clone()) } == [("[n]ew é.txt", "untracked", "?"), ("a.txt", "modified", "."), ("n.bin", "untracked", "?")]
+            discard(app, patch, files)?
+
+            commit_file(app, "a.txt", "something else\n")?
+            assert apply(app, patch)? == .Conflicts { files: ["a.txt"] }
+            assert capture(app, patch)? == .Conflicted { files: ["a.txt"] }
+        }
+    }
+}
+
+test "a commit takes the files it was asked for, by their plain names" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let app = with_remote(folder.path())?
+            write(app, "[i].txt", "1\n")?
+            write(app, "i.txt", "1\n")?
+            let _ = commit(app, "one", ["[i].txt"])?
+            assert status(app)?.entries.map { it => it.path.clone() } == ["i.txt"]
+            assert diff_of(app, "i.txt", false, true)?.contains("+1")
+            // A deletion that was staged, and both sides of a rename.
+            let _ = must(app, ["rm", "--quiet", "[i].txt"])?
+            let _ = must(app, ["mv", "a.txt", "b.txt"])?
+            let entries = status(app)?.entries
+            assert entries.map { it => (it.path.clone(), it.change(), it.from.clone()) } == [("[i].txt", "deleted", ""), ("b.txt", "renamed", "a.txt"), ("i.txt", "untracked", "")]
+            let _ = commit(app, "two", ["[i].txt", "b.txt", "a.txt"])?
+            assert status(app)?.entries.map { it => it.path.clone() } == ["i.txt"]
+            assert files_under(app, "")? == ["b.txt", "i.txt"]
+        }
+    }
+}
+
+test "a checkout moves forward, and is left alone when it has its own commits" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let app = with_remote(folder.path())?
+            let there = "${folder.path()}/there"
+            add_worktree(app, there, wanted("work"))?
+            commit_file(app, "b.txt", "two\n")?
+            let _ = push(app, "main")?
+            assert fast_forward(there, "origin/main")? == .Advanced { to: "origin/main" }
+            assert fast_forward(there, "origin/main")? == .Current
+            commit_file(there, "c.txt", "mine\n")?
+            commit_file(app, "d.txt", "theirs\n")?
+            assert fast_forward(there, "main")? is .LeftAlone { .. }
+            assert counts(there, "main...HEAD") == .Some((1u64, 1u64))
+            // In place: only when there is nothing to lose.
+            write(app, "b.txt", "dirty\n")?
+            assert switch_in_place(app, wanted("next"))? == .Dirty
+            assert switch_in_place(app, existing("main"))? == .Already
+            let _ = must(app, ["checkout", "--quiet", "b.txt"])?
+            assert switch_in_place(app, wanted("next"))? == .Done
+            assert branch(app) == .Some("next")
+            assert in_progress(must_be_repository(app)?).is_none()
+            write(app, ".git/MERGE_HEAD", "x")?
+            assert in_progress(must_be_repository(app)?) == .Some("a merge")
+        }
+    }
+}

@@ -1,0 +1,60 @@
+/// What was done to a change, step by step, for who looks later or after a stop.
+namespace corvi_changes
+
+@derive(Copy, Eq, Show)
+pub enum StepState { Waiting, Running, Done, Failed }
+
+fn StepState.word(state: StepState) -> str {
+    match state { .Waiting => "waiting", .Running => "running", .Done => "done", .Failed => "failed" }
+}
+
+@derive(Eq, Show)
+struct Step { id: str, label: str, state: StepState, detail: str = "" }
+
+fn Step.value(step: Step) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [
+        ("id", corvi_base.text_value(step.id)), ("label", corvi_base.text_value(step.label)), ("state", corvi_base.text_value(step.state.word()))
+    ]
+    if !step.detail.is_empty() { all.push(("detail", corvi_base.text_value(step.detail))) }
+    corvi_base.object_of(all)
+}
+
+/// Where the steps are written.
+shareable service Journal { fn note(step: Step) fails { corvi_base.Refusal }; }
+
+/// After those before it, in `operations.json`.
+layer Operations(id: str): Journal needs { Changes } {
+    fn note(step: Step) fails { corvi_base.Refusal } {
+        Changes.edit_file(id, "operations.json", { before =>
+            let all = corvi_base.items_in(std.json.Value.parse(before) ?? .Null)
+            all.push(step.value())
+            .Ok(corvi_base.pretty(corvi_base.list_of(all)))
+        })?
+    }
+}
+
+const COMPLETION: str = "completion.json"
+
+/// Each step once, as it is now, in `completion.json`.
+layer Completing(id: str): Journal needs { Changes } {
+    fn note(step: Step) fails { corvi_base.Refusal } {
+        edit_completion(id, { progress =>
+            let all = corvi_base.items_field(progress, "steps")
+            let at: u64 = 0
+            while at < all.len() && corvi_base.text_field(all[at], "id") != .Some(step.id.clone()) { at += 1 }
+            if at < all.len() { all[at] = step.value() } else { all.push(step.value()) }
+            corvi_base.with_field(progress, "steps", corvi_base.list_of(all))
+        })?
+    }
+}
+
+fn edit_completion(id: str, change: |std.json.Value| -> std.json.Value) needs { Changes } fails { corvi_base.Refusal } {
+    Changes.edit_file(id, COMPLETION, { before => .Ok(corvi_base.pretty(change(std.json.Value.parse(before) ?? corvi_base.object_of([])))) })?
+}
+
+/// How far completing got; null when it never started.
+pub fn completion_progress(change: Change) -> std.json.Value needs { std.sys.Fs } { std.json.Value.parse(read_file(change, COMPLETION)) ?? .Null }
+
+fn note(id: str, label: str, state: StepState, detail: str) needs { Journal } fails { corvi_base.Refusal } {
+    Journal.note(Step { id: id.clone(), label: label.clone(), state, detail: detail.clone() })?
+}

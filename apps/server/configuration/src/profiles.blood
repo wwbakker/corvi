@@ -1,0 +1,230 @@
+/// Harness profiles, which say how a harness is started, and subagent profiles, which say what an agent is for.
+namespace corvi_configuration
+
+/// What a profile takes from its harness and what it adds. A mode is empty when the file does not say.
+@derive(Eq, Show)
+pub struct Section { mode: str = "", include: Vec<str> = [], exclude: Vec<str> = [] }
+
+fn Section.is_set(section: Section) -> bool { !section.mode.is_empty() || !section.include.is_empty() || !section.exclude.is_empty() }
+
+/// What a profile can say about a harness. Empty is for what it leaves to what it is based on.
+@derive(Eq, Show)
+pub struct ProfileFields {
+    harness: str = ""
+    model: str = ""
+    effort: str = ""
+    enabled_models: Option<Vec<str>> = .None
+    instructions: Option<str> = .None
+    extensions: Section = Section {}
+    skills: Section = Section {}
+    packages: Section = Section {}
+    mcp: Section = Section {}
+}
+
+@derive(Eq, Show)
+pub struct Profile {
+    label: str
+    is_on: bool
+    based_on: str
+    fields: ProfileFields
+    /// Of a subagent: in which phases it is offered, and what the agent is told first.
+    phases: Vec<str> = []
+    body: str = ""
+}
+
+/// Texts without space around them; none when it is no list of them.
+fn names_of(value: std.json.Value) -> Option<Vec<str>> {
+    let names = corvi_base.texts_in(value).map { it => it.trim().clone() }
+    if value is .List { items } { if names.len() == items.len() && !names.any({ it => it.is_empty() }) { return .Some(names) } }
+    .None
+}
+
+fn Reading.section(mut reading: Reading, name: str, modes: [str], said: str) -> Section {
+    let sent = corvi_base.field(reading.fields, name) ?? return Section {}
+    if sent is .Null { return Section {} }
+    if !sent.is_object() {
+        reading.reasons.push("$name: an object with mode, include or exclude")
+        return Section {}
+    }
+    let section = Section {}
+    if corvi_base.field(sent, "mode") is .Some(mode) {
+        if mode is .Str { value } { for one in modes { if one == value { section.mode = value.clone() } } }
+        if section.mode.is_empty() { reading.reasons.push("$name.mode: $said") }
+    }
+    if corvi_base.field(sent, "include") is .Some(it) { if names_of(it) is .Some(names) { section.include = names } else { reading.reasons.push("$name.include: a list of names") } }
+    if corvi_base.field(sent, "exclude") is .Some(it) { if names_of(it) is .Some(names) { section.exclude = names } else { reading.reasons.push("$name.exclude: a list of names") } }
+    section
+}
+
+/// Reads a harness profile, or a subagent profile, or why the file is none.
+pub fn read_profile(text: str, is_subagent: bool) -> Result<Profile, Vec<str>> {
+    let reading = Reading { fields: fields_of(text) ?? return .Err([UNREADABLE]) }
+    let label = reading.label()
+    let harness = reading.text("harness", "a harness id")
+    if reading.has("harness") && harness.is_empty() && reading.fields.is_object() && corvi_base.text_field(reading.fields, "harness").is_some() { reading.reasons.push("harness: a harness id") }
+    let based_on = reading.text("basedOnHarnessProfile", "a harness profile id or key")
+    if is_subagent && based_on.is_empty() && corvi_base.text_field(reading.fields, "basedOnHarnessProfile").is_some() { reading.reasons.push("basedOnHarnessProfile: a non-empty harness profile id or key") }
+    let model = reading.text("model", "a string")
+    let effort = reading.text("effort", "a string")
+    let enabled_models: Option<Vec<str>> = .None
+    if corvi_base.field(reading.fields, "enabledModels") is .Some(it) {
+        enabled_models = names_of(it)
+        if enabled_models.is_none() { reading.reasons.push("enabledModels: a list of model ids") }
+    }
+    let instructions = corvi_base.text_field(reading.fields, "instructions")
+    if reading.has("instructions") && instructions.is_none() { reading.reasons.push("instructions: a string") }
+    let modes: [str; 2] = ["all", "none"]
+    let extensions = reading.section("extensions", modes, "all or none")
+    let skills = reading.section("skills", ["all", "harness", "corvi", "none"], "all, harness, corvi or none")
+    let packages = reading.section("packages", modes, "all or none")
+    let mcp = reading.section("mcp", modes, "all or none")
+    let phases: Vec<str> = if is_subagent { reading.phases() } else { [] }
+    let is_on = reading.flag("enabled", true)
+    if !reading.reasons.is_empty() { return .Err(reading.reasons) }
+    let fields = ProfileFields { harness, model, effort, enabled_models, instructions, extensions, skills, packages, mcp }
+    .Ok(Profile { label, is_on, based_on, fields, phases, body: if is_subagent { body_of(text) } else { "" } })
+}
+
+fn merged_section(base: Section, own: Section) -> Section {
+    if !own.mode.is_empty() { return own.clone() }
+    let all = base.clone()
+    for name in own.include { all.include.push(name.clone()) }
+    for name in own.exclude { all.exclude.push(name.clone()) }
+    all
+}
+
+/// What `own` says over what it is based on.
+fn merged(base: ProfileFields, own: ProfileFields) -> ProfileFields {
+    ProfileFields {
+        harness: if own.harness.is_empty() { base.harness.clone() } else { own.harness.clone() }
+        model: if own.model.is_empty() { base.model.clone() } else { own.model.clone() }
+        effort: if own.effort.is_empty() { base.effort.clone() } else { own.effort.clone() }
+        enabled_models: if own.enabled_models.is_some() { own.enabled_models.clone() } else { base.enabled_models.clone() }
+        instructions: if own.instructions.is_some() { own.instructions.clone() } else { base.instructions.clone() }
+        extensions: merged_section(base.extensions, own.extensions), skills: merged_section(base.skills, own.skills)
+        packages: merged_section(base.packages, own.packages), mcp: merged_section(base.mcp, own.mcp)
+    }
+}
+
+/// A profile with all that it is based on.
+@derive(Eq, Show)
+pub struct Resolved {
+    /// The files of the chain, from the profile itself to the one Corvi ships.
+    chain: Vec<u64>
+    harness: str
+    fields: ProfileFields
+    warnings: Vec<Misfit>
+}
+
+/// Something that a profile asks for and its harness cannot do.
+@derive(Eq, Show)
+pub struct Misfit { field: str, message: str }
+
+/// Why a profile cannot be used. `is_reference` when the file at the start of the chain names what is not there.
+@derive(Eq, Show)
+pub struct Unresolved {
+    message: str
+    is_reference: bool = false
+    /// What it is based on runs in another harness than it asks for.
+    is_mixed: bool = false
+}
+
+/// What a profile is based on that does not say so: the shipped one of its name that it hides, or the default.
+fn Known.base_of(known: Known, at: u64) -> str {
+    let file = known.files[at]
+    if file.source == .Shipped { return "" }
+    let hides = file.source == .Workspace && known.files.any({ it => it.source == .Shipped && it.kind == .Harness && it.id == file.id })
+    key_of(.Shipped, "", if hides { file.id.clone() } else { DEFAULT_HARNESS })
+}
+
+/// The harness profile that a reference names. One that Corvi ships sees only those.
+fn Known.harness_profile(known: Known, reference: str, viewer: Option<Viewer>) -> Match {
+    let is_shipped = if viewer is .Some(who) { who.source == .Shipped } else { false }
+    match_in(known.files, reference, viewer, { at => known.files[at].kind == .Harness && known.profile(at).is_some() && (!is_shipped || known.files[at].source == .Shipped) })
+}
+
+fn Known.chain_text(known: Known, chain: [u64], more: str) -> str {
+    let names: Vec<str> = []
+    for at in chain { names.push(known.files[at].id.clone()) }
+    if !more.is_empty() { names.push(more.clone()) }
+    std.text.join(names, " → ")
+}
+
+/// The harness profile that a reference names with all that it is based on, and `over` it what a subagent profile says.
+pub fn Known.resolve(known: Known, reference: str, viewer: Option<Viewer>, over: ProfileFields) -> Resolved fails { Unresolved } {
+    let chain: Vec<u64> = []
+    let next = reference.clone()
+    let from = viewer.clone()
+    while !next.is_empty() {
+        let at = match known.harness_profile(next, from) {
+            .One { at } => at
+            .None => fail Unresolved { message: "unknown harness profile \"$next\" (chain: ${known.chain_text(chain, next)})", is_reference: chain.len() < 2 }
+            .Several { all } => {
+                let keys: Vec<str> = []
+                for one in all { keys.push(known.files[one].key()) }
+                fail Unresolved { message: "harness profile \"$next\" names several files (${std.text.join(keys, ", ")}); name one by its path or key", is_reference: chain.len() < 2 }
+            }
+        }
+        if chain.contains(at) { fail Unresolved { message: "harness profile chain loops: ${known.chain_text(chain, next)}" } }
+        chain.push(at)
+        from = .Some(known.files[at].viewer())
+        let based_on = if known.profile(at) is .Some(it) { it.based_on.clone() } else { "" }
+        next = if based_on.is_empty() { known.base_of(at) } else { based_on }
+    }
+    known.along(chain, over)?
+}
+
+/// Puts what the files of a chain say together.
+fn Known.along(known: Known, chain: Vec<u64>, over: ProfileFields) -> Resolved fails { Unresolved } {
+    let told = known.chain_text(chain, "")
+    let fields = ProfileFields {}
+    let names: Vec<str> = []
+    for i in 0..chain.len() {
+        let own = if known.profile(chain[i]) is .Some(it) { it.fields.clone() } else { ProfileFields {} }
+        if !own.harness.is_empty() && !names.contains(own.harness) { names.push(own.harness.clone()) }
+        if i == chain.len() - 1 && own.harness.is_empty() { fail Unresolved { message: "the built-in end of $told does not name a harness" } }
+    }
+    if !over.harness.is_empty() && !names.contains(over.harness) { names.push(over.harness.clone()) }
+    for name in names { if harness_named(name).is_none() { fail Unresolved { message: unknown_harness(name, told) } } }
+    if names.len() > 1 {
+        fail Unresolved { message: "harness profile chain $told mixes harnesses ${names[0]} and ${names[1]}; a file inherits the program from what it is based on, so base it on the built-in for ${names[1]} instead of declaring harness:", is_mixed: true }
+    }
+    for i in 0..chain.len() { if known.profile(chain[chain.len() - 1 - i]) is .Some(it) { fields = merged(fields, it.fields) } }
+    fields = merged(fields, over)
+    let warnings = if harness_named(names[0]) is .Some(harness) { warnings_for(harness, fields) } else { [] }
+    Resolved { chain: chain.clone(), harness: names[0].clone(), fields, warnings }
+}
+
+pub fn unknown_harness(name: str, chain: str) -> str {
+    let who = if chain.is_empty() { "the profile" } else { "harness profile chain $chain" }
+    "$who runs harness \"$name\", which Corvi does not know: `harness:` names a program; to base a file on a harness profile, name it in `basedOnHarnessProfile:`"
+}
+
+fn misfit(field: str, message: str) -> Misfit { Misfit { field: field.clone(), message: message.clone() } }
+
+/// What a profile asks for that its harness cannot do.
+fn warnings_for(harness: Harness, fields: ProfileFields) -> Vec<Misfit> {
+    let all: Vec<Misfit> = []
+    if !fields.effort.is_empty() {
+        if harness.efforts == .None { all.push(misfit("effort", "effort is not supported for ${harness.id} yet")) }
+        let known: Vec<str> = []
+        for one in EFFORTS { known.push(one.clone()) }
+        if harness.efforts == .These && !known.contains(fields.effort) {
+            all.push(misfit("effort", "effort \"${fields.effort}\" is not one ${harness.program} accepts (${std.text.join(known, ", ")}): it is not passed"))
+        }
+    }
+    if !harness.has_sections {
+        if fields.enabled_models.is_some() { all.push(misfit("enabledModels", "enabledModels is not supported for ${harness.id} yet")) }
+        let asked: Vec<str> = []
+        if fields.instructions.is_some() { asked.push("instructions") }
+        if fields.extensions.is_set() { asked.push("extensions") }
+        if fields.skills.is_set() && !harness.has_skills { asked.push("skills") }
+        if fields.packages.is_set() { asked.push("packages") }
+        if fields.mcp.is_set() { asked.push("mcp") }
+        for field in asked { all.push(misfit(field, "$field are not supported for ${harness.id} yet")) }
+    }
+    if harness.has_skills && !harness.can_hide_skills && (fields.skills.mode == "corvi" || fields.skills.mode == "none") {
+        all.push(misfit("skills", "skills mode \"${fields.skills.mode}\": ${harness.program} cannot hide its own skills, so they stay on"))
+    }
+    all
+}

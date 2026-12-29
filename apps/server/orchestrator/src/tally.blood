@@ -1,0 +1,160 @@
+/// Counting: which entries wait, which changes were started from one, and how many more may be. Nothing of it is stored:
+/// an entry that is marked and open waits, and one that is marked and became a change was started by an orchestrator.
+namespace corvi_orchestrator
+
+/// What is seen of an open change.
+struct Sight {
+    change: str
+    title: str
+    project: str = ""
+    /// An agent of it works, or is about to.
+    is_working: bool = false
+    /// An agent of it said nothing since the server started, which was just now: it can well be working.
+    is_silent: bool = false
+    /// An agent of it was seen at work before. Until then one that waits is not believed: some say so as they start,
+    /// before they read what they were started on.
+    has_worked: bool = false
+    started_at: Option<u64> = .None
+    worked_at: Option<u64> = .None
+}
+
+/// Whether a change has a slot, and until when when that is only because its agents stopped a moment ago.
+@derive(Eq, Show)
+struct Standing { is_working: bool, until: Option<u64> = .None }
+
+fn Sight.standing(sight: Sight, now: u64, cooldown_ms: u64) -> Standing {
+    if sight.is_working { return Standing { is_working: true } }
+    // An answer that is typed at once finds the slot still there, instead of taken by another change.
+    if sight.worked_at is .Some(at) { if now < at + cooldown_ms { return Standing { is_working: true, until: .Some(at + cooldown_ms) } } }
+    if sight.is_silent { return Standing { is_working: true } }
+    if sight.has_worked { return Standing { is_working: false } }
+    Standing { is_working: if sight.started_at is .Some(at) { now < at + START_MS } else { false } }
+}
+
+fn is_queued(entry: corvi_api.FeedbackEntry) -> bool { entry.pickup.is_some() && entry.status == .Open && entry.converted_to.is_empty() }
+
+fn is_started(entry: corvi_api.FeedbackEntry) -> bool { entry.pickup.is_some() && !entry.converted_to.is_empty() }
+
+/// So that no entry has to wait for all that come after it.
+fn oldest_first(entries: Vec<corvi_api.FeedbackEntry>) -> Vec<corvi_api.FeedbackEntry> {
+    let all = entries.clone()
+    all.sort_by_key({ it => "${it.created_at} ${it.id}" })
+    all
+}
+
+fn paths_of(entry: corvi_api.FeedbackEntry) -> Vec<str> { entry.metadata.repositories.map { it => std.path.normalize(corvi_base.text_field(it, "path") ?? "") } }
+
+/// The repositories of an entry that a project does not have.
+fn foreign(project: corvi_projects.Project, entry: corvi_api.FeedbackEntry) -> Vec<str> {
+    let own: Vec<str> = project.repositories.map { it => std.path.normalize(it) }
+    paths_of(entry).filter { it => !own.contains(it) }
+}
+
+fn covers(project: corvi_projects.Project, entry: corvi_api.FeedbackEntry) -> bool { !entry.metadata.repositories.is_empty() && foreign(project, entry).is_empty() }
+
+/// A change that was started from an entry.
+struct Started { change: corvi_api.OrchestratedChange, project: str }
+
+/// What was read of a workspace. A change that is finished or gone is not in it.
+struct Reading {
+    workspace: str
+    most_active: u64
+    most_open: Option<u64>
+    cooldown: u64
+    entries: Vec<corvi_api.FeedbackEntry>
+    sights: Vec<Sight>
+    now: u64
+}
+
+struct Tally { started: Vec<Started>, others: Vec<corvi_api.OtherChange>, active: u64, open: u64, free: u64 }
+
+/// `Reading.now` goes by the clock of the server, and is `now_ms` on that of the world.
+fn Reading.tally(reading: Reading, now_ms: u64) -> Tally {
+    let said = Clocks { own: reading.now, world: now_ms }
+    let tally = Tally { started: [], others: [], active: 0, open: 0, free: 0 }
+    for entry in oldest_first(reading.entries.filter { it => is_started(it) }) {
+        let at = reading.sights.find_index({ it => it.change == entry.converted_to }) ?? continue
+        let sight = reading.sights[at].clone()
+        let standing = sight.standing(reading.now, reading.cooldown * 1_000)
+        if standing.is_working { tally.active += 1 }
+        tally.started.push(Started {
+            change: corvi_api.OrchestratedChange {
+                id: sight.change, entry: entry.id.clone(), title: sight.title, state: if standing.is_working { "working" } else { "waiting" }, cooling_until: said.text(standing.until)
+            }
+            project: sight.project
+        })
+    }
+    // The user works on others by hand, and those take a slot while an agent works in them.
+    for sight in reading.sights {
+        if tally.started.any({ it => it.change.id == sight.change }) { continue }
+        let other = sight.clone()
+        other.started_at = .None
+        let standing = other.standing(reading.now, reading.cooldown * 1_000)
+        if standing.is_working { tally.others.push(corvi_api.OtherChange { id: sight.change.clone(), title: sight.title.clone(), cooling_until: said.text(standing.until) }) }
+    }
+    tally.active += tally.others.len()
+    tally.open = tally.started.len()
+    tally.free = std.u64.saturating_sub(reading.most_active, tally.active)
+    if reading.most_open is .Some(most) { tally.free = std.num.min(tally.free, std.u64.saturating_sub(most, tally.open)) }
+    tally
+}
+
+/// Between the clock that only goes on and the one that people read.
+struct Clocks { own: u64, world: u64 }
+
+fn Clocks.text(clocks: Clocks, at: Option<u64>) -> str {
+    let at = at ?? return ""
+    corvi_base.time_text(std.time.Timestamp { ns: (clocks.world + at - clocks.own).to_i64() * 1_000_000 })
+}
+
+/// A name for all that an orchestrator could act on. A change that begins or ends cooling down has its slot all the same.
+fn revision(status: corvi_api.OrchestratorStatus) -> str {
+    let words: Vec<str> = ["${status.most_active}", if status.most_open is .Some(most) { "$most" } else { "-" }, "${status.cooldown}", "${status.open}"]
+    for one in status.queue { words.push("${one.id} ${one.updated_at}") }
+    for one in status.changes { words.push("${one.id} ${one.state}") }
+    for one in status.others { words.push("other ${one.id}") }
+    corvi_changes.revision_of(std.text.join(words, "\n"))
+}
+
+/// A change belongs to the project it is in now, also when that is not the one it was started for.
+fn Reading.status(reading: Reading, project: corvi_projects.Project, now_ms: u64) -> corvi_api.OrchestratorStatus {
+    let tally = reading.tally(now_ms)
+    let status = corvi_api.OrchestratorStatus {
+        workspace: reading.workspace.clone(), project: project.id.clone(), most_active: reading.most_active, active: tally.active, most_open: reading.most_open, open: tally.open, cooldown: reading.cooldown, free: tally.free
+        queue: oldest_first(reading.entries.filter { it => is_queued(it) && covers(project, it) }), changes: [], others: []
+    }
+    for one in tally.started {
+        if one.project == project.id {
+            status.changes.push(one.change.clone())
+        } else if one.change.state == "working" {
+            status.others.push(corvi_api.OtherChange { id: one.change.id.clone(), title: one.change.title.clone(), cooling_until: one.change.cooling_until.clone() })
+        }
+    }
+    status.others.append_cloned(tally.others)
+    status.revision = revision(status)
+    status
+}
+
+/// Why this entry cannot be started now; empty when it can. An orchestrator may leave a slot free, but never takes one that
+/// is not there.
+fn obstacle(status: corvi_api.OrchestratorStatus, project: corvi_projects.Project, entry: corvi_api.FeedbackEntry) -> str {
+    let id = entry.id.clone()
+    if !entry.converted_to.is_empty() { return "feedback $id is already the change ${entry.converted_to}" }
+    if entry.pickup.is_none() { return "feedback $id is not marked for automated pickup" }
+    if entry.status != .Open { return "feedback $id is ${if entry.status == .Done { "done" } else { "dismissed" }}" }
+    if entry.metadata.repositories.is_empty() { return "feedback $id names no repository: a change made from it would have nothing to work in" }
+    let others = foreign(project, entry)
+    if !others.is_empty() { return "feedback $id is also about ${std.text.join(others, ", ")}, which the project ${project.id} does not have" }
+    if status.free > 0 { return "" }
+    if status.active < status.most_active {
+        return "no free slot: ${status.open} of ${status.most_open ?? status.open} changes started by orchestrators are still open. One has to be completed or cancelled first"
+    }
+    let cooling: u64 = 0
+    for one in status.changes { if !one.cooling_until.is_empty() { cooling += 1 } }
+    for one in status.others { if !one.cooling_until.is_empty() { cooling += 1 } }
+    let notes: Vec<str> = []
+    if !status.others.is_empty() { notes.push("${status.others.len()} not started by this orchestrator") }
+    if cooling > 0 { notes.push("$cooling cooling down after their agent stopped") }
+    let note = if notes.is_empty() { "" } else { " (${std.text.join(notes, ", ")})" }
+    "no free slot: ${status.active} of ${status.most_active} changes are working$note"
+}

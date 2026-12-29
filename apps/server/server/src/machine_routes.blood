@@ -1,0 +1,63 @@
+/// The computer that Corvi runs on: speech, powering it off, and the apps that are built on it.
+namespace corvi_server
+
+const VOICE: u32 = 600
+const POWER: u32 = 601
+const ARM: u32 = 602
+const DISARM: u32 = 603
+const UPDATE: u32 = 604
+const CHECK_UPDATE: u32 = 605
+const START_UPDATE: u32 = 606
+const INSTALL_APP: u32 = 607
+const ANDROID_APP: u32 = 608
+const ANDROID_FILE: u32 = 609
+const PHONES: u32 = 610
+const INSTALL_ON_PHONE: u32 = 611
+
+const MACHINE_PATHS: [(str, str, u32); 12] = [
+    ("GET", "/api/voice/socket", VOICE), ("GET", "/api/power", POWER), ("POST", "/api/power/arm", ARM), ("POST", "/api/power/disarm", DISARM)
+    ("GET", "/api/app/update", UPDATE), ("POST", "/api/app/update", START_UPDATE), ("POST", "/api/app/update/check", CHECK_UPDATE)
+    ("POST", "/api/app/update/install", INSTALL_APP), ("GET", "/api/android-app", ANDROID_APP), ("GET", "/api/android-app/file", ANDROID_FILE)
+    ("GET", "/api/android-app/phones", PHONES), ("POST", "/api/android-app/install", INSTALL_ON_PHONE)
+]
+
+fn answer_machine(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_power.Power, corvi_updates.Updates } fails { corvi_base.Refusal } {
+    if found.id >= UPDATE { return answer_update(found, ask)? }
+    let said = match found.id {
+        ARM => corvi_power.Power.turn(true, corvi_base.object_body(ask)?)?
+        DISARM => corvi_power.Power.turn(false, corvi_base.object_body(ask)?)?
+        _ => corvi_power.Power.view()?
+    }
+    corvi_base.answer_json(200, said)
+}
+
+fn answer_update(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_updates.Updates } fails { corvi_base.Refusal } {
+    match found.id {
+        CHECK_UPDATE => corvi_web.Answer.json(200, std.json.encode(corvi_updates.Updates.check()))
+        START_UPDATE => {
+            let (has_begun, status) = corvi_updates.Updates.update()?
+            corvi_web.Answer.json(if has_begun { 202 } else { 200 }, std.json.encode(status))
+        }
+        INSTALL_APP => corvi_web.Answer.json(202, std.json.encode(corvi_updates.Updates.install(corvi_base.object_body(ask)?)?))
+        ANDROID_APP => corvi_web.Answer.json(200, "{\"offer\":${std.json.encode(corvi_updates.Updates.offer())}}")
+        ANDROID_FILE => corvi_web.Answer {
+            status: 200, headers: [("content-type", "application/vnd.android.package-archive"), ("cache-control", "no-store")], body: corvi_updates.Updates.android_app()?
+        }
+        PHONES => corvi_web.Answer.json(200, std.json.encode(corvi_updates.Updates.phones()))
+        INSTALL_ON_PHONE => corvi_web.Answer.json(202, std.json.encode(corvi_updates.Updates.install_on_phone(corvi_base.object_body(ask)?)?))
+        _ => corvi_web.Answer.json(200, std.json.encode(corvi_updates.Updates.status()))
+    }
+}
+
+/// Powers this computer off when it was armed and no agent works any more.
+fn attend_switch(shop: Shop) needs { Machine } {
+    provide {
+        corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_changes.OnDisk(shop.books), Outfits
+        corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), corvi_change_workflow.InLounge(shop.lounge), AtWork
+    } { shop.switch.attend(corvi_power.countdown(shop.keeper.places)) }
+}
+
+/// Looks for updates of the app, and builds what was asked for.
+fn attend_updates(shop: Shop) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    provide { corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_base.Running(shop.runner) } { shop.workshop.attend() }
+}

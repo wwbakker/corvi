@@ -1,0 +1,188 @@
+/// The parts of Corvi's API the window reads. `apps/api/shapes.json` has all of it; keys not named here are skipped.
+namespace corvi_core
+
+@derive(std.Json, Eq, Show)
+pub struct Workspace {
+    id: str
+    name: str
+    /// Where it lives, when another computer's Corvi has it.
+    @std.Json(omit_empty) remote: Option<Elsewhere> = Option.None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Elsewhere {
+    /// Its id there.
+    workspace: str
+}
+
+/// The server that has it; empty for this computer's own.
+pub fn Workspace.source(w: Workspace) -> str { if w.remote is .Some(_) { w.id.clone() } else { "" } }
+
+/// Its id as the window knows it.
+pub fn Workspace.key(w: Workspace) -> str { if w.remote is .Some(it) { marked(w.id, it.workspace) } else { w.id.clone() } }
+
+@derive(std.Json)
+pub struct WorkspacesAnswer { workspaces: Vec<Workspace> }
+
+@derive(std.Json, Eq, Show)
+pub struct Change {
+    id: str
+    @std.Json(omit_empty) title: str
+    @std.Json(omit_empty) state: str
+    @std.Json(omit_empty) branch: str
+    @std.Json(omit_empty) workspace: str
+    @std.Json(omit_empty) project: str
+    @std.Json(rename: "createdAt") created_at: str
+    @std.Json(rename: "completedAt", omit_empty) completed_at: str
+    /// The harness profiles of its new terminals, when it does not follow the default.
+    @std.Json(rename: "userHarnessProfile", omit_empty) shell_profile: str
+    @std.Json(rename: "subagentHarnessProfile", omit_empty) subagent_profile: str
+    @std.Json(omit_empty) checkouts: Vec<CheckoutSpec>
+    @std.Json(omit_empty) extensions: Option<Links>
+}
+
+/// A terminal window of a change.
+@derive(std.Json, Eq, Show)
+pub struct Window {
+    id: str
+    label: str
+    @std.Json(omit_empty) detail: str
+    /// "agent" when an agent runs in it.
+    @std.Json(omit_empty) icon: str
+    /// "ok" while something works in it.
+    @std.Json(omit_empty) state: str
+    attention: bool
+    active: bool
+    /// It printed something since it was last in front.
+    @std.Json(omit_empty) activity: Option<bool>
+    /// Why an agent waits: "done" or "input".
+    @std.Json(rename: "attentionReason", omit_empty) attention_reason: str
+    @std.Json(omit_empty) note: str
+    @std.Json(omit_empty) busy: Option<bool>
+    panes: Vec<str>
+    @std.Json(rename: "activePane") active_pane: str
+    @std.Json(omit_empty) cwd: str
+    /// The agents' sessions that are open in it.
+    @std.Json(rename: "agentSessions", omit_empty) sessions: Vec<OpenSession>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct OpenSession { pane: str, harness: str, @std.Json(rename: "sessionId") id: str }
+
+/// What a running server leaves in the state directory, `corvi-app-<port>.json`.
+@derive(std.Json, Eq, Show)
+pub struct Instance {
+    url: str
+    pid: u64
+    @std.Json(rename: "startedAt") started_at: str
+}
+
+/// What is done to a change's terminal windows.
+@derive(std.Json, Eq, Show)
+pub struct WindowAction {
+    action: str
+    @std.Json(omit_empty) window: str = ""
+    @std.Json(omit_empty) pane: str = ""
+    /// An absolute directory, or `change`.
+    @std.Json(omit_empty) directory: str = ""
+    @std.Json(omit_empty) direction: str = ""
+    @std.Json(omit_empty) title: Option<str> = Option.None
+    @std.Json(omit_empty) from: Option<u64> = Option.None
+    @std.Json(omit_empty) to: Option<u64> = Option.None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct PlanDoc {
+    text: str
+    revision: str
+}
+
+/// What keeping a text answers.
+@derive(std.Json, Eq, Show)
+pub struct Saved { revision: str }
+
+/// A plan to keep, and which one it was made from; empty to put it over whatever is there.
+@derive(std.Json, Eq, Show)
+pub struct PlanEdit {
+    text: str
+    @std.Json(rename: "baseRevision", omit_empty) base: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ChangePatch {
+    @std.Json(omit_empty) state: str = ""
+    @std.Json(omit_empty) title: str = ""
+}
+
+/// Why the server refused.
+@derive(std.Json)
+pub struct Refusal { error: str }
+
+/// What a refused request says to the user: the server's own words, or that it could not be reached.
+pub fn refusal_of(status: u64, body: str) -> str {
+    if status == 0 { return "Corvi could not be reached. Nothing was done." }
+    let Ok(answer) = try std.json.decode<Refusal>(body) else { return "Corvi refused it ($status)." }
+    answer.error.clone()
+}
+
+/// A harness profile that an agent can be started with.
+@derive(std.Json, Eq, Show)
+pub struct Profile {
+    key: str
+    label: str
+    @std.Json(omit_empty) harness: str
+    /// Why it cannot be used.
+    @std.Json(omit_empty) problem: str
+    /// Why its harness does not run on this computer.
+    @std.Json(omit_empty) unavailable: str = ""
+    /// Turned off, or a workspace's file of the same name takes its place.
+    @std.Json(omit_empty) enabled: Option<bool> = Option.None
+    @std.Json(omit_empty) hidden: Option<bool> = Option.None
+}
+
+/// What the default stands for now, and why when that is another than was set.
+@derive(std.Json, Eq, Show)
+pub struct Selection {
+    /// What the change itself picked.
+    @std.Json(rename: "userHarnessProfile", omit_empty) user_profile: str = ""
+    @std.Json(rename: "userDefault", omit_empty) user_default: str = ""
+    @std.Json(rename: "subagentDefault", omit_empty) subagent_default: str = ""
+    @std.Json(rename: "userDefaultNote", omit_empty) user_note: str = ""
+    @std.Json(rename: "subagentDefaultNote", omit_empty) subagent_note: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Profiles {
+    @std.Json(rename: "harnessProfiles") all: Vec<Profile> = []
+    selection: Selection = Selection {}
+}
+
+/// A session of an agent that can go on.
+@derive(std.Json, Eq, Show)
+pub struct AgentSession {
+    harness: str
+    @std.Json(rename: "sessionId") id: str
+    cwd: str
+    /// The same from the change's folder; empty there.
+    @std.Json(rename: "where") where_: str
+    @std.Json(omit_empty) title: str
+    @std.Json(rename: "updatedAt") updated_at: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Resume { harness: str, @std.Json(rename: "sessionId") id: str }
+
+/// What starts an agent in a new window.
+@derive(std.Json, Eq, Show)
+pub struct AgentStart {
+    @std.Json(rename: "harnessProfile") profile: str
+    directory: str
+    @std.Json(omit_empty) resume: Option<Resume> = Option.None
+}
+
+/// Bytes as text.
+pub fn base64_of(bytes: [u8]) -> str {
+    let out = Vec.filled(std.enc.base64_encoded_len(bytes.len, .Standard), 0u8)
+    let _ = std.enc.base64_encode_into(bytes, .Standard, mut out.view_of_mut())
+    std.text.from_utf8_lossy(out.view_of())
+}

@@ -1,0 +1,128 @@
+/// What Corvi keeps of the windows beside what the host knows: their order, their names, and what they were opened for.
+namespace corvi_terminals
+
+/// For which ends of its command something counts.
+@derive(Copy, Eq, Show)
+pub enum When { Never, Always, OnFailure }
+
+fn When.counts(when: When, end: End) -> bool { when == .Always || when == .OnFailure && !end.is_good() }
+
+/// The conversation that an agent has open in one terminal.
+@derive(Eq, Show)
+pub struct Conversation { pane: str, incarnation: u64, harness: str, session: str }
+
+@derive(Eq, Show)
+pub struct Record {
+    id: str
+    /// Never empty. The first pane has the id of the window.
+    panes: Vec<str>
+    active_pane: str
+    /// The name the user gave it.
+    title: str = ""
+    /// What Corvi called the command it was opened for, and that command.
+    label: str = ""
+    command: str = ""
+    /// The harness profile it was started with.
+    harness: str = ""
+    /// Whether it stays when its command ends, and whether that end is told.
+    stays: When = .Never
+    is_told: When = .Never
+    conversations: Vec<Conversation> = []
+    is_active: bool = false
+    has_activity: bool = false
+    created_at: str = ""
+}
+
+fn when_in(value: std.json.Value, key: str) -> When {
+    if corvi_base.flag_field(value, key) == .Some(true) { return .Always }
+    if corvi_base.text_field(value, key) == .Some("on-failure") { .OnFailure } else { .Never }
+}
+
+fn When.value(when: When) -> std.json.Value { if when == .OnFailure { corvi_base.text_value("on-failure") } else { corvi_base.flag_value(true) } }
+
+fn read_record(value: std.json.Value) -> Option<Record> {
+    let panes = corvi_base.texts_in(corvi_base.field(value, "panes") ?? .Null)
+    if panes.is_empty() { return .None }
+    let record = Record {
+        id: corvi_base.text_field(value, "id") ?? return .None, active_pane: text_of(value, "activePane"), title: corvi_base.first_characters(text_of(value, "title").trim(), corvi_api.LONGEST_WINDOW_TITLE)
+        label: text_of(value, "label"), command: text_of(value, "command"), harness: text_of(value, "harness"), stays: when_in(value, "keepOpen"), is_told: when_in(value, "notify")
+        is_active: corvi_base.flag_field(value, "active") == .Some(true), has_activity: corvi_base.flag_field(value, "activity") == .Some(true), created_at: text_of(value, "createdAt"), panes
+    }
+    if !record.has_pane(record.active_pane) { record.active_pane = record.panes[0].clone() }
+    for one in corvi_base.items_field(value, "agentSessions") {
+        let said = Conversation { pane: text_of(one, "pane"), incarnation: count_in(one, "incarnation") ?? continue, harness: text_of(one, "harness"), session: text_of(one, "sessionId") }
+        if !said.pane.is_empty() && !said.harness.is_empty() && !said.session.is_empty() { record.conversations.push(said) }
+    }
+    .Some(record)
+}
+
+fn Record.value(record: Record) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [
+        ("id", corvi_base.text_value(record.id)), ("kind", corvi_base.text_value("host")), ("panes", corvi_base.texts_value(record.panes)), ("activePane", corvi_base.text_value(record.active_pane))
+    ]
+    for (key, text) in [("label", record.label.clone()), ("title", record.title.clone()), ("harness", record.harness.clone()), ("command", record.command.clone())] {
+        if !text.is_empty() { all.push((key.clone(), corvi_base.text_value(text))) }
+    }
+    if record.stays != .Never { all.push(("keepOpen", record.stays.value())) }
+    if record.is_told != .Never { all.push(("notify", record.is_told.value())) }
+    all.push(("active", corvi_base.flag_value(record.is_active)))
+    all.push(("activity", corvi_base.flag_value(record.has_activity)))
+    all.push(("createdAt", corvi_base.text_value(record.created_at)))
+    if !record.conversations.is_empty() {
+        let said: Vec<std.json.Value> = record.conversations.map { it => corvi_base.object_of([
+            ("pane", corvi_base.text_value(it.pane)), ("incarnation", std.json.Value.from_u64(it.incarnation)), ("harness", corvi_base.text_value(it.harness)), ("sessionId", corvi_base.text_value(it.session))
+        ]) }
+        all.push(("agentSessions", corvi_base.list_of(said)))
+    }
+    corvi_base.object_of(all)
+}
+
+fn Record.has_pane(record: Record, pane: str) -> bool { record.panes.any({ it => it == pane }) }
+
+/// A window that is there, by its id, with its panes.
+struct Live { id: str, panes: Vec<str> }
+
+fn fresh_record(live: Live, now: str) -> Record {
+    Record { id: live.id.clone(), panes: live.panes.clone(), active_pane: live.panes[0].clone(), created_at: now.clone() }
+}
+
+/// The records with what is there now: what is gone is left out, what is new comes last. One of them is active.
+fn merged(before: [Record], live: [Live], now: str) -> Vec<Record> {
+    let all: Vec<Record> = []
+    for record in before {
+        for one in live {
+            if one.id != record.id { continue }
+            let next = record.clone()
+            next.panes = record.panes.filter({ pane => one.panes.any({ it => it == pane }) })
+            for pane in one.panes { if !record.has_pane(pane) { next.panes.push(pane.clone()) } }
+            if !next.has_pane(next.active_pane) { next.active_pane = next.panes[0].clone() }
+            let panes = next.panes.clone()
+            next.conversations.retain({ said => panes.any({ it => it == said.pane }) })
+            all.push(next)
+            break
+        }
+    }
+    for one in live { if !before.any({ it => it.id == one.id }) { all.push(fresh_record(one, now)) } }
+    with_one_active(before, all)
+}
+
+/// When the active window went, the next one after it that is left takes its place, or else the one before it.
+fn with_one_active(before: [Record], after: [Record]) -> Vec<Record> {
+    let all = std.slice.to_vec(after)
+    if all.is_empty() || all.any({ it => it.is_active }) { return all }
+    let chosen: u64 = 0
+    if before.find_index({ it => it.is_active }) is .Some(gone) {
+        let order: Vec<u64> = []
+        for i in gone + 1..before.len() { order.push(i) }
+        for i in 0..gone { order.push(gone - 1 - i) }
+        for i in order {
+            let id = before[i].id.clone()
+            if all.find_index({ it => it.id == id }) is .Some(at) {
+                chosen = at
+                break
+            }
+        }
+    }
+    all[chosen].is_active = true
+    all
+}

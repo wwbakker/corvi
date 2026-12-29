@@ -1,0 +1,202 @@
+/// Making files and folders, and copying them. Nothing is ever written over.
+namespace corvi_files
+
+/// Where something came to stand.
+@derive(Eq, Show)
+pub struct Placed { file: str, is_ignored: bool = false }
+
+pub fn Placed.value(placed: Placed) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [("file", corvi_base.text_value(placed.file))]
+    // The list will not show it.
+    if placed.is_ignored { all.push(("ignored", corvi_base.flag_value(true))) }
+    corvi_base.object_of(all)
+}
+
+fn Place.placed(place: Place, file: str, inside: str) -> Placed needs { corvi_base.Commands } {
+    Placed { file: file.clone(), is_ignored: place.is_git && (corvi_git.is_ignored(place.folder, inside) ?? false) }
+}
+
+fn above(path: str) -> str { std.path.parent(path) ?? "/" }
+
+/// Makes the folders on the way to a path, and answers the one that was there already.
+fn make_way(asked: str, path: str) -> str needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let there = above(path)
+    while !(std.sys.Fs.exists(there) ?? true) { there = above(there) }
+    on_disk(asked, try std.sys.Fs.make_dir_all(above(path)))?
+    there
+}
+
+/// Takes the folders that were made on the way back, when nothing came of it.
+fn unmake_way(there: str, path: str) needs { std.sys.Fs } {
+    let folder = above(path)
+    while folder.len() > there.len() {
+        // One with something in it is not removed.
+        if (try std.sys.Fs.remove(folder)) is .Err(_) { return }
+        folder = above(folder)
+    }
+}
+
+/// The place for something new. The folder of a workspace is made with the first file in it.
+fn place_to_fill(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = place_to_write(root)?
+    if !(place.root is .Workspace { .. }) { return place }
+    on_disk("the workspace's folder", try std.sys.Fs.make_dir_all(place.folder))?
+    place_to_write(root)?
+}
+
+/// Makes a file, or a folder.
+pub fn create(root: Root, file: str, is_folder: bool, text: str) -> Placed
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let name = relative(file)?
+    let place = if name.is_empty() { place_to_write(root)? } else { place_to_fill(root)? }
+    let spot = place.find_new(name, .None)?
+    let _ = make_way(name, spot.path)?
+    let done: Result<(), std.sys.IoError> = try {
+        if is_folder { std.sys.Fs.create_dir_mode(spot.path, 0o777)? } else {
+            let fd = std.sys.Fs.open(spot.path, .CreateNew)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, text)?
+        }
+    }
+    on_disk(name, done)?
+    place.placed(name, spot.inside)
+}
+
+/// Writes a file as a whole, whether it is there or not, for its owner alone.
+pub fn write(root: Root, file: str, text: str) needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = place_to_fill(root)?
+    let name = relative(file)?
+    let is_there = (try std.sys.Fs.lstat("${place.folder}/$name")) is .Ok(_)
+    let path = if is_there { place.find(name)?.path } else { place.find_new(name, .None)?.path }
+    let _ = make_way(name, path)?
+    on_disk(name, try corvi_base.write_private(path, text))?
+}
+
+/// The place that something goes to: the same, or another one of the same change.
+fn Place.goal(place: Place, to: Option<Root>) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let to = to ?? return place.clone()
+    if to == place.root { return place.clone() }
+    let ours = change_of(place.root)
+    if ours.is_empty() || change_of(to) != ours { fail corvi_base.wrong("files go from one folder to another only within one change") }
+    place_to_write(to)?
+}
+
+fn change_of(root: Root) -> str { match root { .Change { change } | .Checkout { change, .. } => change.clone(), _ => "" } }
+
+/// What is to be moved or copied, and where to.
+struct Trip {
+    place: Place
+    goal: Place
+    from: str
+    to: str
+    source: Entry
+    /// "moved" or "copied".
+    verb: str
+}
+
+fn Trip.is_across(trip: Trip) -> bool { trip.place.root != trip.goal.root }
+
+fn trip_of(root: Root, from: str, to: str, to_root: Option<Root>, verb: str) -> Trip
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = place_to_write(root)?
+    let goal = place.goal(to_root)?
+    let from = relative(from)?
+    let to = relative(to)?
+    if from.is_empty() { fail corvi_base.wrong("the folder itself is not $verb") }
+    let source = place.entry(from, verb == "moved")?
+    if source.is_folder() {
+        if place.checkout_in(source.inside) is .Some(checkout) { fail corvi_base.wrong("$from holds the checkout $checkout: it is not $verb from here") }
+        if place.root == goal.root && to.starts_with("$from/") { fail corvi_base.wrong("$from cannot go into itself") }
+    }
+    Trip { place, goal, from, to, source, verb: verb.clone() }
+}
+
+/// Where the trip ends, which links can lead back into what is to go there.
+fn Trip.target(trip: Trip) -> Spot needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let source: Option<Entry> = if trip.verb == "moved" { .Some(trip.source.clone()) } else { .None }
+    let spot = trip.goal.find_new(trip.to, source)?
+    if trip.source.is_folder() && !trip.is_across() && spot.inside.starts_with("${trip.source.inside}/") { fail corvi_base.wrong("${trip.from} cannot go into itself") }
+    spot
+}
+
+fn joined(folder: str, path: str) -> str { if path.is_empty() { folder.clone() } else { "$folder/$path" } }
+
+/// Everything that a copy has to make. Paths are under the source, `""` for itself.
+@derive(Eq, Show)
+struct Load { folders: Vec<str> = [], files: Vec<str> = [], links: Vec<(str, str)> = [] }
+
+fn Trip.load(trip: Trip) -> Load needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let load = Load {}
+    trip.take("", mut load)?
+    load
+}
+
+fn Trip.take(trip: Trip, path: str, mut load: Load) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let at = joined(trip.source.path, path)
+    let shown = joined(trip.from, path)
+    match on_disk(shown, try std.sys.Fs.lstat(at))?.kind {
+        .Symlink => {
+            let problem = if trip.verb == "copied" { trip.place.link_problem(at) } else { "" }
+            if !problem.is_empty() { fail corvi_base.wrong("$shown $problem: it is not copied") }
+            load.links.push((path.clone(), on_disk(shown, try std.sys.Fs.read_link(at))?))
+        }
+        .Dir => {
+            let _ = trip.place.name_for(shown, at)?
+            load.folders.push(path.clone())
+            for entry in entries_in(shown, at)? {
+                if entry.name == ".git" { fail corvi_base.wrong("$shown is a repository of its own: it is not ${trip.verb}") }
+                trip.take(if path.is_empty() { entry.name.clone() } else { "$path/${entry.name}" }, mut load)?
+            }
+        }
+        .File => load.files.push(path.clone())
+        .Other => if trip.verb == "moved" { fail corvi_base.wrong("$shown is neither a file, a folder nor a link: it is not moved") }
+    }
+}
+
+/// Puts the load at its goal. The first of it is refused when something is there, which another request can have made
+/// just now: `is_ours` says whether what is there is of this trip, and may be removed when the rest fails.
+fn Trip.unload(trip: Trip, load: Load, target: str, mut is_ours: bool) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    for folder in load.folders {
+        on_disk(joined(trip.to, folder), try std.sys.Fs.create_dir_mode(joined(target, folder), 0o777))?
+        is_ours = true
+    }
+    for file in load.files {
+        let options = std.sys.CopyOptions { overwrite: .FailIfExists }
+        let _ = on_disk(joined(trip.to, file), try std.sys.Fs.copy_file_with(joined(trip.source.path, file), joined(target, file), options))?
+        is_ours = true
+    }
+    for (link, to) in load.links {
+        on_disk(joined(trip.to, link), try std.sys.Fs.symlink(to, joined(target, link)))?
+        is_ours = true
+    }
+}
+
+/// Refuses when a link that was fine before leads elsewhere from its new place.
+fn Trip.links_must_fit(trip: Trip, links: [str], target: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    for link in links {
+        let problem = trip.goal.link_problem(joined(target, link))
+        if problem.is_empty() { continue }
+        fail corvi_base.wrong("${joined(trip.from, link)} would link${problem[5..problem.len()]} from ${trip.to}: it is not ${trip.verb}")
+    }
+}
+
+pub fn copy(root: Root, from: str, to: str, to_root: Option<Root>) -> Placed
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let trip = trip_of(root, from, to, to_root, "copied")?
+    let target = trip.target()?
+    let load = trip.load()?
+    let there = make_way(trip.to, target.path)?
+    let is_ours = false
+    let done: Result<(), corvi_base.Refusal> = try {
+        trip.unload(load, target.path, mut is_ours)?
+        let links: Vec<str> = []
+        for (link, _) in load.links { links.push(link.clone()) }
+        trip.links_must_fit(links, target.path)?
+    }
+    if done is .Err(refusal) {
+        if is_ours { let _ = try std.sys.Fs.remove_tree(target.path) }
+        unmake_way(there, target.path)
+        fail refusal
+    }
+    trip.goal.placed(trip.to, target.inside)
+}

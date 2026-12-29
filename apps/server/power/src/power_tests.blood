@@ -1,0 +1,33 @@
+namespace corvi_power
+
+test "the countdown begins when no agent works, and begins again after one did" {
+    assert next_phase(.Disarmed, true, 1_000, 60) == .Some(.Disarmed)
+    assert next_phase(.Armed, false, 1_000, 60) == .Some(.Armed)
+    assert next_phase(.Armed, true, 1_000, 60) == .Some(.CountingDown { until: 1_060 })
+    assert next_phase(.CountingDown { until: 1_060 }, true, 1_059, 60) == .Some(.CountingDown { until: 1_060 })
+    assert next_phase(.CountingDown { until: 1_060 }, false, 2_000, 60) == .Some(.Armed)
+    assert next_phase(.CountingDown { until: 1_060 }, true, 1_060, 60) == .None
+}
+
+layer Unknown: Agents { fn all() -> Vec<Agent> fails { corvi_base.Refusal } { fail corvi_base.broken("not to be read") } }
+
+/// The command that powers off must not even be asked for.
+layer NoCommands: corvi_base.Commands {
+    fn run(_order: corvi_base.Order) -> corvi_base.Ran {
+        assert false
+        corvi_base.Ran { code: 1, out: "", err: "" }
+    }
+}
+
+test "agents that cannot be read keep the computer on" {
+    let switch = Switch.new()
+    defer Switch.release(move switch)
+    let room = corvi_base.Newsroom.new()
+    defer corvi_base.Newsroom.release(move room)
+    provide { std.sys.Host, corvi_base.Telling(room), Unknown, NoCommands } {
+        switch.turn_to(.Armed)
+        switch.look(0)
+        switch.look(0)
+        assert switch.at().phase == .Armed
+    }
+}

@@ -1,0 +1,293 @@
+/// The addresses of changes and repositories.
+namespace corvi_server
+
+const CHANGES: u32 = 100
+const CREATE_CHANGE: u32 = 101
+const CHANGE: u32 = 102
+const EDIT_CHANGE: u32 = 103
+const PLAN: u32 = 104
+const SAVE_PLAN: u32 = 105
+const CHECKOUTS: u32 = 106
+const SET_CHECKOUTS: u32 = 107
+const ON_DISK: u32 = 108
+const COMPLETION: u32 = 109
+const PROGRESS: u32 = 110
+const COMPLETE: u32 = 111
+const CANCEL: u32 = 112
+const REOPEN: u32 = 113
+const LOCAL: u32 = 114
+const LOCAL_DIFF: u32 = 115
+const COMMIT: u32 = 116
+const PUSH: u32 = 117
+const SHELVES: u32 = 118
+const SHELVE: u32 = 119
+const APPLY_SHELF: u32 = 120
+const DELETE_SHELF: u32 = 121
+const SHELF_PATCH: u32 = 122
+const BROWSE: u32 = 123
+const RECENT: u32 = 124
+const BRANCHES: u32 = 125
+const IDENTITY: u32 = 126
+const NOTES: u32 = 127
+const SAVE_NOTES: u32 = 128
+const WIDGETS: u32 = 129
+const TABS: u32 = 134
+const CHANGE_CONFIGURATION: u32 = 135
+
+const CHANGE_PATHS: [(str, str, u32); 32] = [
+    ("GET", "/api/changes", CHANGES), ("POST", "/api/changes", CREATE_CHANGE), ("GET", "/api/changes/:id", CHANGE), ("PATCH", "/api/changes/:id", EDIT_CHANGE)
+    ("GET", "/api/changes/:id/plan", PLAN), ("PUT", "/api/changes/:id/plan", SAVE_PLAN)
+    ("GET", "/api/changes/:id/repos", CHECKOUTS), ("POST", "/api/changes/:id/repos", SET_CHECKOUTS), ("GET", "/api/changes/:id/checkouts", ON_DISK)
+    ("GET", "/api/changes/:id/completion", COMPLETION), ("GET", "/api/changes/:id/completion/progress", PROGRESS)
+    ("POST", "/api/changes/:id/complete", COMPLETE), ("POST", "/api/changes/:id/cancel", CANCEL), ("POST", "/api/changes/:id/reopen", REOPEN)
+    ("GET", "/api/ext/review/changes/:id/local", LOCAL), ("GET", "/api/ext/review/changes/:id/local/diff", LOCAL_DIFF)
+    ("POST", "/api/ext/review/changes/:id/commit", COMMIT), ("POST", "/api/ext/review/changes/:id/push", PUSH)
+    ("GET", "/api/ext/review/changes/:id/shelves", SHELVES), ("POST", "/api/ext/review/changes/:id/shelves", SHELVE)
+    ("POST", "/api/ext/review/changes/:id/shelves/apply", APPLY_SHELF), ("DELETE", "/api/ext/review/changes/:id/shelves", DELETE_SHELF)
+    ("GET", "/api/ext/review/changes/:id/shelves/patch", SHELF_PATCH)
+    ("GET", "/api/repos", BROWSE), ("GET", "/api/repos/recent", RECENT), ("GET", "/api/repos/branches", BRANCHES), ("GET", "/api/identity", IDENTITY)
+    ("GET", "/api/ext/notes/changes/:id/notes", NOTES), ("PUT", "/api/ext/notes/changes/:id/notes", SAVE_NOTES), ("GET", "/api/changes/:id/widgets", WIDGETS), ("GET", "/api/changes/:id/tabs", TABS)
+    ("GET", "/api/changes/:id/config/index", CHANGE_CONFIGURATION)
+]
+
+/// Whether a field that was sent has to be left out or be a flag.
+fn is_set(body: std.json.Value, key: str) -> bool fails { corvi_base.Refusal } {
+    match corvi_base.field(body, key) {
+        .None => false
+        .Some(.Bool { value }) => value
+        .Some(_) => fail corvi_base.wrong("\"$key\" has to be true or false")
+    }
+}
+
+/// A text that has to be there.
+fn needed(body: std.json.Value, key: str) -> str fails { corvi_base.Refusal } {
+    corvi_base.text_field(body, key) ?? fail corvi_base.wrong("\"$key\" is missing, or is no text")
+}
+
+fn asked(ask: corvi_web.Ask, name: str) -> str fails { corvi_base.Refusal } {
+    let value = ask.query_value(name) ?? ""
+    if value.is_empty() { fail corvi_base.wrong("$name required") }
+    value
+}
+
+fn good(all: [(str, std.json.Value)]) -> corvi_web.Answer { corvi_base.answer_json(200, corvi_base.object_of(all)) }
+
+fn plan_value(text: str) -> std.json.Value {
+    corvi_base.object_of([("text", corvi_base.text_value(text)), ("revision", corvi_base.text_value(corvi_changes.revision_of(text)))])
+}
+
+/// Does something with programs that run as they do in a workspace.
+fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs {
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
+        corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
+    } fails { corvi_base.Refusal } {
+    match found.id {
+        CHANGES => {
+            let all: Vec<std.json.Value> = []
+            for change in corvi_changes.Changes.all() { all.push(change.record.clone()) }
+            return corvi_base.answer_json(200, corvi_base.list_of(all))
+        }
+        IDENTITY => {
+            let ids: Vec<str> = corvi_changes.Changes.all().map { it => it.id.clone() }
+            return good([("changeIds", corvi_base.texts_value(ids))])
+        }
+        BROWSE => return corvi_base.answer_json(200, corvi_changes.browse(ask.query_value("workspace") ?? "", ask.query_value("path"), ask.query_value("hidden") == .Some("1"))?)
+        RECENT => return corvi_base.answer_json(200, corvi_changes.recent_repositories(ask.query_value("workspace") ?? ""))
+        BRANCHES => return corvi_base.answer_json(200, corvi_changes.remote_branches(ask.query_value("path") ?? "")?)
+        CREATE_CHANGE => {
+            let body = corvi_base.object_body(ask)?
+            let env = corvi_settings.Settings.now().workspace(corvi_base.text_field(body, "workspace") ?? "").scope.env.clone()
+            return provide { corvi_base.InEnvironment(env) } { create_change(body)? }
+        }
+        _ => {}
+    }
+    let change = corvi_changes.must_find(found.place("id") ?? "")?
+    let env = corvi_settings.Settings.now().workspace(change.workspace).scope.env.clone()
+    provide { corvi_base.InEnvironment(env) } {
+        if found.id >= CARDS && found.id <= CARD_ACTION { return answer_card(found.id, change, found, ask)? }
+        if found.id >= LOCAL && found.id <= SHELF_PATCH { answer_review(found.id, change, ask)? } else { answer_one(found.id, change, ask)? }
+    }
+}
+
+fn create_change(body: std.json.Value) -> corvi_web.Answer
+    needs {
+        corvi_base.Commands, corvi_base.News, corvi_calls.Calls, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects
+        corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    let workflow: Option<str> = if corvi_base.field(body, "workflow").is_some() { .Some(needed(body, "workflow")?) } else { .None }
+    let has_agent = is_set(body, "startAgent")?
+    let change = corvi_changes.create(body)?
+    let plan = corvi_base.text_field(body, "plan") ?? ""
+    if !plan.is_empty() { corvi_changes.save_plan(change, plan, .None)? }
+    // Before anything slow: the next run of a schedule looks at whether its last agent made a change.
+    if !change.project.is_empty() && corvi_base.text_field(body, "session") is .Some(session) {
+        if corvi_schedules.note_change(corvi_settings.Settings.now().workspace(change.workspace).id, change.project, session, change.id)? { corvi_base.News.announce("projects") }
+    }
+    let made = corvi_changes.provision(change, .None)?
+    let results = made.results.clone()
+    results.append_cloned(corvi_trackers.assign(change))
+    let problem = corvi_change_workflow.attach_first(change, workflow)
+    if !problem.is_empty() { results.push(corvi_changes.result_value("workflow", problem)) }
+    results.append_cloned(corvi_scripts.set_up(stage_of(change), made.checked_out))
+    if has_agent {
+        let started = try corvi_change_workflow.start_agent(change, false)
+        results.push(corvi_changes.result_value("agent", if started is .Err(refusal) { refusal.message() } else { "" }))
+    }
+    corvi_base.News.announce("changes")
+    corvi_base.answer_json(201, corvi_base.object_of([
+        ("change", change.record.clone()), ("provision", corvi_base.list_of(results)), ("refresh", corvi_base.list_of(made.refresh)), ("changeDir", corvi_base.text_value(change.folder))
+    ]))
+}
+
+/// Makes the new checkouts ready. Answers what there is to say about them.
+fn set_up_after(change: corvi_changes.Change, made: corvi_changes.Provision) -> Vec<std.json.Value> needs { corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } {
+    let results = made.results.clone()
+    results.append_cloned(corvi_scripts.set_up(stage_of(change), made.checked_out))
+    results
+}
+
+fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs {
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
+        corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    match id {
+        CHANGE => corvi_base.answer_json(200, change.record)
+        EDIT_CHANGE => {
+            let edited = corvi_changes.edit(change, corvi_base.object_body(ask)?)?
+            if edited.has_started { corvi_trackers.start(edited.change) }
+            if edited.change.revision != change.revision { corvi_base.News.announce("changes") }
+            corvi_base.answer_json(200, edited.change.record)
+        }
+        PLAN => corvi_base.answer_json(200, plan_value(corvi_changes.read_file(change, corvi_changes.PLAN)))
+        SAVE_PLAN => {
+            let body = corvi_base.object_body(ask)?
+            let text = if corvi_base.field(body, "text").is_some() { needed(body, "text")? } else { "" }
+            let base: Option<str> = if corvi_base.field(body, "baseRevision").is_some() { .Some(needed(body, "baseRevision")?) } else { .None }
+            corvi_changes.save_plan(change, text, base)?
+            corvi_base.News.announce("changes")
+            corvi_base.answer_json(200, plan_value(text))
+        }
+        CHECKOUTS => corvi_base.answer_json(200, corvi_changes.checkouts_view(change))
+        SET_CHECKOUTS => {
+            let body = corvi_base.object_body(ask)?
+            if !(corvi_base.field(body, "checkouts") is .Some(.List { .. })) { fail corvi_base.wrong("\"checkouts\" has to be a list") }
+            let wanted = corvi_changes.read_checkouts(corvi_base.items_field(body, "checkouts"))?
+            let chosen = corvi_changes.set_checkouts(change, wanted, is_set(body, "force")?)?
+            corvi_base.News.announce("changes")
+            match chosen {
+                .Ask { questions } => corvi_base.answer_json(409, corvi_changes.questions_value(questions))
+                .Done { change, provision, notes } => good([
+                    ("change", change.record.clone()), ("provision", corvi_base.list_of(set_up_after(change, provision))), ("refresh", corvi_base.list_of(provision.refresh)), ("notes", corvi_base.texts_value(notes))
+                ])
+            }
+        }
+        NOTES => good([("text", corvi_base.text_value(corvi_changes.notes_of(change)))])
+        SAVE_NOTES => {
+            let body = corvi_base.object_body(ask)?
+            let text = if corvi_base.field(body, "text").is_some() { needed(body, "text")? } else { "" }
+            corvi_changes.save_notes(change, text)?
+            good([("text", corvi_base.text_value(text))])
+        }
+        WIDGETS => {
+            // Parts of the dashboard that are no card.
+            let all: Vec<std.json.Value> = []
+            if corvi_settings.Settings.now().workspace(change.workspace).scope.has_extension("notes") {
+                all.push(corvi_base.object_of([("id", corvi_base.text_value("notes")), ("title", corvi_base.text_value("Notes")), ("column", corvi_base.text_value("left")), ("extension", corvi_base.text_value("notes"))]))
+            }
+            good([("widgets", corvi_base.list_of(all))])
+        }
+        CHANGE_CONFIGURATION => corvi_base.answer_json(200, corvi_configuration.index_for_change(change))
+        TABS => {
+            // The pages of a change that an extension adds.
+            let all: Vec<std.json.Value> = []
+            if corvi_settings.Settings.now().workspace(change.workspace).scope.has_extension("review") {
+                all.push(corvi_base.object_of([("id", corvi_base.text_value("review")), ("title", corvi_base.text_value("Files")), ("layout", corvi_base.text_value("full")), ("extension", corvi_base.text_value("review"))]))
+            }
+            good([("tabs", corvi_base.list_of(all))])
+        }
+        ON_DISK => corvi_base.answer_json(200, corvi_changes.repositories_view(change))
+        COMPLETION => corvi_base.answer_json(200, corvi_changes.completion_view(change))
+        PROGRESS => corvi_base.answer_json(200, corvi_changes.completion_progress(change))
+        COMPLETE => {
+            let can_force = is_set(corvi_base.object_body(ask)?, "force")?
+            let ended = try corvi_changes.complete(change, can_force)
+            corvi_base.News.announce("changes")
+            match ended? {
+                .Asks { answer } => corvi_base.answer_json(409, answer)
+                .Done { change, notes, .. } => good([("change", change.record.clone()), ("notes", corvi_base.texts_value(notes))])
+            }
+        }
+        CANCEL => {
+            let can_force = is_set(corvi_base.object_body(ask)?, "force")?
+            let ended = try corvi_changes.cancel(change, can_force)
+            corvi_base.News.announce("changes")
+            match ended? {
+                .Asks { answer } => corvi_base.answer_json(409, answer)
+                .Done { change, notes, loose } => good([("change", change.record.clone()), ("notes", corvi_base.texts_value(notes)), ("loose", corvi_base.texts_value(loose))])
+            }
+        }
+        _ => {
+            let reopened = corvi_changes.reopen(change)?
+            corvi_base.News.announce("changes")
+            good([
+                ("change", reopened.change.record.clone()), ("provision", corvi_base.list_of(set_up_after(reopened.change, reopened.provision))), ("refresh", corvi_base.list_of(reopened.provision.refresh))
+                ("restored", reopened.restored.clone())
+            ])
+        }
+    }
+}
+
+/// A finished change has no checkout that a shelf could come from or go to.
+fn must_be_open(change: corvi_changes.Change) fails { corvi_base.Refusal } {
+    if !change.completed_at.is_empty() { fail corvi_base.wrong("this change is finished: reopen it to use its shelves") }
+}
+
+fn answer_review(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    match id {
+        LOCAL => corvi_base.answer_json(200, corvi_changes.local_view(change, asked(ask, "path")?))
+        LOCAL_DIFF => {
+            let text = corvi_changes.local_diff(change, asked(ask, "path")?, asked(ask, "file")?, ask.query_value("staged") == .Some("1"), ask.query_value("untracked") == .Some("1"))?
+            good([("text", corvi_base.text_value(text))])
+        }
+        COMMIT => {
+            let body = corvi_base.object_body(ask)?
+            let files = corvi_base.field(body, "files") ?? .Null
+            if !files.is_object() { fail corvi_base.wrong("\"files\" has to say which files of each repository") }
+            let chosen: Vec<(str, Vec<str>)> = []
+            for (path, names) in corvi_base.fields_of(files) { chosen.push((path.clone(), corvi_base.texts_in(names))) }
+            corvi_base.answer_json(200, corvi_changes.commit_chosen(change, needed(body, "message")?, chosen)?)
+        }
+        PUSH => {
+            let body = corvi_base.object_body(ask)?
+            let paths: Vec<str> = if corvi_base.field(body, "repos") is .Some(named) { corvi_base.texts_in(named) } else { change.checkouts.map { it => it.path.clone() } }
+            corvi_base.answer_json(200, corvi_changes.push_chosen(change, paths)?)
+        }
+        SHELVES => {
+            let all: Vec<std.json.Value> = []
+            for shelf in corvi_changes.shelves(change)? { all.push(shelf.value()) }
+            corvi_base.answer_json(200, corvi_base.list_of(all))
+        }
+        SHELVE => {
+            let body = corvi_base.object_body(ask)?
+            let repository = needed(body, "repository")?
+            let name = if corvi_base.field(body, "name").is_some() { needed(body, "name")? } else { "" }
+            must_be_open(change)?
+            corvi_base.answer_json(200, corvi_changes.shelve(change, repository, name, is_set(body, "allowLarge")?)?.value())
+        }
+        APPLY_SHELF => {
+            let shelf = needed(corvi_base.object_body(ask)?, "shelf")?
+            must_be_open(change)?
+            corvi_base.answer_json(200, corvi_changes.applied_value(corvi_changes.apply_shelf(change, shelf)?))
+        }
+        DELETE_SHELF => {
+            let shelf = asked(ask, "shelf")?
+            must_be_open(change)?
+            corvi_changes.delete_shelf(change, shelf)?
+            good([])
+        }
+        _ => good([("text", corvi_base.text_value(std.text.from_utf8_lossy(corvi_changes.shelf_patch(change, asked(ask, "shelf")?)?)))])
+    }
+}

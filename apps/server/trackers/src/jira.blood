@@ -1,0 +1,240 @@
+/// The ticket of a change: it belongs to the user from the start, and moves along with the work.
+namespace corvi_trackers.jira
+
+/// Its key in the record of the change. What is no key would be read as another part of an address or a query.
+fn ticket_of(change: corvi_changes.Change) -> Option<str> {
+    let key = corvi_base.text_field(change.extension("jira"), "key") ?? return .None
+    if is_key(key) { .Some(key) } else { .None }
+}
+
+/// Whether it looks like `SHOP-12`.
+pub fn is_key(text: str) -> bool {
+    let dash = (try text.rfind("-")).ok() ?? return false
+    let number = text[dash + 1..text.len()].clone()
+    if dash == 0 || number.is_empty() { return false }
+    for b in std.bytes.of_str(number) { if b < '0' || b > '9' { return false } }
+    for b in std.bytes.of_str(text[0..dash]) {
+        let is_letter = b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+        if !is_letter && b != '_' { return false }
+    }
+    true
+}
+
+fn workspace_of(change: corvi_changes.Change) -> corvi_settings.Workspace needs { corvi_settings.Settings } { corvi_settings.Settings.now().workspace(change.workspace) }
+
+/// The status that a ticket gets, which the user can call otherwise.
+fn status_named(workspace: corvi_settings.Workspace, key: str, usual: str) -> str needs { corvi_settings.Settings } {
+    let name = setting(workspace, key)
+    if name.is_empty() { usual.clone() } else { name }
+}
+
+/// Who the user is to Jira, which knows people by an id: whoever was set, or else whose token it is.
+fn Site.user_id(site: Site, name: str) -> Option<str> needs { corvi_calls.Calls } fails { corvi_base.Refusal } {
+    let found = if name.is_empty() { site.get("/rest/api/3/myself", [])? } else {
+        // An id is one word, and no address.
+        if !name.contains("@") && !name.contains(" ") { return .Some(name.clone()) }
+        let people = corvi_base.items_in(site.get("/rest/api/3/user/search", [("query", name.clone())])?)
+        if people.is_empty() { std.json.Value.Null } else { people[0].clone() }
+    }
+    corvi_base.text_field(found, "accountId")
+}
+
+fn Site.assign(site: Site, workspace: corvi_settings.Workspace, key: str) -> bool needs { corvi_calls.Calls, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let user = site.user_id(setting(workspace, "assignee"))? ?? return false
+    let _ = site.post("PUT", "/rest/api/3/issue/$key/assignee", corvi_base.object_of([("accountId", corvi_base.text_value(user))]))?
+    true
+}
+
+/// Makes the user the assignee of the change's ticket, and says what came of it.
+pub fn assign(change: corvi_changes.Change) -> str needs { corvi_calls.Calls, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let key = ticket_of(change) ?? return "no issue linked"
+    let workspace = workspace_of(change)
+    if site_of(workspace)?.assign(workspace, key)? { "assigned to me" } else { "no assignee could be resolved" }
+}
+
+/// Links a change to another ticket, which is the user's from then on.
+pub fn link_ticket(change: corvi_changes.Change, key: str) -> corvi_changes.Change
+    needs { corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Stdio } fails { corvi_base.Refusal } {
+    corvi_trackers.must_be_open(change)?
+    if key.is_empty() { fail corvi_base.wrong("key required") }
+    if !is_key(key) { fail corvi_base.wrong("\"$key\" is not the key of a Jira issue") }
+    let linked = corvi_trackers.link(change, "jira", corvi_base.object_of([("key", corvi_base.text_value(key))]))?
+    if (try assign(linked)) is .Err(refusal) { corvi_base.complain("could not assign $key: ${refusal.message()}") }
+    linked
+}
+
+/// Moves a ticket to another status. Jira does so by the id of a step, and has other steps from each status.
+fn Site.move_ticket(site: Site, key: str, status: str) needs { corvi_calls.Answers, corvi_calls.Calls } fails { corvi_base.Refusal } {
+    let path = "/rest/api/3/issue/$key/transitions"
+    let names: Vec<str> = []
+    for step in corvi_base.items_field(site.get(path, [])?, "transitions") {
+        let name = corvi_trackers.text_at(step, ["name"])
+        if name.lower() == status.lower() || corvi_trackers.text_at(step, ["to", "name"]).lower() == status.lower() {
+            let id = corvi_base.object_of([("id", corvi_base.text_value(corvi_trackers.text_at(step, ["id"])))])
+            let _ = site.post("POST", path, corvi_base.object_of([("transition", id)]))?
+            corvi_calls.Answers.forget("jira:${site.key}:")
+            return
+        }
+        names.push(name)
+    }
+    fail corvi_base.wrong("$key: cannot move to \"$status\" from here — available: ${if names.is_empty() { "none" } else { std.text.join(names, ", ") }}")
+}
+
+fn Site.read_ticket(site: Site, key: str) -> corvi_api.JiraIssue needs { corvi_calls.Calls } fails { corvi_base.Refusal } {
+    issue_from(site.get("/rest/api/3/issue/$key", [("fields", FIELDS)])?, "")
+}
+
+fn Site.status_of(site: Site, key: str) -> str needs { corvi_calls.Calls } { if (try site.read_ticket(key)) is .Ok(issue) { issue.status } else { "" } }
+
+/// Moves the ticket along because the work begins, and says what that did. One that is done stays so.
+fn start_ticket(change: corvi_changes.Change) -> str needs { corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let key = ticket_of(change) ?? return ""
+    let workspace = workspace_of(change)
+    let site = site_of(workspace)?
+    let start = status_named(workspace, "startTransition", "In Progress")
+    let done = status_named(workspace, "doneTransition", "Done")
+    let status = site.status_of(key).lower()
+    if status == done.lower() { return "$done · already done" }
+    let _ = site.assign(workspace, key)?
+    if status != start.lower() { site.move_ticket(key, start)? }
+    match (try site.plan_ticket(key)) {
+        .Ok(said) => "$start · $said"
+        .Err(refusal) => fail corvi_base.wrong("$key is $start, but the sprint move failed: ${refusal.message()}")
+    }
+}
+
+/// Takes a ticket that waits in the backlog into the sprint that began last. One that is in a sprint stays there.
+fn Site.plan_ticket(site: Site, key: str) -> str needs { corvi_calls.Answers, corvi_calls.Calls } fails { corvi_base.Refusal } {
+    if site.search("issuekey = $key AND sprint is EMPTY", 1)?.is_empty() { return "left in its sprint" }
+    let sprints = site.sprints("active")?
+    if sprints.is_empty() { return "left in the backlog: no active sprint" }
+    let newest = sprints[0].clone()
+    for one in sprints { if one.started_at > newest.started_at || (one.started_at == newest.started_at && one.id > newest.id) { newest = one.clone() } }
+    let _ = site.post("POST", "/rest/agile/1.0/sprint/${newest.id}/issue", corvi_base.object_of([("issues", corvi_base.texts_value([key.clone()]))]))?
+    corvi_calls.Answers.forget(site.view_key())
+    "moved to ${newest.name}"
+}
+
+/// What completing does with the ticket.
+fn ticket_step(change: corvi_changes.Change) -> Option<(str, str)> needs { corvi_settings.Settings } {
+    let key = ticket_of(change) ?? return .None
+    .Some(("jira", "move $key to ${status_named(workspace_of(change), "doneTransition", "Done")}"))
+}
+
+fn finish_ticket(change: corvi_changes.Change) needs { corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let key = ticket_of(change) ?? return
+    let workspace = workspace_of(change)
+    let site = site_of(workspace)?
+    let done = status_named(workspace, "doneTransition", "Done")
+    // Jira refuses to move it to where it is.
+    if site.status_of(key).lower() != done.lower() { site.move_ticket(key, done)? }
+}
+
+/// The ticket that would stay open. One that cannot be read is told too: somebody has to look.
+pub fn loose_end(change: corvi_changes.Change) -> Option<str> needs { corvi_calls.Calls, corvi_settings.Settings } {
+    let key = ticket_of(change) ?? return .None
+    let workspace = workspace_of(change)
+    let status = if (try site_of(workspace)) is .Ok(site) { site.status_of(key) } else { "" }
+    if status.is_empty() { return .Some("$key could not be read in Jira, and may still be open") }
+    let is_done = state_of(status) == "ok" || status.lower() == status_named(workspace, "doneTransition", "Done").lower()
+    if is_done { .None } else { .Some("$key is still open in Jira") }
+}
+
+fn state_of(status: str) -> str {
+    let status = status.lower()
+    for word in ["done", "closed", "resolved"] { if status.contains(word) { return "ok" } }
+    if status.contains("progress") || status.contains("review") { "pending" } else { "none" }
+}
+
+/// The ticket as it was a moment ago, which is good enough to show.
+fn Site.known_ticket(site: Site, key: str) -> corvi_api.JiraIssue needs { corvi_calls.Answers, corvi_calls.Calls } fails { corvi_base.Refusal } {
+    let text = corvi_calls.Answers.remember("jira:${site.key}:issue:$key", KNOWN_SECONDS, { =>
+        match (try site.read_ticket(key)) {
+            .Ok(issue) => .Ok(std.json.encode(issue))
+            .Err(refusal) => .Err(refusal)
+        }
+    })?
+    (try std.json.decode<corvi_api.JiraIssue>(text)).ok() ?? fail corvi_base.wrong("issue not found: $key")
+}
+
+pub fn ticket_card(change: corvi_changes.Change) -> corvi_api.Card needs { corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings } {
+    let card = corvi_api.Card { integration: "jira", title: "Jira", state: "none", summary: "no issue linked" }
+    let key = ticket_of(change) ?? return card
+    let read = try {
+        let site = site_of(workspace_of(change))?
+        (site.address.clone(), site.known_ticket(key)?)
+    }
+    match read {
+        .Err(refusal) => {
+            card.state = "error"
+            card.summary = refusal.message()
+        }
+        .Ok((address, issue)) => {
+            card.state = state_of(issue.status)
+            card.summary = issue.status.clone()
+            card.items = [corvi_api.CardItem {
+                label: "${issue.key} ${issue.summary}", detail: corvi_trackers.joined([issue.status.clone(), issue.assignee.clone()]), url: "$address/browse/${issue.key}", state: card.state.clone()
+            }]
+        }
+    }
+    card
+}
+
+/// How the ticket is called, and its summary; the summary is empty when it cannot be read.
+fn ticket_name(change: corvi_changes.Change) -> Option<(str, str)> needs { corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings } {
+    let key = ticket_of(change) ?? return .None
+    let read = try { site_of(workspace_of(change))?.known_ticket(key)? }
+    .Some((key, if read is .Ok(issue) { issue.summary } else { "" }))
+}
+
+/// The summaries of the tickets of several changes of one workspace, asked for at once.
+fn summaries(workspace: corvi_settings.Workspace, changes: [corvi_changes.Change]) -> Vec<(str, str)>
+    needs { corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings } {
+    let keys: Vec<str> = []
+    for change in changes { if ticket_of(change) is .Some(key) { if !keys.contains(key) { keys.push(key) } } }
+    if keys.is_empty() { return [] }
+    keys.sort()
+    let list = std.text.join(keys, ",")
+    let read = try {
+        let site = site_of(workspace)?
+        corvi_calls.Answers.remember("jira:${site.key}:keys:$list", KNOWN_SECONDS, { =>
+            match (try site.search("key in ($list)", keys.len())) {
+                .Ok(issues) => .Ok(std.json.encode(issues))
+                .Err(refusal) => .Err(refusal)
+            }
+        })?
+    }
+    let text = read.ok() ?? return []
+    let issues = (try std.json.decode<Vec<corvi_api.JiraIssue>>(text)).ok() ?? []
+    issues.map { it => (it.key.clone(), it.summary.clone()) }
+}
+
+/// A text as Jira writes one: a paragraph for each line.
+fn document(text: str) -> std.json.Value {
+    let paragraphs: Vec<std.json.Value> = []
+    for line in text.split("\n") {
+        let words: Vec<std.json.Value> = if line.is_empty() { [] } else { [corvi_base.object_of([("type", corvi_base.text_value("text")), ("text", corvi_base.text_value(line))])] }
+        paragraphs.push(corvi_base.object_of([("type", corvi_base.text_value("paragraph")), ("content", corvi_base.list_of(words))]))
+    }
+    corvi_base.object_of([("type", corvi_base.text_value("doc")), ("version", std.json.Value.from_u64(1)), ("content", corvi_base.list_of(paragraphs))])
+}
+
+/// Makes an issue in the project of a workspace, and gives it to the user.
+pub fn create_issue(workspace: corvi_settings.Workspace, summary: str, text: str) -> corvi_api.JiraIssue
+    needs { corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let site = site_of(workspace)?
+    if site.project.is_empty() { fail corvi_base.wrong("no Jira project for this workspace — set Project in Settings") }
+    let type = corvi_settings.Settings.places().set_variable("CORVI_JIRA_ISSUE_TYPE") ?? "Story"
+    let fields: Vec<(str, std.json.Value)> = [
+        ("project", corvi_base.object_of([("key", corvi_base.text_value(site.project))])), ("issuetype", corvi_base.object_of([("name", corvi_base.text_value(type))]))
+        ("summary", corvi_base.text_value(summary))
+    ]
+    if !text.trim().is_empty() { fields.push(("description", document(text.trim()))) }
+    let made = site.post("POST", "/rest/api/3/issue", corvi_base.object_of([("fields", corvi_base.object_of(fields))]))?
+    let key = corvi_trackers.text_at(made, ["key"])
+    if !is_key(key) { fail corvi_base.wrong("jira made an issue without saying its key") }
+    corvi_calls.Answers.forget(site.view_key())
+    // It is made: that it is nobody's yet can be seen, and is no reason to make another one.
+    let _ = try site.assign(workspace, key)
+    corvi_api.JiraIssue { key, summary: summary.clone(), type }
+}

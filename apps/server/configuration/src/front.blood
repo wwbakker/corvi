@@ -1,0 +1,21 @@
+/// Files of Markdown with fields in YAML above the text.
+namespace corvi_configuration
+
+/// The fields over a text; none when there is no such block, or when it does not read.
+pub fn fields_of(text: str) -> Option<std.json.Value> {
+    if !text.starts_with("---\n") && !text.starts_with("---\r\n") { return .None }
+    let json = corvi_core.front_of(text) ?? return .None
+    if (try std.json.decode<std.json.Value>(json)) is .Ok(value) { .Some(value) } else { .None }
+}
+
+/// The text under the fields.
+pub fn body_of(text: str) -> str { corvi_core.body_of(text) }
+
+/// The file with one field set, or without it; the rest stays as it was written. None when that cannot be done.
+pub fn with_front(text: str, name: str, value: Option<std.json.Value>) -> Option<str> {
+    let written: Option<str> = if value is .Some(it) { .Some(it.encode()) } else { .None }
+    corvi_core.front_put(text, name, written)
+}
+
+/// The file with another text under its fields.
+pub fn with_body(text: str, body: str) -> str { corvi_core.body_put(text, body) }

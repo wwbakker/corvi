@@ -21,19 +21,17 @@ On the right:
 - **Workspace**, change id and branch. With a remote workspace selected, the idea, its checkouts and its
   terminals are made on that server.
 - **Project**: the [project](interface.md#projects) the change belongs to, if any.
-- **Repositories**, optional for an idea. Its browser starts at `repositoriesDirectory` and can go up to
+- **Repositories**, optional for an idea. The list of folders starts at `repositoriesDirectory` and can go up to
   `/`. `Enter` or a double-click on a repository adds it, and again takes it out; **Recent** offers up to
   eight this workspace's changes used (`Alt` with the number on its chip adds one). **Show hidden
   directories** lists dot-directories too.
 
-Leaving the wizard keeps one draft in the page, under **Ideas**; **Discard**, closing or reloading the
-application drops it. Nothing exists on the server until **Create idea** (`Ctrl+Enter`).
+Leaving the wizard keeps one draft, under **Ideas**; **Discard** or closing Corvi drops it. Nothing exists on the server until **Create idea** (`Ctrl+Enter`).
 
 Creating an idea writes its record and `PLAN.md`, and opens the change on its plan. The selected
 repositories get their checkouts straight away — the worktree and the change's branch exist from
 creation, so an agent works in them while the change is still an idea — and a linked Jira ticket
 is assigned to you. No ticket moves yet. The **Plan** tab edits the same file an agent can read.
-**Brief the agent** pastes the configured briefing into the change's terminal.
 
 `Ideation` is an ordinary phase: pick `Implementation`, `Verification` or `Blocked` from the
 state menu to leave it, and pick `Ideation` again to come back. The **first** departure from
@@ -60,10 +58,10 @@ which branch it uses.
 
 Where it lives:
 
-- **New worktree:** a separate checkout in the change directory. The source repository keeps its
+- **Worktree:** a separate checkout in the change directory. The source repository keeps its
   own checkout, and Corvi owns the worktree: completing or cancelling the change removes it. This is
   what a new checkout is unless you choose otherwise.
-- **New clone:** a separate checkout in the change directory that is a whole repository of its own. It
+- **Clone:** a separate checkout in the change directory that is a whole repository of its own. It
   shares no branches and no stash with the source repository, and has the source's remotes, so a push and
   a pull request go where they always did. Corvi owns it: before completing or cancelling removes it, its
   branches go into the source repository. A branch the source has commits of its own on, or has checked
@@ -135,13 +133,13 @@ rewritten to the destination without replacing unrelated path prefixes. Existing
 settings are left alone. Build outputs such as `target` and `node_modules` are not copied, and a
 copy failure does not make worktree creation fail.
 
-A new clone inherits the same. Anything a new checkout has to build or download first — dependencies, a browser, a binary — is a
+A new clone inherits the same. Anything a new checkout has to build or download first — dependencies, a tool, a binary — is a
 script with `onCreate: true` ([scripts and prompts](configuration.md#scripts-and-prompts)), which a
 repository carries in its `.corvi/`.
 
 An agent started with the change waits for it: its window opens when the scripts have ended, or after
-ten minutes (`CORVI_SETUP_WAIT_MS`, in milliseconds) if one is still running. Until then **Agent starts
-after setup** stands in the title row: its menu starts the agent now, or drops it. When setup failed, or
+ten minutes (`CORVI_SETUP_WAIT_MS`, in milliseconds) if one is still running. Until then the **Workflow**
+view says **The agent waits for the setup to end.** There you can start the agent now, or drop it. When setup failed, or
 is not done by then, the agent's workflow step says so, naming the window unless you closed it.
 
 ## Dashboard and review
@@ -172,7 +170,7 @@ A new change starts on the `defaultWorkflow` setting's template (none unless set
 (`--workflow ""` for none). A change without one picks a template on its **Workflow** tab and
 opens it with the open (folder) button.
 
-**Start an agent on the workflow** (under the wizard's **Workflow** field; `corvi change create
+**Start an agent on it** (under the wizard's **Workflow** field; `corvi change create
 --start-agent`) opens an agent in the new change once it is set up, on its harness, told to follow
 the workflow: its first step starts at once. The wizard remembers the choice per workspace, and
 offers it only with a workflow chosen. An agent that cannot start (no workflow attached, a harness
@@ -183,7 +181,7 @@ Some work on a change is done by hand. **Disable** (the switch on the **Workflow
 step button's menu; `corvi workflow off`) sets the workflow aside without losing it: it keeps the
 step it is at, whether it was halted, and its history. While it is disabled, agents are told not
 to follow it, finishing or continuing a step is refused, the sidebar shows no step badge and the
-step button reads **○ Workflow disabled**. You can still edit it and jump it to another step.
+step button reads **Workflow disabled**. You can still edit it and jump it to another step.
 **Enable** (`corvi workflow on`) picks it up where it was.
 
 The **Workflow** tab draws the steps as a graph, the current one outlined: green while it is worked on,
@@ -200,7 +198,7 @@ yellow when the workflow is halted before it, waiting for you. A finished step c
   takes one of them, or **any outcome**. An outcome without an arrow is marked, and the step cannot be
   finished with it.
 - **Right-click** a step to jump the workflow there, toggle its halt, make it the start, duplicate it, or
-  **Save to catalogue…**, which every toolbox then offers.
+  **Save to the catalogue…**, which every toolbox then offers.
 
 Everything stays editable while the workflow runs; an edit made while an agent moved the workflow is
 refused and the tab re-reads. The tab warns about a step nothing leads to, an unconnected outcome and an
@@ -337,8 +335,8 @@ A change can belong to one [project](interface.md#projects) of its workspace. Th
 change's title row names the project and links to it. Its agents, subagents included, are told where the
 project's folder is and to read `PROJECT.md` there.
 
-Choose the project in the wizard, or later from the **Actions** menu: **Put in a project…**, and after
-that **Move to another project…**, which also takes the change out. A terminal that is already open keeps
+Choose the project in the wizard, or later with **Project…** in the **Actions** menu, which also takes the
+change out. A terminal that is already open keeps
 what it was told. A project that is archived or gone leaves its changes as they are.
 
 ## The change record

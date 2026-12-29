@@ -1,0 +1,99 @@
+/// What a window is called, and what of it is shown.
+namespace corvi_terminals
+
+const SHELLS: [str; 6] = ["zsh", "bash", "sh", "fish", "-zsh", "-bash"]
+/// What the host keeps with a terminal, for a server that starts later: the subagent in it, the agent it was started
+/// with, the script it runs, and that it is the project's one standing agent.
+pub const SUBAGENT: str = "subagentId"
+pub const AGENT: str = "agent"
+pub const SCRIPT: str = "script"
+pub const STANDING: str = "standing"
+
+fn last_part(path: str) -> str {
+    let parts = path.split("/")
+    if parts.is_empty() { "" } else { parts[parts.len() - 1].clone() }
+}
+
+/// A folder as it is shown: from `root` when it is in there, and else `outside`.
+fn seen_from(root: str, folder: str, outside: str) -> str {
+    if folder == root { return last_part(root) }
+    if folder.starts_with("$root/") { folder[root.len() + 1..folder.len()].clone() } else { outside.clone() }
+}
+
+fn is_shell(program: str) -> bool {
+    for one in SHELLS { if one == program { return true } }
+    false
+}
+
+/// The window of `record`, by what its terminal `session` and the agent in there say.
+fn present(record: Record, index: u64, root: str, session: Option<Session>, status: Option<Status>) -> corvi_api.Window {
+    let session = session ?? Session { id: record.active_pane.clone(), incarnation: 0 }
+    let folder = last_part(root)
+    let cwd = if session.directory.is_empty() { session.cwd.clone() } else { session.directory.clone() }
+    let place = if session.directory.is_empty() { "" } else { seen_from(root, session.directory, last_part(session.directory)) }
+    let is_command = !record.label.is_empty()
+    let name = if is_command { record.label.clone() } else { folder.clone() }
+    let program = if is_command { "sh" } else if !session.job.is_empty() { session.job.clone() } else if !record.command.is_empty() { record.command.clone() } else { "sh" }
+    let window = corvi_api.Window {
+        index, id: record.id.clone(), label: "", title: record.title.clone(), icon: "terminal", state: "idle", attention: false, busy: !is_shell(program), agent: false, working: false
+        detail: "$name ($program) in ${if place.is_empty() { folder } else { place.clone() }}", active: record.is_active, activity: record.has_activity
+        panes: record.panes.clone(), active_pane: record.active_pane.clone(), cwd: cwd.clone(), place: if cwd.is_empty() { "" } else { seen_from(root, cwd, cwd) }
+        harness: session.fact("harness") ?? record.harness.clone()
+    }
+    if !window.harness.is_empty() { window.detail.push(" · harness ${window.harness}") }
+    let label = ""
+    let running = program.clone()
+    if is_command {
+        label = record.label.clone()
+        running = record.label.clone()
+        window.state = "ok"
+        window.busy = true
+        if session.end is .Some(end) {
+            running = "finished"
+            window.state = "idle"
+            window.busy = false
+            window.attention = record.is_told.counts(end)
+            window.note = "finished with exit code ${end.code ?? 0}"
+        }
+    }
+    // An agent speaks for the window rather than the command it was started with.
+    let agent = if session.is_alive() { (session.fact(AGENT) ?? "").trim().clone() } else { "" }
+    if status is .Some(status) {
+        let doing = if status.is_working { "working" } else if status.reason == "input" { "needs you" } else if status.reason == "done" { "done" } else { "waiting" }
+        let who = if !status.name.trim().is_empty() { status.name.trim().clone() } else if !agent.is_empty() { agent } else { "agent" }
+        if !status.session_name.trim().is_empty() { label = status.session_name.trim().clone() }
+        running = "$who $doing"
+        window.icon = "agent"
+        window.agent = true
+        window.state = if status.is_working { "ok" } else { "idle" }
+        window.busy = status.is_working
+        window.working = status.is_working
+        window.attention = !status.is_working
+        window.reason = status.reason.clone()
+        if !status.message.trim().is_empty() { window.note = status.message.trim().clone() }
+    } else if !agent.is_empty() {
+        window.icon = "agent"
+        window.agent = true
+        window.state = "idle"
+        window.busy = false
+        window.attention = false
+    }
+    // A subagent waits for the agent that started it, not for the user.
+    if session.fact(SUBAGENT).is_some() {
+        window.agent = false
+        window.working = false
+        window.attention = false
+        window.reason = ""
+    }
+    let base = if !place.is_empty() { place } else if !session.title.is_empty() { session.title.clone() } else { name }
+    window.label = if !record.title.is_empty() { record.title.clone() } else if !label.is_empty() { label } else if running != base { "$base ($running)" } else { base }
+    if record.panes.len() > 1 { window.label.push(" (${record.panes.len()} panes)") }
+    window
+}
+
+/// How a terminal is called in the event log.
+fn session_name(session: Session) -> str {
+    if session.fact(SCRIPT) is .Some(script) { return "Script \"$script\"" }
+    if session.fact(SUBAGENT) is .Some(id) { return "The terminal of subagent $id" }
+    if session.fact(AGENT) is .Some(agent) { "A $agent terminal" } else { "A terminal" }
+}

@@ -1,0 +1,181 @@
+/// What the hooks of one session last noted. A hook lives for a moment and two can run at once, so none of them tells
+/// the server anything: they write this, numbered, and one reporter tells it in that order.
+namespace corvi_hooks
+
+@derive(Copy, Eq, Show)
+enum Agent { Claude, Antigravity }
+
+fn Agent.name(agent: Agent) -> str { if agent == .Claude { "claude" } else { "antigravity" } }
+
+fn agent_of(name: str) -> Option<Agent> {
+    match name {
+        "claude" => .Some(.Claude)
+        "antigravity" => .Some(.Antigravity)
+        _ => .None
+    }
+}
+
+@derive(Copy, Eq, Show)
+enum Status {
+    Working
+    Waiting
+    /// The session is over.
+    Clear
+}
+
+fn Status.word(status: Status) -> str {
+    match status {
+        .Working => "working"
+        .Waiting => "waiting"
+        .Clear => "clear"
+    }
+}
+
+/// Where a transcript ended when a turn stopped. What comes after it can be a turn that no hook tells of.
+@derive(Eq, Show)
+struct Watch { transcript: str, offset: u64 }
+
+@derive(Eq, Show)
+struct State {
+    /// Counts what was written: the reporter tells the server something when this is new.
+    seq: u64 = 0
+    status: Status
+    /// Why it waits: `done`, or `input` when it needs the user.
+    reason: str = ""
+    message: str = ""
+    /// It waits for an answer in the middle of a turn.
+    is_blocked: bool = false
+    /// The agent's child processes when it asked that. A new one is the command that the user allowed.
+    children: Option<Vec<u64>> = .None
+    /// The session's title.
+    name: str = ""
+    /// The agent's own id of the session.
+    session: str = ""
+    watch: Option<Watch> = .None
+}
+
+/// Puts a change after the last state. The name and the id stay, unless this begins or ends a session.
+fn State.after(change: State, last: Option<State>, is_new_session: bool) -> State {
+    let next = change.clone()
+    let .Some(before) = last else {
+        next.seq = 1
+        return next
+    }
+    next.seq = before.seq + 1
+    if is_new_session { return next }
+    if next.name.is_empty() { next.name = before.name.clone() }
+    if next.session.is_empty() { next.session = before.session.clone() }
+    next
+}
+
+fn State.text(state: State) -> str {
+    let all: Vec<(str, std.json.Value)> = [("seq", std.json.Value.from_u64(state.seq)), ("status", corvi_base.text_value(state.status.word()))]
+    for (key, value) in [("reason", state.reason.clone()), ("message", state.message.clone()), ("sessionName", state.name.clone()), ("agentSession", state.session.clone())] {
+        if !value.is_empty() { all.push((key.clone(), corvi_base.text_value(value))) }
+    }
+    if state.is_blocked { all.push(("blocked", corvi_base.flag_value(true))) }
+    if state.children is .Some(pids) {
+        let numbers: Vec<std.json.Value> = pids.map { it => std.json.Value.from_u64(it) }
+        all.push(("childrenAtPrompt", corvi_base.list_of(numbers)))
+    }
+    if state.watch is .Some(watch) {
+        all.push(("resumeWatch", corvi_base.object_of([("transcript", corvi_base.text_value(watch.transcript)), ("offset", std.json.Value.from_u64(watch.offset))])))
+    }
+    corvi_base.object_of(all).encode()
+}
+
+fn read_state(text: str) -> Option<State> {
+    let value = (try std.json.Value.parse(text)).ok() ?? return .None
+    let status = match corvi_base.text_field(value, "status") ?? "" {
+        "working" => Status.Working
+        "waiting" => Status.Waiting
+        "clear" => Status.Clear
+        _ => return .None
+    }
+    let state = State {
+        seq: (corvi_base.field(value, "seq") ?? .Null).as_u64() ?? return .None
+        status, reason: corvi_base.text_field(value, "reason") ?? "", message: corvi_base.text_field(value, "message") ?? ""
+        is_blocked: corvi_base.flag_field(value, "blocked") == .Some(true)
+        name: corvi_base.text_field(value, "sessionName") ?? "", session: corvi_base.text_field(value, "agentSession") ?? ""
+    }
+    if corvi_base.field(value, "childrenAtPrompt") is .Some(pids) {
+        let all: Vec<u64> = []
+        for pid in corvi_base.items_in(pids) { all.push(pid.as_u64() ?? continue) }
+        state.children = .Some(all)
+    }
+    if corvi_base.field(value, "resumeWatch") is .Some(watch) {
+        let transcript = corvi_base.text_field(watch, "transcript") ?? ""
+        if (corvi_base.field(watch, "offset") ?? .Null).as_u64() is .Some(offset) { if !transcript.is_empty() { state.watch = .Some(Watch { transcript, offset }) } }
+    }
+    .Some(state)
+}
+
+/// The command that tells the server this.
+fn State.words(state: State, agent: Agent) -> Vec<str> {
+    if state.status == .Clear { return ["status", "clear"] }
+    let words: Vec<str> = ["status", state.status.word(), "--name=${agent.name()}"]
+    if state.status == .Waiting && !state.reason.is_empty() { words.push("--reason=${state.reason}") }
+    if !state.name.is_empty() { words.push("--session-name=${state.name}") }
+    if !state.session.is_empty() { words.push("--agent-session=${state.session}") }
+    if !state.message.is_empty() { words.push("--message=${state.message}") }
+    // Whatever is typed into it now answers what it asks.
+    if state.status == .Waiting && state.is_blocked { words.push("--blocked") }
+    words
+}
+
+/// The first sentence of a text on one line, cut when it is very long: it is for a tab and a notification.
+fn first_sentence(text: str, most: u64) -> str {
+    let line = corvi_command.one_line(text).trim().clone()
+    let end = line.len()
+    for i in 0..line.len() {
+        let is_end = line.byte(i) == 46 || line.byte(i) == 33 || line.byte(i) == 63
+        if is_end && (i + 1 == line.len() || line.byte(i + 1) == 32) {
+            end = i + 1
+            break
+        }
+    }
+    let sentence = line[0..end].clone()
+    if sentence.char_count() <= most { return sentence }
+    let cut = ""
+    let count: u64 = 0
+    for c: u32 in sentence.chars() {
+        count += 1
+        if count == most { break }
+        cut.push_scalar(c)
+    }
+    "${cut.trim()}…"
+}
+
+const MOST_LETTERS: u64 = 180
+
+/// The end of a turn, for whoever started this subagent.
+@derive(Eq, Show)
+struct Turn {
+    /// The same for each try, so that the turn counts once.
+    key: str
+    text: str
+    failed: Option<str> = .None
+}
+
+const NO_REPLY: str = "(the run ended without a reply)"
+
+/// The command that tells the server the turn.
+fn Turn.words(turn: Turn, subagent: str) -> Vec<str> {
+    let words: Vec<str> = ["subagent", "turn", "--subagent=$subagent", "--idempotency-key=${turn.key}"]
+    if turn.failed is .Some(why) { words.push("--failed=${corvi_command.one_line(why)}") }
+    words.push("--")
+    words.push(if turn.text.trim().is_empty() { NO_REPLY.clone() } else { turn.text.clone() })
+    words
+}
+
+/// What an event of an agent comes to.
+@derive(Eq, Show)
+struct Meaning {
+    state: Option<State> = .None
+    /// It only counts when the session did not say that it works.
+    is_only_news: bool = false
+    is_new_session: bool = false
+    turn: Option<Turn> = .None
+}
+
+fn text_in(input: std.json.Value, key: str) -> str { corvi_base.text_field(input, key) ?? "" }

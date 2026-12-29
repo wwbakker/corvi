@@ -1,11 +1,20 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { CORVI_MCP_SERVER } from "@corvi/agents/node";
-import { corviClaudePluginDir } from "@corvi/claude-harness/node";
-import { HOOK_EVENTS } from "../src/agent-state.ts";
-import { relayBudgetMs } from "../src/node/turn-outbox.ts";
+const PLUGIN = join(import.meta.dir, "..");
+/** The events that `corvi hook` gives a meaning to, and how long it may take, as its own code says. */
+const HOOKS = new URL("../../../apps/server/hooks/src/", import.meta.url);
+const hooksSource = (name: string): string => readFileSync(new URL(name, HOOKS), "utf8");
+const HOOK_EVENTS = [
+  ...new RegExp(String.raw`CLAUDE_EVENTS: [^=]*= \[([^\]]*)\]`)
+    .exec(hooksSource("claude.blood"))![1]!
+    .matchAll(/"(\w+)"/g),
+].map(([, name]) => name!);
+const BUDGET_MS = Number(
+  /BUDGET_MS: u64 = ([\d_]+)/.exec(hooksSource("hook.blood"))![1]!.replaceAll("_", ""),
+);
 
 /**
  * Corvi's Claude Code plugin as Claude Code loads it: the folder every pane names in
@@ -14,8 +23,7 @@ import { relayBudgetMs } from "../src/node/turn-outbox.ts";
  * reporter gives a meaning to.
  */
 test("the plugin folder is a Claude Code plugin whose hooks are the events the reporter knows", async () => {
-  const dir = corviClaudePluginDir();
-  expect(dir.endsWith(join("integrations", "claude"))).toBe(true);
+  const dir = PLUGIN;
   const manifest = JSON.parse(await readFile(join(dir, ".claude-plugin", "plugin.json"), "utf8")) as {
     name?: unknown;
   };
@@ -48,10 +56,10 @@ test("the plugin folder is a Claude Code plugin whose hooks are the events the r
   // A stop relays a subagent's turn, retrying for at most its budget before it leaves the turn to
   // the reporter: the hook outlives that budget with room to spare, or Claude would kill it
   // mid-retry.
-  const budgetMs = relayBudgetMs({});
+
   for (const event of ["Stop", "StopFailure"]) {
     const [timeout] = hooks.hooks[event]!.flatMap((group) => group.hooks.map((hook) => hook.timeout));
-    expect(timeout! * 1000).toBeGreaterThanOrEqual(budgetMs + 5_000);
+    expect(timeout! * 1000).toBeGreaterThanOrEqual(BUDGET_MS + 5_000);
   }
   for (const script of ["hook", "ask-user-question", "own-subagents"]) {
     await access(join(dir, "bin", script));
@@ -62,7 +70,7 @@ test("the plugin folder is a Claude Code plugin whose hooks are the events the r
 
 /** What a tool's hook answers in a pane with this environment: its parsed JSON, or nothing. */
 const toolHook = async (script: string, tool: string, env: Record<string, string>): Promise<unknown> => {
-  const hook = Bun.spawn(["sh", join(corviClaudePluginDir(), "bin", script)], {
+  const hook = Bun.spawn(["sh", join(PLUGIN, "bin", script)], {
     env: { PATH: process.env.PATH ?? "", ...env },
     stdin: new Response(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: tool })).body!,
     stdout: "pipe",
@@ -113,10 +121,17 @@ test("Claude's own subagents are denied only where the workflow delegates to Cor
 });
 
 test("the plugin carries Corvi's MCP server: corvi mcp, from the pane's own PATH", async () => {
-  const config = JSON.parse(await readFile(join(corviClaudePluginDir(), ".mcp.json"), "utf8")) as {
+  const config = JSON.parse(await readFile(join(PLUGIN, ".mcp.json"), "utf8")) as {
     mcpServers: Record<string, { command: string; args: string[]; timeout: number }>;
   };
   expect(config.mcpServers).toEqual({
-    [CORVI_MCP_SERVER]: { command: "corvi", args: ["mcp"], timeout: expect.any(Number) },
+    corvi: { command: "corvi", args: ["mcp"], timeout: expect.any(Number) },
   });
+});
+
+test("a call of Corvi's tools may take longer than the longest wait for a subagent, half an hour", async () => {
+  const { mcpServers } = (await Bun.file(join(import.meta.dir, "../.mcp.json")).json()) as {
+    readonly mcpServers: { readonly corvi: { readonly timeout: number } };
+  };
+  expect(mcpServers.corvi.timeout).toBeGreaterThan(1_800_000);
 });

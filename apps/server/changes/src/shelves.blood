@@ -1,0 +1,232 @@
+/// Work of a checkout that is put aside with the change, as a patch, and taken back later.
+namespace corvi_changes
+
+/// A patch longer than this is only made when the user says so.
+const MOST_BYTES: u64 = 52_428_800
+const SHOWN: u64 = 5
+
+@derive(Eq, Show, std.Json)
+pub struct Shelf {
+    /// Its folder under the change's shelves: the repository and a name of its own.
+    id: str
+    repository: str
+    name: str
+    /// "manual", or "cancel" for what cancelling put aside and reopening takes back.
+    reason: str
+    createdAt: str
+    @std.Json(omit_empty) branch: str = ""
+    base: str
+    files: Vec<corvi_git.ChangedFile>
+    patchBytes: u64
+}
+
+@derive(Eq, Show)
+pub enum Shelved {
+    Shelved { shelf: Shelf }
+    Clean
+    TooLarge { bytes: u64, largest: Vec<corvi_git.ChangedFile> }
+    /// Somebody worked in it meanwhile, and nothing was put aside.
+    Changed { reason: str }
+    Conflicted { files: Vec<str> }
+}
+
+fn tagged(tag: str, more: [(str, std.json.Value)]) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [("_tag", corvi_base.text_value(tag))]
+    for (key, value) in more { all.push((key.clone(), value.clone())) }
+    corvi_base.object_of(all)
+}
+
+/// Something that has JSON, as a part of something larger.
+fn as_value<T: std.Json>(it: T) -> std.json.Value { std.json.Value.parse(std.json.encode(it)) ?? .Null }
+
+pub fn Shelf.value(shelf: Shelf) -> std.json.Value { as_value(shelf) }
+
+pub fn Shelved.value(shelved: Shelved) -> std.json.Value {
+    match shelved {
+        .Shelved { shelf } => tagged("Shelved", [("shelf", as_value(shelf))])
+        .Clean => tagged("Clean", [])
+        .TooLarge { bytes, largest } => {
+            let files: Vec<std.json.Value> = []
+            for file in largest { files.push(as_value(file)) }
+            tagged("TooLarge", [("patchBytes", std.json.Value.from_u64(bytes)), ("limitBytes", std.json.Value.from_u64(MOST_BYTES)), ("largest", corvi_base.list_of(files))])
+        }
+        .Changed { reason } => tagged("Changed", [("reason", corvi_base.text_value(reason))])
+        .Conflicted { files } => tagged("Conflicted", [("files", corvi_base.texts_value(files))])
+    }
+}
+
+pub fn applied_value(applied: corvi_git.Applied) -> std.json.Value {
+    match applied {
+        .Done => tagged("Applied", [])
+        .Conflicts { files } => tagged("Conflicts", [("files", corvi_base.texts_value(files))])
+        .NotClean { files } => tagged("NotClean", [("files", corvi_base.texts_value(files))])
+        .Rejected { reason } => tagged("Rejected", [("reason", corvi_base.text_value(reason))])
+    }
+}
+
+/// The folder of a shelf; none for an id that is none.
+fn shelf_folder(change: Change, id: str) -> Option<str> {
+    let parts = id.split("/")
+    if parts.len() != 2 || !corvi_base.is_path_segment(parts[0]) || !corvi_base.is_path_segment(parts[1]) { return .None }
+    .Some("${change.folder}/shelves/$id")
+}
+
+fn read_shelf(folder: str) -> Option<Shelf> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let path = "$folder/shelf.json"
+    let text = match (try corvi_base.read_if_there(path)) {
+        .Ok(text) => text ?? return .None
+        .Err(error) => fail corvi_base.broken("could not read $path: ${corvi_base.io_failure(error)}")
+    }
+    match (try std.json.decode<Shelf>(text)) {
+        .Ok(shelf) => .Some(shelf)
+        .Err(_) => fail corvi_base.broken("malformed shelf at $path")
+    }
+}
+
+/// The shelves of a change, the newest first.
+pub fn shelves(change: Change) -> Vec<Shelf> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let base = "${change.folder}/shelves"
+    let all: Vec<Shelf> = []
+    for repository in corvi_base.names_in(base) ?? [] {
+        // One without a description was not finished.
+        for leaf in corvi_base.names_in("$base/$repository") ?? [] { if read_shelf("$base/$repository/$leaf")? is .Some(shelf) { all.push(shelf) } }
+    }
+    all.sort_by_key({ it => it.createdAt.clone() })
+    all.reverse()
+    all
+}
+
+fn must_find_shelf(change: Change, id: str) -> (Shelf, str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let folder = shelf_folder(change, id) ?? fail corvi_base.missing("no shelf $id in ${change.id}")
+    let shelf = read_shelf(folder)? ?? fail corvi_base.missing("no shelf $id in ${change.id}")
+    (shelf, "$folder/changes.patch")
+}
+
+/// The patch of a shelf, as it is.
+pub fn shelf_patch(change: Change, id: str) -> Vec<u8> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let (_, patch) = must_find_shelf(change, id)?
+    match (try std.sys.Fs.read(patch)) {
+        .Ok(bytes) => bytes
+        .Err(error) => fail corvi_base.broken("could not read $patch: ${corvi_base.io_failure(error)}")
+    }
+}
+
+/// Deletes a shelf; one that is not there is as good as deleted.
+pub fn delete_shelf(change: Change, id: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    check_format(change)?
+    let folder = shelf_folder(change, id) ?? return
+    if !has_entry(folder) { return }
+    if (try std.sys.Fs.remove_tree(folder)) is .Err(error) { fail corvi_base.broken("could not remove $folder: ${corvi_base.io_failure(error)}") }
+}
+
+/// Makes the folder of a new shelf, and answers its id.
+fn new_shelf(change: Change, repository: str, name: str, at: str) -> str needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let stamp = at.replace("-", "").replace(":", "").replace(".", "")
+    let words = slug(name, 40)
+    let base = if words.is_empty() { "$repository/$stamp" } else { "$repository/$stamp-$words" }
+    let above = "${change.folder}/shelves/$repository"
+    if (try std.sys.Fs.make_dir_all(above)) is .Err(error) { fail corvi_base.broken("could not create $above: ${corvi_base.io_failure(error)}") }
+    let count: u64 = 1
+    loop {
+        let id = if count == 1 { base.clone() } else { "$base-$count" }
+        match (try std.sys.Fs.create_dir_mode("${change.folder}/shelves/$id", 0o755)) {
+            .Ok(_) => return id
+            .Err(error) => { if error.kind != .Exists { fail corvi_base.broken("could not create the shelf $id: ${corvi_base.io_failure(error)}") } }
+        }
+        count += 1
+    }
+}
+
+/// Puts aside what is not committed in one repository of a change. Its checkout is clean after that.
+pub fn shelve(change: Change, repository: str, name: str, can_be_large: bool) -> Shelved
+    needs { Changes, corvi_base.Commands, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let lock = checkouts_of(change)
+    wait_for(lock)
+    defer Changes.done_with(lock)
+    shelve_now(change, repository, name, "manual", can_be_large)?
+}
+
+/// The same, for who has the checkouts already.
+fn shelve_now(change: Change, repository: str, name: str, reason: str, can_be_large: bool) -> Shelved
+    needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    check_format(change)?
+    let checkout = change.checkout_named(repository) ?? fail corvi_base.missing("$repository is not one of ${change.id}'s repositories")
+    let place = change.place_of(checkout)
+    if present(change, checkout).is_none() { fail corvi_base.wrong("there is no checkout at $place") }
+    let at = corvi_base.now_text()
+    let minute = at[0..16].clone()
+    let kind = if reason == "cancel" { "Cancelled" } else { "Shelved" }
+    let called = if name.trim().is_empty() { "$kind ${minute.replace("T", " ")}" } else { name.trim().clone() }
+    let id = new_shelf(change, repository, called, at)?
+    let folder = "${change.folder}/shelves/$id"
+    let is_kept = false
+    let filled = try fill_shelf(place, folder, id, repository, called, reason, at, can_be_large, mut is_kept)
+    if !is_kept { let _ = try std.sys.Fs.remove_tree(folder) }
+    filled?
+}
+
+/// `is_kept` becomes true once the shelf can have the only copy of the work.
+fn fill_shelf(place: str, folder: str, id: str, repository: str, name: str, reason: str, at: str, can_be_large: bool, mut is_kept: bool) -> Shelved
+    needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let patch = "$folder/changes.patch"
+    let (base, branch, files, bytes) = match corvi_git.capture(place, patch)? {
+        .Clean => return .Clean
+        .Conflicted { files } => return .Conflicted { files }
+        .Work { base, branch, files, bytes } => (base, branch, files, bytes)
+    }
+    if bytes > MOST_BYTES && !can_be_large {
+        let largest = files.clone()
+        largest.sort_by_key({ it => std.u64.MAX - it.bytes })
+        while largest.len() > SHOWN { let _ = try largest.pop() }
+        return .TooLarge { bytes, largest }
+    }
+    let shelf = Shelf { id: id.clone(), repository: repository.clone(), name: name.clone(), reason: reason.clone(), createdAt: at.clone(), branch, base, files, patchBytes: bytes }
+    // Described before anything is taken out of the checkout, so that a stop between the two loses nothing.
+    if (try corvi_base.write_with("$folder/shelf.json", corvi_base.pretty(as_value(shelf)), 0o644)) is .Err(error) { fail corvi_base.broken("could not record the shelf $id: ${corvi_base.io_failure(error)}") }
+    match (try corvi_git.discard(place, patch, shelf.files)) {
+        .Ok(_) => {
+            is_kept = true
+            .Shelved { shelf }
+        }
+        // It was refused before anything was taken out.
+        .Err(.Conflict { message, .. }) => .Changed { reason: message }
+        .Err(refusal) => {
+            is_kept = true
+            fail corvi_base.broken("${refusal.message()} — part of the work can be gone from the checkout, and all of it is in the shelf \"$name\"")
+        }
+    }
+}
+
+/// Takes a shelf back into its checkout, and deletes it when all of it is there again.
+pub fn apply_shelf(change: Change, id: str) -> corvi_git.Applied needs { Changes, corvi_base.Commands, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let lock = checkouts_of(change)
+    wait_for(lock)
+    defer Changes.done_with(lock)
+    apply_now(change, id)?
+}
+
+fn apply_now(change: Change, id: str) -> corvi_git.Applied needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    check_format(change)?
+    let (shelf, patch) = must_find_shelf(change, id)?
+    let checkout = change.checkout_named(shelf.repository) ?? fail corvi_base.missing("${shelf.repository} is not one of ${change.id}'s repositories")
+    if present(change, checkout).is_none() { fail corvi_base.wrong("there is no checkout at ${change.place_of(checkout)} to apply it to") }
+    let applied = corvi_git.apply(change.place_of(checkout), patch)?
+    if applied == .Done { delete_shelf(change, id)? }
+    applied
+}
+
+/// Takes back what cancelling put aside: of each repository the newest. Answers what became of each.
+fn restore(change: Change) -> std.json.Value needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let seen: Vec<str> = []
+    let all: Vec<std.json.Value> = []
+    for shelf in shelves(change)? {
+        if shelf.reason != "cancel" || seen.contains(shelf.repository) { continue }
+        seen.push(shelf.repository.clone())
+        let applied: corvi_git.Applied = match (try apply_now(change, shelf.id)) {
+            .Ok(it) => it
+            .Err(refusal) => .Rejected { reason: refusal.message() }
+        }
+        all.push(corvi_base.object_of([("repository", corvi_base.text_value(shelf.repository)), ("outcome", applied_value(applied))]))
+    }
+    corvi_base.list_of(all)
+}

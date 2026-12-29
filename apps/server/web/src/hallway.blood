@@ -1,0 +1,55 @@
+/// Waiting for what another thread does.
+namespace corvi_web
+
+/// A request that waits.
+struct Waiter { number: u64, subject: str, post: Postbox }
+
+struct Waiters { last: u64 = 0, all: Vec<Waiter> }
+
+/// Requests that wait for something about a certain subject, which the threads of the server share.
+pub struct Hallway { waiters: std.sync.Shared<std.sync.Mutex<Waiters>> }
+
+pub fn Hallway.new() -> Hallway { Hallway { waiters: std.sync.Shared.new_mutex(Waiters { all: Vec.new<Waiter>() }) } }
+
+pub fn Hallway.share(hallway: Hallway) -> Hallway { Hallway { waiters: hallway.waiters.share() } }
+
+fn Waiter.release(move waiter: Waiter) {
+    let Waiter { post, .. } = move waiter
+    Postbox.release(move post)
+}
+
+pub fn Hallway.release(move hallway: Hallway) {
+    let Hallway { waiters } = move hallway
+    std.sync.Shared.release_mutex_with(move waiters, { move last =>
+        let Waiters { all, .. } = move last
+        Vec.drain_with<Waiter>(move all) { move one => Waiter.release(move one) }
+    })
+}
+
+/// From now on `post` gets a message whenever the subject is woken, until `leave` with the number this answers.
+pub fn Hallway.wait(hallway: Hallway, subject: str, move post: Postbox) -> u64 {
+    hallway.waiters.with_mutex { mut waiters =>
+        waiters.last += 1
+        waiters.all.push(Waiter { number: waiters.last, subject: subject.clone(), post: move post })
+        waiters.last
+    }
+}
+
+pub fn Hallway.leave(hallway: Hallway, number: u64) {
+    hallway.waiters.with_mutex { mut waiters =>
+        for i in 0..waiters.all.len() {
+            if waiters.all[i].number != number { continue }
+            if move (try waiters.all.swap_remove(i)) is .Ok(gone) { Waiter.release(move gone) }
+            return
+        }
+    }
+}
+
+pub fn Hallway.wake(hallway: Hallway, subject: str) {
+    hallway.waiters.with_mutex { mut waiters =>
+        for i in 0..waiters.all.len() { if waiters.all[i].subject == subject { let _ = waiters.all[i].post.send(.Text { text: "" }) } }
+    }
+}
+
+/// Takes away what woke this request after it was done: the connection goes on, and that is not for its next one.
+pub fn Visit.forget_news(mut visit: Visit) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } { while visit.next_news(0) is .Text { .. } {} }

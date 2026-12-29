@@ -1,0 +1,112 @@
+/// What an agent can be started with, the workspaces, and the files that workflows are copied from.
+namespace corvi_command
+
+fn setup_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "script.files", words: "script files", tool: "setup", summary: "the script files, as written (with their problems)"
+        }
+        Operation {
+            name: "prompt.files", words: "prompt files", tool: "setup", summary: "the prompt files, as written (with their problems)"
+        }
+        Operation {
+            name: "subagent.profile.list", words: "subagent profile list", tool: "setup", summary: "the subagent profiles this change can run (their keys)"
+        }
+        Operation {
+            name: "harness.list", words: "harness list", tool: "setup", is_of_change: false, summary: "the harnesses (the programs a pane runs), their built-in profiles, and which can run here"
+        }
+        Operation {
+            name: "harness.profile.list", words: "harness profile list", tool: "setup", summary: "the harness profiles this change can use (their keys)"
+        }
+        Operation {
+            name: "harness.profile.show", words: "harness profile show", tool: "setup", summary: "one harness profile's resolved view: chain, sections, warnings"
+            takes: [
+                text("key", "the harness profile's key, path or name").filled().needed()
+            ]
+            places: ["key"]
+        }
+        Operation {
+            name: "workspace.list", words: "workspace list", tool: "setup", is_of_change: false, summary: "configured local and remote workspaces"
+        }
+        Operation {
+            name: "workflow-templates.list", words: "setup workflow-templates list", tool: "setup", summary: "the workflow template files, as written (with their problems)"
+        }
+        Operation {
+            name: "workflow-steps.list", words: "setup workflow-steps list", tool: "setup", summary: "the workflow step files, as written (with their problems)"
+        }
+    ]
+}
+
+fn run_setup(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    match name {
+        "subagent.profile.list" => {
+            let found = context.get(context.of_change("/subagent-profiles")?)?
+            let lines: Vec<str> = []
+            for it in corvi_base.items_field(found, "profiles") {
+                lines.push("${shown(it, "key")}\t${corvi_base.text_field(it, "harness") ?? "(change default)"}\t${shown(it, "label")}")
+            }
+            for it in corvi_base.items_field(found, "skipped") {
+                lines.push("${shown(it, "key")}\t(skipped: ${std.text.join(corvi_base.texts_in(corvi_base.field(it, "reasons") ?? .Null), "; ")})")
+            }
+            done(found, std.text.join(lines, "\n"))
+        }
+        "harness.list" => {
+            let all = context.get("/harnesses")?
+            let lines: Vec<str> = []
+            for it in corvi_base.items_field(all, "harnesses") {
+                let usual = if is_true(it, "default") { "\t(default)" } else { "" }
+                lines.push("${shown(it, "id")}\t${shown(it, "builtinProfile")}\t${shown(it, "label")}$usual${noted(it, "unavailable")}")
+            }
+            if corvi_base.text_field(all, "defaultNote") is .Some(note) { lines.push(note) }
+            done(all, std.text.join(lines, "\n"))
+        }
+        "harness.profile.list" => {
+            let all = context.get(context.of_change("/harness-profiles")?)?
+            let lines: Vec<str> = []
+            for it in corvi_base.items_field(all, "harnessProfiles") {
+                let off = if corvi_base.flag_field(it, "enabled") == .Some(false) { "\t(off)" } else { "" }
+                let hidden = if is_true(it, "hidden") { "\t(hidden by the workspace's copy)" } else { "" }
+                lines.push("${shown(it, "key")}\t${corvi_base.text_field(it, "harness") ?? "?"}\t${shown(it, "label")}$off$hidden${noted(it, "unavailable")}${noted(it, "problem")}")
+            }
+            done(all, std.text.join(lines, "\n"))
+        }
+        "harness.profile.show" => show_profile(context, given.text("key") ?? "")?
+        "workspace.list" => {
+            let all = corvi_base.field(context.get("/workspaces")?, "workspaces") ?? .Null
+            let lines: Vec<str> = []
+            for it in corvi_base.items_in(all) {
+                let place = if corvi_base.field(it, "remote") is .Some(remote) { "remote (${shown(remote, "url")})" } else { "local" }
+                lines.push("${shown(it, "id")}\t${shown(it, "name")}\t$place")
+            }
+            done(all, std.text.join(lines, "\n"))
+        }
+        "workflow-templates.list" => list_files(context, "workflow")?
+        "workflow-steps.list" => list_files(context, "step")?
+        _ => fail unknown(name)
+    }
+}
+
+fn noted(it: std.json.Value, key: str) -> str { if corvi_base.text_field(it, key) is .Some(note) { "\t($note)" } else { "" } }
+
+fn show_profile(context: Context, key: str) -> Outcome needs { Asking } fails { Failure } {
+    let all = corvi_base.items_field(context.get("${context.of_change("/harness-profiles")?}${query([("reference", key.clone())])}")?, "harnessProfiles")
+    if all.is_empty() { fail .Own { why: "no such harness profile: $key", code: REFUSED } }
+    let found = all[0].clone()
+    let lines: Vec<str> = []
+    if corvi_base.field(found, "view") is .Some(view) {
+        let chain = [shown(it, "id") for it in corvi_base.items_field(view, "chain")]
+        lines.push("${shown(view, "key")}\t${shown(view, "label")}\t${shown(view, "harness")}")
+        lines.push("generated: ${shown(view, "generatedDir")}")
+        lines.push("chain: ${std.text.join(chain, " -> ")}")
+        for (name, section) in corvi_base.fields_of(corvi_base.field(view, "sections") ?? .Null) {
+            let items = ["${shown(it, "name")}=${shown(it, "state")}" for it in corvi_base.items_field(section, "items")]
+            lines.push("$name (${shown(section, "mode")}): ${if items.is_empty() { "-" } else { std.text.join(items, ", ") }}")
+        }
+        for warning in corvi_base.items_field(view, "warnings") { lines.push("warning: ${shown(warning, "message")}") }
+    } else {
+        lines.push("${shown(found, "key")}\t${shown(found, "label")}\t${corvi_base.text_field(found, "harness") ?? "?"}")
+        lines.push(corvi_base.text_field(found, "problem") ?? "no resolved view")
+    }
+    if corvi_base.text_field(found, "unavailable") is .Some(why) { lines.push("cannot run: $why") }
+    done(found, std.text.join(lines, "\n"))
+}

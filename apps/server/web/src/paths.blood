@@ -1,0 +1,78 @@
+/// Which of the server's paths a request is for.
+namespace corvi_web
+
+/// `path` has `:name` for one part, and may end in `*` for all that is left.
+@derive(Eq, Show)
+pub struct Path { method: str, path: str, id: u32 }
+
+/// The parts of a path that stood for something, still as they were sent.
+@derive(Eq, Show)
+pub struct Found { id: u32, places: Vec<(str, str)> }
+
+/// The place of this name, as it was meant: `%20` is a space again. None when it is not well written.
+pub fn Found.place(found: Found, name: str) -> Option<str> {
+    for (key, value) in found.places {
+        if key == name { return decoded(value, false) }
+    }
+    .None
+}
+
+@derive(Eq, Show)
+pub enum Match {
+    Found { found: Found }
+    Nowhere
+    /// The path is there, but not for this method: these are.
+    WrongMethod { allowed: Vec<str> }
+}
+
+fn is_literal(part: str) -> bool { part != "*" && !part.starts_with(":") }
+
+/// What the pattern's places stand for in `parts`, and how many of its parts are literally there.
+fn compare(pattern: str, parts: [str]) -> Option<(Vec<(str, str)>, u64)> {
+    let places: Vec<(str, str)> = []
+    let literal: u64 = 0
+    let wanted: Vec<str> = []
+    for part in pattern.split("/") { wanted.push(part.clone()) }
+    for i in 0..wanted.len() {
+        let want = wanted[i]
+        if want == "*" {
+            if i >= parts.len() { return .None }
+            let rest: Vec<str> = []
+            for part in parts[i..parts.len()] { rest.push(part.clone()) }
+            places.push(("*", std.text.join(rest, "/")))
+            return .Some((places, literal))
+        }
+        if i >= parts.len() { return .None }
+        if is_literal(want) {
+            if want != parts[i] { return .None }
+            literal += 1
+        } else {
+            if parts[i].is_empty() { return .None }
+            places.push((want[1..want.len()].clone(), parts[i].clone()))
+        }
+    }
+    // One slash at the end changes nothing.
+    if parts.len() == wanted.len() || parts.len() == wanted.len() + 1 && parts[wanted.len()].is_empty() { .Some((places, literal)) } else { .None }
+}
+
+/// The path with the most parts literally there wins, and of equals the first.
+pub fn find_path(paths: [Path], method: str, asked: str) -> Match {
+    let parts: Vec<str> = []
+    for part in asked.split("/") { parts.push(part.clone()) }
+    let best: Option<(str, Vec<(str, str)>, u64)> = .None
+    for path in paths {
+        if compare(path.path, parts) is .Some((places, literal)) {
+            let is_better = if best is .Some((_, _, most)) { literal > most } else { true }
+            if is_better { best = .Some((path.path.clone(), places, literal)) }
+        }
+    }
+    let .Some((pattern, places, _)) = best else { return .Nowhere }
+    let allowed: Vec<str> = []
+    let wanted = if method == "HEAD" { "GET" } else { method }
+    for path in paths {
+        if path.path != pattern { continue }
+        if path.method == wanted { return .Found { found: Found { id: path.id, places } } }
+        allowed.push(path.method.clone())
+    }
+    .WrongMethod { allowed }
+}

@@ -1,0 +1,134 @@
+namespace corvi_voice
+
+/// The text that ends a recording: what was sent before it is all there is.
+const STOP: str = "stop"
+/// Five minutes of 16 kHz in 16 bits. A recording ends there by itself, and its text comes as when the client stopped it.
+const MOST_BYTES: u64 = 300 * 32_000
+/// The program needs some seconds for its last look, also on a slow computer.
+const LAST_LOOK_MS: u64 = 60_000
+/// A client sends sound for as long as it records. One that says nothing lost its connection.
+const SILENT_MS: u64 = 30_000
+
+/// `post` is of the client that is listened to, and `next` waits for the program of the one before to end.
+struct Current { number: u64 = 0, post: Option<corvi_web.Postbox> = .None, next: Option<Recording> = .None }
+
+/// The recording that is going on. There is one at a time, because each needs a model of its own in memory.
+pub struct Booth {
+    current: std.sync.Shared<std.sync.Mutex<Current>>
+    /// Says that there is a next one.
+    calls: std.sync.Shared<std.sync.Channel<u64>>
+}
+
+pub fn Booth.new() -> Booth { Booth { current: std.sync.Shared.new_mutex(Current {}), calls: std.sync.Shared.new(std.sync.Channel.unbounded<u64>()) } }
+
+pub fn Booth.share(booth: Booth) -> Booth { Booth { current: booth.current.share(), calls: booth.calls.share() } }
+
+fn release_post(move post: Option<corvi_web.Postbox>) { if move post is .Some(post) { corvi_web.Postbox.release(move post) } }
+
+fn release_recording(move recording: Option<Recording>) { if move recording is .Some(recording) { Recording.release(move recording) } }
+
+pub fn Booth.release(move booth: Booth) {
+    let Booth { current, calls } = move booth
+    std.sync.Shared.release_mutex_with(move current) { move current =>
+        let Current { post, next, .. } = move current
+        release_post(move post)
+        release_recording(move next)
+    }
+    std.sync.Shared.release_with(move calls) { move all => std.sync.Channel.release(move all) }
+}
+
+/// There will be no more recordings.
+pub fn Booth.close(booth: Booth) { booth.calls.with { all => all.close() } }
+
+/// Attends to one recording after the other, until the booth closes. It has a thread of its own.
+pub fn Booth.attend(booth: Booth) needs { std.sys.Process } {
+    while (booth.calls.with { all => try all.recv() }) is .Ok(_) {
+        let next: Option<Recording> = booth.current.with_mutex { mut current => std.mem.replace(mut current.next, .None) }
+        if move next is .Some(recording) { Recording.run(move recording) }
+    }
+}
+
+/// The newest wins: the one before it can be a phone that lost its connection and began again.
+fn Booth.enter(booth: Booth, move post: corvi_web.Postbox, move recording: Recording) -> u64 {
+    let (number, before, unheard) = booth.current.with_mutex { mut current =>
+        current.number += 1
+        let before: Option<corvi_web.Postbox> = std.mem.replace(mut current.post, .Some(move post))
+        let unheard: Option<Recording> = std.mem.replace(mut current.next, .Some(move recording))
+        (current.number, move before, move unheard)
+    }
+    if before is .Some(before) {
+        let _ = before.send(.Text { text: failure("Another recording was started.") })
+        let _ = before.send(.End)
+    }
+    release_post(move before)
+    release_recording(move unheard)
+    booth.calls.with { all => { let _ = all.send(number) } }
+    number
+}
+
+fn Booth.leave(booth: Booth, number: u64) {
+    let own: Option<corvi_web.Postbox> = booth.current.with_mutex { mut current => if current.number == number { std.mem.replace(mut current.post, .None) } else { .None } }
+    release_post(move own)
+}
+
+pub shareable service Voice {
+    /// Takes the sound over a WebSocket, and says the words over it while they are spoken.
+    fn listen(mut visit: corvi_web.Visit) -> corvi_web.Reply;
+}
+
+/// `bun run voice:setup` puts the program and its model in `folder`.
+pub layer InBooth(booth: Booth, places: corvi_base.Places): Voice needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    fn listen(mut visit: corvi_web.Visit) -> corvi_web.Reply {
+        let program = "${places.data}/voice/whisper-stream"
+        let model = "${places.data}/voice/model.bin"
+        if (try corvi_base.stat_of(program)) is .Err(_) || (try corvi_base.stat_of(model)) is .Err(_) {
+            // Before it opens, so that nobody talks to a computer that cannot listen.
+            return .Answer { answer: corvi_base.conflict("Voice is not set up on your computer yet: run “bun run voice:setup” in Corvi's folder there.").answer() }
+        }
+        if visit.upgrade() is .Err(answer) { return .Answer { answer } }
+        let parts = std.sync.Shared.new(std.sync.Channel.unbounded<Part>())
+        let recording = Recording { program, model, env: corvi_base.environment_for_programs(places.environment), parts: parts.share(), post: visit.postbox() }
+        let number = booth.enter(visit.postbox(), move recording)
+        pass_sound(mut visit, parts)
+        booth.leave(number)
+        parts.with { all => all.close() }
+        std.sync.Shared.release_with(move parts) { move all => std.sync.Channel.release(move all) }
+        .Done
+    }
+}
+
+fn end_with(mut visit: corvi_web.Visit, message: str) {
+    visit.say(.Text { text: failure(message) })
+    visit.say(.End)
+}
+
+/// Gives what the client sends to the program, until either of them ends it.
+fn pass_sound(mut visit: corvi_web.Visit, parts: std.sync.Shared<std.sync.Channel<Part>>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let count: u64 = 0
+    let is_whole = false
+    let until = corvi_web.now_ms() + SILENT_MS
+    loop {
+        match visit.listen(until) {
+            .Bytes { bytes } => {
+                if is_whole { continue }
+                let room = std.num.min(MOST_BYTES - count, bytes.len())
+                let sound = std.slice.to_vec(bytes.view_of()[0..room])
+                parts.with { all => { let _ = all.send(.Sound { bytes: sound.clone() }) } }
+                count += room
+                until = corvi_web.now_ms() + SILENT_MS
+                is_whole = count == MOST_BYTES
+            }
+            .Text { text } => {
+                if is_whole || text != STOP { continue }
+                is_whole = true
+            }
+            .Late => return end_with(mut visit, if is_whole { "Turning your speech into text took too long." } else { "No sound came in for a while." })
+            .Other => continue
+            .Over => return
+        }
+        if is_whole {
+            parts.with { all => { let _ = all.send(.Stop) } }
+            until = corvi_web.now_ms() + LAST_LOOK_MS
+        }
+    }
+}

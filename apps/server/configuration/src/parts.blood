@@ -1,0 +1,57 @@
+/// Reading the fields of a file, and saying what is wrong with them.
+namespace corvi_configuration
+
+/// The fields of a file that is being read, with what is wrong so far.
+struct Reading { fields: std.json.Value, reasons: Vec<str> = [] }
+
+const UNREADABLE: str = "missing or unparseable YAML frontmatter"
+
+fn Reading.has(reading: Reading, name: str) -> bool { corvi_base.field(reading.fields, name).is_some() }
+
+fn Reading.label(mut reading: Reading) -> str {
+    let label = (corvi_base.text_field(reading.fields, "label") ?? "").trim()
+    if label.is_empty() { reading.reasons.push("label: required, a string") }
+    label
+}
+
+fn Reading.flag(mut reading: Reading, name: str, otherwise: bool) -> bool {
+    match corvi_base.field(reading.fields, name) {
+        .None => otherwise
+        .Some(.Bool { value }) => value
+        .Some(_) => {
+            reading.reasons.push("$name: a boolean")
+            otherwise
+        }
+    }
+}
+
+/// A text without the space around it; `""` for none.
+fn Reading.text(mut reading: Reading, name: str, what: str) -> str {
+    match corvi_base.field(reading.fields, name) {
+        .None => ""
+        .Some(.Str { value }) => value.trim().clone()
+        .Some(_) => {
+            reading.reasons.push("$name: $what")
+            ""
+        }
+    }
+}
+
+/// One of these words, the first when it is left out.
+fn Reading.choice(mut reading: Reading, name: str, choices: [str], said: str) -> str {
+    let sent = corvi_base.field(reading.fields, name) ?? return choices[0].clone()
+    if sent is .Str { value } { for one in choices { if one == value { return value.clone() } } }
+    reading.reasons.push("$name: $said")
+    choices[0].clone()
+}
+
+/// The names of phases, or none for all of them.
+fn Reading.phases(mut reading: Reading) -> Vec<str> {
+    let sent = corvi_base.field(reading.fields, "phases") ?? return []
+    let names = corvi_base.texts_in(sent)
+    if !(sent is .List { .. }) || names.len() != corvi_base.items_in(sent).len() || names.any({ it => corvi_changes.phase_named(it).is_none() }) {
+        reading.reasons.push("phases: must be a list of the change's phases")
+        return []
+    }
+    names
+}

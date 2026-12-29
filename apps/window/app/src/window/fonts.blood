@@ -1,0 +1,93 @@
+/// The fonts that the window draws with, on Linux: Blood asks Fontconfig for "sans-serif" and "monospace", and finds only the
+/// regular face of the second by itself.
+namespace corvi_desktop
+
+const FONTS: str = "FONTCONFIG_FILE"
+/// Says that the fonts are arranged. It holds what `FONTCONFIG_FILE` was before that.
+const FONTS_BEFORE: str = "CORVI_WINDOW_FONTS"
+
+/// How long one that is asked for a font may take.
+const ANSWER_NS: u64 = 1_000_000_000
+
+/// What a program prints, or nothing when it is not there or fails.
+priv fn told_by(words: [str]) -> str needs { std.sys.Process } {
+    let command = std.sys.command(words[0])
+    for i in 1..words.len() { std.sys.arg(mut command, words[i]) }
+    // The window waits for it.
+    command.timeout_ns = ANSWER_NS
+    let Ok(output) = try std.sys.Process.run_status(command) else { return "" }
+    if output.status == (std.sys.Exit.Code { code: 0 }) { output.stdout.trim() } else { "" }
+}
+
+/// The desktop's own interface font, as GTK uses it; empty where there is none.
+priv fn interface_family() -> str needs { std.sys.Process } {
+    for family in corvi_core.families_in(told_by(["gsettings", "get", "org.gnome.desktop.interface", "font-name"])) {
+        if corvi_core.is_family(told_by(["fc-match", "--format=%{family}", family.clone()]), family) { return family.clone() }
+    }
+    ""
+}
+
+/// Goes on as `program`, in this process and with the same arguments. It returns only when that fails.
+fn begin_as(program: str, variables: [(str, str)]) needs { std.sys.Env, std.sys.ProcSys } {
+    let Ok(environment) = try std.sys.EnvMap.from(variables) else { return }
+    let words: Vec<str> = [program.clone()]
+    words.append_move(std.os.args())
+    let _ = try std.sys.exec_replace(program, words, environment)
+}
+
+/// Fontconfig reads its environment once, so the program starts itself again with the fonts of the desktop, and with the
+/// monospace font that was chosen: `memory` is the folder with the file that the window wrote for that, or empty. It returns when there
+/// is nothing to arrange.
+fn arrange_fonts(program: str, places: corvi_base.Places, memory: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys } {
+    if std.os.macos() || places.variable(FONTS_BEFORE).is_some() { return }
+    let before = places.set_variable(FONTS) ?? ""
+    let chosen = "$memory/fonts.conf"
+    let base = if !memory.is_empty() && (std.sys.Fs.exists(chosen) ?? false) { chosen } else if before.is_empty() { SYSTEM_FONTS.clone() } else { before.clone() }
+    let family = interface_family()
+    let file = if family.is_empty() { base.clone() } else { "${places.cache}/interface-font.conf" }
+    if !family.is_empty() {
+        let written: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all(places.cache)?
+            std.sys.Fs.write(file, std.bytes.of_str(corvi_core.interface_file(family, base)))?
+        }
+        if written.is_err() { return }
+    }
+    let environment = [(name.clone(), value.clone()) for (name, value) in places.environment if name != FONTS]
+    environment.push((FONTS.clone(), file))
+    environment.push((FONTS_BEFORE.clone(), before))
+    // When it fails the window has other fonts, and works.
+    begin_as(program, environment)
+}
+
+/// The variables without what was arranged.
+fn without_fonts(places: corvi_base.Places) -> Vec<(str, str)> {
+    let .Some(before) = places.variable(FONTS_BEFORE) else { return places.environment.clone() }
+    let all = [(name.clone(), value.clone()) for (name, value) in places.environment if name != FONTS && name != FONTS_BEFORE]
+    if !before.is_empty() { all.push((FONTS.clone(), before)) }
+    all
+}
+
+/// What to put before a command, for a program that has nothing to do with the fonts of the window. A browser that is started
+/// with them keeps them for as long as it runs.
+fn plainly(places: corvi_base.Places) -> Vec<str> {
+    let .Some(before) = places.variable(FONTS_BEFORE) else { return [] }
+    let words: Vec<str> = ["env", "-u", FONTS_BEFORE.clone()]
+    if before.is_empty() {
+        words.push("-u")
+        words.push(FONTS.clone())
+    } else { words.push("$FONTS=$before") }
+    words
+}
+
+/// A codicon, as pi's footer prints: a font that has it is a Nerd Font.
+const ICON: str = "ec19"
+
+/// Finds the other faces of the monospace font. Answers whether it has the icons that programs print by itself.
+fn Model.find_faces(mut m: Model) -> bool needs { std.sys.Process } {
+    if std.os.macos() { return false }
+    let faces: Vec<str> = []
+    for style in ["bold", "italic", "bold:italic"] { faces.push(told_by(["fc-match", "--format=%{file}", "monospace:$style"])) }
+    if !faces.any({ face => face.is_empty() }) { m.faces = move faces }
+    let own = told_by(["fc-match", "--format=%{file}", "monospace"])
+    !own.is_empty() && told_by(["fc-match", "--format=%{file}", "monospace:charset=$ICON"]) == own
+}

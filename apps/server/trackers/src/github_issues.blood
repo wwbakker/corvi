@@ -1,0 +1,131 @@
+/// The issue on GitHub that a change is about: chosen when it is made, shown on its card and closed when it completes.
+namespace corvi_trackers.github
+
+const ISSUE_SECONDS: u64 = 60
+const ISSUE_FIELDS: str = "number,title,state,url,assignees,labels"
+
+/// The issue in the record of a change. The repository is a folder here, so that it can be called otherwise on GitHub.
+@derive(Eq, Show)
+struct Link { folder: str, number: u64 }
+
+fn link_of(change: corvi_changes.Change) -> Option<Link> {
+    let said = change.extension("github-issues")
+    .Some(Link { folder: corvi_base.text_field(said, "repo") ?? return .None, number: corvi_trackers.number_at(said, ["number"]) ?? return .None })
+}
+
+/// `owner/name` for an address of a remote that is GitHub's, in any of the ways git writes one.
+fn repository_at(url: str) -> Option<str> {
+    let url = url.trim().clone()
+    let end = if url.ends_with(".git") { url.len() - ".git".len() } else { url.len() }
+    let rest = url[0..end].clone().replace(":", "/")
+    let parts = rest.split("/")
+    if parts.len() < 3 { return .None }
+    let (host, owner, name) = (parts[parts.len() - 3].clone(), parts[parts.len() - 2].clone(), parts[parts.len() - 1].clone())
+    let from = if (try host.rfind("@")) is .Ok(at) { at + 1 } else { 0 }
+    let host = host[from..host.len()].clone()
+    if host != "github.com" || owner.is_empty() || name.is_empty() { .None } else { .Some("$owner/$name") }
+}
+
+fn repository_of(folder: str) -> Option<str> needs { corvi_base.Commands } { repository_at(corvi_git.remote_url(folder, "origin") ?? return .None) }
+
+/// As `gh` writes an issue.
+@derive(std.Json, Eq, Show)
+struct Login { login: str = "" }
+@derive(std.Json, Eq, Show)
+struct Label { name: str = "" }
+@derive(std.Json, Eq, Show)
+struct Issue { number: u64, title: str, state: str, url: str = "", assignees: Vec<Login> = [], labels: Vec<Label> = [] }
+
+fn Issue.shown(issue: Issue) -> corvi_api.GithubIssue {
+    corvi_api.GithubIssue {
+        number: issue.number, title: issue.title.clone(), state: issue.state.clone(), url: issue.url.clone()
+        assignees: issue.assignees.map { it => it.login.clone() }, labels: issue.labels.map { it => it.name.clone() }
+    }
+}
+
+fn unreadable() -> corvi_base.Refusal { corvi_base.wrong("gh said what cannot be read of the issues") }
+
+fn issue_key(repository: str, number: u64) -> str { "gh:issues:issue:$repository#$number" }
+
+/// The open issues of a repository.
+pub fn open_issues(workspace: str, folder: str) -> corvi_api.GithubIssues needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } {
+    let repository = repository_of(folder) ?? return corvi_api.GithubIssues {}
+    let hub = Hub { workspace: workspace.clone(), folder: folder.clone() }
+    let said = corvi_calls.Answers.remember("gh:issues:list:$repository", ISSUE_SECONDS, { =>
+        try hub.must(["issue", "list", "-R", repository.clone(), "--state", "open", "--limit", "100", "--json", ISSUE_FIELDS])
+    })?
+    let issues = (try std.json.decode<Vec<Issue>>(said)).ok() ?? fail unreadable()
+    corvi_api.GithubIssues { repository, issues: issues.map { it => it.shown() } }
+}
+
+fn read_issue(workspace: str, repository: str, number: u64) -> corvi_api.GithubIssue needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } {
+    let hub = Hub { workspace: workspace.clone() }
+    let said = corvi_calls.Answers.remember(issue_key(repository, number), ISSUE_SECONDS, { =>
+        try hub.must(["issue", "view", "$number", "-R", repository.clone(), "--json", ISSUE_FIELDS])
+    })?
+    ((try std.json.decode<Issue>(said)).ok() ?? fail unreadable()).shown()
+}
+
+/// Makes an issue, and answers it with the name of its repository.
+pub fn create_issue(workspace: str, folder: str, title: str, text: str) -> (str, corvi_api.GithubIssue)
+    needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } {
+    let repository = repository_of(folder) ?? fail corvi_base.wrong("$folder has no GitHub remote")
+    let words: Vec<str> = ["issue", "create", "-R", repository.clone(), "-t", title.clone()]
+    // Without one it would ask for it.
+    words.append_cloned(["-b", text.trim().clone()])
+    let url = Hub { workspace: workspace.clone(), folder: folder.clone() }.must(words)?
+    let number = std.num.parse_u64(corvi_changes.last_part(url)) ?? fail corvi_base.wrong("could not read the new issue's number: $url")
+    corvi_calls.Answers.forget("gh:issues:list:$repository")
+    // It is there. Reading it back is only nice to have.
+    let made = read_issue(workspace, repository, number) ?? corvi_api.GithubIssue { number, title: title.clone(), state: "open", url }
+    (repository, made)
+}
+
+/// Links a change to another issue.
+pub fn link_issue(change: corvi_changes.Change, folder: str, number: u64) -> corvi_changes.Change needs { corvi_changes.Changes } fails { corvi_base.Refusal } {
+    corvi_trackers.link(change, "github-issues", corvi_base.object_of([("repo", corvi_base.text_value(folder)), ("number", std.json.Value.from_u64(number))]))?
+}
+
+/// The card of the linked issue.
+pub fn issue_card(change: corvi_changes.Change) -> corvi_api.Card needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock } {
+    let card = corvi_api.Card { integration: "github-issues", title: "GitHub issues", state: "none", summary: "no issue linked" }
+    let link = link_of(change) ?? return card
+    card.state = "error"
+    card.summary = "not a GitHub repository"
+    let repository = repository_of(link.folder) ?? return card
+    match (try read_issue(corvi_trackers.workspace_of(change), repository, link.number)) {
+        .Err(refusal) => card.summary = "#${link.number}: ${refusal.message()}"
+        .Ok(issue) => {
+            let words: Vec<str> = [issue.state.clone()]
+            words.append_cloned(issue.assignees)
+            words.append_cloned(issue.labels)
+            card.state = if issue.state.lower() == "closed" { "ok" } else { "pending" }
+            card.summary = issue.state.clone()
+            card.items = [corvi_api.CardItem { label: "$repository#${link.number} ${issue.title}", detail: corvi_trackers.joined(words), url: issue.url.clone(), state: card.state.clone() }]
+        }
+    }
+    card
+}
+
+/// What completing does with the issue.
+fn issue_step(change: corvi_changes.Change) -> Option<(str, str)> {
+    let link = link_of(change) ?? return .None
+    .Some(("github-issues", "close ${corvi_changes.last_part(link.folder)}#${link.number}"))
+}
+
+fn close_issue(change: corvi_changes.Change) -> str needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    let link = link_of(change) ?? return ""
+    let repository = repository_of(link.folder) ?? return "not a GitHub repository: ${link.folder}"
+    let hub = Hub { workspace: corvi_trackers.workspace_of(change) }
+    let _ = hub.must(["issue", "close", "${link.number}", "-R", repository.clone(), "-c", "Completed in change ${change.id}"])?
+    corvi_calls.Answers.forget(issue_key(repository, link.number))
+    "closed $repository#${link.number}"
+}
+
+/// How the issue is called, and its title; the title is empty when it cannot be read.
+fn issue_name(change: corvi_changes.Change) -> Option<(str, str)> needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock } {
+    let link = link_of(change) ?? return .None
+    let repository = repository_of(link.folder) ?? return .None
+    let title = if (try read_issue(corvi_trackers.workspace_of(change), repository, link.number)) is .Ok(issue) { issue.title } else { "" }
+    .Some(("$repository#${link.number}", title))
+}

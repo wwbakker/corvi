@@ -1,0 +1,13 @@
+/// Asking other servers something over HTTP, and remembering for a while what others said.
+Package {
+    name: "corvi_calls"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "corvi_base", source: .Path { path: "../base" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "corvi_tls", source: .Path { path: "../tls" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    // For the layer over `corvi_tls`; there is no C here.
+    ffi: Ffi { symbols: ["corvi_tls_*"] }
+}

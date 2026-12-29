@@ -24,14 +24,7 @@ import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
-import { Schema } from "effect";
 
-import {
-  ANDROID_APP_FILE,
-  ANDROID_OFFER_FILE,
-  BuiltAndroidAppSchema,
-  type BuiltAndroidApp,
-} from "@corvi/contracts/android-app";
 import { bloodRefusal, runBlood } from "@corvi/blood/node/blood";
 import { idOf, inputsOf } from "./inputs.ts";
 import { phonesOf, refusalOf } from "./phones.ts";
@@ -42,7 +35,7 @@ const MIN_API = "28";
 
 /** The terminal's font: no font of Android has the icons that prompts and agents print, and some of
  * their marks (⏺, ⏸) it draws as emoji. This one has them, and is narrow, which leaves a phone more
- * columns. The release is the one the web page's icon font comes from (`apps/web/src/node/fonts.ts`). */
+ * columns. */
 const FONT = {
   source: "https://raw.githubusercontent.com/ryanoasis/nerd-fonts/v3.5.1/patched-fonts/IosevkaTerm",
   files: [
@@ -333,17 +326,31 @@ const build = async (made: Build): Promise<string> => {
   return packageApk(made);
 };
 
+/** The two files in the directory given to `--offer`; the server reads them there (`corvi_updates`). */
+const APP_FILE = "corvi.apk";
+const OFFER_FILE = "offer.json";
+
+type Offer = {
+  /** What it was built from. The installed app knows its own: another one is an update, also when it is older. */
+  readonly id: string;
+  readonly sha256: string;
+  /** In bytes. */
+  readonly size: number;
+  /** The checkout it was built from. */
+  readonly root: string;
+  readonly builtAt: string;
+};
+
 const sha256Of = async (file: string): Promise<string> =>
   createHash("sha256")
     .update(await readFile(file))
     .digest("hex");
 
 /** What `directory` offers now, when it is whole. */
-const readOffer = async (directory: string): Promise<BuiltAndroidApp | undefined> => {
+const readOffer = async (directory: string): Promise<Offer | undefined> => {
   try {
-    const text = await readFile(join(directory, ANDROID_OFFER_FILE), "utf8");
-    const offer = Schema.decodeUnknownSync(Schema.fromJsonString(BuiltAndroidAppSchema))(text);
-    return (await sha256Of(join(directory, ANDROID_APP_FILE))) === offer.sha256 ? offer : undefined;
+    const offer = JSON.parse(await readFile(join(directory, OFFER_FILE), "utf8")) as Offer;
+    return (await sha256Of(join(directory, APP_FILE))) === offer.sha256 ? offer : undefined;
   } catch {
     return undefined;
   }
@@ -359,7 +366,7 @@ const place = async (file: string, write: (temporary: string) => Promise<void>):
  * an app of the same sources and checkout keeps its time, and stays on offer. */
 const offer = async (directory: string, made: Build): Promise<void> => {
   const checkout = resolve(root, "../..");
-  const [apk, about] = [join(directory, ANDROID_APP_FILE), join(directory, ANDROID_OFFER_FILE)];
+  const [apk, about] = [join(directory, APP_FILE), join(directory, OFFER_FILE)];
   const before = await readOffer(directory);
   if (before?.id === made.id && before.root === checkout) return;
   // From here on the old app is not this checkout's, also when the build fails or is cut off.
@@ -370,7 +377,7 @@ const offer = async (directory: string, made: Build): Promise<void> => {
     await place(apk, (temporary) => copyFile(built, temporary));
   }
   const contents = await readFile(apk);
-  const offered: BuiltAndroidApp = {
+  const offered: Offer = {
     id: made.id,
     sha256: createHash("sha256").update(contents).digest("hex"),
     size: contents.length,

@@ -6,19 +6,15 @@ Claude Code's agent-state reporter, a subagent's turn relay, and Corvi's MCP ser
 as a Claude Code plugin. It runs inside Claude Code, not inside Corvi. Nothing is installed: every
 Corvi pane names this folder in `CLAUDE_CODE_PLUGIN_DIRS`.
 
-- Claude Code has hooks, not an in-process API. Each hook writes the state its event implies to a file
-  (`src/node/hook.ts`), and one detached process per Claude process publishes them in order
-  (`src/node/reporter.ts`). Neither ever fails Claude: errors go to the Corvi log.
-- In a subagent's pane, a settled turn is relayed through an outbox that survives an unreachable server
-  (`src/node/turn-outbox.ts`). Its retry budget must stay under the hook's timeout;
-  `test/claudePlugin.test.ts` pins that.
+- Claude Code has hooks, not an in-process API. `bin/hook` gives each to `corvi hook claude <event>`
+  (`apps/server/hooks`), which writes the state the event implies to a file, and one detached process per Claude process
+  publishes them in order. Neither ever fails Claude: errors go to the Corvi log, and without a `corvi` on the PATH nothing
+  happens.
+- In a subagent's pane, a settled turn is relayed through an outbox that survives an unreachable server. Its retry budget
+  must stay under the hook's timeout; `test/claudePlugin.test.ts` pins that.
 - `bin/ask-user-question` and `bin/own-subagents` are plain `sh` `PreToolUse` hooks that deny Claude's
   own question and agent tools where `CORVI_QUESTIONS` or `CORVI_SUBAGENTS` says so. Each says nothing
   in a subagent's pane.
-
-`src/node/turn-outbox.ts`, `reporter-files.ts` and `processes.ts` are byte-for-byte the same as
-`integrations/antigravity`'s, and `firstSentence` and `src/node/log.ts` equal to the other
-integrations', pinned by `tests/integration/app/`: a fix goes into every copy in the same commit.
 
 What is easy to break:
 
@@ -33,17 +29,11 @@ What is easy to break:
   `auto-continuation`), and the server gives that answer to the failed turn.
 - No hook runs on an Esc interrupt, so such a turn never settles.
 
-## The Corvi side
-
-`harness/` is Claude Code's Corvi side, `@corvi/claude-harness`: its `HarnessImplementation`, the
-plugin directory a pane names, the per-session trust, its transcripts and the built-in `claude`
-profile. It runs in Corvi's server, not in Claude Code.
-
 ## Invariants
 
 - The Claude process is the hook's nearest non-shell ancestor. Verified against `claude` 2.1.333
-  (it runs a hook through a shell that replaces itself); `test/claudeHook.test.ts` runs hooks
-  through a wrapper shell that stays alive, so a change in that shape is caught.
+  (it runs a hook through a shell that replaces itself); `tests/server/test/hooks.test.ts` runs hooks
+  through a shell that stays alive too.
 - Blocked on a prompt reads `waiting` (nothing is happening, so a power-off may proceed) with
   reason `input`, like a failed turn; a stop reads `waiting` with reason `done`; anything that shows
   the turn going on reads `working`. A `corvi` that refuses `--reason` (older than the plugin) is
@@ -68,19 +58,12 @@ profile. It runs in Corvi's server, not in Claude Code.
 
 ## Does not own
 
-Corvi's reader for the protocol (`@corvi/agents/presenter`), the vocabulary (docs/manual/
-terminals.md), the pane environment that loads the plugin (apps/server), or a subagent's message
-delivery: the server types each message into the pane (`apps/server/src/subagents/server/typed.ts`),
-and the first one is the launch's prompt argument (the `claude` implementation's `subagent.launch`, `@corvi/claude-harness/node`).
-
-## Dependencies
-
-None at run time: no `@corvi/*` package and no Claude Code SDK (the tests use `@corvi/agents`,
-`@corvi/claude-harness` and `@corvi/test-support`). Node built-ins only (`node:child_process`,
-`node:fs`, `node:os`, `node:path`, `node:url`). The code must run under Node's type stripping: no
-enums, namespaces or parameter properties, and `.ts` import extensions.
+How Claude Code is started, trusted and given this plugin, and its transcripts (`apps/server/harnesses`). The hooks
+themselves (`apps/server/hooks`). The words of the protocol ([the
+manual](../../docs/manual/terminals.md#agent-status-and-the-reporter-protocol)). A subagent's messages: the server types
+each into the pane, and the first one is an argument of the start.
 
 ## Verification
 
-`test/claudeHook.test.ts` runs the real hook and reporter under a stand-in Claude;
-`test/claudePlugin.test.ts` pins the plugin's files to the events the reporter knows.
+`tests/server/test/hooks.test.ts` runs the real hook and reporter under a stand-in Claude;
+`test/claudePlugin.test.ts` pins the plugin's files to the events that `apps/server/hooks` knows.

@@ -1,0 +1,209 @@
+namespace corvi_devices
+
+const CODE_MS: u64 = 300_000
+/// How often it is written that a device was seen: each time replaces the copy of the config file from before it.
+const SEEN_MS: u64 = 600_000
+
+/// A code that one device can be paired with, once.
+@derive(Eq, Show)
+pub struct Code { code: str, until: u64 }
+
+/// A new device, and its token, which is not kept.
+pub struct Paired { device: corvi_settings.Device, token: str }
+
+pub shareable service Devices {
+    fn new_code() -> Code fails { corvi_base.Refusal };
+    /// Pairs a device with the code in the body of this request.
+    fn pair(ask: corvi_web.Ask) -> Paired fails { corvi_base.Refusal };
+    /// Whether this request comes from a device that may ask something.
+    fn knows(ask: corvi_web.Ask) -> bool;
+    /// Lets the device in that this request comes from, until `leave`: when it is revoked meanwhile, its connection ends.
+    fn enter(ask: corvi_web.Ask, move post: corvi_web.Postbox) -> Option<Entry>;
+    fn leave(entry: Entry);
+    fn revoke(id: str) -> corvi_settings.Device fails { corvi_base.Refusal };
+    /// Ends the connections of devices that somebody took out of the config file.
+    fn look();
+}
+
+/// A device while it asks something.
+@derive(Eq, Show)
+pub struct Entry { device: corvi_settings.Device, priv number: u64 }
+
+struct Visitor { number: u64, device: str, post: corvi_web.Postbox }
+
+/// The codes are here alone: a server that starts again has forgotten them.
+struct Book {
+    codes: Vec<Code> = []
+    attempts: Attempts = Attempts {}
+    visitors: Vec<Visitor> = []
+    entered: u64 = 0
+    /// When it was last written that a device was seen.
+    seen: Vec<(str, u64)> = []
+}
+
+/// What the threads of the server share.
+pub struct Doorkeeper { book: std.sync.Shared<std.sync.Mutex<Book>> }
+
+pub fn Doorkeeper.new() -> Doorkeeper { Doorkeeper { book: std.sync.Shared.new_mutex(Book {}) } }
+
+pub fn Doorkeeper.share(keeper: Doorkeeper) -> Doorkeeper { Doorkeeper { book: keeper.book.share() } }
+
+pub fn Doorkeeper.release(move keeper: Doorkeeper) {
+    let Doorkeeper { book } = move keeper
+    std.sync.Shared.release_mutex_with(move book, { move book =>
+        let Book { visitors, .. } = move book
+        Vec.drain_with<Visitor>(move visitors) { move one => Visitor.release(move one) }
+    })
+}
+
+fn Visitor.release(move visitor: Visitor) {
+    let Visitor { post, .. } = move visitor
+    corvi_web.Postbox.release(move post)
+}
+
+/// The code and the name in the body of a request to pair.
+fn wanted(ask: corvi_web.Ask) -> (str, str) fails { corvi_base.Refusal } {
+    let body = corvi_base.object_body(ask)?
+    let code = corvi_base.text_field(body, "code") ?? fail corvi_base.wrong("code has to be a text")
+    if code.len() < 4 || code.len() > 64 { fail corvi_base.wrong("that is no pairing code") }
+    let name = match corvi_base.field(body, "name") {
+        .None => ""
+        .Some(.Str { value }) => value.trim().clone()
+        .Some(_) => fail corvi_base.wrong("name has to be a text")
+    }
+    (code.trim().upper(), if name.is_empty() { "Unnamed device" } else { name })
+}
+
+/// Takes the code out, so that it is good for one device whoever comes at the same time.
+fn Book.use_code(mut book: Book, code: str, now: u64) fails { corvi_base.Refusal } {
+    book.attempts.check(code, now)?
+    let is_good = book.codes.any({ it => it.code == code && it.until > now })
+    book.codes.retain({ it => it.code != code && it.until > now })
+    if !is_good {
+        book.attempts.failures.push(code.clone())
+        fail corvi_base.wrong("that pairing code is not valid, or no longer")
+    }
+}
+
+/// Whether it has to be written that this device was seen.
+fn Book.sees(mut book: Book, id: str, now: u64) -> bool {
+    book.seen.retain({ it => now < it.1 + SEEN_MS })
+    let is_new = !book.seen.any({ it => it.0 == id })
+    if is_new { book.seen.push((id.clone(), now)) }
+    is_new
+}
+
+/// The config file with something changed about one device. What this Corvi does not know of it stays.
+fn with_device(file: std.json.Value, id: str, change: |std.json.Value| -> std.json.Value) -> std.json.Value {
+    let all: Vec<std.json.Value> = []
+    let is_there = false
+    for one in corvi_base.items_field(file, "devices") {
+        let is_this = corvi_base.text_field(one, "id") == .Some(id.clone())
+        if is_this { is_there = true }
+        all.push(if is_this { change(one) } else { one.clone() })
+    }
+    if is_there { corvi_base.with_field(file, "devices", corvi_base.list_of(all)) } else { file.clone() }
+}
+
+/// Sets a time of a device that has not been revoked.
+fn stamped(device: std.json.Value, key: str, time: str) -> std.json.Value {
+    if corvi_base.text_field(device, "revokedAt").is_some() { device.clone() } else { corvi_base.with_field(device, key, corvi_base.text_value(time)) }
+}
+
+fn active(devices: [corvi_settings.Device], id: str) -> bool { devices.any({ it => it.id == id && it.revoked_at.is_none() }) }
+
+pub layer AtTheDoor(keeper: Doorkeeper): Devices needs { corvi_settings.Settings, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    fn new_code() -> Code fails { corvi_base.Refusal } {
+        let now = corvi_base.clock_ms()
+        let made = Code { code: new_pairing_code()?, until: now + CODE_MS }
+        keeper.book.with_mutex { mut book =>
+            book.codes.retain({ it => it.until > now })
+            book.codes.push(made.clone())
+        }
+        made
+    }
+
+    fn pair(ask: corvi_web.Ask) -> Paired fails { corvi_base.Refusal } {
+        let now = corvi_base.clock_ms()
+        keeper.book.with_mutex({ mut book => try book.attempts.add(now) })?
+        let (code, name) = wanted(ask)?
+        let token = new_token()?
+        keeper.book.with_mutex({ mut book => try book.use_code(code, now) })?
+        let device = corvi_settings.Device { id: corvi_base.new_id(), name, token_hash: hash_of(token), created_at: corvi_base.now_text() }
+        let record = std.json.Value.parse(std.json.encode(device)) ?? .Null
+        corvi_settings.Settings.edit({ file =>
+            let all = corvi_base.items_field(file, "devices")
+            all.push(record.clone())
+            .Ok(corvi_base.with_field(file, "devices", corvi_base.list_of(all)))
+        })?
+        Paired { device, token }
+    }
+
+    fn knows(ask: corvi_web.Ask) -> bool { holder_in(corvi_settings.Settings.now().devices, token_of(ask) ?? "").is_some() }
+
+    fn enter(ask: corvi_web.Ask, move post: corvi_web.Postbox) -> Option<Entry> {
+        let device = holder_in(corvi_settings.Settings.now().devices, token_of(ask) ?? "")
+        let .Some(device) = device else {
+            corvi_web.Postbox.release(move post)
+            return .None
+        }
+        let now = corvi_base.clock_ms()
+        let (number, is_news) = keeper.book.with_mutex { mut book =>
+            book.entered += 1
+            book.visitors.push(Visitor { number: book.entered, device: device.id.clone(), post: move post })
+            (book.entered, book.sees(device.id, now))
+        }
+        if is_news {
+            let time = corvi_base.now_text()
+            let written = try corvi_settings.Settings.edit({ file => .Ok(with_device(file, device.id, { it => stamped(it, "lastSeenAt", time) })) })
+            if written is .Err(refusal) { corvi_base.complain("could not write that a device was seen: ${refusal.message()}") }
+        }
+        let entry = Entry { device, number }
+        // It can have been revoked before its connection was known here.
+        if active(corvi_settings.Settings.now().devices, entry.device.id) { return .Some(entry) }
+        leave_book(keeper, number)
+        .None
+    }
+
+    fn leave(entry: Entry) { leave_book(keeper, entry.number) }
+
+    fn revoke(id: str) -> corvi_settings.Device fails { corvi_base.Refusal } {
+        let time = corvi_base.now_text()
+        // Nobody may come in with a code from before. Who asks for one meanwhile waits, and is not told it when revoked.
+        keeper.book.with_mutex({ mut book =>
+            book.codes.clear()
+            try {
+                if corvi_settings.Settings.now().devices.any({ it => it.id == id }) {
+                    corvi_settings.Settings.edit({ file => .Ok(with_device(file, id, { it => stamped(it, "revokedAt", time) })) })?
+                }
+                book.send_away(corvi_settings.Settings.now().devices)
+            }
+        })?
+        for device in corvi_settings.Settings.now().devices { if device.id == id { return device.clone() } }
+        fail corvi_base.missing("no such device: $id")
+    }
+
+    fn look() {
+        let devices = corvi_settings.Settings.now().devices
+        keeper.book.with_mutex { mut book => book.send_away(devices) }
+    }
+}
+
+fn Book.send_away(book: Book, devices: [corvi_settings.Device]) {
+    for visitor in book.visitors { if !active(devices, visitor.device) { visitor.post.close() } }
+}
+
+fn leave_book(keeper: Doorkeeper, number: u64) {
+    keeper.book.with_mutex { mut book =>
+        for i in 0..book.visitors.len() {
+            if book.visitors[i].number != number { continue }
+            if move (try book.visitors.swap_remove(i)) is .Ok(gone) { Visitor.release(move gone) }
+            return
+        }
+    }
+}
+
+/// A device as clients may see it.
+pub fn view_of(device: corvi_settings.Device) -> std.json.Value {
+    corvi_base.without_field(std.json.Value.parse(std.json.encode(device)) ?? .Null, "tokenHash")
+}

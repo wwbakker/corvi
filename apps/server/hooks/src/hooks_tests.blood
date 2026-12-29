@@ -1,0 +1,184 @@
+namespace corvi_hooks
+
+fn value(text: str) -> std.json.Value { (try std.json.Value.parse(text)).ok() ?? .Null }
+
+fn read(text: str) -> Lines { lines_in(std.bytes.of_str(text), 0) }
+
+test "a process is read as Linux and as ps say it" {
+    std.test.assert_eq("proc", row_in(7, "7 (a (b) c) S 42 7 7 0"), .Some(Process { pid: 7, parent: 42, name: "a (b) c" }))
+    std.test.assert_eq("cut", row_in(7, "7 (a"), .None)
+    let rows = rows_of("  12     1 /bin/zsh\n 13 12 (sh)\n 14 12 <defunct>\n\n 15 12 /Applications/My App/claude\nnonsense\n")
+    std.test.assert_eq("ps", rows, [Process { pid: 12, parent: 1, name: "zsh" }, Process { pid: 13, parent: 12, name: "sh" }, Process { pid: 15, parent: 12, name: "claude" }])
+}
+
+test "what this process started is found, and nobody owns what is started by init" {
+    provide { std.sys.Host } {
+        let own = std.sys.Process.pid().to_u64()
+        let command = std.sys.command("sleep")
+        command.args.push("20")
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: false })?
+        defer std.sys.IoChild.abort(move child)
+        let children = children_of(own) ?? []
+        std.test.assert_eq("a child", children.len() > 0, true)
+        std.test.assert_eq("its owner", owner_of(children[0]), .Some(own))
+        std.test.assert_eq("init", owner_of(1), .None)
+    }
+}
+
+test "the first sentence is one line, cut when it does not end" {
+    std.test.assert_eq("sentence", first_sentence(" It is 3.5 long.\n Really? Yes. ", 180), "It is 3.5 long.")
+    std.test.assert_eq("no end", first_sentence("caf\u{e9}\tau lait", 180), "caf\u{e9} au lait")
+    std.test.assert_eq("cut", first_sentence("\u{e9}\u{e9}\u{e9} \u{e9}\u{e9}\u{e9}", 5), "\u{e9}\u{e9}\u{e9}…")
+}
+
+test "a state reads as it was written, and one that is damaged is none" {
+    let state = State {
+        seq: 3, status: .Waiting, reason: "input", message: "May I?", is_blocked: true, children: .Some([4, 5]), name: "N", session: "S", watch: .Some(Watch { transcript: "/t", offset: 9 })
+    }
+    std.test.assert_eq("read back", read_state(state.text()), .Some(state))
+    std.test.assert_eq("no children is not unknown", read_state(State { status: .Working, children: .Some([]) }.text()) ?? State { status: .Clear }, State { status: .Working, children: .Some([]) })
+    std.test.assert_eq("damaged", [read_state("{"), read_state("{\"seq\":1,\"status\":\"odd\"}"), read_state("{\"status\":\"working\"}")], [.None, .None, .None])
+}
+
+test "a name stays until the session is another" {
+    let last = State { seq: 4, status: .Waiting, reason: "done", message: "Old.", name: "N", session: "S" }
+    std.test.assert_eq("stays", State { status: .Working }.after(.Some(last.clone()), false), State { seq: 5, status: .Working, name: "N", session: "S" })
+    std.test.assert_eq("another", State { status: .Waiting, session: "T" }.after(.Some(last), true), State { seq: 5, status: .Waiting, session: "T" })
+}
+
+test "what a message begins with is no flag" {
+    let state = State { status: .Waiting, reason: "done", message: "--json is odd." }
+    std.test.assert_eq("words", state.words(.Claude), ["status", "waiting", "--name=claude", "--reason=done", "--message=--json is odd."])
+}
+
+test "a transcript is read past what is no entry, and a given name goes before one that was made" {
+    let lines = read("{\"type\":\"custom-title\",\"customTitle\":\"Mine\"}\nnot json\n[1]\n{\"type\":\"assistant\",\"message\":{\"content\":\"\u{e9}\"}}\n{\"type\":\"ai-title\",\"aiTitle\":\"Made\"}\n{\"type\":\"assis")
+    std.test.assert_eq("entries", lines.all.len(), 3)
+    std.test.assert_eq("title", claude_title(lines), "Mine")
+    std.test.assert_eq("answer", claude_answer(lines), "\u{e9}")
+    // In bytes: this is where the reporter goes on reading.
+    std.test.assert_eq("answered at", claude_answered_at(lines), .Some(106))
+}
+
+test "a reply that calls tools only is no answer" {
+    let lines = read("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Yes\"},{\"type\":\"text\",\"text\":\"sir\"}]}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\"}]}}\n")
+    std.test.assert_eq("answer", claude_answer(lines), "Yes sir")
+}
+
+test "a request of Antigravity without its marks is taken whole" {
+    std.test.assert_eq("requests", [request_in(" Do it. "), request_in("<USER_REQUEST>Do it."), request_in("a<USER_REQUEST> Do it.\n</USER_REQUEST>b")], ["Do it.", "<USER_REQUEST>Do it.", "Do it."])
+    std.test.assert_eq("an old one", antigravity_meaning("Stop", value("{}"), Lines {}, Lines {}, "n"), Meaning { state: .Some(State { status: .Waiting, reason: "done" }) })
+}
+
+test "tries come further apart, up to half a minute" {
+    std.test.assert_eq("least", [pause_after(0, 0), pause_after(3, 0), pause_after(9, 0)], [500, 4_000, 15_000])
+    std.test.assert_eq("most", [pause_after(0, 500), pause_after(3, 4_000), pause_after(9, 15_000)], [1_000, 8_000, 30_000])
+}
+
+test "a working agent is told again and again, and one that waits once" {
+    let told = Told { seq: 2, status: .Some(.Working), at: 1_000 }
+    let working = State { seq: 2, status: .Working }
+    std.test.assert_eq("working", [told.is_due(working, 1_099, 100), told.is_due(working, 1_100, 100), told.is_due(working, 9_000, 0)], [false, true, false])
+    std.test.assert_eq("waiting", told.is_due(State { seq: 2, status: .Waiting }, 9_000, 100), false)
+    std.test.assert_eq("after a failure", Told { seq: 1, due: 500 }.is_due(working, 499, 100), false)
+}
+
+/// Makes a file look as if nobody has touched it for years.
+fn age(path: str) needs { std.sys.Process } {
+    let command = std.sys.command("touch")
+    for word in ["-t", "202001020304", path.clone()] { command.args.push(word.clone()) }
+    let _ = try std.sys.Process.run_status(command)
+}
+
+test "what a reporter left that was killed is cleared away, and what one uses is not" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-hooks")?
+        defer temp.close_quiet()
+        let desk = Desk { folder: temp.path(), key: "own-1" }
+        for name in ["own-1", "old-1", "new-1", "held-1"] { std.sys.Fs.write("${temp.path()}/$name.json", std.bytes.of_str("{}"))? }
+        for name in ["own-1", "old-1", "held-1"] { age("${temp.path()}/$name.json") }
+        let other = Desk { folder: temp.path(), key: "held-1" }
+        match move other.claim(77)? {
+            .Some(fd) => {
+                defer std.sys.Fs.close_quiet(move fd)
+                desk.sweep()?
+                std.test.assert_eq("held", (other.has_reporter()?, other.reporter()), (true, .Some(77)))
+            }
+            .None => {}
+        }
+        std.test.assert_eq("left", corvi_base.names_in(temp.path())?, [".held-1.lock", ".old-1.lock", "held-1.json", "held-1.pid", "new-1.json", "own-1.json"])
+        std.test.assert_eq("free", other.has_reporter()?, false)
+    }
+}
+
+test "turns that nobody could tell for a day are cleared away" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-outbox")?
+        defer temp.close_quiet()
+        for (who, key) in [("a", "old"), ("b", "old"), ("b", "new")] { let _ = outbox_of(temp.path(), who).add(key, ["x"], 1, 1)? }
+        for who in ["a", "b"] { age("${temp.path()}/outbox/$who/old.json") }
+        sweep_outboxes(temp.path())
+        std.test.assert_eq("outboxes", corvi_base.names_in("${temp.path()}/outbox")?, ["b"])
+        std.test.assert_eq("turns", corvi_base.names_in("${temp.path()}/outbox/b")?, ["new.json"])
+    }
+}
+
+test "a session goes on when somebody who has its lock is stuck" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-stuck")?
+        defer temp.close_quiet()
+        let desk = Desk { folder: temp.path(), key: "own-1" }
+        let lock = std.sys.Fs.lock_path("${temp.path()}/own-1")?
+        defer std.sys.Fs.Lock.release(move lock)
+        desk.note(Meaning { state: .Some(State { status: .Waiting }) })?
+        std.test.assert_eq("written", (desk.state() ?? State { status: .Clear }).status, Status.Waiting)
+    }
+}
+
+test "the files of a reporter without a lock stay while it runs" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-earlier")?
+        defer temp.close_quiet()
+        for (key, pid) in [("there-1", "${std.sys.Process.pid()}"), ("gone-1", "999999999")] {
+            for (kind, text) in [("json", "{}"), ("pid", pid.clone())] {
+                let path = "${temp.path()}/$key.$kind"
+                std.sys.Fs.write(path, std.bytes.of_str(text))?
+                age(path)
+            }
+        }
+        Desk { folder: temp.path(), key: "own-1" }.sweep()?
+        let left = corvi_base.names_in(temp.path())?
+        std.test.assert_eq("left", [name.clone() for name in left if !name.starts_with(".")], ["there-1.json", "there-1.pid"])
+    }
+}
+
+test "a command that began while the server was told is work" {
+    provide { std.sys.Host } {
+        let own = std.sys.Process.pid().to_u64()
+        let lookout = Lookout {}
+        let asked = State { seq: 3, status: .Waiting, is_blocked: true }
+        lookout.begin(asked, own)
+        let command = std.sys.command("sleep")
+        command.args.push("30")
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: false })?
+        lookout.looked = 0
+        let has_seen = lookout.sees_work(asked, own)
+        std.sys.IoChild.abort(move child)
+        std.test.assert_eq("seen", has_seen, true)
+    }
+}
+
+test "a turn is left to its hook for as long as a hook has" {
+    let turn = Queued { path: "", key: "", words: [], at: 0, not_before: 100_000 }
+    // The last is from before the clock was set back an hour.
+    turn.not_before = 100_000
+    std.test.assert_eq("left", [turn.is_with_its_hook(84_000), turn.is_with_its_hook(100_000), turn.is_with_its_hook(20_000)], [true, false, false])
+}
+
+test "what is nested too deeply to read is left out, and the rest stays" {
+    let deep = "${std.text.repeat("[", 5_000)}\"]\\\"\"${std.text.repeat("]", 5_000)}"
+    let text = "{\"a\":\"[{\\\"\",\"deep\":$deep,\"last\":{\"b\":[1]}}"
+    let value = std.json.decode_value_bytes(shallow(std.bytes.of_str(text)).view_of(), 2 * DEEPEST)?
+    std.test.assert_eq("before", corvi_base.text_field(value, "a"), .Some("[{\""))
+    assert (corvi_base.field(value, "last") ?? .Null).encode() == "{\"b\":[1]}"
+}

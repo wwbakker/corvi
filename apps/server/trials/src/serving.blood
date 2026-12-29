@@ -1,0 +1,133 @@
+/// One program that answers requests, follows many event streams and holds many WebSockets, as Corvi's server does,
+/// with a thread for each connection (`corvi_web`).
+namespace corvi_trials.serving
+
+const HEALTH: u32 = 1
+const WORK: u32 = 2
+const EVENTS: u32 = 3
+const SAY: u32 = 4
+const SOCKET: u32 = 5
+
+/// A connection on its way to its thread.
+linear struct Guest { arrival: corvi_web.Arrival, followers: corvi_web.Crowd }
+
+shareable service Hall { fn followers() -> corvi_web.Crowd; }
+
+layer Open(followers: corvi_web.Crowd): Hall { fn followers() -> corvi_web.Crowd { followers.share() } }
+
+fn paths() -> Vec<corvi_web.Path> {
+    [
+        corvi_web.Path { method: "GET", path: "/health", id: HEALTH }
+        corvi_web.Path { method: "GET", path: "/work", id: WORK }
+        corvi_web.Path { method: "GET", path: "/events", id: EVENTS }
+        corvi_web.Path { method: "POST", path: "/say", id: SAY }
+        corvi_web.Path { method: "GET", path: "/socket", id: SOCKET }
+    ]
+}
+
+layer Front: corvi_web.Site needs { Hall, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    fn visit(mut visit: corvi_web.Visit) -> corvi_web.Reply {
+        let found = match corvi_web.find_path(paths(), visit.ask.method, visit.ask.path) {
+            .Found { found } => found
+            .Nowhere => return .Answer { answer: corvi_web.Answer.empty(404) }
+            .WrongMethod { allowed } => return .Answer { answer: corvi_web.Answer.empty(405).with("allow", std.text.join(allowed, ", ")) }
+        }
+        match found.id {
+            HEALTH => .Answer { answer: corvi_web.Answer.text(200, "ok") }
+            WORK => {
+                // As long as git can take.
+                std.sys.Clock.sleep(std.time.millis(200))
+                .Answer { answer: corvi_web.Answer.text(200, "done") }
+            }
+            SAY => {
+                let text = visit.ask.text() ?? return .Answer { answer: corvi_web.Answer.empty(400) }
+                let followers = Hall.followers()
+                let count = followers.tell(.Text { text: "event: said\ndata: $text\n\n" })
+                corvi_web.Crowd.release(move followers)
+                .Answer { answer: corvi_web.Answer.text(200, "$count") }
+            }
+            EVENTS => {
+                let followers = Hall.followers()
+                followers.join(visit.postbox())
+                corvi_web.Crowd.release(move followers)
+                visit.stream([("content-type", "text/event-stream")])
+                while visit.pause(corvi_web.now_ms() + 15_000) == .Late { visit.write(": still here\n\n") }
+                .Done
+            }
+            _ => {
+                if visit.upgrade() is .Err(answer) { return .Answer { answer } }
+                loop {
+                    match visit.listen(corvi_web.now_ms() + 60_000) {
+                        .Text { text } => visit.say(.Text { text })
+                        .Bytes { bytes } => visit.say(.Bytes { bytes })
+                        .Late | .Other => {}
+                        .Over => break
+                    }
+                }
+                .Done
+            }
+        }
+    }
+}
+
+fn attend(move guest: Guest) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let Guest { arrival, followers } = move guest
+    provide { Open(followers), Front } { corvi_web.receive(move arrival) }
+    corvi_web.Crowd.release(move followers)
+}
+
+linear struct Porter { door: corvi_web.Door, followers: corvi_web.Crowd }
+
+/// Lets everyone in until the door closes.
+fn Porter.work(move porter: Porter) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Threads } {
+    let Porter { door, followers } = move porter
+    while move door.next() is .Some(arrival) {
+        match move std.sys.Thread.spawn(Guest { arrival: move arrival, followers: followers.share() }, { move guest => attend(move guest) }) {
+            .Ok(thread) => door.keep(move thread)
+            .Err(refused) => {
+                let std.sys.Thread.SpawnError { arg, .. } = move refused
+                let Guest { arrival, followers } = move arg
+                arrival.turn_away()
+                corvi_web.Crowd.release(move followers)
+            }
+        }
+    }
+    corvi_web.Door.close(move door)
+    corvi_web.Crowd.release(move followers)
+}
+
+/// `serving`: serves on a free port of this computer, which it prints, until a signal ends it.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        std.sys.Process.ignore_sigpipe()
+        try { serve()? } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("$path: ${kind.message()}")
+                return 1
+            }
+        }
+        0
+    }
+}
+
+fn serve() needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Signals, std.sys.Stdio, std.sys.Threads } fails { std.sys.IoError } {
+    let signals = std.sys.Signals.open([.Int, .Term])?
+    defer { let _ = try std.sys.Signals.close(move signals) }
+    let door = corvi_web.Door.open(std.sys.SocketAddr.localhost(0))?
+    let _ = try std.sys.Stdio.write_out("${door.port}\n")
+    let bell = door.postbox()
+    defer corvi_web.Postbox.release(move bell)
+    let porter = Porter { door: move door, followers: corvi_web.Crowd.new() }
+    let thread = match move std.sys.Thread.spawn(move porter, { move porter => porter.work() }) {
+        .Ok(thread) => move thread
+        .Err(refused) => {
+            let std.sys.Thread.SpawnError { arg, error } = move refused
+            bell.close()
+            arg.work()
+            fail error
+        }
+    }
+    while (try std.sys.Signals.wait(signals, .None)) is .Ok(.None) {}
+    bell.close()
+    std.sys.Thread.join(move thread)
+}

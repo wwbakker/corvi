@@ -1,0 +1,201 @@
+/// The questions of a change for its user, and what comes back. An agent asks and goes on with what it recommended. An
+/// answer that differs is news, which the output of any later operation ends with until it was read. A question can
+/// also be one to stop at.
+namespace corvi_command
+
+fn inbox_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "inbox.ask", words: "inbox ask", tool: "inbox", summary: "ask the user questions, each with options and your recommendation, and go on working"
+            takes: [
+                questions_field("the questions, 1 to 4: each { question, header (a label of at most 12 characters), options: 2 to 4 of { label, description, recommended }, wait }, with recommended: true on exactly one option; do not add an 'other' option, the user can always answer in their own words. wait: true only for a question you cannot go on without, such as permission to go past a limit your step sets: you then stop until it is answered, and the recommendation is what you propose (on the command line: the list as JSON)").needed()
+            ]
+            text: "questions"
+        }
+        Operation {
+            name: "inbox.read", words: "inbox read", tool: "inbox", summary: "the user's answers you have not read yet, which this marks read, and how many questions are still open or confirmed"
+        }
+        Operation {
+            name: "inbox.questions", words: "inbox questions", tool: "inbox", summary: "every question of this change, with what to work on for each"
+        }
+        Operation {
+            name: "inbox.withdraw", words: "inbox withdraw", tool: "inbox", summary: "take back a question that no longer matters"
+            takes: [
+                whole("id", "the question's number", -9007199254740991, 9007199254740991).needed()
+            ]
+            places: ["id"]
+        }
+        Operation {
+            name: "inbox.next", words: "inbox next", tool: "", summary: "the extension's long poll: the inbox notice to submit once this pane sits idle"
+        }
+    ]
+}
+
+fn run_inbox(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    match name {
+        "inbox.ask" => {
+            let id = context.change()?
+            let body: Vec<(str, std.json.Value)> = [("questions", questions_in(given) ?? .Null)]
+            // Who asks is who is told of the answer, but only when it asks for its own change.
+            if own_change(context.places) == .Some(id) { if session_of(context.places) is .Some(session) { body.push(("session", session.clone())) } }
+            let questions = corvi_base.field(context.post(context.of_change("/questions")?, object(body))?, "questions") ?? .Null
+            done(object([("questions", questions.clone())]), asked_text(corvi_base.items_in(questions)))
+        }
+        "inbox.read" => {
+            let items = corvi_base.field(context.send("POST", context.of_change("/inbox/read")?, .None, "")?, "items") ?? .Null
+            let all = corvi_base.items_in(items)
+            let text = if all.is_empty() { "nothing unread" } else { "${unread_head(all)}\n\n${std.text.join(all.map { it => item_text(it) }, "\n")}" }
+            // They are marked as read already, so that this cannot be asked must not make it fail.
+            let questions = corvi_base.items_field((try context.get(context.of_change("/questions")?)).ok() ?? .Null, "questions")
+            let standing = questions_standing(questions, context.face.call("inbox.questions", []))
+            if !standing.is_empty() { text = "$text${if all.is_empty() { "\n" } else { "\n\n" }}$standing" }
+            done(object([("items", items)]), text)
+        }
+        "inbox.questions" => {
+            let view = context.get(context.of_change("/questions")?)?
+            let lines = [question_line(it) for it in corvi_base.items_field(view, "questions")]
+            done(view, if lines.is_empty() { "no questions asked" } else { std.text.join(lines, "\n") })
+        }
+        "inbox.withdraw" => {
+            let question = context.send("POST", context.of_change("/questions/${given.whole("id") ?? 0}/withdraw")?, .None, "")?
+            done(question, "withdrew question ${shown(question, "id")}")
+        }
+        "inbox.next" => {
+            let session = session_of(context.places) ?? fail .Own { why: "inbox next runs in a Corvi pane (CORVI_SESSION_ID is not set)", code: FAILED }
+            let which = query([("session", shown(session, "sessionId")), ("incarnation", shown(session, "incarnation"))])
+            let answer = context.get("${context.of_change("/inbox/next")?}$which")?
+            done(answer, if shown(answer, "status") == "notice" { shown(answer, "text") } else { "none" })
+        }
+        _ => fail unknown(name)
+    }
+}
+
+/// The change whose pane this is.
+fn own_change(places: corvi_base.Places) -> Option<str> { if pane_role(places) is .Change { id } { .Some(id.trim()) } else { .None } }
+
+/// The questions as a list, which a command line gives as text.
+fn questions_in(given: Given) -> Option<std.json.Value> {
+    match given.value("questions") ?? .Null {
+        .Str { value } => (try std.json.Value.parse(value)).ok()
+        it => .Some(it)
+    }
+}
+
+fn questions_problem(given: Given) -> Option<str> {
+    let shape = "the questions are not a JSON list of { question, header, options: [{ label, description, recommended }] }"
+    let questions = questions_in(given) ?? return .Some("$shape: it is not JSON")
+    if are_questions(questions) { .None } else { .Some(shape) }
+}
+
+/// Only whether they have the shape of questions: how many there can be and so on is for the server to say.
+fn are_questions(value: std.json.Value) -> bool {
+    value is .List { .. } && corvi_base.items_in(value).all { it => is_question(it) }
+}
+
+fn is_question(it: std.json.Value) -> bool {
+    let options = corvi_base.field(it, "options") ?? .Null
+    corvi_base.text_field(it, "question").is_some() && corvi_base.text_field(it, "header").is_some() && is_flag_or_none(it, "wait") && options is .List { .. }
+        && corvi_base.items_in(options).all { one => corvi_base.text_field(one, "label").is_some() && corvi_base.text_field(one, "description").is_some() && is_flag_or_none(one, "recommended") }
+}
+
+fn is_flag_or_none(it: std.json.Value, key: str) -> bool {
+    match corvi_base.field(it, key) { .Some(value) => value is .Bool { .. }, .None => true }
+}
+
+fn recommended(question: std.json.Value) -> str {
+    for it in corvi_base.items_field(question, "options") { if is_true(it, "recommended") { return shown(it, "label") } }
+    ""
+}
+
+fn is_waited_for(question: std.json.Value) -> bool { is_true(question, "wait") }
+
+/// Whether the user chose what was recommended, so that nothing has to be done again.
+fn is_confirmed(question: std.json.Value) -> bool {
+    let answer = corvi_base.field(question, "answer") ?? .Null
+    shown(answer, "kind") == "option" && shown(answer, "label") == recommended(question)
+}
+
+fn answer_text(question: std.json.Value) -> str {
+    let answer = corvi_base.field(question, "answer") ?? return recommended(question)
+    if shown(answer, "kind") == "option" { shown(answer, "label") } else { "\"${shown(answer, "text")}\" (the user's own words)" }
+}
+
+/// How the questions stand, in a line: an answer that confirms is no news, so otherwise it would look the same whether
+/// nobody answered or the user agreed.
+fn questions_standing(questions: [std.json.Value], list: str) -> str {
+    let open: u64 = 0
+    let waiting: u64 = 0
+    let confirmed: u64 = 0
+    let differing: u64 = 0
+    for it in questions {
+        match shown(it, "state") {
+            "open" => if is_waited_for(it) { waiting += 1 } else { open += 1 }
+            "answered" => if is_confirmed(it) { confirmed += 1 } else { differing += 1 }
+            _ => {}
+        }
+    }
+    let parts: Vec<str> = []
+    if open > 0 { parts.push("$open open (not answered yet: keep to your recommendation)") }
+    if waiting > 0 { parts.push("$waiting you wait for (not answered yet: stay stopped)") }
+    if confirmed > 0 { parts.push("$confirmed answered as you recommended") }
+    if differing > 0 { parts.push("$differing answered differently") }
+    if parts.is_empty() { "" } else { "Questions: ${std.text.join(parts, ", ")}. $list lists each one." }
+}
+
+fn question_line(it: std.json.Value) -> str {
+    let head = "${shown(it, "id")}\t${shown(it, "state")}\t${shown(it, "header")}\t${shown(it, "question")}"
+    let own = recommended(it)
+    let is_waited = is_waited_for(it)
+    match shown(it, "state") {
+        "open" => if is_waited { "$head\n\twaiting for the user's answer; you proposed: $own" } else { "$head\n\tworking on your recommendation: $own" }
+        "answered" => {
+            let how = if is_confirmed(it) { "${if is_waited { "what you proposed" } else { "your recommendation" }}, confirmed" } else { "you ${if is_waited { "proposed" } else { "recommended" }}: $own" }
+            "$head\n\tthe user's answer: ${answer_text(it)} ($how)"
+        }
+        _ => head
+    }
+}
+
+fn item_text(item: std.json.Value) -> str {
+    let it = corvi_base.field(item, "question") ?? .Null
+    let is_waited = is_waited_for(it)
+    let go_on = if is_waited && is_confirmed(it) { " (what you proposed: go on with it)" } else { "" }
+    "Question ${shown(it, "id")} (${shown(it, "header")}): ${shown(it, "question")}\n  you ${if is_waited { "proposed" } else { "recommended" }}: ${recommended(it)}\n  the user's answer: ${answer_text(it)}$go_on"
+}
+
+/// What an agent does after it asked.
+fn asked_text(questions: [std.json.Value]) -> str {
+    let ids: Vec<str> = []
+    let waited: Vec<str> = []
+    for it in questions {
+        ids.push(shown(it, "id"))
+        if is_waited_for(it) { waited.push(shown(it, "id")) }
+    }
+    let asked = "asked ${if ids.len() == 1 { "question ${ids[0]}" } else { "questions ${std.text.join(ids, ", ")}" }}."
+    if waited.is_empty() {
+        return "$asked Do not wait for the answers: continue now, on your recommendations. The user answers in Corvi when they get to it; an answer that differs from your recommendation is announced at the end of a later Corvi tool result, and read with the read operation. An answer that confirms your recommendation is not announced: the read operation says how many questions are still open and how many were confirmed."
+    }
+    let which = if waited.len() == 1 { "Question ${waited[0]} waits" } else { "Questions ${std.text.join(waited, ", ")} wait" }
+    "$asked $which for the user's answer: do not act on your recommendation, and do not go on past it. Stop now: end your turn. Corvi tells you when the user answers, even when they confirm what you proposed; read the answer with the read operation."
+}
+
+fn unread_head(items: Vec<std.json.Value>) -> str {
+    let count = items.len()
+    let is_one = count == 1
+    if items.any({ it => is_waited_for(corvi_base.field(it, "question") ?? .Null) }) {
+        return "$count ${if is_one { "answer" } else { "answers" }} from the user. Go on from ${if is_one { "it" } else { "them" }}, and redo what an answer that differs from your recommendation changes:"
+    }
+    "$count ${if is_one { "answer differs" } else { "answers differ" }} from what you were working on. Redo what ${if is_one { "it changes" } else { "they change" }}:"
+}
+
+/// What the output of an operation ends with while there are answers that the agent of this pane has not read. It is
+/// about the change of the pane, whichever the operation was about. That it cannot be asked is not worth a word.
+fn inbox_notice(operation: Operation, context: Context) -> str needs { Asking } {
+    if !asks_through_corvi(context.places) || operation.tool.is_empty() || operation.name == "inbox.read" || !(context.role is .Change { .. }) { return "" }
+    let own = own_change(context.places) ?? return ""
+    if own.is_empty() { return "" }
+    let answer = (try context.get("/changes/${encoded(own)}/inbox")).ok() ?? return ""
+    let unread = (corvi_base.field(answer, "unread") ?? .Null).as_u64() ?? 0
+    if unread == 0 { return "" }
+    "Inbox: $unread unread ${if unread == 1 { "answer" } else { "answers" }} from the user. Read ${if unread == 1 { "it" } else { "them" }} with ${context.face.call("inbox.read", [])}."
+}

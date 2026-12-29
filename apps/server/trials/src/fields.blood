@@ -1,0 +1,52 @@
+namespace corvi_trials.fields
+
+/// The text of YAML with the value at a path, such as `steps`, `0`, `step`, set to another text. All else stays as it is
+/// written, also the quotes around it. None when there is no such value, or it is written in a way that this cannot
+/// change, such as over more lines than one.
+///
+/// The parser does not say where in the text a value is. So this tries each place where the old one is written, and keeps
+/// the first that reads as what was asked for: that value changed and no other.
+pub fn set(text: str, path: [str], value: str) -> Option<str> {
+    let was = corvi_core.yaml_json(text) ?? return .None
+    let old = corvi_core.json_at(was, path) ?? return .None
+    if path.len() == 0 || old.starts_with("{") || old.starts_with("[") { return .None }
+    let quoted = std.json.encode(value)
+    if old == quoted { return .Some(text.clone()) }
+    let wanted = corvi_core.json_put(was, path, .Some(quoted.clone()))
+    let plain = corvi_core.json_text(old, []) ?? old.clone()
+    for (own, new) in [(plain.clone(), value.clone()), (plain.clone(), quoted.clone()), (old.clone(), quoted.clone()), (single(plain), single(value)), (single(plain), quoted.clone())] {
+        if own.is_empty() { continue }
+        let at: u64 = 0
+        while at < text.len() {
+            let from = at + (text[at..text.len()].find(own) ?? break)
+            at = from + own.len()
+            // Other readers know more words and numbers than this one, which then have to be in quotes.
+            let is_bare = new == value && !(from > 0 && (text.byte(from - 1) == 34 || text.byte(from - 1) == 39))
+            if is_bare && !corvi_core.yaml_is_plain(value) { continue }
+            let done = "${text[0..from]}$new${text[from + own.len()..text.len()]}"
+            if corvi_core.yaml_json(done) == .Some(wanted.clone()) { return .Some(done) }
+        }
+    }
+    .None
+}
+
+priv fn single(text: str) -> str { "'${text.replace("'", "''")}'" }
+
+/// `fields FILE VALUE PATH...` prints the YAML in a file with the value at a path set to another text.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() < 3 {
+        std.sys.Stdio.eprintln("usage: fields FILE VALUE PATH...")
+        return 2
+    }
+    let Ok(bytes) = try std.sys.Fs.read(args[0]) else {
+        std.sys.Stdio.eprintln("${args[0]} cannot be read")
+        return 1
+    }
+    let Some(done) = set(std.text.from_utf8_lossy(bytes), args[2..args.len()], args[1]) else {
+        std.sys.Stdio.eprintln("there is no such value, or it cannot be changed")
+        return 1
+    }
+    let _ = try std.sys.Stdio.write_out(done)
+    0
+}

@@ -1,0 +1,164 @@
+/// The addresses of the programs that agents run in: which there are, their profiles, windows and sessions.
+namespace corvi_server
+
+const HARNESSES: u32 = 400
+const PROFILES: u32 = 401
+const CHANGE_PROFILES: u32 = 402
+const CHANGE_SESSIONS: u32 = 403
+const CHANGE_HARNESS_WINDOW: u32 = 404
+const TRANSCRIPTS: u32 = 405
+const TRANSCRIPT: u32 = 406
+const PROJECT_PROFILES: u32 = 407
+const PROJECT_SESSIONS: u32 = 408
+const PROJECT_HARNESS_WINDOW: u32 = 409
+
+const HARNESS_PATHS: [(str, str, u32); 10] = [
+    ("GET", "/api/harnesses", HARNESSES), ("GET", "/api/harness-profiles", PROFILES)
+    ("GET", "/api/changes/:id/harness-profiles", CHANGE_PROFILES), ("GET", "/api/changes/:id/harness-sessions", CHANGE_SESSIONS), ("POST", "/api/changes/:id/harness-window", CHANGE_HARNESS_WINDOW)
+    ("GET", "/api/changes/:id/transcripts", TRANSCRIPTS), ("GET", "/api/changes/:id/transcript", TRANSCRIPT)
+    ("GET", "/api/projects/:id/harness-profiles", PROJECT_PROFILES), ("GET", "/api/projects/:id/harness-sessions", PROJECT_SESSIONS), ("POST", "/api/projects/:id/harness-window", PROJECT_HARNESS_WINDOW)
+]
+
+/// What the workflow of a change leaves to Corvi.
+fn manners_of(change: corvi_changes.Change) -> corvi_harnesses.Manners needs { std.sys.Fs } {
+    let flow = corvi_change_workflow.flow_of(change) ?? return corvi_harnesses.Manners {}
+    corvi_harnesses.Manners { asks_through_corvi: flow.questions == "corvi", has_own_subagents: flow.subagents != "corvi" && flow.subagents != "none" }
+}
+
+fn scene_for(change: corvi_changes.Change) -> corvi_harnesses.Scene needs { corvi_settings.Settings, std.sys.Fs } {
+    corvi_harnesses.scene_of_change(change, place_of_change(change), manners_of(change))
+}
+
+/// The id of the workspace that is asked about; empty when none is named.
+fn workspace_named(ask: corvi_web.Ask) -> str needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let id = ask.query_value("workspace") ?? return ""
+    if corvi_settings.Settings.now().workspace(id).id != id { fail corvi_base.wrong("no such workspace: $id") }
+    id
+}
+
+/// The profiles for a change that is not there yet: of its workspace, and of the repositories that are chosen for it.
+fn profiles_to_choose(ask: corvi_web.Ask) -> corvi_web.Answer
+    needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { corvi_base.Refusal } {
+    let id = workspace_named(ask)?
+    let workspace = corvi_settings.Settings.now().workspace(id)
+    let folders = corvi_configuration.workspace_folders(workspace)
+    if id.is_empty() { folders = [corvi_configuration.shipped_folder()] }
+    let tracked = ask.query_values("trackedRepository").filter { it => !it.is_empty() }
+    for path in tracked { if !path.starts_with("/") { fail corvi_base.wrong("repository must be an absolute path") } }
+    for path in ask.query_values("repository") {
+        if path.is_empty() { continue }
+        if !path.starts_with("/") { fail corvi_base.wrong("repository must be an absolute path") }
+        for folder in corvi_configuration.checkout_folders(corvi_changes.last_part(path), path) {
+            let one = folder.clone()
+            // A new worktree has only what is committed.
+            if tracked.contains(path) { one.only = .Some(corvi_git.tracked_in(path, ".corvi") ?? []) }
+            folders.push(one)
+        }
+    }
+    good(corvi_harnesses.scene_of_folders(workspace, folders).list("", false))
+}
+
+fn profiles_answer(scene: corvi_harnesses.Scene, key: str, has_views: bool) -> corvi_web.Answer needs { corvi_settings.Settings, std.sys.Fs, std.sys.Process } {
+    let all = scene.list(key, has_views)
+    all.push(("selection", scene.selection()))
+    good(all)
+}
+
+fn opened(scene: corvi_harnesses.Scene, body: std.json.Value) -> corvi_web.Answer
+    needs {
+        corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    let window = scene.open(corvi_harnesses.read_wish(body)?)?
+    corvi_base.answer_json(201, corvi_base.object_of([("window", corvi_base.text_value(window)), ("windows", value_of(corvi_terminals.Terminals.windows(scene.place)?))]))
+}
+
+fn answer_harness(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs {
+        corvi_base.Commands, corvi_changes.Changes, corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    let id = found.place("id") ?? ""
+    match found.id {
+        HARNESSES => return corvi_base.answer_json(200, corvi_harnesses.catalogue_view(workspace_named(ask)?))
+        PROFILES => return profiles_to_choose(ask)?
+        PROJECT_PROFILES => return profiles_answer(corvi_harnesses.scene_of_project(place_of_project(workspace_asked(ask)?, id)), "", false)
+        PROJECT_SESSIONS => {
+            let workspace = workspace_asked(ask)?
+            let _ = corvi_projects.must_find(workspace, id)?
+            return corvi_base.answer_json(200, corvi_base.list_of(corvi_harnesses.sessions_in(place_of_project(workspace, id).folder, [])))
+        }
+        PROJECT_HARNESS_WINDOW => {
+            let workspace = workspace_asked(ask)?
+            let _ = corvi_projects.must_be_open(workspace, id)?
+            return opened(corvi_harnesses.scene_of_project(place_of_project(workspace, id)), corvi_base.object_body(ask)?)?
+        }
+        _ => {}
+    }
+    let change = corvi_changes.must_find(id)?
+    match found.id {
+        CHANGE_PROFILES => {
+            let scene = scene_for(change)
+            let key = if ask.query_value("reference") is .Some(reference) { scene.key_for(reference)? } else { "" }
+            profiles_answer(scene, key, ask.query_value("views") != .Some("0"))
+        }
+        // The subagents go on with theirs themselves.
+        CHANGE_SESSIONS => corvi_base.answer_json(200, corvi_base.list_of(corvi_harnesses.sessions_in(change.folder, ["subagents", corvi_harnesses.COPIES])))
+        TRANSCRIPTS => corvi_base.answer_json(200, corvi_harnesses.copies_of(change.folder))
+        TRANSCRIPT => corvi_base.answer_json(200, corvi_harnesses.copy_of(change.folder, asked(ask, "id")?)?)
+        _ => {
+            if change.is_finished() { fail corvi_base.wrong("this change is completed: its terminal is gone") }
+            opened(scene_for(change), corvi_base.object_body(ask)?)?
+        }
+    }
+}
+
+/// What terminals get for the agents that are started in them.
+layer Outfits: corvi_terminals.Outfitter needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    /// A shell opens also when the profile is wrong: the user may need it to mend that.
+    fn of_shell(place: corvi_terminals.Place) -> (str, Vec<(str, str)>) {
+        let scene = match place.owner {
+            .Change { id } => scene_for((try corvi_changes.must_find(id)).ok() ?? return ("", []))
+            .Project { .. } => corvi_harnesses.scene_of_project(place)
+        }
+        match (try scene.launch_shell()) {
+            .Ok(it) => it
+            .Err(refusal) => {
+                corvi_base.complain("the shell of ${place.owner.words()} opens without a harness profile: ${refusal.message()}")
+                ("", [])
+            }
+        }
+    }
+
+    fn dress(env: Vec<(str, str)>) -> Vec<(str, str)> { corvi_harnesses.dressed(env, corvi_harnesses.integrations_of(corvi_settings.Settings.places())) }
+
+    fn can_resume(harness: str) -> bool { corvi_harnesses.can_resume(harness) }
+}
+
+/// The user's agent, on the workflow of its change.
+fn first_window(change: corvi_changes.Change, prompt: str, is_behind: bool) -> (corvi_harnesses.Scene, corvi_harnesses.Wish) needs { corvi_settings.Settings, std.sys.Fs } {
+    let scene = scene_for(change)
+    let wish = corvi_harnesses.Wish { profile: scene.user_key(), prompt: prompt.clone(), is_work: is_behind }
+    (scene, wish)
+}
+
+layer AsUser: corvi_change_workflow.Agents
+    needs { corvi_orchestrator.Memories, corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    fn check(change: corvi_changes.Change, is_behind: bool) fails { corvi_base.Refusal } {
+        let (scene, wish) = first_window(change, "", is_behind)
+        let _ = scene.check(wish)?
+    }
+
+    fn open(change: corvi_changes.Change, prompt: str, is_behind: bool) fails { corvi_base.Refusal } {
+        let (scene, wish) = first_window(change, prompt, is_behind)
+        let _ = scene.open(wish)?
+        if is_behind { corvi_orchestrator.Memories.note_start(change.id) }
+    }
+}
+
+/// Makes the folders again that harnesses read their settings from, after somebody changed a file that has a part in one.
+fn make_harnesses_again() needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    for change in corvi_changes.Changes.all() {
+        if change.is_finished() { continue }
+        scene_for(change).make_again()
+        corvi_subagents.make_again(corvi_subagents.party_of(change))
+    }
+}

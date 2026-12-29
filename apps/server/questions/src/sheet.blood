@@ -1,0 +1,238 @@
+/// The questions of a change and the inbox of its agents, as one file, and the rules that change it.
+///
+/// An agent goes on with the option it recommends until the user answers. So only an answer that says something else
+/// than what it works on goes into its inbox, and the first answer to a question that it stopped for.
+namespace corvi_questions
+
+/// A larger number is no question's: the next one has to fit too.
+const LARGEST_NUMBER: u64 = 9_007_199_254_740_991
+
+struct Asked { question: corvi_api.Question, record: std.json.Value }
+
+/// Something for an agent: that the question with this number was answered.
+struct Item {
+    id: u64
+    question: u64
+    /// When it was read, and when the agent was told that there is something to read; empty until then.
+    read_at: str
+    told_at: str
+    record: std.json.Value
+}
+
+/// The file. What this Corvi does not know of it stays in the records.
+struct Sheet { questions: Vec<Asked> = [], inbox: Vec<Item> = [], record: std.json.Value = .Null }
+
+fn read_asked(record: std.json.Value) -> Asked fails { corvi_base.Refusal } {
+    let question = match (try std.json.decode<corvi_api.Question>(record.encode())) {
+        .Ok(it) => it
+        .Err(bad) => fail corvi_base.wrong(bad.format())
+    }
+    if question.id >= LARGEST_NUMBER { fail corvi_base.wrong("no question has the number ${question.id}") }
+    Asked { question, record: record.clone() }
+}
+
+fn read_item(record: std.json.Value) -> Item fails { corvi_base.Refusal } {
+    let id = number_in(record, "id")?
+    let question = number_in(record, "questionId")?
+    if corvi_base.text_field(record, "kind") != .Some("answer") || corvi_base.text_field(record, "createdAt").is_none() { fail corvi_base.wrong("item $id of its inbox is none") }
+    Item { id, question, read_at: corvi_base.text_field(record, "readAt") ?? "", told_at: corvi_base.text_field(record, "notifiedAt") ?? "", record: record.clone() }
+}
+
+fn number_in(record: std.json.Value, key: str) -> u64 fails { corvi_base.Refusal } {
+    let number = (corvi_base.field(record, key) ?? .Null).as_u64() ?? fail corvi_base.wrong("\"$key\" has to be a number")
+    if number >= LARGEST_NUMBER { fail corvi_base.wrong("\"$key\" is too large") }
+    number
+}
+
+/// No text is a change where nothing was asked yet.
+fn read_sheet(text: str) -> Sheet fails { corvi_base.Refusal } {
+    if text.trim().is_empty() { return Sheet {} }
+    let record = match (try std.json.Value.parse(text)) {
+        .Ok(it) => it
+        .Err(bad) => fail corvi_base.wrong(bad.format())
+    }
+    let sheet = Sheet { record: record.clone() }
+    for key in ["questions", "inbox"] { if !(corvi_base.field(record, key) is .Some(.List { .. })) { fail corvi_base.wrong("it has no list of $key") } }
+    for one in corvi_base.items_field(record, "questions") { sheet.questions.push(read_asked(one)?) }
+    for one in corvi_base.items_field(record, "inbox") { sheet.inbox.push(read_item(one)?) }
+    sheet
+}
+
+fn Sheet.questions_value(sheet: Sheet) -> std.json.Value {
+    let all: Vec<std.json.Value> = sheet.questions.map { it => it.record.clone() }
+    corvi_base.list_of(all)
+}
+
+fn Sheet.text(sheet: Sheet) -> str {
+    let inbox: Vec<std.json.Value> = sheet.inbox.map { it => it.record.clone() }
+    corvi_base.pretty(corvi_base.with_field(corvi_base.with_field(sheet.record, "questions", sheet.questions_value()), "inbox", corvi_base.list_of(inbox)))
+}
+
+fn Sheet.at(sheet: Sheet, id: u64) -> Option<u64> { sheet.questions.find_index({ it => it.question.id == id }) }
+
+/// How many answers were not read yet.
+fn Sheet.unread(sheet: Sheet) -> u64 {
+    let count: u64 = 0
+    for item in sheet.inbox { if item.read_at.is_empty() { count += 1 } }
+    count
+}
+
+/// What is wrong with a question that is asked; empty when nothing is.
+fn fault(ask: corvi_api.NewQuestion) -> str {
+    if ask.question.trim().is_empty() { return "question is empty" }
+    let header = ask.header.trim()
+    if header.is_empty() { return "header is empty" }
+    if header.char_count() > corvi_api.LONGEST_HEADER { return "header \"$header\" is longer than ${corvi_api.LONGEST_HEADER} characters" }
+    let count = ask.options.len()
+    if count < corvi_api.FEWEST_OPTIONS || count > corvi_api.MOST_OPTIONS {
+        return "$count options (a question takes ${corvi_api.FEWEST_OPTIONS} to ${corvi_api.MOST_OPTIONS}; the user can always answer in their own words)"
+    }
+    let labels: Vec<str> = []
+    let recommended: u64 = 0
+    for option in ask.options {
+        let label = option.label.trim().clone()
+        if label.is_empty() { return "an option has no label" }
+        if labels.contains(label) { return "two options share a label" }
+        labels.push(label)
+        if option.recommended == .Some(true) { recommended += 1 }
+    }
+    if recommended != 1 { return "$recommended options are recommended (exactly one must be: the one you continue with)" }
+    ""
+}
+
+/// Adds what is asked, all of it or nothing.
+fn Sheet.ask(mut sheet: Sheet, asks: [corvi_api.NewQuestion], asker: Option<corvi_api.Asker>, now: str) fails { corvi_base.Refusal } {
+    if asks.is_empty() || asks.len() > corvi_api.MOST_QUESTIONS { fail corvi_base.wrong("${asks.len()} questions (one call takes 1 to ${corvi_api.MOST_QUESTIONS})") }
+    for i in 0..asks.len() {
+        let fault = fault(asks[i])
+        if !fault.is_empty() { fail corvi_base.wrong("questions[$i]: $fault") }
+    }
+    let last: u64 = 0
+    for one in sheet.questions { last = std.num.max(last, one.question.id) }
+    for ask in asks {
+        last += 1
+        let question = corvi_api.Question {
+            id: last, question: ask.question.trim().clone(), header: ask.header.trim().clone(), options: [], wait: if ask.wait == .Some(true) { .Some(true) } else { .None }
+            state: .Open, asker: asker.clone(), created_at: now.clone(), updated_at: now.clone()
+        }
+        for option in ask.options {
+            question.options.push(corvi_api.QuestionOption {
+                label: option.label.trim().clone(), description: option.description.trim().clone(), recommended: if option.recommended == .Some(true) { .Some(true) } else { .None }
+            })
+        }
+        sheet.questions.push(read_asked(std.json.Value.parse(std.json.encode(question)) ?? .Null)?)
+    }
+}
+
+/// What the agent works on: the user's answer, or until there is one the option it recommends.
+fn works_on(question: corvi_api.Question) -> (bool, str) {
+    match question.answer {
+        .Some(.Choice { label, .. }) => (true, label.clone())
+        .Some(.Words { text, .. }) => (false, text.clone())
+        .None => {
+            for option in question.options { if option.recommended == .Some(true) { return (true, option.label.clone()) } }
+            (true, "")
+        }
+    }
+}
+
+fn answer_number(answer: corvi_api.AnswerInput) -> u64 { match answer { .Choice { id, .. } | .Words { id, .. } => id } }
+
+/// Takes the user's answers, all of them or none, and answers how many of them are news to an agent.
+fn Sheet.answer(mut sheet: Sheet, answers: [corvi_api.AnswerInput], now: str) -> u64 fails { corvi_base.Refusal } {
+    if answers.is_empty() { fail corvi_base.wrong("no answers given") }
+    let news: Vec<u64> = []
+    let numbers: Vec<u64> = []
+    for answer in answers {
+        let id = answer_number(answer)
+        if numbers.contains(id) { fail corvi_base.wrong("a question is answered twice") }
+        numbers.push(id)
+        let at = sheet.at(id) ?? fail no_question(id)
+        let question = sheet.questions[at].question.clone()
+        if question.state == .Withdrawn { fail corvi_base.wrong("question $id was withdrawn by the agent") }
+        let (kind, key, text) = match answer {
+            .Choice { label, .. } => {
+                if !question.options.any({ it => it.label == label }) { fail corvi_base.wrong("question $id has no option \"$label\"") }
+                ("option", "label", label.clone())
+            }
+            .Words { text, .. } => {
+                if text.trim().is_empty() { fail corvi_base.wrong("question $id: the answer is empty") }
+                ("text", "text", text.trim().clone())
+            }
+        }
+        let is_awaited = question.wait == .Some(true) && question.state == .Open
+        if is_awaited || works_on(question) != (kind == "option", text.clone()) { news.push(id) }
+        let given = corvi_base.object_of([("kind", corvi_base.text_value(kind)), (key, corvi_base.text_value(text)), ("at", corvi_base.text_value(now))])
+        sheet.change(at, [("state", corvi_base.text_value("answered")), ("answer", given), ("updatedAt", corvi_base.text_value(now))])?
+    }
+    // What the agent did not read yet is replaced: it reads the question as it is then, so two would say the same.
+    sheet.inbox.retain({ it => !it.read_at.is_empty() || !news.contains(it.question) })
+    let last: u64 = 0
+    for item in sheet.inbox { last = std.num.max(last, item.id) }
+    for question in news {
+        last += 1
+        sheet.inbox.push(read_item(corvi_base.object_of([
+            ("id", std.json.Value.from_u64(last)), ("kind", corvi_base.text_value("answer")), ("questionId", std.json.Value.from_u64(question)), ("createdAt", corvi_base.text_value(now))
+        ]))?)
+    }
+    news.len()
+}
+
+fn no_question(id: u64) -> corvi_base.Refusal { corvi_base.missing("no question $id") }
+
+/// Sets fields of a question.
+fn Sheet.change(mut sheet: Sheet, at: u64, fields: [(str, std.json.Value)]) fails { corvi_base.Refusal } {
+    let record = sheet.questions[at].record.clone()
+    for (key, value) in fields { record = corvi_base.with_field(record, key, value) }
+    sheet.questions[at] = read_asked(record)?
+}
+
+/// The question does not matter any more. An answer of the user stays: it is what they decided.
+fn Sheet.withdraw(mut sheet: Sheet, id: u64, now: str) -> std.json.Value fails { corvi_base.Refusal } {
+    let at = sheet.at(id) ?? fail no_question(id)
+    if sheet.questions[at].question.state == .Answered { fail corvi_base.wrong("question $id is already answered by the user") }
+    sheet.change(at, [("state", corvi_base.text_value("withdrawn")), ("updatedAt", corvi_base.text_value(now))])?
+    sheet.questions[at].record.clone()
+}
+
+/// What was not read yet, each with its question as it is now; from here on it is read.
+fn Sheet.read_inbox(mut sheet: Sheet, now: str) -> Vec<std.json.Value> {
+    let items: Vec<std.json.Value> = []
+    for i in 0..sheet.inbox.len() {
+        if !sheet.inbox[i].read_at.is_empty() { continue }
+        let item = sheet.inbox[i].clone()
+        sheet.inbox[i].read_at = now.clone()
+        sheet.inbox[i].record = corvi_base.with_field(item.record, "readAt", corvi_base.text_value(now))
+        let at = sheet.at(item.question) ?? continue
+        items.push(corvi_base.object_of([
+            ("id", std.json.Value.from_u64(item.id)), ("kind", corvi_base.text_value("answer")), ("question", sheet.questions[at].record.clone())
+            ("createdAt", corvi_base.field(item.record, "createdAt") ?? .Null)
+        ]))
+    }
+    items
+}
+
+/// Who asked what this item is about, while nobody told them of it and they did not read it.
+fn Sheet.untold(sheet: Sheet, item: Item) -> Option<corvi_api.Asker> {
+    if !item.read_at.is_empty() || !item.told_at.is_empty() { return .None }
+    sheet.questions[sheet.at(item.question) ?? return .None].question.asker.clone()
+}
+
+/// The agents that are to be told that there is something to read, each once.
+fn Sheet.untold_askers(sheet: Sheet) -> Vec<corvi_api.Asker> {
+    let all: Vec<corvi_api.Asker> = []
+    for item in sheet.inbox { if sheet.untold(item) is .Some(asker) { if !all.contains(asker) { all.push(asker) } } }
+    all
+}
+
+/// Takes it upon the caller to tell an agent, and answers of how many answers.
+fn Sheet.claim(mut sheet: Sheet, asker: corvi_api.Asker, now: str) -> u64 {
+    let count: u64 = 0
+    for i in 0..sheet.inbox.len() {
+        if sheet.untold(sheet.inbox[i]) != .Some(asker.clone()) { continue }
+        sheet.inbox[i].told_at = now.clone()
+        sheet.inbox[i].record = corvi_base.with_field(sheet.inbox[i].record, "notifiedAt", corvi_base.text_value(now))
+        count += 1
+    }
+    count
+}

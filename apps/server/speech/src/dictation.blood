@@ -1,0 +1,98 @@
+namespace corvi_speech
+
+pub const SECOND: u64 = 16_000
+/// How much new sound is worth another look. A machine that needs longer than this for one gets more at the next, and does
+/// not fall behind.
+pub const STEP: u64 = SECOND
+/// Whisper hears the sound since the last cut again at each step. From here on what it heard is kept as it is, and a new
+/// stretch begins.
+pub const STRETCH: u64 = 10 * SECOND
+/// Whisper gives nothing for less than a second.
+pub const SHORTEST: u64 = SECOND + SECOND / 10
+
+/// Turns sound into text; none when it cannot.
+pub service Ear { fn hear(sound: [f32]) -> Option<str>; }
+
+/// A recording that is still going on.
+pub struct Dictation {
+    all: Vec<f32> = []
+    /// The first byte of a sample whose second one has not come.
+    odd: Option<u8> = .None
+    /// What was heard in the stretches before the one that starts at `cut`.
+    kept: str = ""
+    cut: u64 = 0
+    /// How much there was at the last look.
+    looked: u64 = 0
+}
+
+/// More sound: signed 16-bit samples, the low byte first. A read can end within a sample.
+pub fn Dictation.take(mut d: Dictation, bytes: [u8]) {
+    for byte in bytes {
+        match d.odd {
+            .None => { d.odd = .Some(byte) }
+            .Some(low) => {
+                let sample = low.to_i32() + byte.to_i32() * 256
+                d.all.push((if sample >= 32_768 { sample - 65_536 } else { sample }).to_f32() / 32_768.0)
+                d.odd = .None
+            }
+        }
+    }
+}
+
+pub fn Dictation.has_step(d: Dictation) -> bool { d.all.len() - d.looked >= STEP }
+
+/// The text so far.
+pub fn Dictation.look(mut d: Dictation) -> Option<str> needs { Ear } {
+    d.looked = d.all.len()
+    let heard = heard_in(d.all.view_of()[d.cut..d.all.len()]) ?? return .None
+    let text = joined(d.kept, heard)
+    if d.all.len() - d.cut >= STRETCH {
+        d.kept = text.clone()
+        d.cut = d.all.len()
+    }
+    .Some(text)
+}
+
+/// The text of the whole recording, gone over once more, which is more accurate.
+pub fn Dictation.finish(d: Dictation) -> Option<str> needs { Ear } { heard_in(d.all) }
+
+priv fn heard_in(sound: [f32]) -> Option<str> needs { Ear } {
+    // A microphone that is switched off gives nothing but zeros, and in those whisper hears "you".
+    if !has_sound(sound) { return .Some("") }
+    let padded: Vec<f32> = Vec.filled(std.num.max(sound.len(), SHORTEST), 0.0)
+    for i in 0..sound.len() { padded[i] = sound[i] }
+    .Some(spoken(Ear.hear(padded) ?? return .None))
+}
+
+priv fn has_sound(sound: [f32]) -> bool {
+    for sample in sound { if sample != 0.0 { return true } }
+    false
+}
+
+/// The words alone, on one line: whisper names what is no speech in brackets, as `[BLANK_AUDIO]` or `(upbeat music)`.
+pub fn spoken(text: str) -> str {
+    let words = ""
+    let at: u64 = 0
+    loop {
+        let start = at + (first_bracket(text[at..]) ?? break)
+        let close = if text[start..].starts_with("[") { "]" } else { ")" }
+        // One that is never closed is a letter like any other.
+        let length = text[start..].find(close) ?? break
+        words.push(text[at..start])
+        words.push(" ")
+        at = start + length + 1
+    }
+    words.push(text[at..])
+    std.text.join([word.clone() for word in words.split_whitespace()], " ")
+}
+
+priv fn first_bracket(text: str) -> Option<u64> {
+    match ((try text.find("[")).ok(), (try text.find("(")).ok()) {
+        (.Some(a), .Some(b)) => .Some(std.num.min(a, b))
+        (a, b) => if a is .Some(_) { a } else { b }
+    }
+}
+
+pub fn joined(before: str, after: str) -> str {
+    if before.is_empty() || after.is_empty() { "$before$after" } else { "$before $after" }
+}

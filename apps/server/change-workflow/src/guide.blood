@@ -1,0 +1,175 @@
+/// What an agent reads of its workflow: the whole once, and the step it is at. The operations are called as an agent has
+/// them, both as a tool and as a command: `workflow done` is `corvi workflow done` too.
+namespace corvi_change_workflow
+
+const NO_WORKFLOW: str = "This change has no workflow. If you were told to follow one, it may not be attached yet: read it again in a moment. If there is still none, ask the user to attach one rather than pick a template yourself."
+
+const IS_OFF: [str; 3] = [
+    "THIS WORKFLOW IS OFF: the user is working on this change without it. Do not follow it — do not"
+    "finish or proceed steps — unless the user asks you to; it can be turned on with `workflow on`."
+    ""
+]
+
+const HOW_TO: [str; 6] = [
+    ""
+    "How to follow it: read the step you are at with `workflow step`, and finish it with"
+    "`workflow done` (naming the outcome when it has several ways out, with an optional note)."
+    "`workflow done` and `workflow proceed` answer with the step they lead to: no need to read it"
+    "again. When a step is halted, stop and wait for the user; when they say continue, call"
+    "`workflow proceed`. A user step is the user's to finish: stop and wait."
+]
+
+const ASK_IN_CORVI: [str; 3] = [
+    "Ask the user through Corvi's inbox (`inbox ask`, or `corvi inbox ask` in a shell), never in"
+    "the terminal: nobody is watching it. Give each question your recommendation and continue on it,"
+    "unless the step says to stop for the user: then ask with `wait` on the question, and stop."
+]
+
+/// Where work is delegated. A window keeps the tools that it was opened with, so one that was opened under another
+/// setting can miss what this names. Each says what works there.
+fn delegation(flow: corvi_core.Flow) -> str {
+    match flow.subagents {
+        "corvi" => "Delegate work to Corvi's subagents (the `subagent` tool, or `corvi subagent` in a shell), not to\nyour harness's own."
+        "harness" => "Delegate work to your harness's own subagents, not to Corvi's. Only if yours are missing or refused\n(this window was opened under another setting), use `corvi subagent` in a shell instead."
+        "none" => "Do not delegate work to subagents, neither Corvi's nor your harness's own: do it yourself."
+        _ => ""
+    }
+}
+
+/// What a step that names Corvi's subagents means in a workflow that does not use them.
+fn instead_of_subagents(flow: corvi_core.Flow) -> str {
+    match flow.subagents {
+        "harness" => "This workflow delegates to your harness's own subagents. Where the instructions below use a Corvi\nsubagent (`corvi subagent …`, its profiles), give the same task to one of your harness's own."
+        "none" => "This workflow uses no subagents. Where the instructions below hand work to one, do that part\nyourself, even where they say not to; for a review, read the whole diff again with fresh eyes."
+        _ => ""
+    }
+}
+
+fn indented(text: str, by: str) -> str {
+    let lines: Vec<str> = []
+    for line in text.split("\n") { lines.push(if line.is_empty() { "" } else { "$by$line" }) }
+    std.text.join(lines, "\n")
+}
+
+/// The ways out of a step, one on a line, such as `approved → Commit (commit)`.
+fn ways_out(flow: corvi_core.Flow, step: corvi_core.FlowStep, by: str) -> str {
+    let ways = ways_of(flow, step)
+    if ways.is_empty() { return "$by(end: finishing it finishes the workflow)" }
+    let lines: Vec<str> = []
+    for way in ways {
+        let goal = "(not connected: the step cannot be finished this way)"
+        if way.edge is .Some(at) {
+            let to = flow.edges[at].to.clone()
+            goal = if to.is_empty() { "(end of the workflow)" } else { "${flow.name_of(to)} ($to)" }
+        }
+        lines.push("$by${if way.outcome.is_empty() { "" } else { "${way.outcome} " }}→ $goal")
+    }
+    std.text.join(lines, "\n")
+}
+
+fn status_line(flow: corvi_core.Flow) -> str {
+    let name = flow.name_of(flow.current)
+    if !flow.active { return "Off, at \"$name\" (${flow.current}, ${flow.status})." }
+    match flow.status {
+        "waiting" => "Halted before \"$name\" (${flow.current}): waiting for the user to say continue."
+        "finished" => "Finished (last step \"$name\")."
+        _ => "At \"$name\" (${flow.current}), running."
+    }
+}
+
+/// The whole workflow: its own instructions, every step with its ways out, and where it is. What a step says is left to
+/// `step_guide`, which is read on arrival.
+fn overview(flow: corvi_core.Flow, facts: [(str, str)]) -> str {
+    let lines: Vec<str> = []
+    if !flow.active { for line in IS_OFF { lines.push(line.clone()) } }
+    lines.push("Workflow \"${flow.label}\"${if flow.template.is_empty() { "" } else { " (from template ${flow.template})" }}")
+    lines.append_cloned([status_line(flow), ""])
+    if !flow.instructions.is_empty() { lines.append_cloned(["Workflow instructions (they apply to every step):", indented(corvi_scripts.fill(flow.instructions, facts, .Person), "  "), ""]) }
+    if !flow.blocks.is_empty() {
+        lines.push("Blocks (workflows inside this one; what a block says applies to each of its steps):")
+        for block in flow.blocks {
+            lines.push("  ${block.id}: \"${block.label}\" (from template ${block.workflow}${if block.block.is_empty() { "" } else { ", in block ${block.block}" }})")
+            if !block.instructions.is_empty() { lines.push(indented(corvi_scripts.fill(block.instructions, facts, .Person), "      ")) }
+        }
+        lines.push("")
+    }
+    lines.push("Steps:")
+    for step in flow.steps {
+        let marks: Vec<str> = ["${step.kind} step"]
+        if !step.block.is_empty() { marks.push("in block ${step.block}") }
+        if step.id == flow.start { marks.push("start") }
+        if step.halt { marks.push("halts before entering") }
+        if !step.phase.is_empty() { marks.push("puts the change in ${step.phase}") }
+        let count = visits(flow, step.id)
+        lines.push("${if step.id == flow.current { "> " } else { "  " }}${step.id}: \"${step.label}\" (${std.text.join(marks, ", ")})${if count > 0 { " — done $count×" } else { "" }}")
+        lines.push(ways_out(flow, step, "      "))
+    }
+    for line in HOW_TO { lines.push(line.clone()) }
+    if flow.questions == "corvi" { for line in ASK_IN_CORVI { lines.push(line.clone()) } }
+    let whom = delegation(flow)
+    if !whom.is_empty() { lines.push(whom) }
+    std.text.join(lines, "\n")
+}
+
+/// What an agent has to know of its checkouts before it works in them, as long as they are not ready.
+fn setup_lines(runs: [corvi_scripts.SetupRun], mut lines: Vec<str>) {
+    let running: Vec<str> = []
+    let failed: Vec<str> = []
+    let has_output = false
+    for run in runs {
+        match run.state {
+            .Done => {}
+            .Running => running.push("  \"${run.label}\" is running in window ${run.window}")
+            .Stopped => failed.push("  \"${run.label}\" was stopped")
+            .Failed { code } => {
+                failed.push("  \"${run.label}\" failed with exit code $code (window ${run.window})")
+                has_output = true
+            }
+        }
+    }
+    if !running.is_empty() {
+        lines.append_cloned(["", "The change's new worktrees are still being set up:"])
+        lines.append_cloned(running)
+        lines.append_cloned([
+            "Do not run the same setup a second time beside it. Start on what does not need it, and before"
+            "you use what it installs (dependencies, tools), wait until it has ended: `workflow step` no"
+            "longer says this then, and `corvi terminal screen --window <window>` shows how far it is."
+        ])
+    }
+    if failed.is_empty() { return }
+    lines.append_cloned(["", "Setting up the change's new worktrees did not succeed:"])
+    lines.append_cloned(failed)
+    if has_output { lines.push("`corvi terminal screen --window <window>` shows a failed one's output.") }
+    lines.push("Set the worktree up yourself before you rely on it.")
+}
+
+/// The step the workflow is at: what it says, its ways out, and the note that led to it.
+fn step_guide(flow: corvi_core.Flow, facts: [(str, str)], runs: [corvi_scripts.SetupRun]) -> str {
+    let step = step_at(flow, flow.current) ?? return "The current step \"${flow.current}\" is not in the workflow."
+    let lines: Vec<str> = []
+    if !flow.active { for line in IS_OFF { lines.push(line.clone()) } }
+    lines.push("Current step: \"${step.label}\" (${step.id}, ${step.kind} step)")
+    if !flow.active { return "${std.text.join(lines, "\n")}\n\nWorkflow overview: `workflow show`." }
+    if arrival(flow) is .Some(event) {
+        lines.push("Arrived from \"${flow.name_of(event.step)}\"${if event.outcome.is_empty() { "" } else { " via ${event.outcome}" }}${if event.note.is_empty() { "." } else { ": ${event.note}" }}")
+    }
+    if flow.status == "finished" { return "${std.text.join(lines, "\n")}\n\nThe workflow is finished. Nothing more to do in it." }
+    if flow.status == "waiting" {
+        return "${std.text.join(lines, "\n")}\n\nHALTED: the workflow stops before this step. Stop and wait for the user. When they say\ncontinue, call `workflow proceed`: it answers with this step's instructions."
+    }
+    setup_lines(runs, mut lines)
+    for at in flow.blocks_around(step.id) {
+        let block = flow.blocks[at].clone()
+        if !block.instructions.is_empty() { lines.append_cloned(["", "Instructions for every step of \"${block.label}\":", indented(corvi_scripts.fill(block.instructions, facts, .Person), "  ")]) }
+    }
+    let instead = instead_of_subagents(flow)
+    if !instead.is_empty() && corvi_core.delegates(step.instructions) { lines.append_cloned(["", instead]) }
+    lines.append_cloned(["", "Instructions:", if step.instructions.is_empty() { "  (none)" } else { indented(corvi_scripts.fill(step.instructions, facts, .Person), "  ") }])
+    lines.append_cloned(["", "Ways out:", ways_out(flow, step, "  "), ""])
+    lines.push(
+        if step.kind == "user" { "This is a user step: only the user can finish it. Stop and wait for them." }
+        else { "When it is done: `workflow done`${if ways_of(flow, step).len() > 1 { " with one of the outcomes above" } else { "" }}, optionally with a note." }
+    )
+    lines.push("Workflow instructions (for every step): `workflow show`.")
+    std.text.join(lines, "\n")
+}

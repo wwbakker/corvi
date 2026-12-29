@@ -1,0 +1,63 @@
+/// Paired devices, and how others reach this computer.
+namespace corvi_server
+
+const DEVICES: u32 = 500
+const NEW_CODE: u32 = 501
+const REDEEM_CODE: u32 = 502
+const PAIR_PAGE: u32 = 503
+const DEVICE_SESSION: u32 = 504
+const REVOKE_DEVICE: u32 = 505
+const TAILSCALE: u32 = 506
+const PUBLISH: u32 = 507
+const UNPUBLISH: u32 = 508
+
+const DEVICE_PATHS: [(str, str, u32); 9] = [
+    ("GET", "/api/devices", DEVICES), ("POST", "/api/devices/pairing-codes", NEW_CODE), ("POST", REDEEM, REDEEM_CODE), ("POST", PAIR, PAIR_PAGE)
+    ("GET", SESSION, DEVICE_SESSION), ("DELETE", "/api/devices/:id", REVOKE_DEVICE)
+    ("GET", "/api/tailscale", TAILSCALE), ("POST", "/api/tailscale/publish", PUBLISH), ("POST", "/api/tailscale/unpublish", UNPUBLISH)
+]
+
+fn answer_device(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs { corvi_devices.Devices, corvi_settings.Settings, SecondPort } fails { corvi_base.Refusal } {
+    match found.id {
+        DEVICES => corvi_base.answer_json(200, corvi_base.object_of([("devices", corvi_base.list_of(corvi_settings.Settings.now().devices.map { it => corvi_devices.view_of(it) }))]))
+        NEW_CODE => {
+            let made = corvi_devices.Devices.new_code()?
+            let until = corvi_base.time_text(std.time.Timestamp { ns: made.until.to_i64() * 1_000_000 })
+            corvi_base.answer_json(201, corvi_base.object_of([("code", corvi_base.text_value(made.code)), ("expiresAt", corvi_base.text_value(until))]))
+        }
+        REDEEM_CODE => paired_answer(corvi_devices.Devices.pair(ask)?, true)
+        PAIR_PAGE => fail corvi_base.wrong("a page can only be paired where it is used: on another device")
+        DEVICE_SESSION => corvi_base.answer_json(200, corvi_base.object_of([("authenticated", corvi_base.flag_value(true)), ("local", corvi_base.flag_value(true))]))
+        REVOKE_DEVICE => {
+            let device = corvi_devices.Devices.revoke(found.place("id") ?? "")?
+            corvi_base.answer_json(200, corvi_base.object_of([("device", corvi_devices.view_of(device))]))
+        }
+        PUBLISH => tailscale_answer(SecondPort.tailscale(.Publish)?)
+        UNPUBLISH => tailscale_answer(SecondPort.tailscale(.Unpublish)?)
+        _ => tailscale_answer(SecondPort.tailscale(.Tell)?)
+    }
+}
+
+fn tailscale_answer(status: corvi_tailscale.Status) -> corvi_web.Answer { corvi_web.Answer.json(200, std.json.encode(status)) }
+
+/// A token is said once, and nothing on the way may keep it.
+fn paired_answer(paired: corvi_devices.Paired, with_token: bool) -> corvi_web.Answer {
+    let said: Vec<(str, std.json.Value)> = [("device", corvi_devices.view_of(paired.device))]
+    if with_token { said.push(("token", corvi_base.text_value(paired.token))) }
+    corvi_base.answer_json(201, corvi_base.object_of(said)).with("cache-control", "no-store")
+}
+
+/// Whoever pairs on another device gets the token in a cookie too. A page is not told it any other way.
+fn pair_from_outside(ask: corvi_web.Ask, with_token: bool) -> corvi_web.Answer needs { corvi_devices.Devices } {
+    match (try corvi_devices.Devices.pair(ask)) {
+        .Ok(paired) => paired_answer(paired, with_token).with("set-cookie", corvi_devices.cookie_of(paired.token))
+        .Err(refusal) => refusal.answer()
+    }
+}
+
+fn session_of(device: corvi_settings.Device) -> corvi_web.Answer {
+    corvi_base.answer_json(200, corvi_base.object_of([
+        ("authenticated", corvi_base.flag_value(true)), ("local", corvi_base.flag_value(false)), ("device", corvi_devices.view_of(device))
+    ]))
+}

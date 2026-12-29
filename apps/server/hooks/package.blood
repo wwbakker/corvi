@@ -1,0 +1,14 @@
+/// What Corvi runs inside Claude Code and Antigravity: the hooks, which note what an agent does, and the reporter, which
+/// tells the server.
+Package {
+    name: "corvi_hooks"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "corvi_base", source: .Path { path: "../base" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "corvi_calls", source: .Path { path: "../calls" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
+        Dep { name: "corvi_command", source: .Path { path: "../command-line" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
+    ]
+    // For the layer over `corvi_tls` that `corvi_calls` has; there is no C here.
+    ffi: Ffi { symbols: ["corvi_tls_*"] }
+}

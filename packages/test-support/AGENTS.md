@@ -2,21 +2,18 @@
 
 ## Owns
 
-The fixtures any workspace's tests share: the test temp base (short on macOS, `tmpdir()`
-elsewhere), the isolated locations, the git configuration of a run and the pane variables it drops, the run token and its pid-file, token-named temp dirs, condition waits and deadlines,
-the capture of `console.error`, test timeouts scaled like those deadlines, and the browser a page test drives. Test-only: no
-product code imports it. Nothing here has import-time side effects, so the screenshot scripts can
-import it without looking like a test run.
+What the tests of every package share. No program of Corvi uses it, and nothing happens because it is imported.
+
+| Entry | Has |
+| --- | --- |
+| `@corvi/test-support/temp` | The temporary folder of tests (a short path on macOS), the name of a run with its file, and folders that have that name |
+| `@corvi/test-support/isolation` | The places a run gets instead of the user's, its git configuration, and the variables of a Corvi terminal that it drops |
+| `@corvi/test-support/server` | The environment of a server under test, and stand-ins for harnesses that the computer does not have |
+| `@corvi/test-support/wait`, `@corvi/test-support/timeouts` | Waiting for something, and time limits, both longer on a slow machine |
+| `@corvi/test-support/shapes` | Reading `apps/api/shapes.json`, and saying where a value does not fit |
+| `@corvi/test-support/console` | Taking the errors that a test expects |
 
 ## Does not own
 
-A workspace's own fixtures (the server's are `apps/server/test/helpers.ts`), and the cleaner
-(`scripts/clean-test.ts`), which reads the token and pid-file back.
-
-## Public entrypoints
-
-- `./temp`: the test temp base, run tokens and token-named directories
-- `./isolation`: the isolated locations, a run's git configuration, and the pane variables it drops
-- `./server`: a spawned server's environment, and stand-ins for harness programs the machine lacks
-- `./wait`, `./timeouts`: deadlines, condition waits, and test timeouts scaled alike
-- `./console`: capturing `console.error`; `./browser`: the browser a page test drives
+What only one package's tests use (those of the server are in `tests/server/src`), and the cleaner (`scripts/clean-test.ts`),
+which reads the name and the file of a run.

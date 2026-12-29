@@ -1,0 +1,85 @@
+/// The Jira of a workspace, spoken to over its own REST API.
+namespace corvi_trackers.jira
+
+const KNOWN_SECONDS: u64 = 60
+
+@derive(Eq, Show)
+struct Site {
+    /// Where it is, without a path.
+    address: str
+    authorization: str
+    project: str
+    board: str
+    /// Tells what is remembered of it from what is remembered of another one.
+    key: str
+}
+
+fn setting(workspace: corvi_settings.Workspace, key: str) -> str needs { corvi_settings.Settings } {
+    (workspace.scope.extension_text(corvi_settings.Settings.places(), "jira", key) ?? "").trim().clone()
+}
+
+/// The address of a server as people type it, often only its name; none for what is no web address.
+fn address_of(server: str) -> Option<str> {
+    let url = (try std.url.parse(if server.contains("://") { server.clone() } else { "https://$server" })).ok() ?? return .None
+    if (url.scheme != "https" && url.scheme != "http") || url.host.is_empty() { .None } else { .Some(url.origin()) }
+}
+
+/// Says which setting is missing when it cannot be used.
+fn site_of(workspace: corvi_settings.Workspace) -> Site needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let server = setting(workspace, "server")
+    if server.is_empty() { fail corvi_base.wrong("no Jira server for this workspace — set Server in Settings") }
+    let address = address_of(server) ?? fail corvi_base.wrong("\"$server\" is not a server address — set Server in Settings")
+    let email = setting(workspace, "email")
+    if email.is_empty() { fail corvi_base.wrong("no Jira account email for this workspace — set Account email in Settings") }
+    let variable = setting(workspace, "tokenEnv")
+    if variable.is_empty() { variable = "JIRA_API_TOKEN" }
+    let token = setting(workspace, "token")
+    if token.is_empty() { token = corvi_settings.Settings.places().set_variable(variable) ?? "" }
+    if token.is_empty() { fail corvi_base.wrong("no Jira token for this workspace — set API token in Settings, or export $variable") }
+    let project = std.text.ascii_upper_str(setting(workspace, "project"))
+    let board = setting(workspace, "board")
+    let authorization = "Basic ${std.enc.base64_str(std.bytes.of_str("$email:$token"), .Standard)}"
+    Site { key: "$address|$email|$project|$board", address, authorization, project, board }
+}
+
+/// What Jira says was wrong, in one line.
+fn explanation(text: str) -> str {
+    let said = corvi_trackers.read_json(text)
+    if !said.is_object() { return corvi_trackers.first_line(text) }
+    let all = corvi_base.texts_in(corvi_trackers.at(said, ["errorMessages"]))
+    for (_, value) in corvi_base.fields_of(corvi_trackers.at(said, ["errors"])) { if value is .Str { value } { all.push(value.clone()) } }
+    std.text.join(all, "; ")
+}
+
+fn Site.send(site: Site, call: corvi_calls.Call) -> str needs { corvi_calls.Calls } fails { corvi_base.Refusal } {
+    let call = call.clone()
+    call.headers = [("authorization", site.authorization.clone()), ("accept", "application/json")]
+    if !call.body.is_empty() { call.headers.push(("content-type", "application/json")) }
+    let heard = match (try corvi_calls.Calls.send(call)) {
+        .Ok(heard) => heard
+        .Err(refused) => fail corvi_base.wrong("jira request failed: ${refused.why}")
+    }
+    if heard.is_ok() { return heard.body }
+    let why = explanation(heard.body)
+    if why.is_empty() && heard.status == 401 { why = "the account email or the token is not accepted" }
+    fail corvi_base.wrong(if why.is_empty() { "jira ${heard.status}" } else { "jira ${heard.status}: $why" })
+}
+
+fn Site.url(site: Site, path: str, query: [(str, str)]) -> str {
+    let url = "${site.address}$path"
+    let mark = "?"
+    for (key, value) in query {
+        url.push("$mark$key=")
+        std.url.encode_component(mut url, value)
+        mark = "&"
+    }
+    url
+}
+
+fn Site.get(site: Site, path: str, query: [(str, str)]) -> std.json.Value needs { corvi_calls.Calls } fails { corvi_base.Refusal } {
+    corvi_trackers.read_json(site.send(corvi_calls.Call { url: site.url(path, query) })?)
+}
+
+fn Site.post(site: Site, method: str, path: str, body: std.json.Value) -> std.json.Value needs { corvi_calls.Calls } fails { corvi_base.Refusal } {
+    corvi_trackers.read_json(site.send(corvi_calls.Call { method: method.clone(), url: site.url(path, []), body: body.encode() })?)
+}

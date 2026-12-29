@@ -1,0 +1,208 @@
+/// A connection with the terminal host, which speaks a line of JSON at a time.
+namespace corvi_terminals
+
+const HOST: u64 = 1
+const WAKE: u64 = 2
+const AT_ONCE: u64 = 65_536
+/// How long the host may take for an answer.
+const PATIENCE_MS: u64 = 5_000
+
+/// How a program on this computer is reached.
+pub shareable service Socket {
+    /// `.None` when nobody listens there, which is no failure.
+    fn connect(path: str) -> Option<std.os.Fd> from {} fails { std.sys.IoError };
+}
+
+pub layer UnixSocket: Socket needs { std.os.Libc } {
+    fn connect(path: str) -> Option<std.os.Fd> fails { std.sys.IoError } {
+        match move (try std.os.unix_connect(path)) {
+            .Ok(fd) => .Some(move fd)
+            .Err(std.os.Errno { code }) => {
+                if code == std.os.ENOENT || code == std.os.ECONNREFUSED { return .None }
+                fail std.sys.io_of(code, path)
+            }
+        }
+    }
+}
+
+/// What it takes to talk with the host.
+bundle Wire = { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, Socket }
+
+linear struct Link {
+    fd: std.os.Fd
+    poller: std.sys.Poller
+    heard: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// How far `heard` was searched for the end of a line.
+    searched: u64 = 0
+    /// The number of the last request.
+    count: u64 = 0
+    /// Nothing more can come of it.
+    is_over: bool = false
+    /// It was asked something that it can still do.
+    is_late: bool = false
+}
+
+/// What there was when waiting for a line.
+enum Said {
+    Line { value: std.json.Value }
+    /// Another thread woke this one.
+    Woken
+    Late
+    Over
+}
+
+/// A whole number of 0 and up, as the host writes them.
+fn count_in(value: std.json.Value, key: str) -> Option<u64> {
+    match corvi_base.field(value, key) {
+        .Some(.Number { value }) => (try std.num.parse_u64(value.text)).ok()
+        _ => .None
+    }
+}
+
+/// `.None` when no host listens there, which is no failure.
+fn Link.open(socket: str) -> Option<Link> needs { Wire } fails { corvi_base.Refusal } {
+    let fd = match move (try Socket.connect(socket)) {
+        .Ok(.Some(fd)) => move fd
+        .Ok(.None) => return .None
+        .Err(error) => fail corvi_base.broken("the terminal host cannot be reached: ${corvi_base.io_failure(error)}")
+    }
+    let poller: Result<std.sys.Poller, std.sys.IoError> = try {
+        std.sys.Net.set_nonblocking(fd, true)?
+        std.sys.Poll.open()?
+    }
+    let link = match move poller {
+        .Ok(poller) => Link { fd: move fd, poller: move poller }
+        .Err(error) => {
+            std.sys.Net.close_quiet(move fd)
+            fail corvi_base.broken("the terminal host cannot be listened to: ${corvi_base.io_failure(error)}")
+        }
+    }
+    let greeted: Result<(), corvi_base.Refusal> = try link.greet(socket)
+    match greeted {
+        .Ok(_) => .Some(move link)
+        .Err(refusal) => {
+            Link.close(move link)
+            fail refusal
+        }
+    }
+}
+
+/// Shows the host that this may talk to it.
+fn Link.greet(mut link: Link, socket: str) needs { Wire } fails { corvi_base.Refusal } {
+    if (try std.sys.Poll.register_fd(mut link.poller, link.fd.borrow(), std.sys.Token { raw: HOST }, std.sys.Interest.of(.Readable))) is .Err(error) {
+        fail corvi_base.broken("the terminal host cannot be listened to: ${corvi_base.io_failure(error)}")
+    }
+    let token = (corvi_base.read_if_there("$socket.token") ?? .None) ?? ""
+    let _ = link.ask("hello", [("token", corvi_base.text_value(token.trim()))])?
+}
+
+fn Link.close(move link: Link) needs { std.sys.Net, std.sys.Poll } {
+    let Link { fd, poller, .. } = move link
+    let _ = try std.sys.Poll.close(mut poller)
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// What wakes `next` from another thread.
+fn Link.waker(mut link: Link) -> std.sys.Waker fails { corvi_base.Refusal } {
+    match move (try link.poller.waker(std.sys.Token { raw: WAKE })) {
+        .Ok(waker) => move waker
+        .Err(error) => fail corvi_base.broken("a terminal cannot be followed: ${corvi_base.io_failure(error)}")
+    }
+}
+
+/// Sends a request, and answers its number.
+fn Link.say(mut link: Link, kind: str, fields: [(str, std.json.Value)]) -> u64 needs { std.sys.Clock, std.sys.Net } fails { corvi_base.Refusal } {
+    link.count += 1
+    let all = std.slice.to_vec(fields)
+    all.push(("type", corvi_base.text_value(kind)))
+    all.push(("requestId", std.json.Value.from_u64(link.count)))
+    let line = std.bytes.Bytes.new()
+    line.push_str(corvi_base.object_of(all).encode())
+    line.push_str("\n")
+    let sent: u64 = 0
+    let until = corvi_web.now_ms() + PATIENCE_MS
+    while sent < line.len() {
+        match (try std.sys.Net.send_from(link.fd, line, sent)) {
+            .Ok(count) => { sent += count }
+            .Err(error) => {
+                if error.kind != .WouldBlock || corvi_web.now_ms() > until {
+                    link.is_over = true
+                    fail corvi_base.broken("the terminal host takes nothing: ${error.kind.message()}")
+                }
+                std.sys.Clock.sleep(std.time.millis(1))
+            }
+        }
+    }
+    link.count
+}
+
+/// What the host says next.
+fn Link.next(mut link: Link, until: u64) -> Said needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let events: Vec<std.sys.PollEvent> = []
+    loop {
+        if link.take_line() is .Some(line) {
+            if line.is_empty() { continue }
+            if (try std.json.Value.parse(line)) is .Ok(value) { return .Line { value } }
+            link.is_over = true
+        }
+        if link.is_over { return .Over }
+        let now = corvi_web.now_ms()
+        if now >= until { return .Late }
+        if (try std.sys.Poll.wait(mut link.poller, mut events, .Some(std.num.min(until - now, 3_600_000) * 1_000_000))) is .Err(_) { link.is_over = true }
+        let is_woken = false
+        for event in events {
+            if event.token.raw == WAKE { is_woken = true } else { link.hear() }
+        }
+        if is_woken { return .Woken }
+    }
+}
+
+fn Link.hear(mut link: Link) needs { std.sys.Net } {
+    match (try std.sys.Net.recv_upto(link.fd, mut link.heard, AT_ONCE)) {
+        .Ok(0) => { link.is_over = true }
+        .Ok(_) => {}
+        .Err(error) => { if error.kind != .WouldBlock { link.is_over = true } }
+    }
+}
+
+fn Link.take_line(mut link: Link) -> Option<str> {
+    let end = std.bytes.find_byte(link.heard.view_of(), link.searched, link.heard.len(), 10)
+    if end >= link.heard.len() {
+        link.searched = link.heard.len()
+        return .None
+    }
+    let line = std.text.from_utf8_lossy(link.heard.view_range(0, end))
+    link.heard.consume(end + 1)
+    link.searched = 0
+    .Some(line)
+}
+
+/// Asks something and waits for the answer. For a connection that follows nothing.
+fn Link.ask(mut link: Link, kind: str, fields: [(str, std.json.Value)]) -> std.json.Value needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { corvi_base.Refusal } {
+    let number = link.say(kind, fields)?
+    let until = corvi_web.now_ms() + PATIENCE_MS
+    loop {
+        match link.next(until) {
+            .Line { value } => { if is_answer(value, number) { return good_answer(value)? } }
+            .Woken => {}
+            .Late => {
+                // The answer can still come, and would be taken for another one.
+                link.is_over = true
+                link.is_late = true
+                fail corvi_base.broken("the terminal host does not answer ($kind)")
+            }
+            .Over => fail corvi_base.broken("the terminal host is gone")
+        }
+    }
+}
+
+fn is_answer(value: std.json.Value, number: u64) -> bool { count_in(value, "requestId") == .Some(number) }
+
+fn good_answer(value: std.json.Value) -> std.json.Value fails { corvi_base.Refusal } {
+    if corvi_base.text_field(value, "type") == .Some("error") {
+        let message = corvi_base.text_field(value, "message") ?? "it did not say why"
+        if corvi_base.text_field(value, "code") == .Some("no-such-session") { fail corvi_base.missing("this terminal is gone") }
+        fail corvi_base.broken("the terminal host refuses: $message")
+    }
+    value.clone()
+}

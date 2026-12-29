@@ -1,0 +1,189 @@
+namespace corvi_tls
+
+shareable extern service Curl {
+    fn open(@ptr url: [u8], @ptr host: [u8], @ptr ca: [u8], timeout_ms: u64, mut handle: u64, mut said: [u8]) -> i32 = "corvi_tls_open";
+    fn read(handle: u64, mut into: [u8]) -> i64 = "corvi_tls_read";
+    fn write(handle: u64, from_: [u8]) -> i64 = "corvi_tls_write";
+    fn wait(handle: u64, for_writing: i32, timeout_ms: i32) = "corvi_tls_wait";
+    fn host(handle: u64, mut into: [u8]) -> i64 = "corvi_tls_host";
+    fn socket(handle: u64) -> i32 = "corvi_tls_socket";
+    fn close(handle: u64) = "corvi_tls_close";
+}
+
+/// How long one wait lasts before it is seen that the task was cancelled.
+priv const SLICE_MS: u64 = 50
+priv const READ_AT_ONCE: u64 = 65_536
+/// An hour. To libcurl 0 is its own limit, and it takes no number of 64 bits everywhere.
+priv const LONGEST_MS: u64 = 3_600_000
+
+/// A connection. Nobody else has the handle in it, and it is closed once. One task may read while another writes.
+pub linear struct Connection { priv handle: u64 }
+
+pub enum Heard { Bytes(Vec<u8>), Nothing, End, Failed }
+
+/// Connects to a host and checks its certificate against what the system trusts, or against the file `ca` names. This
+/// waits: up to `timeout_ms`. A host is a name or an address and nothing else: more would be read as part of the URL.
+pub fn Connection.open(host: str, port: u16, ca: str, timeout_ms: u64) -> Connection needs { Curl } fails { http.ClientError } {
+    let name = if host.contains(":") && !host.starts_with("[") { "[$host]" } else { host.clone() }
+    if ca.contains("\0") { fail .Request { method: .Get, url: "", kind: .Connect { detail: "not a file of certificates: ${std.json.encode(ca)}" } } }
+    if !is_host(name) {
+        fail .Request { method: .Get, url: "", kind: .Connect { detail: "not a host: ${std.json.encode(host)}" } }
+    }
+    let handle: u64 = 0
+    let said: [u8; 256] = [0; 256]
+    let failure = Curl.open(std.bytes.of_str("https://$name:$port/\0"), std.bytes.of_str("$host\0"), std.bytes.of_str("$ca\0"), std.num.clamp(timeout_ms, 1, LONGEST_MS), mut handle, mut said)
+    if failure == 0 { return Connection { handle } }
+    let length: u64 = 0
+    while length < 256 && said[length] != 0 { length += 1 }
+    let detail = std.bytes.to_str(said[0..length]) ?? ""
+    let kind: http.RequestError = match failure {
+        2 => .Tls { kind: .BadCert, detail }
+        3 => .Timeout { phase: .Connect }
+        4 => .Connect { detail }
+        _ => .Tls { kind: .Handshake, detail }
+    }
+    fail .Request { method: .Get, url: "https://$name:$port/", kind }
+}
+
+priv fn is_host(name: str) -> bool {
+    let inner = if name.starts_with("[") && name.ends_with("]") { name[1..name.len() - 1] } else { name[0..name.len()] }
+    let is_address = inner.len() < name.len()
+    if inner.is_empty() { return false }
+    for b in std.bytes.of_str(inner) {
+        let is_letter = b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+        if !is_letter && b != '.' && b != '-' && b != '_' && !(is_address && (b == ':' || b == '%')) { return false }
+    }
+    true
+}
+
+priv fn failed(kind: http.TlsErrorKind, url: str, detail: str) -> http.ClientError {
+    .Request { method: .Get, url: url.clone(), kind: .Tls { kind, detail: detail.clone() } }
+}
+
+/// The descriptor to watch for more. Data can also wait inside: read until there is nothing before you watch.
+pub fn Connection.socket(c: Connection) -> i32 needs { Curl } { Curl.socket(c.handle) }
+
+pub fn Connection.read(c: Connection, room: u64) -> Heard needs { Curl } { read(c.handle, room) }
+
+priv fn read(handle: u64, room: u64) -> Heard needs { Curl } {
+    if room == 0 { return .Bytes([]) }
+    let into: Vec<u8> = Vec.filled(std.num.min(room, READ_AT_ONCE), 0u8)
+    let count = Curl.read(handle, mut into)
+    if count == -1 { return .Nothing }
+    if count < 0 { return .Failed }
+    if count == 0 { return .End }
+    into.truncate(count.to_u64())
+    .Bytes(move into)
+}
+
+/// How many of the bytes were taken, 0 when none can be now; none when the connection failed.
+pub fn Connection.write(c: Connection, data: [u8]) -> Option<u64> needs { Curl } { write(c.handle, data) }
+
+priv fn write(handle: u64, data: [u8]) -> Option<u64> needs { Curl } {
+    let count = Curl.write(handle, data)
+    if count == -1 { return .Some(0) }
+    if count < 0 { .None } else { .Some(count.to_u64()) }
+}
+
+/// Waits until there may be something to read, or room to write, or the time is over. Then try again.
+pub fn Connection.wait(c: Connection, for_writing: bool, timeout_ms: i32) needs { Curl } {
+    Curl.wait(c.handle, if for_writing { 1 } else { 0 }, timeout_ms)
+}
+
+pub fn Connection.close(move c: Connection) needs { Curl } {
+    let Connection { handle } = move c
+    Curl.close(handle)
+}
+
+// --- Blood's HTTP over it
+
+/// What `Live` and the connections given to it have in common. Its number stays in here: whoever had it could make a
+/// stream out of any two numbers, and those are a pointer.
+@derive(Copy)
+pub struct Issue { priv cap: http.TlsMintCap }
+
+pub fn Issue.new() -> Issue { Issue { cap: http.TlsIssuer.next() } }
+
+/// `c` as what `http.HttpStream.open_tls` takes, under a `Live` of the same issue. Closing that closes it.
+///
+/// A stream's two numbers are the halves of the connection's handle. Only this file makes and reads them, and a stream
+/// is closed once, so there is no table to keep.
+pub fn Connection.into_stream(move c: Connection, issue: Issue) -> http.TlsStream {
+    let Connection { handle } = move c
+    http.TlsStream.mint(issue.cap, (handle >> 32).to_u32(), (handle & 0xffff_ffff).to_u32())
+}
+
+/// Blood's HTTP asks this for its bytes. What it would connect by itself is refused, so that nothing goes around
+/// `Connection.open`.
+pub layer Live(issue: Issue): http.Tls needs { Curl, std.sys.Clock } {
+    fn connect(_fd: u64, config: http.TlsConnectConfig) -> http.TlsOpened fails { http.ClientError } {
+        fail failed(.Disabled, config.server_name, "connect with corvi_tls")
+    }
+
+    fn connect_start(_fd: u64, config: http.TlsConnectConfig) -> http.TlsStream fails { http.ClientError } {
+        fail failed(.Disabled, config.server_name, "connect with corvi_tls")
+    }
+
+    fn handshake_within(_s: http.TlsStream, _timeout_ns: Option<u64>) -> Option<http.TlsAlpn> fails { http.ClientError } {
+        .Some(.Http11)
+    }
+
+    fn read_within(s: http.TlsStream, max_bytes: u64, timeout_ns: Option<u64>) -> Option<Vec<u8>> fails { http.ClientError } {
+        let handle = handle_of(issue.cap, s)?
+        if max_bytes == 0 { return .Some([]) }
+        let until = deadline(timeout_ns)
+        loop {
+            match read(handle, max_bytes) {
+                .Bytes(bytes) => return .Some(bytes)
+                .End => return .Some([])
+                .Failed => fail failed(.Closed, "", "the connection broke")
+                .Nothing => if !wait(handle, false, until)? { return .None }
+            }
+        }
+    }
+
+    fn write_some_within(s: http.TlsStream, data: [u8], timeout_ns: Option<u64>) -> Option<u64> fails { http.ClientError } {
+        let handle = handle_of(issue.cap, s)?
+        if data.len() == 0 { return .Some(0) }
+        let until = deadline(timeout_ns)
+        loop {
+            match write(handle, data) {
+                .None => fail failed(.Closed, "", "the connection broke")
+                .Some(0) => if !wait(handle, true, until)? { return .None }
+                .Some(count) => return .Some(count)
+            }
+        }
+    }
+
+    fn peer_info(s: http.TlsStream) -> http.TlsPeerInfo fails { http.ClientError } {
+        let into: [u8; 256] = [0; 256]
+        let length = Curl.host(handle_of(issue.cap, s)?, mut into)
+        http.TlsPeerInfo { server_name: std.bytes.to_str(into[0..length.to_u64()]) ?? "", alpn: .Http11 }
+    }
+
+    fn close(move s: http.TlsStream) {
+        if http.TlsStream.unpack(issue.cap, move s) is .Some((high, low)) { Curl.close((high.to_u64() << 32) | low.to_u64()) }
+    }
+}
+
+priv fn handle_of(cap: http.TlsMintCap, s: http.TlsStream) -> u64 fails { http.ClientError } {
+    let (high, low) = http.TlsStream.parts(cap, s) ?? fail failed(.Closed, "", "not a connection of corvi_tls")
+    (high.to_u64() << 32) | low.to_u64()
+}
+
+priv fn deadline(timeout_ns: Option<u64>) -> Option<u64> needs { std.sys.Clock } {
+    if timeout_ns is .Some(ns) { .Some(std.u64.saturating_add(std.sys.Clock.now(), ns)) } else { .None }
+}
+
+/// False when the time is up. A wait is cut into slices, so that a cancelled task stops soon.
+priv fn wait(handle: u64, for_writing: bool, until: Option<u64>) -> bool needs { Curl, std.sys.Clock } fails { http.ClientError } {
+    if std.tasks.scope_cancelled() { fail .Request { method: .Get, url: "", kind: .Cancelled } }
+    let slice = SLICE_MS
+    if until is .Some(end) {
+        let now = std.sys.Clock.now()
+        if now >= end { return false }
+        slice = std.num.min(SLICE_MS, (end - now) / 1_000_000 + 1)
+    }
+    Curl.wait(handle, if for_writing { 1 } else { 0 }, slice.to_i32())
+    true
+}

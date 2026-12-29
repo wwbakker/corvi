@@ -37,8 +37,7 @@ const paneDescription = (env: Record<string, string | undefined>): string | unde
     case "project":
       return `Corvi project ${pane.project} of the workspace ${pane.workspace}: its projects, changes, feedback and pickup queue`;
     case "change":
-      // `harness` and `none`: this pane is not offered the `subagent` tool. The values are
-      // `WorkflowSubagents` in `@corvi/contracts/change-workflow`, which pi cannot import.
+      // `harness` and `none`: this pane is not offered the `subagent` tool.
       return env["CORVI_SUBAGENTS"] === "harness" || env["CORVI_SUBAGENTS"] === "none"
         ? `Corvi change ${pane.changeId}: its record, scripts, prompts and configuration`
         : `Corvi change ${pane.changeId}: its record, subagents, scripts, prompts and configuration`;

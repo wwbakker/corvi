@@ -1,0 +1,103 @@
+/// Every call to GitHub goes through here. A token that was used too much is not used again before GitHub says that it
+/// may be: each workspace has a token of its own.
+namespace corvi_trackers.github
+
+/// How long nothing is asked when GitHub does not say when it answers again.
+const PAUSE_MS: u64 = 60_000
+/// Who runs into a limit at the same time asks once when it ends.
+const RESETS_SECONDS: u64 = 5
+
+/// Whose token is used, and the folder `gh` runs in, which tells it the repository.
+@derive(Eq, Show)
+struct Hub { workspace: str, folder: str = "" }
+
+fn Hub.limit_key(hub: Hub, budget: str) -> str { "gh-limit:${hub.workspace}:$budget" }
+
+/// GitHub counts what is asked over GraphQL apart from the rest, and `gh` uses that for all but `gh api`.
+fn budget_of(words: [str]) -> str { if words.len() > 1 && words[0] == "api" && words[1] != "graphql" { "core" } else { "graphql" } }
+
+/// Which budget is used up according to what `gh` said; none when it failed for another reason. "secondary" is no
+/// budget: too much was asked in a short time.
+fn limit_in(said: str, budget: str) -> Option<str> {
+    let said = said.lower()
+    if said.contains("secondary rate limit") || said.contains("abuse detection") { return .Some("secondary") }
+    if !said.contains("api rate limit exceeded") && !said.contains("already exceeded") { return .None }
+    .Some(if said.contains("graphql") { "graphql" } else { budget.clone() })
+}
+
+fn limit_text(until: u64, now: u64) -> str {
+    let clock = std.time.format_civil(std.time.utc(std.time.Timestamp { ns: (until * 1_000_000).to_i64() }), "%H:%M")
+    let minutes = (std.u64.saturating_sub(until, now) + 59_999) / 60_000
+    let hours = (minutes + 30) / 60
+    let wait = if minutes <= 1 { "in a minute" } else if minutes < 60 { "in $minutes minutes" } else if hours == 1 { "in an hour" } else { "in $hours hours" }
+    "GitHub rate limit reached; resets at $clock UTC ($wait)"
+}
+
+/// Why GitHub is not asked now, when it is not.
+fn Hub.refusal(hub: Hub, budget: str) -> Option<corvi_base.Refusal> needs { corvi_calls.Answers, std.sys.Clock } {
+    let until: u64 = 0
+    for name in ["secondary", budget.clone()] {
+        let ends = std.num.parse_u64(corvi_calls.Answers.known(hub.limit_key(name)) ?? "") ?? 0
+        until = std.num.max(until, ends)
+    }
+    let now = corvi_base.clock_ms()
+    if until <= now { return .None }
+    .Some(.TooOften { message: limit_text(until, now), wait: (until - now + 999) / 1_000 })
+}
+
+fn is_limit(refusal: corvi_base.Refusal) -> bool { refusal is .TooOften { .. } }
+
+/// Asks nothing until the limit ends. When that is can be asked for free.
+fn Hub.stop_asking(hub: Hub, budget: str) needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } {
+    let until: u64 = 0
+    if budget != "secondary" {
+        let resets = corvi_calls.Answers.remember("gh-resets:${hub.workspace}", RESETS_SECONDS, { => .Ok(hub.run_now(["api", "rate_limit"]).out) }) ?? ""
+        until = (corvi_trackers.number_at(corvi_trackers.read_json(resets), ["resources", budget.clone(), "reset"]) ?? 0) * 1_000
+    }
+    let now = corvi_base.clock_ms()
+    // One in the past means that the clocks differ.
+    until = std.num.max(until, now + PAUSE_MS)
+    corvi_calls.Answers.note(hub.limit_key(budget), "$until", (until - now) / 1_000)
+}
+
+/// Whether `gh` changes nothing with this. What is not known here is taken for something that does.
+fn only_reads(words: [str]) -> bool {
+    if words.len() < 2 { return false }
+    if words[0] != "api" { return words[1] == "list" || words[1] == "view" || words[1] == "checks" }
+    if words.any({ it => it == "-X" || it == "--method" || it == "--input" }) { return false }
+    // With fields it is a POST, which is a question only for GraphQL.
+    if words[1] == "graphql" { return words.any({ it => it.starts_with("query=query") }) }
+    !words.any({ it => it == "-f" || it == "-F" || it == "--field" || it == "--raw-field" })
+}
+
+fn Hub.run_now(hub: Hub, words: [str]) -> corvi_base.Ran needs { corvi_base.Commands } {
+    let all: Vec<str> = ["gh"]
+    for word in words { all.push(word.clone()) }
+    corvi_base.Commands.run(corvi_base.Order { words: all, folder: hub.folder.clone(), is_only_reading: only_reads(words) })
+}
+
+/// What `gh` answered, also when it failed. Only a limit is a refusal, and being cut off, which is no answer.
+fn Hub.run(hub: Hub, words: [str]) -> corvi_base.Ran needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } {
+    let budget = budget_of(words)
+    if hub.refusal(budget) is .Some(refusal) { fail refusal }
+    let ran = hub.run_now(words)
+    if ran.is_ok() { return ran }
+    if ran.is_cut_off() { fail corvi_base.broken("gh was cut off, as Corvi stops") }
+    let limit = limit_in("${ran.err}\n${ran.out}", budget) ?? return ran
+    hub.stop_asking(limit)
+    fail hub.refusal(budget) ?? corvi_base.wrong(ran.complaint())
+}
+
+/// What `gh` said, also when it failed.
+fn Hub.output(hub: Hub, words: [str]) -> str needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } { hub.run(words)?.out }
+
+/// What `gh` answered when it did what was asked.
+fn Hub.must(hub: Hub, words: [str]) -> str needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } {
+    let ran = hub.run(words)?
+    if ran.is_ok() { return ran.text() }
+    let said = corvi_trackers.first_line(ran.complaint())
+    fail corvi_base.wrong(if said.is_empty() { "gh ${words[0]} ${words[1]} exited with code ${ran.code}" } else { said })
+}
+
+/// The same for what is only nice to know: `""` when there is no answer.
+fn Hub.maybe(hub: Hub, words: [str]) -> str needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } { hub.must(words) ?? "" }

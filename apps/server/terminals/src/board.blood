@@ -1,0 +1,189 @@
+/// The windows of every owner, as they were last, and what is known of their terminals. It is on disk too, for the next
+/// server.
+namespace corvi_terminals
+
+const BOARD_FILE: str = "terminal-windows.json"
+
+struct Board {
+    owners: Vec<(str, Vec<Record>)> = []
+    /// Terminals that were closed: they are not shown, also while their programs still end.
+    closed: Vec<str> = []
+    heard: Vec<Heard> = []
+    /// How much each terminal had printed when that was last shown.
+    seen: Vec<(str, u64)> = []
+    /// The ended terminals that are in the event log.
+    logged: Vec<str> = []
+    /// What is on disk.
+    written: str = ""
+}
+
+fn board_in(text: str) -> Board {
+    let value = std.json.Value.parse(text) ?? .Null
+    if count_in(value, "version") != .Some(1) { return Board {} }
+    let board = Board { closed: corvi_base.texts_in(corvi_base.field(value, "closed") ?? .Null), written: text.clone() }
+    for (key, records) in corvi_base.fields_of(corvi_base.field(value, "changes") ?? .Null) {
+        let all: Vec<Record> = []
+        for one in corvi_base.items_in(records) { if read_record(one) is .Some(record) { all.push(record) } }
+        board.owners.push((key.clone(), all))
+    }
+    board
+}
+
+fn Board.text(board: Board) -> str {
+    let owners: Vec<(str, std.json.Value)> = []
+    for (key, records) in board.owners {
+        let all: Vec<std.json.Value> = records.map { it => it.value() }
+        owners.push((key.clone(), corvi_base.list_of(all)))
+    }
+    corvi_base.object_of([("version", std.json.Value.from_u64(1)), ("changes", corvi_base.object_of(owners)), ("closed", corvi_base.texts_value(board.closed))]).encode()
+}
+
+/// Writes it down, when it is not what is there.
+fn Board.keep(mut board: Board, places: corvi_base.Places) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let text = board.text()
+    if text == board.written { return }
+    match (try corvi_base.write_private("${places.state}/$BOARD_FILE", text)) {
+        .Ok(_) => { board.written = text }
+        .Err(error) => corvi_base.complain("the terminals' windows could not be written down: ${corvi_base.io_failure(error)}")
+    }
+}
+
+fn Board.records(board: Board, key: str) -> Vec<Record> {
+    for (one, records) in board.owners { if one == key { return records.clone() } }
+    []
+}
+
+fn Board.set(mut board: Board, key: str, records: [Record]) {
+    let all = std.slice.to_vec(records)
+    for i in 0..board.owners.len() {
+        if board.owners[i].0 == key {
+            board.owners[i].1 = all
+            return
+        }
+    }
+    if !all.is_empty() { board.owners.push((key.clone(), all)) }
+}
+
+fn Board.is_closed(board: Board, id: str) -> bool { board.closed.any({ it => it == id }) }
+
+fn Board.heard_of(board: Board, session: Session) -> Option<Heard> {
+    let key = session.key()
+    for one in board.heard { if one.key == key { return .Some(one.clone()) } }
+    .None
+}
+
+fn Board.hear(mut board: Board, key: str, status: Option<Status>, now: str) {
+    board.heard.retain({ it => it.key != key })
+    board.heard.push(Heard { key: key.clone(), status: status.clone(), at: now.clone() })
+}
+
+/// What an agent in there is doing, as far as that is believed.
+fn Board.status_of(board: Board, session: Session, now_ms: u64) -> Option<Status> {
+    let status = match board.heard_of(session) {
+        .Some(heard) => heard.status
+        .None => session.status.clone()
+    }
+    if status is .Some(said) { if is_believed(said, now_ms, BELIEVED_MS) { return .Some(said) } }
+    .None
+}
+
+/// Those of one owner that have a place in its windows. One that ended has that when it was opened to be kept.
+fn Board.shown(board: Board, key: str, sessions: [Session]) -> Vec<Session> {
+    let records = board.records(key)
+    let all: Vec<Session> = []
+    for session in sessions {
+        if session.owner_key() != key || board.is_closed(session.id) { continue }
+        if session.end is .Some(end) { if !records.any({ it => it.stays.counts(end) && it.has_pane(session.id) }) { continue } }
+        all.push(session.clone())
+    }
+    all
+}
+
+/// The records of an owner with what the host has now.
+fn Board.look(mut board: Board, key: str, shown: [Session], now: str) -> Vec<Record> {
+    let live: Vec<Live> = []
+    for session in shown {
+        let window = session.window()
+        match live.find_index({ it => it.id == window }) {
+            .Some(at) => live[at].panes.push(session.id.clone())
+            .None => live.push(Live { id: window, panes: [session.id.clone()] })
+        }
+    }
+    let records = merged(board.records(key), live, now)
+    board.set(key, records)
+    records
+}
+
+/// Forgets what belongs to terminals that the host has no more.
+fn Board.forget_others(mut board: Board, sessions: [Session]) {
+    board.closed.retain({ id => sessions.any({ it => it.id == id }) })
+    board.heard.retain({ one => sessions.any({ it => it.is_alive() && it.key() == one.key }) })
+    board.seen.retain({ one => sessions.any({ it => it.is_alive() && it.key() == one.0 }) })
+}
+
+/// Whether a terminal printed something since the last time, which is remembered now.
+fn Board.has_printed(mut board: Board, session: Session, is_agent: bool) -> bool {
+    let key = session.key()
+    match board.seen.find_index({ it => it.0 == key }) {
+        .Some(at) => {
+            if is_agent { board.seen[at].1 = session.printed }
+            session.printed > board.seen[at].1
+        }
+        .None => {
+            board.seen.push((key, session.printed))
+            false
+        }
+    }
+}
+
+fn find_session(sessions: [Session], id: str) -> Option<Session> {
+    for one in sessions { if one.id == id { return .Some(one.clone()) } }
+    .None
+}
+
+/// The windows of one owner, as they are shown.
+fn Board.present(mut board: Board, place: Place, sessions: [Session], now_ms: u64, now: str) -> Vec<corvi_api.Window> {
+    let key = place.owner.key()
+    let shown = board.shown(key, sessions)
+    let records = board.look(key, shown, now)
+    let windows: Vec<corvi_api.Window> = []
+    for i in 0..records.len() {
+        let has_printed = false
+        let is_busy = false
+        let is_working = false
+        let is_silent = false
+        let standing = ""
+        let talks: Vec<corvi_api.AgentSession> = []
+        for pane in records[i].panes {
+            let session = find_session(shown, pane) ?? continue
+            // A command was opened in the first one. The others are shells.
+            let own = records[i].clone()
+            if pane != own.id {
+                own.label = ""
+                own.command = ""
+            }
+            let looks = present(own, 0, place.folder, .Some(session.clone()), board.status_of(session, now_ms))
+            if board.has_printed(session, looks.agent || session.fact(SUBAGENT).is_some()) { has_printed = true }
+            if !session.is_alive() { continue }
+            if looks.busy { is_busy = true }
+            if looks.working { is_working = true }
+            if looks.agent && board.heard_of(session).is_none() && session.status.is_none() { is_silent = true }
+            if standing.is_empty() && session.fact(STANDING).is_some() { standing = pane.clone() }
+            for said in records[i].conversations {
+                if said.pane == pane && said.incarnation == session.incarnation { talks.push(corvi_api.AgentSession { pane: pane.clone(), harness: said.harness.clone(), session: said.session.clone() }) }
+            }
+        }
+        if records[i].is_active { records[i].has_activity = false } else if has_printed { records[i].has_activity = true }
+        let session = find_session(shown, records[i].active_pane)
+        let status: Option<Status> = if session is .Some(session) { board.status_of(session, now_ms) } else { .None }
+        let window = present(records[i], i, place.folder, session, status)
+        window.busy = is_busy
+        window.working = is_working
+        window.silent = if is_silent { .Some(true) } else { .None }
+        window.standing = standing
+        window.sessions = talks
+        windows.push(window)
+    }
+    board.set(key, records)
+    windows
+}

@@ -1,0 +1,200 @@
+/// The rules about windows that need no host.
+namespace corvi_terminals
+
+const NOW: str = "2026-01-02T03:04:05.000Z"
+
+fn window(id: str, panes: [str], is_active: bool) -> Record {
+    Record { id: id.clone(), panes: std.slice.to_vec(panes), active_pane: panes[0].clone(), is_active, created_at: NOW }
+}
+
+fn live(id: str, panes: [str]) -> Live { Live { id: id.clone(), panes: std.slice.to_vec(panes) } }
+
+fn told(records: [Record]) -> str {
+    let all: Vec<str> = []
+    for one in records { all.push("${one.id}${if one.is_active { "*" } else { "" }}(${std.text.join(one.panes, " ")}|${one.active_pane})") }
+    std.text.join(all, " ")
+}
+
+fn session(id: str) -> Session {
+    Session { id: id.clone(), incarnation: 1, cwd: "/c/CH-1", job: "zsh", facts: [("change", "CH-1"), ("window", id.clone())] }
+}
+
+const ROOT: str = "/c/CH-1"
+
+fn shown_as(record: Record, session: Session, status: Option<Status>) -> corvi_api.Window { present(record, 0, ROOT, .Some(session.clone()), status) }
+
+test "an owner is read back from its key" {
+    for owner in [Owner.Change { id: "CH-1" }, .Project { workspace: "main", id: "shop" }] { assert owner_of(owner.key()) == owner }
+    std.test.assert_eq("a key", (Owner.Project { workspace: "main", id: "shop" }).key(), "project/main/shop")
+}
+
+test "windows keep their order, lose what is gone, and take what is new at the end" {
+    let before = [window("a", ["a", "a2"], false), window("b", ["b"], true), window("c", ["c"], false)]
+    std.test.assert_eq("one gone, one new", told(merged(before, [live("n", ["n"]), live("a", ["a2"]), live("b", ["b", "b2"])], NOW)), "a(a2|a2) b*(b b2|b) n(n|n)")
+    std.test.assert_eq("nothing left", told(merged(before, [], NOW)), "")
+    std.test.assert_eq("the first is active when none was", told(merged([], [live("x", ["x"]), live("y", ["y"])], NOW)), "x*(x|x) y(y|y)")
+}
+
+test "the next window takes over from an active one that is gone, or else the one before" {
+    let before = [window("a", ["a"], false), window("b", ["b"], false), window("c", ["c"], true), window("d", ["d"], false)]
+    std.test.assert_eq("the next", told(merged(before, [live("a", ["a"]), live("b", ["b"]), live("d", ["d"])], NOW)), "a(a|a) b(b|b) d*(d|d)")
+    std.test.assert_eq("the one before", told(merged(before, [live("a", ["a"]), live("b", ["b"])], NOW)), "a(a|a) b*(b|b)")
+}
+
+test "the records are read back as they were written, and a strange file is none" {
+    let record = window("a", ["a", "b"], true)
+    record.active_pane = "b"
+    record.title = "Build"
+    record.label = "tests"
+    record.command = "bun test"
+    record.harness = "pi"
+    record.stays = .OnFailure
+    record.is_told = .Always
+    record.conversations = [Conversation { pane: "b", incarnation: 3, harness: "pi", session: "s-1" }]
+    let board = Board { closed: ["x"] }
+    board.set("CH-1", [record.clone()])
+    let read = board_in(board.text())
+    assert read.records("CH-1") == [record] && read.closed == ["x"]
+    std.test.assert_eq("written again", read.text(), board.text())
+    for text in ["", "nonsense", "[]", "{\"version\":2,\"changes\":{\"A\":[]}}"] { assert board_in(text).owners.is_empty() }
+    let odd = board_in("{\"version\":1,\"changes\":{\"A\":[{\"id\":\"a\"},{\"id\":\"b\",\"panes\":[\"b\"],\"activePane\":\"gone\"},7]}}")
+    std.test.assert_eq("only what can be used", told(odd.records("A")), "b(b|b)")
+}
+
+test "a command that ended stays when that was asked" {
+    let kept = window("a", ["a"], true)
+    kept.stays = .OnFailure
+    let board = Board {}
+    board.set("CH-1", [kept])
+    let ended = session("a")
+    ended.end = .Some(End { code: .Some(0) })
+    assert board.shown("CH-1", [ended.clone()]).is_empty()
+    ended.end = .Some(End { code: .Some(2) })
+    assert board.shown("CH-1", [ended.clone()]).len() == 1
+    // Nobody hears of one that was not a window before.
+    ended.id = "other"
+    assert board.shown("CH-1", [ended.clone()]).is_empty()
+    assert board.shown("CH-2", [session("a")]).is_empty()
+    board.closed = ["b"]
+    assert board.shown("CH-1", [session("b")]).is_empty()
+}
+
+test "a window that prints behind the others has activity, but not for what an agent draws" {
+    let place = Place { owner: .Change { id: "CH-1" }, workspace: "main", folder: ROOT }
+    let board = Board {}
+    board.set("CH-1", [window("a", ["a"], true), window("b", ["b"], false), window("c", ["c"], false)])
+    let agent = session("c")
+    agent.facts.push((AGENT, "pi"))
+    let all = [session("a"), session("b"), agent]
+    let look = board.present(place, all, 0, NOW)
+    assert look.all({ it => !it.activity })
+    for i in 0..3 { all[i].printed = 10 }
+    let marks: Vec<bool> = board.present(place, all, 0, NOW).map({ it => it.activity })
+    assert marks == [false, true, false]
+}
+
+test "a window is called after its place, what runs in it, and the name it was given" {
+    let record = window("a", ["a"], true)
+    let one = session("a")
+    std.test.assert_eq("a shell", shown_as(record, one, .None).label, "CH-1 (zsh)")
+    one.directory = "/c/CH-1/app"
+    one.job = "vim"
+    std.test.assert_eq("in a folder", shown_as(record, one, .None).label, "app (vim)")
+    one.directory = "/elsewhere/lib"
+    let away = shown_as(record, one, .None)
+    std.test.assert_eq("outside", away.label, "lib (vim)")
+    std.test.assert_eq("where that is", away.place, "/elsewhere/lib")
+    record.panes.push("b")
+    record.title = "Mine"
+    std.test.assert_eq("named", shown_as(record, one, .None).label, "Mine (2 panes)")
+}
+
+test "a shell at its prompt is not busy, and a program is" {
+    let one = session("a")
+    assert !shown_as(window("a", ["a"], true), one, .None).busy
+    one.job = "vim"
+    assert shown_as(window("a", ["a"], true), one, .None).busy
+}
+
+test "a command says how it ended, and wants attention when that was asked" {
+    let record = window("a", ["a"], true)
+    record.label = "tests"
+    record.is_told = .OnFailure
+    let one = session("a")
+    let runs = shown_as(record, one, .None)
+    assert runs.busy && runs.state == "ok" && !runs.attention
+    one.end = .Some(End { code: .Some(0) })
+    let good = shown_as(record, one, .None)
+    assert !good.busy && !good.attention && good.note == "finished with exit code 0"
+    one.end = .Some(End { code: .Some(3) })
+    let bad = shown_as(record, one, .None)
+    assert bad.attention && bad.note == "finished with exit code 3"
+}
+
+test "what an agent says is what its window says" {
+    let one = session("a")
+    one.facts.push((AGENT, "claude"))
+    let record = window("a", ["a"], true)
+    let silent = shown_as(record, one, .None)
+    assert silent.agent && silent.icon == "agent" && !silent.busy && !silent.working && !silent.attention
+    let works = shown_as(record, one, .Some(Status { is_working: true, name: "pi" }))
+    assert works.working && works.busy && !works.attention
+    std.test.assert_eq("who works", works.label, "CH-1 (pi working)")
+    let asks = shown_as(record, one, .Some(Status { is_working: false, reason: "input", session_name: "Fix login", message: "Which?" }))
+    assert asks.attention && asks.reason == "input" && asks.note == "Which?" && !asks.busy
+    std.test.assert_eq("its own name", asks.label, "Fix login")
+    one.facts.push((SUBAGENT, "s1"))
+    let helper = shown_as(record, one, .Some(Status { is_working: false, reason: "input" }))
+    assert !helper.attention && !helper.agent && !helper.working && helper.reason.is_empty()
+}
+
+test "an agent that said long ago that it works is not believed" {
+    let said = Status { is_working: true, at: "1970-01-01T00:01:00.000Z" }
+    assert is_believed(said, 120_000, 60_000) && !is_believed(said, 120_001, 60_000)
+    said.is_working = false
+    assert is_believed(said, 9_000_000, 60_000)
+}
+
+test "it is news that an agent wants somebody, once" {
+    for (before, now, is_told) in [("no", "done", true), ("no", "waiting", true), ("done", "input", true), ("done", "done", false), ("input", "done", false), ("done", "no", false), ("", "input", false)] {
+        std.test.assert_eq("$before to $now", is_edge(before, now), is_told)
+    }
+    assert is_news("", "input") && is_news("", "done") && !is_news("", "waiting") && !is_news("", "no")
+}
+
+test "a report that is not right is refused" {
+    for text in [
+        "{}", "{\"sessionId\":\"a\",\"status\":\"working\"}", "{\"sessionId\":\"a\",\"incarnation\":1}", "{\"sessionId\":\"a\",\"incarnation\":1,\"status\":\"dancing\"}"
+        "{\"sessionId\":\"a\",\"incarnation\":1,\"status\":\"waiting\",\"reason\":\"bored\"}", "{\"sessionId\":\"a\",\"incarnation\":1,\"status\":\"waiting\",\"name\":7}"
+    ] { assert (try read_report(std.json.Value.parse(text)?)) is .Err(_) }
+    let read = read_report(std.json.Value.parse("{\"sessionId\":\"a\",\"incarnation\":2,\"status\":\"working\",\"reason\":\"done\",\"blocked\":true,\"agentSession\":\"s\"}")?)?
+    // Only one that waits has a reason.
+    assert read.status == .Some(Status { is_working: true }) && read.conversation == "s" && read.incarnation == 2
+}
+
+test "an action needs what it is about" {
+    for text in ["{}", "{\"action\":\"dance\"}", "{\"action\":\"select\"}", "{\"action\":\"rename\",\"window\":\"a\"}", "{\"action\":\"split\",\"window\":\"a\",\"direction\":\"up\"}", "{\"action\":\"move\",\"from\":\"1\"}"] {
+        assert (try read_act(std.json.Value.parse(text)?)) is .Err(_)
+    }
+    assert read_act(std.json.Value.parse("{\"action\":\"move\",\"from\":-1,\"to\":0}")?)? is .Move { from: std.u64.MAX, to: 0 }
+}
+
+test "what is drawn again shows the same, with its history and its modes" {
+    let first = fresh(20, 4)
+    for i in 1..11 { feed(mut first, std.bytes.of_str("line $i\r\n")) }
+    feed(mut first, std.bytes.of_str("\u{1b}[?2004h\u{1b}[31mred"))
+    let drawn = drawing(mut first)
+    let second = fresh(20, 4)
+    feed(mut second, std.bytes.of_str(drawn))
+    assert rows_of(second, 100) == rows_of(first, 100)
+    assert drawn.contains("\u{1b}[?2004h")
+    std.test.assert_eq("the rows just above", std.text.join(rows_of(second, 2).above, ","), "line 6,line 7")
+}
+
+test "a drawing is never too large to send" {
+    let wide = fresh(500, 50)
+    let line = "${std.text.repeat("\u{1b}[31mx\u{1b}[32my", 240)}\r\n"
+    for _ in 0..1_500 { feed(mut wide, std.bytes.of_str(line)) }
+    let drawn = drawing(mut wide)
+    assert drawn.len() <= LARGEST_DRAWING && drawn.len() > LARGEST_DRAWING / 3
+}

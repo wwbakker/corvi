@@ -1,0 +1,63 @@
+/// What the cards of a change's dashboard say, and what can be done from them.
+namespace corvi_api
+
+/// Something the user can do. `confirm` is what is asked first.
+@derive(std.Json, Eq, Show)
+pub struct CardAction {
+    id: str
+    label: str
+    @std.Json(omit_empty) arg: str = ""
+    @std.Json(omit_empty) confirm: str = ""
+}
+
+/// Since when something runs, and how long it usually takes.
+@derive(std.Json, Eq, Show)
+pub struct CardProgress {
+    @std.Json(rename: "startedAt") started_at: str
+    @std.Json(rename: "expectedMs", omit_empty) expected_ms: Option<u64> = .None
+}
+
+/// One line. A state is "ok", "pending", "warn", "error" or "none".
+@derive(std.Json, Eq, Show)
+pub struct CardItem {
+    label: str
+    @std.Json(omit_empty) detail: str = ""
+    @std.Json(rename: "detailTone", omit_empty) detail_tone: str = ""
+    @std.Json(omit_empty) url: str = ""
+    @std.Json(omit_empty) state: str = ""
+    @std.Json(omit_empty) actions: Vec<CardAction> = []
+    @std.Json(omit_empty) menu: Vec<CardAction> = []
+    @std.Json(omit_empty) progress: Option<CardProgress> = .None
+    /// When it was, for clients to say how long ago.
+    @std.Json(omit_empty) at: str = ""
+    @std.Json(omit_empty) children: Vec<CardItem> = []
+}
+
+/// What a card says as a whole.
+@derive(std.Json, Eq, Show)
+pub struct Card { integration: str, title: str, state: str, summary: str, items: Vec<CardItem> = [] }
+
+/// A card that a change has. `perRepo` asks it for each repository; `column` is "left" or "right".
+@derive(std.Json, Eq, Show)
+pub struct CardInfo {
+    name: str
+    title: str
+    @std.Json(rename: "perRepo") per_repo: bool
+    column: str = "right"
+    editable: bool = false
+}
+
+@derive(std.Json, Eq, Show)
+pub struct CardItems { items: Vec<CardItem> }
+
+/// Without what can be done, for a change that is finished.
+pub fn read_only(items: [CardItem]) -> Vec<CardItem> {
+    let all: Vec<CardItem> = []
+    for one in items {
+        let item = one.clone()
+        item.actions = []
+        item.children = read_only(one.children)
+        all.push(item)
+    }
+    all
+}

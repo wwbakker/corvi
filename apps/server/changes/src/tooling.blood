@@ -1,0 +1,56 @@
+/// Copying what an editor made in a repository into a new worktree of it, so that it opens there at once.
+namespace corvi_changes
+
+/// A file longer than this keeps the paths in it.
+const MOST_REWRITTEN: u64 = 4_194_304
+
+/// Whether a path ends before `at`, so that what is found is it and not the start of a longer name.
+fn ends_at(text: str, at: u64) -> bool {
+    if at >= text.len() { return true }
+    let byte = text.byte(at)
+    !((byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '_' || byte == '.' || byte == '-')
+}
+
+/// The text with one path instead of another, wherever it stands as a whole.
+fn with_path(text: str, from: str, to: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    for part in text.split(from) {
+        if at > 0 { out.push(if ends_at(text, at) { to } else { from }) }
+        out.push(part)
+        at += part.len() + from.len()
+    }
+    out
+}
+
+fn copy_all(from: str, to: str, source: str, place: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found = std.sys.Fs.lstat(from)?
+    match found.kind {
+        .Dir => {
+            std.sys.Fs.create_dir_mode(to, 0o755)?
+            for name in corvi_base.names_in(from)? { copy_all("$from/$name", "$to/$name", source, place)? }
+        }
+        .Symlink => std.sys.Fs.symlink(std.sys.Fs.read_link(from)?, to)?
+        .File => {
+            let _ = std.sys.Fs.copy_file_with(from, to, std.sys.CopyOptions {})?
+            if found.len > MOST_REWRITTEN { return }
+            let bytes = std.sys.Fs.read(to)?
+            for i in 0..std.num.min(bytes.len(), 8_000) { if bytes[i] == 0 { return } }
+            let text = std.bytes.to_str(bytes) ?? return
+            if text.contains(source) { corvi_base.write_with(to, with_path(text, source, place), (found.mode & 0o777).to_u32())? }
+        }
+        _ => {}
+    }
+}
+
+/// Copies what is named, if the repository has it, the worktree does not, and git ignores it there. The worktree is there
+/// without it too, so what goes wrong is only said.
+fn copy_tooling(source: str, place: str, names: [str]) needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    for name in names {
+        let from = "$source/$name"
+        let to = "$place/$name"
+        let found = corvi_base.stat_of(from) ?? continue
+        if has_entry(to) || !(corvi_git.is_ignored(place, if found.kind == .Dir { "$name/" } else { name.clone() }) ?? false) { continue }
+        if (try copy_all(from, to, source, place)) is .Err(error) { corvi_base.complain("could not copy $name into $place: ${corvi_base.io_failure(error)}") }
+    }
+}

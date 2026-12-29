@@ -1,0 +1,97 @@
+/// Feedback: what went wrong, or could be better, one entry each, until it is dealt with or becomes a change.
+namespace corvi_api
+
+@derive(Copy, std.Json, Eq, Show)
+@std.Json(rename_all: "lowercase")
+pub enum FeedbackKind { Issue, Improvement, Idea }
+
+/// `Done` is fixed or turned into a change, `Dismissed` is looked at and put aside.
+@derive(Copy, std.Json, Eq, Show)
+@std.Json(rename_all: "lowercase")
+pub enum FeedbackStatus { Open, Done, Dismissed }
+
+@derive(Copy, std.Json, Eq, Show)
+@std.Json(rename_all: "lowercase")
+pub enum FeedbackSource { Agent, User }
+
+@derive(std.Json, Eq, Show)
+pub struct FeedbackComment {
+    id: str
+    source: FeedbackSource
+    /// The name of the agent that wrote it.
+    @std.Json(omit_empty) agent: str = ""
+    text: str
+    /// The status that the entry got together with it. The text says why.
+    @std.Json(omit_empty) status: Option<FeedbackStatus> = .None
+    @std.Json(rename: "createdAt") created_at: str
+}
+
+/// Where an entry comes from. What could not be found out is left out.
+@derive(std.Json, Eq, Show)
+pub struct FeedbackOrigin {
+    workspace: str
+    /// The name of the computer.
+    @std.Json(omit_empty) machine: str = ""
+    @std.Json(rename: "changeId", omit_empty) change: str = ""
+    /// What a change that is made of it works on, as a change says it.
+    repositories: Vec<std.json.Value>
+    /// The harness profile of the agent, its name, and the title of its session.
+    @std.Json(omit_empty) harness: str = ""
+    @std.Json(omit_empty) agent: str = ""
+    @std.Json(rename: "sessionName", omit_empty) session: str = ""
+}
+
+/// The orchestrator may make a change of the entry, which follows this workflow.
+@derive(std.Json, Eq, Show)
+pub struct FeedbackPickup { workflow: str }
+
+@derive(std.Json, Eq, Show)
+pub struct FeedbackEntry {
+    id: str
+    kind: FeedbackKind
+    status: FeedbackStatus
+    source: FeedbackSource
+    description: str
+    @std.Json(omit_empty) details: str = ""
+    tags: Vec<str>
+    /// The names of its pictures.
+    images: Vec<str>
+    /// The oldest first.
+    comments: Vec<FeedbackComment> = []
+    metadata: FeedbackOrigin
+    /// The change it became, and the entry it was merged into.
+    @std.Json(rename: "convertedTo", omit_empty) converted_to: str = ""
+    @std.Json(omit_empty) pickup: Option<FeedbackPickup> = .None
+    @std.Json(rename: "mergedInto", omit_empty) merged_into: str = ""
+    @std.Json(rename: "createdAt") created_at: str
+    @std.Json(rename: "updatedAt") updated_at: str
+}
+
+/// A new entry. Only the description is needed.
+@derive(std.Json, Eq, Show)
+pub struct NewFeedback {
+    description: str
+    source: FeedbackSource = .User
+    /// An issue of an agent, and an idea of the user, when it is not said.
+    @std.Json(omit_empty) kind: Option<FeedbackKind> = .None
+    @std.Json(omit_empty) details: str = ""
+    @std.Json(omit_empty) tags: Vec<str> = []
+    /// The change it was written in, which has the workspace and the repositories.
+    @std.Json(omit_empty) change: str = ""
+    /// In place of those of the change.
+    @std.Json(omit_empty) repositories: Option<Vec<std.json.Value>> = .None
+    /// The terminal of the agent that wrote it.
+    @std.Json(omit_empty) session: Option<Asker> = .None
+    /// Files on the server's computer, which are copied.
+    @std.Json(rename: "imagePaths", omit_empty) images: Vec<str> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct NewComment { text: str, source: FeedbackSource = .User, @std.Json(omit_empty) session: Option<Asker> = .None }
+
+/// The entries that go into another one, in this order.
+@derive(std.Json, Eq, Show)
+pub struct FeedbackMerge { sources: Vec<str> }
+
+@derive(std.Json, Eq, Show)
+pub struct FeedbackConversion { @std.Json(rename: "startAgent") starts_agent: bool = false }

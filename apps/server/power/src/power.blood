@@ -1,0 +1,94 @@
+namespace corvi_power
+
+/// An agent on this computer.
+@derive(Eq, Show)
+pub struct Agent { label: str, is_working: bool }
+
+pub shareable service Agents {
+    /// Every agent of every change and project here. It fails when not all of them can be known: nobody may take that for quiet.
+    fn all() -> Vec<Agent> fails { corvi_base.Refusal };
+}
+
+pub shareable service Power {
+    /// How it stands with this computer, for clients.
+    fn view() -> std.json.Value fails { corvi_base.Refusal };
+    /// Arms or disarms the computers that the body names: `""` is this one, and the others are remote workspaces. Each has
+    /// a result of its own.
+    fn turn(is_armed: bool, body: std.json.Value) -> std.json.Value fails { corvi_base.Refusal };
+}
+
+pub layer AtHand(switch: Switch): Power needs { Agents, corvi_base.News, corvi_calls.Calls, corvi_settings.Settings, std.tasks.Tasks } {
+    fn view() -> std.json.Value fails { corvi_base.Refusal } {
+        let agents = Agents.all()?.map { it => corvi_base.object_of([("label", corvi_base.text_value(it.label)), ("working", corvi_base.flag_value(it.is_working))]) }
+        let stand = switch.at()
+        let phase = match stand.phase {
+            .Disarmed => "disarmed"
+            .Armed => "armed"
+            .CountingDown { .. } => "counting-down"
+        }
+        let said: Vec<(str, std.json.Value)> = [("phase", corvi_base.text_value(phase)), ("agents", corvi_base.list_of(agents))]
+        if stand.phase is .CountingDown { until } {
+            said.push(("deadline", corvi_base.text_value(corvi_base.time_text(std.time.Timestamp { ns: until.to_i64() * 1_000_000 }))))
+        }
+        if !stand.error.is_empty() { said.push(("error", corvi_base.text_value(stand.error))) }
+        corvi_base.object_of(said)
+    }
+
+    fn turn(is_armed: bool, body: std.json.Value) -> std.json.Value fails { corvi_base.Refusal } {
+        let targets = targets_of(body)?
+        if targets.any({ it => it.is_empty() }) { switch.turn_to(if is_armed { .Armed } else { .Disarmed }) }
+        let others: Vec<str> = []
+        for target in targets { if !target.is_empty() && !others.any({ it => it == target }) { others.push(target.clone()) } }
+        let workspaces = corvi_settings.Settings.now().workspaces
+        // At the same time: one that does not answer should not keep the rest waiting.
+        let told = std.tasks.par_map_dynamic(others, 1) { it => turn_other(workspaces, it, is_armed) }
+        let results = targets.map { target =>
+            if target.is_empty() { return result("", if is_armed { "armed" } else { "disarmed" }, "") }
+            for one in told { if corvi_base.text_field(one, "source") == .Some(target.clone()) { return one.clone() } }
+            result(target, "refused", "it was not asked")
+        }
+        corvi_base.object_of([("results", corvi_base.list_of(results))])
+    }
+}
+
+fn targets_of(body: std.json.Value) -> Vec<str> fails { corvi_base.Refusal } {
+    let targets = corvi_base.field(body, "targets") ?? .Null
+    if !(targets is .List { .. }) { fail corvi_base.wrong("targets has to be a list of workspaces") }
+    let all: Vec<str> = []
+    for item in corvi_base.items_in(targets) {
+        let .Str { value } = item else { fail corvi_base.wrong("targets has to be a list of workspaces") }
+        all.push(value.clone())
+    }
+    all
+}
+
+fn result(source: str, status: str, detail: str) -> std.json.Value {
+    let said: Vec<(str, std.json.Value)> = [("source", corvi_base.text_value(source)), ("status", corvi_base.text_value(status))]
+    if !detail.is_empty() { said.push(("detail", corvi_base.text_value(detail))) }
+    corvi_base.object_of(said)
+}
+
+/// Asks the Corvi of a remote workspace to arm or disarm its own computer.
+fn turn_other(workspaces: [corvi_settings.Workspace], source: str, is_armed: bool) -> std.json.Value needs { corvi_calls.Calls } {
+    let found: Option<corvi_settings.Remote> = .None
+    for workspace in workspaces { if workspace.id == source { found = workspace.remote.clone() } }
+    let .Some(remote) = found else { return result(source, "unsupported", "no such remote workspace") }
+    if !corvi_settings.is_web_address(remote.url) { return result(source, "refused", "the remote workspace's url is not http or https") }
+    let url = remote.url.clone()
+    while url.ends_with("/") { url = url[0..url.len() - 1].clone() }
+    let call = corvi_calls.Call { method: "POST", url: "$url/api/power/${if is_armed { "arm" } else { "disarm" }}", body: "{\"targets\":[\"\"]}", timeout_ms: 10_000 }
+    call.headers.push(("content-type", "application/json"))
+    if remote.token is .Some(token) { call.headers.push(("authorization", "Bearer $token")) }
+    match (try corvi_calls.Calls.send(call)) {
+        .Err(unanswered) => result(source, "unreachable", unanswered.why)
+        .Ok(heard) => {
+            if heard.status == 404 { return result(source, "unsupported", "the remote server cannot be powered off this way") }
+            if !heard.is_ok() { return result(source, "refused", "the remote answered ${heard.status}") }
+            for one in corvi_base.items_field(std.json.Value.parse(heard.body) ?? .Null, "results") {
+                let status = corvi_base.text_field(one, "status") ?? continue
+                if corvi_base.text_field(one, "source") == .Some("") { return result(source, status, corvi_base.text_field(one, "detail") ?? "") }
+            }
+            result(source, "refused", "the remote's answer is not that of a Corvi")
+        }
+    }
+}

@@ -1,0 +1,150 @@
+/// The card that says of each checkout how it stands, and brings it up to date.
+namespace corvi_changes
+
+/// What is done without somebody waiting for it.
+pub shareable service Errands {
+    /// Gets what the remote has for this checkout.
+    fn fetch(change: str, path: str);
+    /// Makes what agents read their settings from again, after a file of it changed.
+    fn make_harnesses_again();
+}
+
+/// How long the remote may take when only the card asks.
+const FETCH_SECONDS: u64 = 15
+const FETCH_EVERY_MS: u64 = 300_000
+
+/// Programs that show a folder: the action, what it is called, and the program with its arguments.
+fn openers(places: corvi_base.Places) -> Vec<(str, str, Vec<str>)> needs { std.sys.Fs } {
+    if std.os.macos() { return [("open-idea", "Open in IntelliJ", ["open", "-a", "IntelliJ IDEA"]), ("open-finder", "Open in Finder", ["open"])] }
+    let all: Vec<(str, str, Vec<str>)> = []
+    if corvi_base.program_path(places, "idea").is_some() { all.push(("open-idea", "Open in IntelliJ", ["idea"])) }
+    all.push(("open-files", "Open in Files", ["xdg-open"]))
+    all
+}
+
+fn menu_of(path: str) -> Vec<corvi_api.CardAction> needs { corvi_settings.Settings, std.sys.Fs } {
+    let all: Vec<corvi_api.CardAction> = []
+    for (id, label, _) in openers(corvi_settings.Settings.places()) { all.push(corvi_api.CardAction { id: id.clone(), label: label.clone(), arg: path.clone() }) }
+    all
+}
+
+/// How a checkout stands to its remote and to its base.
+struct Standing { detail: str, state: str, can_forward: bool }
+
+fn standing(checkout: Checkout, home: str, place: str) -> Standing needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let status = corvi_git.status(place)?
+    let ahead = status.ahead ?? 0
+    let parts: Vec<str> = [if status.is_clean() { "clean" } else { "uncommitted changes" }]
+    if status.upstream.is_empty() { parts.push("no upstream") }
+    if ahead > 0 { parts.push("$ahead unpushed") }
+    if status.behind > 0 { parts.push("${status.behind} behind upstream") }
+    let branch = corvi_git.branch(place) ?? ""
+    let lands_in = if checkout.base.is_empty() { corvi_git.default_branch(home) ?? "" } else { checkout.base.clone() }
+    // Its own remote branch has everything it pushed, and proves nothing.
+    if !branch.is_empty() && !lands_in.is_empty() && lands_in != branch && !lands_in.ends_with("/$branch") {
+        let here = if checkout.is_clone { corvi_git.ref_in_clone(home, lands_in) } else { lands_in }
+        if corvi_git.has_landed(place, branch, here, false) { parts.push("merged") }
+    }
+    let target = (refresh_target(checkout, home) ?? .None) ?? ""
+    let (own, behind): (u64, u64) = if target.is_empty() { (0, 0) } else { corvi_git.counts(place, "HEAD...$target") ?? (0, 0) }
+    let has_diverged = own > 0 && behind > 0
+    let text = std.text.join(parts, ", ")
+    if has_diverged { text = "left alone: $own of its own, $behind behind $target, $text" }
+    if own == 0 && behind > 0 { text = "$text, $behind behind base $target" }
+    Standing {
+        detail: text, can_forward: status.is_clean() && own == 0 && behind > 0
+        state: if has_diverged { "warn" } else if !status.is_clean() || ahead > 0 || status.upstream.is_empty() { "pending" } else { "ok" }
+    }
+}
+
+fn forward_action(path: str) -> corvi_api.CardAction { corvi_api.CardAction { id: "fast-forward", label: "Fast-forward", arg: path.clone() } }
+
+/// What the card says of one repository, as it is now.
+pub fn card_item(change: Change, path: str) -> corvi_api.CardItem needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let checkout = change.checkout(path) ?? fail corvi_base.wrong("${last_part(path)} is not one of this change's repositories")
+    let label = checkout.name()
+    let place = change.place_of(checkout)
+    if present(change, checkout).is_none() {
+        if !checkout.is_new { fail corvi_base.wrong("$path is not a repository") }
+        return corvi_api.CardItem { label, detail: "no worktree", state: "none", actions: [corvi_api.CardAction { id: "add", label: if checkout.is_clone { "Create clone" } else { "Create worktree" }, arg: path.clone() }] }
+    }
+    let home = home_of(change, checkout)
+    let on = corvi_git.branch(place) ?? "no branch"
+    let wanted = branch_of(change, checkout, home) ?? ""
+    let where = if checkout.is_new { "" } else { "in place, " }
+    if checkout.branch != .Current && on != wanted {
+        // It is on another branch than the change means it to be.
+        let work = if corvi_git.status(place)?.is_clean() { "" } else { " with uncommitted changes" }
+        let item = corvi_api.CardItem { label, detail: "${where}on $on$work", detail_tone: "warn", state: "warn" }
+        if checkout.branch is .Existing { name } {
+            item.detail = "${item.detail} — not $name"
+            item.menu = menu_of(path)
+        } else if checkout.is_new {
+            item.detail = "${item.detail} — not $wanted"
+            item.menu = menu_of(path)
+        } else {
+            if !work.is_empty() { item.detail = "${item.detail} — commit or stash, then switch to $wanted yourself" }
+            item.actions = [corvi_api.CardAction { id: "add", label: "Switch to $wanted", arg: path.clone() }]
+        }
+        return item
+    }
+    let found = standing(checkout, home, place)?
+    let way = if checkout.is_new { "" } else if checkout.branch == .Current { "current branch · " } else { "in place · " }
+    corvi_api.CardItem {
+        label, detail: "$way${found.detail} · $place", state: found.state
+        actions: if found.can_forward && checkout.branch != .Current { [forward_action(path)] } else { [] }, menu: menu_of(path)
+    }
+}
+
+/// Sees to it that what the card says of the remote is not older than some minutes.
+pub fn freshen(change: Change, path: str) needs { Changes, Errands, corvi_settings.Settings } {
+    if change.is_finished() || change.checkout(path).is_none() { return }
+    let every = std.num.parse_u64(corvi_settings.Settings.places().set_variable("CORVI_CARD_FETCH_MS") ?? "") ?? FETCH_EVERY_MS
+    if Changes.is_due("fetch:${change.id}:$path", every) { Errands.fetch(change.id, path) }
+}
+
+/// Does what `Errands.fetch` asks for. What goes wrong is seen when somebody asks for more.
+pub fn fetch_for_card(id: str, path: str) needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    let change = (Changes.find(id) ?? .None) ?? return
+    let checkout = change.checkout(path) ?? return
+    let lock = checkouts_of(change)
+    wait_for(lock)
+    defer Changes.done_with(lock)
+    provide { corvi_base.InEnvironment(corvi_settings.Settings.now().workspace(change.workspace).scope.env.clone()), corvi_base.Within(FETCH_SECONDS) } {
+        let home = home_of(change, checkout)
+        let remote = if checkout.branch is .Existing { name } { if (try corvi_git.choose(home, name)) is .Ok(it) { it.remote } else { "" } } else { "" }
+        let _ = try fetch_if_there(home, if remote.is_empty() { "origin" } else { remote })
+        if checkout.is_clone { let _ = try corvi_git.fetch_source(home) }
+    }
+}
+
+/// Does what was clicked, for one repository. Answers whether it has a checkout that it had not.
+pub fn run_card(change: Change, action: str, path: str) -> bool
+    needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    if path.is_empty() { fail corvi_base.wrong("a repository is needed for this") }
+    let checkout = change.checkout(path) ?? fail corvi_base.wrong("${last_part(path)} is not one of this change's repositories")
+    if action == "add" {
+        let was_there = present(change, checkout).is_some()
+        let made = provision(change, .Some([path.clone()]))?
+        if made.checked_out.is_empty() {
+            // One in place that has work in it says so itself.
+            if !checkout.is_new { return false }
+            fail corvi_base.wrong(corvi_base.text_field(made.results[0], "error") ?? "the checkout could not be made")
+        }
+        return !was_there
+    }
+    if action == "fast-forward" {
+        fast_forward(change, path)?
+        return false
+    }
+    for (id, _, words) in openers(corvi_settings.Settings.places()) {
+        if id != action { continue }
+        if present(change, checkout).is_none() { fail corvi_base.wrong("there is no checkout at ${change.place_of(checkout)}") }
+        let all: Vec<str> = words.clone()
+        all.push(change.place_of(checkout))
+        let ran = corvi_base.Commands.run(corvi_base.Order { words: all, may_stay: true })
+        if !ran.is_ok() { fail corvi_base.wrong(ran.complaint()) }
+        return false
+    }
+    fail corvi_base.wrong("no action \"$action\"")
+}

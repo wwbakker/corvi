@@ -4,9 +4,9 @@ from:
   - id: plain-files-on-disk
     because: "An append-only text file can be read with any tool, and needs no database."
   - id: native-agent-based-development
-    because: "Agents work while no page is open, so the log cannot depend on one, and an agent improving the process needs to read it."
+    because: "Agents work while no window is open, so the log cannot depend on one, and an agent improving the process needs to read it."
 context: >
-  The page's event stream only says what to read again, and its watcher stops when no page is open.
+  The event stream of a client only says what to read again, and the server watches less when nobody is there.
   Several servers can share one state directory.
 reviewed: 2026-12-19
 ---

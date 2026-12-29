@@ -1,0 +1,129 @@
+/// What an operation was given, checked before any server is asked.
+namespace corvi_command
+
+/// Every key is one that the operation takes, and every value of the kind that it takes.
+@derive(Eq, Show)
+struct Given { all: Vec<(str, std.json.Value)> }
+
+fn Given.value(given: Given, key: str) -> Option<std.json.Value> {
+    for (name, value) in given.all { if name == key { return .Some(value.clone()) } }
+    .None
+}
+
+fn Given.has(given: Given, key: str) -> bool { given.all.any { it => it.0 == key } }
+
+fn Given.text(given: Given, key: str) -> Option<str> {
+    if given.value(key) is .Some(.Str { value }) { .Some(value.clone()) } else { .None }
+}
+
+/// Without a difference between empty and absent.
+fn Given.set_text(given: Given, key: str) -> Option<str> { given.text(key).filter { it => !it.is_empty() } }
+
+fn Given.flag(given: Given, key: str) -> bool { given.value(key) is .Some(.Bool { value: true }) }
+
+fn Given.whole(given: Given, key: str) -> Option<i64> { if given.value(key) is .Some(value) { whole_in(value) } else { .None } }
+
+fn Given.words(given: Given, key: str) -> Vec<str> { if given.value(key) is .Some(value) { corvi_base.texts_in(value) } else { [] } }
+
+/// `3.0` is one too.
+fn whole_in(value: std.json.Value) -> Option<i64> {
+    let .Number { value: number } = value else { return .None }
+    let whole: Option<i64> = try std.num.parse_i64(number.text)
+    if whole.is_some() { return whole }
+    let wide: f64 = std.num.parse_f64(number.text) ?? return .None
+    if wide.abs() > 9_007_199_254_740_991.0 || wide.floor() != wide { .None } else { .Some(wide.to_i64()) }
+}
+
+/// Checks what was given with what the operation takes. `is_whole` is false while something is still to be read, and
+/// then the rules between fields wait.
+fn prepare(operation: Operation, raw: [(str, std.json.Value)], face: Face, is_whole: bool) -> Given fails { Failure } {
+    let all: Vec<(str, std.json.Value)> = []
+    for field in operation.takes {
+        let found: Option<std.json.Value> = .None
+        for (key, value) in raw { if key == field.key { found = .Some(value.clone()) } }
+        match found {
+            .Some(value) => {
+                if !fits(field, value) { fail needs_it(operation, field, face, .Some(value.clone())) }
+                let it = value.clone()
+                if field.kind == .Whole && whole_in(value) is .Some(whole) { it = std.json.Value.parse("$whole") ?? it }
+                all.push((field.key.clone(), it))
+            }
+            .None => if field.is_needed { fail needs_it(operation, field, face, .None) }
+        }
+    }
+    let given = Given { all }
+    if is_whole && rule_broken(operation, given, face) is .Some(why) { fail mistake(why) }
+    given
+}
+
+fn needs_it(operation: Operation, field: Field, face: Face, value: Option<std.json.Value>) -> Failure {
+    let got = match value {
+        // Without it, one out of range reads as one that is missing.
+        .Some(value) => if field.kind == .Whole { " (got ${std.text.join(words_of(value), " ")})" } else { "" }
+        .None => ""
+    }
+    mistake("${face.command(operation)} needs ${face.field(operation, field.key)}: ${field.about}$got")
+}
+
+fn fits(field: Field, value: std.json.Value) -> bool {
+    match field.kind {
+        .Flag => value is .Bool { .. }
+        .Whole => if whole_in(value) is .Some(number) { number >= field.least && number <= field.most } else { false }
+        .Text => match value {
+            .Str { value } => !(field.is_filled && value.is_empty()) && (field.values.is_empty() || has(field.values, value))
+            _ => false
+        }
+        .Words => value is .List { .. } && corvi_base.items_in(value).all { it => it is .Str { value } && !(field.is_filled && value.is_empty()) }
+        .Questions => value is .Str { .. } || are_questions(value)
+    }
+}
+
+/// The rules between what one operation takes. The answer says what is wrong.
+fn rule_broken(operation: Operation, given: Given, face: Face) -> Option<str> {
+    match operation.name {
+        "change.repository.add" => repository_rule(operation, given, face)
+        "workflow.import" => if (given.text("content") ?? "").trim().is_empty() { .Some("workflow import needs the file's text") } else { .None }
+        "workflow.saveAs" => if given.text("scope") == .Some("repository") && given.set_text("repository").is_none() {
+            .Some("${face.field(operation, "scope")} repository needs ${face.field(operation, "repository")} <name>")
+        } else { .None }
+        "terminal.screen" => if given.has("window") && given.has("pane") {
+            .Some("give ${face.field(operation, "window")} or ${face.field(operation, "pane")}, not both")
+        } else { .None }
+        "subagent.await" => if given.flag("all") && given.flag("any") {
+            .Some("subagent await takes ${face.field(operation, "all")} or ${face.field(operation, "any")}, not both")
+        } else if given.has("turn") && (given.words("ids").len() != 1 || given.flag("all")) {
+            .Some("subagent await ${face.field(operation, "turn")} waits for one named subagent")
+        } else { .None }
+        "feedback.update" => if given.has("description") || given.has("kind") || given.has("details") || given.has("tags") { .None } else {
+            let names = [face.field(operation, key) for key in ["description", "kind", "details", "tags"]]
+            .Some("nothing to update — pass at least one of ${names[0]}, ${names[1]}, ${names[2]} or ${names[3]}")
+        }
+        "feedback.merge" => if given.words("sources").is_empty() { .Some("feedback merge needs at least one entry in ${face.field(operation, "sources")}") } else { .None }
+        "inbox.ask" => questions_problem(given)
+        "events.list" => {
+            for kind in given.words("kind") {
+                if !has(kinds(), kind) { return .Some("${face.field(operation, "kind")}: no event kind \"$kind\" (${std.text.join(kinds(), ", ")})") }
+            }
+            let limit = given.whole("limit") ?? 1
+            if limit < 1 || limit > MOST_EVENTS { .Some("${face.field(operation, "limit")} must be from 1 to $MOST_EVENTS") } else { .None }
+        }
+        "status" => if given.has("reason") && given.text("status") != .Some("waiting") {
+            .Some("${face.field(operation, "reason")} goes with waiting, not ${given.text("status") ?? ""}")
+        } else { .None }
+        _ => .None
+    }
+}
+
+fn repository_rule(operation: Operation, given: Given, face: Face) -> Option<str> {
+    let branch = given.text("branch") ?? "change"
+    let is_new = (given.text("location") ?? "new") == "new"
+    if branch == "existing" && (given.text("branchName") ?? "").trim().is_empty() {
+        return .Some("${face.field(operation, "branch")} existing needs ${face.field(operation, "branchName")} <name>")
+    }
+    if branch != "existing" && given.has("branchName") {
+        return .Some("${face.field(operation, "branchName")} only goes with ${face.field(operation, "branch")} existing")
+    }
+    if is_new && branch == "current" { return .Some("a new worktree cannot use the branch a source checkout has checked out") }
+    if !is_new && given.has("kind") { return .Some("${face.field(operation, "kind")} only goes with ${face.field(operation, "location")} new") }
+    .None
+}

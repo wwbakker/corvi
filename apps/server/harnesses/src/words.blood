@@ -1,0 +1,29 @@
+/// Text as a shell and a terminal take it.
+namespace corvi_harnesses
+
+/// A word for `/bin/sh -c`, whatever is in it.
+pub fn shell_word(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+
+pub fn shell_line(words: [str]) -> str {
+    let all: Vec<str> = []
+    for word in words { all.push(shell_word(word)) }
+    std.text.join(all, " ")
+}
+
+/// A message as text only: nothing in it can end a paste early or drive the terminal.
+pub fn pastable(text: str) -> str {
+    let out = ""
+    for c: u32 in text.replace("\r\n", "\n").replace("\r", "\n").chars() { if c == 9 || c == 10 || (c >= 32 && c != 127) { out.push_scalar(c) } }
+    out
+}
+
+fn message_word(text: str) -> str { shell_word(pastable(text)) }
+
+/// The line that a terminal shows before its program starts; empty when nothing is wrong.
+pub fn warning_line(label: str, warnings: Vec<str>) -> str { if warnings.is_empty() { "" } else { "harness profile \"$label\": ${std.text.join(warnings, "; ")}" } }
+
+/// The command with a line said first.
+pub fn with_warning(shell: str, words: Vec<str>, line: str) -> Vec<str> {
+    if line.is_empty() { return words.clone() }
+    [shell.clone(), "-c", "printf '%s\\n' ${shell_word(line)}; exec ${shell_line(words)}"]
+}

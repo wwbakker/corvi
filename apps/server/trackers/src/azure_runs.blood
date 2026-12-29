@@ -1,0 +1,157 @@
+/// The runs of pipelines: when they were, what they made and how long they take.
+namespace corvi_trackers.azure
+
+const DEFINITIONS_SECONDS: u64 = 300
+/// The logs of a run that is over never change.
+const VERSION_SECONDS: u64 = 86_400
+
+@derive(std.Json, Eq, Show)
+struct Definition { id: u64, name: str }
+
+@derive(Copy, std.Json, Eq, Show)
+struct Origin { id: Option<u64> = .None }
+
+@derive(std.Json, Eq, Show)
+pub struct Run {
+    id: u64
+    @std.Json(rename: "buildNumber") number: str
+    status: str
+    result: Option<str> = .None
+    @std.Json(rename: "sourceBranch") source: Option<str> = .None
+    @std.Json(rename: "startTime") started_at: Option<str> = .None
+    @std.Json(rename: "finishTime") finished_at: Option<str> = .None
+    definition: Option<Origin> = .None
+    /// What a pipeline that deploys was given.
+    @std.Json(rename: "templateParameters") parameters: std.json.Value = .Null
+}
+
+fn Run.is_over(run: Run) -> bool { run.status == "completed" }
+fn Run.is_good(run: Run) -> bool { run.is_over() && run.result == .Some("succeeded") }
+fn Run.pipeline(run: Run) -> Option<u64> { if run.definition is .Some(origin) { origin.id } else { .None } }
+fn Run.start(run: Run) -> str { (run.started_at ?? "").clone() }
+fn Run.finish(run: Run) -> str { (run.finished_at ?? "").clone() }
+
+/// Whether its pipeline was given this value.
+fn Run.was_given(run: Run, key: str, value: str) -> bool { corvi_base.text_field(run.parameters, key) == .Some(value.clone()) }
+
+/// What it was made from, as people say it: a branch, or the number of a pull request.
+fn Run.branch(run: Run) -> str {
+    let source = run.source ?? ""
+    for (start, name) in [("refs/pull/", "PR #"), ("refs/heads/", "")] {
+        if !source.starts_with(start) { continue }
+        let rest = source[start.len()..source.len()].clone()
+        return if name.is_empty() { rest } else { "$name${rest[0..rest.find("/") ?? rest.len()]}" }
+    }
+    source.clone()
+}
+
+/// Runs in the order they were started, the newest first.
+fn newest_first(move runs: Vec<Run>) -> Vec<Run> {
+    runs.sort_by({ a, b => b.id.cmp(a.id) })
+    runs
+}
+
+/// How long a run mostly takes, in milliseconds: the middle one of those that went well. One that failed was over
+/// early, and one slow run says nothing about the others.
+fn usual_time(runs: [Run]) -> Option<u64> {
+    let times: Vec<u64> = []
+    for run in runs {
+        if !run.is_good() { continue }
+        let start = corvi_trackers.moment_ms(run.start()) ?? continue
+        let finish = corvi_trackers.moment_ms(run.finish()) ?? continue
+        if finish > start { times.push(finish - start) }
+    }
+    if times.is_empty() { return .None }
+    times.sort()
+    let middle = times.len() / 2
+    .Some(if times.len() % 2 == 1 { times[middle] } else { (times[middle - 1] + times[middle] + 1) / 2 })
+}
+
+fn Site.usual_time_of(site: Site, pipeline: u64) -> Option<u64> needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings } {
+    let most = corvi_settings.Settings.places().set_variable("CORVI_AZURE_HISTORY") ?? "10"
+    let words = site.asking(["pipelines", "runs", "list", "--pipeline-ids", "$pipeline", "--status", "completed", "--top", most])
+    let text = corvi_calls.Answers.remember(site.key("time:$pipeline"), DEFINITIONS_SECONDS, { => try az_json<Vec<Run>>(words, "[]") }) ?? return .None
+    usual_time((try decoded<Vec<Run>>(text)).ok() ?? [])
+}
+
+/// The first `20260818.4` in a text: a day and a number.
+fn dated_in(text: str) -> Option<str> {
+    let bytes = std.bytes.of_str(text)
+    for start in 0..bytes.len() {
+        let end = start
+        while end < bytes.len() && is_digit(bytes[end]) { end += 1 }
+        if end - start < 9 - 1 || end == bytes.len() || bytes[end] != '.' { continue }
+        let from = end - 8
+        let last = end + 1
+        while last < bytes.len() && is_digit(bytes[last]) { last += 1 }
+        if last > end + 1 && (last == bytes.len() || !is_word(bytes[last])) { return .Some(text[from..last].clone()) }
+    }
+    .None
+}
+
+fn is_digit(byte: u8) -> bool { byte >= '0' && byte <= '9' }
+fn is_word(byte: u8) -> bool { is_digit(byte) || byte >= 'a' && byte <= 'z' || byte >= 'A' && byte <= 'Z' || byte == '_' }
+
+/// What follows `words` in a line.
+fn after(line: str, words: str) -> Option<str> {
+    let start = (line.find(words) ?? return .None) + words.len()
+    .Some(line[start..line.len()].clone())
+}
+
+/// The version that a build says it made.
+fn version_in(line: str) -> Option<str> {
+    if after(line, "Version is: '") is .Some(rest) {
+        let end = rest.find("'") ?? 0
+        if end > 0 { return .Some(rest[0..end].clone()) }
+    }
+    // An image is named with where it goes, and its version last.
+    for words in ["pushing manifest for ", "Built and pushed image as "] {
+        let rest = after(line, words) ?? continue
+        if dated_in(rest[0..rest.find(" ") ?? rest.len()]) is .Some(version) { return .Some(version) }
+    }
+    .None
+}
+
+@derive(Copy, std.Json, Eq, Show)
+struct Log { id: u64 }
+@derive(std.Json, Eq, Show)
+struct Logs { logs: Vec<Log> }
+@derive(std.Json, Eq, Show)
+struct Lines { value: Vec<str> }
+
+/// A build says its version near its end, so the last log is read first. One that cannot be read makes the version
+/// unknown: an earlier log could say another one.
+fn Site.find_version(site: Site, pipeline: u64, run: u64) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let listed = az_json<Logs>(site.invoking("pipelines", "logs", ["pipelineId=$pipeline", "runId=$run"], []), "{\"logs\":[]}")?
+    let ids: Vec<u64> = decoded<Logs>(listed)?.logs.map { it => it.id }
+    ids.sort_by({ a, b => b.cmp(a) })
+    for id in ids {
+        let said = az_json<Lines>(site.invoking("build", "logs", ["buildId=$run", "logId=$id"], []), "{\"value\":[]}")?
+        for line in decoded<Lines>(said)?.value { if version_in(line) is .Some(version) { return version } }
+    }
+    ""
+}
+
+/// The version that a run made; empty when it made none or did not say.
+fn Site.version_of(site: Site, run: Run) -> str needs { corvi_base.Commands, corvi_calls.Answers } {
+    if !run.is_good() || site.project.is_empty() { return "" }
+    let pipeline = run.pipeline() ?? return ""
+    corvi_calls.Answers.remember(site.key("version:${run.id}"), VERSION_SECONDS, { => try site.find_version(pipeline, run.id) }) ?? ""
+}
+
+/// Threads that find versions beforehand, so that a page has not to wait for one after the other.
+pub shareable service Finders {
+    /// Sees to it that somebody calls `find_version` with these.
+    fn find(site: Site, run: Run);
+}
+
+/// Finds the version of a run, which is known from then on.
+pub fn find_version(site: Site, run: Run) needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings } {
+    provide { corvi_base.InEnvironment(corvi_trackers.environment_of(site.workspace)) } { let _ = site.version_of(run) }
+}
+
+/// The versions of several runs, in their order. What a finder is busy with is waited for, and the rest is found here.
+fn Site.versions_of(site: Site, runs: [Run]) -> Vec<str> needs { corvi_base.Commands, corvi_calls.Answers, Finders } {
+    for i in 1..runs.len() { if runs[i].is_good() { Finders.find(site, runs[i]) } }
+    std.slice.to_vec(runs).map { it => site.version_of(it) }
+}

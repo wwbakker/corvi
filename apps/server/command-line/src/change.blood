@@ -1,0 +1,269 @@
+/// The record of a change, and what happens to it.
+namespace corvi_command
+
+fn change_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "change.list", words: "change list", tool: "change", is_of_change: false, summary: "every change"
+        }
+        Operation {
+            name: "change.create", words: "change create", tool: "change", is_of_change: false, summary: "make a new idea, then print the next steps"
+            takes: [
+                text("id", "the new change's id, e.g. PROJ-123").filled().needed()
+                text("title", "the change's title").filled().needed()
+                text("branch", "the branch its checkouts use (default: the id)")
+                text("workspace", "the workspace it belongs to (default: a project's own in its pane, else the default workspace)")
+                text("project", "the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane)")
+                text("workflow", "the workflow template it starts with, by id or key; \"\" for none (default: the defaultWorkflow setting)")
+                text("plan", "its PLAN.md, as Markdown: what the change is to do")
+                words("repositories", "the absolute paths of the repositories it gets, each as a new worktree on its own branch")
+                flag("startAgent", "true to start an agent in the new change on its workflow, once it is set up")
+            ]
+            places: ["id"]
+        }
+        Operation {
+            name: "change.show", words: "change show", tool: "change", summary: "this change's record"
+        }
+        Operation {
+            name: "change.complete", words: "change complete", tool: "change", is_for_projects: false, summary: "merge and close it"
+            takes: [
+                flag("force", "true to go ahead and discard work nobody else has, when the refusal asked for it")
+            ]
+        }
+        Operation {
+            name: "change.cancel", words: "change cancel", tool: "change", is_for_projects: false, summary: "abandon it, keeping what others can see"
+            takes: [
+                flag("force", "true to go ahead and discard work nobody else has, when the refusal asked for it")
+            ]
+        }
+        Operation {
+            name: "change.phase", words: "change phase", tool: "change", is_for_projects: false, summary: "move it to Ideation, Implementation, Verification or Blocked"
+            takes: [
+                text("phase", "the phase to move to: Ideation, Implementation, Verification, Blocked").one_of(["Ideation", "Implementation", "Verification", "Blocked"]).needed()
+            ]
+            places: ["phase"]
+        }
+        Operation {
+            name: "change.repository.list", words: "change repository list", tool: "change", is_for_projects: false, summary: "the change's repositories, with the names remove takes"
+        }
+        Operation {
+            name: "change.repository.add", words: "change repository add", tool: "change", is_for_projects: false, summary: "add a repository, or set a changed one up again"
+            takes: [
+                text("path", "the repository's path (relative to the working directory)").filled().needed()
+                text("location", "new: a checkout Corvi owns (the default); original: the repository's own checkout").one_of(["new", "original"])
+                text("kind", "with location new. clone: a whole repository of its own; worktree: one linked to the repository, sharing its branches (the default)").one_of(["clone", "worktree"])
+                text("branch", "change: the change's own branch (the default); current: the one checked out; existing: one named by branchName").one_of(["change", "current", "existing"])
+                text("branchName", "the existing branch to use, with branch existing")
+                text("base", "the ref the change's branch is created from")
+                text("target", "the ref the change merges into")
+                flag("force", "true to go ahead and discard work nobody else has, when the refusal asked for it")
+            ]
+            places: ["path"]
+        }
+        Operation {
+            name: "change.repository.remove", words: "change repository remove", tool: "change", is_for_projects: false, summary: "drop a repository by the name repository list prints"
+            takes: [
+                text("name", "the repository's name, as repository list prints it").filled().needed()
+                flag("force", "true to go ahead and discard work nobody else has, when the refusal asked for it")
+            ]
+            places: ["name"]
+        }
+    ]
+}
+
+fn run_change(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    match name {
+        "change.list" => {
+            let all = context.get("/changes")?
+            let lines = [listed(it) for it in corvi_base.items_in(all)]
+            done(all, std.text.join(lines, "\n"))
+        }
+        "change.create" => create_change(context, given)?
+        "change.show" => show_change(context)?
+        "change.complete" => {
+            let id = context.change()?
+            done(context.post(context.of_change("/complete")?, forced(given))?, "completed $id")
+        }
+        "change.cancel" => {
+            let id = context.change()?
+            let answer = ask_or_force(context, "/cancel", forced(given))?
+            done(answer, std.text.join(lines_of(["cancelled $id"], corvi_base.texts_in(corvi_base.field(answer, "notes") ?? .Null)), "\n"))
+        }
+        "change.phase" => {
+            let id = context.change()?
+            let phase = given.text("phase") ?? ""
+            let answer = context.send("PATCH", context.of_change("")?, .Some(object([("state", str_value(phase))])), "")?
+            done(answer, "$id is now ${corvi_base.text_field(answer, "state") ?? phase}")
+        }
+        "change.repository.list" => {
+            let all = context.get(context.of_change("/repos")?)?
+            let lines = [repository_line(it) for it in corvi_base.items_in(all)]
+            done(all, std.text.join(lines, "\n"))
+        }
+        "change.repository.add" => add_repository(context, given)?
+        "change.repository.remove" => remove_repository(context, given)?
+        _ => fail unknown(name)
+    }
+}
+
+fn listed(change: std.json.Value) -> str {
+    "${shown(change, "id")}\t${corvi_base.text_field(change, "state") ?? "-"}\t${shown(change, "title")}"
+}
+
+fn lines_of(first: Vec<str>, more: Vec<str>) -> Vec<str> {
+    let all = first.clone()
+    all.append_cloned(more)
+    all
+}
+
+fn forced(given: Given) -> std.json.Value { if given.flag("force") { object([("force", corvi_base.flag_value(true))]) } else { object([]) } }
+
+fn create_change(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let id = given.text("id") ?? ""
+    let workspace = either(given.set_text("workspace"), context.role.workspace())
+    let project = if given.has("project") { given.set_text("project") } else { context.role.project_in(workspace) }
+    let repositories = given.words("repositories")
+    let plan = given.set_text("plan")
+    let body: Vec<(str, std.json.Value)> = [("id", str_value(id)), ("title", str_value(given.text("title") ?? "")), ("state", str_value("Ideation"))]
+    put_text(mut body, "branch", given.set_text("branch"))
+    put_text(mut body, "workspace", workspace)
+    put_text(mut body, "project", project)
+    // Empty says that it gets none.
+    put_text(mut body, "workflow", given.text("workflow"))
+    put_text(mut body, "plan", plan)
+    if given.has("repositories") {
+        let specs = [object([("path", str_value(path)), ("location", str_value("new")), ("branch", object([("kind", str_value("change"))]))]) for path in repositories]
+        body.push(("checkouts", corvi_base.list_of(specs)))
+    }
+    if given.flag("startAgent") { body.push(("startAgent", corvi_base.flag_value(true))) }
+    put_text(mut body, "session", context.places.set_variable("CORVI_SESSION_ID"))
+    let answer = context.post("/changes", object(body))?
+    let made = corvi_base.text_field(corvi_base.field(answer, "change") ?? .Null, "id") ?? id
+    let lines: Vec<str> = ["created $made (Ideation)"]
+    let agent: Vec<str> = []
+    let has_checkouts = !repositories.is_empty()
+    for part in corvi_base.items_field(answer, "provision") {
+        let is_ok = corvi_base.flag_field(part, "ok") == .Some(true)
+        let who = shown(part, "integration")
+        let why = corvi_base.text_field(part, "error") ?? "unknown problem"
+        if who == "agent" {
+            agent.push(if is_ok { "an agent starts on the workflow once the change is set up" } else { "agent not started: $why" })
+            continue
+        }
+        if is_ok { continue }
+        if who == "git" { has_checkouts = false }
+        lines.push("${match who { "git" => "repository not checked out", "workflow" => "workflow not attached", _ => who }}: $why")
+    }
+    let next: Vec<str> = []
+    if plan.is_none() { next.push("write ${corvi_base.text_field(answer, "changeDir") ?? "the change's directory"}/PLAN.md — the change's plan document") }
+    // With the new change in it: whoever makes one usually works in another.
+    if !has_checkouts { next.push(context.face.call("change.repository.add", [("path", str_value("<path>")), ("change", str_value(made))])) }
+    next.push(context.face.call("change.phase", [("phase", str_value("Implementation")), ("change", str_value(made))]))
+    lines.append_cloned(agent)
+    lines.push("next:")
+    for line in next { lines.push("  $line") }
+    done(corvi_base.with_field(answer, "next", corvi_base.texts_value(next)), std.text.join(lines, "\n"))
+}
+
+fn show_change(context: Context) -> Outcome needs { Asking } fails { Failure } {
+    let change = context.get(context.of_change("")?)?
+    let workflow = corvi_base.field(context.get(context.of_change("/workflow")?)?, "workflow") ?? .Null
+    let lines: Vec<str> = [
+        "id:      ${shown(change, "id")}", "title:   ${shown(change, "title")}", "state:   ${corvi_base.text_field(change, "state") ?? "-"}"
+        "branch:  ${shown(change, "branch")}", "created: ${shown(change, "createdAt")}"
+    ]
+    if corvi_base.text_field(change, "project") is .Some(project) {
+        match (try context.get("/projects/${encoded(project)}${query([("change", shown(change, "id"))])}")) {
+            .Ok(found) => lines.push("project: $project — its lasting files are in ${shown(found, "path")}")
+            .Err(failure) => if failure is .Refused { status: 404, .. } { lines.push("project: $project (gone)") } else { fail failure }
+        }
+    }
+    // An agent that never looked at its workflow sees here that there is one.
+    if is_set(workflow, "current") {
+        let current = shown(workflow, "current")
+        let label = step_label(workflow, current)
+        lines.push(if corvi_base.flag_field(workflow, "active") == .Some(true) {
+            "workflow: $label ($current, ${shown(workflow, "status")}) — see workflow show"
+        } else { "workflow: off (at $label) — the user works without it" })
+    }
+    done(change, std.text.join(lines, "\n"))
+}
+
+fn repository_line(state: std.json.Value) -> str {
+    let branch = corvi_base.field(state, "branch") ?? .Null
+    let kind = shown(branch, "kind")
+    let location = shown(state, "location")
+    let checkout = if location == "new" { corvi_base.text_field(state, "kind") ?? "worktree" } else { location }
+    let base = corvi_base.text_field(state, "base") ?? "-"
+    let target = corvi_base.text_field(state, "target") ?? "-"
+    std.text.join([shown(state, "name"), checkout, if kind == "existing" { "existing:${shown(branch, "name")}" } else { kind }, base, target], "\t")
+}
+
+/// What the change has now, as one gives it back to change it.
+fn spec_of(state: std.json.Value) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = []
+    for key in ["path", "location", "kind", "branch", "base", "target"] {
+        if corvi_base.field(state, key) is .Some(value) { all.push((key.clone(), value.clone())) }
+    }
+    object(all)
+}
+
+fn add_repository(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let path = context.path(given.text("path") ?? "")
+    let branch = given.text("branch") ?? "change"
+    let how: Vec<(str, std.json.Value)> = [("kind", str_value(branch))]
+    if branch == "existing" { how.push(("name", str_value((given.text("branchName") ?? "").trim()))) }
+    let spec: Vec<(str, std.json.Value)> = [("path", str_value(path)), ("location", str_value(given.text("location") ?? "new")), ("branch", object(how))]
+    for key in ["kind", "base", "target"] { put_text(mut spec, key, given.set_text(key)) }
+    let specs: Vec<std.json.Value> = []
+    let is_there = false
+    for state in corvi_base.items_in(context.get(context.of_change("/repos")?)?) {
+        if shown(state, "path") == path {
+            is_there = true
+            specs.push(object(spec))
+        } else { specs.push(spec_of(state)) }
+    }
+    if !is_there { specs.push(object(spec)) }
+    set_repositories(context, specs, given)?
+}
+
+fn remove_repository(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let name = given.text("name") ?? ""
+    let states = corvi_base.items_in(context.get(context.of_change("/repos")?)?)
+    let kept = states.filter { it => shown(it, "name") != name }
+    if kept.len() == states.len() { fail .Own { why: "no repository named $name — repository list shows the names", code: REFUSED } }
+    set_repositories(context, kept.map { it => spec_of(it) }, given)?
+}
+
+fn set_repositories(context: Context, specs: Vec<std.json.Value>, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let body = object([("checkouts", corvi_base.list_of(specs)), ("force", corvi_base.flag_value(given.flag("force")))])
+    let answer = ask_or_force(context, "/repos", body)?
+    let lines: Vec<str> = []
+    for part in corvi_base.items_field(answer, "provision") {
+        if corvi_base.flag_field(part, "ok") == .Some(true) { continue }
+        lines.push("${shown(part, "integration")}: ${corvi_base.text_field(part, "error") ?? corvi_base.text_field(part, "detail") ?? "failed"}")
+    }
+    if lines.is_empty() { lines.push("repositories updated for ${context.change()?}") }
+    done(answer, std.text.join(lines_of(lines, corvi_base.texts_in(corvi_base.field(answer, "notes") ?? .Null)), "\n"))
+}
+
+/// The server can refuse because work would be lost. That then says what, and how to do it all the same.
+fn ask_or_force(context: Context, path: str, body: std.json.Value) -> std.json.Value needs { Asking } fails { Failure } {
+    match (try context.post(context.of_change(path)?, body)) {
+        .Ok(answer) => answer
+        .Err(failure) => {
+            if failure is .Refused { status: 409, body, .. } {
+                let kinds = corvi_base.texts_in(corvi_base.field(body, "needsForce") ?? .Null)
+                if kinds.is_empty() { fail failure }
+                let reasons: Vec<str> = []
+                for reason in corvi_base.items_field(body, "reasons") {
+                    let text = corvi_base.text_field(reason, "text") ?? continue
+                    reasons.push(if is_set(reason, "repository") { "${shown(reason, "repository")}: $text" } else { text })
+                }
+                let what = if reasons.is_empty() { "${std.text.join(kinds, ", ")} would discard work nobody else has" } else { std.text.join(reasons, "; ") }
+                fail .Own { why: "$what — rerun with ${context.face.enabled("force")} to discard it", code: REFUSED }
+            }
+            fail failure
+        }
+    }
+}

@@ -1,0 +1,110 @@
+/// Looking whether a schedule is due.
+namespace corvi_schedules
+
+const OFF: str = "off"
+
+/// What a look finds. However many times passed since the last look, one run makes up for all of them: Corvi was closed, or
+/// the computer slept.
+@derive(Eq, Show)
+enum Look {
+    Nothing
+    /// It is new, has other times, or was turned on or off: its times count from now, for this timing.
+    CountFrom { timing: str }
+    Due { at: i64 }
+}
+
+fn look_at(rule: Rule, is_active: bool, memory: Option<Memory>, now: i64) -> Look needs { std.sys.Clock, std.sys.Fs } {
+    let timing = if is_active { "${rule.cron} ${rule.zone}".trim().clone() } else { OFF.clone() }
+    let memory = memory ?? return .CountFrom { timing }
+    if memory.timing != timing { return .CountFrom { timing } }
+    if !is_active { return .Nothing }
+    let times = (try timing_of(rule.cron, rule.zone)).ok() ?? return .Nothing
+    if times.last(ns_of(memory.since), now) is .Some(at) { .Due { at } } else { .Nothing }
+}
+
+/// Looks, and remembers at once from when its times count when that is now.
+fn look_now(project: corvi_projects.Project, id: str, rule: Rule) -> Look needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let shelf = shelf_of(project.workspace, project.id)
+    let now = std.time.wall_ns()
+    let look = look_at(rule, rule.is_on && !project.is_archived, shelf.read(id)?, now)
+    if look is .CountFrom { timing } {
+        shelf.edit(id, { mut memory =>
+            memory.timing = timing.clone()
+            memory.since = text_of(now)
+        })?
+    }
+    look
+}
+
+bundle Running = {
+    Asking, corvi_base.News, corvi_event_log.EventLog, corvi_harnesses.Trust, std.sys.Process, std.sys.Random, std.sys.Stdio
+}
+
+/// What a run that is due waits for: "slot" or "agent"; empty for nothing.
+fn held_by(project: corvi_projects.Project, rule: Rule) -> str needs { Asking } fails { corvi_base.Refusal } {
+    if rule.waits && !corvi_orchestrator.has_slot(project.workspace)? { return "slot" }
+    if rule.is_standing && !corvi_orchestrator.is_standing_agent_free(project)? { return "agent" }
+    ""
+}
+
+fn run_when_due(project: corvi_projects.Project, id: str, rule: Rule) needs { Running } fails { corvi_base.Refusal } {
+    let .Due { at } = look_now(project, id, rule)? else { return }
+    // It stays due: a later look finds it again, or a later time in its place.
+    if !held_by(project, rule)?.is_empty() { return }
+    let shelf = shelf_of(project.workspace, project.id)
+    let before = shelf.claim(id, at)? ?? return
+    // Somebody gave the standing agent other work just now.
+    if run(project, id, rule, at, false)?.is_none() { shelf.unclaim(id, at, before)? }
+}
+
+/// The last thing that went wrong with a schedule or a project, so that it is said once and not at every look.
+struct Said { about: str, problem: str }
+
+pub struct Diary { said: std.sync.Shared<std.sync.Mutex<Vec<Said>>> }
+
+pub fn Diary.new() -> Diary { let none: Vec<Said> = []; Diary { said: std.sync.Shared.new_mutex(none) } }
+
+pub fn Diary.share(diary: Diary) -> Diary { Diary { said: diary.said.share() } }
+
+pub fn Diary.release(move diary: Diary) {
+    let Diary { said } = move diary
+    std.sync.Shared.release_mutex(move said)
+}
+
+fn Diary.note(diary: Diary, about: str, done: Result<(), corvi_base.Refusal>) needs { std.sys.Clock, std.sys.Stdio } {
+    let problem = if done is .Err(refusal) { refusal.message() } else { "" }
+    let is_new = diary.said.with_mutex { mut said =>
+        let is_known = said.any({ it => it.about == about && it.problem == problem })
+        said.retain({ it => it.about != about })
+        if !problem.is_empty() { said.push(Said { about: about.clone(), problem: problem.clone() }) }
+        !is_known
+    }
+    if is_new && !problem.is_empty() { corvi_base.complain("$about: $problem") }
+}
+
+const LOOKING: str = "schedules"
+
+/// Looks at the schedules of all projects that this server has, and runs what is due.
+pub fn look_at_all(diary: Diary) needs { Running } {
+    // The last look still starts agents.
+    if !corvi_changes.Changes.begin(LOOKING) { return }
+    defer corvi_changes.Changes.done_with(LOOKING)
+    for workspace in corvi_settings.Settings.now().workspaces {
+        if workspace.remote.is_some() { continue }
+        for project in corvi_projects.all_in(workspace.id) {
+            let files = match (try files_of(project)) {
+                .Ok(it) => {
+                    diary.note("the schedules of ${project.folder}", .Ok(()))
+                    it
+                }
+                .Err(refusal) => {
+                    diary.note("the schedules of ${project.folder}", .Err(refusal))
+                    continue
+                }
+            }
+            shelf_of(project.workspace, project.id).keep(files.map { it => it.id.clone() })
+            // One that does not read can be in the middle of an edit: what is remembered of it stays.
+            for file in files { if file.rule is .Some(rule) { diary.note("${project.folder}/${file.id}$ENDING", try run_when_due(project, file.id, rule)) } }
+        }
+    }
+}

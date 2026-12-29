@@ -1,0 +1,90 @@
+namespace corvi_calls
+
+fn ask(key: str, says: Result<str, corvi_base.Refusal>, mut count: u64) -> str needs { Answers } {
+    let asked: u64 = 0
+    let answer = try Answers.remember(key, 60, { =>
+        asked += 1
+        says.clone()
+    })
+    count += asked
+    match answer {
+        .Ok(text) => text
+        .Err(refusal) => refusal.message()
+    }
+}
+
+test "an answer stays until it is forgotten, and an older one is better than none" {
+    let memory = Memory.new()
+    defer Memory.release(move memory)
+    let count: u64 = 0
+    provide { std.sys.Clock.Fixed, Remembered(memory) } {
+        std.test.assert_eq("a failure", ask("a:1", .Err(corvi_base.wrong("no")), mut count), "no")
+        std.test.assert_eq("asked again after it", ask("a:1", .Ok("one"), mut count), "one")
+        std.test.assert_eq("known", ask("a:1", .Ok("two"), mut count), "one")
+        std.test.assert_eq("another", ask("b:1", .Ok("three"), mut count), "three")
+        assert count == 3
+        Answers.forget("a:")
+        assert Answers.known("a:1").is_none()
+        assert Answers.known("b:1") == .Some("three")
+        std.test.assert_eq("forgotten", ask("a:1", .Ok("four"), mut count), "four")
+        Answers.note("a:1", "five", 0)
+        assert Answers.known("a:1").is_none()
+        std.test.assert_eq("too old, but the new one fails", ask("a:1", .Err(corvi_base.wrong("no")), mut count), "five")
+        assert count == 5
+    }
+}
+
+test "what was forgotten while it was asked for is not written down" {
+    let memory = Memory.new()
+    defer Memory.release(move memory)
+    provide { std.sys.Clock.Fixed, Remembered(memory) } {
+        let answer = Answers.remember("a", 60, { =>
+            Answers.forget("a")
+            .Ok("old")
+        })?
+        std.test.assert_eq("who asked", answer, "old")
+        assert Answers.known("a").is_none()
+    }
+}
+
+linear struct Asker { memory: Memory, asked: std.sync.Shared<std.sync.Mutex<u64>> }
+
+fn Asker.work(move asker: Asker) -> str needs { std.sys.Clock } {
+    let Asker { memory, asked } = move asker
+    let said = provide { Remembered(memory) } {
+        try Answers.remember("a", 60, { =>
+            asked.with_mutex { mut count => count += 1 }
+            std.sys.Clock.sleep(std.time.millis(50))
+            .Ok("answer")
+        })
+    }
+    Memory.release(move memory)
+    std.sync.Shared.release_mutex(move asked)
+    match said {
+        .Ok(text) => text
+        .Err(refusal) => refusal.message()
+    }
+}
+
+test "many who ask at once are answered by one" {
+    let memory = Memory.new()
+    defer Memory.release(move memory)
+    let asked = std.sync.Shared.new_mutex(0u64)
+    defer std.sync.Shared.release_mutex(move asked)
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        let threads: Vec<std.sys.Thread<str>> = []
+        for _ in 0..8 {
+            match move std.sys.Thread.spawn(Asker { memory: memory.share(), asked: asked.share() }, { move asker => asker.work() }) {
+                .Ok(thread) => threads.push(move thread)
+                .Err(refused) => {
+                    let std.sys.Thread.SpawnError { arg, .. } = move refused
+                    let _ = arg.work()
+                }
+            }
+        }
+        let answers: Vec<str> = []
+        std.Vec.drain_with(move threads) { move thread => answers.push(std.sys.Thread.join(move thread)) }
+        assert answers.all { it => it == "answer" }
+        assert asked.with_mutex { mut count => count } == 1
+    }
+}

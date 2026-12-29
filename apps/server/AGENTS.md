@@ -2,117 +2,107 @@
 
 ## Owns
 
-HTTP, SSE and WebSocket hosting, and the backend composition: the capability layer
-(`src/capabilities/**`), the feature modules (`src/change`, `src/dashboard`, `src/devices`,
-`src/harnesses`, `src/settings`, `src/terminals`, `src/workspace`, `src/wizard` server halves), and
-the included integrations (`src/integrations/**`: their server halves and the contract dispatch that exposes
-them).
+Corvi's server in Blood, with the `corvi` command, its MCP server for agents, and the hooks of Claude Code and Antigravity:
+one program.
 
-`src/gateway` is the local server's reverse proxy to a remote workspace's server: it resolves
-`/remote/<source>/…` from the config, strips the prefix, injects the remote's device token,
-streams HTTP and SSE, and bridges the terminal WebSocket. It adds no auth of its own — it sits
-behind the same origin guard and, on the external listener, the same device-token authorizer. It
-drops the browser's Origin/Referer/Sec-Fetch-* on the way out (the remote's own guard would
-reject the local page's origin), refuses a redirect the remote tries to send it, and bounds the
-WebSocket bridge's buffering.
+- `server/` (`corvi_server`): the program. `routes.blood` has every address and who answers it, `main.blood` starts and
+  stops it and has the state that all threads share (`Shop`), `record.blood` lets others find it.
+- `builtins/`: the texts that Corvi ships (prompts, subagents, steps, workflows, harness profiles). `src/program.ts` writes
+  them into `configuration/src/shipped.blood`, by their file names alone.
+- `base/` (`corvi_base`): what every subject uses: the folders (`Places`), files, the log, JSON of any shape, why
+  something is refused (`Refusal`, a status of HTTP each) and what clients are told by themselves (`News`).
+- `settings/`: the config file, what is in effect for a workspace (`Scope`), and the rules of a save. Everything that
+  changes the file does it through `Settings.edit`, one after another.
+- `event-log/`: what happened, by day, and the notices of it. `migrations/`: what an earlier Corvi left, converted once.
+- `trackers/` (`corvi_trackers`): GitHub (`.github`, with its issues), Jira (`.jira`) and Azure DevOps (`.azure`): their
+  cards, the issue of a change, merging and deploying. `Linked` is what completing and cancelling a change ask of them.
+- `terminals/` (`corvi_terminals`): the windows of changes and projects. `Lead` finds and starts the terminal host
+  (`packages/terminal-host`) and asks it things, over one connection; `Board` has the windows and what agents said;
+  `Wall` has the screens, each kept up to date by a thread with a connection of its own. `Office` is these together,
+  and `Terminals` the service that the rest uses. Their locks are taken in the order board, lead, wall.
+- `harnesses/` (`corvi_harnesses`): the programs that agents run in. `Scene` is whose agents they are, with the profiles
+  there; `Scene.launch` makes what a program reads its settings from, `window_command` and `subagent_words` are how each
+  starts, and `sessions.blood` finds what was said. What differs per harness is a `match` on its id in these files.
+- `questions/`: what the agents of a change ask and what is answered, in `questions.json` in its folder; `sheet.blood` has
+  the rules. An agent hears of an answer through `Bells`: a request that waits for it (`wait_for_notice`), or a turn that
+  is typed into its terminal (`tell`, an errand).
+- `feedback/`: entries with their pictures, a file each. Everything that writes one does it through `Entries`, one after
+  another. `convert.blood` makes a change of one, and asks workflows and agents for the rest through `Starts`.
+- `scripts/` (`corvi_scripts`): the scripts and prompts of a change: which it is offered, what is filled in, and in which
+  terminal one runs. `setup` runs those for new checkouts.
+- `change-workflow/` (`corvi_change_workflow`): the workflow of a change. `moves` has the rules, `workflow` reads and
+  writes the file, `saving` makes templates of it, `guide` is what an agent reads. An agent that starts on a workflow
+  waits in the `Lounge` until the checkouts are ready. The harnesses give it `Agents`; the terminals ask `PaneRules`.
+- `subagents/` (`corvi_subagents`): agents that work for the agent of a change. `subagent.blood` is what is on disk,
+  `turns.blood` and `standing.blood` the rules on it, `starting.blood` and `speaking.blood` what is done with windows and
+  messages. A record is only written through `Talks`, which also wakes who waits (`next`, `await_done`).
+- `orchestrator/` (`corvi_orchestrator`): picking up feedback. `tally.blood` counts who has a slot, from entries, changes
+  and what agents say, and nothing of that is stored; the `Ledger` remembers starts and stops in memory only.
+  `standing.blood` is the standing agent of a project, which schedules use too.
+- `schedules/` (`corvi_schedules`): files in a project's folder that start an agent at set times. `timing.blood` has the
+  times, `looking.blood` what is due and `running.blood` a run. A run is claimed with a file first (`Shelf.claim`),
+  because two servers can share the folder.
+- `command-line/` (`corvi_command`): the `corvi` command and `corvi mcp`. Each operation is written down once, in the
+  table of its group, and the arguments, the help and the tools for agents are made from that.
+- `hooks/` (`corvi_hooks`): what runs inside Claude Code and Antigravity. `corvi hook <agent> <event>` notes what the
+  agent does in a file, and `corvi reporter`, which it starts, tells the server that in the same order. Both locks are
+  the system's (`flock`), so a reporter that was killed is never taken for one that runs. Never write a file that is
+  locked with `Fs.write`: it puts another file in its place.
+- `calls/` (`corvi_calls`): requests to other computers (`Calls`), and what others answered a moment ago (`Answers`):
+  one question of several askers is asked once, and a failure keeps the last good answer.
+- `devices/`: pairing, and who a token belongs to. `tailscale/`: publishing the port for those devices. `server/src/outside.blood`
+  opens and closes that port as the settings say.
+- `remotes/`: other Corvis: what a client asks of one through this one (`relay`, and `bridge` for WebSockets), and whether
+  each can be reached, by following its events (`following`).
+- `power/`: powering off once no agent works. `updates/`: the installed app that renews itself, and the Android app;
+  `app.blood` has all of their paths and commands. `voice/`: speech for clients, by the program of `speech/`.
+- `../api` (`corvi_api`): the shapes that the server and its clients share.
+- `trials/`: small programs that prove what the server stands on, for a new version of Blood or another system: `fields`
+  (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and
+  WebSockets of many at once).
+- `tls/`: TLS to other computers. The system's libcurl makes the connection and checks the certificate
+  (`Connection`); over it goes Blood's own HTTP (`Live`, with `http.HttpStream.open_tls`) or `http.WsClient`.
+- `web/` (`corvi_web`): HTTP and WebSockets, knowing nothing of Corvi. A `Door` gives each connection a thread
+  (`receive`), so what answers may wait; a `Postbox` is how another thread sends to a connection or ends it.
+- `speech/`: `whisper-stream`, which `bun run voice:setup` builds (`src/speech.ts`) and `voice/` starts.
+  `dictation.blood` is all of it that needs no whisper.cpp.
 
-`src/remote-events` is the event fan-in: it holds one SSE subscription per configured remote
-workspace (with its device token), re-emits what it hears on the local bus under the `source`
-envelope, reconnects with a bounded backoff, and reconciles from the settings write.
+The Blood workspace is `apps/workspace.blood`, with the window's packages: only packages of one workspace share code.
 
-`src/devices` owns device identity, pairing and token authentication. Pairing has two faces: the
-`pairing-codes/redeem` route returns the raw token for the gateway/CLI, and `pair` puts it in the
-HttpOnly cookie for the remote browser (which then bootstraps through `devices/session`). `src/remote-access` owns
-the external listener's lifecycle: `src/server.ts` installs it and the settings write reconciles
-it, so toggling remote access starts, stops or restarts the second loopback listener without a
-process restart. It serves the same route table with an `authorize` hook that requires a device
-token on every `/api/*` request, and on WebSocket upgrades, except the two pairing routes
-(`pairing-codes/redeem` and `pair`); the local listener stays tokenless. A bind failure degrades
-to local-only and is reported through
-the settings view's `remoteAccessStatus`. `src/capabilities/gate.ts` is the one semaphore the
-listener's reconcile and the Tailscale publish/unpublish routes share, so a click during a
-settings save cannot interleave a `tailscale serve` command with the reconcile's.
-`src/tailscale` publishes that loopback port with `tailscale serve` and reports the tailnet URL;
-it never runs `off` on a 443 tree that also holds someone else's handler, refuses to displace a
-mapping that is not ours, and tracks the port it published — persisting it in app state under the
-state directory — so unpublish still finds it after the configured port moves and a restart still
-recognizes its own mapping.
+## Invariants
 
-A workspace may be remote (`remote: { url, workspace, token }`) instead of a local settings
-scope. `src/workspace` keeps the entry with the same per-item tolerance as any workspace and
-masks both its device token and every declared extension secret at both read surfaces
-(`GET /api/workspaces`, which shares the settings view's `redactSecrets`, and the settings view).
-A save that hands the mask back keeps the stored token — but only while `remote.url` and
-`remote.workspace` are unchanged; a changed target drops it and requires re-pairing. An omitted
-token keeps it too, while `token: ""` clears it (`settings/server/remoteSecrets.ts`). The settings
-page's pairing helper
-(`POST /api/workspaces/pair-remote`) runs on the local server: it validates the url, redeems the
-code on the remote through `@corvi/client` (never following a redirect) and answers with the
-device, its raw token — which the editor stores in its draft — and the remote's workspace list.
-
-`src/harnesses` holds the harness registry (`registry.ts`: the implementations from
-`integrations/<harness>/harness`, the default first), which harnesses can run here and the default
-that follows from it (`server/availability.ts`), resolves harness profiles and the settings-chain
-defaults, has each implementation generate its pane's environment (pi's agent directory, the same
-plan the page previews), serves the harness catalog, the harness-profile file/view API and the
-harness-window route, and removes a change's generated tree when it is
-archived. One resolver answers both a create and a reopen, so a subagent cannot be created under
-one profile and started under another.
-
-A change's phase is written by `PATCH /api/changes/:id` (`src/change/routes.ts`) in one conditional
-write, onto the revision the server read for that request: a write that lands in between gives a 409
-and no side effects. The first departure from `Ideation` records `startedAt` in that write, and moves
-the linked ticket only after the write won. `startedAt` is what makes the ticket move happen once.
-
-`src/files` is the one file API (`/api/files/{list,all,read,deletion,save,create,move,copy}` and
-`DELETE /api/files`) over named roots (`@corvi/contracts/files`): a change's folder, one of its
-checkouts, a workspace's own folder, and the shipped (builtin) files, read-only. `server/roots.ts`
-resolves a root to a directory and its rules (fenced checkouts, read-only when finished or
-builtin, git or disk listing); `server/confine.ts` keeps every path inside it (realpath, the
-change's records and shelves, `.git`, links to checkouts); `server/read.ts` lists, reads and saves,
-`server/place.ts` creates, moves and copies, and `server/remove.ts` assesses and deletes, announcing
-what they changed (`server/common.ts` holds what they share). Answers: 404 nothing there, 409 taken or stale, 400 any other refusal.
-The Files tab and the configuration pages read files only through it.
-
-`GET /api/notices` (`capabilities/bus.ts`) is the stream of notifications for a client without a page, the
-Android app. The event log is what counts: every ping and every new connection tells what is in it and was
-not told yet. A notice the bus announces is only sent sooner. The id of a message holds what that client was
-told, so nothing is kept here for each device. While somebody uses a page (`capabilities/desk.ts`: pages report it to `/api/desk`),
-notices are held back; they follow once nobody did for two minutes.
-
-`src/app-update` updates the installed Corvi, and builds the Android app with it when a device is paired
-(`android.ts`, through `apps/android/src/build.ts`). `GET /api/android-app` offers that app and
-`/api/android-app/file` sends it, but only when it was built from the checkout this server runs, before it
-started: during an update the phone waits for the restart. A failed Android build does not fail the update.
-`run-guard.ts` lets one update or install run at a time.
-
-`src/voice` turns speech into text: `/api/voice/socket` hands the sound to the `whisper-stream` program and
-sends back the words so far (`@corvi/contracts/voice`). The program is the Rust crate in `whisper-stream`,
-which `bun run voice:setup` builds and puts in Corvi's data directory with a model. When it
-changed, CI builds it on Linux and macOS and runs its `cargo test` on Linux. The server's own tests use a stand-in for it.
-
-`src/migrations` converts what an earlier Corvi left on disk, so the rest of the code reads the
-current shape only. `src/server.ts` runs the list (`list.ts`) before anything reads the data; the ids of
-the ones done are `migrations` in the config file, and taking an id out runs that one again. To add one,
-write `<date>-<name>.ts` and put it in the list. A migration:
-
-- is safe to run twice, since a crash before the record is written repeats it;
-- states the old shape and the new one itself, not through domain code that will change after it;
-- leaves an item it cannot convert as it is and says so on stderr, and throws only on what is worth
-  another try (a file that cannot be read or written);
-- discards nothing the user wrote, and is not edited once it is on main: add another.
-
-A development server on your own config runs a branch's migrations on your own data; use
-`bun run sandbox:server`.
-
-## Does not own
-
-The browser application (that is `@corvi/web`), the desktop host, or the domain packages under
-`packages/*`. Node built-ins are allowed anywhere in this application (rule `"node": true`), and
-the failure/status mapping for every route lives at this boundary
-(`src/capabilities/effect/http.ts`).
+- A trap (an index out of range, an overflow, a slice through a character) ends the whole server. Check what comes
+  from outside before it is an index or in a sum.
+- A type that threads share is a plain `struct`: a `linear struct` cannot be shared.
+- A subject is a package with a service. Its layer holds shared state (a struct with `share` and `release`), made in
+  `Shop` and provided on the thread of each connection (`attend`).
+- A file with things this Corvi does not know is read and written as `std.json.Value`, so that it keeps them.
+- The local port answers to this computer's own names only, and nothing of another website (`is_same_site`).
+- The port for paired devices answers only pairing to who has no token of a device that was not revoked, and believes
+  no header about who asks. A revoked device loses its open connections at once.
+- A thread that answers a request cannot start another one. What has to go on after the answer is handed to a helper
+  that has a thread from the start (`Duty` in `main.blood`).
+- The terminal host outlives the server and is never replaced while it lives: every terminal would end. A host that
+  cannot be reached is an error, not an empty list, or the windows' names and order would be lost.
+- A layer over C (`corvi_tls.Live`) is provided in `main`; the rest asks for the service.
+- Two servers must not write the same files. Start one from a checkout only with folders of its own
+  (`bun run sandbox:server`).
+- `gh` and `az` are only run in `corvi_trackers`, with the environment of a workspace. What is remembered has the
+  workspace, or the site it was asked of, in its key: two workspaces get different answers to one question.
+- A deploy is decided on what Azure DevOps says at that moment, never on an answer that was remembered.
 
 ## Verification
 
-`test/runtime-preload.ts` installs the test process's server runtime before any test file loads
-(wired in the root `bunfig.toml`). Fixtures are in `test/helpers.ts`.
+`tests/server` is what it has to do, seen from the outside:
+
+```sh
+bun run test tests/server
+```
+
+It is one program: `corvi serve` is the server, and anything else is a command for it.
+
+`test/server.test.ts` has what is this server's own: whom it answers, what it survives, how it starts and stops.
+
+`test/trials.test.ts` runs `bun apps/server/src/build.ts --test` (types, lints and the tests in Blood) and uses
+the trials. `bun apps/server/src/speech-check.ts <model>` has whisper.cpp hear a real recording, which CI does
+on Linux and macOS.

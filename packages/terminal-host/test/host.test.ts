@@ -600,7 +600,9 @@ createServer((client) => {
 });
 `,
     );
-    const old = Bun.spawn(["node", entry, "--socket", socket], { stdio: ["ignore", "pipe", "inherit"] });
+    const old = Bun.spawn([process.execPath, entry, "--socket", socket], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
     const options: EnsureOptions = { socket, checkout: dir, buildId: "test" };
     try {
       await old.stdout.getReader().read();
@@ -640,9 +642,12 @@ createServer((client) => {
     entry = "src/terminals/host/main.ts",
   ): Promise<Bun.Subprocess<"ignore", "pipe", "ignore">> => {
     const script = 'console.log("ready"); setInterval(() => {}, 1000)';
-    const host = Bun.spawn(["node", "-e", script, join(dir, "old-checkout", entry), "--socket", forSocket], {
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    const host = Bun.spawn(
+      [process.execPath, "-e", script, join(dir, "old-checkout", entry), "--socket", forSocket],
+      {
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
     // Only once it runs is its command line its own.
     await host.stdout.getReader().read();
     return host;
@@ -820,7 +825,7 @@ createServer((client) => {
       const emitter = `for(let i=0;i<12000;i++)process.stdout.write("x".repeat(40)+"\\n");setTimeout(()=>{},6000)`;
       await fixture.client.open("big", {
         cwd: fixture.dir,
-        command: ["node", "-e", emitter],
+        command: [process.execPath, "-e", emitter],
         cols: 100,
         rows: 30,
       });
@@ -857,7 +862,7 @@ createServer((client) => {
       fixture.client.onData("osc", (data) => seen.push(data.toString("utf8")));
       await fixture.client.open("osc", {
         cwd: fixture.dir,
-        command: ["node", "-e", script],
+        command: [process.execPath, "-e", script],
         cols: 100,
         rows: 30,
       });
@@ -891,7 +896,7 @@ createServer((client) => {
       fixture.client.onData("title", (data) => seen.push(data.toString("utf8")));
       await fixture.client.open("title", {
         cwd: fixture.dir,
-        command: ["node", "-e", script],
+        command: [process.execPath, "-e", script],
         cols: 100,
         rows: 30,
       });
@@ -915,7 +920,7 @@ createServer((client) => {
       const script = `process.stdout.write("\\x1b]7;file://host/tmp\\x07");setTimeout(()=>{},3000)`;
       await fixture.client.open("cwd", {
         cwd: fixture.dir,
-        command: ["node", "-e", script],
+        command: [process.execPath, "-e", script],
         cols: 80,
         rows: 24,
       });

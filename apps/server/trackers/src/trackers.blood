@@ -1,0 +1,152 @@
+/// What all trackers together do for a change.
+namespace corvi_trackers
+
+fn has(change: corvi_changes.Change, extension: str) -> bool needs { corvi_settings.Settings } {
+    corvi_settings.Settings.now().workspace(change.workspace).scope.has_extension(extension)
+}
+
+/// Completing and cancelling ask this from everywhere, so programs get the environment of the change's workspace here.
+pub layer Linked: corvi_changes.Trackers
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    fn readiness(change: corvi_changes.Change, checkout: corvi_changes.Checkout, is_fresh: bool) -> corvi_changes.Readiness fails { corvi_base.Refusal } {
+        provide { corvi_base.InEnvironment(environment_of(change.workspace)) } { corvi_trackers.github.readiness(change, checkout, is_fresh)? }
+    }
+
+    fn merge(change: corvi_changes.Change, checkout: corvi_changes.Checkout, number: u64) -> str fails { corvi_base.Refusal } {
+        provide { corvi_base.InEnvironment(environment_of(change.workspace)) } { corvi_trackers.github.merge(change, checkout, number)? }
+    }
+
+    fn steps(change: corvi_changes.Change) -> Vec<(str, str)> {
+        let all: Vec<(str, str)> = []
+        if corvi_trackers.jira.ticket_step(change) is .Some(step) { all.push(step) }
+        if corvi_trackers.github.issue_step(change) is .Some(step) { all.push(step) }
+        all
+    }
+
+    fn run_step(change: corvi_changes.Change, step: str) -> str fails { corvi_base.Refusal } {
+        if step == "jira" {
+            corvi_trackers.jira.finish_ticket(change)?
+            return ""
+        }
+        if step != "github-issues" { return "" }
+        provide { corvi_base.InEnvironment(environment_of(change.workspace)) } { corvi_trackers.github.close_issue(change)? }
+    }
+
+    fn loose_ends(change: corvi_changes.Change) -> Vec<str> fails { corvi_base.Refusal } {
+        let all: Vec<str> = []
+        provide { corvi_base.InEnvironment(environment_of(change.workspace)) } {
+            for checkout in change.checkouts { if corvi_trackers.github.loose_end(change, checkout) is .Some(line) { all.push(line) } }
+        }
+        if has(change, "jira") { if corvi_trackers.jira.loose_end(change) is .Some(line) { all.push(line) } }
+        all
+    }
+}
+
+fn has_ticket(change: corvi_changes.Change) -> bool needs { corvi_settings.Settings } { has(change, "jira") && corvi_trackers.jira.ticket_of(change).is_some() }
+
+/// Gives the user the ticket of a change that was just made, and answers how that went, next to its checkouts.
+pub fn assign(change: corvi_changes.Change) -> Vec<std.json.Value> needs { corvi_calls.Calls, corvi_settings.Settings } {
+    if !has_ticket(change) { return [] }
+    match (try corvi_trackers.jira.assign(change)) {
+        .Ok(detail) => [corvi_base.with_field(corvi_changes.result_value("jira", ""), "detail", corvi_base.text_value(detail))]
+        .Err(refusal) => [corvi_changes.result_value("jira", refusal.message())]
+    }
+}
+
+/// Moves the ticket along because the work on the change begins. That this fails is no reason not to begin.
+pub fn start(change: corvi_changes.Change)
+    needs { corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Stdio } {
+    if !has_ticket(change) { return }
+    if (try corvi_trackers.jira.start_ticket(change)) is .Err(refusal) { corvi_base.complain("could not move the ticket for ${change.id}: ${refusal.message()}") }
+    // It can have ended meanwhile, and then the ticket was put back to work after it was done.
+    let now = (try corvi_changes.Changes.find(change.id)).ok() ?? return
+    let now = now ?? return
+    if now.phase == .Completed {
+        if (try corvi_trackers.jira.finish_ticket(now)) is .Err(refusal) { corvi_base.complain("could not move the ticket for ${change.id} back to done: ${refusal.message()}") }
+    } else if now.is_finished() { corvi_base.complain("the ticket for ${change.id} was moved after the change was cancelled: correct it in Jira") }
+}
+
+/// Names the changes after their issues, unless the user named them, and answers the names of all that have one. What
+/// cannot be read now keeps the name it has.
+pub fn refresh_titles() -> Vec<(str, str)>
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock } {
+    let changes = corvi_changes.Changes.all()
+    let found: Map<str, str> = Map.new<str, str>()
+    for workspace in corvi_settings.Settings.now().workspaces {
+        let own = changes.filter({ it => !is_named_by_user(it) && corvi_settings.Settings.now().workspace(it.workspace).id == workspace.id })
+        for (id, title) in titles_in(workspace, own) { found.insert(id.clone(), title.clone()) }
+    }
+    let titles: Vec<(str, str)> = []
+    for change in changes {
+        let title = found.lookup(change.id) ?? change.title.clone()
+        if title.is_empty() { continue }
+        // When somebody changed it meanwhile, that is newer than what was asked for here.
+        let is_written = title == change.title || (try corvi_changes.Changes.edit(change.id, .Some(change.revision), { it => .Ok(corvi_base.with_field(it.record, "title", corvi_base.text_value(title))) })) is .Ok(_)
+        if is_written { titles.push((change.id.clone(), title)) }
+    }
+    titles
+}
+
+fn is_named_by_user(change: corvi_changes.Change) -> bool { corvi_base.flag_field(change.record, "titleEdited") ?? false }
+
+/// The titles of the issues of changes that are all in one workspace.
+fn titles_in(workspace: corvi_settings.Workspace, changes: [corvi_changes.Change]) -> Vec<(str, str)>
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings, std.sys.Clock } {
+    let all: Vec<(str, str)> = []
+    if workspace.scope.has_extension("jira") {
+        let summaries = corvi_trackers.jira.summaries(workspace, changes)
+        for change in changes {
+            let key = corvi_trackers.jira.ticket_of(change) ?? continue
+            for (name, summary) in summaries { if name == key && !summary.is_empty() { all.push((change.id.clone(), summary.clone())) } }
+        }
+    }
+    if workspace.scope.has_extension("github-issues") {
+        provide { corvi_base.InEnvironment(workspace.scope.env.clone()) } {
+            for change in changes {
+                let (_, title) = corvi_trackers.github.issue_name(change) ?? continue
+                if !title.is_empty() { all.push((change.id.clone(), title)) }
+            }
+        }
+    }
+    all
+}
+
+/// What to say in a pull request: the issue the change is about, and where the work is in every repository of it.
+pub fn description(change: corvi_changes.Change) -> str
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    let names: Vec<str> = []
+    if has(change, "jira") { if corvi_trackers.jira.ticket_name(change) is .Some((name, title)) { names.append_cloned([name, title]) } }
+    if has(change, "github-issues") { if corvi_trackers.github.issue_name(change) is .Some((name, title)) { names.append_cloned([name, title]) } }
+    let text = "${std.text.join(names.filter({ it => !it.is_empty() }), " - ")}\n"
+    for checkout in change.checkouts { text.push("${corvi_trackers.github.address(change, checkout) ?? checkout.name()}\n") }
+    text
+}
+
+/// What the trackers say of a change in a list, and the state of the worst of it.
+pub fn summary(change: corvi_changes.Change) -> (Vec<corvi_api.Fact>, str)
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    let facts: Vec<corvi_api.Fact> = []
+    let states: Vec<str> = []
+    if has(change, "github") {
+        let unresolved: u64 = 0
+        let limit = ""
+        for checkout in change.checkouts {
+            let one = corvi_trackers.github.summary(change, checkout)
+            unresolved += one.unresolved
+            if !one.limit.is_empty() { limit = one.limit.clone() }
+            states.push(one.checks.clone())
+        }
+        // With a limit the number of comments is an old one.
+        if !limit.is_empty() { facts.push(corvi_api.Fact { id: "rate-limit", label: limit, state: "warn" }) } else if unresolved > 0 {
+            facts.push(corvi_api.Fact { id: "unresolved", label: counted(unresolved, "unresolved comment"), state: "warn" })
+        }
+    }
+    if has(change, "azure-devops") {
+        if corvi_trackers.azure.running(change) is .Some(running) {
+            let state = if running > 0 { "pending" } else { "none" }
+            facts.push(corvi_api.Fact { id: "pipelines", label: if running > 0 { "${counted(running, "pipeline")} active" } else { "pipelines idle" }, state: state.clone() })
+            states.push(state)
+        }
+    }
+    (facts, worst(states))
+}

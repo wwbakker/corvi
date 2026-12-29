@@ -1,0 +1,35 @@
+/// How often a pairing code may be tried. Whoever tries one has no token yet, so this holds for all of them together:
+/// behind a proxy there is no telling who is who.
+namespace corvi_devices
+
+const WINDOW_MS: u64 = 600_000
+const MOST_ATTEMPTS: u64 = 60
+const MOST_FAILURES: u64 = 5
+
+@derive(Eq, Show)
+struct Attempts {
+    since: u64 = 0
+    count: u64 = 0
+    /// The codes that were wrong, once for each time.
+    failures: Vec<str> = []
+}
+
+fn Attempts.start_again(mut attempts: Attempts, now: u64) { if now >= attempts.since + WINDOW_MS { attempts = Attempts { since: now } } }
+
+fn Attempts.refusal(attempts: Attempts, now: u64) -> corvi_base.Refusal {
+    let left = attempts.since + WINDOW_MS - now
+    .TooOften { message: "too many pairing attempts: try again later", wait: std.num.max((left + 999) / 1000, 1) }
+}
+
+/// Counts one, whatever it brings.
+fn Attempts.add(mut attempts: Attempts, now: u64) fails { corvi_base.Refusal } {
+    attempts.start_again(now)
+    if attempts.count >= MOST_ATTEMPTS { fail attempts.refusal(now) }
+    attempts.count += 1
+}
+
+/// Refuses a code that was wrong too often.
+fn Attempts.check(mut attempts: Attempts, code: str, now: u64) fails { corvi_base.Refusal } {
+    attempts.start_again(now)
+    if attempts.failures.filter({ it => it == code }).len() >= MOST_FAILURES { fail attempts.refusal(now) }
+}

@@ -1,0 +1,62 @@
+/// The kinds of configuration files, which their names tell.
+namespace corvi_configuration
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Script, Prompt, Harness, Subagent, Step, Workflow, Principle, Decision }
+
+/// A kind, how files name it, how their names end, and what people call it.
+pub const KINDS: [(Kind, str, str, str); 8] = [
+    (.Script, "script", ".script.md", "script")
+    (.Prompt, "prompt", ".prompt.md", "prompt")
+    (.Harness, "harness", ".harness.md", "harness profile")
+    (.Subagent, "subagent", ".subagent.md", "subagent profile")
+    (.Step, "step", ".step.md", "workflow step")
+    (.Workflow, "workflow", ".workflow.yaml", "workflow template")
+    (.Principle, "principle", ".principle.md", "design principle")
+    (.Decision, "decision", ".decision.md", "design decision")
+]
+
+pub fn kind_named(name: str) -> Option<Kind> {
+    for (kind, known, _, _) in KINDS { if known == name { return .Some(kind) } }
+    .None
+}
+
+pub fn Kind.word(kind: Kind) -> str {
+    for (known, word, _, _) in KINDS { if known == kind { return word.clone() } }
+    ""
+}
+
+pub fn Kind.ending(kind: Kind) -> str {
+    for (known, _, ending, _) in KINDS { if known == kind { return ending.clone() } }
+    ""
+}
+
+pub fn Kind.label(kind: Kind) -> str {
+    for (known, _, _, label) in KINDS { if known == kind { return label.clone() } }
+    ""
+}
+
+/// The kind of a file; none when it is no configuration.
+pub fn kind_of(path: str) -> Option<Kind> {
+    let name = corvi_changes.last_part(path)
+    for (kind, _, ending, _) in KINDS { if name.len() > ending.len() && name.ends_with(ending) { return .Some(kind) } }
+    .None
+}
+
+/// Its path without the ending, by which other files name it.
+pub fn identity_of(path: str) -> Option<str> {
+    let kind = kind_of(path) ?? return .None
+    .Some(path[0..path.len() - kind.ending().len()].clone())
+}
+
+fn is_of_docs(kind: Kind) -> bool { kind == .Principle || kind == .Decision }
+
+/// Whether a path in a checkout is where its configuration is: in `.corvi`, and in `docs` its principles and decisions.
+pub fn holds_checkout_configuration(path: str) -> bool {
+    if path == ".corvi" || path.starts_with(".corvi/") { return true }
+    if !path.starts_with("docs/") { return false }
+    if kind_of(path) is .Some(kind) { is_of_docs(kind) } else { false }
+}
+
+/// Why a path cannot be of a configuration file; empty when it can.
+pub fn path_problem(path: str) -> str { if path.contains(":") { "a configuration file's path cannot contain “:”: references use it" } else { "" } }

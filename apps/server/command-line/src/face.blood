@@ -1,0 +1,77 @@
+/// How what is said to a caller names operations and what they take: as one types them, or as a model calls a tool.
+namespace corvi_command
+
+@derive(Copy, Eq, Show)
+enum Face { Shell, Tool }
+
+/// `branch-name` for `branchName`.
+fn dashed(key: str) -> str {
+    let out = ""
+    for c: u32 in key.chars() {
+        if c >= 65 && c <= 90 {
+            out.push("-")
+            out.push_scalar(c + 32)
+        } else { out.push_scalar(c) }
+    }
+    out
+}
+
+/// What the tool's `operation` is for it: its name without that of the tool.
+fn operation_key(operation: Operation) -> str {
+    let prefix = "${operation.tool}."
+    if operation.name.starts_with(prefix) { operation.name[prefix.len()..].clone() } else { operation.name.clone() }
+}
+
+fn Face.command(face: Face, operation: Operation) -> str {
+    match face {
+        .Shell => operation.words.clone()
+        .Tool => if operation.tool.is_empty() { operation.name.clone() } else { "${operation.tool} ${operation_key(operation)}" }
+    }
+}
+
+fn Face.field(face: Face, operation: Operation, key: str) -> str {
+    match face {
+        .Shell => if operation.has_place(key) { "<${dashed(key)}>" } else { "--${dashed(key)}" }
+        .Tool => key.clone()
+    }
+}
+
+/// How to say which change.
+fn Face.change(face: Face) -> str { if face == .Shell { "--change <id>" } else { "change (the change's id)" } }
+
+/// How to switch something on.
+fn Face.enabled(face: Face, key: str) -> str { if face == .Shell { "--${dashed(key)}" } else { "$key: true" } }
+
+/// A whole call, for a next step.
+fn Face.call(face: Face, name: str, given: [(str, std.json.Value)]) -> str {
+    let operation = named(name) ?? return name.clone()
+    if face == .Tool && !operation.tool.is_empty() {
+        let all: Vec<(str, std.json.Value)> = [("operation", corvi_base.text_value(operation_key(operation)))]
+        for (key, value) in given { all.push((key.clone(), value.clone())) }
+        return "${operation.tool} ${corvi_base.object_of(all).encode()}"
+    }
+    let parts: Vec<str> = ["corvi", operation.words.clone()]
+    if face == .Tool { return std.text.join(parts, " ") }
+    for place in operation.places { for (key, value) in given { if key == place { for word in words_of(value) { parts.push(word.clone()) } } } }
+    for (key, value) in given {
+        if operation.has_place(key) { continue }
+        match value {
+            .Bool { value } => if value { parts.push("--${dashed(key)}") }
+            _ => for word in words_of(value) { parts.push("--${dashed(key)} $word") }
+        }
+    }
+    std.text.join(parts, " ")
+}
+
+fn words_of(value: std.json.Value) -> Vec<str> {
+    match value {
+        .List { .. } => corvi_base.texts_in(value)
+        .Str { value } => [value.clone()]
+        _ => [value.encode()]
+    }
+}
+
+fn named(name: str) -> Option<Operation> {
+    for it in operations() { if it.name == name { return .Some(it.clone()) } }
+    .None
+}

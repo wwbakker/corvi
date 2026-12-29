@@ -1,0 +1,206 @@
+/// The settings file, as `PUT /settings` takes it: a text of JSON that is edited in place, so what this window does
+/// not know stays in it.
+namespace corvi_core
+
+/// What is at this path in a text of JSON, as it is written there. A number is a place in a list.
+pub fn json_at(text: str, path: [str]) -> Option<str> {
+    try { std.json.Cursor.new(std.bytes.of_str(text).view_of()).reach(path)? } catch { std.json.Bad { .. } => .None }
+}
+
+priv fn std.json.Cursor.reach(c: std.json.Cursor, path: [str]) -> Option<str> fails { std.json.Bad } {
+    if path.len() == 0 { return .Some(std.text.from_utf8_lossy(c.raw()?)) }
+    let rest = path[1..path.len()]
+    match c.kind()? {
+        .Object => if c.get_field(path[0])? is .Some(under) { under.reach(rest)? } else { .None }
+        .Array => {
+            let .Some(at) = digits(path[0], 0) else { return .None }
+            let n: u64 = 0
+            let all = c
+            while all.next_elem()? is .Some(one) {
+                if n == at { return one.reach(rest)? }
+                n += 1
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// A text at this path; none when there is none, or when it is something else.
+pub fn json_text(text: str, path: [str]) -> Option<str> {
+    let .Some(raw) = json_at(text, path) else { return .None }
+    (try std.json.decode<str>(raw)).ok()
+}
+
+pub fn json_flag(text: str, path: [str]) -> Option<bool> {
+    let .Some(raw) = json_at(text, path) else { return .None }
+    if raw == "true" { .Some(true) } else if raw == "false" { .Some(false) } else { .None }
+}
+
+pub fn json_texts(text: str, path: [str]) -> Option<Vec<str>> {
+    let .Some(raw) = json_at(text, path) else { return .None }
+    (try std.json.decode<Vec<str>>(raw)).ok()
+}
+
+/// The members of an object, or of a list under their places, each as it is written; none of what is no JSON.
+pub fn json_members(text: str) -> Vec<(str, str)> { std.json.Cursor.new(std.bytes.of_str(text).view_of()).members() ?? [] }
+
+priv fn std.json.Cursor.members(c: std.json.Cursor) -> Vec<(str, str)> fails { std.json.Bad } {
+    let out: Vec<(str, str)> = []
+    let all = c
+    match all.kind()? {
+        .Object => while all.next_field()? is .Some(one) { out.push((one.key_str()?, std.text.from_utf8_lossy(one.value.raw()?))) }
+        .Array => while all.next_elem()? is .Some(one) { out.push(("${out.len()}", std.text.from_utf8_lossy(one.raw()?))) }
+        _ => {}
+    }
+    out
+}
+
+pub fn json_object(members: [(str, str)]) -> str {
+    let out = "{"
+    for i in 0..members.len() { out.push("${if i > 0 { "," } else { "" }}${std.json.encode(members[i].0)}:${members[i].1}") }
+    out.push("}")
+    out
+}
+
+pub fn json_list(items: Vec<str>) -> str { "[${std.text.join(items, ",")}]" }
+
+/// The text with this at a path, or without what is there. What is on the way to it is made.
+pub fn json_put(text: str, path: [str], value: Option<str>) -> str {
+    if path.len() == 0 { return if value is .Some(it) { it.clone() } else { "null" } }
+    let is_list = text.starts_with("[")
+    let rest = path[1..path.len()]
+    let out: Vec<(str, str)> = []
+    let is_there = false
+    for (name, raw) in json_members(text) {
+        if name != path[0] {
+            out.push((name.clone(), raw.clone()))
+            continue
+        }
+        is_there = true
+        if rest.len() > 0 { out.push((name.clone(), json_put(raw, rest, value))) } else if value is .Some(it) { out.push((name.clone(), it.clone())) }
+    }
+    if !is_there && value is .Some(_) { out.push((path[0].clone(), json_put("{}", rest, value))) }
+    if !is_list { return json_object(out.view_of()) }
+    let items: Vec<str> = []
+    for (_, raw) in out { items.push(raw.clone()) }
+    json_list(items)
+}
+
+/// One setting an integration declares.
+@derive(std.Json, Eq, Show)
+pub struct ExtensionSetting {
+    key: str
+    label: str
+    @std.Json(omit_empty) placeholder: str
+    @std.Json(omit_empty) hint: str
+    @std.Json(rename: "list", omit_empty) is_list: Option<bool>
+    @std.Json(rename: "secret", omit_empty) is_secret: Option<bool>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Extension { name: str, title: str, settings: Vec<ExtensionSetting> }
+
+/// How an event tells you, and what it does until a setting says otherwise.
+pub const LEVELS: [(str, str); 4] = [
+    ("off", "Off"), ("toast", "Message inside Corvi"), ("silent", "Desktop notification, no sound"), ("sound", "Desktop notification with sound")
+]
+
+pub struct EventKind { id: str, label: str, level: str }
+
+pub const EVENT_KINDS: [EventKind; 24] = [
+    EventKind { id: "agent.working", label: "Agent starts working", level: "off" }
+    EventKind { id: "agent.input", label: "Agent needs your input", level: "sound" }
+    EventKind { id: "agent.done", label: "Agent is done", level: "sound" }
+    EventKind { id: "subagent.created", label: "Subagent created", level: "off" }
+    EventKind { id: "subagent.replied", label: "Subagent replied", level: "off" }
+    EventKind { id: "terminal.opened", label: "Terminal opened", level: "off" }
+    EventKind { id: "terminal.ended", label: "Terminal ended", level: "off" }
+    EventKind { id: "script.ended", label: "Script ended", level: "sound" }
+    EventKind { id: "change.created", label: "Change created", level: "off" }
+    EventKind { id: "change.phase", label: "Change moved to another phase", level: "off" }
+    EventKind { id: "change.completed", label: "Change completed", level: "off" }
+    EventKind { id: "change.cancelled", label: "Change cancelled", level: "off" }
+    EventKind { id: "change.reopened", label: "Change reopened", level: "off" }
+    EventKind { id: "workflow.step", label: "Workflow moved to a step", level: "off" }
+    EventKind { id: "workflow.halted", label: "Workflow halted", level: "off" }
+    EventKind { id: "question.asked", label: "Agent asked a question", level: "sound" }
+    EventKind { id: "question.answered", label: "Questions answered", level: "off" }
+    EventKind { id: "feedback.created", label: "Feedback created", level: "off" }
+    EventKind { id: "feedback.converted", label: "Feedback became a change", level: "off" }
+    EventKind { id: "schedule.started", label: "Schedule started an agent", level: "off" }
+    EventKind { id: "schedule.skipped", label: "Scheduled run skipped", level: "off" }
+    EventKind { id: "schedule.failed", label: "Scheduled run failed", level: "silent" }
+    EventKind { id: "server.started", label: "Corvi started", level: "off" }
+    EventKind { id: "migration.failed", label: "Old data could not be converted", level: "off" }
+]
+
+/// What a level is called; none for one Corvi does not know, which reads as not set.
+pub fn level_name(level: str) -> Option<str> {
+    for (id, name) in LEVELS { if id == level { return .Some(name.clone()) } }
+    .None
+}
+
+/// A program a pane can run, and whether it can here.
+@derive(std.Json, Eq, Show)
+pub struct Harness {
+    id: str
+    label: str
+    program: str
+    default: bool
+    skills: str
+    installed: bool
+    @std.Json(rename: "programPath", omit_empty) path: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Harnesses { harnesses: Vec<Harness>, @std.Json(rename: "defaultNote", omit_empty) note: str }
+
+pub fn Harness.told(h: Harness) -> str {
+    let where = if h.installed { "${h.program} at ${if h.path.is_empty() { "?" } else { h.path.clone() }}" } else { "Not installed: ${h.program} is not on the PATH Corvi's panes get." }
+    where.push(match h.skills { "none" => " Gets no Corvi skills.", "corvi-keeps-own" => " Gets Corvi's skills; its own stay on whatever a profile says.", _ => "" })
+    where
+}
+
+/// A device that may reach this server from outside.
+@derive(std.Json, Eq, Show)
+pub struct Device {
+    id: str
+    name: str
+    @std.Json(rename: "createdAt") created_at: str
+    @std.Json(rename: "lastSeenAt", omit_empty) seen_at: str
+    @std.Json(rename: "revokedAt", omit_empty) revoked_at: str
+}
+
+@derive(std.Json, Eq, Show) pub struct Devices { devices: Vec<Device> }
+
+@derive(std.Json, Eq, Show) pub struct PairingCode { code: str, @std.Json(rename: "expiresAt") expires_at: str }
+
+@derive(std.Json, Eq, Show)
+pub struct Tailscale {
+    available: bool
+    running: bool
+    @std.Json(rename: "publishedUrl", omit_empty) url: str
+    @std.Json(omit_empty) error: str
+    /// "mixed" when Corvi shares the port with another program, "conflict" when another has it.
+    @std.Json(omit_empty) blocked: str
+}
+
+/// Pairing with another server, to have a workspace of it here.
+@derive(std.Json, Eq, Show) pub struct PairRequest { url: str, code: str, @std.Json(omit_empty) name: str }
+
+@derive(std.Json, Eq, Show) pub struct RemoteRef { id: str, name: str }
+
+@derive(std.Json, Eq, Show) pub struct Paired { token: str, workspaces: Vec<RemoteRef> }
+
+/// What a request for a directory's directories is: where it is, else where a workspace starts.
+pub fn directories_path(path: str, workspace: str, is_hidden: bool) -> str {
+    let out = "/repos"
+    let sign = "?"
+    if !path.is_empty() || !workspace.is_empty() {
+        out.push("$sign${if path.is_empty() { "workspace=${escaped(workspace)}" } else { "path=${escaped(path)}" }}")
+        sign = "&"
+    }
+    if is_hidden { out.push("${sign}hidden=1") }
+    out
+}

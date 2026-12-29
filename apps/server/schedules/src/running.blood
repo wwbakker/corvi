@@ -1,0 +1,98 @@
+/// A run of a schedule: its text, given to an agent of the project behind what is on screen. The agent decides what that takes.
+/// Work on the code of a repository goes in a change, which it makes itself.
+///
+/// A run is skipped until the last one is finished: its agent stopped, and all changes that it made are completed or
+/// cancelled. A start that fails is remembered with the reason, and not tried again.
+namespace corvi_schedules
+
+/// How long an agent that was started and said nothing yet counts as working.
+const STARTS_UP_MS: u64 = 60_000
+/// Two at once would not see each other's agent.
+const RUNNING: str = "schedule-runs"
+
+fn prompt_of(project: corvi_projects.Project, rule: Rule) -> str needs { corvi_settings.Settings } {
+    let workspace = corvi_settings.Settings.now().workspace(project.workspace)
+    std.text.join([
+        "You are an agent of the Corvi project \"${project.title}\" (${project.id}), in the workspace \"${workspace.name}\" (${workspace.id}). Your working directory is the project's folder. Read ${corvi_projects.RECORD} there first. Your session does not last: what a later one must remember goes in a file there. Corvi commits it by itself."
+        "This is a run of the schedule \"${rule.title}\", and nobody may be watching. It asks:"
+        rule.text.clone()
+        "Work on a repository's code belongs in a change, not in this folder. Make one with the Corvi MCP `change` tool's `create` (`corvi change create` in a shell): give it the work as its plan, the repositories it needs, and `startAgent`. An agent of its own then does the work, so do not wait for it. When nothing needs doing, make no change. End by saying in a sentence what you did."
+    ], "\n\n")
+}
+
+fn place_of(project: corvi_projects.Project) -> corvi_terminals.Place {
+    corvi_terminals.Place { owner: .Project { workspace: project.workspace.clone(), id: project.id.clone() }, workspace: project.workspace.clone(), folder: project.folder.clone() }
+}
+
+/// What of the last run is not finished, with the change when it is one; empty when all is.
+fn unfinished(project: corvi_projects.Project, last: corvi_api.ScheduleRun) -> (str, str) needs { corvi_changes.Changes, corvi_terminals.Terminals, std.sys.Clock } fails { corvi_base.Refusal } {
+    for id in last.changes {
+        // One that is gone holds nothing up.
+        let change = corvi_changes.Changes.find(id)? ?? continue
+        if !change.is_finished() { return ("a change of an earlier run is still open: ${change.name()}", id.clone()) }
+    }
+    // The standing agent had other work since: it is asked whether it is free, not whether it is done.
+    if last.standing == .Some(true) { return ("", "") }
+    match corvi_terminals.doing(last.window)? {
+        .Working => return ("the agent of an earlier run is still working", "")
+        .Unheard => { if corvi_base.clock_ms().to_i64() - ns_of(began_at(last)) / 1_000_000 < STARTS_UP_MS.to_i64() { return ("the agent of an earlier run is still starting", "") } }
+        .Asks => return ("the agent of an earlier run waits for your input", "")
+        // So that a schedule has one terminal at most. One that cannot be closed stays, and so does what the user opened beside it.
+        .Done => { let _ = try corvi_terminals.Terminals.act(place_of(project), .ClosePane { window: last.window.clone(), pane: last.window.clone() }) }
+        .Gone => {}
+    }
+    ("", "")
+}
+
+/// Starts an agent for a run, and answers its window; none when the standing agent is busy.
+fn start_agent(project: corvi_projects.Project, rule: Rule) -> Option<str> needs { Running } fails { corvi_base.Refusal } {
+    let prompt = prompt_of(project, rule)
+    if rule.is_standing { return corvi_orchestrator.give(project, prompt, .Schedule)? }
+    let scene = corvi_harnesses.scene_of_project(place_of(project))
+    // It has to say how it goes: the next run looks at whether it is done.
+    .Some(scene.open(corvi_harnesses.Wish { profile: scene.user_key(), prompt, is_work: true })?)
+}
+
+fn record(project: corvi_projects.Project, kind: str, title: str, detail: str, change: str) needs { corvi_base.News, corvi_event_log.EventLog } {
+    corvi_event_log.EventLog.record(corvi_event_log.Happening {
+        kind: kind.clone(), title: title.clone(), detail: detail.clone(), workspace: project.workspace.clone(), project: project.id.clone(), change: change.clone()
+    })
+    corvi_base.News.announce("projects")
+}
+
+/// Runs a schedule now, for the time `at`. What goes wrong is in the answer, and remembered. It answers none when the standing
+/// agent is busy, and then nothing happened.
+fn run(project: corvi_projects.Project, id: str, rule: Rule, at: i64, is_manual: bool) -> Option<corvi_api.ScheduleRun> needs { Running } fails { corvi_base.Refusal } {
+    corvi_changes.wait_for(RUNNING)
+    defer corvi_changes.Changes.done_with(RUNNING)
+    let shelf = shelf_of(project.workspace, project.id)
+    let run = corvi_api.ScheduleRun { at: text_of(at), outcome: "started", manual: if is_manual { .Some(true) } else { .None } }
+    let memory = shelf.read(id)? ?? Memory {}
+    if memory.last_started() is .Some(last) {
+        let (detail, change) = unfinished(project, last)?
+        if !detail.is_empty() {
+            run.outcome = "skipped"
+            run.detail = detail.clone()
+            if !change.is_empty() { run.changes = [change.clone()] }
+            // Whoever asked for it is told, and nothing was due: there is nothing to remember.
+            if is_manual { return .Some(run) }
+            shelf.edit(id, { mut memory => memory.add(run) })?
+            record(project, "schedule.skipped", "${rule.title} was skipped", detail, change)
+            return .Some(run)
+        }
+    }
+    match (try start_agent(project, rule)) {
+        .Ok(window) => {
+            run.window = window ?? return .None
+            run.started_at = corvi_base.now_text()
+            if rule.is_standing { run.standing = .Some(true) }
+        }
+        .Err(refusal) => {
+            run.outcome = "failed"
+            run.detail = refusal.message()
+        }
+    }
+    shelf.edit(id, { mut memory => memory.add(run) })?
+    if run.outcome == "failed" { record(project, "schedule.failed", "${rule.title} failed to start", run.detail, "") } else { record(project, "schedule.started", "${rule.title} started", "", "") }
+    .Some(run)
+}

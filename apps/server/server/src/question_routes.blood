@@ -1,0 +1,162 @@
+/// The addresses of questions: what agents ask, what the user answers, and the inbox of an agent.
+namespace corvi_server
+
+const QUESTIONS: u32 = 550
+const CHANGE_QUESTIONS: u32 = 551
+const ASK: u32 = 552
+const ANSWER_QUESTIONS: u32 = 553
+const WITHDRAW_QUESTION: u32 = 554
+const INBOX: u32 = 555
+const READ_INBOX: u32 = 556
+const NEXT_NOTICE: u32 = 557
+
+const QUESTION_PATHS: [(str, str, u32); 8] = [
+    ("GET", "/api/questions", QUESTIONS), ("GET", "/api/changes/:id/questions", CHANGE_QUESTIONS), ("POST", "/api/changes/:id/questions", ASK)
+    ("POST", "/api/changes/:id/questions/answers", ANSWER_QUESTIONS), ("POST", "/api/changes/:id/questions/:question/withdraw", WITHDRAW_QUESTION)
+    ("GET", "/api/changes/:id/inbox", INBOX), ("POST", "/api/changes/:id/inbox/read", READ_INBOX), ("GET", "/api/changes/:id/inbox/next", NEXT_NOTICE)
+]
+
+/// How long a request waits for a notice. A client asks again, before its own patience ends.
+const WAIT_MS: u64 = 240_000
+/// What a terminal was opened with: where the questions of its agent go.
+const QUESTIONS_FACT: str = "questions"
+
+/// The body as one of the shapes that clients share.
+fn body_as<T: std.Json>(ask: corvi_web.Ask) -> T fails { corvi_base.Refusal } {
+    match (try std.json.decode<T>(ask.text() ?? "")) {
+        .Ok(it) => it
+        .Err(bad) => fail corvi_base.wrong(bad.format())
+    }
+}
+
+fn standing_value(standing: corvi_questions.Standing) -> std.json.Value {
+    corvi_base.object_of([("questions", standing.questions.clone()), ("unread", std.json.Value.from_u64(standing.unread))])
+}
+
+fn answer_question(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs {
+        corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_questions.Bells, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    if found.id == QUESTIONS { return corvi_base.answer_json(200, all_questions((ask.query_value("workspace") ?? "").trim())) }
+    let change = corvi_changes.must_find(found.place("id") ?? "")?
+    match found.id {
+        CHANGE_QUESTIONS => corvi_base.answer_json(200, standing_value(corvi_questions.standing(change)?))
+        ASK => {
+            let asks = body_as<corvi_api.NewQuestions>(ask)?
+            let asked = corvi_questions.ask(change, asks.questions, asks.session)?
+            corvi_base.News.announce("questions")
+            corvi_base.answer_json(201, corvi_base.object_of([("questions", asked)]))
+        }
+        ANSWER_QUESTIONS => {
+            let standing = corvi_questions.answer(change, body_as<corvi_api.AnswerInputs>(ask)?.answers)?
+            corvi_base.News.announce("questions")
+            corvi_questions.ring_askers(change)
+            corvi_base.answer_json(200, standing_value(standing))
+        }
+        WITHDRAW_QUESTION => {
+            let number = found.place("question") ?? ""
+            let id = std.num.parse_u64(number) ?? 0
+            if id == 0 { fail corvi_base.wrong("not a question's number: $number") }
+            let withdrawn = corvi_questions.withdraw(change, id)?
+            corvi_base.News.announce("questions")
+            corvi_base.answer_json(200, withdrawn)
+        }
+        INBOX => good([("unread", std.json.Value.from_u64(corvi_questions.standing(change)?.unread))])
+        _ => {
+            let items = corvi_questions.read_inbox(change)?
+            if !items.is_empty() { corvi_base.News.announce("questions") }
+            good([("items", corvi_base.list_of(items))])
+        }
+    }
+}
+
+/// Where the questions of a change's agents go, as its workflow says now.
+fn questions_mode(change: corvi_changes.Change) -> str needs { std.sys.Fs } {
+    if corvi_changes.read_file(change, "workflow.yaml").trim().is_empty() { return corvi_questions.NOWHERE }
+    if manners_of(change).asks_through_corvi { corvi_questions.HERE } else { corvi_questions.THERE }
+}
+
+/// The changes at work of a workspace, or of all with `*`, and what is asked in each.
+fn all_questions(asked: str) -> std.json.Value needs { corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } {
+    let config = corvi_settings.Settings.now()
+    let sessions = corvi_terminals.Terminals.sessions() ?? []
+    let all: Vec<std.json.Value> = []
+    let open: u64 = 0
+    for change in corvi_changes.Changes.all() {
+        if change.is_finished() || asked != "*" && config.workspace(change.workspace).id != config.workspace(asked).id { continue }
+        // One file that does not read should not hide the questions of the others.
+        let questions = if (try corvi_questions.standing(change)) is .Ok(it) { it.questions } else { corvi_base.list_of([]) }
+        for one in corvi_base.items_in(questions) { if corvi_base.text_field(one, "state") == .Some("open") { open += 1 } }
+        let mode = questions_mode(change)
+        let fields: Vec<(str, std.json.Value)> = [("id", corvi_base.text_value(change.id)), ("title", corvi_base.text_value(change.name())), ("mode", corvi_base.text_value(mode)), ("questions", questions)]
+        let stale = stale_windows(change, mode, sessions)
+        if !stale.is_empty() { fields.push(("staleWindows", corvi_base.list_of(stale))) }
+        all.push(corvi_base.object_of(fields))
+    }
+    corvi_base.object_of([("changes", corvi_base.list_of(all)), ("open", std.json.Value.from_u64(open))])
+}
+
+/// The windows of agents that were opened before the change said where its questions go now.
+fn stale_windows(change: corvi_changes.Change, mode: str, sessions: [corvi_terminals.Session]) -> Vec<std.json.Value> needs { corvi_settings.Settings, corvi_terminals.Terminals } {
+    let place = place_of_change(change)
+    let key = place.owner.key()
+    let opened: Vec<(str, str)> = []
+    for session in sessions {
+        // A subagent has no such setting.
+        if session.owner_key() != key || !session.is_alive() || session.fact(corvi_terminals.SUBAGENT).is_some() { continue }
+        opened.push((session.window(), session.fact(QUESTIONS_FACT) ?? ""))
+    }
+    let stale = corvi_questions.stale_windows(mode, opened)
+    let all: Vec<std.json.Value> = []
+    if stale.is_empty() { return all }
+    for window in corvi_terminals.Terminals.windows(place) ?? [] {
+        if window.agent && stale.contains(window.id) { all.push(corvi_base.object_of([("id", corvi_base.text_value(window.id)), ("label", corvi_base.text_value(window.label))])) }
+    }
+    all
+}
+
+/// Holds the request of an agent's extension until there is something to tell that agent.
+fn attend_agent(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi_web.Reply
+    needs { corvi_changes.Changes, corvi_questions.Agents, corvi_questions.Bells, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    let answer: Result<corvi_web.Answer, corvi_base.Refusal> = try {
+        let change = corvi_changes.must_find(found.place("id") ?? "")?
+        let session = visit.ask.query_value("session") ?? ""
+        let incarnation = std.num.parse_u64(visit.ask.query_value("incarnation") ?? "") ?? fail corvi_base.wrong("inbox next needs session and incarnation")
+        if session.is_empty() { fail corvi_base.wrong("inbox next needs session and incarnation") }
+        let asked = std.num.parse_u64(corvi_settings.Settings.places().set_variable("CORVI_INBOX_POLL_MS") ?? "") ?? 0
+        let until = corvi_web.now_ms() + (if asked == 0 { WAIT_MS } else { std.num.min(asked, WAIT_MS) })
+        match corvi_questions.wait_for_notice(mut visit, change, corvi_api.Asker { session, incarnation }, until)? {
+            .Some(notice) => good([("status", corvi_base.text_value("notice")), ("text", corvi_base.text_value(notice))])
+            .None => good([("status", corvi_base.text_value("none"))])
+        }
+    }
+    .Answer { answer: match answer { .Ok(it) => it, .Err(refusal) => refusal.answer() } }
+}
+
+/// The agents of changes, by what is known of their terminals.
+layer InPanes: corvi_questions.Agents needs { corvi_terminals.Terminals, std.sys.Clock } {
+    fn find(session: str) -> Option<corvi_questions.Agent> fails { corvi_base.Refusal } {
+        for one in corvi_terminals.Terminals.sessions()? {
+            if one.id != session || !one.is_alive() || one.owner_key().is_empty() { continue }
+            let .Change { id } = corvi_terminals.owner_of(one.owner_key()) else { return .None }
+            let is_idle = if corvi_terminals.Terminals.status_of(one) is .Some(status) { !status.is_working && !status.is_blocked } else { false }
+            return .Some(corvi_questions.Agent { asker: corvi_api.Asker { session: one.id.clone(), incarnation: one.incarnation }, change: id, is_idle, is_typed_to: corvi_harnesses.is_typed_to(one.fact(corvi_terminals.AGENT) ?? "") })
+        }
+        .None
+    }
+
+    fn type_turn(agent: corvi_questions.Agent, text: str) fails { corvi_base.Refusal } {
+        let session = agent.asker.session.clone()
+        if !corvi_terminals.type_turn(session, text)? { return }
+        // Its turn began, whatever it has said so far: nothing else should be typed now.
+        let status = corvi_terminals.Status { is_working: true }
+        for one in corvi_terminals.Terminals.sessions()? {
+            if one.id != session { continue }
+            if corvi_terminals.Terminals.status_of(one) is .Some(last) {
+                status.name = last.name.clone()
+                status.session_name = last.session_name.clone()
+            }
+        }
+        let _ = corvi_terminals.Terminals.report(corvi_terminals.Report { session, incarnation: agent.asker.incarnation, status: .Some(status) })?
+    }
+}

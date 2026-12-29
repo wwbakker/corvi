@@ -1,0 +1,48 @@
+namespace corvi_devices
+
+fn ask_with(headers: [(str, str)]) -> corvi_web.Ask {
+    let all: Vec<(str, str)> = []
+    for one in headers { all.push(one.clone()) }
+    corvi_web.Ask { method: "GET", path: "/", headers: all }
+}
+
+fn device(id: str, token: str, revoked_at: Option<str>) -> corvi_settings.Device {
+    corvi_settings.Device { id: id.clone(), name: "D", token_hash: hash_of(token), created_at: "t", revoked_at: revoked_at.clone() }
+}
+
+test "a token is read as it is brought" {
+    assert token_of(ask_with([("Authorization", "BEARER \t abc ")])) == .Some("abc")
+    assert token_of(ask_with([("authorization", "Bearerabc"), ("cookie", "corvi_device=abc")])) == .Some("")
+    assert token_of(ask_with([("Cookie", "a=1;corvi_device=abc; b=2")])) == .Some("abc")
+    assert token_of(ask_with([("cookie", "a=1"), ("cookie", "corvi_device=abc")])) == .Some("abc")
+    assert token_of(ask_with([("cookie", "xcorvi_device=abc; corvi_device")])) is .None
+}
+
+test "only a device that was not revoked has a token" {
+    let all = [device("old", "a", .Some("t")), device("new", "b", .None)]
+    assert holder_in(all, "a") is .None
+    assert holder_in(all, "") is .None
+    assert holder_in(all, hash_of("b")) is .None
+    std.test.assert_eq("found", (holder_in(all, "b") ?? all[0]).id, "new")
+}
+
+fn is_refused(result: Result<(), corvi_base.Refusal>) -> bool { result is .Err(_) }
+
+test "attempts count for ten minutes" {
+    let attempts = Attempts {}
+    let start: u64 = 5_000_000
+    for _ in 0..60 { let _ = try attempts.add(start) }
+    std.test.assert_eq("wait", try attempts.add(start + 1), .Err(corvi_base.Refusal.TooOften { message: "too many pairing attempts: try again later", wait: 600 }))
+    assert is_refused(try attempts.add(start + WINDOW_MS - 1))
+    assert !is_refused(try attempts.add(start + WINDOW_MS))
+    std.test.assert_eq("begun again", attempts.count, 1)
+}
+
+test "a code that is too old is worth nothing" {
+    let book = Book { codes: [Code { code: "ABCD", until: 100 }, Code { code: "EFGH", until: 200 }] }
+    assert is_refused(try book.use_code("ABCD", 100))
+    assert !is_refused(try book.use_code("EFGH", 100))
+    assert is_refused(try book.use_code("EFGH", 100))
+    let Book { visitors, .. } = move book
+    Vec.drain_with<Visitor>(move visitors) { move one => Visitor.release(move one) }
+}

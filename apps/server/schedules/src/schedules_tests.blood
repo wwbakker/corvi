@@ -1,0 +1,96 @@
+namespace corvi_schedules
+
+fn why<T>(done: Result<T, corvi_base.Refusal>) -> str { match done { .Ok(_) => "", .Err(refusal) => refusal.message() } }
+
+test "a time that the clock skips is right after it, and one that comes twice counts once" {
+    provide { std.sys.Host } {
+        let daily = timing_of("30 2 * * *", "Europe/Amsterdam")?
+        // The clock went from 2:00 to 3:00 on 29 March 2026, and from 3:00 to 2:00 on 25 October.
+        std.test.assert_eq("skipped", text_of(daily.next(ns_of("2026-03-28T12:00:00.000Z")) ?? 0), "2026-03-29T01:00:00.000Z")
+        let twice = daily.next(ns_of("2026-10-24T12:00:00.000Z")) ?? 0
+        std.test.assert_eq("twice", (text_of(twice), text_of(daily.next(twice) ?? 0)), ("2026-10-25T00:30:00.000Z", "2026-10-26T01:30:00.000Z"))
+    }
+}
+
+test "a zone is known in any letters, and by its distance" {
+    provide { std.sys.Host } {
+        std.test.assert_eq("spelled", [spelled("europe/amsterdam"), spelled("AMERICA/NEW_YORK")], ["Europe/Amsterdam", "America/New_York"])
+        std.test.assert_eq("distances", [offset_of("+02:00"), offset_of("-0330"), offset_of("+2"), offset_of("+25"), offset_of("CET")], [.Some(7_200), .Some(-12_600), .Some(7_200), .None, .None])
+    }
+}
+
+test "one time stands for all that passed" {
+    provide { std.sys.Host } {
+        let hourly = timing_of("0 * * * *", "UTC")?
+        let (since, now) = (ns_of("2026-01-02T00:00:00.000Z"), ns_of("2026-01-05T07:59:59.000Z"))
+        std.test.assert_eq("the last", text_of(hourly.last(since, now) ?? 0), "2026-01-05T07:00:00.000Z")
+        std.test.assert_eq("at the minute", text_of(hourly.last(since, ns_of("2026-01-02T01:00:00.000Z")) ?? 0), "2026-01-02T01:00:00.000Z")
+        std.test.assert_eq("none", hourly.last(since, ns_of("2026-01-02T00:59:59.000Z")), .None)
+        std.test.assert_eq("a leap day long ago", text_of(timing_of("0 0 29 2 *", "UTC")?.last(ns_of("2020-01-01T00:00:00.000Z"), now) ?? 0), "2024-02-29T00:00:00.000Z")
+    }
+}
+
+test "what is wrong with a timing is said" {
+    provide { std.sys.Host } {
+        std.test.assert_eq("words", why(try timing_of("@daily", "")), "cron: needs $FIELDS")
+        std.test.assert_eq("range", why(try timing_of("0 24 * * *", "")), "cron: a number for the hour is out of range")
+        std.test.assert_eq("never", why(try timing_of("0 0 31 2 *", "")), "cron: this day never comes")
+        std.test.assert_eq("zone", why(try timing_of("0 0 * * *", "Mars/Olympus")), "timezone: \"Mars/Olympus\" is not a time zone, such as Europe/Amsterdam")
+        std.test.assert_eq("no way out of the zones", (try timing_of("0 0 * * *", "../../../etc/passwd")).is_err(), true)
+    }
+}
+
+test "a file says what it is, or all that is wrong with it" {
+    provide { std.sys.Host } {
+        let rule = read_rule("---\ntitle: Daily\ncron: \"0 9 * * *\"\nwaitForSlot: true\nagent: standing\nmine: 1\n---\nLook around.\n")?
+        std.test.assert_eq("read", rule, Rule { title: "Daily", cron: "0 9 * * *", waits: true, is_standing: true, text: "Look around." })
+        std.test.assert_eq("wrong", why(try read_rule("---\ntitle: \nenabled: 3\n---\n")), "title: required; cron: required, $FIELDS; enabled: must be true or false; the text is empty: it is what the agent is asked")
+        std.test.assert_eq("no fields", why(try read_rule("---\ncron: * * * * *\n---\nx")).starts_with("no frontmatter that reads as YAML"), true)
+    }
+}
+
+test "an edit leaves what is not Corvi's, and takes out what goes without saying" {
+    let text = "---\ntitle: Daily\nmine: 1 # keep\ncron: \"0 9 * * *\"\ntimezone: UTC\nenabled: false\n---\nLook around.\n"
+    let edit = std.json.Value.parse("{\"timezone\":null,\"enabled\":true,\"agent\":\"new\",\"text\":\"Look again.\"}")?
+    let next = with_edits(text, edit)?
+    std.test.assert_eq("kept", (next.contains("mine: 1"), next.contains("title: Daily"), next.contains("Look again.")), (true, true, true))
+    std.test.assert_eq("gone", (next.contains("timezone"), next.contains("enabled"), next.contains("agent"), next.contains("Look around")), (false, false, false, false))
+    std.test.assert_eq("another kind", why(try check_edit(std.json.Value.parse("{\"enabled\":\"yes\"}")?)), "\"enabled\" has to be true or false")
+}
+
+test "the last run that started an agent stays, however many were skipped since" {
+    let memory = Memory {}
+    memory.add(corvi_api.ScheduleRun { at: "first", outcome: "started", window: "w" })
+    for i in 0..40 { memory.add(corvi_api.ScheduleRun { at: "$i", outcome: "skipped" }) }
+    std.test.assert_eq("kept", (memory.runs.len(), memory.runs[0].at.clone(), memory.last_started().map({ move it => it.at.clone() })), (RUNS_KEPT, "39", .Some("first")))
+}
+
+test "a run is for one that asks, and not for one that comes later or after a change" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
+        defer folder.close_quiet()
+        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", folder.path().clone())]))
+        defer corvi_settings.Keeper.release(move keeper)
+        let books = corvi_changes.Books.new()
+        defer corvi_changes.Books.release(move books)
+        provide { corvi_settings.Kept(keeper), corvi_changes.OnDisk(books) } {
+            let shelf = Shelf { folder: "${folder.path()}/schedules" }
+            let at = ns_of("2026-01-02T09:00:00.000Z")
+            let start = "2026-01-02T08:00:00.000Z"
+            shelf.edit("daily", { mut memory => memory.since = start.clone() })?
+            std.test.assert_eq("the first has it", shelf.claim("daily", at)?, .Some(start.clone()))
+            std.test.assert_eq("the second not", shelf.claim("daily", at)?, .None)
+            shelf.unclaim("daily", at, start)?
+            std.test.assert_eq("it is due again", shelf.claim("daily", at)?, .Some(start.clone()))
+            // The user changed its times meanwhile: those count from then.
+            shelf.edit("daily", { mut memory => memory.since = "2026-01-02T09:30:00.000Z" })?
+            shelf.unclaim("daily", at, start)?
+            std.test.assert_eq("no more", (shelf.claim("daily", at)?, shelf.read("daily")?.map({ move it => it.since.clone() })), (.None, .Some("2026-01-02T09:30:00.000Z")))
+
+            std.sys.Fs.write("${shelf.folder}/broken.json", std.bytes.of_str("{"))?
+            std.test.assert_eq("one that does not read is not new", (try shelf.read("broken")).is_err(), true)
+            shelf.keep(["broken"])
+            std.test.assert_eq("only what is there is remembered", corvi_base.names_in(shelf.folder)?, ["broken.json"])
+        }
+    }
+}

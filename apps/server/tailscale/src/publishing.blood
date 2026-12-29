@@ -1,0 +1,128 @@
+namespace corvi_tailscale
+
+/// How long one question to `tailscale` may take: whoever saves the settings waits for it.
+const SECONDS: u64 = 20
+
+/// How it is with the port for other devices: the one that is listened on, and the one of the settings.
+@derive(Copy, Eq, Show)
+pub struct Port { listening: Option<u16>, wanted: u16 }
+
+/// What clients are told.
+@derive(std.Json, Eq, Show)
+pub struct Status {
+    available: bool
+    running: bool
+    @std.Json(rename: "dnsName", omit_empty) name: str = ""
+    @std.Json(rename: "publishedUrl", omit_empty) url: str = ""
+    @std.Json(omit_empty) error: str = ""
+    /// `mixed` when port 443 also serves something else, `conflict` when it only does that.
+    @std.Json(omit_empty) blocked: str = ""
+}
+
+fn run(words: [str]) -> corvi_base.Ran needs { corvi_base.Commands } {
+    let all: Vec<str> = ["tailscale"]
+    for word in words { all.push(word.clone()) }
+    corvi_base.Commands.run(corvi_base.Order { words: all, seconds: .Some(SECONDS) })
+}
+
+fn first_line(text: str, otherwise: str) -> str {
+    for line in text.split("\n") { if !line.trim().is_empty() { return line.trim().clone() } }
+    otherwise.clone()
+}
+
+/// The port that was published, for after a restart: a port that has moved since is still ours.
+fn record_path(places: corvi_base.Places) -> str { "${places.state}/corvi-tailscale.json" }
+
+fn published(places: corvi_base.Places) -> Option<u16> needs { std.sys.Fs } {
+    let text = (corvi_base.read_if_there(record_path(places)) ?? .None) ?? return .None
+    let port = (corvi_base.field(std.json.Value.parse(text) ?? .Null, "port") ?? .Null).as_u64() ?? 0
+    if port > 0 && port <= 65_535 { .Some(port.to_u16()) } else { .None }
+}
+
+fn remember(places: corvi_base.Places, port: Option<u16>) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if published(places) == port { return }
+    let path = record_path(places)
+    let done: Result<(), std.sys.IoError> = if port is .Some(port) {
+        try {
+            std.sys.Fs.make_dir_all(places.state)?
+            corvi_base.write_private(path, "{\"port\":$port}")?
+        }
+    } else { try std.sys.Fs.remove(path) }
+    if done is .Err(error) { if error.kind != .NotFound { corvi_base.complain("could not record what Tailscale publishes: ${corvi_base.io_failure(error)}") } }
+}
+
+/// Where all that is published on 443 goes to. When Tailscale does not say, nothing is changed.
+fn targets() -> Vec<Option<u16>> needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let ran = run(["serve", "status", "--json"])
+    if !ran.is_ok() { fail corvi_base.wrong(first_line(ran.complaint(), "tailscale does not say what it serves")) }
+    if ran.out.trim().is_empty() { return [] }
+    targets_in((try std.json.Value.parse(ran.out)).ok() ?? fail corvi_base.wrong("tailscale does not say what it serves"))
+}
+
+fn ours(places: corvi_base.Places, port: Port) -> u16 needs { std.sys.Fs } { published(places) ?? port.listening ?? port.wanted }
+
+pub fn status(places: corvi_base.Places, port: Port) -> Status needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let ran = run(["status", "--json"])
+    if ran.code == 127 { return Status { available: false, running: false, error: "tailscale is not installed" } }
+    let own = own_in(std.json.Value.parse(ran.out) ?? .Null)
+    if !own.is_running { return Status { available: true, running: false, error: first_line(ran.err, "tailscale is not connected") } }
+    if own.name.is_empty() { return Status { available: true, running: true, error: "tailscale has no name for this computer yet" } }
+    let said = Status { available: true, running: true, name: own.name.clone() }
+    let port = ours(places, port)
+    match (try targets()) {
+        .Err(refusal) => { said.error = refusal.message() }
+        .Ok(all) => match holder_of(all, port) {
+            .Nobody => {}
+            .Ours => {
+                // Also when the record of it was lost.
+                remember(places, .Some(port))
+                said.url = "https://${own.name}/"
+            }
+            .Shared { others } => {
+                said.blocked = "mixed"
+                said.error = "port 443 also serves $others: Corvi will not take that away"
+            }
+            .Theirs { others } => {
+                said.blocked = "conflict"
+                said.error = "port 443 already serves $others: remove that before publishing"
+            }
+        }
+    }
+    said
+}
+
+/// Publishes the port that is listened on, unless 443 is for something else.
+pub fn publish(places: corvi_base.Places, port: Port) -> Status needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    let own = port.listening ?? fail corvi_base.wrong("nothing listens for other devices yet: turn that on, and see to its port")
+    let now = status(places, port)
+    if !now.url.is_empty() { return now }
+    if !now.error.is_empty() { fail corvi_base.wrong(now.error) }
+    let ran = run(["serve", "--bg", "$own"])
+    if !ran.is_ok() { fail corvi_base.wrong(first_line(ran.complaint(), "tailscale could not serve it")) }
+    remember(places, .Some(own))
+    status(places, port)
+}
+
+/// Takes back what Corvi published. Tailscale can only take back all of 443, so nothing happens when something else is there too.
+pub fn unpublish(places: corvi_base.Places, port: Port) -> Status needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    let holder = holder_of(targets()?, ours(places, port))
+    if holder is .Shared { others } { fail corvi_base.wrong("port 443 also serves $others: take Corvi away there by hand") }
+    if holder == .Ours {
+        let ran = run(["serve", "--https=443", "off"])
+        if !ran.is_ok() { fail corvi_base.wrong(first_line(ran.complaint(), "tailscale could not stop serving it")) }
+    }
+    remember(places, .None)
+    status(places, port)
+}
+
+/// What was published moves with the port, and ends with it. It stays as it is when that fails: `status` says why.
+pub fn follow(places: corvi_base.Places, port: Port) needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let before = published(places) ?? return
+    if port.listening == .Some(before) { return }
+    if (try unpublish(places, port)) is .Err(refusal) {
+        corvi_base.complain("could not take back what Tailscale publishes: ${refusal.message()}")
+        return
+    }
+    if port.listening.is_none() { return }
+    if (try publish(places, port)) is .Err(refusal) { corvi_base.complain("could not publish the new port with Tailscale: ${refusal.message()}") }
+}

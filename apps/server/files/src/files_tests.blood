@@ -1,0 +1,31 @@
+namespace corvi_files
+
+fn told(path: str) -> str { match (try relative(path)) { .Ok(it) => it, .Err(_) => "refused" } }
+
+test "a path stays in its folder" {
+    for (path, wanted) in [
+        ("a/./b//c", "a/b/c"), ("a/../b", "b"), ("", ""), (".", ""), ("a/../../b", "refused"), ("..", "refused"), ("/etc/passwd", "refused")
+        ("a\0b", "refused"), (".git/config", "refused"), ("a/.git", "refused"), (".github/x", ".github/x")
+    ] { std.test.assert_eq(path, told(path), wanted) }
+}
+
+test "what a link leads to counts, not its name" {
+    provide { std.sys.Host } {
+        let held = std.r#test.TempDir.with_prefix("corvi-files")?
+        defer held.close_quiet()
+        let folder = held.path().clone()
+        std.sys.Fs.make_dir_all("$folder/here/inside")?
+        std.sys.Fs.make_dir_all("$folder/away")?
+        std.sys.Fs.write("$folder/away/secret", std.bytes.of_str("s"))?
+        std.sys.Fs.symlink("$folder/away", "$folder/here/out")?
+        std.sys.Fs.symlink("$folder/nowhere", "$folder/here/broken")?
+        std.sys.Fs.symlink("inside", "$folder/here/other")?
+        let place = Place { root: .Workspace { workspace: "w" }, folder: real("$folder/here") }
+        assert (try place.find("out/secret")) is .Err(.Wrong { .. })
+        assert (try place.find_new("out/new", .None)) is .Err(.Wrong { .. })
+        assert (try place.find_new("broken/new", .None)) is .Err(.Wrong { .. })
+        std.test.assert_eq("inside", place.find_new("other/new.md", .None)?.inside, "inside/new.md")
+        // A colon would make its key read as something else.
+        assert (try place.find_new("a:b.md", .None)) is .Err(.Wrong { .. })
+    }
+}

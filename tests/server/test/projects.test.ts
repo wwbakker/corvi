@@ -1,0 +1,94 @@
+/** Projects: folders whose PROJECT.md is the record, with a history Corvi keeps. */
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { git } from "../src/repositories.ts";
+import { suite } from "../src/suite.ts";
+
+const corvi = suite("suite-projects");
+const { api } = corvi;
+
+test("a new project is a folder with PROJECT.md and a first commit", async () => {
+  const made = await api.post("/api/projects", {
+    title: "Web Shop",
+    repositories: ["/srv/shop", " /srv/shop ", ""],
+    about: "Sells things.",
+  });
+  expect(made.status).toBe(201);
+  expect(made.body).toMatchObject({
+    id: "web-shop",
+    title: "Web Shop",
+    repositories: ["/srv/shop"],
+    archived: false,
+    history: { latest: { subject: "Create Web Shop" }, uncommitted: 0 },
+  });
+  expect(await Bun.file(join(made.body.path, "PROJECT.md")).text()).toEndWith("\nSells things.\n");
+  expect(await git(made.body.path, "log", "--format=%s")).toBe("Create Web Shop");
+  expect((await api.get("/api/projects")).body.projects).toHaveLength(1);
+  const { history, ...project } = (await api.get("/api/projects/web-shop")).body;
+  expect((await api.get("/api/projects")).body.projects[0]).toEqual(project);
+});
+
+test("what was edited in its folder is counted until the history has it", async () => {
+  const { path } = (await api.post("/api/projects", { title: "Edited" })).body;
+  const history = async (): Promise<object> => (await api.get("/api/projects/edited")).body.history;
+  expect(await history()).toMatchObject({ uncommitted: 0 });
+  await Bun.write(join(path, "notes.md"), "One.\n");
+  await Bun.write(join(path, "research", "one.md"), "Two.\n");
+  expect(await history()).toMatchObject({ uncommitted: 2, latest: { subject: "Create Edited" } });
+  await git(path, "add", "--all");
+  await git(path, "commit", "--quiet", "-m", "By hand");
+  expect(await history()).toMatchObject({ uncommitted: 0, latest: { subject: "By hand" } });
+});
+
+test("a taken name, a title that names no folder and a relative repository are refused", async () => {
+  expect((await api.post("/api/projects", { title: "web shop" })).status).toBe(409);
+  for (const body of [{ title: " " }, { title: "!!!" }, { title: "Other", repositories: ["here"] }, {}])
+    expect((await api.post("/api/projects", body)).status).toBe(400);
+});
+
+test("an edit changes its field and leaves the rest of the file as written", async () => {
+  const path = join(corvi.root(), "projects");
+  const { workspace } = (await api.get("/api/projects/web-shop")).body;
+  const file = join(path, workspace, "by-hand", "PROJECT.md");
+  const text =
+    '---\n# mine\ntitle: "By hand" # said so\nowner: me\nrepositories:\n  - /srv/a\n---\n\nText: here.\n';
+  await Bun.write(file, text);
+  const { revision } = (await api.get("/api/projects/by-hand")).body;
+  const edited = await api.patch("/api/projects/by-hand", { revision, archived: true });
+  expect(edited.status).toBe(200);
+  expect(edited.body.archived).toBe(true);
+  const after = await Bun.file(file).text();
+  for (const line of text.split("\n")) expect(after).toContain(line);
+  // Taking it out of the archive takes the field out again.
+  const back = await api.patch("/api/projects/by-hand", { revision: edited.body.revision, archived: false });
+  expect(back.status).toBe(200);
+  expect(await Bun.file(file).text()).toBe(text);
+});
+
+test("an edit made against an older version is refused", async () => {
+  const { revision } = (await api.get("/api/projects/web-shop")).body;
+  const [one, two] = await Promise.all([
+    api.patch("/api/projects/web-shop", { revision, title: "One" }),
+    api.patch("/api/projects/web-shop", { revision, title: "Two" }),
+  ]);
+  expect([one.status, two.status].sort()).toEqual([200, 409]);
+});
+
+test("a PROJECT.md that does not read is listed with its problem and never rewritten", async () => {
+  const { workspace } = (await api.get("/api/projects/web-shop")).body;
+  const broken = "no frontmatter here\n";
+  const file = await corvi.write(`projects/${workspace}/broken/PROJECT.md`, broken);
+  const project = (await api.get("/api/projects/broken")).body;
+  expect(project.title).toBe("broken");
+  expect(typeof project.problem).toBe("string");
+  const edit = await api.patch("/api/projects/broken", { revision: project.revision, title: "Better" });
+  expect(edit.status).toBe(400);
+  expect(await Bun.file(file).text()).toBe(broken);
+});
+
+test("a folder without the file, a path that leaves the folder and an unknown workspace are not there", async () => {
+  const { workspace } = (await api.get("/api/projects/web-shop")).body;
+  await corvi.write(`projects/${workspace}/just-a-folder/notes.md`, "x");
+  for (const path of ["just-a-folder", "nothing", "..%2F..%2Fchanges", ".git", "web-shop?workspace=nowhere"])
+    expect((await api.get(`/api/projects/${path}`)).status).toBe(404);
+});

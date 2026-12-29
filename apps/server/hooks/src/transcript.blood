@@ -1,0 +1,76 @@
+/// The file in which an agent keeps what was said: one JSON value on each line. What it holds is the agent's own affair
+/// and changes with its versions, so a line that is something else is passed over.
+namespace corvi_hooks
+
+/// Enough for any one answer, and never all of a long session.
+const END_BYTES: u64 = 524_288
+
+/// Lines of a transcript, whole ones only.
+struct Lines {
+    /// Each with where it ends in the file.
+    all: Vec<(u64, std.json.Value)> = []
+    /// Where what was read ends.
+    end: u64 = 0
+}
+
+fn lines_in(bytes: [u8], start: u64) -> Lines {
+    let lines = Lines { end: start + bytes.len() }
+    let from: u64 = 0
+    while from < bytes.len() {
+        let newline = std.bytes.find_byte(bytes, from, bytes.len(), 10)
+        let line = std.text.from_utf8_lossy(bytes[from..newline])
+        from = std.num.min(newline + 1, bytes.len())
+        if line.trim().is_empty() { continue }
+        if (try std.json.Value.parse(line)) is .Ok(value) { if value is .Object { .. } { lines.all.push((start + from, value)) } }
+    }
+    lines
+}
+
+/// Part of a file: at most `most` bytes from `at`.
+fn read_part(path: str, at: u64, most: u64) -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError } {
+    let into = std.bytes.Bytes.new()
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.size(fd)?
+    if at < size { let _ = std.sys.Fs.read_at(fd, at, std.num.min(size - at, most), mut into)? }
+    into
+}
+
+fn size_of(path: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } { corvi_base.stat_of(path)?.len }
+
+/// The end of a transcript, or nothing when it cannot be read.
+fn end_of(path: str) -> Option<Lines> needs { std.sys.Fs } {
+    if path.is_empty() { return .None }
+    let read = try {
+        let size = size_of(path)?
+        let from = size.saturating_sub(END_BYTES)
+        (from, read_part(path, from, END_BYTES)?)
+    }
+    let (from, bytes) = read.ok() ?? return .None
+    if from == 0 { return .Some(lines_in(bytes, 0)) }
+    // It most likely begins in the middle of a line.
+    let first = std.num.min(std.bytes.find_byte(bytes, 0, bytes.len(), 10) + 1, bytes.len())
+    .Some(lines_in(bytes.view_of()[first..bytes.len()], from + first))
+}
+
+/// The start of a transcript, for how the session began.
+fn start_of(path: str) -> Lines needs { std.sys.Fs } {
+    let bytes = (try read_part(path, 0, END_BYTES)).ok() ?? return Lines {}
+    lines_in(bytes, 0)
+}
+
+/// The most that is looked at once. The line that begins a turn can be large, with a long text pasted in it.
+const NEWS_BYTES: u64 = 16_777_216
+
+/// The whole lines after `offset`. One that is still being written is for the next time.
+fn lines_after(path: str, offset: u64) -> Option<Lines> needs { std.sys.Fs } {
+    let size = (try size_of(path)).ok() ?? return .None
+    // One that became shorter was written again: what comes after the old place is not new.
+    if size <= offset { return .Some(Lines { end: size }) }
+    let bytes = (try read_part(path, offset, NEWS_BYTES)).ok() ?? return .None
+    let end = bytes.len()
+    while end > 0 && bytes.byte(end - 1) != 10 { end -= 1 }
+    // A line longer than that is passed, or it would be read for ever.
+    if end == 0 { return .Some(Lines { end: if bytes.len() == NEWS_BYTES { offset + NEWS_BYTES } else { offset } }) }
+    .Some(lines_in(bytes.view_of()[0..end], offset))
+}

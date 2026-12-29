@@ -1,0 +1,102 @@
+/// Waiting for subagents, which who gave them work does.
+namespace corvi_subagents
+
+/// How often is looked without anything happening: an agent can say that it waits without a message.
+const LOOK_MS: u64 = 2_000
+
+/// Whom somebody waits for. No ids means all that there are.
+pub struct Wanted {
+    ids: Vec<str> = []
+    /// Until all of them are done, and not only the first.
+    is_all: bool = false
+    /// The message that a reply is wanted to; 0 for the last one of each.
+    turn: u64 = 0
+}
+
+/// All that one answer says comes from one look, so that it does not contradict itself.
+struct Look { all: Vec<Subagent>, sights: Sights }
+
+fn Party.look(party: Party, ids: [str]) -> Look needs { corvi_terminals.Terminals, std.sys.Fs } {
+    // The windows first: a reply that comes in between is seen then, and not taken for a window that is gone.
+    let sights = party.sights()
+    let known = all_in(party.change.folder, false) ?? []
+    let all: Vec<Subagent> = []
+    for id in ids { for one in known { if one.id == id { all.push(one.clone()) } } }
+    Look { all, sights }
+}
+
+fn Outcome.value(outcome: Outcome, id: str) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [("id", corvi_base.text_value(id)), ("status", corvi_base.text_value(outcome.status))]
+    put_text(mut all, "reason", outcome.reason)
+    put_number(mut all, "turn", outcome.turn)
+    put_number(mut all, "reply", outcome.reply)
+    put_text(mut all, "failed", outcome.failed)
+    corvi_base.object_of(all)
+}
+
+/// The one that matters most to who waits.
+fn worst(outcomes: [(str, Outcome)]) -> str {
+    for status in ["lost", "interrupted", "failed"] { if outcomes.any({ it => it.1.status == status }) { return status.clone() } }
+    "ready"
+}
+
+/// The outcomes when the wait is over; none while it is not.
+fn Look.outcomes(look: Look, wanted: Wanted, ids: [str]) -> Option<Vec<(str, Outcome)>> {
+    let done: Vec<(str, Outcome)> = []
+    for id in ids {
+        let outcome: Option<Outcome> = if look.all.find_index({ it => it.id == id }) is .Some(at) { look.all[at].outcome(look.sights.of(id), wanted.turn) } else { .Some(Outcome { status: "lost", turn: wanted.turn }) }
+        if outcome is .Some(it) {
+            done.push((id.clone(), it))
+            if !wanted.is_all { return .Some(done) }
+        }
+    }
+    if done.is_empty() || done.len() < ids.len() { .None } else { .Some(done) }
+}
+
+fn Subagent.brief(subagent: Subagent, sight: Sight) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [("id", corvi_base.text_value(subagent.id))]
+    all.append_cloned(subagent.standing(sight))
+    let turn = subagent.last_asked()
+    put_number(mut all, "turn", turn)
+    if subagent.message(turn) is .Some(message) { put_text(mut all, "turnAt", message.at) }
+    corvi_base.object_of(all)
+}
+
+fn Look.answer(look: Look, outcomes: Option<Vec<(str, Outcome)>>, turn: u64) -> std.json.Value needs { corvi_settings.Settings, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let briefs: Vec<std.json.Value> = []
+    for one in look.all { briefs.push(one.brief(look.sights.of(one.id))) }
+    let done: Vec<(str, Outcome)> = if outcomes is .Some(it) { it.clone() } else { [] }
+    let all: Vec<(str, std.json.Value)> = [("status", corvi_base.text_value(if outcomes.is_some() { worst(done) } else { "timeout" })), ("outcomes", corvi_base.list_of(done.map { it => it.1.value(it.0) }))]
+    if outcomes.is_none() {
+        // Those whose turn looks done without a reply are for who waits to look at.
+        let late: Vec<std.json.Value> = []
+        for one in look.all {
+            let (of, fields) = one.late(look.sights.of(one.id)) ?? continue
+            if turn == 0 || turn == of { late.push(corvi_base.with_field(corvi_base.object_of(fields), "id", corvi_base.text_value(one.id))) }
+        }
+        if !late.is_empty() { all.push(("overdue", corvi_base.list_of(late))) }
+    }
+    all.push(("subagents", corvi_base.list_of(briefs)))
+    corvi_base.object_of(all)
+}
+
+/// Waits until one of them is done, or all, but not after `until`. The answer says how each of them is then.
+pub fn await_done(mut visit: corvi_web.Visit, party: Party, wanted: Wanted, until: u64) -> std.json.Value needs { Viewing, std.sys.Net, std.sys.Poll } fails { corvi_base.Refusal } {
+    let known = all_in(party.change.folder, false)?
+    let ids: Vec<str> = if wanted.ids.is_empty() { known.map { it => it.id.clone() } } else { wanted.ids.clone() }
+    for id in ids {
+        let at = known.find_index({ it => it.id == id }) ?? fail corvi_base.missing("no such subagent: $id")
+        if wanted.turn > 0 && !known[at].is_asked(wanted.turn) { fail known[at].no_such_turn(wanted.turn) }
+    }
+    let number = Talks.wait(party.change.id, visit.postbox())
+    let answer = loop {
+        let look = party.look(ids)
+        let outcomes = look.outcomes(wanted, ids)
+        let now = corvi_web.now_ms()
+        if ids.is_empty() || outcomes.is_some() || now >= until { break look.answer(outcomes, wanted.turn) }
+        if visit.next_news(std.num.min(until, now + LOOK_MS)) is .Over { break look.answer(.None, wanted.turn) }
+    }
+    Talks.leave(number)
+    visit.forget_news()
+    answer
+}

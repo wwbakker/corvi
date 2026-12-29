@@ -1,0 +1,270 @@
+/// What was said in the session of an agent, read from what each harness writes down.
+namespace corvi_harnesses
+
+/// More of what a tool answered is only in the copy.
+const LONGEST_OUTPUT: u64 = 20_000
+const LONGEST_TITLE: u64 = 100
+/// The end of the times that JavaScript has, which the harnesses write.
+const LAST_MS: u64 = 8_640_000_000_000
+
+/// A session as it is read.
+pub struct Talk {
+    /// Its file among the copies.
+    id: str
+    harness: str
+    session: str
+    folder: str = ""
+    /// The folder in the change.
+    place: str = ""
+    title: str = ""
+    started_at: str = ""
+    entries: Vec<std.json.Value> = []
+    /// What the user said first; empty when nobody said anything.
+    priv first: str = ""
+}
+
+pub fn Talk.summary(talk: Talk) -> std.json.Value {
+    let title = if talk.title.is_empty() { start_of(talk.first.split("\n")[0], LONGEST_TITLE) } else { talk.title.clone() }
+    let all: Vec<(str, std.json.Value)> = [
+        ("id", corvi_base.text_value(talk.id)), ("harness", corvi_base.text_value(talk.harness)), ("sessionId", corvi_base.text_value(talk.session)), ("cwd", corvi_base.text_value(talk.folder))
+        ("where", corvi_base.text_value(talk.place))
+    ]
+    put_text(mut all, "title", title)
+    put_text(mut all, "startedAt", talk.started_at)
+    all.push(("entries", std.json.Value.from_u64(talk.entries.len())))
+    corvi_base.object_of(all)
+}
+
+fn start_of(text: str, most: u64) -> str {
+    let out = ""
+    let count: u64 = 0
+    for c: u32 in text.chars() {
+        if count == most { break }
+        out.push_scalar(c)
+        count += 1
+    }
+    out
+}
+
+fn shortened(text: str) -> str {
+    let count = text.char_count()
+    if count <= LONGEST_OUTPUT { text.clone() } else { "${start_of(text, LONGEST_OUTPUT)}\n… (${count - LONGEST_OUTPUT} more characters in the copy)" }
+}
+
+/// The text of a message: itself, or the parts of it.
+fn said(content: Option<std.json.Value>) -> str {
+    let content = content ?? return ""
+    if content is .Str { value } { return value.clone() }
+    let all: Vec<str> = []
+    for part in corvi_base.items_in(content) {
+        match corvi_base.text_field(part, "type") ?? "" {
+            "text" => { let text = corvi_base.text_field(part, "text") ?? ""; if !text.is_empty() { all.push(text) } }
+            "image" => all.push("[image]")
+            _ => {}
+        }
+    }
+    std.text.join(all, "\n")
+}
+
+fn shown(value: Option<std.json.Value>) -> str { corvi_base.pretty(value ?? corvi_base.object_of([])).trim_end().clone() }
+
+/// A time as it was written, or as text when it is a number of milliseconds.
+fn time_in(value: Option<std.json.Value>) -> str {
+    match value ?? return "" {
+        .Str { value } => value.clone()
+        .Number { value } => {
+            let ms = std.num.parse_u64(value.text.split(".")[0]) ?? 0
+            if ms == 0 || ms > LAST_MS { "" } else { corvi_base.time_text(std.time.Timestamp { ns: ms.to_i64() * 1_000_000 }) }
+        }
+        _ => ""
+    }
+}
+
+fn line_in(line: str) -> Option<std.json.Value> {
+    let value = (try std.json.Value.parse(line)).ok() ?? return .None
+    if value.is_object() { .Some(value) } else { .None }
+}
+
+fn Talk.add(mut talk: Talk, tag: str, at: str, fields: Vec<(str, std.json.Value)>) {
+    let all: Vec<(str, std.json.Value)> = [("_tag", corvi_base.text_value(tag))]
+    all.append_cloned(fields)
+    put_text(mut all, "at", at)
+    talk.entries.push(corvi_base.object_of(all))
+}
+
+fn Talk.note(mut talk: Talk, at: str, text: str) { if !text.is_empty() { talk.add("Note", at, [("text", corvi_base.text_value(text))]) } }
+
+fn Talk.think(mut talk: Talk, at: str, text: str) { if !text.is_empty() { talk.add("Thinking", at, [("text", corvi_base.text_value(text))]) } }
+
+fn Talk.say(mut talk: Talk, at: str, role: str, text: str) {
+    if text.trim().is_empty() { return }
+    if role == "user" && talk.first.is_empty() { talk.first = text.clone() }
+    talk.add("Message", at, [("role", corvi_base.text_value(role)), ("text", corvi_base.text_value(text))])
+}
+
+fn Talk.call(mut talk: Talk, at: str, name: str, input: str) { talk.add("ToolCall", at, [("name", corvi_base.text_value(name)), ("input", corvi_base.text_value(input))]) }
+
+fn Talk.result(mut talk: Talk, at: str, name: str, output: str, is_error: bool) {
+    talk.add("ToolResult", at, [("name", corvi_base.text_value(name)), ("output", corvi_base.text_value(shortened(output))), ("error", corvi_base.flag_value(is_error))])
+}
+
+/// The session and the folder in the first line of a file of pi; none when it is not one.
+fn pi_head(text: str) -> Option<(str, str)> {
+    let head = line_in(text.split("\n")[0]) ?? return .None
+    let id = corvi_base.text_field(head, "id") ?? ""
+    let folder = corvi_base.text_field(head, "cwd") ?? ""
+    if corvi_base.text_field(head, "type") != .Some("session") || id.is_empty() || folder.is_empty() { .None } else { .Some((id, folder)) }
+}
+
+fn Talk.read_pi_message(mut talk: Talk, message: std.json.Value, at: str) {
+    let content = corvi_base.field(message, "content")
+    match corvi_base.text_field(message, "role") ?? "" {
+        "user" => talk.say(at, "user", said(content))
+        "system" => talk.say(at, "system", said(content))
+        "assistant" => {
+            for part in corvi_base.items_in(content ?? .Null) {
+                match corvi_base.text_field(part, "type") ?? "" {
+                    "text" => talk.say(at, "assistant", corvi_base.text_field(part, "text") ?? "")
+                    "thinking" => talk.think(at, corvi_base.text_field(part, "thinking") ?? "")
+                    "toolCall" => talk.call(at, corvi_base.text_field(part, "name") ?? "tool", shown(corvi_base.field(part, "arguments")))
+                    _ => {}
+                }
+            }
+            if corvi_base.text_field(message, "errorMessage") is .Some(error) { if !error.is_empty() { talk.note(at, "error: $error") } }
+        }
+        "toolResult" => talk.result(at, corvi_base.text_field(message, "toolName") ?? "tool", said(content), corvi_base.flag_field(message, "isError") ?? false)
+        "bashExecution" => {
+            talk.call(at, "shell", corvi_base.text_field(message, "command") ?? "")
+            talk.result(at, "shell", corvi_base.text_field(message, "output") ?? "", false)
+        }
+        "custom" => if corvi_base.flag_field(message, "display") != .Some(false) { talk.note(at, said(content)) }
+        "branchSummary" | "compactionSummary" => talk.note(at, corvi_base.text_field(message, "summary") ?? "")
+        _ => {}
+    }
+}
+
+fn read_pi(text: str, id: str, place: str) -> Talk {
+    let talk = Talk { id: id.clone(), harness: "pi", session: id.clone(), place: place.clone() }
+    if pi_head(text) is .Some((session, folder)) {
+        talk.session = session
+        talk.folder = folder
+        talk.started_at = time_in(corvi_base.field(line_in(text.split("\n")[0]) ?? .Null, "timestamp"))
+    }
+    for line in text.split("\n") {
+        let entry = line_in(line) ?? continue
+        let at = time_in(corvi_base.field(entry, "timestamp"))
+        match corvi_base.text_field(entry, "type") ?? "" {
+            "session_info" => if corvi_base.text_field(entry, "name") is .Some(name) { talk.title = name }
+            "model_change" => talk.note(at, "model: ${corvi_base.text_field(entry, "provider") ?? "?"}/${corvi_base.text_field(entry, "modelId") ?? "?"}")
+            "compaction" => if corvi_base.text_field(entry, "summary") is .Some(summary) { talk.note(at, "compacted:\n$summary") }
+            "message" => if corvi_base.field(entry, "message") is .Some(message) { talk.read_pi_message(message, at) }
+            _ => {}
+        }
+    }
+    talk
+}
+
+/// Where a session of claude ran, which is not in its first lines.
+fn claude_folder_in(text: str) -> str {
+    for line in text.split("\n") {
+        let folder = corvi_base.text_field(line_in(line) ?? continue, "cwd") ?? ""
+        if !folder.is_empty() { return folder }
+    }
+    ""
+}
+
+/// `tools` has the names of tools by the id of their call.
+fn Talk.read_claude_message(mut talk: Talk, message: std.json.Value, role: str, at: str, mut tools: std.Map<str, str>) {
+    let content = corvi_base.field(message, "content") ?? return
+    if content is .Str { value } {
+        talk.say(at, role, value)
+        return
+    }
+    for part in corvi_base.items_in(content) {
+        match corvi_base.text_field(part, "type") ?? "" {
+            "text" => talk.say(at, role, corvi_base.text_field(part, "text") ?? "")
+            "thinking" => talk.think(at, corvi_base.text_field(part, "thinking") ?? "")
+            "tool_use" => {
+                let name = corvi_base.text_field(part, "name") ?? "tool"
+                if corvi_base.text_field(part, "id") is .Some(id) { tools.insert(id, name.clone()) }
+                talk.call(at, name, shown(corvi_base.field(part, "input")))
+            }
+            "tool_result" => {
+                let name = tools.get(corvi_base.text_field(part, "tool_use_id") ?? "") ?? "tool"
+                talk.result(at, name, said(corvi_base.field(part, "content")), corvi_base.flag_field(part, "is_error") ?? false)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Without what claude says to itself, and without the conversations of its own subagents.
+fn read_claude(text: str, id: str, place: str) -> Talk {
+    let talk = Talk { id: id.clone(), harness: "claude", session: "", place: place.clone() }
+    let tools: std.Map<str, str> = std.Map.new()
+    for line in text.split("\n") {
+        let entry = line_in(line) ?? continue
+        if talk.session.is_empty() { talk.session = corvi_base.text_field(entry, "sessionId") ?? "" }
+        if talk.folder.is_empty() { talk.folder = corvi_base.text_field(entry, "cwd") ?? "" }
+        let at = time_in(corvi_base.field(entry, "timestamp"))
+        match corvi_base.text_field(entry, "type") ?? "" {
+            "custom-title" => if corvi_base.text_field(entry, "customTitle") is .Some(title) { talk.title = title }
+            "ai-title" => if corvi_base.text_field(entry, "aiTitle") is .Some(title) { talk.title = title }
+            "summary" => talk.note(at, corvi_base.text_field(entry, "summary") ?? "")
+            "system" => if corvi_base.text_field(entry, "subtype") == .Some("compact_boundary") { talk.note(at, "compacted") }
+            "user" | "assistant" => {
+                if talk.started_at.is_empty() { talk.started_at = at.clone() }
+                if corvi_base.flag_field(entry, "isSidechain") == .Some(true) || corvi_base.flag_field(entry, "isMeta") == .Some(true) { continue }
+                talk.read_claude_message(corvi_base.field(entry, "message") ?? .Null, corvi_base.text_field(entry, "type") ?? "", at, mut tools)
+            }
+            _ => {}
+        }
+    }
+    if talk.session.is_empty() { talk.session = id.clone() }
+    talk
+}
+
+fn Talk.read_opencode_part(mut talk: Talk, part: std.json.Value, at: str) {
+    let kind = corvi_base.text_field(part, "type") ?? return
+    match kind {
+        "text" => talk.say(at, "assistant", corvi_base.text_field(part, "text") ?? "")
+        "reasoning" | "thinking" => talk.think(at, corvi_base.text_field(part, "text") ?? corvi_base.text_field(part, "thinking") ?? "")
+        "tool" | "tool-call" | "toolCall" => {
+            let state = corvi_base.field(part, "state") ?? .Null
+            let name = corvi_base.text_field(part, "tool") ?? corvi_base.text_field(part, "name") ?? "tool"
+            let input = corvi_base.field(state, "input") ?? corvi_base.field(part, "input") ?? corvi_base.field(part, "arguments") ?? corvi_base.object_of([])
+            talk.call(at, name, shown(.Some(input)))
+            let output = corvi_base.field(state, "output") ?? corvi_base.field(part, "output") ?? return
+            talk.result(at, name, if output is .Str { value } { value.clone() } else { shown(.Some(output)) }, corvi_base.text_field(state, "status") == .Some("error"))
+        }
+        _ => talk.note(at, "$kind: ${shortened(shown(.Some(part.clone())))}")
+    }
+}
+
+/// What `opencode session export` says, which differs from one version to the next.
+fn read_opencode(text: str, id: str, place: str) -> Talk {
+    let whole = line_in(text.trim()) ?? corvi_base.object_of([])
+    let info = corvi_base.field(whole, "info") ?? .Null
+    let talk = Talk {
+        id: id.clone(), harness: "opencode", session: corvi_base.text_field(info, "id") ?? id.clone(), place: place.clone(), title: corvi_base.text_field(info, "title") ?? ""
+        folder: corvi_base.text_field(corvi_base.field(info, "location") ?? .Null, "directory") ?? corvi_base.text_field(info, "directory") ?? ""
+        started_at: time_in(corvi_base.field(corvi_base.field(info, "time") ?? .Null, "created"))
+    }
+    for message in corvi_base.items_field(whole, "messages") {
+        let at = time_in(corvi_base.field(corvi_base.field(message, "time") ?? .Null, "created"))
+        let role = corvi_base.text_field(message, "type") ?? corvi_base.text_field(message, "role") ?? ""
+        if role == "user" { talk.say(at, "user", corvi_base.text_field(message, "text") ?? said(corvi_base.field(message, "content"))) }
+        else { for part in corvi_base.items_field(message, "content") { talk.read_opencode_part(part, at) } }
+    }
+    talk
+}
+
+/// Reads a session of a harness; none when Corvi does not know how it writes them.
+fn read_talk(harness: str, text: str, id: str, place: str) -> Option<Talk> {
+    match harness {
+        "pi" => .Some(read_pi(text, id, place))
+        "claude" => .Some(read_claude(text, id, place))
+        "opencode" => .Some(read_opencode(text, id, place))
+        _ => .None
+    }
+}

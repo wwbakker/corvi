@@ -1,0 +1,75 @@
+/// What Azure DevOps has deployed where.
+namespace corvi_api
+
+/// What an environment holds, or is getting. A state is "ok", "pending" while it deploys, "error" when the last
+/// deploy failed, or "none".
+@derive(std.Json, Eq, Show)
+pub struct Deployed {
+    environment: str
+    @std.Json(omit_empty) version: str = ""
+    @std.Json(omit_empty) at: str = ""
+    state: str
+    detail: str
+    @std.Json(omit_empty) url: str = ""
+    @std.Json(rename: "expectedMs", omit_empty) expected_ms: Option<u64> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Pipeline { id: u64, name: str }
+
+/// A service has a pipeline that deploys it, and mostly one that builds it.
+@derive(std.Json, Eq, Show)
+pub struct AzureService { name: str, pipeline: Pipeline, @std.Json(omit_empty) build: Option<Pipeline> = .None }
+
+@derive(std.Json, Eq, Show)
+pub struct AzureTarget { organization: str, project: str }
+
+@derive(std.Json, Eq, Show)
+pub struct AzureServices {
+    services: Vec<AzureService> = []
+    /// In the order they are deployed to.
+    environments: Vec<str> = []
+    @std.Json(omit_empty) target: Option<AzureTarget> = .None
+    @std.Json(omit_empty) error: str = ""
+}
+
+/// Where a page says that a service deploys to.
+@derive(std.Json, Eq, Show)
+pub struct DeployTarget { organization: str, project: str, @std.Json(rename: "pipelineId") pipeline: u64 }
+
+@derive(std.Json, Eq, Show)
+pub struct Deployments { environments: Vec<Deployed> }
+
+@derive(std.Json, Eq, Show)
+pub struct KnownBuild { @std.Json(rename: "runId") run: u64, version: str }
+
+@derive(std.Json, Eq, Show)
+pub struct MainBuild {
+    @std.Json(rename: "runId") run: u64
+    version: str
+    branch: str
+    @std.Json(rename: "finishedAt", omit_empty) finished_at: str = ""
+    @std.Json(omit_empty) url: str = ""
+}
+
+/// The newest build of the default branch, and the builds that tell where another version stands beside it.
+@derive(std.Json, Eq, Show)
+pub struct MainBuilds { @std.Json(omit_empty) newest: Option<MainBuild> = .None, known: Vec<KnownBuild> = [] }
+
+/// A build that can be deployed, or that will be once it is done.
+@derive(std.Json, Eq, Show)
+pub struct Buildable {
+    @std.Json(rename: "runId") run: u64
+    @std.Json(rename: "buildNumber") number: str
+    @std.Json(omit_empty) version: str = ""
+    branch: str
+    @std.Json(rename: "finishedAt", omit_empty) finished_at: str = ""
+    @std.Json(omit_empty) url: str = ""
+    @std.Json(rename: "deployedTo") deployed_to: Vec<str> = []
+    @std.Json(omit_empty) running: Option<bool> = .None
+    @std.Json(rename: "startedAt", omit_empty) started_at: str = ""
+    @std.Json(rename: "expectedMs", omit_empty) expected_ms: Option<u64> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct PipelineBranches { @std.Json(omit_empty) default: str = "", branches: Vec<str> = [], @std.Json(omit_empty) error: str = "" }

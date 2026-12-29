@@ -1,0 +1,106 @@
+/// The extensions of Corvi that a harness only finds in a folder of its own: a link there to the one of Corvi.
+namespace corvi_harnesses
+
+struct Extension {
+    harness: str
+    label: str
+    /// Where the link is, and what it is to lead to.
+    link: str
+    source: str
+    /// What is in the folder it leads to; nothing when it leads to a file.
+    needed: Vec<str> = []
+}
+
+@derive(Eq, Show)
+enum Found {
+    Installed { to: str }
+    Missing
+    /// It leads to what is not there, or to what lacks something.
+    Dangling { to: str }
+    Incomplete { to: str, lacks: str }
+    /// Not a link, so somebody else's. It can work, and is never touched.
+    Foreign
+}
+
+fn extensions(places: corvi_base.Places) -> Vec<Extension> needs { std.sys.Process } {
+    let own = integrations_of(places)
+    [
+        Extension {
+            harness: "opencode", label: "opencode plugin", source: "$own/opencode/src/index.ts"
+            link: "${places.set_variable("OPENCODE_PLUGIN_DIR") ?? "${places.home}/.config/opencode/plugin"}/corvi.ts"
+        }
+        Extension {
+            harness: "antigravity", label: "Antigravity plugin", source: "$own/antigravity/plugin", needed: ["plugin.json", "hooks.json"]
+            link: "${places.set_variable("ANTIGRAVITY_PLUGIN_DIR") ?? "${places.home}/.gemini/config/plugins"}/corvi"
+        }
+    ]
+}
+
+fn extension_of(places: corvi_base.Places, harness: str) -> Option<Extension> needs { std.sys.Process } {
+    for one in extensions(places) { if one.harness == harness { return .Some(one.clone()) } }
+    .None
+}
+
+fn Extension.look(extension: Extension) -> Found needs { std.sys.Fs } {
+    let there = (try std.sys.Fs.lstat(extension.link)).ok() ?? return .Missing
+    if there.kind != .Symlink { return .Foreign }
+    let link = (try std.sys.Fs.read_link(extension.link)).ok() ?? return .Missing
+    let to = if link.starts_with("/") { link } else { std.path.normalize("${std.path.parent(extension.link) ?? ""}/$link") }
+    let target = (try corvi_base.stat_of(extension.link)).ok() ?? return .Dangling { to }
+    if extension.needed.is_empty() { return if target.kind == .File { .Installed { to } } else { .Incomplete { to, lacks: "an entry file" } } }
+    if target.kind != .Dir { return .Incomplete { to, lacks: "a plugin directory" } }
+    let lacks: Vec<str> = []
+    for name in extension.needed { if !(std.sys.Fs.exists("${extension.link}/$name") ?? false) { lacks.push(name.clone()) } }
+    if lacks.is_empty() { .Installed { to } } else { .Incomplete { to, lacks: std.text.join(lacks, " and ") } }
+}
+
+/// Why Corvi's extension for a harness does not work, and what mends it; empty when it does, or when there is none.
+pub fn extension_problem(harness: str) -> str needs { corvi_settings.Settings, std.sys.Fs, std.sys.Process } {
+    let extension = extension_of(corvi_settings.Settings.places(), harness) ?? return ""
+    let fix = "run `bun run extension:install:$harness` from Corvi's checkout"
+    match extension.look() {
+        .Installed { .. } | .Foreign => ""
+        .Missing => "Corvi's ${extension.label} is not installed: nothing at ${extension.link}; $fix"
+        .Dangling { to } => "Corvi's ${extension.label} is not installed: ${extension.link} points at a missing path ($to); $fix"
+        .Incomplete { to, lacks } => "Corvi's ${extension.label} is incomplete: ${extension.link} points at $to, which is missing $lacks; $fix"
+    }
+}
+
+/// Whether Corvi's extension for a harness is there and Corvi put it there.
+fn has_extension(harness: str) -> bool needs { corvi_settings.Settings, std.sys.Fs, std.sys.Process } {
+    let extension = extension_of(corvi_settings.Settings.places(), harness) ?? return false
+    extension.look() is .Installed { .. }
+}
+
+/// The path without links, also when its end is not there any more.
+fn real(path: str) -> str needs { std.sys.Fs } {
+    if (try std.sys.Fs.resolve(path)) is .Ok(it) { return it }
+    let above = (try std.path.parent(path)).ok() ?? return path.clone()
+    if above == path { path.clone() } else { std.path.normalize("${real(above)}/${last_part(path)}") }
+}
+
+/// Makes the links that lead into a folder that goes lead to this Corvi instead, and says so. Refuses when this Corvi is
+/// in that folder itself: nothing would be left to lead to.
+pub fn let_go_of(folder: str) -> Vec<str> needs { corvi_settings.Settings, std.sys.Fs, std.sys.Process, std.sys.Random } fails { corvi_base.Refusal } {
+    let places = corvi_settings.Settings.places()
+    let notes: Vec<str> = []
+    for extension in extensions(places) {
+        let to = match extension.look() {
+            .Installed { to } | .Dangling { to } => to
+            .Incomplete { to, .. } => to
+            _ => continue
+        }
+        if !is_within(real(folder), real(to)) { continue }
+        // Only the installed app changes what the user's harnesses load.
+        if places.variable("CORVI_APP_KIND") != .Some("app") || !(std.sys.Fs.exists(extension.source) ?? false) {
+            notes.push("Corvi's ${extension.harness} extension link points into $folder and will dangle once it is removed: run `bun run extension:install:${extension.harness}` from another checkout")
+            continue
+        }
+        if is_within(real(folder), real(extension.source)) { fail corvi_base.wrong("Corvi runs from $folder, and Corvi's ${extension.harness} extension link points into it: switch the app to another checkout first") }
+        if (try link_to(std.path.parent(extension.link) ?? "/", last_part(extension.link), extension.source)) is .Err(error) {
+            fail corvi_base.wrong("could not repoint Corvi's ${extension.harness} extension away from $folder: ${corvi_base.io_failure(error)}")
+        }
+        notes.push("repointed Corvi's ${extension.harness} extension at ${extension.source}")
+    }
+    notes
+}

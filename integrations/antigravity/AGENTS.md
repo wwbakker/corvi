@@ -5,26 +5,16 @@
 The Antigravity CLI's (`agy`) agent-state reporter, a subagent's turn relay back to Corvi, and
 Corvi's MCP server registration, as an agy plugin. It runs inside agy, not inside Corvi.
 
-- `plugin/` holds exactly what agy loads, and `src/` the TypeScript behind it. Nothing else may sit in
-  `plugin/`: agy's validator warns about any file its loader ignores.
+- `plugin/` holds exactly what agy loads. Nothing else may sit there: agy's validator warns about any file its loader
+  ignores.
 - agy loads plugins only from its own folder and cannot be given one per session, so
   `bun run extension:install:antigravity` links `plugin/` there. The hook answers at once outside a
   Corvi terminal.
-- agy has hooks, not an in-process API. Each hook writes the state its event implies to a file
-  (`src/node/hook.ts`), and one detached process per agy process publishes them in order
-  (`src/node/reporter.ts`). Neither ever fails agy: errors go to the Corvi log.
-- In a subagent's pane, `Stop` relays the answer through an outbox that survives an unreachable server
-  (`src/node/turn-outbox.ts`). Its retry budget must stay under the hook's timeout;
-  `test/antigravityPlugin.test.ts` pins that.
-
-`src/node/turn-outbox.ts`, `reporter-files.ts` and `processes.ts` are byte-for-byte the same as
-`integrations/claude`'s, and `firstSentence` and `src/node/log.ts` equal to the other integrations',
-pinned by `tests/integration/app/`: a fix goes into every copy in the same commit.
-
-## The Corvi side
-
-`harness/` is agy's Corvi side, `@corvi/antigravity-harness`: its `HarnessImplementation` and the
-built-in `antigravity` profile. It runs in Corvi's server, not in agy.
+- agy has hooks, not an in-process API. `plugin/bin/hook` gives each to `corvi hook antigravity <event>`
+  (`apps/server/hooks`), which writes the state the event implies to a file, and one detached process per agy process
+  publishes them in order. Neither ever fails agy: errors go to the Corvi log.
+- In a subagent's pane, `Stop` relays the answer through an outbox that survives an unreachable server. Its retry budget
+  must stay under the hook's timeout; `test/antigravityPlugin.test.ts` pins that.
 
 ## Invariants
 
@@ -53,22 +43,15 @@ Verified against `agy` 1.5.22 unless a bullet names a later version:
 
 ## Does not own
 
-Corvi's reader for the protocol (`@corvi/agents/presenter`), the vocabulary (docs/manual/
-terminals.md), the launch flags and session-only trust (`@corvi/antigravity-harness`), or the typing of
-inbound messages (apps/server).
-
-## Dependencies
-
-None: no `@corvi/*` package. Node built-ins only (`node:child_process`, `node:fs`, `node:os`,
-`node:path`, `node:url`). The code must run under Node's type stripping: no enums, namespaces or
-parameter properties, and `.ts` import extensions.
+How agy is started and trusted (`apps/server/harnesses`), the hooks themselves (`apps/server/hooks`), the words of the protocol
+([the manual](../../docs/manual/terminals.md#agent-status-and-the-reporter-protocol)), or a subagent's messages, which the
+server types into the pane.
 
 ## Verification
 
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`
-(`test/antigravityHook.test.ts` runs the real hook and reporter under a stand-in agy;
-`test/antigravityPlugin.test.ts` pins the plugin's files to the events the reporter knows,
-its MCP server to `corvi mcp`, and runs `agy plugin validate --strict` when `agy` is installed).
+`tests/server/test/hooks.test.ts` runs the real hook and reporter under a stand-in agy. `test/antigravityPlugin.test.ts` pins
+the plugin's files to the events that `apps/server/hooks` knows and its MCP server to `corvi mcp`, and runs `agy plugin validate
+--strict` when `agy` is installed.
 
 To check something against a real `agy` unattended, allow only the tools the check needs, for that
 session:

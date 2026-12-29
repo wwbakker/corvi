@@ -1,0 +1,123 @@
+/// How one configuration file names another: by its name, its path, or its key with where it comes from in front.
+namespace corvi_configuration
+
+@derive(Copy, Eq, Show)
+pub enum Source { Repository, Workspace, Shipped }
+
+pub fn Source.word(source: Source) -> str { match source { .Repository => "repository", .Workspace => "workspace", .Shipped => "builtin" } }
+
+/// A configuration file, with its text.
+@derive(Eq, Show)
+pub struct ConfigFile {
+    kind: Kind
+    /// Its path in its folder, without what its kind puts at the end.
+    id: str
+    relative: str
+    source: Source
+    /// The repository or workspace it comes from, and what people call that; empty for what Corvi ships.
+    origin: str = ""
+    origin_label: str = ""
+    /// Where it is on disk; empty for what Corvi ships.
+    path: str = ""
+    text: str = ""
+    is_readable: bool = true
+}
+
+/// What people call where it comes from; empty for what Corvi ships.
+pub fn ConfigFile.origin_name(file: ConfigFile) -> str { if file.origin_label.is_empty() { file.origin.clone() } else { file.origin_label.clone() } }
+
+/// The name that is one file's alone.
+pub fn key_of(source: Source, origin: str, id: str) -> str { if source == .Repository { "repository:$origin:$id" } else { "${source.word()}:$id" } }
+
+pub fn ConfigFile.key(file: ConfigFile) -> str { key_of(file.source, file.origin, file.id) }
+
+/// Who names a file: one of a repository does not see those of other repositories.
+@derive(Eq, Show)
+pub struct Viewer { source: Source, origin: str }
+
+pub fn ConfigFile.viewer(file: ConfigFile) -> Viewer { Viewer { source: file.source, origin: file.origin.clone() } }
+
+/// A reference in its parts. `origin` is empty when it does not say which repository.
+@derive(Eq, Show)
+struct Reference { source: Option<Source> = .None, origin: str = "", rest: str }
+
+fn reference_in(text: str) -> Reference {
+    let parts = text.split(":")
+    if parts.len() > 1 {
+        let after = text[parts[0].len() + 1..text.len()].clone()
+        // A workspace once had its name in the key too.
+        let named = if parts.len() > 2 { after[parts[1].len() + 1..after.len()].clone() } else { after.clone() }
+        match parts[0] {
+            "repository" => return Reference { source: .Some(.Repository), origin: if parts.len() > 2 { parts[1].clone() } else { "" }, rest: named }
+            "workspace" => return Reference { source: .Some(.Workspace), rest: named }
+            "builtin" => return Reference { source: .Some(.Shipped), rest: after }
+            _ => {}
+        }
+    }
+    Reference { rest: text.clone() }
+}
+
+/// What a reference says without where the file comes from.
+pub fn without_source(reference: str) -> str { reference_in(reference).rest }
+
+/// The files that nothing more specific hides, by their place in the list, of those that `counts` says yes to. A file of a
+/// repository hides one with the same id of the workspace, and that one hides what Corvi ships.
+pub fn most_specific(files: [ConfigFile], counts: |u64| -> bool) -> Vec<u64> {
+    let winners: std.Map<str, Source> = std.Map.new()
+    for i in 0..files.len() {
+        if !counts(i) { continue }
+        let is_better = match winners.get(files[i].id) ?? .Shipped { .Shipped => true, _ => files[i].source == .Repository }
+        if is_better { winners.insert(files[i].id.clone(), files[i].source) }
+    }
+    let all: Vec<u64> = []
+    for i in 0..files.len() { if counts(i) && (winners.get(files[i].id) ?? .Shipped) == files[i].source { all.push(i) } }
+    all
+}
+
+/// Which files a reference names, by their place in the list.
+@derive(Eq, Show)
+pub enum Match { None, One { at: u64 }, Several { all: Vec<u64> } }
+
+/// Looks a reference up among the files that `counts` says yes to. Those of repositories come before the workspace's,
+/// and those before what Corvi ships.
+pub fn match_in(files: [ConfigFile], reference: str, viewer: Option<Viewer>, counts: |u64| -> bool) -> Match {
+    let named = reference_in(reference)
+    if named.rest.is_empty() { return .None }
+    for source in [Source.Repository, Source.Workspace, Source.Shipped] {
+        if named.source is .Some(only) && only != source { continue }
+        let exact: Vec<u64> = []
+        let loose: Vec<u64> = []
+        for i in 0..files.len() {
+            if files[i].source != source || !counts(i) || (!named.origin.is_empty() && files[i].origin != named.origin) { continue }
+            if source == .Repository && viewer is .Some(who) { if who.source == .Repository && who.origin != files[i].origin { continue } }
+            if files[i].id == named.rest { exact.push(i) }
+            if files[i].id == named.rest || (!named.rest.contains("/") && corvi_changes.last_part(files[i].id) == named.rest) { loose.push(i) }
+        }
+        let found = if named.source.is_some() && !exact.is_empty() { exact } else { loose }
+        if found.len() == 1 { return .One { at: found[0] } }
+        if found.len() > 1 { return .Several { all: found } }
+    }
+    .None
+}
+
+/// Why a reference names no file of its own; empty when it does.
+pub fn match_problem(files: [ConfigFile], what: str, reference: str, found: Match) -> str {
+    match found {
+        .One { .. } => ""
+        .None => "no $what \"$reference\""
+        .Several { all } => {
+            let keys: Vec<str> = []
+            for at in all { keys.push(files[at].key()) }
+            "\"$reference\" names several $what files — use one of ${std.text.join(keys, ", ")}"
+        }
+    }
+}
+
+/// The reference for a file that has a new id, in the way it was written, as long as that still names it.
+fn rewritten(reference: str, to: str, target: ConfigFile, names_it: |str| -> bool) -> str {
+    let key = key_of(target.source, target.origin, to)
+    if reference_in(reference).source.is_some() { return key }
+    let name = corvi_changes.last_part(to)
+    if !reference.contains("/") && names_it(name) { return name }
+    if names_it(to) { to.clone() } else { key }
+}

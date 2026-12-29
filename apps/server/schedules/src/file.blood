@@ -1,0 +1,140 @@
+/// A schedule as a file: `<id>.schedule.md`, directly in the folder of its project. The fields say when, and the text is what
+/// the agent is asked. Folders in there are not looked into: one can be a clone with files of its own.
+namespace corvi_schedules
+
+const ENDING: str = ".schedule.md"
+
+@derive(Eq, Show)
+struct Rule {
+    title: str
+    cron: str
+    zone: str = ""
+    /// It runs only while fewer changes are worked on than there may be.
+    waits: bool = false
+    /// Its text is for the standing agent of the project, and not for a new one.
+    is_standing: bool = false
+    is_on: bool = true
+    text: str
+}
+
+/// A file as it was read: what it says, or why it is no schedule.
+struct File { id: str, revision: str, rule: Option<Rule> = .None, problem: str = "" }
+
+/// A field with a text. Empty is the same as not there.
+fn text_in(fields: std.json.Value, name: str, mut problems: Vec<str>) -> str {
+    match corvi_base.field(fields, name) {
+        .None | .Some(.Null) => ""
+        .Some(.Str { value }) => value.trim().clone()
+        .Some(_) => {
+            problems.push("$name: must be text")
+            ""
+        }
+    }
+}
+
+fn flag_in(fields: std.json.Value, name: str, usual: bool, mut problems: Vec<str>) -> bool {
+    match corvi_base.field(fields, name) {
+        .None | .Some(.Null) => usual
+        .Some(.Bool { value }) => value
+        .Some(_) => {
+            problems.push("$name: must be true or false")
+            usual
+        }
+    }
+}
+
+/// What a text says, or all that keeps it from being a schedule. Fields that are not known are the user's own.
+fn read_rule(text: str) -> Rule needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let fields = corvi_configuration.fields_of(text) ?? fail corvi_base.wrong("no frontmatter that reads as YAML: it starts with a --- block, and a cron that starts with * needs quotes")
+    let problems: Vec<str> = []
+    let rule = Rule { title: text_in(fields, "title", mut problems), cron: "", text: corvi_configuration.body_of(text) }
+    if rule.title.is_empty() && problems.is_empty() { problems.push("title: required") }
+    let before = problems.len()
+    rule.zone = text_in(fields, "timezone", mut problems)
+    let has_zone = problems.len() == before
+    rule.cron = text_in(fields, "cron", mut problems)
+    if !rule.cron.is_empty() {
+        if (try timing_of(rule.cron, if has_zone { rule.zone } else { "" })) is .Err(refusal) { problems.push(refusal.message()) }
+    } else if !problems.any({ it => it.starts_with("cron:") }) {
+        problems.push("cron: required, $FIELDS")
+    }
+    rule.waits = flag_in(fields, "waitForSlot", false, mut problems)
+    let agent = if corvi_base.field(fields, "agent") is .Some(it) { if it is .Null { "new" } else { corvi_base.text_field(fields, "agent") ?? "" } } else { "new" }
+    if agent != "new" && agent != "standing" { problems.push("agent: must be new or standing") }
+    rule.is_standing = agent == "standing"
+    rule.is_on = flag_in(fields, "enabled", true, mut problems)
+    if rule.text.is_empty() { problems.push("the text is empty: it is what the agent is asked") }
+    if !problems.is_empty() { fail corvi_base.wrong(std.text.join(problems, "; ")) }
+    rule
+}
+
+fn file_from(id: str, text: str) -> File needs { std.sys.Fs } {
+    let file = File { id: id.clone(), revision: corvi_changes.revision_of(text) }
+    match (try read_rule(text)) {
+        .Ok(rule) => { file.rule = .Some(rule) }
+        .Err(refusal) => { file.problem = refusal.message() }
+    }
+    file
+}
+
+fn no_schedule(id: str) -> corvi_base.Refusal { corvi_base.missing("no schedule $id") }
+
+fn path_of(project: corvi_projects.Project, id: str) -> str fails { corvi_base.Refusal } {
+    if !corvi_base.is_path_segment(id) || id.starts_with(".") { fail no_schedule(id) }
+    "${project.folder}/$id$ENDING"
+}
+
+fn text_at(path: str, id: str) -> str needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    match (try corvi_base.read_if_there(path)) {
+        .Ok(text) => text ?? fail no_schedule(id)
+        .Err(error) => fail corvi_base.broken("could not read $path: ${corvi_base.io_failure(error)}")
+    }
+}
+
+fn read_file(project: corvi_projects.Project, id: str) -> File needs { std.sys.Fs } fails { corvi_base.Refusal } { file_from(id, text_at(path_of(project, id)?, id)?) }
+
+/// All of a project, by name. One that cannot be read is among them, so that somebody sees it.
+fn files_of(project: corvi_projects.Project) -> Vec<File> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let names = match (try corvi_base.names_in(project.folder)) {
+        .Ok(it) => it
+        .Err(error) => fail corvi_base.broken("could not list ${project.folder}: ${corvi_base.io_failure(error)}")
+    }
+    let ids: Vec<str> = names.filter { it => it.ends_with(ENDING) && !it.starts_with(".") }.map { it => it[0..it.len() - ENDING.len()].clone() }
+    ids.sort_by_key({ it => it.lower() })
+    let all: Vec<File> = []
+    for id in ids {
+        match (try read_file(project, id)) {
+            .Ok(file) => all.push(file)
+            .Err(refusal) => all.push(File { id: id.clone(), revision: "", problem: refusal.message() })
+        }
+    }
+    all
+}
+
+/// The text with the fields that `edit` names. Null and an empty text take one out, and so does what goes without saying.
+fn with_edits(text: str, edit: std.json.Value) -> str fails { corvi_base.Refusal } {
+    let next = text.clone()
+    for name in ["title", "cron", "timezone", "waitForSlot", "agent", "enabled"] {
+        let value = corvi_base.field(edit, name) ?? continue
+        let kept: Option<std.json.Value> = match value {
+            .Str { value } => if value.trim().is_empty() || name == "agent" && value == "new" { .None } else { .Some(corvi_base.text_value(value.trim())) }
+            .Bool { value } => if value == (name == "enabled") { .None } else { .Some(corvi_base.flag_value(value)) }
+            _ => .None
+        }
+        next = corvi_configuration.with_front(next, name, kept) ?? fail corvi_base.wrong("the frontmatter does not read as YAML: correct the file first")
+    }
+    if corvi_base.text_field(edit, "text") is .Some(body) { corvi_configuration.with_body(next, body) } else { next }
+}
+
+/// Refuses what a client sends when a field is of another kind than it has to be.
+fn check_edit(edit: std.json.Value) fails { corvi_base.Refusal } {
+    for (name, value) in corvi_base.fields_of(edit) {
+        let is_right = match name {
+            "title" | "cron" | "text" | "agent" => value is .Str { .. }
+            "timezone" => value is .Str { .. } || value is .Null
+            "waitForSlot" | "enabled" => value is .Bool { .. }
+            _ => true
+        }
+        if !is_right { fail corvi_base.wrong("\"$name\" has to be ${if name == "waitForSlot" || name == "enabled" { "true or false" } else { "text" }}") }
+    }
+}

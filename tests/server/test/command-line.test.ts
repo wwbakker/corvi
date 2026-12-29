@@ -1,0 +1,192 @@
+/** The `corvi` command: finding its server and its change, what it prints, and the exit codes that
+ * hooks and agents act on. */
+import { expect, test } from "bun:test";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { corviIn } from "../src/cli.ts";
+import { git, repository } from "../src/repositories.ts";
+import { startServer, suite } from "../src/suite.ts";
+
+const corvi = suite("suite-command-line");
+const { api } = corvi;
+const run = corviIn(() => corvi.root());
+
+const EXIT = { ok: 0, usage: 2, noServer: 3, refused: 4 };
+
+test("change create makes an idea, and says what comes next", async () => {
+  const made = await run([
+    "change",
+    "create",
+    "CLI-1",
+    "--title",
+    "A new idea",
+    "--branch",
+    "work",
+    "--json",
+  ]);
+  expect(made.code).toBe(EXIT.ok);
+  const answer = JSON.parse(made.out);
+  const folder = join(corvi.root(), "changes", "CLI-1");
+  expect(answer.change).toMatchObject({
+    id: "CLI-1",
+    title: "A new idea",
+    branch: "work",
+    state: "Ideation",
+  });
+  expect(answer.changeDir).toBe(folder);
+  expect(answer.next).toHaveLength(3);
+  expect(answer.next[0]).toContain(`${folder}/PLAN.md`);
+  expect(answer.next[1]).toStartWith("corvi change repository add <path> --change CLI-1");
+  const human = await run(["change", "create", "CLI-2", "--title", "For people", "--plan", "# Do it"]);
+  expect(human.out).toContain("created CLI-2 (Ideation)");
+  expect(human.out).toContain("next:");
+  expect(await corvi.file("changes", "CLI-2", "PLAN.md")).toContain("# Do it");
+});
+
+test("a change is named by --change, else by the pane, else by the folder one stands in", async () => {
+  const shown = async (args: string[], options: object = {}): Promise<string> => {
+    const { code, out, err } = await run([...args, "change", "show", "--json"], options);
+    expect(err).toBe("");
+    expect(code).toBe(EXIT.ok);
+    return JSON.parse(out).id;
+  };
+  const inside = join(corvi.root(), "changes", "CLI-2", "deeper", "still");
+  await mkdir(inside, { recursive: true });
+  expect(await shown([], { cwd: inside })).toBe("CLI-2");
+  expect(await shown([], { cwd: inside, env: { CORVI_CHANGE_ID: "CLI-1" } })).toBe("CLI-1");
+  expect(await shown(["--change", "CLI-2"], { env: { CORVI_CHANGE_ID: "CLI-1" } })).toBe("CLI-2");
+  expect((await run(["change", "show"])).code).toBe(EXIT.usage);
+});
+
+test("a mistake in the command is found before a server is asked", async () => {
+  const nowhere = { env: { CORVI_URL: "http://127.0.0.1:1" } };
+  for (const args of [
+    ["nothing"],
+    ["change", "nothing"],
+    ["change", "create", "--title", "No id"],
+    ["change", "create", "CLI-X"],
+    ["change", "create", "CLI-X", "--title", "x", "--unknown", "y"],
+    ["change", "show", "--change"],
+    ["change", "--force"],
+    ["--json", "action", "list"],
+    ["change", "toString"],
+    ["change", "repository", "add", "/x", "--change", "CLI-1", "--location", "elsewhere"],
+    ["mcp", "extra"],
+  ]) {
+    const { code, err } = await run(args, nowhere);
+    expect([args, code]).toEqual([args, EXIT.usage]);
+    expect(err).not.toBe("");
+  }
+});
+
+test("help is an answer, for all and for one group", async () => {
+  const all = await run(["--help"]);
+  expect(all.code).toBe(EXIT.ok);
+  for (const group of ["change", "workflow", "subagent", "feedback", "inbox", "project", "mcp"])
+    expect(all.out).toContain(`\n  ${group} `);
+  expect((await run(["change", "--help"])).out).toContain("usage: corvi change <command>");
+  expect((await run(["change"])).out).toContain("usage: corvi change <command>");
+});
+
+test("no server is told apart from a server that refuses", async () => {
+  const state = { XDG_STATE_HOME: join(corvi.root(), "no-server") };
+  const none = await run(["change", "list"], { env: state });
+  expect(none.code).toBe(EXIT.noServer);
+  expect(none.err).toContain("CORVI_URL");
+  const refused = await run(["--json", "--change", "NOBODY", "change", "show"]);
+  expect(refused.code).toBe(EXIT.refused);
+  expect(refused.out).toBe("");
+  expect(JSON.parse(refused.err)).toMatchObject({ status: 404 });
+  expect((await run(["change", "create", "CLI-1", "--title", "Again"])).code).toBe(EXIT.refused);
+});
+
+test("the server is named by --server or CORVI_URL, whatever the records say", async () => {
+  const { url } = corvi.server();
+  const state = { XDG_STATE_HOME: join(corvi.root(), "no-server") };
+  expect((await run(["--server", url, "change", "list"], { env: state })).code).toBe(EXIT.ok);
+  expect((await run(["change", "list"], { env: { ...state, CORVI_URL: `${url}/` } })).code).toBe(EXIT.ok);
+  // One that does not answer is a clue that was wrong, as any other.
+  expect((await run(["--server", "http://127.0.0.1:1", "change", "list"])).code).toBe(EXIT.ok);
+});
+
+test("of two servers, the one that has the change is asked", async () => {
+  // They share the folder of records, as a development server and the app do.
+  const other = join(corvi.root(), "other");
+  await mkdir(other, { recursive: true });
+  const second = await startServer(other, { XDG_STATE_HOME: join(corvi.root(), "state") });
+  try {
+    const body = JSON.stringify({ id: "CLI-OTHER", title: "Over there", state: "Ideation" });
+    const headers = { "content-type": "application/json" };
+    expect((await fetch(`${second.url}/api/changes`, { method: "POST", headers, body })).status).toBe(201);
+    for (const id of ["CLI-OTHER", "CLI-1"]) {
+      const shown = await run(["--json", "--change", id, "change", "show"]);
+      expect(JSON.parse(shown.out).id).toBe(id);
+    }
+    const nobody = await run(["--change", "NOBODY", "change", "show"]);
+    expect(nobody.code).toBe(EXIT.noServer);
+  } finally {
+    await second.stop();
+  }
+});
+
+test("a phase is moved, but a change is not finished by naming the phase", async () => {
+  expect((await run(["--change", "CLI-1", "change", "phase", "Verification"])).code).toBe(EXIT.ok);
+  expect((await api.get("/api/changes/CLI-1")).body.state).toBe("Verification");
+  const finished = await run(["--change", "CLI-1", "change", "phase", "Completed"]);
+  expect([EXIT.usage, EXIT.refused]).toContain(finished.code);
+  expect((await api.get("/api/changes/CLI-1")).body.state).toBe("Verification");
+});
+
+test("a repository is added, listed and removed, and asks first when work would be lost", async () => {
+  const source = await repository(corvi.root(), "tools");
+  const on = (...args: string[]): ReturnType<typeof run> => run(["--change", "CLI-1", "change", ...args]);
+  expect((await on("repository", "add", source)).code).toBe(EXIT.ok);
+  expect((await on("repository", "list")).out).toContain("tools");
+  const worktree = join(corvi.root(), "changes", "CLI-1", "tools");
+  await Bun.write(join(worktree, "work.txt"), "x");
+  await git(worktree, "add", ".");
+  await git(worktree, "commit", "--quiet", "-m", "only here");
+  expect((await on("repository", "remove", "nothing")).code).toBe(EXIT.refused);
+  const asked = await on("repository", "remove", "tools");
+  expect(asked.code).toBe(EXIT.refused);
+  expect(asked.err).toContain("--force");
+  expect((await on("repository", "remove", "tools", "--force")).code).toBe(EXIT.ok);
+  expect((await on("repository", "list")).out).not.toContain("tools");
+});
+
+test("a project is made, listed and shown, and a change is made in it", async () => {
+  const made = await run(["project", "create", "The Shop", "--about", "Sells things.", "--json"]);
+  expect(made.code).toBe(EXIT.ok);
+  expect((await run(["project", "list"])).out).toContain("The Shop");
+  expect((await run(["project", "show", "the-shop"])).out).toContain(join(corvi.root(), "projects"));
+  const change = await run([
+    "--json",
+    "change",
+    "create",
+    "CLI-3",
+    "--title",
+    "In it",
+    "--project",
+    "the-shop",
+  ]);
+  expect(JSON.parse(change.out).change.project).toBe("the-shop");
+  const pane = { CORVI_PROJECT_ID: "the-shop", CORVI_PROJECT_WORKSPACE: JSON.parse(made.out).workspace };
+  const own = await run(["--json", "change", "create", "CLI-4", "--title", "From its pane"], { env: pane });
+  expect(JSON.parse(own.out).change.project).toBe("the-shop");
+});
+
+test("events are this change's, and everyone's when asked", async () => {
+  const events = async (...args: string[]): Promise<string[]> => {
+    const { out } = await run(["--json", "--change", "CLI-1", "events", "list", ...args]);
+    const answer = JSON.parse(out);
+    return (answer.events ?? answer).map((event: { change?: string }) => event.change);
+  };
+  expect(new Set(await events())).toEqual(new Set(["CLI-1"]));
+  expect(await events("--everything", "--limit", "100")).toContain("CLI-2");
+});
+
+test("the server is not started by a mistake in what is typed", async () => {
+  const { code, err } = await run(["serve", "--please"]);
+  expect(code).toBe(EXIT.usage);
+  expect(err).not.toBe("");
+});

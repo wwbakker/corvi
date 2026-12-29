@@ -1,0 +1,186 @@
+/// The projects of a workspace, and their schedules. What is in a project is read and written as files.
+namespace corvi_command
+
+fn project_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "project.list", words: "project list", tool: "project", is_of_change: false, summary: "the workspace's projects, each with its folder"
+            takes: [
+                flag("archived", "true to list the archived ones too")
+                text("workspace", "the workspace's id (default: this pane's own, else the default workspace)")
+            ]
+        }
+        Operation {
+            name: "project.show", words: "project show", tool: "project", is_of_change: false, summary: "a project's folder, repositories and last commit; its files are read as files"
+            takes: [
+                text("id", "the project's id (default: this pane's own project, or its change's)")
+                text("workspace", "the workspace's id (default: this pane's own, else the default workspace)")
+            ]
+            places: ["id"]
+        }
+        Operation {
+            name: "project.create", words: "project create", tool: "project", is_of_change: false, summary: "make a project: a folder with a PROJECT.md and a history of its own"
+            takes: [
+                text("title", "the project's title, which names its folder too").filled().needed()
+                words("repositories", "the paths of the repositories it is about (relative to the working directory)")
+                text("about", "what it is about, as Markdown: the text of its PROJECT.md")
+                text("workspace", "the workspace's id (default: this pane's own, else the default workspace)")
+            ]
+            places: ["title"], aliases: [("repository", "repositories")]
+        }
+        Operation {
+            name: "project.schedule.list", words: "project schedule list", tool: "project", is_of_change: false, summary: "a project's schedules: when each runs next and how its last run went"
+            takes: [
+                text("project", "the project's id (default: this pane's own project, or its change's)")
+                text("workspace", "the workspace's id (default: this pane's own, else the default workspace)")
+            ]
+            places: ["project"]
+        }
+        Operation {
+            name: "project.schedule.create", words: "project schedule create", tool: "project", is_of_change: false, summary: "make a schedule: at its times an agent of the project gets its text. It is a file, <name>.schedule.md in the project's folder: edit or delete that to change it"
+            takes: [
+                text("title", "what it is called: it names the file").filled().needed()
+                text("cron", "when: minute, hour, day of the month, month, day of the week (0 9 * * 1 is Mondays at nine)").filled().needed()
+                text("text", "what the agent is asked, as Markdown. It can make a change for it").filled().needed()
+                text("timezone", "the time zone of the times, such as Europe/Amsterdam (default: the computer's)")
+                flag("waitForSlot", "true to wait while the workspace has as many changes working as orchestratorMaxActive allows (default: start on time)")
+                text("agent", "new for a new agent each time, standing for the project's standing agent, which remembers earlier runs and takes the text once it is free (default: new)").one_of(["new", "standing"])
+                text("project", "the project's id (default: this pane's own project, or its change's)")
+                text("workspace", "the workspace's id (default: this pane's own, else the default workspace)")
+            ]
+            places: ["title"]
+        }
+        Operation {
+            name: "project.schedule.run", words: "project schedule run", tool: "project", is_of_change: false, summary: "run a schedule now, whatever its times: refused while an earlier run is not finished (its agent, or a change it made)"
+            takes: [
+                text("schedule", "the schedule's id, as project schedule list prints it").filled().needed()
+                text("project", "the project's id (default: this pane's own project, or its change's)")
+                text("workspace", "the workspace's id (default: this pane's own, else the default workspace)")
+            ]
+            places: ["schedule"]
+        }
+    ]
+}
+
+fn run_project(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let whose = whose_projects(context, given)
+    match name {
+        "project.list" => {
+            let all = corvi_base.items_field(context.get("/projects${query(whose)}")?, "projects")
+            let listed = all.filter { it => given.flag("archived") || !is_true(it, "archived") }
+            let lines = [project_line(it) for it in listed]
+            done(corvi_base.list_of(listed), if lines.is_empty() { "no projects" } else { std.text.join(lines, "\n") })
+        }
+        "project.show" => {
+            let id = project_named(context, given, given.set_text("id"), "project show needs the project's id: project list prints them")?
+            let project = context.get("/projects/${encoded(id)}${query(whose)}")?
+            done(project, project_text(project))
+        }
+        "project.create" => {
+            let body: Vec<(str, std.json.Value)> = [("title", str_value(given.text("title") ?? ""))]
+            if given.has("repositories") {
+                // The server knows whose home it is.
+                let paths = given.words("repositories").map { it => if it.starts_with("~") { it.clone() } else { context.path(it) } }
+                body.push(("repositories", corvi_base.texts_value(paths)))
+            }
+            put_text(mut body, "about", given.text("about"))
+            let project = context.post("/projects${query(whose)}", object(body))?
+            done(project, "created project ${shown(project, "id")}\n${project_text(project)}")
+        }
+        _ => {
+            let id = project_named(context, given, given.set_text("project"), "a schedule needs its project's id: project list prints them")?
+            let path = "/projects/${encoded(id)}/schedules"
+            match name {
+                "project.schedule.list" => {
+                    let all = corvi_base.field(context.get("$path${query(whose)}")?, "schedules") ?? .Null
+                    let lines = [schedule_line(it) for it in corvi_base.items_in(all)]
+                    done(all, if lines.is_empty() { "no schedules" } else { std.text.join(lines, "\n") })
+                }
+                "project.schedule.create" => {
+                    let body: Vec<(str, std.json.Value)> = []
+                    for key in ["title", "cron", "text", "timezone", "waitForSlot", "agent"] { if given.value(key) is .Some(value) { body.push((key.clone(), value.clone())) } }
+                    let schedule = context.post("$path${query(whose)}", object(body))?
+                    done(schedule, "created ${shown(schedule, "file")}\n${schedule_line(schedule)}")
+                }
+                "project.schedule.run" => {
+                    let schedule = context.send("POST", "$path/${encoded(given.text("schedule") ?? "")}/run${query(whose)}", .None, "")?
+                    let runs = corvi_base.items_field(schedule, "runs")
+                    if runs.is_empty() { return done(schedule, shown(schedule, "id")) }
+                    let text = "${shown(schedule, "id")} ${run_text(runs[0])}"
+                    if shown(runs[0], "outcome") == "failed" { fail .Own { why: text, code: FAILED } }
+                    done(schedule, text)
+                }
+                _ => fail unknown(name)
+            }
+        }
+    }
+}
+
+/// The workspace that is named, else that of the pane, which a change knows.
+fn whose_projects(context: Context, given: Given) -> Vec<(str, str)> {
+    if given.set_text("workspace") is .Some(workspace) { return [("workspace", workspace.clone())] }
+    match context.role {
+        .Change { id } => [("change", id.clone())]
+        .Project { workspace, .. } => [("workspace", workspace.clone())]
+        .Nobody => []
+    }
+}
+
+/// The project that is named, else the one that the pane is about: its own, or that of its change. In another
+/// workspace than that of the pane there is none.
+fn project_named(context: Context, given: Given, named: Option<str>, otherwise: str) -> str needs { Asking } fails { Failure } {
+    if named is .Some(id) { return id.clone() }
+    let workspace = given.set_text("workspace")
+    let found: Option<str> = match context.role {
+        .Change { .. } => {
+            let change = context.get(context.of_change("")?)?
+            let own = corvi_base.text_field(change, "workspace")
+            // A change can leave out that it is in the first one.
+            if own.is_some() && workspace.is_some() && own != workspace { Option.None } else { corvi_base.text_field(change, "project") }
+        }
+        role => role.project_in(either(workspace, role.workspace()))
+    }
+    found ?? fail mistake(otherwise)
+}
+
+fn project_line(project: std.json.Value) -> str {
+    let notes: Vec<str> = []
+    if is_true(project, "archived") { notes.push("archived") }
+    if corvi_base.text_field(project, "problem") is .Some(problem) { notes.push(problem) }
+    "${shown(project, "id")}\t${shown(project, "title")}${if notes.is_empty() { "" } else { " (${std.text.join(notes, "; ")})" }}\t${shown(project, "path")}"
+}
+
+fn project_text(project: std.json.Value) -> str {
+    let history = corvi_base.field(project, "history") ?? .Null
+    let changed = shown(history, "uncommitted")
+    let waiting = if changed.is_empty() || changed == "0" { "" } else { "; $changed changed since" }
+    let latest = if corvi_base.field(history, "latest") is .Some(it) { "${shown(it, "hash")} ${shown(it, "at")} ${shown(it, "subject")}" } else { "none yet" }
+    let repositories = corvi_base.texts_in(corvi_base.field(project, "repositories") ?? .Null)
+    let lines: Vec<str> = [
+        "id:           ${shown(project, "id")}", "title:        ${shown(project, "title")}", "workspace:    ${shown(project, "workspace")}"
+        "folder:       ${shown(project, "path")}", "repositories: ${if repositories.is_empty() { "-" } else { std.text.join(repositories, ", ") }}"
+    ]
+    if is_true(project, "archived") { lines.push("archived:     yes") }
+    lines.push("last commit:  $latest$waiting")
+    if corvi_base.text_field(history, "problem") is .Some(problem) { lines.push("not committed: $problem") }
+    if corvi_base.text_field(project, "problem") is .Some(problem) { lines.push("problem:      $problem") }
+    std.text.join(lines, "\n")
+}
+
+fn run_text(run: std.json.Value) -> str {
+    let changes = if corvi_base.field(run, "changes") is .Some(all) { " (${std.text.join(corvi_base.texts_in(all), ", ")})" } else { "" }
+    "${shown(run, "outcome")} ${shown(run, "at")}$changes${if corvi_base.text_field(run, "detail") is .Some(detail) { ": $detail" } else { "" }}"
+}
+
+fn schedule_line(schedule: std.json.Value) -> str {
+    let when = if corvi_base.text_field(schedule, "problem") is .Some(problem) { "does not run: $problem" } else if !is_true(schedule, "enabled") { "off" } else {
+        match shown(schedule, "waiting") {
+            "" => "next ${corvi_base.text_field(schedule, "next") ?? "-"}"
+            "agent" => "due, waits for the standing agent"
+            _ => "due, waits for a free slot"
+        }
+    }
+    let runs = corvi_base.items_field(schedule, "runs")
+    let cron = shown(schedule, "cron")
+    "${shown(schedule, "id")}\t${if cron.is_empty() { "-" } else { cron }}\t$when\t${if runs.is_empty() { "never ran" } else { "last ${run_text(runs[0])}" }}"
+}

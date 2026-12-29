@@ -1,0 +1,118 @@
+/// What others said a moment ago, so that asking again costs nothing.
+namespace corvi_calls
+
+/// An answer that ran out so long ago is forgotten.
+const FORGET_MS: u64 = 86_400_000
+
+pub shareable service Answers {
+    /// What is known under `key`, or else what `ask` says, which is known for `seconds` from then on. Who asks while
+    /// somebody finds out waits for the same answer, or gets the one before it when there is one. When `ask` fails,
+    /// that one is better than none too.
+    fn remember(key: str, seconds: u64, ask: || -> Result<str, corvi_base.Refusal>) -> str fails { corvi_base.Refusal };
+    /// Writes an answer down that was not asked for.
+    fn note(key: str, text: str, seconds: u64);
+    /// What is known under `key` now.
+    fn known(key: str) -> Option<str>;
+    /// Forgets all whose key begins so, because something was done that makes them wrong. An answer that is on its
+    /// way is not written down any more.
+    fn forget(beginning: str);
+}
+
+struct Known {
+    text: Option<str> = .None
+    until: u64 = 0
+    /// Goes up with every `forget`: whoever began before it answers another question.
+    turn: u64 = 0
+    is_asked: bool = false
+}
+
+/// What the threads of the server share.
+pub struct Memory { all: std.sync.Shared<std.sync.Mutex<Map<str, Known>>>, asking: std.sync.SingleFlight<str, str, corvi_base.Refusal> }
+
+pub fn Memory.new() -> Memory { Memory { all: std.sync.Shared.new_mutex(Map.new<str, Known>()), asking: std.sync.SingleFlight.new<str, str, corvi_base.Refusal>() } }
+
+pub fn Memory.share(memory: Memory) -> Memory { Memory { all: memory.all.share(), asking: memory.asking.share() } }
+
+pub fn Memory.release(move memory: Memory) {
+    let Memory { all, asking } = move memory
+    std.sync.Shared.release_mutex(move all)
+    std.sync.SingleFlight.release(move asking)
+}
+
+enum Look { Here { text: str }, Ask { turn: u64 } }
+
+/// `.Here` for who needs not wait. It is as old as it is, as long as somebody is finding out.
+fn Memory.look(memory: Memory, key: str, now: u64) -> Look {
+    memory.all.with_mutex { mut all =>
+        let known = all.lookup(key) ?? Known {}
+        if known.text is .Some(text) { if known.until > now || known.is_asked { return .Here { text: text.clone() } } }
+        known.is_asked = true
+        let turn = known.turn
+        all.insert(key.clone(), move known)
+        .Ask { turn }
+    }
+}
+
+/// Writes down what was found, unless it was forgotten meanwhile, and answers what there is to say.
+fn Memory.settle(memory: Memory, key: str, turn: u64, until: u64, found: Result<str, corvi_base.Refusal>) -> Result<str, corvi_base.Refusal> {
+    memory.all.with_mutex { mut all =>
+        let known = all.lookup(key) ?? Known {}
+        if known.turn != turn { return found.clone() }
+        known.is_asked = false
+        all.retain { _, other => other.text.is_none() || other.is_asked || other.until + FORGET_MS > until }
+        let answer = found.clone()
+        match found {
+            .Ok(text) => {
+                known.text = .Some(text.clone())
+                known.until = until
+            }
+            .Err(_) => if known.text is .Some(text) { answer = .Ok(text.clone()) }
+        }
+        all.insert(key.clone(), move known)
+        answer
+    }
+}
+
+fn Memory.known(memory: Memory, key: str, now: u64) -> Option<str> {
+    memory.all.with_mutex { mut all =>
+        let known = all.lookup(key) ?? Known {}
+        if known.until > now { known.text.clone() } else { .None }
+    }
+}
+
+pub layer Remembered(memory: Memory): Answers needs { std.sys.Clock } {
+    fn remember(key: str, seconds: u64, ask: || -> Result<str, corvi_base.Refusal>) -> str fails { corvi_base.Refusal } {
+        let turn = match memory.look(key, corvi_base.clock_ms()) {
+            .Here { text } => return text
+            .Ask { turn } => turn
+        }
+        let answer = std.sync.SingleFlight.run_cloned(memory.asking, "$turn $key", { =>
+            // Who came when it was just over does not ask again.
+            match memory.known(key, corvi_base.clock_ms()) {
+                .Some(text) => .Ok(text)
+                .None => memory.settle(key, turn, corvi_base.clock_ms() + seconds * 1_000, ask())
+            }
+        }) ?? .Err(corvi_base.broken("Corvi stops"))
+        answer?
+    }
+
+    fn note(key: str, text: str, seconds: u64) {
+        let now = corvi_base.clock_ms()
+        memory.all.with_mutex { mut all =>
+            let before = all.lookup(key) ?? Known {}
+            all.insert(key.clone(), Known { text: .Some(text.clone()), until: now + seconds * 1_000, turn: before.turn + 1 })
+        }
+    }
+
+    fn known(key: str) -> Option<str> {
+        memory.known(key, corvi_base.clock_ms())
+    }
+
+    fn forget(beginning: str) {
+        memory.all.with_mutex { mut all =>
+            all.for_each_mut { key, mut known =>
+                if key.starts_with(beginning) { known = Known { turn: known.turn + 1 } }
+            }
+        }
+    }
+}

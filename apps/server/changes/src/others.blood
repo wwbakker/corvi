@@ -1,0 +1,35 @@
+/// What the other subjects do for a change. This package says what it needs of them, and knows none of them.
+namespace corvi_changes
+
+/// Whether the work of a checkout is ready to land.
+@derive(Eq, Show)
+pub enum Readiness {
+    Merged
+    Ready { number: u64 }
+    /// `is_hard` when no insisting helps, such as a token that was used too much.
+    NotYet { reason: str, is_hard: bool }
+}
+
+/// Where work is reviewed and planned: GitHub, Azure DevOps and Jira.
+pub shareable service Trackers {
+    /// `is_fresh` asks again, instead of answering what was found a moment ago.
+    fn readiness(change: Change, checkout: Checkout, is_fresh: bool) -> Readiness fails { corvi_base.Refusal };
+    /// Merges a pull request, and answers what is worth telling about it.
+    fn merge(change: Change, checkout: Checkout, number: u64) -> str fails { corvi_base.Refusal };
+    /// What completing does with the issues of the change, as ids with what they say.
+    fn steps(change: Change) -> Vec<(str, str)>;
+    fn run_step(change: Change, step: str) -> str fails { corvi_base.Refusal };
+    /// What stays open for somebody to close when the change is cancelled.
+    fn loose_ends(change: Change) -> Vec<str> fails { corvi_base.Refusal };
+}
+
+/// Who works in a change: its terminals and agents.
+pub shareable service Sessions {
+    fn stop(change: Change) fails { corvi_base.Refusal };
+    /// Copies what the agents wrote into the change, and says how much that was.
+    fn keep_transcripts(change: Change) -> str fails { corvi_base.Refusal };
+    /// Makes sure that nothing needs a folder that is about to go, and answers what it did for that.
+    fn let_go(folder: str) -> Vec<str> fails { corvi_base.Refusal };
+    /// Forgets what is only known for as long as the change is open.
+    fn forget(change: Change);
+}

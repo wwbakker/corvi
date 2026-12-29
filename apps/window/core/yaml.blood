@@ -1,0 +1,424 @@
+/// Corvi's configuration files are YAML, or Markdown under a block of it. It is read here as JSON, which the rest of
+/// this window knows already, and written one field at a time: comments, the order and what Corvi does not know stay.
+namespace corvi_core
+
+/// The text of YAML as JSON; none when it does not read.
+pub fn yaml_json(text: str) -> Option<str> {
+    let options = yaml.Options { allow_duplicate_keys: false }
+    // A text in lines ends with a line break, also when the last line of the YAML has lost its own.
+    let Ok(doc) = try yaml.parse_with("$text\n", options) else { return .None }
+    let .Some(root) = doc.root_id() else { return .Some("null") }
+    let left = MOST_VALUES
+    let json = doc_json(doc, root, 0, mut left)
+    if left == 0 { .None } else { .Some(json) }
+}
+
+/// A few lines of YAML can name each other so often that they would be more than any memory has.
+priv const MOST_VALUES: u64 = 200_000
+
+priv fn doc_json(doc: yaml.Doc, id: yaml.NodeId, depth: u64, mut left: u64) -> str {
+    if depth > 40 || left == 0 { return "null" }
+    left -= 1
+    match doc.kind(id) {
+        .Alias => if doc.resolve(id) is .Some(to) { doc_json(doc, to, depth + 1, mut left) } else { "null" }
+        .Map => {
+            let out: Vec<(str, str)> = []
+            let at = doc.first_child(id)
+            while at is .Some(key) {
+                let .Some(value) = doc.next_child(id, key) else { break }
+                out.push((doc.as_str(key) ?? "", doc_json(doc, value, depth + 1, mut left)))
+                at = doc.next_child(id, value)
+            }
+            json_object(out)
+        }
+        .Seq => {
+            let out: Vec<str> = []
+            let at = doc.first_child(id)
+            while at is .Some(one) {
+                out.push(doc_json(doc, one, depth + 1, mut left))
+                at = doc.next_child(id, one)
+            }
+            json_list(out)
+        }
+        .Doc => if doc.first_child(id) is .Some(one) { doc_json(doc, one, depth + 1, mut left) } else { "null" }
+        .Scalar => {
+            let text = doc.as_str(id) ?? ""
+            if !(doc.scalar_style(id) is .Plain) { return std.json.encode(text) }
+            if doc.is_null(id) { return "null" }
+            if text == "true" || text == "false" { return text }
+            if is_number(text) { text } else { std.json.encode(text) }
+        }
+    }
+}
+
+/// A number as JSON writes it: `012` and `1_000` are texts.
+priv fn is_number(text: str) -> bool {
+    if text.is_empty() { return false }
+    let at: u64 = if text.byte(0) == '-' { 1 } else { 0 }
+    let from = at
+    while at < text.len() && text.byte(at) >= '0' && text.byte(at) <= '9' { at += 1 }
+    if at == from || (at - from > 1 && text.byte(from) == '0') { return false }
+    if at == text.len() { return true }
+    if text.byte(at) != '.' || at + 1 == text.len() { return false }
+    for i in at + 1..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { return false } }
+    true
+}
+
+/// Whether a text reads as itself without quotes, to every reader of YAML.
+pub fn yaml_is_plain(text: str) -> bool {
+    if text.is_empty() || text.trim() != text || is_number(text) { return false }
+    let low = text.lower()
+    for word in ["true", "false", "null", "yes", "no", "on", "off", "~"] { if low == word { return false } }
+    let first = text.byte(0)
+    if std.bytes.of_str("-?:,[]{}#&*!|>'\"%@`=").any({ b => b == first }) && !(text.len() > 1 && (text.byte(0) == '-' || text.byte(0) == ':') && text.byte(1) != ' ' && text.byte(1) != '-') { return false }
+    if text.contains(": ") || text.contains(" #") || text.ends_with(":") { return false }
+    for b in std.bytes.of_str(text) { if b < 0x20 || b == 0x7f { return false } }
+    // Something like +1, .5 or 0x1f is a number to other readers.
+    !(text.byte(0) >= '0' && text.byte(0) <= '9') && text.byte(0) != '+' && text.byte(0) != '.' || text.contains(" ") || text.contains("/")
+}
+
+priv fn yaml_text(text: str, in_flow: bool) -> str {
+    let has_flow = in_flow && (text.contains(",") || text.contains("[") || text.contains("]") || text.contains("{") || text.contains("}"))
+    if yaml_is_plain(text) && !has_flow { text.clone() } else { std.json.encode(text) }
+}
+
+/// A value of JSON on one line of YAML.
+fn yaml_flow(json: str) -> str {
+    if json.starts_with("\"") { return yaml_text(json_text(json, []) ?? "", true) }
+    let parts: Vec<str> = []
+    if json.starts_with("[") {
+        for (_, raw) in json_members(json) { parts.push(yaml_flow(raw)) }
+        return "[${std.text.join(parts, ", ")}]"
+    }
+    if !json.starts_with("{") { return json.clone() }
+    for (key, raw) in json_members(json) { parts.push("${yaml_text(key, true)}: ${yaml_flow(raw)}") }
+    if parts.is_empty() { "{}" } else { "{ ${std.text.join(parts, ", ")} }" }
+}
+
+/// Whether there is something in a text that lines of YAML cannot have as it is.
+priv fn has_control(text: str) -> bool { std.bytes.of_str(text).any({ b => b < 0x20 && b != '\n' && b != '\t' || b == 0x7f }) }
+
+/// What comes after `key:`, for a value of JSON: on the same line, or on lines under it.
+fn yaml_block(json: str, indent: u64) -> str {
+    let room = " ".repeat(indent + 2)
+    if json.starts_with("\"") {
+        let text = json_text(json, []) ?? ""
+        if !text.contains("\n") || text.starts_with(" ") || text.starts_with("\n") || text.ends_with("\n\n") || has_control(text) { return " ${yaml_text(text, false)}" }
+        let body = text
+        let mark = "|-"
+        if body.ends_with("\n") {
+            body = body[0..body.len() - 1].clone()
+            mark = "|"
+        }
+        let out = " $mark"
+        for line in body.split("\n") { out.push(if line.is_empty() { "\n" } else { "\n$room$line" }) }
+        return out
+    }
+    let all = json_members(json)
+    if json.starts_with("[") && all.len() > 0 {
+        let out = ""
+        for (_, raw) in all {
+            let under = yaml_block(raw, indent + 2)
+            // An entry with fields starts at the dash.
+            out.push("\n$room-${if raw.starts_with("{") && under.starts_with("\n") { " ${under.trim_start()}" } else { under }}")
+        }
+        return out
+    }
+    if json.starts_with("{") && all.len() > 0 {
+        let out = ""
+        for (key, raw) in all { out.push("\n$room${yaml_text(key, false)}:${yaml_block(raw, indent + 2)}") }
+        return out
+    }
+    " ${yaml_flow(json)}"
+}
+
+/// The name of the field a line starts, when it starts one.
+priv fn key_of(line: str) -> Option<str> {
+    if line.is_empty() || line.starts_with(" ") || line.starts_with("\t") || line.starts_with("#") || line.starts_with("- ") || line == "-" { return .None }
+    let quote = line.byte(0)
+    if quote == '"' || quote == '\'' {
+        let end = (line[1..line.len()].clone()).find(std.text.from_scalar(quote.to_u32())) ?? return .None
+        return if line[end + 2..line.len()].starts_with(":") { .Some(line[1..end + 1].clone()) } else { .None }
+    }
+    for i in 0..line.len() {
+        if line.byte(i) == ':' && (i + 1 == line.len() || line.byte(i + 1) == ' ' || line.byte(i + 1) == '\r') { return .Some(line[0..i].trim()) }
+    }
+    .None
+}
+
+/// A remark at the end of a line with a value on it.
+priv fn remark_of(line: str) -> str {
+    let quote: u8 = 0
+    let before: u8 = 0
+    let i: u64 = 0
+    while i < line.len() {
+        let b = line.byte(i)
+        // What a backslash is before does not end the value, and two single quotes are one that is in it.
+        if quote == '"' && b == '\\' { i += 1 }
+        else if quote == '\'' && b == quote && i + 1 < line.len() && line.byte(i + 1) == quote { i += 1 }
+        else if quote != 0 { if b == quote { quote = 0 } }
+        else if (b == '"' || b == '\'') && (before == ' ' || before == '[' || before == '{' || before == ',') { quote = b }
+        else if b == '#' && before == ' ' { return " ${line[i..line.len()]}" }
+        before = b
+        i += 1
+    }
+    ""
+}
+
+/// The text of YAML with one of its fields set to a value of JSON, or without it. A new one goes last, or first. None
+/// when the text is no set of fields that can be written in this way.
+pub fn yaml_put(text: str, name: str, value: Option<str>, is_first: bool) -> Option<str> {
+    let was = yaml_json(text) ?? return .None
+    if was != "null" && !was.starts_with("{") { return .None }
+    let lines = text.split("\n")
+    let place = field_lines(lines, name)
+    let from: Option<u64> = if place is .Some((at, _)) { .Some(at) } else { .None }
+    let to: u64 = if place is .Some((_, end)) { end } else { 0 }
+    let written: Option<str> = .None
+    if value is .Some(it) {
+        let is_flow = false
+        let remark = ""
+        if from is .Some(at) {
+            let old = json_at(was, [name.clone()]) ?? ""
+            let own = lines[at][(lines[at].find(":") ?? 0) + 1..lines[at].len()].trim()
+            is_flow = own.starts_with("[") || own.starts_with("{")
+            if to == at + 1 && !old.starts_with("[") && !old.starts_with("{") { remark = remark_of(lines[at]) }
+        }
+        // After more lines than one the remark would be part of the last of them.
+        let lines = (if is_flow { " ${yaml_flow(it)}" } else { yaml_block(it, 0) }).split("\n")
+        lines[0] = "${lines[0]}$remark"
+        written = .Some("${yaml_text(name, false)}:${std.text.join(lines, "\n")}")
+    }
+    let out: Vec<str> = []
+    if from is .Some(at) {
+        for i in 0..at { out.push(lines[i].clone()) }
+        if written is .Some(it) { out.push(it.clone()) }
+        for i in to..lines.len() { out.push(lines[i].clone()) }
+    } else if written is .Some(it) {
+        // Under what the file says at its top, or after its last field.
+        let at: u64 = 0
+        if is_first { while at < lines.len() && lines[at].starts_with("#") { at += 1 } } else {
+            at = lines.len()
+            while at > 0 && lines[at - 1].trim().is_empty() { at -= 1 }
+        }
+        for i in 0..at { out.push(lines[i].clone()) }
+        out.push(it.clone())
+        for i in at..lines.len() { out.push(lines[i].clone()) }
+    } else { return .Some(text.clone()) }
+    let done = std.text.join(out, "\n")
+    // What this cannot write, such as a set of fields in braces, is left as it is.
+    let now = yaml_json(done) ?? return .None
+    if !is_same_json(json_at(now, [name.clone()]) ?? "null", value ?? "null") { return .None }
+    .Some(done)
+}
+
+/// Where a field of a text stands: the line it starts on, and the one after its last. Blank lines and remarks after the value are not its own.
+priv fn field_lines(lines: [str], name: str) -> Option<(u64, u64)> {
+    let from: Option<u64> = .None
+    let to: u64 = 0
+    for i in 0..lines.len() {
+        if from is .Some(_) {
+            let line = lines[i].clone()
+            if line.trim().is_empty() || line.starts_with("#") { continue }
+            if key_of(line) is .Some(_) || !(line.starts_with(" ") || line.starts_with("\t") || line.starts_with("-")) { break }
+            to = i + 1
+        } else if key_of(lines[i]) == .Some(name.clone()) {
+            from = .Some(i)
+            to = i + 1
+        }
+    }
+    if from is .Some(at) { .Some((at, to)) } else { .None }
+}
+
+priv fn room_of(line: str) -> u64 { line.len() - line.trim_start().len() }
+
+/// One item of a list as it is written, with the remarks that stand above it.
+priv struct Item { above: Vec<str> = [], lines: Vec<str> = [] }
+
+/// A list as it is written: how far the dashes are in, and the remarks after its last item.
+priv struct Listed { room: u64, items: Vec<Item>, below: Vec<str> }
+
+/// The items that lines hold; none when they are written in another way.
+priv fn items_of(lines: [str]) -> Option<Listed> {
+    let room: Option<u64> = .None
+    let items: Vec<Item> = []
+    let loose: Vec<str> = []
+    for line in lines {
+        let own = line.trim_start()
+        let starts = (own.starts_with("- ") || own == "-") && (room ?? room_of(line)) == room_of(line)
+        if starts {
+            room = .Some(room_of(line))
+            items.push(Item { above: std.mem.take(mut loose), lines: [line.clone()] })
+            continue
+        }
+        let is_remark = own.trim().is_empty() || (own.starts_with("#") && room_of(line) <= (room ?? room_of(line)))
+        if is_remark {
+            loose.push(line.clone())
+            continue
+        }
+        if items.is_empty() { return .None }
+        let last = items.len() - 1
+        items[last].lines.append_cloned(std.mem.take(mut loose))
+        items[last].lines.push(line.clone())
+    }
+    .Some(Listed { room: room ?? return .None, items, below: loose })
+}
+
+/// The lines of a new item, whose dash is that far in.
+priv fn item_lines(raw: str, room: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    // It is written as the only one of a list, which stands two further in.
+    for line in yaml_block("[$raw]", room).split("\n") { if !(out.is_empty() && line.trim().is_empty()) { out.push(if line.starts_with("  ") { line[2..line.len()].clone() } else { line.clone() }) } }
+    out
+}
+
+/// An item with other values: only the fields that differ are written anew, when it has a line for each.
+priv fn item_put(item: Item, was: str, now: str, room: u64) -> Vec<str> {
+    let first = item.lines[0].trim_start()
+    if first.starts_with("- {") && item.lines.len() == 1 { return ["${" ".repeat(room)}- ${yaml_flow(now)}${remark_of(item.lines[0])}"] }
+    let inside = room + (first.len() - first[1..first.len()].trim_start().len())
+    let text = ""
+    for i in 0..item.lines.len() {
+        let line = item.lines[i].clone()
+        if i > 0 && room_of(line) < inside && !line.trim().is_empty() { return item_lines(now, room) }
+        text.push("${if i > 0 { "\n" } else { "" }}${if line.len() > inside { line[inside..line.len()].clone() } else { "" }}")
+    }
+    let names: Vec<str> = []
+    for (name, _) in json_members(was) { names.push(name.clone()) }
+    for (name, _) in json_members(now) { if !names.contains(name) { names.push(name.clone()) } }
+    for name in names {
+        let next = json_at(now, [name.clone()])
+        if json_at(was, [name.clone()]) == next { continue }
+        text = yaml_put(text, name, next, false) ?? return item_lines(now, room)
+    }
+    let out: Vec<str> = []
+    // Without its first field it can begin with an empty line.
+    for line in text.split("\n") { if !(out.is_empty() && line.is_empty()) { out.push(if line.is_empty() { "" } else if out.is_empty() { "${" ".repeat(room)}-${" ".repeat(inside - room - 1)}$line" } else { "${" ".repeat(inside)}$line" }) } }
+    if out.is_empty() { item_lines(now, room) } else { out }
+}
+
+/// The text of YAML with a list in it that was one and is now another. An item that stays, stays as it was written, with
+/// the remarks above it; one with the same `id` gets only its other values. None when that cannot be done.
+pub fn yaml_put_items(text: str, name: str, was: [str], now: [str]) -> Option<str> {
+    if now.is_empty() { return .None }
+    let lines = text.split("\n")
+    let (from, to) = field_lines(lines, name) ?? return .None
+    let head = lines[from][(lines[from].find(":") ?? return .None) + 1..lines[from].len()].trim()
+    if !head.is_empty() && !head.starts_with("#") { return .None }
+    let Listed { room, items, below } = items_of(lines[from + 1..to]) ?? return .None
+    if items.len() != was.len() { return .None }
+    let out: Vec<str> = []
+    for i in 0..from + 1 { out.push(lines[i].clone()) }
+    let used: Vec<u64> = []
+    for one in now {
+        let same: Option<u64> = .None
+        for i in 0..was.len() { if same.is_none() && was[i] == one && !used.contains(i) { same = .Some(i) } }
+        let id = json_at(one, ["id"])
+        let is_other = same.is_none()
+        if is_other && id.is_some() { for i in 0..was.len() { if same.is_none() && json_at(was[i], ["id"]) == id && !used.contains(i) { same = .Some(i) } } }
+        let at = same ?? {
+            out.append_cloned(item_lines(one, room))
+            continue
+        }
+        used.push(at)
+        out.append_cloned(items[at].above)
+        out.append_cloned(if is_other { item_put(items[at], was[at], one, room) } else { items[at].lines.clone() })
+    }
+    out.append_cloned(below)
+    for i in to..lines.len() { out.push(lines[i].clone()) }
+    .Some(std.text.join(out, "\n"))
+}
+
+priv fn is_same_json(a: str, b: str) -> bool {
+    if a == b { return true }
+    let ours = json_members(a)
+    let theirs = json_members(b)
+    if ours.len() == 0 || ours.len() != theirs.len() { return false }
+    for i in 0..ours.len() { if ours[i].0 != theirs[i].0 || !is_same_json(ours[i].1, theirs[i].1) { return false } }
+    true
+}
+
+/// The text of YAML with one text in it changed, such as `["steps", "0", "step"]`, and all else as it was written.
+/// None when nothing is there, or when it is written in a way that this does not know.
+pub fn yaml_set(text: str, path: [str], value: str) -> Option<str> {
+    let was = yaml_json(text) ?? return .None
+    let old = json_text(was, path) ?? return .None
+    if old.is_empty() { return .None }
+    let wanted = json_put(was, path, .Some(std.json.encode(value)))
+    let written = yaml_text(value, true)
+    // The reader does not say where a value stands: of all places with the same text, it is the one that makes what is wanted.
+    let from: u64 = 0
+    while (try text[from..text.len()].find(old)) is .Ok(found) {
+        let start = from + found
+        let end = start + old.len()
+        from = end
+        if start > 0 && end < text.len() && text.byte(start - 1) == text.byte(end) && (text.byte(end) == '"' || text.byte(end) == '\'') {
+            start -= 1
+            end += 1
+        }
+        let done = "${text[0..start]}$written${text[end..text.len()]}"
+        if yaml_json(done) is .Some(now) && is_same_json(now, wanted) { return .Some(done) }
+    }
+    .None
+}
+
+// --- Fields over a text
+
+/// A file in its parts: what is between the lines of dashes, and all that comes after them.
+priv struct Parts { fields: str, rest: str }
+
+priv fn parts_of(text: str) -> Option<Parts> {
+    // Files from Windows have other line ends. What is written back to one has them again.
+    if text.starts_with("---\r\n") { return parts_of(text.replace("\r\n", "\n")) }
+    if !text.starts_with("---\n") { return .None }
+    let at: u64 = 4
+    let under = text[4..text.len()].clone()
+    for line in under.split("\n") {
+        if line == "---" {
+            return .Some(Parts { fields: if at == 4 { "" } else { text[4..at - 1].clone() }, rest: text[at + 3..text.len()].clone() })
+        }
+        at += line.len() + 1
+    }
+    .None
+}
+
+/// A new text with the line ends that the file had.
+priv fn ended_as(before: str, text: str) -> str { if before.starts_with("---\r\n") { text.replace("\r\n", "\n").replace("\n", "\r\n") } else { text.clone() } }
+
+/// What a file says over its text, as JSON; none when that does not read.
+pub fn front_of(text: str) -> Option<str> {
+    let .Some(parts) = parts_of(text) else { return if text.starts_with("---") { .None } else { .Some("{}") } }
+    let fields = yaml_json(parts.fields) ?? return .None
+    if fields == "null" { return .Some("{}") }
+    if fields.starts_with("{") { .Some(fields) } else { .None }
+}
+
+/// The text under the fields.
+pub fn body_of(text: str) -> str { if parts_of(text) is .Some(parts) { parts.rest.trim() } else { text.trim() } }
+
+/// The file with one field set to a value of JSON, or without it.
+pub fn front_put(text: str, name: str, value: Option<str>) -> Option<str> {
+    let parts = parts_of(text) ?? Parts { fields: "", rest: if text.is_empty() { "\n" } else { "\n$text" } }
+    if text.starts_with("---") && !(parts_of(text) is .Some(_)) { return .None }
+    let fields = yaml_put(parts.fields, name, value, false) ?? return .None
+    while fields.ends_with("\n") { fields = fields[0..fields.len() - 1].clone() }
+    if fields.starts_with("\n") && parts.fields.is_empty() { fields = fields[1..fields.len()].clone() }
+    .Some(ended_as(text, "---\n$fields\n---${parts.rest}"))
+}
+
+/// The same for a text in the fields over a file.
+pub fn front_set(text: str, path: [str], value: str) -> Option<str> {
+    let parts = parts_of(text) ?? return .None
+    let fields = yaml_set(parts.fields, path, value) ?? return .None
+    .Some(ended_as(text, "---\n$fields\n---${parts.rest}"))
+}
+
+/// The file with another text under its fields; the blank line between the two stays as it was.
+pub fn body_put(text: str, body: str) -> str {
+    let parts = parts_of(text) ?? Parts { fields: "", rest: "" }
+    let above = if parts.rest.starts_with("\n\n") { "\n\n" } else { "\n" }
+    let own = body.clone()
+    while own.starts_with("\n") { own = own[1..own.len()].clone() }
+    let rest = if own.is_empty() { "\n" } else if own.ends_with("\n") { "$above$own" } else { "$above$own\n" }
+    ended_as(text, "---\n${parts.fields}\n---$rest")
+}

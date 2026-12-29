@@ -1,0 +1,323 @@
+/// What was read of the server for the pages, and when it is read again. A page says what it needs in `follow`; the
+/// news makes that old, and then it is asked for once more.
+namespace corvi_desktop
+
+/// Something a page needs, and what makes it old.
+struct Asked { path: str, topic: corvi_core.Topic }
+
+pub struct Shelf {
+    asked: Vec<Asked> = []
+    questions: corvi_core.Questions = corvi_core.Questions { changes: [] }
+    events: Vec<corvi_core.LoggedEvent> = []
+    /// Where the older events start, when there are.
+    older: str = ""
+    entries: Vec<corvi_core.FeedbackEntry> = []
+    pointers: Map<str, corvi_core.Pointer> = Map.new()
+    /// The workflow of a change by its id; none when it has none.
+    flows: Vec<(str, Option<corvi_core.Flow>)> = []
+    templates: Vec<corvi_core.FlowTemplate> = []
+    /// What each was read with; and what a change can add to its own, and the workspace it saves in.
+    flow_notes: Map<str, FlowNote> = Map.new()
+    tools: Vec<corvi_core.FlowTool> = []
+    nameable: Vec<str> = []
+    flow_workspace: str = ""
+    scripts: Vec<corvi_core.Runnable> = []
+    prompts: Vec<corvi_core.Runnable> = []
+    /// The change whose dashboard was read last, and what is on it.
+    cards_of: str = ""
+    cards: Vec<corvi_core.CardInfo> = []
+    checkouts: Vec<corvi_core.CheckoutFacts> = []
+    progress: Option<corvi_core.Progress> = Option.None
+    /// By change, card and repository.
+    widgets: Map<str, corvi_core.Widget> = Map.new()
+    rows: Map<str, Vec<corvi_core.WidgetItem>> = Map.new()
+    /// The notes and the facts of a change, by its id.
+    notes: Map<str, str> = Map.new()
+    facts: Map<str, Vec<corvi_core.SummaryFact>> = Map.new()
+    /// How the builds of a change do, by its id.
+    builds: Map<str, str> = Map.new()
+    wizard: corvi_core.Wizard = corvi_core.Wizard {}
+    recent: Vec<corvi_core.Directory> = []
+    /// What asked for them.
+    recent_of: str = ""
+    /// By the path of a repository.
+    branches: Map<str, corvi_core.BranchList> = Map.new()
+    profiles: Vec<corvi_core.Profile> = []
+    /// What was asked for them.
+    profiles_of: str = ""
+    /// What the pages that show one thing at a time asked for last, by what makes it old.
+    shown: Map<corvi_core.Topic, str> = Map.new()
+    zone: corvi_core.Zone = corvi_core.Zone {}
+    now: std.time.Timestamp = std.time.Timestamp { ns: 0 }
+}
+
+/// Ask for this, unless it was asked for since the last news of its kind.
+fn Model.want(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then) {
+    for one in m.shelf.asked { if one.path == path { return } }
+    // It is asked for once its server answers again.
+    if !m.answers(corvi_core.source_in(path)) { return }
+    m.shelf.asked.push(Asked { path: path.clone(), topic })
+    m.wishes.push(Wish { request: corvi_core.Request.read(path), then: move then })
+}
+
+/// What goes by this is old.
+fn Model.outdate(mut m: Model, topic: corvi_core.Topic) {
+    m.shelf.asked.retain({ one => one.topic != topic })
+    if topic.is_of_agents() { m.outdate(.Agents) }
+}
+
+/// The same for what one server said; empty is this computer's own.
+fn Model.outdate_from(mut m: Model, source: str, topic: corvi_core.Topic) {
+    m.shelf.asked.retain({ one => one.topic != topic || corvi_core.source_in(one.path) != source })
+    if topic.is_of_agents() { m.outdate_from(source, .Agents) }
+}
+
+/// A subagent is a window and a record.
+priv fn corvi_core.Topic.is_of_agents(t: corvi_core.Topic) -> bool { t is .Changes | .Windows }
+
+/// This server is heard again. What changed while nobody listened is not told, so all of it is old; and with this
+/// computer's own, that of the others too, which it passes on.
+fn Model.outdate_all(mut m: Model, source: str) {
+    if source.is_empty() { m.shelf.asked = [] } else { m.shelf.asked.retain({ one => corvi_core.source_in(one.path) != source }) }
+}
+
+/// Read this again, whatever the news.
+fn Model.forget(mut m: Model, path: str) { m.shelf.asked.retain({ one => one.path != path }) }
+
+fn change_path(id: str) -> str { "/changes/${corvi_core.escaped(id)}" }
+
+/// The events page's own question: its group and its change are asked of the server, which has more than is shown.
+priv fn Model.events_path(m: Model) -> str {
+    let path = corvi_core.asked_of(m.page_source(), "/event-log?limit=200")
+    let groups = corvi_core.event_groups()
+    let group = m.picked(.EventSource)
+    if group > 0 && group <= groups.len() { for kind in groups[group - 1].kinds { path.push("&kind=$kind") } }
+    let change = m.picked(.EventChange)
+    let own = m.event_changes()
+    if change > 0 && change <= own.len() { path.push("&change=${corvi_core.escaped(m.changes[own[change - 1]].id)}") }
+    path
+}
+
+/// The changes to pick from on the events page: those of the server that is asked.
+fn Model.event_changes(m: Model) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for at in 0..m.changes.len() { if corvi_core.source_of(m.changes[at].id) == m.page_source() { out.push(at) } }
+    out
+}
+
+/// Ask for what the screen shows and is not known yet, or is old.
+fn Model.follow(mut m: Model) {
+    for source in m.answering() { m.want(corvi_core.asked_of(source, "/workflow-pointers"), .Changes, .Pointers) }
+    m.want_shown(corvi_core.asked_of(m.page_source(), "/questions"), .Questions, .Questions)
+    m.follow_office()
+    m.follow_machine()
+    m.want("/settings", .Never, .Setting(.View))
+    if m.dialog == .Some(.Deploy) { m.follow_deploy() }
+    // The column says of each change how its builds do; the overview says the rest of it too.
+    for c in m.changes.clone() { if !c.phase.is_over() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
+    m.follow_repositories()
+    m.follow_branches()
+    match m.screen {
+        .Change { at, view } => {
+            if at >= m.changes.len() { return }
+            let id = m.changes[at].id.clone()
+            let of = change_path(id)
+            if view is .Plan { m.want("$of/plan", .Changes, .Plan { change: id.clone() }) }
+            m.want("$of/workflow", .Changes, .Flow { change: id.clone() })
+            if view is .Dashboard { m.follow_dashboard(at) }
+            if view is .Files { m.follow_files(at) }
+            if view is .Transcripts { m.follow_transcripts(id) }
+            if view is .Workflow && m.flow_known(id) is .Some(_) { m.want("$of/workflow/library", .Changes, .Templates) }
+        }
+        .NewIdea => m.look_up_wizard()
+        .Configuration => m.follow_config()
+        .AzureDevops => m.follow_azure()
+        .Settings { page } => m.follow_settings(page)
+        .Events => m.want_shown(m.events_path(), .EventLog, .Events { is_more: false })
+        .Feedback { .. } => m.follow_feedback()
+        .Questions => if m.asked.is_plan && m.card_change() is .Some(at) {
+            let id = m.changes[at].id.clone()
+            m.want("${change_path(id)}/plan", .Changes, .Plan { change: id })
+        }
+        _ => {}
+    }
+}
+
+/// The events before the oldest that is shown.
+fn Model.more_events(mut m: Model) {
+    if m.shelf.older.is_empty() { return }
+    let path = "${m.events_path()}&before=${corvi_core.escaped(m.shelf.older)}"
+    m.wishes.push(Wish { request: corvi_core.Request.read(path), then: .Events { is_more: true } })
+}
+
+/// The workflow of a change: none when it was not read yet, and a none in it when the change has none.
+fn Model.flow_known(m: Model, change: str) -> Option<Option<corvi_core.Flow>> {
+    for (id, flow) in m.shelf.flows { if id == change { return .Some(flow.clone()) } }
+    .None
+}
+
+/// The workflow the change at this place follows.
+fn Model.flow_of(m: Model, at: u64) -> Option<corvi_core.Flow> {
+    if at >= m.changes.len() { return .None }
+    for one in m.flow_drafts { if one.change == m.changes[at].id { return .Some(one.flow.clone()) } }
+    m.flow_known(m.changes[at].id) ?? .None
+}
+
+/// Keep what a wish brought, when it was understood.
+fn Model.shelve(mut m: Model, then: Then, body: str) {
+    match then {
+        .Questions => if (try std.json.decode<corvi_core.Questions>(body)) is .Ok(it) {
+            if !m.is_shown(.Questions) { return }
+            for one in mut it.changes { one.id = m.known_as(one.id) }
+            m.shelf.questions = move it
+            m.asked.is_read = true
+        }
+        .Events { is_more } => if (try std.json.decode<corvi_core.EventPage>(body)) is .Ok(it) {
+            if !m.is_shown(.EventLog) { return }
+            if !is_more { m.shelf.events = [] }
+            m.shelf.older = it.older.clone()
+            for one in mut it.events {
+                one.change = m.known_as(one.change)
+                one.workspace = m.known_as(one.workspace)
+                one.window = m.known_as(one.window)
+                m.shelf.events.push(one.clone())
+            }
+        }
+        .Entries => if (try std.json.decode<corvi_core.FeedbackList>(body)) is .Ok(it) {
+            if !m.is_shown(.Feedback) { return }
+            for one in mut it.entries { m.name_entry(mut one) }
+            m.shelf.entries = move it.entries
+            m.follow_entry()
+        }
+        .Pointers => if (try std.json.decode<Map<str, corvi_core.Pointer>>(body)) is .Ok(it) {
+            // A change whose workflow was taken away is not in it.
+            let all: Map<str, corvi_core.Pointer> = Map.new()
+            for (id, one) in m.shelf.pointers.entries() { if corvi_core.source_of(id) != m.hearing { all.insert(id.clone(), one.clone()) } }
+            for (id, one) in it.entries() { all.insert(m.known_as(id), one.clone()) }
+            m.shelf.pointers = move all
+        }
+        .Templates => if (try std.json.decode<corvi_core.FlowLibrary>(body)) is .Ok(it) {
+            m.shelf.tools = it.steps.clone()
+            m.shelf.nameable = it.nameable.clone()
+            m.shelf.flow_workspace = m.known_as(it.workspace)
+            m.shelf.templates = move it.templates
+        }
+        .Scripts => if (try std.json.decode<Vec<corvi_core.Runnable>>(body)) is .Ok(it) { m.shelf.scripts = move it }
+        .Prompts => if (try std.json.decode<Vec<corvi_core.Runnable>>(body)) is .Ok(it) { m.shelf.prompts = move it }
+        .Cards { change } => if change == m.shelf.cards_of && (try std.json.decode<Vec<corvi_core.CardInfo>>(body)) is .Ok(it) { m.shelf.cards = move it }
+        .Checkouts { change } => if change == m.shelf.cards_of && (try std.json.decode<Vec<corvi_core.CheckoutFacts>>(body)) is .Ok(it) { m.shelf.checkouts = move it }
+        .Progress { change } => if change == m.shelf.cards_of && (try std.json.decode<Option<corvi_core.Progress>>(body)) is .Ok(it) { m.shelf.progress = move it }
+        .Card { key } => if (try std.json.decode<corvi_core.Widget>(body)) is .Ok(it) { m.shelf.widgets.insert(key.clone(), move it) }
+        .CardRows { key } => if (try std.json.decode<corvi_core.RepoItems>(body)) is .Ok(it) { m.shelf.rows.insert(key.clone(), move it.items) }
+        .Notes { change } => if (try std.json.decode<corvi_core.Text>(body)) is .Ok(it) { m.notes_read(change, it.text) }
+        .Summary { change } => if (try std.json.decode<corvi_core.Summary>(body)) is .Ok(it) {
+            m.shelf.builds.insert(change.clone(), it.state.clone())
+            m.shelf.facts.insert(change.clone(), move it.facts)
+        }
+        .Wizard => if (try std.json.decode<corvi_core.Wizard>(body)) is .Ok(it) { m.take_wizard(move it) }
+        .Recent => if (try std.json.decode<corvi_core.Directories>(body)) is .Ok(it) { m.shelf.recent = move it.entries }
+        .IdeaProfiles => if (try std.json.decode<corvi_core.HarnessList>(body)) is .Ok(it) { m.take_profiles(corvi_core.offered(it.all.view_of(), [])) }
+        .Branches { path } => if (try std.json.decode<corvi_core.BranchList>(body)) is .Ok(it) { m.shelf.branches.insert(path.clone(), move it) }
+        .Flow { change } => if (try std.json.decode<corvi_core.FlowAnswer>(body)) is .Ok(it) {
+            m.shelf.flows.retain({ one => one.0 != change })
+            m.shelf.flow_notes.insert(change.clone(), FlowNote { revision: it.revision.clone(), problems: it.problems.clone(), warnings: it.warnings.clone(), waits: it.waits == .Some(true) })
+            m.shelf.flows.push((change.clone(), move it.workflow))
+        }
+        _ => {}
+    }
+}
+
+/// Put what was read into the shape the pages draw. The lists it names places in are new, so this comes after them.
+fn Model.unshelve(mut m: Model) {
+    let old = std.mem.take(mut m.questions)
+    // What waits for an answer comes first.
+    for is_open in [true, false] {
+        for asking in m.shelf.questions.changes {
+            let .Some(change) = m.place_of(asking.id) else { continue }
+            for q in asking.questions {
+                if (q.state == "open") != is_open { continue }
+                m.questions.push(question_from(q, change, asking.id, old.view_of()))
+            }
+        }
+    }
+    if m.screen is .Questions { m.settle_card() }
+    m.events = []
+    for e in m.shelf.events {
+        m.events.push(Event {
+            time: m.shelf.zone.second(e.at), day: m.shelf.zone.day(e.at), source: corvi_core.group_of(e.kind), text: e.title.clone()
+            detail: e.detail.clone(), change: e.change.clone(), window: e.window.clone()
+        })
+    }
+    for c in mut m.changes {
+        c.step_name = ""
+        c.notes = m.shelf.notes.get(c.id) ?? ""
+        c.pipelines = match m.shelf.builds.get(c.id) ?? "" { "ok" => .Good, "pending" => .Busy, "error" => .Bad, _ => .None }
+        c.is_halted = false
+        if m.shelf.pointers.get_view(c.id) is .Some(pointer) {
+            c.step_name = if pointer.status == "finished" { "done" } else { pointer.label.clone() }
+            c.is_halted = pointer.status == "waiting"
+        }
+    }
+}
+
+fn Model.place_of(m: Model, id: str) -> Option<u64> {
+    for i in 0..m.changes.len() { if m.changes[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// A question as the page has it, with what was picked or typed and is not sent yet.
+priv fn question_from(q: corvi_core.Question, change: u64, change_id: str, old: [Question]) -> Question {
+    let options: Vec<Answer> = []
+    let recommended: u64 = 0
+    for i in 0..q.options.len() {
+        options.push(Answer { label: q.options[i].label.clone(), about: q.options[i].description.clone() })
+        if q.options[i].recommended ?? false { recommended = i }
+    }
+    let chosen = recommended
+    let own = ""
+    if q.answer is .Some(answer) {
+        if answer.kind == "text" {
+            chosen = options.len()
+            own = answer.text.clone()
+        } else { for i in 0..options.len() { if options[i].label == answer.label { chosen = i } } }
+    }
+    let out = Question {
+        id: q.id, change, change_id: change_id.clone(), header: q.header.clone(), text: q.question.clone(), options: move options
+        chosen, own: own.clone(), sent: q.state != "open", recommended, answered: Given { chosen, own: own.clone() }, waits: q.wait ?? false
+        withdrawn: q.state == "withdrawn", asker: if q.asker is .Some(asker) { asker.session_id.clone() } else { "" }
+    }
+    for one in old {
+        if one.id == q.id && one.change_id == change_id && one.given() != one.answered {
+            out.chosen = one.chosen
+            out.own = one.own.clone()
+        }
+    }
+    out
+}
+
+/// Do something to the workflow of the open change.
+fn Model.operate(mut m: Model, operation: corvi_core.FlowOperation) {
+    let .Some(at) = m.open_change() else { return }
+    let id = m.changes[at].id.clone()
+    if !m.after_edits(id, operation) { m.operate_on(id, operation) }
+}
+
+fn Model.operate_on(mut m: Model, id: str, operation: corvi_core.FlowOperation) {
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "POST", path: "${change_path(id)}/workflow/operations", body: std.json.encode(corvi_core.FlowRequest { operation: operation.clone() }) }
+        then: .Flow { change: id.clone() }
+    })
+}
+
+fn Model.attach_flow(mut m: Model) {
+    let .Some(at) = m.open_change() else { return }
+    let picked = m.picked(.FlowTemplate)
+    if picked >= m.shelf.templates.len() { return }
+    let id = m.changes[at].id.clone()
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "POST", path: "${change_path(id)}/workflow/attach", body: std.json.encode(corvi_core.AttachRequest { template: m.shelf.templates[picked].key.clone() }) }
+        then: .Flow { change: id }
+    })
+}
+
+

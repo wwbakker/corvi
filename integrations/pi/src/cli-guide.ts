@@ -37,7 +37,6 @@ const guideOf = (pane: PaneRole, env: Record<string, string | undefined>): strin
     case "project":
       return projectGuideText(pane.workspace, pane.project);
     case "change":
-      // `CHANGE_PROJECT_ENV` in `@corvi/contracts/projects`, which pi cannot import.
       return guideText(pane.changeId, env["CORVI_CHANGE_PROJECT_DIR"]);
     default:
       return pane satisfies never;

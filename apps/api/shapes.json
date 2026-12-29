@@ -1,0 +1,1847 @@
+{
+  "answers": {
+    "GET /api/android-app": "AndroidAppOffer",
+    "POST /api/android-app/install": "PhoneInstall",
+    "GET /api/android-app/phones": "Phones",
+    "GET /api/app/update": "AppUpdateStatus",
+    "POST /api/app/update": "AppUpdateStatus",
+    "POST /api/app/update/check": "AppUpdateStatus",
+    "POST /api/app/update/install": "AppUpdateStatus",
+    "GET /api/changes": ["ChangeWire"],
+    "POST /api/changes": "ProvisionedChange",
+    "GET /api/changes/:id": "ChangeWire",
+    "PATCH /api/changes/:id": "ChangeWire",
+    "POST /api/changes/:id/cancel": "CancelledResponse",
+    "GET /api/changes/:id/cards": ["CardInfo"],
+    "GET /api/changes/:id/cards/:card": "Widget",
+    "POST /api/changes/:id/cards/:card/actions/:action": "RepoItems",
+    "GET /api/changes/:id/cards/:card/items": "RepoItems",
+    "GET /api/changes/:id/checkouts": ["RepositoryView"],
+    "POST /api/changes/:id/complete": "CompletedResponse",
+    "GET /api/changes/:id/completion": "Completion",
+    "GET /api/changes/:id/completion/progress": { "|": ["CompletionProgress", "null"] },
+    "GET /api/changes/:id/config/index": "ConfigIndex",
+    "GET /api/changes/:id/description": "Text",
+    "GET /api/changes/:id/harness-profiles": "HarnessProfileListResponse",
+    "GET /api/changes/:id/harness-sessions": "HarnessSessionList",
+    "POST /api/changes/:id/harness-window": "OpenedWindow",
+    "GET /api/changes/:id/inbox": "InboxUnread",
+    "GET /api/changes/:id/inbox/next": "InboxNext",
+    "POST /api/changes/:id/inbox/read": "InboxRead",
+    "GET /api/changes/:id/plan": "PlanDoc",
+    "PUT /api/changes/:id/plan": "PlanDoc",
+    "GET /api/changes/:id/prompts": ["PromptSummary"],
+    "POST /api/changes/:id/prompts": "RunResult",
+    "GET /api/changes/:id/questions": "ChangeQuestions",
+    "POST /api/changes/:id/questions": "QuestionsAsked",
+    "POST /api/changes/:id/questions/:question/withdraw": "Question",
+    "POST /api/changes/:id/questions/answers": "ChangeQuestions",
+    "POST /api/changes/:id/reopen": "ReopenedResponse",
+    "GET /api/changes/:id/repos": ["RepoState"],
+    "POST /api/changes/:id/repos": "ProvisionedChange",
+    "GET /api/changes/:id/scripts": ["ScriptSummary"],
+    "POST /api/changes/:id/scripts": "RunResult",
+    "GET /api/changes/:id/subagent-profiles": "SubagentProfilesResponse",
+    "GET /api/changes/:id/subagents": "SubagentListResponse",
+    "POST /api/changes/:id/subagents": "SubagentInstance",
+    "GET /api/changes/:id/subagents/:subagent": "SubagentInstance",
+    "POST /api/changes/:id/subagents/:subagent/close": "SubagentInstance",
+    "POST /api/changes/:id/subagents/:subagent/messages": "SubagentMessage",
+    "GET /api/changes/:id/subagents/:subagent/next": "SubagentNextResponse",
+    "POST /api/changes/:id/subagents/:subagent/open": "SubagentInstance",
+    "GET /api/changes/:id/subagents/:subagent/result": { "|": ["SubagentMessage", "null"] },
+    "GET /api/changes/:id/subagents/:subagent/screen": "TerminalScreen",
+    "POST /api/changes/:id/subagents/:subagent/turn": "SubagentMessage",
+    "GET /api/changes/:id/subagents/await": "SubagentAwaitResponse",
+    "GET /api/changes/:id/summary": "ChangeSummary",
+    "GET /api/changes/:id/tabs": "ChangeTabsResponse",
+    "GET /api/changes/:id/terminal": "Url",
+    "POST /api/changes/:id/terminal/attachments": "TerminalAttachment",
+    "GET /api/changes/:id/terminal/screen": "TerminalScreen",
+    "GET /api/changes/:id/terminal/windows": ["TerminalWindow"],
+    "POST /api/changes/:id/terminal/windows": ["TerminalWindow"],
+    "GET /api/changes/:id/transcript": "Transcript",
+    "GET /api/changes/:id/transcripts": "TranscriptList",
+    "GET /api/changes/:id/widgets": "ChangeWidgetsResponse",
+    "DELETE /api/changes/:id/workflow": "ChangeWorkflowResponse",
+    "GET /api/changes/:id/workflow": "ChangeWorkflowResponse",
+    "PUT /api/changes/:id/workflow": "ChangeWorkflowResponse",
+    "POST /api/changes/:id/workflow/agent": "ChangeWorkflowResponse",
+    "POST /api/changes/:id/workflow/attach": "ChangeWorkflowResponse",
+    "GET /api/changes/:id/workflow/guide": "WorkflowGuide",
+    "GET /api/changes/:id/workflow/library": "WorkflowLibrary",
+    "POST /api/changes/:id/workflow/operations": "ChangeWorkflowResponse",
+    "POST /api/changes/:id/workflow/save-as": "WorkflowSaved",
+    "GET /api/config/actions-folder": "ActionsFolder",
+    "POST /api/config/actions-folder": "ActionsSplit",
+    "GET /api/config/index": "ConfigIndex",
+    "POST /api/config/move": "ConfigMoved",
+    "GET /api/config/references": "ConfigReferences",
+    "POST /api/config/skills/import": "SkillImported",
+    "GET /api/config/skills/importable": "ImportableSkills",
+    "POST /api/desk": "TerminalStatusResponse",
+    "GET /api/devices": "DevicesResponse",
+    "DELETE /api/devices/:id": "RevokeDeviceResponse",
+    "POST /api/devices/pair": "PairDeviceResponse",
+    "POST /api/devices/pairing-codes": "PairingCodeResponse",
+    "POST /api/devices/pairing-codes/redeem": "RedeemPairingCodeResponse",
+    "GET /api/devices/session": "DeviceSessionResponse",
+    "GET /api/event-log": "EventLogPage",
+    "GET /api/events/listeners": { "listeners": "number", "watching": "boolean" },
+    "GET /api/ext/azure-devops/services": "ServicesResponse",
+    "POST /api/ext/azure-devops/services/:service/deploy": { "runId": "number", "url": "string" },
+    "GET /api/ext/azure-devops/services/:service/deployments": "ServiceDeployments",
+    "GET /api/ext/azure-devops/services/:service/main-build": "MainBuildResponse",
+    "GET /api/ext/azure-devops/services/:service/pipeline-branches": "BranchesResponse",
+    "GET /api/ext/azure-devops/services/:service/versions": ["Buildable"],
+    "PUT /api/ext/github-issues/changes/:id/link": "ChangeWire",
+    "GET /api/ext/github-issues/issues": "GitHubIssues",
+    "POST /api/ext/github-issues/issues": "GitHubIssueMade",
+    "PUT /api/ext/jira/changes/:id/link": "ChangeWire",
+    "GET /api/ext/jira/issues": "Board",
+    "POST /api/ext/jira/issues": "Issue",
+    "GET /api/ext/leftovers/list": ["Leftover"],
+    "DELETE /api/ext/leftovers/list/:name": ["Leftover"],
+    "GET /api/ext/notes/changes/:id/notes": "Text",
+    "PUT /api/ext/notes/changes/:id/notes": "Text",
+    "POST /api/ext/review/changes/:id/commit": ["CommitResult"],
+    "GET /api/ext/review/changes/:id/local": "LocalStatus",
+    "GET /api/ext/review/changes/:id/local/diff": "Text",
+    "POST /api/ext/review/changes/:id/push": ["CommitResult"],
+    "DELETE /api/ext/review/changes/:id/shelves": {},
+    "GET /api/ext/review/changes/:id/shelves": ["Shelf"],
+    "POST /api/ext/review/changes/:id/shelves": "ShelveResult",
+    "POST /api/ext/review/changes/:id/shelves/apply": "ApplyShelfResult",
+    "GET /api/ext/review/changes/:id/shelves/patch": "Text",
+    "GET /api/feedback": "FeedbackList",
+    "POST /api/feedback": "FeedbackEntry",
+    "DELETE /api/feedback/:id": "FeedbackDeleted",
+    "GET /api/feedback/:id": "FeedbackEntry",
+    "PATCH /api/feedback/:id": "FeedbackEntry",
+    "POST /api/feedback/:id/comments": "FeedbackEntry",
+    "DELETE /api/feedback/:id/comments/:comment": "FeedbackEntry",
+    "POST /api/feedback/:id/convert": "FeedbackConvertResult",
+    "POST /api/feedback/:id/images": "FeedbackEntry",
+    "DELETE /api/feedback/:id/images/:name": "FeedbackEntry",
+    "POST /api/feedback/:id/merge": "FeedbackMergeResult",
+    "DELETE /api/files": {},
+    "GET /api/files/all": "FileList",
+    "POST /api/files/copy": "FilePlaced",
+    "POST /api/files/create": "FilePlaced",
+    "GET /api/files/deletion": "DeletionAssessment",
+    "GET /api/files/list": "TreeListing",
+    "POST /api/files/move": "FilePlaced",
+    "GET /api/files/read": "FileContent",
+    "PUT /api/files/save": "FileSaved",
+    "GET /api/harness-profiles": "HarnessProfileChoicesResponse",
+    "GET /api/harnesses": "HarnessCatalogResponse",
+    "GET /api/identity": "IdentityResponse",
+    "GET /api/orchestrator/await": "OrchestratorAwaitResult",
+    "GET /api/orchestrator/overview": "OrchestratorOverview",
+    "GET /api/orchestrator/pane": "OrchestratorPane",
+    "POST /api/orchestrator/pane": "OrchestratorPane",
+    "GET /api/orchestrator/pane/screen": "TerminalScreen",
+    "GET /api/orchestrator/settings": "OrchestratorSettings",
+    "PATCH /api/orchestrator/settings": "OrchestratorSettings",
+    "POST /api/orchestrator/start": "OrchestratorStartResult",
+    "GET /api/orchestrator/status": "OrchestratorStatus",
+    "GET /api/pages": "PagesResponse",
+    "GET /api/power": "PowerState",
+    "POST /api/power/arm": "PowerArmResponse",
+    "POST /api/power/disarm": "PowerArmResponse",
+    "GET /api/projects": "ProjectList",
+    "POST /api/projects": "ProjectDetail",
+    "GET /api/projects/:id": "ProjectDetail",
+    "PATCH /api/projects/:id": "ProjectDetail",
+    "GET /api/projects/:id/harness-profiles": "HarnessProfileListResponse",
+    "GET /api/projects/:id/harness-sessions": "HarnessSessionList",
+    "POST /api/projects/:id/harness-window": "OpenedWindow",
+    "GET /api/projects/:id/schedules": "ScheduleList",
+    "POST /api/projects/:id/schedules": "Schedule",
+    "PATCH /api/projects/:id/schedules/:schedule": "Schedule",
+    "POST /api/projects/:id/schedules/:schedule/run": "Schedule",
+    "GET /api/projects/:id/terminal": "Url",
+    "POST /api/projects/:id/terminal/attachments": "TerminalAttachment",
+    "GET /api/projects/:id/terminal/screen": "TerminalScreen",
+    "GET /api/projects/:id/terminal/windows": ["TerminalWindow"],
+    "POST /api/projects/:id/terminal/windows": ["TerminalWindow"],
+    "GET /api/questions": "QuestionsOverview",
+    "POST /api/remotes/:source/availability/retry": "RemoteAvailabilitySnapshot",
+    "GET /api/remotes/availability": "RemoteAvailabilitySnapshot",
+    "GET /api/repos": "DirectoryListing",
+    "GET /api/repos/branches": "Branches",
+    "GET /api/repos/recent": "RecentRepositories",
+    "GET /api/schedules/next": "ScheduleTimes",
+    "GET /api/settings": "SettingsView",
+    "PUT /api/settings": "SettingsView",
+    "GET /api/tailscale": "TailscaleStatus",
+    "POST /api/tailscale/publish": "TailscaleStatus",
+    "POST /api/tailscale/unpublish": "TailscaleStatus",
+    "GET /api/terminals": "TerminalsResponse",
+    "GET /api/terminals/host": "HostStatus",
+    "POST /api/terminals/host/restart": "HostStatus",
+    "POST /api/terminals/status": "TerminalStatusResponse",
+    "GET /api/titles": { "*": "string" },
+    "GET /api/wizard": "WizardResponse",
+    "GET /api/workflow-pointers": "WorkflowPointers",
+    "GET /api/workspaces": "WorkspacesResponse",
+    "POST /api/workspaces/pair-remote": "PairRemoteWorkspaceResponse"
+  },
+  "requests": {
+    "POST /api/android-app/install": "InstallOnPhone",
+    "POST /api/app/update/install": "InstallWorktreeRequest",
+    "POST /api/changes": "CreateChangeBody",
+    "PATCH /api/changes/:id": "ChangePatch",
+    "POST /api/changes/:id/cancel": "ForceBody",
+    "POST /api/changes/:id/cards/:card/actions/:action": "CardAction",
+    "POST /api/changes/:id/complete": "ForceBody",
+    "POST /api/changes/:id/harness-window": "OpenHarnessWindow",
+    "PUT /api/changes/:id/plan": "PlanWriteBody",
+    "POST /api/changes/:id/prompts": "RunRequest",
+    "POST /api/changes/:id/questions": "QuestionsAskRequest",
+    "POST /api/changes/:id/questions/answers": "QuestionsAnswerRequest",
+    "POST /api/changes/:id/repos": "ReposBody",
+    "POST /api/changes/:id/scripts": "RunRequest",
+    "POST /api/changes/:id/subagents": "SubagentCreateRequest",
+    "POST /api/changes/:id/subagents/:subagent/messages": "SubagentSendRequest",
+    "POST /api/changes/:id/subagents/:subagent/turn": "SubagentTurnRequest",
+    "POST /api/changes/:id/terminal/windows": "WindowActionBody",
+    "PUT /api/changes/:id/workflow": "WorkflowWriteRequest",
+    "POST /api/changes/:id/workflow/agent": "WorkflowWaitingAgentRequest",
+    "POST /api/changes/:id/workflow/attach": "WorkflowAttachRequest",
+    "POST /api/changes/:id/workflow/operations": "WorkflowOperationRequest",
+    "POST /api/changes/:id/workflow/save-as": "WorkflowSaveAsRequest",
+    "POST /api/config/actions-folder": "ActionsSplitBody",
+    "POST /api/config/move": "ConfigMoveBody",
+    "POST /api/config/skills/import": "SkillImportBody",
+    "POST /api/desk": "DeskReport",
+    "POST /api/devices/pair": "PairDeviceRequest",
+    "POST /api/devices/pairing-codes/redeem": "PairDeviceRequest",
+    "POST /api/ext/azure-devops/services/:service/deploy": "DeployRequest",
+    "PUT /api/ext/github-issues/changes/:id/link": "IssueRef",
+    "POST /api/ext/github-issues/issues": "NewGitHubIssue",
+    "PUT /api/ext/jira/changes/:id/link": "TicketRef",
+    "POST /api/ext/jira/issues": "NewIssue",
+    "PUT /api/ext/notes/changes/:id/notes": "Text",
+    "POST /api/ext/review/changes/:id/commit": "CommitRequest",
+    "POST /api/ext/review/changes/:id/push": "PushRequest",
+    "POST /api/ext/review/changes/:id/shelves": "ShelveBody",
+    "POST /api/ext/review/changes/:id/shelves/apply": "ApplyShelfRequest",
+    "POST /api/feedback": "FeedbackCreate",
+    "PATCH /api/feedback/:id": "FeedbackUpdate",
+    "POST /api/feedback/:id/comments": "FeedbackCommentCreate",
+    "POST /api/feedback/:id/convert": "FeedbackConvertBody",
+    "POST /api/feedback/:id/merge": "FeedbackMerge",
+    "POST /api/files/copy": "FileCopyBody",
+    "POST /api/files/create": "FileCreateBody",
+    "POST /api/files/move": "FileMoveBody",
+    "PUT /api/files/save": "FileSaveBody",
+    "PATCH /api/orchestrator/settings": "OrchestratorSettingsPatch",
+    "POST /api/orchestrator/start": "OrchestratorStart",
+    "POST /api/power/arm": "PowerArmRequest",
+    "POST /api/power/disarm": "PowerArmRequest",
+    "POST /api/projects": "ProjectCreate",
+    "PATCH /api/projects/:id": "ProjectUpdate",
+    "POST /api/projects/:id/harness-window": "OpenHarnessWindow",
+    "POST /api/projects/:id/schedules": "ScheduleCreate",
+    "PATCH /api/projects/:id/schedules/:schedule": "ScheduleUpdate",
+    "POST /api/projects/:id/terminal/windows": "WindowActionBody",
+    "PUT /api/settings": "unknown",
+    "POST /api/terminals/status": "TerminalStatus",
+    "POST /api/workspaces/pair-remote": "PairRemoteWorkspaceRequest"
+  },
+  "types": {
+    "ActionsFolder": { "present": "boolean" },
+    "ActionsSplit": {
+      "moved": [{ "from": "string", "to": "string" }],
+      "left": [{ "path": "string", "why": "string" }]
+    },
+    "ActionsSplitBody": { "root": "FileRootRef" },
+    "AndroidApp": { "id": "string", "sha256": "string", "size": "number" },
+    "AndroidAppOffer": { "offer": { "|": ["AndroidApp", "null"] } },
+    "CardRow": {
+      "label": "string",
+      "detail?": "string",
+      "detailTone?": "WidgetState",
+      "url?": "string",
+      "state?": "WidgetState",
+      "actions?": ["WidgetAction"],
+      "menu?": ["WidgetAction"],
+      "progress?": { "startedAt": "string", "expectedMs?": "number" },
+      "at?": "string",
+      "children?": ["CardRow"]
+    },
+    "AppUpdateStatus": {
+      "eligible": "boolean",
+      "reason?": "string",
+      "checkedAt?": "string",
+      "behind": "number",
+      "commits": ["IncomingCommit"],
+      "compareUrl?": "string",
+      "refusal?": "string",
+      "progress": { "|": ["OperationProgress", "null"] },
+      "restartPending": "boolean",
+      "worktrees?": ["AppWorktree"],
+      "installedExtensions?": ["string"],
+      "installingWorktree?": "string",
+      "installingExtensions?": "boolean"
+    },
+    "AppWorktree": {
+      "path": "string",
+      "branch?": "string",
+      "head?": "string",
+      "main": "boolean",
+      "current": "boolean"
+    },
+    "ApplyShelfRequest": { "shelf": "string" },
+    "ApplyShelfResult": {
+      "|": [
+        { "_tag": { "=": ["Applied"] } },
+        { "_tag": { "=": ["Conflicts"] }, "files": ["string"] },
+        { "_tag": { "=": ["NotClean"] }, "files": ["string"] },
+        { "_tag": { "=": ["Rejected"] }, "reason": "string" }
+      ]
+    },
+    "AttentionReason": { "=": ["done", "input"] },
+    "AzureTarget": { "organization": "string", "project": "string" },
+    "Board": { "issues": ["Issue"], "sprints": ["string"], "baseUrl?": "string", "error?": "string" },
+    "Branches": { "branches": ["string"], "default?": "string" },
+    "BranchesResponse": { "default?": "string", "branches": ["string"], "error?": "string" },
+    "Buildable": {
+      "runId": "number",
+      "buildNumber": "string",
+      "version?": "string",
+      "branch": "string",
+      "finishedAt?": "string",
+      "url?": "string",
+      "deployedTo": ["string"],
+      "running?": "boolean",
+      "startedAt?": "string",
+      "expectedMs?": "number"
+    },
+    "CancelledResponse": { "change": "ChangeWire", "notes?": ["string"], "loose": ["string"] },
+    "CardAction": { "arg?": "string" },
+    "CardInfo": {
+      "name": "string",
+      "title": "string",
+      "perRepo": "boolean",
+      "column": { "=": ["left", "right"] },
+      "editable?": "boolean"
+    },
+    "ChangePatch": {
+      "title?": "string",
+      "subagentHarnessProfile?": "string",
+      "state?": "string",
+      "userHarnessProfile?": "string",
+      "project?": { "|": ["string", "null"] }
+    },
+    "ChangeQuestions": { "questions": ["Question"], "unread": "number" },
+    "ChangeState": {
+      "=": ["Ideation", "Implementation", "Verification", "Blocked", "Completed", "Cancelled"]
+    },
+    "ChangeSummary": { "facts": ["SummaryFact"], "state": "WidgetState" },
+    "ChangeTabInfo": {
+      "id": "string",
+      "title": "string",
+      "extension": "string",
+      "layout?": { "=": ["split", "full"] }
+    },
+    "ChangeTabsResponse": { "tabs": ["ChangeTabInfo"] },
+    "ChangeWidgetsResponse": { "widgets": ["WidgetInfo"] },
+    "ChangeWire": {
+      "id": "string",
+      "branch": "string",
+      "checkouts?": ["CheckoutSpec"],
+      "workspace?": "string",
+      "project?": "string",
+      "extensions?": { "*": "unknown" },
+      "title?": "string",
+      "titleEdited?": "boolean",
+      "state?": "ChangeState",
+      "createdAt": "string",
+      "completedAt?": "string",
+      "cancelledFrom?": "ChangeState",
+      "startedAt?": "string",
+      "revision?": "number",
+      "userHarnessProfile?": "string",
+      "subagentHarnessProfile?": "string",
+      "formatVersion?": "number"
+    },
+    "ChangeWorkflow": {
+      "label": "string",
+      "instructions": "string",
+      "questions?": { "=": ["corvi", "harness"] },
+      "subagents?": { "=": ["corvi", "harness", "none"] },
+      "start": "string",
+      "steps": ["WorkflowStep"],
+      "edges": ["WorkflowEdge"],
+      "blocks?": ["WorkflowBlock"],
+      "template?": "string",
+      "current": "string",
+      "status": { "=": ["running", "waiting", "finished"] },
+      "active": "boolean",
+      "history": ["WorkflowHistoryEntry"]
+    },
+    "ChangeWorkflowResponse": {
+      "workflow": { "|": ["ChangeWorkflow", "null"] },
+      "text": "string",
+      "revision": "string",
+      "problems?": ["string"],
+      "warnings?": ["string"],
+      "agentWaits?": "boolean"
+    },
+    "CheckoutSpec": {
+      "path": "string",
+      "location": { "=": ["new", "original"] },
+      "kind?": { "=": ["worktree", "clone"] },
+      "branch": {
+        "|": [
+          { "kind": { "=": ["change"] } },
+          { "kind": { "=": ["current"] } },
+          { "kind": { "=": ["existing"] }, "name": "string" }
+        ]
+      },
+      "base?": "string",
+      "target?": "string"
+    },
+    "CommitRequest": { "message": "string", "files?": { "*": ["string"] } },
+    "CommitResult": {
+      "repo": "string",
+      "name": "string",
+      "ok": "boolean",
+      "hash?": "string",
+      "error?": "string"
+    },
+    "CompletedResponse": { "change": "ChangeWire", "notes": ["string"] },
+    "Completion": {
+      "ready": "boolean",
+      "reasons": ["string"],
+      "tagged": ["CompletionReason"],
+      "toMerge": [{ "repo": "string", "number": "number" }]
+    },
+    "CompletionProgress": {
+      "startedAt": "string",
+      "finishedAt?": "string",
+      "steps": ["OperationStep"],
+      "error?": "string",
+      "forced?": "boolean",
+      "overridden?": ["string"]
+    },
+    "CompletionReason": { "text": "string", "kind": { "=": ["forceable", "hard"] } },
+    "ConfigFileSource": { "=": ["builtin", "workspace", "repository"] },
+    "ConfigFileType": {
+      "=": ["script", "prompt", "harness", "subagent", "step", "workflow", "principle", "decision"]
+    },
+    "ConfigIndex": { "files": ["ConfigIndexEntry"], "skills?": ["ConfigSkillEntry"] },
+    "ConfigIndexEntry": {
+      "path": "string",
+      "type": "ConfigFileType",
+      "id": "string",
+      "key": "string",
+      "label?": "string",
+      "enabled?": { "=": [false] },
+      "problems?": ["string"],
+      "warnings?": ["string"],
+      "shadows?": { "key": "string", "same": "boolean" },
+      "text?": "string"
+    },
+    "ConfigMoveBody": {
+      "root": "FileRootRef",
+      "from": "string",
+      "to": "string",
+      "rewrite": "boolean",
+      "git?": "boolean"
+    },
+    "ConfigMoved": { "file": "string", "ignored?": "boolean", "rewritten": "number" },
+    "ConfigReference": {
+      "holder": { "=": ["file", "setting", "change", "instance"] },
+      "where": "string",
+      "value": "string",
+      "rewritten": "string"
+    },
+    "ConfigReferences": { "references": ["ConfigReference"] },
+    "ConfigSkillEntry": {
+      "path": "string",
+      "id": "string",
+      "name": "string",
+      "key": "string",
+      "description?": "string",
+      "problems?": ["string"],
+      "warnings?": ["string"]
+    },
+    "ConnectedPhone": { "serial": "string", "name": "string", "allowed": "boolean" },
+    "CreateChangeBody": {
+      "id?": "string",
+      "title?": "string",
+      "branch?": "string",
+      "checkouts?": ["CheckoutSpec"],
+      "workspace?": "string",
+      "project?": "string",
+      "state?": "ChangeState",
+      "extensions?": { "*": "unknown" },
+      "userHarnessProfile?": "string",
+      "subagentHarnessProfile?": "string",
+      "plan?": "string",
+      "workflow?": "string",
+      "startAgent?": "boolean",
+      "session?": "string"
+    },
+    "DeletionAssessment": {
+      "file": "string",
+      "kind": { "=": ["file", "folder"] },
+      "files": "number",
+      "lost": ["LostPath"],
+      "lostCount": "number",
+      "revision": "string"
+    },
+    "DeployRequest": {
+      "target": "DeployTarget",
+      "version": "string",
+      "environment": "string",
+      "branch?": "string"
+    },
+    "DeployTarget": { "organization": "string", "project": "string", "pipelineId": "number" },
+    "Deployed": {
+      "environment": "string",
+      "version?": "string",
+      "at?": "string",
+      "state": "WidgetState",
+      "detail": "string",
+      "url?": "string",
+      "expectedMs?": "number"
+    },
+    "DeskReport": { "page": "string", "using": "boolean" },
+    "Device": {
+      "id": "string",
+      "name": "string",
+      "tokenHash": "string",
+      "createdAt": "string",
+      "lastSeenAt?": "string",
+      "revokedAt?": "string"
+    },
+    "DeviceSessionResponse": { "authenticated": "boolean", "local": "boolean", "device?": "DeviceView" },
+    "DeviceView": {
+      "id": "string",
+      "name": "string",
+      "createdAt": "string",
+      "lastSeenAt?": "string",
+      "revokedAt?": "string"
+    },
+    "DevicesResponse": { "devices": ["DeviceView"] },
+    "DirectoryEntry": { "path": "string", "name": "string", "isRepo": "boolean" },
+    "DirectoryListing": { "path": "string", "entries": ["DirectoryEntry"] },
+    "EnvironmentItem": {
+      "name": "string",
+      "state": { "=": ["included", "excluded"] },
+      "origin": { "=": ["inherited", "included", "excluded", "added-by-corvi"] },
+      "location": {
+        "=": [
+          "extensions",
+          "skills",
+          "agents-skills",
+          "settings",
+          "mcp",
+          "corvi",
+          "corvi-skills",
+          "builtin",
+          "file"
+        ]
+      },
+      "path?": "string",
+      "source?": "string",
+      "byCorvi?": "boolean"
+    },
+    "EnvironmentSection": {
+      "mode": { "=": ["all", "harness", "corvi", "none"] },
+      "items": ["EnvironmentItem"]
+    },
+    "EventKind": {
+      "=": [
+        "agent.working",
+        "agent.input",
+        "agent.done",
+        "subagent.created",
+        "subagent.replied",
+        "terminal.opened",
+        "terminal.ended",
+        "script.ended",
+        "change.created",
+        "change.phase",
+        "change.completed",
+        "change.cancelled",
+        "change.reopened",
+        "workflow.step",
+        "workflow.halted",
+        "question.asked",
+        "question.answered",
+        "feedback.created",
+        "feedback.converted",
+        "schedule.started",
+        "schedule.skipped",
+        "schedule.failed",
+        "server.started",
+        "migration.failed"
+      ]
+    },
+    "EventLogPage": { "events": ["LoggedEvent"], "older?": "string" },
+    "EventName": {
+      "=": [
+        "changes",
+        "windows",
+        "notify",
+        "update",
+        "power",
+        "feedback",
+        "projects",
+        "questions",
+        "event-log"
+      ]
+    },
+    "ExtensionSetting": {
+      "key": "string",
+      "label": "string",
+      "placeholder?": "string",
+      "hint?": "string",
+      "list?": "boolean",
+      "secret?": "boolean",
+      "env?": "string"
+    },
+    "FeedbackComment": {
+      "id": "string",
+      "source": { "=": ["agent", "user"] },
+      "agent?": "string",
+      "text": "string",
+      "status?": { "=": ["open", "done", "dismissed"] },
+      "createdAt": "string"
+    },
+    "FeedbackCommentCreate": {
+      "text": "string",
+      "source?": { "=": ["agent", "user"] },
+      "session?": "FeedbackSession"
+    },
+    "FeedbackConvertBody": { "startAgent?": "boolean" },
+    "FeedbackConvertResult": {
+      "entry": "FeedbackEntry",
+      "changeId": "string",
+      "workflowProblem?": "string",
+      "agentStarted?": "boolean",
+      "agentProblem?": "string"
+    },
+    "FeedbackCreate": {
+      "description": "string",
+      "source?": { "=": ["agent", "user"] },
+      "kind?": { "=": ["issue", "improvement", "idea"] },
+      "details?": "string",
+      "tags?": ["string"],
+      "change?": "string",
+      "repositories?": ["CheckoutSpec"],
+      "session?": "FeedbackSession",
+      "imagePaths?": ["string"]
+    },
+    "FeedbackDeleted": { "deleted": "string" },
+    "FeedbackEntry": {
+      "id": "string",
+      "kind": { "=": ["issue", "improvement", "idea"] },
+      "status": { "=": ["open", "done", "dismissed"] },
+      "source": { "=": ["agent", "user"] },
+      "description": "string",
+      "details?": "string",
+      "tags": ["string"],
+      "images": ["string"],
+      "metadata": "FeedbackMetadata",
+      "convertedTo?": "string",
+      "pickup?": "FeedbackPickup",
+      "comments?": ["FeedbackComment"],
+      "mergedInto?": "string",
+      "createdAt": "string",
+      "updatedAt": "string"
+    },
+    "FeedbackList": { "entries": ["FeedbackEntry"] },
+    "FeedbackMerge": { "sources": ["string"] },
+    "FeedbackMergeResult": { "entry": "FeedbackEntry", "merged": ["string"] },
+    "FeedbackMetadata": {
+      "workspace": "string",
+      "machine?": "string",
+      "changeId?": "string",
+      "repositories": ["CheckoutSpec"],
+      "harness?": "string",
+      "agent?": "string",
+      "sessionName?": "string"
+    },
+    "FeedbackMetadataPatch": {
+      "machine?": { "|": ["string", "null"] },
+      "changeId?": { "|": ["string", "null"] },
+      "repositories?": ["CheckoutSpec"],
+      "harness?": { "|": ["string", "null"] },
+      "agent?": { "|": ["string", "null"] },
+      "sessionName?": { "|": ["string", "null"] }
+    },
+    "FeedbackPickup": { "workflow": "string" },
+    "FeedbackSession": { "sessionId": "string", "incarnation": "number" },
+    "FeedbackUpdate": {
+      "description?": "string",
+      "kind?": { "=": ["issue", "improvement", "idea"] },
+      "status?": { "=": ["open", "done", "dismissed"] },
+      "note?": "FeedbackCommentCreate",
+      "details?": { "|": ["string", "null"] },
+      "tags?": ["string"],
+      "metadata?": "FeedbackMetadataPatch",
+      "pickup?": { "|": ["FeedbackPickup", "null"] }
+    },
+    "FileChange": {
+      "path": "string",
+      "index": "string",
+      "worktree": "string",
+      "staged": "boolean",
+      "unstaged": "boolean",
+      "untracked": "boolean",
+      "from?": "string"
+    },
+    "FileContent": {
+      "|": [
+        { "_tag": { "=": ["Text"] }, "text": "string", "revision": "string", "bytes": "number" },
+        { "_tag": { "=": ["Image"] }, "mime": "string", "base64": "string", "bytes": "number" },
+        { "_tag": { "=": ["Binary"] }, "bytes": "number" },
+        { "_tag": { "=": ["TooLarge"] }, "bytes": "number", "limit": "number" }
+      ]
+    },
+    "FileCopyBody": { "root": "FileRootRef", "from": "string", "to": "string", "toRoot?": "FileRootRef" },
+    "FileCreateBody": {
+      "root": "FileRootRef",
+      "file": "string",
+      "kind?": { "=": ["file", "folder"] },
+      "content?": "string"
+    },
+    "FileList": { "files": ["string"], "truncated": "boolean" },
+    "FileMoveBody": {
+      "root": "FileRootRef",
+      "from": "string",
+      "to": "string",
+      "toRoot?": "FileRootRef",
+      "git?": "boolean"
+    },
+    "FilePlaced": { "file": "string", "ignored?": "boolean" },
+    "FileRootRef": {
+      "|": [
+        { "_tag": { "=": ["change"] }, "change": "string" },
+        { "_tag": { "=": ["checkout"] }, "change": "string", "repo": "string" },
+        { "_tag": { "=": ["project"] }, "workspace": "string", "project": "string" },
+        { "_tag": { "=": ["workspace"] }, "workspace": "string" },
+        { "_tag": { "=": ["builtin"] } }
+      ]
+    },
+    "FileSaveBody": { "root": "FileRootRef", "file": "string", "text": "string", "baseRevision?": "string" },
+    "FileSaved": { "revision": "string" },
+    "ForceBody": { "force?": "boolean" },
+    "GitHubIssue": {
+      "number": "number",
+      "title": "string",
+      "state": "string",
+      "url?": "string",
+      "assignees": ["string"],
+      "labels": ["string"]
+    },
+    "GitHubIssueMade": { "repository": "string", "issue": "GitHubIssue" },
+    "GitHubIssues": { "repository?": "string", "issues": ["GitHubIssue"], "error?": "string" },
+    "HarnessCatalogEntry": {
+      "id": "string",
+      "label": "string",
+      "program": "string",
+      "builtinProfile": "string",
+      "default": "boolean",
+      "efforts": { "|": [{ "=": ["none", "any"] }, ["string"]] },
+      "resumes": "boolean",
+      "skills": { "=": ["corvi", "corvi-keeps-own", "none"] },
+      "installed": "boolean",
+      "programPath?": "string",
+      "enabled": "boolean",
+      "unavailable?": "string"
+    },
+    "HarnessCatalogResponse": { "harnesses": ["HarnessCatalogEntry"], "defaultNote?": "string" },
+    "HarnessProfileChainLink": {
+      "key": "string",
+      "id": "string",
+      "label": "string",
+      "source": "ConfigFileSource",
+      "sourceLabel?": "string"
+    },
+    "HarnessProfileChoicesResponse": {
+      "harnessProfiles": ["HarnessProfileSummary"],
+      "skipped": [{ "key": "string", "reasons": ["string"] }]
+    },
+    "HarnessProfileListResponse": {
+      "harnessProfiles": ["HarnessProfileSummary"],
+      "skipped": [{ "key": "string", "reasons": ["string"] }],
+      "selection": "HarnessProfileSelection"
+    },
+    "HarnessProfileSelection": {
+      "userHarnessProfile?": "string",
+      "subagentHarnessProfile?": "string",
+      "userDefault": "string",
+      "subagentDefault": "string",
+      "userDefaultNote?": "string",
+      "subagentDefaultNote?": "string"
+    },
+    "HarnessProfileSummary": {
+      "key": "string",
+      "id": "string",
+      "source": "ConfigFileSource",
+      "sourceLabel?": "string",
+      "label": "string",
+      "harness?": "string",
+      "model?": "string",
+      "effort?": "string",
+      "enabled?": { "=": [false] },
+      "unavailable?": "string",
+      "hidden?": { "=": [true] },
+      "view?": "HarnessProfileView",
+      "problem?": "string"
+    },
+    "HarnessProfileView": {
+      "key": "string",
+      "id": "string",
+      "label": "string",
+      "source": "ConfigFileSource",
+      "sourceLabel?": "string",
+      "harness": "string",
+      "chain": ["HarnessProfileChainLink"],
+      "generatedDir": "string",
+      "model?": { "provider?": "string", "id": "string" },
+      "effort?": "string",
+      "enabledModels?": ["string"],
+      "instructions": { "origin": { "=": ["profile", "base", "none"] }, "text?": "string" },
+      "sections": {
+        "extensions": "EnvironmentSection",
+        "skills": "EnvironmentSection",
+        "packages": "EnvironmentSection",
+        "mcp": "EnvironmentSection"
+      },
+      "warnings": ["HarnessProfileWarning"]
+    },
+    "HarnessProfileWarning": {
+      "kind": { "=": ["unknown-name", "unresolved-path", "kept-by-corvi", "unsupported-field"] },
+      "section?": { "=": ["extensions", "skills", "packages", "mcp"] },
+      "name?": "string",
+      "entry?": "string",
+      "field?": "string",
+      "message": "string"
+    },
+    "HarnessSession": {
+      "harness": "string",
+      "sessionId": "string",
+      "cwd": "string",
+      "where": "string",
+      "title?": "string",
+      "updatedAt": "string"
+    },
+    "HarnessSessionList": ["HarnessSession"],
+    "HostIdentity": { "checkout": "string", "buildId": "string", "protocol": "number" },
+    "HostMismatch": {
+      "kind": { "=": ["checkout", "build", "protocol"] },
+      "theirs": { "|": ["string", "number"] },
+      "ours": { "|": ["string", "number"] }
+    },
+    "HostStatus": {
+      "running": "boolean",
+      "identity": { "|": ["HostIdentity", "null"] },
+      "stale": ["HostMismatch"],
+      "sessions?": { "live": "number", "working": "number" }
+    },
+    "IdentityResponse": { "changeIds": ["string"] },
+    "ImportableSkill": {
+      "folder": "string",
+      "folderLabel": "string",
+      "name": "string",
+      "description?": "string",
+      "problems?": ["string"]
+    },
+    "ImportableSkills": { "skills": ["ImportableSkill"] },
+    "InboxItem": {
+      "id": "number",
+      "kind": { "=": ["answer"] },
+      "question": "Question",
+      "createdAt": "string"
+    },
+    "InboxNext": {
+      "|": [{ "status": { "=": ["notice"] }, "text": "string" }, { "status": { "=": ["none"] } }]
+    },
+    "InboxRead": { "items": ["InboxItem"] },
+    "InboxUnread": { "unread": "number" },
+    "IncomingCommit": { "sha": "string", "subject": "string", "url?": "string" },
+    "InstallOnPhone": { "serial": "string" },
+    "InstallWorktreeRequest": { "path": "string", "extensions?": "boolean" },
+    "InstanceRecord": {
+      "url": "string",
+      "port": "number",
+      "pid": "number",
+      "startedAt": "string",
+      "remoteUrl?": "string"
+    },
+    "Issue": {
+      "key": "string",
+      "summary": "string",
+      "assignee": "string",
+      "status": "string",
+      "type": "string",
+      "sprint": "string"
+    },
+    "IssueRef": { "repo": "string", "number": "number" },
+    "KnownBuild": { "runId": "number", "version": "string" },
+    "Leftover": {
+      "name": "string",
+      "path": "string",
+      "entries": [{ "name": "string", "directory": "boolean", "git?": { "=": ["worktree", "repository"] } }],
+      "kilobytes": "number"
+    },
+    "LinkClick": { "=": ["tab", "external", "none"] },
+    "LocalStatus": {
+      "repo": "string",
+      "name": "string",
+      "worktree?": "string",
+      "files": ["FileChange"],
+      "unpushed": "number",
+      "tracked": "boolean",
+      "error?": "string"
+    },
+    "LoggedEvent": {
+      "id": "string",
+      "at": "string",
+      "kind": "EventKind",
+      "workspace?": "string",
+      "change?": "string",
+      "project?": "string",
+      "window?": "string",
+      "title": "string",
+      "detail?": "string"
+    },
+    "LostPath": { "path": "string", "reason": { "=": ["modified", "untracked", "ignored", "not-in-git"] } },
+    "MainBuild": {
+      "runId": "number",
+      "version": "string",
+      "branch": "string",
+      "finishedAt?": "string",
+      "url?": "string"
+    },
+    "MainBuildResponse": { "newest?": "MainBuild", "known": ["KnownBuild"] },
+    "NewGitHubIssue": { "repo": "string", "title": "string", "description?": "string" },
+    "NewIssue": { "summary": "string", "description?": "string", "workspace?": "string" },
+    "Notice": {
+      "kind?": "EventKind",
+      "level?": "NotificationLevel",
+      "change?": "string",
+      "workspace?": "string",
+      "project?": "string",
+      "window?": "string",
+      "label": "string",
+      "note?": "string",
+      "reason?": { "=": ["done", "input"] },
+      "closed?": "boolean",
+      "sound": "boolean"
+    },
+    "NotificationLevel": { "=": ["off", "toast", "silent", "sound"] },
+    "OpenAgentSession": { "pane": "string", "harness": "string", "sessionId": "string" },
+    "OpenHarnessWindow": {
+      "harnessProfile": "string",
+      "directory?": "string",
+      "resume?": "ResumeHarnessSession"
+    },
+    "OpenedWindow": { "window": "string", "windows": ["TerminalWindow"] },
+    "OperationProgress": {
+      "startedAt": "string",
+      "finishedAt?": "string",
+      "steps": ["OperationStep"],
+      "error?": "string"
+    },
+    "OperationStep": {
+      "id": "string",
+      "label": "string",
+      "state": { "=": ["waiting", "running", "done", "failed"] },
+      "detail?": "string"
+    },
+    "OrchestratedChange": {
+      "changeId": "string",
+      "entryId": "string",
+      "title": "string",
+      "state": { "=": ["working", "waiting", "done"] },
+      "coolingUntil?": "string"
+    },
+    "OrchestratorAwaitResult": { "outcome": { "=": ["changed", "timeout"] }, "status": "OrchestratorStatus" },
+    "OrchestratorOverview": {
+      "workspace": "string",
+      "maxActive": "number",
+      "active": "number",
+      "maxOpen?": "number",
+      "open": "number",
+      "freeSlots": "number",
+      "projects": [
+        {
+          "project": "string",
+          "title": "string",
+          "running": "boolean",
+          "agentStatus?": { "=": ["working", "waiting"] },
+          "queued": "number",
+          "open": "number"
+        }
+      ],
+      "uncovered": ["string"]
+    },
+    "OrchestratorPane": {
+      "workspace": "string",
+      "project": "string",
+      "running": "boolean",
+      "window?": "string",
+      "agentStatus?": { "=": ["working", "waiting"] },
+      "harness?": "string"
+    },
+    "OrchestratorSettings": {
+      "workspace": "string",
+      "own": "OrchestratorSettingsValues",
+      "effective": {
+        "maxActive": "number",
+        "maxOpen?": "number",
+        "cooldownSeconds": "number",
+        "harnessProfile": "string"
+      }
+    },
+    "OrchestratorSettingsPatch": {
+      "maxActive?": { "|": ["number", "null"] },
+      "maxOpen?": { "|": ["number", "null"] },
+      "cooldownSeconds?": { "|": ["number", "null"] },
+      "harnessProfile?": { "|": ["string", "null"] }
+    },
+    "OrchestratorSettingsValues": {
+      "maxActive?": "number",
+      "maxOpen?": "number",
+      "cooldownSeconds?": "number",
+      "harnessProfile?": "string"
+    },
+    "OrchestratorStart": { "entry": "string" },
+    "OrchestratorStartResult": {
+      "changeId": "string",
+      "entryId": "string",
+      "started": "boolean",
+      "problem?": "string"
+    },
+    "OrchestratorStatus": {
+      "workspace": "string",
+      "project": "string",
+      "maxActive": "number",
+      "active": "number",
+      "maxOpen?": "number",
+      "open": "number",
+      "cooldownSeconds": "number",
+      "freeSlots": "number",
+      "queue": ["FeedbackEntry"],
+      "changes": ["OrchestratedChange"],
+      "others": ["OtherWorkingChange"],
+      "revision": "string"
+    },
+    "OtherWorkingChange": { "changeId": "string", "title": "string", "coolingUntil?": "string" },
+    "PageInfo": { "id": "string", "title": "string", "extension": "string", "empty?": "boolean" },
+    "PagesResponse": { "pages": ["PageInfo"] },
+    "PairDeviceRequest": { "code": "string", "name?": "string" },
+    "PairDeviceResponse": { "device": "DeviceView" },
+    "PairRemoteWorkspaceRequest": { "url": "string", "code": "string", "name?": "string" },
+    "PairRemoteWorkspaceResponse": {
+      "device": "DeviceView",
+      "token": "string",
+      "workspaces": ["RemoteWorkspaceRef"]
+    },
+    "PairingCodeResponse": { "code": "string", "expiresAt": "string" },
+    "PhoneInstall": {
+      "serial": "string",
+      "state": { "=": ["building", "installing", "done", "failed"] },
+      "reason?": "string"
+    },
+    "Phones": {
+      "available": "boolean",
+      "phones": ["ConnectedPhone"],
+      "install": { "|": ["PhoneInstall", "null"] }
+    },
+    "PlanDoc": { "text": "string", "revision": "string" },
+    "PlanWriteBody": { "text?": "string", "baseRevision?": "string" },
+    "PowerAgent": { "label": "string", "working": "boolean" },
+    "PowerArmRequest": { "targets": ["string"] },
+    "PowerArmResponse": { "results": ["PowerTargetResult"] },
+    "PowerState": {
+      "phase": { "=": ["disarmed", "armed", "counting-down"] },
+      "deadline?": "string",
+      "error?": "string",
+      "agents": ["PowerAgent"]
+    },
+    "PowerTargetResult": {
+      "source": "string",
+      "status": { "=": ["armed", "disarmed", "unreachable", "unsupported", "refused"] },
+      "detail?": "string"
+    },
+    "Project": {
+      "id": "string",
+      "workspace": "string",
+      "path": "string",
+      "title": "string",
+      "repositories": ["string"],
+      "archived": "boolean",
+      "revision": "string",
+      "problem?": "string"
+    },
+    "ProjectCreate": { "title": "string", "repositories?": ["string"], "about?": "string" },
+    "ProjectDetail": {
+      "id": "string",
+      "workspace": "string",
+      "path": "string",
+      "title": "string",
+      "repositories": ["string"],
+      "archived": "boolean",
+      "revision": "string",
+      "problem?": "string",
+      "history": "ProjectHistory"
+    },
+    "ProjectHistory": {
+      "latest?": { "hash": "string", "subject": "string", "at": "string" },
+      "uncommitted": "number",
+      "problem?": "string"
+    },
+    "ProjectList": { "projects": ["Project"] },
+    "ProjectUpdate": {
+      "revision": "string",
+      "title?": "string",
+      "repositories?": ["string"],
+      "archived?": "boolean"
+    },
+    "PromptSummary": {
+      "key": "string",
+      "label": "string",
+      "source": "ConfigFileSource",
+      "sourceLabel?": "string",
+      "target": { "=": ["active", "agent", "new"] }
+    },
+    "ProvisionResult": { "integration": "string", "ok": "boolean", "error?": "string", "detail?": "string" },
+    "ProvisionedChange": {
+      "change": "ChangeWire",
+      "provision": ["ProvisionResult"],
+      "refresh": ["RefreshOutcome"],
+      "changeDir?": "string",
+      "notes?": ["string"]
+    },
+    "PushRequest": { "repos?": ["string"] },
+    "Question": {
+      "id": "number",
+      "question": "string",
+      "header": "string",
+      "options": ["QuestionOption"],
+      "wait?": "boolean",
+      "state": { "=": ["open", "answered", "withdrawn"] },
+      "answer?": {
+        "|": [
+          { "kind": { "=": ["option"] }, "label": "string", "at": "string" },
+          { "kind": { "=": ["text"] }, "text": "string", "at": "string" }
+        ]
+      },
+      "asker?": { "sessionId": "string", "incarnation": "number" },
+      "createdAt": "string",
+      "updatedAt": "string"
+    },
+    "QuestionAnswerInput": {
+      "|": [
+        { "id": "number", "kind": { "=": ["option"] }, "label": "string" },
+        { "id": "number", "kind": { "=": ["text"] }, "text": "string" }
+      ]
+    },
+    "QuestionAsk": {
+      "question": "string",
+      "header": "string",
+      "options": ["QuestionOption"],
+      "wait?": "boolean"
+    },
+    "QuestionOption": { "label": "string", "description": "string", "recommended?": "boolean" },
+    "QuestionsAnswerRequest": { "answers": ["QuestionAnswerInput"] },
+    "QuestionsAskRequest": {
+      "questions": ["QuestionAsk"],
+      "session?": { "sessionId": "string", "incarnation": "number" }
+    },
+    "QuestionsAsked": { "questions": ["Question"] },
+    "QuestionsOverview": { "changes": ["QuestionsOverviewChange"], "open": "number" },
+    "QuestionsOverviewChange": {
+      "id": "string",
+      "title": "string",
+      "mode": { "=": ["corvi", "harness", "no-workflow"] },
+      "questions": ["Question"],
+      "staleWindows?": ["QuestionsWindow"]
+    },
+    "QuestionsWindow": { "id": "string", "label": "string" },
+    "RecentRepositories": { "entries": ["DirectoryEntry"] },
+    "RedeemPairingCodeResponse": { "device": "DeviceView", "token": "string" },
+    "RefreshOutcome": {
+      "repositoryId": "string",
+      "directoryName": "string",
+      "state": { "=": ["advanced", "current", "left-alone", "fetch-failed", "none"] },
+      "detail?": "string"
+    },
+    "Refusal": { "|": ["Refused", "RefusedUntilForced"] },
+    "RefusalReason": { "text": "string", "kind?": { "=": ["hard", "forceable"] }, "repository?": "string" },
+    "Refused": { "error": "string", "reason?": "string" },
+    "RefusedUntilForced": {
+      "reasons": ["RefusalReason"],
+      "toMerge?": [{ "repo": "string", "number": "number" }],
+      "needsForce?": ["string"]
+    },
+    "RemoteAccessStatus": {
+      "enabled": "boolean",
+      "listening": "boolean",
+      "port?": "number",
+      "url?": "string",
+      "error?": "string"
+    },
+    "RemoteAvailability": {
+      "source": "string",
+      "status": "RemoteAvailabilityStatus",
+      "generation": "string",
+      "revision": "number"
+    },
+    "RemoteAvailabilityReason": {
+      "|": [
+        { "_tag": { "=": ["notFound"] }, "message": "string" },
+        { "_tag": { "=": ["refused"] }, "message": "string" },
+        { "_tag": { "=": ["unanswered"] }, "message": "string" },
+        { "_tag": { "=": ["unreachable"] }, "message": "string" },
+        { "_tag": { "=": ["authentication"] }, "message": "string" },
+        { "_tag": { "=": ["configuration"] }, "message": "string" },
+        { "_tag": { "=": ["stalled"] }, "message": "string" }
+      ]
+    },
+    "RemoteAvailabilitySnapshot": {
+      "instance": "string",
+      "revision": "number",
+      "availability": ["RemoteAvailability"]
+    },
+    "RemoteAvailabilityStatus": {
+      "|": [
+        { "_tag": { "=": ["checking"] } },
+        { "_tag": { "=": ["available"] } },
+        { "_tag": { "=": ["unavailable"] }, "reason": "RemoteAvailabilityReason" }
+      ]
+    },
+    "RemoteWorkspaceRef": { "id": "string", "name": "string" },
+    "ReopenedResponse": {
+      "change": "ChangeWire",
+      "provision": ["ProvisionResult"],
+      "refresh": ["RefreshOutcome"],
+      "restored": [{ "repository": "string", "outcome": "ApplyShelfResult" }]
+    },
+    "RepoItems": { "items": ["CardRow"] },
+    "RepoState": {
+      "path": "string",
+      "location": { "=": ["new", "original"] },
+      "kind?": { "=": ["worktree", "clone"] },
+      "branch": {
+        "|": [
+          { "kind": { "=": ["change"] } },
+          { "kind": { "=": ["current"] } },
+          { "kind": { "=": ["existing"] }, "name": "string" }
+        ]
+      },
+      "base?": "string",
+      "target?": "string",
+      "name": "string",
+      "unsafe?": { "kind": "string", "text": "string" }
+    },
+    "ReposBody": { "checkouts": ["CheckoutSpec"], "force?": "boolean" },
+    "RepositoryView": {
+      "repositoryId": "string",
+      "directoryName": "string",
+      "state": { "=": ["Concept", "Active", "Archived"] },
+      "checkoutLocation": "string",
+      "checkout": {
+        "|": [
+          { "_tag": { "=": ["Missing"] } },
+          { "_tag": { "=": ["Present"] }, "branch?": "string", "head?": "string" }
+        ]
+      }
+    },
+    "ResumeHarnessSession": { "harness": "string", "sessionId": "string" },
+    "RevokeDeviceResponse": { "device": "DeviceView" },
+    "RunRequest": { "key": "string", "window?": "string" },
+    "RunResult": {
+      "submitted": "boolean",
+      "started": "boolean",
+      "window?": { "id": "string", "label?": "string" }
+    },
+    "Schedule": {
+      "id": "string",
+      "file": "string",
+      "title": "string",
+      "cron": "string",
+      "timezone?": "string",
+      "waitForSlot?": "boolean",
+      "agent?": "ScheduleAgent",
+      "enabled": "boolean",
+      "text": "string",
+      "revision": "string",
+      "problem?": "string",
+      "next?": "string",
+      "waiting?": { "=": ["slot", "agent"] },
+      "runs": ["ScheduleRun"]
+    },
+    "ScheduleAgent": { "=": ["new", "standing"] },
+    "ScheduleCreate": {
+      "title": "string",
+      "cron": "string",
+      "text": "string",
+      "timezone?": "string",
+      "waitForSlot?": "boolean",
+      "agent?": "ScheduleAgent"
+    },
+    "ScheduleList": { "schedules": ["Schedule"] },
+    "ScheduleRun": {
+      "at": "string",
+      "outcome": { "=": ["started", "skipped", "failed"] },
+      "manual?": "boolean",
+      "window?": "string",
+      "standing?": "boolean",
+      "startedAt?": "string",
+      "endedAt?": "string",
+      "changes?": ["string"],
+      "detail?": "string"
+    },
+    "ScheduleTimes": { "next": ["string"] },
+    "ScheduleUpdate": {
+      "revision": "string",
+      "title?": "string",
+      "cron?": "string",
+      "text?": "string",
+      "timezone?": { "|": ["string", "null"] },
+      "waitForSlot?": "boolean",
+      "agent?": "ScheduleAgent",
+      "enabled?": "boolean"
+    },
+    "ScriptSummary": {
+      "key": "string",
+      "label": "string",
+      "source": "ConfigFileSource",
+      "sourceLabel?": "string",
+      "target": { "=": ["active", "new"] }
+    },
+    "Service": {
+      "name": "string",
+      "pipeline": { "id": "number", "name": "string" },
+      "build?": { "id": "number", "name": "string" }
+    },
+    "ServiceDeployments": { "environments": ["Deployed"] },
+    "ServicesResponse": {
+      "services": ["Service"],
+      "environments": ["string"],
+      "target?": "AzureTarget",
+      "error?": "string"
+    },
+    "SettingsExtension": { "name": "string", "title": "string", "settings": ["ExtensionSetting"] },
+    "SettingsView": {
+      "path": "string",
+      "file": {
+        "changesRoot?": "string",
+        "archiveRoot?": "string",
+        "repositoriesDirectory?": "string",
+        "notificationSound?": "boolean",
+        "notifications?": { "*": "string" },
+        "contextMenu?": "boolean",
+        "terminalLinkClick?": "string",
+        "pageLinkClick?": "string",
+        "planTemplate?": "string",
+        "defaultWorkflow?": "string",
+        "harnessProfileDefaults?": { "user?": "string", "subagents?": "string" },
+        "orchestratorMaxActive?": { "|": ["number", "null"] },
+        "orchestratorMaxOpen?": { "|": ["number", "null"] },
+        "orchestratorCooldownSeconds?": { "|": ["number", "null"] },
+        "orchestratorHarnessProfile?": "string",
+        "worktreeCopy?": ["string"],
+        "extensions?": ["string"],
+        "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
+        "disabledHarnesses?": ["string"],
+        "env?": { "*": "string" },
+        "devices?": ["unknown"],
+        "remoteAccess?": "unknown",
+        "migrations?": "unknown",
+        "workspaces?": ["unknown"],
+        "*": "unknown"
+      },
+      "effective": {
+        "changesRoot": "string",
+        "archiveRoot": "string",
+        "repositoriesDirectory": "string",
+        "notificationSound": "boolean",
+        "notifications": { "*": "string" },
+        "contextMenu": "boolean",
+        "terminalLinkClick": "LinkClick",
+        "pageLinkClick": "LinkClick",
+        "planTemplate": "string",
+        "defaultWorkflow": "string",
+        "harnessProfileDefaults": { "user?": "string", "subagents?": "string" },
+        "orchestratorMaxActive": "number",
+        "orchestratorMaxOpen?": "number",
+        "orchestratorCooldownSeconds": "number",
+        "orchestratorHarnessProfile": "string",
+        "worktreeCopy": ["string"],
+        "extensions?": ["string"],
+        "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
+        "env": { "*": "string" },
+        "devices": ["Device"],
+        "remoteAccess": { "enabled": "boolean", "port": "number" },
+        "disabledHarnesses": ["string"],
+        "workspaces": [
+          {
+            "id": "string",
+            "name": "string",
+            "settings?": {
+              "changesRoot?": "string",
+              "archiveRoot?": "string",
+              "repositoriesDirectory?": "string",
+              "notificationSound?": "boolean",
+              "notifications?": { "*": "string" },
+              "contextMenu?": "boolean",
+              "terminalLinkClick?": "string",
+              "pageLinkClick?": "string",
+              "planTemplate?": "string",
+              "defaultWorkflow?": "string",
+              "harnessProfileDefaults?": { "user?": "string", "subagents?": "string" },
+              "orchestratorMaxActive?": { "|": ["number", "null"] },
+              "orchestratorMaxOpen?": { "|": ["number", "null"] },
+              "orchestratorCooldownSeconds?": { "|": ["number", "null"] },
+              "orchestratorHarnessProfile?": "string",
+              "worktreeCopy?": ["string"],
+              "extensions?": ["string"],
+              "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
+              "disabledHarnesses?": ["string"],
+              "env?": { "*": "string" }
+            },
+            "remote?": { "url": "string", "workspace": "string", "token?": "string" }
+          }
+        ],
+        "*": "unknown"
+      },
+      "remoteAccessStatus": "RemoteAccessStatus",
+      "overridden": { "*": "string" },
+      "overriddenExtensions": { "*": { "*": "string" } },
+      "toolingDefault": ["string"],
+      "extensions": ["SettingsExtension"]
+    },
+    "Shelf": {
+      "id": "string",
+      "repository": "string",
+      "name": "string",
+      "reason": { "=": ["manual", "cancel"] },
+      "createdAt": "string",
+      "branch?": "string",
+      "base": "string",
+      "files": ["ShelvedFile"],
+      "patchBytes": "number"
+    },
+    "ShelveBody": { "repository": "string", "name?": "string", "allowLarge?": "boolean" },
+    "ShelveResult": {
+      "|": [
+        { "_tag": { "=": ["Shelved"] }, "shelf": "Shelf" },
+        { "_tag": { "=": ["Clean"] } },
+        {
+          "_tag": { "=": ["TooLarge"] },
+          "patchBytes": "number",
+          "limitBytes": "number",
+          "largest": ["ShelvedFile"]
+        },
+        { "_tag": { "=": ["Changed"] }, "reason": "string" },
+        { "_tag": { "=": ["Conflicted"] }, "files": ["string"] }
+      ]
+    },
+    "ShelvedFile": {
+      "path": "string",
+      "change": { "=": ["modified", "added", "deleted", "renamed", "untracked", "conflicted"] },
+      "bytes": "number"
+    },
+    "SkillImportBody": {
+      "root": "FileRootRef",
+      "into": "string",
+      "skills": [{ "folder": "string", "name": "string" }]
+    },
+    "SkillImported": { "paths": ["string"] },
+    "SourceEvent": { "source": "string", "event": "EventName", "data": "string" },
+    "SubagentAwaitOutcome": {
+      "id": "string",
+      "status": { "=": ["ready", "failed", "lost", "interrupted"] },
+      "reason?": { "=": ["replied", "idle"] },
+      "turn?": "number",
+      "reply?": "number",
+      "failed?": "string"
+    },
+    "SubagentAwaitResponse": {
+      "status": { "=": ["ready", "failed", "lost", "interrupted", "timeout"] },
+      "outcomes": ["SubagentAwaitOutcome"],
+      "subagents?": ["SubagentAwaitStatus"],
+      "overdue?": [
+        {
+          "|": [
+            { "id": "string", "turn": "number", "waitingSince": "string", "blocked?": "boolean" },
+            { "id": "string", "turn": "number", "silentSince": "string", "cause?": "string" },
+            { "id": "string", "turn": "number", "quietSince": "string" }
+          ]
+        }
+      ]
+    },
+    "SubagentAwaitStatus": {
+      "id": "string",
+      "presence": "SubagentPresence",
+      "activity": { "=": ["idle", "working"] },
+      "interrupted": "boolean",
+      "awaitingReply": "boolean",
+      "failed?": "string",
+      "turn?": "number",
+      "turnAt?": "string",
+      "pane?": "SubagentPaneStatus",
+      "windowEnded?": "SubagentWindowEnded"
+    },
+    "SubagentCreateRequest": {
+      "profile": "string",
+      "prompt?": "string",
+      "from?": { "=": ["orchestrator", "user"] }
+    },
+    "SubagentInstance": {
+      "id": "string",
+      "changeId": "string",
+      "profile": "string",
+      "label": "string",
+      "harnessProfileKey?": "string",
+      "harnessProfileFrom?": { "=": ["profile", "change"] },
+      "currentHarnessProfileKey?": "string",
+      "currentHarnessProfileFrom?": { "=": ["profile", "change", "default"] },
+      "currentHarnessProfileProblem?": "string",
+      "harness": "string",
+      "model?": "string",
+      "effort?": "string",
+      "createdBy": { "=": ["orchestrator", "user"] },
+      "createdAt": "string",
+      "presence": "SubagentPresence",
+      "activity": { "=": ["idle", "working"] },
+      "interrupted": "boolean",
+      "awaitingReply": "boolean",
+      "failed?": "string",
+      "replyOverdue?": "SubagentReplyOverdue",
+      "pane?": "SubagentPaneStatus",
+      "windowEnded?": "SubagentWindowEnded",
+      "windowIndex?": "number",
+      "windowId?": "string",
+      "paneId?": "string",
+      "log": ["SubagentSystemEvent"],
+      "messages": ["SubagentMessage"]
+    },
+    "SubagentListResponse": { "instances": ["SubagentInstance"] },
+    "SubagentMessage": {
+      "number": "number",
+      "role": { "=": ["orchestrator", "user", "subagent"] },
+      "at": "string",
+      "body": "string",
+      "pane?": "string",
+      "key?": "string",
+      "inReplyTo?": "number",
+      "failed?": "string"
+    },
+    "SubagentNextResponse": {
+      "status": { "=": ["message", "interrupted", "none"] },
+      "message?": "SubagentMessage"
+    },
+    "SubagentPaneStatus": {
+      "status": { "=": ["working", "waiting"] },
+      "at?": "string",
+      "message?": "string",
+      "blocked?": "boolean"
+    },
+    "SubagentPresence": { "=": ["attached", "detached", "unknown"] },
+    "SubagentProfileSummary": {
+      "key": "string",
+      "id": "string",
+      "source": "ConfigFileSource",
+      "sourceLabel?": "string",
+      "label": "string",
+      "harness?": "string",
+      "model?": "string",
+      "effort?": "string",
+      "body": "string"
+    },
+    "SubagentProfilesResponse": {
+      "profiles": ["SubagentProfileSummary"],
+      "skipped": [{ "key": "string", "reasons": ["string"] }]
+    },
+    "SubagentReplyOverdue": {
+      "|": [
+        { "turn": "number", "waitingSince": "string", "blocked?": "boolean" },
+        { "turn": "number", "silentSince": "string", "cause?": "string" },
+        { "turn": "number", "quietSince": "string" }
+      ]
+    },
+    "SubagentSendRequest": { "text": "string", "from?": { "=": ["orchestrator", "user"] } },
+    "SubagentSystemEvent": {
+      "kind": {
+        "=": ["created", "opened", "closed", "turn_started", "turn_settled", "interrupted", "continued"]
+      },
+      "at": "string",
+      "note?": "string"
+    },
+    "SubagentTurnRequest": {
+      "text": "string",
+      "pane?": "string",
+      "inReplyTo?": "number",
+      "failed?": "string"
+    },
+    "SubagentWindowEnded": { "at?": "string", "exitCode?": "number", "signal?": "number" },
+    "SummaryFact": { "id": "string", "label": "string", "state?": "WidgetState" },
+    "TailscaleStatus": {
+      "available": "boolean",
+      "running": "boolean",
+      "dnsName?": "string",
+      "publishedUrl?": "string",
+      "error?": "string",
+      "blocked?": { "=": ["mixed", "conflict"] }
+    },
+    "TerminalAttachment": { "path": "string" },
+    "TerminalScreen": {
+      "pane": "string",
+      "window": "string",
+      "cols": "number",
+      "rows": "number",
+      "scrollback": ["string"],
+      "screen": ["string"],
+      "scrollbackRows": "number",
+      "ended?": { "at?": "string", "exitCode?": "number", "signal?": "number" }
+    },
+    "TerminalStatus": {
+      "sessionId": "string",
+      "incarnation": "number",
+      "status": { "=": ["working", "waiting", "clear"] },
+      "reason?": "AttentionReason",
+      "name?": "string",
+      "sessionName?": "string",
+      "agentSession?": "string",
+      "message?": "string",
+      "blocked?": "boolean"
+    },
+    "TerminalStatusResponse": { "ok": "boolean" },
+    "TerminalWindow": {
+      "index": "number",
+      "id": "string",
+      "label": "string",
+      "title?": "string",
+      "detail": "string",
+      "icon?": "string",
+      "state?": { "=": ["ok", "idle"] },
+      "attention": "boolean",
+      "attentionReason?": "AttentionReason",
+      "note?": "string",
+      "busy?": "boolean",
+      "active": "boolean",
+      "activity": "boolean",
+      "panes": ["string"],
+      "activePane": "string",
+      "harness?": "string",
+      "cwd?": "string",
+      "where?": "string",
+      "agentSessions?": ["OpenAgentSession"],
+      "agent?": "boolean",
+      "working?": "boolean",
+      "silent?": "boolean",
+      "standing?": "string"
+    },
+    "TerminalsResponse": { "*": ["TerminalWindow"] },
+    "Text": { "text?": "string" },
+    "TicketRef": { "key": "string" },
+    "Transcript": { "summary": "TranscriptSummary", "entries": ["TranscriptEntry"] },
+    "TranscriptEntry": {
+      "|": [
+        {
+          "_tag": { "=": ["Message"] },
+          "role": { "=": ["user", "assistant", "system"] },
+          "text": "string",
+          "at?": "string"
+        },
+        { "_tag": { "=": ["Thinking"] }, "text": "string", "at?": "string" },
+        { "_tag": { "=": ["ToolCall"] }, "name": "string", "input": "string", "at?": "string" },
+        {
+          "_tag": { "=": ["ToolResult"] },
+          "name": "string",
+          "output": "string",
+          "error": "boolean",
+          "at?": "string"
+        },
+        { "_tag": { "=": ["Note"] }, "text": "string", "at?": "string" }
+      ]
+    },
+    "TranscriptList": ["TranscriptSummary"],
+    "TranscriptSummary": {
+      "id": "string",
+      "harness": "string",
+      "sessionId": "string",
+      "cwd": "string",
+      "where": "string",
+      "title?": "string",
+      "startedAt?": "string",
+      "entries": "number"
+    },
+    "TreeEntry": { "name": "string", "path": "string", "kind": { "=": ["file", "directory"] } },
+    "TreeListing": { "entries": ["TreeEntry"] },
+    "Url": { "url": "string" },
+    "VoiceMessage": { "|": [{ "text": "string", "done": "boolean" }, { "error": "string" }] },
+    "Widget": {
+      "integration": "string",
+      "title": "string",
+      "state": "WidgetState",
+      "summary": "string",
+      "items": ["CardRow"]
+    },
+    "WidgetAction": { "id": "string", "label": "string", "arg?": "string", "confirm?": "string" },
+    "WidgetInfo": {
+      "id": "string",
+      "title": "string",
+      "extension": "string",
+      "column?": { "=": ["left", "right"] }
+    },
+    "WidgetState": { "=": ["ok", "pending", "warn", "none", "error"] },
+    "WindowActionBody": {
+      "action": { "=": ["new", "select", "move", "split", "close", "close-pane", "focus-pane", "rename"] },
+      "from?": "number",
+      "to?": "number",
+      "direction?": { "=": ["right", "down"] },
+      "window?": "string",
+      "pane?": "string",
+      "directory?": "string",
+      "title?": "string"
+    },
+    "WizardResponse": {
+      "steps": ["WizardStepInfo"],
+      "planTemplate": "string",
+      "workflows?": [{ "key": "string", "id": "string", "label": "string" }],
+      "defaultWorkflow?": "string"
+    },
+    "WizardStepInfo": {
+      "id": "string",
+      "extension": "string",
+      "title": "string",
+      "phase": { "=": ["issue", "repos"] }
+    },
+    "WorkflowAttachRequest": { "template": "string", "by?": { "=": ["agent", "user"] } },
+    "WorkflowBlock": {
+      "id": "string",
+      "workflow": "string",
+      "label": "string",
+      "instructions": "string",
+      "block?": "string"
+    },
+    "WorkflowEdge": { "from": "string", "to?": "string", "outcome?": "string" },
+    "WorkflowGuide": { "text": "string", "workflow": { "|": ["ChangeWorkflow", "null"] } },
+    "WorkflowHistoryEntry": {
+      "event": { "=": ["start", "done", "proceed", "jump"] },
+      "step": "string",
+      "to?": "string",
+      "outcome?": "string",
+      "note?": "string",
+      "by": { "=": ["agent", "user"] },
+      "at": "string"
+    },
+    "WorkflowLibrary": {
+      "templates": ["WorkflowTemplateSummary"],
+      "steps": ["WorkflowStepTemplate"],
+      "nameable?": ["string"],
+      "workspace": "string"
+    },
+    "WorkflowOperation": {
+      "|": [
+        { "op": { "=": ["done"] }, "outcome?": "string", "note?": "string" },
+        { "op": { "=": ["proceed"] } },
+        { "op": { "=": ["jump"] }, "step": "string" },
+        { "op": { "=": ["halt"] }, "step": "string", "on": "boolean" },
+        { "op": { "=": ["active"] }, "on": "boolean" },
+        { "op": { "=": ["add"] }, "template": "string", "after?": "string" },
+        { "op": { "=": ["remove"] }, "step": "string" },
+        { "op": { "=": ["connect"] }, "from": "string", "to?": "string", "outcome?": "string" },
+        { "op": { "=": ["disconnect"] }, "from": "string", "to?": "string", "outcome?": "string" },
+        { "op": { "=": ["instructions"] }, "step?": "string", "text": "string" }
+      ]
+    },
+    "WorkflowOperationRequest": { "operation": "WorkflowOperation", "by": { "=": ["agent", "user"] } },
+    "WorkflowPointer": {
+      "step": "string",
+      "label": "string",
+      "status": { "=": ["running", "waiting", "finished"] }
+    },
+    "WorkflowPointers": { "*": "WorkflowPointer" },
+    "WorkflowPosition": { "x": "number", "y": "number" },
+    "WorkflowSaveAsRequest": {
+      "id": "string",
+      "step?": "string",
+      "scope": { "=": ["workspace", "repository"] },
+      "workspace?": "string",
+      "repository?": "string",
+      "overwrite?": "boolean"
+    },
+    "WorkflowSaved": { "key": "string", "library": "WorkflowLibrary" },
+    "WorkflowStep": {
+      "id": "string",
+      "step?": "string",
+      "workflow?": "string",
+      "block?": "string",
+      "label": "string",
+      "kind": { "=": ["agent", "user"] },
+      "halt": "boolean",
+      "phase?": { "=": ["Ideation", "Implementation", "Verification", "Blocked"] },
+      "outcomes?": ["string"],
+      "instructions": "string",
+      "position": "WorkflowPosition"
+    },
+    "WorkflowStepTemplate": {
+      "key": "string",
+      "id": "string",
+      "label": "string",
+      "kind": { "=": ["agent", "user"] },
+      "halt": "boolean",
+      "phase?": { "=": ["Ideation", "Implementation", "Verification", "Blocked"] },
+      "outcomes?": ["string"],
+      "instructions": "string",
+      "source": "ConfigFileSource",
+      "sourceLabel?": "string"
+    },
+    "WorkflowTemplateSummary": {
+      "key": "string",
+      "id": "string",
+      "label": "string",
+      "source": "ConfigFileSource",
+      "sourceLabel?": "string"
+    },
+    "WorkflowWaitingAgentRequest": { "waiting": { "=": ["start", "drop"] } },
+    "WorkflowWriteRequest": { "text": "string", "revision?": "string" },
+    "WorkspacesResponse": {
+      "workspaces": [
+        {
+          "id": "string",
+          "name": "string",
+          "settings?": {
+            "changesRoot?": "string",
+            "archiveRoot?": "string",
+            "repositoriesDirectory?": "string",
+            "notificationSound?": "boolean",
+            "notifications?": { "*": "string" },
+            "contextMenu?": "boolean",
+            "terminalLinkClick?": "string",
+            "pageLinkClick?": "string",
+            "planTemplate?": "string",
+            "defaultWorkflow?": "string",
+            "harnessProfileDefaults?": { "user?": "string", "subagents?": "string" },
+            "orchestratorMaxActive?": { "|": ["number", "null"] },
+            "orchestratorMaxOpen?": { "|": ["number", "null"] },
+            "orchestratorCooldownSeconds?": { "|": ["number", "null"] },
+            "orchestratorHarnessProfile?": "string",
+            "worktreeCopy?": ["string"],
+            "extensions?": ["string"],
+            "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
+            "disabledHarnesses?": ["string"],
+            "env?": { "*": "string" }
+          },
+          "remote?": { "url": "string", "workspace": "string", "token?": "string" }
+        }
+      ],
+      "platform": { "=": ["mac", "linux", "other"] }
+    }
+  }
+}

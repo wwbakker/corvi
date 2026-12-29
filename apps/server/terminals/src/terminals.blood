@@ -1,0 +1,216 @@
+/// What the rest of the server does with terminals.
+namespace corvi_terminals
+
+pub shareable service Terminals {
+    fn windows(place: Place) -> Vec<corvi_api.Window> fails { corvi_base.Refusal };
+    /// Those of these changes, also of one without any, and of every project that has some; by the key of the owner.
+    fn everything(changes: [Place]) -> Vec<(str, Vec<corvi_api.Window>)> fails { corvi_base.Refusal };
+    fn act(place: Place, act: Act) -> Vec<corvi_api.Window> fails { corvi_base.Refusal };
+    /// Answers the id of the new window, which is that of its first terminal too.
+    fn open(place: Place, opening: Opening) -> str fails { corvi_base.Refusal };
+    /// The windows, after opening one when there is none. Two that ask at once get the same one.
+    fn windows_or_open(place: Place, opening: Opening) -> Vec<corvi_api.Window> fails { corvi_base.Refusal };
+    fn screen(place: Place, target: Target, above: u64) -> corvi_api.TerminalScreen fails { corvi_base.Refusal };
+    /// The folder that the active window is in now; the owner's when there is none.
+    fn folder_of_active(place: Place) -> str fails { corvi_base.Refusal };
+    /// The last terminal of each subagent of an owner.
+    fn subagents(place: Place) -> Vec<SubagentPane> fails { corvi_base.Refusal };
+    /// The turn of the agent in this terminal is over, whatever it said itself.
+    fn mark_waiting(id: str) fails { corvi_base.Refusal };
+    /// Whether the server started so short ago that an agent which is `silent` can well be working.
+    fn is_settling() -> bool;
+    /// Every terminal the host knows, also those that ended.
+    fn sessions() -> Vec<Session> fails { corvi_base.Refusal };
+    /// What the agent in a terminal says it is doing, as far as that is believed.
+    fn status_of(session: Session) -> Option<Status>;
+    /// Types into a terminal; false when there is no such one.
+    fn write(id: str, bytes: [u8]) -> bool fails { corvi_base.Refusal };
+    /// The same, and Enter after it, `rest_ms` later. Nothing that is sent at the same time comes between them.
+    fn send(id: str, text: str, rest_ms: i64) -> bool fails { corvi_base.Refusal };
+    /// Answers whether the turn of the agent ended with it.
+    fn report(report: Report) -> bool fails { corvi_base.Refusal };
+    /// Closes all windows of an owner.
+    fn stop(owner: Owner) fails { corvi_base.Refusal };
+    fn still(place: Place, window: str) -> Option<corvi_api.Notice>;
+
+    /// Why no terminal can be opened, if so.
+    fn trouble() -> Option<str>;
+    fn host() -> std.json.Value fails { corvi_base.Refusal };
+    /// Ends all terminals, for a host that is as this server would start it.
+    fn restart_host() fails { corvi_base.Refusal };
+
+    /// For a client that wants to see a terminal: first which one, and then its screen and all that follows, in `post`.
+    fn find(place: Place, target: Target) -> Session fails { corvi_base.Refusal };
+    fn show(session: Session, cols: u64, rows: u64, move post: corvi_web.Postbox) -> u64;
+    fn resize(session: Session, cols: u64, rows: u64);
+    fn leave(session: Session, number: u64);
+}
+
+pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Settings, std.sys.Process } {
+    fn windows(place: Place) -> Vec<corvi_api.Window> fails { corvi_base.Refusal } {
+        office.board.with_mutex { mut board =>
+            let windows = office.windows(mut board, place)?
+            board.keep(office.places)
+            windows
+        }
+    }
+
+    fn everything(changes: [Place]) -> Vec<(str, Vec<corvi_api.Window>)> fails { corvi_base.Refusal } {
+        let all = office.board.with_mutex { mut board =>
+            let all = office.everything(mut board, changes, office.lead.sessions()?)
+            board.keep(office.places)
+            all
+        }
+        let found: Vec<(str, Vec<corvi_api.Window>)> = []
+        for (place, windows) in all { found.push((place.owner.key(), windows.clone())) }
+        found
+    }
+
+    fn act(place: Place, act: Act) -> Vec<corvi_api.Window> fails { corvi_base.Refusal } {
+        office.board.with_mutex { mut board =>
+            office.act_on(mut board, place, act)?
+            let windows = office.windows(mut board, place)?
+            board.keep(office.places)
+            windows
+        }
+    }
+
+    fn open(place: Place, opening: Opening) -> str fails { corvi_base.Refusal } {
+        office.board.with_mutex { mut board =>
+            let id = office.open_window(mut board, place, opening)?
+            board.keep(office.places)
+            id
+        }
+    }
+
+    fn windows_or_open(place: Place, opening: Opening) -> Vec<corvi_api.Window> fails { corvi_base.Refusal } {
+        office.board.with_mutex { mut board =>
+            let windows = office.windows(mut board, place)?
+            if windows.is_empty() {
+                let _ = office.open_window(mut board, place, opening)?
+                windows = office.windows(mut board, place)?
+            }
+            board.keep(office.places)
+            windows
+        }
+    }
+
+    fn screen(place: Place, target: Target, above: u64) -> corvi_api.TerminalScreen fails { corvi_base.Refusal } {
+        let session = office.board.with_mutex { mut board => office.find(mut board, place, target)? }
+        office.screen(session, above)?
+    }
+
+    fn folder_of_active(place: Place) -> str fails { corvi_base.Refusal } {
+        let key = place.owner.key()
+        office.board.with_mutex { mut board =>
+            let shown = board.shown(key, office.lead.sessions()?)
+            let records = board.look(key, shown, corvi_base.now_text())
+            for record in records {
+                if !record.is_active { continue }
+                if find_session(shown, record.active_pane) is .Some(session) { return folder_now(session) }
+            }
+            place.folder.clone()
+        }
+    }
+
+    fn subagents(place: Place) -> Vec<SubagentPane> fails { corvi_base.Refusal } {
+        office.board.with_mutex { mut board => board.subagents(place.owner.key(), office.lead.sessions()?, corvi_base.clock_ms(), corvi_base.now_text()) }
+    }
+
+    fn mark_waiting(id: str) fails { corvi_base.Refusal } {
+        office.board.with_mutex { mut board =>
+            let session = find_session(office.lead.sessions()?, id) ?? return
+            if session.is_alive() { board.mark_waiting(session, corvi_base.now_text()) }
+        }
+        corvi_base.News.announce("windows")
+    }
+
+    fn is_settling() -> bool { corvi_web.now_ms() < office.started_at + SETTLING_MS }
+
+    fn sessions() -> Vec<Session> fails { corvi_base.Refusal } { office.lead.sessions()? }
+
+    fn status_of(session: Session) -> Option<Status> { office.board.with_mutex { mut board => board.status_of(session, corvi_base.clock_ms()) } }
+
+    fn write(id: str, bytes: [u8]) -> bool fails { corvi_base.Refusal } {
+        office.lead.write_all(id, bytes)?
+    }
+
+    fn send(id: str, text: str, rest_ms: i64) -> bool fails { corvi_base.Refusal } {
+        office.lead.typing.with_mutex { mut _turn =>
+            if !office.lead.write_all(id, std.bytes.of_str(text))? { return false }
+            if rest_ms > 0 { std.sys.Clock.sleep(std.time.millis(rest_ms)) }
+            // On its own: together with a paste it would be a part of it for some programs.
+            office.lead.write(id, std.bytes.of_str("\r"))?
+        }
+    }
+
+    fn report(report: Report) -> bool fails { corvi_base.Refusal } {
+        office.board.with_mutex { mut board =>
+            let is_over = office.hear(mut board, report)?
+            board.keep(office.places)
+            is_over
+        }
+    }
+
+    fn stop(owner: Owner) fails { corvi_base.Refusal } {
+        let key = owner.key()
+        office.board.with_mutex { mut board =>
+            let sessions = office.lead.sessions()?
+            for session in sessions { if session.owner_key() == key { office.end(mut board, sessions, session.id)? } }
+            board.set(key, [])
+            board.keep(office.places)
+        }
+        corvi_base.News.announce("windows")
+    }
+
+    fn still(place: Place, window: str) -> Option<corvi_api.Notice> { office.board.with_mutex { mut board => office.still(mut board, place, window) } }
+
+    fn trouble() -> Option<str> { office.lead.trouble() }
+
+    fn host() -> std.json.Value fails { corvi_base.Refusal } {
+        let (identity, stale) = match office.lead.identity()? {
+            .Some(it) => it
+            .None => return corvi_base.object_of([("running", corvi_base.flag_value(false)), ("identity", .Null), ("stale", corvi_base.list_of([]))])
+        }
+        let answer = corvi_base.object_of([("running", corvi_base.flag_value(true)), ("identity", identity), ("stale", corvi_base.list_of(stale))])
+        if stale.is_empty() { return answer }
+        // How much would end with it.
+        let live: u64 = 0
+        let working: u64 = 0
+        let sessions = office.lead.sessions()?
+        office.board.with_mutex { mut board =>
+            for session in sessions {
+                if !session.is_alive() { continue }
+                live += 1
+                if board.status_of(session, corvi_base.clock_ms()) is .Some(status) { if status.is_working { working += 1 } }
+            }
+        }
+        corvi_base.with_field(answer, "sessions", corvi_base.object_of([("live", std.json.Value.from_u64(live)), ("working", std.json.Value.from_u64(working))]))
+    }
+
+    fn restart_host() fails { corvi_base.Refusal } {
+        office.board.with_mutex { _ => office.lead.restart()? }
+        corvi_base.News.announce("windows")
+    }
+
+    fn find(place: Place, target: Target) -> Session fails { corvi_base.Refusal } {
+        let session = office.board.with_mutex { mut board => office.find(mut board, place, target)? }
+        office.wall.follow(office.lead, session, USUAL_COLS, USUAL_ROWS)?
+        session
+    }
+
+    fn show(session: Session, cols: u64, rows: u64, move post: corvi_web.Postbox) -> u64 {
+        let (number, has_gap) = office.wall.show(session, cols, rows, move post)
+        // Another size makes a program draw all of it.
+        if has_gap { let _ = try office.lead.resize(session.id, cols + 1, rows) }
+        let _ = try office.lead.resize(session.id, cols, rows)
+        number
+    }
+
+    fn resize(session: Session, cols: u64, rows: u64) {
+        office.wall.resize(session.key(), cols, rows)
+        let _ = try office.lead.resize(session.id, cols, rows)
+    }
+
+    fn leave(session: Session, number: u64) { office.wall.leave(session.key(), number) }
+}
