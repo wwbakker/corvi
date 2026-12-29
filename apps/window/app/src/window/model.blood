@@ -161,15 +161,17 @@ pub enum Flag {
     HideList
     /// A file and the built-in it hides are next to each other, rather than one text.
     CompareBeside
+    /// Corvi opens without the raven that flies in.
+    OpenAtOnce
 }
 
-const FLAGS: u64 = 13
+const FLAGS: u64 = 14
 
 fn Flag.slot(f: Flag) -> u64 {
     match f {
         .PlanAsPage => 0, .HideList => 1, .PickupOnly => 2, .CompareBeside => 3, .AsForm => 4
         .HideDocs => 5, .LeaveExtensions => 6, .ConvertAgent => 7, .StartAgent => 8
-        .ScheduleWaits => 9, .FieldsBeside => 10, .FlowAsText => 11, .IdeaRepositories => 12
+        .ScheduleWaits => 9, .FieldsBeside => 10, .FlowAsText => 11, .IdeaRepositories => 12, .OpenAtOnce => 13
     }
 }
 
@@ -287,6 +289,8 @@ pub enum Msg {
     /// What a button that would do work says instead.
     Tell(str)
     CloseNotice
+    /// End how Corvi opens, as every message that a person sends does: a click before all of it can be seen is nothing more.
+    Land
     /// Something typed or pointed at the terminal in front, when it runs.
     Press(ui.terminal.PaneInput)
     /// The wheel, with what is left of a line it did not finish.
@@ -409,6 +413,8 @@ pub struct Model {
     reading: Reading = Reading {}
     asked: AskedPage = AskedPage {}
     opening: Opening = Opening {}
+    /// Corvi is opening, and this is how far it is.
+    flight: Option<Flight> = Option.None
     profiles: corvi_core.Profiles = corvi_core.Profiles {}
     sessions: Vec<corvi_core.AgentSession> = []
     leader: Leader = Leader {}
@@ -781,7 +787,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Press(input) => m.press(input)
         .Scroll { input, left } => m.scroll(input, left)
         // The window's loop does what these are about.
-        .Listen | .Wake | .TypeHere => {}
+        .Listen | .Wake | .TypeHere | .Land => {}
     }
     m.lay_form()
 }

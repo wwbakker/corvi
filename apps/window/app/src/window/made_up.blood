@@ -4,6 +4,7 @@ namespace corvi_desktop
 pub fn run_made_up(title: str, move m: Model) -> Ended needs { ui.WindowHost, Buttons, ui.desktop.Host } {
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
+    m.take_off()
     let s = Live { m: move m }
     s.m.now_ns = r.now_ns()
     let has_opened = false

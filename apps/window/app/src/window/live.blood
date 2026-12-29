@@ -225,6 +225,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
     let _ = slot.sh.set_cursor(s.m.pointer_shape(slot.session.scene))
     if s.m.find_caps(slot.session.scene) { is_fit = true }
     if s.m.find_tip(slot.session.scene) { is_fit = true }
+    if s.m.fly(slot.session.scene) { is_fit = true }
     let asked = s.m.asks.len()
     if slot.session.scene.rect_of(s.m.pane_area()) is .Some(room) { s.m.fit(room.w, room.h) }
     let .Some(at) = s.m.front() else { return is_fit }

@@ -2,6 +2,10 @@
 
 ![The changes list](../images/home.png)
 
+When Corvi opens, its raven flies in and lands on the icon at the top left, and the column and the page follow: a second in all,
+while the server starts behind it. A click or `Escape` ends it at once, and so does a key that does something. **Settings →
+Appearance & Behavior → Appearance** has a switch to open without it.
+
 ## Navigation
 
 The left column lists the selected workspace's pages, your ideas and your active changes. The
@@ -110,7 +114,8 @@ the scopes. Its sections sit in a tree you can filter by name, and the **Global*
 choose the scope you edit. Some sections differ from the rest:
 
 - **Appearance** belongs to this device, not to the config file, and applies at once, with no **Save**:
-  [themes](#themes), [font](#monospace-font) and [text size](#text-size).
+  [themes](#themes), [font](#monospace-font), [text size](#text-size), and whether the raven flies in when Corvi opens. The
+  font and the raven are for the next time the window opens.
 - **Extensions** has the on/off switches for the scope, and a section for each extension that declares
   settings.
 - **Remote access** turns on the external listener and publishes it with Tailscale; **Devices** creates
@@ -135,8 +140,7 @@ Corvi ships five dark themes, chosen in **Settings → Appearance & Behavior →
 - **Spaces**: every change lights the page with its own colour pair, derived from its id.
 - **Classic**: graphite surfaces and one blue accent, with no sky, glass or glow.
 
-The choice is kept on this computer, for its window. Dusk's sky moves slightly with the pointer; your system's
-reduced-motion setting stops it.
+The choice is kept on this computer, for its window.
 
 ## Monospace font
 

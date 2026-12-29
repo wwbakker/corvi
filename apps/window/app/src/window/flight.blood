@@ -1,0 +1,95 @@
+/// How Corvi opens: the raven flies in from close by and lands on its icon, and the column and the page come in after it.
+/// It goes over the wait for the server. A click or Escape ends it, and so does a key that does something, which it then does.
+namespace corvi_desktop
+
+/// All of it, in milliseconds since the first frame.
+const FLIGHT_MS: f32 = 1000.0
+/// From when until when each part moves. Before the raven there is only the theme's background.
+const RAVEN_MS: (f32, f32) = (120.0, 650.0)
+const RAVEN_FADE_MS: (f32, f32) = (120.0, 240.0)
+const COLUMN_MS: (f32, f32) = (520.0, 800.0)
+const PAGE_MS: (f32, f32) = (680.0, 980.0)
+
+@derive(Copy)
+struct Flight {
+    /// When the first frame was on screen.
+    began_ns: Option<u64> = Option.None
+    ms: f32 = 0.0
+    /// The icon that the raven lands on, as the last frame had it.
+    nest: Option<Area> = Option.None
+}
+
+/// How much of a part's time has gone, from 0 to 1.
+priv fn passed(ms: f32, part: (f32, f32)) -> f32 {
+    let (from, to) = part
+    ((ms - from) / (to - from)).max(0.0).min(1.0)
+}
+
+/// Slow at both ends.
+priv fn smooth(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
+
+/// The window opens. Whether with a flight is remembered on this device.
+fn Model.take_off(mut m: Model) { if !m.has(.OpenAtOnce) { m.flight = .Some(Flight {}) } }
+
+/// Go on with the flight, over the frame that was just drawn. True while there is another frame to draw.
+fn Model.fly(mut m: Model, scene: ui.Scene<Msg>) -> bool {
+    let Some(flight) = m.flight else { return false }
+    let began = flight.began_ns ?? m.now_ns
+    let ms = if m.now_ns > began { (m.now_ns - began).to_f32() / 1_000_000.0 } else { 0.0 }
+    let nest: Option<Area> = .None
+    for icon in ["body/column/brand/raven", "body/rail/open/alone"] {
+        if scene.rect_of(under(icon)) is .Some(it) { nest = .Some(Area { x: it.x, y: it.y, w: it.w, h: it.h }) }
+    }
+    m.flight = if ms < FLIGHT_MS { .Some(Flight { began_ns: .Some(began), ms, nest }) } else { .None }
+    true
+}
+
+/// How visible a part is that comes in after the raven.
+priv fn Model.shown_in(m: Model, part: (f32, f32)) -> f32 { if m.flight is .Some(flight) { smooth(passed(flight.ms, part)) } else { 1.0 } }
+
+fn Model.column_shown(m: Model) -> f32 { m.shown_in(COLUMN_MS) }
+fn Model.page_shown(m: Model) -> f32 { m.shown_in(PAGE_MS) }
+
+/// The raven's icon, or only its place while the raven is on its way there.
+fn icon_or_nest(m: Model, mut v: ui.View<Msg>, key: str, size: f32) {
+    if m.flight is .Some(_) { v.spacer(key, .Fixed(size), .Fixed(size)) } else { raven(mut v, key, size) }
+}
+
+/// The raven on its way from the bottom right of the window to its nest.
+fn raven_at(ms: f32, window: ui.Size, nest: Area) -> Raven {
+    let t = passed(ms, RAVEN_MS)
+    let way = smooth(t)
+    let near = window.w.min(window.h) * 0.95
+    let from = Spot { x: window.w * 0.78, y: window.h * 0.75 }
+    let to = Spot { x: nest.x + nest.w / 2.0, y: nest.y + nest.h / 2.0 }
+    let rise = (std.f32.PI * way).sin() * window.h * 0.1
+    Raven {
+        at: Spot { x: from.x + (to.x - from.x) * way, y: from.y + (to.y - from.y) * way - rise }
+        // Each moment the same share smaller, as what flies away is.
+        size: near * (nest.w / near).pow(way)
+        lean: LEAN * (1.0 - way)
+        wing: way + (1.0 - way) * (t * BEATS * 2.0 * std.f32.PI).cos()
+        legs: way
+    }
+}
+
+/// How far it is turned at the start, in radians: its body lies along its way. And how often it beats its wing.
+priv const LEAN: f32 = -0.65
+priv const BEATS: f32 = 3.0
+
+/// Over everything: the raven, and what a click lands on. Nothing under it is pressed before it can be seen.
+fn flight_over(m: Model, mut v: ui.View<Msg>) {
+    let Some(flight) = m.flight else { return }
+    // A layer that blocks what is under it holds back the keys too. The box in it takes the clicks.
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.stack("flight", ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Land)
+        v.rect("click", ui.Box { w: .Fill, h: .Fill })
+        v.on_click(.Land)
+        v.decorative()
+        let Some(nest) = flight.nest else { return }
+        let size = v.vp()
+        let seen = v.style(ui.Style { overlay: true, blocks_input: false, opacity: passed(flight.ms, RAVEN_FADE_MS) })
+        v.col("sky", ui.Box { w: .Fill, h: .Fill, style: seen }) { mut v => raven_in(mut v, "raven", size, raven_at(flight.ms, size, nest)) }
+    }
+}

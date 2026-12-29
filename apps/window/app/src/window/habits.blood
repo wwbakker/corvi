@@ -105,7 +105,7 @@ fn Model.habits_now(m: Model) -> corvi_core.Habits {
         list: if m.side_w == LIST_W { .None } else { .Some(m.side_w.round().to_u64()) }
         terminal_share: if m.habits.share == fresh.share { .None } else { .Some(m.habits.share.round().to_u64()) }
         catalogue: if m.habits.catalogue == fresh.catalogue { .None } else { .Some(m.habits.catalogue.round().to_u64()) }
-        list_hidden: when_so(m.has(.HideList)), docs_hidden: when_so(m.has(.HideDocs)), compare_beside: when_so(m.has(.CompareBeside)), as_page: when_so(m.has(.PlanAsPage)), update_seen: m.machine.update_seen.clone()
+        list_hidden: when_so(m.has(.HideList)), docs_hidden: when_so(m.has(.HideDocs)), compare_beside: when_so(m.has(.CompareBeside)), as_page: when_so(m.has(.PlanAsPage)), opens_at_once: when_so(m.has(.OpenAtOnce)), update_seen: m.machine.update_seen.clone()
         // Until the server said which workspaces there are, the last one stays.
         workspace: if m.workspace_ids.is_empty() { m.habits.workspace.clone() } else if picked > 0 && picked <= m.workspace_ids.len() { m.workspace_ids[picked - 1].clone() } else { "" }
         start_agent: if m.habits.start_agent.len() == 0 { .None } else { .Some(m.habits.start_agent.clone()) }
@@ -126,7 +126,7 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
     if h.list is .Some(w) { m.widen(.List, w.to_f32()) }
     if h.terminal_share is .Some(part) { m.widen(.Terminal, part.to_f32()) }
     if h.catalogue is .Some(part) { m.widen(.Catalogue, part.to_f32()) }
-    for (flag, on) in [(Flag.HideList, h.list_hidden), (.HideDocs, h.docs_hidden), (.CompareBeside, h.compare_beside), (.PlanAsPage, h.as_page)] { m.flags[flag.slot()] = on ?? false }
+    for (flag, on) in [(Flag.HideList, h.list_hidden), (.HideDocs, h.docs_hidden), (.CompareBeside, h.compare_beside), (.PlanAsPage, h.as_page), (.OpenAtOnce, h.opens_at_once)] { m.flags[flag.slot()] = on ?? false }
     m.machine.update_seen = h.update_seen.clone()
     m.habits.workspace = h.workspace.clone()
     m.habits.start_agent = h.start_agent.clone() ?? Map.new()

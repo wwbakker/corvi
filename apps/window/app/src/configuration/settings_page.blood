@@ -547,6 +547,7 @@ fn appearance(m: Model, p: Palette, mut v: ui.View<Msg>) {
     size_row(mut v, p, "size", "Terminal text size", "${m.terminal_pt} px", m.terminal_pt == corvi_core.TERMINAL_TEXT, .Terminal(.Smaller), .Terminal(.Larger), .Terminal(.Normal))
     let key = if std.os.macos() { "Command" } else { "Ctrl" }
     prose(mut v, "keys", "$key with + and − changes the terminal's text while you type in one, and the interface elsewhere. $key with 0 makes it 100% again.", 12.5, p.muted)
+    labelled(mut v, p, "opening", "Start", "For a second, while Corvi connects to its server. A click or Escape ends it. It applies the next time the window opens.") { mut v => check(mut v, p, "flight", "The raven flies in when Corvi opens", !m.has(.OpenAtOnce), .Flip(.OpenAtOnce)) }
     if std.os.macos() { return }
     labelled(mut v, p, "font", "Monospace font", "For the terminals, code and patches. It applies the next time the window opens.") { mut v => entry(m, mut v, p, .MonoFont, "entry", "Monospace font", "the system's", .Fixed(34.0)) }
 }

@@ -36,13 +36,13 @@ fn Model.terminal_back(m: Model) -> str { if m.is_crowded() { "Show the terminal
 
 /// In the place of the column.
 fn rail(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { bg: .Some(p.nav) })
+    let st = v.style(ui.Style { bg: .Some(p.nav), opacity: m.column_shown() })
     v.col("rail", ui.Box { w: .Fixed(RAIL), h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: m.rail_top(), right: 0.0, bottom: 9.0, specified: true }, style: st }) { mut v =>
         let face = v.style(ui.Style { hover_bg: .Some(p.nav_hover), radius: 7.0 })
         v.row("open", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), align: .Center, justify: .Center, style: face }) { mut v =>
             v.on_click(.Drawer(true))
             v.describe(0, "Open the menu")
-            raven(mut v, "alone", 24.0)
+            icon_or_nest(m, mut v, "alone", 24.0)
         }
     }
 }

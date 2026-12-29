@@ -179,22 +179,52 @@ pub fn glyph<Msg>(mut v: ui.View<Msg>, key: str, icon: Icon, size: f32, ink: ui.
     }
 }
 
+/// Where the raven is in a drawing, and how it holds itself. It stands still as the icon has it.
+@derive(Copy, Eq, Show)
+pub struct Raven {
+    /// Its middle.
+    pub at: Spot
+    pub size: f32
+    /// How far it is turned, in radians: its beak goes up with more.
+    pub lean: f32 = 0.0
+    /// How far its wing is down: 1 along its back, and -1 raised over it.
+    pub wing: f32 = 1.0
+    /// How far its legs are out, from 0 to 1.
+    pub legs: f32 = 1.0
+}
+
 pub fn raven<Msg>(mut v: ui.View<Msg>, key: str, size: f32) {
-    let unit = size / 1000.0
-    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
-        fill(mut c, RAVEN_ORANGE, unit, rgb(ORANGE))
-        fill(mut c, RAVEN_BLUE, unit, rgb(ULTRAMARINE))
-        fill(mut c, RAVEN_EYE, unit, rgb(0x000000))
+    raven_in(mut v, key, ui.Size { w: size, h: size }, Raven { at: Spot { x: size / 2.0, y: size / 2.0 }, size })
+}
+
+/// The raven anywhere in a drawing of this size.
+pub fn raven_in<Msg>(mut v: ui.View<Msg>, key: str, room: ui.Size, it: Raven) {
+    v.canvas_static(key, room) { mut c =>
+        fill(mut c, RAVEN_ORANGE, it, HIP, it.legs, rgb(ORANGE))
+        fill(mut c, RAVEN_BLUE, it, SHOULDER, it.wing, rgb(ULTRAMARINE))
+        fill(mut c, RAVEN_EYE, it, HIP, 1.0, rgb(0x000000))
     }
 }
 
-/// Triangles, six numbers each.
-priv fn fill(mut c: ui.canvas.Ctx, shape: [i32], unit: f32, ink: ui.Color) {
+/// How far down the raven's square its wing and its legs begin.
+priv const SHOULDER: f32 = 224.0
+priv const HIP: f32 = 700.0
+
+/// Triangles, six numbers each. What is below `joint` is `reach` as long.
+priv fn fill(mut c: ui.canvas.Ctx, shape: [i32], it: Raven, joint: f32, reach: f32, ink: ui.Color) {
     for i in 0..shape.len() / 6 {
-        c.tri_solid(corner(shape, i * 6, unit), corner(shape, i * 6 + 2, unit), corner(shape, i * 6 + 4, unit), ink, 0)
+        let corners: [ui.canvas.Pt; 3] = [ui.canvas.Pt.new(0.0, 0.0); 3]
+        for at in 0..3u64 { corners[at] = it.point(shape[i * 6 + at * 2].to_f32(), bent(shape[i * 6 + at * 2 + 1].to_f32(), joint, reach)) }
+        c.tri_solid(corners[0], corners[1], corners[2], ink, 0)
     }
 }
 
-priv fn corner(shape: [i32], at: u64, unit: f32) -> ui.canvas.Pt {
-    ui.canvas.Pt.new(shape[at].to_f32() * unit, shape[at + 1].to_f32() * unit)
+priv fn bent(y: f32, joint: f32, reach: f32) -> f32 { if y > joint { joint + (y - joint) * reach } else { y } }
+
+/// Where a point of its square, in thousandths, is in the drawing.
+priv fn Raven.point(it: Raven, x: f32, y: f32) -> ui.canvas.Pt {
+    let (s, c) = std.f32.sin_cos(it.lean)
+    let unit = it.size / 1000.0
+    let (dx, dy) = ((x - 500.0) * unit, (y - 500.0) * unit)
+    ui.canvas.Pt.new(it.at.x + dx * c - dy * s, it.at.y + dx * s + dy * c)
 }

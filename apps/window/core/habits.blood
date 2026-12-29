@@ -23,6 +23,8 @@ pub struct Habits {
     @std.Json(omit_empty) compare_beside: Option<bool>
     /// Markdown as a page rather than as text.
     @std.Json(omit_empty) as_page: Option<bool>
+    /// Without the raven that flies in.
+    @std.Json(omit_empty) opens_at_once: Option<bool>
     /// The version the notice of an update was closed for.
     @std.Json(omit_empty) update_seen: str
     /// The workspace in the column, by its id; empty is all of them.
@@ -41,7 +43,7 @@ pub struct Habits {
 pub fn Habits.nothing() -> Habits {
     Habits {
         theme: "", terminal_text: .None, interface_size: .None, mono_font: "", column: .None, list: .None, terminal_share: .None, catalogue: .None, list_hidden: .None
-        docs_hidden: .None, compare_beside: .None, as_page: .None, update_seen: "", workspace: "", start_agent: .None, convert_agent: .None, pickup_workflow: .None, terminal_kind: ""
+        docs_hidden: .None, compare_beside: .None, as_page: .None, opens_at_once: .None, update_seen: "", workspace: "", start_agent: .None, convert_agent: .None, pickup_workflow: .None, terminal_kind: ""
         terminal_profile: "", terminal_place: ""
     }
 }
