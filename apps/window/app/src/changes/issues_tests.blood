@@ -7,7 +7,7 @@ priv fn on_idea() -> Model {
     let m = on_change()
     m.update(.Go(.NewIdea))
     m.follow()
-    m.granted(.Wizard, 200, STEPS_OF_IDEA)
+    m.granted(.Wizard { workspace: "default" }, 200, STEPS_OF_IDEA)
     let _ = m.sent()
     m
 }
@@ -103,10 +103,10 @@ test "reading the form again keeps the workflow and the profile you picked" {
     let m = on_idea()
     assert m.picked(.IdeaWorkflow) == 1
     m.update(.Pick { choice: .IdeaWorkflow, option: 2 })
-    m.granted(.Wizard, 200, STEPS_OF_IDEA)
+    m.granted(.Wizard { workspace: "default" }, 200, STEPS_OF_IDEA)
     assert m.picked(.IdeaWorkflow) == 2
     m.update(.Pick { choice: .IdeaWorkflow, option: 0 })
-    m.granted(.Wizard, 200, STEPS_OF_IDEA)
+    m.granted(.Wizard { workspace: "default" }, 200, STEPS_OF_IDEA)
     assert m.picked(.IdeaWorkflow) == 0
 }
 

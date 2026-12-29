@@ -122,7 +122,8 @@ test "a new project opens, and new feedback leads the list" {
     let m = after([.Type { field: .ProjectTitle, text: "Search" }, .CreateProject])
     assert m.screen == .Project { at: 1, view: .Overview } && m.projects[1].title == "Search"
     m.update(.Go(.Feedback { orchestrator: false }))
-    m.update(.Pick { choice: .EntryKind, option: 1 })
+    m.update(.Pick { choice: .EntryKind, option: 2 })
+    m.update(.Triage(.TakeUp(false)))
     m.update(.Type { field: .EntryTitle, text: "It blinks" })
     m.update(.AddFeedback)
     assert m.shelf.entries[0].description == "It blinks"

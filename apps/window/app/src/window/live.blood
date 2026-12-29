@@ -221,6 +221,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
     if s.m.find_hung(mut slot.session.scene) { is_fit = true }
     if s.m.find_cursors(mut slot.session.scene) { is_fit = true }
     if s.m.find_bar(mut slot.session.scene) { is_fit = true }
+    if s.m.sweep_field(mut slot.session.scene) { is_fit = true }
     let _ = slot.sh.set_cursor(s.m.pointer_shape(slot.session.scene))
     if s.m.find_caps(slot.session.scene) { is_fit = true }
     if s.m.find_tip(slot.session.scene) { is_fit = true }

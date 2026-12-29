@@ -152,6 +152,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
         "wizard" => .Some(std.json.encode(corvi_core.Wizard {
             steps: [corvi_core.IdeaStep { title: "Jira", phase: "issue", extension: corvi_core.JIRA }, corvi_core.IdeaStep { title: "GitHub issue", phase: "repos", extension: corvi_core.GITHUB_ISSUES }]
             workflows: [corvi_core.WorkflowChoice { key: "workspace:feature", id: "feature", label: "Feature" }, corvi_core.WorkflowChoice { key: "workspace:daily", id: "daily", label: "Daily" }]
+            default_workflow: "feature"
         }))
         "repos" => match q.part(1) {
             "branches" => .Some(std.json.encode(corvi_core.BranchList { branches: ["main", "develop"], default: "main" }))
@@ -305,7 +306,7 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
                 _ => if method == "PATCH" && q.part(2) == "schedules" { s.keep_schedule(q.part(3), body) } else { .None }
             }
         }
-        "feedback" => if q.part(1).is_empty() { s.make_entry(body) } else { .None }
+        "feedback" => if q.part(1).is_empty() { s.make_entry(body) } else if method == "PATCH" && q.part(2).is_empty() { s.mark_entry(q.part(1), body) } else { .None }
         "ext" => if q.part(1) == "notes" && (try std.json.decode<corvi_core.Text>(body)) is .Ok(it) {
             s.notes.insert(q.part(3), it.text.clone())
             .Some("{}")
@@ -406,6 +407,17 @@ priv fn Sample.make_entry(mut s: Sample, body: str) -> Option<str> {
     for old in s.entries { all.push(old.clone()) }
     s.entries = move all
     .Some(std.json.encode(one))
+}
+
+/// An entry gets its mark for automated pickup. No page edits another part of one here.
+priv fn Sample.mark_entry(mut s: Sample, id: str, body: str) -> Option<str> {
+    let Some(mark) = (try std.json.decode<corvi_core.EntryPatch>(body)).ok()?.pickup else { return .None }
+    for one in mut s.entries {
+        if one.id != id { continue }
+        one.pickup = mark.clone()
+        return .Some(std.json.encode(one))
+    }
+    .None
 }
 
 priv fn Sample.take_answers(mut s: Sample, change: str, body: str) -> Option<str> {

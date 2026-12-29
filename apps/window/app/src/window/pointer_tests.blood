@@ -236,3 +236,250 @@ test "scrolling and pointing are no typing, for the cursor that blinks" {
     m.papers[at].pad.bar_grip = .Some(1.0)
     assert m.is_only_pointing(typed(.Drag { x: 95.0, y: 9.0 }))
 }
+
+/// Drag over a field of one line, from and to these places in it.
+priv fn Desk.sweep(mut d: Desk, id: ui.Id, from: f32, to: f32) {
+    let Some(r) = d.w.rect_of(id) else { return }
+    let y = r.y + r.h / 2.0
+    d.send(.Move { x: r.x + from, y })
+    d.send(.Down { x: r.x + from, y })
+    // It goes on where the pointer leaves the field.
+    d.send(.Move { x: r.x + (from + to) / 2.0, y })
+    d.send(.Move { x: r.x + to, y: y + 60.0 })
+    d.send(.Up { x: r.x + to, y: y + 60.0 })
+}
+
+priv fn Desk.selected(d: Desk) -> (u32, u32) { if d.w.eph.selection is .Some(it) { (it.anchor, it.head) } else { (0, 0) } }
+
+test "dragging over a field of one line selects, in either direction, and typing replaces that" {
+    let d = Desk.opened([.Show(.NewFeedback), .Type { field: .EntryTitle, text: "one two three" }])
+    let id = dialog_field("description")
+    d.sweep(id, 0.0, 2000.0)
+    assert d.w.focused() == id && d.selected() == (0, 13)
+    d.sweep(id, 600.0, -200.0)
+    assert d.selected() == (13, 0)
+    d.sweep(id, 30.0, 60.0)
+    let (from, to) = d.selected()
+    assert from > 0 && from < to && to < 13
+    // The pointer that let go changes nothing.
+    d.send(.Move { x: 4.0, y: 4.0 })
+    assert d.selected() == (from, to)
+    d.send(.Commit { text: "-" })
+    std.test.assert_eq("replaced", d.m.text(.EntryTitle), "${"one two three"[0..from.to_u64()]}-${"one two three"[to.to_u64()..13]}")
+}
+
+test "a click in a field selects nothing, and typing while it is held is not selected" {
+    let d = Desk.opened([.Go(.Feedback { orchestrator: false }), .Type { field: .FeedbackSearch, text: "one two" }])
+    let id = place_of("body/page/behind/sheet/scroll/content/filters/search/field")
+    d.sweep(id, 0.0, 2000.0)
+    assert d.selected() == (0, 7)
+    let Some(r) = d.w.rect_of(id) else { assert false; return }
+    d.send(.Down { x: r.x + 30.0, y: r.y + 10.0 })
+    assert d.selected() == (0, 0)
+    d.send(.Commit { text: "x" })
+    assert d.selected() == (0, 0) && d.m.text(.FeedbackSearch).len() == 8
+    d.send(.Up { x: r.x + 30.0, y: r.y + 10.0 })
+    assert d.selected() == (0, 0)
+}
+
+/// Click this often at a place in a field, right after each other.
+priv fn Desk.click_in(mut d: Desk, id: ui.Id, x: f32, times: u64) {
+    let Some(r) = d.w.rect_of(id) else { return }
+    d.pause()
+    for _i in 0..times { d.click_at(r.x + x, r.y + r.h / 2.0) }
+}
+
+/// Long enough for a click to be the first of its row.
+priv fn Desk.pause(mut d: Desk) { d.send(.Tick { now_ns: d.w.now_ns + 1_000_000_000 }) }
+
+/// Where in a field the cursor comes to stand at this letter, seen from the left: the right half of the letter before it.
+priv fn Desk.place_in(mut d: Desk, id: ui.Id, letter: u32) -> f32 {
+    let x: f32 = 0.0
+    while x < 400.0 {
+        d.click_in(id, x, 1)
+        if d.w.eph.caret is .Some(it) && it.at == letter { return x }
+        x += 1.0
+    }
+    -1.0
+}
+
+const DESCRIBED: str = "one, two three"
+
+priv fn at_description(text: str) -> (Desk, ui.Id) { (Desk.opened([.Show(.NewFeedback), .Type { field: .EntryTitle, text: text.clone() }]), dialog_field("description")) }
+
+test "a second click selects the word, a third all of it, and a fourth begins again" {
+    let (d, id) = at_description(DESCRIBED)
+    // The first, one in the middle and the last; the right half of a last letter is still of its word.
+    for (letter, word) in [(1u32, (0u32, 3u32)), (3, (0, 3)), (6, (5, 8)), (8, (5, 8)), (10, (9, 14)), (14, (9, 14))] {
+        let x = d.place_in(id, letter)
+        assert x >= 0.0
+        d.click_in(id, x, 1)
+        assert d.selected() == (0, 0)
+        d.click_in(id, x, 2)
+        assert d.selected() == word
+        d.click_in(id, x, 3)
+        assert d.selected() == (0, 14)
+        d.click_in(id, x, 4)
+        assert d.selected() == (0, 0)
+    }
+    d.click_in(id, d.place_in(id, 6), 2)
+    d.send(.Commit { text: "2" })
+    std.test.assert_eq("replaced", d.m.text(.EntryTitle), "one, 2 three")
+}
+
+test "a word is one with letters of more bytes, and an empty field has none" {
+    let (d, id) = at_description("één café")
+    d.click_in(id, d.place_in(id, 2), 2)
+    assert d.selected() == (0, 5)
+    d.click_in(id, d.place_in(id, 11), 2)
+    assert d.selected() == (6, 11)
+    let (empty, there) = at_description("")
+    for times in 1..4 {
+        empty.click_in(there, 30.0, times)
+        assert empty.selected() == (0, 0) && empty.w.focused() == there
+    }
+}
+
+test "a drag after a second click selects by words, in either direction" {
+    let (d, id) = at_description(DESCRIBED)
+    let (first, middle, last) = (d.place_in(id, 1), d.place_in(id, 6), d.place_in(id, 11))
+    for (to, selected) in [(last, (5u32, 14u32)), (first, (8, 0))] {
+        let Some(r) = d.w.rect_of(id) else { assert false; return }
+        let y = r.y + r.h / 2.0
+        d.click_in(id, middle, 1)
+        d.send(.Down { x: r.x + middle, y })
+        d.send(.Move { x: r.x + to, y })
+        assert d.selected() == selected
+        // Back where it began, only the word is left.
+        d.send(.Move { x: r.x + middle, y })
+        assert d.selected() == (5, 8)
+        d.send(.Up { x: r.x + middle, y })
+        assert d.selected() == (5, 8)
+    }
+}
+
+/// Press and let go in this place, with no frame until after it, as a tap comes.
+priv fn Desk.tap(mut d: Desk, x: f32, y: f32) {
+    d.w.input_with(mut d.m, .Down { x, y }, draw, answer)
+    d.w.input_with(mut d.m, .Up { x, y }, draw, answer)
+}
+
+test "clicks count also when no frame is drawn while the button is down" {
+    let (d, id) = at_description(DESCRIBED)
+    let middle = d.place_in(id, 6)
+    let Some(r) = d.w.rect_of(id) else { assert false; return }
+    let (x, y) = (r.x + middle, r.y + r.h / 2.0)
+    // Each click between two frames, and then all of them.
+    for is_shown in [true, false] {
+        for (times, selected) in [(1u64, (0u32, 0u32)), (2, (5, 8)), (3, (0, 14))] {
+            d.pause()
+            for _i in 0..times {
+                d.tap(x, y)
+                if is_shown { d.show() }
+            }
+            d.show()
+            assert d.selected() == selected
+        }
+    }
+    // It counts once: what is typed after it stays, and the pointer that passes by selects nothing.
+    d.send(.Commit { text: "2" })
+    d.send(.Move { x: x + 60.0, y })
+    assert d.selected() == (0, 0) && d.m.text(.EntryTitle) == "2"
+}
+
+/// The dialog with a click in the middle word and a second one that no frame has seen yet.
+priv fn tapped() -> (Desk, ui.Id) {
+    let (d, id) = at_description(DESCRIBED)
+    let middle = d.place_in(id, 6)
+    d.click_in(id, middle, 1)
+    if d.w.rect_of(id) is .Some(r) { d.tap(r.x + middle, r.y + r.h / 2.0) }
+    (d, id)
+}
+
+priv fn Desk.at_once(mut d: Desk, ev: ui.Input) { d.w.input_with(mut d.m, ev, draw, answer) }
+
+test "a second click does not select what came after it in the same frame" {
+    let (typed, _) = tapped()
+    typed.at_once(.Commit { text: "2" })
+    typed.show()
+    typed.send(.Commit { text: "3" })
+    assert typed.m.text(.EntryTitle).contains("23") && typed.m.text(.EntryTitle).len() == 16
+    let (moved, _) = tapped()
+    moved.at_once(.Key { key: .End })
+    moved.show()
+    assert moved.selected() == (0, 0)
+    let (written, _) = tapped()
+    written.m.write(.EntryTitle, "alpha beta")
+    written.show()
+    assert written.selected() == (0, 0)
+}
+
+test "a second click that the keyboard left does not select when it is back" {
+    let (d, id) = tapped()
+    d.at_once(.Key { key: .Tab })
+    d.show()
+    assert d.w.focused() != id
+    d.send(.Focus { id })
+    assert d.w.focused() == id && d.selected() == (0, 0)
+    let (closed, there) = tapped()
+    closed.at_once(.Key { key: .Escape })
+    closed.show()
+    assert closed.m.dialog is .None
+    closed.m.update(.Show(.NewFeedback))
+    closed.show()
+    closed.send(.Focus { id: there })
+    assert closed.w.focused() == there && closed.m.text(.EntryTitle) == DESCRIBED && closed.selected() == (0, 0)
+}
+
+test "a press in another place at the same moment is no drag" {
+    let (d, id) = at_description(DESCRIBED)
+    let (first, last) = (d.place_in(id, 1), d.place_in(id, 11))
+    d.pause()
+    let Some(r) = d.w.rect_of(id) else { assert false; return }
+    let y = r.y + r.h / 2.0
+    d.send(.Down { x: r.x + first, y })
+    d.w.input_with(mut d.m, .Up { x: r.x + first, y }, draw, answer)
+    d.send(.Down { x: r.x + last, y })
+    assert d.selected() == (0, 0)
+}
+
+test "a move that selects nothing else draws nothing" {
+    let (d, id) = at_description(DESCRIBED)
+    let Some(r) = d.w.rect_of(id) else { assert false; return }
+    let y = r.y + r.h / 2.0
+    d.pause()
+    d.send(.Down { x: r.x + 1.0, y })
+    d.send(.Move { x: r.x + r.w, y })
+    assert d.selected() == (0, 14)
+    d.w.input_with(mut d.m, .Move { x: r.x + r.w - 5.0, y }, draw, answer)
+    assert !d.m.sweep_field(mut d.w)
+    d.w.input_with(mut d.m, .Move { x: r.x + 60.0, y }, draw, answer)
+    assert d.m.sweep_field(mut d.w)
+}
+
+test "a text that is longer than its field is selected where it is seen" {
+    let word = "word "
+    let text = ""
+    for _i in 0..60 { text.push(word) }
+    let (d, id) = at_description(text)
+    let Some(r) = d.w.rect_of(id) else { assert false; return }
+    // The cursor at the end shows the end.
+    d.click_in(id, 40.0, 1)
+    d.send(.Key { key: .End })
+    d.click_in(id, r.w - 60.0, 2)
+    let (from, to) = d.selected()
+    assert from > 200 && to == from + 4 && text[from.to_u64()..to.to_u64()] == "word"
+    d.click_in(id, r.w - 60.0, 3)
+    assert d.selected() == (0, 300)
+}
+
+test "two clicks that are far apart, in place or in time, select nothing" {
+    let (d, id) = at_description(DESCRIBED)
+    let (first, last) = (d.place_in(id, 1), d.place_in(id, 11))
+    d.click_in(id, first, 1)
+    d.click_in(id, first, 1)
+    assert d.selected() == (0, 0)
+    let Some(r) = d.w.rect_of(id) else { assert false; return }
+    d.click_at(r.x + last, r.y + r.h / 2.0)
+    assert d.selected() == (0, 0)
+}

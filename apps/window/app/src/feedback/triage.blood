@@ -40,6 +40,9 @@ pub enum TriageDeed {
     AskCover
     Cover
     CoverWithNew
+    /// Have the new entry picked up, or not, and with which workflow.
+    TakeUp(bool)
+    TakeUpWith(str)
 }
 
 /// A picture that goes with an entry that is still being written.
@@ -55,14 +58,18 @@ pub struct Triage {
     sent: Vec<(EntryPart, str)> = []
     /// The workflow stays known while the mark is off.
     workflow: str = ""
-    workflows: Vec<corvi_core.WorkflowChoice> = []
     problem: str = ""
     is_busy: bool = false
     tag: str = ""
     merging: Vec<str> = []
-    /// What goes with the new entry; and that entry, once it is there and its pictures are not.
+    /// What goes with the new entry; and that entry with its workspace, once it is there and the rest is not.
     enclosed: Vec<Enclosed> = []
     made: str = ""
+    made_in: str = ""
+    /// Whether the new entry gets a mark for automated pickup, and the workflow that was picked for it: empty is the
+    /// one that is proposed.
+    takes_up: bool = true
+    workflow_picked: str = ""
     /// The clipboard was asked for a picture.
     wants_picture: bool = false
     /// What it holds was looked at, and a picture comes a moment later.
@@ -180,10 +187,19 @@ fn Triage.write(mut t: Triage, part: EntryPart, move text: str) {
 }
 
 /// Mark it for automated pickup, or not. It proposes the workflow of the last time, while that is still there.
-fn Triage.mark(mut t: Triage, on: bool, last: str) {
+fn Triage.mark(mut t: Triage, on: bool, last: str, workflows: [corvi_core.WorkflowChoice]) {
     if t.form.is_empty() { return }
-    if on && t.workflow.is_empty() { for it in t.workflows { if it.key == last { t.workflow = last.clone() } } }
+    if on && t.workflow.is_empty() && has_workflow(workflows, last) { t.workflow = last.clone() }
     t.form[EntryPart.Pickup.slot()] = if on { "+${t.workflow}" } else { "" }
+}
+
+fn has_workflow(workflows: [corvi_core.WorkflowChoice], key: str) -> bool { workflows.any({ it => it.key == key }) }
+
+/// Why an entry cannot be marked for automated pickup; empty when it can.
+fn pickup_problem(workflow: str, has_repository: bool) -> str {
+    if workflow.is_empty() { "Automated pickup needs a workflow: pick the one the change should follow, or turn it off." }
+    else if !has_repository { "Automated pickup needs a repository, where the change's agent works: pick one, or turn it off." }
+    else { "" }
 }
 
 priv fn or_out(text: str) -> Option<Option<str>> { if text.is_empty() { .Some(.None) } else { .Some(.Some(text.clone())) } }
@@ -192,9 +208,8 @@ priv fn or_out(text: str) -> Option<Option<str>> { if text.is_empty() { .Some(.N
 priv fn save_problem(typed: [str], has_repository: bool) -> str {
     let pickup = typed[EntryPart.Pickup.slot()].clone()
     if typed[EntryPart.Description.slot()].trim().is_empty() { "An entry needs a description." }
-    else if pickup == "+" { "Automated pickup needs a workflow: pick the one the change should follow." }
-    else if !pickup.is_empty() && !has_repository { "Automated pickup needs a repository: the change's agent works in its checkout." }
-    else { "" }
+    else if pickup.is_empty() { "" }
+    else { pickup_problem(pickup[1..pickup.len()], has_repository) }
 }
 
 /// Send what was edited.
@@ -266,9 +281,17 @@ fn Triage.send_enclosed(mut t: Triage, mut out: Vec<WindowAsk>) -> bool {
     t.is_busy = true
     t.problem = ""
     let one = t.enclosed[0].clone()
-    let request = corvi_core.Request { method: "POST", path: "${t.made}&name=${corvi_core.escaped(one.name)}", data: one.data.clone() }
+    let request = corvi_core.Request { method: "POST", path: entry_path(t.made, t.made_in, "/images", "name=${corvi_core.escaped(one.name)}"), data: one.data.clone() }
     out.push(.Send(Wish { request, then: .EntryMade { is_picture: true } }))
     true
+}
+
+/// Send the mark for automated pickup: after the pictures, or the change could be made without them.
+fn Triage.send_mark(mut t: Triage, workflow: str, mut out: Vec<WindowAsk>) {
+    t.is_busy = true
+    t.problem = ""
+    let edit = corvi_core.EntryPatch { pickup: .Some(.Some(corvi_core.Pickup { workflow: workflow.clone() })) }
+    out.push(sent("PATCH", entry_path(t.made, t.made_in, "", ""), std.json.encode(edit), .EntryMarked))
 }
 
 /// The files among these that are pictures.

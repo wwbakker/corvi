@@ -29,13 +29,17 @@ test "a new entry goes with its change's repositories, and its pictures follow i
     m.changes[0].specs = [corvi_core.CheckoutSpec { path: "/r/web", location: "original", branch: corvi_core.Branch { kind: "current" }, base: "origin/next" }]
     m.update(.Go(.Change { at: 0, view: .Plan }))
     m.update(.Show(.NewFeedback))
-    assert m.picked(.EntryChange) == 1 && m.repos[3].len() == 1 && m.repos[3][0].location == "new" && m.repos[3][0].branch.kind == "change"
+    // The change on screen is not picked by itself.
+    assert m.picked(.EntryChange) == 0 && m.repos[3].is_empty()
+    m.update(.Pick { choice: .EntryChange, option: 1 })
+    assert m.repos[3].len() == 1 && m.repos[3][0].location == "new" && m.repos[3][0].branch.kind == "change"
     m.update(.Pick { choice: .EntryChange, option: 0 })
     assert m.repos[3].is_empty()
     m.update(.Pick { choice: .EntryChange, option: 1 })
+    m.update(.Triage(.TakeUp(false)))
     m.update(.Type { field: .EntryTitle, text: " Slow " })
     m.update(.Type { field: .EntryTags, text: "ui, , list" })
-    m.update(.Pick { choice: .EntryKind, option: 1 })
+    m.update(.Pick { choice: .EntryKind, option: 2 })
     m.write_on(NEW_DETAILS, .Text("It blinks"), Room { w: 500.0, h: 90.0 })
     m.take_entry_picture("a.png", [1, 2])
     m.take_entry_picture("a.png", [3])
@@ -59,6 +63,137 @@ test "a new entry goes with its change's repositories, and its pictures follow i
     assert m.wishes.len() == 1 && m.wishes[0].request.path == wish.request.path
     m.granted(wish.then, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
     assert m.dialog is .None && m.text(.EntryTitle).is_empty() && m.repos[3].is_empty() && m.open_change() == .Some(0)
+}
+
+const TWO_WORKFLOWS: str = "{\"plan\":\"\",\"workflows\":[{\"id\":\"feature\",\"key\":\"workspace:feature\",\"label\":\"Feature\"},{\"id\":\"fix\",\"key\":\"workspace:fix\",\"label\":\"Fix\"}]$USUAL_FEATURE}"
+const USUAL_FEATURE: str = ",\"defaultWorkflow\":\"feature\""
+
+/// The dialog of a new entry that is about a repository, with the workflows read.
+priv fn at_new_entry(workflows: str) -> Model {
+    let m = at_feedback("")
+    m.changes[0].specs = [corvi_core.CheckoutSpec { path: "/r/web" }]
+    m.update(.Show(.NewFeedback))
+    m.granted(.Wizard { workspace: "default" }, 200, workflows)
+    m.update(.Type { field: .EntryTitle, text: "Slow" })
+    let _ = m.sent()
+    m
+}
+
+const PICKED_UP: str = ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"workspace:fix\"}$PLAIN_ORIGIN"
+
+test "a new entry is marked for automated pickup once its pictures are there, on the workflow of the last time" {
+    let m = at_new_entry(TWO_WORKFLOWS)
+    assert m.triage.takes_up && m.new_entry_workflow() == "workspace:feature"
+    m.update(.Triage(.TakeUpWith("workspace:fix")))
+    // Without a repository nothing is sent.
+    m.update(.AddFeedback)
+    assert m.sent().is_empty() && m.triage.problem.contains("needs a repository")
+    m.update(.Pick { choice: .EntryChange, option: 1 })
+    m.take_entry_picture("a.png", [1])
+    m.update(.AddFeedback)
+    assert m.triage.problem.is_empty() && m.sent().starts_with("POST /feedback {\"description\":\"Slow\"")
+    m.granted(.EntryMade { is_picture: false }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    assert m.sent().starts_with("POST /feedback/e9/images?workspace=default&name=a.png ")
+    m.granted(.EntryMade { is_picture: true }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    let mark = "PATCH /feedback/e9?workspace=default {\"pickup\":{\"workflow\":\"workspace:fix\"}}\n"
+    std.test.assert_eq("mark", m.sent(), mark)
+    // Refused, only the mark is sent once more.
+    m.granted(.EntryMarked, 400, "{\"error\":\"no\"}")
+    assert m.dialog == .Some(.NewFeedback) && m.triage.problem == "no"
+    m.update(.AddFeedback)
+    std.test.assert_eq("again", m.sent(), mark)
+    m.granted(.EntryMarked, 200, entry_json("e9", PICKED_UP))
+    assert m.dialog is .None
+    // The next one proposes it, also in the next window, and is on again.
+    let next = at_new_entry(TWO_WORKFLOWS)
+    next.recall(m.habits_now())
+    assert next.triage.takes_up && next.new_entry_workflow() == "workspace:fix"
+}
+
+test "a new entry that is not to be picked up gets no mark, and the one after it is on again" {
+    let m = at_new_entry(TWO_WORKFLOWS)
+    m.update(.Triage(.TakeUp(false)))
+    m.update(.AddFeedback)
+    let _ = m.sent()
+    m.granted(.EntryMade { is_picture: false }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    assert m.dialog is .None && !m.sent().contains("PATCH")
+    m.update(.Show(.NewFeedback))
+    assert m.triage.takes_up
+}
+
+test "an entry that is there is marked with a workflow of its own workspace, whatever change is picked after it" {
+    let m = at_new_entry(TWO_WORKFLOWS)
+    m.workspace_ids.push("other")
+    m.changes[1].workspace = 1
+    m.granted(.Wizard { workspace: "other" }, 200, TWO_WORKFLOWS.replace("workspace:feature", "workspace:other"))
+    m.update(.Pick { choice: .EntryChange, option: 1 })
+    m.update(.AddFeedback)
+    let _ = m.sent()
+    m.granted(.EntryMade { is_picture: false }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    let mark = m.sent()
+    m.granted(.EntryMarked, 400, "{\"error\":\"no\"}")
+    m.update(.ToggleRepository("/r/api"))
+    m.update(.Pick { choice: .EntryChange, option: 2 })
+    m.update(.AddFeedback)
+    std.test.assert_eq("again", m.sent(), mark)
+}
+
+test "what was wrong with the mark is gone once the entry is not to be marked" {
+    let m = at_new_entry(TWO_WORKFLOWS)
+    m.update(.AddFeedback)
+    assert !m.triage.problem.is_empty()
+    m.update(.Triage(.TakeUp(false)))
+    assert m.triage.problem.is_empty()
+    m.update(.Triage(.TakeUp(true)))
+    m.update(.Pick { choice: .EntryChange, option: 1 })
+    m.update(.AddFeedback)
+    m.granted(.EntryMade { is_picture: false }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    m.granted(.EntryMarked, 400, "{\"error\":\"no\"}")
+    assert m.triage.problem == "no"
+    m.update(.Triage(.TakeUp(false)))
+    m.update(.AddFeedback)
+    assert m.dialog is .None && m.triage.problem.is_empty()
+}
+
+test "a new entry without a usual workflow asks for one" {
+    let m = at_new_entry(TWO_WORKFLOWS.replace(USUAL_FEATURE, ""))
+    m.habits.pickup_workflow.insert("default", "workspace:gone")
+    m.update(.Pick { choice: .EntryChange, option: 1 })
+    m.update(.AddFeedback)
+    assert m.new_entry_workflow().is_empty() && m.sent().is_empty() && m.triage.problem.contains("needs a workflow")
+}
+
+test "an entry has its workflows also when a new idea asked for them first, and the other way around" {
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    m.update(.Go(.NewIdea))
+    m.follow()
+    assert m.sent().contains("GET /wizard?workspace=default ")
+    m.granted(.Wizard { workspace: "default" }, 200, TWO_WORKFLOWS)
+    m.update(.Show(.NewFeedback))
+    m.follow()
+    assert !m.sent().contains("/wizard") && m.new_entry_workflow() == "workspace:feature"
+    let other = at_new_entry(TWO_WORKFLOWS)
+    other.update(.CloseDialog)
+    other.update(.Go(.NewIdea))
+    other.follow()
+    assert other.picked(.IdeaWorkflow) == 1
+}
+
+test "the kinds are tabs at the top of a new entry, and the keyboard starts at its description" {
+    let d = Desk.opened([.Go(.Feedback { orchestrator: false })])
+    assert d.click("body/page/title-bar/new") && d.w.focused() == dialog_field("description")
+    // The last of the tabs comes right before it.
+    d.send(.Key { key: .Tab, mods: ui.Mods { shift: true } })
+    d.send(.Key { key: .Space })
+    assert d.m.picked(.EntryKind) == ENTRY_KINDS.len() - 1
+    for i in 0..ENTRY_KINDS.len() {
+        assert d.click("dialog/middle/panel/kind/${ENTRY_KINDS[i]}")
+        assert d.m.picked(.EntryKind) == i
+    }
+    let Some(tabs) = d.w.rect_of(place_of("dialog/middle/panel/kind")) else { assert false; return }
+    let Some(description) = d.w.rect_of(dialog_field("description")) else { assert false; return }
+    assert tabs.y < description.y
+    assert d.click("dialog/middle/panel/pickup/mark") && !d.m.triage.takes_up
 }
 
 test "only what you edited is saved, and what changed elsewhere reaches the rest of the form" {
@@ -114,7 +249,7 @@ test "a mark for pickup needs a workflow and a repository, and remembers the wor
     // The next entry proposes it, also in the next window, as long as the workflow is there.
     let next = at_feedback(entry_json("e2", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
     next.recall(m.habits_now())
-    next.granted(.EntryWorkflows, 200, "{\"plan\":\"\",\"workflows\":[{\"id\":\"feature\",\"key\":\"workspace:feature\",\"label\":\"Feature\"}]}")
+    next.granted(.Wizard { workspace: "default" }, 200, "{\"plan\":\"\",\"workflows\":[{\"id\":\"feature\",\"key\":\"workspace:feature\",\"label\":\"Feature\"}]}")
     next.update(.OpenEntry("e2"))
     next.update(.Triage(.Mark(true)))
     assert next.typed_part(.Pickup) == "+workspace:feature"

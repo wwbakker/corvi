@@ -2,8 +2,8 @@
 /// news makes that old, and then it is asked for once more.
 namespace corvi_desktop
 
-/// Something a page needs, and what makes it old.
-struct Asked { path: str, topic: corvi_core.Topic }
+/// Something a page needs, what makes it old, and what its answer is for.
+struct Asked { path: str, topic: corvi_core.Topic, then: Then }
 
 pub struct Shelf {
     asked: Vec<Asked> = []
@@ -36,7 +36,9 @@ pub struct Shelf {
     facts: Map<str, Vec<corvi_core.SummaryFact>> = Map.new()
     /// How the builds of a change do, by its id.
     builds: Map<str, str> = Map.new()
+    /// What the form of a new idea was filled from, and what each workspace offers.
     wizard: corvi_core.Wizard = corvi_core.Wizard {}
+    wizards: Map<str, corvi_core.Wizard> = Map.new()
     recent: Vec<corvi_core.Directory> = []
     /// What asked for them.
     recent_of: str = ""
@@ -51,13 +53,19 @@ pub struct Shelf {
     now: std.time.Timestamp = std.time.Timestamp { ns: 0 }
 }
 
-/// Ask for this, unless it was asked for since the last news of its kind.
+/// Ask for this, unless it was asked for since the last news of its kind. Two pages can want the same for something else:
+/// each gets its answer.
 fn Model.want(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then) {
-    for one in m.shelf.asked { if one.path == path { return } }
+    for one in m.shelf.asked { if one.path == path && one.then == then { return } }
     // It is asked for once its server answers again.
     if !m.answers(corvi_core.source_in(path)) { return }
-    m.shelf.asked.push(Asked { path: path.clone(), topic })
+    m.shelf.asked.push(Asked { path: path.clone(), topic, then: then.clone() })
     m.wishes.push(Wish { request: corvi_core.Request.read(path), then: move then })
+}
+
+/// Read what a workspace offers for a new change. An idea and an entry ask the same, so either has what the other asked for.
+fn Model.want_wizard(mut m: Model, workspace: str) {
+    m.want("/wizard${if workspace.is_empty() { "" } else { "?workspace=${corvi_core.escaped(workspace)}" }}", .Changes, .Wizard { workspace: workspace.clone() })
 }
 
 /// What goes by this is old.
@@ -117,6 +125,7 @@ fn Model.follow(mut m: Model) {
     for c in m.changes.clone() { if !c.phase.is_over() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
     m.follow_repositories()
     m.follow_branches()
+    if m.dialog == .Some(.NewFeedback) { m.want_wizard(m.new_entry_workspace()) }
     match m.screen {
         .Change { at, view } => {
             if at >= m.changes.len() { return }
@@ -214,7 +223,10 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             m.shelf.builds.insert(change.clone(), it.state.clone())
             m.shelf.facts.insert(change.clone(), move it.facts)
         }
-        .Wizard => if (try std.json.decode<corvi_core.Wizard>(body)) is .Ok(it) { m.take_wizard(move it) }
+        .Wizard { workspace } => if (try std.json.decode<corvi_core.Wizard>(body)) is .Ok(it) {
+            m.shelf.wizards.insert(workspace.clone(), it.clone())
+            if m.screen is .NewIdea && workspace == m.idea_workspace() { m.take_wizard(move it) }
+        }
         .Recent { path } => if path == m.shelf.recent_of && (try std.json.decode<corvi_core.Directories>(body)) is .Ok(it) { m.shelf.recent = move it.entries }
         .IdeaProfiles => if (try std.json.decode<corvi_core.HarnessList>(body)) is .Ok(it) { m.take_profiles(corvi_core.offered(it.all.view_of(), [])) }
         .Branches { path } => if (try std.json.decode<corvi_core.BranchList>(body)) is .Ok(it) { m.shelf.branches.insert(path.clone(), move it) }

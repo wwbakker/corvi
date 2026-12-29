@@ -44,7 +44,7 @@ fn Model.follow_feedback(mut m: Model) {
     m.want_shown(m.entries_path(), .Feedback, .Entries)
     for id in m.shown_workspaces() { m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() })) }
     let Some(one) = m.open_entry() else { return }
-    m.want("/wizard?workspace=${corvi_core.escaped(one.metadata.workspace)}", .Changes, .EntryWorkflows)
+    m.want_wizard(one.metadata.workspace)
     for name in one.images {
         let path = picture_path(one, name)
         m.want(path, .Never, .EntryPicture { path: path.clone() })
@@ -138,7 +138,7 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
         .Write { part, text } => m.triage.write(part, move text)
         .Mark(on) => {
             let Some(one) = m.open_entry() else { return }
-            m.triage.mark(on, m.habits.pickup_workflow.get(one.metadata.workspace) ?? "")
+            m.triage.mark(on, m.habits.pickup_workflow.get(one.metadata.workspace) ?? "", m.workflows_in(one.metadata.workspace).view_of())
         }
         .Save => m.save_open_entry()
         .TakeTheirs => {
@@ -183,8 +183,19 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
             for repo in one.metadata.repositories { m.repos[1].push(corvi_core.CheckoutSpec { path: repo.path.clone() }) }
             for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == one.metadata.workspace { m.picks[Choice.ProjectWorkspace.slot()] = i } }
         }
+        .TakeUp(on) => {
+            m.triage.takes_up = on
+            m.triage.problem = ""
+        }
+        .TakeUpWith(workflow) => {
+            m.triage.workflow_picked = move workflow
+            m.triage.problem = ""
+        }
     }
 }
+
+/// The workflows a change in this workspace can follow; none while they were not read.
+fn Model.workflows_in(m: Model, workspace: str) -> Vec<corvi_core.WorkflowChoice> { if m.shelf.wizards.get_view(workspace) is .Some(it) { it.workflows.clone() } else { [] } }
 
 /// The project that is picked to take the entry's repositories.
 fn Model.covering(m: Model) -> Option<u64> {
@@ -247,7 +258,28 @@ fn Model.pick_entry_change(mut m: Model, option: u64) {
     m.picks[Choice.EntryChange.slot()] = option
 }
 
-/// The dialog of a new entry: about the change on screen, unless one was begun before.
+/// The workspace a new entry goes to: the one it is in already, else that of its change, else the page's, which without
+/// one is the first.
+fn Model.new_entry_workspace(m: Model) -> str {
+    if !m.triage.made_in.is_empty() { return m.triage.made_in.clone() }
+    let all = m.entry_changes()
+    let change = m.picked(.EntryChange)
+    if change > 0 && change <= all.len() { return m.workspace_id(m.changes[all[change - 1]].workspace) }
+    let page = m.page_workspace()
+    if page.is_empty() && !m.workspace_ids.is_empty() { m.workspace_ids[0].clone() } else { page }
+}
+
+/// The workflow a new entry is picked up with: what you picked, else that of the last time, else the usual one of its
+/// workspace. Empty when none of them is there.
+fn Model.new_entry_workflow(m: Model) -> str {
+    let workspace = m.new_entry_workspace()
+    let Some(wizard) = m.shelf.wizards.get_view(workspace) else { return "" }
+    for key in [m.triage.workflow_picked.clone(), m.habits.pickup_workflow.get(workspace) ?? ""] { if has_workflow(wizard.workflows.view_of(), key) { return key.clone() } }
+    let usual = usual_workflow(wizard)
+    if usual > 0 { wizard.workflows[usual - 1].key.clone() } else { "" }
+}
+
+/// The dialog of a new entry: an empty one, unless one was begun before.
 fn Model.begin_feedback(mut m: Model) {
     m.triage.problem = ""
     m.triage.is_busy = false
@@ -255,8 +287,6 @@ fn Model.begin_feedback(mut m: Model) {
     if !(m.text(.EntryTitle).trim().is_empty() && m.words(NEW_DETAILS).trim().is_empty() && m.triage.enclosed.is_empty()) { return }
     m.clear_entry()
     m.lay_out(NEW_DETAILS, "markdown", "")
-    let all = m.entry_changes()
-    for i in 0..all.len() { if m.open_change() == .Some(all[i]) { m.pick_entry_change(i + 1) } }
 }
 
 fn Model.clear_entry(mut m: Model) {
@@ -266,14 +296,22 @@ fn Model.clear_entry(mut m: Model) {
     m.repos[3] = []
     m.triage.enclosed = []
     m.triage.made = ""
+    m.triage.made_in = ""
+    m.triage.problem = ""
+    m.triage.takes_up = true
+    m.triage.workflow_picked = ""
 }
 
 fn Model.save_entry(mut m: Model) {
     let title = m.text(.EntryTitle).trim()
     if title.is_empty() || m.triage.is_busy { return }
-    // It is there already, and a picture of it was refused: only the rest is sent.
-    if !m.triage.made.is_empty() { return m.send_enclosed() }
     m.take_typed_repository()
+    if m.triage.takes_up {
+        m.triage.problem = pickup_problem(m.new_entry_workflow(), !m.repos[3].is_empty())
+        if !m.triage.problem.is_empty() { return }
+    }
+    // It is there already, and a picture or the mark was refused: only the rest is sent.
+    if !m.triage.made.is_empty() { return m.send_rest() }
     let all = m.entry_changes()
     let change = m.picked(.EntryChange)
     let about = if change > 0 && change <= all.len() { m.changes[all[change - 1]].id.clone() } else { "" }
@@ -287,10 +325,15 @@ fn Model.save_entry(mut m: Model) {
     m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path, body: std.json.encode(entry) }, then: .EntryMade { is_picture: false } })
 }
 
-/// The next picture of the new entry goes; the dialog closes after the last.
-priv fn Model.send_enclosed(mut m: Model) {
+/// The next picture of the new entry goes, and after the last its mark for automated pickup.
+priv fn Model.send_rest(mut m: Model) {
     let asks: Vec<WindowAsk> = []
-    if m.triage.send_enclosed(mut asks) { return m.do_asked(move asks) }
+    let is_sent = m.triage.send_enclosed(mut asks)
+    if !is_sent && m.triage.takes_up { m.triage.send_mark(m.new_entry_workflow(), mut asks) }
+    if asks.is_empty() { m.finish_entry() } else { m.do_asked(move asks) }
+}
+
+priv fn Model.finish_entry(mut m: Model) {
     m.clear_entry()
     if m.dialog == .Some(.NewFeedback) { m.settle() }
     m.notice = "The feedback is added."
@@ -328,10 +371,6 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
         if is_good { m.have_picture(path, body) } else if status == 0 { m.forget(path) }
         return
     }
-    if then is .EntryWorkflows {
-        if is_good && (try std.json.decode<corvi_core.Wizard>(body)) is .Ok(it) { m.triage.workflows = move it.workflows }
-        return
-    }
     m.triage.is_busy = false
     m.outdate(.Feedback)
     if !is_good {
@@ -351,8 +390,15 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
         .EntryMerged => if m.dialog == .Some(.MergeEntries) { m.settle() }
         .EntryMade { is_picture } => {
             if is_picture { if !m.triage.enclosed.is_empty() { let _ = m.triage.enclosed.remove(0) ?? return } }
-            else if saved is .Some(one) { m.triage.made = entry_path(one.id, one.metadata.workspace, "/images", "") }
-            m.send_enclosed()
+            else if saved is .Some(one) {
+                m.triage.made = one.id.clone()
+                m.triage.made_in = one.metadata.workspace.clone()
+            }
+            m.send_rest()
+        }
+        .EntryMarked => {
+            if saved is .Some(one) && one.pickup is .Some(it) { m.habits.pickup_workflow.insert(one.metadata.workspace.clone(), it.workflow.clone()) }
+            m.finish_entry()
         }
         .Converted => if (try std.json.decode<corvi_core.Converted>(body)) is .Ok(it) {
             // The change is made all the same: you stay to read why, and its button opens it.

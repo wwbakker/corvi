@@ -31,6 +31,21 @@ fn Model.sent(mut m: Model) -> str {
 
 const TWO: str = "{\"changes\":[{\"id\":\"a\",\"title\":\"A\",\"mode\":\"corvi\",\"questions\":[{\"id\":1,\"question\":\"Done?\",\"header\":\"H\",\"options\":[{\"label\":\"Yes\",\"description\":\"y\",\"recommended\":true},{\"label\":\"No\",\"description\":\"n\"}],\"state\":\"answered\",\"answer\":{\"kind\":\"option\",\"label\":\"No\",\"at\":\"x\"},\"createdAt\":\"x\",\"updatedAt\":\"x\"},{\"id\":2,\"question\":\"Which?\",\"header\":\"H\",\"options\":[{\"label\":\"All\",\"description\":\"a\"},{\"label\":\"Some\",\"description\":\"s\",\"recommended\":true}],\"wait\":true,\"state\":\"open\",\"createdAt\":\"x\",\"updatedAt\":\"x\"}]}],\"open\":1}"
 
+test "two pages that ask the same for something else both get their answer, and each asks once" {
+    let m = real()
+    let profiles = "GET /harness-profiles?workspace=default "
+    m.update(.Go(.NewIdea))
+    m.follow()
+    assert m.sent().contains(profiles)
+    m.update(.Go(.Feedback { orchestrator: true }))
+    m.follow()
+    assert m.sent().contains(profiles)
+    m.granted(.Office(.Profiles), 200, "{\"harnessProfiles\":[{\"key\":\"builtin:claude\",\"label\":\"Claude\"}],\"selection\":{}}")
+    assert m.office.profiles.len() == 1
+    m.follow()
+    assert !m.sent().contains(profiles)
+}
+
 test "a page asks once, and again after the news it goes by" {
     let m = real()
     m.update(.Go(.Questions))

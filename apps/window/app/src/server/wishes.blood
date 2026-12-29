@@ -27,9 +27,10 @@ pub enum Then {
     EntryMerged
     Commented
     Converted
-    /// A picture of an entry, and the workflows one can be picked up with.
+    /// The new entry has its mark for automated pickup.
+    EntryMarked
+    /// A picture of an entry.
     EntryPicture { path: str }
-    EntryWorkflows
     /// Where every change is in its workflow, one change's workflow, and what a change without one can start with.
     Pointers
     Flow { change: str }
@@ -50,8 +51,8 @@ pub enum Then {
     CardRows { key: str }
     Notes { change: str }
     Summary { change: str }
-    /// What the form of a new idea offers.
-    Wizard
+    /// What a new idea in a workspace starts from, and the workflows there are.
+    Wizard { workspace: str }
     Recent { path: str }
     IdeaProfiles
     /// Files: a folder of a tree, a file, what git says, patches, shelves, and what came of doing something to them.
@@ -196,7 +197,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         }
         .Kept { name } => m.kept(name, status, body)
         .Answers { change } => m.answers_sent(change, status, body)
-        .Entry | .EntrySaved | .EntryMade { .. } | .EntryMerged | .Commented | .Converted | .EntryPicture { .. } | .EntryWorkflows => m.entry_heard(then, status, body)
+        .Entry | .EntrySaved | .EntryMade { .. } | .EntryMarked | .EntryMerged | .Commented | .Converted | .EntryPicture { .. } => m.entry_heard(then, status, body)
         .Flow { .. } => {
             if is_good { m.shelve(then, body) } else {
                 m.notice = corvi_core.refusal_of(status, body)
@@ -218,7 +219,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         // What a click on a row did is told; what was only read again fails quietly.
         .Card { .. } | .CardRows { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
         .Questions | .Events { .. } | .Entries | .Pointers | .Templates | .Scripts | .Prompts | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
-        | .Summary { .. } | .Wizard | .Recent { .. } | .IdeaProfiles | .Branches { .. } => if is_good { m.shelve(then, body) }
+        | .Summary { .. } | .Wizard { .. } | .Recent { .. } | .IdeaProfiles | .Branches { .. } => if is_good { m.shelve(then, body) }
         .Listing { .. } | .Opened { .. } | .Local { .. } | .Patch { .. } | .Shelves { .. } | .AllFiles { .. } | .Placed { .. } | .Assessed { .. } | .Removed { .. } | .Committed | .Pushed
         | .ShelvedAway | .ShelfBack { .. } | .ShelfGone { .. } => m.filed(then, status, body)
         .Office(paperwork) => m.office_heard(paperwork, status, body)

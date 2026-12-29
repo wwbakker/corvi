@@ -307,8 +307,11 @@ a repository, a tool, the process, a harness or Corvi itself — so they can be 
 
 Write an entry with the feedback icon in the column's bottom row, or with **New** on the page. Only a short description is required; kind (defaulting to `idea` for people and
 `issue` for agents), Markdown details/examples, comma-separated tags, an optional change, the
-repositories and screenshots (pasted) are optional. Opened from the
-sidebar while a change is on screen, the dialog starts with that change picked. **Add** (or
+repositories and screenshots (pasted) are optional. The kind is at the top: green for an idea,
+yellow for an improvement, red for an issue. **Automated pickup** is on for each new entry, with the
+workflow that was used last in the workspace, or else its default one
+([automated pickup](#automated-pickup-and-the-orchestrator)). It needs a repository: pick one, or
+turn it off for an entry that only has to be written down. **Add** (or
 `Ctrl+Enter`) saves the entry; **Cancel** (or `Escape`) discards it.
 
 An entry's repositories are the checkouts a change made from it gets. **Recent** adds one used lately,
@@ -359,11 +362,10 @@ to keep an entry out of the default view).
 
 ### Automated pickup and the orchestrator
 
-An entry that is clear enough to be worked without you can be marked **Automated pickup** in its
-detail panel. The mark names the workflow template the entry's change will follow — it is required
-— and needs at least one repository, because the change's agent works in its checkout; **Save
-changes** applies it, and the workflow saved is remembered for the workspace: marking the next
-entry proposes it. Marked entries carry a `pickup` tag in the list. **Convert to change** on a
+An entry that is clear enough to be worked without you can be marked **Automated pickup**: when you
+write it, where that is on by itself, or later in its detail panel. The mark names the workflow template the entry's change will follow — it is required
+— and needs at least one repository, because the change's agent works in its checkout. In the detail panel **Save
+changes** applies it. The workflow is remembered for the workspace: the next entry proposes it. Marked entries carry a `pickup` tag in the list. **Convert to change** on a
 marked entry is you taking it yourself: the mark goes, and the change is not the orchestrator's. Once
 the orchestrator has turned an entry into a change, its mark is fixed.
 

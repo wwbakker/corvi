@@ -35,6 +35,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [keys-by-place](decisions/keys-by-place.decision.md) — The keys that Ctrl+Space shows are dealt out by where the controls are on screen, never chosen for a control. (also: simplicity)
   - [markdown-view](decisions/markdown-view.decision.md) — A Markdown document is read in a View beside its editor, drawn as blocks by the window itself, and fetches nothing. (also: simplicity)
   - [messages-over-the-canvas](decisions/messages-over-the-canvas.decision.md) — What a graph editor says about its graph is drawn over the canvas and lets the pointer through, so it never moves or shrinks it. (also: simplicity)
+  - [mouse-selects-in-a-field](decisions/mouse-selects-in-a-field.decision.md) — The window selects in a one-line field with the mouse itself, by dragging and with more clicks, over the library's field. (also: simplicity)
   - [one-tree-for-files-and-disk](decisions/one-tree-for-files-and-disk.decision.md) — Files, the configuration and the directories of the disk are the same tree: the same keys, the same rows, one place in the code. (also: simplicity)
   - [own-find-bar-in-the-terminal](decisions/own-find-bar-in-the-terminal.decision.md) — The window draws the terminal's find bar itself, over the library's. (also: simplicity)
   - [speech-to-text-on-the-server](decisions/speech-to-text-on-the-server.decision.md) — Speech becomes text on the user's computer, live, with a small Whisper program of Corvi's own that is set up separately.

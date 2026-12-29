@@ -120,5 +120,5 @@ pub struct Event { time: str, day: str, source: str, text: str, detail: str = ""
 
 const PHASES: [Phase; 4] = [.Ideation, .Implementation, .Verification, .Blocked]
 const FEEDBACK_KINDS: [str; 4] = ["All kinds", "idea", "issue", "improvement"]
-const ENTRY_KINDS: [str; 3] = ["idea", "issue", "improvement"]
+const ENTRY_KINDS: [str; 3] = ["idea", "improvement", "issue"]
 const FEEDBACK_SOURCES: [str; 3] = ["All sources", "user", "agent"]
