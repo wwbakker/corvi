@@ -1,5 +1,5 @@
 /// The Configuration page, and what a configuration file has beside its text wherever it is opened: a form with its
-/// fields, what each is for, and the built-in it hides.
+/// fields, what each is for, and the built-in it is a copy of.
 namespace corvi_desktop
 
 fn configuration_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
@@ -68,18 +68,11 @@ priv fn save_tools(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
 fn config_notes(m: Model, p: Palette, b: u64, path: str, kind: str, mut v: ui.View<Msg>) {
     let .Some(one) = m.config_entry(b, path) else { return }
     if path.starts_with("$BUILTIN/") {
-        let way = if one.enabled == .Some(false) { "change it or turn it on" } else { "change it" }
-        prose(mut v, "shipped", "A ${corvi_core.kind_label(kind)} shipped with Corvi, read-only. Copy it to a workspace to $way: the copy is used in its place.", 12.0, p.muted)
-        for hider in m.hiders(b, one.key) {
-            v.row("hidden-$hider", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                say(mut v, "text", "Hidden by", 12.0, ui.FACE_REGULAR, p.muted)
-                link_to(mut v, p, "open", hider, .Config(.Follow(hider.clone())))
-            }
-        }
+        prose(mut v, "shipped", "A ${corvi_core.kind_label(kind)} that comes with Corvi, read-only. Corvi does not use it from here: copy it to a workspace to use it there.", 12.0, p.muted)
     }
-    if one.shadows is .Some(it) && m.config.compared != path && it.key.starts_with("builtin:") {
-        v.row("hides", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            say(mut v, "text", "It hides ${it.key}, ${if it.same { "and is the same as shipped." } else { "and is edited." }}", 12.0, ui.FACE_REGULAR, p.muted)
+    if one.builtin is .Some(it) && m.config.compared != path {
+        v.row("copy", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            say(mut v, "text", if it.same { "A copy of a built-in, the same as this Corvi has it." } else { "A copy of a built-in, and no longer the same." }, 12.0, ui.FACE_REGULAR, p.muted)
             link_to(mut v, p, "compare", "Compare with the built-in", .Config(.Compare(path.clone())))
         }
     }
@@ -381,10 +374,9 @@ fn Model.config_items(m: Model, b: u64, row: TreeRow, mut out: Vec<HungItem>) {
         let is_off = one.enabled == .Some(false)
         out.push(item(if is_off { "Turn on" } else { "Turn off" }, .Config(.Turn { path: path.clone(), on: is_off })))
     }
-    if one.shadows is .Some(_) && m.cabinet.browses[b].spot(path) is .Some((_, file)) {
+    if one.original() is .Some(name) {
         out.push(item("Compare with the built-in", .Config(.Compare(path.clone()))))
-        out.push(item("Open the built-in", .Config(.Follow("$BUILTIN/$file"))))
-        out.push(item("Reset to the built-in…", .Files(.AskDelete(path.clone()))))
+        out.push(item("Open the built-in", .Config(.Follow("$BUILTIN/$name"))))
     }
     for i in 1..m.cabinet.browses[b].mounts.len() {
         let name = m.cabinet.browses[b].mounts[i].name.clone()

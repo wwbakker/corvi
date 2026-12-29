@@ -298,8 +298,8 @@ to reuse its id. Saving over one that is there asks first — for a step, every
 template that points to it changes. `save-as` from the CLI or an agent replaces a template without
 asking, but a step file only with `--overwrite`.
 
-Corvi ships these as built-in files (see
-[configuration](configuration.md#the-configuration-view)): copy one to a workspace to edit it. The template **Feature** is Plan → Implement → Agent review, where a reviewer subagent either sends
+A workspace starts with a copy of these, yours to edit (see
+[configuration](configuration.md#the-built-in-files)). The template **Feature** is Plan → Implement → Agent review, where a reviewer subagent either sends
 the work back (`changes-requested`) or ends it (`approved`), with no halts. The shipped steps also
 include **Human review** (a user step) and **Commit, PR, checks**, which commits, opens the pull request
 and watches its checks until they pass, and never merges it.

@@ -118,7 +118,7 @@ test "an idea starts from the template, and is made with what the form has" {
     m.follow()
     let asked = m.sent()
     assert asked.contains("GET /wizard?workspace=default \nGET /harness-profiles?workspace=default \n") && asked.contains("GET /repos/recent?workspace=default \n")
-    let wizard = "{\"steps\":[],\"planTemplate\":\"# \\n\\nWhy:\",\"workflows\":[{\"key\":\"builtin:feature\",\"id\":\"feature\",\"label\":\"Feature\"}],\"defaultWorkflow\":\"feature\"}"
+    let wizard = "{\"steps\":[],\"planTemplate\":\"# \\n\\nWhy:\",\"workflows\":[{\"key\":\"workspace:feature\",\"id\":\"feature\",\"label\":\"Feature\"}],\"defaultWorkflow\":\"feature\"}"
     m.granted(.Wizard { workspace: "default" }, 200, wizard)
     assert m.idea_plan() == "# \n\nWhy:" && m.picked(.IdeaWorkflow) == 1
     // The caret is where the name goes.
@@ -129,7 +129,7 @@ test "an idea starts from the template, and is made with what the form has" {
     m.update(.Flip(.StartAgent))
     m.update(.CreateIdea)
     m.update(.CreateIdea)
-    assert m.sent() == "POST /changes {\"id\":\"faster-lists\",\"title\":\"Faster lists\",\"checkouts\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}],\"workspace\":\"default\",\"state\":\"Ideation\",\"plan\":\"# Faster lists\\n\\nWhy:\",\"workflow\":\"builtin:feature\",\"startAgent\":true,\"extensions\":{}}\n"
+    assert m.sent() == "POST /changes {\"id\":\"faster-lists\",\"title\":\"Faster lists\",\"checkouts\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}],\"workspace\":\"default\",\"state\":\"Ideation\",\"plan\":\"# Faster lists\\n\\nWhy:\",\"workflow\":\"workspace:feature\",\"startAgent\":true,\"extensions\":{}}\n"
     m.granted(.Provisioned { is_new: true }, 409, "{\"error\":\"That id is taken.\"}")
     assert m.notice == "That id is taken." && m.idea_name() == "Faster lists"
     m.granted(.Provisioned { is_new: true }, 200, "{\"change\":{\"id\":\"faster-lists\",\"createdAt\":\"x\"},\"provision\":[{\"integration\":\"git\",\"ok\":false,\"error\":\"no main\"}],\"refresh\":[]}")

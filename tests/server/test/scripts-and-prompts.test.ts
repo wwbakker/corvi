@@ -63,7 +63,7 @@ test("the lists have the files of the workspace and of the checkouts, as they ar
   const keys = async (kind: string): Promise<string[]> =>
     (await api.get(`${path}/${kind}`)).body.map(({ key }: { key: string }) => key);
   expect(await keys("scripts")).toEqual([]);
-  expect(await keys("prompts")).toContain("builtin:brief");
+  expect(await keys("prompts")).toContain("workspace:brief");
 
   await mine("tools/lint.script", "label: Lint\ntarget: new", "true");
   await mine("later.script", "label: Later\ntarget: new\nphases: [Verification]", "true");
@@ -91,7 +91,7 @@ test("the lists have the files of the workspace and of the checkouts, as they ar
   // The phase says what is offered, and a file edited by hand is read again.
   await api.patch(path, { state: "Verification" });
   expect(await keys("scripts")).toContain("workspace:later");
-  expect(await keys("prompts")).not.toContain("builtin:brief");
+  expect(await keys("prompts")).not.toContain("workspace:brief");
   await mine("off.script", "label: On\ntarget: new", "true");
   expect(await keys("scripts")).toContain("workspace:off");
 });
@@ -103,7 +103,7 @@ test("what is not offered cannot be run", async () => {
     expect((await run(path, "scripts", key)).status).toBe(400);
   expect((await api.post(`${path}/scripts`, {})).status).toBe(400);
   // There is no workflow to follow, and no agent to say it to.
-  expect((await run(path, "prompts", "builtin:workflow")).status).toBe(400);
+  expect((await run(path, "prompts", "workspace:workflow")).status).toBe(400);
   expect((await run(path, "prompts", "workspace:ask")).status).toBe(400);
   expect(await windows(path)).toEqual([]);
   expect((await run("/api/changes/NOPE", "scripts", "workspace:tools/lint")).status).toBe(404);
@@ -172,7 +172,7 @@ test("a script for the shell you are on is typed there, and a change without one
   await until(async () => (await lines()).length, 6);
 
   // An agent is no shell: it would read the command as a message.
-  const agent = await openAgent(corvi.root(), api, "SP-5", "builtin:claude");
+  const agent = await openAgent(corvi.root(), api, "SP-5", "harness:claude");
   expect((await run(path, "scripts", "workspace:here", agent.window)).status).toBe(400);
   expect(await agent.typed()).toBe("");
   expect((await run(path, "scripts", "workspace:here", open[0]?.id)).body.window.id).toBe(open[0]?.id);
@@ -183,7 +183,7 @@ test("a prompt is pasted to the agent, and sent only when its file says so", asy
   const path = await change("SP-6");
   await mine("draft.prompt", "label: Draft\ntarget: active", 'Look at "{title}" ({id}).');
   await mine("send.prompt", "label: Send\ntarget: active\nsubmit: true", " Two\nlines.");
-  const agent = await openAgent(corvi.root(), api, "SP-6", "builtin:claude");
+  const agent = await openAgent(corvi.root(), api, "SP-6", "harness:claude");
   const drafted = await run(path, "prompts", "workspace:draft", agent.window);
   expect(drafted.body).toMatchObject({ submitted: false, started: false, window: { id: agent.window } });
   await waitFor("the draft", async () => (await screen(path, agent.window)).includes("(SP-6)."));

@@ -150,7 +150,7 @@ test "an edit of feedback says what goes out of it, and nothing of what stays" {
     std.test.assert_eq("status", std.json.encode(EntryPatch { status: "done" }), "{\"status\":\"done\"}")
     let edit = EntryPatch { details: .Some(.None), pickup: .Some(.None), tags: .Some([]), metadata: .Some(OriginPatch { machine: .Some(.None), agent: .Some(.Some("pi")) }) }
     std.test.assert_eq("edit", std.json.encode(edit), "{\"details\":null,\"tags\":[],\"metadata\":{\"machine\":null,\"agent\":\"pi\"},\"pickup\":null}")
-    std.test.assert_eq("pickup", std.json.encode(EntryPatch { pickup: .Some(.Some(Pickup { workflow: "builtin:feature" })) }), "{\"pickup\":{\"workflow\":\"builtin:feature\"}}")
+    std.test.assert_eq("pickup", std.json.encode(EntryPatch { pickup: .Some(.Some(Pickup { workflow: "workspace:feature" })) }), "{\"pickup\":{\"workflow\":\"workspace:feature\"}}")
     std.test.assert_eq("convert", std.json.encode(Convert {}), "{}")
 }
 

@@ -151,7 +151,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
         "tailscale" => .Some(std.json.encode(sample_tailscale()))
         "wizard" => .Some(std.json.encode(corvi_core.Wizard {
             steps: [corvi_core.IdeaStep { title: "Jira", phase: "issue", extension: corvi_core.JIRA }, corvi_core.IdeaStep { title: "GitHub issue", phase: "repos", extension: corvi_core.GITHUB_ISSUES }]
-            workflows: [corvi_core.WorkflowChoice { key: "builtin:feature", id: "feature", label: "Feature" }, corvi_core.WorkflowChoice { key: "workspace:daily", id: "daily", label: "Daily" }]
+            workflows: [corvi_core.WorkflowChoice { key: "workspace:feature", id: "feature", label: "Feature" }, corvi_core.WorkflowChoice { key: "workspace:daily", id: "daily", label: "Daily" }]
             default_workflow: "feature"
         }))
         "repos" => if q.part(1) == "branches" { .Some(std.json.encode(corvi_core.BranchList { branches: ["main", "develop"], default: "main" })) } else {
@@ -181,7 +181,7 @@ priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
         }
         "summary" => .Some(std.json.encode(corvi_core.Summary { facts: one.says.clone(), state: one.builds.clone() }))
         "workflow" => if q.part(3) == "library" {
-            .Some(std.json.encode(corvi_core.FlowLibrary { templates: [corvi_core.FlowTemplate { key: "builtin:feature", label: "Feature" }], steps: sample_tools(), nameable: ["builtin:feature"], workspace: one.change.workspace.clone() }))
+            .Some(std.json.encode(corvi_core.FlowLibrary { templates: [corvi_core.FlowTemplate { key: "workspace:feature", label: "Feature" }], steps: sample_tools(), nameable: ["workspace:feature"], workspace: one.change.workspace.clone() }))
         } else { .Some(s.flow_answer(id)) }
         "checkouts" => {
             let all: Vec<corvi_core.CheckoutFacts> = []
@@ -205,7 +205,7 @@ priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
     }
 }
 
-priv fn offered_profiles() -> str { std.json.encode(corvi_core.Profiles { all: sample_profiles(), selection: corvi_core.Selection { user_default: "builtin:claude" } }) }
+priv fn offered_profiles() -> str { std.json.encode(corvi_core.Profiles { all: sample_profiles(), selection: corvi_core.Selection { user_default: "harness:claude" } }) }
 
 priv fn Sample.read_extension(s: Sample, q: Query) -> Option<str> {
     match q.part(1) {
@@ -458,7 +458,7 @@ priv fn Sample.open_window(mut s: Sample, whose: str, name: str, icon: str) -> O
 
 priv fn Sample.start_agent(mut s: Sample, whose: str, body: str) -> Option<str> {
     let it = (try std.json.decode<corvi_core.AgentStart>(body)).ok() ?? return .None
-    let _ = s.open_window(whose, if it.profile.is_empty() { "claude" } else { corvi_core.plain(it.profile).replace("builtin:", "") }, "agent") ?? return .None
+    let _ = s.open_window(whose, if it.profile.is_empty() { "claude" } else { corvi_core.plain(it.profile).replace("harness:", "") }, "agent") ?? return .None
     .Some("{}")
 }
 

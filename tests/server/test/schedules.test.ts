@@ -12,10 +12,10 @@ const corvi = suite("suite-schedules", {
     workspaces: [
       { id: "alpha", name: "Alpha" },
       // Its agent cannot say when it is done here, so no schedule may start it.
-      { id: "beta", name: "Beta", settings: { harnessProfileDefaults: { user: "builtin:opencode" } } },
+      { id: "beta", name: "Beta", settings: { harnessProfileDefaults: { user: "harness:opencode" } } },
     ],
-    harnessProfileDefaults: { user: "builtin:claude" },
-    orchestratorHarnessProfile: "builtin:claude",
+    harnessProfileDefaults: { user: "harness:claude" },
+    orchestratorHarnessProfile: "harness:claude",
     orchestratorMaxActive: 1,
   },
   before: (root) => agentStandIn(root, "claude"),

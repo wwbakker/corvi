@@ -12,7 +12,7 @@ pub struct Config {
     trail: Vec<str> = []
     /// The checkouts that still have an `actions` folder, by what is asked of them.
     old_actions: Vec<str> = []
-    /// The file that is compared with the built-in it hides, and what that says.
+    /// The file that is compared with the built-in it is a copy of, and what that says.
     compared: str = ""
     shipped: Option<str> = Option.None
     /// The field that was edited last.
@@ -42,6 +42,9 @@ pub struct Config {
     awaited_in: str = ""
 }
 
+/// A file that Corvi ships and that a workspace does not have, and the notice that says so.
+pub struct Lacking { workspace: str, file: str, said: str }
+
 @derive(Eq, Show)
 pub enum ConfigDeed {
     /// A field of the open file, as JSON, or none to leave it out.
@@ -53,6 +56,8 @@ pub enum ConfigDeed {
     Turn { path: str, on: bool }
     CopyTo { path: str, mount: u64 }
     Compare(str)
+    /// Copy in what an agent could not start without.
+    CopyLacking
     /// What the built-in says at this difference takes the place of what is here.
     TakeShipped(u64)
     /// The scripts and prompts of an old `actions` folder go to folders of their own.
@@ -90,6 +95,10 @@ pub enum ConfigErrand {
     CarryDeleted
     Importable
     Imported { mount: u64 }
+    /// A file that Corvi ships was copied in: from the tree, for an agent that wants it, or with the others for a new workspace.
+    BuiltinCopied { file: str, mount: u64 }
+    LackingCopied { file: str }
+    BuiltinsCopied { name: str }
 }
 
 // --- The open file
@@ -123,6 +132,8 @@ fn Model.ask_config(mut m: Model, method: str, path: str, move body: str, errand
 }
 
 fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
+    // The notice that offers this is over any page, with a tree or without.
+    if deed is .CopyLacking { return m.copy_lacking() }
     let .Some(b) = m.browse() else { return }
     let open = m.open_path()
     match deed {
@@ -154,6 +165,10 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
         .CopyTo { path, mount } => {
             if mount >= m.cabinet.browses[b].mounts.len() { return }
             let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
+            if m.cabinet.browses[b].mounts[i].root.tag == "builtin" {
+                m.copy_builtin(m.cabinet.browses[b].mounts[mount].root, file, .BuiltinCopied { file: file.clone(), mount })
+                return
+            }
             m.carry_file(b, path, i, file, mount, file, false)
         }
         .TakeShipped(nth) => m.take_shipped(nth)
@@ -164,15 +179,13 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
                 return
             }
             let .Some(one) = m.config_entry(b, path) else { return }
-            let .Some(shadow) = one.shadows else { return }
-            let id = shadow.key.strip_prefix("builtin:") ?? return
-            let ending = one.path[corvi_core.identity_of(one.path).len()..one.path.len()].clone()
-            let file = "$id$ending"
+            let file = one.original() ?? return
             if open != path { m.file_deed(.Focus(.File { path: path.clone() })) }
             m.config.compared = path.clone()
             m.config.shipped = .None
             m.ask_config("GET", "/files/read?root=builtin&file=${corvi_core.escaped(file)}", "", .Shipped { of: path.clone() })
         }
+        .CopyLacking => {}
         .Follow(path) => {
             let trail = m.config.trail.clone()
             if !open.is_empty() { trail.push(open.clone()) }
@@ -209,6 +222,29 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
         }
     }
 }
+
+/// Copy a file that Corvi ships into a workspace. The workspace's own server does it, with the files of that one.
+priv fn Model.copy_builtin(mut m: Model, root: corvi_core.FileRoot, file: str, errand: ConfigErrand) {
+    m.ask_config("POST", "/config/builtins${root.within()}", std.json.encode(corvi_core.BuiltinsCopy { root: root.clone(), file: file.clone() }), errand)
+}
+
+/// Copy all of them into a new workspace.
+fn Model.copy_builtins(mut m: Model, workspace: str, name: str) { m.copy_builtin(corvi_core.FileRoot { tag: "workspace", workspace: workspace.clone() }, "", .BuiltinsCopied { name: name.clone() }) }
+
+/// Say that an agent did not start for want of a file that Corvi ships. The notice offers to copy it in.
+fn Model.miss_builtin(mut m: Model, said: str, workspace: str, file: str) {
+    m.notice = said.clone()
+    m.lacking = .Some(Lacking { workspace: workspace.clone(), file: file.clone(), said: said.clone() })
+}
+
+priv fn Model.copy_lacking(mut m: Model) {
+    let it = std.mem.replace(mut m.lacking, .None) ?? return
+    m.notice = ""
+    m.copy_builtin(corvi_core.FileRoot { tag: "workspace", workspace: it.workspace.clone() }, it.file, .LackingCopied { file: it.file.clone() })
+}
+
+/// What can be copied in, while the notice on screen is the one about it.
+fn Model.can_copy_in(m: Model) -> bool { if m.lacking is .Some(it) { it.said == m.notice } else { false } }
 
 priv fn Model.read_config(mut m: Model, b: u64, path: str, errand: ConfigErrand) {
     let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
@@ -368,6 +404,17 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         .Importable => {
             if is_good && (try std.json.decode<corvi_core.ImportableSkills>(body)) is .Ok(it) { m.config.skills = .Some(move it.skills) }
             else { m.cabinet.work.problem = corvi_core.refusal_of(status, body) }
+        }
+        .BuiltinCopied { file, mount } => m.placed("$BUILTIN/$file", .Copied { mount }, if is_good { 200 } else { status }, if is_good { std.json.encode(corvi_core.FilePlaced { file: file.clone() }) } else { body.clone() })
+        .LackingCopied { file } => {
+            m.outdate(.Files)
+            m.outdate(.Local)
+            m.notice = if is_good { "$file is copied into the workspace. Start the agent again: open a terminal on the change and send it “Follow the workflow”." } else { corvi_core.refusal_of(status, body) }
+        }
+        .BuiltinsCopied { name } => {
+            m.outdate(.Files)
+            m.outdate(.Local)
+            if !is_good { m.notice = "Corvi's built-in files were not copied into $name: ${corvi_core.refusal_of(status, body)} Copy the ones you want from Built-in, in Configuration." }
         }
         .Imported { mount } => {
             m.cabinet.work.is_busy = false

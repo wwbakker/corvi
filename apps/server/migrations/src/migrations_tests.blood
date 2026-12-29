@@ -50,3 +50,40 @@ test "an entry is known by its name" {
     assert is_entry("20250101-120000-abc4.json")
     for bad in ["", "20250101-120000-abcd.txt", "20250101-120000-ABCD.json", "2025010a-120000-abcd.json", "20250101-120000-abcd.json~"] { assert !is_entry(bad) }
 }
+
+test "a key of a built-in becomes that of a harness, or of the workspace's file" {
+    for (was, now) in [("builtin:claude", "harness:claude"), ("builtin:pi-bare", "workspace:pi-bare"), ("workspace:a/b", "workspace:a/b"), ("feature", "feature"), ("", "")] { std.test.assert_eq(was, key_now(was), now) }
+    let config = json("{'defaultWorkflow':'builtin:feature','own':1,'workspaces':[{'id':'a','settings':{'harnessProfileDefaults':{'user':'builtin:pi','subagents':'workspace:x'},'orchestratorHarnessProfile':'builtin:claude'}},{'id':'b'}]}")
+    std.test.assert_eq("config", config_now(config).encode(), quoted("{'defaultWorkflow':'workspace:feature','own':1,'workspaces':[{'id':'a','settings':{'harnessProfileDefaults':{'user':'harness:pi','subagents':'workspace:x'},'orchestratorHarnessProfile':'harness:claude'}},{'id':'b'}]}"))
+    let windows = json("{'version':1,'changes':{'A':[{'id':'1','harness':'builtin:claude'},{'id':'2'}]},'closed':['3']}")
+    std.test.assert_eq("windows", windows_now(windows).encode(), quoted("{'version':1,'changes':{'A':[{'id':'1','harness':'harness:claude'},{'id':'2'}]},'closed':['3']}"))
+}
+
+test "the keys of built-ins are found where they were chosen, each with its workspace" {
+    let chosen = Chosen {}
+    chosen.note_config(json("{'defaultWorkflow':'builtin:feature','workspaces':[{'id':'a','settings':{'harnessProfileDefaults':{'user':'builtin:pi-bare'}}},{'id':'b'}]}"))
+    chosen.note_windows(json("{'changes':{'A':[{'harness':'builtin:x'}],'project/b/p':[{'harness':'builtin:y'}],'C':[{'harness':'workspace:z'}]}}"), [("A", "a")])
+    chosen.note_file("b", corvi_configuration.ConfigFile { kind: .Workflow, id: "f", relative: "f.workflow.yaml", source: .Workspace, text: "label: F\nstart: a\nsteps:\n  - { id: a, step: builtin:plan }\n" })
+    assert chosen.all == [("", "feature"), ("a", "pi-bare"), ("a", "x"), ("b", "y"), ("b", "plan")]
+    assert chosen.has("a", "feature") && chosen.has("b", "feature") && chosen.has("b", "plan") && !chosen.has("a", "plan")
+}
+
+test "a profile that was based on a plain one names its harness, and the rest of it stays" {
+    for (id, fields, now) in [
+        ("on", "label: A # mine\nbasedOnHarnessProfile: builtin:claude\nmodel: opus", "label: A # mine\nmodel: opus\nharness: claude"), ("by-name", "label: A\nbasedOnHarnessProfile: opencode", "label: A\nharness: opencode")
+        ("own", "label: A\nbasedOnHarnessProfile: pi", "label: A\nbasedOnHarnessProfile: pi"), ("claude", "label: A", "label: A\nharness: claude"), ("other", "label: A", "label: A")
+        ("bare", "label: A\nbasedOnHarnessProfile: builtin:pi-bare", "label: A\nbasedOnHarnessProfile: workspace:pi-bare"), ("same", "label: A\nharness: claude\nbasedOnHarnessProfile: claude", "label: A\nharness: claude")
+        ("mixed", "label: A\nharness: pi\nbasedOnHarnessProfile: claude", "label: A\nharness: pi\nbasedOnHarnessProfile: claude")
+    ] {
+        let file = corvi_configuration.ConfigFile { kind: .Harness, id: id.clone(), relative: "$id.harness.md", source: .Workspace, text: "---\n$fields\n---\nNotes.\n" }
+        std.test.assert_eq(id, profile_now(file, ["pi"]), "---\n$now\n---\nNotes.\n")
+    }
+}
+
+test "a template that named a built-in step names the workspace's" {
+    let text = "label: F\nstart: a\nsteps:\n  - { id: a, step: builtin:plan } # first\n  - { id: b, step: plan }\n"
+    let file = corvi_configuration.ConfigFile { kind: .Workflow, id: "f", relative: "f.workflow.yaml", source: .Workspace, text }
+    let now = workflow_now(file)
+    assert !uses_empty_step(file) && uses_empty_step(corvi_configuration.ConfigFile { text: file.text.replace("builtin:plan", "new"), ..file.clone() })
+    assert now.contains("workspace:plan") && !now.contains("builtin:") && now.contains("# first") && now.contains("{ id: b, step: plan }")
+}

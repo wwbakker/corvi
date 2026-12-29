@@ -7,8 +7,8 @@ Why this repository is built the way it is: root principles first (where they tr
 Each line: name — summary; principles are in bold, and `also:` names a decision's other parents.
 
 - **[simplicity](simplicity.principle.md)** — Simpler systems are easier to understand, have fewer bugs, compose better, and are a joy to work on — this wins when principles trade off.
+  - [built-ins-are-copied-in](decisions/built-ins-are-copied-in.decision.md) — What Corvi ships of configuration is only copied from: a workspace uses its own files, and a harness runs without any. (also: plain-files-on-disk)
   - [functional-style-programming](decisions/functional-style-programming.decision.md) — Prefer functional style programming (prefer pure functions and immutable data) (also: local-reasoning)
-  - [harness-copies-hide-the-built-in](decisions/harness-copies-hide-the-built-in.decision.md) — A workspace's harness profile named like a built-in hides it, as for every other kind of file, and runs where no profile is chosen; a repository's cannot take the name. (also: typed-configuration-files)
   - [modular-application](decisions/modular-application.decision.md) — Modularize the code, be explicit with internal dependencies. (also: innovation)
     - [packages-by-subject](decisions/packages-by-subject.decision.md) — A subject has one package that owns its rules, its files and its state; the compiler holds each to the packages that its manifest names. (also: local-reasoning)
   - [phone-notices-over-tailscale](decisions/phone-notices-over-tailscale.decision.md) — The phone holds its own quiet connection to the server for notifications, instead of using a push service. (also: joy-and-craft)

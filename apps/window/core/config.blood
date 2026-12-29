@@ -40,9 +40,9 @@ pub fn is_checkout_config(path: str) -> bool {
     if kind.is_empty() { false } else if is_reason { path.starts_with("docs/") } else { path.starts_with(".corvi/") && path != ".corvi/SKILL.md" }
 }
 
-/// The built-in file that a workspace's own hides, and whether it says the same.
+/// The built-in file that a workspace's own is a copy of, and whether it still says the same.
 @derive(std.Json, Eq, Show)
-pub struct Shadow { key: str, same: bool }
+pub struct Original { key: str, same: bool }
 
 @derive(std.Json, Eq, Show)
 pub struct ConfigFile {
@@ -54,7 +54,7 @@ pub struct ConfigFile {
     enabled: Option<bool> = Option.None
     @std.Json(omit_empty) problems: Vec<str> = []
     @std.Json(omit_empty) warnings: Vec<str> = []
-    shadows: Option<Shadow> = Option.None
+    builtin: Option<Original> = Option.None
     text: Option<str> = Option.None
 }
 
@@ -106,6 +106,20 @@ pub struct SkillImport { root: FileRoot, into: str, skills: Vec<SkillPick> }
 
 @derive(std.Json, Eq, Show)
 pub struct SkillsImported { paths: Vec<str> }
+
+/// Copy a file that Corvi ships into a workspace, or all that it does not have.
+@derive(std.Json, Eq, Show)
+pub struct BuiltinsCopy { root: FileRoot, @std.Json(omit_empty) file: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct BuiltinsCopied { copied: Vec<str> }
+
+/// The name of the built-in that a file is a copy of, in the folder with those.
+pub fn ConfigFile.original(f: ConfigFile) -> Option<str> {
+    let it = f.builtin.clone() ?? return .None
+    let name = it.key.strip_prefix("builtin:") ?? return .None
+    .Some("$name${f.path[identity_of(f.path).len()..f.path.len()]}")
+}
 
 /// A field of a kind of file: what it is for, and what it takes. `kind` is "text", "toggle", "choice", "choices",
 /// "list", "section" or "body"; the choices are words with spaces between them.

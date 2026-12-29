@@ -15,7 +15,7 @@ priv fn on_config() -> Model {
     m.update(.Go(.Configuration))
     m.follow()
     m.config_heard(.Index { of: BUILTIN }, 200, "{\"files\":[{\"path\":\"plan.step.md\",\"type\":\"step\",\"id\":\"plan\",\"key\":\"builtin:plan\"}]}")
-    m.config_heard(.Index { of: "Work-own" }, 200, "{\"files\":[{\"path\":\"hello.prompt.md\",\"type\":\"prompt\",\"id\":\"hello\",\"key\":\"workspace:hello\",\"enabled\":false,\"problems\":[\"no\"]},{\"path\":\"plan.step.md\",\"type\":\"step\",\"id\":\"plan\",\"key\":\"workspace:plan\",\"shadows\":{\"key\":\"builtin:plan\",\"same\":false}}],\"skills\":[{\"path\":\"skills/review\",\"id\":\"skills/review\",\"name\":\"review\",\"key\":\"workspace:skills/review\"}]}")
+    m.config_heard(.Index { of: "Work-own" }, 200, "{\"files\":[{\"path\":\"hello.prompt.md\",\"type\":\"prompt\",\"id\":\"hello\",\"key\":\"workspace:hello\",\"enabled\":false,\"problems\":[\"no\"]},{\"path\":\"plan.step.md\",\"type\":\"step\",\"id\":\"plan\",\"key\":\"workspace:plan\",\"builtin\":{\"key\":\"builtin:plan\",\"same\":false}}],\"skills\":[{\"path\":\"skills/review\",\"id\":\"skills/review\",\"name\":\"review\",\"key\":\"workspace:skills/review\"}]}")
     let _ = m.sent()
     m
 }
@@ -41,8 +41,7 @@ test "the built-ins are locked, a workspace's files are not, and each row says w
         let (mark, _, is_faint) = m.config_mark(0, TreeRow { path: path.clone(), name: "", depth: 1, is_folder: false, is_open: false, is_mount: false }, p)
         marks.push("$mark$is_faint ")
     }
-    assert marks == "true 1true editedfalse "
-    assert m.hiders(0, "builtin:plan") == ["Work-own/plan.step.md"]
+    assert marks == "false 1true editedfalse "
 }
 
 test "a row's menu says what can be done with it, and beside the rows what can be made" {
@@ -144,12 +143,14 @@ test "a file that nothing names moves at once, and one is turned off, copied and
     let _ = m.sent()
     m.config_heard(.TurnRead { path: "Work-own/hello.prompt.md", on: false }, 200, text_of(PROMPT, "r1"))
     assert m.sent().contains("target: agent\\nenabled: false\\n---")
+    m.settle()
+    let _ = m.sent()
     m.update(.Config(.CopyTo { path: "Built-in/plan.step.md", mount: 1 }))
-    assert m.sent() == "GET /files/read?root=builtin&file=plan.step.md \n"
-    m.config_heard(.CarryRead { file: "plan.step.md", to: "plan.step.md" }, 200, text_of("Plan.\n", "r1"))
-    assert m.sent().contains("\"file\":\"plan.step.md\",\"kind\":\"file\",\"content\":\"Plan.\\n\"}")
-    m.config_heard(.CarryMade, 200, "{\"file\":\"plan.step.md\"}")
-    assert m.cabinet.browses[0].focus == .File { path: "Work-own/plan.step.md" } && m.config.moves.carrying is .None
+    assert m.sent() == "POST /config/builtins?workspace=w {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"w\"},\"file\":\"plan.step.md\"}\n"
+    m.config_heard(.BuiltinCopied { file: "plan.step.md", mount: 1 }, 409, "{\"error\":\"Work-own has it already\"}")
+    assert m.notice == "Work-own has it already" && m.cabinet.browses[0].focus != .File { path: "Work-own/plan.step.md" }
+    m.config_heard(.BuiltinCopied { file: "plan.step.md", mount: 1 }, 200, "{\"copied\":[\"plan.step.md\"]}")
+    assert m.cabinet.browses[0].focus == .File { path: "Work-own/plan.step.md" }
     m.update(.Files(.AskNew { dir: "Work-own", is_folder: false }))
     m.picks[Choice.NewKind.slot()] = 2
     m.update(.Type { field: .FileName, text: "notes/greet" })
@@ -216,4 +217,43 @@ test "a plain file whose name says a kind starts as one of that kind" {
     m.update(.Files(.Name))
     let plain = m.sent()
     assert plain.contains("\"file\":\"notes.txt\"") && !plain.contains("label")
+}
+
+test "an agent that lacks a built-in prompt is told of with a button that copies it in" {
+    let m = on_config()
+    m.miss_builtin("No prompt.", "w", "workflow.prompt.md")
+    assert m.can_copy_in()
+    // Another notice does not get the button.
+    m.update(.Tell("Something else."))
+    assert !m.can_copy_in()
+    m.miss_builtin("No prompt.", "w", "workflow.prompt.md")
+    m.update(.Config(.CopyLacking))
+    assert m.sent().ends_with("POST /config/builtins?workspace=w {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"w\"},\"file\":\"workflow.prompt.md\"}\n")
+    assert m.notice.is_empty() && !m.can_copy_in()
+    m.config_heard(.LackingCopied { file: "workflow.prompt.md" }, 200, "{\"copied\":[\"workflow.prompt.md\"]}")
+    assert m.notice.contains("is copied into the workspace")
+}
+
+test "what a workspace lacks is copied in from any page, by the server that has the workspace" {
+    let made = "{\"change\":{\"id\":\"b\",\"workspace\":\"default\",\"createdAt\":\"x\"},\"provision\":[{\"integration\":\"agent\",\"ok\":false,\"error\":\"no prompt\",\"lacks\":\"workflow.prompt.md\"}],\"refresh\":[]}"
+    let converted = "{\"entry\":{\"id\":\"e1\",\"kind\":\"idea\",\"status\":\"done\",\"source\":\"user\",\"tags\":[],\"images\":[],\"createdAt\":\"x\",\"updatedAt\":\"x\",\"metadata\":{\"workspace\":\"default\",\"repositories\":[]}},\"changeId\":\"b\",\"agentProblem\":\"no prompt\",\"agentLacks\":\"workflow.prompt.md\"}"
+    for (screen, then, body) in [(Msg.Go(.NewIdea), Then.Provisioned { is_new: true }, made), (Msg.Go(.Feedback { orchestrator: false }), Then.Converted, converted)] {
+        for source in ["", "acme"] {
+            let m = Model.empty()
+            m.adopt(lists())
+            m.update(screen.clone())
+            assert m.browse() is .None
+            m.hearing = source.clone()
+            m.granted(then, 201, body)
+            m.hearing = ""
+            m.wishes = []
+            assert m.can_copy_in()
+            m.update(.Config(.CopyLacking))
+            assert m.wishes.len() == 1
+            let (request, to) = m.wishes[0].request.routed()
+            std.test.assert_eq("server", to, source)
+            std.test.assert_eq("path", request.path, "/config/builtins?workspace=default")
+            std.test.assert_eq("body", request.body, "{\"root\":{\"_tag\":\"workspace\",\"workspace\":\"default\"},\"file\":\"workflow.prompt.md\"}")
+        }
+    }
 }

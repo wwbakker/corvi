@@ -15,10 +15,10 @@ const corvi = suite("suite-operations", {
       {
         id: "main",
         name: "Main",
-        settings: { orchestratorMaxActive: 5, orchestratorHarnessProfile: "builtin:pi" },
+        settings: { orchestratorMaxActive: 5, orchestratorHarnessProfile: "harness:pi" },
       },
     ],
-    harnessProfileDefaults: { user: "builtin:pi" },
+    harnessProfileDefaults: { user: "harness:pi" },
   },
   before: async (root) => {
     await standInAgents(root);
@@ -179,7 +179,7 @@ test.concurrent("scripts and prompts are listed and run, and terminals are read"
   await until(async () => (await list()).length > 0, true);
   expect(await said(["prompt", "list"])).toContain("Ask");
   expect(await said(["prompt", "files"])).toContain("workspace:ask");
-  const agent = { harnessProfile: "builtin:pi", directory: "change" };
+  const agent = { harnessProfile: "harness:pi", directory: "change" };
   const { window } = (await api.post("/api/changes/OP-1/harness-window", agent)).body;
   const { typed } = await agentIn(corvi.root(), "pi", window);
   await said(["prompt", "run", "workspace:ask", "--window", window]);
@@ -191,8 +191,8 @@ test.concurrent("scripts and prompts are listed and run, and terminals are read"
 
 test.concurrent("what an agent can be started with is listed", async () => {
   expect(await said(["harness", "list"])).toContain("pi");
-  expect(await said(["harness", "profile", "list"])).toContain("builtin:pi");
-  expect(await said(["harness", "profile", "show", "builtin:pi"])).toContain("pi");
+  expect(await said(["harness", "profile", "list"])).toContain("harness:pi");
+  expect(await said(["harness", "profile", "show", "harness:pi"])).toContain("pi");
   expect(await said(["subagent", "profile", "list"])).toContain("Checker");
   expect(await said(["workspace", "list"])).toContain("Main");
 });

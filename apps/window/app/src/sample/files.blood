@@ -19,10 +19,6 @@ comes from fresh eyes rather than from the agent that wrote it.
 - Choose the reviewer from the subagent profiles that are turned on.
 - Ask it to read the diff against the plan, and to look for bugs.
 - Leave each point as a note for the step that fixes it." },
-    ConfigText { path: "Built-in/claude.harness.md", text: "---
-label: Claude Code
-harness: claude
----" },
     ConfigText { path: "Built-in/feature.workflow.yaml", text: "label: Feature
 start: implement
 steps:
@@ -40,6 +36,12 @@ phase: Implementation
 ---
 Make the change the plan describes, and run the project's checks
 until they pass." },
+    ConfigText { path: "Built-in/pi-bare.harness.md", text: "---
+label: Bare Pi
+harness: pi
+extensions: { mode: none }
+skills: { mode: none }
+---" }
     ConfigText { path: "Built-in/reviewer.subagent.md", text: "---
 label: Reviewer
 harness: claude
@@ -170,6 +172,11 @@ fn sample_configuration() -> Vec<MadeFile> {
         let from = if is_ours { BUILTIN.len() + 1 } else { "Default workspace/".len() }
         out.push(MadeFile { root, path: one.path[from..one.path.len()].clone(), text: "${one.text}\n" })
     }
+    // The workspace has a copy of each that it has no file of its own for.
+    for one in out.clone() {
+        if one.root.tag != "builtin" || out.any({ it => it.root.tag == "workspace" && last_part(it.path) == last_part(one.path) }) { continue }
+        out.push(MadeFile { root: corvi_core.FileRoot { tag: "workspace", workspace: "default" }, path: last_part(one.path), text: one.text.clone() })
+    }
     out
 }
 
@@ -183,7 +190,11 @@ fn index_of(files: [MadeFile], root: corvi_core.FileRoot) -> corvi_core.ConfigIn
         let id = corvi_core.identity_of(one.path)
         let dir = parent_of(one.path)
         if kind == "skill" { out.skills.push(corvi_core.Skill { path: dir.clone(), id: dir.clone(), name: last_part(dir), key: "${root.tag}:$dir" }) }
-        else { out.files.push(corvi_core.ConfigFile { path: one.path.clone(), kind, id: id.clone(), key: "${root.tag}:$id", text: .Some(one.text.clone()) }) }
+        else {
+            let builtin: Option<corvi_core.Original> = Option.None
+            if root.tag == "workspace" { for other in files { if other.root.tag == "builtin" && other.path == last_part(one.path) { builtin = .Some(corvi_core.Original { key: "builtin:${corvi_core.identity_of(other.path)}", same: other.text == one.text }) } } }
+            out.files.push(corvi_core.ConfigFile { path: one.path.clone(), kind, id: id.clone(), key: "${root.tag}:$id", builtin, text: .Some(one.text.clone()) })
+        }
     }
     out
 }

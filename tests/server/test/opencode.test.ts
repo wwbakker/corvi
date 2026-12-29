@@ -97,10 +97,7 @@ const corvi = suite("suite-opencode", {
     const workspace = join(root, "workspaces", "default");
     for (const [path, text] of [
       ["subagents/checker.subagent.md", "label: Checker\nharness: opencode\nmodel: fake/fake\n---\n{prompt}"],
-      [
-        "harnesses/other.harness.md",
-        "label: Other\nbasedOnHarnessProfile: opencode\nmodel: fake/other\n---\nNotes.",
-      ],
+      ["harnesses/other.harness.md", "label: Other\nharness: opencode\nmodel: fake/other\n---\nNotes."],
       [
         "mine.workflow.yaml",
         `label: Mine\nquestions: corvi\nsubagents: corvi\nstart: fix\nsteps:\n  - { id: fix, label: Fix, instructions: Fix it }\nedges: []`,

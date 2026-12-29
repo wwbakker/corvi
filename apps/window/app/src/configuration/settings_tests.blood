@@ -186,3 +186,69 @@ test "a workspace that another server has leaves its own settings, and a name co
     n.update(.Setting(.Save))
     assert n.prefs.problem.starts_with("Two variables have no name")
 }
+
+test "a new workspace gets what Corvi ships once it is saved, unless you said no" {
+    let m = on_settings(CONTEXTS)
+    m.update(.Setting(.Scope(.Some(0))))
+    assert !m.prefs.is_new()
+    for id in ["full", "bare"] {
+        m.update(.Setting(.AddContext))
+        assert m.prefs.is_new()
+        m.update(.Setting(.Put { path: ["workspaces", "${m.prefs.contexts().len() - 1}", "id"], value: "\"$id\"" }))
+    }
+    m.update(.Setting(.WithBuiltins(false)))
+    m.update(.Setting(.AddContext))
+    m.update(.Setting(.HostElsewhere))
+    // Another server has it, and its files.
+    assert !m.prefs.is_new()
+    let _ = m.sent()
+    m.update(.Setting(.Save))
+    assert !m.sent().contains("/config/builtins")
+    m.setting_heard(.Saved, 200, corvi_core.json_put(m.prefs.view, ["file"], .Some(m.prefs.sent.clone())))
+    let asked = m.sent()
+    assert asked.contains("POST /config/builtins?workspace=full {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"full\"}}\n") && !asked.contains("workspace=bare")
+    m.config_heard(.BuiltinsCopied { name: "Full" }, 500, "{\"error\":\"The disk is full.\"}")
+    assert m.notice.contains("not copied into Full: The disk is full.")
+}
+
+test "the workspace that every installation has is not new when it comes to be in the file" {
+    let m = on_settings(CONTEXTS)
+    m.setting_heard(.View, 200, "{\"file\":{},\"effective\":{\"workspaces\":[{\"id\":\"default\",\"name\":\"Default workspace\"}]}}")
+    m.update(.Setting(.Scope(.Some(0))))
+    m.update(.Setting(.Put { path: ["workspaces", "0", "name"], value: "\"Mine\"" }))
+    assert m.prefs.contexts() == [("default", "Mine")] && !m.prefs.is_new()
+    m.update(.Setting(.Save))
+    assert m.prefs.filling.is_empty()
+    // One that another server had has no files here yet.
+    m.setting_heard(.View, 200, "{\"file\":{\"workspaces\":[{\"id\":\"far\",\"name\":\"Far\",\"remote\":{\"url\":\"u\"}}]},\"effective\":{\"workspaces\":[{\"id\":\"far\",\"name\":\"Far\",\"remote\":{\"url\":\"u\"}}]}}")
+    m.prefs.take_file()
+    assert !m.prefs.is_new()
+    m.update(.Setting(.Drop(["workspaces", "0", "remote"])))
+    assert m.prefs.is_new()
+}
+
+priv fn Model.adds(mut m: Model, id: str) {
+    m.update(.Setting(.AddContext))
+    m.update(.Setting(.Put { path: ["workspaces", "${m.prefs.contexts().len() - 1}", "id"], value: "\"$id\"" }))
+}
+
+test "a no to the built-in files goes with the workspace that it was said of" {
+    let m = on_settings(CONTEXTS)
+    m.adds("x")
+    m.update(.Setting(.WithBuiltins(false)))
+    m.update(.Setting(.DiscardAndLeave))
+    // Another one at that place starts with a yes.
+    m.adds("one")
+    assert m.prefs.bare.is_empty()
+    m.update(.Setting(.Save))
+    // What is said while it is on its way is of the next time.
+    m.update(.Setting(.WithBuiltins(false)))
+    m.adds("two")
+    m.update(.Setting(.WithBuiltins(false)))
+    let _ = m.sent()
+    m.setting_heard(.Saved, 200, corvi_core.json_put(m.prefs.view, ["file"], .Some(m.prefs.sent.clone())))
+    let asked = m.sent()
+    assert asked.contains("POST /config/builtins?workspace=one ") && !asked.contains("workspace=two")
+    m.update(.Setting(.Save))
+    assert m.prefs.filling.is_empty()
+}

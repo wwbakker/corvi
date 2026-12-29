@@ -93,9 +93,7 @@ priv fn Model.runs_harness(m: Model, key: str, harness: str) -> bool { if m.prof
 priv fn Model.profile_for(m: Model, harness: str) -> Option<u64> {
     if m.runs_harness(m.new_profile(), harness) { return .Some(m.picked(.TerminalKind)) }
     if m.runs_harness(m.default_profile(), harness) { return .Some(0) }
-    for key in ["workspace:$harness", "builtin:$harness"] {
-        for i in 0..m.profiles.all.len() { if m.profiles.all[i].key == key && m.runs_harness(key, harness) { return .Some(i + 1) } }
-    }
+    for i in 0..m.profiles.all.len() { if m.profiles.all[i].key == "harness:$harness" && m.runs_harness(m.profiles.all[i].key, harness) { return .Some(i + 1) } }
     for i in 0..m.profiles.all.len() { if m.runs_harness(m.profiles.all[i].key, harness) { return .Some(i + 1) } }
     .None
 }

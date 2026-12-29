@@ -59,9 +59,9 @@ fn groups() -> Vec<Group> {
             "checkout's in the change's Files tab), or with your own tools."
         ] }
         Group { name: "harness", title: "the programs a pane can run, and the profiles that configure them", notes: [
-            "A harness is the program a pane runs; 'harness list' names the ones this server has, their"
-            "built-in profiles, and which can run on its machine (installed, and not turned off in Settings ›"
-            "Harnesses). A harness profile is one Markdown file describing an environment: frontmatter for it"
+            "A harness is the program a pane runs; 'harness list' names the ones this server has, the key each"
+            "is chosen by (harness:pi), and which can run on its machine (installed, and not turned off in"
+            "Settings › Harnesses). A harness profile is one Markdown file describing an environment: frontmatter for it"
             "(harness, basedOnHarnessProfile, model, effort, enabledModels, instructions,"
             "extensions/skills/packages/mcp, enabled), the body for notes. enabled: false keeps a profile out of"
             "the selectors; it still works as another profile's base. A profile file is <name>.harness.md, a"

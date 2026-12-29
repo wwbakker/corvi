@@ -402,7 +402,10 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
         }
         .Converted => if (try std.json.decode<corvi_core.Converted>(body)) is .Ok(it) {
             // The change is made all the same: you stay to read why, and its button opens it.
-            if it.agent_problem.is_empty() { m.awaited = m.known_as(it.change) } else { m.triage.problem = "The change ${it.change} was made, but its agent did not start: ${it.agent_problem}" }
+            if it.agent_problem.is_empty() { m.awaited = m.known_as(it.change) } else {
+                m.triage.problem = "The change ${it.change} was made, but its agent did not start: ${it.agent_problem}"
+                if !it.agent_lacks.is_empty() { m.miss_builtin("The agent of ${it.change} did not start: its workspace has no ${it.agent_lacks}.", m.known_as(corvi_core.json_text(body, ["entry", "metadata", "workspace"]) ?? ""), it.agent_lacks) }
+            }
         }
         _ => {}
     }

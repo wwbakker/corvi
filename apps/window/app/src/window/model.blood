@@ -320,6 +320,8 @@ pub struct Model {
     dialog: Option<Dialog> = Option.None
     split: Split = Split.Both
     notice: str = ""
+    /// What an agent could not start without, while the notice says so.
+    lacking: Option<Lacking> = Option.None
     picks: Vec<u64> = []
     texts: Vec<str> = []
     flags: Vec<bool> = []

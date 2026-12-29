@@ -237,7 +237,7 @@ test "a file that is deleted takes its text along, and one that is gone is not s
 
 const DECISION: str = "---\nsummary: Plain files.\nfrom:\n  - id: simple\n    because: Easy to read.\n---\nNo database.\n"
 
-test "a decision in a checkout stands among the reasons of its checkout, its workspace and the built-ins" {
+test "a decision in a checkout stands among the reasons of its checkout and its workspace, and not of what Corvi ships" {
     let m = on_files()
     m.workspace_ids = ["w"]
     m.workspaces = ["Work"]
@@ -245,15 +245,15 @@ test "a decision in a checkout stands among the reasons of its checkout, its wor
     m.update(.Files(.Focus(.File { path: "web/docs/principles/files.decision.md" })))
     m.follow()
     let asked = m.sent()
-    assert asked.contains("GET /config/index?root=checkout&change=a&repo=%2Fr%2Fweb&textOf=") && asked.contains("GET /config/index?root=workspace&workspace=w&textOf=") && asked.contains("GET /config/index?root=builtin&textOf=")
+    assert asked.contains("GET /config/index?root=checkout&change=a&repo=%2Fr%2Fweb&textOf=") && asked.contains("GET /config/index?root=workspace&workspace=w&textOf=") && !asked.contains("root=builtin")
     let seen = m.seen_from(0, 0)
-    let shipped = corvi_core.ConfigFile { path: "principles/simple.principle.md", kind: "principle", id: "principles/simple", key: "builtin:principles/simple", text: .Some("---\nsummary: Less.\n---\n") }
+    let shared = corvi_core.ConfigFile { path: "principles/simple.principle.md", kind: "principle", id: "principles/simple", key: "workspace:principles/simple", text: .Some("---\nsummary: Less.\n---\n") }
     let own = corvi_core.ConfigFile { path: "docs/principles/files.decision.md", kind: "decision", id: "principles/files", key: "repository:web:principles/files", text: .Some(DECISION), warnings: ["Not reviewed."] }
-    m.config_heard(.Index { of: seen[0].clone() }, 200, std.json.encode(corvi_core.ConfigIndex { files: [shipped] }))
-    m.config_heard(.Index { of: seen[2].clone() }, 200, std.json.encode(corvi_core.ConfigIndex { files: [own] }))
+    m.config_heard(.Index { of: seen[0].clone() }, 200, std.json.encode(corvi_core.ConfigIndex { files: [shared] }))
+    m.config_heard(.Index { of: seen[1].clone() }, 200, std.json.encode(corvi_core.ConfigIndex { files: [own] }))
     m.lay_form()
     assert m.config_entry(0, "web/docs/principles/files.decision.md") is .Some(_)
     assert m.config.grounds.len() == 2 && m.own_ground() is .Some(_)
-    m.update(.Reason(.Open("builtin:principles/simple")))
-    assert m.screen == .Configuration && m.open_path() == "$BUILTIN/principles/simple.principle.md"
+    m.update(.Reason(.Open("workspace:principles/simple")))
+    assert m.screen == .Configuration && m.open_path() == "Work/principles/simple.principle.md"
 }

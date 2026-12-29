@@ -61,25 +61,12 @@ fn Plan.view(plan: Plan, fit: Fit, folder: str) -> std.json.Value {
     corvi_base.object_of(all)
 }
 
-/// Whether a file of the workspace stands for one that Corvi ships.
-fn Scene.is_hidden(scene: Scene, at: u64) -> bool {
-    let file = scene.known.files[at]
-    if file.source != .Shipped { return false }
-    for i in 0..scene.known.files.len() {
-        let other = scene.known.files[i]
-        if other.source == .Workspace && other.kind == .Harness && other.id == file.id && scene.known.counts(i) { return true }
-    }
-    false
-}
-
-fn Scene.summary(scene: Scene, at: u64, base: Option<Result<Catalogue, corvi_base.Refusal>>) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } {
-    let file = scene.known.files[at]
-    let own = scene.known.profile(at)
-    let all: Vec<(str, std.json.Value)> = corvi_base.fields_of(Link { key: file.key(), id: file.id.clone(), label: scene.label_of(at), source: file.source.word(), source_label: file.origin_label.clone() }.view())
+/// One that can be chosen. `own` is what its file says; none for a harness itself.
+fn Scene.summary(scene: Scene, link: Link, own: Option<corvi_configuration.Profile>, base: Option<Result<Catalogue, corvi_base.Refusal>>) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } {
+    let all: Vec<(str, std.json.Value)> = corvi_base.fields_of(link.view())
     if own is .Some(it) { if !it.is_on { all.push(("enabled", corvi_base.flag_value(false))) } }
-    if scene.is_hidden(at) { all.push(("hidden", corvi_base.flag_value(true))) }
     let harness = ""
-    match (try scene.fit_key(file.key())) {
+    match (try scene.fit_key(link.key)) {
         .Ok(fit) => {
             harness = fit.harness.clone()
             put_text(mut all, "model", fit.fields.model)
@@ -101,15 +88,20 @@ fn Scene.summary(scene: Scene, at: u64, base: Option<Result<Catalogue, corvi_bas
     corvi_base.object_of(all)
 }
 
-/// All profiles, or only the one with a key, and those that cannot be read. The views take reading what pi has.
+/// The harnesses and all profiles, or only the one with a key, and those that cannot be read. The views take reading
+/// what pi has.
 pub fn Scene.list(scene: Scene, key: str, has_views: bool) -> Vec<(str, std.json.Value)> needs { corvi_settings.Settings, std.sys.Fs, std.sys.Process } {
     let base: Option<Result<Catalogue, corvi_base.Refusal>> = if has_views { .Some(try read_catalogue(corvi_settings.Settings.places())) } else { .None }
     let all: Vec<std.json.Value> = []
     let skipped: Vec<std.json.Value> = []
+    for one in corvi_configuration.harnesses() {
+        let link = link_of(one.id)
+        if key.is_empty() || link.key == key { all.push(scene.summary(link, .None, base)) }
+    }
     for at in 0..scene.known.files.len() {
         let file = scene.known.files[at]
         if file.kind != .Harness || (!key.is_empty() && file.key() != key) { continue }
-        if scene.known.counts(at) { all.push(scene.summary(at, base)) }
+        if scene.known.counts(at) { all.push(scene.summary(scene.link_to(at), scene.known.profile(at), base)) }
         else { skipped.push(corvi_base.object_of([("key", corvi_base.text_value(file.key())), ("reasons", corvi_base.texts_value(scene.known.said[at].problems))])) }
     }
     [("harnessProfiles", corvi_base.list_of(all)), ("skipped", corvi_base.list_of(skipped))]
@@ -117,6 +109,7 @@ pub fn Scene.list(scene: Scene, key: str, has_views: bool) -> Vec<(str, std.json
 
 /// The key of the profile that a reference names, as it would be read in a file.
 pub fn Scene.key_for(scene: Scene, reference: str) -> str fails { corvi_base.Refusal } {
+    for one in corvi_configuration.harnesses() { if corvi_configuration.harness_key(one.id) == reference { return reference.clone() } }
     let found = corvi_configuration.match_in(scene.known.files, reference, .None, { at => scene.known.files[at].kind == .Harness && scene.known.counts(at) })
     if found is .One { at } { return scene.known.files[at].key() }
     fail corvi_base.wrong(corvi_configuration.match_problem(scene.known.files, "harness profile", reference, found))

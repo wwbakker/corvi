@@ -50,7 +50,7 @@ const REPOSITORIES: str = """
 """
 
 const WORKFLOWS: str = """
-{"steps":[],"planTemplate":"# ","workflows":[{"key":"builtin:feature","id":"feature","label":"Feature"},{"key":"workspace:fix","id":"fix","label":"Fix"}],"defaultWorkflow":"fix"}
+{"steps":[],"planTemplate":"# ","workflows":[{"key":"workspace:feature","id":"feature","label":"Feature"},{"key":"workspace:fix","id":"fix","label":"Fix"}],"defaultWorkflow":"fix"}
 """
 
 /// What the app sends to make a change.

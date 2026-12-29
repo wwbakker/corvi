@@ -137,7 +137,7 @@ live:
 
 | Place | Where | Folders |
 | --- | --- | --- |
-| Built-in | where Corvi is installed | none: the shipped files, by name, read-only |
+| Built-in | where Corvi is installed | none: the shipped files, by name, read-only, and [only to copy from](#the-built-in-files) |
 | A workspace | `~/.config/corvi/workspaces/<id>/` | any you make |
 | A repository | `<checkout>/.corvi/`, and `<checkout>/docs/` for principles and decisions | any you make |
 
@@ -151,7 +151,7 @@ again. Drag the edge between the two to size them. Both are remembered.
 
 A file is named three ways wherever another file or a setting points to it: by its **name**
 (`strict`) when that names one file, by its **path** in its place without the extension
-(`review/strict`), or by its **key**, the path with its place in front: `builtin:plan`,
+(`review/strict`), or by its **key**, the path with its place in front:
 `workspace:review/strict`, `repository:<repo>:review/strict`. A name that two files share is not
 guessed: the file pointing to it is marked, with the candidates, until it says which.
 
@@ -174,14 +174,27 @@ on the graph editor, with its YAML a click away; a new one has only **Start** an
 overwritten. Leaving a file with unsaved edits asks first. **Cancel** drops the draft. What you
 type while a save is on its way (**Saving…**) stays, unsaved.
 
-The files Corvi ships are the **Built-in** folder: read-only, and a later version's text is the one you
-get. **Copy to** a workspace gives you a copy of the same name, which hides the built-in there and is
-yours to edit or turn off (`builtin:<name>` still names the shipped one).
+### The built-in files
 
-A workspace file that hides a built-in is marked **copy** while its text is still the shipped one and
-**edited** once changed. A later version's text never reaches your copy. Its menu has **Compare with the
-built-in**, **Open the built-in**, and **Reset to the built-in…**, which deletes your copy; a choice that stored
-the file's own `workspace:` key then names nothing, and the question says so.
+Corvi ships a few files to start with: the **Feature** workflow and its steps, the prompts **Send PLAN.md
+instructions** and **Follow the workflow**, a reviewer subagent and a bare Pi profile. They are the **Built-in**
+folder, read-only. Corvi never uses them from there: a workspace has only its own files, and no reference or
+setting can name a built-in.
+
+- **A new workspace** gets a copy of each when you save it, unless you clear **Copy in Corvi's built-in files**
+  under Settings › Contexts. The workspace every installation has gets them too.
+- **Copy to** a workspace, in the menu of a built-in, copies that one. A workspace that has a file of that type
+  and name already, in any folder, keeps it, and the copy is refused: delete yours first to start over from the
+  built-in.
+- A copy is a file like any other: edit it, move it, turn it off or delete it. A deleted one does not come back.
+
+A workspace's file with the type and the name of a built-in is marked **copy** while its text is the one that
+this Corvi ships, and **edited** when it is not. A later version's text never reaches your copy, and Corvi does not
+announce it: the mark says that the two differ. The file's menu has **Compare with the built-in** and **Open the
+built-in**.
+
+An agent that is started on a workflow is sent the prompt named `workflow`. In a workspace without one it does not
+start; the window says so and offers to **Copy it in**.
 
 **Compare with the built-in** (also a link above the file's editor) has two layouts, and Corvi remembers
 which you chose: **Unified** shows your file with the built-in's lines struck out above the ones you
@@ -260,8 +273,7 @@ repository, and reaches it with `{checkout}` (`cd {checkout} && …`).
 - A script that is turned off, or not offered in the new change's phase, does not run. One that cannot
   start is reported with the change's other setup problems.
 
-The same path in a more specific place hides the less specific one (repository, then workspace, then
-built-in): a checkout's `.corvi/scripts/test.script.md` replaces the workspace's
+The same path in a repository hides the workspace's: a checkout's `.corvi/scripts/test.script.md` replaces the workspace's
 `scripts/test.script.md`. Files at different paths are different files, and a script and a prompt never
 hide each other. `corvi script files` and `corvi prompt files` show each file as written.
 
@@ -286,11 +298,8 @@ not offered:
 | Harness profile | not in the selectors, unless it is the one already selected; it still works as another profile's base |
 | Subagent profile | not offered to create or in `corvi subagent profile list`; `subagent create` is refused |
 
-A file that is off still hides the same path in the less specific places: turning off a
-workspace's copy of `brief` means the change has no such prompt, not that the built-in comes back.
-That is how a built-in is turned off: copy it to the workspace and turn the copy off. A harness
-profile's copy turned off leaves the selectors as any profile does, and with no default chosen the
-harness runs its built-in; to stop offering a harness at all, turn it off in Settings › Harnesses.
+A repository's file that is off still hides the workspace's at the same path: the change then has neither. To stop
+offering a harness at all, turn it off in Settings › Harnesses.
 
 ## Workflow templates and workflow steps
 
@@ -360,13 +369,12 @@ it still matches and the template's place can see it; otherwise the steps are wr
 
 Both are files in the [Configuration view](#the-configuration-view) (`.workflow.yaml` and
 `.step.md`). A template's `step:` and `workflow:` name a file by its name, its path or its key, and
-a name is looked for in the template's own place first: the checkout's, then the workspace's, then
-the built-ins. A template
+a name is looked for in the template's own place first: the checkout's, then the workspace's. A template
 opens on the same graph editor as a change's Workflow tab. `corvi setup workflow-templates list`
 and `corvi setup workflow-steps list` show the files as written, with their problems.
 
 `defaultWorkflow` (Settings › Ideation, global or per workspace) names the template a new change
-starts on, by name (`feature`) or key (`builtin:feature`, `workspace:team/daily`). It is empty by
+starts on, by name (`feature`) or key (`workspace:team/daily`). It is empty by
 default: a change starts
 without a workflow until you choose one.
 
@@ -393,21 +401,18 @@ A **harness** is the program a pane runs: `pi`, `opencode`, `claude` (Claude Cod
 CLI, `agy`). A **harness profile** is a named
 environment for one of them: the model and thinking effort, the extra models, the instructions,
 and which extensions, skills, packages and MCP servers a pane starts with. One `.harness.md` file
-per harness profile, in the [Configuration view](#the-configuration-view). Corvi ships `pi`, `pi-bare`, `opencode`, `claude` and `antigravity`, read in
-place under the `builtin:` key.
+per harness profile, in the [Configuration view](#the-configuration-view).
+
+A harness needs no profile: wherever one is chosen, each harness itself is a choice too, as you have it on your
+computer. Its key is `harness:` and its id (`harness:pi`, `harness:claude`).
 
 `enabled: false` takes a profile out of the selectors without deleting it
 ([turning a file off](#turning-a-file-off)); it is not inherited.
-`harness:` names the program; `basedOnHarnessProfile:` names the profile a file is layered on, by
-name (`pi-bare`), path or key (`builtin:pi`). One key, one meaning: `harness:` never names a profile.
-Only a built-in chain end declares the program (a file that switches it is an error); every other
-file inherits it. A workspace file named like a built-in (`claude.harness.md`) hides it: a name
-means the workspace's file, and a pane or subagent with no profile chosen runs it, as long as it is
-on, reads and runs that harness. A choice stored as `builtin:claude` stays the shipped one, which
-selectors then show only where it is chosen. Such a file without a base is based on the built-in it
-hides (naming the base takes its key, `builtin:claude`: its own name would be itself); any other
-file without a base inherits the default harness's built-in profile (`pi`'s). A repository's file
-cannot take a built-in's name: it is not read, with that reason. A `harness:` that names no harness Corvi has is an error naming it, usually a profile's
+`harness:` names the program, `pi` when a file says neither; `basedOnHarnessProfile:` names the profile a file is
+layered on, by name (`pi-bare`), path or key (`workspace:pi-bare`). One field, one meaning: `harness:` never names
+a profile, and `basedOnHarnessProfile:` never a harness. A file inherits the program of the one it is based on, and
+one that switches it is an error. A file's name means nothing by itself: `claude.harness.md` is a profile like any
+other. A `harness:` that names no harness Corvi has is an error naming it, usually a profile's
 id written where `basedOnHarnessProfile:` belongs.
 
 Scalars are the child's when set and inherited otherwise; a section `mode: all|none` replaces the
@@ -458,14 +463,13 @@ not offered: its profiles leave the selectors (one already selected stays, marke
 harness cannot run, so it can be changed), and starting a window, a subagent or a project's agent on a
 harness that is off is refused, naming this setting. A shell pane always opens.
 
-When nothing names a profile, a pane runs the default harness's own profile: the workspace's copy of its
-built-in when there is one that works, else the built-in. If that harness
+When nothing names a profile, a pane runs the default harness, `pi`, as it is. If that harness
 is off or not installed, the first harness in Corvi's order that can run takes its place, and the
 Harnesses section and `corvi harness list` say so. A default profile you chose yourself is never
 replaced: if its harness cannot run, it is marked where it is chosen.
 
 The `corvi harness` command reads the same: `list` names the harnesses this server has, with
-their built-in profiles and why one cannot run here, and `profile list` and `profile show <key>`
+the key each is chosen by and why one cannot run here, and `profile list` and `profile show <key>`
 the profiles behind them (a profile whose harness cannot run says why).
 
 ## Design principles and decisions
@@ -514,7 +518,7 @@ several, a missing reason, and a cycle are marked on the file.
 
 A repository can check its tree and write a one-line-per-node map of it for agents to read first:
 Corvi's own does this with `bun run principles` (`docs/principles/README.md`), which also notes the
-nodes due a review. The built-in Plan step asks the agent to name, in its approach, the principles
+nodes due a review. The Plan step that Corvi ships asks the agent to name, in its approach, the principles
 and decisions each choice follows from, in a repository that has such a map.
 
 ## Skills
@@ -596,14 +600,13 @@ A subagent profile is a template for a visible, persistent agent session inside 
 harness profile it is based on, the model and thinking effort, and the initial prompt. Profiles
 are `.subagent.md` files in the [Configuration view](#the-configuration-view).
 
-The profile Corvi ships (`reviewer`) is turned off: no agent runs it until you copy it to a
-workspace and turn the copy on. `builtin:reviewer` names the shipped one, and is refused.
+The profile Corvi ships (`reviewer`) is turned off: no agent runs a workspace's copy until you turn it on.
 `corvi subagent profile list` answers with the keys `corvi subagent create` accepts.
 
 The frontmatter names `label` and, optionally, `basedOnHarnessProfile` (the profile the subagent
 runs in, by name, path or key) and `harness` (the program, which must agree with that profile). Absent
-means the change's subagent selector, then the settings default, then `builtin:pi`; a profile that
-asks for `harness: opencode` while the default runs `pi` gets `builtin:opencode` instead of an
+means the change's subagent selector, then the settings default, then `harness:pi`; a profile that
+asks for `harness: opencode` while the default runs `pi` gets `harness:opencode` instead of an
 error. `model` and `effort` are passed to the resolved profile and are checked loosely, because a
 model catalog changes with the harness. The rest of a profile's harness fields overlay the profile
 it is based on. `phases` limits when the profile is offered: a profile that names its phases is

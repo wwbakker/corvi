@@ -70,7 +70,7 @@ fn answer_tracker(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
                 let steps = wizard_steps().filter({ it => workspace.scope.has_extension(it.extension) })
                 good([
                     ("steps", value_of(steps)), ("planTemplate", corvi_base.text_value(workspace.scope.plan_template)), ("workflows", corvi_change_workflow.templates_for(workspace))
-                    ("defaultWorkflow", corvi_base.text_value(workspace.scope.workflow))
+                    ("defaultWorkflow", corvi_base.text_value(corvi_change_workflow.usual_template(workspace)))
                 ])
             }
             PAGES => good([("pages", value_of(pages_of(workspace)))])

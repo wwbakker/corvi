@@ -1,4 +1,4 @@
-/// Where configuration is: what Corvi ships, what a workspace has, and what the checkouts of a change have.
+/// Where configuration is: what a workspace has, what the checkouts of a change have, and what Corvi ships to copy.
 namespace corvi_configuration
 
 /// A folder that is looked through, and what counts in it.
@@ -46,7 +46,7 @@ pub fn checkout_folders(name: str, path: str) -> Vec<Folder> {
 }
 
 /// What a workspace sees.
-pub fn workspace_folders(workspace: corvi_settings.Workspace) -> Vec<Folder> needs { corvi_settings.Settings } { [shipped_folder(), folder_of(workspace)] }
+pub fn workspace_folders(workspace: corvi_settings.Workspace) -> Vec<Folder> needs { corvi_settings.Settings } { [folder_of(workspace)] }
 
 /// What a change sees: that, and what its checkouts have.
 pub fn change_folders(change: corvi_changes.Change) -> Vec<Folder> needs { corvi_settings.Settings, std.sys.Fs } {
@@ -115,16 +115,18 @@ fn file_in(folder: Folder, relative: str) -> Option<ConfigFile> {
     })
 }
 
+/// What Corvi ships, which is in the program.
+pub fn shipped_files() -> Vec<ConfigFile> {
+    let files: Vec<ConfigFile> = []
+    for (name, text) in SHIPPED { if file_in(shipped_folder(), name) is .Some(file) { files.push(ConfigFile { text: text.clone(), ..file }) } }
+    files
+}
+
 /// The configuration files in a folder, and its skills.
 pub fn read_folder(folder: Folder) -> (Vec<ConfigFile>, Vec<SkillFolder>) needs { std.sys.Fs } {
+    if folder.source == .Shipped { return (shipped_files(), []) }
     let files: Vec<ConfigFile> = []
     let skills: Vec<SkillFolder> = []
-    if folder.source == .Shipped {
-        for (name, text) in SHIPPED {
-            if file_in(folder, name) is .Some(file) { files.push(ConfigFile { text: text.clone(), ..file }) }
-        }
-        return (files, skills)
-    }
     let walk = Walk { root: std.sys.Fs.resolve(folder.path) ?? folder.path.clone() }
     walk.into(folder, "", 0)
     walk.files.sort()

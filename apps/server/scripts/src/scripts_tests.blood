@@ -51,18 +51,17 @@ test "a paste ends where it is meant to" {
 
 test "a file hides those of its id that are less specific, but not another repository's" {
     let all = [
-        script(.Shipped, "", "test"), script(.Workspace, "main", "test"), script(.Repository, "orders", "test"), script(.Repository, "billing", "test"), script(.Shipped, "", "brief")
-        script(.Workspace, "main", "solo")
+        script(.Workspace, "main", "test"), script(.Repository, "orders", "test"), script(.Repository, "billing", "test"), script(.Workspace, "main", "solo")
     ]
-    std.test.assert_eq("offered", keys(offered(all, .Implementation)), "repository:orders:test repository:billing:test builtin:brief workspace:solo")
-    std.test.assert_eq("a hidden one has its key", refusal(all, "builtin:test", .Ideation), "builtin:test")
+    std.test.assert_eq("offered", keys(offered(all, .Implementation)), "repository:orders:test repository:billing:test workspace:solo")
+    std.test.assert_eq("a hidden one has its key", refusal(all, "workspace:test", .Ideation), "workspace:test")
     std.test.assert_eq("two of one name", refusal(all, "test", .Ideation), "\"test\" names several scripts: repository:orders:test, repository:billing:test")
     std.test.assert_eq("none", refusal(all, "nope", .Ideation), "no such script: nope")
 }
 
 test "one that is off, or of another phase, is not offered and hides others all the same" {
     let all = [
-        script(.Shipped, "", "test"), file(.Script, .Workspace, "main", "test", "---\nlabel: Mine\nenabled: false\n---\nls\n")
+        script(.Workspace, "main", "test"), file(.Script, .Repository, "orders", "test", "---\nlabel: Mine\nenabled: false\n---\nls\n")
         file(.Script, .Workspace, "main", "late", "---\nlabel: Late\nphases: [Verification]\n---\nls\n")
     ]
     std.test.assert_eq("offered", keys(offered(all, .Implementation)), "")
@@ -73,7 +72,7 @@ test "one that is off, or of another phase, is not offered and hides others all 
 
 fn said(text: str) -> str {
     let Ok(script) = corvi_configuration.read_script("---\nlabel: Run\ntarget: new\n$text---\nls\n") else { return "it does not read" }
-    let opening = opening_of(script, "builtin:run", "ls")
+    let opening = opening_of(script, "workspace:run", "ls")
     let facts: Vec<str> = opening.facts.map { it => "${it.0}=${it.1}" }
     "${word_of(opening.stays)} ${word_of(opening.is_told)} ${opening.label} ${std.text.join(facts, " ")}"
 }
@@ -86,7 +85,7 @@ test "a window stays as long as somebody can want to see what went wrong" {
     std.test.assert_eq("told and kept", said("notify: true\n"), "always always Run script=Run")
     std.test.assert_eq("told and gone", said("notify: true\nkeepOpen: false\n"), "on-failure always Run script=Run announceEnd=Run")
     std.test.assert_eq("told of failures", said("notify: on-failure\n"), "on-failure on-failure Run script=Run")
-    std.test.assert_eq("for a new checkout", said("onCreate: true\n"), "never never  setup=Run setupKey=builtin:run")
+    std.test.assert_eq("for a new checkout", said("onCreate: true\n"), "never never  setup=Run setupKey=workspace:run")
 }
 
 fn window(id: str, icon: str, is_active: bool) -> corvi_api.Window {

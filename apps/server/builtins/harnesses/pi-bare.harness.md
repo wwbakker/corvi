@@ -1,6 +1,6 @@
 ---
 label: Bare Pi
-basedOnHarnessProfile: pi
+harness: pi
 extensions: { mode: none }
 skills: { mode: none }
 ---

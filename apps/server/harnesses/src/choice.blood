@@ -1,16 +1,6 @@
 /// Which profile an agent runs with when nobody names one, and which harnesses there are to choose from.
 namespace corvi_harnesses
 
-/// The key of the profile for a harness by itself: the workspace's file that stands for the one Corvi ships, or that one.
-pub fn Scene.profile_of(scene: Scene, harness: str) -> str needs { corvi_settings.Settings } {
-    for at in 0..scene.known.files.len() {
-        let file = scene.known.files[at]
-        if file.source != .Workspace || file.kind != .Harness || file.id != harness { continue }
-        if scene.known.profile(at) is .Some(profile) { if profile.is_on { if (try scene.fit_key(file.key())) is .Ok(fit) { if fit.harness == harness { return file.key() } } } }
-    }
-    corvi_configuration.key_of(.Shipped, "", harness)
-}
-
 /// The harness of who does not say, and why it is not the usual one; empty when it is.
 fn default_harness(workspace: str) -> (corvi_configuration.Harness, str) needs { corvi_settings.Settings, std.sys.Fs } {
     let all = corvi_configuration.harnesses()
@@ -25,7 +15,7 @@ struct Usual { key: str, harness: str, note: str }
 
 fn Scene.usual(scene: Scene) -> Usual needs { corvi_settings.Settings, std.sys.Fs } {
     let (harness, note) = default_harness(scene.workspace.id)
-    Usual { key: scene.profile_of(harness.id), harness: harness.id.clone(), note }
+    Usual { key: corvi_configuration.harness_key(harness.id), harness: harness.id.clone(), note }
 }
 
 /// The key of the profile for the user's own agents.
@@ -93,7 +83,7 @@ pub fn Scene.decide(scene: Scene, profile: Option<u64>, pin: Pin) -> Decision ne
             .Err(unresolved) => {
                 // That the default runs in another harness is not the profile's fault.
                 if !unresolved.is_mixed || wanted.is_empty() { fail unresolved }
-                let key = scene.profile_of(wanted)
+                let key = corvi_configuration.harness_key(wanted)
                 return Decision { fit: scene.fit(key, .None, over)?, from: "default", note: "default harness profile \"$set\" runs a different harness; \"$key\" answers instead" }
             }
         }
@@ -101,7 +91,7 @@ pub fn Scene.decide(scene: Scene, profile: Option<u64>, pin: Pin) -> Decision ne
     if !wanted.is_empty() && corvi_configuration.harness_named(wanted).is_none() { fail corvi_configuration.Unresolved { message: corvi_configuration.unknown_harness(wanted, "") } }
     let usual = scene.usual()
     if wanted.is_empty() || wanted == usual.harness { return Decision { fit: scene.fit(usual.key, .None, over)?, from: "default", note: usual.note } }
-    let key = scene.profile_of(wanted)
+    let key = corvi_configuration.harness_key(wanted)
     Decision { fit: scene.fit(key, .None, over)?, from: "default", note: "no subagent default is configured; \"$key\" answers instead" }
 }
 
@@ -119,7 +109,7 @@ pub fn catalogue_view(workspace: str) -> std.json.Value needs { corvi_settings.S
         }
         let path = corvi_base.program_path(corvi_settings.Settings.places(), one.program)
         let fields: Vec<(str, std.json.Value)> = [
-            ("id", corvi_base.text_value(one.id)), ("label", corvi_base.text_value(one.label)), ("program", corvi_base.text_value(one.program)), ("builtinProfile", corvi_base.text_value("builtin:${one.id}"))
+            ("id", corvi_base.text_value(one.id)), ("label", corvi_base.text_value(one.label)), ("program", corvi_base.text_value(one.program)), ("profile", corvi_base.text_value(corvi_configuration.harness_key(one.id)))
             ("default", corvi_base.flag_value(one.id == first.id)), ("efforts", efforts), ("resumes", corvi_base.flag_value(can_resume(one.id)))
             ("skills", corvi_base.text_value(if !one.has_skills { "none" } else if one.can_hide_skills { "corvi" } else { "corvi-keeps-own" }))
             ("installed", corvi_base.flag_value(path.is_some())), ("enabled", corvi_base.flag_value(!disabled.contains(one.id)))

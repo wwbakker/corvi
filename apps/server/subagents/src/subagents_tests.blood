@@ -23,7 +23,7 @@ test "what is written reads the same" {
         provide { AtSwitchboard(board) } {
             let one = asked("claude")
             one.model = "opus"
-            one.harness_profile = "builtin:claude"
+            one.harness_profile = "harness:claude"
             one.chosen_by = "change"
             Talks.add(temp.path(), one)?
             std.test.assert_eq("as it was made", must_find(temp.path(), "s-1")?, one)

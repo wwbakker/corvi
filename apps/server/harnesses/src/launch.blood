@@ -62,7 +62,7 @@ pub fn Scene.launch_shell(scene: Scene) -> (str, Vec<(str, str)>) needs { Making
     let pi = corvi_configuration.harness_named("pi") ?? return (launch.fit.key.clone(), launch.env.clone())
     if launch.fit.harness != pi.id && corvi_configuration.harness_problem(pi, scene.workspace.id).is_empty() {
         let made: Result<Launch, corvi_base.Refusal> = try {
-            let fit = scene.must_fit(scene.profile_of(pi.id))?
+            let fit = scene.must_fit(corvi_configuration.harness_key(pi.id))?
             fit.fields.skills = launch.fit.fields.skills.clone()
             let skills = fit.fields.skills
             let told = "${skills.mode}\0${std.text.join(skills.include, "\0")}\0\0${std.text.join(skills.exclude, "\0")}"
@@ -81,10 +81,10 @@ pub fn Scene.launch_shell(scene: Scene) -> (str, Vec<(str, str)>) needs { Making
 /// Makes the folders again that are there: agents that run read them. What goes wrong is only said, as the next start
 /// tries again.
 pub fn Scene.make_again(scene: Scene) needs { Making } {
-    for at in 0..scene.known.files.len() {
-        let file = scene.known.files[at]
-        if file.kind != .Harness || !scene.known.counts(at) { continue }
-        let fit = (try scene.fit_key(file.key())).ok() ?? continue
+    let keys: Vec<str> = corvi_configuration.harnesses().map { it => corvi_configuration.harness_key(it.id) }
+    for at in 0..scene.known.files.len() { if scene.known.files[at].kind == .Harness && scene.known.counts(at) { keys.push(scene.known.files[at].key()) } }
+    for key in keys {
+        let fit = (try scene.fit_key(key)).ok() ?? continue
         if fit.harness != "pi" || !(std.sys.Fs.exists("${scene.folder_for(fit)}/settings.json") ?? false) { continue }
         if (try scene.launch(fit)) is .Err(refusal) { corvi_base.complain("could not make harness \"${fit.key}\" again: ${refusal.message()}") }
     }
