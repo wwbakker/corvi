@@ -8,6 +8,7 @@ import { join } from "node:path";
  */
 const PARTS = [
   "files/tree.blood",
+  "files/disk.blood",
   "files/git.blood",
   "files/placing.blood",
   "feedback/triage.blood",

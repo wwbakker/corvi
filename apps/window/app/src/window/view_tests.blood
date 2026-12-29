@@ -16,7 +16,8 @@ fn Desk.show(mut d: Desk) {
     d.w.invalidate()
     let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
     // As the window's loop does: a menu is drawn once it is known where its control is.
-    let has_moved = d.m.find_bar(mut d.w)
+    let is_followed = d.m.find_cursors(mut d.w)
+    let has_moved = d.m.find_bar(mut d.w) || is_followed
     let has_tip = d.m.find_tip(d.w)
     if d.m.find_hung(mut d.w) || has_moved || has_tip {
         d.w.invalidate()
@@ -268,7 +269,7 @@ test "the new idea has its repositories on a tab of their own, and its plan besi
     assert d.is_there("$form/plan") && d.is_there("$inside/project") && d.is_there("$inside/title") && !d.is_there("$inside/repositories")
     assert d.click("$form/side/tabs/Repositories/open")
     assert d.is_there("$form/plan") && !d.is_there("$inside/project") && d.is_there("$inside/repositories")
-    assert d.click("$inside/repositories/recent-0/box") || d.click("$inside/repositories/recent-0")
+    assert d.click("$inside/repositories/${suggestion_at(0)}")
     assert d.m.repos[0].len() == 1 && d.is_there("$form/side/tabs/Repositories · 1/open")
     assert d.click("$form/side/tabs/Idea/open")
     // One click picks a project.
@@ -343,7 +344,7 @@ test "Escape closes a dialog, also one that was opened with a button and has no 
     assert d.m.dialog is .None
     assert d.click("body/page/behind/sheet/content/settings/inside/archiveRoot/row/browse")
     // A click in the dialog leaves the focus nowhere.
-    assert d.click("dialog/middle/panel/hidden")
+    assert d.click("dialog/middle/panel/walk/tools/hidden")
     d.send(.Key { key: .Escape })
     assert d.m.dialog is .None
 }

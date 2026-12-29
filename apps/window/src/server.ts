@@ -15,12 +15,16 @@ export interface Sandbox {
 }
 
 /** Use a server for tests, which shares nothing with a Corvi that is used, and has one change with a shell. */
-export const withSandbox = async <T>(use: (sandbox: Sandbox) => Promise<T>): Promise<T> => {
-  const child = spawn("bun", ["scripts/sandbox-server.ts", "--agents", "input", "--json"], {
+export const withSandbox = async <T>(use: (sandbox: Sandbox) => Promise<T>, agents = "input"): Promise<T> => {
+  const child = spawn("bun", ["scripts/sandbox-server.ts", "--agents", agents, "--json"], {
     cwd: CHECKOUT,
     stdio: ["ignore", "pipe", "inherit"],
   });
   const ended = new Promise<void>((done) => child.once("close", () => done()));
+  // It is asked to stop also when this is, so that it never stays behind.
+  const stop = (): void => void child.kill("SIGTERM");
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  for (const signal of signals) process.on(signal, stop);
   try {
     const lines = createInterface({ input: child.stdout });
     const line = await new Promise<string>((done, fail) => {
@@ -38,7 +42,8 @@ export const withSandbox = async <T>(use: (sandbox: Sandbox) => Promise<T>): Pro
     if (change === undefined || pane === undefined) throw new Refusal("the sandbox server has no terminal");
     return await use({ url, change, pane });
   } finally {
-    child.kill("SIGTERM");
+    stop();
     await ended;
+    for (const signal of signals) process.off(signal, stop);
   }
 };

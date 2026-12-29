@@ -120,6 +120,7 @@ pub struct Status {
     @std.Json(rename: "installedExtensions", omit_empty) linked: Option<Vec<str>>
     @std.Json(rename: "installingWorktree", omit_empty) installing_worktree: str = ""
     @std.Json(rename: "installingExtensions", omit_empty) installing_extensions: Option<bool> = .None
+    @std.Json(omit_empty) trial: Option<Trial> = .None
 }
 
 fn status_of(app: App, outlook: Outlook, journal: Option<Journal>, checked_at: str) -> Status {

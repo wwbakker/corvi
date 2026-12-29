@@ -1,0 +1,180 @@
+/// Where the tree of the disk is in the window, what is done with what is found in it, and how it is drawn.
+namespace corvi_desktop
+
+/// The page or the dialog that has the keyboard now, which is where a tree of the disk would be opened.
+priv fn Model.disk_owner(m: Model) -> str {
+    if m.dialog is .Some(dialog) { return "$dialog" }
+    if m.screen is .NewIdea { return if m.has(.IdeaRepositories) { "NewIdea" } else { "" } }
+    "${m.screen} ${m.entry}"
+}
+
+fn Model.is_browsing(m: Model) -> bool { m.disk.destination is .Some(_) && m.disk.of == m.disk_owner() }
+
+/// Whether a repository is looked for on the disk.
+fn Model.is_looking(m: Model) -> bool { m.is_browsing() && !m.disk.takes_folders() }
+
+/// Where the browser is open from the start: the workspace that repositories are picked in, on a page that is for nothing else.
+fn Model.always_looks(m: Model) -> Option<str> {
+    let is_for_that = m.dialog == .Some(.Repositories) || (m.dialog is .None && m.screen is .NewIdea && m.has(.IdeaRepositories))
+    if is_for_that { m.recent_workspace() } else { .None }
+}
+
+fn Model.follow_disk(mut m: Model) {
+    let Some(workspace) = m.always_looks() else { return }
+    if !m.is_looking() || m.disk.workspace != workspace { m.open_disk(.Repository, "", workspace) }
+}
+
+priv fn Model.open_disk(mut m: Model, destination: Destination, from: str, workspace: str) {
+    let asks: Vec<WindowAsk> = []
+    m.write(.RepositoryPath, "")
+    let of = m.disk_owner()
+    m.disk.begin(of, destination, from, workspace, mut asks)
+    m.do_asked(move asks)
+}
+
+fn Model.disk_heard(mut m: Model, path: str, round: u64, status: u64, body: str) {
+    let asks: Vec<WindowAsk> = []
+    m.disk.heard(path, round, status, body, mut asks)
+    m.do_asked(move asks)
+}
+
+fn Model.disk_deed(mut m: Model, move deed: DiskDeed) {
+    match deed {
+        .Open { destination, from, workspace } => {
+            if destination is .Setting(_) {
+                m.settle()
+                m.dialog = .Some(.ChooseDirectory)
+            }
+            return m.open_disk(destination, from, workspace)
+        }
+        .AddTyped => {
+            let path = m.disk.typed.trim()
+            m.disk.typed = ""
+            return if !path.is_empty() && !m.is_picked(path) { m.update(m.taking(path)) }
+        }
+        .Menu { path, from } => {
+            m.disk.cursor = path.clone()
+            return m.hang(Hung { key: "disk $path", from, items: m.disk_items(path) })
+        }
+        .CopyPath(path) => {
+            m.copied = .Some(path.clone())
+            m.notice = "The path is copied."
+            return
+        }
+        .Use => {
+            let at = m.disk.cursor.clone()
+            if at.is_empty() { return }
+            if m.disk.destination is .Some(.Setting(path)) { m.prefs.put(path.view_of(), std.json.encode(at)) }
+            return m.settle()
+        }
+        _ => {}
+    }
+    let asks: Vec<WindowAsk> = []
+    let wish = m.disk.does(deed, m.now_ns, mut asks)
+    m.do_asked(move asks)
+    match wish {
+        .Nothing => {}
+        .Take(path) => m.update(m.taking(path))
+        .Menu(at) => {
+            let path = m.disk.cursor.clone()
+            m.disk_deed(.Menu { path, from: .Control(tree_rows_in(m.disk_keys()).index(at).child("more")) })
+        }
+    }
+}
+
+/// What can be done with a folder of the disk.
+priv fn Model.disk_items(m: Model, path: str) -> Vec<HungItem> {
+    let out: Vec<HungItem> = []
+    if m.disk.takes_folders() { out.push(item("Use this directory", .Disk(.Use))) }
+    else if m.disk.is_repository(path) { out.push(item(if m.is_picked(path) { "Take it out" } else { "Add it" }, .Disk(.Take(path.clone())))) }
+    out.push(item(if m.disk.open.contains(path) { "Fold it" } else { "Open it" }, .Disk(.Press(path.clone()))))
+    if path != m.disk.top { out.push(item("Start the tree here", .Disk(.Go(path.clone())))) }
+    out.push(item("Copy path", .Disk(.CopyPath(path.clone()))))
+    out
+}
+
+/// Where a repository or a folder is looked for in what is on screen.
+fn Model.disk_place(m: Model) -> str {
+    match m.dialog {
+        .Some(.ChooseDirectory) => return "dialog/middle/panel/walk"
+        .Some(.Repositories) => return "dialog/middle/panel/scroll/repositories/walk"
+        .Some(.NewProject) => return "dialog/middle/panel/about/repositories/walk"
+        .Some(.NewFeedback) => return "dialog/middle/panel/rest/inside/repositories/walk"
+        _ => {}
+    }
+    match m.screen {
+        .NewIdea => "$FIELDS_OF_IDEA/repositories/walk"
+        .Project { .. } => "body/page/work/behind/sheet/panes/view/overview/facts/inside/repositories/walk"
+        _ => "body/page/behind/sheet/scroll/content/repositories/walk"
+    }
+}
+
+/// What takes the keys of the tree of the disk.
+fn Model.disk_keys(m: Model) -> ui.Id { under("${m.disk_place()}/tree") }
+
+/// The tree of the disk, with where it begins and what narrows it over it. A repository can also be added by its path.
+fn disk_view(m: Model, p: Palette, height: f32, mut v: ui.View<Msg>) {
+    let has_typed = !m.disk.typed.trim().is_empty()
+    v.row("at", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        if m.disk.up() is .Some(up) { icon_button(mut v, p, "up", .Back, "Up to $up", p.text, false, .Disk(.Go(up))) }
+        let hint = if m.disk.top.is_empty() { "Reading…" } else { m.disk.top.clone() }
+        entry_with(mut v, p, "path", "Where the tree begins: type a path to go there", hint, .Fixed(30.0), true, m.disk.typed, [(.Enter, ui.Mods {}, .Disk(.GoTyped))]) { move text => Msg.Disk(.Path(text)) }
+        if has_typed {
+            button(mut v, p, "go", "Go there", .Plain, .Disk(.GoTyped))
+            if m.is_looking() { button(mut v, p, "add", "Add", .Plain, .Disk(.AddTyped)) }
+        }
+        if m.is_looking() && m.always_looks() is .None { button(mut v, p, "done", "Done", .Plain, .Disk(.Close)) }
+    }
+    v.row("tools", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        icon_button(mut v, p, "fold", .Restore, "Collapse all folders", p.muted, false, .Disk(.FoldAll))
+        entry_with(mut v, p, "filter", "Filter the open folders", "Filter", .Fixed(30.0), false, m.disk.filter, [(.Down, ui.Mods {}, .Disk(.Into)), (.Enter, ui.Mods {}, .Disk(.Into))]) { move text => Msg.Disk(.Filter(text)) }
+        check(mut v, p, "hidden", "Show hidden directories", m.disk.is_hidden, .Disk(.Hidden))
+    }
+    if !m.disk.problem.is_empty() { prose(mut v, "problem", m.disk.problem, 13.0, p.error) }
+    let rows = m.disk.rows()
+    let st = v.style(ui.Style { pad: ui.Insets.all(2.0), ..well_style(p) })
+    v.stack("tree", ui.Box { w: .Fill, h: .Fixed(height), style: st }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("rows", ui.Box { pad: ui.Insets.all(TREE_EDGE) }) { mut v =>
+                if rows.is_empty() { say(mut v, "none", if m.disk.top.is_empty() && m.disk.problem.is_empty() { "Reading…" } else if m.disk.filter.trim().is_empty() { "No directories in it." } else { "No open folder has this in its name." }, 12.5, ui.FACE_REGULAR, p.muted) }
+                for i in 0..rows.len() { disk_row(m, p, rows[i], i, mut v) }
+            }
+        }
+    }
+    v.on_input { move e => heard_by_disk(e) }
+}
+
+priv fn heard_by_disk(e: ui.InputEvent) -> ui.Reply<Msg> { heard_by_tree(e, false, false, { key, mods => Msg.Disk(.Key { key, mods }) }, { text => Msg.Disk(.Typed(text.clone())) }) }
+
+priv fn disk_row(m: Model, p: Palette, row: TreeRow, at: u64, mut v: ui.View<Msg>) {
+    let path = row.path.clone()
+    let is_repo = !m.disk.takes_folders() && m.disk.is_repository(path)
+    let is_added = is_repo && m.is_picked(path)
+    let is_at = path == m.disk.cursor
+    let look = RowLook {
+        icon: if m.disk.is_repository(path) { .Branch } else { .Folder }, icon_color: if m.disk.is_repository(path) { p.ok } else { p.info }, face: if is_repo || row.is_mount { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }
+        color: p.text, mark: if row.is_open && m.disk.is_empty(path) { "nothing in it" } else { "" }, mark_color: p.faint
+        ground: if m.disk.takes_folders() && is_at { p.selection } else { ui.Color.clear() }, hover: p.hover, is_shown: is_added, is_at
+    }
+    tree_line(p, m.disk_keys(), row, at, look, mut v) { mut v =>
+        let own = v.scope_id()
+        if is_repo { row_button(mut v, p, "take", if is_added { "added" } else { "Add" }, if is_added { p.ok } else { p.text }, .Disk(.Take(path.clone()))) }
+        if v.hover_within(own) || is_at { icon_button(mut v, p, "more", .More, "What can be done with ${row.name}", p.muted, m.hangs("disk $path"), .Disk(.Menu { path: path.clone(), from: .Control(own.child("more")) })) }
+    }
+    v.on_click(.Disk(.Press(path.clone())))
+    let takes_two = is_repo && !m.disk.takes_folders()
+    v.on_input { move e =>
+        if e.kind is .Down { button: .Right, .. } { return .Send(.Disk(.Menu { path: path.clone(), from: at_pointer(e) })) }
+        if takes_two && e.kind is .Down { button: .Left, clicks: 2 } { return .Send(.Disk(.Twice(path.clone()))) }
+        heard_by_disk(e)
+    }
+}
+
+/// A small button at the end of a row.
+priv fn row_button(mut v: ui.View<Msg>, p: Palette, key: str, label: str, color: ui.Color, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.raise), hover_bg: .Some(p.nav_hover), border_w: 1.0, border: .Some(p.line), radius: 5.0, pad: ui.Insets.xy(7.0, 0.0), text_align: .Some(.Center), text_trim: .Cap
+        ..ink(11.5, ui.FACE_REGULAR, color)
+    })
+    v.button_box(key, label, .Hug, .Fixed(18.0), st, move msg)
+}

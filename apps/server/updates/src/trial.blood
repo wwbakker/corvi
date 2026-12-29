@@ -1,0 +1,28 @@
+/// Trying the Corvi of another checkout: in a window and with a server of its own, beside the one that is installed.
+namespace corvi_updates
+
+/// How the last one went, since the server started. Once its window opens it goes its own way: closing that ends it.
+@derive(std.Json, Eq, Show)
+pub struct Trial { path: str, state: str, @std.Json(omit_empty) reason: str = "" }
+
+const BUILDING: str = "building"
+/// The script of a checkout that does it. One from before there was such a script cannot be tried.
+const TRY_SCRIPT: str = "app:try"
+
+@derive(std.Json)
+struct Package { scripts: Option<std.json.Value> = .None }
+
+fn can_be_tried(checkout: str) -> bool needs { std.sys.Fs } {
+    let text = (corvi_base.read_if_there("$checkout/package.json") ?? .None) ?? return false
+    let read = (try std.json.decode<Package>(text)).ok() ?? return false
+    let .Some(scripts) = read.scripts else { return false }
+    corvi_base.text_field(scripts, TRY_SCRIPT) is .Some(_)
+}
+
+/// Builds all of it first, since of what goes on by itself nobody hears why it failed.
+fn try_out(checkout: str) needs { corvi_base.Commands } fails { Failed } {
+    let _ = build(checkout, INSTALL_DEPENDENCIES, [])?
+    let _ = build(checkout, ["bun", "run", TRY_SCRIPT, "--build"], [])?
+    let ran = corvi_base.Commands.run(corvi_base.Order { words: ["bun", "run", TRY_SCRIPT], folder: checkout.clone(), may_stay: true })
+    if !ran.is_ok() { fail Failed { why: ran.complaint() } }
+}

@@ -258,6 +258,45 @@ test("the app is installed from another worktree of its repository, and from now
   expect(await ran()).toEqual(["./other|install", "./other|run app:install"]);
 });
 
+test("another worktree is tried beside the app, which is not touched", async () => {
+  const other = join(corvi.root(), "other");
+  const attempt = (path: string): Promise<Answer> => api.post("/api/app/update/try", { path });
+  const trial = async (): Promise<object | undefined> => (await api.get("/api/app/update")).body.trial;
+  const before = await status();
+  for (const path of [join(corvi.root(), "repositories/app"), "/", "other"])
+    expect((await attempt(path)).status).toBe(400);
+  // One from before there was anything to try it with.
+  const refused = await attempt(other);
+  expect(refused.status).toBe(400);
+  expect(refused.body.error).toContain("app:try");
+  expect(await trial()).toBeUndefined();
+  await corvi.write("other/package.json", { scripts: { "app:try": "the stand-in does it" } });
+
+  await hold();
+  const started = await attempt(other);
+  expect(started.status).toBe(202);
+  expect(started.body.trial).toEqual({ path: other, state: "building" });
+  expect((await start()).status).toBe(409);
+  expect((await attempt(other)).status).toBe(409);
+  await letGo();
+  await until(trial, { path: other, state: "done" });
+  expect(await ran()).toEqual(["./other|install", "./other|run app:try --build", "./other|run app:try"]);
+  const { progress, restartPending } = await status();
+  expect({ progress, restartPending }).toEqual({
+    progress: before.progress,
+    restartPending: before.restartPending,
+  });
+
+  await corvi.write("fail", "--build");
+  expect((await attempt(other)).status).toBe(202);
+  await until(trial, { path: other, state: "failed", reason: "no luck today" });
+  await rm(join(corvi.root(), "fail"));
+  await ran();
+  expect((await attempt(other)).status).toBe(202);
+  await until(trial, { path: other, state: "done" });
+  await ran();
+});
+
 const phonesNow = async (): Promise<{ available: boolean; phones: object[]; install: object | null }> =>
   (await api.get("/api/android-app/phones")).body;
 const offered = async (): Promise<string | undefined> => (await api.get("/api/android-app")).body.offer?.id;

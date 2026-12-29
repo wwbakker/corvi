@@ -50,6 +50,14 @@ test "keys go through the tree and open a file, which is read" {
     assert m.sent() == "PUT /files/save {\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"},\"file\":\"a.ts\",\"text\":\"// let a\",\"baseRevision\":\"r1\"}\n"
 }
 
+test "with all folders put away, the cursor is on the one it was in" {
+    let m = on_files()
+    m.update(.Files(.Unfold("web")))
+    m.cabinet.browses[0].cursor = "web/src/deep.ts"
+    m.update(.Files(.FoldAll))
+    assert m.cabinet.browses[0].cursor == "web"
+}
+
 test "a file is made, renamed with what is open, copied into a checkout, and deleted once it was assessed" {
     let m = on_files()
     let _ = m.sent()

@@ -88,6 +88,7 @@ priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
             if m.is_narrow() { icon_button(mut v, p, "drawer", .Back, "Close the menu", p.nav_muted, false, .Drawer(false)) }
             raven(mut v, "raven", 26.0)
             say(mut v, "name", "Corvi", 15.0, ui.FACE_SEMIBOLD, p.nav_text)
+            if !m.trying.is_empty() { clipped(mut v, "trying", "trying ${m.trying}", 12.0, ui.FACE_REGULAR, p.warn) }
         }
         v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("inside", ui.Box { gap: 2.0 }) { mut v =>

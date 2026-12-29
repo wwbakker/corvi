@@ -13,12 +13,14 @@ const ANDROID_APP: u32 = 608
 const ANDROID_FILE: u32 = 609
 const PHONES: u32 = 610
 const INSTALL_ON_PHONE: u32 = 611
+const TRY_APP: u32 = 612
 
-const MACHINE_PATHS: [(str, str, u32); 12] = [
+const MACHINE_PATHS: [(str, str, u32); 13] = [
     ("GET", "/api/voice/socket", VOICE), ("GET", "/api/power", POWER), ("POST", "/api/power/arm", ARM), ("POST", "/api/power/disarm", DISARM)
     ("GET", "/api/app/update", UPDATE), ("POST", "/api/app/update", START_UPDATE), ("POST", "/api/app/update/check", CHECK_UPDATE)
     ("POST", "/api/app/update/install", INSTALL_APP), ("GET", "/api/android-app", ANDROID_APP), ("GET", "/api/android-app/file", ANDROID_FILE)
     ("GET", "/api/android-app/phones", PHONES), ("POST", "/api/android-app/install", INSTALL_ON_PHONE)
+    ("POST", "/api/app/update/try", TRY_APP)
 ]
 
 fn answer_machine(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_power.Power, corvi_updates.Updates } fails { corvi_base.Refusal } {
@@ -39,6 +41,7 @@ fn answer_update(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
             corvi_web.Answer.json(if has_begun { 202 } else { 200 }, std.json.encode(status))
         }
         INSTALL_APP => corvi_web.Answer.json(202, std.json.encode(corvi_updates.Updates.install(corvi_base.object_body(ask)?)?))
+        TRY_APP => corvi_web.Answer.json(202, std.json.encode(corvi_updates.Updates.try_out(corvi_base.object_body(ask)?)?))
         ANDROID_APP => corvi_web.Answer.json(200, "{\"offer\":${std.json.encode(corvi_updates.Updates.offer())}}")
         ANDROID_FILE => corvi_web.Answer {
             status: 200, headers: [("content-type", "application/vnd.android.package-archive"), ("cache-control", "no-store")], body: corvi_updates.Updates.android_app()?

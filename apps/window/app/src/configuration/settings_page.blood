@@ -169,8 +169,8 @@ priv fn directory_field(m: Model, p: Palette, key: str, label: str, help: str, m
         v.row("row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             setting_box(m, p, [key.clone()], label, "", mut v)
             let from = if words_in(m.prefs.own([key.clone()])) is .Some(own) { click_of(own) } else { "" }
-            let browse = SettingDeed.Browse { destination: .Setting(m.prefs.path([key.clone()])), from, workspace: m.prefs.saved_scope() }
-            button(mut v, p, "browse", "Browse…", if m.prefs.lock([key.clone()]) is .Some(_) { .Off } else { .Plain }, .Setting(move browse))
+            let browse = DiskDeed.Open { destination: .Setting(m.prefs.path([key.clone()])), from, workspace: m.prefs.saved_scope() }
+            button(mut v, p, "browse", "Browse…", if m.prefs.lock([key.clone()]) is .Some(_) { .Off } else { .Plain }, .Disk(move browse))
         }
     }
 }
@@ -511,34 +511,10 @@ fn unsaved_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 
 fn directory_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Choose a directory")
-    walker(m, p, mut v)
-    actions(m, mut v, p, "Use this directory", if m.walk.at.is_empty() || m.walk.is_reading { .Off } else { .Primary }, .Setting(.UseDirectory))
-}
-
-/// The directory the walk is at, and those in it to go into.
-fn walker(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    v.row("at", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
-        let up = parent_of(m.walk.at)
-        if !m.walk.at.is_empty() && m.walk.at != "/" { icon_button(mut v, p, "up", .Back, "Up", p.text, false, .Setting(.Walk(if up.is_empty() { "/" } else { up }))) }
-        clipped(mut v, "path", m.walk.at, 13.0, ui.FACE_MONO, p.text)
-    }
-    if !m.walk.problem.is_empty() { prose(mut v, "problem", m.walk.problem, 13.0, p.error) }
-    let st = v.style(well_style(p))
-    v.col("inside", ui.Box { h: .Fixed(300.0), style: st }) { mut v =>
-        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(6.0) }) { mut v =>
-            v.col("rows", ui.Box { gap: 1.0 }) { mut v =>
-                if m.walk.inside.is_empty() { say(mut v, "none", if m.walk.is_reading { "Reading…" } else { "No directories in it." }, 12.5, ui.FACE_REGULAR, p.muted) }
-                for i in 0..m.walk.inside.len() {
-                    let one = m.walk.inside[i].clone()
-                    // A click on a repository takes it, when that is what is looked for.
-                    let is_found = one.is_repo && m.is_looking()
-                    let is_taken = is_found && m.is_picked(one.path)
-                    file_row(mut v, p, i, if one.is_repo { .Branch } else { .Folder }, one.name, if is_taken { "added" } else { "" }, is_taken, if is_found { m.taking(one.path) } else { .Setting(.Walk(one.path.clone())) })
-                }
-            }
-        }
-    }
-    check(mut v, p, "hidden", "Show hidden directories", m.walk.is_hidden, .Setting(.Hidden))
+    v.col("walk", ui.Box { gap: 8.0 }) { mut v => disk_view(m, p, 300.0, mut v) }
+    let at = m.disk.cursor.clone()
+    if !at.is_empty() { clipped(mut v, "chosen", at, 12.5, ui.FACE_MONO, p.muted) }
+    actions(m, mut v, p, "Use this directory", if at.is_empty() { .Off } else { .Primary }, .Disk(.Use))
 }
 
 fn appearance(m: Model, p: Palette, mut v: ui.View<Msg>) {

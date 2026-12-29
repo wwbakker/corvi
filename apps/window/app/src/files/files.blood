@@ -112,6 +112,14 @@ priv fn git_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
     }
 }
 
+/// The buttons over it that do something now, by their keys.
+fn Model.git_buttons(m: Model, b: u64) -> Vec<(str, Msg)> {
+    let out: Vec<(str, Msg)> = []
+    if m.cabinet.git.locals_in(m.cabinet.browses[b]).any({ one => one.files.len() > 0 }) { out.push(("commit", .Files(.AskCommit))) }
+    if m.cabinet.git.unpushed(m.cabinet.browses[b]) > 0 && !m.cabinet.git.is_busy { out.push(("push-commits", .Files(.Push))) }
+    out
+}
+
 priv fn local_at(locals: [corvi_core.LocalStatus], repo: str) -> Option<u64> {
     for i in 0..locals.len() { if locals[i].repo == repo { return .Some(i) } }
     .None
@@ -217,7 +225,8 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
             icon_button(mut v, p, "folder", .Folder, "New folder", p.muted, false, .Files(.AskNew { dir: dir.clone(), is_folder: true }))
         }
         icon_button(mut v, p, "fold", .Restore, "Collapse all folders", p.muted, false, .Files(.FoldAll))
-        entry(m, mut v, p, .FileFilter, "filter", "Filter the loaded files", "Filter", .Fixed(30.0))
+        let into: Vec<(ui.KeyIn, ui.Mods, Msg)> = [(.Down, ui.Mods {}, .Files(.Into)), (.Enter, ui.Mods {}, .Files(.Into))]
+        entry_with(mut v, p, "filter", "Filter the loaded files", "Filter", .Fixed(30.0), false, m.text(.FileFilter), move into) { move text => Msg.Type { field: .FileFilter, text } }
     }
     for i in 0..m.cabinet.browses[b].mounts.len() {
         let mount = m.cabinet.browses[b].mounts[i].clone()
@@ -231,7 +240,7 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
     let shown = if m.cabinet.browses[b].focus is .File { path } { path.clone() } else { "" }
     v.stack("tree", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("rows", ui.Box {}) { mut v =>
+            v.col("rows", ui.Box { pad: ui.Insets.all(TREE_EDGE) }) { mut v =>
                 for i in 0..rows.len() {
                     // Past this a filter or "Go to file" finds it sooner.
                     if i == 3000 {
@@ -244,64 +253,49 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
         }
     }
     let has_several = m.cabinet.picked.len() > 1
-    v.on_input { move e => if e.kind is .Down { button: .Right, .. } { .Send(.Files(.Menu { path: "", from: at_pointer(e) })) } else { heard_by_tree(e, has_several) } }
+    v.on_input { move e => if e.kind is .Down { button: .Right, .. } { .Send(.Files(.Menu { path: "", from: at_pointer(e) })) } else { heard_by_files(e, has_several) } }
 }
 
 /// Keys go to what was pressed, which is a row or the room below them: both hand them to the tree.
-priv fn heard_by_tree(e: ui.InputEvent, has_several: bool) -> ui.Reply<Msg> {
-    if e.kind is .Key { key, .. } && is_for_tree(key, e.mods, has_several) { .Send(.Files(.Key { key, mods: e.mods })) } else { .Pass }
-}
-
-priv fn is_for_tree(key: ui.KeyIn, mods: ui.Mods, has_several: bool) -> bool {
-    match key {
-        .Up | .Down | .Left | .Right | .Home | .End | .Enter | .Delete | .F { n: 2 } => true
-        .Escape => has_several
-        .Char { ch } => (mods.cmd || mods.ctrl) && (ch == 'c' || ch == 'x' || ch == 'v' || ch == 'a')
-        _ => false
-    }
-}
+priv fn heard_by_files(e: ui.InputEvent, has_several: bool) -> ui.Reply<Msg> { heard_by_tree(e, has_several, true, { key, mods => Msg.Files(.Key { key, mods }) }, { text => Msg.Files(.Typed(text.clone())) }) }
 
 priv fn tree_row(m: Model, p: Palette, b: u64, row: TreeRow, at: u64, marked: (str, ui.Color, bool), is_shown: bool, is_at: bool, mut v: ui.View<Msg>) {
     let is_picked = m.cabinet.picked.len() > 1 && m.cabinet.picked.contains(row.path)
     let ground = if m.cabinet.takes(row.path) { tint(p.accent, 0.3) } else if is_picked || is_shown { p.selection } else { ui.Color.clear() }
     let is_carried = m.cabinet.carried is .Some(held) && (held.path == row.path || (is_picked && m.cabinet.picked.contains(held.path)))
-    let st = v.style(ui.Style {
-        bg: .Some(ground), hover_bg: .Some(if is_shown || is_picked || m.cabinet.carried is .Some(_) { ground } else { p.hover }), radius: 5.0
-        border_w: 1.0, border: .Some(if is_at { p.faint } else { ui.Color.clear() })
-    })
     let path = row.path.clone()
     let is_locked = m.cabinet.browses[b].is_locked(path)
     let (mark, color, is_faint) = marked
-    v.row_ix(at, ui.Box { h: .Fixed(24.0), gap: 5.0, align: .Center, style: st, pad: ui.Insets { left: 4.0 + row.depth.to_f32() * 13.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true } }) { mut v =>
-        let picked = Msg.Files(if row.is_folder { .Unfold(path.clone()) } else { .Focus(.File { path: path.clone() }) })
-        v.on_click(picked.clone())
-        let is_any = m.cabinet.carried is .Some(_)
-        if !is_locked || is_any {
-            v.on_drag { e =>
-                let is_far = (e.x - e.start_x).abs() + (e.y - e.start_y).abs() >= 5.0 || is_any
-                match e.kind {
-                    .Move => if is_far { .Some(.Files(.Carry { path: path.clone(), from_y: e.rect.y, y: if e.x < e.rect.x || e.x > e.rect.x + e.rect.w { .None } else { .Some(e.y) } })) } else { .None }
-                    .End => .Some(if is_any { .Files(.LetGo) } else { picked.clone() })
-                    .Cancel => if is_any { .Some(.Files(.CarryOff)) } else { .None }
-                    _ => .None
-                }
-            }
-        }
-        v.describe(if is_shown { ui.SELECTED } else if row.is_open { ui.EXPANDED } else { 0 }, row.name)
-        if row.is_folder { glyph(mut v, "fold", if row.is_open { .ChevronDown } else { .ChevronRight }, 10.0, p.muted) } else { v.spacer("fold", .Fixed(10.0), .Fixed(1.0)) }
-        glyph(mut v, "icon", row_icon(m, b, row), 12.5, if row.is_folder { p.info } else { p.muted })
-        let is_cut = is_carried || m.cabinet.work.is_leaving(m.cabinet.browses[b], path)
-        clipped(mut v, "name", row.name, 12.5, if row.is_mount { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if is_cut || is_faint { p.faint } else if mark.is_empty() || m.screen is .Configuration { p.text } else { color })
-        if !mark.is_empty() { say(mut v, "mark", mark, 11.0, ui.FACE_MONO, color) }
+    let is_cut = is_carried || m.cabinet.work.is_leaving(m.cabinet.browses[b], path)
+    let look = RowLook {
+        icon: row_icon(m, b, row), icon_color: if row.is_folder { p.info } else { p.muted }, face: if row.is_mount { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }
+        color: if is_cut || is_faint { p.faint } else if mark.is_empty() || m.screen is .Configuration { p.text } else { color }, mark: mark.clone(), mark_color: color
+        ground, hover: if is_shown || is_picked || m.cabinet.carried is .Some(_) { ground } else { p.hover }, is_shown, is_at
+    }
+    tree_line(p, m.tree_keys(), row, at, look, mut v) { mut v =>
         // Without a click first: that folds a folder.
         let own = v.scope_id()
         if v.hover_within(own) || is_at { icon_button(mut v, p, "more", .More, "What can be done with ${row.name}", p.muted, m.hangs("tree $path"), .Files(.Menu { path: path.clone(), from: .Control(own.child("more")) })) }
+    }
+    let picked = Msg.Files(if row.is_folder { .Unfold(path.clone()) } else { .Focus(.File { path: path.clone() }) })
+    v.on_click(picked.clone())
+    let is_any = m.cabinet.carried is .Some(_)
+    if !is_locked || is_any {
+        v.on_drag { e =>
+            let is_far = (e.x - e.start_x).abs() + (e.y - e.start_y).abs() >= 5.0 || is_any
+            match e.kind {
+                .Move => if is_far { .Some(.Files(.Carry { path: path.clone(), from_y: e.rect.y, y: if e.x < e.rect.x || e.x > e.rect.x + e.rect.w { .None } else { .Some(e.y) } })) } else { .None }
+                .End => .Some(if is_any { .Files(.LetGo) } else { picked.clone() })
+                .Cancel => if is_any { .Some(.Files(.CarryOff)) } else { .None }
+                _ => .None
+            }
+        }
     }
     let has_several = m.cabinet.picked.len() > 1
     v.on_input { move e =>
         if e.kind is .Down { button: .Right, .. } { return .Send(.Files(.Menu { path: path.clone(), from: at_pointer(e) })) }
         if e.kind is .Down { button: .Left, .. } && (e.mods.cmd || e.mods.ctrl || e.mods.shift) { return .Send(.Files(.Pick { path: path.clone(), is_range: e.mods.shift })) }
-        heard_by_tree(e, has_several)
+        heard_by_files(e, has_several)
     }
 }
 

@@ -19,9 +19,11 @@
  * The tests in `app/` press the same controls without a window, and are quicker. This is for what only a real one has:
  * what has the keyboard, what is under the pointer while the rows move, and how it looks.
  *
- * A server has to be named, one made to try things on (`bun run sandbox:server`): every step is really done there, power
- * and publishing included. Or a home folder that an app was installed in to try it, whose window starts its own server:
- * `HOME=<folder> bun run app:install`, and then `--home <folder>` here. It needs `sway`, `wtype`, `grim` and `wl-copy`.
+ * What it is used on has to be named. `--try` is this checkout on a sandbox server of its own, which goes when the steps
+ * are done; with `--drawn` it is over made-up data, with something on every page. Or a server, one made to try things on
+ * (`bun run sandbox:server`): every step is really done there, publishing included. Or a home folder that an app was
+ * installed in to try it, whose window starts its own server: `HOME=<folder> bun run app:install`, and then
+ * `--home <folder>` here. It needs `sway`, `wtype`, `grim` and `wl-copy`.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -191,7 +193,7 @@ const act = async (step: string, pointer: Pointer, env: NodeJS.ProcessEnv): Prom
       spawnSync("wl-copy", ["--", step.slice(10)], { env, stdio: "ignore" });
       return;
     case "close":
-      run("swaymsg", ['[title="Corvi"] kill'], env);
+      run("swaymsg", ['[title="^Corvi"] kill'], env);
       return;
     case "wait":
       return rest(number(args[0], step) * 1000);
@@ -232,8 +234,12 @@ const installedIn = (
 const main = async (args: readonly string[]): Promise<void> => {
   if (process.platform !== "linux") throw new Error("the desktop that nobody sees is sway's, so Linux only");
   const home = args[0] === "--home" ? args[1] : undefined;
-  if (home === undefined && !args.includes("--server"))
-    throw new Error("name a server to try it on: --server <url>, or --home <folder>");
+  if (home === undefined && !["--server", "--drawn", "--try"].some((flag) => args.includes(flag)))
+    throw new Error("name what to try it on: --try, --drawn, --server <url>, or --home <folder>");
+  // What it is asked to do comes first.
+  const asked = args.includes("--try")
+    ? ["--try", ...args.filter((flag) => flag !== "--try")]
+    : ["--run", ...args];
   const steps = (await Bun.stdin.text())
     .split("\n")
     .map((step) => step.trim())
@@ -267,9 +273,7 @@ const main = async (args: readonly string[]): Promise<void> => {
     const socket = (await readdir(directory)).find((name) => name.startsWith("sway-ipc."));
     const outside = { ...env, WAYLAND_DISPLAY: "wayland-1", SWAYSOCK: join(directory, socket ?? "") };
     const [program, words, inside] =
-      home === undefined
-        ? (["bun", [BUILD, "--run", ...args], outside] as const)
-        : installedIn(home, outside);
+      home === undefined ? (["bun", [BUILD, ...asked], outside] as const) : installedIn(home, outside);
     pointer = await Pointer.on(join(directory, "wayland-1"));
     app = spawn(program, words, { env: inside, stdio: ["ignore", "inherit", "inherit"] });
     const opening = app;
@@ -278,7 +282,7 @@ const main = async (args: readonly string[]): Promise<void> => {
       () => {
         if (opening.exitCode !== null || opening.signalCode !== null)
           throw new Error("the window ended before it was shown");
-        return run("swaymsg", ["-t", "get_tree"], inside).includes('"name": "Corvi"');
+        return run("swaymsg", ["-t", "get_tree"], inside).includes('"name": "Corvi');
       },
       120_000,
     );
