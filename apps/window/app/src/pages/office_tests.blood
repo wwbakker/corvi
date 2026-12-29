@@ -250,6 +250,24 @@ test "a repository is added to what the record holds now, and once more when it 
     assert m.notice == "changed"
 }
 
+test "an older Corvi keeps the repositories that it names, and gets no script for a schedule" {
+    let old = "{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[\"/r/one\",\"/r/two\"],\"archived\":false,\"revision\":\"r1\"}"
+    for (edit, after) in [(ProjectEdit.Add("/r/api"), "\"/r/one\",\"/r/two\",\"/r/api\""), (.AddAll(["/r/two", "/r/api"]), "\"/r/one\",\"/r/two\",\"/r/api\""), (.Drop("/r/one"), "\"/r/two\"")] {
+        let m = on_web(.Overview)
+        m.granted(.Office(.Read { key: "project/oss/web", edit: edit.clone(), is_again: false }), 200, old)
+        std.test.assert_eq("edited", m.sent(), "PATCH /projects/web?workspace=oss {\"revision\":\"r1\",\"repositories\":[$after]}\n")
+    }
+    let m = on_web(.Schedules)
+    m.office_heard(.Schedules { key: "project/oss/web" }, 200, "{\"schedules\":[]}")
+    m.update(.Project(.AskSchedule("")))
+    m.update(.Type { field: .ScheduleTitle, text: "Tidy" })
+    m.write_on("schedule", .Text("Tidy up"), Room { w: 500.0, h: 200.0 })
+    m.update(.Pick { choice: .ScheduleKind, option: 1 })
+    let _ = m.sent()
+    m.update(.Project(.KeepSchedule))
+    assert m.sent().contains("\"kind\":\"prompt\"")
+}
+
 /// The answer with one prompt of the project, for each day of the week, with these fields too.
 fn one_prompt(more: str) -> str {
     "{\"machine\":\"desk\",\"schedules\":[{\"id\":\"deps.prompt.md\",\"kind\":\"prompt\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"enabled\":true,\"text\":\"Update\",\"content\":\"all\",\"revision\":\"s1\",\"runs\":[],$more}]}"

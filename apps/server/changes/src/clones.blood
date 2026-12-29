@@ -40,7 +40,7 @@ fn is_clone_of(path: str, id: str) -> bool needs { Changes, corvi_base.Commands,
 /// Goes through a folder one level after the other, and not into repositories or hidden folders. It stops after `most` folders.
 fn look_in(folder: str, id: str, most: u64) -> Option<str> needs { Changes, corvi_base.Commands, std.sys.Fs } {
     // Somebody who has one repository can name that one.
-    if is_there("$folder/.git") { return if is_clone_of(folder, id) { .Some(folder.clone()) } else { .None } }
+    if is_there("$folder/.git") && is_clone_of(folder, id) { return .Some(folder.clone()) }
     let queue: Vec<str> = [folder.clone()]
     let at: u64 = 0
     let seen: u64 = 0

@@ -378,7 +378,7 @@ priv fn Sample.import_project(mut s: Sample, workspace: str, body: str) -> Optio
     let it = (try std.json.decode<corvi_core.ProjectClone>(body)).ok() ?? return .None
     let id = corvi_core.ProjectRepository { url: it.url.clone() }.name()
     let history = corvi_core.ProjectHistory { latest: .Some(corvi_core.Commit { hash: "91c2d07", subject: "Update PROJECT.md", at: "2026-11-20T08:00:00Z" }), remote: .Some(corvi_core.ProjectRemote { url: it.url.clone(), ..sample_remote(id) }) }
-    let project = corvi_core.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: "Their shop", repositories: [], archived: false, revision: "1", history: .Some(history) }
+    let project = corvi_core.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: "Their shop", repository_info: [], archived: false, revision: "1", history: .Some(history) }
     s.files.push(MadeFile { root: folder_of_project(project), path: PROJECT_FILE, text: sample_record(project) })
     s.projects.push(project.clone())
     .Some(std.json.encode(corvi_core.ProjectImported { project, scripts: ["scripts/deploy.script.md", "nightly.script.md"], profiles: ["careful.harness.md"], schedules: ["nightly.script.md"] }))
@@ -399,7 +399,7 @@ priv fn Sample.change_remote(mut s: Sample, method: str, q: Query, body: str) ->
 priv fn Sample.make_project(mut s: Sample, workspace: str, body: str) -> Option<str> {
     let it = (try std.json.decode<corvi_core.ProjectCreate>(body)).ok() ?? return .None
     let id = corvi_core.slug(it.title)
-    let one = corvi_core.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: it.title.clone(), repositories: it.repositories.map({ one => sample_repository(last_part(one), true) }), archived: false, revision: "1" }
+    let one = corvi_core.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: it.title.clone(), repository_info: it.repositories.map({ one => sample_repository(last_part(one), true) }), archived: false, revision: "1" }
     s.files.push(MadeFile { root: folder_of_project(one), path: PROJECT_FILE, text: sample_record(one) })
     s.projects.push(one.clone())
     .Some(std.json.encode(one))

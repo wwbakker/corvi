@@ -473,6 +473,11 @@ test("what cannot be read is said, and nothing is forgotten because of it", asyn
     const index = (await api.get(`/api/config/index?root=project&workspace=alpha&project=${id}`)).body;
     expect(index.problems).toEqual([expect.stringContaining("weekly could not be read")]);
     expect((await api.post(one(id, "weekly/deps", "/run"))).body.error).toContain("not everything was read");
+    const script = await api.post(`/api/projects/${id}/scripts?workspace=alpha`, { key: "weekly/tidy" });
+    expect([script.status, script.body.error]).toEqual([
+      500,
+      expect.stringContaining("not everything was read"),
+    ]);
     // The look at the start is one that would forget it.
     await corvi.restart();
     await Bun.sleep(1_000);

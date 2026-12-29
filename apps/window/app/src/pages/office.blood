@@ -483,7 +483,7 @@ priv fn Model.show_new_project(mut m: Model, it: corvi_core.ProjectRecord) {
     for one in m.projects {
         if one.workspace == it.workspace && one.id != it.id {
             known.push(corvi_core.ProjectRecord {
-                id: one.id.clone(), workspace: one.workspace.clone(), path: one.path.clone(), title: one.title.clone(), repositories: one.repositories.clone(), archived: one.is_archived, revision: "", problem: one.problem.clone()
+                id: one.id.clone(), workspace: one.workspace.clone(), path: one.path.clone(), title: one.title.clone(), repository_info: one.repositories.clone(), archived: one.is_archived, revision: "", problem: one.problem.clone()
             })
         }
     }
@@ -535,6 +535,9 @@ fn Model.schedules_of(m: Model, at: u64) -> Vec<corvi_core.Schedule> {
 
 /// What files call the computer that has a project's schedules.
 fn Model.machine_of(m: Model, at: u64) -> str { if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(found) { found.machine.clone() } else { "" } }
+
+/// Whether an older Corvi has them, which would take a script for a prompt.
+fn Model.runs_prompts_only(m: Model, at: u64) -> bool { if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(found) { found.machine.is_empty() } else { false } }
 
 /// The project of the open file, and the path there, when it is a prompt or a script that can run by itself.
 priv fn Model.schedule_file(m: Model) -> Option<(u64, str)> {
@@ -672,7 +675,7 @@ priv fn Model.keep_schedule(mut m: Model, at: u64) {
         let body = std.json.encode(corvi_core.ScheduleUpdate { revision: s.revision.clone(), title: title.clone(), cron: cron.clone(), text: text.clone(), runner, waits, approve })
         corvi_core.Request { method: "PATCH", path: schedule_path(one, s.id, ""), body }
     } else {
-        let kind = SCHEDULE_KINDS[m.picked(.ScheduleKind)].0.clone()
+        let kind = SCHEDULE_KINDS[if m.runs_prompts_only(at) { 0 } else { m.picked(.ScheduleKind) }].0.clone()
         let body = std.json.encode(corvi_core.ScheduleCreate { kind, title: title.clone(), cron: cron.clone(), text: text.clone(), waits, approve })
         corvi_core.Request { method: "POST", path: "/projects/${corvi_core.escaped(one.id)}/schedules?workspace=${corvi_core.escaped(one.workspace)}", body }
     }
@@ -778,17 +781,18 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
                 return
             }
             let update = corvi_core.ProjectUpdate { revision: it.revision.clone() }
+            let there = it.known_repositories()
             // The server knows the address of a folder, and keeps one that it has already.
             let all: Vec<str> = []
-            for one in it.repositories { all.push(one.url.clone()) }
+            for one in there { all.push(one.url.clone()) }
             match edit {
                 .Archive(on) => update.archived = .Some(on)
-                .Add(path) => if it.repositories.any({ one => one.is_in(path, "") }) { return } else {
+                .Add(path) => if there.any({ one => one.is_in(path, "") }) { return } else {
                     all.push(path.clone())
                     update.repositories = .Some(move all)
                 }
                 .AddAll(paths) => {
-                    for path in paths { if !it.repositories.any({ one => one.is_in(path, "") }) { all.push(path.clone()) } }
+                    for path in paths { if !there.any({ one => one.is_in(path, "") }) { all.push(path.clone()) } }
                     update.repositories = .Some(move all)
                 }
                 .Drop(url) => {

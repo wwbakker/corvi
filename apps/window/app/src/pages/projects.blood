@@ -258,13 +258,14 @@ priv fn to_approve(m: Model, p: Palette, s: corvi_core.Schedule, mut v: ui.View<
 fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let edited = m.edited_schedule()
     let is_new = edited is .None
-    let is_script = m.picked(.ScheduleKind) == 1
+    let has_scripts = if m.open_project() is .Some(at) { !m.runs_prompts_only(at) } else { true }
+    let is_script = has_scripts && m.picked(.ScheduleKind) == 1
     title(mut v, p, if is_new { "New schedule" } else { "Edit schedule" })
     let help = if is_script { "Each time, the script below runs in a terminal of this project, in the background. A run is skipped while the one before it still runs." }
         else { "Each time, an agent of this project gets the text below, in the background. It starts without what earlier runs knew, and makes a change when the work belongs in one. A run is skipped until the one before it is finished: its agent, and the changes it made." }
     prose(mut v, "help", help, 12.5, p.muted)
     trouble_with_it(m, p, mut v)
-    if is_new {
+    if is_new && has_scripts {
         let kinds: Vec<str> = []
         for (_, name) in SCHEDULE_KINDS { kinds.push(name.clone()) }
         labelled(mut v, p, "kind", "What runs", "") { mut v => select(m, mut v, p, .ScheduleKind, .Fill, kinds.view_of()) }

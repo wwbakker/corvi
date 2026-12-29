@@ -12,6 +12,7 @@ const corvi = suite("suite-projects", {
       { id: "beta", name: "Beta" },
       // Its folder for repositories is one itself.
       { id: "single", name: "Single", settings: { repositoriesDirectory: "~/code/shop" } },
+      { id: "nested", name: "Nested", settings: { repositoriesDirectory: "~/../repositories/within" } },
       { id: "far", name: "Far", remote: { url: "http://127.0.0.1:9", workspace: "default" } },
     ],
   },
@@ -155,6 +156,11 @@ test("a repository is picked by its folder, kept by its address, and found again
 
   const single = await api.post("/api/projects?workspace=single", { title: "Single", repositories: [url] });
   expect(single.body.repositoryInfo).toEqual([{ ...found, path }]);
+  // Also when it only has clones in it.
+  const within = await repository(corvi.root(), "within");
+  await git(within, "clone", "--quiet", url, "deep");
+  const deep = await api.post("/api/projects?workspace=nested", { title: "Nested", repositories: [url] });
+  expect(deep.body.repositoryInfo).toEqual([{ ...found, path: join(within, "deep") }]);
 
   // The clone that a change used last comes first.
   const checkouts = [{ path: shop, location: "new", branch: { kind: "change" } }];

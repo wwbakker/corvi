@@ -133,7 +133,8 @@ pub fn save_as(change: corvi_changes.Change, save: SaveAs) -> std.json.Value nee
     let flow = existing(corvi_changes.read_file(change, FILE))?
     let shelf = shelf_of(change, save)?
     let kind = if save.step.is_empty() { corvi_configuration.Kind.Workflow } else { corvi_configuration.Kind.Step }
-    let files = corvi_configuration.read_folder(shelf.folder).files
+    let corvi_configuration.Contents { files, gap, is_large, .. } = corvi_configuration.read_folder(shelf.folder)
+    if !gap.is_empty() && !is_large { fail corvi_base.broken("whether \"${save.id}\" is there already is not known: $gap") }
     let spot = spot_in(files, shelf.folder, kind, save.id)?
     if save.step.is_empty() {
         // The same id again is the same template. A name alone can turn out to be of another.

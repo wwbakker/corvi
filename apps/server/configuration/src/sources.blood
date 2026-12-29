@@ -83,11 +83,12 @@ const MOST_FOLDERS: u64 = 5_000
 const MOST_ENTRIES: u64 = 200_000
 
 /// What is found in a folder.
-struct Walk { root: str, files: Vec<str> = [], skills: Vec<str> = [], ahead: Vec<str> = [], seen: u64 = 0, gap: str = "" }
+struct Walk { root: str, files: Vec<str> = [], skills: Vec<str> = [], ahead: Vec<str> = [], seen: u64 = 0, gap: str = "", is_large: bool = false }
 
 /// What there is in a folder. `gap` says what could not be read, and is empty when that is nothing: a file that is not here may
-/// be there after all, so nothing is removed on the word of a reading with a gap.
-pub struct Contents { files: Vec<ConfigFile> = [], skills: Vec<SkillFolder> = [], gap: str = "" }
+/// be there after all, so nothing is removed on the word of a reading with a gap. With `is_large` that is only what is
+/// deepest in a folder with very much in it.
+pub struct Contents { files: Vec<ConfigFile> = [], skills: Vec<SkillFolder> = [], gap: str = "", is_large: bool = false }
 
 fn Walk.miss(mut walk: Walk, what: str) { if walk.gap.is_empty() { walk.gap = what.clone() } }
 
@@ -105,7 +106,10 @@ fn Walk.through(mut walk: Walk, folder: Folder) needs { std.sys.Fs } {
     let at: u64 = 0
     while at < walk.ahead.len() {
         let inside = walk.ahead[at].clone()
-        if at >= MOST_FOLDERS || walk.seen >= MOST_ENTRIES { return walk.miss("there is too much in ${folder.path} to read it all: $inside and what comes after it was not looked at") }
+        if at >= MOST_FOLDERS || walk.seen >= MOST_ENTRIES {
+            walk.is_large = walk.gap.is_empty()
+            return walk.miss("there is too much in ${folder.path} to read it all: $inside and what comes after it was not looked at")
+        }
         at += 1
         walk.into(folder, inside)
     }
@@ -180,5 +184,5 @@ pub fn read_folder(folder: Folder) -> Contents needs { std.sys.Fs } {
         let text: Option<str> = if (try std.sys.Fs.read("$path/$SKILL")) is .Ok(bytes) { .Some(std.text.from_utf8_lossy(bytes)) } else { .None }
         skills.push(SkillFolder { id: id.clone(), source: folder.source, origin: folder.origin.clone(), path, text })
     }
-    Contents { files, skills, gap: walk.gap }
+    Contents { files, skills, is_large: walk.is_large, gap: walk.gap }
 }

@@ -39,14 +39,27 @@ fn read_file(file: corvi_configuration.ConfigFile) -> Option<Found> {
     }
 }
 
+/// What was found, and what could not be read, where there can be more.
+struct Reading { all: Vec<Found>, gap: str = "", is_large: bool = false }
+
 /// All of one kind in some folders, also those that another one hides.
-fn read_kind(folders: [corvi_configuration.Folder], kind: corvi_configuration.Kind) -> Vec<Found> needs { std.sys.Fs } {
+fn read_kind(folders: [corvi_configuration.Folder], kind: corvi_configuration.Kind) -> Vec<Found> needs { std.sys.Fs } { look_for(folders, kind).all }
+
+fn look_for(folders: [corvi_configuration.Folder], kind: corvi_configuration.Kind) -> Reading needs { std.sys.Fs } {
     let all: Vec<Found> = []
+    let gap = ""
+    let is_large = false
     for folder in folders {
-        let files = corvi_configuration.read_folder(folder).files
+        let there = corvi_configuration.read_folder(folder)
+        // What did not read at all says more than that there is much.
+        if !there.gap.is_empty() && (gap.is_empty() || is_large) {
+            gap = there.gap.clone()
+            is_large = there.is_large
+        }
+        let files = there.files
         for file in files { if file.kind == kind && read_file(file) is .Some(found) { all.push(found) } }
     }
-    all
+    Reading { all, gap, is_large }
 }
 
 fn files_of(all: [Found]) -> Vec<corvi_configuration.ConfigFile> {

@@ -152,7 +152,7 @@ fn sample_projects() -> Vec<corvi_core.ProjectRecord> {
         // One that this computer does not have.
         if id == "reliable-deliveries" { repositories.push(sample_repository("example-queue", false)) }
         out.push(corvi_core.ProjectRecord {
-            id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$workspace/$id", title: title.clone(), repositories, archived: false, revision: "1"
+            id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$workspace/$id", title: title.clone(), repository_info: repositories, archived: false, revision: "1"
             history: .Some(corvi_core.ProjectHistory { latest: .Some(corvi_core.Commit { hash: "4be12f0", subject: "Update notes/themes.md", at: "2026-11-20T09:00:00Z" }), uncommitted: 1, remote })
         })
     }
@@ -167,7 +167,7 @@ fn sample_record(one: corvi_core.ProjectRecord) -> str {
         _ => "Say here what this project is for."
     }
     let repositories = ""
-    for it in one.repositories { repositories.push("  - ${it.url}\n") }
+    for it in one.known_repositories() { repositories.push("  - ${it.url}\n") }
     "---\ntitle: ${one.title}\nrepositories:\n$repositories---\n\n# ${one.title}\n\n$about\n\n- Every page is captured in every theme before a release.\n- What was tried and dropped is in notes/."
 }
 
