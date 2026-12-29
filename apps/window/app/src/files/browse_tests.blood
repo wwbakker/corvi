@@ -4,7 +4,7 @@ namespace corvi_desktop
 /// The Files view of a change with one checkout, whose lists were read.
 priv fn on_files() -> Model {
     let m = on_change()
-    m.changes[0].specs = [corvi_core.CheckoutSpec { path: "/r/web" }]
+    m.changes[0].specs = [corvi_api.CheckoutSpec { path: "/r/web" }]
     m.update(.Go(.Change { at: 0, view: .Files }))
     m.follow()
     m.update(.Files(.Side(true)))
@@ -213,7 +213,7 @@ priv fn with_typing(file: str, text: str) -> (Model, str) {
     m.update(.Files(.Focus(.File { path: file.clone() })))
     let name = m.cabinet.browses[0].shown()
     let (i, own) = m.cabinet.browses[0].spot(file) ?? (0, "")
-    m.granted(.Opened { name: name.clone(), root: m.cabinet.browses[0].mounts[i].root.clone(), file: own, is_read_only: false }, 200, std.json.encode(corvi_core.FileContent { tag: "Text", text: text.clone(), revision: "r1", bytes: 3 }))
+    m.granted(.Opened { name: name.clone(), root: m.cabinet.browses[0].mounts[i].root.clone(), file: own, is_read_only: false }, 200, std.json.encode(corvi_api.FileContent { tag: "Text", text: text.clone(), revision: "r1", bytes: 3 }))
     m.update(.Pad { name: name.clone(), input: .Text("new "), room: Room {} })
     let _ = m.sent()
     (m, name)
@@ -255,10 +255,10 @@ test "a decision in a checkout stands among the reasons of its checkout and its 
     let asked = m.sent()
     assert asked.contains("GET /config/index?root=checkout&change=a&repo=%2Fr%2Fweb&textOf=") && asked.contains("GET /config/index?root=workspace&workspace=w&textOf=") && !asked.contains("root=builtin")
     let seen = m.seen_from(0, 0)
-    let shared = corvi_core.ConfigFile { path: "principles/simple.principle.md", kind: "principle", id: "principles/simple", key: "workspace:principles/simple", text: .Some("---\nsummary: Less.\n---\n") }
-    let own = corvi_core.ConfigFile { path: "docs/principles/files.decision.md", kind: "decision", id: "principles/files", key: "repository:web:principles/files", text: .Some(DECISION), warnings: ["Not reviewed."] }
-    m.config_heard(.Index { of: seen[0].clone() }, 200, std.json.encode(corvi_core.ConfigIndex { files: [shared] }))
-    m.config_heard(.Index { of: seen[1].clone() }, 200, std.json.encode(corvi_core.ConfigIndex { files: [own] }))
+    let shared = corvi_api.ConfigFile { path: "principles/simple.principle.md", kind: "principle", id: "principles/simple", key: "workspace:principles/simple", text: .Some("---\nsummary: Less.\n---\n") }
+    let own = corvi_api.ConfigFile { path: "docs/principles/files.decision.md", kind: "decision", id: "principles/files", key: "repository:web:principles/files", text: .Some(DECISION), warnings: ["Not reviewed."] }
+    m.config_heard(.Index { of: seen[0].clone() }, 200, std.json.encode(corvi_api.ConfigIndex { files: [shared] }))
+    m.config_heard(.Index { of: seen[1].clone() }, 200, std.json.encode(corvi_api.ConfigIndex { files: [own] }))
     m.lay_form()
     assert m.config_entry(0, "web/docs/principles/files.decision.md") is .Some(_)
     assert m.config.grounds.len() == 2 && m.own_ground() is .Some(_)

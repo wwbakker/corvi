@@ -7,8 +7,8 @@ pub enum Refusal {
     Missing { message: str }
     /// The request itself is wrong, or a program that did the work said no.
     Wrong { message: str }
-    /// Not as things are now. With `needs_force`, the client can ask again and insist.
-    Conflict { message: str, needs_force: bool }
+    /// Not as things are now.
+    Conflict { message: str }
     /// Asked too often; again after so many seconds.
     TooOften { message: str, wait: u64 }
     /// Something here failed.
@@ -19,7 +19,7 @@ pub fn wrong(message: str) -> Refusal { .Wrong { message: message.clone() } }
 
 pub fn missing(message: str) -> Refusal { .Missing { message: message.clone() } }
 
-pub fn conflict(message: str) -> Refusal { .Conflict { message: message.clone(), needs_force: false } }
+pub fn conflict(message: str) -> Refusal { .Conflict { message: message.clone() } }
 
 pub fn broken(message: str) -> Refusal { .Broken { message: message.clone() } }
 
@@ -27,25 +27,22 @@ pub fn io_failure(error: std.sys.IoError) -> str { if error.path.is_empty() { er
 
 pub fn Refusal.message(refusal: Refusal) -> str {
     match refusal {
-        .Missing { message } | .Wrong { message } | .Broken { message } => message.clone()
-        .Conflict { message, .. } => message.clone()
+        .Missing { message } | .Wrong { message } | .Conflict { message } | .Broken { message } => message.clone()
         .TooOften { message, .. } => message.clone()
     }
 }
 
-pub fn answer_json(status: u16, value: std.json.Value) -> corvi_web.Answer { corvi_web.Answer.json(status, value.encode()) }
+/// An answer with a type of `corvi_api`, which its clients read it with.
+pub fn answer_json<T: std.Json>(status: u16, it: T) -> corvi_web.Answer { corvi_web.Answer.json(status, std.json.encode(it)) }
 
 pub fn Refusal.answer(refusal: Refusal) -> corvi_web.Answer {
-    let said: Vec<(str, std.json.Value)> = [("error", text_value(refusal.message()))]
+    let said = corvi_api.Refusal { error: refusal.message() }
     match refusal {
-        .Missing { .. } => answer_json(404, object_of(said))
-        .Wrong { .. } => answer_json(400, object_of(said))
-        .Conflict { needs_force, .. } => {
-            if needs_force { said.push(("needsForce", flag_value(true))) }
-            answer_json(409, object_of(said))
-        }
-        .TooOften { wait, .. } => answer_json(429, object_of(said)).with("retry-after", "$wait")
-        .Broken { .. } => answer_json(500, object_of(said))
+        .Missing { .. } => answer_json(404, said)
+        .Wrong { .. } => answer_json(400, said)
+        .Conflict { .. } => answer_json(409, said)
+        .TooOften { wait, .. } => answer_json(429, said).with("retry-after", "$wait")
+        .Broken { .. } => answer_json(500, said)
     }
 }
 

@@ -1,0 +1,170 @@
+/// Changes: what one is, how it is made and ends, and what is run in it.
+namespace corvi_api
+
+@derive(std.Json, Eq, Show)
+pub struct PresentCheckout {
+    /// "Present" or "Missing".
+    @std.Json(rename: "_tag") tag: str = "Present"
+    @std.Json(omit_empty) branch: str = "", @std.Json(omit_empty) head: str = ""
+}
+
+/// What is really on disk of a repository of a change.
+@derive(std.Json, Eq, Show)
+pub struct CheckoutFacts {
+    @std.Json(rename: "repositoryId") repository: str = ""
+    @std.Json(rename: "directoryName") name: str
+    /// "Concept" until it is made, "Active", or "Archived".
+    state: str
+    @std.Json(rename: "checkoutLocation") location: str = ""
+    checkout: PresentCheckout
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ChangeSummary {
+    facts: Vec<SummaryFact>
+    /// How its builds do.
+    state: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Text { text: str = "" }
+
+/// A step of something that can stop half way.
+@derive(std.Json, Eq, Show)
+pub struct OperationStep {
+    id: str
+    label: str
+    /// "waiting", "running", "done" or "failed".
+    state: str
+    @std.Json(omit_empty) detail: str = ""
+}
+
+/// How the completion of a change or an update of the app goes, or where it stopped.
+@derive(std.Json, Eq, Show)
+pub struct Progress {
+    @std.Json(rename: "startedAt") started_at: str
+    @std.Json(rename: "finishedAt", omit_empty) finished_at: str = ""
+    steps: Vec<OperationStep>
+    @std.Json(omit_empty) error: str = ""
+    /// Of a completion: it went on although it was refused at first, and past which reasons.
+    @std.Json(omit_empty) forced: Option<bool> = .None
+    @std.Json(omit_empty) overridden: Vec<str> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ReposRequest { checkouts: Vec<CheckoutSpec>, @std.Json(omit_empty) force: Option<bool> = .None }
+
+@derive(std.Json, Eq, Show)
+pub struct Force { @std.Json(omit_empty) force: Option<bool> = .None }
+
+/// Work that was put aside, and what came of taking it back.
+@derive(std.Json, Eq, Show)
+pub struct Restored { repository: str, outcome: ApplyShelfResult }
+
+@derive(std.Json, Eq, Show)
+pub struct ChangeReopened { change: Change, provision: Vec<Provision>, refresh: Vec<Refreshed>, restored: Vec<Restored> }
+
+@derive(std.Json, Eq, Show)
+pub struct ChangeCompleted { change: Change, notes: Vec<str> }
+
+@derive(std.Json, Eq, Show)
+pub struct CompletionReason {
+    text: str
+    /// "forceable", or "hard" when no word of yours goes past it.
+    kind: str
+}
+
+/// Whether a change can be completed now, and why not.
+@derive(std.Json, Eq, Show)
+pub struct Completion {
+    ready: bool
+    /// The texts of `tagged`.
+    reasons: Vec<str>
+    tagged: Vec<CompletionReason>
+    @std.Json(rename: "toMerge") to_merge: Vec<ToMerge>
+}
+
+/// The changes that this server has, for another program that looks for them.
+@derive(std.Json, Eq, Show)
+pub struct Identity { @std.Json(rename: "changeIds") changes: Vec<str> }
+
+/// A repository of a change, and what its folder holds that nobody has elsewhere.
+@derive(std.Json, Eq, Show)
+pub struct CheckoutState {
+    path: str
+    location: str
+    @std.Json(omit_empty) kind: str = ""
+    branch: CheckoutBranch
+    @std.Json(omit_empty) base: str = ""
+    @std.Json(omit_empty) target: str = ""
+    name: str
+    @std.Json(rename: "unsafe", omit_empty) unsafe_: Option<Unsafe> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Unsafe { kind: str, text: str }
+
+/// A part of a change's dashboard that is no card, and a page of a change, that an extension adds.
+@derive(std.Json, Eq, Show)
+pub struct Widget { id: str, title: str, extension: str, @std.Json(omit_empty) column: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct Widgets { widgets: Vec<Widget> }
+
+@derive(std.Json, Eq, Show)
+pub struct Tab { id: str, title: str, extension: str, @std.Json(omit_empty) layout: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct Tabs { tabs: Vec<Tab> }
+
+/// What a change that ended leaves to say.
+@derive(std.Json, Eq, Show)
+pub struct ChangeCancelled { change: Change, @std.Json(omit_empty) notes: Vec<str> = [], loose: Vec<str> = [] }
+
+/// The branches of a repository, and the one work starts from.
+@derive(std.Json, Eq, Show)
+pub struct BranchList { branches: Vec<str>, @std.Json(omit_empty) default: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct HurdleReason {
+    text: str
+    /// "hard" when no word of yours goes past it.
+    @std.Json(omit_empty) kind: str = ""
+    @std.Json(omit_empty) repository: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ToMerge { repo: str, number: u64 }
+
+/// Why a change did not end or change its repositories, when you may say that it should anyway.
+@derive(std.Json, Eq, Show)
+pub struct Hurdle {
+    reasons: Vec<HurdleReason> = []
+    @std.Json(rename: "toMerge", omit_empty) to_merge: Vec<ToMerge> = []
+    @std.Json(rename: "needsForce", omit_empty) needs_force: Vec<str> = []
+}
+
+/// What is edited of a change. What is left out stays.
+@derive(std.Json, Eq, Show)
+pub struct ChangePatch {
+    @std.Json(omit_empty) state: str = ""
+    @std.Json(omit_empty) title: str = ""
+    /// No project takes it out of the one it is in.
+    @std.Json(omit_empty) project: Option<Option<str>> = .None
+    /// The harness profiles of its new terminals. None is the default.
+    @std.Json(rename: "userHarnessProfile", omit_empty) shells: Option<Option<str>> = .None
+    @std.Json(rename: "subagentHarnessProfile", omit_empty) subagents: Option<Option<str>> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct PlanDoc {
+    text: str
+    revision: str
+}
+
+/// A plan to keep, and which one it was made from; empty to put it over whatever is there.
+@derive(std.Json, Eq, Show)
+pub struct PlanEdit {
+    text: str
+    @std.Json(rename: "baseRevision", omit_empty) base: str = ""
+}

@@ -6,7 +6,7 @@ priv fn one_change(state: str) -> corvi_core.Server {
     let out: Vec<corvi_core.Command> = []
     s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"default\",\"name\":\"Default\"},{\"id\":\"oss\",\"name\":\"Open\"}]}", mut out)
     s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"$state\",\"createdAt\":\"x\",\"checkouts\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"main\"}]}]", mut out)
-    s.answered(.Terminals, "", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"}]}", mut out)
+    s.answered(.Terminals, "", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"index\":0,\"detail\":\"\",\"icon\":\"terminal\",\"state\":\"idle\",\"busy\":false,\"agent\":false,\"working\":false,\"activity\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"}]}", mut out)
     s
 }
 
@@ -75,7 +75,7 @@ test "cancelling says what it does first, and asks once more for what only this 
     m.update(.Agree(0))
     m.update(.EndAnyway)
     assert m.sent() == "POST /changes/a/cancel {\"force\":true}\n"
-    m.granted(.Ended { change: "a", ending: .Cancel }, 200, "{\"change\":{},\"loose\":[\"PR 3\"]}")
+    m.granted(.Ended { change: "a", ending: .Cancel }, 200, "{\"change\":{\"id\":\"a\",\"branch\":\"a\",\"createdAt\":\"x\"},\"loose\":[\"PR 3\"]}")
     assert m.at_work.len() == 0 && m.notice.ends_with("Still open: PR 3.")
 }
 
@@ -162,7 +162,7 @@ test "a row's action asks first when it says to, and its answer is the row" {
     let m = on_change()
     m.follow()
     let _ = m.sent()
-    let deed = CardDeed { card: "github", repo: "/r/web", action: corvi_core.WidgetAction { id: "merge", label: "Merge", arg: "7", confirm: "Merge it?" } }
+    let deed = CardDeed { card: "github", repo: "/r/web", action: corvi_api.CardAction { id: "merge", label: "Merge", arg: "7", confirm: "Merge it?" } }
     m.update(.ActOnCard(deed.clone()))
     assert m.sent() == "" && m.dialog == .Some(.CardAction)
     m.update(.ActOnCard(deed.clone()))

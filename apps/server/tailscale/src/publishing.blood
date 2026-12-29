@@ -7,18 +7,6 @@ const SECONDS: u64 = 20
 @derive(Copy, Eq, Show)
 pub struct Port { listening: Option<u16>, wanted: u16 }
 
-/// What clients are told.
-@derive(std.Json, Eq, Show)
-pub struct Status {
-    available: bool
-    running: bool
-    @std.Json(rename: "dnsName", omit_empty) name: str = ""
-    @std.Json(rename: "publishedUrl", omit_empty) url: str = ""
-    @std.Json(omit_empty) error: str = ""
-    /// `mixed` when port 443 also serves something else, `conflict` when it only does that.
-    @std.Json(omit_empty) blocked: str = ""
-}
-
 fn run(words: [str]) -> corvi_base.Ran needs { corvi_base.Commands } {
     let all: Vec<str> = ["tailscale"]
     for word in words { all.push(word.clone()) }
@@ -61,13 +49,13 @@ fn targets() -> Vec<Option<u16>> needs { corvi_base.Commands } fails { corvi_bas
 
 fn ours(places: corvi_base.Places, port: Port) -> u16 needs { std.sys.Fs } { published(places) ?? port.listening ?? port.wanted }
 
-pub fn status(places: corvi_base.Places, port: Port) -> Status needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+pub fn status(places: corvi_base.Places, port: Port) -> corvi_api.TailscaleStatus needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let ran = run(["status", "--json"])
-    if ran.code == 127 { return Status { available: false, running: false, error: "tailscale is not installed" } }
+    if ran.code == 127 { return corvi_api.TailscaleStatus { available: false, running: false, error: "tailscale is not installed" } }
     let own = own_in(std.json.Value.parse(ran.out) ?? .Null)
-    if !own.is_running { return Status { available: true, running: false, error: first_line(ran.err, "tailscale is not connected") } }
-    if own.name.is_empty() { return Status { available: true, running: true, error: "tailscale has no name for this computer yet" } }
-    let said = Status { available: true, running: true, name: own.name.clone() }
+    if !own.is_running { return corvi_api.TailscaleStatus { available: true, running: false, error: first_line(ran.err, "tailscale is not connected") } }
+    if own.name.is_empty() { return corvi_api.TailscaleStatus { available: true, running: true, error: "tailscale has no name for this computer yet" } }
+    let said = corvi_api.TailscaleStatus { available: true, running: true, name: own.name.clone() }
     let port = ours(places, port)
     match (try targets()) {
         .Err(refusal) => { said.error = refusal.message() }
@@ -92,7 +80,7 @@ pub fn status(places: corvi_base.Places, port: Port) -> Status needs { corvi_bas
 }
 
 /// Publishes the port that is listened on, unless 443 is for something else.
-pub fn publish(places: corvi_base.Places, port: Port) -> Status needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+pub fn publish(places: corvi_base.Places, port: Port) -> corvi_api.TailscaleStatus needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     let own = port.listening ?? fail corvi_base.wrong("nothing listens for other devices yet: turn that on, and see to its port")
     let now = status(places, port)
     if !now.url.is_empty() { return now }
@@ -104,7 +92,7 @@ pub fn publish(places: corvi_base.Places, port: Port) -> Status needs { corvi_ba
 }
 
 /// Takes back what Corvi published. Tailscale can only take back all of 443, so nothing happens when something else is there too.
-pub fn unpublish(places: corvi_base.Places, port: Port) -> Status needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+pub fn unpublish(places: corvi_base.Places, port: Port) -> corvi_api.TailscaleStatus needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     let holder = holder_of(targets()?, ours(places, port))
     if holder is .Shared { others } { fail corvi_base.wrong("port 443 also serves $others: take Corvi away there by hand") }
     if holder == .Ours {

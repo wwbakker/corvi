@@ -43,7 +43,7 @@ test "sending is of one change, together, and what the server says is what is pi
     assert m.sent() == ""
     m.update(.Choose { question: 0, option: 0 })
     m.update(.SendAnswers)
-    std.test.assert_eq("sent", m.sent(), "POST /changes/a/questions/answers {\"answers\":[{\"id\":2,\"kind\":\"option\",\"label\":\"All\"},{\"id\":3,\"kind\":\"option\",\"label\":\"Some\"}]}\n")
+    std.test.assert_eq("sent", m.sent(), "POST /changes/a/questions/answers {\"answers\":[{\"kind\":\"option\",\"id\":2,\"label\":\"All\"},{\"kind\":\"option\",\"id\":3,\"label\":\"Some\"}]}\n")
     assert m.asked.is_sending
     m.granted(.Answers { change: "a" }, 500, "{\"error\":\"no\"}")
     assert !m.asked.is_sending && !m.asked.problem.is_empty() && m.open_questions() == 2

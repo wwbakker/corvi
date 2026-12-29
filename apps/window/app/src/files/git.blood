@@ -4,17 +4,17 @@ namespace corvi_desktop
 
 pub struct Git {
     /// By change and repository.
-    locals: Map<str, corvi_core.LocalStatus> = Map.new()
-    shelves: Vec<corvi_core.Shelved> = []
+    locals: Map<str, corvi_api.LocalStatus> = Map.new()
+    shelves: Vec<corvi_api.Shelf> = []
     shelves_of: str = ""
     /// Patches by the path they were read from.
     patches: Map<str, str> = Map.new()
     /// Which files a commit takes: repository and path.
     ticked: Vec<str> = []
-    results: Vec<corvi_core.CommitResult> = []
+    results: Vec<corvi_api.CommitResult> = []
     shelving: str = ""
     /// What a shelf would take that is large, when that was refused.
-    large: Option<corvi_core.ShelveResult> = Option.None
+    large: Option<corvi_api.ShelveResult> = Option.None
     /// The shelf that is asked to be deleted.
     armed: str = ""
     is_busy: bool = false
@@ -36,14 +36,14 @@ fn Git.begin(mut g: Git) {
 
 // --- What is read
 
-fn Git.local_of(g: Git, change: str, repo: str) -> Option<corvi_core.LocalStatus> {
+fn Git.local_of(g: Git, change: str, repo: str) -> Option<corvi_api.LocalStatus> {
     if g.locals.get_view("$change $repo") is .Some(it) { .Some(it.to_owned()) } else { .None }
 }
 
 /// The repositories of a change's tree, as git has them now.
-fn Git.locals_in(g: Git, b: Browse) -> Vec<corvi_core.LocalStatus> {
+fn Git.locals_in(g: Git, b: Browse) -> Vec<corvi_api.LocalStatus> {
     let change = b.change() ?? return []
-    let out: Vec<corvi_core.LocalStatus> = []
+    let out: Vec<corvi_api.LocalStatus> = []
     for one in b.mounts { if !one.root.repo.is_empty() && g.local_of(change, one.root.repo) is .Some(local) { out.push(move local) } }
     out
 }
@@ -140,14 +140,14 @@ fn Git.commit(mut g: Git, b: Browse, message: str, mut out: Vec<WindowAsk>) {
         if picked.len() > 0 { files.insert(local.repo.clone(), move picked) }
     }
     g.problem = ""
-    g.ask(b, "POST", "/commit", std.json.encode(corvi_core.CommitRequest { message: message.clone(), files: move files }), .Committed, mut out)
+    g.ask(b, "POST", "/commit", std.json.encode(corvi_api.CommitRequest { message: message.clone(), files: move files }), .Committed, mut out)
 }
 
 fn Git.push_commits(mut g: Git, b: Browse, mut out: Vec<WindowAsk>) {
     let repos: Vec<str> = []
     for local in g.locals_in(b) { if local.unpushed > 0 { repos.push(local.repo.clone()) } }
     if repos.len() == 0 || g.is_busy { return }
-    g.ask(b, "POST", "/push", std.json.encode(corvi_core.PushRequest { repos: move repos }), .Pushed, mut out)
+    g.ask(b, "POST", "/push", std.json.encode(corvi_api.PushRequest { repos: move repos }), .Pushed, mut out)
 }
 
 priv fn Git.ask(mut g: Git, b: Browse, method: str, path: str, move body: str, move then: Then, mut out: Vec<WindowAsk>) {
@@ -166,13 +166,13 @@ fn Git.begin_shelf(mut g: Git, repository: str) {
 fn Git.shelve_away(mut g: Git, b: Browse, name: str, mut out: Vec<WindowAsk>) {
     if g.is_busy { return }
     g.problem = ""
-    let request = corvi_core.ShelveRequest { repository: g.shelving.clone(), name: name.clone(), allow_large: if g.large is .Some(_) { .Some(true) } else { .None } }
+    let request = corvi_api.ShelveRequest { repository: g.shelving.clone(), name: name.clone(), allow_large: if g.large is .Some(_) { .Some(true) } else { .None } }
     g.ask(b, "POST", "/shelves", std.json.encode(request), .ShelvedAway, mut out)
 }
 
 /// Put a shelf's work back.
 fn Git.unshelve(mut g: Git, b: Browse, id: str, mut out: Vec<WindowAsk>) {
-    g.ask(b, "POST", "/shelves/apply", std.json.encode(corvi_core.ShelfRequest { shelf: id.clone() }), .ShelfBack { id: id.clone() }, mut out)
+    g.ask(b, "POST", "/shelves/apply", std.json.encode(corvi_api.ApplyShelfRequest { shelf: id.clone() }), .ShelfBack { id: id.clone() }, mut out)
 }
 
 fn Git.drop_shelf(mut g: Git, b: Browse, id: str, mut out: Vec<WindowAsk>) {
@@ -190,15 +190,15 @@ pub enum Gone { Patch, Shelf(str) }
 fn Git.heard(mut g: Git, then: Then, status: u64, body: str, mut out: Vec<WindowAsk>) -> Option<Gone> {
     let is_good = status >= 200 && status < 300
     match then {
-        .Local { change, repo } => if is_good && (try std.json.decode<corvi_core.LocalStatus>(body)) is .Ok(local) {
-            let before = if g.local_of(change, repo) is .Some(old) { old.fingerprint() } else { "" }
-            if before != local.fingerprint() { out.push(.Outdate(.Files)) }
+        .Local { change, repo } => if is_good && (try std.json.decode<corvi_api.LocalStatus>(body)) is .Ok(local) {
+            let before = if g.local_of(change, repo) is .Some(old) { corvi_core.local_fingerprint(old) } else { "" }
+            if before != corvi_core.local_fingerprint(local) { out.push(.Outdate(.Files)) }
             g.locals.insert("$change $repo", move local)
         }
-        .Shelves { change } => if is_good && change == g.shelves_of && (try std.json.decode<Vec<corvi_core.Shelved>>(body)) is .Ok(it) { g.shelves = move it }
+        .Shelves { change } => if is_good && change == g.shelves_of && (try std.json.decode<Vec<corvi_api.Shelf>>(body)) is .Ok(it) { g.shelves = move it }
         .Patch { path } => {
             // A file that went between the status and its patch has none.
-            if is_good && (try std.json.decode<corvi_core.Text>(body)) is .Ok(it) { g.patches.insert(path.clone(), it.text.clone()) }
+            if is_good && (try std.json.decode<corvi_api.Text>(body)) is .Ok(it) { g.patches.insert(path.clone(), it.text.clone()) }
             else if status != 0 { g.patches.insert(path.clone(), "") }
         }
         _ => {
@@ -215,7 +215,7 @@ priv fn Git.done(mut g: Git, then: Then, status: u64, body: str, mut out: Vec<Wi
     match then {
         .Committed => {
             out.push(.Outdate(.Files))
-            let Ok(results) = try std.json.decode<Vec<corvi_core.CommitResult>>(body) else {
+            let Ok(results) = try std.json.decode<Vec<corvi_api.CommitResult>>(body) else {
                 g.problem = corvi_core.refusal_of(status, body)
                 return .None
             }
@@ -230,7 +230,7 @@ priv fn Git.done(mut g: Git, then: Then, status: u64, body: str, mut out: Vec<Wi
             return .Some(.Patch)
         }
         .Pushed => {
-            let Ok(results) = try std.json.decode<Vec<corvi_core.CommitResult>>(body) else {
+            let Ok(results) = try std.json.decode<Vec<corvi_api.CommitResult>>(body) else {
                 out.push(.Say(corvi_core.refusal_of(status, body)))
                 return .None
             }
@@ -240,7 +240,7 @@ priv fn Git.done(mut g: Git, then: Then, status: u64, body: str, mut out: Vec<Wi
         }
         .ShelvedAway => {
             out.push(.Outdate(.Files))
-            let Ok(it) = try std.json.decode<corvi_core.ShelveResult>(body) else {
+            let Ok(it) = try std.json.decode<corvi_api.ShelveResult>(body) else {
                 g.problem = corvi_core.refusal_of(status, body)
                 return .None
             }
@@ -257,11 +257,11 @@ priv fn Git.done(mut g: Git, then: Then, status: u64, body: str, mut out: Vec<Wi
         }
         .ShelfBack { id } => {
             out.push(.Outdate(.Files))
-            let Ok(it) = try std.json.decode<corvi_core.ApplyResult>(body) else {
+            let Ok(it) = try std.json.decode<corvi_api.ApplyShelfResult>(body) else {
                 out.push(.Say(corvi_core.refusal_of(status, body)))
                 return .None
             }
-            for one in g.shelves { if one.id == id { out.push(.Say(it.told(one))) } }
+            for one in g.shelves { if one.id == id { out.push(.Say(corvi_core.shelf_applied_told(it, one))) } }
             if it.tag == "Applied" { return .Some(.Shelf(id.clone())) }
         }
         .ShelfGone { id } => if status >= 200 && status < 300 { return .Some(.Shelf(id.clone())) } else { out.push(.Say(corvi_core.refusal_of(status, body))) }

@@ -6,51 +6,41 @@ pub const LONGEST_WINDOW_TITLE: u64 = 120
 /// The most rows above the screen that one reading of a terminal gives.
 pub const MOST_ROWS_ABOVE: u64 = 1_000
 
-/// A conversation that an agent has open in a pane, by what its harness knows it by.
+/// A window that was opened, and all there are now.
 @derive(std.Json, Eq, Show)
-pub struct AgentSession { pane: str, harness: str, @std.Json(rename: "sessionId") session: str }
+pub struct OpenedWindow { window: str, windows: Vec<Window> }
+
+/// The address of a terminal's socket.
+@derive(std.Json, Eq, Show)
+pub struct Url { url: str }
+
+/// Where a file that was sent to a terminal is kept.
+@derive(std.Json, Eq, Show)
+pub struct Attachment { path: str }
 
 @derive(std.Json, Eq, Show)
-pub struct Window {
-    index: u64
-    /// It stays the same when windows are moved.
-    id: str
-    label: str
-    /// The name the user gave it.
-    @std.Json(omit_empty) title: str = ""
-    /// What runs in it and where, in one line.
-    detail: str
-    /// "terminal" or "agent".
-    icon: str
-    /// "ok" while something runs, "idle" at a prompt.
-    state: str
-    /// It wants the user now, and why when that is known: "done" or "input".
-    attention: bool
-    @std.Json(rename: "attentionReason", omit_empty) reason: str = ""
-    /// What the agent said last, or how the command ended.
-    @std.Json(omit_empty) note: str = ""
-    /// Closing it would end something.
-    busy: bool
-    /// An agent speaks for it, and is in a turn.
-    agent: bool
-    working: bool
-    /// An agent was started in it that said nothing yet.
-    @std.Json(omit_empty) silent: Option<bool> = .None
-    /// The pane of the project's one standing agent.
-    @std.Json(omit_empty) standing: str = ""
-    active: bool
-    /// It printed something since it was last looked at.
-    activity: bool
-    /// Its terminals, in their order.
-    panes: Vec<str>
-    @std.Json(rename: "activePane") active_pane: str
-    /// The folder it is in, and the same as it is shown: from the change's own folder when it is in there.
-    @std.Json(omit_empty) cwd: str = ""
-    @std.Json(rename: "where", omit_empty) place: str = ""
-    /// The harness profile it was started with.
-    @std.Json(omit_empty) harness: str = ""
-    @std.Json(rename: "agentSessions", omit_empty) sessions: Vec<AgentSession> = []
+pub struct Done { ok: bool = true }
+
+/// The program that runs the terminals, and how it differs from this Corvi.
+@derive(std.Json, Eq, Show)
+pub struct HostStatus {
+    running: bool
+    identity: Option<HostIdentity> = .None
+    stale: Vec<HostMismatch>
+    @std.Json(omit_empty) sessions: Option<HostSessions> = .None
 }
+
+/// What it was started from.
+@derive(std.Json, Eq, Show)
+pub struct HostIdentity { checkout: str, @std.Json(rename: "buildId") build: str, protocol: u64 }
+
+/// Something that is not as this Corvi would start it: "checkout", "build" or "protocol", with a text or a number of each.
+@derive(std.Json, Eq, Show)
+pub struct HostMismatch { kind: str, theirs: std.json.Value, ours: std.json.Value }
+
+/// How many shells and agents run in it, and how many agents of those are in a turn.
+@derive(std.Json, Eq, Show)
+pub struct HostSessions { live: u64, working: u64 }
 
 /// What a terminal shows, as text: a string for each row.
 @derive(std.Json, Eq, Show)
@@ -73,4 +63,18 @@ pub struct TerminalEnd {
     @std.Json(omit_empty) at: str = ""
     @std.Json(rename: "exitCode", omit_empty) code: Option<u64> = .None
     @std.Json(omit_empty) signal: Option<u64> = .None
+}
+
+/// What is done to a change's terminal windows.
+@derive(std.Json, Eq, Show)
+pub struct WindowAction {
+    action: str
+    @std.Json(omit_empty) window: str = ""
+    @std.Json(omit_empty) pane: str = ""
+    /// An absolute directory, or `change`.
+    @std.Json(omit_empty) directory: str = ""
+    @std.Json(omit_empty) direction: str = ""
+    @std.Json(omit_empty) title: Option<str> = .None
+    @std.Json(omit_empty) from: Option<u64> = .None
+    @std.Json(omit_empty) to: Option<u64> = .None
 }

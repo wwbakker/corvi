@@ -18,7 +18,7 @@ pub enum UpdateStep {
 pub struct Update {
     /// The id of this app; empty until the shell said.
     installed: str = ""
-    offer: Option<AndroidApp> = .None
+    offer: Option<corvi_api.AndroidApp> = .None
     /// The id of the app the step is about.
     taken: str = ""
     step: UpdateStep = .Waiting
@@ -40,7 +40,7 @@ fn Update.offered(mut u: Update, status: u32, body: str, mut out: Vec<Command>) 
     if status != 200 && status != 404 { return }
     u.offer = .None
     if status == 200 {
-        try { u.offer = std.json.decode<AndroidAppOffer>(body)?.offer } catch { std.json.Bad { .. } => return }
+        try { u.offer = std.json.decode<corvi_api.AndroidAppOffer>(body)?.offer } catch { std.json.Bad { .. } => return }
     }
     // What is not Android's yet, and no longer the server's.
     if ((u.step is .Downloading(_)) || (u.step is .Ready)) && !u.is_offered() {

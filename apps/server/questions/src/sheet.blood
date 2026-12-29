@@ -113,7 +113,7 @@ fn Sheet.ask(mut sheet: Sheet, asks: [corvi_api.NewQuestion], asker: Option<corv
         last += 1
         let question = corvi_api.Question {
             id: last, question: ask.question.trim().clone(), header: ask.header.trim().clone(), options: [], wait: if ask.wait == .Some(true) { .Some(true) } else { .None }
-            state: .Open, asker: asker.clone(), created_at: now.clone(), updated_at: now.clone()
+            state: "open", asker: asker.clone(), created_at: now.clone(), updated_at: now.clone()
         }
         for option in ask.options {
             question.options.push(corvi_api.QuestionOption {
@@ -127,8 +127,7 @@ fn Sheet.ask(mut sheet: Sheet, asks: [corvi_api.NewQuestion], asker: Option<corv
 /// What the agent works on: the user's answer, or until there is one the option it recommends.
 fn works_on(question: corvi_api.Question) -> (bool, str) {
     match question.answer {
-        .Some(.Choice { label, .. }) => (true, label.clone())
-        .Some(.Words { text, .. }) => (false, text.clone())
+        .Some(given) => if given.kind == "option" { (true, given.label.clone()) } else { (false, given.text.clone()) }
         .None => {
             for option in question.options { if option.recommended == .Some(true) { return (true, option.label.clone()) } }
             (true, "")
@@ -149,7 +148,7 @@ fn Sheet.answer(mut sheet: Sheet, answers: [corvi_api.AnswerInput], now: str) ->
         numbers.push(id)
         let at = sheet.at(id) ?? fail no_question(id)
         let question = sheet.questions[at].question.clone()
-        if question.state == .Withdrawn { fail corvi_base.wrong("question $id was withdrawn by the agent") }
+        if question.state == "withdrawn" { fail corvi_base.wrong("question $id was withdrawn by the agent") }
         let (kind, key, text) = match answer {
             .Choice { label, .. } => {
                 if !question.options.any({ it => it.label == label }) { fail corvi_base.wrong("question $id has no option \"$label\"") }
@@ -160,7 +159,7 @@ fn Sheet.answer(mut sheet: Sheet, answers: [corvi_api.AnswerInput], now: str) ->
                 ("text", "text", text.trim().clone())
             }
         }
-        let is_awaited = question.wait == .Some(true) && question.state == .Open
+        let is_awaited = question.wait == .Some(true) && question.state == "open"
         if is_awaited || works_on(question) != (kind == "option", text.clone()) { news.push(id) }
         let given = corvi_base.object_of([("kind", corvi_base.text_value(kind)), (key, corvi_base.text_value(text)), ("at", corvi_base.text_value(now))])
         sheet.change(at, [("state", corvi_base.text_value("answered")), ("answer", given), ("updatedAt", corvi_base.text_value(now))])?
@@ -188,26 +187,23 @@ fn Sheet.change(mut sheet: Sheet, at: u64, fields: [(str, std.json.Value)]) fail
 }
 
 /// The question does not matter any more. An answer of the user stays: it is what they decided.
-fn Sheet.withdraw(mut sheet: Sheet, id: u64, now: str) -> std.json.Value fails { corvi_base.Refusal } {
+fn Sheet.withdraw(mut sheet: Sheet, id: u64, now: str) -> corvi_api.Question fails { corvi_base.Refusal } {
     let at = sheet.at(id) ?? fail no_question(id)
-    if sheet.questions[at].question.state == .Answered { fail corvi_base.wrong("question $id is already answered by the user") }
+    if sheet.questions[at].question.state == "answered" { fail corvi_base.wrong("question $id is already answered by the user") }
     sheet.change(at, [("state", corvi_base.text_value("withdrawn")), ("updatedAt", corvi_base.text_value(now))])?
-    sheet.questions[at].record.clone()
+    sheet.questions[at].question.clone()
 }
 
 /// What was not read yet, each with its question as it is now; from here on it is read.
-fn Sheet.read_inbox(mut sheet: Sheet, now: str) -> Vec<std.json.Value> {
-    let items: Vec<std.json.Value> = []
+fn Sheet.read_inbox(mut sheet: Sheet, now: str) -> Vec<corvi_api.InboxItem> {
+    let items: Vec<corvi_api.InboxItem> = []
     for i in 0..sheet.inbox.len() {
         if !sheet.inbox[i].read_at.is_empty() { continue }
         let item = sheet.inbox[i].clone()
         sheet.inbox[i].read_at = now.clone()
         sheet.inbox[i].record = corvi_base.with_field(item.record, "readAt", corvi_base.text_value(now))
         let at = sheet.at(item.question) ?? continue
-        items.push(corvi_base.object_of([
-            ("id", std.json.Value.from_u64(item.id)), ("kind", corvi_base.text_value("answer")), ("question", sheet.questions[at].record.clone())
-            ("createdAt", corvi_base.field(item.record, "createdAt") ?? .Null)
-        ]))
+        items.push(corvi_api.InboxItem { id: item.id, kind: "answer", question: sheet.questions[at].question.clone(), created_at: corvi_base.text_field(item.record, "createdAt") ?? "" })
     }
     items
 }

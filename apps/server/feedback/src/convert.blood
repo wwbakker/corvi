@@ -36,19 +36,19 @@ fn title_of(entry: Entry) -> str {
 fn plan_of(entry: Entry) -> str {
     let it = entry.it.clone()
     let from = it.metadata.clone()
-    let paths: Vec<str> = from.repositories.map { one => path_of(one) }
+    let paths: Vec<str> = from.repositories.map { one => one.path.clone() }
     let text = "# ${title_of(entry)}\n\n${it.description}\n\n"
     if !it.details.is_empty() { text.push("## Details\n\n${it.details}\n\n") }
     text.push("## Context\n\n")
     for (name, value) in [
-        ("Kind", word_in(it.kind)), ("Reported by", word_in(it.source)), ("Reported at", it.created_at.clone()), ("Workspace", from.workspace), ("Machine", from.machine), ("Change", from.change)
+        ("Kind", it.kind.clone()), ("Reported by", it.source.clone()), ("Reported at", it.created_at.clone()), ("Workspace", from.workspace), ("Machine", from.machine), ("Change", from.change)
         ("Repositories", std.text.join(paths, ", ")), ("Harness", from.harness), ("Agent", from.agent), ("Session", from.session), ("Tags", std.text.join(it.tags, ", ")), ("Feedback entry", it.id.clone())
     ] { if !value.is_empty() { text.push("- $name: $value\n") } }
     if !it.comments.is_empty() {
         text.push("\n## Comments\n\n")
         for one in it.comments {
-            let who = if one.agent.is_empty() { word_in(one.source) } else { one.agent.clone() }
-            let mark = if one.status is .Some(status) { ", marked ${word_in(status)}" } else { "" }
+            let who = if one.agent.is_empty() { one.source.clone() } else { one.agent.clone() }
+            let mark = if one.status.is_empty() { "" } else { ", marked ${one.status}" }
             text.push("- $who, ${one.created_at}$mark: ${std.text.replace(one.text, "\n", "\n  ")}\n")
         }
     }
@@ -63,9 +63,6 @@ fn plan_of(entry: Entry) -> str {
     text
 }
 
-/// How a value of an enumeration is written.
-fn word_in<T: std.Json>(it: T) -> str { if value_of(it) is .Str { value } { value } else { "" } }
-
 /// Makes the change with an id that none has yet: `fix-it`, then `fix-it-2`.
 fn create_change(entry: Entry, workspace: str, project: str) -> corvi_changes.Change
     needs { corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
@@ -77,7 +74,7 @@ fn create_change(entry: Entry, workspace: str, project: str) -> corvi_changes.Ch
         if corvi_changes.Changes.find(id)?.is_some() { continue }
         let body = corvi_base.object_of([
             ("id", corvi_base.text_value(id)), ("title", corvi_base.text_value(title)), ("workspace", corvi_base.text_value(workspace)), ("project", corvi_base.text_value(project))
-            ("state", corvi_base.text_value("Ideation")), ("checkouts", corvi_base.list_of(entry.it.metadata.repositories))
+            ("state", corvi_base.text_value("Ideation")), ("checkouts", corvi_base.list_of(repositories_in(entry.record)))
         ])
         match (try corvi_changes.create(body)) {
             .Ok(change) => return change.clone()

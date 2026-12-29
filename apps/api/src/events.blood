@@ -96,3 +96,7 @@ pub struct DeskReport {
     /// False when it is not in front any more.
     using: bool
 }
+
+/// How many clients listen for news.
+@derive(std.Json, Eq, Show)
+pub struct Listeners { listeners: u64, watching: bool }

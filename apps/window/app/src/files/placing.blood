@@ -28,7 +28,7 @@ pub struct FileWork {
     queue: Option<Queue> = Option.None
     /// What is asked to be deleted, what each would lose, and how many are gone.
     deleting: Vec<str> = []
-    assessed: Vec<corvi_core.Deletion> = []
+    assessed: Vec<corvi_api.Deletion> = []
     deleted: u64 = 0
     is_busy: bool = false
     /// Why the last try of a dialog failed.
@@ -50,17 +50,17 @@ fn name_problem(typed: str) -> str { if typed.starts_with("/") || is_within(type
 fn FileWork.make(mut w: FileWork, b: Browse, dir: str, name: str, kind: str, content: str, mut out: Vec<WindowAsk>) {
     let Some((mount, at)) = b.spot(dir) else { return }
     let root = b.mounts[mount].root.clone()
-    let body = std.json.encode(corvi_core.FileCreate { root: root.clone(), file: joined(at, name), kind: kind.clone(), content: content.clone() })
+    let body = std.json.encode(corvi_api.FileCreate { root: root.clone(), file: joined(at, name), kind: kind.clone(), content: content.clone() })
     w.is_busy = true
-    out.push(sent("POST", "/files/create${root.within()}", body, .Placed { from: "", kind: .Made { mount, is_folder: kind == "folder" } }))
+    out.push(sent("POST", "/files/create${corvi_core.root_within(root)}", body, .Placed { from: "", kind: .Made { mount, is_folder: kind == "folder" } }))
 }
 
 fn FileWork.rename(mut w: FileWork, b: Browse, path: str, to: str, mut out: Vec<WindowAsk>) {
     let Some((mount, file)) = b.spot(path) else { return }
     let root = b.mounts[mount].root.clone()
-    let body = std.json.encode(corvi_core.FileMove { root: root.clone(), from: file, to: to.clone(), git: if w.with_git { .Some(true) } else { .None } })
+    let body = std.json.encode(corvi_api.FileMove { root: root.clone(), from: file, to: to.clone(), git: if w.with_git { .Some(true) } else { .None } })
     w.is_busy = true
-    out.push(sent("POST", "/files/move${root.within()}", body, .Placed { from: path.clone(), kind: .Moved { mount } }))
+    out.push(sent("POST", "/files/move${corvi_core.root_within(root)}", body, .Placed { from: path.clone(), kind: .Moved { mount } }))
 }
 
 // --- Cut, copy and paste
@@ -119,8 +119,8 @@ fn FileWork.put(mut w: FileWork, b: Browse, from: str, dir: str, is_cut: bool, i
     if is_apart && mount != to_mount { return .Some(.Carried { mount, file, to_mount, to }) }
     let source = b.mounts[mount].root.clone()
     let target = b.mounts[to_mount].root.clone()
-    let body = std.json.encode(corvi_core.FileMove { root: source.clone(), from: file, to, to_root: if source == target { .None } else { .Some(target) } })
-    out.push(sent("POST", "/files/${if is_cut { "move" } else { "copy" }}${source.within()}", body, .Placed { from: from.clone(), kind: if is_cut { .Moved { mount: to_mount } } else { .Copied { mount: to_mount } } }))
+    let body = std.json.encode(corvi_api.FileMove { root: source.clone(), from: file, to, to_root: if source == target { .None } else { .Some(target) } })
+    out.push(sent("POST", "/files/${if is_cut { "move" } else { "copy" }}${corvi_core.root_within(source)}", body, .Placed { from: from.clone(), kind: if is_cut { .Moved { mount: to_mount } } else { .Copied { mount: to_mount } } }))
     .None
 }
 
@@ -146,10 +146,10 @@ priv fn FileWork.assess_next(w: FileWork, b: Browse, mut out: Vec<WindowAsk>) {
     let at = w.assessed.len()
     if at >= w.deleting.len() { return }
     let Some((mount, file)) = b.spot(w.deleting[at]) else { return }
-    out.push(sent("GET", "/files/deletion?${b.mounts[mount].root.query()}&file=${corvi_core.escaped(file)}", "", .Assessed { path: w.deleting[at].clone() }))
+    out.push(sent("GET", "/files/deletion?${corvi_core.root_query(b.mounts[mount].root)}&file=${corvi_core.escaped(file)}", "", .Assessed { path: w.deleting[at].clone() }))
 }
 
-fn FileWork.assess(mut w: FileWork, b: Browse, path: str, it: corvi_core.Deletion, mut out: Vec<WindowAsk>) {
+fn FileWork.assess(mut w: FileWork, b: Browse, path: str, it: corvi_api.Deletion, mut out: Vec<WindowAsk>) {
     // It can be of something that was asked about before.
     let at = w.assessed.len()
     if at >= w.deleting.len() || w.deleting[at] != path { return }
@@ -158,7 +158,7 @@ fn FileWork.assess(mut w: FileWork, b: Browse, path: str, it: corvi_core.Deletio
 }
 
 /// What deleting all of them loses together; none until all were looked at.
-fn FileWork.deletion(w: FileWork) -> Option<corvi_core.Deletion> {
+fn FileWork.deletion(w: FileWork) -> Option<corvi_api.Deletion> {
     if w.deleting.is_empty() || w.assessed.len() < w.deleting.len() { return .None }
     let all = w.assessed[0].clone()
     for i in 1..w.assessed.len() {
@@ -176,5 +176,5 @@ fn FileWork.delete_next(mut w: FileWork, b: Browse, mut out: Vec<WindowAsk>) {
     let path = w.deleting[at].clone()
     let Some((mount, file)) = b.spot(path) else { return }
     w.is_busy = true
-    out.push(sent("DELETE", "/files?${b.mounts[mount].root.query()}&file=${corvi_core.escaped(file)}&revision=${corvi_core.escaped(w.assessed[at].revision)}", "", .Removed { path }))
+    out.push(sent("DELETE", "/files?${corvi_core.root_query(b.mounts[mount].root)}&file=${corvi_core.escaped(file)}&revision=${corvi_core.escaped(w.assessed[at].revision)}", "", .Removed { path }))
 }

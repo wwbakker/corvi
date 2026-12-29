@@ -73,11 +73,7 @@ fn body_of(id: str, paths: [str]) -> std.json.Value {
 }
 
 /// The states of the steps that were written, in their order.
-fn steps_in(value: std.json.Value) -> str {
-    let all: Vec<str> = []
-    for step in corvi_base.items_in(value) { all.push("${corvi_base.text_field(step, "id") ?? ""} ${corvi_base.text_field(step, "state") ?? ""}") }
-    std.text.join(all, ", ")
-}
+fn steps_in(progress: corvi_api.Progress) -> str { std.text.join(progress.steps.map { it => "${it.id} ${it.state}" }, ", ") }
 
 test "a name for a folder is made of a title in any script" {
     assert slug("Fix: the café's Grüße!", 60) == "fix-the-cafe-s-gru-e"
@@ -139,9 +135,9 @@ test "a merge that fails stops completing, and doing it again goes on from there
             assert provision(change, .None)?.checked_out.len() == 2
             let first = provide { Merging("two") } { try complete(change, false) }
             assert message_of(first) == "the base branch was modified"
-            let progress = completion_progress(change)
-            assert steps_in(corvi_base.field(progress, "steps") ?? .Null).starts_with("check done, merge:${paths[0]} done, merge:${paths[1]} failed, ticket waiting, worktrees waiting")
-            assert corvi_base.text_field(progress, "error") == .Some("the base branch was modified")
+            let .Some(progress) = completion_progress(change) else { fail corvi_base.wrong("nothing was written down") }
+            assert steps_in(progress).starts_with("check done, merge:${paths[0]} done, merge:${paths[1]} failed, ticket waiting, worktrees waiting")
+            assert progress.error == "the base branch was modified"
             // The change is still what it was, and can be completed now.
             assert must_find("C-1")?.phase == .Implementation && is_at("${change.folder}/one/a.txt")
             let done = provide { Merging("") } { complete(change, false)? }
@@ -177,7 +173,7 @@ test "cancelling puts work aside and keeps commits, asks first, and reopening ta
             assert message_of(try edit(change, json("{\"state\":\"Cancelled\"}"))) == "Cancelled is what completing or cancelling a change sets"
 
             let asked = cancel(change, false)?
-            assert if asked is .Asks { answer } { std.text.join(corvi_base.texts_in(corvi_base.field(answer, "needsForce") ?? .Null), " ") == "app" } else { false }
+            assert if asked is .Asks { hurdle } { hurdle.needs_force == ["app"] } else { false }
             // While one thing is done to a change, nothing else is.
             assert Changes.begin("ending:X-1")
             assert message_of(try cancel(change, true)) == "change X-1 already has an operation in progress"

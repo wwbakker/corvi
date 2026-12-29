@@ -70,11 +70,13 @@ fn asked(ask: corvi_web.Ask, name: str) -> str fails { corvi_base.Refusal } {
     value
 }
 
-fn good(all: [(str, std.json.Value)]) -> corvi_web.Answer { corvi_base.answer_json(200, corvi_base.object_of(all)) }
+/// A text on its own.
+fn text_answer(text: str) -> corvi_web.Answer { corvi_base.answer_json(200, corvi_api.Text { text: text.clone() }) }
 
-fn plan_value(text: str) -> std.json.Value {
-    corvi_base.object_of([("text", corvi_base.text_value(text)), ("revision", corvi_base.text_value(corvi_changes.revision_of(text)))])
-}
+/// It is done, and there is nothing to say.
+fn nothing() -> corvi_web.Answer { corvi_web.Answer.json(200, "{}") }
+
+fn plan_answer(text: str) -> corvi_web.Answer { corvi_base.answer_json(200, corvi_api.PlanDoc { text: text.clone(), revision: corvi_changes.revision_of(text) }) }
 
 /// Does something with programs that run as they do in a workspace.
 fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
@@ -83,15 +85,8 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
         corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     match found.id {
-        CHANGES => {
-            let all: Vec<std.json.Value> = []
-            for change in corvi_changes.Changes.all() { all.push(change.record.clone()) }
-            return corvi_base.answer_json(200, corvi_base.list_of(all))
-        }
-        IDENTITY => {
-            let ids: Vec<str> = corvi_changes.Changes.all().map { it => it.id.clone() }
-            return good([("changeIds", corvi_base.texts_value(ids))])
-        }
+        CHANGES => return corvi_base.answer_json(200, corvi_changes.Changes.all().map { it => it.view() })
+        IDENTITY => return corvi_base.answer_json(200, corvi_api.Identity { changes: corvi_changes.Changes.all().map { it => it.id.clone() } })
         BROWSE => return corvi_base.answer_json(200, corvi_changes.browse(ask.query_value("workspace") ?? "", ask.query_value("path"), ask.query_value("hidden") == .Some("1"))?)
         RECENT => return corvi_base.answer_json(200, corvi_changes.recent_repositories(ask.query_value("workspace") ?? "", ask.query_value("project") ?? ""))
         BRANCHES => return corvi_base.answer_json(200, corvi_changes.remote_branches(ask.query_value("path") ?? "")?)
@@ -128,22 +123,20 @@ fn create_change(body: std.json.Value) -> corvi_web.Answer
     let results = made.results.clone()
     results.append_cloned(corvi_trackers.assign(change))
     let problem = corvi_change_workflow.attach_first(change, workflow)
-    if !problem.is_empty() { results.push(corvi_changes.result_value("workflow", problem)) }
+    if !problem.is_empty() { results.push(corvi_changes.result_of("workflow", problem)) }
     results.append_cloned(corvi_scripts.set_up(stage_of(change), made.checked_out))
     if has_agent {
         let started = try corvi_change_workflow.start_agent(change, false)
-        let result = corvi_changes.result_value("agent", if started is .Err(refusal) { refusal.message() } else { "" })
-        let lacks = if started is .Err(_) { corvi_change_workflow.lacks_prompt(change) } else { "" }
-        results.push(if lacks.is_empty() { result } else { corvi_base.with_field(result, "lacks", corvi_base.text_value(lacks)) })
+        let result = corvi_changes.result_of("agent", if started is .Err(refusal) { refusal.message() } else { "" })
+        if started is .Err(_) { result.lacks = corvi_change_workflow.lacks_prompt(change) }
+        results.push(result)
     }
     corvi_base.News.announce("changes")
-    corvi_base.answer_json(201, corvi_base.object_of([
-        ("change", change.record.clone()), ("provision", corvi_base.list_of(results)), ("refresh", corvi_base.list_of(made.refresh)), ("changeDir", corvi_base.text_value(change.folder))
-    ]))
+    corvi_base.answer_json(201, corvi_api.Provisioned { change: change.view(), provision: results, refresh: made.refresh, folder: change.folder.clone() })
 }
 
 /// Makes the new checkouts ready. Answers what there is to say about them.
-fn set_up_after(change: corvi_changes.Change, made: corvi_changes.Provision) -> Vec<std.json.Value> needs { corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } {
+fn set_up_after(change: corvi_changes.Change, made: corvi_changes.Provision) -> Vec<corvi_api.Provision> needs { corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } {
     let results = made.results.clone()
     results.append_cloned(corvi_scripts.set_up(stage_of(change), made.checked_out))
     results
@@ -155,21 +148,21 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
         corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     match id {
-        CHANGE => corvi_base.answer_json(200, change.record)
+        CHANGE => corvi_base.answer_json(200, change.view())
         EDIT_CHANGE => {
             let edited = corvi_changes.edit(change, corvi_base.object_body(ask)?)?
             if edited.has_started { corvi_trackers.start(edited.change) }
             if edited.change.revision != change.revision { corvi_base.News.announce("changes") }
-            corvi_base.answer_json(200, edited.change.record)
+            corvi_base.answer_json(200, edited.change.view())
         }
-        PLAN => corvi_base.answer_json(200, plan_value(corvi_changes.read_file(change, corvi_changes.PLAN)))
+        PLAN => plan_answer(corvi_changes.read_file(change, corvi_changes.PLAN))
         SAVE_PLAN => {
             let body = corvi_base.object_body(ask)?
             let text = if corvi_base.field(body, "text").is_some() { needed(body, "text")? } else { "" }
             let base: Option<str> = if corvi_base.field(body, "baseRevision").is_some() { .Some(needed(body, "baseRevision")?) } else { .None }
             corvi_changes.save_plan(change, text, base)?
             corvi_base.News.announce("changes")
-            corvi_base.answer_json(200, plan_value(text))
+            plan_answer(text)
         }
         CHECKOUTS => corvi_base.answer_json(200, corvi_changes.checkouts_view(change))
         SET_CHECKOUTS => {
@@ -179,35 +172,27 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
             let chosen = corvi_changes.set_checkouts(change, wanted, is_set(body, "force")?)?
             corvi_base.News.announce("changes")
             match chosen {
-                .Ask { questions } => corvi_base.answer_json(409, corvi_changes.questions_value(questions))
-                .Done { change, provision, notes } => good([
-                    ("change", change.record.clone()), ("provision", corvi_base.list_of(set_up_after(change, provision))), ("refresh", corvi_base.list_of(provision.refresh)), ("notes", corvi_base.texts_value(notes))
-                ])
+                .Ask { questions } => corvi_base.answer_json(409, corvi_changes.hurdle_of(questions))
+                .Done { change, provision, notes } => corvi_base.answer_json(200, corvi_api.Provisioned { change: change.view(), provision: set_up_after(change, provision), refresh: provision.refresh.clone(), notes: notes.clone() })
             }
         }
-        NOTES => good([("text", corvi_base.text_value(corvi_changes.notes_of(change)))])
+        NOTES => text_answer(corvi_changes.notes_of(change))
         SAVE_NOTES => {
             let body = corvi_base.object_body(ask)?
             let text = if corvi_base.field(body, "text").is_some() { needed(body, "text")? } else { "" }
             corvi_changes.save_notes(change, text)?
-            good([("text", corvi_base.text_value(text))])
+            text_answer(text)
         }
         WIDGETS => {
             // Parts of the dashboard that are no card.
-            let all: Vec<std.json.Value> = []
-            if corvi_settings.Settings.now().workspace(change.workspace).scope.has_extension("notes") {
-                all.push(corvi_base.object_of([("id", corvi_base.text_value("notes")), ("title", corvi_base.text_value("Notes")), ("column", corvi_base.text_value("left")), ("extension", corvi_base.text_value("notes"))]))
-            }
-            good([("widgets", corvi_base.list_of(all))])
+            let has_notes = corvi_settings.Settings.now().workspace(change.workspace).scope.has_extension("notes")
+            corvi_base.answer_json(200, corvi_api.Widgets { widgets: if has_notes { [corvi_api.Widget { id: "notes", title: "Notes", column: "left", extension: "notes" }] } else { [] } })
         }
         CHANGE_CONFIGURATION => corvi_base.answer_json(200, corvi_configuration.index_for_change(change))
         TABS => {
             // The pages of a change that an extension adds.
-            let all: Vec<std.json.Value> = []
-            if corvi_settings.Settings.now().workspace(change.workspace).scope.has_extension("review") {
-                all.push(corvi_base.object_of([("id", corvi_base.text_value("review")), ("title", corvi_base.text_value("Files")), ("layout", corvi_base.text_value("full")), ("extension", corvi_base.text_value("review"))]))
-            }
-            good([("tabs", corvi_base.list_of(all))])
+            let has_files = corvi_settings.Settings.now().workspace(change.workspace).scope.has_extension("review")
+            corvi_base.answer_json(200, corvi_api.Tabs { tabs: if has_files { [corvi_api.Tab { id: "review", title: "Files", layout: "full", extension: "review" }] } else { [] } })
         }
         ON_DISK => corvi_base.answer_json(200, corvi_changes.repositories_view(change))
         COMPLETION => corvi_base.answer_json(200, corvi_changes.completion_view(change))
@@ -217,8 +202,8 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
             let ended = try corvi_changes.complete(change, can_force)
             corvi_base.News.announce("changes")
             match ended? {
-                .Asks { answer } => corvi_base.answer_json(409, answer)
-                .Done { change, notes, .. } => good([("change", change.record.clone()), ("notes", corvi_base.texts_value(notes))])
+                .Asks { hurdle } => corvi_base.answer_json(409, hurdle)
+                .Done { change, notes, .. } => corvi_base.answer_json(200, corvi_api.ChangeCompleted { change: change.view(), notes: notes.clone() })
             }
         }
         CANCEL => {
@@ -226,17 +211,16 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
             let ended = try corvi_changes.cancel(change, can_force)
             corvi_base.News.announce("changes")
             match ended? {
-                .Asks { answer } => corvi_base.answer_json(409, answer)
-                .Done { change, notes, loose } => good([("change", change.record.clone()), ("notes", corvi_base.texts_value(notes)), ("loose", corvi_base.texts_value(loose))])
+                .Asks { hurdle } => corvi_base.answer_json(409, hurdle)
+                .Done { change, notes, loose } => corvi_base.answer_json(200, corvi_api.ChangeCancelled { change: change.view(), notes: notes.clone(), loose: loose.clone() })
             }
         }
         _ => {
             let reopened = corvi_changes.reopen(change)?
             corvi_base.News.announce("changes")
-            good([
-                ("change", reopened.change.record.clone()), ("provision", corvi_base.list_of(set_up_after(reopened.change, reopened.provision))), ("refresh", corvi_base.list_of(reopened.provision.refresh))
-                ("restored", reopened.restored.clone())
-            ])
+            corvi_base.answer_json(200, corvi_api.ChangeReopened {
+                change: reopened.change.view(), provision: set_up_after(reopened.change, reopened.provision), refresh: reopened.provision.refresh.clone(), restored: reopened.restored.clone()
+            })
         }
     }
 }
@@ -252,7 +236,7 @@ fn answer_review(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> c
         LOCAL => corvi_base.answer_json(200, corvi_changes.local_view(change, asked(ask, "path")?))
         LOCAL_DIFF => {
             let text = corvi_changes.local_diff(change, asked(ask, "path")?, asked(ask, "file")?, ask.query_value("staged") == .Some("1"), ask.query_value("untracked") == .Some("1"))?
-            good([("text", corvi_base.text_value(text))])
+            text_answer(text)
         }
         COMMIT => {
             let body = corvi_base.object_body(ask)?
@@ -267,29 +251,25 @@ fn answer_review(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> c
             let paths: Vec<str> = if corvi_base.field(body, "repos") is .Some(named) { corvi_base.texts_in(named) } else { change.checkouts.map { it => it.path.clone() } }
             corvi_base.answer_json(200, corvi_changes.push_chosen(change, paths)?)
         }
-        SHELVES => {
-            let all: Vec<std.json.Value> = []
-            for shelf in corvi_changes.shelves(change)? { all.push(shelf.value()) }
-            corvi_base.answer_json(200, corvi_base.list_of(all))
-        }
+        SHELVES => corvi_base.answer_json(200, corvi_changes.shelves(change)?)
         SHELVE => {
             let body = corvi_base.object_body(ask)?
             let repository = needed(body, "repository")?
             let name = if corvi_base.field(body, "name").is_some() { needed(body, "name")? } else { "" }
             must_be_open(change)?
-            corvi_base.answer_json(200, corvi_changes.shelve(change, repository, name, is_set(body, "allowLarge")?)?.value())
+            corvi_base.answer_json(200, corvi_changes.shelve(change, repository, name, is_set(body, "allowLarge")?)?.view())
         }
         APPLY_SHELF => {
             let shelf = needed(corvi_base.object_body(ask)?, "shelf")?
             must_be_open(change)?
-            corvi_base.answer_json(200, corvi_changes.applied_value(corvi_changes.apply_shelf(change, shelf)?))
+            corvi_base.answer_json(200, corvi_changes.applied_view(corvi_changes.apply_shelf(change, shelf)?))
         }
         DELETE_SHELF => {
             let shelf = asked(ask, "shelf")?
             must_be_open(change)?
             corvi_changes.delete_shelf(change, shelf)?
-            good([])
+            nothing()
         }
-        _ => good([("text", corvi_base.text_value(std.text.from_utf8_lossy(corvi_changes.shelf_patch(change, asked(ask, "shelf")?)?)))])
+        _ => text_answer(std.text.from_utf8_lossy(corvi_changes.shelf_patch(change, asked(ask, "shelf")?)?))
     }
 }

@@ -12,7 +12,7 @@ the server that it uses. A package uses only the ones that its row names:
 | `workflow` | The drawing of a workflow, and what the pointer and the keys do to it | `look`, `core` |
 | `terminal` | A terminal that runs: its pane, icons and symbols, keys, and connection to the server | `look`, `core` |
 | `look` | Themes, icons, and the parts every screen is made of | none |
-| `core` | What the window knows and decides, without drawing or I/O: the server's JSON as types, a workflow's edits, a Markdown file's blocks. The server uses its YAML and its workflow rules too | none |
+| `core` | What the window knows and decides, without drawing or I/O: what follows from the server's answers, a workflow's edits, a Markdown file's blocks. The server uses its YAML and its workflow rules too | the types of the API |
 
 `editor`, `workflow` and `terminal` do not know the window. They keep their own state and answer with what they want done or
 what they heard (`PadAsk`, `BenchSays`, `Said`); `app` does it, and says to the connections what a terminal wants (`Ask`).
@@ -42,8 +42,8 @@ The rules of what may be done, which are the server's, and putting an installed 
 - Without a server the window is over a made-up one (`app/src/sample`), for the pictures and the tests. It gets the window's
   requests and answers them in the server's JSON, so there is one way through the window and no page knows which it has. A
   page that reads something new gets its answer there; a test fails while a screen's question has none.
-- `test/shapes.test.ts` holds what the window reads, and the news that it knows (`Topic` in `core/news.blood`), to
-  `apps/api/shapes.json`.
+- The types of the API are in `../api` (`corvi_api`), which the server uses too; those of a workflow are in `core`. `test/api.test.ts`
+  holds what is sent, and the news that the window knows (`Topic` in `core/news.blood`), to `apps/api/shapes.json`.
 - The window finds `corvi` beside itself, starts it and ends it. One that dies is started again.
 - On Linux, helpers of the desktop do what Blood's toolkit does not: `notify-send`, `wl-paste`, `xdg-open`.
 

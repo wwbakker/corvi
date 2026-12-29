@@ -14,7 +14,7 @@ pub struct Source {
 fn Model.see_sources(mut m: Model, server: corvi_core.Server) {
     m.sources = []
     for w in server.workspaces {
-        if w.source().is_empty() { continue }
+        if corvi_core.workspace_source(w).is_empty() { continue }
         m.sources.push(Source { id: w.id.clone(), name: w.name.clone(), is_there: server.answers(w.id), why: server.why_lost(w.id) ?? "" })
     }
 }
@@ -94,7 +94,7 @@ fn Model.want_shown(mut m: Model, path: str, topic: corvi_core.Topic, move then:
         m.forget(path)
         if corvi_core.source_in(before) != corvi_core.source_in(path) {
             match then {
-                .Questions => m.shelf.questions = corvi_core.Questions { changes: [] }
+                .Questions => m.shelf.questions = corvi_api.QuestionsOverview { changes: [] }
                 .Events { .. } => m.shelf.events = []
                 .Entries => m.shelf.entries = []
                 _ => {}

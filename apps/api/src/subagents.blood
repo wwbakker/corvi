@@ -1,0 +1,185 @@
+/// Subagents, and what was said to agents.
+namespace corvi_api
+
+/// A session of an agent that was copied when its change ended.
+@derive(std.Json, Eq, Show)
+pub struct TranscriptSummary {
+    id: str
+    harness: str
+    @std.Json(rename: "sessionId") session: str
+    cwd: str
+    /// That folder from the change's; empty for the change's own terminal.
+    @std.Json(rename: "where") place: str
+    @std.Json(omit_empty) title: str = ""
+    @std.Json(rename: "startedAt", omit_empty) started_at: str = ""
+    entries: u64
+}
+
+/// One step of a conversation. Which of the texts it has goes by its kind.
+@derive(std.Json, Eq, Show)
+pub struct TranscriptEntry {
+    /// "Message", "Thinking", "ToolCall", "ToolResult" or "Note".
+    @std.Json(rename: "_tag") kind: str
+    /// Of a message: "user", "assistant" or "system".
+    @std.Json(omit_empty) role: str = ""
+    @std.Json(omit_empty) text: str = ""
+    /// Of a tool.
+    @std.Json(omit_empty) name: str = ""
+    @std.Json(omit_empty) input: str = ""
+    @std.Json(omit_empty) output: str = ""
+    @std.Json(omit_empty) error: Option<bool> = .None
+    @std.Json(omit_empty) at: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Transcript { summary: TranscriptSummary, entries: Vec<TranscriptEntry> }
+
+/// What was said to a subagent, or by it.
+@derive(std.Json, Eq, Show)
+pub struct SubagentMessage {
+    /// From 1. What one is asked is also called a turn, by this number.
+    number: u64
+    /// "orchestrator", "user", or "subagent" for its own.
+    @std.Json(rename: "role") from: str
+    at: str
+    body: str
+    @std.Json(omit_empty) pane: str = ""
+    /// Who sends it again with the same key gets what is there.
+    @std.Json(omit_empty) key: str = ""
+    /// The message that this is the reply to.
+    @std.Json(rename: "inReplyTo", omit_empty) replies_to: Option<u64> = .None
+    /// Why there is no reply.
+    @std.Json(omit_empty) failed: str = ""
+}
+
+/// Something that happened to it: "created", "opened", "closed", "turn_started", "turn_settled" or "continued".
+@derive(std.Json, Eq, Show)
+pub struct SubagentLogged { kind: str, at: str, @std.Json(omit_empty) note: str = "" }
+
+/// What the agent in a terminal said of itself last.
+@derive(std.Json, Eq, Show)
+pub struct AgentStatus {
+    /// "working" or "waiting".
+    status: str
+    @std.Json(omit_empty) at: str = ""
+    @std.Json(omit_empty) message: str = ""
+    @std.Json(omit_empty) blocked: Option<bool> = .None
+}
+
+/// A reply that should have been here. One of the times says since when, and by that what is wrong.
+@derive(std.Json, Eq, Show)
+pub struct ReplyOverdue {
+    /// Whose, where that is not clear from where this is.
+    @std.Json(omit_empty) id: str = ""
+    turn: u64
+    @std.Json(rename: "waitingSince", omit_empty) waiting_since: str = ""
+    @std.Json(rename: "silentSince", omit_empty) silent_since: str = ""
+    @std.Json(rename: "quietSince", omit_empty) quiet_since: str = ""
+    @std.Json(omit_empty) blocked: Option<bool> = .None
+    @std.Json(omit_empty) cause: str = ""
+}
+
+/// How a subagent stands, for who waits for it.
+@derive(std.Json, Eq, Show)
+pub struct SubagentStanding {
+    id: str
+    /// "attached", "detached" or "unknown".
+    presence: str
+    /// "idle" or "working".
+    activity: str
+    interrupted: bool
+    @std.Json(rename: "awaitingReply") awaits: bool
+    /// Why its last turn failed.
+    @std.Json(omit_empty) failed: str = ""
+    @std.Json(omit_empty) pane: Option<AgentStatus> = .None
+    @std.Json(rename: "windowEnded", omit_empty) ended: Option<TerminalEnd> = .None
+    /// The last thing it was asked, and when.
+    @std.Json(omit_empty) turn: Option<u64> = .None
+    @std.Json(rename: "turnAt", omit_empty) turn_at: str = ""
+}
+
+/// How the wait for one of them ended: "ready", "failed", "lost" or "interrupted".
+@derive(std.Json, Eq, Show)
+pub struct SubagentOutcome {
+    id: str
+    status: str
+    /// "replied" or "idle".
+    @std.Json(omit_empty) reason: str = ""
+    @std.Json(omit_empty) turn: Option<u64> = .None
+    @std.Json(omit_empty) reply: Option<u64> = .None
+    @std.Json(omit_empty) failed: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SubagentsAwaited {
+    /// The outcome that matters most, or "timeout".
+    status: str
+    outcomes: Vec<SubagentOutcome>
+    @std.Json(omit_empty) overdue: Vec<ReplyOverdue> = []
+    subagents: Vec<SubagentStanding> = []
+}
+
+/// What a subagent is to do next: `status` is "message", "interrupted" or "none".
+@derive(std.Json, Eq, Show)
+pub struct SubagentNext { status: str, @std.Json(omit_empty) message: Option<SubagentMessage> = .None }
+
+/// A subagent of a change, whether a window carries it or not.
+@derive(std.Json, Eq, Show)
+pub struct Subagent {
+    id: str
+    @std.Json(rename: "changeId") change: str = ""
+    label: str
+    profile: str
+    harness: str
+    @std.Json(omit_empty) model: str = ""
+    @std.Json(omit_empty) effort: str = ""
+    /// The harness profile it was pinned to when it was made, and by what: "profile" or "change".
+    @std.Json(rename: "harnessProfileKey", omit_empty) pinned: str = ""
+    @std.Json(rename: "harnessProfileFrom", omit_empty) pinned_by: str = ""
+    /// Without a pin: what its next start runs in, what decides that, and why it would be refused.
+    @std.Json(rename: "currentHarnessProfileKey", omit_empty) current: str = ""
+    @std.Json(rename: "currentHarnessProfileFrom", omit_empty) current_from: str = ""
+    @std.Json(rename: "currentHarnessProfileProblem", omit_empty) current_problem: str = ""
+    @std.Json(rename: "createdBy") created_by: str = ""
+    @std.Json(rename: "createdAt") created_at: str = ""
+    /// The same as in `SubagentStanding`, from here on.
+    presence: str
+    activity: str
+    interrupted: bool
+    @std.Json(rename: "awaitingReply") awaits: bool
+    @std.Json(omit_empty) failed: str = ""
+    @std.Json(omit_empty) pane: Option<AgentStatus> = .None
+    @std.Json(rename: "windowEnded", omit_empty) ended: Option<TerminalEnd> = .None
+    @std.Json(rename: "replyOverdue", omit_empty) overdue: Option<ReplyOverdue> = .None
+    /// The window and the terminal it runs in.
+    @std.Json(rename: "windowIndex", omit_empty) window_index: Option<u64> = .None
+    @std.Json(rename: "windowId", omit_empty) window: str = ""
+    @std.Json(rename: "paneId", omit_empty) terminal: str = ""
+    log: Vec<SubagentLogged> = []
+    messages: Vec<SubagentMessage> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Subagents { instances: Vec<Subagent> }
+
+/// A profile that a subagent can be made from.
+@derive(std.Json, Eq, Show)
+pub struct SubagentProfile {
+    key: str
+    id: str
+    /// "workspace" or "repository", and how people call that one.
+    source: str
+    @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
+    label: str
+    @std.Json(omit_empty) harness: str = ""
+    @std.Json(omit_empty) model: str = ""
+    @std.Json(omit_empty) effort: str = ""
+    /// What it is told to be.
+    body: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SubagentProfiles { profiles: Vec<SubagentProfile>, skipped: Vec<Skipped> }
+
+@derive(std.Json, Eq, Show)
+pub struct SubagentSend { text: str, from: str }

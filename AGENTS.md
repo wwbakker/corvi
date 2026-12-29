@@ -42,7 +42,7 @@ Comments and tests are evidence of behavior; they do not override these guides.
   records, and a page of the window decides nothing that is the server's to decide.
 - What touches the world is a service that a function names. State has one owner, which makes it and releases it.
 - Never answer an empty list, a default or "gone" for something that could not be found out.
-- `apps/api/shapes.json` says what the API is. Change it with the server, the window and the phone.
+- `apps/api/shapes.json` says what the API is. Change it with the types in `apps/api`, which the server, the window and the phone share.
 - The integrations are part of Corvi. Do not add discovery of others, a public plugin SDK or a registry for a feature.
 - Do not make anything public for a test, and add no framework for what may come.
 

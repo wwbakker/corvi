@@ -150,7 +150,7 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         }
     }
     if m.office.histories.get_view(m.windows_key(.Project(at))) is .Some(history) {
-        prose(mut v, "history", history.told(m.shelf.now), 12.0, p.muted)
+        prose(mut v, "history", corvi_core.history_told(history, m.shelf.now), 12.0, p.muted)
         if !history.problem.is_empty() { prose(mut v, "uncommitted", "Not committed: ${history.problem}", 12.0, p.error) }
     }
 }
@@ -170,7 +170,7 @@ priv fn schedules(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn schedule_row(m: Model, p: Palette, s: corvi_core.Schedule, is_archived: bool, mut v: ui.View<Msg>) {
+priv fn schedule_row(m: Model, p: Palette, s: corvi_api.Schedule, is_archived: bool, mut v: ui.View<Msg>) {
     card(mut v, p, "schedule") { mut v =>
         v.row("top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             clipped(mut v, "title", s.title, 14.0, ui.FACE_SEMIBOLD, if s.enabled { p.text } else { p.muted })
@@ -244,21 +244,28 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 priv fn orchestrator(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let key = m.windows_key(.Project(at))
     let is_archived = m.projects[at].is_archived
-    let agent: Option<corvi_core.StandingAgent> = if m.office.agents.get_view(key) is .Some(it) { .Some(it.to_owned()) } else { .None }
-    let most: Option<u64> = if m.office.statuses.get_view(key) is .Some(it) { .Some(it.max_active) } else { .None }
+    let agent: Option<corvi_api.StandingAgent> = if m.office.agents.get_view(key) is .Some(it) { .Some(it.to_owned()) } else { .None }
+    let most: Option<u64> = if m.office.statuses.get_view(key) is .Some(it) { .Some(it.most_active) } else { .None }
     let runs = if agent is .Some(it) { it.running } else { false }
     v.row("state", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-        if m.office.statuses.get_view(key) is .Some(it) { clipped(mut v, "slots", corvi_core.slots_told(it.active, it.max_active, it.open, it.max_open, it.queue.len()), 13.0, ui.FACE_REGULAR, p.text) } else { clipped(mut v, "slots", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
+        if m.office.statuses.get_view(key) is .Some(it) { clipped(mut v, "slots", corvi_core.slots_told(it.active, it.most_active, it.open, it.most_open, it.queue.len()), 13.0, ui.FACE_REGULAR, p.text) } else { clipped(mut v, "slots", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
         let Some(it) = agent else { return }
-        if it.running && !it.agent_status.is_empty() { pill(mut v, "agent", it.agent_status, agent_color(it.agent_status, p)) }
+        if it.running && !it.status.is_empty() { pill(mut v, "agent", it.status, agent_color(it.status, p)) }
         if !it.window.is_empty() { button(mut v, p, "open", "Open terminal", .Plain, .Project(.ShowWindow(it.window.clone()))) }
         let label = if m.office.is_busy { "Starting…" } else if it.running { "Pick up again" } else { "Start" }
         button(mut v, p, "start", label, if m.office.is_busy || is_archived { .Off } else if it.running { .Plain } else { .Accent }, .Project(.StartAgent))
     }
     trouble_with_it(m, p, mut v)
     if m.office.statuses.get_view(key) is .Some(it) {
-        for i in 0..it.changes.len() { orchestrated(p, "own", i, it.changes[i], false, mut v) }
-        for i in 0..it.others.len() { orchestrated(p, "other", i, it.others[i], true, mut v) }
+        for i in 0..it.changes.len() {
+            let one = it.changes[i].clone()
+            orchestrated(p, "own", i, one.id, one.title, one.state, !one.cooling_until.is_empty(), false, mut v)
+        }
+        for i in 0..it.others.len() {
+            let one = it.others[i].clone()
+            // It is only said of one that works.
+            orchestrated(p, "other", i, one.id, one.title, "working", !one.cooling_until.is_empty(), true, mut v)
+        }
     }
     if agent is .None { return }
     let help = if is_archived { "The project is archived: take it out of the archive to pick up its feedback." } else if runs { "The project's agent is one of its terminals: close that to stop it. The changes it started go on." } else {
@@ -268,15 +275,15 @@ priv fn orchestrator(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
 }
 
 /// A change that holds a slot, or waits for you.
-priv fn orchestrated(p: Palette, key: str, at: u64, one: corvi_core.Orchestrated, is_yours: bool, mut v: ui.View<Msg>) {
+priv fn orchestrated(p: Palette, key: str, at: u64, id: str, title: str, state: str, is_cooling: bool, is_yours: bool, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { bg: .Some(p.raise), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.line), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0) })
     v.row_at(key, at, ui.Box { h: .Fixed(34.0), gap: 8.0, align: .Center, style: st }) { mut v =>
-        v.on_click(.Project(.ShowChange(one.id.clone())))
-        v.describe(0, one.title)
-        pill(mut v, "state", if one.cooling_until.is_empty() { one.state.clone() } else { "cooling down" }, agent_color(one.state, p))
+        v.on_click(.Project(.ShowChange(id.clone())))
+        v.describe(0, title)
+        pill(mut v, "state", if is_cooling { "cooling down" } else { state.clone() }, agent_color(state, p))
         if is_yours { pill(mut v, "yours", "yours", p.muted) }
-        clipped(mut v, "title", one.title, 13.0, ui.FACE_REGULAR, p.text)
-        say(mut v, "id", corvi_core.plain(one.id), 11.5, ui.FACE_MONO, p.faint)
+        clipped(mut v, "title", title, 13.0, ui.FACE_REGULAR, p.text)
+        say(mut v, "id", corvi_core.plain(id), 11.5, ui.FACE_MONO, p.faint)
     }
 }
 
@@ -306,7 +313,7 @@ fn orchestrators(m: Model, p: Palette, mut v: ui.View<Msg>) {
         for one in it.projects { queued += one.queued }
         v.col_at("workspace", i, ui.Box { gap: 8.0 }) { mut v =>
             if shown.len() > 1 { say(mut v, "name", m.workspace_name(shown[i]), 14.0, ui.FACE_SEMIBOLD, p.text) }
-            say(mut v, "slots", corvi_core.slots_told(it.active, it.max_active, it.open, it.max_open, queued), 13.0, ui.FACE_REGULAR, p.text)
+            say(mut v, "slots", corvi_core.slots_told(it.active, it.most_active, it.open, it.most_open, queued), 13.0, ui.FACE_REGULAR, p.text)
             if shown.len() == 1 { orchestrator_settings(m, p, shown[0], mut v) }
             if it.projects.len() == 0 { prose(mut v, "none", "This workspace has no projects yet: make one on the Projects page, with the repositories whose feedback an orchestrator should pick up.", 13.0, p.muted) }
             for j in 0..it.projects.len() {
@@ -335,7 +342,7 @@ priv fn orchestrator_settings(m: Model, p: Palette, workspace: str, mut v: ui.Vi
     let is_typed = false
     v.row("settings", ui.Box { gap: 12.0 }) { mut v =>
         for (field, key, name) in [(Field.OrchestratorActive, "maxActive", "Working at once"), (.OrchestratorOpen, "maxOpen", "Open at most"), (.OrchestratorCooldown, "cooldownSeconds", "Cooldown (s)")] {
-            let set = match key { "maxActive" => it.effective.max_active, "maxOpen" => it.effective.max_open, _ => it.effective.cooldown }
+            let set = match key { "maxActive" => it.effective.most_active, "maxOpen" => it.effective.most_open, _ => it.effective.cooldown }
             if m.text(field).trim() != own_number(it, key) { is_typed = true }
             labelled(mut v, p, key, name, "") { mut v => entry(m, mut v, p, field, "entry", name, if set is .Some(n) { "$n" } else { "no limit" }, .Fixed(34.0)) }
         }

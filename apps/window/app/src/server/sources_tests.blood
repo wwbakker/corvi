@@ -15,7 +15,7 @@ priv fn two_servers() -> corvi_core.Server {
     s.answered(.Availability, "", 200, acme(true, 1), mut out)
     s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"Here\",\"state\":\"Implementation\",\"createdAt\":\"x\",\"workspace\":\"default\"}]", mut out)
     s.answered(.Changes, "acme", 200, "[{\"id\":\"a\",\"title\":\"There\",\"state\":\"Implementation\",\"createdAt\":\"x\",\"workspace\":\"main\"}]", mut out)
-    s.answered(.Terminals, "acme", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"}]}", mut out)
+    s.answered(.Terminals, "acme", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"index\":0,\"detail\":\"\",\"icon\":\"terminal\",\"state\":\"idle\",\"busy\":false,\"agent\":false,\"working\":false,\"activity\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"}]}", mut out)
     s
 }
 
@@ -134,7 +134,7 @@ test "a notice of another server is of its own change" {
 test "a window that another server names is found among the terminals here" {
     let m = both()
     m.hearing = "acme"
-    m.office_heard(.Agent { key: "p" }, 200, "{\"running\":true,\"window\":\"w1\"}")
+    m.office_heard(.Agent { key: "p" }, 200, "{\"workspace\":\"default\",\"project\":\"p\",\"running\":true,\"window\":\"w1\"}")
     assert (m.office.agents.get_view("p") ?? return std.test.fail_msg("no agent")).window == m.terminals[0].window
     m.office_heard(.Schedules { key: "p" }, 200, "{\"schedules\":[{\"id\":\"s\",\"file\":\"s.schedule.md\",\"title\":\"S\",\"cron\":\"0 9 * * *\",\"enabled\":true,\"text\":\"\",\"revision\":\"r\",\"runs\":[{\"at\":\"x\",\"outcome\":\"started\",\"window\":\"w1\"}]}]}")
     assert (m.office.schedules.get_view("p") ?? return std.test.fail_msg("no schedules"))[0].runs[0].window == m.terminals[0].window

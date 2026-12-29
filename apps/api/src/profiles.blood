@@ -1,0 +1,160 @@
+/// Harness profiles, and the sessions of agents.
+namespace corvi_api
+
+/// Something a session gets or not: `state` is "included" or "excluded", and `origin` says by whom.
+@derive(std.Json, Eq, Show)
+pub struct ResolvedItem {
+    name: str
+    state: str
+    origin: str
+    @std.Json(rename: "byCorvi", omit_empty) by_corvi: Option<bool> = .None
+    location: str = ""
+    @std.Json(omit_empty) path: str = ""
+    @std.Json(omit_empty) source: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedSection { mode: str, items: Vec<ResolvedItem> }
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedSections { extensions: ResolvedSection, skills: ResolvedSection, packages: ResolvedSection, mcp: ResolvedSection }
+
+@derive(std.Json, Eq, Show)
+pub struct ProfileLink {
+    key: str
+    id: str
+    label: str = ""
+    /// "harness", "workspace" or "repository", and how people call that one.
+    source: str = ""
+    @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedFrom { origin: str, @std.Json(omit_empty) text: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedModel { @std.Json(omit_empty) provider: str = "", id: str }
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedWarning {
+    /// "unknown-name", "unresolved-path", "kept-by-corvi" or "unsupported-field".
+    kind: str = ""
+    @std.Json(omit_empty) section: str = ""
+    @std.Json(omit_empty) name: str = ""
+    @std.Json(omit_empty) entry: str = ""
+    @std.Json(omit_empty) field: str = ""
+    message: str
+}
+
+/// The environment a terminal with this profile starts in, as the server would make it for a change.
+@derive(std.Json, Eq, Show)
+pub struct ResolvedProfile {
+    label: str
+    key: str
+    id: str = ""
+    source: str = ""
+    @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
+    harness: str
+    chain: Vec<ProfileLink>
+    @std.Json(rename: "generatedDir") folder: str
+    instructions: ResolvedFrom
+    @std.Json(omit_empty) model: Option<ResolvedModel> = .None
+    @std.Json(rename: "enabledModels", omit_empty) models: Option<Vec<str>> = .None
+    @std.Json(omit_empty) effort: str = ""
+    sections: ResolvedSections
+    warnings: Vec<ResolvedWarning> = []
+}
+
+/// A harness profile that an agent can be started with.
+@derive(std.Json, Eq, Show)
+pub struct Profile {
+    key: str
+    id: str = ""
+    /// "harness", "workspace" or "repository", and how people call that one.
+    source: str = ""
+    @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
+    label: str
+    @std.Json(omit_empty) harness: str = ""
+    @std.Json(omit_empty) model: str = ""
+    @std.Json(omit_empty) effort: str = ""
+    /// Why it cannot be used.
+    @std.Json(omit_empty) problem: str = ""
+    /// Why its harness does not run on this computer.
+    @std.Json(omit_empty) unavailable: str = ""
+    /// Said when it is turned off.
+    @std.Json(omit_empty) enabled: Option<bool> = .None
+    /// What it comes to, when that was asked for.
+    @std.Json(omit_empty) view: Option<ResolvedProfile> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ProfileList { @std.Json(rename: "harnessProfiles") all: Vec<Profile>, skipped: Vec<Skipped> = [] }
+
+/// A file that is no profile, and why.
+@derive(std.Json, Eq, Show)
+pub struct Skipped { key: str, reasons: Vec<str> }
+
+/// A program a pane can run, and whether it can here.
+@derive(std.Json, Eq, Show)
+pub struct Harness {
+    id: str
+    label: str
+    program: str
+    /// The profile that is the harness itself.
+    profile: str = ""
+    default: bool
+    /// "none", "any", or the efforts it knows.
+    efforts: std.json.Value = .Null
+    resumes: bool = false
+    skills: str
+    installed: bool
+    @std.Json(rename: "programPath", omit_empty) path: str = ""
+    enabled: bool = true
+    /// Why it does not run on this computer.
+    @std.Json(omit_empty) unavailable: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Harnesses { harnesses: Vec<Harness>, @std.Json(rename: "defaultNote", omit_empty) note: str = "" }
+
+/// What the default stands for now, and why when that is another than was set.
+@derive(std.Json, Eq, Show)
+pub struct ProfileSelection {
+    /// What the change itself picked.
+    @std.Json(rename: "userHarnessProfile", omit_empty) user_profile: str = ""
+    @std.Json(rename: "subagentHarnessProfile", omit_empty) subagent_profile: str = ""
+    @std.Json(rename: "userDefault") user_default: str = ""
+    @std.Json(rename: "subagentDefault") subagent_default: str = ""
+    @std.Json(rename: "userDefaultNote", omit_empty) user_note: str = ""
+    @std.Json(rename: "subagentDefaultNote", omit_empty) subagent_note: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Profiles {
+    @std.Json(rename: "harnessProfiles") all: Vec<Profile> = []
+    skipped: Vec<Skipped> = []
+    selection: ProfileSelection = ProfileSelection {}
+}
+
+/// A session of an agent that can go on.
+@derive(std.Json, Eq, Show)
+pub struct HarnessSession {
+    harness: str
+    @std.Json(rename: "sessionId") id: str
+    cwd: str
+    /// The same from the change's folder; empty there.
+    @std.Json(rename: "where") where_: str
+    @std.Json(omit_empty) title: str = ""
+    @std.Json(rename: "updatedAt") updated_at: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ResumeSession { harness: str, @std.Json(rename: "sessionId") id: str }
+
+/// What starts an agent in a new window.
+@derive(std.Json, Eq, Show)
+pub struct AgentStart {
+    @std.Json(rename: "harnessProfile") profile: str
+    directory: str
+    @std.Json(omit_empty) resume: Option<ResumeSession> = .None
+}

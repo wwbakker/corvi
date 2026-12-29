@@ -1,0 +1,76 @@
+/// The files of the configuration, and what they come to.
+namespace corvi_api
+
+/// The built-in file that a workspace's own is a copy of, and whether it still says the same.
+@derive(std.Json, Eq, Show)
+pub struct Original { key: str, same: bool }
+
+@derive(std.Json, Eq, Show)
+pub struct ConfigFile {
+    path: str
+    @std.Json(rename: "type") kind: str
+    id: str
+    key: str
+    @std.Json(omit_empty) label: str = ""
+    @std.Json(omit_empty) enabled: Option<bool> = .None
+    @std.Json(omit_empty) problems: Vec<str> = []
+    @std.Json(omit_empty) warnings: Vec<str> = []
+    @std.Json(omit_empty) builtin: Option<Original> = .None
+    @std.Json(omit_empty) text: Option<str> = .None
+}
+
+/// A folder with a SKILL.md.
+@derive(std.Json, Eq, Show)
+pub struct Skill {
+    path: str
+    id: str
+    name: str
+    key: str
+    @std.Json(omit_empty) description: str = ""
+    @std.Json(omit_empty) problems: Vec<str> = []
+    @std.Json(omit_empty) warnings: Vec<str> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ConfigIndex { files: Vec<ConfigFile>, @std.Json(omit_empty) skills: Vec<Skill> = [] }
+
+/// One place that names a file: how it reads now, and after the file moved.
+@derive(std.Json, Eq, Show)
+pub struct ConfigReference { holder: str, @std.Json(rename: "where") place: str, value: str, rewritten: str }
+
+@derive(std.Json, Eq, Show)
+pub struct ConfigReferences { references: Vec<ConfigReference> }
+
+@derive(std.Json, Eq, Show)
+pub struct ConfigMove { root: FileRoot, from: str, to: str, rewrite: bool, @std.Json(omit_empty) git: Option<bool> = .None }
+
+@derive(std.Json, Eq, Show)
+pub struct ConfigMoved { file: str, @std.Json(omit_empty) ignored: Option<bool> = .None, rewritten: u64 }
+
+@derive(std.Json, Eq, Show)
+pub struct ImportableSkill {
+    folder: str
+    @std.Json(rename: "folderLabel") folder_label: str
+    name: str
+    @std.Json(omit_empty) description: str = ""
+    @std.Json(omit_empty) problems: Vec<str> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ImportableSkills { skills: Vec<ImportableSkill> }
+
+@derive(std.Json, Eq, Show)
+pub struct SkillPick { folder: str, name: str }
+
+@derive(std.Json, Eq, Show)
+pub struct SkillImport { root: FileRoot, into: str, skills: Vec<SkillPick> }
+
+@derive(std.Json, Eq, Show)
+pub struct SkillsImported { paths: Vec<str> }
+
+/// Copy a file that Corvi ships into a workspace, or all that it does not have.
+@derive(std.Json, Eq, Show)
+pub struct BuiltinsCopy { root: FileRoot, @std.Json(omit_empty) file: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct BuiltinsCopied { copied: Vec<str> }

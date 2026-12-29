@@ -357,7 +357,7 @@ priv fn change_to_resolve(m: Model, p: Palette, change: str, mut v: ui.View<Msg>
     }
 }
 
-priv fn resolved_view(p: Palette, it: corvi_core.Resolved, mut v: ui.View<Msg>) {
+priv fn resolved_view(p: Palette, it: corvi_api.ResolvedProfile, mut v: ui.View<Msg>) {
     let chain: Vec<str> = []
     for link in it.chain { chain.push(link.id.clone()) }
     v.col("facts", ui.Box { gap: 4.0 }) { mut v =>
@@ -374,7 +374,7 @@ priv fn resolved_view(p: Palette, it: corvi_core.Resolved, mut v: ui.View<Msg>) 
     resolved_section(p, "mcp", it.sections.mcp, mut v)
 }
 
-priv fn resolved_section(p: Palette, name: str, section: corvi_core.ResolvedSection, mut v: ui.View<Msg>) {
+priv fn resolved_section(p: Palette, name: str, section: corvi_api.ResolvedSection, mut v: ui.View<Msg>) {
     v.col(name, ui.Box { gap: 3.0 }) { mut v =>
         v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             say(mut v, "name", name, 12.0, ui.FACE_MONO, p.text)
@@ -410,7 +410,7 @@ fn Model.config_items(m: Model, b: u64, row: TreeRow, mut out: Vec<HungItem>) {
         let is_off = one.enabled == .Some(false)
         out.push(item(if is_off { "Turn on" } else { "Turn off" }, .Config(.Turn { path: path.clone(), on: is_off })))
     }
-    if one.original() is .Some(name) {
+    if corvi_core.original_of(one) is .Some(name) {
         out.push(item("Compare with the built-in", .Config(.Compare(path.clone()))))
         out.push(item("Open the built-in", .Config(.Follow("$BUILTIN/$name"))))
     }

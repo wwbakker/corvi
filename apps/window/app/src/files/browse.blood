@@ -54,7 +54,7 @@ pub struct Cabinet {
     browses: Vec<Browse> = []
     git: Git = Git {}
     /// What a file is that is no text, by the name its paper would have.
-    others: Map<str, corvi_core.FileContent> = Map.new()
+    others: Map<str, corvi_api.FileContent> = Map.new()
     pictures: Vec<Picture> = []
     work: FileWork = FileWork {}
     carried: Option<Carried> = Option.None
@@ -88,9 +88,9 @@ fn Model.have_change_tree(mut m: Model, at: u64) -> u64 {
     let key = "change $id"
     let mounts: Vec<Mount> = []
     for spec in m.changes[at].specs {
-        mounts.push(Mount { root: corvi_core.FileRoot { tag: "checkout", change: id.clone(), repo: spec.path.clone() }, name: last_part(spec.path) })
+        mounts.push(Mount { root: corvi_api.FileRoot { tag: "checkout", change: id.clone(), repo: spec.path.clone() }, name: last_part(spec.path) })
     }
-    mounts.push(Mount { root: corvi_core.FileRoot { tag: "change", change: id.clone() } })
+    mounts.push(Mount { root: corvi_api.FileRoot { tag: "change", change: id.clone() } })
     let is_over = m.changes[at].phase.is_over()
     for i in 0..m.cabinet.browses.len() {
         if m.cabinet.browses[i].key == key {
@@ -121,7 +121,7 @@ fn Model.follow_files(mut m: Model, at: u64) {
     m.follow_checkouts(b)
     for one in m.cabinet.browses[b].mounts.clone() {
         if one.root.repo.is_empty() || m.cabinet.browses[b].is_read_only { continue }
-        m.want("/config/actions-folder?${one.root.query()}", .Files, .Config(.HasActions { key: one.root.query() }))
+        m.want("/config/actions-folder?${corvi_core.root_query(one.root)}", .Files, .Config(.HasActions { key: corvi_core.root_query(one.root) }))
     }
     m.follow_tree(b)
 }
@@ -133,7 +133,7 @@ fn Model.follow_tree(mut m: Model, b: u64) {
         dirs.push("")
         for dir in dirs {
             let Some((i, file)) = m.cabinet.browses[b].spot(dir) else { continue }
-            let root = m.cabinet.browses[b].mounts[i].root.query()
+            let root = corvi_core.root_query(m.cabinet.browses[b].mounts[i].root)
             m.want("/files/list?$root&dir=${corvi_core.escaped(file)}", .Files, .Listing { tree: m.cabinet.browses[b].key.clone(), dir: dir.clone() })
         }
     }
@@ -166,7 +166,7 @@ priv fn Model.close_old_papers(mut m: Model, shown: str) {
     }
 }
 
-priv fn read_path(root: corvi_core.FileRoot, file: str) -> str { "/files/read?${root.query()}&file=${corvi_core.escaped(file)}" }
+priv fn read_path(root: corvi_api.FileRoot, file: str) -> str { "/files/read?${corvi_core.root_query(root)}&file=${corvi_core.escaped(file)}" }
 
 /// What the server said about files.
 fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
@@ -180,25 +180,25 @@ fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
                     m.cabinet.browses[i].open.retain({ one => one != dir })
                     m.cabinet.browses[i].folders.retain({ one => one.path != dir })
                 }
-                let Ok(listing) = try std.json.decode<corvi_core.TreeListing>(body) else { continue }
+                let Ok(listing) = try std.json.decode<corvi_api.TreeListing>(body) else { continue }
                 if !is_good { continue }
                 let Some((mount, _)) = m.cabinet.browses[i].spot(dir) else { continue }
                 let name = m.cabinet.browses[i].mounts[mount].name.clone()
-                let entries: Vec<corvi_core.TreeEntry> = []
-                for one in listing.entries { entries.push(corvi_core.TreeEntry { name: one.name.clone(), path: joined(name, one.path), kind: one.kind.clone() }) }
+                let entries: Vec<corvi_api.TreeEntry> = []
+                for one in listing.entries { entries.push(corvi_api.TreeEntry { name: one.name.clone(), path: joined(name, one.path), kind: one.kind.clone() }) }
                 m.cabinet.browses[i].folders.retain({ one => one.path != dir })
                 m.cabinet.browses[i].folders.push(Folder { path: dir.clone(), entries: move entries })
             }
         }
         .Opened { name, root, file, is_read_only } => {
-            let Ok(content) = try std.json.decode<corvi_core.FileContent>(body) else {
+            let Ok(content) = try std.json.decode<corvi_api.FileContent>(body) else {
                 if status != 0 { m.close_file(name, corvi_core.refusal_of(status, body)) }
                 return
             }
             m.close_old_papers(name)
             if content.tag == "Text" {
                 let _ = m.cabinet.others.remove(name)
-                m.paper_read(name, language_of(file), .File { root: root.clone(), file: file.clone() }, corvi_core.PlanDoc { text: content.text.clone(), revision: content.revision.clone() })
+                m.paper_read(name, language_of(file), .File { root: root.clone(), file: file.clone() }, corvi_api.PlanDoc { text: content.text.clone(), revision: content.revision.clone() })
                 if m.paper(name) is .Some(at) {
                     m.papers[at].pad.is_read_only = is_read_only
                     m.papers[at].pad.has_numbers = m.papers[at].pad.language != "markdown"
@@ -206,14 +206,14 @@ fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
                 return
             }
             if content.tag == "Image" { m.have_picture(name, content.base64) }
-            m.cabinet.others.insert(name.clone(), corvi_core.FileContent { base64: "", ..move content })
+            m.cabinet.others.insert(name.clone(), corvi_api.FileContent { base64: "", ..move content })
         }
-        .AllFiles { mount } => if is_good && (try std.json.decode<corvi_core.FileList>(body)) is .Ok(it) { m.cabinet.all.push((mount, move it.files)) }
+        .AllFiles { mount } => if is_good && (try std.json.decode<corvi_api.FileList>(body)) is .Ok(it) { m.cabinet.all.push((mount, move it.files)) }
         .Placed { from, kind } => m.placed(from, kind, status, body)
         .Assessed { path } => {
             let Some(b) = m.browse() else { return }
             let asks: Vec<WindowAsk> = []
-            if is_good && (try std.json.decode<corvi_core.Deletion>(body)) is .Ok(it) { m.cabinet.work.assess(m.cabinet.browses[b], path, it, mut asks) }
+            if is_good && (try std.json.decode<corvi_api.Deletion>(body)) is .Ok(it) { m.cabinet.work.assess(m.cabinet.browses[b], path, it, mut asks) }
             else { m.cabinet.work.problem = corvi_core.refusal_of(status, body) }
             m.do_asked(move asks)
         }
@@ -313,7 +313,7 @@ fn Model.file_deed(mut m: Model, move deed: FileDeed) {
             m.cabinet.all = []
             m.ask_about_files(.GoToFile)
             for i in 0..m.cabinet.browses[b].mounts.len() {
-                m.wishes.push(Wish { request: corvi_core.Request.read("/files/all?${m.cabinet.browses[b].mounts[i].root.query()}"), then: .AllFiles { mount: i } })
+                m.wishes.push(Wish { request: corvi_core.Request.read("/files/all?${corvi_core.root_query(m.cabinet.browses[b].mounts[i].root)}"), then: .AllFiles { mount: i } })
             }
         }
         .Next(by) => {
@@ -534,7 +534,7 @@ fn Model.placed(mut m: Model, from: str, kind: Placing, status: u64, body: str) 
 
 priv fn Model.placed_one(mut m: Model, from: str, kind: Placing, status: u64, body: str) {
     m.cabinet.work.is_busy = false
-    let Ok(it) = try std.json.decode<corvi_core.FilePlaced>(body) else {
+    let Ok(it) = try std.json.decode<corvi_api.FilePlaced>(body) else {
         let why = corvi_core.refusal_of(status, body)
         if m.dialog == .Some(.NameFile) { m.cabinet.work.problem = why } else { m.notice = m.cabinet.work.bring_failed(why) }
         return

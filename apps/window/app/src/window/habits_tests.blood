@@ -125,7 +125,7 @@ test "a notice of a window that closed opens its change" {
         assert false
         return
     }
-    m.answer_call(it.key())
+    m.answer_call(corvi_core.notice_key(it))
     assert m.habits.called is .None && m.open_change() == .Some(0)
     m.call("", "not a notice")
     assert m.habits.called is .None

@@ -100,9 +100,9 @@ fn entry_path(id: str, workspace: str, under: str, more: str) -> str {
     "/feedback/${corvi_core.escaped(id)}$under${if asked.is_empty() { "" } else { "?" }}${std.text.join(asked, "&")}"
 }
 
-fn picture_path(e: corvi_core.FeedbackEntry, name: str) -> str { entry_path(e.id, e.metadata.workspace, "/images/${corvi_core.escaped(name)}", "") }
+fn picture_path(e: corvi_api.FeedbackEntry, name: str) -> str { entry_path(e.id, e.metadata.workspace, "/images/${corvi_core.escaped(name)}", "") }
 
-fn Triage.ask(mut t: Triage, one: corvi_core.FeedbackEntry, method: str, under: str, move body: str, move then: Then, mut out: Vec<WindowAsk>) {
+fn Triage.ask(mut t: Triage, one: corvi_api.FeedbackEntry, method: str, under: str, move body: str, move then: Then, mut out: Vec<WindowAsk>) {
     t.is_busy = true
     t.problem = ""
     out.push(sent(method, entry_path(one.id, one.metadata.workspace, under, ""), move body, move then))
@@ -110,7 +110,7 @@ fn Triage.ask(mut t: Triage, one: corvi_core.FeedbackEntry, method: str, under: 
 
 // --- The form over it
 
-fn value_of(e: corvi_core.FeedbackEntry, part: EntryPart) -> str {
+fn value_of(e: corvi_api.FeedbackEntry, part: EntryPart) -> str {
     match part {
         .Description => e.description.clone()
         .Kind => e.kind.clone()
@@ -130,7 +130,7 @@ fn value_of(e: corvi_core.FeedbackEntry, part: EntryPart) -> str {
 priv fn stored(part: EntryPart, text: str) -> str { if part is .Tags { std.text.join(corvi_core.tags_in(text), ", ") } else { text.trim() } }
 
 /// Start the form with what the entry says.
-fn Triage.begin(mut t: Triage, one: corvi_core.FeedbackEntry) {
+fn Triage.begin(mut t: Triage, one: corvi_api.FeedbackEntry) {
     t.of = one.id.clone()
     t.form = []
     t.base = []
@@ -144,7 +144,7 @@ fn Triage.begin(mut t: Triage, one: corvi_core.FeedbackEntry) {
 
 /// Bring the form up to what the entry says now, but for what was edited in it. `typed` is every part as it is on screen; the
 /// answer is which parts say something else than the form knows.
-fn Triage.catch_up(mut t: Triage, one: corvi_core.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+fn Triage.catch_up(mut t: Triage, one: corvi_api.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
     for (part, _) in ENTRY_PARTS {
         let at = part.slot()
@@ -160,7 +160,7 @@ fn Triage.catch_up(mut t: Triage, one: corvi_core.FeedbackEntry, typed: [str]) -
 }
 
 /// The parts a save writes: those that say something else than the entry does now.
-fn Triage.unsaved(t: Triage, one: corvi_core.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+fn Triage.unsaved(t: Triage, one: corvi_api.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
     if t.of != one.id { return out }
     for (part, _) in ENTRY_PARTS {
@@ -172,7 +172,7 @@ fn Triage.unsaved(t: Triage, one: corvi_core.FeedbackEntry, typed: [str]) -> Vec
 }
 
 /// Those of them that changed elsewhere since you began.
-fn Triage.conflicts(t: Triage, one: corvi_core.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+fn Triage.conflicts(t: Triage, one: corvi_api.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
     for part in t.unsaved(one, typed) { if t.base[part.slot()] != value_of(one, part) { out.push(part) } }
     out
@@ -187,13 +187,13 @@ fn Triage.write(mut t: Triage, part: EntryPart, move text: str) {
 }
 
 /// Mark it for automated pickup, or not. It proposes the workflow of the last time, while that is still there.
-fn Triage.mark(mut t: Triage, on: bool, last: str, workflows: [corvi_core.WorkflowChoice]) {
+fn Triage.mark(mut t: Triage, on: bool, last: str, workflows: [corvi_api.WorkflowChoice]) {
     if t.form.is_empty() { return }
     if on && t.workflow.is_empty() && has_workflow(workflows, last) { t.workflow = last.clone() }
     t.form[EntryPart.Pickup.slot()] = if on { "+${t.workflow}" } else { "" }
 }
 
-fn has_workflow(workflows: [corvi_core.WorkflowChoice], key: str) -> bool { workflows.any({ it => it.key == key }) }
+fn has_workflow(workflows: [corvi_api.WorkflowChoice], key: str) -> bool { workflows.any({ it => it.key == key }) }
 
 /// Why an entry cannot be marked for automated pickup; empty when it can.
 fn pickup_problem(workflow: str, has_repository: bool) -> str {
@@ -213,13 +213,13 @@ priv fn save_problem(typed: [str], has_repository: bool) -> str {
 }
 
 /// Send what was edited.
-fn Triage.save(mut t: Triage, one: corvi_core.FeedbackEntry, typed: [str], repositories: Vec<corvi_core.CheckoutSpec>, mut out: Vec<WindowAsk>) {
+fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: [str], repositories: Vec<corvi_api.CheckoutSpec>, mut out: Vec<WindowAsk>) {
     let unsaved = t.unsaved(one, typed)
     if unsaved.is_empty() || t.is_busy { return }
     t.problem = save_problem(typed, !repositories.is_empty())
     if !t.problem.is_empty() { return }
-    let edit = corvi_core.EntryPatch {}
-    let origin = corvi_core.OriginPatch {}
+    let edit = corvi_api.FeedbackPatch {}
+    let origin = corvi_api.FeedbackOriginPatch {}
     let parts: Vec<(EntryPart, str)> = []
     for part in unsaved {
         let raw = typed[part.slot()].clone()
@@ -229,7 +229,7 @@ fn Triage.save(mut t: Triage, one: corvi_core.FeedbackEntry, typed: [str], repos
             .Kind => edit.kind = text.clone()
             .Tags => edit.tags = .Some(corvi_core.tags_in(text))
             .Details => edit.details = or_out(text)
-            .Pickup => edit.pickup = if text.is_empty() { .Some(.None) } else { .Some(.Some(corvi_core.Pickup { workflow: text[1..text.len()].clone() })) }
+            .Pickup => edit.pickup = if text.is_empty() { .Some(.None) } else { .Some(.Some(corvi_api.FeedbackPickup { workflow: text[1..text.len()].clone() })) }
             .Machine => origin.machine = or_out(text)
             .Change => origin.change = or_out(text)
             .Harness => origin.harness = or_out(text)
@@ -239,13 +239,13 @@ fn Triage.save(mut t: Triage, one: corvi_core.FeedbackEntry, typed: [str], repos
         }
         parts.push((part, raw))
     }
-    if origin != (corvi_core.OriginPatch {}) { edit.metadata = .Some(origin) }
+    if origin != (corvi_api.FeedbackOriginPatch {}) { edit.metadata = .Some(origin) }
     t.sent = move parts
     t.ask(one, "PATCH", "", std.json.encode(edit), .EntrySaved, mut out)
 }
 
 /// It is saved. What you typed meanwhile starts from what was stored; the answer is which parts take that over.
-fn Triage.saved(mut t: Triage, one: corvi_core.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+fn Triage.saved(mut t: Triage, one: corvi_api.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
     if t.of != one.id { return out }
     for (part, raw) in std.mem.take(mut t.sent) {
@@ -290,7 +290,7 @@ fn Triage.send_enclosed(mut t: Triage, mut out: Vec<WindowAsk>) -> bool {
 fn Triage.send_mark(mut t: Triage, workflow: str, mut out: Vec<WindowAsk>) {
     t.is_busy = true
     t.problem = ""
-    let edit = corvi_core.EntryPatch { pickup: .Some(.Some(corvi_core.Pickup { workflow: workflow.clone() })) }
+    let edit = corvi_api.FeedbackPatch { pickup: .Some(.Some(corvi_api.FeedbackPickup { workflow: workflow.clone() })) }
     out.push(sent("PATCH", entry_path(t.made, t.made_in, "", ""), std.json.encode(edit), .EntryMarked))
 }
 

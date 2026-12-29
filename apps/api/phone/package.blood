@@ -1,0 +1,4 @@
+/// The part of the API that the phone app uses too. It is a package of its own because phones are offered an update when
+/// what their app is made of changes, and most of the API is not. It has the namespace of the rest, so programs say
+/// `corvi_api` of both, and a type that the phone begins to use moves here without a change to who uses it already.
+Package { name: "corvi_phone_api", src: "src" }

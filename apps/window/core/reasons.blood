@@ -42,7 +42,7 @@ fn key_parts(key: str) -> (str, str) {
 
 /// The principles and decisions among these files, the one being written as its text reads now. One that does not
 /// read is left out, as the server leaves it out.
-pub fn reasons_of(files: [ConfigFile], open: str, draft: str) -> Vec<Ground> {
+pub fn reasons_of(files: [corvi_api.ConfigFile], open: str, draft: str) -> Vec<Ground> {
     let out: Vec<Ground> = []
     let has_draft = !summary_in(draft).is_empty()
     for one in files {
@@ -53,7 +53,7 @@ pub fn reasons_of(files: [ConfigFile], open: str, draft: str) -> Vec<Ground> {
     out
 }
 
-priv fn ground_in(one: ConfigFile, text: str) -> Option<Ground> {
+priv fn ground_in(one: corvi_api.ConfigFile, text: str) -> Option<Ground> {
     let summary = summary_in(text)
     if summary.is_empty() { return .None }
     let fields = front_of(text) ?? "{}"

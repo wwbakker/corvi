@@ -153,7 +153,7 @@ fn Board.present(mut board: Board, place: Place, sessions: [Session], now_ms: u6
         let is_working = false
         let is_silent = false
         let standing = ""
-        let talks: Vec<corvi_api.AgentSession> = []
+        let talks: Vec<corvi_api.OpenAgentSession> = []
         for pane in records[i].panes {
             let session = find_session(shown, pane) ?? continue
             // A command was opened in the first one. The others are shells.
@@ -170,7 +170,7 @@ fn Board.present(mut board: Board, place: Place, sessions: [Session], now_ms: u6
             if looks.agent && board.heard_of(session).is_none() && session.status.is_none() { is_silent = true }
             if standing.is_empty() && session.fact(STANDING).is_some() { standing = pane.clone() }
             for said in records[i].conversations {
-                if said.pane == pane && said.incarnation == session.incarnation { talks.push(corvi_api.AgentSession { pane: pane.clone(), harness: said.harness.clone(), session: said.session.clone() }) }
+                if said.pane == pane && said.incarnation == session.incarnation { talks.push(corvi_api.OpenAgentSession { pane: pane.clone(), harness: said.harness.clone(), session: said.session.clone() }) }
             }
         }
         if records[i].is_active { records[i].has_activity = false } else if has_printed { records[i].has_activity = true }

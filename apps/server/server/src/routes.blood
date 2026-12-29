@@ -84,8 +84,7 @@ layer Front(table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>): corvi_
             .Found { found } => found
             .Nowhere => return .Answer { answer: corvi_base.missing("no such route: $path").answer() }
             .WrongMethod { allowed } => {
-                let said = corvi_base.object_of([("error", corvi_base.text_value("$path does not take $method"))])
-                return .Answer { answer: corvi_base.answer_json(405, said).with("allow", std.text.join(allowed, ", ")) }
+                return .Answer { answer: corvi_base.answer_json(405, corvi_api.Refusal { error: "$path does not take $method" }).with("allow", std.text.join(allowed, ", ")) }
             }
         }
         match found.id {
@@ -154,10 +153,10 @@ fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
             corvi_remotes.Remotes.apply()
             corvi_base.answer_json(200, corvi_settings.settings_view(SecondPort.status().view()))
         }
-        WORKSPACES => corvi_base.answer_json(200, corvi_base.object_of([("workspaces", corvi_settings.workspaces_view()), ("platform", corvi_base.text_value(platform()))]))
+        WORKSPACES => corvi_base.answer_json(200, corvi_api.Workspaces { workspaces: corvi_settings.workspaces_view(), platform: platform() })
         LISTENERS => {
             let count = corvi_base.News.followers()
-            corvi_base.answer_json(200, corvi_base.object_of([("listeners", std.json.Value.from_u64(count)), ("watching", corvi_base.flag_value(count > 0))]))
+            corvi_base.answer_json(200, corvi_api.Listeners { listeners: count, watching: count > 0 })
         }
         EVENT_LOG => event_log(ask)?
         _ => {
@@ -166,7 +165,7 @@ fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
                 .Err(bad) => fail corvi_base.wrong(bad.format())
             }
             corvi_base.News.use_desk(report)
-            corvi_base.answer_json(200, corvi_base.object_of([("ok", corvi_base.flag_value(true))]))
+            corvi_base.answer_json(200, corvi_api.Done {})
         }
     }
 }
@@ -190,7 +189,7 @@ fn event_log(ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_event_log.Eve
         if query.before.is_none() { fail corvi_base.wrong("before must be a page's own `older`") }
     }
     match (try corvi_event_log.EventLog.read(query)) {
-        .Ok(page) => corvi_web.Answer.json(200, std.json.encode(page))
+        .Ok(page) => corvi_base.answer_json(200, page)
         .Err(error) => fail corvi_base.broken("the event log could not be read: ${corvi_base.io_failure(error)}")
     }
 }

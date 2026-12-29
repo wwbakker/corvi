@@ -8,10 +8,6 @@ const RECORD: str = "session.json"
 pub const ITSELF: str = "subagent"
 const LONGEST_FAILURE: u64 = 300
 
-/// Something that happened to it: "created", "opened", "closed", "turn_started", "turn_settled" or "continued".
-@derive(Eq, Show)
-pub struct Logged { kind: str, at: str, note: str = "" }
-
 @derive(Eq, Show)
 pub struct Message {
     /// From 1. What one is asked is also called a turn, by this number.
@@ -53,7 +49,7 @@ pub struct Subagent {
     /// For a message that was typed: the window it went to, which is empty while that is still opening.
     turn_window: Option<str> = .None
     created_key: str = ""
-    log: Vec<Logged> = []
+    log: Vec<corvi_api.SubagentLogged> = []
     messages: Vec<Message> = []
 }
 
@@ -65,27 +61,18 @@ fn put_text(mut all: Vec<(str, std.json.Value)>, key: str, text: str) { if !text
 
 fn put_number(mut all: Vec<(str, std.json.Value)>, key: str, number: u64) { if number > 0 { all.push((key.clone(), std.json.Value.from_u64(number))) } }
 
-fn put_flag(mut all: Vec<(str, std.json.Value)>, key: str, is_on: bool) { if is_on { all.push((key.clone(), corvi_base.flag_value(true))) } }
+fn some_number(number: u64) -> Option<u64> { if number == 0 { .None } else { .Some(number) } }
 
-fn Logged.value(one: Logged) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [("kind", corvi_base.text_value(one.kind)), ("at", corvi_base.text_value(one.at))]
-    put_text(mut all, "note", one.note)
-    corvi_base.object_of(all)
+fn some_flag(is_on: bool) -> Option<bool> { if is_on { .Some(true) } else { .None } }
+
+pub fn Message.view(message: Message) -> corvi_api.SubagentMessage {
+    corvi_api.SubagentMessage {
+        number: message.number, from: message.from.clone(), at: message.at.clone(), body: message.body.clone(), pane: message.pane.clone(), key: message.key.clone(), replies_to: some_number(message.replies_to)
+        failed: message.failed.clone()
+    }
 }
 
-pub fn Message.value(message: Message) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [
-        ("number", std.json.Value.from_u64(message.number)), ("role", corvi_base.text_value(message.from)), ("at", corvi_base.text_value(message.at)), ("body", corvi_base.text_value(message.body))
-    ]
-    put_text(mut all, "pane", message.pane)
-    put_text(mut all, "key", message.key)
-    put_number(mut all, "inReplyTo", message.replies_to)
-    put_text(mut all, "failed", message.failed)
-    corvi_base.object_of(all)
-}
-
-/// What both the record and its clients say of it.
-fn Subagent.head(subagent: Subagent) -> Vec<(str, std.json.Value)> {
+fn Subagent.record(subagent: Subagent) -> str {
     let all: Vec<(str, std.json.Value)> = [
         ("id", corvi_base.text_value(subagent.id)), ("changeId", corvi_base.text_value(subagent.change)), ("profile", corvi_base.text_value(subagent.profile)), ("label", corvi_base.text_value(subagent.label))
     ]
@@ -96,17 +83,12 @@ fn Subagent.head(subagent: Subagent) -> Vec<(str, std.json.Value)> {
     put_text(mut all, "effort", subagent.effort)
     put_text(mut all, "createdBy", subagent.created_by)
     put_text(mut all, "createdAt", subagent.created_at)
-    all
-}
-
-fn Subagent.record(subagent: Subagent) -> str {
-    let all = subagent.head()
     put_text(mut all, "window", subagent.window)
     put_number(mut all, "deliveredThrough", subagent.given)
     put_number(mut all, "inFlight", subagent.turn)
     if subagent.turn_window is .Some(window) { all.push(("inFlightWindow", corvi_base.text_value(window))) }
     put_text(mut all, "createdKey", subagent.created_key)
-    all.push(("log", corvi_base.list_of(subagent.log.map { it => it.value() })))
+    all.push(("log", corvi_base.list_of(subagent.log.map { it => std.json.Value.parse(std.json.encode(it)) ?? .Null })))
     corvi_base.pretty(corvi_base.object_of(all))
 }
 
@@ -119,7 +101,7 @@ fn read_record(text: str) -> Option<Subagent> {
         created_by: text_in(value, "createdBy"), created_at: text_in(value, "createdAt"), window: text_in(value, "window"), given: number_in(value, "deliveredThrough")
         turn: number_in(value, "inFlight"), turn_window: corvi_base.text_field(value, "inFlightWindow"), created_key: text_in(value, "createdKey")
     }
-    for one in corvi_base.items_field(value, "log") { subagent.log.push(Logged { kind: text_in(one, "kind"), at: text_in(one, "at"), note: text_in(one, "note") }) }
+    for one in corvi_base.items_field(value, "log") { subagent.log.push(corvi_api.SubagentLogged { kind: text_in(one, "kind"), at: text_in(one, "at"), note: text_in(one, "note") }) }
     if subagent.id.is_empty() || subagent.harness.is_empty() { .None } else { .Some(subagent) }
 }
 

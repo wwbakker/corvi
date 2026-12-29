@@ -3,18 +3,18 @@ namespace corvi_desktop
 
 pub struct Machine {
     /// The pages the integrations add; none before they were read.
-    pages: Option<Vec<corvi_core.ExtensionPage>> = Option.None
-    leftovers: Option<Vec<corvi_core.Leftover>> = Option.None
+    pages: Option<Vec<corvi_api.ExtensionPage>> = Option.None
+    leftovers: Option<Vec<corvi_api.Leftover>> = Option.None
     leftover_problem: str = ""
     /// The one that is unfolded, the one a dialog asks about, and the one that is being deleted.
     unfolded: str = ""
     leaving: str = ""
     deleting: str = ""
-    power: Option<corvi_core.PowerState> = Option.None
-    results: Vec<corvi_core.PowerResult> = []
+    power: Option<corvi_api.PowerState> = Option.None
+    results: Vec<corvi_api.PowerResult> = []
     power_problem: str = ""
     is_arming: bool = false
-    update: Option<corvi_core.UpdateStatus> = Option.None
+    update: Option<corvi_api.UpdateStatus> = Option.None
     update_problem: str = ""
     is_updating: bool = false
     is_trying: bool = false
@@ -22,7 +22,7 @@ pub struct Machine {
     /// The newest commit whose notice was answered.
     update_seen: str = ""
     /// The phones on the cables; none before they were looked for.
-    phones: Option<corvi_core.Phones> = Option.None
+    phones: Option<corvi_api.Phones> = Option.None
     phone_problem: str = ""
     is_sending: bool = false
     /// The terminal host, when it is of another Corvi.
@@ -90,7 +90,7 @@ fn Model.has_page(m: Model, id: str) -> bool {
     false
 }
 
-fn Model.leftover_asked(m: Model) -> Option<corvi_core.Leftover> {
+fn Model.leftover_asked(m: Model) -> Option<corvi_api.Leftover> {
     let .Some(list) = m.machine.leftovers else { return .None }
     for one in list { if one.name == m.machine.leaving { return .Some(one.clone()) } }
     .None
@@ -119,7 +119,7 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
             m.machine.is_arming = true
             m.machine.power_problem = ""
             // The empty name is this computer.
-            m.post(if on { "/power/arm" } else { "/power/disarm" }, std.json.encode(corvi_core.PowerTargets { targets: [""] }), .Armed)
+            m.post(if on { "/power/arm" } else { "/power/disarm" }, std.json.encode(corvi_api.PowerTargets { targets: [""] }), .Armed)
         }
         .ShowUpdate => {
             m.settle()
@@ -141,10 +141,10 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
             m.post("/app/update", "", .Updating)
         }
         .InstallWorktree => if m.machine.update is .Some(it) && m.picked(.Worktree) < it.worktrees.len() {
-            m.install(it.worktrees[m.picked(.Worktree)].path, it.extensions.len() > 0 && !m.has(.LeaveExtensions))
+            m.install(it.worktrees[m.picked(.Worktree)].path, it.linked.len() > 0 && !m.has(.LeaveExtensions))
         }
         .TryWorktree => if m.machine.update is .Some(it) && m.picked(.Worktree) < it.worktrees.len() && !m.machine.is_trying {
-            let wanted = std.json.encode(corvi_core.WorktreeTrial { path: it.worktrees[m.picked(.Worktree)].path.clone() })
+            let wanted = std.json.encode(corvi_api.WorktreeTrial { path: it.worktrees[m.picked(.Worktree)].path.clone() })
             m.machine.is_trying = true
             m.machine.update_problem = ""
             m.post("/app/update/try", move wanted, .Tried)
@@ -156,7 +156,7 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
         .InstallOnPhone => if m.phone_picked() is .Some(phone) && !m.machine.is_sending {
             m.machine.is_sending = true
             m.machine.phone_problem = ""
-            m.post("/android-app/install", std.json.encode(corvi_core.InstallOnPhone { serial: phone.serial }), .SentToPhone)
+            m.post("/android-app/install", std.json.encode(corvi_api.InstallOnPhone { serial: phone.serial }), .SentToPhone)
         }
         .AskHost => {
             m.settle()
@@ -170,15 +170,15 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
         }
         .BeginAgain => m.wants_restart = true
         .UpdateAgain => if m.machine.update is .Some(it) {
-            if it.installing.is_empty() { m.machine_deed(.TakeUpdate) } else { m.install(it.installing, it.installs_extensions ?? false) }
+            if it.installing_worktree.is_empty() { m.machine_deed(.TakeUpdate) } else { m.install(it.installing_worktree, it.installing_extensions ?? false) }
         }
     }
 }
 
 /// The phone an install is for: the picked one of those that trust this computer.
-priv fn Model.phone_picked(m: Model) -> Option<corvi_core.ConnectedPhone> {
+priv fn Model.phone_picked(m: Model) -> Option<corvi_api.ConnectedPhone> {
     let .Some(it) = m.machine.phones else { return .None }
-    let ready = it.that(true)
+    let ready = corvi_core.phones_that(it, true)
     if ready.is_empty() { return .None }
     .Some(ready[if m.picked(.Phone) < ready.len() { m.picked(.Phone) } else { 0 }].clone())
 }
@@ -190,39 +190,39 @@ priv fn Model.start_update(mut m: Model) {
 
 priv fn Model.install(mut m: Model, path: str, extensions: bool) {
     m.start_update()
-    m.post("/app/update/install", std.json.encode(corvi_core.WorktreeInstall { path: path.clone(), extensions }), .Updating)
+    m.post("/app/update/install", std.json.encode(corvi_api.WorktreeInstall { path: path.clone(), extensions }), .Updating)
 }
 
-priv fn Model.see_update(mut m: Model) { if m.machine.update is .Some(it) { m.machine.update_seen = it.tip() } }
+priv fn Model.see_update(mut m: Model) { if m.machine.update is .Some(it) { m.machine.update_seen = corvi_core.update_tip(it) } }
 
 fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     let trouble = if is_good || status == 0 && errand is .Pages | .Leftovers | .Power | .Update | .Phones { "" } else { corvi_core.refusal_of(status, body) }
     match errand {
-        .Pages => if is_good && (try std.json.decode<corvi_core.ExtensionPages>(body)) is .Ok(it) { m.machine.pages = .Some(move it.pages) }
+        .Pages => if is_good && (try std.json.decode<corvi_api.ExtensionPages>(body)) is .Ok(it) { m.machine.pages = .Some(move it.pages) }
         .Leftovers | .Deleted => {
             if errand is .Deleted {
                 m.machine.deleting = ""
                 m.forget(m.in_workspace("/pages", ""))
             }
-            if is_good && (try std.json.decode<Vec<corvi_core.Leftover>>(body)) is .Ok(it) { m.machine.leftovers = .Some(move it) }
+            if is_good && (try std.json.decode<Vec<corvi_api.Leftover>>(body)) is .Ok(it) { m.machine.leftovers = .Some(move it) }
             m.machine.leftover_problem = trouble
         }
-        .Phones => if is_good && (try std.json.decode<corvi_core.Phones>(body)) is .Ok(it) {
+        .Phones => if is_good && (try std.json.decode<corvi_api.Phones>(body)) is .Ok(it) {
             // The one that was picked, though another was plugged in or pulled out.
             let picked = m.phone_picked()
             m.machine.phones = .Some(move it)
             m.picks[Choice.Phone.slot()] = 0
             if picked is .Some(phone) && m.machine.phones is .Some(now) {
-                let ready = now.that(true)
+                let ready = corvi_core.phones_that(now, true)
                 for i in 0..ready.len() { if ready[i].serial == phone.serial { m.picks[Choice.Phone.slot()] = i } }
             }
         }
         .SentToPhone => {
             m.machine.is_sending = false
             m.machine.phone_problem = trouble
-            if is_good && (try std.json.decode<corvi_core.PhoneInstall>(body)) is .Ok(it) && m.machine.phones is .Some(now) {
-                m.machine.phones = .Some(corvi_core.Phones { available: now.available, phones: now.phones.clone(), install: .Some(it.clone()) })
+            if is_good && (try std.json.decode<corvi_api.PhoneInstall>(body)) is .Ok(it) && m.machine.phones is .Some(now) {
+                m.machine.phones = .Some(corvi_api.Phones { available: now.available, phones: now.phones.clone(), install: .Some(it.clone()) })
             }
             m.forget(PHONES)
         }
@@ -236,11 +236,11 @@ fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
             // There is nothing left to answer.
             if m.machine.host is .None && m.dialog == .Some(.RestartHost) { m.dialog = .None }
         }
-        .Power => if is_good && (try std.json.decode<corvi_core.PowerState>(body)) is .Ok(it) { m.machine.power = .Some(move it) }
+        .Power => if is_good && (try std.json.decode<corvi_api.PowerState>(body)) is .Ok(it) { m.machine.power = .Some(move it) }
         .Armed => {
             m.machine.is_arming = false
             m.machine.power_problem = trouble
-            if is_good && (try std.json.decode<corvi_core.PowerResults>(body)) is .Ok(it) { m.machine.results = move it.results }
+            if is_good && (try std.json.decode<corvi_api.PowerResults>(body)) is .Ok(it) { m.machine.results = move it.results }
             m.outdate(.Power)
         }
         .Update | .Updating | .Tried | .Checked => {
@@ -248,7 +248,7 @@ fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
             if errand is .Updating { m.machine.is_updating = false }
             if errand is .Checked { m.machine.is_checking = false }
             if !(errand is .Update) { m.machine.update_problem = trouble }
-            if is_good && (try std.json.decode<corvi_core.UpdateStatus>(body)) is .Ok(it) { m.machine.update = .Some(move it) } else if errand is .Updating { m.outdate(.Update) }
+            if is_good && (try std.json.decode<corvi_api.UpdateStatus>(body)) is .Ok(it) { m.machine.update = .Some(move it) } else if errand is .Updating { m.outdate(.Update) }
         }
     }
 }
@@ -350,14 +350,14 @@ fn leftovers_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn left_row(m: Model, p: Palette, one: corvi_core.Leftover, mut v: ui.View<Msg>) {
+priv fn left_row(m: Model, p: Palette, one: corvi_api.Leftover, mut v: ui.View<Msg>) {
     let is_open = m.machine.unfolded == one.name
     let is_going = m.machine.deleting == one.name
     v.col("left-${one.name}", ui.Box { gap: 4.0 }) { mut v =>
         v.row("one", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             icon_button(mut v, p, "fold", if is_open { .ChevronDown } else { .ChevronRight }, "What is in it", p.muted, false, .Machine(.Unfold(one.name.clone())))
             say(mut v, "name", one.name, 13.5, ui.FACE_MEDIUM, p.text)
-            clipped(mut v, "about", "${one.size()} · ${count_of(one.entries.len(), "item")} · ${one.path}", 12.5, ui.FACE_REGULAR, p.muted)
+            clipped(mut v, "about", "${corvi_core.leftover_size(one)} · ${count_of(one.entries.len(), "item")} · ${one.path}", 12.5, ui.FACE_REGULAR, p.muted)
             button(mut v, p, "delete", if is_going { "Deleting…" } else { "Delete…" }, if is_going { .Off } else { .Plain }, .Machine(.AskDelete(one.name.clone())))
         }
         if !is_open { return }
@@ -377,14 +377,14 @@ priv fn left_row(m: Model, p: Palette, one: corvi_core.Leftover, mut v: ui.View<
 fn delete_leftover(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Delete ${m.machine.leaving}?")
     prose(mut v, "help", "The directory goes with everything in it. This cannot be undone.", 13.0, p.muted)
-    if m.leftover_asked() is .Some(one) && !one.warning().is_empty() { prose(mut v, "warning", one.warning(), 13.0, p.warn) }
+    if m.leftover_asked() is .Some(one) && !corvi_core.leftover_warning(one).is_empty() { prose(mut v, "warning", corvi_core.leftover_warning(one), 13.0, p.warn) }
     actions(m, mut v, p, "Delete", .Accent, .Machine(.Delete))
 }
 
 fn power_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Power down when done")
     prose(mut v, "help", "This computer powers itself off once no agent on it is working.", 13.0, p.muted)
-    let is_armed = if m.machine.power is .Some(it) { it.is_armed() } else { false }
+    let is_armed = if m.machine.power is .Some(it) { corvi_core.is_power_armed(it) } else { false }
     card(mut v, p, "machine") { mut v =>
         let .Some(state) = m.machine.power else {
             say(mut v, "reading", "Reading…", 13.0, ui.FACE_REGULAR, p.muted)
@@ -394,7 +394,7 @@ fn power_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         for i in 0..state.agents.len() {
             v.row_ix(i, ui.Box {}) { mut v => status(mut v, p, "agent", "${state.agents[i].label} — ${if state.agents[i].working { "working" } else { "waiting / done" }}", if state.agents[i].working { p.ok } else { p.faint }) }
         }
-        let told = state.told(m.shelf.now)
+        let told = corvi_core.power_told(state, m.shelf.now)
         if !told.is_empty() { prose(mut v, "told", told, 13.0, p.warn) }
         if !state.error.is_empty() { prose(mut v, "error", state.error, 13.0, p.error) }
     }
@@ -402,7 +402,7 @@ fn power_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     // That it is armed is seen above; what did not work is not.
     for i in 0..m.machine.results.len() {
         let one = m.machine.results[i].clone()
-        if one.status != "armed" && one.status != "disarmed" { prose(mut v, "result-$i", one.told(), 13.0, p.error) }
+        if one.status != "armed" && one.status != "disarmed" { prose(mut v, "result-$i", corvi_core.power_result_told(one), 13.0, p.error) }
     }
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
         push(mut v)
@@ -419,7 +419,7 @@ fn Model.has_update_icon(m: Model) -> bool { if m.machine.update is .Some(it) { 
 fn Model.update_told(m: Model) -> (str, bool) {
     let .Some(it) = m.machine.update else { return ("", false) }
     if it.restart_pending { return ("Restart Corvi to use the new version", true) }
-    if it.has_failed() { return ("The update stopped: try again", true) }
+    if corvi_core.has_update_failed(it) { return ("The update stopped: try again", true) }
     if it.eligible && it.behind > 0 { return ("Update: ${count_of(it.behind, "new commit")}", true) }
     (if it.eligible { "Corvi is up to date" } else { "Install Corvi" }, false)
 }
@@ -427,7 +427,7 @@ fn Model.update_told(m: Model) -> (str, bool) {
 /// That there is a new version, once for each.
 fn Model.has_update_notice(m: Model) -> bool {
     let .Some(it) = m.machine.update else { return false }
-    !it.tip().is_empty() && it.tip() != m.machine.update_seen && m.dialog is .None && m.notice.is_empty() && !(m.reach is .Away)
+    !corvi_core.update_tip(it).is_empty() && corvi_core.update_tip(it) != m.machine.update_seen && m.dialog is .None && m.notice.is_empty() && !(m.reach is .Away)
 }
 
 fn update_notice(m: Model, p: Palette, mut v: ui.View<Msg>) {
@@ -442,10 +442,10 @@ fn update_notice(m: Model, p: Palette, mut v: ui.View<Msg>) {
 
 fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let .Some(it) = m.machine.update else { return }
-    let is_running = it.is_running() || m.machine.is_updating
+    let is_running = corvi_core.is_update_running(it) || m.machine.is_updating
     let is_updated = !is_running && it.restart_pending
-    let is_trying = it.is_trying() || m.machine.is_trying
-    title(mut v, p, it.title())
+    let is_trying = corvi_core.is_update_trying(it) || m.machine.is_trying
+    title(mut v, p, corvi_core.update_title(it))
     if !it.eligible && !is_running && !is_updated && !it.reason.is_empty() { prose(mut v, "reason", "Auto-update is unavailable: ${it.reason}.", 13.0, p.muted) }
     if it.eligible && it.behind > 0 {
         let st = v.style(well_style(p))
@@ -478,7 +478,7 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     if !m.machine.update_problem.is_empty() { prose(mut v, "problem", m.machine.update_problem, 13.0, p.error) }
     if !is_running && !is_updated && it.worktrees.len() > 0 {
         let names: Vec<str> = []
-        for one in it.worktrees { names.push(one.told()) }
+        for one in it.worktrees { names.push(corvi_core.worktree_told(one)) }
         let picked = if m.picked(.Worktree) < it.worktrees.len() { m.picked(.Worktree) } else { 0 }
         labelled(mut v, p, "worktree", "Another worktree", it.worktrees[picked].path) { mut v =>
             v.row("both", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -487,8 +487,8 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 button(mut v, p, "try", if is_trying { "Building…" } else { "Try it" }, if is_trying { .Off } else { .Plain }, .Machine(.TryWorktree))
             }
         }
-        prose(mut v, "trial", if it.trial is .Some(_) { it.trial_told() } else { "Try it opens that Corvi beside this one, with an example change and none of your own work." }, 12.0, if it.has_failed_trial() { p.error } else { p.muted })
-        if it.extensions.len() > 0 { check(mut v, p, "extensions", "Also update installed extensions (${std.text.join(it.extensions, ", ")})", !m.has(.LeaveExtensions), .Flip(.LeaveExtensions)) }
+        prose(mut v, "trial", if it.trial is .Some(_) { corvi_core.update_trial_told(it) } else { "Try it opens that Corvi beside this one, with an example change and none of your own work." }, 12.0, if corvi_core.has_update_failed_trial(it) { p.error } else { p.muted })
+        if it.linked.len() > 0 { check(mut v, p, "extensions", "Also update installed extensions (${std.text.join(it.linked, ", ")})", !m.has(.LeaveExtensions), .Flip(.LeaveExtensions)) }
     }
     phone_install(m, p, is_trying, mut v)
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
@@ -496,7 +496,7 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         button(mut v, p, "close", "Close", .Plain, .CloseDialog)
         if is_updated && m.can_restart { button(mut v, p, "restart", "Restart now", .Primary, .Machine(.BeginAgain)) }
         if is_running || is_updated { return }
-        if it.has_failed() { button(mut v, p, "again", "Try again", if is_trying { .Off } else { .Primary }, .Machine(.UpdateAgain)) }
+        if corvi_core.has_update_failed(it) { button(mut v, p, "again", "Try again", if is_trying { .Off } else { .Primary }, .Machine(.UpdateAgain)) }
         else if it.eligible && it.behind > 0 && it.refusal.is_empty() { button(mut v, p, "take", "Update now", if is_trying { .Off } else { .Primary }, .Machine(.TakeUpdate)) }
         else if it.eligible && it.behind == 0 { button(mut v, p, "check", if m.machine.is_checking { "Checking…" } else { "Check again" }, if m.machine.is_checking { .Off } else { .Primary }, .Machine(.CheckUpdate)) }
     }
@@ -507,8 +507,8 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 priv fn phone_install(m: Model, p: Palette, is_building: bool, mut v: ui.View<Msg>) {
     let .Some(it) = m.machine.phones else { return }
     if !it.available { return }
-    let is_busy = m.machine.is_sending || it.is_installing()
-    let ready = it.that(true)
+    let is_busy = m.machine.is_sending || corvi_core.is_phone_installing(it)
+    let ready = corvi_core.phones_that(it, true)
     labelled(mut v, p, "phone", "Android app", "") { mut v =>
         v.row("both", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             if ready.is_empty() {
@@ -521,9 +521,9 @@ priv fn phone_install(m: Model, p: Palette, is_building: bool, mut v: ui.View<Ms
             button(mut v, p, "look", "Look again", if is_busy { .Off } else { .Plain }, .Machine(.LookForPhones))
         }
     }
-    let locked = it.that(false)
+    let locked = corvi_core.phones_that(it, false)
     for i in 0..locked.len() { v.row_ix(i, ui.Box { h: .Hug }) { mut v => prose(mut v, "locked", "${locked[i].name} does not trust this computer yet: allow USB debugging on its screen, then look again.", 12.5, p.warn) } }
-    let told = it.told()
+    let told = corvi_core.phones_told(it)
     if !told.is_empty() { prose(mut v, "told", told, 12.5, if it.install is .Some(last) && last.state == "failed" { p.error } else { p.muted }) }
     else if it.phones.is_empty() { prose(mut v, "how", "For the first install, connect a phone by USB and turn on USB debugging in its developer options. After that, the app offers its own updates.", 12.5, p.muted) }
     if !m.machine.phone_problem.is_empty() { prose(mut v, "refused", m.machine.phone_problem, 12.5, p.error) }

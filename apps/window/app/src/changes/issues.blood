@@ -22,8 +22,8 @@ pub struct Tracking {
     /// The change it is for; empty for the new idea.
     change: str = ""
     workspace: str = ""
-    board: corvi_core.Board = corvi_core.Board {}
-    listing: Option<corvi_core.HubListing> = Option.None
+    board: corvi_api.JiraBoard = corvi_api.JiraBoard {}
+    listing: Option<corvi_api.GithubIssues> = Option.None
     /// Where GitHub's issues are looked for, and which of those is on show.
     repos: Vec<str> = []
     repo: str = ""
@@ -72,20 +72,20 @@ fn Model.idea_issue(m: Model, tracker: str) -> Option<Linked> {
 }
 
 /// What the new idea is linked to, as far as its workspace has the trackers of it.
-fn Model.idea_links(m: Model) -> corvi_core.Links {
-    let out = corvi_core.Links {}
+fn Model.idea_links(m: Model) -> corvi_api.ChangeLinks {
+    let out = corvi_api.ChangeLinks {}
     for phase in ["issue", "repos"] {
         for (tracker, _) in m.trackers(phase) {
             if m.idea_issue(tracker) is .Some(it) {
-                if tracker == corvi_core.JIRA { out.jira = .Some(corvi_core.TicketLink { key: it.key.clone() }) }
-                if tracker == corvi_core.GITHUB_ISSUES { out.hub = .Some(corvi_core.HubLink { repo: it.repo.clone(), number: it.number }) }
+                if tracker == corvi_core.JIRA { out.jira = .Some(corvi_api.JiraLink { key: it.key.clone() }) }
+                if tracker == corvi_core.GITHUB_ISSUES { out.hub = .Some(corvi_api.GithubLink { repo: it.repo.clone(), number: it.number }) }
             }
         }
     }
     out
 }
 
-priv fn linked_in(links: corvi_core.Links, tracker: str) -> Option<Linked> {
+priv fn linked_in(links: corvi_api.ChangeLinks, tracker: str) -> Option<Linked> {
     if tracker == corvi_core.JIRA && links.jira is .Some(it) { return .Some(Linked { tracker: tracker.clone(), key: it.key.clone(), label: it.key.clone() }) }
     if tracker == corvi_core.GITHUB_ISSUES && links.hub is .Some(it) { return .Some(Linked { tracker: tracker.clone(), number: it.number, repo: it.repo.clone(), label: "#${it.number}" }) }
     .None
@@ -176,8 +176,8 @@ priv fn Model.make_issue(mut m: Model) {
     let description = m.words(ISSUE_WORDS)
     m.tracking.is_busy = true
     m.tracking.problem = ""
-    let body = if m.tracking.tracker == corvi_core.JIRA { std.json.encode(corvi_core.NewTicket { summary: title, description, workspace: m.tracking.workspace.clone() }) }
-        else { std.json.encode(corvi_core.NewHubIssue { repo: m.tracking.repo.clone(), title, description }) }
+    let body = if m.tracking.tracker == corvi_core.JIRA { std.json.encode(corvi_api.NewJiraIssue { summary: title, description, workspace: m.tracking.workspace.clone() }) }
+        else { std.json.encode(corvi_api.NewGithubIssue { repo: m.tracking.repo.clone(), title, description }) }
     // Which server it is, and whose account.
     let of = if m.tracking.workspace.is_empty() { "" } else { "?workspace=${corvi_core.escaped(m.tracking.workspace)}" }
     m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "/ext/${m.tracking.tracker}/issues$of", body }, then: .Issues(.Made) })
@@ -207,7 +207,7 @@ priv fn Model.use_issue(mut m: Model) {
     let Some(it) = m.tracking.chosen.clone() else { return }
     m.tracking.is_busy = true
     m.tracking.problem = ""
-    let body = if tracker == corvi_core.JIRA { std.json.encode(corvi_core.TicketLink { key: it.key.clone() }) } else { std.json.encode(corvi_core.HubLink { repo: it.repo.clone(), number: it.number }) }
+    let body = if tracker == corvi_core.JIRA { std.json.encode(corvi_api.JiraLink { key: it.key.clone() }) } else { std.json.encode(corvi_api.GithubLink { repo: it.repo.clone(), number: it.number }) }
     m.wishes.push(Wish {
         request: corvi_core.Request { method: "PUT", path: "/ext/$tracker/changes/${corvi_core.escaped(m.tracking.change)}/link", body }
         then: .Issues(.Linked { change: m.tracking.change.clone() })
@@ -234,22 +234,22 @@ fn Model.issue_heard(mut m: Model, errand: IssueErrand, status: u64, body: str) 
         .Board => {
             m.tracking.is_reading = false
             m.tracking.problem = trouble
-            if is_good && (try std.json.decode<corvi_core.Board>(body)) is .Ok(it) { m.tracking.board = move it }
+            if is_good && (try std.json.decode<corvi_api.JiraBoard>(body)) is .Ok(it) { m.tracking.board = move it }
         }
         .Listing { repo } => {
             // Another repository was picked meanwhile.
             if repo != m.tracking.repo { return }
             m.tracking.is_reading = false
             m.tracking.problem = trouble
-            if is_good && (try std.json.decode<corvi_core.HubListing>(body)) is .Ok(it) { m.tracking.listing = .Some(it) }
+            if is_good && (try std.json.decode<corvi_api.GithubIssues>(body)) is .Ok(it) { m.tracking.listing = .Some(it) }
         }
         .Made => {
             m.tracking.is_busy = false
             m.tracking.problem = trouble
             if !is_good { return }
             if m.tracking.tracker == corvi_core.JIRA {
-                if (try std.json.decode<corvi_core.Ticket>(body)) is .Ok(it) { m.tracking.chosen = .Some(from_ticket(it)) }
-            } else if (try std.json.decode<corvi_core.HubMade>(body)) is .Ok(it) { m.tracking.chosen = .Some(from_hub(it.issue, m.tracking.repo, it.repository)) }
+                if (try std.json.decode<corvi_api.JiraIssue>(body)) is .Ok(it) { m.tracking.chosen = .Some(from_ticket(it)) }
+            } else if (try std.json.decode<corvi_api.GithubIssueMade>(body)) is .Ok(it) { m.tracking.chosen = .Some(from_hub(it.issue, m.tracking.repo, it.repository)) }
             m.tracking.is_new = false
             m.look_up_issues(true)
         }
@@ -263,9 +263,9 @@ fn Model.issue_heard(mut m: Model, errand: IssueErrand, status: u64, body: str) 
     }
 }
 
-fn from_ticket(one: corvi_core.Ticket) -> Linked { Linked { tracker: corvi_core.JIRA, key: one.key.clone(), label: one.key.clone(), name: one.summary.clone() } }
+fn from_ticket(one: corvi_api.JiraIssue) -> Linked { Linked { tracker: corvi_core.JIRA, key: one.key.clone(), label: one.key.clone(), name: one.summary.clone() } }
 
-fn from_hub(one: corvi_core.HubIssue, repo: str, repository: str) -> Linked {
+fn from_hub(one: corvi_api.GithubIssue, repo: str, repository: str) -> Linked {
     Linked { tracker: corvi_core.GITHUB_ISSUES, number: one.number, repo: repo.clone(), label: "$repository#${one.number}", name: one.title.clone() }
 }
 
@@ -309,7 +309,7 @@ fn issues_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         entry(m, mut v, p, .IssueFilter, "entry", "Filter", if is_jira { "filter by key or summary" } else { "filter by number or title" }, .Fixed(30.0))
         if is_jira {
             let people: Vec<(str, str)> = [("", "All assignees")]
-            for one in t.board.assignees() { people.push((one.clone(), one.clone())) }
+            for one in corvi_core.board_assignees(t.board) { people.push((one.clone(), one.clone())) }
             narrow(m, p, "assignee", 150.0, people, t.assignee, { move name => IssueDeed.Assignee(name) }, mut v)
             let sprints: Vec<(str, str)> = [("", "All sprints")]
             for one in t.board.sprints { sprints.push((one.clone(), one.clone())) }
@@ -349,7 +349,7 @@ priv fn narrow(m: Model, p: Palette, key: str, w: f32, options: Vec<(str, str)>,
 }
 
 priv fn tickets(m: Model, p: Palette, t: Tracking, mut v: ui.View<Msg>) {
-    let groups = t.board.shown(m.text(.IssueFilter).to_owned(), t.assignee, t.sprint)
+    let groups = corvi_core.board_shown(t.board, m.text(.IssueFilter).to_owned(), t.assignee, t.sprint)
     if groups.is_empty() { say(mut v, "none", if t.is_reading { "Reading…" } else if t.board.issues.is_empty() { "No issues." } else { "No issues match." }, 12.5, ui.FACE_REGULAR, p.muted) }
     for i in 0..groups.len() {
         let is_folded = t.folded.contains(groups[i].0)

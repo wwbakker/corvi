@@ -45,8 +45,6 @@ pub fn Realm.part_of(realm: Realm, path: str) -> Option<(Folder, str)> {
     .None
 }
 
-fn put_texts(mut all: Vec<(str, std.json.Value)>, key: str, texts: [str]) { if texts.len() > 0 { all.push((key.clone(), corvi_base.texts_value(texts))) } }
-
 /// The built-in that a workspace's file has the type and the name of, in whichever folder.
 fn twin_of(file: ConfigFile, shipped: [ConfigFile]) -> Option<ConfigFile> {
     if file.source != .Workspace { return .None }
@@ -54,59 +52,46 @@ fn twin_of(file: ConfigFile, shipped: [ConfigFile]) -> Option<ConfigFile> {
     .None
 }
 
-fn Known.entry(known: Known, at: u64, prefix: str, texts: [Kind], shipped: [ConfigFile]) -> std.json.Value {
+fn Known.entry(known: Known, at: u64, prefix: str, texts: [Kind], shipped: [ConfigFile]) -> corvi_api.ConfigFile {
     let file = known.files[at]
     let said = known.said[at]
-    let all: Vec<(str, std.json.Value)> = [
-        ("path", corvi_base.text_value("$prefix${file.relative}")), ("type", corvi_base.text_value(file.kind.word()))
-        ("id", corvi_base.text_value(file.id)), ("key", corvi_base.text_value(file.key()))
-    ]
-    if !said.label.is_empty() { all.push(("label", corvi_base.text_value(said.label))) }
-    if said.is_off { all.push(("enabled", corvi_base.flag_value(false))) }
-    put_texts(mut all, "problems", said.problems)
-    put_texts(mut all, "warnings", said.warnings)
-    if twin_of(file, shipped) is .Some(twin) {
-        all.push(("builtin", corvi_base.object_of([("key", corvi_base.text_value(twin.key())), ("same", corvi_base.flag_value(twin.text == file.text))])))
+    corvi_api.ConfigFile {
+        path: "$prefix${file.relative}", kind: file.kind.word(), id: file.id.clone(), key: file.key(), label: said.label.clone(), enabled: if said.is_off { .Some(false) } else { .None }
+        problems: said.problems.clone(), warnings: said.warnings.clone()
+        builtin: if twin_of(file, shipped) is .Some(twin) { .Some(corvi_api.Original { key: twin.key(), same: twin.text == file.text }) } else { .None }
+        text: if file.is_readable && texts.any({ it => it == file.kind }) { .Some(file.text.clone()) } else { .None }
     }
-    if file.is_readable && texts.any({ it => it == file.kind }) { all.push(("text", corvi_base.text_value(file.text))) }
-    corvi_base.object_of(all)
 }
 
-fn Skill.entry(skill: Skill, prefix: str) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [
-        ("path", corvi_base.text_value("$prefix${skill.folder.id}")), ("id", corvi_base.text_value(skill.folder.id))
-        ("name", corvi_base.text_value(skill.name)), ("key", corvi_base.text_value(skill.key()))
-    ]
-    if !skill.description.is_empty() { all.push(("description", corvi_base.text_value(skill.description))) }
-    put_texts(mut all, "problems", skill.problems)
-    if !skill.hidden_by.is_empty() { put_texts(mut all, "warnings", ["${skill.hidden_by} has the same name and is given instead"]) }
-    corvi_base.object_of(all)
+fn Skill.entry(skill: Skill, prefix: str) -> corvi_api.Skill {
+    corvi_api.Skill {
+        path: "$prefix${skill.folder.id}", id: skill.folder.id.clone(), name: skill.name.clone(), key: skill.key(), description: skill.description.clone(), problems: skill.problems.clone()
+        warnings: if skill.hidden_by.is_empty() { [] } else { ["${skill.hidden_by} has the same name and is given instead"] }
+    }
 }
 
 /// What there is in some folders, with the texts of the kinds that are asked for.
-fn Known.index(known: Known, parts: [Folder], texts: [Kind]) -> std.json.Value {
+fn Known.index(known: Known, parts: [Folder], texts: [Kind]) -> corvi_api.ConfigIndex {
     let shipped = shipped_files()
-    let files: Vec<std.json.Value> = []
-    let skills: Vec<std.json.Value> = []
+    let files: Vec<corvi_api.ConfigFile> = []
+    let skills: Vec<corvi_api.Skill> = []
     for part in parts {
         for at in 0..known.files.len() { if part.has(known.files[at]) { files.push(known.entry(at, part.prefix, texts, shipped)) } }
         if !part.has_skills() { continue }
         for skill in known.skills { if skill.folder.source == part.source && skill.folder.origin == part.origin { skills.push(skill.entry(part.prefix)) } }
     }
-    let all: Vec<(str, std.json.Value)> = [("files", corvi_base.list_of(files))]
-    if !skills.is_empty() { all.push(("skills", corvi_base.list_of(skills))) }
-    corvi_base.object_of(all)
+    corvi_api.ConfigIndex { files, skills }
 }
 
-pub fn index_of(realm: Realm, texts: [Kind]) -> std.json.Value needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+pub fn index_of(realm: Realm, texts: [Kind]) -> corvi_api.ConfigIndex needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     know(realm.all, realm.workspace).index(realm.parts, texts)
 }
 
 /// Everything that a change sees, each path in the folder it comes from.
-pub fn index_for_change(change: corvi_changes.Change) -> std.json.Value needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+pub fn index_for_change(change: corvi_changes.Change) -> corvi_api.ConfigIndex needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     let all = change_folders(change)
     let known = know(all, corvi_settings.Settings.now().workspace(change.workspace).id)
     known.index(all.map { it => Folder { prefix: "", ..it.clone() } }, [])
 }
 
-pub fn no_index() -> std.json.Value { corvi_base.object_of([("files", corvi_base.list_of([]))]) }
+pub fn no_index() -> corvi_api.ConfigIndex { corvi_api.ConfigIndex { files: [] } }

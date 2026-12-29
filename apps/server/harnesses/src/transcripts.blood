@@ -18,21 +18,16 @@ pub struct Talk {
     place: str = ""
     title: str = ""
     started_at: str = ""
-    entries: Vec<std.json.Value> = []
+    entries: Vec<corvi_api.TranscriptEntry> = []
     /// What the user said first; empty when nobody said anything.
     priv first: str = ""
 }
 
-pub fn Talk.summary(talk: Talk) -> std.json.Value {
-    let title = if talk.title.is_empty() { start_of(talk.first.split("\n")[0], LONGEST_TITLE) } else { talk.title.clone() }
-    let all: Vec<(str, std.json.Value)> = [
-        ("id", corvi_base.text_value(talk.id)), ("harness", corvi_base.text_value(talk.harness)), ("sessionId", corvi_base.text_value(talk.session)), ("cwd", corvi_base.text_value(talk.folder))
-        ("where", corvi_base.text_value(talk.place))
-    ]
-    put_text(mut all, "title", title)
-    put_text(mut all, "startedAt", talk.started_at)
-    all.push(("entries", std.json.Value.from_u64(talk.entries.len())))
-    corvi_base.object_of(all)
+pub fn Talk.summary(talk: Talk) -> corvi_api.TranscriptSummary {
+    corvi_api.TranscriptSummary {
+        id: talk.id.clone(), harness: talk.harness.clone(), session: talk.session.clone(), cwd: talk.folder.clone(), place: talk.place.clone()
+        title: if talk.title.is_empty() { start_of(talk.first.split("\n")[0], LONGEST_TITLE) } else { talk.title.clone() }, started_at: talk.started_at.clone(), entries: talk.entries.len()
+    }
 }
 
 fn start_of(text: str, most: u64) -> str {
@@ -85,27 +80,22 @@ fn line_in(line: str) -> Option<std.json.Value> {
     if value.is_object() { .Some(value) } else { .None }
 }
 
-fn Talk.add(mut talk: Talk, tag: str, at: str, fields: Vec<(str, std.json.Value)>) {
-    let all: Vec<(str, std.json.Value)> = [("_tag", corvi_base.text_value(tag))]
-    all.append_cloned(fields)
-    put_text(mut all, "at", at)
-    talk.entries.push(corvi_base.object_of(all))
-}
+fn Talk.note(mut talk: Talk, at: str, text: str) { if !text.is_empty() { talk.entries.push(corvi_api.TranscriptEntry { kind: "Note", at: at.clone(), text: text.clone() }) } }
 
-fn Talk.note(mut talk: Talk, at: str, text: str) { if !text.is_empty() { talk.add("Note", at, [("text", corvi_base.text_value(text))]) } }
-
-fn Talk.think(mut talk: Talk, at: str, text: str) { if !text.is_empty() { talk.add("Thinking", at, [("text", corvi_base.text_value(text))]) } }
+fn Talk.think(mut talk: Talk, at: str, text: str) { if !text.is_empty() { talk.entries.push(corvi_api.TranscriptEntry { kind: "Thinking", at: at.clone(), text: text.clone() }) } }
 
 fn Talk.say(mut talk: Talk, at: str, role: str, text: str) {
     if text.trim().is_empty() { return }
     if role == "user" && talk.first.is_empty() { talk.first = text.clone() }
-    talk.add("Message", at, [("role", corvi_base.text_value(role)), ("text", corvi_base.text_value(text))])
+    talk.entries.push(corvi_api.TranscriptEntry { kind: "Message", at: at.clone(), role: role.clone(), text: text.clone() })
 }
 
-fn Talk.call(mut talk: Talk, at: str, name: str, input: str) { talk.add("ToolCall", at, [("name", corvi_base.text_value(name)), ("input", corvi_base.text_value(input))]) }
+fn Talk.call(mut talk: Talk, at: str, name: str, input: str) {
+    talk.entries.push(corvi_api.TranscriptEntry { kind: "ToolCall", at: at.clone(), name: name.clone(), input: input.clone() })
+}
 
 fn Talk.result(mut talk: Talk, at: str, name: str, output: str, is_error: bool) {
-    talk.add("ToolResult", at, [("name", corvi_base.text_value(name)), ("output", corvi_base.text_value(shortened(output))), ("error", corvi_base.flag_value(is_error))])
+    talk.entries.push(corvi_api.TranscriptEntry { kind: "ToolResult", at: at.clone(), name: name.clone(), output: shortened(output), error: .Some(is_error) })
 }
 
 /// The session and the folder in the first line of a file of pi; none when it is not one.

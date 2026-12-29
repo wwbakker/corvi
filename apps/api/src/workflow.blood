@@ -1,0 +1,75 @@
+/// What is asked of a workflow, and the files that one is made of. `corvi_core` has the workflow itself, with its rules.
+namespace corvi_api
+
+/// Where a change is in its workflow.
+@derive(std.Json, Eq, Show)
+pub struct FlowPointer {
+    step: str
+    label: str
+    /// "running", "waiting" or "finished".
+    status: str
+}
+
+/// Something you do to a workflow: `done`, `proceed`, `jump`, `halt` or `active`.
+@derive(std.Json, Eq, Show)
+pub struct FlowOperation {
+    op: str
+    @std.Json(omit_empty) step: str = ""
+    @std.Json(omit_empty) outcome: str = ""
+    @std.Json(omit_empty) note: str = ""
+    @std.Json(omit_empty) on: Option<bool> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FlowRequest { operation: FlowOperation, by: str = "user" }
+
+@derive(std.Json, Eq, Show)
+pub struct FlowAttach { template: str, by: str = "user" }
+
+@derive(std.Json, Eq, Show)
+pub struct FlowTemplate {
+    key: str
+    id: str = ""
+    label: str
+    /// "workspace" or "repository", and how people call that one.
+    source: str = ""
+    @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
+}
+
+/// A workflow step file, as the steps to add offer it.
+@derive(std.Json, Eq, Show)
+pub struct FlowTool {
+    key: str
+    id: str
+    label: str
+    kind: str
+    halt: bool
+    @std.Json(omit_empty) phase: str = ""
+    @std.Json(omit_empty) outcomes: Vec<str> = []
+    instructions: str
+    source: str = ""
+    @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FlowLibrary {
+    templates: Vec<FlowTemplate>
+    steps: Vec<FlowTool> = []
+    /// The keys of every template a block can name.
+    @std.Json(omit_empty) nameable: Vec<str> = []
+    workspace: str = ""
+}
+
+/// A change's workflow as it is written whole, over the one that was read.
+@derive(std.Json, Eq, Show)
+pub struct FlowWrite { text: str, revision: str }
+
+/// The workflow, or one step of it, saved for other workflows to use.
+@derive(std.Json, Eq, Show)
+pub struct FlowSaveAs { id: str, @std.Json(omit_empty) step: str = "", scope: str = "workspace", @std.Json(omit_empty) overwrite: Option<bool> = .None }
+
+@derive(std.Json, Eq, Show)
+pub struct FlowSaved { key: str, library: FlowLibrary }
+
+@derive(std.Json, Eq, Show)
+pub struct WaitingAgent { waiting: str }

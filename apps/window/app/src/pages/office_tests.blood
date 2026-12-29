@@ -11,7 +11,7 @@ priv fn server(windows: str) -> corvi_core.Server {
 }
 
 priv fn window_of(id: str, is_active: bool) -> str {
-    "{\"id\":\"$id\",\"label\":\"L $id\",\"attention\":false,\"active\":$is_active,\"panes\":[\"$id\"],\"activePane\":\"$id\"}"
+    "{\"id\":\"$id\",\"label\":\"L $id\",\"attention\":false,\"index\":0,\"detail\":\"\",\"icon\":\"terminal\",\"state\":\"idle\",\"busy\":false,\"agent\":false,\"working\":false,\"activity\":false,\"active\":$is_active,\"panes\":[\"$id\"],\"activePane\":\"$id\"}"
 }
 
 priv fn record_of(id: str, title: str, more: str) -> str {

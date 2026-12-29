@@ -190,7 +190,7 @@ fn Model.move_tab(mut m: Model, from: u64, to: u64) {
     m.tab_carried = .None
     let .Some(owner) = m.open_owner() else { return }
     let count = m.terminals_of(owner).len()
-    if from != to && from < count && to < count { m.act(owner, corvi_core.WindowAction { action: "move", from: .Some(from), to: .Some(to) }) }
+    if from != to && from < count && to < count { m.act(owner, corvi_api.WindowAction { action: "move", from: .Some(from), to: .Some(to) }) }
 }
 
 /// A tab of the row. The place where the one that is dragged would go has an outline.

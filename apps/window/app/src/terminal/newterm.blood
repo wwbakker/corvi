@@ -48,7 +48,7 @@ fn Model.begin_terminal(mut m: Model) {
 /// Read which profiles there are, and which sessions can go on.
 fn Model.offer(mut m: Model) {
     let .Some(owner) = m.open_owner() else { return }
-    m.profiles = corvi_core.Profiles {}
+    m.profiles = corvi_api.Profiles {}
     m.sessions = []
     m.picks[Choice.TerminalKind.slot()] = 0
     m.wishes.push(Wish { request: corvi_core.Request.read(m.owner_path(owner, "harness-profiles", "views=0")), then: .Profiles })
@@ -81,7 +81,7 @@ priv fn Model.new_profile(m: Model) -> str {
     if picked > 0 && picked <= m.profiles.all.len() { m.profiles.all[picked - 1].key.clone() } else { m.default_profile() }
 }
 
-priv fn Model.profile_called(m: Model, key: str) -> Option<corvi_core.Profile> {
+priv fn Model.profile_called(m: Model, key: str) -> Option<corvi_api.Profile> {
     for one in m.profiles.all { if one.key == key { return .Some(one.clone()) } }
     .None
 }
@@ -98,16 +98,16 @@ priv fn Model.profile_for(m: Model, harness: str) -> Option<u64> {
     .None
 }
 
-priv fn Model.new_session(m: Model) -> Option<corvi_core.AgentSession> {
+priv fn Model.new_session(m: Model) -> Option<corvi_api.HarnessSession> {
     let picked = m.picked(.TerminalSession)
     if m.opening.kind is .Agent && picked > 0 && picked <= m.sessions.len() { .Some(m.sessions[picked - 1].clone()) } else { .None }
 }
 
 /// The terminal that has this session open, by its place, and the pane in it.
-priv fn Model.session_open_in(m: Model, one: corvi_core.AgentSession) -> Option<(u64, str)> {
+priv fn Model.session_open_in(m: Model, one: corvi_api.HarnessSession) -> Option<(u64, str)> {
     let .Some(owner) = m.open_owner() else { return .None }
     for at in m.terminals_of(owner) {
-        for open in m.terminals[at].sessions { if open.harness == one.harness && open.id == one.id { return .Some((at, open.pane.clone())) } }
+        for open in m.terminals[at].sessions { if open.harness == one.harness && open.session == one.id { return .Some((at, open.pane.clone())) } }
     }
     .None
 }
@@ -171,7 +171,7 @@ fn Model.start_new(mut m: Model) {
         m.settle()
         m.terminal = at
         m.show_terminal()
-        m.act(owner, corvi_core.WindowAction { action: "focus-pane", window: m.terminals[at].window.clone(), pane })
+        m.act(owner, corvi_api.WindowAction { action: "focus-pane", window: m.terminals[at].window.clone(), pane })
         return
     }
     let places = m.new_places()
@@ -186,11 +186,11 @@ fn Model.start_new(mut m: Model) {
     }
     m.settle()
     m.show_terminal()
-    if kind is .Shell { return m.act(owner, corvi_core.WindowAction { action: "new", directory }) }
-    let start = corvi_core.AgentStart { profile, directory }
+    if kind is .Shell { return m.act(owner, corvi_api.WindowAction { action: "new", directory }) }
+    let start = corvi_api.AgentStart { profile, directory }
     if session is .Some(one) {
         start.directory = one.cwd.clone()
-        start.resume = .Some(corvi_core.Resume { harness: one.harness.clone(), id: one.id.clone() })
+        start.resume = .Some(corvi_api.ResumeSession { harness: one.harness.clone(), id: one.id.clone() })
     }
     m.wishes.push(Wish {
         request: corvi_core.Request { method: "POST", path: m.owner_path(owner, "harness-window", ""), body: std.json.encode(start) }
@@ -236,7 +236,7 @@ fn new_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
         labelled(mut v, p, "kind", "Harness profile", "") { mut v =>
             let fallback = if noun == "project" { "Workspace default" } else { "Change default" }
             let names: Vec<str> = [if m.default_profile().is_empty() { fallback } else { "$fallback (${m.default_profile()})" }]
-            for one in m.profiles.all { names.push("${one.told()}${if one.harness.is_empty() || one.harness == one.label { "" } else { " · ${one.harness}" }}") }
+            for one in m.profiles.all { names.push("${corvi_core.profile_told(one)}${if one.harness.is_empty() || one.harness == one.label { "" } else { " · ${one.harness}" }}") }
             // A shell always goes by the change's own.
             if m.opening.kind is .Shell || open is .Some(_) { fixed_choice(mut v, p, names[if m.opening.kind is .Shell || m.picked(.TerminalKind) >= names.len() { 0 } else { m.picked(.TerminalKind) }]) }
             else { select(m, mut v, p, .TerminalKind, .Fill, names.view_of()) }

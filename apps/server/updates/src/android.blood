@@ -1,28 +1,9 @@
 /// The Android app, which this computer builds for its own phones.
 namespace corvi_updates
 
-/// An app that a phone can install. `id` is what it was built from: another one is an update, also when it is older.
-@derive(std.Json, Eq, Show)
-pub struct Offer { id: str, sha256: str, size: u64 }
-
 /// What the build leaves beside it.
 @derive(std.Json, Eq, Show)
 struct Built { id: str, sha256: str, size: u64, root: str, @std.Json(rename: "builtAt") built_at: str }
-
-@derive(std.Json, Eq, Show)
-struct Phone {
-    serial: str
-    name: str
-    /// Whether it lets this computer install something, which its user is asked once.
-    allowed: bool
-}
-
-/// How the last install on a phone went, since the server started.
-@derive(std.Json, Eq, Show)
-pub struct PhoneInstall { serial: str, state: str, @std.Json(omit_empty) reason: str = "" }
-
-@derive(std.Json, Eq, Show)
-pub struct Phones { available: bool, phones: Vec<Phone>, install: Option<PhoneInstall> }
 
 /// Whether this computer has what it takes to build the app of that checkout.
 fn can_build_android(checkout: str) -> bool needs { corvi_base.Commands, std.sys.Fs } {
@@ -47,16 +28,16 @@ fn App.withdraw_android(app: App) needs { std.sys.Fs } { let _ = try std.sys.Fs.
 
 /// The one for phones that use this server: built from the same checkout, and before the server started. One that is built
 /// later belongs to the version that runs after a restart.
-fn App.offer(app: App) -> Option<Offer> needs { std.sys.Fs } {
+fn App.offer(app: App) -> Option<corvi_api.AndroidApp> needs { std.sys.Fs } {
     let text = (corvi_base.read_if_there(app.offer_path()) ?? .None) ?? return .None
     let built = (try std.json.decode<Built>(text)).ok() ?? return .None
     let at = moment_of(built.built_at)
     if at == 0 || at >= app.started || !app.runs_from(built.root) { return .None }
-    .Some(Offer { id: built.id, sha256: built.sha256, size: built.size })
+    .Some(corvi_api.AndroidApp { id: built.id, sha256: built.sha256, size: built.size })
 }
 
 /// The phones on the cables of this computer.
-fn App.phones(app: App) -> Vec<Phone> needs { corvi_base.Commands } {
+fn App.phones(app: App) -> Vec<corvi_api.ConnectedPhone> needs { corvi_base.Commands } {
     let ran = corvi_base.Commands.run(corvi_base.Order { words: android_command(["--phones"]), folder: app.root.clone(), is_only_reading: true })
-    (try std.json.decode<Vec<Phone>>(ran.out)).ok() ?? []
+    (try std.json.decode<Vec<corvi_api.ConnectedPhone>>(ran.out)).ok() ?? []
 }

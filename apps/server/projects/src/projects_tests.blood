@@ -12,9 +12,9 @@ test "files are committed once they are left alone, or have waited long enough" 
     std.test.assert_eq("nothing waits", again.after("", 60_000), Watched { folder: "/p" })
 }
 
-fn named(count: u64) -> Vec<corvi_git.ChangedFile> {
-    let all: Vec<corvi_git.ChangedFile> = []
-    for i in 0..count { all.push(corvi_git.ChangedFile { path: "f$i.md", change: "modified", bytes: 1 }) }
+fn named(count: u64) -> Vec<corvi_api.ChangedFile> {
+    let all: Vec<corvi_api.ChangedFile> = []
+    for i in 0..count { all.push(corvi_api.ChangedFile { path: "f$i.md", change: "modified", bytes: 1 }) }
     all
 }
 

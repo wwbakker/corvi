@@ -67,7 +67,7 @@ test "asking says what is wrong, and with which question" {
 test "only an answer that changes what an agent does is news to it" {
     let sheet = two()?
     assert sheet.answer([choice(1, "file")], NOW)? == 0
-    assert sheet.questions[0].question.state == .Answered && sheet.unread() == 0
+    assert sheet.questions[0].question.state == "answered" && sheet.unread() == 0
     // It stopped for this one, so a yes is news too, once.
     assert sheet.answer([choice(2, "ask")], NOW)? == 1
     assert sheet.answer([choice(2, "ask")], NOW)? == 0
@@ -98,7 +98,7 @@ test "an agent reads each answer once, with the question as it is then" {
     let _ = sheet.answer([choice(1, "database"), choice(2, "ask")], NOW)?
     let items = sheet.read_inbox(LATER)
     assert items.len() == 2 && sheet.unread() == 0 && sheet.read_inbox(LATER).is_empty()
-    std.test.assert_eq("question", (corvi_base.field(items[0], "question") ?? .Null).encode(), sheet.questions[0].record.encode())
+    std.test.assert_eq("question", items[0].question, sheet.questions[0].question)
     std.test.assert_eq("item", sheet.inbox[0].record.encode(), "{\"id\":1,\"kind\":\"answer\",\"questionId\":1,\"createdAt\":\"$NOW\",\"readAt\":\"$LATER\"}")
 }
 

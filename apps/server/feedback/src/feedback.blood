@@ -14,7 +14,7 @@ pub fn create(draft: Draft, images: [str]) -> Entry needs { Entries, corvi_event
             }
         }
     }
-    let who = if entry.it.source == .User { "you" } else if entry.it.metadata.agent.is_empty() { "an agent" } else { entry.it.metadata.agent.clone() }
+    let who = if entry.it.source == "user" { "you" } else if entry.it.metadata.agent.is_empty() { "an agent" } else { entry.it.metadata.agent.clone() }
     corvi_event_log.EventLog.record(corvi_event_log.Happening {
         kind: "feedback.created", title: "Feedback from $who", detail: entry.it.description.clone(), workspace: draft.workspace.clone(), change: entry.it.metadata.change.clone()
     })

@@ -12,11 +12,11 @@ fn due(all: [Found], change: corvi_changes.Change, made: [str]) -> Vec<Found> {
 
 /// Runs them, each in a window of its own, and does not wait for them. Answers those that could not be started, as parts
 /// of what is said about making the checkouts.
-pub fn set_up(stage: Stage, made: [str]) -> Vec<std.json.Value> needs { Terms } {
+pub fn set_up(stage: Stage, made: [str]) -> Vec<corvi_api.Provision> needs { Terms } {
     if made.is_empty() { return [] }
-    let failures: Vec<std.json.Value> = []
+    let failures: Vec<corvi_api.Provision> = []
     for script in due(read_kind(corvi_configuration.change_folders(stage.change), .Script), stage.change, made) {
-        if (try run_found(stage, script, "")) is .Err(refusal) { failures.push(corvi_changes.result_value("scripts", "${script.label}: ${refusal.message()}")) }
+        if (try run_found(stage, script, "")) is .Err(refusal) { failures.push(corvi_changes.result_of("scripts", "${script.label}: ${refusal.message()}")) }
     }
     failures
 }

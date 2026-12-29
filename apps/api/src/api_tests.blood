@@ -1,0 +1,15 @@
+/// A client and its server can be of different versions.
+namespace corvi_api
+
+test "an entry of a newer Corvi, with words and fields that this one does not know, is read" {
+    let origin = "\"metadata\":{\"workspace\":\"w\",\"place\":\"attic\",\"repositories\":[{\"path\":\"/a\",\"location\":\"elsewhere\",\"branch\":{\"kind\":\"borrowed\",\"until\":3}}]}"
+    let comment = "{\"id\":\"c\",\"source\":\"robot\",\"text\":\"Hm\",\"status\":\"parked\",\"createdAt\":\"T2\"}"
+    let entry = std.json.decode<FeedbackEntry>("{\"id\":\"e\",\"kind\":\"wish\",\"status\":\"parked\",\"source\":\"robot\",\"weight\":[1],\"description\":\"Slow\",\"tags\":[],\"images\":[],\"comments\":[$comment],$origin,\"createdAt\":\"T1\",\"updatedAt\":\"T1\"}")?
+    assert entry.kind == "wish" && entry.status == "parked" && entry.comments[0].status == "parked"
+    assert entry.metadata.repositories[0].location == "elsewhere" && entry.metadata.repositories[0].branch.kind == "borrowed"
+}
+
+test "an older Corvi says less of a terminal" {
+    let one = std.json.decode<Window>("{\"id\":\"w\",\"index\":0,\"label\":\"zsh\",\"detail\":\"\",\"attention\":false,\"active\":true,\"panes\":[\"w\"],\"activePane\":\"w\"}")?
+    assert !one.agent && !one.busy && !one.working && one.icon.is_empty()
+}

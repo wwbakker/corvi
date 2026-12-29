@@ -13,7 +13,7 @@ fn lists() -> corvi_core.Server {
     let out: Vec<corvi_core.Command> = []
     s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"default\",\"name\":\"Default\"}]}", mut out)
     s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Implementation\",\"createdAt\":\"x\"},{\"id\":\"b\",\"title\":\"B\",\"state\":\"Ideation\",\"createdAt\":\"x\"}]", mut out)
-    s.answered(.Terminals, "", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"},{\"id\":\"w2\",\"label\":\"two\",\"attention\":false,\"active\":false,\"panes\":[\"w2\"],\"activePane\":\"w2\"}]}", mut out)
+    s.answered(.Terminals, "", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"index\":0,\"detail\":\"\",\"icon\":\"terminal\",\"state\":\"idle\",\"busy\":false,\"agent\":false,\"working\":false,\"activity\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"},{\"id\":\"w2\",\"label\":\"two\",\"attention\":false,\"index\":0,\"detail\":\"\",\"icon\":\"terminal\",\"state\":\"idle\",\"busy\":false,\"agent\":false,\"working\":false,\"activity\":false,\"active\":false,\"panes\":[\"w2\"],\"activePane\":\"w2\"}]}", mut out)
     s
 }
 
@@ -82,13 +82,13 @@ test "what was picked stays while the questions are read again, and is sent with
     m.reads(.Questions, TWO)
     assert m.questions[0].own == " Only two "
     m.update(.SendAnswers)
-    assert m.sent() == "POST /changes/a/questions/answers {\"answers\":[{\"id\":2,\"kind\":\"text\",\"text\":\"Only two\"}]}\n"
+    assert m.sent() == "POST /changes/a/questions/answers {\"answers\":[{\"kind\":\"text\",\"id\":2,\"text\":\"Only two\"}]}\n"
     m.asked.is_sending = false
     // One that was answered is sent again only when it moved.
     m.update(.Choose { question: 0, option: 1 })
     m.update(.Choose { question: 1, option: 0 })
     m.update(.SendAnswers)
-    assert m.sent() == "POST /changes/a/questions/answers {\"answers\":[{\"id\":2,\"kind\":\"option\",\"label\":\"Some\"},{\"id\":1,\"kind\":\"option\",\"label\":\"Yes\"}]}\n"
+    assert m.sent() == "POST /changes/a/questions/answers {\"answers\":[{\"kind\":\"option\",\"id\":2,\"label\":\"Some\"},{\"kind\":\"option\",\"id\":1,\"label\":\"Yes\"}]}\n"
 }
 
 test "events are asked for by group and change, page by page, and lead to their terminal" {

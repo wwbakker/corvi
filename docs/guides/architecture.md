@@ -25,8 +25,8 @@ server does not know which of them asks.
 
 A subject has one package, which owns its rules, its files on disk and what is running of it. A package can use another
 only when its `package.blood` names it, and only what is `pub` there. The compiler refuses anything else, and also what a
-package may do with the computer (`caps`): nothing else checks it. Packages of one workspace can share code, so the server
-and the window are in one: `apps/workspace.blood`.
+package may do with the computer (`caps`): nothing else checks it. Packages of one workspace can share code, so the server,
+the window and the phone app are in one: `apps/workspace.blood`.
 
 ### The server
 
@@ -35,7 +35,7 @@ and the window are in one: `apps/workspace.blood`.
 | Layer | Packages |
 | --- | --- |
 | Knows nothing of Corvi | `web` (HTTP and WebSockets), `tls` |
-| What all of it uses | `base`, `settings`, `calls`, and `apps/api` (`corvi_api`), the shapes of the API that several packages use |
+| What all of it uses | `base`, `settings`, `calls`, and `apps/api` (`corvi_api`), the types of the API |
 | Subjects | `changes`, `git`, `projects`, `configuration`, `files`, `terminals`, `harnesses`, `questions`, `feedback`, `trackers`, `event-log`, `devices`, `remotes`, `tailscale`, `power`, `voice`, `updates`, `migrations` |
 | Subjects made of others | `scripts`, `change-workflow`, `subagents`, `orchestrator`, `schedules` |
 | Other ways in | `command-line`, `hooks` |
@@ -56,8 +56,8 @@ I/O; the others draw.
 ## The API
 
 `apps/api/shapes.json` has the shape of every request and answer. The tests of the server hold all that it says to that
-file, and the tests of the window and the phone hold what they read to it. So a change of the API starts there
-([API design](api-design.md)).
+file, so a change of the API starts there ([API design](api-design.md)). The server, the window and the phone app use the
+same types for it: `corvi_api` in `apps/api`, and in `apps/api/phone` those that the phone uses too.
 
 News that the server sends by itself says what changed, not how: a client then reads that again.
 

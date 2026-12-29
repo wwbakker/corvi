@@ -7,7 +7,7 @@ const KEEP_NS: u64 = 600_000_000
 
 /// Where a text is kept.
 @derive(Eq, Show)
-pub enum Keep { Nowhere, Plan { change: str }, File { root: corvi_core.FileRoot, file: str } }
+pub enum Keep { Nowhere, Plan { change: str }, File { root: corvi_api.FileRoot, file: str } }
 
 pub struct Paper {
     /// The revision that was looked at last, to know of a new one.
@@ -25,7 +25,7 @@ pub struct Paper {
     saved: str = ""
     sent: str = ""
     /// It changed on disk while there is typing that is not kept: what is there now.
-    theirs: Option<corvi_core.PlanDoc> = Option.None
+    theirs: Option<corvi_api.PlanDoc> = Option.None
 }
 
 pub fn plan_name(change: str) -> str { "plan $change" }
@@ -45,13 +45,13 @@ pub fn Model.words(m: Model, name: str) -> str {
 priv fn name_within(name: str, of: str) -> Option<str> { if is_within(name, of) { .Some(name[of.len()..name.len()].clone()) } else { .None } }
 
 /// A file, or a folder with all in it, is gone: so are its texts, with what was typed in them.
-fn Model.drop_papers(mut m: Model, root: corvi_core.FileRoot, file: str) {
+fn Model.drop_papers(mut m: Model, root: corvi_api.FileRoot, file: str) {
     let of = file_name(root, file)
     m.papers.retain({ one => !is_within(one.pad.name, of) })
 }
 
 /// A file, or a folder with all in it, is somewhere else now. Its texts go along, with what was typed and is not kept.
-fn Model.move_papers(mut m: Model, root: corvi_core.FileRoot, file: str, to_root: corvi_core.FileRoot, to: str) {
+fn Model.move_papers(mut m: Model, root: corvi_api.FileRoot, file: str, to_root: corvi_api.FileRoot, to: str) {
     let was = file_name(root, file)
     let now = file_name(to_root, to)
     if was == now { return }
@@ -92,10 +92,10 @@ fn Model.lay_out(mut m: Model, name: str, language: str, text: str) {
     m.papers.push(Paper { pad: move pad, kept })
 }
 
-fn Model.plan_read(mut m: Model, change: str, doc: corvi_core.PlanDoc) { m.paper_read(plan_name(change), "markdown", .Plan { change: change.clone() }, doc) }
+fn Model.plan_read(mut m: Model, change: str, doc: corvi_api.PlanDoc) { m.paper_read(plan_name(change), "markdown", .Plan { change: change.clone() }, doc) }
 
 /// A text was read: it takes the place of the one here, unless there is typing in it that is not kept.
-fn Model.paper_read(mut m: Model, name: str, language: str, keep: Keep, doc: corvi_core.PlanDoc) {
+fn Model.paper_read(mut m: Model, name: str, language: str, keep: Keep, doc: corvi_api.PlanDoc) {
     m.lay_out(name, language, doc.text)
     let Some(at) = m.paper(name) else { return }
     if m.papers[at].keep is .Nowhere {
@@ -113,7 +113,7 @@ fn Model.paper_read(mut m: Model, name: str, language: str, keep: Keep, doc: cor
     m.papers[at].accept(doc)
 }
 
-priv fn Paper.accept(mut p: Paper, doc: corvi_core.PlanDoc) {
+priv fn Paper.accept(mut p: Paper, doc: corvi_api.PlanDoc) {
     if p.pad.text != doc.text { p.pad.put(doc.text) }
     p.kept = p.pad.revision
     p.disk = doc.revision.clone()
@@ -178,9 +178,9 @@ fn Model.keep_paper(mut m: Model, at: u64, over: str) {
     let text = m.papers[at].pad.text.clone()
     let request = match m.papers[at].keep.clone() {
         .Nowhere => return
-        .Plan { change } => corvi_core.Request { method: "PUT", path: "${change_path(change)}/plan", body: std.json.encode(corvi_core.PlanEdit { text, base: over.clone() }) }
+        .Plan { change } => corvi_core.Request { method: "PUT", path: "${change_path(change)}/plan", body: std.json.encode(corvi_api.PlanEdit { text, base: over.clone() }) }
         .File { root, file } => corvi_core.Request {
-            method: "PUT", path: "/files/save${root.within()}", body: std.json.encode(corvi_core.FileSave { root: root.clone(), file: file.clone(), text, base: over.clone() })
+            method: "PUT", path: "/files/save${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileSave { root: root.clone(), file: file.clone(), text, base: over.clone() })
         }
     }
     m.wishes.push(Wish { request: move request, then: .Kept { name: m.papers[at].pad.name.clone() } })
@@ -191,7 +191,7 @@ fn Model.kept(mut m: Model, name: str, status: u64, body: str) {
     let Some(at) = m.paper(name) else { return }
     let sent = m.papers[at].sending ?? 0
     m.papers[at].sending = .None
-    if status >= 200 && status < 300 && (try std.json.decode<corvi_core.Saved>(body)) is .Ok(saved) {
+    if status >= 200 && status < 300 && (try std.json.decode<corvi_api.FileSaved>(body)) is .Ok(saved) {
         m.papers[at].disk = saved.revision.clone()
         m.papers[at].kept = sent
         m.papers[at].saved = m.papers[at].sent.clone()

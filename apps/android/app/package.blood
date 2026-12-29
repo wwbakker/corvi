@@ -4,6 +4,7 @@ Package {
     name: "corvi_android"
     entry: "corvi_android"
     deps: [
+        Dep { name: "corvi_phone_api", source: .Path { path: "../../api/phone" } },
         Dep { name: "corvi", source: .Path { path: "../core" } },
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.android", source: .Blood, allow_ffi: true },

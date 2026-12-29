@@ -1,4 +1,7 @@
 /// Feedback: what went wrong, or could be better, one entry each, until it is dealt with or becomes a change.
+///
+/// An entry has its kind, status and source as words, so that a client can read one with a word that it does not know. The
+/// enums are for who decides something by them, and for what is sent.
 namespace corvi_api
 
 @derive(Copy, std.Json, Eq, Show)
@@ -17,12 +20,13 @@ pub enum FeedbackSource { Agent, User }
 @derive(std.Json, Eq, Show)
 pub struct FeedbackComment {
     id: str
-    source: FeedbackSource
+    /// A `FeedbackSource`.
+    source: str
     /// The name of the agent that wrote it.
     @std.Json(omit_empty) agent: str = ""
     text: str
     /// The status that the entry got together with it. The text says why.
-    @std.Json(omit_empty) status: Option<FeedbackStatus> = .None
+    @std.Json(omit_empty) status: str = ""
     @std.Json(rename: "createdAt") created_at: str
 }
 
@@ -34,7 +38,7 @@ pub struct FeedbackOrigin {
     @std.Json(omit_empty) machine: str = ""
     @std.Json(rename: "changeId", omit_empty) change: str = ""
     /// What a change that is made of it works on, as a change says it.
-    repositories: Vec<std.json.Value>
+    repositories: Vec<CheckoutSpec>
     /// The harness profile of the agent, its name, and the title of its session.
     @std.Json(omit_empty) harness: str = ""
     @std.Json(omit_empty) agent: str = ""
@@ -48,9 +52,10 @@ pub struct FeedbackPickup { workflow: str }
 @derive(std.Json, Eq, Show)
 pub struct FeedbackEntry {
     id: str
-    kind: FeedbackKind
-    status: FeedbackStatus
-    source: FeedbackSource
+    /// A `FeedbackKind`, a `FeedbackStatus` and a `FeedbackSource`.
+    kind: str
+    status: str
+    source: str
     description: str
     @std.Json(omit_empty) details: str = ""
     tags: Vec<str>
@@ -79,7 +84,7 @@ pub struct NewFeedback {
     /// The change it was written in, which has the workspace and the repositories.
     @std.Json(omit_empty) change: str = ""
     /// In place of those of the change.
-    @std.Json(omit_empty) repositories: Option<Vec<std.json.Value>> = .None
+    @std.Json(omit_empty) repositories: Option<Vec<CheckoutSpec>> = .None
     /// The terminal of the agent that wrote it.
     @std.Json(omit_empty) session: Option<Asker> = .None
     /// Files on the server's computer, which are copied.
@@ -95,3 +100,48 @@ pub struct FeedbackMerge { sources: Vec<str> }
 
 @derive(std.Json, Eq, Show)
 pub struct FeedbackConversion { @std.Json(rename: "startAgent") starts_agent: bool = false }
+
+@derive(std.Json, Eq, Show)
+pub struct FeedbackMerged { entry: FeedbackEntry, merged: Vec<str> }
+
+@derive(std.Json, Eq, Show)
+pub struct FeedbackDeleted { deleted: str }
+
+@derive(std.Json, Eq, Show)
+pub struct FeedbackList { entries: Vec<FeedbackEntry> }
+
+/// What is edited of an entry. A field that is not in it stays; one that is in it with nothing is taken out.
+@derive(std.Json, Eq, Show)
+pub struct FeedbackPatch {
+    /// A comment that is added with it.
+    @std.Json(omit_empty) note: Option<NewComment> = .None
+    @std.Json(omit_empty) description: str = ""
+    @std.Json(omit_empty) kind: str = ""
+    @std.Json(omit_empty) status: str = ""
+    @std.Json(omit_empty) details: Option<Option<str>> = .None
+    @std.Json(omit_empty) tags: Option<Vec<str>> = .None
+    @std.Json(omit_empty) metadata: Option<FeedbackOriginPatch> = .None
+    @std.Json(omit_empty) pickup: Option<Option<FeedbackPickup>> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FeedbackOriginPatch {
+    @std.Json(omit_empty) machine: Option<Option<str>> = .None
+    @std.Json(rename: "changeId", omit_empty) change: Option<Option<str>> = .None
+    @std.Json(omit_empty) repositories: Option<Vec<CheckoutSpec>> = .None
+    @std.Json(omit_empty) harness: Option<Option<str>> = .None
+    @std.Json(omit_empty) agent: Option<Option<str>> = .None
+    @std.Json(rename: "sessionName", omit_empty) session: Option<Option<str>> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FeedbackConverted {
+    entry: FeedbackEntry
+    @std.Json(rename: "changeId") change: str
+    @std.Json(rename: "workflowProblem", omit_empty) workflow_problem: str = ""
+    @std.Json(rename: "agentStarted", omit_empty) agent_started: Option<bool> = .None
+    /// Why the agent that was asked for did not start. The change is there all the same.
+    @std.Json(rename: "agentProblem", omit_empty) agent_problem: str = ""
+    /// The built-in file that the workspace would have to have for it.
+    @std.Json(rename: "agentLacks", omit_empty) agent_lacks: str = ""
+}

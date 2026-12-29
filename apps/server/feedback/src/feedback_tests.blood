@@ -89,7 +89,7 @@ test "entries list in the order they were written, and each write is kept" {
             let one = comment("alpha", id, Remark { text: " First " })?
             let two = comment("alpha", id, Remark { text: "Second", source: .Agent, agent: "pi" })?
             std.test.assert_eq("comments", texts(two), "First,Second")
-            assert two.it.comments[1].agent == "pi" && two.it.comments[1].status is .None
+            assert two.it.comments[1].agent == "pi" && two.it.comments[1].status.is_empty()
             assert texts(remove_comment("alpha", id, one.it.comments[0].id)?) == "Second"
             assert why(try remove_comment("alpha", id, one.it.comments[0].id)).contains("has no comment")
             std.test.assert_eq("blank", why(try comment("alpha", id, Remark { text: " " })), "a comment needs text")
@@ -115,7 +115,7 @@ test "an edit changes what it names, and a mark for the orchestrator needs what 
             let id = Entries.create(Draft { workspace: "alpha", description: "Before", details: "Long", source: .Agent, author: Author { agent: "pi" } })?.it.id
             let after = edit("alpha", id, json("{\"description\":\" After \",\"details\":null,\"tags\":[\"b\",\"b\"],\"metadata\":{\"agent\":\" \",\"machine\":\"other\",\"workspace\":\"beta\"}}"), .None)?
             assert after.it.description == "After" && after.it.details.is_empty() && corvi_base.field(after.record, "details") is .None
-            assert after.it.tags == ["b"] && after.it.kind == .Issue
+            assert after.it.tags == ["b"] && after.it.kind == "issue"
             assert after.it.metadata == corvi_api.FeedbackOrigin { workspace: "alpha", machine: "other", repositories: [] }
             for (body, message) in [
                 ("{\"description\":\" \"}", "feedback needs a description"), ("{\"status\":\"later\"}", "unknown status: later"), ("{\"kind\":\"wish\"}", "unknown kind: wish")
@@ -124,9 +124,9 @@ test "an edit changes what it names, and a mark for the orchestrator needs what 
             // A note comes with the status that it explains, or neither is kept.
             std.test.assert_eq("no status", why(try edit("alpha", id, json("{}"), .Some(Remark { text: "why" }))), "a note needs the status it explains")
             std.test.assert_eq("no text", why(try edit("alpha", id, json("{\"status\":\"done\"}"), .Some(Remark { text: " " }))), "a note needs text")
-            assert Entries.find("alpha", id)?.it.status == .Open
+            assert Entries.find("alpha", id)?.it.status == OPEN
             let done = edit("alpha", id, json("{\"status\":\"done\"}"), .Some(Remark { text: "Fixed" }))?
-            assert done.it.status == .Done && done.it.comments[0].status == .Some(.Done) && done.it.comments[0].text == "Fixed"
+            assert done.it.status == DONE && done.it.comments[0].status == DONE && done.it.comments[0].text == "Fixed"
 
             let marked = edit("alpha", id, json("{\"metadata\":{\"repositories\":[{\"path\":\"/a\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]},\"pickup\":{\"workflow\":\" feature \"}}"), .None)?
             assert marked.it.pickup == .Some(corvi_api.FeedbackPickup { workflow: "feature" })
@@ -144,7 +144,7 @@ test "a merge gathers what the others say, and writes nothing when it is refused
         defer Bench.close(move bench)
         provide { corvi_settings.Kept(bench.keeper), OnShelf(bench.shelf) } {
             let target = Entries.create(Draft { workspace: "alpha", description: "Slow", tags: ["speed"] })?.it.id
-            let source = Entries.create(Draft { workspace: "alpha", description: "Also slow", details: "In the list.", tags: ["list", "speed"], repositories: [repository("/a")] })?.it.id
+            let source = Entries.create(Draft { workspace: "alpha", description: "Also slow", details: "In the list.", tags: ["list", "speed"], repositories: [corvi_api.CheckoutSpec { path: "/a" }] })?.it.id
             for id in [target.clone(), source.clone()] { let _ = Entries.add_image("alpha", id, "x/shot.png", .Bytes { bytes: std.slice.to_vec(std.bytes.of_str(id)) })? }
             let _ = edit("alpha", source, json("{\"status\":\"open\",\"pickup\":{\"workflow\":\"feature\"}}"), .Some(Remark { text: "Me too" }))?
             let _ = Entries.take("alpha", source)?
@@ -156,10 +156,10 @@ test "a merge gathers what the others say, and writes nothing when it is refused
             let entry = Entries.merge("alpha", target, [source.clone()])?
             std.test.assert_eq("details", entry.it.details, "### Merged from $source\n\nAlso slow\n\nIn the list.")
             assert entry.it.tags == ["speed", "list"] && entry.it.images == ["shot.png", "shot-1.png"] && entry.it.metadata.repositories.len() == 1
-            assert entry.it.comments[0].status is .None && entry.it.pickup == .Some(corvi_api.FeedbackPickup { workflow: "feature" })
+            assert entry.it.comments[0].status.is_empty() && entry.it.pickup == .Some(corvi_api.FeedbackPickup { workflow: "feature" })
             assert corvi_base.read_if_there(image_path("alpha", entry, "shot-1.png")?)? == .Some(source.clone())
             let left = Entries.find("alpha", source)?
-            assert left.it.status == .Done && left.it.merged_into == target && left.it.pickup is .None
+            assert left.it.status == DONE && left.it.merged_into == target && left.it.pickup is .None
             std.test.assert_eq("again", why(try Entries.merge("alpha", target, [source.clone()])), "feedback $source was already merged into $target")
             assert why(try edit("alpha", source, json("{\"pickup\":{\"workflow\":\"x\"}}"), .None)).contains("mark that one instead")
 
@@ -171,6 +171,22 @@ test "a merge gathers what the others say, and writes nothing when it is refused
             assert !is_at("${folder.path()}/data/alpha/feedback/$target") && !is_at("${folder.path()}/data/alpha/feedback/$target.json")
         }
     }
+}
+
+fn as_read(kind: str, status: str, source: str, repositories: str, comment: str = "") -> Entry fails { corvi_base.Refusal } {
+    read_entry(json("{\"id\":\"i\",\"kind\":\"$kind\",\"status\":\"$status\",\"source\":\"$source\",\"description\":\"x\",\"tags\":[],\"images\":[],\"comments\":[$comment],\"metadata\":{\"workspace\":\"w\",\"repositories\":[$repositories]},\"createdAt\":\"T1\",\"updatedAt\":\"T1\"}"))?
+}
+
+test "a file whose words are none of ours, or whose repository is none, is refused" {
+    assert (try as_read("idea", "open", "user", "")) is .Ok(_)
+    std.test.assert_eq("kind", why(try as_read("wish", "open", "user", "")), "unknown kind: wish")
+    std.test.assert_eq("status", why(try as_read("idea", "later", "user", "")), "unknown status: later")
+    std.test.assert_eq("source", why(try as_read("idea", "open", "robot", "")), "unknown source: robot")
+    assert (try as_read("idea", "open", "user", "{\"path\":\"/a\"}")) is .Err(_)
+    let remark = "{\"id\":\"c\",\"text\":\"t\",\"createdAt\":\"T2\",\"source\":"
+    assert (try as_read("idea", "open", "user", "", "$remark\"user\"}")) is .Ok(_)
+    std.test.assert_eq("who", why(try as_read("idea", "open", "user", "", "$remark\"robot\"}")), "unknown source: robot")
+    std.test.assert_eq("mark", why(try as_read("idea", "open", "user", "", "$remark\"user\",\"status\":\"later\"}")), "unknown status: later")
 }
 
 test "a title is the first line, and a plan says all that the entry said" {
@@ -210,7 +226,7 @@ test "an entry becomes one change, which has its workflow, and only the orchestr
             assert corvi_changes.Changes.find("fix-it")?.is_none() && !is_at("$root/changes/fix-it")
             std.sys.Fs.rename("$root/away.png", "$root/data/alpha/feedback/${entry.it.id}/shot.png")?
             let done = convert("alpha", entry.it.id, .User)?
-            assert done.change.id == "fix-it" && done.problem is .None && done.entry.it.status == .Done && done.entry.it.converted_to == "fix-it"
+            assert done.change.id == "fix-it" && done.problem is .None && done.entry.it.status == DONE && done.entry.it.converted_to == "fix-it"
             assert is_at("$root/changes/fix-it/feedback-images/shot.png") && corvi_changes.read_file(done.change, corvi_changes.PLAN).starts_with("# Fix it\n")
             assert (try convert("alpha", entry.it.id, .User)) is .Err(.Conflict { .. })
 

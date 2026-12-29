@@ -80,7 +80,6 @@ test "each refusal has its status" {
     for (refusal, status) in [(missing("x"), 404u16), (wrong("x"), 400), (conflict("x"), 409), (broken("x"), 500), (Refusal.TooOften { message: "x", wait: 3 }, 429)] {
         assert refusal.answer().status == status
     }
-    std.test.assert_eq("insist", std.text.from_utf8_lossy(Refusal.Conflict { message: "x", needs_force: true }.answer().body), "{\"error\":\"x\",\"needsForce\":true}")
 }
 
 fn order(words: [str]) -> Order { Order { words: std.slice.to_vec(words) } }

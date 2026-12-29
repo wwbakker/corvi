@@ -7,7 +7,7 @@ pub struct CardDeed {
     card: str
     /// The repository the row is of; empty when the card is of the whole change.
     repo: str
-    action: corvi_core.WidgetAction
+    action: corvi_api.CardAction
 }
 
 /// How long a note rests before it is kept.
@@ -49,8 +49,8 @@ fn Model.page_rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
     if m.dialog == .Some(.Deploy) { return if m.azure.deploying.has_running() { [(.AzureBuilds, 10 * second)] } else { [] } }
     // A countdown and an update are looked at while they go.
     if m.dialog == .Some(.Power) { return [(.Power, if m.machine.power is .Some(it) && it.phase == "counting-down" { second } else { 5 * second })] }
-    if m.machine.update is .Some(it) && (it.is_running() || it.is_trying()) { return [(.Update, second)] }
-    if m.dialog == .Some(.Update) && m.machine.phones is .Some(it) && it.is_installing() { return [(.Phones, second)] }
+    if m.machine.update is .Some(it) && (corvi_core.is_update_running(it) || corvi_core.is_update_trying(it)) { return [(.Update, second)] }
+    if m.dialog == .Some(.Update) && m.machine.phones is .Some(it) && corvi_core.is_phone_installing(it) { return [(.Phones, second)] }
     match m.screen {
         .AzureDevops => [(.AzureWatch, 10 * second), (.Azure, 60 * second)]
         .Change { view: .Dashboard, .. } => if m.at_work.len() > 0 { [(.Soon, second), (.Slow, 15 * second)] } else { [(.Slow, 15 * second), (.Soon, 15 * second)] }
@@ -124,7 +124,7 @@ fn Model.keep_note(mut m: Model) {
     m.note_due = .None
     let text = m.shelf.notes.get(m.note_of) ?? ""
     m.wishes.push(Wish {
-        request: corvi_core.Request { method: "PUT", path: "/ext/notes/changes/${corvi_core.escaped(m.note_of)}/notes", body: std.json.encode(corvi_core.Text { text }) }
+        request: corvi_core.Request { method: "PUT", path: "/ext/notes/changes/${corvi_core.escaped(m.note_of)}/notes", body: std.json.encode(corvi_api.Text { text }) }
         then: .Told
     })
 }
@@ -144,7 +144,7 @@ fn Model.act_on_card(mut m: Model, move deed: CardDeed) {
     m.wishes.push(Wish {
         request: corvi_core.Request {
             method: "POST", path: "${change_path(id)}/cards/${deed.card}/actions/${corvi_core.escaped(deed.action.id)}"
-            body: std.json.encode(corvi_core.CardAct { arg: deed.action.arg.clone() })
+            body: std.json.encode(corvi_api.CardAct { arg: deed.action.arg.clone() })
         }
         then: if deed.repo.is_empty() { .Card { key } } else { .CardRows { key } }
     })
@@ -185,7 +185,7 @@ fn dashboard_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
 }
 
 /// The steps of something that can stop half way, and where it is.
-fn step_rows(p: Palette, steps: [corvi_core.OperationStep], mut v: ui.View<Msg>) {
+fn step_rows(p: Palette, steps: [corvi_api.OperationStep], mut v: ui.View<Msg>) {
     v.col("steps", ui.Box {}) { mut v =>
         for i in 0..steps.len() {
             let one = steps[i].clone()
@@ -198,7 +198,7 @@ fn step_rows(p: Palette, steps: [corvi_core.OperationStep], mut v: ui.View<Msg>)
     }
 }
 
-priv fn completion_card(p: Palette, progress: corvi_core.Progress, mut v: ui.View<Msg>) {
+priv fn completion_card(p: Palette, progress: corvi_api.Progress, mut v: ui.View<Msg>) {
     card(mut v, p, "completion") { mut v =>
         let done: u64 = 0
         for one in progress.steps { if one.state == "done" { done += 1 } }
@@ -217,12 +217,12 @@ priv fn completion_card(p: Palette, progress: corvi_core.Progress, mut v: ui.Vie
     }
 }
 
-priv fn integration_card(m: Model, p: Palette, at: u64, info: corvi_core.CardInfo, mut v: ui.View<Msg>) {
+priv fn integration_card(m: Model, p: Palette, at: u64, info: corvi_api.CardInfo, mut v: ui.View<Msg>) {
     let id = m.changes[at].id.clone()
-    let whole: Option<corvi_core.Widget> = .None
+    let whole: Option<corvi_api.Card> = .None
     if m.shelf.widgets.get_view(card_key(id, info.name, "")) is .Some(found) { whole = .Some(found.to_owned()) }
     // A card with nothing to say takes no room, unless something of it can be set.
-    let can_edit = info.editable == .Some(true) && !m.changes[at].phase.is_over()
+    let can_edit = info.editable && !m.changes[at].phase.is_over()
     if !can_edit && whole is .Some(w) && w.state == "none" && w.items.len() == 0 { return }
     card(mut v, p, "card-${info.name}") { mut v =>
         v.row("head", ui.Box { gap: 9.0, align: .Center }) { mut v =>
@@ -254,7 +254,7 @@ priv fn card_editor(name: str) -> Option<Msg> {
 }
 
 /// A row with the rows under it. One that has some folds; a problem shows itself.
-priv fn widget_row(m: Model, p: Palette, item: corvi_core.WidgetItem, card: str, repo: str, place: str, deep: u64, mut v: ui.View<Msg>) {
+priv fn widget_row(m: Model, p: Palette, item: corvi_api.CardItem, card: str, repo: str, place: str, deep: u64, mut v: ui.View<Msg>) {
     let key = "$card $repo $place"
     let is_open = item.children.len() > 0 && (deep == 0) != m.folds.contains(key)
     v.col("row-$place", ui.Box { gap: 2.0 }) { mut v =>

@@ -95,27 +95,25 @@ fn is_skill(folder: str) -> bool needs { std.sys.Fs } {
 }
 
 /// The skills that can be copied into a place.
-pub fn importable_skills(root: Root) -> std.json.Value needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
-    let all: Vec<std.json.Value> = []
+pub fn importable_skills(root: Root) -> corvi_api.ImportableSkills needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let all: Vec<corvi_api.ImportableSkill> = []
     if realm_of(root)? is .Some(realm) {
         for shop in shops_of(realm) {
             let names = corvi_base.names_in(shop.folder) ?? []
             names.sort()
             for name in names {
                 if name.starts_with(".") || !is_skill("${shop.folder}/$name") { continue }
-                let one: Vec<(str, std.json.Value)> = [
-                    ("folder", corvi_base.text_value(shop.folder)), ("folderLabel", corvi_base.text_value(shop.label)), ("name", corvi_base.text_value(name))
-                ]
+                let one = corvi_api.ImportableSkill { folder: shop.folder.clone(), folder_label: shop.label.clone(), name: name.clone() }
                 let text: Option<str> = corvi_base.read_if_there("${shop.folder}/$name/${corvi_configuration.SKILL}") ?? .None
                 match corvi_configuration.read_skill(text, name) {
-                    .Ok(description) => one.push(("description", corvi_base.text_value(description)))
-                    .Err(problems) => one.push(("problems", corvi_base.texts_value(problems)))
+                    .Ok(description) => { one.description = description }
+                    .Err(problems) => { one.problems = problems }
                 }
-                all.push(corvi_base.object_of(one))
+                all.push(one)
             }
         }
     }
-    corvi_base.object_of([("skills", corvi_base.list_of(all))])
+    corvi_api.ImportableSkills { skills: all }
 }
 
 /// Copies skills into a folder of the configuration, each a folder and a name in it. All of them can go there, or none does.

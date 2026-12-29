@@ -18,14 +18,11 @@ pub struct Project {
     problem: str = ""
 }
 
-pub fn Project.fields(project: Project) -> Vec<(str, std.json.Value)> {
-    let all: Vec<(str, std.json.Value)> = [
-        ("id", corvi_base.text_value(project.id)), ("workspace", corvi_base.text_value(project.workspace)), ("path", corvi_base.text_value(project.folder))
-        ("title", corvi_base.text_value(project.title)), ("repositories", corvi_base.texts_value(project.repositories))
-        ("archived", corvi_base.flag_value(project.is_archived)), ("revision", corvi_base.text_value(project.revision))
-    ]
-    if !project.problem.is_empty() { all.push(("problem", corvi_base.text_value(project.problem))) }
-    all
+pub fn Project.view(project: Project) -> corvi_api.ProjectRecord {
+    corvi_api.ProjectRecord {
+        id: project.id.clone(), workspace: project.workspace.clone(), path: project.folder.clone(), title: project.title.clone(), repositories: project.repositories.clone()
+        archived: project.is_archived, revision: project.revision.clone(), problem: project.problem.clone()
+    }
 }
 
 /// The folder of a workspace's projects.

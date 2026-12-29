@@ -11,7 +11,7 @@ pub struct FlowDraft {
     is_sending: bool = false
     due: Option<u64> = Option.None
     /// What is done to it after that.
-    after: Vec<corvi_core.FlowOperation> = []
+    after: Vec<corvi_api.FlowOperation> = []
 }
 
 @derive(Eq, Show)
@@ -89,7 +89,7 @@ priv fn Model.bench_for(mut m: Model, of: str, path: str, is_template: bool, is_
 /// The files an open template sees, and its own place among them, with the text as it is written now.
 priv fn Model.template_files(m: Model, b: u64, path: str) -> (Vec<corvi_core.FlowFile>, u64) {
     let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return ([], 0) }
-    let all: Vec<corvi_core.ConfigFile> = []
+    let all: Vec<corvi_api.ConfigFile> = []
     for from in m.seen_from(b, i) { if m.config.indexes.get_view(from) is .Some(index) { for one in index.files { all.push(one.clone()) } } }
     let files = corvi_core.flow_files(all)
     let draft = m.words(m.cabinet.browses[b].name_of(path))
@@ -213,13 +213,13 @@ fn Model.send_flows(mut m: Model) {
         m.flow_drafts[i].due = .None
         m.flow_drafts[i].is_sending = true
         let change = m.flow_drafts[i].change.clone()
-        let body = std.json.encode(corvi_core.FlowWrite { text: m.flow_drafts[i].flow.written(), revision: m.flow_drafts[i].base.clone() })
+        let body = std.json.encode(corvi_api.FlowWrite { text: m.flow_drafts[i].flow.written(), revision: m.flow_drafts[i].base.clone() })
         m.wishes.push(Wish { request: corvi_core.Request { method: "PUT", path: "${change_path(change)}/workflow", body }, then: .Bench(.Written { change }) })
     }
 }
 
 /// Do this after the edits that are on their way; false when there are none.
-fn Model.after_edits(mut m: Model, change: str, operation: corvi_core.FlowOperation) -> bool {
+fn Model.after_edits(mut m: Model, change: str, operation: corvi_api.FlowOperation) -> bool {
     for i in 0..m.flow_drafts.len() {
         if m.flow_drafts[i].change != change { continue }
         m.flow_drafts[i].after.push(operation.clone())
@@ -257,7 +257,7 @@ fn Model.bench_heard(mut m: Model, errand: BenchErrand, status: u64, body: str) 
                 return
             }
             m.settle()
-            if (try std.json.decode<corvi_core.FlowSaved>(body)) is .Ok(it) {
+            if (try std.json.decode<corvi_api.FlowSaved>(body)) is .Ok(it) {
                 m.notice = "Saved as ${it.key}."
                 m.shelf.tools = it.library.steps.clone()
                 m.shelf.nameable = it.library.nameable.clone()
@@ -312,7 +312,7 @@ fn Model.bench_deed(mut m: Model, deed: BenchDeed) {
         let note = m.words("finish").trim()
         let given = outcome.clone()
         m.settle()
-        return m.operate(corvi_core.FlowOperation { op: "done", outcome: given, note })
+        return m.operate(corvi_api.FlowOperation { op: "done", outcome: given, note })
     }
     // Of a file that does not read there is nothing but to let go of it.
     if m.bench.flow is .None {
@@ -350,11 +350,11 @@ priv fn Model.bench_errand(mut m: Model, given: corvi_core.Flow, deed: BenchDeed
             let flow = given.clone()
             let .Some(at) = flow.place(id) else { return }
             // The server also lets go of a halt the workflow waits at.
-            if !m.bench.is_template { return m.operate(corvi_core.FlowOperation { op: "halt", step: id.clone(), on: .Some(!flow.steps[at].halt) }) }
+            if !m.bench.is_template { return m.operate(corvi_api.FlowOperation { op: "halt", step: id.clone(), on: .Some(!flow.steps[at].halt) }) }
             flow.steps[at].halt = !flow.steps[at].halt
             let _ = m.edit_flow(flow, false)
         }
-        .Jump(id) => m.operate(corvi_core.FlowOperation { op: "jump", step: id.clone() })
+        .Jump(id) => m.operate(corvi_api.FlowOperation { op: "jump", step: id.clone() })
         .Do => m.answer_bench(given)
         .OpenFile { kind, reference } => m.open_flow_file(kind, reference)
         .Agent { waiting } => m.tell_agent(waiting)
@@ -367,7 +367,7 @@ priv fn Model.tell_agent(mut m: Model, waiting: str) {
     let at = m.open_change() ?? return
     let change = m.changes[at].id.clone()
     m.wishes.push(Wish {
-        request: corvi_core.Request { method: "POST", path: "${change_path(change)}/workflow/agent", body: std.json.encode(corvi_core.WaitingAgent { waiting: waiting.clone() }) }, then: .Flow { change }
+        request: corvi_core.Request { method: "POST", path: "${change_path(change)}/workflow/agent", body: std.json.encode(corvi_api.WaitingAgent { waiting: waiting.clone() }) }, then: .Flow { change }
     })
 }
 
@@ -486,7 +486,7 @@ priv fn Model.save_for_others(mut m: Model, flow: corvi_core.Flow, step: str, st
     let old = m.replaces(kind, id)
     if !m.bench.is_template {
         let overwrite: Option<bool> = if old is .Some(_) { .Some(true) } else { .None }
-        let body = std.json.encode(corvi_core.FlowSaveAs { id, step: step.clone(), overwrite })
+        let body = std.json.encode(corvi_api.FlowSaveAs { id, step: step.clone(), overwrite })
         m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "${change_path(m.bench.of)}/workflow/save-as", body }, then: .Bench(.Saved) })
         m.bench.is_busy = true
         return
@@ -526,8 +526,8 @@ priv fn Model.save_for_others(mut m: Model, flow: corvi_core.Flow, step: str, st
     }
     m.bench.is_busy = true
     let key = "${if root.tag == "checkout" { "repository" } else { "workspace" }}:$identity"
-    let request = if old is .Some(_) { corvi_core.Request { method: "PUT", path: "/files/save${root.within()}", body: std.json.encode(corvi_core.FileSave { root: root.clone(), file: to, text, base: "" }) } }
-    else { corvi_core.Request { method: "POST", path: "/files/create${root.within()}", body: std.json.encode(corvi_core.FileCreate { root: root.clone(), file: to, kind: "file", content: text }) } }
+    let request = if old is .Some(_) { corvi_core.Request { method: "PUT", path: "/files/save${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileSave { root: root.clone(), file: to, text, base: "" }) } }
+    else { corvi_core.Request { method: "POST", path: "/files/create${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileCreate { root: root.clone(), file: to, kind: "file", content: text }) } }
     m.wishes.push(Wish { request, then: .Bench(.Made { key }) })
 }
 

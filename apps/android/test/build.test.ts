@@ -1,14 +1,21 @@
 import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 
 import { BLOOD_VERSION } from "@corvi/blood/node/blood";
-import { idOf, inputsOf } from "../src/inputs.ts";
+import { idOf, inputsOf, PARTS } from "../src/inputs.ts";
 import { phonesOf, refusalOf } from "../src/phones.ts";
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 test("the id is of what ends up in the app, in whatever order git names it", () => {
-  const app = ["app/view.blood", "core/model.blood", "package.lock", "src/build.ts"];
-  const beside = ["AGENTS.md", "core/model_tests.blood", "package.json", "test/build.test.ts", ".gitignore"];
+  const app = [
+    ...["android/app/view.blood", "android/core/model.blood", "android/src/build.ts"],
+    ...["api/phone/package.blood", "api/phone/src/changes.blood", "package.lock", "workspace.blood"],
+  ];
+  const beside = [
+    ...["android/AGENTS.md", "android/core/model_tests.blood", "android/package.json", "android/.gitignore"],
+    ...["android/test/build.test.ts", "api/phone/src/phone_tests.blood"],
+  ];
   expect(inputsOf([...beside, ...app.toReversed(), "package.lock"])).toEqual(app);
 });
 
@@ -52,7 +59,14 @@ test("a refused install says why, without the command", () => {
   expect(refusalOf("adb: device 'A1B2' not found")).toBeUndefined();
 });
 
+test("the app's own part of the API is part of the app, and the rest of it is not", () => {
+  // Else each change of the API would offer phones an update that has nothing new.
+  expect(PARTS).toEqual(["android", "api/phone", "workspace.blood", "package.lock"]);
+  const files = PARTS.map((part) => new URL(`../../${part}`, import.meta.url));
+  expect(files.filter((file) => !existsSync(file))).toEqual([]);
+});
+
 test("the app's Blood code names the version it is built with", async () => {
-  const workspace = await Bun.file(new URL("../workspace.blood", import.meta.url)).text();
+  const workspace = await Bun.file(new URL("../../workspace.blood", import.meta.url)).text();
   expect(workspace).toContain(`toolchain: "${BLOOD_VERSION}"\n`);
 });

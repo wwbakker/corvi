@@ -31,17 +31,17 @@ fn workspaces_listed(ask: corvi_web.Ask) -> Vec<str> needs { corvi_changes.Chang
 }
 
 fn project_answer(status: u16, project: corvi_projects.Project) -> corvi_web.Answer needs { corvi_base.Commands, corvi_projects.Desk, std.sys.Fs } {
-    let all = project.fields()
-    all.push(("history", corvi_projects.history_of(project)))
-    corvi_base.answer_json(status, corvi_base.object_of(all))
+    let view = project.view()
+    view.history = .Some(corvi_projects.history_of(project))
+    corvi_base.answer_json(status, view)
 }
 
 fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
     if found.id == PROJECTS {
-        let all: Vec<std.json.Value> = []
-        for workspace in workspaces_listed(ask)? { for project in corvi_projects.all_in(workspace) { all.push(corvi_base.object_of(project.fields())) } }
-        return good([("projects", corvi_base.list_of(all))])
+        let all: Vec<corvi_api.ProjectRecord> = []
+        for workspace in workspaces_listed(ask)? { for project in corvi_projects.all_in(workspace) { all.push(project.view()) } }
+        return corvi_base.answer_json(200, corvi_api.ProjectList { projects: all })
     }
     let workspace = workspace_asked(ask)?
     match found.id {

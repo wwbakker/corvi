@@ -52,9 +52,9 @@ test "the services are read a few at a time, each for where it was listed" {
 }
 
 test "a version stands behind the newest build only when that is sure" {
-    let main = corvi_core.MainBuilds {
-        newest: .Some(corvi_core.MainBuild { run: 9, version: "20261201.3", branch: "main", finished_at: "" })
-        known: [corvi_core.KnownBuild { run: 7, version: "v7" }, corvi_core.KnownBuild { run: 11, version: "v11" }, corvi_core.KnownBuild { run: 8, version: "twice" }, corvi_core.KnownBuild { run: 12, version: "twice" }]
+    let main = corvi_api.MainBuilds {
+        newest: .Some(corvi_api.MainBuild { run: 9, version: "20261201.3", branch: "main", finished_at: "" })
+        known: [corvi_api.KnownBuild { run: 7, version: "v7" }, corvi_api.KnownBuild { run: 11, version: "v11" }, corvi_api.KnownBuild { run: 8, version: "twice" }, corvi_api.KnownBuild { run: 12, version: "twice" }]
     }
     for (version, expected) in [("20261201.3", corvi_core.Standing.Current), ("20261130.9", .Behind), ("20261201.10", .Ahead), ("v7", .Behind), ("v11", .Ahead), ("twice", .Unknown), ("20261201_145352_119a132", .Unknown), ("", .Nothing)] {
         assert corvi_core.standing(version, main) == expected
@@ -92,7 +92,7 @@ test "what a change left behind is deleted after a question that names its git" 
     m.granted(.Machine(.Leftovers), 200, "[{\"name\":\"old one\",\"path\":\"/c/old one\",\"kilobytes\":2200,\"entries\":[{\"name\":\"web\",\"directory\":true,\"git\":\"worktree\"}]}]")
     m.update(.Machine(.AskDelete("old one")))
     let .Some(one) = m.leftover_asked() else { assert false }
-    assert one.size() == "2 MB" && one.warning().starts_with("web is a git worktree.")
+    assert corvi_core.leftover_size(one) == "2 MB" && corvi_core.leftover_warning(one).starts_with("web is a git worktree.")
     m.update(.Machine(.Delete))
     assert m.asked_of("DELETE") == ["DELETE /ext/leftovers/list/old%20one"]
     m.granted(.Machine(.Deleted), 409, "{\"error\":\"it is a change again\"}")
@@ -111,11 +111,11 @@ test "the computer powers down once armed, and says what it waits for" {
     m.update(.Machine(.Arm(true)))
     assert m.asked_of("arm") == ["POST /power/arm {\"targets\":[\"\"]}"]
     m.granted(.Machine(.Armed), 200, "{\"results\":[{\"source\":\"\",\"status\":\"refused\",\"detail\":\"no command\"}]}")
-    assert m.machine.results[0].told() == "Refused — no command"
+    assert corvi_core.power_result_told(m.machine.results[0]) == "Refused — no command"
     m.granted(.Machine(.Power), 200, "{\"phase\":\"counting-down\",\"deadline\":\"2026-12-28T10:01:05Z\",\"agents\":[]}")
     let .Some(state) = m.machine.power else { assert false }
     let now = std.time.parse_rfc3339("2026-12-28T10:00:00Z") ?? std.time.Timestamp { ns: 0 }
-    assert state.is_armed() && state.told(now) == "powers off in 1:05"
+    assert corvi_core.is_power_armed(state) && corvi_core.power_told(state, now) == "powers off in 1:05"
 }
 
 test "a server that is away is told, and what it said stays" {
@@ -129,7 +129,7 @@ test "a new version is told once, and an update that stopped goes on the way it 
     let m = with_machine()
     m.granted(.Machine(.Update), 200, "{\"eligible\":true,\"behind\":1,\"commits\":[{\"sha\":\"abc\",\"subject\":\"S\"}],\"progress\":null,\"restartPending\":false}")
     let .Some(it) = m.machine.update else { assert false }
-    assert it.tip() == "abc" && m.machine.update_seen.is_empty() && it.title() == "Update available — 1 commit behind"
+    assert corvi_core.update_tip(it) == "abc" && m.machine.update_seen.is_empty() && corvi_core.update_title(it) == "Update available — 1 commit behind"
     m.update(.Machine(.DismissUpdate))
     assert m.machine.update_seen == "abc"
     m.granted(.Machine(.Updating), 200, "{\"eligible\":true,\"behind\":0,\"commits\":[],\"progress\":{\"startedAt\":\"x\",\"finishedAt\":\"y\",\"error\":\"no disk\",\"steps\":[]},\"restartPending\":false,\"installingWorktree\":\"/w\",\"installingExtensions\":true}")

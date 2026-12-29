@@ -1,0 +1,14 @@
+/// Projects.
+namespace corvi_api
+
+@derive(std.Json, Eq, Show)
+pub struct ProjectCreate { title: str, repositories: Vec<str>, @std.Json(omit_empty) about: str = "" }
+
+/// An edit of the record, on the version that `revision` names. What is left out stays.
+@derive(std.Json, Eq, Show)
+pub struct ProjectUpdate {
+    revision: str
+    @std.Json(omit_empty) title: str = ""
+    @std.Json(omit_empty) repositories: Option<Vec<str>> = .None
+    @std.Json(omit_empty) archived: Option<bool> = .None
+}

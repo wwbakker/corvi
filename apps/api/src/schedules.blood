@@ -46,3 +46,33 @@ pub struct Schedule {
     /// The last ones, the newest first.
     runs: Vec<ScheduleRun> = []
 }
+
+@derive(std.Json)
+pub struct ScheduleList { schedules: Vec<Schedule> }
+
+@derive(std.Json, Eq, Show)
+pub struct ScheduleCreate {
+    title: str
+    cron: str
+    text: str
+    timezone: str
+    @std.Json(rename: "waitForSlot") waits: bool
+    agent: str
+}
+
+/// What is edited of a schedule, on the version that `revision` names. What is left out stays.
+@derive(std.Json, Eq, Show)
+pub struct ScheduleUpdate {
+    revision: str
+    @std.Json(omit_empty) title: Option<str> = .None
+    @std.Json(omit_empty) cron: Option<str> = .None
+    @std.Json(omit_empty) text: Option<str> = .None
+    /// No time zone is written as null, which takes it out of the file.
+    @std.Json(omit_empty) timezone: Option<Option<str>> = .None
+    @std.Json(rename: "waitForSlot", omit_empty) waits: Option<bool> = .None
+    @std.Json(omit_empty) agent: Option<str> = .None
+    @std.Json(omit_empty) enabled: Option<bool> = .None
+}
+
+@derive(std.Json)
+pub struct ScheduleTimes { next: Vec<str> }

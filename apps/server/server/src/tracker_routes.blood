@@ -50,8 +50,6 @@ fn pages_of(workspace: corvi_settings.Workspace) -> Vec<corvi_api.ExtensionPage>
     all
 }
 
-fn value_of<T: std.Json>(it: T) -> std.json.Value { (try std.json.Value.parse(std.json.encode(it))).ok() ?? .Null }
-
 fn answer_tracker(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
         corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals
@@ -68,33 +66,32 @@ fn answer_tracker(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
         match found.id {
             WIZARD => {
                 let steps = wizard_steps().filter({ it => workspace.scope.has_extension(it.extension) })
-                good([
-                    ("steps", value_of(steps)), ("planTemplate", corvi_base.text_value(workspace.scope.plan_template)), ("workflows", corvi_change_workflow.templates_for(workspace))
-                    ("defaultWorkflow", corvi_base.text_value(corvi_change_workflow.usual_template(workspace)))
-                ])
+                corvi_base.answer_json(200, corvi_api.Wizard {
+                    steps, plan: workspace.scope.plan_template.clone(), workflows: corvi_change_workflow.templates_for(workspace), default_workflow: corvi_change_workflow.usual_template(workspace)
+                })
             }
-            PAGES => good([("pages", value_of(pages_of(workspace)))])
+            PAGES => corvi_base.answer_json(200, corvi_api.ExtensionPages { pages: pages_of(workspace) })
             TITLES => {
-                let titles: Vec<(str, std.json.Value)> = []
-                for (id, title) in corvi_trackers.refresh_titles() { titles.push((id.clone(), corvi_base.text_value(title))) }
-                good(titles)
+                let titles: std.Map<str, str> = std.Map.new()
+                for (id, title) in corvi_trackers.refresh_titles() { titles.insert(id.clone(), title.clone()) }
+                corvi_base.answer_json(200, titles)
             }
-            JIRA_BOARD => corvi_web.Answer.json(200, std.json.encode(corvi_trackers.jira.board_view(workspace, ask.query_value("refresh").is_some())))
+            JIRA_BOARD => corvi_base.answer_json(200, corvi_trackers.jira.board_view(workspace, ask.query_value("refresh").is_some()))
             CREATE_TICKET => {
                 let body = corvi_base.object_body(ask)?
                 let summary = (corvi_base.text_field(body, "summary") ?? "").trim().clone()
                 if summary.is_empty() { fail corvi_base.wrong("summary required") }
                 if corvi_base.text_field(body, "workspace") is .Some(id) { workspace = corvi_settings.Settings.now().workspace(id) }
-                corvi_web.Answer.json(201, std.json.encode(corvi_trackers.jira.create_issue(workspace, summary, corvi_base.text_field(body, "description") ?? "")?))
+                corvi_base.answer_json(201, corvi_trackers.jira.create_issue(workspace, summary, corvi_base.text_field(body, "description") ?? "")?)
             }
-            HUB_ISSUES => corvi_web.Answer.json(200, std.json.encode(corvi_trackers.github.open_issues(workspace.id, ask.query_value("repo") ?? "")?))
+            HUB_ISSUES => corvi_base.answer_json(200, corvi_trackers.github.open_issues(workspace.id, ask.query_value("repo") ?? "")?)
             _ => {
                 let body = corvi_base.object_body(ask)?
                 let folder = corvi_base.text_field(body, "repo") ?? ""
                 let title = (corvi_base.text_field(body, "title") ?? "").trim().clone()
                 if folder.is_empty() || title.is_empty() { fail corvi_base.wrong("repository and title required") }
                 let (repository, issue) = corvi_trackers.github.create_issue(workspace.id, folder, title, corvi_base.text_field(body, "description") ?? "")?
-                corvi_base.answer_json(201, corvi_base.object_of([("repository", corvi_base.text_value(repository)), ("issue", value_of(issue))]))
+                corvi_base.answer_json(201, corvi_api.GithubIssueMade { repository, issue })
             }
         }
     }
@@ -105,14 +102,14 @@ fn answer_linked(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> c
         corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     match id {
-        DESCRIPTION => return good([("text", corvi_base.text_value(corvi_trackers.description(change)))])
+        DESCRIPTION => return text_answer(corvi_trackers.description(change))
         SUMMARY => {
             let (facts, state) = corvi_trackers.summary(change)
             let busy = corvi_terminals.Terminals.windows(place_of_change(change))?.filter({ it => it.busy }).len()
             let label = if busy == 0 { "terminals idle" } else if busy == 1 { "1 terminal process active" } else { "$busy terminal processes active" }
-            let all: Vec<corvi_api.Fact> = [corvi_api.Fact { id: "terminals", label, state: if busy > 0 { "ok" } else { "none" } }]
+            let all: Vec<corvi_api.SummaryFact> = [corvi_api.SummaryFact { id: "terminals", label, state: if busy > 0 { "ok" } else { "none" } }]
             all.append_cloned(facts)
-            return good([("facts", value_of(all)), ("state", corvi_base.text_value(state))])
+            return corvi_base.answer_json(200, corvi_api.ChangeSummary { facts: all, state })
         }
         _ => {}
     }
@@ -124,7 +121,7 @@ fn answer_linked(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> c
         corvi_trackers.github.link_issue(change, folder, number)?
     }
     corvi_base.News.announce("changes")
-    corvi_base.answer_json(200, linked.record)
+    corvi_base.answer_json(200, linked.view())
 }
 
 /// The pipeline that a page was read from, which every question about a service names.
@@ -140,18 +137,17 @@ fn answer_azure(found: corvi_web.Found, workspace: str, ask: corvi_web.Ask) -> c
     needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, corvi_trackers.azure.Finders } fails { corvi_base.Refusal } {
     let is_fresh = ask.query_value("refresh").is_some()
     let service = found.place("service") ?? ""
-    let text = match found.id {
-        SERVICES => std.json.encode(corvi_trackers.azure.services(workspace, is_fresh))
-        DEPLOYMENTS => std.json.encode(corvi_trackers.azure.deployments(workspace, service, target_asked(ask)?, is_fresh)?)
-        MAIN_BUILD => std.json.encode(corvi_trackers.azure.main_builds(workspace, service, target_asked(ask)?, is_fresh)?)
-        VERSIONS => std.json.encode(corvi_trackers.azure.versions(workspace, service, target_asked(ask)?, is_fresh)?)
-        PIPELINE_BRANCHES => std.json.encode(corvi_trackers.azure.pipeline_branches(workspace, service, target_asked(ask)?)?)
-        _ => deploy(workspace, service, corvi_base.object_body(ask)?)?
+    match found.id {
+        SERVICES => corvi_base.answer_json(200, corvi_trackers.azure.services(workspace, is_fresh))
+        DEPLOYMENTS => corvi_base.answer_json(200, corvi_trackers.azure.deployments(workspace, service, target_asked(ask)?, is_fresh)?)
+        MAIN_BUILD => corvi_base.answer_json(200, corvi_trackers.azure.main_builds(workspace, service, target_asked(ask)?, is_fresh)?)
+        VERSIONS => corvi_base.answer_json(200, corvi_trackers.azure.versions(workspace, service, target_asked(ask)?, is_fresh)?)
+        PIPELINE_BRANCHES => corvi_base.answer_json(200, corvi_trackers.azure.pipeline_branches(workspace, service, target_asked(ask)?)?)
+        _ => corvi_base.answer_json(200, deploy(workspace, service, corvi_base.object_body(ask)?)?)
     }
-    corvi_web.Answer.json(200, text)
 }
 
-fn deploy(workspace: str, service: str, body: std.json.Value) -> str
+fn deploy(workspace: str, service: str, body: std.json.Value) -> corvi_api.DeployRun
     needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let version = corvi_base.text_field(body, "version") ?? ""
     let environment = corvi_base.text_field(body, "environment") ?? ""
@@ -160,7 +156,5 @@ fn deploy(workspace: str, service: str, body: std.json.Value) -> str
     if version.is_empty() || environment.is_empty() { fail corvi_base.wrong("version, environment and target required") }
     let branch = (corvi_base.text_field(body, "branch") ?? "").trim().clone()
     let (run, url) = corvi_trackers.azure.deploy(workspace, corvi_trackers.azure.Wanted { service: service.clone(), version, environment, branch, target })?
-    let all: Vec<(str, std.json.Value)> = [("runId", std.json.Value.from_u64(run))]
-    if !url.is_empty() { all.push(("url", corvi_base.text_value(url))) }
-    corvi_base.object_of(all).encode()
+    corvi_api.DeployRun { run, url }
 }

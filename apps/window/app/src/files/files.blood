@@ -120,12 +120,12 @@ fn Model.git_buttons(m: Model, b: u64) -> Vec<(str, Msg)> {
     out
 }
 
-priv fn local_at(locals: [corvi_core.LocalStatus], repo: str) -> Option<u64> {
+priv fn local_at(locals: [corvi_api.LocalStatus], repo: str) -> Option<u64> {
     for i in 0..locals.len() { if locals[i].repo == repo { return .Some(i) } }
     .None
 }
 
-priv fn repository(m: Model, p: Palette, local: corvi_core.LocalStatus, name: str, focus: Focus, is_over: bool, mut v: ui.View<Msg>) {
+priv fn repository(m: Model, p: Palette, local: corvi_api.LocalStatus, name: str, focus: Focus, is_over: bool, mut v: ui.View<Msg>) {
     v.col("repository-$name", ui.Box { gap: 1.0 }) { mut v =>
         let is_on = focus == .Repository { repo: local.repo.clone() }
         v.row("head", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
@@ -147,7 +147,7 @@ priv fn repository(m: Model, p: Palette, local: corvi_core.LocalStatus, name: st
     }
 }
 
-priv fn git_row(_m: Model, p: Palette, local: corvi_core.LocalStatus, at: u64, staged: bool, focus: Focus, mut v: ui.View<Msg>) {
+priv fn git_row(_m: Model, p: Palette, local: corvi_api.LocalStatus, at: u64, staged: bool, focus: Focus, mut v: ui.View<Msg>) {
     let f = local.files[at].clone()
     let letter = if staged { f.index.clone() } else { f.worktree.clone() }
     let own: Focus = .Diff { repo: local.repo.clone(), file: f.path.clone(), staged, untracked: f.untracked }
@@ -188,7 +188,7 @@ priv fn shelf_row(m: Model, p: Palette, at: u64, focus: Focus, is_over: bool, mu
 // --- The tree
 
 /// The letter of git for a path, and for a folder a dot when something in it changed.
-priv fn mark_of(m: Model, b: u64, locals: [corvi_core.LocalStatus], row: TreeRow) -> str {
+priv fn mark_of(m: Model, b: u64, locals: [corvi_api.LocalStatus], row: TreeRow) -> str {
     let Some((i, file)) = m.cabinet.browses[b].spot(row.path) else { return "" }
     let Some(at) = local_at(locals, m.cabinet.browses[b].mounts[i].root.repo) else { return "" }
     if row.is_folder {
@@ -200,7 +200,7 @@ priv fn mark_of(m: Model, b: u64, locals: [corvi_core.LocalStatus], row: TreeRow
 }
 
 /// The mark of a row, its colour, and whether the row is of something that is not used.
-priv fn row_mark(m: Model, p: Palette, b: u64, locals: [corvi_core.LocalStatus], row: TreeRow) -> (str, ui.Color, bool) {
+priv fn row_mark(m: Model, p: Palette, b: u64, locals: [corvi_api.LocalStatus], row: TreeRow) -> (str, ui.Color, bool) {
     if m.screen is .Configuration { return m.config_mark(b, row, p) }
     let mark = mark_of(m, b, locals, row)
     let color = mark_color(mark, p)
@@ -230,7 +230,7 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
     }
     for i in 0..m.cabinet.browses[b].mounts.len() {
         let mount = m.cabinet.browses[b].mounts[i].clone()
-        if mount.root.repo.is_empty() || !m.config.old_actions.contains(mount.root.query()) { continue }
+        if mount.root.repo.is_empty() || !m.config.old_actions.contains(corvi_core.root_query(mount.root)) { continue }
         v.col_at("old-actions", i, ui.Box { gap: 2.0 }) { mut v =>
             prose(mut v, "text", "${mount.name} still has .corvi/actions/: scripts and prompts have folders of their own now. Its files work where they are.", 11.5, p.muted)
             link_to(mut v, p, "move", "Move them", .Config(.SplitActions { mount: i }))

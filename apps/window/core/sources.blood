@@ -98,39 +98,12 @@ pub fn api_of(source: str) -> str { if source.is_empty() { "/api" } else { "/rem
 
 // --- Whether they answer
 
-@derive(std.Json, Eq, Show)
-pub struct WhyNot { @std.Json(omit_empty) message: str }
-
-@derive(std.Json, Eq, Show)
-pub struct Answering { @std.Json(rename: "_tag") tag: str, @std.Json(omit_empty) reason: Option<WhyNot> }
-
-/// Whether one of them answers now, as this computer's server sees it.
-@derive(std.Json, Eq, Show)
-pub struct Availability {
-    source: str
-    status: Answering
-    /// Another one when the workspace lives somewhere else than before.
-    generation: str
-}
-
-@derive(std.Json, Eq, Show)
-pub struct Availabilities {
-    /// This run of the server, and how many times it told.
-    instance: str
-    revision: u64
-    availability: Vec<Availability>
-}
-
-pub fn Availability.is_there(a: Availability) -> bool { a.status.tag == "available" }
-
-/// News of another server, as this computer's passes it on.
-@derive(std.Json, Eq, Show)
-pub struct PassedOn { source: str, event: str, @std.Json(omit_empty) data: str }
+pub fn is_available(a: corvi_api.RemoteAvailability) -> bool { a.status.tag == "available" }
 
 /// Whose news it is, and what it says.
 pub fn News.opened(n: News) -> (str, News) {
     if n.name != "source" { return ("", n.clone()) }
-    let Ok(it) = try std.json.decode<PassedOn>(n.data) else { return ("", News { name: "" }) }
+    let Ok(it) = try std.json.decode<corvi_api.RemoteEvent>(n.data) else { return ("", News { name: "" }) }
     (it.source.clone(), News { name: it.event.clone(), data: it.data.clone() })
 }
 
@@ -141,7 +114,7 @@ pub fn source_in(path: str) -> str {
 }
 
 /// Whether the workspace lives elsewhere and that server does not answer. While it is looked for, that is not known.
-pub fn Server.is_lost(s: Server, w: Workspace) -> bool { s.why_lost(w.source()) is .Some(_) }
+pub fn Server.is_lost(s: Server, w: corvi_api.Workspace) -> bool { s.why_lost(workspace_source(w)) is .Some(_) }
 
 /// Why this server does not answer, when it does not.
 pub fn Server.why_lost(s: Server, source: str) -> Option<str> {

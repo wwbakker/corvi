@@ -104,9 +104,9 @@ test "a file is found by letters of its name, in their order" {
 }
 
 test "a root is named as the server reads it" {
-    let root = FileRoot { tag: "checkout", change: "a", repo: "/r/a b" }
-    assert root.query() == "root=checkout&change=a&repo=%2Fr%2Fa%20b"
-    assert std.json.encode(FileMove { root: root.clone(), from: "a", to: "b" }) == "{\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/a b\"},\"from\":\"a\",\"to\":\"b\"}"
+    let root = corvi_api.FileRoot { tag: "checkout", change: "a", repo: "/r/a b" }
+    assert root_query(root) == "root=checkout&change=a&repo=%2Fr%2Fa%20b"
+    assert std.json.encode(corvi_api.FileMove { root: root.clone(), from: "a", to: "b" }) == "{\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/a b\"},\"from\":\"a\",\"to\":\"b\"}"
     assert size_of(900) == "900 B" && size_of(1536) == "1.5 KB" && size_of(5 * 1024 * 1024) == "5 MB"
 }
 
@@ -132,10 +132,10 @@ test "an orchestrator's setting is a number, or empty for the global one" {
 }
 
 test "a time zone that is taken out of a schedule is written as null" {
-    let edit = ScheduleUpdate { revision: "r", title: "t", cron: "0 9 * * 1", text: "x", timezone: .None, waits: false, agent: "new" }
+    let edit = corvi_api.ScheduleUpdate { revision: "r", timezone: .Some(.None) }
     assert std.json.encode(edit).contains("\"timezone\":null")
-    assert std.json.encode(ProjectUpdate { revision: "r", archived: .Some(false) }) == "{\"revision\":\"r\",\"archived\":false}"
-    assert std.json.encode(ProjectMove { project: .None }) == "{\"project\":null}"
+    assert std.json.encode(corvi_api.ProjectUpdate { revision: "r", archived: .Some(false) }) == "{\"revision\":\"r\",\"archived\":false}"
+    assert std.json.encode(corvi_api.ChangePatch { project: .Some(.None) }) == "{\"project\":null}"
 }
 
 test "the bytes of a file go out as they are" {
@@ -147,20 +147,20 @@ test "the bytes of a file go out as they are" {
 }
 
 test "an edit of feedback says what goes out of it, and nothing of what stays" {
-    std.test.assert_eq("status", std.json.encode(EntryPatch { status: "done" }), "{\"status\":\"done\"}")
-    let edit = EntryPatch { details: .Some(.None), pickup: .Some(.None), tags: .Some([]), metadata: .Some(OriginPatch { machine: .Some(.None), agent: .Some(.Some("pi")) }) }
+    std.test.assert_eq("status", std.json.encode(corvi_api.FeedbackPatch { status: "done" }), "{\"status\":\"done\"}")
+    let edit = corvi_api.FeedbackPatch { details: .Some(.None), pickup: .Some(.None), tags: .Some([]), metadata: .Some(corvi_api.FeedbackOriginPatch { machine: .Some(.None), agent: .Some(.Some("pi")) }) }
     std.test.assert_eq("edit", std.json.encode(edit), "{\"details\":null,\"tags\":[],\"metadata\":{\"machine\":null,\"agent\":\"pi\"},\"pickup\":null}")
-    std.test.assert_eq("pickup", std.json.encode(EntryPatch { pickup: .Some(.Some(Pickup { workflow: "workspace:feature" })) }), "{\"pickup\":{\"workflow\":\"workspace:feature\"}}")
-    std.test.assert_eq("convert", std.json.encode(Convert {}), "{}")
+    std.test.assert_eq("pickup", std.json.encode(corvi_api.FeedbackPatch { pickup: .Some(.Some(corvi_api.FeedbackPickup { workflow: "workspace:feature" })) }), "{\"pickup\":{\"workflow\":\"workspace:feature\"}}")
+    std.test.assert_eq("convert", std.json.encode(corvi_api.FeedbackConversion {}), "{\"startAgent\":false}")
 }
 
 test "feedback is found by its words, its tags and what was said about it" {
-    let one = FeedbackEntry {
-        id: "e1", kind: "idea", status: "open", source: "user", description: "Faster lists", details: "They **blink**", tags: ["ui"], created_at: "x"
-        metadata: EntryOrigin { workspace: "default" }, comments: [Comment { id: "c", source: "user", agent: "", text: "Not on macOS", status: "", created_at: "x" }]
+    let one = corvi_api.FeedbackEntry {
+        id: "e1", kind: "idea", status: "open", source: "user", description: "Faster lists", details: "They **blink**", tags: ["ui"], created_at: "x", updated_at: "x", images: []
+        metadata: corvi_api.FeedbackOrigin { workspace: "default", repositories: [] }, comments: [corvi_api.FeedbackComment { id: "c", source: "user", agent: "", text: "Not on macOS", status: "", created_at: "x" }]
     }
-    for words in ["", " LISTS ", "blink", "ui", "macos", "e1"] { assert one.says(words) }
-    assert !one.says("terminal") && one.can_merge()
+    for words in ["", " LISTS ", "blink", "ui", "macos", "e1"] { assert entry_says(one, words) }
+    assert !entry_says(one, "terminal") && can_merge_entry(one)
     assert tags_in(" ui, , list,ui ") == ["ui", "list"]
 }
 

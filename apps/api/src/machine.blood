@@ -1,0 +1,106 @@
+/// The computer and the installed app: updates, phones, power, and what is left over.
+namespace corvi_api
+
+@derive(std.Json, Eq, Show)
+pub struct LeftoverEntry {
+    name: str
+    directory: bool
+    /// "worktree" or "repository": something to think about twice.
+    @std.Json(omit_empty) git: str = ""
+}
+
+/// A directory of a change that is no change any more.
+@derive(std.Json, Eq, Show)
+pub struct Leftover { name: str, path: str, entries: Vec<LeftoverEntry>, kilobytes: u64 }
+
+@derive(std.Json, Eq, Show)
+pub struct PowerAgent { label: str, working: bool }
+
+@derive(std.Json, Eq, Show)
+pub struct PowerState {
+    /// "disarmed", "armed" or "counting-down".
+    phase: str
+    /// When it powers off.
+    @std.Json(omit_empty) deadline: str = ""
+    @std.Json(omit_empty) error: str = ""
+    agents: Vec<PowerAgent>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct PowerTargets { targets: Vec<str> }
+
+@derive(std.Json, Eq, Show)
+pub struct PowerResult { source: str, status: str, @std.Json(omit_empty) detail: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct PowerResults { results: Vec<PowerResult> }
+
+@derive(std.Json, Eq, Show)
+pub struct IncomingCommit { sha: str, subject: str, @std.Json(omit_empty) url: str = "" }
+
+/// A folder of Corvi's own repository that the app can be installed from.
+@derive(std.Json, Eq, Show)
+pub struct AppWorktree { path: str, @std.Json(omit_empty) branch: str = "", @std.Json(omit_empty) head: str = "", main: bool, current: bool }
+
+@derive(std.Json, Eq, Show)
+pub struct UpdateStatus {
+    eligible: bool
+    @std.Json(omit_empty) reason: str = ""
+    @std.Json(rename: "checkedAt", omit_empty) checked_at: str = ""
+    behind: u64
+    commits: Vec<IncomingCommit>
+    @std.Json(rename: "compareUrl", omit_empty) compare_url: str = ""
+    /// Why the update is not taken now.
+    @std.Json(omit_empty) refusal: str = ""
+    progress: Option<Progress>
+    /// An update has finished, and what runs is still what was there before it.
+    @std.Json(rename: "restartPending") restart_pending: bool
+    @std.Json(omit_empty) worktrees: Vec<AppWorktree> = []
+    @std.Json(rename: "installedExtensions", omit_empty) linked: Vec<str> = []
+    @std.Json(rename: "installingWorktree", omit_empty) installing_worktree: str = ""
+    @std.Json(rename: "installingExtensions", omit_empty) installing_extensions: Option<bool> = .None
+    @std.Json(omit_empty) trial: Option<AppTrial> = .None
+}
+
+/// The Corvi of a worktree that was opened beside this one, to try it.
+@derive(std.Json, Eq, Show)
+pub struct AppTrial {
+    path: str
+    /// "building", "done" or "failed".
+    state: str
+    @std.Json(omit_empty) reason: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct WorktreeInstall { path: str, extensions: bool }
+
+@derive(std.Json, Eq, Show)
+pub struct WorktreeTrial { path: str }
+
+@derive(std.Json, Eq, Show)
+pub struct ConnectedPhone {
+    serial: str
+    name: str
+    /// Whether it trusts this computer.
+    allowed: bool
+}
+
+@derive(std.Json, Eq, Show)
+pub struct PhoneInstall {
+    serial: str
+    /// "building", "installing", "done" or "failed".
+    state: str
+    @std.Json(omit_empty) reason: str = ""
+}
+
+/// The phones on this computer's cables, and how the last install on one went.
+@derive(std.Json, Eq, Show)
+pub struct Phones {
+    /// Whether this computer can build the Android app.
+    available: bool
+    phones: Vec<ConnectedPhone>
+    install: Option<PhoneInstall>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct InstallOnPhone { serial: str }

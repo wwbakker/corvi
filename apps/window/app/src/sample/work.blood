@@ -39,13 +39,13 @@ fn sample_flow(now: u64) -> corvi_core.Flow {
 }
 
 /// What a change can add to its workflow.
-fn sample_tools() -> Vec<corvi_core.FlowTool> {
-    let out: Vec<corvi_core.FlowTool> = []
+fn sample_tools() -> Vec<corvi_api.FlowTool> {
+    let out: Vec<corvi_api.FlowTool> = []
     for one in CONFIGURATION {
         if corvi_core.kind_of(one.path) != "step" { continue }
         let (step, _) = corvi_core.step_in(one.text)
         let id = corvi_core.identity_of(last_part(one.path))
-        out.push(corvi_core.FlowTool { key: "workspace:$id", id, label: step.label.clone(), kind: step.kind.clone(), halt: step.halt, phase: step.phase.clone(), outcomes: step.outcomes.clone(), instructions: step.instructions.clone() })
+        out.push(corvi_api.FlowTool { key: "workspace:$id", id, label: step.label.clone(), kind: step.kind.clone(), halt: step.halt, phase: step.phase.clone(), outcomes: step.outcomes.clone(), instructions: step.instructions.clone() })
     }
     out
 }
@@ -65,17 +65,17 @@ The stylesheet is shared by every surface, and nothing in the suite says which o
 A merge gate, and not a baseline: a person reads the gallery and decides."
 
 /// A change of the made-up work: the change, where it is in its workflow, and what its card says.
-struct MadeChange { change: corvi_core.Change, step: u64, says: Vec<corvi_core.SummaryFact>, builds: str }
+struct MadeChange { change: corvi_api.Change, step: u64, says: Vec<corvi_api.SummaryFact>, builds: str }
 
 priv const PR: str = "pr"
 
 priv fn made(id: str, title: str, branch: str, phase: Phase, created: str, more: MadeMore) -> MadeChange {
-    let checkouts: Vec<corvi_core.CheckoutSpec> = []
-    for one in more.repositories { checkouts.push(corvi_core.CheckoutSpec { path: "/repositories/$one" }) }
-    let says: Vec<corvi_core.SummaryFact> = []
-    for (label, state) in more.says { says.push(corvi_core.SummaryFact { id: "fact-${says.len()}", label: label.clone(), state: state.clone() }) }
+    let checkouts: Vec<corvi_api.CheckoutSpec> = []
+    for one in more.repositories { checkouts.push(corvi_api.CheckoutSpec { path: "/repositories/$one" }) }
+    let says: Vec<corvi_api.SummaryFact> = []
+    for (label, state) in more.says { says.push(corvi_api.SummaryFact { id: "fact-${says.len()}", label: label.clone(), state: state.clone() }) }
     MadeChange {
-        change: corvi_core.Change {
+        change: corvi_api.Change {
             id: id.clone(), title: title.clone(), state: phase.name(), branch: "$id-$branch", workspace: more.workspace.clone(), project: more.project.clone(), created_at: created.clone()
             completed_at: "", shell_profile: "", subagent_profile: "", checkouts: move checkouts, extensions: .None
         }
@@ -112,16 +112,16 @@ fn sample_changes() -> Vec<MadeChange> {
     ]
 }
 
-fn sample_window(id: str, label: str, icon: str, state: str, waits: bool, active: bool) -> corvi_core.Window {
-    corvi_core.Window {
-        id: id.clone(), label: label.clone(), detail: "", icon: icon.clone(), state: state.clone(), attention: waits, active, activity: .None, attention_reason: if waits { "input" } else { "" }
-        note: "", busy: .None, panes: [id.clone()], active_pane: id.clone(), cwd: "", sessions: []
+fn sample_window(id: str, label: str, icon: str, state: str, waits: bool, active: bool) -> corvi_api.Window {
+    corvi_api.Window {
+        index: 0, id: id.clone(), label: label.clone(), detail: "", icon: icon.clone(), state: state.clone(), attention: waits, active, activity: false, reason: if waits { "input" } else { "" }
+        busy: false, agent: icon == "agent", working: false, panes: [id.clone()], active_pane: id.clone(), cwd: "", sessions: []
     }
 }
 
 /// The terminals, by the change they are of.
-fn sample_windows() -> Map<str, Vec<corvi_core.Window>> {
-    let out: Map<str, Vec<corvi_core.Window>> = Map.new()
+fn sample_windows() -> Map<str, Vec<corvi_api.Window>> {
+    let out: Map<str, Vec<corvi_api.Window>> = Map.new()
     out.insert("PROJ-140", [sample_window("w1", "claude", "agent", "", true, true)])
     out.insert("PROJ-131", [sample_window("w2", "claude", "agent", "ok", false, true), sample_window("w3", "tests", "shell", "", false, false)])
     out.insert("PROJ-128", [sample_window("w4", "pi", "agent", "ok", false, true)])
@@ -130,19 +130,19 @@ fn sample_windows() -> Map<str, Vec<corvi_core.Window>> {
     out
 }
 
-fn sample_projects() -> Vec<corvi_core.ProjectRecord> {
-    let out: Vec<corvi_core.ProjectRecord> = []
+fn sample_projects() -> Vec<corvi_api.ProjectRecord> {
+    let out: Vec<corvi_api.ProjectRecord> = []
     for (id, title, repository) in [("the-interface", "The interface", "/repositories/example-web"), ("reliable-deliveries", "Reliable deliveries", "/repositories/example-api"), ("tidy-tests", "Tidy tests", "/repositories/example-web"), ("webhook-docs", "Webhook docs", "/repositories/example-api")] {
-        out.push(corvi_core.ProjectRecord {
+        out.push(corvi_api.ProjectRecord {
             id: id.clone(), workspace: "default", path: "~/corvi/projects/$id", title: title.clone(), repositories: [repository.clone()], archived: false, revision: "1"
-            history: .Some(corvi_core.ProjectHistory { latest: .Some(corvi_core.Commit { hash: "4be12f0", subject: "Update notes/themes.md", at: "2026-11-20T09:00:00Z" }), uncommitted: 1 })
+            history: .Some(corvi_api.ProjectHistory { latest: .Some(corvi_api.ProjectCommit { hash: "4be12f0", subject: "Update notes/themes.md", at: "2026-11-20T09:00:00Z" }), uncommitted: 1 })
         })
     }
     out
 }
 
 /// A project's record, as the file it is.
-fn sample_record(one: corvi_core.ProjectRecord) -> str {
+fn sample_record(one: corvi_api.ProjectRecord) -> str {
     let about = match one.id {
         "the-interface" => "How the pages look and what they have in common."
         "reliable-deliveries" => "Everything that is sent arrives, once."
@@ -153,23 +153,23 @@ fn sample_record(one: corvi_core.ProjectRecord) -> str {
     "---\ntitle: ${one.title}\nrepositories:\n$repositories---\n\n# ${one.title}\n\n$about\n\n- Every page is captured in every theme before a release.\n- What was tried and dropped is in notes/."
 }
 
-priv fn asked(change: str, title: str, header: str, question: str, options: [(str, str)]) -> corvi_core.AskingChange {
-    let all: Vec<corvi_core.QuestionOption> = []
-    for (label, description) in options { all.push(corvi_core.QuestionOption { label: label.clone(), description: description.clone(), recommended: if all.is_empty() { .Some(true) } else { .None } }) }
-    corvi_core.AskingChange {
+priv fn asked(change: str, title: str, header: str, question: str, options: [(str, str)]) -> corvi_api.AskingChange {
+    let all: Vec<corvi_api.QuestionOption> = []
+    for (label, description) in options { all.push(corvi_api.QuestionOption { label: label.clone(), description: description.clone(), recommended: if all.is_empty() { .Some(true) } else { .None } }) }
+    corvi_api.AskingChange {
         id: change.clone(), title: title.clone(), mode: "corvi", stale: []
-        questions: [corvi_core.Question { id: 1, question: question.clone(), header: header.clone(), options: move all, wait: .None, state: "open", answer: .None, asker: .None }]
+        questions: [corvi_api.Question { id: 1, question: question.clone(), header: header.clone(), options: move all, wait: .None, state: "open", created_at: SAMPLE_NOW, updated_at: SAMPLE_NOW }]
     }
 }
 
-priv fn quiet(id: str, title: str, mode: str) -> corvi_core.AskingChange { corvi_core.AskingChange { id: id.clone(), title: title.clone(), mode: mode.clone(), questions: [], stale: [] } }
+priv fn quiet(id: str, title: str, mode: str) -> corvi_api.AskingChange { corvi_api.AskingChange { id: id.clone(), title: title.clone(), mode: mode.clone(), questions: [], stale: [] } }
 
-fn sample_questions() -> corvi_core.Questions {
+fn sample_questions() -> corvi_api.QuestionsOverview {
     let blocked = asked("PROJ-119", "Show the build that is live", "Source", "Where should the live build number come from?", [
         ("The deployment record", "What the pipeline wrote down when it finished."), ("The running service", "Asks the service itself, so it needs a route for it.")
     ])
-    blocked.stale = [corvi_core.AgentWindow { id: "@9", label: "claude" }]
-    corvi_core.Questions { changes: [
+    blocked.stale = [corvi_api.AgentWindow { id: "@9", label: "claude" }]
+    corvi_api.QuestionsOverview { changes: [
         asked("PROJ-140", "A visual check for the whole interface", "Scope", "Which surfaces should the capture walk cover first?", [
             ("Every page", "The whole catalog on each run: slower, and nothing is missed."), ("Changed pages only", "Faster, but a shared stylesheet can slip through.")
         ])
@@ -181,8 +181,8 @@ fn sample_questions() -> corvi_core.Questions {
     ] }
 }
 
-fn sample_events() -> Vec<corvi_core.LoggedEvent> {
-    let out: Vec<corvi_core.LoggedEvent> = []
+fn sample_events() -> Vec<corvi_api.LoggedEvent> {
+    let out: Vec<corvi_api.LoggedEvent> = []
     for (time, kind, title, detail, change) in [
         ("14:32:10", "workflow.step", "Agent review started", "Retry the webhook when it times out", "PROJ-128")
         ("14:21:48", "question.asked", "1 question asked", "Source", "PROJ-119")
@@ -194,49 +194,49 @@ fn sample_events() -> Vec<corvi_core.LoggedEvent> {
         ("09:00:00", "change.created", "Screenshot every page was created", "", "PROJ-131")
         ("08:59:12", "server.started", "Corvi started", "", "")
     ] {
-        out.push(corvi_core.LoggedEvent { id: "e${out.len()}", at: "2026-11-20T${time}Z", kind: kind.clone(), workspace: "", change: change.clone(), project: "", window: "", title: title.clone(), detail: detail.clone() })
+        out.push(corvi_api.LoggedEvent { id: "e${out.len()}", at: "2026-11-20T${time}Z", kind: kind.clone(), workspace: "", change: change.clone(), project: "", window: "", title: title.clone(), detail: detail.clone() })
     }
     out
 }
 
-fn sample_entries() -> Vec<corvi_core.FeedbackEntry> {
-    let api = corvi_core.CheckoutSpec { path: "/home/you/code/example-api" }
+fn sample_entries() -> Vec<corvi_api.FeedbackEntry> {
+    let api = corvi_api.CheckoutSpec { path: "/home/you/code/example-api" }
     [
         sample_entry("terminal-button", "improvement", "open", "The new terminal button is far from the tabs", "2026-11-20T12:30:00Z")
-        corvi_core.FeedbackEntry {
-            source: "agent", tags: ["workflow", "changes list"], pickup: .Some(corvi_core.Pickup { workflow: "workspace:feature" }), details: "`corvi workflow step` says why it halted, and the row only that it did.\n\n- **Now:** a dot\n- **Better:** the reason, shortened"
+        corvi_api.FeedbackEntry {
+            source: "agent", tags: ["workflow", "changes list"], pickup: .Some(corvi_api.FeedbackPickup { workflow: "workspace:feature" }), details: "`corvi workflow step` says why it halted, and the row only that it did.\n\n- **Now:** a dot\n- **Better:** the reason, shortened"
             comments: [
-                corvi_core.Comment { id: "c1", source: "user", agent: "", text: "Also when a person has to do the step.", status: "", created_at: "2026-11-20T11:05:00Z" }
-                corvi_core.Comment { id: "c2", source: "agent", agent: "claude", text: "The pointer has the label already, so this is only the row.", status: "", created_at: "2026-11-20T13:12:00Z" }
+                corvi_api.FeedbackComment { id: "c1", source: "user", agent: "", text: "Also when a person has to do the step.", status: "", created_at: "2026-11-20T11:05:00Z" }
+                corvi_api.FeedbackComment { id: "c2", source: "agent", agent: "claude", text: "The pointer has the label already, so this is only the row.", status: "", created_at: "2026-11-20T13:12:00Z" }
             ]
-            metadata: corvi_core.EntryOrigin { workspace: "default", machine: "workstation", change: "PROJ-128", repositories: [api], harness: "harness:claude", agent: "claude", session: "Retry the webhook" }
+            metadata: corvi_api.FeedbackOrigin { workspace: "default", machine: "workstation", change: "PROJ-128", repositories: [api], harness: "harness:claude", agent: "claude", session: "Retry the webhook" }
             ..sample_entry("halted-row", "idea", "open", "Say why a step is halted in the change's row", "2026-11-20T09:20:00Z")
         }
-        corvi_core.FeedbackEntry { pickup: .Some(corvi_core.Pickup { workflow: "workspace:feature" }), tags: ["git"], ..sample_entry("renamed-branch", "issue", "open", "A renamed branch keeps its old name in the header", "2026-11-19T10:00:00Z") }
-        corvi_core.FeedbackEntry { source: "agent", ..sample_entry("diff-plus", "issue", "open", "Copying from the diff takes the plus signs along", "2026-11-18T10:00:00Z") }
-        corvi_core.FeedbackEntry { converted_to: "PROJ-131", ..sample_entry("remember-view", "idea", "done", "Remember which view was open for each change", "2026-11-13T10:00:00Z") }
+        corvi_api.FeedbackEntry { pickup: .Some(corvi_api.FeedbackPickup { workflow: "workspace:feature" }), tags: ["git"], ..sample_entry("renamed-branch", "issue", "open", "A renamed branch keeps its old name in the header", "2026-11-19T10:00:00Z") }
+        corvi_api.FeedbackEntry { source: "agent", ..sample_entry("diff-plus", "issue", "open", "Copying from the diff takes the plus signs along", "2026-11-18T10:00:00Z") }
+        corvi_api.FeedbackEntry { converted_to: "PROJ-131", ..sample_entry("remember-view", "idea", "done", "Remember which view was open for each change", "2026-11-13T10:00:00Z") }
         sample_entry("done-sound", "idea", "dismissed", "A sound when an agent is done", "2026-11-12T10:00:00Z")
     ]
 }
 
-priv fn sample_entry(id: str, kind: str, status: str, description: str, created_at: str) -> corvi_core.FeedbackEntry {
-    corvi_core.FeedbackEntry { id: id.clone(), kind: kind.clone(), status: status.clone(), source: "user", description: description.clone(), created_at: created_at.clone(), metadata: corvi_core.EntryOrigin { workspace: "default" } }
+priv fn sample_entry(id: str, kind: str, status: str, description: str, created_at: str) -> corvi_api.FeedbackEntry {
+    corvi_api.FeedbackEntry { id: id.clone(), kind: kind.clone(), status: status.clone(), source: "user", description: description.clone(), tags: [], images: [], created_at: created_at.clone(), updated_at: created_at.clone(), metadata: corvi_api.FeedbackOrigin { workspace: "default", repositories: [] } }
 }
 
 // --- The cards of a dashboard
 
-fn sample_cards() -> Vec<corvi_core.CardInfo> {
-    let out: Vec<corvi_core.CardInfo> = []
+fn sample_cards() -> Vec<corvi_api.CardInfo> {
+    let out: Vec<corvi_api.CardInfo> = []
     for (name, title, per_repo, editable) in [("git", "Local changes", true, true), ("github", "GitHub", true, false), ("azure-devops", "Azure DevOps", true, false), (corvi_core.JIRA, "Jira", false, true)] {
-        out.push(corvi_core.CardInfo { name: name.clone(), title: title.clone(), per_repo, editable: if editable { .Some(true) } else { .None } })
+        out.push(corvi_api.CardInfo { name: name.clone(), title: title.clone(), per_repo, editable })
     }
     out
 }
 
-priv fn row(label: str, detail: str, state: str) -> corvi_core.WidgetItem { corvi_core.WidgetItem { label: label.clone(), detail: detail.clone(), url: "", state: state.clone(), actions: [], menu: [], at: "", children: [] } }
+priv fn row(label: str, detail: str, state: str) -> corvi_api.CardItem { corvi_api.CardItem { label: label.clone(), detail: detail.clone(), url: "", state: state.clone(), actions: [], menu: [], at: "", children: [] } }
 
 /// What a card says of one repository of a change.
-fn sample_rows(card: str, one: MadeChange, repository: str) -> Vec<corvi_core.WidgetItem> {
+fn sample_rows(card: str, one: MadeChange, repository: str) -> Vec<corvi_api.CardItem> {
     let is_red = one.change.id == "PROJ-119"
     let checks = if is_red { "error" } else if one.change.id == "PROJ-128" { "pending" } else { "ok" }
     match card {
@@ -252,6 +252,6 @@ fn sample_rows(card: str, one: MadeChange, repository: str) -> Vec<corvi_core.Wi
     }
 }
 
-fn sample_ticket(one: MadeChange) -> corvi_core.Widget {
-    corvi_core.Widget { title: "Jira", state: "ok", summary: "", items: [row(one.change.id, "${one.change.title} · In progress", "ok")] }
+fn sample_ticket(one: MadeChange) -> corvi_api.Card {
+    corvi_api.Card { integration: corvi_core.JIRA, title: "Jira", state: "ok", summary: "", items: [row(one.change.id, "${one.change.title} · In progress", "ok")] }
 }

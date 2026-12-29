@@ -65,7 +65,7 @@ test "a GitHub issue is looked for in the repositories that were picked, and a n
 
 test "a card links its change to another issue, and a refusal stays in the dialog" {
     let m = on_change()
-    m.changes[0].links = corvi_core.Links { jira: .Some(corvi_core.TicketLink { key: "P-1" }) }
+    m.changes[0].links = corvi_api.ChangeLinks { jira: .Some(corvi_api.JiraLink { key: "P-1" }) }
     let _ = m.sent()
     m.update(.Issue(.Ask { tracker: "jira", is_idea: false }))
     m.granted(.Issues(.Board), 200, BOARD)
@@ -96,7 +96,7 @@ test "a branch that is there is offered from the repository's own, and only one 
     m.update(.PlaceRepository { at: 0, place: 2 })
     m.update(.Branching(.Kind { at: 0, kind: "current" }))
     m.update(.PlaceRepository { at: 0, place: 1 })
-    assert m.repos[0][0].branch == corvi_core.Branch {} && m.repos[0][0].kind == "clone"
+    assert m.repos[0][0].branch == corvi_api.CheckoutBranch {} && m.repos[0][0].kind == "clone"
 }
 
 test "reading the form again keeps the workflow and the profile you picked" {

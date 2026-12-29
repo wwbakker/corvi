@@ -40,8 +40,8 @@ test "the list leaves out finished changes and keeps the desktop's order" {
     let ids: Vec<str> = []
     for c in m.changes { ids.push(c.id.clone()) }
     assert ids == ["idea", "new", "old", "stuck"]
-    assert m.changes[1].name() == "A newer one"
-    assert m.changes[2].name() == "old"
+    assert change_name(m.changes[1]) == "A newer one"
+    assert change_name(m.changes[2]) == "old"
 }
 
 test "a change with agents counts those, not its other terminals" {
@@ -323,7 +323,7 @@ test "an untouched question is answered with its recommendation" {
     let m = asked()
     let open = m.open_questions("new")
     assert open.len() == 1 && open[0].question == "Which store?" && (open[0].wait ?? false)
-    assert open[0].choices[1].label == "Postgres" && !open[0].choices[1].is_recommended()
+    assert open[0].options[1].label == "Postgres" && !is_recommended(open[0].options[1])
     assert sent(mut m) == "new ${ANSWER_CHOICE.trim()}"
     assert m.sending == "new" && sent(mut m) == ""
 }
@@ -353,7 +353,7 @@ test "answers that arrived leave the list, and ones that did not stay" {
     let _ = sent(mut m)
     receive(mut m, .AnswersSent(0, ""), mut out)
     assert m.sending.is_empty() && !m.answer_problem.is_empty()
-    assert (m.answers() ?? [])[0].label == "Postgres"
+    assert (m.answers() ?? [])[0] is .Choice { label: "Postgres", .. }
     let _ = sent(mut m)
     receive(mut m, .AnswersSent(400, "{\"error\":\"no such question: 2\"}"), mut out)
     assert m.answer_problem == "Corvi did not take your answers: no such question: 2"

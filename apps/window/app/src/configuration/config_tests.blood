@@ -4,7 +4,7 @@ namespace corvi_desktop
 
 const PROMPT: str = "---\n# Mine\nlabel: Hello\ntarget: agent\n---\n\nSay hello.\n"
 
-priv fn text_of(text: str, revision: str) -> str { std.json.encode(corvi_core.FileContent { tag: "Text", text: text.clone(), revision: revision.clone(), bytes: text.len() }) }
+priv fn text_of(text: str, revision: str) -> str { std.json.encode(corvi_api.FileContent { tag: "Text", text: text.clone(), revision: revision.clone(), bytes: text.len() }) }
 
 /// The page with one workspace that has a prompt, a copy of a built-in step and a skill.
 priv fn on_config() -> Model {
@@ -163,7 +163,7 @@ test "a folder goes to another workspace file by file, and the original is delet
     m.workspaces.push("Home")
     m.workspace_ids.push("h")
     m.follow()
-    m.cabinet.browses[0].folders = [Folder { path: "Work-own/skills", entries: [corvi_core.TreeEntry { name: "review", path: "Work-own/skills/review", kind: "directory" }] }]
+    m.cabinet.browses[0].folders = [Folder { path: "Work-own/skills", entries: [corvi_api.TreeEntry { name: "review", path: "Work-own/skills/review", kind: "directory" }] }]
     m.update(.Files(.Take { path: "Work-own/skills/review", is_cut: true }))
     m.update(.Files(.Paste("Home")))
     let _ = m.sent()
@@ -189,7 +189,7 @@ test "files on their way stop when another tree is on screen" {
     m.workspaces.push("Home")
     m.workspace_ids.push("h")
     m.follow()
-    m.cabinet.browses[0].folders = [Folder { path: "Work-own/skills", entries: [corvi_core.TreeEntry { name: "review", path: "Work-own/skills/review", kind: "directory" }] }]
+    m.cabinet.browses[0].folders = [Folder { path: "Work-own/skills", entries: [corvi_api.TreeEntry { name: "review", path: "Work-own/skills/review", kind: "directory" }] }]
     m.update(.Files(.Take { path: "Work-own/skills/review", is_cut: true }))
     m.update(.Files(.Paste("Home")))
     m.config_heard(.References, 200, "{\"references\":[]}")
@@ -235,8 +235,8 @@ test "an agent that lacks a built-in prompt is told of with a button that copies
 }
 
 test "what a workspace lacks is copied in from any page, by the server that has the workspace" {
-    let made = "{\"change\":{\"id\":\"b\",\"workspace\":\"default\",\"createdAt\":\"x\"},\"provision\":[{\"integration\":\"agent\",\"ok\":false,\"error\":\"no prompt\",\"lacks\":\"workflow.prompt.md\"}],\"refresh\":[]}"
-    let converted = "{\"entry\":{\"id\":\"e1\",\"kind\":\"idea\",\"status\":\"done\",\"source\":\"user\",\"tags\":[],\"images\":[],\"createdAt\":\"x\",\"updatedAt\":\"x\",\"metadata\":{\"workspace\":\"default\",\"repositories\":[]}},\"changeId\":\"b\",\"agentProblem\":\"no prompt\",\"agentLacks\":\"workflow.prompt.md\"}"
+    let made = "{\"change\":{\"id\":\"b\",\"branch\":\"b\",\"workspace\":\"default\",\"createdAt\":\"x\"},\"provision\":[{\"integration\":\"agent\",\"ok\":false,\"error\":\"no prompt\",\"lacks\":\"workflow.prompt.md\"}],\"refresh\":[]}"
+    let converted = "{\"entry\":{\"id\":\"e1\",\"kind\":\"idea\",\"status\":\"done\",\"source\":\"user\",\"description\":\"Slow\",\"tags\":[],\"images\":[],\"createdAt\":\"x\",\"updatedAt\":\"x\",\"metadata\":{\"workspace\":\"default\",\"repositories\":[]}},\"changeId\":\"b\",\"agentProblem\":\"no prompt\",\"agentLacks\":\"workflow.prompt.md\"}"
     for (screen, then, body) in [(Msg.Go(.NewIdea), Then.Provisioned { is_new: true }, made), (Msg.Go(.Feedback { orchestrator: false }), Then.Converted, converted)] {
         for source in ["", "acme"] {
             let m = Model.empty()

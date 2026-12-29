@@ -204,6 +204,6 @@ fn leave_book(keeper: Doorkeeper, number: u64) {
 }
 
 /// A device as clients may see it.
-pub fn view_of(device: corvi_settings.Device) -> std.json.Value {
-    corvi_base.without_field(std.json.Value.parse(std.json.encode(device)) ?? .Null, "tokenHash")
+pub fn view_of(device: corvi_settings.Device) -> corvi_api.Device {
+    corvi_api.Device { id: device.id.clone(), name: device.name.clone(), created_at: device.created_at.clone(), seen_at: device.last_seen_at.clone() ?? "", revoked_at: device.revoked_at.clone() ?? "" }
 }

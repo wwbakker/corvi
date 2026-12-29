@@ -126,7 +126,7 @@ fn template_of(flow: corvi_core.Flow, known: corvi_configuration.Known, folder: 
 fn relative_in(folder: corvi_configuration.Folder, spot: Spot) -> str { "${folder.prefix}${spot.relative}" }
 
 /// Saves it, and answers its key with the library as it is then.
-pub fn save_as(change: corvi_changes.Change, save: SaveAs) -> std.json.Value needs { corvi_base.Commands, Desk } fails { corvi_base.Refusal } {
+pub fn save_as(change: corvi_changes.Change, save: SaveAs) -> corvi_api.FlowSaved needs { corvi_base.Commands, Desk } fails { corvi_base.Refusal } {
     let flow = existing(corvi_changes.read_file(change, FILE))?
     let shelf = shelf_of(change, save)?
     let kind = if save.step.is_empty() { corvi_configuration.Kind.Workflow } else { corvi_configuration.Kind.Step }
@@ -147,7 +147,7 @@ pub fn save_as(change: corvi_changes.Change, save: SaveAs) -> std.json.Value nee
     let known = library_of(change)
     if !save.step.is_empty() && !change.is_finished() { remember_file(change, save.step, shortest_name(known, spot))? }
     corvi_base.News.announce("changes")
-    corvi_base.object_of([("key", corvi_base.text_value(spot.key)), ("library", library_value(known, workspace_of(change).id))])
+    corvi_api.FlowSaved { key: spot.key.clone(), library: library_in(known, workspace_of(change).id) }
 }
 
 /// How a change names a step file: by its name, unless that is another's too.

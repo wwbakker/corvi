@@ -37,9 +37,9 @@ fn split_actions(root: corvi_files.Root) -> corvi_web.Answer
     let folder = own_folder(root)? ?? fail corvi_base.wrong("only a checkout's .corvi/actions/ is moved on asking")
     let _ = corvi_files.place_to_write(root)?
     let split = corvi_migrations.split_actions(folder)
-    let moved = split.moved.map { it => corvi_base.object_of([("from", corvi_base.text_value(it.0)), ("to", corvi_base.text_value(it.1))]) }
-    let left = split.left.map { it => corvi_base.object_of([("path", corvi_base.text_value(it.path)), ("why", corvi_base.text_value(it.why))]) }
-    good([("moved", corvi_base.list_of(moved)), ("left", corvi_base.list_of(left))])
+    corvi_base.answer_json(200, corvi_api.ActionsSplit {
+        moved: split.moved.map { it => corvi_api.ActionMoved { from: it.0.clone(), to: it.1.clone() } }, left: split.left.map { it => corvi_api.ActionLeft { path: it.path.clone(), why: it.why.clone() } }
+    })
 }
 
 fn answer_configuration(id: u32, ask: corvi_web.Ask) -> corvi_web.Answer
@@ -52,11 +52,11 @@ fn answer_configuration(id: u32, ask: corvi_web.Ask) -> corvi_web.Answer
         }
         REFERENCES => {
             let all = corvi_files.references_to(corvi_files.asked_root(ask)?, asked(ask, "from")?, ask.query_value("to"))?
-            good([("references", corvi_base.list_of(all.map { it => it.view() }))])
+            corvi_base.answer_json(200, corvi_api.ConfigReferences { references: all.map { it => it.view() } })
         }
         ACTIONS => {
             let folder = own_folder(corvi_files.asked_root(ask)?)?
-            good([("present", corvi_base.flag_value(if folder is .Some(it) { corvi_migrations.has_actions(it) } else { false }))])
+            corvi_base.answer_json(200, corvi_api.ActionsFolder { present: if folder is .Some(it) { corvi_migrations.has_actions(it) } else { false } })
         }
         OFFERED_SKILLS => corvi_base.answer_json(200, corvi_files.importable_skills(corvi_files.asked_root(ask)?)?)
         _ => {
@@ -74,13 +74,14 @@ fn change_configuration(id: u32, root: corvi_files.Root, body: std.json.Value) -
     if id == SPLIT_ACTIONS { return split_actions(root)? }
     if id == COPY_BUILTINS {
         let file: Option<str> = if corvi_base.field(body, "file").is_some() { .Some(needed(body, "file")?) } else { .None }
-        return good([("copied", corvi_base.texts_value(corvi_files.copy_builtins(root, file)?))])
+        return corvi_base.answer_json(200, corvi_api.BuiltinsCopied { copied: corvi_files.copy_builtins(root, file)? })
     }
     if id == IMPORT_SKILLS {
         let skills: Vec<(str, str)> = []
         for one in corvi_base.items_field(body, "skills") { skills.push((needed(one, "folder")?, needed(one, "name")?)) }
-        return good([("paths", corvi_base.texts_value(corvi_files.import_skills(root, needed(body, "into")?, skills)?))])
+        return corvi_base.answer_json(200, corvi_api.SkillsImported { paths: corvi_files.import_skills(root, needed(body, "into")?, skills)? })
     }
     let (placed, count) = corvi_files.move_configuration(root, needed(body, "from")?, needed(body, "to")?, is_set(body, "git")?, is_set(body, "rewrite")?)?
-    corvi_base.answer_json(200, corvi_base.with_field(placed.value(), "rewritten", std.json.Value.from_u64(count)))
+    let it = placed.view()
+    corvi_base.answer_json(200, corvi_api.ConfigMoved { file: it.file, ignored: it.ignored, rewritten: count })
 }

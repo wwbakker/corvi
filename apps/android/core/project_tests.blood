@@ -27,8 +27,8 @@ test "projects are listed without the archived ones, and told apart by their wor
 
 test "projects of one workspace are not told apart by it, whatever is archived in another" {
     let m = ready()
-    let one = "{\"id\":\"shop\",\"workspace\":\"own\",\"title\":\"Shop\",\"archived\":false}"
-    let put_away = "{\"id\":\"old\",\"workspace\":\"client\",\"title\":\"Old\",\"archived\":true}"
+    let one = "{\"id\":\"shop\",\"workspace\":\"own\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"archived\":false,\"revision\":\"a\"}"
+    let put_away = "{\"id\":\"old\",\"workspace\":\"client\",\"path\":\"/o\",\"title\":\"Old\",\"repositories\":[],\"archived\":true,\"revision\":\"b\"}"
     let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[$put_away,$one]}"))
     assert m.projects.len() == 1 && !m.has_projects_apart()
     let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[]}"))

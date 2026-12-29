@@ -2,27 +2,8 @@
 /// pages of the integrations.
 namespace corvi_core
 
-/// A page an integration adds. An empty one has nothing to show now.
-@derive(std.Json, Eq, Show)
-pub struct ExtensionPage { id: str, title: str, @std.Json(omit_empty) empty: Option<bool> }
-
-@derive(std.Json, Eq, Show)
-pub struct ExtensionPages { pages: Vec<ExtensionPage> }
-
-@derive(std.Json, Eq, Show)
-pub struct LeftEntry {
-    name: str
-    directory: bool
-    /// "worktree" or "repository": something to think about twice.
-    @std.Json(omit_empty) git: str
-}
-
-/// A directory of a change that is no change any more.
-@derive(std.Json, Eq, Show)
-pub struct Leftover { name: str, path: str, entries: Vec<LeftEntry>, kilobytes: f64 }
-
-pub fn Leftover.size(l: Leftover) -> str {
-    let kb = l.kilobytes
+pub fn leftover_size(l: corvi_api.Leftover) -> str {
+    let kb = l.kilobytes.to_f64()
     if kb >= 1_048_576.0 {
         let tenths = (kb / 104_857.6).round().to_u64()
         return "${tenths / 10}.${tenths % 10} GB"
@@ -31,29 +12,16 @@ pub fn Leftover.size(l: Leftover) -> str {
 }
 
 /// What to say of git before it goes; empty without any.
-pub fn Leftover.warning(l: Leftover) -> str {
+pub fn leftover_warning(l: corvi_api.Leftover) -> str {
     let own: Vec<str> = []
     for one in l.entries { if !one.git.is_empty() { own.push("${one.name} is a git ${one.git}") } }
     if own.is_empty() { "" } else { "${std.text.join(own, ", ")}. Anything committed there and not pushed goes with it." }
 }
 
-@derive(std.Json, Eq, Show)
-pub struct PowerAgent { label: str, working: bool }
-
-@derive(std.Json, Eq, Show)
-pub struct PowerState {
-    /// "disarmed", "armed" or "counting-down".
-    phase: str
-    /// When it powers off.
-    @std.Json(omit_empty) deadline: str
-    @std.Json(omit_empty) error: str
-    agents: Vec<PowerAgent>
-}
-
-pub fn PowerState.is_armed(s: PowerState) -> bool { s.phase == "armed" || s.phase == "counting-down" }
+pub fn is_power_armed(s: corvi_api.PowerState) -> bool { s.phase == "armed" || s.phase == "counting-down" }
 
 /// What it is doing, as a sentence; empty while it is not armed.
-pub fn PowerState.told(s: PowerState, now: std.time.Timestamp) -> str {
+pub fn power_told(s: corvi_api.PowerState, now: std.time.Timestamp) -> str {
     if s.phase == "counting-down" {
         let Ok(at) = try std.time.parse_rfc3339(s.deadline) else { return "powers off soon" }
         let left = if at.ns > now.ns { ((at.ns - now.ns + 999_999_999) / 1_000_000_000).to_u64() } else { 0u64 }
@@ -66,28 +34,12 @@ pub fn PowerState.told(s: PowerState, now: std.time.Timestamp) -> str {
     if working.is_empty() { "waiting for the next check" } else { "waiting for ${std.text.join(working, ", ")}" }
 }
 
-@derive(std.Json, Eq, Show)
-pub struct PowerTargets { targets: Vec<str> }
-
-@derive(std.Json, Eq, Show)
-pub struct PowerResult { source: str, status: str, @std.Json(omit_empty) detail: str }
-
-@derive(std.Json, Eq, Show)
-pub struct PowerResults { results: Vec<PowerResult> }
-
-pub fn PowerResult.told(r: PowerResult) -> str {
+pub fn power_result_told(r: corvi_api.PowerResult) -> str {
     let head = match r.status { "armed" => "Armed", "disarmed" => "Disarmed", "unreachable" => "Unreachable", "unsupported" => "Not supported", _ => "Refused" }
     if r.detail.is_empty() { head } else { "$head — ${r.detail}" }
 }
 
-@derive(std.Json, Eq, Show)
-pub struct IncomingCommit { sha: str, subject: str, @std.Json(omit_empty) url: str }
-
-/// A folder of Corvi's own repository that the app can be installed from.
-@derive(std.Json, Eq, Show)
-pub struct AppWorktree { path: str, @std.Json(omit_empty) branch: str, @std.Json(omit_empty) head: str, main: bool, current: bool }
-
-pub fn AppWorktree.told(w: AppWorktree) -> str {
+pub fn worktree_told(w: corvi_api.AppWorktree) -> str {
     let name = if !w.branch.is_empty() { w.branch.clone() } else if w.head.len() > 7 { w.head[0..7].clone() } else { w.head.clone() }
     let marks: Vec<str> = []
     if w.main { marks.push("main checkout") }
@@ -95,39 +47,12 @@ pub fn AppWorktree.told(w: AppWorktree) -> str {
     if marks.is_empty() { name } else { "$name (${std.text.join(marks, ", ")})" }
 }
 
-@derive(std.Json, Eq, Show)
-pub struct UpdateStatus {
-    eligible: bool
-    @std.Json(omit_empty) reason: str
-    behind: u64
-    commits: Vec<IncomingCommit>
-    @std.Json(rename: "compareUrl", omit_empty) compare_url: str
-    /// Why the update is not taken now.
-    @std.Json(omit_empty) refusal: str
-    progress: Option<Progress>
-    @std.Json(rename: "restartPending") restart_pending: bool
-    @std.Json(omit_empty) worktrees: Vec<AppWorktree>
-    @std.Json(rename: "installedExtensions", omit_empty) extensions: Vec<str>
-    @std.Json(rename: "installingWorktree", omit_empty) installing: str
-    @std.Json(rename: "installingExtensions", omit_empty) installs_extensions: Option<bool>
-    @std.Json(omit_empty) trial: Option<AppTrial>
-}
+pub fn is_update_trying(s: corvi_api.UpdateStatus) -> bool { if s.trial is .Some(it) { it.state == "building" } else { false } }
 
-/// The Corvi of a worktree that was opened beside this one, to try it.
-@derive(std.Json, Eq, Show)
-pub struct AppTrial {
-    path: str
-    /// "building", "done" or "failed".
-    state: str
-    @std.Json(omit_empty) reason: str
-}
-
-pub fn UpdateStatus.is_trying(s: UpdateStatus) -> bool { if s.trial is .Some(it) { it.state == "building" } else { false } }
-
-pub fn UpdateStatus.has_failed_trial(s: UpdateStatus) -> bool { if s.trial is .Some(it) { it.state == "failed" } else { false } }
+pub fn has_update_failed_trial(s: corvi_api.UpdateStatus) -> bool { if s.trial is .Some(it) { it.state == "failed" } else { false } }
 
 /// How the trial goes, with the worktree as the list names it.
-pub fn UpdateStatus.trial_told(s: UpdateStatus) -> str {
+pub fn update_trial_told(s: corvi_api.UpdateStatus) -> str {
     let .Some(it) = s.trial else { return "" }
     let name = it.path.clone()
     for one in s.worktrees { if one.path == it.path && !one.branch.is_empty() { name = one.branch.clone() } }
@@ -138,16 +63,16 @@ pub fn UpdateStatus.trial_told(s: UpdateStatus) -> str {
     }
 }
 
-pub fn UpdateStatus.is_running(s: UpdateStatus) -> bool { if s.progress is .Some(it) { it.finished_at.is_empty() } else { false } }
-pub fn UpdateStatus.has_failed(s: UpdateStatus) -> bool { if s.progress is .Some(it) { !it.error.is_empty() } else { false } }
-pub fn UpdateStatus.is_updated(s: UpdateStatus) -> bool { !s.is_running() && s.restart_pending }
+pub fn is_update_running(s: corvi_api.UpdateStatus) -> bool { if s.progress is .Some(it) { it.finished_at.is_empty() } else { false } }
+pub fn has_update_failed(s: corvi_api.UpdateStatus) -> bool { if s.progress is .Some(it) { !it.error.is_empty() } else { false } }
+pub fn is_update_done(s: corvi_api.UpdateStatus) -> bool { !is_update_running(s) && s.restart_pending }
 /// The newest commit that is to be had; empty when there is none.
-pub fn UpdateStatus.tip(s: UpdateStatus) -> str { if s.eligible && s.behind > 0 && s.commits.len() > 0 { s.commits[0].sha.clone() } else { "" } }
+pub fn update_tip(s: corvi_api.UpdateStatus) -> str { if s.eligible && s.behind > 0 && s.commits.len() > 0 { s.commits[0].sha.clone() } else { "" } }
 
-pub fn UpdateStatus.title(s: UpdateStatus) -> str {
-    if s.is_updated() { return "Updated" }
-    if s.is_running() { return if s.installing.is_empty() { "Updating Corvi" } else { "Installing Corvi" } }
-    if s.has_failed() { return "The update stopped" }
+pub fn update_title(s: corvi_api.UpdateStatus) -> str {
+    if is_update_done(s) { return "Updated" }
+    if is_update_running(s) { return if s.installing_worktree.is_empty() { "Updating Corvi" } else { "Installing Corvi" } }
+    if has_update_failed(s) { return "The update stopped" }
     if !s.eligible {
         for one in s.worktrees { if one.current && !one.branch.is_empty() { return "Running from ${one.branch}" } }
         return "Install from worktree"
@@ -156,51 +81,17 @@ pub fn UpdateStatus.title(s: UpdateStatus) -> str {
     "Update available — ${s.behind} commit${if s.behind == 1 { "" } else { "s" }} behind"
 }
 
-@derive(std.Json, Eq, Show)
-pub struct WorktreeInstall { path: str, extensions: bool }
-
-@derive(std.Json, Eq, Show)
-pub struct WorktreeTrial { path: str }
-
-@derive(std.Json, Eq, Show)
-pub struct ConnectedPhone {
-    serial: str
-    name: str
-    /// Whether it trusts this computer.
-    allowed: bool
-}
-
-@derive(std.Json, Eq, Show)
-pub struct PhoneInstall {
-    serial: str
-    /// "building", "installing", "done" or "failed".
-    state: str
-    @std.Json(omit_empty) reason: str
-}
-
-/// The phones on this computer's cables, and how the last install on one went.
-@derive(std.Json, Eq, Show)
-pub struct Phones {
-    /// Whether this computer can build the Android app.
-    available: bool
-    phones: Vec<ConnectedPhone>
-    install: Option<PhoneInstall>
-}
-
-@derive(std.Json, Eq, Show)
-pub struct InstallOnPhone { serial: str }
-
-pub fn Phones.is_installing(p: Phones) -> bool { if p.install is .Some(it) { it.state == "building" || it.state == "installing" } else { false } }
+pub fn is_phone_installing(p: corvi_api.Phones) -> bool { if p.install is .Some(it) { it.state == "building" || it.state == "installing" } else { false } }
 
 /// Those that trust this computer, or those that do not yet.
-pub fn Phones.that(p: Phones, allowed: bool) -> Vec<ConnectedPhone> {
-    let out: Vec<ConnectedPhone> = []
+pub fn phones_that(p: corvi_api.Phones, allowed: bool) -> Vec<corvi_api.ConnectedPhone> {
+    let out: Vec<corvi_api.ConnectedPhone> = []
     for one in p.phones { if one.allowed == allowed { out.push(one.clone()) } }
     out
 }
 
 /// What to call each of these: two of the same name are told apart.
-pub fn phone_names(phones: Vec<ConnectedPhone>) -> Vec<str> {
+pub fn phone_names(phones: Vec<corvi_api.ConnectedPhone>) -> Vec<str> {
     let out: Vec<str> = []
     for one in phones {
         let same: u64 = 0
@@ -211,7 +102,7 @@ pub fn phone_names(phones: Vec<ConnectedPhone>) -> Vec<str> {
 }
 
 /// How the last install goes or went; empty when there was none.
-pub fn Phones.told(p: Phones) -> str {
+pub fn phones_told(p: corvi_api.Phones) -> str {
     let .Some(it) = p.install else { return "" }
     let name = "the phone"
     for one in p.phones { if one.serial == it.serial { name = one.name.clone() } }

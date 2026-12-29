@@ -35,7 +35,7 @@ pub shareable service Terminals {
 
     /// Why no terminal can be opened, if so.
     fn trouble() -> Option<str>;
-    fn host() -> std.json.Value fails { corvi_base.Refusal };
+    fn host() -> corvi_api.HostStatus fails { corvi_base.Refusal };
     /// Ends all terminals, for a host that is as this server would start it.
     fn restart_host() fails { corvi_base.Refusal };
 
@@ -167,13 +167,13 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
 
     fn trouble() -> Option<str> { office.lead.trouble() }
 
-    fn host() -> std.json.Value fails { corvi_base.Refusal } {
+    fn host() -> corvi_api.HostStatus fails { corvi_base.Refusal } {
         let (identity, stale) = match office.lead.identity()? {
             .Some(it) => it
-            .None => return corvi_base.object_of([("running", corvi_base.flag_value(false)), ("identity", .Null), ("stale", corvi_base.list_of([]))])
+            .None => return corvi_api.HostStatus { running: false, stale: [] }
         }
-        let answer = corvi_base.object_of([("running", corvi_base.flag_value(true)), ("identity", identity), ("stale", corvi_base.list_of(stale))])
-        if stale.is_empty() { return answer }
+        let status = corvi_api.HostStatus { running: true, identity: .Some(identity), stale }
+        if status.stale.is_empty() { return status }
         // How much would end with it.
         let live: u64 = 0
         let working: u64 = 0
@@ -185,7 +185,8 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
                 if board.status_of(session, corvi_base.clock_ms()) is .Some(status) { if status.is_working { working += 1 } }
             }
         }
-        corvi_base.with_field(answer, "sessions", corvi_base.object_of([("live", std.json.Value.from_u64(live)), ("working", std.json.Value.from_u64(working))]))
+        status.sessions = .Some(corvi_api.HostSessions { live, working })
+        status
     }
 
     fn restart_host() fails { corvi_base.Refusal } {

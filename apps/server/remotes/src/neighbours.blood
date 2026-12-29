@@ -78,35 +78,28 @@ fn Standing.index_of(standing: Standing, source: str) -> Option<u64> {
     .None
 }
 
-fn Status.view(status: Status) -> std.json.Value {
-    let (tag, all): (str, Vec<(str, std.json.Value)>) = match status {
-        .Checking => ("checking", [])
-        .Available => ("available", [])
-        .Unavailable { kind, message } => ("unavailable", [("reason", corvi_base.object_of([("_tag", corvi_base.text_value(kind)), ("message", corvi_base.text_value(message))]))])
+fn Status.view(status: Status) -> corvi_api.RemoteStatus {
+    match status {
+        .Checking => corvi_api.RemoteStatus { tag: "checking" }
+        .Available => corvi_api.RemoteStatus { tag: "available" }
+        .Unavailable { kind, message } => corvi_api.RemoteStatus { tag: "unavailable", reason: .Some(corvi_api.RemoteReason { tag: kind.clone(), message: message.clone() }) }
     }
-    corvi_base.put(mut all, "_tag", corvi_base.text_value(tag))
-    corvi_base.object_of(all)
 }
 
-fn Entry.view(entry: Entry) -> std.json.Value {
-    corvi_base.object_of([
-        ("source", corvi_base.text_value(entry.source)), ("status", entry.status.view())
-        ("generation", corvi_base.text_value(entry.generation)), ("revision", std.json.Value.from_u64(entry.revision))
-    ])
+fn Entry.view(entry: Entry) -> corvi_api.RemoteAvailability {
+    corvi_api.RemoteAvailability { source: entry.source.clone(), status: entry.status.view(), generation: entry.generation.clone(), revision: entry.revision }
 }
 
-fn Standing.view(standing: Standing) -> std.json.Value {
-    let all: Vec<std.json.Value> = []
+fn Standing.view(standing: Standing) -> corvi_api.RemoteAvailabilities {
+    let all: Vec<corvi_api.RemoteAvailability> = []
     for i in 0..standing.all.len() { all.push(standing.all[i].view()) }
-    corvi_base.object_of([
-        ("instance", corvi_base.text_value(standing.instance)), ("revision", std.json.Value.from_u64(standing.revision)), ("availability", corvi_base.list_of(all))
-    ])
+    corvi_api.RemoteAvailabilities { instance: standing.instance.clone(), revision: standing.revision, availability: all }
 }
 
 /// Every client hears of it, in the order in which it went.
 fn Standing.publish(mut standing: Standing) needs { corvi_base.News } {
     standing.revision += 1
-    corvi_base.News.tell("availability", standing.view().encode())
+    corvi_base.News.tell("availability", std.json.encode(standing.view()))
 }
 
 fn Standing.set(mut standing: Standing, at: u64, status: Status) needs { corvi_base.News } {
@@ -182,8 +175,7 @@ fn Neighbours.set(all: Neighbours, number: u64, status: Status) needs { corvi_ba
 fn Neighbours.pass_on(all: Neighbours, number: u64, event: str, data: str) needs { corvi_base.News } {
     all.standing.with_mutex { mut standing =>
         let at = standing.index(number) ?? return
-        let said = [("source", corvi_base.text_value(standing.all[at].source)), ("event", corvi_base.text_value(event)), ("data", corvi_base.text_value(data))]
-        corvi_base.News.tell("source", corvi_base.object_of(said).encode())
+        corvi_base.News.tell("source", std.json.encode(corvi_api.RemoteEvent { source: standing.all[at].source.clone(), event: event.clone(), data: data.clone() }))
     }
 }
 

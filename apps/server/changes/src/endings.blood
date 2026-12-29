@@ -16,6 +16,8 @@ pub struct Reason {
 /// For a person, who has to know which repository it is.
 fn Reason.told(reason: Reason) -> str { if reason.repository.is_empty() { reason.text.clone() } else { "${reason.repository}: ${reason.text}" } }
 
+fn Reason.kind(reason: Reason) -> str { if reason.is_hard { "hard" } else { "forceable" } }
+
 struct Merge { checkout: Checkout, number: u64 }
 
 pub struct Assessment { reasons: Vec<Reason> = [], merges: Vec<Merge> = [] }
@@ -68,28 +70,18 @@ fn assess(change: Change, is_fresh: bool) -> Assessment needs { Trackers, corvi_
     found
 }
 
-fn tagged_reasons(reasons: [Reason]) -> std.json.Value {
-    let all: Vec<std.json.Value> = []
-    for one in reasons { all.push(corvi_base.object_of([("text", corvi_base.text_value(one.told())), ("kind", corvi_base.text_value(if one.is_hard { "hard" } else { "forceable" }))])) }
-    corvi_base.list_of(all)
-}
-
-fn merges_value(merges: [Merge]) -> std.json.Value {
-    let all: Vec<std.json.Value> = []
-    for one in merges { all.push(corvi_base.object_of([("repo", corvi_base.text_value(one.checkout.path)), ("number", std.json.Value.from_u64(one.number))])) }
-    corvi_base.list_of(all)
-}
+fn merges_view(merges: Vec<Merge>) -> Vec<corvi_api.ToMerge> { merges.map { it => corvi_api.ToMerge { repo: it.checkout.path.clone(), number: it.number } } }
 
 /// Whether a change can be completed, as its button shows it.
-pub fn completion_view(change: Change) -> std.json.Value needs { Trackers, corvi_base.Commands, std.sys.Fs } {
+pub fn completion_view(change: Change) -> corvi_api.Completion needs { Trackers, corvi_base.Commands, std.sys.Fs } {
     let found = match (try assess(change, false)) {
         .Ok(it) => it
         .Err(refusal) => Assessment { reasons: [Reason { text: refusal.message(), is_hard: true, facts: "" }] }
     }
-    let texts: Vec<str> = found.reasons.map { it => it.told() }
-    corvi_base.object_of([
-        ("ready", corvi_base.flag_value(found.reasons.is_empty())), ("reasons", corvi_base.texts_value(texts)), ("tagged", tagged_reasons(found.reasons)), ("toMerge", merges_value(found.merges))
-    ])
+    corvi_api.Completion {
+        ready: found.reasons.is_empty(), reasons: found.reasons.map { it => it.told() }, to_merge: merges_view(found.merges)
+        tagged: found.reasons.map { it => corvi_api.CompletionReason { text: it.told(), kind: it.kind() } }
+    }
 }
 
 /// Whether everything that is seen now was seen when the user insisted.
@@ -120,7 +112,7 @@ fn run_step<T>(id: str, label: str, work: || -> Result<T, corvi_base.Refusal>) -
 pub enum Ended {
     Done { change: Change, notes: Vec<str>, loose: Vec<str> }
     /// Nothing was done yet: the client has to insist first, with this as why.
-    Asks { answer: std.json.Value }
+    Asks { hurdle: corvi_api.Hurdle }
 }
 
 /// Merges what is to be merged, takes the checkouts away and puts the change into the archive. When it stops half way it
@@ -135,16 +127,13 @@ pub fn complete(seen: Change, can_force: bool) -> Ended
     let change = must_find(seen.id)?
     check_format(change)?
     let found = assess(change, true)?
-    if !found.reasons.is_empty() && !can_force { return .Asks { answer: corvi_base.object_of([("reasons", tagged_reasons(found.reasons)), ("toMerge", merges_value(found.merges))]) } }
+    if !found.reasons.is_empty() && !can_force { return .Asks { hurdle: corvi_api.Hurdle { reasons: found.reasons.map { it => corvi_api.HurdleReason { text: it.told(), kind: it.kind() } }, to_merge: merges_view(found.merges) } } }
     if has_hard(found.reasons) { fail corvi_base.wrong("cannot complete: ${told(found.reasons, false)}") }
     let notes: Vec<str> = []
     let overridden: Vec<str> = found.reasons.map { it => it.told() }
     if !overridden.is_empty() { notes.push("completed with overrides: ${std.text.join(overridden, "; ")}") }
-    let progress: Vec<(str, std.json.Value)> = [("startedAt", corvi_base.text_value(corvi_base.now_text()))]
-    if can_force { progress.push(("forced", corvi_base.flag_value(true))) }
-    if !overridden.is_empty() { progress.push(("overridden", corvi_base.texts_value(overridden))) }
-    progress.push(("steps", corvi_base.list_of([])))
-    edit_completion(change.id, { _ => corvi_base.object_of(progress) })?
+    let progress = corvi_api.Progress { started_at: corvi_base.now_text(), forced: if can_force { .Some(true) } else { .None }, overridden, steps: [] }
+    edit_completion(change.id, { _ => as_value(progress) })?
     let lock = checkouts_of(change)
     wait_for(lock)
     defer Changes.done_with(lock)
@@ -222,7 +211,7 @@ pub fn cancel(seen: Change, can_force: bool) -> Ended
     if has_hard(reasons) { fail corvi_base.wrong(told(reasons, true)) }
     if !reasons.is_empty() && !can_force {
         let questions: Vec<Question> = reasons.map { it => Question { repository: it.repository.clone(), text: it.text.clone() } }
-        return .Asks { answer: questions_value(questions) }
+        return .Asks { hurdle: hurdle_of(questions) }
     }
     let notes = Sessions.let_go(change.folder)?
     let loose: Vec<str> = []
@@ -280,7 +269,7 @@ fn remove_cancelled(change: Change, checkout: Checkout, accepted: [Reason], mut 
     drop_branch(change, checkout)?
 }
 
-pub struct Reopened { change: Change, provision: Provision, restored: std.json.Value }
+pub struct Reopened { change: Change, provision: Provision, restored: Vec<corvi_api.Restored> }
 
 /// Takes a cancelled change back to the phase it was in, with its checkouts and what was put aside of them.
 pub fn reopen(seen: Change) -> Reopened

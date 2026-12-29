@@ -37,13 +37,17 @@ A shape is the name of a kind (`"string"`) or of a type, a list with the shape o
 object. `"key?"` may be absent, `{ "*": … }` has any keys, `{ "=": […] }` is one of these values, and `{ "|": […] }` one of
 these shapes. `packages/test-support/src/node/shapes.ts` reads it.
 
-- Change the file first, then the server, then the clients. The suite of the server fails on an answer that is not in the
+- Change the file first, then the type of the same name in `apps/api`, then the server and the clients. The suite of the server fails on an answer that is not in the
   file, and on a request it takes that is not.
 - A client that is older than the server is normal: a phone, or another Corvi. Add a field, and do not change what one
   means. A client ignores what it does not know.
+- So a field that is added later has a default in its type, since an older server does not say it. A word that can get a
+  new one is a `str` in what a client reads: an unknown word of an enum makes the whole answer unreadable.
 - What comes in is checked: a wrong type is a 400 with one sentence. A refusal is `{ "error": "…" }`.
 - A secret never goes out, also not inside a settings file that a client asks for.
-- Shapes that several packages of the server use are structures in `apps/api` (`corvi_api`).
+- The types are structures without methods in `apps/api` (`corvi_api`): what is done with one is a function of who does it. What
+  the phone app uses is in `apps/api/phone`, in the same namespace. Anything else there offers phones an update for nothing.
+- The types of a workflow are in `apps/window/core`, beside its rules.
 
 News says what changed, and is not a history: a client that was away reads everything again.
 

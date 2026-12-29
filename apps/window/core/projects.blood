@@ -1,113 +1,12 @@
 /// Projects, what runs in them at set times, and the orchestrator that turns marked feedback into changes.
 namespace corvi_core
 
-@derive(std.Json, Eq, Show)
-pub struct Commit { hash: str, subject: str, at: str }
-
-/// How a project's files stand in the history that Corvi keeps of them.
-@derive(std.Json, Eq, Show)
-pub struct ProjectHistory {
-    @std.Json(omit_empty) latest: Option<Commit> = Option.None
-    uncommitted: u64 = 0
-    @std.Json(omit_empty) problem: str = ""
-}
-
-@derive(std.Json, Eq, Show)
-pub struct ProjectRecord {
-    id: str
-    workspace: str
-    path: str
-    title: str
-    repositories: Vec<str>
-    archived: bool
-    revision: str
-    @std.Json(omit_empty) problem: str = ""
-    /// Only when one project was asked for.
-    @std.Json(omit_empty) history: Option<ProjectHistory> = Option.None
-}
-
-@derive(std.Json)
-pub struct ProjectList { projects: Vec<ProjectRecord> }
-
-@derive(std.Json, Eq, Show)
-pub struct ProjectCreate { title: str, repositories: Vec<str> }
-
-/// An edit of the record, on the version that `revision` names. What is left out stays.
-@derive(std.Json, Eq, Show)
-pub struct ProjectUpdate {
-    revision: str
-    @std.Json(omit_empty) repositories: Option<Vec<str>> = Option.None
-    @std.Json(omit_empty) archived: Option<bool> = Option.None
-}
-
-/// Which project a change is in from now on; none takes it out.
-@derive(std.Json)
-pub struct ProjectMove { project: Option<str> }
-
-pub fn ProjectHistory.told(h: ProjectHistory, now: std.time.Timestamp) -> str {
+pub fn history_told(h: corvi_api.ProjectHistory, now: std.time.Timestamp) -> str {
     let last = if h.latest is .Some(it) { "Last commit: ${it.subject}, ${age(it.at, now)}" } else { "Nothing committed yet" }
     if h.uncommitted == 0 { last } else { "$last · ${h.uncommitted} ${if h.uncommitted == 1 { "file" } else { "files" }} to commit" }
 }
 
 // --- Schedules
-
-@derive(std.Json, Eq, Show)
-pub struct ScheduleRun {
-    at: str
-    outcome: str
-    @std.Json(omit_empty) window: str = ""
-    @std.Json(omit_empty) changes: Vec<str> = []
-    @std.Json(omit_empty) detail: str = ""
-}
-
-@derive(std.Json, Eq, Show)
-pub struct Schedule {
-    id: str
-    file: str
-    title: str
-    cron: str
-    @std.Json(omit_empty) timezone: str = ""
-    @std.Json(rename: "waitForSlot", omit_empty) waits: Option<bool> = Option.None
-    @std.Json(omit_empty) agent: str = ""
-    enabled: bool
-    text: str
-    revision: str
-    @std.Json(omit_empty) problem: str = ""
-    @std.Json(omit_empty) next: str = ""
-    @std.Json(omit_empty) waiting: str = ""
-    runs: Vec<ScheduleRun>
-}
-
-@derive(std.Json)
-pub struct ScheduleList { schedules: Vec<Schedule> }
-
-@derive(std.Json, Eq, Show)
-pub struct ScheduleCreate {
-    title: str
-    cron: str
-    text: str
-    timezone: str
-    @std.Json(rename: "waitForSlot") waits: bool
-    agent: str
-}
-
-/// All that the dialog has of a schedule. No time zone is written as null, which takes it out of the file.
-@derive(std.Json, Eq, Show)
-pub struct ScheduleUpdate {
-    revision: str
-    title: str
-    cron: str
-    text: str
-    timezone: Option<str>
-    @std.Json(rename: "waitForSlot") waits: bool
-    agent: str
-}
-
-@derive(std.Json, Eq, Show)
-pub struct ScheduleSwitch { revision: str, enabled: bool }
-
-@derive(std.Json)
-pub struct ScheduleTimes { next: Vec<str> }
 
 @derive(Copy, Eq, Show) pub enum Repeat { Day, Weekday, Week, Month, Cron }
 
@@ -191,74 +90,10 @@ pub fn Timing.told(t: Timing) -> str {
 
 // --- The orchestrator
 
-@derive(std.Json, Eq, Show)
-pub struct OrchestratorProject {
-    project: str
-    title: str
-    running: bool
-    @std.Json(rename: "agentStatus", omit_empty) agent_status: str = ""
-    queued: u64
-    open: u64
-}
-
-/// Every project's orchestrator in a workspace, under the caps they share.
-@derive(std.Json, Eq, Show)
-pub struct Overview {
-    workspace: str = ""
-    @std.Json(rename: "maxActive") max_active: u64 = 0
-    active: u64 = 0
-    @std.Json(rename: "maxOpen", omit_empty) max_open: Option<u64> = Option.None
-    open: u64 = 0
-    projects: Vec<OrchestratorProject> = []
-    /// The marked entries that nobody picks up.
-    uncovered: Vec<str> = []
-}
-
-@derive(std.Json, Eq, Show)
-pub struct Orchestrated {
-    @std.Json(rename: "changeId") id: str
-    title: str
-    @std.Json(omit_empty) state: str = "working"
-    @std.Json(rename: "coolingUntil", omit_empty) cooling_until: str = ""
-}
-
-@derive(std.Json)
-pub struct Queued { id: str }
-
-@derive(std.Json)
-pub struct OrchestratorStatus {
-    @std.Json(rename: "maxActive") max_active: u64
-    active: u64
-    @std.Json(rename: "maxOpen", omit_empty) max_open: Option<u64> = Option.None
-    open: u64
-    queue: Vec<Queued>
-    changes: Vec<Orchestrated>
-    others: Vec<Orchestrated>
-}
-
-/// The project's standing agent.
-@derive(std.Json, Eq, Show)
-pub struct StandingAgent {
-    running: bool
-    @std.Json(omit_empty) window: str = ""
-    @std.Json(rename: "agentStatus", omit_empty) agent_status: str = ""
-}
-
-@derive(std.Json, Eq, Show)
-pub struct OrchestratorValues {
-    @std.Json(rename: "maxActive", omit_empty) max_active: Option<u64> = Option.None
-    @std.Json(rename: "maxOpen", omit_empty) max_open: Option<u64> = Option.None
-    @std.Json(rename: "cooldownSeconds", omit_empty) cooldown: Option<u64> = Option.None
-    @std.Json(rename: "harnessProfile", omit_empty) profile: str = ""
-}
-
-@derive(std.Json, Eq, Show)
-pub struct OrchestratorSettings { own: OrchestratorValues = OrchestratorValues {}, effective: OrchestratorValues = OrchestratorValues {} }
-
 /// "1 of 3 working · 2 queued", with "4 of 5 open" when the open changes have a cap.
-pub fn slots_told(active: u64, max_active: u64, open: u64, max_open: Option<u64>, queued: u64) -> str {
-    let opened = if max_open is .Some(most) { " · $open of $most open" } else { "" }
-    "$active of $max_active working$opened · $queued queued"
+pub fn slots_told(active: u64, most_active: u64, open: u64, most_open: Option<u64>, queued: u64) -> str {
+    let opened = if most_open is .Some(most) { " · $open of $most open" } else { "" }
+    "$active of $most_active working$opened · $queued queued"
 }
 
 /// A setting as it is typed: empty goes back to the global one. None when it is no value the setting takes.

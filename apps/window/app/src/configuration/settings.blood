@@ -28,7 +28,7 @@ pub struct Preferences {
     draft: str = "{}"
     /// The draft as it is on its way to the file.
     sent: str = ""
-    extensions: Vec<corvi_core.Extension> = []
+    extensions: Vec<corvi_api.Extension> = []
     problem: str = ""
     is_saving: bool = false
     has_saved: bool = false
@@ -42,14 +42,14 @@ pub struct Preferences {
     filling: Vec<(str, str)> = []
     /// What was to be done when the draft held it up.
     leaving: Option<Msg> = Option.None
-    choices: Vec<corvi_core.Profile> = []
-    harnesses: Option<corvi_core.Harnesses> = Option.None
-    devices: Option<Vec<corvi_core.Device>> = Option.None
-    code: Option<corvi_core.PairingCode> = Option.None
-    tailscale: Option<corvi_core.Tailscale> = Option.None
+    choices: Vec<corvi_api.Profile> = []
+    harnesses: Option<corvi_api.Harnesses> = Option.None
+    devices: Option<Vec<corvi_api.Device>> = Option.None
+    code: Option<corvi_api.PairingCode> = Option.None
+    tailscale: Option<corvi_api.TailscaleStatus> = Option.None
     is_busy: bool = false
     /// The workspaces of the server that was paired with.
-    remotes: Vec<corvi_core.RemoteRef> = []
+    remotes: Vec<corvi_api.RemoteRef> = []
 }
 
 @derive(Eq, Show)
@@ -274,7 +274,7 @@ fn Preferences.take_view(mut f: Preferences, body: str, sent: str) {
     let is_kept = f.draft != sent && !f.view.is_empty()
     f.view = body.clone()
     if !is_kept { f.take_file() }
-    f.extensions = std.json.decode<Vec<corvi_core.Extension>>(corvi_core.json_at(body, ["extensions"]) ?? "[]") ?? []
+    f.extensions = std.json.decode<Vec<corvi_api.Extension>>(corvi_core.json_at(body, ["extensions"]) ?? "[]") ?? []
 }
 
 const TEMPLATE: str = "setting template"
@@ -488,7 +488,7 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
             m.prefs.is_busy = true
             m.prefs.problem = ""
             let url = corvi_core.json_text(m.prefs.draft, ["workspaces", "$at", "remote", "url"]) ?? ""
-            m.ask_setting("POST", "/workspaces/pair-remote", std.json.encode(corvi_core.PairRequest { url, code: m.text(.PairingCode).trim(), name: m.text(.DeviceName).trim() }), .Paired)
+            m.ask_setting("POST", "/workspaces/pair-remote", std.json.encode(corvi_api.PairRemote { url, code: m.text(.PairingCode).trim(), name: m.text(.DeviceName).trim() }), .Paired)
         }
     }
 }
@@ -530,13 +530,13 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
             for topic in [corvi_core.Topic.Settings, .Changes, .Projects] { m.outdate(topic) }
             m.leave_now()
         }
-        .Choices { of } => if is_good && of == m.prefs.saved_scope() && (try std.json.decode<corvi_core.Profiles>(body)) is .Ok(it) { m.prefs.choices = move it.all }
-        .Harnesses { of } => if is_good && of == m.prefs.saved_scope() && (try std.json.decode<corvi_core.Harnesses>(body)) is .Ok(it) { m.prefs.harnesses = .Some(move it) } else { m.prefs.problem = trouble }
-        .Devices => if is_good && (try std.json.decode<corvi_core.Devices>(body)) is .Ok(it) { m.prefs.devices = .Some(move it.devices) } else { m.prefs.problem = trouble }
+        .Choices { of } => if is_good && of == m.prefs.saved_scope() && (try std.json.decode<corvi_api.Profiles>(body)) is .Ok(it) { m.prefs.choices = move it.all }
+        .Harnesses { of } => if is_good && of == m.prefs.saved_scope() && (try std.json.decode<corvi_api.Harnesses>(body)) is .Ok(it) { m.prefs.harnesses = .Some(move it) } else { m.prefs.problem = trouble }
+        .Devices => if is_good && (try std.json.decode<corvi_api.Devices>(body)) is .Ok(it) { m.prefs.devices = .Some(move it.devices) } else { m.prefs.problem = trouble }
         .Code => {
             m.prefs.is_busy = false
             m.prefs.problem = trouble
-            if is_good && (try std.json.decode<corvi_core.PairingCode>(body)) is .Ok(it) { m.prefs.code = .Some(move it) }
+            if is_good && (try std.json.decode<corvi_api.PairingCode>(body)) is .Ok(it) { m.prefs.code = .Some(move it) }
         }
         .Revoked => {
             m.prefs.is_busy = false
@@ -548,13 +548,13 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
         .Tailscale => {
             m.prefs.is_busy = false
             m.prefs.problem = trouble
-            if is_good && (try std.json.decode<corvi_core.Tailscale>(body)) is .Ok(it) { m.prefs.tailscale = .Some(move it) }
+            if is_good && (try std.json.decode<corvi_api.TailscaleStatus>(body)) is .Ok(it) { m.prefs.tailscale = .Some(move it) }
         }
         .Paired => {
             m.prefs.is_busy = false
             m.prefs.problem = trouble
             if !is_good || m.prefs.scope is .None { return }
-            let Ok(it) = try std.json.decode<corvi_core.Paired>(body) else { return }
+            let Ok(it) = try std.json.decode<corvi_api.PairedRemote>(body) else { return }
             let at = m.prefs.scope ?? 0
             m.prefs.put(["workspaces", "$at", "remote", "token"], std.json.encode(it.token))
             m.prefs.remotes = move it.workspaces

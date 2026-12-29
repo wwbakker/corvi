@@ -31,7 +31,7 @@ fn Sight.standing(sight: Sight, now: u64, cooldown_ms: u64) -> Standing {
     Standing { is_working: if sight.started_at is .Some(at) { now < at + START_MS } else { false } }
 }
 
-fn is_queued(entry: corvi_api.FeedbackEntry) -> bool { entry.pickup.is_some() && entry.status == .Open && entry.converted_to.is_empty() }
+fn is_queued(entry: corvi_api.FeedbackEntry) -> bool { entry.pickup.is_some() && entry.status == corvi_feedback.OPEN && entry.converted_to.is_empty() }
 
 fn is_started(entry: corvi_api.FeedbackEntry) -> bool { entry.pickup.is_some() && !entry.converted_to.is_empty() }
 
@@ -42,7 +42,7 @@ fn oldest_first(entries: Vec<corvi_api.FeedbackEntry>) -> Vec<corvi_api.Feedback
     all
 }
 
-fn paths_of(entry: corvi_api.FeedbackEntry) -> Vec<str> { entry.metadata.repositories.map { it => std.path.normalize(corvi_base.text_field(it, "path") ?? "") } }
+fn paths_of(entry: corvi_api.FeedbackEntry) -> Vec<str> { entry.metadata.repositories.map { it => std.path.normalize(it.path) } }
 
 /// The repositories of an entry that a project does not have.
 fn foreign(project: corvi_projects.Project, entry: corvi_api.FeedbackEntry) -> Vec<str> {
@@ -141,7 +141,7 @@ fn obstacle(status: corvi_api.OrchestratorStatus, project: corvi_projects.Projec
     let id = entry.id.clone()
     if !entry.converted_to.is_empty() { return "feedback $id is already the change ${entry.converted_to}" }
     if entry.pickup.is_none() { return "feedback $id is not marked for automated pickup" }
-    if entry.status != .Open { return "feedback $id is ${if entry.status == .Done { "done" } else { "dismissed" }}" }
+    if entry.status != corvi_feedback.OPEN { return "feedback $id is ${if entry.status == corvi_feedback.DONE { "done" } else { "dismissed" }}" }
     if entry.metadata.repositories.is_empty() { return "feedback $id names no repository: a change made from it would have nothing to work in" }
     let others = foreign(project, entry)
     if !others.is_empty() { return "feedback $id is also about ${std.text.join(others, ", ")}, which the project ${project.id} does not have" }

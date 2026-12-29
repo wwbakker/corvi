@@ -1,0 +1,30 @@
+/// Projects.
+namespace corvi_api
+
+@derive(std.Json, Eq, Show)
+pub struct ProjectCommit { hash: str, subject: str, at: str }
+
+/// How a project's files stand in the history that Corvi keeps of them.
+@derive(std.Json, Eq, Show)
+pub struct ProjectHistory {
+    @std.Json(omit_empty) latest: Option<ProjectCommit> = .None
+    uncommitted: u64 = 0
+    @std.Json(omit_empty) problem: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ProjectRecord {
+    id: str
+    workspace: str
+    path: str
+    title: str
+    repositories: Vec<str>
+    archived: bool
+    revision: str
+    @std.Json(omit_empty) problem: str = ""
+    /// Only when one project was asked for.
+    @std.Json(omit_empty) history: Option<ProjectHistory> = .None
+}
+
+@derive(std.Json)
+pub struct ProjectList { projects: Vec<ProjectRecord> }

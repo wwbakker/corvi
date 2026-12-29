@@ -18,7 +18,7 @@ test "an id of another server finds its way back to it" {
 }
 
 test "what a request says is in the words of its server" {
-    let body = std.json.encode(NewChange { title: "A", workspace: marked("acme", "main"), plan: "one\u{1}two", workflow: "" })
+    let body = std.json.encode(corvi_api.NewChange { title: "A", workspace: marked("acme", "main"), plan: "one\u{1}two", workflow: "" })
     let (sent, source) = Request { method: "POST", path: "/changes", body }.routed()
     assert source == "acme" && sent.body.contains("\"workspace\":\"main\"") && sent.body.contains("one\\u0001two")
     let bytes = Request { method: "GET", path: asked_of("acme", "/feedback") }.bytes("h", false)
@@ -48,12 +48,12 @@ test "the changes of a workspace elsewhere stand beside those that are here" {
     assert out == [Command.Read { what: .Changes, of: "acme" }, Command.Read { what: .Terminals, of: "acme" }]
     s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"createdAt\":\"x\"}]", mut out)
     s.answered(.Changes, "acme", 200, "[{\"id\":\"a\",\"createdAt\":\"x\",\"workspace\":\"main\"},{\"id\":\"b\",\"createdAt\":\"x\"}]", mut out)
-    s.answered(.Terminals, "acme", 200, "{\"a\":[{\"id\":\"@1\",\"label\":\"sh\",\"attention\":false,\"active\":true,\"panes\":[\"%1\"],\"activePane\":\"%1\"}]}", mut out)
+    s.answered(.Terminals, "acme", 200, "{\"a\":[{\"index\":0,\"id\":\"@1\",\"label\":\"sh\",\"detail\":\"\",\"icon\":\"terminal\",\"state\":\"idle\",\"attention\":false,\"busy\":false,\"agent\":false,\"working\":false,\"activity\":false,\"active\":true,\"panes\":[\"%1\"],\"activePane\":\"%1\"}]}", mut out)
     let all = s.all_changes()
-    assert all.len() == 2 && all[1].id == marked("acme", "a") && all[1].workspace == s.workspaces[1].key() && all[1].title == "a"
+    assert all.len() == 2 && all[1].id == marked("acme", "a") && all[1].workspace == workspace_key(s.workspaces[1]) && all[1].title == "a"
     assert (s.all_windows().get(marked("acme", "a")) ?? [])[0].id == marked("acme", "@1")
     s.heard_windows(marked("acme", "a"), "[]")
-    assert (s.all_windows().get(marked("acme", "a")) ?? [Window { id: "x", label: "", attention: false, active: false, panes: [], active_pane: "", cwd: "", sessions: [], detail: "", icon: "", state: "", activity: .None, attention_reason: "", note: "", busy: .None }]).is_empty()
+    assert s.all_windows().lookup(marked("acme", "a")) == .Some([])
 }
 
 test "a server that does not answer keeps what it said, and is read again when it does" {

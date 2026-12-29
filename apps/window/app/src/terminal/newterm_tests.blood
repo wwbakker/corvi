@@ -6,7 +6,7 @@ const SESSIONS: str = "[{\"harness\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/
 priv fn opened_dialog() -> Model {
     let m = real()
     m.update(.Go(.Change { at: 0, view: .Plan }))
-    m.terminals = [Terminal { owner: .Change(0), name: "one", agent: false, serial: 1, window: "w1", cwd: "/here" }, Terminal { owner: .Change(0), name: "First", agent: true, serial: 2, window: "w2", sessions: [corvi_core.OpenSession { pane: "p2", harness: "claude", id: "s2" }] }]
+    m.terminals = [Terminal { owner: .Change(0), name: "one", agent: false, serial: 1, window: "w1", cwd: "/here" }, Terminal { owner: .Change(0), name: "First", agent: true, serial: 2, window: "w2", sessions: [corvi_api.OpenAgentSession { pane: "p2", harness: "claude", session: "s2" }] }]
     m.terminal = 0
     m.update(.Show(.NewTerminal))
     m.granted(.Profiles, 200, PROFILES)
