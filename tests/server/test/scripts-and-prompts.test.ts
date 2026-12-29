@@ -161,22 +161,22 @@ test("a script that tells how it ended keeps its window, or only when it failed"
 test("a script for the shell you are on is typed there, and a change without one gets one", async () => {
   const path = await change("SP-5");
   await mine("here.script", "label: Here\ntarget: active", 'echo "$CORVI_SESSION_ID" end >> here');
-  // Two at once are for the same shell.
-  const both = await Promise.all([1, 2].map(() => run(path, "scripts", "workspace:here")));
-  expect(both.map(({ status }) => status)).toEqual([200, 200]);
+  // Those at once are for the same shell, and each is a line of its own there.
+  const all = await Promise.all(Array.from({ length: 6 }, () => run(path, "scripts", "workspace:here")));
+  expect(all.map(({ status }) => status)).toEqual(all.map(() => 200));
   const open = await windows(path);
   expect(open).toHaveLength(1);
-  expect(both.map(({ body }) => body.window.id)).toEqual([open[0]?.id, open[0]?.id]);
+  expect(all.map(({ body }) => body.window.id)).toEqual(all.map(() => open[0]?.id));
   const lines = async (): Promise<string[]> =>
     (await readFile(inChange("SP-5", "here"), "utf8").catch(() => "")).split("\n").filter(Boolean);
-  await until(async () => (await lines()).length, 2);
+  await until(async () => (await lines()).length, 6);
 
   // An agent is no shell: it would read the command as a message.
   const agent = await openAgent(corvi.root(), api, "SP-5", "builtin:claude");
   expect((await run(path, "scripts", "workspace:here", agent.window)).status).toBe(400);
   expect(await agent.typed()).toBe("");
   expect((await run(path, "scripts", "workspace:here", open[0]?.id)).body.window.id).toBe(open[0]?.id);
-  await until(async () => (await lines()).length, 3);
+  await until(async () => (await lines()).length, 7);
 }, 60_000);
 
 test("a prompt is pasted to the agent, and sent only when its file says so", async () => {

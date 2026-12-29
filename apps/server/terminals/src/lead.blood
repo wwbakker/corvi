@@ -15,6 +15,8 @@ struct Lead {
     held: std.sync.Shared<std.sync.Mutex<Option<Link>>>
     /// What the program of the host is known by, once somebody asked.
     build: std.sync.Shared<std.sync.Mutex<str>>
+    /// Held by who types something and the key that sends it: another would come between them.
+    typing: std.sync.Shared<std.sync.Mutex<()>>
 }
 
 /// What a terminal is started with.
@@ -107,18 +109,19 @@ fn Lead.new(places: corvi_base.Places) -> Lead needs { std.sys.Fs, std.sys.Proce
     let programs = programs_folder(places)
     Lead {
         socket: "${places.state}/host.sock", checkout: std.sys.Fs.resolve(programs) ?? programs.clone(), programs
-        held: std.sync.Shared.new_mutex(.None), build: std.sync.Shared.new_mutex("")
+        held: std.sync.Shared.new_mutex(.None), build: std.sync.Shared.new_mutex(""), typing: std.sync.Shared.new_mutex(())
     }
 }
 
 fn Lead.share(lead: Lead) -> Lead {
-    Lead { socket: lead.socket.clone(), programs: lead.programs.clone(), checkout: lead.checkout.clone(), held: lead.held.share(), build: lead.build.share() }
+    Lead { socket: lead.socket.clone(), programs: lead.programs.clone(), checkout: lead.checkout.clone(), held: lead.held.share(), build: lead.build.share(), typing: lead.typing.share() }
 }
 
 fn Lead.release(move lead: Lead) needs { std.sys.Net, std.sys.Poll } {
-    let Lead { held, build, .. } = move lead
+    let Lead { held, build, typing, .. } = move lead
     std.sync.Shared.release_mutex_with(move held, { move last => if move last is .Some(link) { Link.close(move link) } })
     std.sync.Shared.release_mutex(move build)
+    std.sync.Shared.release_mutex(move typing)
 }
 
 /// The program is another one after an update, and then has another name here.
@@ -248,6 +251,17 @@ fn typed(id: str, bytes: [u8]) -> Vec<(str, std.json.Value)> { [("id", corvi_bas
 
 pub fn Lead.write(lead: Lead, id: str, bytes: [u8]) -> bool needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
     is_applied(lead.ask(false, "session.write", typed(id, bytes))?)
+}
+
+/// In parts, as the host takes only so much at once.
+fn Lead.write_all(lead: Lead, id: str, bytes: [u8]) -> bool needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = std.num.min(at + AT_ONCE, bytes.len())
+        if !lead.write(id, bytes[at..end])? { return false }
+        at = end
+    }
+    true
 }
 
 fn Lead.resize(lead: Lead, id: str, cols: u64, rows: u64) -> bool needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {

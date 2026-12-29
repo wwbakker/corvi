@@ -30,17 +30,12 @@ fn agent_near(windows: [corvi_api.Window], asked: str) -> Option<corvi_api.Windo
     .None
 }
 
-fn type_into(window: str, pane: str, bytes: str) needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } {
-    if !corvi_terminals.Terminals.write(pane, std.bytes.of_str(bytes))? { fail corvi_base.wrong("no live terminal for window $window") }
-}
-
 /// Pastes a text as one piece, so that its lines are not taken for keys. Nothing in it can end the paste.
 fn pasted(text: str) -> str { "\x1b[200~${text.replace("\x1b", "")}\x1b[201~" }
 
 fn paste(window: str, pane: str, text: str, is_submitted: bool) needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } {
-    type_into(window, pane, pasted(text))?
-    // On its own: together with the paste it would be a part of it for some programs.
-    if is_submitted { type_into(window, pane, "\r")? }
+    let is_there = if is_submitted { corvi_terminals.Terminals.send(pane, pasted(text), 0)? } else { corvi_terminals.Terminals.write(pane, std.bytes.of_str(pasted(text)))? }
+    if !is_there { fail corvi_base.wrong("no live terminal for window $window") }
 }
 
 fn paste_there(window: corvi_api.Window, text: str, is_submitted: bool) -> corvi_api.RunResult needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } {

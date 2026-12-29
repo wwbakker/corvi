@@ -25,6 +25,8 @@ pub shareable service Terminals {
     fn status_of(session: Session) -> Option<Status>;
     /// Types into a terminal; false when there is no such one.
     fn write(id: str, bytes: [u8]) -> bool fails { corvi_base.Refusal };
+    /// The same, and Enter after it, `rest_ms` later. Nothing that is sent at the same time comes between them.
+    fn send(id: str, text: str, rest_ms: i64) -> bool fails { corvi_base.Refusal };
     /// Answers whether the turn of the agent ended with it.
     fn report(report: Report) -> bool fails { corvi_base.Refusal };
     /// Closes all windows of an owner.
@@ -130,13 +132,16 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
     fn status_of(session: Session) -> Option<Status> { office.board.with_mutex { mut board => board.status_of(session, corvi_base.clock_ms()) } }
 
     fn write(id: str, bytes: [u8]) -> bool fails { corvi_base.Refusal } {
-        let at: u64 = 0
-        while at < bytes.len() {
-            let end = std.num.min(at + AT_ONCE, bytes.len())
-            if !office.lead.write(id, bytes[at..end])? { return false }
-            at = end
+        office.lead.write_all(id, bytes)?
+    }
+
+    fn send(id: str, text: str, rest_ms: i64) -> bool fails { corvi_base.Refusal } {
+        office.lead.typing.with_mutex { mut _turn =>
+            if !office.lead.write_all(id, std.bytes.of_str(text))? { return false }
+            if rest_ms > 0 { std.sys.Clock.sleep(std.time.millis(rest_ms)) }
+            // On its own: together with a paste it would be a part of it for some programs.
+            office.lead.write(id, std.bytes.of_str("\r"))?
         }
-        true
     }
 
     fn report(report: Report) -> bool fails { corvi_base.Refusal } {

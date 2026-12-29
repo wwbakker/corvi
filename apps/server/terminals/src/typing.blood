@@ -6,8 +6,6 @@ const PASTE_MS: i64 = 150
 
 /// Types this and sends it; false when there is no such terminal any more. What stood on the line is taken away first. A
 /// paste stays text, as long as nothing in it ends the paste.
-pub fn type_turn(id: str, text: str) -> bool needs { std.sys.Clock, Terminals } fails { corvi_base.Refusal } {
-    if !Terminals.write(id, std.bytes.of_str("\x15\x1b[200~$text\x1b[201~"))? { return false }
-    std.sys.Clock.sleep(std.time.millis(PASTE_MS))
-    Terminals.write(id, std.bytes.of_str("\r"))?
+pub fn type_turn(id: str, text: str) -> bool needs { Terminals } fails { corvi_base.Refusal } {
+    Terminals.send(id, "\x15\x1b[200~$text\x1b[201~", PASTE_MS)?
 }
