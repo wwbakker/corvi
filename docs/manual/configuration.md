@@ -76,7 +76,8 @@ workspace's `settings`, where it overrides the global one key by key. The settin
 - `notifications`: how each kind of [event](interface.md#events) tells you, by its name, as in
   `{"agent.done": "toast", "change.completed": "silent"}`. A level is `off`, `toast` (a message
   inside Corvi only), `silent` (a desktop notification without sound) or `sound` (one with sound).
-  Absent, `agent.input`, `agent.done` and `script.ended` are `sound` and every other kind is `off`. A
+  Absent, `agent.input`, `agent.done`, `script.ended`, `question.asked` and `schedule.approval` are `sound`,
+  `schedule.failed` is `silent` and every other kind is `off`. A
   workspace overrides the kinds it names and inherits the rest. The names are the ones
   `corvi events list` prints.
 - `contextMenu`: whether right-clicking a link, a terminal or its tab shows a menu. Absent means yes.
@@ -97,6 +98,9 @@ Top-level and machine-level — not settings, and with no workspace override —
 - `remoteAccess`: the external (remote-access) listener: `enabled` (off by default) and `port`
   (default `4110`). It is a second loopback listener an authenticated client on the tailnet can
   reach; see [local and remote access](#local-and-remote-access).
+- `machineName`: what a [schedule](interface.md#schedules) calls this computer in its `cronRunner`. Corvi makes
+  one at its first start, such as `desk-7f3a`; change it in **Settings → Remote → This computer**. Two computers must
+  not have the same one, or both run the same schedules: leave it out of a config file that you copy between them.
 - `devices`: the devices paired to this machine, each with only a hash of its token. A device is
   this machine's trust, so it is not a workspace's; manage them under Settings → Remote → Devices.
 
@@ -113,11 +117,10 @@ replaces the inherited one whole (a list is replaced, not merged). The record-sh
 for its key and leaves the others inherited. The exception is a secret setting (a Jira token,
 say): its environment variable is a fallback rather than an override, so a stored token wins.
 
-## The Configuration view
+## The configuration files
 
-Scripts, prompts, workflow steps and templates, harness profiles and subagent profiles are files, and the
-sidebar's **Configuration** view is a tree of them, with the open
-file's editor beside the tree. A file's extension says what it is:
+Scripts, prompts, workflow steps and templates, harness profiles and subagent profiles are files. The page
+[**Projects & Workspaces**](interface.md#projects--workspaces) is a tree of them, with the open file's editor beside it. A file's extension says what it is:
 
 | Extension | What it is |
 | --- | --- |
@@ -138,6 +141,7 @@ live:
 | --- | --- | --- |
 | Built-in | where Corvi is installed | none: the shipped files, by name, read-only, and [only to copy from](#the-built-in-files) |
 | A workspace | `~/.config/corvi/workspaces/<id>/` | any you make |
+| A project | the [project](interface.md#projects)'s folder, `~/corvi/projects/<workspace-id>/<project-id>/` | any you make |
 | A repository | `<checkout>/.corvi/`, and `<checkout>/docs/` for principles and decisions | any you make |
 
 A workspace's files can be arranged in folders of your own: `review/strict.step.md` is as much a
@@ -151,16 +155,20 @@ again. Drag the edge between the two to size them. Both are remembered.
 A file is named three ways wherever another file or a setting points to it: by its **name**
 (`strict`) when that names one file, by its **path** in its place without the extension
 (`review/strict`), or by its **key**, the path with its place in front:
-`workspace:review/strict`, `repository:<repo>:review/strict`. A name that two files share is not
+`workspace:review/strict`, `project:review/strict`, `repository:<repo>:review/strict`. A name that two files share is not
 guessed: the file pointing to it is marked, with the candidates, until it says which.
+
+The most specific place wins: a repository's file is used before its change's project's, and that before the
+workspace's. What a project's files reach is the project's own terminals and the changes that belong to it. A
+repository you cloned into a project's folder is not part of its configuration.
 
 **New** (the toolbar's template button, or a folder's right-click menu) makes a file of each type
 from a starting text, also when you only type its extension. Rename and move are the tree's own — the menu, `F2`, a drag, Cut and Paste —
 and when files point to what moves (a template's `step:` or `workflow:`, a subagent's
-`basedOnHarnessProfile:`, a workspace setting such as `defaultWorkflow`, or a change's harness
+`basedOnHarnessProfile:`, a workspace's or a project's setting such as `defaultWorkflow`, or a change's harness
 profile selections) Corvi lists them first: **Move and rewrite** updates them in the same move, keeping the
 form each used; **Move, leave them** leaves them pointing to the old name, marked until they are fixed.
-**Copy to** another place, in a file's menu, copies it there under the same path. A file that
+**Copy to…**, in a file's menu, copies it to the place you pick, a project or a workspace, under the same path. A file that
 does not read is marked with why, as is one whose references do not resolve.
 
 A file opens in an editor with its fields' documentation beside it, and what is wrong with it above. **Form**, **Text** and, for a file that is prose,
@@ -182,7 +190,7 @@ setting can name a built-in.
 
 - **A new workspace** gets a copy of each when you save it, unless you clear **Copy in Corvi's built-in files**
   under Settings › Contexts. The workspace every installation has gets them too.
-- **Copy to** a workspace, in the menu of a built-in, copies that one. A workspace that has a file of that type
+- **Copy to…** in the menu of a built-in, or over the file, copies that one to a workspace or a project. One that has a file of that type
   and name already, in any folder, keeps it, and the copy is refused: delete yours first to start over from the
   built-in.
 - A copy is a file like any other: edit it, move it, turn it off or delete it. A deleted one does not come back.
@@ -211,7 +219,10 @@ copies your files into each workspace and gives them their typed names. Then sta
 A **script** is a shell command Corvi runs (`<name>.script.md`); a **prompt** is text Corvi sends to
 an agent (`<name>.prompt.md`). Each is one file: YAML frontmatter for where it goes and the body for
 the command or the text. The extension says which it is. The change's **Actions** menu lists them; `corvi script list|run` and
-`corvi prompt list|run` (and the agent tools `script` and `prompt`) do the same.
+`corvi prompt list|run` (and the agent tools `script` and `prompt`) do the same, in a project's terminal for the project.
+
+A project has the scripts and prompts of its own folder and of its workspace. A file with `phases` is not offered there,
+nor is the `workflow` prompt: a project has neither. A script runs in the project's folder.
 
 A script's fields:
 
@@ -223,6 +234,7 @@ A script's fields:
 | `notify` | `true`, `false` (the default) or `on-failure` |
 | `keepOpen` | keep its window when the command ends |
 | `onCreate` | also run it when a change gets a fresh worktree (`target: new` only) |
+| `cron`, `cronRunner`, `waitForSlot` | run it at set times: see [schedules](interface.md#schedules) |
 | `enabled` | `false` turns it off |
 
 A prompt's fields:
@@ -234,7 +246,11 @@ A prompt's fields:
 | `start` | what a started window runs: required for `new`, the fallback for `agent` with none running |
 | `submit` | press Enter after pasting; without it the text waits in the agent's editor |
 | `phases` | the change phases it is offered in; every phase when absent |
+| `cron`, `cronRunner`, `waitForSlot` | run it at set times: see [schedules](interface.md#schedules) |
 | `enabled` | `false` turns it off |
+
+`cron` does something only in a project's folder. In a workspace or a repository it is marked as a mistake, and so
+is `cron` together with `phases`.
 
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
 agent: elsewhere the menu shows it disabled, saying why, and the CLI's run is refused.
@@ -249,6 +265,14 @@ The body is filled with the change's facts when it runs: `{id}`, `{title}`, `{br
 (the plan file's path), `{state}`, `{dir}` (the change's directory), `{repos}` (the names of its
 checkouts) and `{checkout}`: for a repository's own script or prompt the directory of the checkout
 it came from, and the change's directory for any other. A script gets them shell-quoted.
+
+| Placeholder | What it is; empty for a change without a project |
+| --- | --- |
+| `{project_id}`, `{project_title}` | the project's id and title |
+| `{project_dir}` | the project's folder, the one with `PROJECT.md` |
+| `{project_repos}` | the folder of each of its repositories, or its address when it is not on this computer, with commas between them |
+
+In a project's own terminals the placeholders of a change are all empty. Give a script that must not run there `phases`.
 
 A script into a new window closes its window when it ends, unless a field says otherwise:
 
@@ -269,11 +293,12 @@ repository, and reaches it with `{checkout}` (`cd {checkout} && …`).
 - A checkout used in place, or a worktree that was already there, is not set up: run the script from the
   menu.
 - A checkout that fails does not hold back the others.
+- A project's own script runs here only once you [approved](interface.md#approval) it.
 - A script that is turned off, or not offered in the new change's phase, does not run. One that cannot
   start is reported with the change's other setup problems.
 
-The same path in a repository hides the workspace's: a checkout's `.corvi/scripts/test.script.md` replaces the workspace's
-`scripts/test.script.md`. Files at different paths are different files, and a script and a prompt never
+The same path in a more specific place hides the others: a checkout's `.corvi/scripts/test.script.md` replaces the
+`scripts/test.script.md` of the project and of the workspace. Files at different paths are different files, and a script and a prompt never
 hide each other. `corvi script files` and `corvi prompt files` show each file as written.
 
 Scripts and prompts are not handed to a harness as slash commands.
@@ -285,7 +310,7 @@ keeps working; **Move them**, in the change's Files tab, splits it, as a change 
 
 Every script, prompt, workflow step, workflow template, harness profile and subagent profile has an
 `enabled` field, `true` when absent. **Turn off** and **Turn on**, in a file's right-click menu in
-the Configuration view, write `enabled: false` into the file or take it out, and change nothing
+**Projects & Workspaces**, write `enabled: false` into the file or take it out, and change nothing
 else. A file that is off stays in the tree, dimmed, so it can be turned on again; elsewhere it is
 not offered:
 
@@ -297,7 +322,7 @@ not offered:
 | Harness profile | not in the selectors, unless it is the one already selected; it still works as another profile's base |
 | Subagent profile | not offered to create or in `corvi subagent profile list`; `subagent create` is refused |
 
-A repository's file that is off still hides the workspace's at the same path: the change then has neither. To stop
+A file that is off still hides the one at the same path in a less specific place: the change then has neither. To stop
 offering a harness at all, turn it off in Settings › Harnesses.
 
 ## Workflow templates and workflow steps
@@ -366,7 +391,7 @@ a step file later, never changes the other. The copy remembers its step file or 
 ids such as `feature.plan`). Saving the workflow as a template points to that file or block again while
 it still matches and the template's place can see it; otherwise the steps are written out in full.
 
-Both are files in the [Configuration view](#the-configuration-view) (`.workflow.yaml` and
+Both are [configuration files](#the-configuration-files) (`.workflow.yaml` and
 `.step.md`). A template's `step:` and `workflow:` name a file by its name, its path or its key, and
 a name is looked for in the template's own place first: the checkout's, then the workspace's. A template
 opens on the same graph editor as a change's Workflow tab. `corvi setup workflow-templates list`
@@ -377,7 +402,7 @@ starts on, by name (`feature`) or key (`workspace:team/daily`). It is empty by
 default: a change starts
 without a workflow until you choose one.
 
-The [pickup of feedback](interface.md#automated-pickup-and-the-orchestrator) has four settings
+The [pickup of feedback](interface.md#automated-pickup-and-the-orchestrator) has three settings
 (Settings › Ideation, global or per workspace; the Feedback page's Orchestrator tab edits the
 workspace's own). A workspace's projects share them:
 
@@ -390,9 +415,6 @@ workspace's own). A workspace's projects share them:
 - `orchestratorCooldownSeconds`: how long a change keeps its slot after its agent stops working, so
   an answer you type straight away does not let another change start in between. A whole number, 0
   or more (0 frees the slot at once), 60 by default.
-- `orchestratorHarnessProfile`: the harness profile of a project's standing agent, by key
-  (`workspace:claude-opus`).
-  Empty: the default user harness profile.
 
 ## Harnesses and harness profiles
 
@@ -400,7 +422,7 @@ A **harness** is the program a pane runs: `pi`, `opencode`, `claude` (Claude Cod
 CLI, `agy`). A **harness profile** is a named
 environment for one of them: the model and thinking effort, the extra models, the instructions,
 and which extensions, skills, packages and MCP servers a pane starts with. One `.harness.md` file
-per harness profile, in the [Configuration view](#the-configuration-view).
+per harness profile, a [configuration file](#the-configuration-files).
 
 A harness needs no profile: wherever one is chosen, each harness itself is a choice too, as you have it on your
 computer. Its key is `harness:` and its id (`harness:pi`, `harness:claude`).
@@ -450,8 +472,8 @@ warning and not passed, except the [skills section](#which-skills-a-pane-gets).
 | `claude`, `antigravity` | `model`, and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) |
 
 **Settings → Workspace → Harness profile defaults** chooses the shell-pane and subagent defaults
-globally and per workspace; a change overrides both from **Actions → Harness profiles…**, and a
-repository profile reaches a change through its checkout: a fresh worktree carries only files
+globally and per workspace. A project overrides them in its [`PROJECT.md`](interface.md#projects), and a change
+overrides them all from **Actions → Harness profiles…**. A repository profile reaches a change through its checkout: a fresh worktree carries only files
 committed (tracked) in the source repository, while an in-place checkout also offers an untracked
 file there, because launch discovery reads that same directory.
 
@@ -540,19 +562,19 @@ Read the pull requests merged since the last tag, …
 tree with why, and no pane gets it. Renaming a skill's folder in the tree rewrites its `name`.
 
 A workspace's skills are in its configuration folder, in any folder you like
-(`skills/release-notes/`, `team/review/`); a repository's are in its checkout's `.corvi/`, edited in
+(`skills/release-notes/`, `team/review/`), and a project's in its own; a repository's are in its checkout's `.corvi/`, edited in
 the change's **Files** tab. The other files in a skill's folder are the skill's own, not configuration (a `.prompt.md` there is not a prompt). **New → skill**
 in a folder's menu makes a folder of the name you type with a starting `SKILL.md`.
 
 Two skills of one name in one place are both marked, and neither is given to a pane. A repository's
-skill hides the workspace's of the same name, which is marked as hidden; a repository's skill
-reaches only the changes that have that repository's checkout. The panes of a project
-are no change's and get the workspace's skills.
+skill hides the project's and the workspace's of the same name, and a project's the workspace's; what is hidden is
+marked so. A repository's skill
+reaches only the changes that have that repository's checkout, and a project's its own panes and its changes. The panes
+of a project get its skills and the workspace's.
 
 ### Importing skills
 
-**Import skills…**, in a folder's menu in a workspace (or in a checkout's `.corvi/` in the Files
-tab), copies skills you already have into it. It lists, by the folder they are in, the skills each
+**Import skills…**, in a folder's menu in a workspace (or in a checkout's `.corvi/` or a project's folder), copies skills you already have into it. It lists, by the folder they are in, the skills each
 program keeps on the machine that serves the workspace — `~/.claude/skills` (or
 `$CLAUDE_CONFIG_DIR/skills`), pi's `~/.pi/agent/skills` and `~/.agents/skills` — and those in a
 repository's `.claude/skills`: for a workspace, the repositories its changes use; in the Files tab,
@@ -563,7 +585,7 @@ are copied, and an update to the original does not reach the copy.
 
 A pane's harness profile chooses, in its `skills` section, between the program's **own** skills
 (the ones it finds itself: `~/.claude/skills`, pi's skill folders, opencode's) and **Corvi's** (the
-workspace's and the change's repositories'):
+workspace's, the project's and the change's repositories'):
 
 | `skills.mode` | The program's own | Corvi's |
 | --- | --- | --- |
@@ -597,21 +619,22 @@ that asks for what its harness cannot do is marked with a warning in the tree an
 
 A subagent profile is a template for a visible, persistent agent session inside a change: the
 harness profile it is based on, the model and thinking effort, and the initial prompt. Profiles
-are `.subagent.md` files in the [Configuration view](#the-configuration-view).
+are `.subagent.md` files, [configuration](#the-configuration-files) too. Only a change has subagents, so a project's
+profiles are for its changes.
 
 The profile Corvi ships (`reviewer`) is turned off: no agent runs a workspace's copy until you turn it on.
 `corvi subagent profile list` answers with the keys `corvi subagent create` accepts.
 
 The frontmatter names `label` and, optionally, `basedOnHarnessProfile` (the profile the subagent
 runs in, by name, path or key) and `harness` (the program, which must agree with that profile). Absent
-means the change's subagent selector, then the settings default, then `harness:pi`; a profile that
+means the change's subagent selector, then the project's default, then the settings default, then `harness:pi`; a profile that
 asks for `harness: opencode` while the default runs `pi` gets `harness:opencode` instead of an
 error. `model` and `effort` are passed to the resolved profile and are checked loosely, because a
 model catalog changes with the harness. The rest of a profile's harness fields overlay the profile
 it is based on. `phases` limits when the profile is offered: a profile that names its phases is
 only offered in them, and `enabled: false`
 [turns it off](#turning-a-file-off). The body is the initial prompt; `create` sends it rendered, with the same
-facts as a prompt (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`, `{dir}`, `{repos}`) plus
+facts as a prompt (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`, `{dir}`, `{repos}` and those of the project) plus
 `{prompt}`, which the delegating task text fills in — or, without it, the task is appended as a
 final `## Task` section. An absent or empty task fills `{prompt}` with "Please await your initial
 instructions." (a body-less profile sends that text alone). A file that does not parse is marked
@@ -720,8 +743,8 @@ The local `id` is the workspace's identity in this client; `remote.workspace` is
 workspace on the **remote** server, and `remote.url` is that server's published base URL (see
 [local and remote access](#local-and-remote-access)). `remote` and `settings` are mutually
 exclusive: a remote workspace's settings live on the server that hosts it, so Corvi refuses a save
-that carries both. Select it in the switcher like any other workspace — its changes are read
-through the local server's gateway and shown beside the local ones, and **All work** shows both.
+that carries both. Pick it over the list of changes like any other workspace — its changes are read
+through the local server's gateway and shown beside the local ones, and **All** shows both.
 The settings page's editor adds, pairs, edits and removes one; see
 [remote access](install.md#remote-access).
 
@@ -771,7 +794,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://other-machine.tailnet.ts.net/a
 
 A published server whose app is closed answers 502; a server nobody published refuses the connection.
 
-The workspace switcher filters changes and available features. **All work** is a filter, not a
+The menu over the list of changes filters the changes and the available features, by workspace or by project. **All** is no
 workspace. With no configured workspace, Corvi supplies a default. Changes without a recorded
 workspace belong to the first workspace. A direct link can still open a change outside the
 currently selected filter.

@@ -63,14 +63,14 @@ fn guidance(tool: str, pane: Pane) -> str {
             "under setup, not here."
         ]
         "script" => [
-            "The scripts (shell commands) this change may run: list them, then run one by its key."
+            "The scripts (shell commands) this ${pane.owner()} may run: list them, then run one by its key."
         ]
         "prompt" => [
-            "The prompts this change may send to an agent: list them, then run one by its key."
+            "The prompts this ${pane.owner()} may send to an agent: list them, then run one by its key."
         ]
         "setup" => [
             "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs"
-            "and profiles, and the configured workspaces. These files are written in the Configuration view, or with your own"
+            "and profiles, and the configured workspaces. These files are written in the window, under Projects & Workspaces, or with your own"
             "tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is"
             "copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: …"
             "}`) and then takes its label, kind, halt, phase and instructions from that file; a step without `step` is written"
@@ -91,13 +91,15 @@ fn guidance(tool: str, pane: Pane) -> str {
                 "The Corvi project this pane belongs to is $project, and your working directory is its folder. Read PROJECT.md"
                 "there before anything else: it says what the project is about, and names its repositories. What you write in this"
                 "folder is kept: documentation, notes, anything that must outlast this session. Corvi commits it for you once it"
-                "has been quiet for a minute, and never pushes it, so do not commit it yourself. Files that are not worth keeping"
-                "go in .gitignore."
+                "has been quiet for a minute, so do not commit it yourself. When the user shares the project, Corvi pushes every"
+                "commit too, with all that was ever in it: never write a password, a key or another secret here. Files that are"
+                "not worth keeping go in .gitignore."
             ] } else { [] }
             lines.append_cloned([
                 "A project is a long-lived folder of a workspace, beside its changes: list them, show one for its folder and read"
-                "its files there, or create one. A schedule of a project (schedule.list, schedule.create, schedule.run) starts an"
-                "agent of it at set times: make one only when the user asks for it."
+                "its files there, or create one. A prompt or a script in a project's folder with a `cron` and a `cronRunner` runs by"
+                "itself at those times, on the computer with that name (schedule.list, schedule.run). Write one only when the user"
+                "asks for it: it runs once they approved the file as it is, and only they can."
             ])
             lines
         }

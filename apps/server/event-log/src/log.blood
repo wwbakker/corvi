@@ -20,6 +20,9 @@ pub shareable service EventLog {
     fn read(query: Query) -> corvi_api.EventLogPage fails { std.sys.IoError };
 }
 
+/// Which project a change is in, from who has the changes. Empty for none, and for a change that is gone.
+pub shareable service Homes { fn project_of(change: str) -> str; }
+
 /// These are told from the terminals themselves, which also know what no event says.
 pub fn is_told_by_windows(kind: str) -> bool { kind == "agent.input" || kind == "agent.done" || kind == "script.ended" }
 
@@ -44,7 +47,8 @@ pub fn told(kind: str, workspace: str, notice: corvi_api.Notice) -> Option<corvi
 
 /// The notice of an event that no terminal tells of.
 fn notice_of(event: corvi_api.LoggedEvent) -> Option<corvi_api.Notice> needs { corvi_settings.Settings } {
-    let is_of_project = !event.project.is_empty() && !event.workspace.is_empty()
+    // What happened to a change is shown in the change, whichever project that is in.
+    let is_of_project = !event.project.is_empty() && !event.workspace.is_empty() && (event.change.is_empty() || event.kind.starts_with("schedule."))
     let notice = corvi_api.Notice {
         label: event.title.clone(), note: event.detail.clone(), change: event.change.clone(), window: event.window.clone(), sound: false
         workspace: if is_of_project { event.workspace.clone() } else { "" }, project: if is_of_project { event.project.clone() } else { "" }
@@ -63,14 +67,15 @@ fn moment(at: str) -> u64 {
 
 /// `writing` keeps what several threads write apart, and in its order.
 pub layer Written(writing: std.sync.Shared<std.sync.Mutex<u64>>): EventLog
-    needs { corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+    needs { corvi_base.News, corvi_settings.Settings, Homes, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
     fn record(event: Happening) {
         let folder = folder_of(corvi_settings.Settings.places())
+        let project = if event.project.is_empty() && !event.change.is_empty() { Homes.project_of(event.change) } else { event.project.clone() }
         let done: Result<corvi_api.LoggedEvent, std.sys.IoError> = writing.with_mutex { mut count =>
             count += 1
             let logged = corvi_api.LoggedEvent {
                 id: if event.id.is_empty() { corvi_base.new_id() } else { event.id.clone() }, at: if event.at.is_empty() { corvi_base.now_text() } else { event.at.clone() }
-                kind: event.kind.clone(), workspace: event.workspace.clone(), change: event.change.clone(), project: event.project.clone()
+                kind: event.kind.clone(), workspace: event.workspace.clone(), change: event.change.clone(), project: project.clone()
                 window: event.window.clone(), title: event.title.clone(), detail: event.detail.clone()
             }
             try {

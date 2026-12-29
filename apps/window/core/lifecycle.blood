@@ -137,6 +137,8 @@ pub struct CheckoutSpec {
     branch: Branch = Branch {}
     @std.Json(omit_empty) base: str = ""
     @std.Json(omit_empty) target: str = ""
+    /// Which repository it is, by the server's word.
+    @std.Json(omit_empty) repository: str = ""
 }
 
 @derive(std.Json, Eq, Show)
@@ -208,7 +210,7 @@ pub struct Wizard {
 pub struct HarnessList { @std.Json(rename: "harnessProfiles") all: Vec<Profile> }
 
 @derive(std.Json, Eq, Show)
-pub struct Directory { path: str, name: str, @std.Json(rename: "isRepo") is_repo: bool }
+pub struct Directory { path: str, name: str, @std.Json(rename: "isRepo") is_repo: bool, @std.Json(omit_empty) repository: str = "" }
 
 @derive(std.Json, Eq, Show)
 pub struct Directories { @std.Json(omit_empty) path: str, entries: Vec<Directory> }

@@ -130,12 +130,30 @@ fn sample_windows() -> Map<str, Vec<corvi_core.Window>> {
     out
 }
 
+fn sample_repository(name: str, is_here: bool) -> corvi_core.ProjectRepository {
+    corvi_core.ProjectRepository { id: "github.com/example/$name", url: "https://github.com/example/$name.git", path: if is_here { "/repositories/$name" } else { "" } }
+}
+
+fn sample_remote(id: str) -> corvi_core.ProjectRemote { corvi_core.ProjectRemote { url: "git@github.com:example/$id.git", shared: true, ahead: 0, behind: 0, checked: "2026-11-20T09:58:00Z" } }
+
 fn sample_projects() -> Vec<corvi_core.ProjectRecord> {
     let out: Vec<corvi_core.ProjectRecord> = []
-    for (id, title, repository) in [("the-interface", "The interface", "/repositories/example-web"), ("reliable-deliveries", "Reliable deliveries", "/repositories/example-api"), ("tidy-tests", "Tidy tests", "/repositories/example-web"), ("webhook-docs", "Webhook docs", "/repositories/example-api")] {
+    // Two workspaces have one of the same name.
+    for (workspace, id, title, repository) in [
+        ("default", "the-interface", "The interface", "example-web"), ("default", "reliable-deliveries", "Reliable deliveries", "example-api"), ("default", "tidy-tests", "Tidy tests", "example-web")
+        ("default", "webhook-docs", "Webhook docs", "example-api"), ("open-source", "tidy-tests", "Tidy tests", "example-web")
+    ] {
+        let repositories: Vec<corvi_core.ProjectRepository> = [sample_repository(repository, true)]
+        let remote: Option<corvi_core.ProjectRemote> = match id {
+            "the-interface" => .Some(sample_remote(id))
+            "reliable-deliveries" => .Some(corvi_core.ProjectRemote { ahead: 2, behind: 1, problem: "Both this computer and the remote have new commits. Merge them with: git merge origin/main", ..sample_remote(id) })
+            _ => .None
+        }
+        // One that this computer does not have.
+        if id == "reliable-deliveries" { repositories.push(sample_repository("example-queue", false)) }
         out.push(corvi_core.ProjectRecord {
-            id: id.clone(), workspace: "default", path: "~/corvi/projects/$id", title: title.clone(), repositories: [repository.clone()], archived: false, revision: "1"
-            history: .Some(corvi_core.ProjectHistory { latest: .Some(corvi_core.Commit { hash: "4be12f0", subject: "Update notes/themes.md", at: "2026-11-20T09:00:00Z" }), uncommitted: 1 })
+            id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$workspace/$id", title: title.clone(), repository_info: repositories, archived: false, revision: "1"
+            history: .Some(corvi_core.ProjectHistory { latest: .Some(corvi_core.Commit { hash: "4be12f0", subject: "Update notes/themes.md", at: "2026-11-20T09:00:00Z" }), uncommitted: 1, remote })
         })
     }
     out
@@ -149,7 +167,7 @@ fn sample_record(one: corvi_core.ProjectRecord) -> str {
         _ => "Say here what this project is for."
     }
     let repositories = ""
-    for path in one.repositories { repositories.push("  - $path\n") }
+    for it in one.known_repositories() { repositories.push("  - ${it.url}\n") }
     "---\ntitle: ${one.title}\nrepositories:\n$repositories---\n\n# ${one.title}\n\n$about\n\n- Every page is captured in every theme before a release.\n- What was tried and dropped is in notes/."
 }
 
@@ -194,13 +212,18 @@ fn sample_events() -> Vec<corvi_core.LoggedEvent> {
         ("09:00:00", "change.created", "Screenshot every page was created", "", "PROJ-131")
         ("08:59:12", "server.started", "Corvi started", "", "")
     ] {
-        out.push(corvi_core.LoggedEvent { id: "e${out.len()}", at: "2026-11-20T${time}Z", kind: kind.clone(), workspace: "", change: change.clone(), project: "", window: "", title: title.clone(), detail: detail.clone() })
+        let project = match change {
+            "PROJ-128" => "reliable-deliveries"
+            "PROJ-131" | "PROJ-140" => "the-interface"
+            _ => ""
+        }
+        out.push(corvi_core.LoggedEvent { id: "e${out.len()}", at: "2026-11-20T${time}Z", kind: kind.clone(), workspace: if change.is_empty() { "" } else { "default" }, change: change.clone(), project, window: "", title: title.clone(), detail: detail.clone() })
     }
     out
 }
 
 fn sample_entries() -> Vec<corvi_core.FeedbackEntry> {
-    let api = corvi_core.CheckoutSpec { path: "/home/you/code/example-api" }
+    let api = corvi_core.CheckoutSpec { path: "/home/you/code/example-api", repository: "github.com/example/example-api" }
     [
         sample_entry("terminal-button", "improvement", "open", "The new terminal button is far from the tabs", "2026-11-20T12:30:00Z")
         corvi_core.FeedbackEntry {

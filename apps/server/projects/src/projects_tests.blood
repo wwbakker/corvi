@@ -2,14 +2,32 @@ namespace corvi_projects
 
 test "files are committed once they are left alone, or have waited long enough" {
     let seen = Watched { folder: "/p" }.after("one", 1_000)
-    assert !seen.is_due(1_000 + QUIET_MS - 1)
-    assert seen.is_due(1_000 + QUIET_MS)
+    let pace = USUAL_PACE_MS
+    assert !seen.is_due(1_000 + pace - 1, pace)
+    assert seen.is_due(1_000 + pace, pace)
     // Work goes on: the wait starts over, but not without end.
     let again = seen.after("two", 50_000)
-    assert !again.is_due(1_000 + QUIET_MS)
-    assert again.is_due(50_000 + QUIET_MS)
-    assert again.after("three", 1_000 + LONGEST_MS - 1).is_due(1_000 + LONGEST_MS)
+    assert !again.is_due(1_000 + pace, pace)
+    assert again.is_due(50_000 + pace, pace)
+    assert again.after("three", 1_000 + LONGEST * pace - 1).is_due(1_000 + LONGEST * pace, pace)
     std.test.assert_eq("nothing waits", again.after("", 60_000), Watched { folder: "/p" })
+}
+
+test "what is asked for while a remote is asked is looked at once more, and nothing of it is lost" {
+    let idle = Sharing { folder: "/p", at: 5, level: 5 }
+    let first = idle.begun()
+    assert first.is_running && !first.is_asked
+    // A save meanwhile: the one who is at it goes on.
+    let again = first.begun()
+    assert again.is_running && again.is_asked && first.asked() == again
+    let next = again.tried(true, "", 9)
+    assert next.is_running && !next.is_asked
+    std.test.assert_eq("done", next.tried(true, "", 11), Sharing { folder: "/p", at: 11, level: 11 })
+    std.test.assert_eq("out of reach", next.tried(true, "gone", 11), Sharing { folder: "/p", at: 11, level: 9, problem: "gone" })
+    // Who left it is not asked again, whatever was asked for.
+    std.test.assert_eq("left", again.tried(false, "", 9), Sharing { folder: "/p" })
+    // With nobody at it, its turn is at the next look.
+    std.test.assert_eq("later", idle.asked(), Sharing { folder: "/p", level: 5 })
 }
 
 fn named(count: u64) -> Vec<corvi_git.ChangedFile> {
@@ -23,4 +41,35 @@ test "a commit names its files, but not endlessly" {
     std.test.assert_eq("two", message_for(named(2)), "Update 2 files\n\nf0.md\nf1.md")
     let many = message_for(named(NAMED + 3))
     assert many.ends_with("f${NAMED - 1}.md\nand 3 more")
+}
+
+/// What a record with these fields says.
+fn record(fields: str) -> Project needs { corvi_settings.Settings } { project_in("home", "shop", "/p/shop", "---\ntitle: Shop\n$fields\n---\n") }
+
+test "a record names repositories by their address, never with a login, and says what is no address" {
+    provide { std.sys.Host } {
+        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", "/nowhere")]))
+        defer corvi_settings.Keeper.release(move keeper)
+        provide { corvi_settings.Kept(keeper) } {
+            let good = record("repositories:\n  - https://me:secret@github.com/acme/shop.git\n  - \" https://github.com/acme/shop.git \"\n  - git@github.com:acme/api.git")
+            std.test.assert_eq("addresses", (good.repositories.clone(), good.problem), (["https://github.com/acme/shop.git", "git@github.com:acme/api.git"], ""))
+            let old = record("repositories: [~/code/shop]")
+            std.test.assert_eq("a folder stays", (old.repositories.clone(), old.problem.contains("/nowhere/code/shop is a folder")), (["/nowhere/code/shop"], true))
+            assert record("repositories: [shop]").problem.contains("shop is not the address of a repository")
+        }
+    }
+}
+
+test "a record can choose a workflow and profiles" {
+    provide { std.sys.Host } {
+        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", "/nowhere")]))
+        defer corvi_settings.Keeper.release(move keeper)
+        provide { corvi_settings.Kept(keeper) } {
+            let chosen = record("defaultWorkflow: project:flow\nharnessProfileDefaults:\n  user: project:mine")
+            std.test.assert_eq("chosen", (chosen.workflow.clone(), chosen.user_profile.clone(), chosen.subagent_profile.clone(), chosen.problem), ("project:flow", "project:mine", "", ""))
+            assert record("defaultWorkflow: 3").problem.contains("defaultWorkflow")
+            assert record("harnessProfileDefaults: x").problem.contains("harnessProfileDefaults")
+            assert record("harnessProfileDefaults: { user: [1] }").problem.contains("harnessProfileDefaults.user")
+        }
+    }
 }

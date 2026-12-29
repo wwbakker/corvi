@@ -17,9 +17,14 @@ pub enum Forward {
     LeftAlone { reason: str }
 }
 
-pub fn fast_forward(folder: str, to: str) -> Forward needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+pub fn fast_forward(folder: str, to: str) -> Forward needs { corvi_base.Commands } fails { corvi_base.Refusal } { forward_with(folder, to, [])? }
+
+/// The same without the hooks of the repository: for one of Corvi's own.
+pub fn fast_forward_alone(folder: str, to: str) -> Forward needs { corvi_base.Commands } fails { corvi_base.Refusal } { forward_with(folder, to, ["-c", "core.hooksPath=/dev/null"])? }
+
+fn forward_with(folder: str, to: str, options: Vec<str>) -> Forward needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     let before = head(folder)
-    let merged = run(folder, ["merge", "--ff-only", to.clone()])
+    let merged = run(folder, with_paths(options, ["merge", "--ff-only", to.clone()]))
     if merged.is_ok() { return if head(folder) == before { .Current } else { .Advanced { to: to.clone() } } }
     let said: Vec<str> = []
     for one in lines_of(merged.err) { if !one.starts_with("hint:") { said.push(one.clone()) } }
@@ -61,11 +66,22 @@ fn with_paths(args: Vec<str>, paths: [str]) -> Vec<str> {
 /// Commits all there is, as somebody else and without the user's hooks or signature: for a repository of Corvi's own.
 pub fn commit_all(folder: str, message: str, name: str, email: str) -> Option<str> needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     let _ = must(folder, ["add", "--all", "--", "."])?
-    let _ = must(folder, [
+    let _ = must(folder, commit_as(name, email, message))?
+    line(folder, ["rev-parse", "--short", "HEAD"])
+}
+
+/// The same with one file, whatever else waits to be committed.
+pub fn commit_one(folder: str, path: str, message: str, name: str, email: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let only: Vec<str> = ["--", ":(literal)$path"]
+    let _ = must(folder, with_paths(["add"], only))?
+    let _ = must(folder, with_paths(commit_as(name, email, message), only))?
+}
+
+fn commit_as(name: str, email: str, message: str) -> Vec<str> {
+    [
         "-c", "user.name=$name", "-c", "user.email=$email", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null"
         "commit", "--quiet", "--no-verify", "-m", message.clone()
-    ])?
-    line(folder, ["rev-parse", "--short", "HEAD"])
+    ]
 }
 
 /// Pushes the branch to `origin`, and answers git's last line about it.

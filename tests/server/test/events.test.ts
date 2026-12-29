@@ -70,3 +70,17 @@ test("the log is still there after a restart, and says when the server started",
     true,
   );
 });
+
+test("what happened in a project's changes is the project's too, and only its own is shown there", async () => {
+  expect((await api.post("/api/projects", { title: "Shop" })).status).toBe(201);
+  for (const body of [{ id: "EV-SHOP", project: "shop" }, { id: "EV-NONE" }])
+    expect((await api.post("/api/changes", { ...body, state: "Ideation" })).status).toBe(201);
+  const page = async (query: string): Promise<{ change?: string; project?: string }[]> =>
+    (await api.get(`/api/event-log?${query}`)).body.events;
+  await until(
+    async () => (await page("project=shop")).map(({ change, project }) => [change, project]),
+    [["EV-SHOP", "shop"]],
+  );
+  expect((await page("change=EV-NONE"))[0]).not.toHaveProperty("project");
+  expect(await page("project=other")).toEqual([]);
+});

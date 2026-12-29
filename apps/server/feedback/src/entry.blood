@@ -104,6 +104,20 @@ fn clean_repositories(values: [std.json.Value]) -> Vec<std.json.Value> fails { c
     all
 }
 
+/// An entry for who asks for it. It says of each repository which one it is, so that nobody compares folders.
+pub fn Entry.view(entry: Entry) -> std.json.Value needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    if entry.it.metadata.repositories.is_empty() { return entry.record.clone() }
+    let origin = corvi_base.field(entry.record, "metadata") ?? .Null
+    corvi_base.with_field(entry.record, "metadata", corvi_base.with_field(origin, "repositories", corvi_base.list_of(identified(entry.it.metadata.repositories))))
+}
+
+/// These repositories of an entry, each with what tells it from others.
+pub fn identified(repositories: [std.json.Value]) -> Vec<std.json.Value> needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let all: Vec<std.json.Value> = []
+    for one in repositories { all.push(corvi_base.with_field(one, corvi_changes.IDENTITY, corvi_base.text_value(corvi_changes.repository_id(path_of(one))))) }
+    all
+}
+
 /// What a change that is made of an entry does with a repository of the change the entry was written in: the same one,
 /// from and to the same branches. The checkout and its branch are new, or two changes would share them.
 pub fn repository_from(checkout: corvi_changes.Checkout) -> std.json.Value {

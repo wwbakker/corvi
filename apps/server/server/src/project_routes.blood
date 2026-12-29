@@ -5,9 +5,16 @@ const PROJECTS: u32 = 200
 const CREATE_PROJECT: u32 = 201
 const PROJECT: u32 = 202
 const EDIT_PROJECT: u32 = 203
+const CLONE_REPOSITORY: u32 = 204
+const IMPORT_PROJECT: u32 = 205
+const USE_REMOTE: u32 = 206
+const LEAVE_REMOTE: u32 = 207
+const ASK_REMOTE: u32 = 208
 
-const PROJECT_PATHS: [(str, str, u32); 4] = [
+const PROJECT_PATHS: [(str, str, u32); 9] = [
     ("GET", "/api/projects", PROJECTS), ("POST", "/api/projects", CREATE_PROJECT), ("GET", "/api/projects/:id", PROJECT), ("PATCH", "/api/projects/:id", EDIT_PROJECT)
+    ("POST", "/api/projects/:id/clone", CLONE_REPOSITORY), ("POST", "/api/project-imports", IMPORT_PROJECT), ("PUT", "/api/projects/:id/remote", USE_REMOTE)
+    ("DELETE", "/api/projects/:id/remote", LEAVE_REMOTE), ("POST", "/api/projects/:id/remote/check", ASK_REMOTE)
 ]
 
 /// The workspace that a request about projects names, by itself or by one of its changes; the first without either.
@@ -30,14 +37,28 @@ fn workspaces_listed(ask: corvi_web.Ask) -> Vec<str> needs { corvi_changes.Chang
     all
 }
 
-fn project_answer(status: u16, project: corvi_projects.Project) -> corvi_web.Answer needs { corvi_base.Commands, corvi_projects.Desk, std.sys.Fs } {
+fn project_value(project: corvi_projects.Project) -> std.json.Value needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } {
     let all = project.fields()
     all.push(("history", corvi_projects.history_of(project)))
-    corvi_base.answer_json(status, corvi_base.object_of(all))
+    corvi_base.object_of(all)
+}
+
+fn project_answer(status: u16, project: corvi_projects.Project) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } {
+    corvi_base.answer_json(status, project_value(project))
+}
+
+/// The user saved a file of this project here: it is committed, and goes out, at once.
+fn keep_saved(workspace: str, project: str, file: str) needs { corvi_base.Commands, corvi_projects.Couriers, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } {
+    let Ok(found) = try corvi_projects.must_find(workspace, project) else { return }
+    corvi_projects.keep_saved(found, file)
+    corvi_projects.Couriers.send(workspace, project)
 }
 
 fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
-    needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs {
+        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_projects.Couriers, corvi_projects.Desk, corvi_settings.Settings, corvi_terminals.Terminals
+        std.sys.Clock, std.sys.Fs
+    } fails { corvi_base.Refusal } {
     if found.id == PROJECTS {
         let all: Vec<std.json.Value> = []
         for workspace in workspaces_listed(ask)? { for project in corvi_projects.all_in(workspace) { all.push(corvi_base.object_of(project.fields())) } }
@@ -51,7 +72,38 @@ fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
             corvi_base.News.announce("projects")
             project_answer(201, project)
         }
-        PROJECT => project_answer(200, corvi_projects.must_find(workspace, found.place("id") ?? "")?)
+        PROJECT => {
+            let project = corvi_projects.must_find(workspace, found.place("id") ?? "")?
+            corvi_projects.ask_when_opened(project)
+            project_answer(200, project)
+        }
+        CLONE_REPOSITORY => {
+            let project = corvi_projects.must_be_open(workspace, found.place("id") ?? "")?
+            let url = needed(corvi_base.object_body(ask)?, "url")?
+            // Only what the project lists: this is no way to have any address fetched.
+            if !project.repositories.any({ it => it == url }) { fail corvi_base.wrong("$url is not a repository of this project") }
+            let env = corvi_settings.Settings.now().workspace(workspace).scope.env.clone()
+            let _ = provide { corvi_base.InEnvironment(env) } { corvi_changes.clone_here(workspace, url)? }
+            corvi_base.News.announce("projects")
+            project_answer(200, project)
+        }
+        IMPORT_PROJECT => {
+            let (project, brought) = corvi_projects.import(workspace, needed(corvi_base.object_body(ask)?, "url")?)?
+            corvi_base.News.announce("projects")
+            let all: Vec<(str, std.json.Value)> = [
+                ("project", project_value(project)), ("scripts", corvi_base.texts_value(brought.scripts)), ("profiles", corvi_base.texts_value(brought.profiles))
+                ("schedules", corvi_base.texts_value(brought.schedules))
+            ]
+            corvi_base.answer_json(201, corvi_base.object_of(all))
+        }
+        USE_REMOTE | LEAVE_REMOTE | ASK_REMOTE => {
+            let project = corvi_projects.must_find(workspace, found.place("id") ?? "")?
+            if found.id == USE_REMOTE { corvi_projects.use_remote(project, needed(corvi_base.object_body(ask)?, "url")?)? }
+            else if found.id == LEAVE_REMOTE { corvi_projects.leave_remote(project)? }
+            if found.id != LEAVE_REMOTE { corvi_projects.Couriers.send(workspace, project.id) }
+            if found.id != ASK_REMOTE { corvi_base.News.announce("projects") }
+            project_answer(200, project)
+        }
         _ => {
             let id = found.place("id") ?? ""
             let body = corvi_base.object_body(ask)?
@@ -61,6 +113,7 @@ fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
                 if count > 0 { fail corvi_base.conflict("${if count == 1 { "a terminal is" } else { "$count terminals are" }} open in this project: close what is open, then archive it") }
             }
             let project = corvi_projects.edit(workspace, id, body)?
+            keep_saved(workspace, id, corvi_projects.RECORD)
             corvi_base.News.announce("projects")
             project_answer(200, project)
         }

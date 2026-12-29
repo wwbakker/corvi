@@ -57,7 +57,7 @@ test "a page is about the server of the workspace that is picked" {
     m.follow()
     assert m.goes_out().contains("GET /api/questions ")
     m.granted(.Questions, 200, "{\"changes\":[{\"id\":\"a\",\"title\":\"Here\",\"mode\":\"corvi\",\"questions\":[]}]}")
-    m.picks[Choice.Workspace.slot()] = 2
+    m.update(.Pick { choice: .Workspace, option: 2 })
     m.follow()
     assert m.goes_out().contains("GET /remote/acme/api/questions ") && m.shelf.questions.changes.is_empty()
     // An answer of the page before comes too late.
@@ -67,7 +67,7 @@ test "a page is about the server of the workspace that is picked" {
     m.granted(.Questions, 200, "{\"changes\":[{\"id\":\"a\",\"title\":\"There\",\"mode\":\"corvi\",\"questions\":[]}]}")
     assert m.place_of(m.shelf.questions.changes[0].id) == .Some(1)
     // Back again: what is there now is asked, not what was read then.
-    m.picks[Choice.Workspace.slot()] = 0
+    m.update(.Pick { choice: .Workspace, option: 0 })
     m.follow()
     assert m.goes_out().contains("GET /api/questions ")
 }
@@ -134,10 +134,8 @@ test "a notice of another server is of its own change" {
 test "a window that another server names is found among the terminals here" {
     let m = both()
     m.hearing = "acme"
-    m.office_heard(.Agent { key: "p" }, 200, "{\"running\":true,\"window\":\"w1\"}")
-    assert (m.office.agents.get_view("p") ?? return std.test.fail_msg("no agent")).window == m.terminals[0].window
-    m.office_heard(.Schedules { key: "p" }, 200, "{\"schedules\":[{\"id\":\"s\",\"file\":\"s.schedule.md\",\"title\":\"S\",\"cron\":\"0 9 * * *\",\"enabled\":true,\"text\":\"\",\"revision\":\"r\",\"runs\":[{\"at\":\"x\",\"outcome\":\"started\",\"window\":\"w1\"}]}]}")
-    assert (m.office.schedules.get_view("p") ?? return std.test.fail_msg("no schedules"))[0].runs[0].window == m.terminals[0].window
+    m.office_heard(.Schedules { key: "p" }, 200, "{\"schedules\":[{\"id\":\"s\",\"kind\":\"prompt\",\"content\":\"\",\"approved\":true,\"title\":\"S\",\"cron\":\"0 9 * * *\",\"enabled\":true,\"text\":\"\",\"revision\":\"r\",\"runs\":[{\"at\":\"x\",\"outcome\":\"started\",\"window\":\"w1\"}]}]}")
+    assert (m.office.schedules.get_view("p") ?? return std.test.fail_msg("no schedules")).schedules[0].runs[0].window == m.terminals[0].window
 }
 
 test "events are filtered by the changes of the server that is asked" {

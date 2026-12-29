@@ -64,12 +64,6 @@ fn is_edge(before: str, now: str) -> bool { before != "" && now != "no" && (befo
 /// The same for what an agent reports, whose first word can be news too.
 fn is_news(before: str, now: str) -> bool { if before == "" { now == "done" || now == "input" } else { is_edge(before, now) } }
 
-/// Whether an agent is done with its turn now, after what it said before. One that asks something is not.
-fn ends_turn(before: Option<Status>, now: Status) -> bool {
-    let was = if before is .Some(before) { wants(before) } else { "" }
-    match wants(now) { "done" => was != "done", "waiting" => was == "no", _ => false }
-}
-
 /// What the agent in a terminal is at.
 @derive(Copy, Eq, Show)
 pub enum Doing {

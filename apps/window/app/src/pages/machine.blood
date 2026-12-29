@@ -60,12 +60,6 @@ pub enum Errand { Pages, Leftovers, Deleted, Power, Armed, Update, Updating, Tri
 
 const PHONES: str = "/android-app/phones"
 
-/// The workspace a page of an integration is read for; empty for all of them.
-fn Model.page_workspace(m: Model) -> str {
-    let picked = m.picked(.Workspace)
-    if picked > 0 && picked <= m.workspace_ids.len() { m.workspace_ids[picked - 1].clone() } else { "" }
-}
-
 /// A question about the picked workspace.
 fn Model.in_workspace(m: Model, path: str, more: str) -> str {
     let workspace = m.page_workspace()

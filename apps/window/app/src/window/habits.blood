@@ -25,8 +25,8 @@ struct Habitual {
     catalogue: f32 = 45.0
     /// The size of the part whose edge is dragged, from before.
     grip: f32 = 0.0
-    /// The workspace of the last time, until the server said which there are.
-    workspace: str = ""
+    /// The project that was used last, by `project_key`.
+    project: str = ""
     start_agent: Map<str, bool> = Map.new()
     /// For changes that are made of feedback: the same, and the workflow last picked for automated pickup.
     convert_agent: Map<str, bool> = Map.new()
@@ -37,6 +37,9 @@ struct Habitual {
     /// The view that was open last on a change, and on a project. It is not kept for the next start.
     views: Map<str, ChangeView> = Map.new()
     project_views: Map<str, ProjectView> = Map.new()
+    /// What Projects & Workspaces had open last: a project by its key, or a file with none. And the terminal that was in front.
+    place: str = ""
+    front: str = ""
     /// How its terminal and its view shared the page then, by `split_key`.
     splits: Map<str, Split> = Map.new()
     /// What the server wants you to know, and what of it is for the desktop.
@@ -95,7 +98,6 @@ fn edge_to_drag(mut v: ui.View<Msg>, edge: Edge, label: str) {
 /// What to keep of the window as it is now. Only what is not as the window starts by itself is said.
 fn Model.habits_now(m: Model) -> corvi_core.Habits {
     let fresh = Habitual {}
-    let picked = m.picked(.Workspace)
     corvi_core.Habits {
         theme: if m.look is .Dusk { "" } else { look_id(m.look) }
         terminal_text: if m.terminal_pt == corvi_core.TERMINAL_TEXT { .None } else { .Some(m.terminal_pt) }
@@ -106,8 +108,8 @@ fn Model.habits_now(m: Model) -> corvi_core.Habits {
         terminal_share: if m.habits.share == fresh.share { .None } else { .Some(m.habits.share.round().to_u64()) }
         catalogue: if m.habits.catalogue == fresh.catalogue { .None } else { .Some(m.habits.catalogue.round().to_u64()) }
         list_hidden: when_so(m.has(.HideList)), docs_hidden: when_so(m.has(.HideDocs)), compare_beside: when_so(m.has(.CompareBeside)), as_page: when_so(m.has(.PlanAsPage)), update_seen: m.machine.update_seen.clone()
-        // Until the server said which workspaces there are, the last one stays.
-        workspace: if m.workspace_ids.is_empty() { m.habits.workspace.clone() } else if picked > 0 && picked <= m.workspace_ids.len() { m.workspace_ids[picked - 1].clone() } else { "" }
+        workspace: match m.scope { .All => "", .Workspace(id) => id.clone(), .Project { workspace, .. } => workspace.clone() }
+        project: if m.scope is .Project { id, .. } { id.clone() } else { "" }, last_project: m.habits.project.clone()
         start_agent: if m.habits.start_agent.len() == 0 { .None } else { .Some(m.habits.start_agent.clone()) }
         convert_agent: if m.habits.convert_agent.len() == 0 { .None } else { .Some(m.habits.convert_agent.clone()) }
         pickup_workflow: if m.habits.pickup_workflow.len() == 0 { .None } else { .Some(m.habits.pickup_workflow.clone()) }
@@ -128,7 +130,8 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
     if h.catalogue is .Some(part) { m.widen(.Catalogue, part.to_f32()) }
     for (flag, on) in [(Flag.HideList, h.list_hidden), (.HideDocs, h.docs_hidden), (.CompareBeside, h.compare_beside), (.PlanAsPage, h.as_page)] { m.flags[flag.slot()] = on ?? false }
     m.machine.update_seen = h.update_seen.clone()
-    m.habits.workspace = h.workspace.clone()
+    m.scope = if h.workspace.is_empty() { .All } else if h.project.is_empty() { .Workspace(h.workspace.clone()) } else { .Project { workspace: h.workspace.clone(), id: h.project.clone() } }
+    m.habits.project = h.last_project.clone()
     m.habits.start_agent = h.start_agent.clone() ?? Map.new()
     m.habits.convert_agent = h.convert_agent.clone() ?? Map.new()
     m.habits.pickup_workflow = h.pickup_workflow.clone() ?? Map.new()
@@ -138,13 +141,6 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
 }
 
 priv fn within_whole(x: u64, least: u64, most: u64) -> u64 { if x < least { least } else if x > most { most } else { x } }
-
-/// The server said which workspaces there are: go on in the one of the last time.
-fn Model.recall_workspace(mut m: Model) {
-    if m.habits.workspace.is_empty() || m.workspace_ids.is_empty() { return }
-    for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == m.habits.workspace { m.picks[Choice.Workspace.slot()] = i + 1 } }
-    m.habits.workspace = ""
-}
 
 /// Whether an idea starts an agent is remembered for its workspace.
 fn Model.recall_start(mut m: Model) { m.flags[Flag.StartAgent.slot()] = m.habits.start_agent.get(m.idea_workspace()) ?? false }
@@ -156,27 +152,49 @@ fn Model.view_kept(m: Model, at: u64) -> ChangeView { m.habits.views.get(m.chang
 
 fn Model.project_view_kept(m: Model, at: u64) -> ProjectView { m.habits.project_views.get(m.project_key(at)) ?? ProjectView.Overview }
 
-priv fn Model.project_key(m: Model, at: u64) -> str { "${m.projects[at].workspace}/${m.projects[at].id}" }
+fn Model.project_key(m: Model, at: u64) -> str { "${m.projects[at].workspace}/${m.projects[at].id}" }
 
 /// This is what is open now.
 fn Model.keep_view(mut m: Model) {
     if m.screen is .Change { at, view } && at < m.changes.len() { m.habits.views.insert(m.changes[at].id.clone(), view) }
-    if m.screen is .Project { at, view } && at < m.projects.len() { m.habits.project_views.insert(m.project_key(at), view) }
+    if m.screen is .Places(place) {
+        m.habits.place = ""
+        if place is .Project { at, view } && at < m.projects.len() {
+            m.habits.place = m.project_key(at)
+            m.habits.project_views.insert(m.project_key(at), view)
+            m.use_project(at)
+        }
+    }
 }
 
-priv fn Model.split_key(m: Model, owner: Owner) -> str { match owner { .Change(at) => m.changes[at].id.clone(), .Project(at) => m.project_key(at) } }
+/// What the page has open when you come back to it.
+fn Model.place_kept(m: Model) -> Place { if m.project_keyed(m.habits.place) is .Some(at) { .Project { at, view: m.project_view_kept(at) } } else { .File } }
 
-/// This is how the page is shared now.
-fn Model.keep_split(mut m: Model, owner: Owner) { m.habits.splits.insert(m.split_key(owner), m.split) }
+/// By what the way a page is shared is remembered; empty for one without terminals.
+priv fn Model.split_key(m: Model, s: Screen) -> str {
+    match s {
+        .Change { at, .. } => if at < m.changes.len() { m.changes[at].id.clone() } else { "" }
+        .Places(_) => "places"
+        _ => ""
+    }
+}
 
-/// How the page of a change or a project was shared when it was left; none when another view of it is asked for now.
+/// This is how the page is shared now, and which terminal it has in front.
+fn Model.keep_split(mut m: Model) {
+    let key = m.split_key(m.screen)
+    if key.is_empty() { return }
+    m.habits.splits.insert(key, m.split)
+    if m.screen is .Places(_) && m.terminal < m.terminals.len() && m.terminals[m.terminal].owner is .Project(_) { m.habits.front = m.terminals[m.terminal].window.clone() }
+}
+
+/// How a page was shared when it was left; none when another view of it is asked for now.
 fn Model.split_kept(m: Model, to: Screen) -> Option<Split> {
-    let owner: Owner = match to {
-        .Change { at, view } => if at < m.changes.len() && view == m.view_kept(at) { Owner.Change(at) } else { return .None }
-        .Project { at, view } => if at < m.projects.len() && view == m.project_view_kept(at) { Owner.Project(at) } else { return .None }
+    match to {
+        .Change { at, view } => if at >= m.changes.len() || view != m.view_kept(at) { return .None }
+        .Places(place) => if place != m.place_kept() { return .None }
         _ => return .None
     }
-    let key = m.split_key(owner)
+    let key = m.split_key(to)
     for (one, split) in m.habits.splits.entries() { if one == key { return .Some(split) } }
     .None
 }
@@ -186,9 +204,8 @@ fn Model.split_kept(m: Model, to: Screen) -> Option<Split> {
 /// Whether you look at the window that calls: its terminal is on screen, and the keyboard is here.
 priv fn Model.is_looked_at(m: Model, n: corvi_core.Notice) -> bool {
     if !m.habits.is_focused || n.opens().is_empty() || m.terminal >= m.terminals.len() { return false }
-    let .Some(owner) = m.open_owner() else { return false }
-    let own = m.terminals_of(owner)
-    m.terminals[m.terminal].owner == owner && m.terminals[m.terminal].window == n.window && !(m.split_of(own.view_of()) is .ViewOnly)
+    let own = m.strip()
+    own.contains(m.terminal) && m.terminals[m.terminal].window == n.window && !(m.split_of(own.view_of()) is .ViewOnly)
 }
 
 /// The server has something to tell you.
@@ -230,7 +247,10 @@ priv fn Model.show_called(mut m: Model, n: corvi_core.Notice) {
         m.update(.OpenTerminal(window))
         return
     } }
-    if !n.change.is_empty() { if m.place_of(n.change) is .Some(at) { m.go(.Change { at, view: m.view_kept(at) }) } } else if m.project_at(n.workspace, n.project) is .Some(at) { m.go(.Project { at, view: m.project_view_kept(at) }) }
+    if !n.change.is_empty() { if m.place_of(n.change) is .Some(at) { m.go(.Change { at, view: m.view_kept(at) }) } } else if m.project_at(n.workspace, n.project) is .Some(at) {
+        // It is approved where the schedules are.
+        m.go(.Places(.Project { at, view: if n.kind == "schedule.approval" { .Schedules } else { m.project_view_kept(at) } }))
+    }
 }
 
 /// What the server called about, in the corner until you open it or put it away.

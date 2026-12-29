@@ -119,21 +119,27 @@ priv fn asked_one(m: Model, p: Palette, ask: ListAsk, mut v: ui.View<Msg>) {
 // --- Looking for one
 
 fn Model.is_picked(m: Model, path: str) -> bool {
-    if m.dialog is .None && m.open_project() is .Some(at) { return m.projects[at].repositories.contains(path) }
+    if m.dialog is .None && m.open_project() is .Some(at) { return m.projects[at].repositories.any({ it => it.is_in(path, "") }) }
     for one in m.repos[m.hand()] { if one.path == path { return true } }
     false
 }
 
-/// What a repository that was found is for: the project on screen, or what is being picked.
-fn Model.taking(m: Model, path: str) -> Msg {
-    if m.dialog is .None && m.open_project() is .Some(_) { .Project(.Edit(if m.is_picked(path) { .Drop(path.clone()) } else { .Add(path.clone()) })) } else { .ToggleRepository(path.clone()) }
+/// How the open project names the repository in a folder.
+fn Model.address_in_project(m: Model, path: str) -> str {
+    if m.open_project() is .Some(at) { for one in m.projects[at].repositories { if one.is_in(path, "") { return one.url.clone() } } }
+    path.clone()
 }
 
-/// Type the path of a repository, or find it on the disk.
+/// What a repository that was found is for: the project on screen, or what is being picked.
+fn Model.taking(m: Model, path: str) -> Msg {
+    if m.dialog is .None && m.open_project() is .Some(_) { .Project(.Edit(if m.is_picked(path) { .Drop(m.address_in_project(path)) } else { .Add(path.clone()) })) } else { .ToggleRepository(path.clone()) }
+}
+
+/// Type the path of a repository, or find it on the disk. A project also takes its address.
 fn repository_finder(m: Model, p: Palette, workspace: str, move add: Msg, mut v: ui.View<Msg>) {
     if m.is_looking() { return v.col("walk", ui.Box { gap: 6.0 }) { mut v => disk_view(m, p, 236.0, mut v) } }
     v.row("other", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        entry(m, mut v, p, .RepositoryPath, "entry", "Another repository", "the path of another repository", .Fixed(32.0))
+        entry(m, mut v, p, .RepositoryPath, "entry", "Another repository", if m.dialog is .Some(.NewProject) || (m.dialog is .None && m.open_project().is_some()) { "the path or address of another" } else { "the path of another repository" }, .Fixed(32.0))
         button(mut v, p, "add", "Add", if m.text(.RepositoryPath).trim().is_empty() { .Off } else { .Plain }, move add)
         button(mut v, p, "browse", "Browse…", .Plain, .Disk(.Open { destination: .Repository, from: "", workspace: workspace.clone() }))
     }

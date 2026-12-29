@@ -44,7 +44,7 @@ fn last_activity(change: Change) -> str {
 
 /// The repositories of the latest changes, as far as they are still there: of those in this project, or in the whole
 /// workspace when none is named or its changes have none.
-pub fn recent_repositories(workspace: str, project: str) -> std.json.Value needs { Changes, corvi_settings.Settings, std.sys.Fs } {
+pub fn recent_repositories(workspace: str, project: str) -> std.json.Value needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } {
     let config = corvi_settings.Settings.now()
     let id = config.workspace(workspace).id
     let changes = Changes.all().filter({ it => config.workspace(it.workspace).id == id })
@@ -52,18 +52,21 @@ pub fn recent_repositories(workspace: str, project: str) -> std.json.Value needs
     corvi_base.object_of([("entries", corvi_base.list_of(if own.is_empty() { latest_repositories(changes) } else { own }))])
 }
 
-priv fn latest_repositories(changes: Vec<Change>) -> Vec<std.json.Value> needs { std.sys.Fs } {
+/// The repositories of these changes, each once, that of the latest change first.
+fn used_repositories(changes: Vec<Change>) -> Vec<str> {
     let changes = changes.clone()
     changes.sort_by_key({ it => last_activity(it) })
     changes.reverse()
     let paths: Vec<str> = []
+    for change in changes { for checkout in change.checkouts { if !paths.contains(checkout.path) { paths.push(checkout.path.clone()) } } }
+    paths
+}
+
+priv fn latest_repositories(changes: Vec<Change>) -> Vec<std.json.Value> needs { Changes, corvi_base.Commands, std.sys.Fs } {
     let all: Vec<std.json.Value> = []
-    for change in changes {
-        for checkout in change.checkouts {
-            if all.len() == RECENT || paths.contains(checkout.path) { continue }
-            paths.push(checkout.path.clone())
-            if is_there("${checkout.path}/.git") { all.push(entry_of(checkout.path, true)) }
-        }
+    for path in used_repositories(changes) {
+        if all.len() == RECENT { break }
+        if is_there("$path/.git") { all.push(corvi_base.with_field(entry_of(path, true), IDENTITY, corvi_base.text_value(repository_id(path)))) }
     }
     all
 }

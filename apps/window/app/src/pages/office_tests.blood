@@ -1,12 +1,15 @@
 /// Projects: what is read of them, what is done to them, and that what is open is found again.
 namespace corvi_desktop
 
-priv fn server(windows: str) -> corvi_core.Server {
+priv fn server(windows: str) -> corvi_core.Server { server_with(windows, "") }
+
+/// Also with terminals of other projects, by their key.
+priv fn server_with(windows: str, others: str) -> corvi_core.Server {
     let s = corvi_core.Server {}
     let out: Vec<corvi_core.Command> = []
     s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"home\",\"name\":\"Home\"},{\"id\":\"oss\",\"name\":\"Open\"}]}", mut out)
     s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Implementation\",\"workspace\":\"oss\",\"project\":\"web\",\"createdAt\":\"x\"},{\"id\":\"b\",\"title\":\"B\",\"state\":\"Completed\",\"workspace\":\"oss\",\"project\":\"web\",\"createdAt\":\"x\"}]", mut out)
-    s.answered(.Terminals, "", 200, "{\"project/oss/web\":[$windows]}", mut out)
+    s.answered(.Terminals, "", 200, "{\"project/oss/web\":[$windows]$others}", mut out)
     s
 }
 
@@ -15,7 +18,7 @@ priv fn window_of(id: str, is_active: bool) -> str {
 }
 
 priv fn record_of(id: str, title: str, more: str) -> str {
-    "{\"id\":\"$id\",\"workspace\":\"oss\",\"path\":\"/p/$id\",\"title\":\"$title\",\"repositories\":[\"/r/web\"],\"archived\":false,\"revision\":\"r1\"$more}"
+    "{\"id\":\"$id\",\"workspace\":\"oss\",\"path\":\"/p/$id\",\"title\":\"$title\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"$more}"
 }
 
 /// A server with the project Web, which has a terminal.
@@ -29,7 +32,7 @@ priv fn with_web() -> Model {
 
 priv fn on_web(view: ProjectView) -> Model {
     let m = with_web()
-    m.update(.Go(.Project { at: 0, view }))
+    m.update(.Go(.Places(.Project { at: 0, view })))
     m.follow()
     let _ = m.sent()
     m
@@ -46,7 +49,180 @@ test "a project has its own changes and terminals, and is found again when other
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "A web", "")},${record_of("api", "Api", "")}]}")
     assert m.open_project() == .Some(0)
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[]}")
-    assert m.screen == .Projects
+    assert m.screen == .Places(.File)
+}
+
+test "the terminals of all projects are in one strip, and what is done to one is done to the project in front" {
+    let m = with_web()
+    m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("api", "Api", "")},${record_of("web", "Web", "")}]}")
+    let s = server(window_of("p1", true))
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Terminals, "", 200, "{\"project/oss/web\":[${window_of("p1", true)}],\"project/oss/api\":[${window_of("p2", false)},${window_of("p3", true)}]}", mut out)
+    m.adopt(s)
+    m.update(.Go(.Places(.File)))
+    let strip = m.strip()
+    assert strip.len() == 3 && m.tab_name(strip[0]) == "Api: L p2" && m.tab_name(strip[2]) == "Web: L p1"
+    m.update(.Terminal(strip[0]))
+    assert m.open_owner() == .Some(.Project(0)) && m.last_project() == .Some(0)
+    let _ = m.sent()
+    m.update(.Toggle(.Actions))
+    assert m.sent().contains("GET /projects/api/scripts?workspace=oss")
+    m.update(.CloseMenu)
+    m.update(.Terminal(strip[2]))
+    assert m.open_owner() == .Some(.Project(1))
+    // A page that is about nothing in particular opens where the last terminal was.
+    m.update(.Go(.Changes))
+    m.update(.Go(.Places(.File)))
+    assert m.open_owner() == .Some(.Project(1))
+    m.update(.Show(.NewTerminal))
+    assert m.picked(.TerminalProject) == 1 && m.new_owner() == .Some(.Project(1))
+    m.update(.Pick { choice: .TerminalProject, option: 0 })
+    assert m.new_owner() == .Some(.Project(0)) && m.sent().contains("GET /projects/api/harness-profiles")
+}
+
+test "the tree has every project and workspace, whatever is picked, and what is archived at its end" {
+    let m = with_web()
+    let old = record_of("old", "Old", "").replace("\"archived\":false", "\"archived\":true")
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[$old,${record_of("web", "Web", "")}]}")
+    m.update(.Pick { choice: .Workspace, option: 1 })
+    m.update(.Go(.Places(.File)))
+    m.follow()
+    let names = ""
+    for one in m.cabinet.browses[m.browse() ?? 99].mounts { names.push("${one.name}${if one.is_fixed { " (fixed)" } else { "" }}, ") }
+    std.test.assert_eq("places", names, "Web (Open), Home, Open, Built-in (fixed), Archived/Old (Open) (fixed), ")
+    // What is open in a project stays open when it is archived, or gets another name.
+    m.update(.Files(.Unfold("Web (Open)")))
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[$old,${record_of("web", "Site", "")}]}")
+    m.follow()
+    assert m.cabinet.browses[m.browse() ?? 99].is_open("Site (Open)")
+}
+
+test "the page beside a project's terminal goes away and comes back" {
+    let m = on_web(.Overview)
+    m.update(.Arrange(.TerminalOnly))
+    let strip = m.places_strip(m.split_of(m.strip().view_of()))
+    assert strip.len() == 1 && !strip[0].2
+    m.update(strip[0].3.clone())
+    assert m.split_of(m.strip().view_of()) is .Both && m.places_strip(.Both)[0].2
+}
+
+test "a project whose name another has too is told apart by its workspace" {
+    let m = with_web()
+    assert m.project_name(0) == "Web" && m.project_label(0) == "Web (Open)"
+    m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[${record_of("web", "Web", "").replace("oss", "home")}]}")
+    assert m.projects.len() == 2 && m.project_name(0) != m.project_name(1)
+    assert m.project_at("oss", "web") != m.project_at("home", "web")
+}
+
+const NIGHTLY: str = "---\nlabel: Nightly\ncron: \"0 3 * * *\"\ncronRunner: desk\n---\nTidy up.\n"
+
+test "the projects of a workspace that is removed go with it, also when their list comes late" {
+    let m = on_web(.Overview)
+    let left = server("")
+    left.workspaces.retain({ it => it.id == "home" })
+    m.adopt(left)
+    assert m.projects.is_empty() && m.screen is .Places(.File)
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")}]}")
+    assert m.projects.is_empty()
+}
+
+test "when a terminal closes, the next in front is of the same project" {
+    let m = with_web()
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("api", "Api", "")},${record_of("web", "Web", "")}]}")
+    let of_api = ",\"project/oss/api\":[${window_of("x1", true)}]"
+    m.adopt(server_with("${window_of("p1", true)},${window_of("p2", false)}", of_api))
+    m.update(.Go(.Places(.File)))
+    for i in 0..m.terminals.len() { if m.terminals[i].window == "p1" { m.update(.Terminal(i)) } }
+    assert m.terminals[0].window == "x1" && m.terminals[m.terminal].window == "p1"
+    m.adopt(server_with(window_of("p2", true), of_api))
+    assert m.terminals[m.terminal].window == "p2"
+}
+
+test "what is picked in a menu of projects stays picked when another comes before it" {
+    let m = on_web(.Overview)
+    m.update(.Go(.Events))
+    m.update(.Pick { choice: .EventProject, option: 1 })
+    let both = "{\"projects\":[${record_of("api", "Api", "")},${record_of("web", "Web", "")}]}"
+    m.office_heard(.Listed { workspace: "oss" }, 200, both)
+    assert m.picked(.EventProject) == 2 && m.projects[m.event_projects()[1]].id == "web"
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("api", "Api", "")}]}")
+    assert m.picked(.EventProject) == 0
+    let n = on_web(.Overview)
+    n.update(.Go(.Change { at: 0, view: .Plan }))
+    n.ask_project(0)
+    assert n.picked(.ChangeProject) == 1
+    n.office_heard(.Listed { workspace: "oss" }, 200, both)
+    assert n.picked(.ChangeProject) == 2
+}
+
+/// The prompt of a project that runs at night, open to edit.
+priv fn on_nightly() -> (Model, str) {
+    let m = with_web()
+    m.update(.Go(.Places(.File)))
+    m.follow()
+    let b = m.browse() ?? 99
+    let root = m.cabinet.browses[b].mounts[0].root.clone()
+    let path = "${m.cabinet.browses[b].mounts[0].name}/nightly.prompt.md"
+    m.update(.Files(.Focus(.File { path })))
+    m.follow()
+    assert m.sent().contains("GET /projects/web/schedules?workspace=oss")
+    m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, std.json.encode(corvi_core.ScheduleList { machine: "desk", schedules: [] }))
+    let name = m.cabinet.browses[b].shown()
+    m.granted(.Opened { name: name.clone(), root, file: "nightly.prompt.md", is_read_only: false }, 200, std.json.encode(corvi_core.FileContent { tag: "Text", text: NIGHTLY, revision: "r1", bytes: NIGHTLY.len() }))
+    (m, name)
+}
+
+test "a prompt that runs by itself is saved, and approved only when that is asked and it runs here" {
+    let (m, name) = on_nightly()
+    m.update(.Config(.Field { name: "label", value: .Some("\"Every night\"") }))
+    // A form does not show all that the file says.
+    m.update(.Config(.Mode(0)))
+    assert !m.approves_file()
+    m.update(.Config(.Mode(1)))
+    assert m.approves_file()
+    // Nor does a line that hides something.
+    m.update(.Config(.Field { name: "label", value: .Some("\"Every \u{202E}night\"") }))
+    assert !m.approves_file()
+    m.update(.Config(.Field { name: "label", value: .Some("\"Every night\"") }))
+    let _ = m.sent()
+    m.update(.Config(.Save))
+    assert m.sent().starts_with("PUT /files/save")
+    m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r2\"}")
+    assert !m.sent().contains("/approve")
+    m.update(.Config(.Field { name: "label", value: .Some("\"At night\"") }))
+    m.update(.Config(.SaveAndApprove))
+    m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r3\"}")
+    assert m.sent().contains("POST /projects/web/schedules/nightly.prompt.md/approve?workspace=oss {\"revision\":\"r3\"}")
+    // A save that failed approves nothing, nor does the next plain one.
+    m.update(.Config(.Field { name: "label", value: .Some("\"Later\"") }))
+    m.update(.Config(.SaveAndApprove))
+    m.granted(.Kept { name: name.clone() }, 500, "{\"error\":\"Full.\"}")
+    m.update(.Config(.Save))
+    m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r4\"}")
+    assert !m.sent().contains("/approve")
+    // Of the version you approved a form is enough, but not of one that is on the disk since, nor when it hides something.
+    m.update(.Config(.Mode(0)))
+    for (revision, is_enough) in [("r4", true), ("r5", false)] {
+        let one = corvi_core.Schedule { id: "nightly.prompt.md", kind: "prompt", title: "Nightly", enabled: true, text: "", content: "", revision: revision.clone(), approved: true, runs: [] }
+        m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, std.json.encode(corvi_core.ScheduleList { machine: "desk", schedules: [one] }))
+        assert m.approves_file() == is_enough
+        m.update(.Config(.Field { name: "label", value: .Some("\"\u{200B}Late\"") }))
+        assert !m.approves_file()
+        m.update(.Config(.Field { name: "label", value: .Some("\"Later\"") }))
+    }
+    m.update(.Config(.Mode(1)))
+    // A prompt sets nothing up, so nothing would run.
+    m.update(.Config(.Field { name: "cron", value: .None }))
+    m.update(.Config(.Field { name: "onCreate", value: .Some("true") }))
+    assert !m.approves_file()
+    m.update(.Config(.Field { name: "cron", value: .Some("\"0 3 * * *\"") }))
+    assert m.approves_file()
+    // Another computer runs it, or nothing does.
+    m.update(.Config(.Field { name: "cronRunner", value: .Some("\"laptop\"") }))
+    assert !m.approves_file()
+    m.update(.Config(.Field { name: "cronRunner", value: .None }))
+    assert !m.approves_file()
 }
 
 test "a project's terminals are asked for by the project" {
@@ -67,41 +243,99 @@ test "a repository is added to what the record holds now, and once more when it 
     m.update(.Project(.Edit(.Add("/r/api"))))
     assert m.sent() == "GET /projects/web?workspace=oss \n"
     m.granted(.Office(.Read { key, edit: .Add("/r/api"), is_again: false }), 200, record_of("web", "Web", ""))
-    assert m.sent() == "PATCH /projects/web?workspace=oss {\"revision\":\"r1\",\"repositories\":[\"/r/web\",\"/r/api\"]}\n"
+    assert m.sent() == "PATCH /projects/web?workspace=oss {\"revision\":\"r1\",\"repositories\":[\"https://host/web\",\"/r/api\"]}\n"
     m.granted(.Office(.Edited { key: "project/oss/web", edit: .Add("/r/api"), is_again: false }), 409, "{\"error\":\"changed\"}")
     assert m.notice.is_empty() && m.sent() == "GET /projects/web?workspace=oss \n"
     m.granted(.Office(.Edited { key: "project/oss/web", edit: .Add("/r/api"), is_again: true }), 409, "{\"error\":\"changed\"}")
     assert m.notice == "changed"
 }
 
-test "a schedule is edited in pickers, and kept with what the dialog holds" {
+test "an older Corvi keeps the repositories that it names, and gets no script for a schedule" {
+    let old = "{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[\"/r/one\",\"/r/two\"],\"archived\":false,\"revision\":\"r1\"}"
+    for (edit, after) in [(ProjectEdit.Add("/r/api"), "\"/r/one\",\"/r/two\",\"/r/api\""), (.AddAll(["/r/two", "/r/api"]), "\"/r/one\",\"/r/two\",\"/r/api\""), (.Drop("/r/one"), "\"/r/two\"")] {
+        let m = on_web(.Overview)
+        m.granted(.Office(.Read { key: "project/oss/web", edit: edit.clone(), is_again: false }), 200, old)
+        std.test.assert_eq("edited", m.sent(), "PATCH /projects/web?workspace=oss {\"revision\":\"r1\",\"repositories\":[$after]}\n")
+    }
     let m = on_web(.Schedules)
-    m.office_heard(.Schedules { key: "project/oss/web" }, 200, "{\"schedules\":[{\"id\":\"deps\",\"file\":\"deps.schedule.md\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"timezone\":\"Europe/Amsterdam\",\"enabled\":true,\"text\":\"Update\",\"revision\":\"s1\",\"runs\":[]}]}")
-    m.update(.Project(.AskSchedule("deps")))
+    m.office_heard(.Schedules { key: "project/oss/web" }, 200, "{\"schedules\":[]}")
+    m.update(.Project(.AskSchedule("")))
+    m.update(.Type { field: .ScheduleTitle, text: "Tidy" })
+    m.write_on("schedule", .Text("Tidy up"), Room { w: 500.0, h: 200.0 })
+    m.update(.Pick { choice: .ScheduleKind, option: 1 })
+    let _ = m.sent()
+    m.update(.Project(.KeepSchedule))
+    assert m.sent().contains("\"kind\":\"prompt\"")
+}
+
+/// The answer with one prompt of the project, for each day of the week, with these fields too.
+fn one_prompt(more: str) -> str {
+    "{\"machine\":\"desk\",\"schedules\":[{\"id\":\"deps.prompt.md\",\"kind\":\"prompt\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"enabled\":true,\"text\":\"Update\",\"content\":\"all\",\"revision\":\"s1\",\"runs\":[],$more}]}"
+}
+
+test "a schedule is edited in pickers, and kept and approved with what the dialog holds" {
+    let m = on_web(.Schedules)
+    m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"desk\",\"approved\":true"))
+    m.update(.Project(.AskSchedule("deps.prompt.md")))
     assert m.timing().told() == "Every weekday at 07:30" && m.words("schedule") == "Update"
     m.follow()
-    assert m.sent() == "GET /schedules/next?cron=30%207%20%2A%20%2A%201-5&timezone=Europe%2FAmsterdam \n"
+    assert m.sent() == "GET /schedules/next?cron=30%207%20%2A%20%2A%201-5 \n"
     // The expression starts as what the pickers said.
     m.update(.Pick { choice: .ScheduleRepeat, option: 4 })
     assert m.text(.ScheduleCron) == "30 7 * * 1-5"
-    m.update(.Type { field: .ScheduleZone, text: "" })
     m.update(.Project(.KeepSchedule))
-    assert m.sent() == "PATCH /projects/web/schedules/deps?workspace=oss {\"revision\":\"s1\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"text\":\"Update\",\"timezone\":null,\"waitForSlot\":false,\"agent\":\"new\"}\n"
+    assert m.sent() == "PATCH /projects/web/schedules/deps.prompt.md?workspace=oss {\"revision\":\"s1\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"text\":\"Update\",\"waitForSlot\":false,\"approve\":true}\n"
     m.granted(.Office(.ScheduleKept), 400, "{\"error\":\"no such time\"}")
     assert m.dialog == .Some(.Schedule) && m.office.problem == "no such time" && !m.office.is_busy
     m.granted(.Office(.ScheduleKept), 200, "{}")
     assert m.dialog is .None
 }
 
+test "keeping a schedule approves it only when it was approved, and is for this computer" {
+    let m = on_web(.Schedules)
+    // An approved one of another computer, also when it is off, and then one that this computer takes over.
+    for more in ["", ",\"enabled\":false"] {
+        m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"laptop\",\"approved\":true$more"))
+        m.update(.Project(.AskSchedule("deps.prompt.md")))
+        assert !m.approves_schedule()
+        m.update(.Flip(.ScheduleHere))
+        assert m.approves_schedule()
+    }
+    // The dialog does not show all of a file that nobody approved.
+    m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"laptop\",\"approved\":false"))
+    m.update(.Project(.AskSchedule("deps.prompt.md")))
+    m.update(.Flip(.ScheduleHere))
+    m.update(.Project(.KeepSchedule))
+    let sent = m.sent()
+    assert sent.contains("\"cronRunner\":\"desk\"") && sent.contains("\"approve\":false")
+}
+
+test "turning a schedule off keeps its approval, and gives none to one without" {
+    let m = on_web(.Schedules)
+    for (approved, id) in [("true", "deps.prompt.md"), ("false", "deps.prompt.md")] {
+        m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"desk\",\"approved\":$approved"))
+        m.update(.Project(.Turn { id: id.clone(), on: false }))
+        assert m.sent() == "PATCH /projects/web/schedules/deps.prompt.md?workspace=oss {\"revision\":\"s1\",\"enabled\":false,\"approve\":$approved}\n"
+    }
+    // The version that was on screen, whatever is in the list by now.
+    m.update(.Project(.Approve { id: "deps.prompt.md", revision: "s0" }))
+    assert m.sent() == "POST /projects/web/schedules/deps.prompt.md/approve?workspace=oss {\"revision\":\"s0\"}\n"
+}
+
 test "a new schedule needs a title and a text" {
     let m = on_web(.Schedules)
+    // Not before it is known what the Corvi of the project can do.
+    m.update(.Project(.AskSchedule("")))
+    assert m.dialog is .None
+    m.office_heard(.Schedules { key: "project/oss/web" }, 200, "{\"machine\":\"desk\",\"schedules\":[]}")
     m.update(.Project(.AskSchedule("")))
     m.update(.Type { field: .ScheduleTitle, text: "Tidy" })
     m.update(.Project(.KeepSchedule))
     assert m.sent() == ""
     m.write_on("schedule", .Text("Tidy up"), Room { w: 500.0, h: 200.0 })
+    m.update(.Pick { choice: .ScheduleKind, option: 1 })
     m.update(.Project(.KeepSchedule))
-    assert m.sent().starts_with("POST /projects/web/schedules?workspace=oss {\"title\":\"Tidy\",\"cron\":\"0 9 * * 1\",\"text\":\"Tidy up\"")
+    assert m.sent().starts_with("POST /projects/web/schedules?workspace=oss {\"kind\":\"script\",\"title\":\"Tidy\",\"cron\":\"0 9 * * 1\",\"text\":\"Tidy up\"")
 }
 
 test "a change goes to another project of its workspace, and out of one" {
@@ -133,9 +367,9 @@ test "an idea that starts in a project has its workspace and repositories, and a
 
 test "the caps of a workspace are kept when they are numbers, and go back when not" {
     let m = with_web()
-    m.picks[Choice.Workspace.slot()] = 2
+    m.update(.Pick { choice: .Workspace, option: 2 })
     m.update(.Go(.Feedback { orchestrator: true }))
-    m.office_heard(.Settings { workspace: "oss" }, 200, "{\"workspace\":\"oss\",\"own\":{\"maxOpen\":4},\"effective\":{\"maxActive\":3,\"maxOpen\":4,\"cooldownSeconds\":60,\"harnessProfile\":\"harness:claude\"}}")
+    m.office_heard(.Settings { workspace: "oss" }, 200, "{\"workspace\":\"oss\",\"own\":{\"maxOpen\":4},\"effective\":{\"maxActive\":3,\"maxOpen\":4,\"cooldownSeconds\":60}}")
     assert m.text(.OrchestratorOpen) == "4" && m.text(.OrchestratorActive) == ""
     m.update(.Type { field: .OrchestratorOpen, text: "" })
     m.update(.Type { field: .OrchestratorActive, text: "none" })
@@ -146,7 +380,7 @@ test "the caps of a workspace are kept when they are numbers, and go back when n
 
 test "a project is made in the workspace that is picked, and opens" {
     let m = with_web()
-    m.picks[Choice.Workspace.slot()] = 2
+    m.update(.Pick { choice: .Workspace, option: 2 })
     m.update(.Show(.NewProject))
     m.update(.Type { field: .ProjectTitle, text: "Api" })
     m.update(.ToggleRepository("/r/api"))
@@ -206,9 +440,140 @@ test "the suggested repositories are those of the project that is picked, its ow
     let paths = ""
     for one in m.suggested() { paths.push("${one.path} ") }
     assert paths == "/r/web /r/api "
+    // Another clone of the project's own is not another repository.
+    m.granted(.Recent { path: m.shelf.recent_of.clone() }, 200, "{\"entries\":[{\"path\":\"/r/api\",\"name\":\"api\",\"isRepo\":true},{\"path\":\"/other/web\",\"name\":\"web\",\"isRepo\":true,\"repository\":\"host/web\"}]}")
+    assert m.suggested().len() == 2 && m.suggested()[0].path == "/r/web"
     m.update(.ToggleRepository("/r/web"))
     assert m.suggested().len() == 1 && m.idea_tabs()[1] == "Repositories · 1"
     m.update(.Pick { choice: .IdeaProject, option: 0 })
     m.follow()
     assert m.sent().contains("GET /repos/recent?workspace=oss \n") && m.suggested().is_empty()
+}
+
+test "a repository that is not on the computer is cloned when asked, one at a time" {
+    let m = on_web(.Overview)
+    let absent = "{\"projects\":[{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\"}],\"archived\":false,\"revision\":\"r1\"}]}"
+    m.office_heard(.Listed { workspace: "oss" }, 200, absent)
+    let _ = m.sent()
+    m.update(.Project(.Clone("https://host/web")))
+    m.update(.Project(.Clone("https://host/web")))
+    assert m.sent() == "POST /projects/web/clone?workspace=oss {\"url\":\"https://host/web\"}\n"
+    m.granted(.Office(.Cloned { key: "project/oss/web" }), 409, "{\"error\":\"in the way\"}")
+    assert m.notice == "in the way" && m.office.cloning.is_empty()
+    // An idea in the project cannot start on a repository that is not there.
+    m.update(.NewIdeaIn(0))
+    assert m.repos[0].is_empty()
+}
+
+const SHARED: str = "{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[],\"archived\":false,\"revision\":\"r1\",\"history\":{\"uncommitted\":0,\"remote\":{\"url\":\"file:///r/web.git\",\"shared\":true,\"ahead\":0,\"behind\":0}}}"
+
+test "a project is shared where the user typed, and why not is told in the dialog" {
+    let m = on_web(.Overview)
+    let _ = m.sent()
+    m.update(.Project(.AskShare))
+    assert m.dialog == .Some(.ShareProject) && m.text(.ProjectAddress).is_empty()
+    // Without an address there is nothing to do.
+    m.update(.Project(.Share))
+    m.update(.Type { field: .ProjectAddress, text: " /r/web.git " })
+    m.update(.Project(.Share))
+    m.update(.Project(.Share))
+    assert m.sent() == "PUT /projects/web/remote?workspace=oss {\"url\":\"/r/web.git\"}\n"
+    m.granted(.Office(.Shared { key: "project/oss/web", turn: m.office.turn }), 409, "{\"error\":\"not of this project\"}")
+    assert m.dialog == .Some(.ShareProject) && m.office.problem == "not of this project" && !m.office.is_busy
+    m.granted(.Office(.Shared { key: "project/oss/web", turn: m.office.turn }), 200, SHARED)
+    assert m.dialog is .None && (m.remote_of(0) is .Some(it) && it.shared)
+    let _ = m.sent()
+    m.update(.Project(.CheckRemote))
+    m.update(.Project(.LeaveRemote))
+    assert m.sent() == "POST /projects/web/remote/check?workspace=oss \nDELETE /projects/web/remote?workspace=oss \n"
+    m.granted(.Office(.Remote { key: "project/oss/web" }), 0, "")
+    assert !m.notice.is_empty()
+    // What is known of it is what the dialog begins with.
+    m.update(.Project(.AskShare))
+    assert m.text(.ProjectAddress) == "file:///r/web.git" && m.office.problem.is_empty()
+}
+
+test "an imported project is shown with what came with it" {
+    let m = on_web(.Overview)
+    m.update(.Show(.ImportProject))
+    m.update(.Type { field: .ProjectAddress, text: "git@host:me/api.git" })
+    let _ = m.sent()
+    m.update(.Project(.Import))
+    m.update(.Project(.Import))
+    assert m.sent() == "POST /project-imports?workspace=oss {\"url\":\"git@host:me/api.git\"}\n"
+    let answer = "{\"project\":${SHARED.replace("web", "api")},\"scripts\":[\"a.script.md\"],\"profiles\":[],\"schedules\":[]}"
+    // Whoever closed the dialog is told, and stays where they are.
+    let away = m.clone()
+    away.update(.CloseDialog)
+    away.granted(.Office(.Imported { turn: m.office.turn }), 201, answer)
+    assert away.dialog is .None && away.notice.contains("is imported") && away.notice.contains("1 script.") && away.screen == m.screen
+    // The dialog of another one is not taken for the one that asked.
+    let next = m.clone()
+    next.update(.Show(.ImportProject))
+    next.update(.Type { field: .ProjectAddress, text: "git@host:me/shop.git" })
+    next.update(.Project(.Import))
+    next.granted(.Office(.Imported { turn: m.office.turn }), 400, "{\"error\":\"no PROJECT.md\"}")
+    assert next.dialog == .Some(.ImportProject) && next.office.problem.is_empty() && next.office.is_busy && next.notice.contains("no PROJECT.md")
+    m.granted(.Office(.Imported { turn: m.office.turn }), 400, "{\"error\":\"no PROJECT.md\"}")
+    assert m.dialog == .Some(.ImportProject) && m.office.problem == "no PROJECT.md"
+    m.granted(.Office(.Imported { turn: m.office.turn }), 201, answer)
+    assert m.dialog == .Some(.ImportedProject) && m.projects.len() == 2
+    let at = m.project_at("oss", "api") ?? 99
+    assert m.screen == .Places(.Project { at, view: .Overview })
+    assert m.office.imported is .Some(it) && it.scripts == ["a.script.md"]
+}
+
+test "the terminal to merge in is of the project that is open" {
+    let m = with_four()
+    m.habits.project = m.project_key(0)
+    m.update(.Go(.Places(.Project { at: 1, view: .Overview })))
+    m.habits.terminal_kind = "agent"
+    m.habits.project = m.project_key(0)
+    m.update(.Project(.OpenShell))
+    assert m.dialog == .Some(.NewTerminal) && m.opening.kind is .Shell && m.opening.project == m.project_key(1)
+}
+
+test "how a remote stands is told in words" {
+    let now = std.time.parse_rfc3339("2026-11-20T10:00:00Z")?
+    let one = corvi_core.ProjectRemote { url: "u", shared: true, ahead: 0, behind: 0 }
+    assert one.told(now) == "Checking…" && !one.is_parted()
+    one.checked = "2026-11-20T09:58:00Z"
+    assert one.told(now) == "Up to date · last in touch 2 minutes ago"
+    one.ahead = 1
+    assert one.told(now) == "1 commit to push · last in touch 2 minutes ago"
+    one.behind = 2
+    assert one.told(now) == "1 commit to push · 2 commits to take in · last in touch 2 minutes ago" && one.is_parted()
+}
+
+/// What the server offers for a new change when there is only this workflow.
+priv fn only_workflow(id: str) -> str { "{\"steps\":[],\"planTemplate\":\"\",\"workflows\":[{\"key\":\"$id\",\"id\":\"$id\",\"label\":\"$id\"}],\"defaultWorkflow\":\"$id\"}" }
+
+test "a new idea is offered what its project chose" {
+    let m = with_web()
+    m.update(.NewIdeaIn(0))
+    m.follow()
+    let asked = m.sent()
+    assert asked.contains("GET /wizard?workspace=oss&project=web \n") && asked.contains("GET /harness-profiles?workspace=oss&project=web&repository=")
+    // What the workspace says by itself is another answer.
+    m.granted(.Wizard { workspace: "oss", project: "" }, 200, only_workflow("theirs"))
+    m.granted(.Wizard { workspace: "oss", project: "web" }, 200, only_workflow("ours"))
+    assert m.shelf.wizard.default_workflow == "ours"
+}
+
+test "a project's files are configuration that sees its workspace's, and is seen by its changes" {
+    let m = with_web()
+    m.update(.Go(.Places(.File)))
+    m.follow()
+    let asked = m.sent()
+    let root = m.cabinet.browses[m.browse() ?? 99].mounts[0].name.clone()
+    let flow = "$root/flows/fix.workflow.yaml"
+    m.update(.Files(.Focus(.File { path: flow.clone() })))
+    m.follow()
+    asked.push(m.sent())
+    assert asked.contains("GET /config/index?root=project&workspace=oss&project=web&textOf=") && asked.contains("GET /config/index?root=workspace&workspace=oss&textOf=")
+    let b = m.browse() ?? 99
+    let seen = m.seen_from(b, 0)
+    assert seen.len() == 2 && seen[0].contains("root=workspace") && seen[1].contains("root=project")
+    assert m.cabinet.browses[b].config_kind(flow) == "workflow" && m.cabinet.browses[b].config_kind("$root/$PROJECT_FILE").is_empty()
+    assert m.cabinet.browses[b].is_named(flow)
 }

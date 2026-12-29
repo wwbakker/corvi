@@ -42,19 +42,19 @@ fn answer_feedback(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
     if found.id == CREATE_ENTRY {
         let entry = create_entry(ask)?
         corvi_base.News.announce("feedback")
-        return corvi_base.answer_json(201, entry.record)
+        return corvi_base.answer_json(201, entry.view())
     }
     let workspace = feedback_workspace(ask)?
     let id = found.place("id") ?? ""
     let answer = match found.id {
         FEEDBACK => return list_entries(workspace, ask)?
-        ENTRY => return corvi_base.answer_json(200, corvi_feedback.Entries.find(workspace, id)?.record)
+        ENTRY => return corvi_base.answer_json(200, corvi_feedback.Entries.find(workspace, id)?.view())
         IMAGE => return answer_picture(workspace, id, found.place("name") ?? "")?
         CONVERT_ENTRY => return convert_entry(workspace, id, ask)?
         EDIT_ENTRY => {
             let body = corvi_base.object_body(ask)?
             let note: Option<corvi_feedback.Remark> = if corvi_base.field(body, "note") is .Some(it) { .Some(remark_in(it.encode())?) } else { .None }
-            corvi_base.answer_json(200, corvi_feedback.edit(workspace, id, body, note)?.record)
+            corvi_base.answer_json(200, corvi_feedback.edit(workspace, id, body, note)?.view())
         }
         DELETE_ENTRY => {
             corvi_feedback.Entries.delete(workspace, id)?
@@ -62,15 +62,15 @@ fn answer_feedback(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
         }
         MERGE_ENTRIES => {
             let sources = body_as<corvi_api.FeedbackMerge>(ask)?.sources
-            good([("entry", corvi_feedback.Entries.merge(workspace, id, sources)?.record.clone()), ("merged", corvi_base.texts_value(sources))])
+            good([("entry", corvi_feedback.Entries.merge(workspace, id, sources)?.view()), ("merged", corvi_base.texts_value(sources))])
         }
-        ADD_COMMENT => corvi_base.answer_json(201, corvi_feedback.comment(workspace, id, remark_in(ask.text() ?? "")?)?.record)
-        REMOVE_COMMENT => corvi_base.answer_json(200, corvi_feedback.remove_comment(workspace, id, found.place("comment") ?? "")?.record)
+        ADD_COMMENT => corvi_base.answer_json(201, corvi_feedback.comment(workspace, id, remark_in(ask.text() ?? "")?)?.view())
+        REMOVE_COMMENT => corvi_base.answer_json(200, corvi_feedback.remove_comment(workspace, id, found.place("comment") ?? "")?.view())
         ADD_IMAGE => {
             if ask.body.is_empty() { fail corvi_base.wrong("an image needs a body") }
-            corvi_base.answer_json(201, corvi_feedback.Entries.add_image(workspace, id, ask.query_value("name") ?? "", .Bytes { bytes: ask.body.clone() })?.record)
+            corvi_base.answer_json(201, corvi_feedback.Entries.add_image(workspace, id, ask.query_value("name") ?? "", .Bytes { bytes: ask.body.clone() })?.view())
         }
-        _ => corvi_base.answer_json(200, corvi_feedback.Entries.remove_image(workspace, id, found.place("name") ?? "")?.record)
+        _ => corvi_base.answer_json(200, corvi_feedback.Entries.remove_image(workspace, id, found.place("name") ?? "")?.view())
     }
     corvi_base.News.announce("feedback")
     answer
@@ -117,7 +117,7 @@ fn create_entry(ask: corvi_web.Ask) -> corvi_feedback.Entry
 }
 
 /// The entries of a workspace, or those of them with all that is asked for.
-fn list_entries(workspace: str, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_feedback.Entries } fails { corvi_base.Refusal } {
+fn list_entries(workspace: str, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_feedback.Entries, std.sys.Fs } fails { corvi_base.Refusal } {
     let (status, kind, source, tag, text) = (asked_word(ask, "status"), asked_word(ask, "kind"), asked_word(ask, "source"), asked_word(ask, "tag"), asked_word(ask, "q"))
     let status: Option<corvi_api.FeedbackStatus> = if status.is_empty() { .None } else { .Some(corvi_feedback.word_of<corvi_api.FeedbackStatus>("status", status)?) }
     let kind: Option<corvi_api.FeedbackKind> = if kind.is_empty() { .None } else { .Some(corvi_feedback.word_of<corvi_api.FeedbackKind>("kind", kind)?) }
@@ -125,7 +125,7 @@ fn list_entries(workspace: str, ask: corvi_web.Ask) -> corvi_web.Answer needs { 
     let all: Vec<std.json.Value> = []
     for entry in corvi_feedback.Entries.all(workspace)? {
         let is_wanted = (status ?? entry.it.status) == entry.it.status && (kind ?? entry.it.kind) == entry.it.kind && (source ?? entry.it.source) == entry.it.source
-        if is_wanted && (tag.is_empty() || entry.it.tags.contains(tag)) && (text.is_empty() || entry.says(text)) { all.push(entry.record.clone()) }
+        if is_wanted && (tag.is_empty() || entry.it.tags.contains(tag)) && (text.is_empty() || entry.says(text)) { all.push(entry.view()) }
     }
     good([("entries", corvi_base.list_of(all))])
 }
@@ -148,7 +148,7 @@ fn convert_entry(workspace: str, id: str, ask: corvi_web.Ask) -> corvi_web.Answe
     let env = corvi_settings.Settings.now().workspace(workspace).scope.env.clone()
     provide { corvi_base.InEnvironment(env) } {
         let made = corvi_feedback.convert(workspace, id, .User)?
-        let said = [("entry", made.entry.record.clone()), ("changeId", corvi_base.text_value(made.change.id))]
+        let said = [("entry", made.entry.view()), ("changeId", corvi_base.text_value(made.change.id))]
         let said = std.slice.to_vec(said)
         if made.problem is .Some(why) { said.push(("workflowProblem", corvi_base.text_value(why))) }
         if starts_agent {
@@ -167,7 +167,7 @@ fn convert_entry(workspace: str, id: str, ask: corvi_web.Ask) -> corvi_web.Answe
 /// What a change gets that is made of an entry.
 layer ForEntries: corvi_feedback.Starts
     needs {
-        corvi_base.News, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        corvi_base.Commands, corvi_base.News, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } {
     fn attach(change: corvi_changes.Change, workflow: str) -> Option<str> {
         let problem = corvi_change_workflow.attach_first(change, if workflow.is_empty() { .None } else { .Some(workflow.clone()) })

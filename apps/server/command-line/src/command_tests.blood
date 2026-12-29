@@ -59,7 +59,7 @@ test "a pane has the tools that are its to use" {
     change.subagents = "none"
     change.asks = true
     std.test.assert_eq("told so", !has(change.tools(), "subagent") && has(change.tools(), "inbox"), true)
-    std.test.assert_eq("project", Pane { role: .Project { workspace: "w", id: "p" } }.tools(), ["project", "orchestrator", "feedback", "change"])
+    std.test.assert_eq("project", Pane { role: .Project { workspace: "w", id: "p" } }.tools(), ["project", "orchestrator", "feedback", "change", "script", "prompt"])
 }
 
 test "how the questions stand is a line, also when nobody answered" {

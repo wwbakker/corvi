@@ -346,3 +346,75 @@ test("a program's own skills are copied in, one that is a link as what it leads 
   expect(existsSync(join(corvi.root(), "secret/summarize"))).toBe(false);
   expect(existsSync(join(corvi.root(), "workspaces/escape"))).toBe(false);
 });
+
+test("a project is a place for configuration, between its changes' repositories and its workspace", async () => {
+  const { path: folder } = (await api.post("/api/projects", { title: "Shop" })).body;
+  const at = (path: string): string => join(folder, path);
+  const inProject = { _tag: "project", workspace: "home", project: "shop" };
+  const OF_SHOP = "root=project&workspace=home&project=shop";
+  await Bun.write(join(corvi.root(), AT, "shared.harness.md"), profile("The workspace's"));
+  await Bun.write(at("shared.harness.md"), profile("The project's"));
+  await Bun.write(
+    at("deep/worker.subagent.md"),
+    "---\nlabel: W\nharness: pi\nbasedOnHarnessProfile: shared\n---\nx\n",
+  );
+  // A repository that somebody cloned into the project has configuration for itself.
+  await Bun.write(at("cloned/.git/HEAD"), "ref: refs/heads/main\n");
+  await Bun.write(at("cloned/other.harness.md"), profile("Not here"));
+  const paths = (await index(OF_SHOP)).files.map(({ path }) => path).sort();
+  expect(paths).toEqual(["deep/worker.subagent.md", "shared.harness.md"]);
+  expect(await entry("shared.harness.md", OF_SHOP)).toMatchObject({
+    key: "project:shared",
+    label: "The project's",
+  });
+
+  const record = at("PROJECT.md");
+  const text = (await Bun.file(record).text()).replace(
+    "title: Shop",
+    "title: Shop # ours\nharnessProfileDefaults:\n  user: project:shared\n  subagents: workspace:shared",
+  );
+  await Bun.write(record, text);
+  const made = { id: "IN-SHOP", project: "shop", workflow: "", state: "Ideation" };
+  expect((await api.post("/api/changes", made)).status).toBe(201);
+  const chosen = { userHarnessProfile: "project:shared" };
+  expect((await api.patch("/api/changes/IN-SHOP", chosen)).status).toBe(200);
+
+  // What names the project's file is found in the project, its record and its changes, and written again.
+  const [from, to] = ["shared.harness.md", "profiles/ours.harness.md"];
+  const named = await references(from, to, OF_SHOP);
+  expect(named.map(({ holder, value }) => `${holder} ${value}`).sort()).toEqual([
+    "change project:shared",
+    "file project:shared",
+    "file shared",
+  ]);
+  expect((await move(from, to, true, inProject)).body).toEqual({ file: to, rewritten: 3 });
+  const after = await Bun.file(record).text();
+  expect(after).toContain("title: Shop # ours\n");
+  expect(after).toContain("user: project:profiles/ours\n");
+  expect(after).toContain("subagents: workspace:shared\n");
+  expect((await corvi.json("changes", "IN-SHOP", "change.json")).userHarnessProfile).toBe(
+    "project:profiles/ours",
+  );
+  expect((await entry("deep/worker.subagent.md", OF_SHOP))?.problems).toBeUndefined();
+
+  // A move in the workspace takes the projects along that use it.
+  expect((await move("shared.harness.md", "common.harness.md", true)).body.rewritten).toBe(1);
+  expect(await Bun.file(record).text()).toContain("subagents: workspace:common\n");
+});
+
+test("what Corvi ships and the user's own skills can be copied into a project", async () => {
+  const root = { _tag: "project", workspace: "home", project: "shop" };
+  const OF_SHOP = "root=project&workspace=home&project=shop";
+  const all = await api.post("/api/config/builtins", { root });
+  expect(all.status).toBe(200);
+  const files = (await index(OF_SHOP)).files.map(({ path }) => path);
+  expect(all.body.copied).not.toBeEmpty();
+  for (const path of all.body.copied) if (!path.includes("skills/")) expect(files).toContain(path);
+  const imported = await api.post("/api/config/skills/import", {
+    root,
+    into: "skills",
+    skills: [{ folder: join(corvi.root(), "claude/skills"), name: "summarize" }],
+  });
+  expect(imported.status).toBe(200);
+  expect((await index(OF_SHOP)).skills?.map(({ name }) => name)).toContain("summarize");
+});

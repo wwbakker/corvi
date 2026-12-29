@@ -1,14 +1,18 @@
 /** Projects: folders whose PROJECT.md is the record, with a history Corvi keeps. */
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { git } from "../src/repositories.ts";
+import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
 const corvi = suite("suite-projects", {
   config: {
+    repositoriesDirectory: "~/code",
     workspaces: [
       { id: "alpha", name: "Alpha" },
       { id: "beta", name: "Beta" },
+      // Its folder for repositories is one itself.
+      { id: "single", name: "Single", settings: { repositoriesDirectory: "~/code/shop" } },
+      { id: "nested", name: "Nested", settings: { repositoriesDirectory: "~/../repositories/within" } },
       { id: "far", name: "Far", remote: { url: "http://127.0.0.1:9", workspace: "default" } },
     ],
   },
@@ -18,18 +22,23 @@ const { api } = corvi;
 test("a new project is a folder with PROJECT.md and a first commit", async () => {
   const made = await api.post("/api/projects", {
     title: "Web Shop",
-    repositories: ["/srv/shop", " /srv/shop ", ""],
+    // One repository, however its address is written, and never with a login.
+    repositories: ["https://me:secret@github.com/acme/shop.git", " git@github.com:Acme/shop ", ""],
     about: "Sells things.",
   });
   expect(made.status).toBe(201);
   expect(made.body).toMatchObject({
     id: "web-shop",
     title: "Web Shop",
-    repositories: ["/srv/shop"],
+    // What an older window or phone reads.
+    repositories: ["https://github.com/acme/shop.git"],
+    repositoryInfo: [{ id: "github.com/acme/shop", url: "https://github.com/acme/shop.git" }],
     archived: false,
     history: { latest: { subject: "Create Web Shop" }, uncommitted: 0 },
   });
-  expect(await Bun.file(join(made.body.path, "PROJECT.md")).text()).toEndWith("\nSells things.\n");
+  const record = await Bun.file(join(made.body.path, "PROJECT.md")).text();
+  expect(record).toEndWith("\nSells things.\n");
+  expect(record).not.toContain("secret");
   expect(await git(made.body.path, "log", "--format=%s")).toBe("Create Web Shop");
   expect((await api.get("/api/projects")).body.projects).toHaveLength(1);
   const { history, ...project } = (await api.get("/api/projects/web-shop")).body;
@@ -59,7 +68,7 @@ test("an edit changes its field and leaves the rest of the file as written", asy
   const { workspace } = (await api.get("/api/projects/web-shop")).body;
   const file = join(path, workspace, "by-hand", "PROJECT.md");
   const text =
-    '---\n# mine\ntitle: "By hand" # said so\nowner: me\nrepositories:\n  - /srv/a\n---\n\nText: here.\n';
+    '---\n# mine\ntitle: "By hand" # said so\nowner: me\nrepositories:\n  - https://github.com/acme/a\n---\n\nText: here.\n';
   await Bun.write(file, text);
   const { revision } = (await api.get("/api/projects/by-hand")).body;
   const edited = await api.patch("/api/projects/by-hand", { revision, archived: true });
@@ -116,4 +125,62 @@ test("the projects of all workspaces are listed together, and made in one", asyn
   expect(await listed("?workspace=*")).toEqual([...alpha, "beta/web-shop"]);
   expect((await api.post("/api/projects?workspace=*", { title: "Nowhere" })).status).toBe(404);
   expect((await api.get("/api/projects/web-shop?workspace=*")).status).toBe(404);
+});
+
+type Repository = { id: string; url: string; path?: string; problem?: string };
+
+test("a repository is picked by its folder, kept by its address, and found again by that", async () => {
+  const shop = await repositoryWithRemote(corvi.root(), "shop");
+  const bare = await repository(corvi.root(), "bare");
+  const refused = await api.post("/api/projects", { title: "Local", repositories: [bare] });
+  expect(refused.status).toBe(400);
+  expect(refused.body.error).toContain("no remote named origin");
+
+  const made = (await api.post("/api/projects", { title: "Cloned", repositories: [shop] })).body;
+  const url = `file://${remoteOf(corvi.root(), "shop")}`;
+  expect(await Bun.file(join(made.path, "PROJECT.md")).text()).toContain(url);
+  // No change used it, and it is not where the workspace keeps its repositories.
+  const [found] = made.repositoryInfo as Repository[];
+  expect(found).toEqual({ id: url.replace(/\.git$/, ""), url });
+
+  const clone = (body: object): ReturnType<typeof api.post> => api.post("/api/projects/cloned/clone", body);
+  expect((await clone({ url: "https://github.com/acme/other" })).status).toBe(400);
+  const cloned = await clone({ url });
+  expect(cloned.status).toBe(200);
+  const path = join(corvi.root(), "home", "code", "shop");
+  expect(cloned.body.repositoryInfo).toEqual([{ ...found, path }]);
+  expect(cloned.body.repositories).toEqual([path]);
+  expect(await git(path, "remote", "get-url", "origin")).toBe(url);
+  // It is there, so nothing is cloned a second time.
+  expect((await clone({ url })).body.repositoryInfo).toEqual([{ ...found, path }]);
+
+  const single = await api.post("/api/projects?workspace=single", { title: "Single", repositories: [url] });
+  expect(single.body.repositoryInfo).toEqual([{ ...found, path }]);
+  // Also when it only has clones in it.
+  const within = await repository(corvi.root(), "within");
+  await git(within, "clone", "--quiet", url, "deep");
+  const deep = await api.post("/api/projects?workspace=nested", { title: "Nested", repositories: [url] });
+  expect(deep.body.repositoryInfo).toEqual([{ ...found, path: join(within, "deep") }]);
+
+  // The clone that a change used last comes first.
+  const checkouts = [{ path: shop, location: "new", branch: { kind: "change" } }];
+  expect((await api.post("/api/changes", { id: "USES-IT", checkouts })).status).toBe(201);
+  await corvi.restart();
+  expect((await api.get("/api/projects/cloned")).body.repositoryInfo).toEqual([{ ...found, path: shop }]);
+});
+
+test("a folder in an older record stays, and is said to be none", async () => {
+  await corvi.write("projects/alpha/older/PROJECT.md", "---\ntitle: Older\nrepositories: [/srv/gone]\n---\n");
+  const { revision, problem, repositoryInfo } = (await api.get("/api/projects/older")).body;
+  expect(problem).toContain("/srv/gone");
+  expect(repositoryInfo).toMatchObject([{ url: "/srv/gone", problem: expect.any(String) }]);
+  // What was there may stay beside what is added.
+  const edited = await api.patch("/api/projects/older", {
+    revision,
+    repositories: ["/srv/gone", "https://github.com/acme/new"],
+  });
+  expect(edited.body.repositoryInfo.map(({ url }: Repository) => url)).toEqual([
+    "/srv/gone",
+    "https://github.com/acme/new",
+  ]);
 });

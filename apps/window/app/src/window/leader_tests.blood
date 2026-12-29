@@ -27,7 +27,7 @@ priv fn led_scenes() -> Vec<Vec<Msg>> {
     let all: Vec<Vec<Msg>> = [
         [.Go(.NewIdea), .Flip(.IdeaRepositories)]
         // A view that is put away takes its keys along.
-        [.Go(.Change { at: 2, view: .Files }), .Arrange(.TerminalOnly)], [.Go(.Project { at: 0, view: .Overview }), .Arrange(.TerminalOnly)]
+        [.Go(.Change { at: 2, view: .Files }), .Arrange(.TerminalOnly)], [.Go(.Places(.Project { at: 0, view: .Overview })), .Show(.NewTerminal), .StartTerminal, .Arrange(.TerminalOnly)]
     ]
     for scene in scenes() {
         let d = Desk.opened(scene.msgs)
@@ -56,10 +56,18 @@ test "every key is on a control that is there" {
     std.test.assert_eq("keys on nothing", all, "")
 }
 
-test "a key does what a click on its control does" {
+// Every key opens its scene twice, so the scenes are in two parts that run beside each other.
+test "a key does what a click on its control does" { keys_and_clicks(0) }
+
+test "a key does what a click on its control does, in the other half of the scenes" { keys_and_clicks(1) }
+
+priv fn keys_and_clicks(half: u64) needs { std.test.Asserts } {
     let count: u64 = 0
     let wrong: Vec<str> = []
-    for msgs in led_scenes() {
+    let all_scenes = led_scenes()
+    for i in 0..all_scenes.len() {
+        if i % 2 != half { continue }
+        let msgs = all_scenes[i].clone()
         let before = Desk.opened(msgs)
         for one in before.m.caps() {
             if !(one.deed is .Press(_) | .Open(_)) { continue }
@@ -77,11 +85,11 @@ test "a key does what a click on its control does" {
     let all = ""
     for one in wrong { all = "$all\n$one" }
     std.test.assert_eq("a key and a click", all, "")
-    assert count > 100
+    assert count > 50
 }
 
 test "Back and Forward have their keys on them, and no key lies on an icon that is all its button is" {
-    let d = Desk.opened([.Go(.Projects), .Go(.Change { at: 2, view: .Files })])
+    let d = Desk.opened([.Go(.Places(.File)), .Go(.Change { at: 2, view: .Files })])
     d.lead_with("")
     let found: Vec<str> = []
     for one in d.m.caps() {
@@ -95,17 +103,17 @@ test "Back and Forward have their keys on them, and no key lies on an icon that 
     for key in ["Z", "X", "C", "V", "N", "M"] { assert found.contains(key) }
     d.lead_with("")
     d.lead_with("n")
-    assert d.m.screen == .Projects
+    assert d.m.screen == .Places(.File)
 }
 
 test "a number picks from a group, and the arrows do" {
     let d = Desk.opened([.Go(.Changes)])
-    d.lead_with("r2")
-    let listed = d.m.listed(false)
+    d.lead_with("t2")
+    let listed = d.m.listed()
     assert d.m.screen == (Screen.Change { at: listed[1], view: .Plan })
     // Another change can be looked at right away.
     assert d.m.leader.is_on && d.m.leader.group.is_empty()
-    d.send(.Commit { text: "r" })
+    d.send(.Commit { text: "t" })
     d.send(.Key { key: .Up, mods: ui.Mods {} })
     d.send(.Key { key: .Down, mods: ui.Mods {} })
     d.send(.Key { key: .Enter, mods: ui.Mods {} })
@@ -135,7 +143,7 @@ test "Escape puts away one layer at a time, and what is not a key does nothing" 
     assert d.m.menu_open() == .Some(.Actions)
     d.send(.Key { key: .Escape, mods: ui.Mods {} })
     assert d.m.hung is .None && d.m.leader.is_on
-    d.send(.Commit { text: "e" })
+    d.send(.Commit { text: "t" })
     d.send(.Commit { text: "~" })
     d.send(.Key { key: .Tab, mods: ui.Mods {} })
     assert d.m.leader.is_on
@@ -158,7 +166,7 @@ test "the mode ends when the pointer is pressed, and when something else opens" 
 
 test "it starts from a text that is typed in, which has the keyboard again after it" {
     let d = Desk.opened([.Go(.Changes)])
-    assert d.click("$LIST/ideas/new")
+    assert d.click("$LIST/work/new")
     d.send(.Commit { text: "# One" })
     d.lead_with("")
     assert d.m.leader.is_on
@@ -226,12 +234,12 @@ test "a number types in a field, opens a menu, and goes to a tree" {
     assert d.m.text(.IdeaId) == "MINE-1" && !d.m.leader.is_on
     d.lead_with("l1")
     assert d.m.menu_open() == .Some(.IdeaHarness) && d.m.leader.is_on
-    let c = Desk.opened([.Go(.Projects), .Go(.Configuration)])
-    c.lead_with("j")
+    let c = Desk.opened([.Go(.Places(.File)), .Go(.Places(.File))])
+    c.lead_with("g7")
     c.send(.Key { key: .Home })
     let b = c.m.browse() ?? 0
-    assert c.m.cabinet.browses[b].cursor == BUILTIN
-    c.lead_with("h")
+    assert c.m.cabinet.browses[b].cursor == c.m.tree_rows(b)[0].path
+    c.lead_with("g8")
     c.send(.Commit { text: "sharpen" })
     assert c.m.text(.FileFilter) == "sharpen"
 }

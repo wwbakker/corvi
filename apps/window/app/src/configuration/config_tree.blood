@@ -1,40 +1,95 @@
 /// The tree of configuration files: the folders it has, what the server says of the files in them, and how a row is marked.
 namespace corvi_desktop
 
-/// The name of a workspace's folder in the tree: the workspace's own, in which a slash would be another folder.
-priv fn folder_name(name: str, id: str, taken: [str]) -> str {
+/// The key of the tree of Projects & Workspaces.
+const PLACES_TREE: str = "configuration"
+
+/// The folder in that tree with the projects that are archived.
+const ARCHIVED: str = "Archived"
+
+/// How a place is called while places change names. No folder has it, since a slash is in none.
+priv const BETWEEN: str = "/"
+
+/// The name of a place's folder in the tree: its own, in which a slash would be another folder. No two have the same, since
+/// a path finds its place by it.
+fn folder_name(name: str, id: str, taken: Vec<str>) -> str {
+    let id = corvi_core.plain(id)
     let own = if name.trim().is_empty() { id.clone() } else { name.replace("/", "-") }
-    for one in taken { if one == own { return "$own ($id)" } }
-    own
+    if !taken.contains(own) { return own }
+    let named = "$own ($id)"
+    let nth: u64 = 2
+    while taken.contains(named) {
+        named = "$own ($id $nth)"
+        nth += 1
+    }
+    named
 }
 
-/// Have the tree of every configuration file, with the workspaces there are now.
-fn Model.have_config_tree(mut m: Model) -> u64 {
-    let mounts: Vec<Mount> = [Mount { root: corvi_core.FileRoot { tag: "builtin" }, name: BUILTIN, is_fixed: true }]
-    let names: Vec<str> = [BUILTIN]
+/// Every place of the tree, as they are there: the projects, the workspaces, what Corvi ships, and then what is archived.
+priv fn Model.places(m: Model) -> Vec<Mount> {
+    let names: Vec<str> = [BUILTIN, ARCHIVED]
+    let archived: Vec<Mount> = []
+    let out: Vec<Mount> = []
+    for i in 0..m.projects.len() {
+        let name = folder_name(m.project_label(i), m.projects[i].id, names)
+        names.push(name.clone())
+        let root = project_root(m.projects[i])
+        if m.projects[i].is_archived { archived.push(Mount { root, name: "$ARCHIVED/$name", is_fixed: true }) } else { out.push(Mount { root, name }) }
+    }
     for i in 0..m.workspaces.len() {
-        let id = if i < m.workspace_ids.len() { m.workspace_ids[i].clone() } else { "" }
+        let id = m.workspace_id(i)
         let name = folder_name(m.workspaces[i], id, names)
         names.push(name.clone())
-        mounts.push(Mount { root: corvi_core.FileRoot { tag: "workspace", workspace: id }, name })
+        out.push(Mount { root: corvi_core.FileRoot { tag: "workspace", workspace: id }, name })
     }
+    out.push(Mount { root: corvi_core.FileRoot { tag: "builtin" }, name: BUILTIN, is_fixed: true })
+    for one in archived { out.push(one.clone()) }
+    out
+}
+
+/// Have the tree of every project and every configuration file, with the places there are now.
+fn Model.have_config_tree(mut m: Model) -> u64 {
+    let mounts = m.places()
+    let first = ""
+    for one in mounts { if first.is_empty() && one.root.tag == "workspace" { first = one.name.clone() } }
     for i in 0..m.cabinet.browses.len() {
-        if m.cabinet.browses[i].key == "configuration" {
-            // The workspaces came after the page.
-            if m.cabinet.browses[i].mounts.len() == 1 && names.len() > 1 { m.cabinet.browses[i].open.push(names[1].clone()) }
-            m.cabinet.browses[i].mounts = move mounts
-            return i
-        }
+        if m.cabinet.browses[i].key != PLACES_TREE { continue }
+        // What is on its way to a place knows it by its number.
+        if m.cabinet.work.is_busy { return i }
+        let was = m.cabinet.browses[i].mounts.clone()
+        // The workspaces came after the page.
+        if !was.any({ one => one.root.tag == "workspace" }) && !first.is_empty() { m.cabinet.browses[i].open.push(first.clone()) }
+        let others: Vec<(str, str)> = []
+        for old in was { for one in mounts { if one.root == old.root && one.name != old.name { others.push((old.name.clone(), one.name.clone())) } } }
+        // One may get the name that another had: first none has any of them.
+        for n in 0..others.len() { m.rename_place(i, others[n].0, "$BETWEEN$n") }
+        for n in 0..others.len() { m.rename_place(i, "$BETWEEN$n", others[n].1) }
+        m.cabinet.browses[i].mounts = move mounts
+        return i
     }
-    let open: Vec<str> = if names.len() > 1 { [names[1].clone()] } else { [] }
-    m.cabinet.browses.push(Browse { key: "configuration", mounts: move mounts, is_tree: true, open })
+    m.cabinet.browses.push(Browse { key: PLACES_TREE, mounts: move mounts, is_tree: true, open: if first.is_empty() { [] } else { [first] } })
     m.cabinet.browses.len() - 1
+}
+
+/// A place is called something else, or is archived: what is open in it stays so.
+priv fn Model.rename_place(mut m: Model, b: u64, from: str, to: str) {
+    m.pick_none()
+    m.cabinet.browses[b].rename_mount(from, to)
+    for i in 0..m.config.trail.len() { m.config.trail[i] = renamed_in(m.config.trail[i], from, to) }
+    m.config.compared = renamed_in(m.config.compared, from, to)
 }
 
 fn Model.follow_config(mut m: Model) {
     let b = m.have_config_tree()
+    let open = m.cabinet.browses[b].focused()
+    let is_filtered = !m.text(.FileFilter).trim().is_empty()
     for one in m.cabinet.browses[b].mounts.clone() {
-        m.follow_index(one.name, one.root)
+        // There can be many projects: those that are looked in. What is archived has nothing that is used.
+        if one.root.tag == "project" {
+            let is_awaited = one.root.project == m.config.awaited_project && one.root.workspace == m.config.awaited_in
+            if one.is_fixed || !(is_filtered || is_awaited || m.cabinet.browses[b].is_open(one.name) || is_within(open, one.name)) { continue }
+        }
+        m.follow_index(one.root)
     }
     m.want("/harnesses", .Settings, .Setting(.Harnesses { of: "" }))
     m.follow_tree(b)
@@ -44,40 +99,66 @@ fn Model.follow_config(mut m: Model) {
 priv fn index_path(root: corvi_core.FileRoot) -> str { "/config/index?${root.query()}&textOf=principle,decision,step,workflow" }
 
 /// Have what the server says of the files of a place, and the texts of those that name each other.
-fn Model.follow_index(mut m: Model, name: str, root: corvi_core.FileRoot) {
-    m.want(index_path(root), .Files, .Config(.Index { of: name.clone() }))
-}
+fn Model.follow_index(mut m: Model, root: corvi_core.FileRoot) { m.want(index_path(root), .Files, .Config(.Index { of: root.query() })) }
 
-/// The names of the indexes that hold what a file in a place of a tree sees, its own place last: its workspace and, in a change,
-/// its checkout. What Corvi ships sees only itself, and nothing else sees that.
+/// The indexes that hold what a file in a place of a tree sees, its own place last: its workspace, and in a change also the
+/// change's project and its checkout. What Corvi ships sees only itself, and nothing else sees that.
 fn Model.seen_from(m: Model, b: u64, i: u64) -> Vec<str> {
     let own = m.cabinet.browses[b].mounts[i].clone()
-    if m.cabinet.browses[b].key == "configuration" { return [own.name.clone()] }
     let out: Vec<str> = []
-    if m.workspace_root(own.root.change) is .Some(root) { out.push(root.query()) }
+    for root in m.roots_over(own.root) { out.push(root.query()) }
     out.push(own.root.query())
     out
 }
 
-/// Where the workspace of a change keeps its configuration.
-priv fn Model.workspace_root(m: Model, change: str) -> Option<corvi_core.FileRoot> {
+/// The places whose configuration a checkout or a project sees besides its own, the least specific first.
+fn Model.roots_over(m: Model, root: corvi_core.FileRoot) -> Vec<corvi_core.FileRoot> {
+    if root.tag == "project" { return [corvi_core.FileRoot { tag: "workspace", workspace: root.workspace.clone() }] }
+    let out: Vec<corvi_core.FileRoot> = []
     for one in m.changes {
-        if one.id == change && one.workspace < m.workspace_ids.len() { return .Some(corvi_core.FileRoot { tag: "workspace", workspace: m.workspace_ids[one.workspace].clone() }) }
+        if one.id != root.change || one.workspace >= m.workspace_ids.len() { continue }
+        let workspace = m.workspace_ids[one.workspace].clone()
+        out.push(corvi_core.FileRoot { tag: "workspace", workspace: workspace.clone() })
+        if m.project_at(workspace, one.project) is .Some(at) { out.push(project_root(m.projects[at])) }
+        break
     }
-    .None
+    out
 }
 
-/// Have the indexes of the configuration in a change's checkouts: of those that are open in the tree, and all that the open file
-/// sees.
-fn Model.follow_checkouts(mut m: Model, b: u64) {
+/// Have the indexes of the configuration in a change's checkouts: of those that are open in the tree, and all that the open
+/// file sees.
+fn Model.follow_config_seen(mut m: Model, b: u64) {
     let path = m.open_path()
     let is_config = !m.cabinet.browses[b].config_kind(path).is_empty()
     for one in m.cabinet.browses[b].mounts.clone() {
         if one.root.tag != "checkout" { continue }
         let is_seen = is_config && is_within(path, one.name)
-        if is_seen || m.cabinet.browses[b].is_open(one.name) { m.follow_index(one.root.query(), one.root) }
+        if is_seen || m.cabinet.browses[b].is_open(one.name) { m.follow_index(one.root) }
         if !is_seen { continue }
-        if m.workspace_root(one.root.change) is .Some(root) { m.follow_index(root.query(), root) }
+        for root in m.roots_over(one.root) { m.follow_index(root) }
+    }
+}
+
+/// Where in a tree the file is that one in a place of it names: in that place, or in one that it sees. Empty when it is not
+/// in this tree. `origin` is the checkout of a repository's file.
+fn Model.path_seen(m: Model, b: u64, i: u64, source: str, origin: str, file: str) -> str {
+    let own = m.cabinet.browses[b].mounts[i].clone()
+    if own.root.tag == "builtin" { return joined(own.name, file) }
+    if source == "repository" { return joined(origin, file) }
+    let roots = m.roots_over(own.root)
+    roots.push(own.root.clone())
+    for root in roots { if root.tag == source { for one in m.cabinet.browses[b].mounts { if one.root == root { return joined(one.name, file) } } } }
+    ""
+}
+
+/// Go to a file of Projects & Workspaces, by the place it is in.
+fn Model.open_place(mut m: Model, root: corvi_core.FileRoot, file: str) {
+    let b = m.have_config_tree()
+    for one in m.cabinet.browses[b].mounts.clone() {
+        if one.root != root { continue }
+        m.go(.Places(.File))
+        m.file_deed(.Focus(.File { path: joined(one.name, file) }))
+        return
     }
 }
 
@@ -116,26 +197,58 @@ fn Model.skill_entry(m: Model, b: u64, path: str) -> Option<corvi_core.Skill> {
     .None
 }
 
-/// The rows of a tree. On the Configuration page a filter finds every file, of folders that were not opened too.
+/// The rows of a tree. On Projects & Workspaces a filter finds every configuration file, of folders that were not opened too.
 fn Model.tree_rows(m: Model, b: u64) -> Vec<TreeRow> {
     let typed = m.text(.FileFilter).trim().lower()
-    if typed.is_empty() || m.cabinet.browses[b].key != "configuration" || m.config.indexes.is_empty() { return m.cabinet.browses[b].rows(typed) }
+    if typed.is_empty() || m.cabinet.browses[b].key != PLACES_TREE || m.config.indexes.is_empty() { return m.cabinet.browses[b].rows(typed) }
     let out: Vec<TreeRow> = []
+    let has_group = false
     for mount in m.cabinet.browses[b].mounts {
-        let .Some(index) = m.config.indexes.get_view(mount.name) else { continue }
         let found: Vec<str> = []
-        for one in index.files { if "${one.path} ${one.label}".lower().contains(typed) { found.push(one.path.clone()) } }
-        for one in index.skills { if one.path.lower().contains(typed) { found.push(joined(one.path, "SKILL.md")) } }
-        if found.is_empty() { continue }
+        if m.config.indexes.get_view(mount.root.query()) is .Some(index) {
+            for one in index.files { if "${one.path} ${one.label}".lower().contains(typed) { found.push(one.path.clone()) } }
+            for one in index.skills { if one.path.lower().contains(typed) { found.push(joined(one.path, "SKILL.md")) } }
+        }
+        // Of its other files those that were read.
+        for file in m.cabinet.browses[b].loaded_in(mount.name) { if last_part(file).lower().contains(typed) && !found.contains(file) { found.push(file.clone()) } }
+        let group = parent_of(mount.name)
+        let name = last_part(mount.name)
+        if found.is_empty() && !name.lower().contains(typed) { continue }
+        if !group.is_empty() && !has_group {
+            has_group = true
+            out.push(TreeRow { path: group.clone(), name: group.clone(), depth: 0, is_folder: true, is_open: true, is_mount: true })
+        }
+        let depth: u64 = if group.is_empty() { 0 } else { 1 }
+        out.push(TreeRow { path: mount.name.clone(), name, depth, is_folder: true, is_open: !found.is_empty(), is_mount: true })
         found.sort()
-        out.push(TreeRow { path: mount.name.clone(), name: mount.name.clone(), depth: 0, is_folder: true, is_open: true, is_mount: true })
-        for one in found { out.push(TreeRow { path: joined(mount.name, one), name: if one.ends_with("SKILL.md") { one.clone() } else { last_part(one) }, depth: 1, is_folder: false, is_open: false, is_mount: false }) }
+        for one in found { out.push(TreeRow { path: joined(mount.name, one), name: if one.ends_with("SKILL.md") { one.clone() } else { last_part(one) }, depth: depth + 1, is_folder: false, is_open: false, is_mount: false }) }
     }
     out
 }
 
+/// The project a row of the tree is, by its place.
+fn Model.project_row(m: Model, b: u64, path: str) -> Option<u64> {
+    let (i, file) = m.cabinet.browses[b].spot(path)?
+    let root = m.cabinet.browses[b].mounts[i].root.clone()
+    if !file.is_empty() || root.tag != "project" { return .None }
+    m.project_at(root.workspace, root.project)
+}
+
+/// How the row of a project is marked: what its agents do, or that its record does not read.
+priv fn Model.project_mark(m: Model, at: u64, p: Palette) -> (str, ui.Color, bool) {
+    let is_working = false
+    for i in m.terminals_of(.Project(at)) {
+        if !m.terminals[i].agent { continue }
+        if m.terminals[i].agent_state is .Waiting { return ("waiting", p.warn, false) }
+        if m.terminals[i].agent_state is .Working { is_working = true }
+    }
+    if !m.projects[at].problem.is_empty() { return ("problem", p.error, false) }
+    (if is_working { "working" } else { "" }, p.ok, m.projects[at].is_archived)
+}
+
 /// How the row of a configuration file is marked: what is wrong with it, or that it is a copy of a built-in.
 fn Model.config_mark(m: Model, b: u64, row: TreeRow, p: Palette) -> (str, ui.Color, bool) {
+    if m.project_row(b, row.path) is .Some(at) { return m.project_mark(at, p) }
     if m.is_unkept(m.cabinet.browses[b].name_of(row.path)) { return ("unsaved", p.warn, false) }
     if row.is_folder {
         let .Some(skill) = m.skill_entry(b, row.path) else { return ("", p.text, false) }

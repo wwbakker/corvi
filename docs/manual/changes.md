@@ -26,9 +26,9 @@ On **Idea**:
 
 **Repositories** are optional for an idea. The list of folders starts at `repositoriesDirectory` and can go up to
 `/`. A click or `Enter` on a repository adds it, and again takes it out. Above it are suggestions to tick: the chosen
-project's own repositories, then the ones its changes used last, or the workspace's changes while those used none. **Show hidden directories** lists dot-directories too.
+project's own repositories that are on this computer, then the ones its changes used last, or the workspace's changes while those used none. **Show hidden directories** lists dot-directories too.
 
-Leaving the wizard keeps one draft, under **Ideas**; **Discard** or closing Corvi drops it. Nothing exists on the server until **Create idea** (`Ctrl+Enter`).
+Leaving the wizard keeps one draft, at the top of the list of changes; **Discard** or closing Corvi drops it. Nothing exists on the server until **Create idea** (`Ctrl+Enter`).
 
 Creating an idea writes its record and `PLAN.md`, and opens the change on its plan. The selected
 repositories get their checkouts straight away — the worktree and the change's branch exist from
@@ -315,7 +315,7 @@ Verification
 Blocked
 ```
 
-Ideas are grouped separately; active work is ordered by state and then newest first. Finished
+All that is not finished is in one list, ideas too, the oldest first. Finished
 changes are listed separately as `Completed` or `Cancelled` and remain readable.
 
 State is chosen by the user rather than derived from ticket or pull-request status. Every manual
@@ -334,7 +334,8 @@ allows automatic naming again. Archived records retain their names.
 
 A change can belong to one [project](interface.md#projects) of its workspace. The project lists it, and the
 change's title row names the project and links to it. Its agents, subagents included, are told where the
-project's folder is and to read `PROJECT.md` there.
+project's folder is and to read `PROJECT.md` there. The project's scripts, prompts, workflows, profiles and skills are
+offered in the change, before the workspace's ([places](configuration.md#the-configuration-files)).
 
 Choose the project in the wizard, or later with **Project…** in the **Actions** menu, which also takes the
 change out. A terminal that is already open keeps

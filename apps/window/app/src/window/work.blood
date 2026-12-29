@@ -48,8 +48,7 @@ pub struct Change {
 pub struct Project {
     id: str
     title: str
-    /// Where its repositories are.
-    repositories: Vec<str> = []
+    repositories: Vec<corvi_core.ProjectRepository> = []
     /// Its workspace's id, and its folder.
     workspace: str = ""
     path: str = ""
@@ -116,7 +115,7 @@ pub struct Question {
 @derive(Copy, Eq, Show) pub enum EntryState { Open, Done, Dismissed }
 
 @derive(Eq, Show)
-pub struct Event { time: str, day: str, source: str, text: str, detail: str = "", change: str = "", window: str = "" }
+pub struct Event { time: str, day: str, source: str, text: str, detail: str = "", kind: str = "", change: str = "", workspace: str = "", project: str = "", window: str = "" }
 
 const PHASES: [Phase; 4] = [.Ideation, .Implementation, .Verification, .Blocked]
 const FEEDBACK_KINDS: [str; 4] = ["All kinds", "idea", "issue", "improvement"]

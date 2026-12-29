@@ -369,7 +369,7 @@ fn Office.screen(office: Office, session: Session, above: u64) -> corvi_api.Term
     screen
 }
 
-fn Office.hear(office: Office, mut board: Board, report: Report) -> bool needs { Trade, corvi_settings.Settings } fails { corvi_base.Refusal } {
+fn Office.hear(office: Office, mut board: Board, report: Report) needs { Trade, corvi_settings.Settings } fails { corvi_base.Refusal } {
     let sessions = office.lead.sessions()?
     let name = "${report.session}#${report.incarnation}"
     let session = find_session(sessions, report.session) ?? fail corvi_base.wrong("no such terminal: $name")
@@ -387,7 +387,6 @@ fn Office.hear(office: Office, mut board: Board, report: Report) -> bool needs {
     board.hear(name, next, now)
     if report.status.is_none() || !report.conversation.is_empty() { board.note_conversation(session, report) }
     if !is_same_status(before, report.status) { corvi_base.News.announce("windows") }
-    if report.status is .Some(status) { ends_turn(before, status) } else { false }
 }
 
 /// An agent that works says so all the time.

@@ -121,7 +121,14 @@ test("without a token every route is closed to another machine, but for redeemin
     .split("\n")
     .filter((line) => line !== "" && !line.startsWith("#"))
     .map((line) => line.split(" ") as [string, string]);
-  expect(routes.length).toBeGreaterThan(100);
+  // The list is kept by hand. An extension's routes are under one line there.
+  const shapes = await Bun.file(join(import.meta.dirname, "../../../apps/api/shapes.json")).json();
+  const known = Object.keys({ ...shapes.answers, ...shapes.requests }).filter(
+    (key) => !key.includes("/ext/"),
+  );
+  expect(known.length).toBeGreaterThan(100);
+  const listed = new Set(routes.map((route) => route.join(" ")));
+  expect(known.filter((route) => !listed.has(route))).toEqual([]);
   // Asked with `fetch` itself: a refusal is no test of what the route does.
   const open = await Promise.all(
     routes.map(async ([method, route]) => {

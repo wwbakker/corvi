@@ -21,6 +21,8 @@ pub struct Shelf {
     tools: Vec<corvi_core.FlowTool> = []
     nameable: Vec<str> = []
     flow_workspace: str = ""
+    /// Those of one change or project, by `windows_key`.
+    runnables_of: str = ""
     scripts: Vec<corvi_core.Runnable> = []
     prompts: Vec<corvi_core.Runnable> = []
     /// The change whose dashboard was read last, and what is on it.
@@ -63,10 +65,17 @@ fn Model.want(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then)
     m.wishes.push(Wish { request: corvi_core.Request.read(path), then: move then })
 }
 
-/// Read what a workspace offers for a new change. An idea and an entry ask the same, so either has what the other asked for.
-fn Model.want_wizard(mut m: Model, workspace: str) {
-    m.want("/wizard${if workspace.is_empty() { "" } else { "?workspace=${corvi_core.escaped(workspace)}" }}", .Changes, .Wizard { workspace: workspace.clone() })
+/// Read what a workspace, or a project of it, offers for a new change. An idea and an entry ask the same, so either has what
+/// the other asked for.
+fn Model.want_wizard(mut m: Model, workspace: str, project: str) {
+    let of: Vec<str> = []
+    if !workspace.is_empty() { of.push("workspace=${corvi_core.escaped(workspace)}") }
+    if !project.is_empty() { of.push("project=${corvi_core.escaped(project)}") }
+    m.want("/wizard${if of.is_empty() { "" } else { "?${std.text.join(of, "&")}" }}", .Changes, .Wizard { workspace: workspace.clone(), project: project.clone() })
 }
+
+/// What it said is kept by this name; that of a workspace by itself is its id.
+fn wizard_key(workspace: str, project: str) -> str { if project.is_empty() { workspace.clone() } else { "$workspace/$project" } }
 
 /// What goes by this is old.
 fn Model.outdate(mut m: Model, topic: corvi_core.Topic) {
@@ -94,7 +103,7 @@ fn Model.forget(mut m: Model, path: str) { m.shelf.asked.retain({ one => one.pat
 
 fn change_path(id: str) -> str { "/changes/${corvi_core.escaped(id)}" }
 
-/// The events page's own question: its group and its change are asked of the server, which has more than is shown.
+/// The events page's own question: its group, its change and its project are asked of the server, which has more than is shown.
 priv fn Model.events_path(m: Model) -> str {
     let path = corvi_core.asked_of(m.page_source(), "/event-log?limit=200")
     let groups = corvi_core.event_groups()
@@ -103,7 +112,20 @@ priv fn Model.events_path(m: Model) -> str {
     let change = m.picked(.EventChange)
     let own = m.event_changes()
     if change > 0 && change <= own.len() { path.push("&change=${corvi_core.escaped(m.changes[own[change - 1]].id)}") }
+    let project = m.picked(.EventProject)
+    let from = m.event_projects()
+    if project > 0 && project <= from.len() {
+        let one = m.projects[from[project - 1]].clone()
+        path.push("&workspace=${corvi_core.escaped(one.workspace)}&project=${corvi_core.escaped(one.id)}")
+    }
     path
+}
+
+/// The projects to pick from there, those that are archived too: what happened in them is kept as long.
+fn Model.event_projects(m: Model) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for at in 0..m.projects.len() { if corvi_core.source_of(m.projects[at].workspace) == m.page_source() { out.push(at) } }
+    out
 }
 
 /// The changes to pick from on the events page: those of the server that is asked.
@@ -125,7 +147,7 @@ fn Model.follow(mut m: Model) {
     for c in m.changes.clone() { if !c.phase.is_over() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
     m.follow_repositories()
     m.follow_branches()
-    if m.dialog == .Some(.NewFeedback) { m.want_wizard(m.new_entry_workspace()) }
+    if m.dialog == .Some(.NewFeedback) { m.want_wizard(m.new_entry_workspace(), "") }
     match m.screen {
         .Change { at, view } => {
             if at >= m.changes.len() { return }
@@ -139,7 +161,7 @@ fn Model.follow(mut m: Model) {
             if view is .Workflow && m.flow_known(id) is .Some(_) { m.want("$of/workflow/library", .Changes, .Templates) }
         }
         .NewIdea => m.look_up_wizard()
-        .Configuration => m.follow_config()
+        .Places(_) => m.follow_config()
         .AzureDevops => m.follow_azure()
         .Settings { page } => m.follow_settings(page)
         .Events => m.want_shown(m.events_path(), .EventLog, .Events { is_more: false })
@@ -211,8 +233,8 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             m.shelf.flow_workspace = m.known_as(it.workspace)
             m.shelf.templates = move it.templates
         }
-        .Scripts => if (try std.json.decode<Vec<corvi_core.Runnable>>(body)) is .Ok(it) { m.shelf.scripts = move it }
-        .Prompts => if (try std.json.decode<Vec<corvi_core.Runnable>>(body)) is .Ok(it) { m.shelf.prompts = move it }
+        .Scripts { whose } => if whose == m.shelf.runnables_of && (try std.json.decode<Vec<corvi_core.Runnable>>(body)) is .Ok(it) { m.shelf.scripts = move it }
+        .Prompts { whose } => if whose == m.shelf.runnables_of && (try std.json.decode<Vec<corvi_core.Runnable>>(body)) is .Ok(it) { m.shelf.prompts = move it }
         .Cards { change } => if change == m.shelf.cards_of && (try std.json.decode<Vec<corvi_core.CardInfo>>(body)) is .Ok(it) { m.shelf.cards = move it }
         .Checkouts { change } => if change == m.shelf.cards_of && (try std.json.decode<Vec<corvi_core.CheckoutFacts>>(body)) is .Ok(it) { m.shelf.checkouts = move it }
         .Progress { change } => if change == m.shelf.cards_of && (try std.json.decode<Option<corvi_core.Progress>>(body)) is .Ok(it) { m.shelf.progress = move it }
@@ -223,9 +245,9 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             m.shelf.builds.insert(change.clone(), it.state.clone())
             m.shelf.facts.insert(change.clone(), move it.facts)
         }
-        .Wizard { workspace } => if (try std.json.decode<corvi_core.Wizard>(body)) is .Ok(it) {
-            m.shelf.wizards.insert(workspace.clone(), it.clone())
-            if m.screen is .NewIdea && workspace == m.idea_workspace() { m.take_wizard(move it) }
+        .Wizard { workspace, project } => if (try std.json.decode<corvi_core.Wizard>(body)) is .Ok(it) {
+            m.shelf.wizards.insert(wizard_key(workspace, project), it.clone())
+            if m.screen is .NewIdea && workspace == m.idea_workspace() && project == m.idea_project() { m.take_wizard(move it) }
         }
         .Recent { path } => if path == m.shelf.recent_of && (try std.json.decode<corvi_core.Directories>(body)) is .Ok(it) { m.shelf.recent = move it.entries }
         .IdeaProfiles => if (try std.json.decode<corvi_core.HarnessList>(body)) is .Ok(it) { m.take_profiles(corvi_core.offered(it.all.view_of(), [])) }
@@ -257,7 +279,7 @@ fn Model.unshelve(mut m: Model) {
     for e in m.shelf.events {
         m.events.push(Event {
             time: m.shelf.zone.second(e.at), day: m.shelf.zone.day(e.at), source: corvi_core.group_of(e.kind), text: e.title.clone()
-            detail: e.detail.clone(), change: e.change.clone(), window: e.window.clone()
+            detail: e.detail.clone(), kind: e.kind.clone(), change: e.change.clone(), workspace: e.workspace.clone(), project: e.project.clone(), window: e.window.clone()
         })
     }
     for c in mut m.changes {

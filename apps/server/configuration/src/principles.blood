@@ -100,7 +100,8 @@ fn Known.weigh_principles(mut known: Known, today: str) {
                 .Several { all } => for one in all { known.said[one].add_warning("\"$id\" in ${file.key()} names this and ${all.len() - 1} other: name one by its path") }
                 .One { at: parent } => {
                     parents[at].push(parent)
-                    if file.source == .Repository && known.files[parent].source == .Workspace { known.said[at].add_warning("from \"$id\" names a workspace file: others working on the repository do not have it") }
+                    let is_ours = known.files[parent].source == .Workspace || known.files[parent].source == .Project
+                    if file.source == .Repository && is_ours { known.said[at].add_warning("from \"$id\" names a ${known.files[parent].source.word()} file: others working on the repository do not have it") }
                 }
                 .None => {}
             }

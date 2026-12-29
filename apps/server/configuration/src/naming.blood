@@ -81,6 +81,8 @@ pub shareable service Pins {
 @derive(Eq, Show)
 enum Holder {
     AFile { file: ConfigFile, way: Vec<str> }
+    /// What a project chose in its own record, which is a file with fields too.
+    AProject { path: str, way: Vec<str> }
     /// A setting of a workspace, by its keys.
     ASetting { workspace: str, way: Vec<str> }
     /// The choice of a change, by its field.
@@ -88,7 +90,7 @@ enum Holder {
     APin { change: str, pin: Pin }
 }
 
-fn Holder.word(holder: Holder) -> str { match holder { .AFile { .. } => "file", .ASetting { .. } => "setting", .AChange { .. } => "change", .APin { .. } => "instance" } }
+fn Holder.word(holder: Holder) -> str { match holder { .AFile { .. } | .AProject { .. } => "file", .ASetting { .. } => "setting", .AChange { .. } => "change", .APin { .. } => "instance" } }
 
 /// A reference that was found, and what can be named from where it is: a place in the list of the search.
 @derive(Eq, Show)
@@ -111,11 +113,13 @@ fn Search.in_files(mut search: Search, seen: u64, folder: Folder) {
     }
 }
 
+/// The record of a project, whose fields can name configuration.
+pub const PROJECT: str = "PROJECT.md"
+
 /// The settings that name a file, with what they are called.
-const NAMING: [(str, str, Kind, str); 4] = [
+const NAMING: [(str, str, Kind, str); 3] = [
     ("harnessProfileDefaults", "user", .Harness, "the harness profile default for your panes")
     ("harnessProfileDefaults", "subagents", .Harness, "the harness profile default for subagents")
-    ("orchestratorHarnessProfile", "", .Harness, "the orchestrator's harness profile")
     ("defaultWorkflow", "", .Workflow, "the default workflow")
 ]
 
@@ -134,6 +138,17 @@ fn Search.in_settings(mut search: Search, seen: u64, workspace: str) needs { cor
     }
 }
 
+/// What the record of a project chooses. It has the names of the settings, and the record is where they are.
+fn Search.in_project(mut search: Search, seen: u64, project: corvi_changes.ProjectFacts) {
+    let chosen = [project.user_profile.clone(), project.subagent_profile.clone(), project.workflow.clone()]
+    for i in 0..NAMING.len() {
+        let (key, inner, kind, label) = NAMING[i]
+        if chosen[i].is_empty() { continue }
+        let way: Vec<str> = if inner.is_empty() { [key.clone()] } else { [key.clone(), inner.clone()] }
+        search.all.push(Found { holder: .AProject { path: "${project.folder}/$PROJECT", way }, kinds: [kind], value: chosen[i].clone(), place: "$label (${project.title})", viewer: .None, seen })
+    }
+}
+
 fn Search.in_change(mut search: Search, seen: u64, change: corvi_changes.Change) needs { Pins } {
     for (field, whose) in [("userHarnessProfile", "your panes"), ("subagentHarnessProfile", "subagents")] {
         let value = (corvi_base.text_field(change.record, field) ?? "").trim()
@@ -146,7 +161,7 @@ fn Search.in_change(mut search: Search, seen: u64, change: corvi_changes.Change)
 }
 
 /// Everything that could name a file of this place.
-fn search_from(realm: Realm) -> Search needs { corvi_changes.Changes, corvi_settings.Settings, Pins, std.sys.Fs } {
+fn search_from(realm: Realm) -> Search needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, Pins, std.sys.Fs } {
     let search = Search {}
     if realm.of == .Shipped { return search }
     let seen = search.see(realm.all)
@@ -155,9 +170,18 @@ fn search_from(realm: Realm) -> Search needs { corvi_changes.Changes, corvi_sett
         search.in_change(seen, change)
         return search
     }
-    search.in_settings(seen, realm.workspace)
+    let workspace = corvi_settings.Settings.now().workspace(realm.workspace)
+    if realm.project is .Some(project) { search.in_project(seen, project) } else {
+        search.in_settings(seen, realm.workspace)
+        for project in corvi_changes.Projects.of(realm.workspace) {
+            let seen = search.see(project_folders(workspace, .Some(project.clone())))
+            search.in_files(seen, folder_of_project(project))
+            search.in_project(seen, project)
+        }
+    }
     for change in corvi_changes.Changes.all() {
         if change.is_finished() || corvi_settings.Settings.now().workspace(change.workspace).id != realm.workspace { continue }
+        if realm.project is .Some(project) { if change.project != project.id { continue } }
         let folders = change_folders(change)
         let seen = search.see(folders)
         for folder in folders { if folder.source == .Repository { search.in_files(seen, folder) } }
@@ -176,7 +200,7 @@ pub struct Plan { folder: Folder, moves: Vec<Moved> }
 
 pub fn plan_move(folder: Folder, from: str, to: str) -> Plan needs { std.sys.Fs } {
     let moves: Vec<Moved> = []
-    let (files, _) = read_folder(folder)
+    let files = read_folder(folder).files
     for file in files {
         if !from.is_empty() && file.relative != from && !file.relative.starts_with("$from/") { continue }
         let relative = "$to${file.relative[from.len()..file.relative.len()]}"
@@ -204,7 +228,7 @@ pub fn Rewrite.view(rewrite: Rewrite) -> std.json.Value {
 }
 
 /// The references that a move changes; or with `is_leaving` all that name what goes, as they are.
-pub fn rewrites_for(realm: Realm, plan: Plan, is_leaving: bool) -> Vec<Rewrite> needs { corvi_changes.Changes, corvi_settings.Settings, Pins, std.sys.Fs } {
+pub fn rewrites_for(realm: Realm, plan: Plan, is_leaving: bool) -> Vec<Rewrite> needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, Pins, std.sys.Fs } {
     let all: Vec<Rewrite> = []
     if plan.moves.is_empty() { return all }
     let search = search_from(realm)
@@ -235,6 +259,7 @@ pub fn apply(rewrites: [Rewrite], plan: Plan) -> u64
     for one in rewrites {
         let done: Result<(), corvi_base.Refusal> = match one.found.holder {
             .AFile { file, way } => try write_in_file(if plan.of(file) is .Some(moved) { "${plan.folder.path}/${moved.relative}" } else { file.path.clone() }, file.kind, way, one.value)
+            .AProject { path, way } => try write_in_file(path, .Prompt, way, one.value)
             .ASetting { workspace, way } => try corvi_settings.Settings.edit({ file => .Ok(with_setting(file, workspace, way, one.value)) })
             .APin { change, pin } => try Pins.rewrite(change, pin, one.value)
             .AChange { change, field } => {

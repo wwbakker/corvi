@@ -178,6 +178,12 @@ fn Browse.spot(b: Browse, path: str) -> Option<(u64, str)> {
     if top is .Some(i) { .Some((i, path.clone())) } else { .None }
 }
 
+/// The place in the tree that has this.
+fn Browse.mount_of(b: Browse, root: corvi_core.FileRoot) -> Option<u64> {
+    for i in 0..b.mounts.len() { if b.mounts[i].root == root { return .Some(i) } }
+    .None
+}
+
 /// Where a file of a repository is in the tree.
 fn Browse.path_in(b: Browse, repo: str, file: str) -> str {
     for one in b.mounts { if one.root.repo == repo { return joined(one.name, file) } }
@@ -208,14 +214,45 @@ fn Browse.entries(b: Browse, dir: str) -> Option<u64> {
     .None
 }
 
+/// The path of the file that is picked in it; empty for none.
+fn Browse.focused(b: Browse) -> str { if b.focus is .File { path } { path.clone() } else { "" } }
+
+/// A path after a folder it is in, or it itself, got another name.
+fn renamed_in(path: str, from: str, to: str) -> str { if is_within(path, from) { "$to${path[from.len()..path.len()]}" } else { path.clone() } }
+
+/// One of its places has another name now.
+fn Browse.rename_mount(mut b: Browse, from: str, to: str) {
+    for i in 0..b.open.len() { b.open[i] = renamed_in(b.open[i], from, to) }
+    for i in 0..b.folders.len() {
+        b.folders[i].path = renamed_in(b.folders[i].path, from, to)
+        for j in 0..b.folders[i].entries.len() { b.folders[i].entries[j].path = renamed_in(b.folders[i].entries[j].path, from, to) }
+    }
+    b.cursor = renamed_in(b.cursor, from, to)
+    if b.focus is .File { path } { b.focus = .File { path: renamed_in(path, from, to) } }
+}
+
+/// The files of a place that were read, by their paths there.
+fn Browse.loaded_in(b: Browse, mount: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for folder in b.folders { if is_within(folder.path, mount) { for one in folder.entries { if one.kind != "directory" { out.push(one.path[mount.len() + 1..one.path.len()].clone()) } } } }
+    out
+}
+
 /// The rows as they are, with only those that pass the filter and the folders they are in.
 fn Browse.rows(b: Browse, filter: str) -> Vec<TreeRow> {
     let out: Vec<TreeRow> = []
+    let last = ""
     for one in b.mounts {
         if one.name.is_empty() { continue }
+        // Some are together in a folder that is none on the disk.
+        let group = parent_of(one.name)
+        if !group.is_empty() && group != last { out.push(TreeRow { path: group.clone(), name: group.clone(), depth: 0, is_folder: true, is_open: b.is_open(group), is_mount: true }) }
+        last = group.clone()
+        if !group.is_empty() && !b.is_open(group) { continue }
+        let depth: u64 = if group.is_empty() { 0 } else { 1 }
         let is_open = b.is_open(one.name)
-        out.push(TreeRow { path: one.name.clone(), name: one.name.clone(), depth: 0, is_folder: true, is_open, is_mount: true })
-        if is_open { b.add_rows(one.name, 1, mut out) }
+        out.push(TreeRow { path: one.name.clone(), name: last_part(one.name), depth, is_folder: true, is_open, is_mount: true })
+        if is_open { b.add_rows(one.name, depth + 1, mut out) }
     }
     b.add_rows("", 0, mut out)
     passing(move out, filter)
@@ -265,7 +302,7 @@ fn Browse.shown(b: Browse) -> str {
 fn Browse.config_kind(b: Browse, path: str) -> str {
     let .Some((i, file)) = b.spot(path) else { return "" }
     match b.mounts[i].root.tag {
-        "builtin" | "workspace" => corvi_core.kind_of(file)
+        "builtin" | "workspace" | "project" => corvi_core.kind_of(file)
         "checkout" => if corvi_core.is_checkout_config(file) { corvi_core.kind_of(file) } else { "" }
         _ => ""
     }

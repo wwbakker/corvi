@@ -3,11 +3,10 @@ namespace corvi_terminals
 
 const SHELLS: [str; 6] = ["zsh", "bash", "sh", "fish", "-zsh", "-bash"]
 /// What the host keeps with a terminal, for a server that starts later: the subagent in it, the agent it was started
-/// with, the script it runs, and that it is the project's one standing agent.
+/// with, and the script it runs.
 pub const SUBAGENT: str = "subagentId"
 pub const AGENT: str = "agent"
 pub const SCRIPT: str = "script"
-pub const STANDING: str = "standing"
 
 fn last_part(path: str) -> str {
     let parts = path.split("/")

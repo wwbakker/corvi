@@ -1,4 +1,4 @@
-/// Running a script or a prompt in a terminal of its change.
+/// Running a script or a prompt in a terminal of a change or a project.
 namespace corvi_scripts
 
 /// What a terminal is opened with for a script that sets up a new checkout: what it is called, and its key.
@@ -7,10 +7,10 @@ const SETUP_KEY: str = "setupKey"
 /// The prompt that tells an agent to follow the workflow of its change.
 pub const WORKFLOW_PROMPT: str = "workflow"
 
-bundle Terms = { corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs }
+bundle Terms = { corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs }
 
-/// A change with its terminals. The caller says where those are, and whether the change has a workflow.
-pub struct Stage { change: corvi_changes.Change, place: corvi_terminals.Place, has_workflow: bool }
+/// A change or a project with its terminals. The caller says where those are, and whether a change has a workflow.
+pub struct Stage { of: Subject, place: corvi_terminals.Place, has_workflow: bool }
 
 fn is_agent(window: corvi_api.Window) -> bool { window.icon == "agent" }
 
@@ -97,17 +97,18 @@ fn send_prompt(stage: Stage, prompt: corvi_configuration.Prompt, text: str, aske
 }
 
 /// Where the checkout is that a file came from; `""` for a file of no repository.
-fn checkout_of(change: corvi_changes.Change, file: corvi_configuration.ConfigFile) -> str {
+fn Subject.checkout_of(subject: Subject, file: corvi_configuration.ConfigFile) -> str {
     if file.source != .Repository { return "" }
+    let change = subject.change ?? return ""
     if change.checkout_named(file.origin) is .Some(checkout) { change.place_of(checkout) } else { "" }
 }
 
 fn run_found(stage: Stage, found: Found, asked: str) -> corvi_api.RunResult needs { Terms } fails { corvi_base.Refusal } {
-    let facts = facts_of(stage.change, checkout_of(stage.change, found.file))
+    let facts = facts_of(stage.of, stage.of.checkout_of(found.file))
     match found.does {
         .Script { it } => run_script(stage, it, found.file.key(), fill(it.body, facts, .Shell), asked)?
         .Prompt { it } => {
-            if corvi_changes.last_part(found.file.id) == WORKFLOW_PROMPT && !stage.has_workflow {
+            if found.is_for_workflow() && !stage.has_workflow {
                 fail corvi_base.wrong("\"${it.label}\" needs a workflow: attach one on the change's Workflow tab first")
             }
             send_prompt(stage, it, fill(it.body, facts, .Person), asked)?
@@ -117,29 +118,43 @@ fn run_found(stage: Stage, found: Found, asked: str) -> corvi_api.RunResult need
 
 /// Runs a script, or sends a prompt, as its file is now. `window` is the one that somebody is at, `""` for the active one.
 pub fn run(stage: Stage, kind: corvi_configuration.Kind, name: str, window: str) -> corvi_api.RunResult needs { Terms } fails { corvi_base.Refusal } {
-    if !stage.change.completed_at.is_empty() { fail corvi_base.wrong("this change is completed: its terminal is gone") }
-    let all = read_kind(corvi_configuration.change_folders(stage.change), kind)
-    run_found(stage, named(all, name, if kind == .Script { "script" } else { "prompt" }, stage.change.phase)?, window)?
+    if stage.of.change is .Some(change) { if !change.completed_at.is_empty() { fail corvi_base.wrong("this change is completed: its terminal is gone") } }
+    let Reading { all, gap, .. } = look_for(stage.of.folders(), kind)
+    let noun = if kind == .Script { "script" } else { "prompt" }
+    if !gap.is_empty() && corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) is .None { fail corvi_base.broken("the $noun $name was not found, and not everything was read: $gap") }
+    run_found(stage, named(all, name, noun, stage.of.phase())?, window)?
 }
 
-/// Whether a prompt of this name is there for a change.
-pub fn has_prompt(change: corvi_changes.Change, name: str) -> bool needs { corvi_settings.Settings, std.sys.Fs } {
-    !(corvi_configuration.match_in(files_of(read_kind(corvi_configuration.change_folders(change), .Prompt)), name, .None, { _ => true }) is .None)
+/// Whether a prompt of this name is there for a change, or may be: in what could not be read.
+pub fn has_prompt(change: corvi_changes.Change, name: str) -> bool needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    let Reading { all, gap, .. } = look_for(corvi_configuration.change_folders(change), .Prompt)
+    !gap.is_empty() || !(corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) is .None)
 }
 
 /// The text of a prompt for this change, to start an agent with.
-pub fn prompt_text(change: corvi_changes.Change, name: str) -> str needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
-    let all = read_kind(corvi_configuration.change_folders(change), .Prompt)
+pub fn prompt_text(change: corvi_changes.Change, name: str) -> str
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let subject = subject_of_change(change)
+    let Reading { all, gap, .. } = look_for(subject.folders(), .Prompt)
     match corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) {
         .One { at } => {
             let text = if all[at].does is .Prompt { it } { it.body.clone() } else { "" }
-            fill(text, facts_of(change, checkout_of(change, all[at].file)), .Person)
+            fill(text, facts_of(subject, subject.checkout_of(all[at].file)), .Person)
         }
-        .None => fail corvi_base.wrong("the workspace has no \"$name\" prompt, which the agent starts on: copy it from Built-in, in Configuration")
+        .None => if !gap.is_empty() { fail corvi_base.broken("the prompt \"$name\", which the agent starts on, was not found, and not everything was read: $gap") } else { fail corvi_base.wrong("the workspace has no \"$name\" prompt, which the agent starts on: copy it from Built-in, in Projects & Workspaces") }
         .Several { all: places } => {
             let keys: Vec<str> = []
             for at in places { keys.push(all[at].file.key()) }
             fail corvi_base.wrong("\"$name\" names several prompts (${std.text.join(keys, ", ")}): keep one")
         }
     }
+}
+
+/// The text of a prompt of a project, to start an agent with.
+pub fn text_for(subject: Subject, prompt: corvi_configuration.Prompt) -> str { fill(prompt.body, facts_of(subject, ""), .Person) }
+
+/// Runs a script of a project that nobody asked for now, in a terminal behind what is on screen. Answers its window.
+pub fn run_behind(stage: Stage, script: corvi_configuration.Script, key: str) -> str needs { Terms } fails { corvi_base.Refusal } {
+    let text = fill(script.body, facts_of(stage.of, ""), .Shell)
+    corvi_terminals.Terminals.open(stage.place, dressed(stage.place, opening_of(corvi_configuration.Script { on_create: false, ..script.clone() }, key, text)))?
 }

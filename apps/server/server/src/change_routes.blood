@@ -143,7 +143,7 @@ fn create_change(body: std.json.Value) -> corvi_web.Answer
 }
 
 /// Makes the new checkouts ready. Answers what there is to say about them.
-fn set_up_after(change: corvi_changes.Change, made: corvi_changes.Provision) -> Vec<std.json.Value> needs { corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } {
+fn set_up_after(change: corvi_changes.Change, made: corvi_changes.Provision) -> Vec<std.json.Value> needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } {
     let results = made.results.clone()
     results.append_cloned(corvi_scripts.set_up(stage_of(change), made.checked_out))
     results

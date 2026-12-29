@@ -242,3 +242,65 @@ test("nothing runs in a finished change", async () => {
   expect((await run(path, "scripts", "workspace:tools/lint")).status).toBe(400);
   expect((await run(path, "prompts", "workspace:any")).status).toBe(400);
 });
+
+const PLACES = ["id", "title", "branch", "plan", "state", "dir", "repos", "checkout"];
+const PROJECT_PLACES = ["project_id", "project_title", "project_dir", "project_repos"];
+
+test("a text names the change and the project it runs for, and what there is none of is empty", async () => {
+  const url = "https://github.com/acme/shop";
+  const made = await api.post("/api/projects", { title: "Bob's shop", repositories: [url] });
+  expect(made.status).toBe(201);
+  const { id: project, path: folder } = made.body;
+  const names = [...PLACES, ...PROJECT_PLACES].map((name) => `{${name}}`).join(" ");
+  await mine(
+    "all.script",
+    "label: All\ntarget: new",
+    `printf '[%s]\\n' ${names} "$PWD" end > all; echo end >> all`,
+  );
+  const all = async (path: string, at: string): Promise<string[]> => {
+    const ran = await run(path, "scripts", "workspace:all");
+    expect([ran.status, ran.status === 200 ? "" : ran.text]).toEqual([200, ""]);
+    const lines = (await written(join(at, "all"))).split("\n");
+    return lines.slice(0, 13).map((line) => line.slice(1, -1));
+  };
+  const about = [project, "Bob's shop", folder, url];
+  const change_ = (id: string): string[] => {
+    const at = join(corvi.root(), "changes", id);
+    return [id, "It's one", id, join(at, "PLAN.md"), "Ideation", at, "", at];
+  };
+  const inProject = await change("SP-IN", { project });
+  const at = (id: string): string => join(corvi.root(), "changes", id);
+  expect(await all(inProject, at("SP-IN"))).toEqual([...change_("SP-IN"), ...about, at("SP-IN")]);
+  const alone = await change("SP-ALONE");
+  expect(await all(alone, at("SP-ALONE"))).toEqual([...change_("SP-ALONE"), "", "", "", "", at("SP-ALONE")]);
+  // A project's own runs in its folder.
+  expect(await all(`/api/projects/${project}`, folder)).toEqual([...PLACES.map(() => ""), ...about, folder]);
+}, 60_000);
+
+test("a project has its own files and its workspace's, but for what belongs to a phase or a workflow", async () => {
+  const path = "/api/projects/bob-s-shop";
+  const { path: folder } = (await api.get(path)).body;
+  await mine("phased.script", "label: Phased\ntarget: new\nphases: [Ideation]", "true");
+  await mine("both.script", "label: The workspace's\ntarget: new", "true");
+  await writeFile(join(folder, "both.script.md"), "---\nlabel: The project's\ntarget: new\n---\ntrue\n");
+  await writeFile(join(folder, "own.prompt.md"), "---\nlabel: Own\ntarget: active\n---\nWell?\n");
+  const keys = async (of: string, kind: string): Promise<string[]> =>
+    (await api.get(`${of}/${kind}`)).body.map(({ key }: { key: string }) => key);
+  const scripts = await keys(path, "scripts");
+  expect(scripts).toContain("project:both");
+  expect(scripts).not.toContain("workspace:both");
+  expect(scripts).not.toContain("workspace:phased");
+  const prompts = await keys(path, "prompts");
+  expect(prompts).toContain("project:own");
+  expect(prompts).not.toContain("workspace:workflow");
+  expect((await run(path, "scripts", "workspace:phased")).status).toBe(400);
+  expect((await run(path, "prompts", "workspace:workflow")).status).toBe(400);
+  // A change sees them when it is in the project, and not otherwise.
+  expect(await keys("/api/changes/SP-IN", "scripts")).toContain("project:both");
+  expect(await keys("/api/changes/SP-ALONE", "scripts")).toContain("workspace:both");
+  const { path: other } = (await api.post("/api/projects", { title: "Gone" })).body;
+  await writeFile(join(other, "own.script.md"), "---\nlabel: Own\ntarget: new\n---\ntrue\n");
+  const { revision } = (await api.get("/api/projects/gone")).body;
+  expect((await api.patch("/api/projects/gone", { revision, archived: true })).status).toBe(200);
+  expect((await run("/api/projects/gone", "scripts", "project:own")).status).toBe(400);
+});

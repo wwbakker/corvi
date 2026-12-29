@@ -68,3 +68,15 @@ test "a change that begins to cool down is no news, and one that stops is" {
     std.test.assert_eq("no news", resting.revision, working.revision)
     std.test.assert_eq("news", reading(entries, [sight("A", "shop", false)]).status(shop(), 0).revision == working.revision, false)
 }
+
+fn one(path: str, id: str) -> std.json.Value { corvi_base.object_of([("path", corvi_base.text_value(path)), (corvi_changes.IDENTITY, corvi_base.text_value(id))]) }
+
+test "a repository is the same one wherever it was cloned" {
+    let project = shop()
+    project.repositories = ["github.com/acme/web"]
+    let about = entry("web", "", [])
+    about.metadata.repositories = [one("/elsewhere/web-2", "github.com/acme/web")]
+    std.test.assert_eq("covered", covers(project, about), true)
+    about.metadata.repositories.push(one("/r/web", "github.com/other/web"))
+    std.test.assert_eq("another of that name", foreign(project, about), ["/r/web"])
+}

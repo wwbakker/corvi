@@ -46,6 +46,13 @@ test "records get their new keys" {
         quoted("{'devices':[{'id':'a'}],'workspaces':[{'id':'w','settings':{'env':{}}},3]}"))
 }
 
+test "the profile of the standing agent goes from the file and from its workspaces, and a second time changes nothing" {
+    let old = json("{'orchestratorHarnessProfile':'harness:pi','own':1,'workspaces':[{'id':'a','settings':{'orchestratorHarnessProfile':'x','orchestratorMaxActive':2}},{'id':'b'}]}")
+    let next = settings_without(old, ["orchestratorHarnessProfile"])
+    std.test.assert_eq("gone", next.encode(), quoted("{'own':1,'workspaces':[{'id':'a','settings':{'orchestratorMaxActive':2}},{'id':'b'}]}"))
+    std.test.assert_eq("again", settings_without(next, ["orchestratorHarnessProfile"]), next)
+}
+
 test "an entry is known by its name" {
     assert is_entry("20250101-120000-abc4.json")
     for bad in ["", "20250101-120000-abcd.txt", "20250101-120000-ABCD.json", "2025010a-120000-abcd.json", "20250101-120000-abcd.json~"] { assert !is_entry(bad) }
