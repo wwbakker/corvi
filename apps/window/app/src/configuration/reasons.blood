@@ -48,7 +48,6 @@ fn Model.own_ground(m: Model) -> Option<u64> {
 /// Where a reason's file is in the tree that is on screen; empty when it is on another page.
 priv fn Model.ground_path(m: Model, b: u64, one: corvi_core.Ground) -> str {
     if m.cabinet.browses[b].key == "configuration" {
-        if one.source == "builtin" { return joined(BUILTIN, one.path) }
         let .Some((i, _)) = m.cabinet.browses[b].spot(m.open_path()) else { return "" }
         return joined(m.cabinet.browses[b].mounts[i].name, one.path)
     }
@@ -102,9 +101,9 @@ fn Model.reason_deed(mut m: Model, deed: ReasonDeed) {
                     if path != m.open_path() { m.config_deed(.Follow(path)) }
                     return
                 }
-                // A built-in or a workspace's, seen from a change: it is on the Configuration page.
+                // A workspace's, seen from a change: it is on the Configuration page.
                 let at = m.open_change() ?? return
-                let place = if one.source == "builtin" { 0 } else { m.changes[at].workspace + 1 }
+                let place = m.changes[at].workspace + 1
                 m.go(.Configuration)
                 let page = m.have_config_tree()
                 if place < m.cabinet.browses[page].mounts.len() { m.file_deed(.Focus(.File { path: joined(m.cabinet.browses[page].mounts[place].name, one.path) })) }

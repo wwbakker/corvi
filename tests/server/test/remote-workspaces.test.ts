@@ -186,9 +186,9 @@ test("a client asks everything of it through this server", async () => {
   const content = "---\nlabel: Brief\n---\nHi.\n";
   expect((await api.post("/remote/far/api/files/create", { root, file, content })).status).toBe(200);
   expect(await Bun.file(join(there.root(), "workspaces/work", file)).text()).toBe(content);
-  expect(existsSync(join(corvi.root(), "workspaces"))).toBe(false);
+  expect(existsSync(join(corvi.root(), "workspaces/work"))).toBe(false);
   const { files } = (await api.get("/remote/far/api/config/index?root=workspace&workspace=work")).body;
-  expect(files).toEqual([expect.objectContaining({ path: file, label: "Brief" })]);
+  expect(files).toContainEqual(expect.objectContaining({ path: file, label: "Brief" }));
 });
 
 test("what happens there is heard here, under the name of its workspace", async () => {

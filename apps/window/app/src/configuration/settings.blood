@@ -53,6 +53,10 @@ pub struct Preferences {
     scope: Option<u64> = Option.None
     /// The port as it is typed, while it is no port.
     port: Option<str> = Option.None
+    /// The new workspaces that start without what Corvi ships, by their places in the draft.
+    bare: Vec<u64> = []
+    /// The new workspaces of what is on its way to the file that get it: their ids and names.
+    filling: Vec<(str, str)> = []
     /// What was to be done when the draft held it up.
     leaving: Option<Msg> = Option.None
     choices: Vec<corvi_core.Profile> = []
@@ -77,6 +81,8 @@ pub enum SettingDeed {
     DropVariable(u64)
     AddContext
     RemoveContext
+    /// Whether the new workspace on screen gets Corvi's built-in files.
+    WithBuiltins(bool)
     /// Another server has the workspace of this scope. Its settings are there, so those here go.
     HostElsewhere
     Extension { name: str, on: bool }
@@ -134,6 +140,34 @@ fn Preferences.saved_scope(f: Preferences) -> str {
     let known = corvi_core.json_at(f.view, ["effective", "workspaces"]) ?? "[]"
     for (_, one) in corvi_core.json_members(known) { if corvi_core.json_text(one, ["id"]) == .Some(id.clone()) { return id } }
     ""
+}
+
+/// Whether this server has files for a workspace already. The one that every installation has need not be in the file, and one
+/// that another server has is of no use here.
+priv fn Preferences.has_files_of(f: Preferences, id: str) -> bool {
+    for from in [["file", "workspaces"], ["effective", "workspaces"]] {
+        for (_, one) in corvi_core.json_members(corvi_core.json_at(f.view, from) ?? "[]") {
+            if corvi_core.json_text(one, ["id"]) == .Some(id.clone()) && corvi_core.json_at(one, ["remote"]) is .None { return true }
+        }
+    }
+    false
+}
+
+/// Whether the workspace at a place of the draft is one that this server makes when the draft is saved.
+priv fn Preferences.is_new_at(f: Preferences, at: u64) -> bool {
+    let id = corvi_core.json_text(f.draft, ["workspaces", "$at", "id"]) ?? ""
+    (id.is_empty() || !f.has_files_of(id)) && corvi_core.json_at(f.draft, ["workspaces", "$at", "remote"]) is .None
+}
+
+/// Whether the workspace on screen is asked about Corvi's built-in files: only a new one is.
+fn Preferences.is_new(f: Preferences) -> bool { if f.scope is .Some(at) { at < f.contexts().len() && f.is_new_at(at) } else { false } }
+
+/// The workspaces that the draft makes, and that get Corvi's built-in files: their ids and names.
+priv fn Preferences.to_fill(f: Preferences) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let all = f.contexts()
+    for at in 0..all.len() { if f.is_new_at(at) && !f.bare.contains(at) { out.push((all[at].0.clone(), if all[at].1.is_empty() { all[at].0.clone() } else { all[at].1.clone() })) } }
+    out
 }
 
 /// Whether another server has the workspace on screen: its settings are there.
@@ -252,11 +286,17 @@ fn Preferences.drop(mut f: Preferences, path: [str]) {
     }
 }
 
+/// Go back to what the file says.
+fn Preferences.take_file(mut f: Preferences) {
+    f.draft = f.file()
+    f.bare = []
+}
+
 /// The server's answer: the draft follows it, unless it was edited since `sent`.
 fn Preferences.take_view(mut f: Preferences, body: str, sent: str) {
     let is_kept = f.draft != sent && !f.view.is_empty()
     f.view = body.clone()
-    if !is_kept { f.draft = f.file() }
+    if !is_kept { f.take_file() }
     f.extensions = std.json.decode<Vec<corvi_core.Extension>>(corvi_core.json_at(body, ["extensions"]) ?? "[]") ?? []
 }
 
@@ -355,6 +395,7 @@ priv fn Model.save_settings(mut m: Model) {
     m.prefs.is_saving = true
     m.prefs.problem = ""
     m.prefs.sent = m.prefs.draft.clone()
+    m.prefs.filling = m.prefs.to_fill()
     m.ask_setting("PUT", "/settings", m.prefs.draft.clone(), .Saved)
 }
 
@@ -413,7 +454,13 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
         }
         .RemoveContext => if m.prefs.scope is .Some(at) {
             m.prefs.draft = corvi_core.json_put(m.prefs.draft, ["workspaces", "$at"], .None)
+            m.prefs.bare.retain({ one => one != at })
+            for i in 0..m.prefs.bare.len() { if m.prefs.bare[i] > at { m.prefs.bare[i] -= 1 } }
             m.setting_deed(.Scope(.None))
+        }
+        .WithBuiltins(on) => if m.prefs.scope is .Some(at) {
+            m.prefs.bare.retain({ one => one != at })
+            if !on { m.prefs.bare.push(at) }
         }
         .Extension { name, on } => {
             let now = m.prefs.extensions_in(m.prefs.scope)
@@ -445,7 +492,7 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
         .SaveAndLeave => if m.screen is .Configuration { m.save_and_leave() } else { m.save_settings() }
         .DiscardAndLeave => {
             if m.screen is .Configuration { return m.discard_and_leave() }
-            m.prefs.draft = m.prefs.file()
+            m.prefs.take_file()
             m.leave_now()
         }
         .MakeCode => {
@@ -527,6 +574,7 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
             m.prefs.is_saving = false
             if !is_good { return m.refuse_save(trouble) }
             m.prefs.problem = ""
+            for (id, name) in std.mem.replace(mut m.prefs.filling, []) { m.copy_builtins(id, name) }
             m.prefs.take_view(body, m.prefs.sent)
             m.prefs.has_saved = true
             if m.prefs.scope is .Some(at) && at >= m.prefs.scopes().len() { m.prefs.scope = .None }

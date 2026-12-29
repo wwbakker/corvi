@@ -56,7 +56,7 @@ fn Model.lay_bench(mut m: Model) {
         m.bench.gaps = []
         m.bench.insides = corvi_core.Insides { all: [] }
         m.bench.flow = .Some(flow)
-        m.bench.tools = []
+        m.bench.tools = [empty_tool()]
         for one in m.shelf.tools {
             m.bench.tools.push(BenchTool { key: one.key.clone(), inner: .None, step: corvi_core.FlowStep {
                 id: one.id.clone(), step: one.id.clone(), label: one.label.clone(), kind: one.kind.clone(), halt: one.halt, phase: one.phase.clone(), outcomes: one.outcomes.clone()
@@ -542,7 +542,7 @@ priv fn Model.open_flow_file(mut m: Model, kind: str, reference: str) {
         }
         let .Some((i, _)) = m.cabinet.browses[b].spot(m.bench.path) else { return }
         if m.cabinet.browses[b].key == "configuration" {
-            m.config_deed(.Follow(joined(if files[to].source == "builtin" { BUILTIN } else { m.cabinet.browses[b].mounts[i].name.clone() }, files[to].path)))
+            m.config_deed(.Follow(joined(m.cabinet.browses[b].mounts[i].name, files[to].path)))
         } else if files[to].source == "repository" { m.config_deed(.Follow(joined(files[to].origin, files[to].path))) }
         else { m.open_config(files[to].key) }
         return

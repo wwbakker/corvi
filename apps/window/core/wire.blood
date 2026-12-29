@@ -135,9 +135,8 @@ pub struct Profile {
     @std.Json(omit_empty) problem: str
     /// Why its harness does not run on this computer.
     @std.Json(omit_empty) unavailable: str = ""
-    /// Turned off, or a workspace's file of the same name takes its place.
+    /// Said when it is turned off.
     @std.Json(omit_empty) enabled: Option<bool> = Option.None
-    @std.Json(omit_empty) hidden: Option<bool> = Option.None
 }
 
 /// What the default stands for now, and why when that is another than was set.

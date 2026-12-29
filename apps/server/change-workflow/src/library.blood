@@ -77,6 +77,15 @@ pub fn templates_for(workspace: corvi_settings.Workspace) -> std.json.Value need
     corvi_base.list_of(all)
 }
 
+/// The key of the template that a new change of a workspace starts with. When the setting names none that can be used it is
+/// what the setting says, and empty when it says nothing.
+pub fn usual_template(workspace: corvi_settings.Workspace) -> str needs { corvi_settings.Settings, std.sys.Fs } {
+    let named = workspace.scope.workflow.trim().clone()
+    if named.is_empty() { return named }
+    let known = corvi_configuration.know_workflows(corvi_configuration.workspace_folders(workspace))
+    if (try find_template(known, named)) is .Ok(at) { known.files[at].key() } else { named }
+}
+
 /// Whether a file that cannot be used is the one that somebody named.
 fn is_called(key: str, name: str) -> bool { key == name || key.ends_with(":$name") || key.ends_with("/$name") }
 

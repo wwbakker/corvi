@@ -209,7 +209,7 @@ test("the overview has the active changes of a workspace, and says which can ask
 test("an agent that waits for news gets an answer once, and only when it sits at its prompt", async () => {
   const path = await change("Q-PI");
   await corvi.write("changes/Q-PI/workflow.yaml", steps("questions: corvi\nsubagents: none\n"));
-  const agent = await openAgent(corvi.root(), api, "Q-PI", "builtin:pi");
+  const agent = await openAgent(corvi.root(), api, "Q-PI", "harness:pi");
   const { sessionId, incarnation } = agent.session;
   const next = `${path}/inbox/next?session=${sessionId}&incarnation=${incarnation}`;
   await api.post(`${path}/questions`, { questions: [STORE], session: agent.session });
@@ -246,7 +246,7 @@ test("an agent that waits for news gets an answer once, and only when it sits at
 test("an agent that cannot wait for news is told in its terminal, once, when it is done", async () => {
   const path = await change("Q-CL");
   await corvi.write("changes/Q-CL/workflow.yaml", steps("questions: corvi\nsubagents: none\n"));
-  const agent = await openAgent(corvi.root(), api, "Q-CL", "builtin:claude");
+  const agent = await openAgent(corvi.root(), api, "Q-CL", "harness:claude");
   // Its pane says where its questions and its helpers go.
   expect(agent.environment).toMatchObject({ CORVI_QUESTIONS: "corvi", CORVI_SUBAGENTS: "none" });
   const item = async (): Promise<object> =>

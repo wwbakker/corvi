@@ -154,7 +154,11 @@ fn convert_entry(workspace: str, id: str, ask: corvi_web.Ask) -> corvi_web.Answe
         if starts_agent {
             let problem = corvi_feedback.Starts.start_agent(made.change)
             said.push(("agentStarted", corvi_base.flag_value(problem.is_none())))
-            if problem is .Some(why) { said.push(("agentProblem", corvi_base.text_value(why))) }
+            if problem is .Some(why) {
+                said.push(("agentProblem", corvi_base.text_value(why)))
+                let lacks = corvi_change_workflow.lacks_prompt(made.change)
+                if !lacks.is_empty() { said.push(("agentLacks", corvi_base.text_value(lacks))) }
+            }
         }
         corvi_base.answer_json(201, corvi_base.object_of(said))
     }

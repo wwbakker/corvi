@@ -6,9 +6,10 @@ namespace corvi_migrations
 @derive(Eq, Show)
 pub struct Report { title: str, detail: str }
 
-const NAMES: [str; 6] = [
+const NAMES: [str; 7] = [
     "2026-12-18-scripts-and-prompts", "2026-12-22-change-harness-profiles", "2026-12-22-feedback-repositories"
     "2026-12-22-harness-profile-defaults", "2026-12-22-notes-into-extension", "2026-12-25-without-workers"
+    "2026-12-29-builtins-into-workspaces"
 ]
 
 /// Settings of when Corvi could run work in containers and on other computers.
@@ -44,6 +45,7 @@ fn run(name: str, file: std.json.Value, places: corvi_base.Places, mut reports: 
             for folder in change_folders(config)? { move_notes(folder)? }
             file.clone()
         }
+        "2026-12-29-builtins-into-workspaces" => without_builtins(file, config, places, mut reports)?
         _ => {
             for folder in change_folders(config)? { without_worker(folder, mut reports)? }
             let windows = "${places.state}/terminal-windows.json"

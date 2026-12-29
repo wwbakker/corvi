@@ -164,7 +164,13 @@ pub struct NewChange {
 }
 
 @derive(std.Json, Eq, Show)
-pub struct Provision { integration: str, ok: bool, @std.Json(omit_empty) error: str }
+pub struct Provision {
+    integration: str
+    ok: bool
+    @std.Json(omit_empty) error: str
+    /// The built-in file that the workspace would have to have for it.
+    @std.Json(omit_empty) lacks: str = ""
+}
 
 /// A change that was made or whose repositories were edited, and what did not work of it.
 @derive(std.Json, Eq, Show)

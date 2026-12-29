@@ -377,11 +377,13 @@ test("a project's folder follows the same rules, and its PROJECT.md stays where 
   expect((await read({ ...project, project: "../../secret" }, "key.txt")).status).toBeOneOf([400, 404]);
 });
 
-test("a workspace's folder is empty until its first file makes it", async () => {
-  expect(await list(workspace)).toEqual([]);
+test("a workspace's folder has the files copied in, and those made there", async () => {
+  // What Corvi ships was copied in when the server first started.
+  const copied = await list(workspace);
+  expect(copied).toContain("plan.step.md");
   expect((await create(workspace, "prompts/brief.prompt.md", { content: "x" })).status).toBe(200);
   expect(await readFile(join(corvi.root(), "workspaces/home/prompts/brief.prompt.md"), "utf8")).toBe("x");
-  expect(await list(workspace)).toEqual(["prompts/"]);
+  expect(await list(workspace)).toEqual(["prompts/", ...copied]);
   // A reference is written with a colon, so no path there has one.
   expect((await create(workspace, "prompts/a:b.prompt.md")).status).toBe(400);
   for (const id of ["nowhere", "../secret", ""])
@@ -392,7 +394,7 @@ test("a workspace's folder is empty until its first file makes it", async () => 
 
 test("what Corvi ships is one flat list that only reads", async () => {
   const names = await list(builtin);
-  expect(names).toEqual(expect.arrayContaining(["pi.harness.md", "plan.step.md"]));
+  expect(names).toEqual(expect.arrayContaining(["pi-bare.harness.md", "plan.step.md"]));
   expect(await all(builtin)).toHaveLength(names.length);
   const { body } = await read(builtin, "plan.step.md");
   expect(body._tag).toBe("Text");

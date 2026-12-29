@@ -25,6 +25,7 @@ pub struct Fit {
     label: str
     harness: str
     fields: corvi_configuration.ProfileFields
+    /// From the profile itself to the harness, which is the last.
     chain: Vec<Link>
     warnings: Vec<corvi_configuration.Misfit>
 }
@@ -60,16 +61,28 @@ fn Scene.label_of(scene: Scene, at: u64) -> str { if scene.known.profile(at) is 
 pub fn Scene.fit(scene: Scene, reference: str, viewer: Option<corvi_configuration.Viewer>, over: corvi_configuration.ProfileFields) -> Fit
     needs { corvi_settings.Settings } fails { corvi_configuration.Unresolved } {
     let found = scene.known.resolve(reference, viewer, over)?
-    let file = scene.known.files[found.chain[0]]
-    let chain: Vec<Link> = []
-    for at in found.chain {
-        let one = scene.known.files[at]
-        chain.push(Link { key: one.key(), id: one.id.clone(), label: scene.label_of(at), source: one.source.word(), source_label: one.origin_label.clone() })
+    let chain: Vec<Link> = found.chain.map { at => scene.link_to(at) }
+    chain.push(link_of(found.harness))
+    let (origin, base) = if found.chain.is_empty() { ("", "") } else {
+        let file = scene.known.files[found.chain[0]]
+        (file.origin.clone(), base_of(scene.folders, file))
     }
+    let own = chain[0].clone()
     Fit {
-        key: file.key(), id: file.id.clone(), source: file.source.word(), origin: file.origin.clone(), source_label: file.origin_label.clone(), label: chain[0].label.clone(), harness: found.harness.clone()
-        fields: fields_at(found.fields, base_of(scene.folders, file), corvi_settings.Settings.places().home), chain, warnings: found.warnings.clone()
+        key: own.key.clone(), id: own.id.clone(), source: own.source.clone(), origin, source_label: own.source_label.clone(), label: own.label.clone(), harness: found.harness.clone()
+        fields: fields_at(found.fields, base, corvi_settings.Settings.places().home), chain, warnings: found.warnings.clone()
     }
+}
+
+fn Scene.link_to(scene: Scene, at: u64) -> Link {
+    let file = scene.known.files[at]
+    Link { key: file.key(), id: file.id.clone(), label: scene.label_of(at), source: file.source.word(), source_label: file.origin_label.clone() }
+}
+
+/// A harness itself, in the words of a profile.
+fn link_of(harness: str) -> Link {
+    let label = if corvi_configuration.harness_named(harness) is .Some(it) { it.label.clone() } else { harness.clone() }
+    Link { key: corvi_configuration.harness_key(harness), id: harness.clone(), label, source: "harness", source_label: "" }
 }
 
 /// The same for a key that is kept somewhere.

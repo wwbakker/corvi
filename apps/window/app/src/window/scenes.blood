@@ -47,7 +47,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "change-plan-page", msgs: [change(.Plan), .Flip(.PlanAsPage), .Arrange(.ViewOnly)] }
         Scene { name: "change-workflow", msgs: [change(.Workflow)] }
         Scene { name: "change-workflow-step", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["review"])))] }
-        Scene { name: "change-workflow-add", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Tool("builtin:agent-review")))] }
+        Scene { name: "change-workflow-add", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Tool("workspace:agent-review")))] }
         Scene { name: "change-workflow-history", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.History)] }
         Scene { name: "change-workflow-outcome", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Join { from: "implement", to: "human-review" })] }
         Scene { name: "change-workflow-finish", msgs: [change(.Plan), .Bench(.Ask(.Finish { what: "Finish: approved → the end", outcome: "approved" }))] }
@@ -65,6 +65,8 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "configuration-form", msgs: configuration_with([.Config(.Mode(0))]) }
         Scene { name: "configuration-decision", msgs: configuration_with([.Files(.Focus(.File { path: "Default workspace/principles/plain-files.decision.md" })), .Config(.Mode(0))]) }
         Scene { name: "configuration-workflow", msgs: configuration_with([.Files(.Focus(.File { path: "Default workspace/release.workflow.yaml" })), .Config(.Mode(0)), .Bench(.Choose(.Steps(["feature"])))]) }
+        Scene { name: "configuration-built-in", msgs: configuration_with([.Files(.Focus(.File { path: "$BUILTIN/implement.step.md" }))]) }
+        Scene { name: "configuration-copy", msgs: configuration_with([.Files(.Focus(.File { path: "Default workspace/implement.step.md" }))]) }
         Scene { name: "configuration-new", msgs: configuration_with([.Files(.AskNew { dir: "Default workspace", is_folder: false })]) }
         Scene { name: "azure-devops", msgs: [.Go(.AzureDevops)] }
         Scene { name: "leftovers", msgs: [.Go(.Leftovers), .Machine(.Unfold("example-api-2f4c"))] }
@@ -83,6 +85,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "settings", msgs: [.Go(.Settings { page: APPEARANCE })] }
         Scene { name: "settings-locations", msgs: [.Go(.Settings { page: 1 })] }
         Scene { name: "settings-contexts", msgs: [.Go(.Settings { page: 0 }), .Setting(.Scope(.Some(1)))] }
+        Scene { name: "settings-contexts-new", msgs: [.Go(.Settings { page: 0 }), .Setting(.AddContext)] }
         Scene { name: "settings-worktrees", msgs: [.Go(.Settings { page: 2 })] }
         Scene { name: "settings-ideation", msgs: [.Go(.Settings { page: 3 })] }
         Scene { name: "settings-environment", msgs: [.Go(.Settings { page: 4 })] }

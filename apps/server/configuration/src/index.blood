@@ -47,15 +47,14 @@ pub fn Realm.part_of(realm: Realm, path: str) -> Option<(Folder, str)> {
 
 fn put_texts(mut all: Vec<(str, std.json.Value)>, key: str, texts: [str]) { if texts.len() > 0 { all.push((key.clone(), corvi_base.texts_value(texts))) } }
 
-/// The shipped file that a workspace's file is used instead of.
-fn Known.shipped_twin(known: Known, at: u64) -> Option<ConfigFile> {
-    let file = known.files[at]
-    if file.source != .Workspace || !known.counts(at) { return .None }
-    for one in known.files { if one.source == .Shipped && one.kind == file.kind && one.id == file.id { return .Some(one.clone()) } }
+/// The built-in that a workspace's file has the type and the name of, in whichever folder.
+fn twin_of(file: ConfigFile, shipped: [ConfigFile]) -> Option<ConfigFile> {
+    if file.source != .Workspace { return .None }
+    for one in shipped { if is_twin(file, one) { return .Some(one.clone()) } }
     .None
 }
 
-fn Known.entry(known: Known, at: u64, prefix: str, texts: [Kind]) -> std.json.Value {
+fn Known.entry(known: Known, at: u64, prefix: str, texts: [Kind], shipped: [ConfigFile]) -> std.json.Value {
     let file = known.files[at]
     let said = known.said[at]
     let all: Vec<(str, std.json.Value)> = [
@@ -66,8 +65,8 @@ fn Known.entry(known: Known, at: u64, prefix: str, texts: [Kind]) -> std.json.Va
     if said.is_off { all.push(("enabled", corvi_base.flag_value(false))) }
     put_texts(mut all, "problems", said.problems)
     put_texts(mut all, "warnings", said.warnings)
-    if known.shipped_twin(at) is .Some(twin) {
-        all.push(("shadows", corvi_base.object_of([("key", corvi_base.text_value(twin.key())), ("same", corvi_base.flag_value(twin.text == file.text))])))
+    if twin_of(file, shipped) is .Some(twin) {
+        all.push(("builtin", corvi_base.object_of([("key", corvi_base.text_value(twin.key())), ("same", corvi_base.flag_value(twin.text == file.text))])))
     }
     if file.is_readable && texts.any({ it => it == file.kind }) { all.push(("text", corvi_base.text_value(file.text))) }
     corvi_base.object_of(all)
@@ -86,10 +85,11 @@ fn Skill.entry(skill: Skill, prefix: str) -> std.json.Value {
 
 /// What there is in some folders, with the texts of the kinds that are asked for.
 fn Known.index(known: Known, parts: [Folder], texts: [Kind]) -> std.json.Value {
+    let shipped = shipped_files()
     let files: Vec<std.json.Value> = []
     let skills: Vec<std.json.Value> = []
     for part in parts {
-        for at in 0..known.files.len() { if part.has(known.files[at]) { files.push(known.entry(at, part.prefix, texts)) } }
+        for at in 0..known.files.len() { if part.has(known.files[at]) { files.push(known.entry(at, part.prefix, texts, shipped)) } }
         if !part.has_skills() { continue }
         for skill in known.skills { if skill.folder.source == part.source && skill.folder.origin == part.origin { skills.push(skill.entry(part.prefix)) } }
     }

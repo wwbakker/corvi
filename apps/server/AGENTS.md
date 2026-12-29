@@ -8,7 +8,8 @@ one program.
 - `server/` (`corvi_server`): the program. `routes.blood` has every address and who answers it, `main.blood` starts and
   stops it and has the state that all threads share (`Shop`), `record.blood` lets others find it.
 - `builtins/`: the texts that Corvi ships (prompts, subagents, steps, workflows, harness profiles). `src/program.ts` writes
-  them into `configuration/src/shipped.blood`, by their file names alone.
+  them into `configuration/src/shipped.blood`, by their file names alone. They are only there to be read and copied into a
+  workspace: nothing resolves to one ([why](../../docs/principles/decisions/built-ins-are-copied-in.decision.md)).
 - `base/` (`corvi_base`): what every subject uses: the folders (`Places`), files, the log, JSON of any shape, why
   something is refused (`Refusal`, a status of HTTP each) and what clients are told by themselves (`News`).
 - `settings/`: the config file, what is in effect for a workspace (`Scope`), and the rules of a save. Everything that

@@ -1,0 +1,253 @@
+/// What Corvi ships of configuration was used where it is, under `builtin:` keys. Now each workspace has files of its own.
+namespace corvi_migrations
+
+const BUILTIN: str = "builtin:"
+
+const EMPTY_STEP: str = "new"
+
+/// The profiles that said nothing but which program runs, which a harness itself says now.
+const PLAIN: [str; 4] = ["pi", "claude", "opencode", "antigravity"]
+
+fn is_plain(name: str) -> bool { PLAIN.any({ it => it == name }) }
+
+/// What a stored key is now. That of a workspace finds the file by its name, in whichever folder.
+fn key_now(key: str) -> str {
+    let name = key.trim().strip_prefix(BUILTIN) ?? return key.clone()
+    if is_plain(name) { corvi_configuration.harness_key(name) } else { "workspace:$name" }
+}
+
+/// Where a record names a workflow or a harness profile.
+const OF_SETTINGS: [str; 2] = ["defaultWorkflow", "orchestratorHarnessProfile"]
+
+const OF_DEFAULTS: [str; 2] = ["user", "subagents"]
+
+const OF_CHANGE: [str; 2] = ["userHarnessProfile", "subagentHarnessProfile"]
+
+const OF_SUBAGENT: [str; 2] = ["profile", "harnessProfileKey"]
+
+const OF_PICKUP: [str; 1] = ["workflow"]
+
+const OF_WINDOW: [str; 1] = ["harness"]
+
+/// The built-ins that were chosen by their keys, each with its workspace, which is empty for all of them.
+struct Chosen { all: Vec<(str, str)> = [] }
+
+fn Chosen.note(mut chosen: Chosen, workspace: str, key: str) {
+    let name = key.trim().strip_prefix(BUILTIN) ?? return
+    chosen.all.push((workspace.clone(), name.clone()))
+}
+
+fn Chosen.note_keys(mut chosen: Chosen, workspace: str, value: std.json.Value, names: [str]) { for name in names { chosen.note(workspace, corvi_base.text_field(value, name) ?? "") } }
+
+fn Chosen.note_settings(mut chosen: Chosen, workspace: str, settings: std.json.Value) {
+    chosen.note_keys(workspace, settings, OF_SETTINGS)
+    chosen.note_keys(workspace, corvi_base.field(settings, "harnessProfileDefaults") ?? .Null, OF_DEFAULTS)
+}
+
+fn Chosen.note_config(mut chosen: Chosen, file: std.json.Value) {
+    chosen.note_settings("", file)
+    for one in corvi_base.items_field(file, "workspaces") { chosen.note_settings(corvi_base.text_field(one, "id") ?? "", corvi_base.field(one, "settings") ?? .Null) }
+}
+
+/// `owners` are the changes, each with its workspace. A project's terminals have that in their own key.
+fn Chosen.note_windows(mut chosen: Chosen, file: std.json.Value, owners: [(str, str)]) {
+    for (owner, windows) in corvi_base.fields_of(corvi_base.field(file, "changes") ?? .Null) {
+        let parts = owner.split("/")
+        let workspace = if parts.len() == 3 && parts[0] == "project" { parts[1].clone() } else { "" }
+        for (id, of) in owners { if id == owner { workspace = of.clone() } }
+        for one in corvi_base.items_in(windows) { chosen.note_keys(workspace, one, OF_WINDOW) }
+    }
+}
+
+fn Chosen.note_file(mut chosen: Chosen, workspace: str, file: corvi_configuration.ConfigFile) {
+    match file.kind {
+        .Harness | .Subagent => if corvi_core.front_of(file.text) is .Some(json) { chosen.note(workspace, corvi_core.json_text(json, ["basedOnHarnessProfile"]) ?? "") }
+        .Workflow => for step in corvi_core.flow_in(file.text, file.id).flow.steps {
+            chosen.note(workspace, step.step)
+            chosen.note(workspace, step.workflow)
+        }
+        _ => {}
+    }
+}
+
+fn Chosen.has(chosen: Chosen, workspace: str, name: str) -> bool { chosen.all.any({ it => it.1 == name && (it.0.is_empty() || it.0 == workspace) }) }
+
+/// An object with the keys under these names as they are now.
+fn with_keys(value: std.json.Value, names: [str]) -> std.json.Value {
+    let next = value.clone()
+    for name in names {
+        let was = corvi_base.text_field(next, name) ?? continue
+        let now = key_now(was)
+        if now != was { next = corvi_base.with_field(next, name, corvi_base.text_value(now)) }
+    }
+    next
+}
+
+/// The object under a name, as `change` makes it.
+fn with_inner(value: std.json.Value, name: str, change: |std.json.Value| -> std.json.Value) -> std.json.Value {
+    let inner = corvi_base.field(value, name) ?? return value.clone()
+    if inner.is_object() { corvi_base.with_field(value, name, change(inner)) } else { value.clone() }
+}
+
+fn settings_now(settings: std.json.Value) -> std.json.Value {
+    with_inner(with_keys(settings, OF_SETTINGS), "harnessProfileDefaults", { it => with_keys(it, OF_DEFAULTS) })
+}
+
+fn config_now(file: std.json.Value) -> std.json.Value { with_items(settings_now(file), "workspaces", { one => with_inner(one, "settings", { it => settings_now(it) }) }) }
+
+/// The list of terminals, each with the profile that it was opened with.
+fn windows_now(file: std.json.Value) -> std.json.Value {
+    with_inner(file, "changes", { owners =>
+        let next = owners.clone()
+        for (owner, _) in corvi_base.fields_of(owners) { next = with_items(next, owner, { it => with_keys(it, OF_WINDOW) }) }
+        next
+    })
+}
+
+/// The fields over a profile with the program that it runs in the place of the plain profile that it was based on. `names` are
+/// the harness profiles of its workspace, which come before a built-in of the same name.
+fn profile_now(file: corvi_configuration.ConfigFile, names: [str]) -> str {
+    let json = corvi_core.front_of(file.text) ?? return file.text.clone()
+    let base = (corvi_core.json_text(json, ["basedOnHarnessProfile"]) ?? "").trim().clone()
+    let own = (corvi_core.json_text(json, ["harness"]) ?? "").trim().clone()
+    let plain = if base.is_empty() {
+        // One with the name of a built-in was based on that, without saying so.
+        if file.kind == .Harness && own.is_empty() && is_plain(file.id) { file.id.clone() } else { "" }
+    } else {
+        let name = base.strip_prefix(BUILTIN) ?? (if names.any({ it => it == base }) { "" } else { base.clone() })
+        if is_plain(name) { name.clone() } else { "" }
+    }
+    if plain.is_empty() {
+        let now = key_now(base)
+        return if now == base { file.text.clone() } else { corvi_core.front_set(file.text, ["basedOnHarnessProfile"], now) ?? file.text.clone() }
+    }
+    // Two programs in one profile did not work, and it says why.
+    if !own.is_empty() && own != plain { return file.text.clone() }
+    let next = corvi_core.front_put(file.text, "basedOnHarnessProfile", .None) ?? return file.text.clone()
+    if own.is_empty() { corvi_core.front_put(next, "harness", .Some(std.json.encode(plain))) ?? file.text.clone() } else { next }
+}
+
+fn workflow_now(file: corvi_configuration.ConfigFile) -> str {
+    let text = file.text.clone()
+    let read = corvi_core.flow_in(file.text, file.id)
+    if !read.reasons.is_empty() { return text }
+    for i in 0..read.flow.steps.len() {
+        let step = read.flow.steps[i]
+        for (name, was) in [("step", step.step.clone()), ("workflow", step.workflow.clone())] {
+            let now = key_now(was)
+            if now != was { text = corvi_core.yaml_set(text, ["steps", "$i", name.clone()], now) ?? text }
+        }
+    }
+    text
+}
+
+/// Whether a template points at the empty step. That was a built-in; now the editor has it, and it is no file.
+fn uses_empty_step(file: corvi_configuration.ConfigFile) -> bool {
+    file.kind == .Workflow && corvi_core.flow_in(file.text, file.id).flow.steps.any({ it => it.step == EMPTY_STEP || it.step == "$BUILTIN$EMPTY_STEP" })
+}
+
+fn last_name(id: str) -> str {
+    let parts = id.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+fn folder_of(workspace: corvi_settings.Workspace, places: corvi_base.Places) -> corvi_configuration.Folder {
+    corvi_configuration.Folder { source: .Workspace, origin: workspace.id.clone(), origin_label: workspace.name.clone(), path: "${std.path.parent(places.config) ?? "."}/workspaces/${workspace.id}" }
+}
+
+/// What is in a file that Corvi wrote; nothing of one that does not read.
+fn json_in(path: str) -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError } { std.json.Value.parse(corvi_base.read_if_there(path)? ?? "") ?? .Null }
+
+/// Tells of the workspace's files that are used from now on where Corvi's own were chosen, and that say something else.
+fn report_other(workspace: corvi_settings.Workspace, files: [corvi_configuration.ConfigFile], chosen: Chosen, mut reports: Vec<Report>) {
+    for one in corvi_configuration.shipped_files() {
+        if !chosen.has(workspace.id, one.id) { continue }
+        for file in files {
+            if corvi_configuration.is_twin(file, one) && file.text != one.text {
+                reports.push(Report {
+                    title: "${file.relative} of ${workspace.name} is used now where Corvi's own was chosen"
+                    detail: "The two differ. Configuration compares them: take over from the built-in what you want."
+                })
+            }
+        }
+    }
+}
+
+/// Gives a workspace the built-ins that it does not have, and rewrites its own files.
+fn own_files(workspace: corvi_settings.Workspace, folder: corvi_configuration.Folder, mut reports: Vec<Report>) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let (files, _) = corvi_configuration.read_folder(folder)
+    // Before the templates that point at it: once those are rewritten, a second try does not know them.
+    if files.any({ it => it.is_readable && uses_empty_step(it) }) && !files.any({ it => it.kind == .Step && last_name(it.id) == EMPTY_STEP }) {
+        corvi_base.write_with("${folder.path}/$EMPTY_STEP.step.md", "---\nlabel: New\nkind: agent\n---\n", 0o644)?
+    }
+    let names: Vec<str> = []
+    for file in files { if file.kind == .Harness { names.push(last_name(file.id)) } }
+    for file in files {
+        if !file.is_readable { continue }
+        let next = match file.kind {
+            .Harness | .Subagent => profile_now(file, names)
+            .Workflow => workflow_now(file)
+            _ => continue
+        }
+        if next != file.text {
+            // A link to a file stays one.
+            let real = std.sys.Fs.resolve(file.path)?
+            corvi_base.write_with(real, next, std.sys.Fs.lstat(real)?.mode.to_u32() & 0o777)?
+        }
+        if file.kind == .Harness && is_plain(file.id) && (workspace.scope.user_profile.is_empty() || workspace.scope.subagent_profile.is_empty()) {
+            reports.push(Report {
+                title: "The harness profile \"${file.id}\" of ${workspace.name} runs only where it is chosen"
+                detail: "Until now its name was enough when no profile was chosen. To go on like that, choose workspace:${file.id} in Settings › Harness profile defaults."
+            })
+        }
+    }
+    let _ = corvi_configuration.copy_missing(folder)?
+}
+
+/// The built-ins that are chosen in all that is about to be converted.
+fn chosen_in(file: std.json.Value, config: corvi_settings.Config, places: corvi_base.Places) -> Chosen needs { std.sys.Fs } fails { std.sys.IoError } {
+    let chosen = Chosen {}
+    chosen.note_config(file)
+    let owners: Vec<(str, str)> = []
+    for folder in change_folders(config)? {
+        let record = json_in("$folder/change.json")?
+        let workspace = config.workspace(corvi_base.text_field(record, "workspace") ?? "").id.clone()
+        owners.push((corvi_base.text_field(record, "id") ?? "", workspace.clone()))
+        if !is_newer(record) { chosen.note_keys(workspace, record, OF_CHANGE) }
+        for id in corvi_base.names_in("$folder/subagents")? { chosen.note_keys(workspace, json_in("$folder/subagents/$id/session.json")?, OF_SUBAGENT) }
+    }
+    for workspace in corvi_base.names_in(places.workspaces_data)? {
+        let folder = "${places.workspaces_data}/$workspace/feedback"
+        for entry in corvi_base.names_in(folder)? { if is_entry(entry) { chosen.note_keys(workspace, corvi_base.field(json_in("$folder/$entry")?, "pickup") ?? .Null, OF_PICKUP) } }
+    }
+    chosen.note_windows(json_in("${places.state}/terminal-windows.json")?, owners)
+    chosen
+}
+
+/// Converts all that names a built-in. Answers the config file.
+fn without_builtins(file: std.json.Value, config: corvi_settings.Config, places: corvi_base.Places, mut reports: Vec<Report>) -> std.json.Value
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    // Told before anything is written: when that fails halfway, the next try does not find what is converted already.
+    let chosen = chosen_in(file, config, places)?
+    for workspace in config.workspaces {
+        if workspace.remote.is_some() { continue }
+        let (files, _) = corvi_configuration.read_folder(folder_of(workspace, places))
+        for one in files { chosen.note_file(workspace.id, one) }
+        report_other(workspace, files, chosen, mut reports)
+    }
+    for workspace in config.workspaces { if workspace.remote.is_none() { own_files(workspace, folder_of(workspace, places), mut reports)? } }
+    for folder in change_folders(config)? {
+        edit_file("$folder/change.json", { it => if is_newer(it) { it.clone() } else { with_keys(it, OF_CHANGE) } })?
+        for id in corvi_base.names_in("$folder/subagents")? {
+            let session = "$folder/subagents/$id/session.json"
+            if kind_at(session)? is .Some(_) { edit_file(session, { it => with_keys(it, OF_SUBAGENT) })? }
+        }
+    }
+    for workspace in corvi_base.names_in(places.workspaces_data)? {
+        let folder = "${places.workspaces_data}/$workspace/feedback"
+        for entry in corvi_base.names_in(folder)? { if is_entry(entry) { edit_file("$folder/$entry", { it => with_inner(it, "pickup", { mark => with_keys(mark, OF_PICKUP) }) })? } }
+    }
+    let windows = "${places.state}/terminal-windows.json"
+    if kind_at(windows)? is .Some(_) { edit_file(windows, { it => windows_now(it) })? }
+    config_now(file)
+}

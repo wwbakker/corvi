@@ -27,7 +27,7 @@ pub struct Scope {
     page_link: str = "external"
     plan_template: str = "# "
     workflow: str = ""
-    /// The harness profiles of new terminals and subagents; empty for the built-in one.
+    /// The harness profiles of new terminals and subagents; empty for the first harness that can run.
     user_profile: str = ""
     subagent_profile: str = ""
     /// The changes that the orchestrator keeps at work and open, and how long one counts after its agent stopped.

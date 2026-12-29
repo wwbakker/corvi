@@ -1,4 +1,4 @@
-/// A workspace's file beside the built-in it hides: as one text, or as two next to each other. What the built-in says
+/// A workspace's file beside the built-in it is a copy of: as one text, or as two next to each other. What the built-in says
 /// at a difference can take the place of what this file says there.
 namespace corvi_desktop
 

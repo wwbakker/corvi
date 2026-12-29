@@ -125,9 +125,9 @@ test "a change without a workflow offers the templates" {
     let _ = m.sent()
     m.follow()
     assert m.sent().contains("GET /changes/a/workflow/library \n")
-    m.reads(.Templates, "{\"templates\":[{\"key\":\"builtin:feature\",\"label\":\"Feature\"}],\"steps\":[]}")
+    m.reads(.Templates, "{\"templates\":[{\"key\":\"workspace:feature\",\"label\":\"Feature\"}],\"steps\":[]}")
     m.update(.AttachFlow)
-    assert m.sent().contains("POST /changes/a/workflow/attach {\"template\":\"builtin:feature\",\"by\":\"user\"}\n")
+    assert m.sent().contains("POST /changes/a/workflow/attach {\"template\":\"workspace:feature\",\"by\":\"user\"}\n")
 }
 
 test "a step's name comes from where the server says the change is" {

@@ -126,7 +126,7 @@ test("a start turns the entry into a change with a worktree, a workflow and a wo
   const agent = await agentOf("changes/fix-the-cart");
   const folder = join(corvi.root(), "changes", "fix-the-cart");
   expect(agent.cwd).toBe(folder);
-  expect(agent.window).toMatchObject({ agent: true, label: "Pi" });
+  expect(agent.window).toMatchObject({ agent: true, label: "pi" });
   // The prompt is one argument, after `--`, and sends the agent to the workflow.
   expect(agent.args).toHaveLength(2);
   expect(agent.args[0]).toBe("--");
@@ -204,22 +204,22 @@ test("settings are the workspace's own over the defaults, and null takes one bac
   expect(await read("other")).toEqual({
     workspace: "other",
     own: {},
-    effective: { maxActive: 3, cooldownSeconds: 60, harnessProfile: "builtin:pi" },
+    effective: { maxActive: 3, cooldownSeconds: 60, harnessProfile: "harness:pi" },
   });
-  const set = await settings({ maxActive: 5, harnessProfile: "builtin:claude" });
+  const set = await settings({ maxActive: 5, harnessProfile: "harness:claude" });
   expect(set.body).toEqual(await read("main"));
   expect(set.body).toMatchObject({
-    own: { maxActive: 5, harnessProfile: "builtin:claude" },
-    effective: { maxActive: 5, harnessProfile: "builtin:claude" },
+    own: { maxActive: 5, harnessProfile: "harness:claude" },
+    effective: { maxActive: 5, harnessProfile: "harness:claude" },
   });
   const written = async (): Promise<Record<string, unknown>> =>
     (await corvi.json("config.json")).workspaces[0].settings;
   expect(await written()).toMatchObject({
     orchestratorMaxActive: 5,
-    orchestratorHarnessProfile: "builtin:claude",
+    orchestratorHarnessProfile: "harness:claude",
   });
   const back = await settings({ maxActive: null, harnessProfile: null });
-  expect(back.body.effective).toMatchObject({ maxActive: 3, harnessProfile: "builtin:pi" });
+  expect(back.body.effective).toMatchObject({ maxActive: 3, harnessProfile: "harness:pi" });
   const before = await written();
   expect(before).not.toHaveProperty("orchestratorMaxActive");
   for (const wrong of [
@@ -239,7 +239,7 @@ test("a project's agent is started in its folder, and told again when it runs al
   expect((await api.get(`/api/orchestrator/pane/screen${project}`)).status).toBe(404);
   const first = await api.post(`/api/orchestrator/pane${project}`);
   expect(first.status).toBe(201);
-  expect(first.body).toMatchObject({ project: "shop", running: true, harness: "builtin:pi" });
+  expect(first.body).toMatchObject({ project: "shop", running: true, harness: "harness:pi" });
   const agent = await agentOf("projects/shop");
   expect(agent.window).toMatchObject({ id: first.body.window, label: "Project agent" });
   expect(agent.cwd).toBe(join(corvi.root(), "projects", "main", "shop"));

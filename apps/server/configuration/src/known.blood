@@ -39,18 +39,12 @@ pub fn Known.counts(known: Known, at: u64) -> bool { known.said[at].read != .Not
 
 fn wrong(problems: Vec<str>) -> Said { Said { problems: problems.clone() } }
 
-fn said_of(file: ConfigFile, shipped: [str]) -> Said {
+fn said_of(file: ConfigFile) -> Said {
     if !file.is_readable { return wrong(["cannot read this file"]) }
     match file.kind {
         .Script => match read_script(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on }, .Err(reasons) => wrong(reasons) }
         .Prompt => match read_prompt(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on }, .Err(reasons) => wrong(reasons) }
-        .Harness | .Subagent => {
-            let name = corvi_changes.last_part(file.id)
-            if file.kind == .Harness && file.source == .Repository {
-                for one in shipped { if one == name { return wrong(["\"$name\" is a built-in harness profile's name, which a repository's file cannot take: give it another, based on that one"]) } }
-            }
-            match read_profile(file.text, file.kind == .Subagent) { .Ok(it) => Said { label: it.label.clone(), is_off: !it.is_on, read: .AProfile { it } }, .Err(reasons) => wrong(reasons) }
-        }
+        .Harness | .Subagent => match read_profile(file.text, file.kind == .Subagent) { .Ok(it) => Said { label: it.label.clone(), is_off: !it.is_on, read: .AProfile { it } }, .Err(reasons) => wrong(reasons) }
         .Step => {
             let (step, reasons) = corvi_core.step_in(file.text)
             if !reasons.is_empty() { return wrong(reasons) }
@@ -153,9 +147,7 @@ pub fn read_all(folders: [Folder]) -> Known needs { std.sys.Fs } {
         for file in more { files.push(file.clone()) }
         for skill in those { skills.push(skill.clone()) }
     }
-    let shipped: Vec<str> = []
-    for file in files { if file.source == .Shipped && file.kind == .Harness { shipped.push(file.id.clone()) } }
-    let said = files.map { it => said_of(it, shipped) }
+    let said = files.map { it => said_of(it) }
     Known { files, said, skills: skills_in(skills) }
 }
 

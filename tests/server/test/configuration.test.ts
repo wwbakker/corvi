@@ -13,8 +13,7 @@ const AT = "workspaces/home/";
 const step = (label: string): string => `---\nlabel: ${label}\nkind: agent\n---\nDo it.\n`;
 const template = (label: string, uses: string): string =>
   `# Kept as it is\nlabel: ${label}\nsteps:\n  - { id: a, step: ${uses}, position: { x: 0, y: 0 } }\nedges: []\n`;
-const profile = (label: string, base = "pi"): string =>
-  `---\nlabel: ${label}\nbasedOnHarnessProfile: ${base}\n---\n`;
+const profile = (label: string, base = "pi"): string => `---\nlabel: ${label}\nharness: ${base}\n---\n`;
 const skill = (name: string): string =>
   `---\nname: ${name}\ndescription: What ${name} does.\n---\n\nDo ${name}.\n`;
 
@@ -76,7 +75,7 @@ type Entry = {
   label?: string;
   enabled?: false;
   problems?: string[];
-  shadows?: object;
+  builtin?: object;
   text?: string;
 };
 const index = async (
@@ -150,12 +149,40 @@ test("a file outside the workspace is not one of its files, whatever leads to it
   expect(listed.some(({ path }) => path.startsWith("out/"))).toBe(false);
 });
 
-test("a workspace's file hides the shipped one of its name, and says whether it was changed", async () => {
+test("a copy of a built-in says so in whichever folder it is, and whether it was changed", async () => {
   const shipped = (await api.get("/api/files/read?root=builtin&file=plan.step.md")).body.text;
-  await corvi.write(`${AT}plan.step.md`, shipped);
-  expect((await entry("plan.step.md"))?.shadows).toEqual({ key: "builtin:plan", same: true });
-  await corvi.write(`${AT}plan.step.md`, `${shipped}\nOurs.\n`);
-  expect((await entry("plan.step.md"))?.shadows).toEqual({ key: "builtin:plan", same: false });
+  expect((await entry("plan.step.md"))?.builtin).toEqual({ key: "builtin:plan", same: true });
+  expect((await move("plan.step.md", "workflow-steps/plan.step.md", false)).status).toBe(200);
+  expect((await entry("workflow-steps/plan.step.md"))?.builtin).toEqual({ key: "builtin:plan", same: true });
+  await corvi.write(`${AT}workflow-steps/plan.step.md`, `${shipped}\nOurs.\n`);
+  expect((await entry("workflow-steps/plan.step.md"))?.builtin).toEqual({ key: "builtin:plan", same: false });
+  expect((await entry("workflow-steps/check.step.md"))?.builtin).toBeUndefined();
+});
+
+test("what Corvi ships is copied into a workspace, and never over a file of its own", async () => {
+  const copy = (body: object): Promise<Answer> => api.post("/api/config/builtins", body);
+  const bare = { _tag: "workspace", workspace: "bare" };
+  const { file: settings } = (await api.get("/api/settings")).body;
+  const added = { ...settings, workspaces: [...settings.workspaces, { id: "bare", name: "Bare" }] };
+  expect((await api.put("/api/settings", added)).status).toBe(200);
+  // A workspace that was made without them has none, and is offered none.
+  expect((await index("root=workspace&workspace=bare")).files).toEqual([]);
+  const empty = (await api.get("/api/harness-profiles?workspace=bare")).body.harnessProfiles;
+  expect(empty.every(({ key }: { key: string }) => key.startsWith("harness:"))).toBe(true);
+  expect((await copy({ root: bare, file: "plan.step.md" })).body).toEqual({ copied: ["plan.step.md"] });
+  expect((await copy({ root: bare, file: "plan.step.md" })).status).toBe(409);
+  expect((await copy({ root: bare, file: "nothing.step.md" })).status).toBe(404);
+  expect((await copy({ root: inRepo(), file: "plan.step.md" })).status).toBe(400);
+  await corvi.write("workspaces/bare/plan.step.md", step("Ours"));
+  const { copied } = (await copy({ root: bare })).body;
+  expect(copied).toContain("feature.workflow.yaml");
+  expect(copied).not.toContain("plan.step.md");
+  expect(await corvi.file("workspaces/bare/plan.step.md")).toBe(step("Ours"));
+  expect((await copy({ root: bare })).body).toEqual({ copied: [] });
+  // One that was taken away stays away until somebody asks for it.
+  const old = "workspaces/home/workflow-steps/plan.step.md";
+  expect((await copy({ root: ROOT, file: "plan.step.md" })).status).toBe(409);
+  expect(await corvi.file(old)).toContain("Ours.");
 });
 
 test("a move takes along what names the file: another file, a setting, a change", async () => {

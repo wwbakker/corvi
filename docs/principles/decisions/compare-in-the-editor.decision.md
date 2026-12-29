@@ -19,4 +19,4 @@ reviewed: 2026-12-28
 
 ## Rules
 
-- [Configuration: the Configuration view](../../manual/configuration.md#the-configuration-view)
+- [Configuration: the built-in files](../../manual/configuration.md#the-built-in-files)
