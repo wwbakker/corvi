@@ -259,6 +259,16 @@ test("a remote that does not answer holds up nothing else, and leaving it meanwh
   await Bun.sleep(1_000);
   expect(await subjects(remote)).toEqual(["Create Slow"]);
   expect(await now()).toMatchObject({ shared: false, ahead: 0 });
+
+  // Nor is it stopped while it is being set, which would turn it on again.
+  await writeFile(held, "");
+  await writeFile(asked, "");
+  const setting = api.put(url, { url: `ssh://box${remote}` });
+  await until("the question", async () => (await Bun.file(asked).text()) !== "");
+  expect((await api.delete(url)).status).toBe(409);
+  await rm(held);
+  expect((await setting).status).toBe(200);
+  expect((await now()).shared).toBe(true);
 });
 
 test("a remote that is left alone is neither pushed to nor asked, and can be used again", async () => {

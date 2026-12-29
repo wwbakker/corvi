@@ -64,9 +64,18 @@ pub fn in_the_way(folder: str, to: str) -> Option<str> needs { corvi_base.Comman
             let above = path[0..i].clone()
             if (try std.sys.Fs.lstat("$folder/$above")) is .Ok(it) && it.kind != .Dir && !gone.contains(above) { return .Some(above) }
         }
-        if (try std.sys.Fs.lstat("$folder/$path")) is .Ok(_) { return .Some(path.clone()) }
+        if (try std.sys.Fs.lstat("$folder/$path")) is .Ok(_) && !is_only_renamed(folder, path, gone) { return .Some(path.clone()) }
     }
     .None
+}
+
+/// Whether what is at a path is the file that goes, under a name that differs in capitals only: some disks take both for one.
+fn is_only_renamed(folder: str, path: str, gone: [str]) -> bool needs { std.sys.Fs } {
+    if !gone.any({ it => it.lower() == path.lower() }) { return false }
+    let parent = std.path.parent("$folder/$path") ?? return false
+    let name = std.path.file_name(path) ?? return false
+    let Ok(entries) = try std.sys.Fs.list(parent) else { return false }
+    !entries.any({ it => it.name == name })
 }
 
 fn paths_between(folder: str, kind: str, to: str) -> Vec<str> needs { corvi_base.Commands } fails { corvi_base.Refusal } {

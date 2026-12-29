@@ -354,6 +354,9 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
     match errand {
         .Index { of } => {
             if is_good && (try std.json.decode<corvi_core.ConfigIndex>(body)) is .Ok(it) {
+                // Once, and not again at every reading.
+                let known: Vec<str> = if m.config.indexes.get_view(of) is .Some(before) { before.problems.clone() } else { [] }
+                for one in it.problems { if !known.contains(one) { m.notice = "Not all configuration was read: $one" } }
                 m.config.indexes.insert(of.clone(), move it)
                 m.config.round += 1
                 m.open_awaited()

@@ -11,3 +11,16 @@ test "a folder is a project's repository by what the server says it is, and else
     assert shop.is_in("/elsewhere/shop", "host/shop") && !shop.is_in("/code/shop", "host/other")
     assert shop.is_in("/code/shop", "") && !shop.is_in("/code/other", "") && !shop.is_in("", "")
 }
+
+test "a Corvi from before addresses and approvals is read too" {
+    let old = std.json.decode<ProjectList>("{\"projects\":[{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[\"/code/shop\"],\"archived\":false,\"revision\":\"r1\"}]}")?
+    let known = old.projects[0].known_repositories()
+    assert known.len() == 1 && known[0].name() == "shop" && known[0].is_in("/code/shop", "")
+    // The info says more than the folder, and is what counts when it is there.
+    let new = std.json.decode<ProjectRecord>("{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[\"/code/shop\"],\"repositoryInfo\":[{\"id\":\"host/shop\",\"url\":\"git@host:shop\",\"path\":\"/code/shop\"}],\"archived\":false,\"revision\":\"r1\"}")?
+    assert new.known_repositories()[0].id == "host/shop"
+
+    let list = std.json.decode<ScheduleList>("{\"schedules\":[{\"id\":\"deps\",\"file\":\"deps.schedule.md\",\"title\":\"Deps\",\"cron\":\"0 9 * * 1\",\"enabled\":true,\"text\":\"Update.\",\"revision\":\"r1\",\"runs\":[]}]}")?
+    // It runs there, and asks for nothing.
+    assert list.schedules[0].standing(list.machine) is .Ready && !list.schedules[0].is_elsewhere(list.machine)
+}

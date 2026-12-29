@@ -47,6 +47,8 @@ pub struct OrchestratorStatus {
 pub struct OrchestratorProject {
     project: str
     title: str
+    /// Always false. No agent is a project's orchestrator any more, and a client of before that needs the field.
+    running: bool = false
     queued: u64
     open: u64
 }

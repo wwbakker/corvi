@@ -112,8 +112,9 @@ fn groups() -> Vec<Group> {
             "A project is a folder with a PROJECT.md: its frontmatter holds the title, the repositories it is"
             "about and whether it is archived; the text below says what it is about. 'project show' prints the folder:"
             "read and write the files there as files. Corvi commits them to the project's own repository once they"
-            "have been quiet for a minute, and never pushes. Give --repositories (or --repository) once for each one:"
-            "a folder of it, or its address. The record keeps the address."
+            "have been quiet for a minute, and pushes every commit when the user shares the project: write no"
+            "password, key or other secret there. Give --repositories (or --repository) once for each one: a folder"
+            "of it, or its address. The record keeps the address."
         ] }
         Group { name: "status", title: "report this host session's agent status", notes: [
             "The session id and incarnation come from the environment (CORVI_SESSION_ID,"

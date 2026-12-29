@@ -200,7 +200,7 @@ pub struct Plan { folder: Folder, moves: Vec<Moved> }
 
 pub fn plan_move(folder: Folder, from: str, to: str) -> Plan needs { std.sys.Fs } {
     let moves: Vec<Moved> = []
-    let (files, _) = read_folder(folder)
+    let files = read_folder(folder).files
     for file in files {
         if !from.is_empty() && file.relative != from && !file.relative.starts_with("$from/") { continue }
         let relative = "$to${file.relative[from.len()..file.relative.len()]}"

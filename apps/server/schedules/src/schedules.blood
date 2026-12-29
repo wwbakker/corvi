@@ -11,7 +11,7 @@ fn view(project: corvi_projects.Project, file: File) -> corvi_api.Schedule needs
     let memory: Option<Memory> = if read is .Ok(it) { it.clone() } else { .None }
     let is_approved = is_approved(project, file)
     let view = corvi_api.Schedule {
-        id: file.id(), kind: file.file.kind.word(), title: file.file.id.clone(), enabled: true, text: "", content: file.file.text.clone(), revision: file.revision(), approved: is_approved
+        id: file.id(), file: file.id(), kind: file.file.kind.word(), title: file.file.id.clone(), enabled: true, text: "", content: file.file.text.clone(), revision: file.revision(), approved: is_approved
         approved_content: if is_approved { "" } else { corvi_scripts.approved_text(project.facts(), file.id()) }, problem: file.problem.clone(), runs: if memory is .Some(it) { it.runs.clone() } else { [] }
     }
     let does = file.does ?? return view
@@ -35,7 +35,10 @@ fn view(project: corvi_projects.Project, file: File) -> corvi_api.Schedule needs
     view
 }
 
-pub fn list(project: corvi_projects.Project) -> Vec<corvi_api.Schedule> needs { Asking, corvi_base.Commands } { files_of(project).map { it => view(project, it) } }
+pub fn list(project: corvi_projects.Project) -> corvi_api.ScheduleList needs { Asking, corvi_base.Commands } {
+    let found = files_of(project)
+    corvi_api.ScheduleList { machine: corvi_settings.Settings.now().machine, problem: found.gap.clone(), schedules: found.files.map { it => view(project, it) } }
+}
 
 /// Its times count from now on, and not from the next look, which can be after the first of them. That does it again when this
 /// fails. What was not approved until now has none to make up for, also when no look saw that it was not.

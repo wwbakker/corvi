@@ -175,7 +175,7 @@ fn report_other(workspace: corvi_settings.Workspace, files: [corvi_configuration
 
 /// Gives a workspace the built-ins that it does not have, and rewrites its own files.
 fn own_files(workspace: corvi_settings.Workspace, folder: corvi_configuration.Folder, mut reports: Vec<Report>) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
-    let (files, _) = corvi_configuration.read_folder(folder)
+    let files = corvi_configuration.read_folder(folder).files
     // Before the templates that point at it: once those are rewritten, a second try does not know them.
     if files.any({ it => it.is_readable && uses_empty_step(it) }) && !files.any({ it => it.kind == .Step && last_name(it.id) == EMPTY_STEP }) {
         corvi_base.write_with("${folder.path}/$EMPTY_STEP.step.md", "---\nlabel: New\nkind: agent\n---\n", 0o644)?
@@ -231,7 +231,7 @@ fn without_builtins(file: std.json.Value, config: corvi_settings.Config, places:
     let chosen = chosen_in(file, config, places)?
     for workspace in config.workspaces {
         if workspace.remote.is_some() { continue }
-        let (files, _) = corvi_configuration.read_folder(folder_of(workspace, places))
+        let files = corvi_configuration.read_folder(folder_of(workspace, places)).files
         for one in files { chosen.note_file(workspace.id, one) }
         report_other(workspace, files, chosen, mut reports)
     }

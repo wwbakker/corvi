@@ -43,7 +43,7 @@ fn read_file(file: corvi_configuration.ConfigFile) -> Option<Found> {
 fn read_kind(folders: [corvi_configuration.Folder], kind: corvi_configuration.Kind) -> Vec<Found> needs { std.sys.Fs } {
     let all: Vec<Found> = []
     for folder in folders {
-        let (files, _) = corvi_configuration.read_folder(folder)
+        let files = corvi_configuration.read_folder(folder).files
         for file in files { if file.kind == kind && read_file(file) is .Some(found) { all.push(found) } }
     }
     all

@@ -1,6 +1,6 @@
 /** Schedules: the prompts and scripts of a project that run by themselves, once the user approved them. */
 import { expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import { agentIn, agentStandIn } from "../src/agents.ts";
@@ -190,7 +190,11 @@ test("files written by hand are listed as they are, also in folders and when the
   expect((await api.post(one(id, "a-broken", "/run"))).status).toBe(400);
   expect((await api.post(one(id, "a-broken", "/approve"), { revision: broken?.revision })).status).toBe(400);
   expect((await approve(id, "c-elsewhere")).next).toBeUndefined();
-  expect(elsewhere).toMatchObject({ title: "Elsewhere", cronRunner: "laptop" });
+  expect(elsewhere).toMatchObject({
+    title: "Elsewhere",
+    cronRunner: "laptop",
+    file: "c-elsewhere.prompt.md",
+  });
   const next = new Date(fine?.next ?? "");
   expect([next.getUTCDay(), next.getUTCHours(), next.getUTCMinutes()]).toEqual([1, 9, 0]);
   await byHand(id, "weekly/b-fine", "label: Fine now\ncron: 30 9 * * 1\ncronRunner: desk");
@@ -450,6 +454,34 @@ test("a deleted schedule is forgotten, and one made under its name starts afresh
   // The user read this very text before.
   expect([made.status, made.body.runs, made.body.approved]).toEqual([201, [], true]);
 });
+
+test("what cannot be read is said, and nothing is forgotten because of it", async () => {
+  const id = await project("Unread");
+  const folder = join(corvi.root(), "projects", "alpha", id);
+  await byHand(id, "weekly/deps", yearly("Deps"));
+  expect((await api.post(one(id, "weekly/deps", "/run"))).status).toBe(200);
+  const memory = join(corvi.root(), stateFile(id, "weekly/deps"));
+  await until(async () => (await runsOf(id, "weekly/deps")).length, 1);
+  // A folder with a lot in it hides nothing beside it.
+  await mkdir(join(folder, "data"));
+  await Promise.all(Array.from({ length: 5_001 }, (_, at) => writeFile(join(folder, "data", `${at}`), "")));
+  expect((await list(id)).map((listed) => listed.id)).toEqual(["weekly/deps.prompt.md"]);
+  await chmod(join(folder, "weekly"), 0);
+  try {
+    const { body } = await api.get(at(id));
+    expect([body.schedules, body.problem]).toEqual([[], expect.stringContaining("weekly could not be read")]);
+    const index = (await api.get(`/api/config/index?root=project&workspace=alpha&project=${id}`)).body;
+    expect(index.problems).toEqual([expect.stringContaining("weekly could not be read")]);
+    expect((await api.post(one(id, "weekly/deps", "/run"))).body.error).toContain("not everything was read");
+    // The look at the start is one that would forget it.
+    await corvi.restart();
+    await Bun.sleep(1_000);
+    expect(await Bun.file(memory).exists()).toBe(true);
+  } finally {
+    await chmod(join(folder, "weekly"), 0o755);
+  }
+  expect(await runsOf(id, "weekly/deps")).toHaveLength(1);
+}, 60_000);
 
 test("nothing runs in an archived project", async () => {
   const id = await project("Archived");

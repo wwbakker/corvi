@@ -190,7 +190,7 @@ fn Model.adopt_projects(mut m: Model, workspace: str, records: [corvi_core.Proje
     for one in m.projects { if one.workspace != workspace { projects.push(one.clone()) } }
     for one in records {
         projects.push(Project {
-            id: one.id.clone(), title: one.title.clone(), repositories: one.repositories.clone(), workspace: workspace.clone(), path: one.path.clone()
+            id: one.id.clone(), title: one.title.clone(), repositories: one.known_repositories(), workspace: workspace.clone(), path: one.path.clone()
             is_archived: one.archived, problem: one.problem.clone()
         })
     }

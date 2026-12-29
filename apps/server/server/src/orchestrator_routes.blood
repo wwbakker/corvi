@@ -81,7 +81,7 @@ fn answer_schedule(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
     }
     let workspace = workspace_asked(ask)?
     let (id, schedule) = (found.place("id") ?? "", found.place("schedule") ?? "")
-    if found.id == LIST_SCHEDULES { return good([("machine", corvi_base.text_value(corvi_settings.Settings.now().machine)), ("schedules", value_of(corvi_schedules.list(corvi_projects.must_find(workspace, id)?)))]) }
+    if found.id == LIST_SCHEDULES { return corvi_base.answer_json(200, value_of(corvi_schedules.list(corvi_projects.must_find(workspace, id)?))) }
     let project = corvi_projects.must_be_open(workspace, id)?
     let (status, view): (u16, corvi_api.Schedule) = match found.id {
         CREATE_SCHEDULE => (201, corvi_schedules.create(project, corvi_base.object_body(ask)?)?)

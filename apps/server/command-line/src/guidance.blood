@@ -91,8 +91,9 @@ fn guidance(tool: str, pane: Pane) -> str {
                 "The Corvi project this pane belongs to is $project, and your working directory is its folder. Read PROJECT.md"
                 "there before anything else: it says what the project is about, and names its repositories. What you write in this"
                 "folder is kept: documentation, notes, anything that must outlast this session. Corvi commits it for you once it"
-                "has been quiet for a minute, and never pushes it, so do not commit it yourself. Files that are not worth keeping"
-                "go in .gitignore."
+                "has been quiet for a minute, so do not commit it yourself. When the user shares the project, Corvi pushes every"
+                "commit too, with all that was ever in it: never write a password, a key or another secret here. Files that are"
+                "not worth keeping go in .gitignore."
             ] } else { [] }
             lines.append_cloned([
                 "A project is a long-lived folder of a workspace, beside its changes: list them, show one for its folder and read"

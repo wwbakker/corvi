@@ -100,6 +100,7 @@ fn Known.index(known: Known, parts: [Folder], texts: [Kind]) -> std.json.Value {
     }
     let all: Vec<(str, std.json.Value)> = [("files", corvi_base.list_of(files))]
     if !skills.is_empty() { all.push(("skills", corvi_base.list_of(skills))) }
+    put_texts(mut all, "problems", known.gaps)
     corvi_base.object_of(all)
 }
 

@@ -82,6 +82,7 @@ priv fn record(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
 priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let one = m.projects[at].clone()
     if !one.problem.is_empty() { prose(mut v, "problem", "PROJECT.md could not be read as the project's record: ${one.problem}", 13.0, p.error) }
+    if m.config.indexes.get_view(project_root(one).query()) is .Some(index) { for i in 0..index.problems.len() { prose(mut v, "unread$i", "Not all of its files were read: ${index.problems[i]}", 13.0, p.warn) } }
     // What is wrong between two computers is not left for the end.
     let remote = m.remote_of(at)
     let is_first = if remote is .Some(it) { !it.problem.is_empty() } else { false }
@@ -172,7 +173,8 @@ priv fn schedules(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         v.col("schedules", ui.Box { gap: 10.0 }) { mut v =>
             v.row("does", ui.Box {}) { mut v => button(mut v, p, "new", "New schedule", if is_archived { .Off } else { .Primary }, .Project(.AskSchedule(""))) }
             if m.office.schedules.get_view(m.windows_key(.Project(at))) is .None { say(mut v, "none", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
-            else if all.is_empty() { prose(mut v, "none", "No schedules yet. A schedule is a prompt or a script of this project that runs at set times, such as updating the dependencies every Monday. It runs while Corvi does: a time that passed meanwhile is made up for once Corvi is back.", 13.0, p.muted) }
+            else if all.is_empty() && m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(it) && it.problem.is_empty() { prose(mut v, "none", "No schedules yet. A schedule is a prompt or a script of this project that runs at set times, such as updating the dependencies every Monday. It runs while Corvi does: a time that passed meanwhile is made up for once Corvi is back.", 13.0, p.muted) }
+            if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(it) && !it.problem.is_empty() { prose(mut v, "unread", "There can be more: ${it.problem}", 13.0, p.warn) }
             for i in 0..all.len() { v.row_ix(i, ui.Box {}) { mut v => schedule_row(m, p, all[i], m.machine_of(at), is_archived, mut v) } }
         }
     }

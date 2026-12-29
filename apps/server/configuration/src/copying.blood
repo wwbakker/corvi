@@ -25,7 +25,7 @@ fn write_new(path: str, text: str) -> bool needs { std.sys.Fs } fails { std.sys.
 /// Copies what a folder does not have yet to the top of its folder, and answers the names. Asked twice, the second
 /// time does nothing.
 pub fn copy_missing(folder: Folder) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let (there, _) = read_folder(folder)
+    let there = read_folder(folder).files
     let copied: Vec<str> = []
     std.sys.Fs.make_dir_all(folder.path)?
     for one in shipped_files() {
@@ -39,7 +39,8 @@ pub fn copy_missing(folder: Folder) -> Vec<str> needs { std.sys.Fs } fails { std
 pub fn copy_shipped(folder: Folder, name: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
     for one in shipped_files() {
         if one.relative != name { continue }
-        let (there, _) = read_folder(folder)
+        let Contents { files: there, gap, .. } = read_folder(folder)
+        if !gap.is_empty() { fail corvi_base.broken("whether ${folder.origin_label} has $name already is not known: $gap") }
         for file in there { if is_twin(file, one) { fail corvi_base.conflict("${folder.origin_label} has ${file.relative} already: delete that first to copy it again") } }
         let written: Result<bool, std.sys.IoError> = try {
             std.sys.Fs.make_dir_all(folder.path)?

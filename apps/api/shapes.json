@@ -459,7 +459,11 @@
     "ConfigFileType": {
       "=": ["script", "prompt", "harness", "subagent", "step", "workflow", "principle", "decision"]
     },
-    "ConfigIndex": { "files": ["ConfigIndexEntry"], "skills?": ["ConfigSkillEntry"] },
+    "ConfigIndex": {
+      "files": ["ConfigIndexEntry"],
+      "skills?": ["ConfigSkillEntry"],
+      "problems?": ["string"]
+    },
     "ConfigIndexEntry": {
       "path": "string",
       "type": "ConfigFileType",
@@ -1006,6 +1010,7 @@
         {
           "project": "string",
           "title": "string",
+          "running": "boolean",
           "queued": "number",
           "open": "number"
         }
@@ -1096,7 +1101,8 @@
       "workspace": "string",
       "path": "string",
       "title": "string",
-      "repositories": ["ProjectRepository"],
+      "repositories": ["string"],
+      "repositoryInfo?": ["ProjectRepository"],
       "archived": "boolean",
       "revision": "string",
       "problem?": "string"
@@ -1108,7 +1114,8 @@
       "workspace": "string",
       "path": "string",
       "title": "string",
-      "repositories": ["ProjectRepository"],
+      "repositories": ["string"],
+      "repositoryInfo?": ["ProjectRepository"],
       "archived": "boolean",
       "revision": "string",
       "problem?": "string",
@@ -1308,9 +1315,10 @@
     },
     "Schedule": {
       "id": "string",
+      "file": "string",
       "kind": { "=": ["prompt", "script"] },
       "title": "string",
-      "cron?": "string",
+      "cron": "string",
       "cronRunner?": "string",
       "onCreate?": "boolean",
       "waitForSlot?": "boolean",
@@ -1335,7 +1343,7 @@
       "waitForSlot?": "boolean",
       "approve?": "boolean"
     },
-    "ScheduleList": { "machine": "string", "schedules": ["Schedule"] },
+    "ScheduleList": { "machine": "string", "problem?": "string", "schedules": ["Schedule"] },
     "ScheduleRun": {
       "at": "string",
       "outcome": { "=": ["started", "skipped", "failed"] },

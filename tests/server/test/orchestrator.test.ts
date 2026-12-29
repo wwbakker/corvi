@@ -91,6 +91,8 @@ test("the queue holds the marked feedback about the project's repositories, olde
   expect(overview.projects).toContainEqual({
     project: "shop",
     title: "Shop",
+    // For a client of before, when a project had an agent of its own for this.
+    running: false,
     queued: 2,
     open: 0,
   });

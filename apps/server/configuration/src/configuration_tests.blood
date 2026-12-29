@@ -134,7 +134,7 @@ test "of skills with one name the most specific is given, and of two in one plac
 }
 
 fn names_in(source: Source, root: str) -> Vec<str> needs { std.sys.Fs } {
-    read_folder(Folder { source, origin: "shop", origin_label: "Shop", path: root.clone() }).0.map { it => it.relative.clone() }
+    read_folder(Folder { source, origin: "shop", origin_label: "Shop", path: root.clone() }).files.map { it => it.relative.clone() }
 }
 
 test "all of a project's folder counts, but for the repositories that were cloned into it" {
@@ -146,6 +146,16 @@ test "all of a project's folder counts, but for the repositories that were clone
             std.sys.Fs.make_dir_all(std.path.parent("$root/$path") ?? "")?
             std.sys.Fs.write("$root/$path", std.bytes.of_str("x"))?
         }
+        // One after the other, so what is large hides nothing beside it.
+        let walk = Walk { root: root.clone() }
+        let shop = Folder { source: .Project, origin: "shop", origin_label: "Shop", path: root.clone() }
+        walk.through(shop)
+        assert walk.gap.is_empty() && walk.ahead[0].is_empty() && walk.ahead.contains("notes")
+        assert read_folder(Folder { path: "$root/gone", ..shop.clone() }).gap.contains("gone")
+        assert read_folder(Folder { source: .Workspace, path: "$root/gone", ..shop.clone() }).gap.is_empty()
+        let full = Walk { root: root.clone(), seen: MOST_ENTRIES }
+        full.through(shop)
+        assert full.gap.contains("too much")
         std.test.assert_eq("a project", names_in(.Project, root), ["notes/deep.principle.md", "top.prompt.md"])
         std.test.assert_eq("a workspace has always had them", names_in(.Workspace, root), ["linked/no.prompt.md", "notes/deep.principle.md", "shop/no.prompt.md", "top.prompt.md"])
     }

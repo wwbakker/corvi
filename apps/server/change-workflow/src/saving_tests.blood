@@ -94,7 +94,7 @@ test "a name finds the file that has it, or is a new one" {
         let home = workspace_folder(folder.path())
         for part in ["team", "old"] { put(corvi_configuration.Folder { path: "${home.path}/$part", ..home.clone() }, "ship.workflow.yaml", PLANNED)? }
         put(corvi_configuration.Folder { path: "${home.path}/team", ..home.clone() }, "check.workflow.yaml", PLANNED)?
-        let (files, _) = corvi_configuration.read_folder(home)
+        let files = corvi_configuration.read_folder(home).files
         std.test.assert_eq("its name", spot_told(files, "check"), "team/check.workflow.yaml workspace:team/check true")
         std.test.assert_eq("its key", spot_told(files, "workspace:team/ship"), "team/ship.workflow.yaml workspace:team/ship true")
         std.test.assert_eq("new", spot_told(files, "/new/one/"), "new/one.workflow.yaml workspace:new/one false")

@@ -301,8 +301,8 @@ every Monday at nine. **New schedule** on the project's **Schedules** tab asks w
 The view shows when each schedule runs next and how its last run went, turns one off and on, and starts one
 with **Run now**, which leaves its own times as they are.
 
-A prompt opens a terminal of the project with a new agent, on the workspace's default user harness profile,
-whatever `target`, `start` and `submit` say. It knows nothing of earlier runs. For work on a repository's code
+A prompt opens a terminal of the project with a new agent, on the project's default user harness profile or
+else the workspace's, whatever `target`, `start` and `submit` say. It knows nothing of earlier runs. For work on a repository's code
 the agent makes a change in the project with an agent of its own, on the project's `defaultWorkflow` unless the
 text names another. A script runs in a terminal of its own, and follows its `notify` and `keepOpen`. Both open
 behind what is on screen, in the project's folder, and are closed as the next run starts. The view links to the
@@ -434,8 +434,8 @@ marked entry is you taking it yourself: the mark goes, and the change is not the
 the orchestrator has turned an entry into a change, its mark is fixed.
 
 Marked entries are picked up in a [project](#projects), by any agent of the project that is asked to. **Start** on
-the project's **Orchestrator** view opens a new one for it: an ordinary terminal of the project, on the default
-user harness profile, with the instructions to pick up feedback. It takes only the entries whose repositories are
+the project's **Orchestrator** view opens a new one for it: an ordinary terminal of the project, on the project's
+default user harness profile or else the workspace's, with the instructions to pick up feedback. It takes only the entries whose repositories are
 all in the project's list. An entry that no project covers is
 picked up by nobody, and is tagged **no project** in the list: **Add to a project…** on the entry puts its
 repositories in a project, or in a new one. One

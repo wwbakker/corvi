@@ -294,7 +294,7 @@ test "an entry is commented, marked, merged, turned into a change and deleted" {
 
 test "an entry that nobody picks up can have its repositories put in a project" {
     let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}},{\"path\":\"/r/api\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}"))
-    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
+    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
     m.granted(.Office(.Overview { workspace: "default" }), 200, "{\"workspace\":\"default\",\"maxActive\":1,\"active\":0,\"open\":0,\"projects\":[],\"uncovered\":[\"e1\"]}")
     m.update(.OpenEntry("e1"))
     assert m.is_uncovered(m.shelf.entries[0])
@@ -304,7 +304,7 @@ test "an entry that nobody picks up can have its repositories put in a project" 
     m.update(.Pick { choice: .ChangeProject, option: 1 })
     m.update(.Triage(.Cover))
     assert m.dialog is .None && m.sent() == "GET /projects/shop?workspace=default \n"
-    m.granted(.Office(.Read { key: "project/default/shop", edit: .AddAll(["/r/api"]), is_again: false }), 200, "{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}")
+    m.granted(.Office(.Read { key: "project/default/shop", edit: .AddAll(["/r/api"]), is_again: false }), 200, "{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}")
     std.test.assert_eq("covered", m.sent(), "PATCH /projects/shop?workspace=default {\"revision\":\"r1\",\"repositories\":[\"https://host/web\",\"/r/api\"]}\n")
     m.update(.Triage(.CoverWithNew))
     assert m.dialog == .Some(.NewProject) && m.repos[1].len() == 2
@@ -370,7 +370,7 @@ test "a picture is shown large with a click, and Escape closes it" {
 test "an entry about another clone of a project's repository is that project's" {
     let entry = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/elsewhere/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"repository\":\"host/web\"}]}")
     let m = at_feedback(entry)
-    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
+    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
     m.update(.OpenEntry("e1"))
     assert m.open_entry() is .Some(_) && m.uncovered_by(0).is_empty()
 }
@@ -387,7 +387,7 @@ test "with a project picked the list has the entries that are all about its repo
     let all: Vec<str> = []
     for (id, repositories) in [("own", web.clone()), ("both", "$web,$api"), ("none", "")] { all.push(entry_json(id, ",\"description\":\"$id\",\"metadata\":{\"workspace\":\"default\",\"repositories\":[$repositories]}")) }
     let m = at_feedback(std.text.join(all, ","))
-    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
+    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
     assert m.shown_ids() == "own both none "
     let options = m.options_of(.Workspace)
     m.update(.Pick { choice: .Workspace, option: options.len() - 1 })

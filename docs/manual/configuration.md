@@ -100,7 +100,8 @@ Top-level and machine-level — not settings, and with no workspace override —
   (default `4110`). It is a second loopback listener an authenticated client on the tailnet can
   reach; see [local and remote access](#local-and-remote-access).
 - `machineName`: what a [schedule](interface.md#schedules) calls this computer in its `cronRunner`. Corvi makes
-  one at its first start, such as `desk-7f3a`; change it in **Settings → Remote → This computer**.
+  one at its first start, such as `desk-7f3a`; change it in **Settings → Remote → This computer**. Two computers must
+  not have the same one, or both run the same schedules: leave it out of a config file that you copy between them.
 - `devices`: the devices paired to this machine, each with only a hash of its token. A device is
   this machine's trust, so it is not a workspace's; manage them under Settings → Remote → Devices.
 
@@ -574,8 +575,7 @@ of a project get its skills and the workspace's.
 
 ### Importing skills
 
-**Import skills…**, in a folder's menu in a workspace (or in a checkout's `.corvi/` or a project's folder, in their Files
-view), copies skills you already have into it. It lists, by the folder they are in, the skills each
+**Import skills…**, in a folder's menu in a workspace (or in a checkout's `.corvi/` or a project's folder), copies skills you already have into it. It lists, by the folder they are in, the skills each
 program keeps on the machine that serves the workspace — `~/.claude/skills` (or
 `$CLAUDE_CONFIG_DIR/skills`), pi's `~/.pi/agent/skills` and `~/.agents/skills` — and those in a
 repository's `.claude/skills`: for a workspace, the repositories its changes use; in the Files tab,

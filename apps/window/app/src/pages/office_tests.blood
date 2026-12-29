@@ -18,7 +18,7 @@ priv fn window_of(id: str, is_active: bool) -> str {
 }
 
 priv fn record_of(id: str, title: str, more: str) -> str {
-    "{\"id\":\"$id\",\"workspace\":\"oss\",\"path\":\"/p/$id\",\"title\":\"$title\",\"repositories\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"$more}"
+    "{\"id\":\"$id\",\"workspace\":\"oss\",\"path\":\"/p/$id\",\"title\":\"$title\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"$more}"
 }
 
 /// A server with the project Web, which has a terminal.
@@ -430,7 +430,7 @@ test "the suggested repositories are those of the project that is picked, its ow
 
 test "a repository that is not on the computer is cloned when asked, one at a time" {
     let m = on_web(.Overview)
-    let absent = "{\"projects\":[{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[{\"id\":\"host/web\",\"url\":\"https://host/web\"}],\"archived\":false,\"revision\":\"r1\"}]}"
+    let absent = "{\"projects\":[{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\"}],\"archived\":false,\"revision\":\"r1\"}]}"
     m.office_heard(.Listed { workspace: "oss" }, 200, absent)
     let _ = m.sent()
     m.update(.Project(.Clone("https://host/web")))

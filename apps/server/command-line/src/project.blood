@@ -161,7 +161,7 @@ fn project_text(project: std.json.Value) -> str {
     let changed = shown(history, "uncommitted")
     let waiting = if changed.is_empty() || changed == "0" { "" } else { "; $changed changed since" }
     let latest = if corvi_base.field(history, "latest") is .Some(it) { "${shown(it, "hash")} ${shown(it, "at")} ${shown(it, "subject")}" } else { "none yet" }
-    let repositories = [repository_text(it) for it in corvi_base.items_field(project, "repositories")]
+    let repositories = [repository_text(it) for it in corvi_base.items_field(project, "repositoryInfo")]
     let lines: Vec<str> = [
         "id:           ${shown(project, "id")}", "title:        ${shown(project, "title")}", "workspace:    ${shown(project, "workspace")}"
         "folder:       ${shown(project, "path")}", "repositories: ${if repositories.is_empty() { "-" } else { std.text.join(repositories, "\n              ") }}"

@@ -42,20 +42,27 @@ fn file_from(file: corvi_configuration.ConfigFile) -> Option<File> {
     if is_ours { .Some(read) } else { .None }
 }
 
+/// What runs by itself in a project, and what could not be read: there can be more in that.
+struct Found { files: Vec<File>, gap: str }
+
 /// All of a project, by path. One that does not read is among them, so that somebody sees it.
-fn files_of(project: corvi_projects.Project) -> Vec<File> needs { std.sys.Fs } {
-    let (files, _) = corvi_configuration.read_folder(corvi_configuration.folder_of_project(project.facts()))
-    let all: Vec<File> = []
-    for file in files { if file_from(file) is .Some(one) { all.push(one) } }
-    all
+fn files_of(project: corvi_projects.Project) -> Found needs { std.sys.Fs } {
+    let there = corvi_configuration.read_folder(corvi_configuration.folder_of_project(project.facts()))
+    let found = Found { files: [], gap: there.gap.clone() }
+    for file in there.files {
+        if file_from(file) is .Some(one) { found.files.push(one) }
+        else if !file.is_readable && (file.kind == .Prompt || file.kind == .Script) && found.gap.is_empty() { found.gap = "${file.path} could not be read" }
+    }
+    found
 }
 
 /// The one with this path, or with this path without what its kind puts at the end when that is one file's alone.
 fn must_find(project: corvi_projects.Project, id: str) -> File needs { std.sys.Fs } fails { corvi_base.Refusal } {
-    let all = files_of(project)
+    let Found { files: all, gap } = files_of(project)
     for one in all { if one.id() == id { return one.clone() } }
     let named = all.filter { it => it.file.id == id }
     if named.len() > 1 { fail corvi_base.wrong("\"$id\" is a prompt and a script: name the file") }
+    if named.is_empty() && !gap.is_empty() { fail corvi_base.broken("the schedule $id was not found, and not everything was read: $gap") }
     if named.is_empty() { fail corvi_base.missing("no schedule $id") }
     named[0].clone()
 }

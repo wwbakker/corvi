@@ -10,6 +10,8 @@ const corvi = suite("suite-projects", {
     workspaces: [
       { id: "alpha", name: "Alpha" },
       { id: "beta", name: "Beta" },
+      // Its folder for repositories is one itself.
+      { id: "single", name: "Single", settings: { repositoriesDirectory: "~/code/shop" } },
       { id: "far", name: "Far", remote: { url: "http://127.0.0.1:9", workspace: "default" } },
     ],
   },
@@ -27,7 +29,9 @@ test("a new project is a folder with PROJECT.md and a first commit", async () =>
   expect(made.body).toMatchObject({
     id: "web-shop",
     title: "Web Shop",
-    repositories: [{ id: "github.com/acme/shop", url: "https://github.com/acme/shop.git" }],
+    // What an older window or phone reads.
+    repositories: ["https://github.com/acme/shop.git"],
+    repositoryInfo: [{ id: "github.com/acme/shop", url: "https://github.com/acme/shop.git" }],
     archived: false,
     history: { latest: { subject: "Create Web Shop" }, uncommitted: 0 },
   });
@@ -135,7 +139,7 @@ test("a repository is picked by its folder, kept by its address, and found again
   const url = `file://${remoteOf(corvi.root(), "shop")}`;
   expect(await Bun.file(join(made.path, "PROJECT.md")).text()).toContain(url);
   // No change used it, and it is not where the workspace keeps its repositories.
-  const [found] = made.repositories as Repository[];
+  const [found] = made.repositoryInfo as Repository[];
   expect(found).toEqual({ id: url.replace(/\.git$/, ""), url });
 
   const clone = (body: object): ReturnType<typeof api.post> => api.post("/api/projects/cloned/clone", body);
@@ -143,29 +147,33 @@ test("a repository is picked by its folder, kept by its address, and found again
   const cloned = await clone({ url });
   expect(cloned.status).toBe(200);
   const path = join(corvi.root(), "home", "code", "shop");
-  expect(cloned.body.repositories).toEqual([{ ...found, path }]);
+  expect(cloned.body.repositoryInfo).toEqual([{ ...found, path }]);
+  expect(cloned.body.repositories).toEqual([path]);
   expect(await git(path, "remote", "get-url", "origin")).toBe(url);
   // It is there, so nothing is cloned a second time.
-  expect((await clone({ url })).body.repositories).toEqual([{ ...found, path }]);
+  expect((await clone({ url })).body.repositoryInfo).toEqual([{ ...found, path }]);
+
+  const single = await api.post("/api/projects?workspace=single", { title: "Single", repositories: [url] });
+  expect(single.body.repositoryInfo).toEqual([{ ...found, path }]);
 
   // The clone that a change used last comes first.
   const checkouts = [{ path: shop, location: "new", branch: { kind: "change" } }];
   expect((await api.post("/api/changes", { id: "USES-IT", checkouts })).status).toBe(201);
   await corvi.restart();
-  expect((await api.get("/api/projects/cloned")).body.repositories).toEqual([{ ...found, path: shop }]);
+  expect((await api.get("/api/projects/cloned")).body.repositoryInfo).toEqual([{ ...found, path: shop }]);
 });
 
 test("a folder in an older record stays, and is said to be none", async () => {
   await corvi.write("projects/alpha/older/PROJECT.md", "---\ntitle: Older\nrepositories: [/srv/gone]\n---\n");
-  const { revision, problem, repositories } = (await api.get("/api/projects/older")).body;
+  const { revision, problem, repositoryInfo } = (await api.get("/api/projects/older")).body;
   expect(problem).toContain("/srv/gone");
-  expect(repositories).toMatchObject([{ url: "/srv/gone", problem: expect.any(String) }]);
+  expect(repositoryInfo).toMatchObject([{ url: "/srv/gone", problem: expect.any(String) }]);
   // What was there may stay beside what is added.
   const edited = await api.patch("/api/projects/older", {
     revision,
     repositories: ["/srv/gone", "https://github.com/acme/new"],
   });
-  expect(edited.body.repositories.map(({ url }: Repository) => url)).toEqual([
+  expect(edited.body.repositoryInfo.map(({ url }: Repository) => url)).toEqual([
     "/srv/gone",
     "https://github.com/acme/new",
   ]);

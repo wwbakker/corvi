@@ -33,7 +33,7 @@ const TERMINAL_MADE: str = """
 """
 
 const PROJECTS: str = """
-{"projects":[{"id":"shop","workspace":"client","path":"/projects/client/shop","title":"Web shop","repositories":[{"id":"github.com/acme/shop","url":"https://github.com/acme/shop.git","path":"/code/shop"}],"archived":false,"revision":"a1"},
+{"projects":[{"id":"shop","workspace":"client","path":"/projects/client/shop","title":"Web shop","repositories":["/code/shop"],"repositoryInfo":[{"id":"github.com/acme/shop","url":"https://github.com/acme/shop.git","path":"/code/shop"}],"archived":false,"revision":"a1"},
  {"id":"done","workspace":"client","path":"/projects/client/done","title":"Done","repositories":[],"archived":true,"revision":"b2"},
  {"id":"shop","workspace":"own","path":"/projects/own/shop","title":"shop","repositories":[],"archived":false,"revision":"c3","problem":"PROJECT.md: title: required, a text"}]}
 """

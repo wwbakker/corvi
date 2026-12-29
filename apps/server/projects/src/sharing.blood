@@ -16,6 +16,8 @@ struct Sharing {
     /// Whether somebody is at it, and was asked for it again meanwhile.
     is_running: bool = false
     is_asked: bool = false
+    /// Whether who is at it is giving it another remote.
+    is_linking: bool = false
     /// Whether it was sent for, and nobody began.
     is_waiting: bool = false
 }
@@ -161,7 +163,7 @@ pub fn use_remote(project: Project, url: str) needs { Reaching } fails { corvi_b
     corvi_git.ensure_repository(folder)?
     let branch = corvi_git.branch(folder) ?? fail corvi_base.wrong("no branch is checked out in $folder")
     if corvi_git.head(folder).is_none() { fail corvi_base.wrong("nothing of ${project.title} is committed yet, so there is nothing to share") }
-    if Desk.change_sharing(folder, { it => Sharing { is_running: true, ..it.clone() } }).is_running { fail corvi_base.conflict("Corvi is asking the remote of ${project.title} for news: try again in a moment") }
+    if Desk.change_sharing(folder, { it => if it.is_running { it.clone() } else { Sharing { is_running: true, is_linking: true, ..it.clone() } } }).is_running { fail corvi_base.conflict("Corvi is asking the remote of ${project.title} for news: try again in a moment") }
     let env = corvi_settings.Settings.now().workspace(project.workspace).scope.env.clone()
     let done: Result<(), corvi_base.Refusal> = try {
         if !(provide { corvi_base.InEnvironment(env) } { corvi_git.can_go_on_at(folder, address.url, branch)? }) {
@@ -173,7 +175,7 @@ pub fn use_remote(project: Project, url: str) needs { Reaching } fails { corvi_b
         corvi_git.set_shared(folder, true)?
     }
     if done is .Err(refusal) {
-        let _ = Desk.change_sharing(folder, { it => Sharing { is_running: false, ..it.clone() } })
+        let _ = Desk.change_sharing(folder, { it => Sharing { is_running: false, is_linking: false, ..it.clone() } })
         fail refusal
     }
     let _ = Desk.change_sharing(folder, { it => Sharing { folder: it.folder.clone() } })
@@ -182,6 +184,8 @@ pub fn use_remote(project: Project, url: str) needs { Reaching } fails { corvi_b
 /// Leaves the remote alone from now on. What was pushed stays there, and git here still knows where it is. Who is at it now
 /// sees that before it pushes or takes anything in.
 pub fn leave_remote(project: Project) needs { Desk, corvi_base.Commands } fails { corvi_base.Refusal } {
+    // That one would turn it on again.
+    if Desk.sharing(project.folder).is_linking { fail corvi_base.conflict("${project.title} is being shared at this moment: stop it once that is done") }
     corvi_git.set_shared(project.folder, false)?
     let _ = Desk.change_sharing(project.folder, { it => Sharing { folder: it.folder.clone(), is_running: it.is_running } })
 }

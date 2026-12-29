@@ -40,10 +40,17 @@ fn repository_view(it: corvi_changes.Located) -> std.json.Value {
 
 pub fn Project.fields(project: Project) -> Vec<(str, std.json.Value)> needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
     let repositories: Vec<std.json.Value> = []
-    for one in project.repositories { repositories.push(repository_view(corvi_changes.locate(project.workspace, one))) }
+    let texts: Vec<str> = []
+    for one in project.repositories {
+        let it = corvi_changes.locate(project.workspace, one)
+        texts.push(if it.path.is_empty() { it.url.clone() } else { it.path.clone() })
+        repositories.push(repository_view(it))
+    }
     let all: Vec<(str, std.json.Value)> = [
         ("id", corvi_base.text_value(project.id)), ("workspace", corvi_base.text_value(project.workspace)), ("path", corvi_base.text_value(project.folder))
-        ("title", corvi_base.text_value(project.title)), ("repositories", corvi_base.list_of(repositories))
+        ("title", corvi_base.text_value(project.title)), 
+        // The folder of each, or else its address: a client of before a project named them by address reads these.
+        ("repositories", corvi_base.texts_value(texts)), ("repositoryInfo", corvi_base.list_of(repositories))
         ("archived", corvi_base.flag_value(project.is_archived)), ("revision", corvi_base.text_value(project.revision))
     ]
     if !project.problem.is_empty() { all.push(("problem", corvi_base.text_value(project.problem))) }

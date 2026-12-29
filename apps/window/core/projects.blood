@@ -90,12 +90,20 @@ pub struct ProjectRecord {
     workspace: str
     path: str
     title: str
-    repositories: Vec<ProjectRepository>
+    /// A folder or an address of each. An older Corvi answers no more than these.
+    @std.Json(rename: "repositories") named: Vec<str> = []
+    @std.Json(rename: "repositoryInfo", omit_empty) repositories: Vec<ProjectRepository> = []
     archived: bool
     revision: str
     @std.Json(omit_empty) problem: str = ""
     /// Only when one project was asked for.
     @std.Json(omit_empty) history: Option<ProjectHistory> = Option.None
+}
+
+/// Its repositories, also from an older Corvi, which knows them by their folders.
+pub fn ProjectRecord.known_repositories(r: ProjectRecord) -> Vec<ProjectRepository> {
+    if !r.repositories.is_empty() { return r.repositories.clone() }
+    r.named.map { it => ProjectRepository { url: it.clone(), path: if it.starts_with("/") || it.starts_with("~") { it.clone() } else { "" } } }
 }
 
 @derive(std.Json)
@@ -137,11 +145,11 @@ pub struct ScheduleRun {
 pub struct Schedule {
     /// The path of its file in the folder of the project.
     id: str
-    /// "prompt" or "script".
-    kind: str
+    /// "prompt" or "script". An older Corvi has prompts only, answers no file and asks for no approval.
+    kind: str = "prompt"
     title: str
     /// Empty for a script that only makes new checkouts ready.
-    @std.Json(omit_empty) cron: str = ""
+    cron: str = ""
     /// The computer that runs it.
     @std.Json(rename: "cronRunner", omit_empty) runner: str = ""
     @std.Json(rename: "onCreate", omit_empty) sets_up: Option<bool> = Option.None
@@ -149,9 +157,9 @@ pub struct Schedule {
     enabled: bool
     text: str
     /// The whole file, which is what is approved.
-    content: str
+    content: str = ""
     revision: str
-    approved: bool
+    approved: bool = true
     @std.Json(rename: "approvedContent", omit_empty) approved_content: str = ""
     @std.Json(omit_empty) problem: str = ""
     @std.Json(omit_empty) next: str = ""
@@ -161,18 +169,26 @@ pub struct Schedule {
 
 /// `machine` is what files call the computer that answers.
 @derive(std.Json)
-pub struct ScheduleList { machine: str = "", schedules: Vec<Schedule> = [] }
+pub struct ScheduleList {
+    machine: str = ""
+    /// What could not be read: there can be more schedules in that.
+    @std.Json(omit_empty) problem: str = ""
+    schedules: Vec<Schedule> = []
+}
 
 /// Whether a schedule runs on a computer, or what keeps it from that.
 @derive(Copy, Eq, Show) pub enum ScheduleStanding { Ready, Unapproved, Broken, Off, Elsewhere, Nowhere }
 
+/// Whether it is of an older Corvi, which does not answer the file, and runs all that it has without asking.
+priv fn Schedule.is_older(s: Schedule) -> bool { s.content.is_empty() }
+
 /// Whether another computer has its times, or none, also when it is off or does more than run at set times.
-pub fn Schedule.is_elsewhere(s: Schedule, machine: str) -> bool { !s.cron.is_empty() && (s.runner.is_empty() || s.runner != machine) }
+pub fn Schedule.is_elsewhere(s: Schedule, machine: str) -> bool { !s.is_older() && !s.cron.is_empty() && (s.runner.is_empty() || s.runner != machine) }
 
 pub fn Schedule.standing(s: Schedule, machine: str) -> ScheduleStanding {
     if !s.problem.is_empty() { return .Broken }
     if !s.enabled { return .Off }
-    let is_here = (s.sets_up ?? false) || (!s.runner.is_empty() && s.runner == machine)
+    let is_here = s.is_older() || (s.sets_up ?? false) || (!s.runner.is_empty() && s.runner == machine)
     if is_here { return if s.approved { .Ready } else { .Unapproved } }
     if s.runner.is_empty() { .Nowhere } else { .Elsewhere }
 }

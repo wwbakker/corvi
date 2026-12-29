@@ -111,8 +111,10 @@ pub fn look_at_all(diary: Diary) needs { Running, corvi_base.Commands, corvi_cha
     for workspace in corvi_settings.Settings.now().workspaces {
         if workspace.remote.is_some() { continue }
         for project in corvi_projects.all_in(workspace.id) {
-            let files = files_of(project)
-            shelf_of(project.workspace, project.id).keep(files.map { it => it.id() })
+            let Found { files, gap } = files_of(project)
+            // One that was not found because its folder did not read is not gone.
+            if gap.is_empty() { shelf_of(project.workspace, project.id).keep(files.map { it => it.id() }) }
+            diary.note("schedules of ${project.folder}", if gap.is_empty() { .Ok(()) } else { .Err(corvi_base.broken(gap)) })
             // One that does not read can be in the middle of an edit: what is remembered of it stays.
             for file in files { if file.does is .Some(does) { diary.note("${project.folder}/${file.id()}", try run_when_due(project, file, does)) } }
         }
