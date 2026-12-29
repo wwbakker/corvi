@@ -6,9 +6,7 @@ const ORCHESTRATORS: u32 = 640
 const ORCHESTRATOR_STATUS: u32 = 641
 const START_ENTRY: u32 = 642
 const AWAIT_ORCHESTRATOR: u32 = 643
-const STANDING_AGENT: u32 = 644
-const START_PICKUP: u32 = 645
-const STANDING_SCREEN: u32 = 646
+const START_PICKUP: u32 = 644
 const ORCHESTRATOR_SETTINGS: u32 = 647
 const EDIT_ORCHESTRATOR_SETTINGS: u32 = 648
 const SCHEDULES: u32 = 660
@@ -21,9 +19,9 @@ const RUN_SCHEDULE: u32 = 664
 /// How many times of an expression are shown while it is typed.
 const TIMES_SHOWN: u64 = 3
 
-const ORCHESTRATOR_PATHS: [(str, str, u32); 14] = [
+const ORCHESTRATOR_PATHS: [(str, str, u32); 12] = [
     ("GET", "/api/orchestrator/overview", ORCHESTRATORS), ("GET", "/api/orchestrator/status", ORCHESTRATOR_STATUS), ("POST", "/api/orchestrator/start", START_ENTRY), ("GET", "/api/orchestrator/await", AWAIT_ORCHESTRATOR)
-    ("GET", "/api/orchestrator/pane", STANDING_AGENT), ("POST", "/api/orchestrator/pane", START_PICKUP), ("GET", "/api/orchestrator/pane/screen", STANDING_SCREEN)
+    ("POST", "/api/orchestrator/pickup", START_PICKUP)
     ("GET", "/api/orchestrator/settings", ORCHESTRATOR_SETTINGS), ("PATCH", "/api/orchestrator/settings", EDIT_ORCHESTRATOR_SETTINGS)
     ("GET", "/api/schedules/next", SCHEDULE_TIMES), ("GET", "/api/projects/:id/schedules", LIST_SCHEDULES), ("POST", "/api/projects/:id/schedules", CREATE_SCHEDULE)
     ("PATCH", "/api/projects/:id/schedules/:schedule", EDIT_SCHEDULE), ("POST", "/api/projects/:id/schedules/:schedule/run", RUN_SCHEDULE)
@@ -49,13 +47,10 @@ fn answer_orchestrator(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.
             let project = project_asked(ask)?
             corvi_base.answer_json(201, value_of(corvi_orchestrator.start(workspace, project, needed(corvi_base.object_body(ask)?, "entry")?)?))
         }
-        STANDING_AGENT => corvi_base.answer_json(200, value_of(corvi_orchestrator.standing_view(corvi_projects.must_find(workspace, project_asked(ask)?)?)?))
         START_PICKUP => {
             let project = corvi_projects.must_be_open(workspace, project_asked(ask)?)?
-            corvi_orchestrator.start_pickup(project)?
-            corvi_base.answer_json(201, value_of(corvi_orchestrator.standing_view(project)?))
+            corvi_base.answer_json(201, value_of(corvi_api.OrchestratorPickup { window: corvi_orchestrator.start_pickup(project)? }))
         }
-        STANDING_SCREEN => corvi_base.answer_json(200, value_of(corvi_orchestrator.standing_screen(corvi_projects.must_find(workspace, project_asked(ask)?)?, rows_asked(ask)?)?))
         ORCHESTRATOR_SETTINGS => corvi_base.answer_json(200, value_of(corvi_orchestrator.settings(workspace)))
         _ => corvi_base.answer_json(200, value_of(corvi_orchestrator.edit_settings(workspace, corvi_base.object_body(ask)?)?))
     }
@@ -93,18 +88,4 @@ fn answer_schedule(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
     }
     if found.id != RUN_SCHEDULE { corvi_base.News.announce("projects") }
     corvi_base.answer_json(status, value_of(view))
-}
-
-/// The turn of an agent ended. When it is the standing one of a project, that is the end of the run it was given, and it is
-/// free for the next.
-fn end_standing_turn(session: str) needs { corvi_base.News, corvi_changes.Changes, corvi_orchestrator.Memories, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
-    for one in corvi_terminals.Terminals.sessions() ?? [] {
-        if one.id != session { continue }
-        let .Project { workspace, id } = corvi_terminals.owner_of(one.owner_key()) else { return }
-        corvi_orchestrator.Memories.is_done(session)
-        match (try corvi_schedules.end_runs(workspace, id, session)) {
-            .Ok(has_ended) => { if has_ended { corvi_base.News.announce("projects") } }
-            .Err(refusal) => corvi_base.complain("could not end the run of a schedule: ${refusal.message()}")
-        }
-    }
 }

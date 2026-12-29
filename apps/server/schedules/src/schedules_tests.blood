@@ -42,8 +42,8 @@ test "what is wrong with a timing is said" {
 
 test "a file says what it is, or all that is wrong with it" {
     provide { std.sys.Host } {
-        let rule = read_rule("---\ntitle: Daily\ncron: \"0 9 * * *\"\nwaitForSlot: true\nagent: standing\nmine: 1\n---\nLook around.\n")?
-        std.test.assert_eq("read", rule, Rule { title: "Daily", cron: "0 9 * * *", waits: true, is_standing: true, text: "Look around." })
+        let rule = read_rule("---\ntitle: Daily\ncron: \"0 9 * * *\"\nwaitForSlot: true\nmine: 1\n---\nLook around.\n")?
+        std.test.assert_eq("read", rule, Rule { title: "Daily", cron: "0 9 * * *", waits: true, text: "Look around." })
         std.test.assert_eq("wrong", why(try read_rule("---\ntitle: \nenabled: 3\n---\n")), "title: required; cron: required, $FIELDS; enabled: must be true or false; the text is empty: it is what the agent is asked")
         std.test.assert_eq("no fields", why(try read_rule("---\ncron: * * * * *\n---\nx")).starts_with("no frontmatter that reads as YAML"), true)
     }
@@ -51,10 +51,10 @@ test "a file says what it is, or all that is wrong with it" {
 
 test "an edit leaves what is not Corvi's, and takes out what goes without saying" {
     let text = "---\ntitle: Daily\nmine: 1 # keep\ncron: \"0 9 * * *\"\ntimezone: UTC\nenabled: false\n---\nLook around.\n"
-    let edit = std.json.Value.parse("{\"timezone\":null,\"enabled\":true,\"agent\":\"new\",\"text\":\"Look again.\"}")?
+    let edit = std.json.Value.parse("{\"timezone\":null,\"enabled\":true,\"text\":\"Look again.\"}")?
     let next = with_edits(text, edit)?
     std.test.assert_eq("kept", (next.contains("mine: 1"), next.contains("title: Daily"), next.contains("Look again.")), (true, true, true))
-    std.test.assert_eq("gone", (next.contains("timezone"), next.contains("enabled"), next.contains("agent"), next.contains("Look around")), (false, false, false, false))
+    std.test.assert_eq("gone", (next.contains("timezone"), next.contains("enabled"), next.contains("Look around")), (false, false, false))
     std.test.assert_eq("another kind", why(try check_edit(std.json.Value.parse("{\"enabled\":\"yes\"}")?)), "\"enabled\" has to be true or false")
 }
 
@@ -76,16 +76,11 @@ test "a run is for one that asks, and not for one that comes later or after a ch
         provide { corvi_settings.Kept(keeper), corvi_changes.OnDisk(books) } {
             let shelf = Shelf { folder: "${folder.path()}/schedules" }
             let at = ns_of("2026-01-02T09:00:00.000Z")
-            let start = "2026-01-02T08:00:00.000Z"
-            shelf.edit("daily", { mut memory => memory.since = start.clone() })?
-            std.test.assert_eq("the first has it", shelf.claim("daily", at)?, .Some(start.clone()))
-            std.test.assert_eq("the second not", shelf.claim("daily", at)?, .None)
-            shelf.unclaim("daily", at, start)?
-            std.test.assert_eq("it is due again", shelf.claim("daily", at)?, .Some(start.clone()))
+            shelf.edit("daily", { mut memory => memory.since = "2026-01-02T08:00:00.000Z" })?
+            std.test.assert_eq("the first has it, the second not", (shelf.claim("daily", at)?, shelf.claim("daily", at)?), (true, false))
             // The user changed its times meanwhile: those count from then.
             shelf.edit("daily", { mut memory => memory.since = "2026-01-02T09:30:00.000Z" })?
-            shelf.unclaim("daily", at, start)?
-            std.test.assert_eq("no more", (shelf.claim("daily", at)?, shelf.read("daily")?.map({ move it => it.since.clone() })), (.None, .Some("2026-01-02T09:30:00.000Z")))
+            std.test.assert_eq("no more", (shelf.claim("daily", at + 60_000_000_000)?, shelf.read("daily")?.map({ move it => it.since.clone() })), (false, .Some("2026-01-02T09:30:00.000Z")))
 
             std.sys.Fs.write("${shelf.folder}/broken.json", std.bytes.of_str("{"))?
             std.test.assert_eq("one that does not read is not new", (try shelf.read("broken")).is_err(), true)

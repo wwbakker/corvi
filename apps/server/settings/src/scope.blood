@@ -34,7 +34,6 @@ pub struct Scope {
     most_active: u64 = 3
     most_open: Option<u64> = .None
     cooldown: u64 = 60
-    orchestrator_profile: str = ""
     worktree_copy: Vec<str> = []
     /// `.None` for all of them.
     extensions: Option<Vec<str>> = .None
@@ -128,7 +127,6 @@ fn Scope.with(scope: Scope, places: corvi_base.Places, own: std.json.Value) -> S
     if count(own, "orchestratorMaxActive", 1) is .Some(it) { next.most_active = it }
     if count(own, "orchestratorMaxOpen", 1) is .Some(it) { next.most_open = .Some(it) }
     if count(own, "orchestratorCooldownSeconds", 0) is .Some(it) { next.cooldown = it }
-    if corvi_base.text_field(own, "orchestratorHarnessProfile") is .Some(it) { if !it.trim().is_empty() { next.orchestrator_profile = it.trim().clone() } }
     if words(own, "worktreeCopy") is .Some(it) { next.worktree_copy = it }
     if words(own, "extensions") is .Some(it) { next.extensions = .Some(it) }
     if words(own, "disabledHarnesses") is .Some(it) { next.disabled_harnesses = it }
@@ -210,7 +208,7 @@ fn Scope.fields(scope: Scope) -> Vec<(str, std.json.Value)> {
         ("terminalLinkClick", corvi_base.text_value(scope.terminal_link)), ("pageLinkClick", corvi_base.text_value(scope.page_link))
         ("planTemplate", corvi_base.text_value(scope.plan_template)), ("defaultWorkflow", corvi_base.text_value(scope.workflow))
         ("harnessProfileDefaults", pairs_value(profiles)), ("orchestratorMaxActive", number_value(scope.most_active))
-        ("orchestratorCooldownSeconds", number_value(scope.cooldown)), ("orchestratorHarnessProfile", corvi_base.text_value(scope.orchestrator_profile))
+        ("orchestratorCooldownSeconds", number_value(scope.cooldown))
         ("disabledHarnesses", corvi_base.texts_value(scope.disabled_harnesses)), ("env", pairs_value(scope.env))
         ("worktreeCopy", corvi_base.texts_value(scope.worktree_copy))
     ]

@@ -378,7 +378,7 @@ starts on, by name (`feature`) or key (`workspace:team/daily`). It is empty by
 default: a change starts
 without a workflow until you choose one.
 
-The [pickup of feedback](interface.md#automated-pickup-and-the-orchestrator) has four settings
+The [pickup of feedback](interface.md#automated-pickup-and-the-orchestrator) has three settings
 (Settings › Ideation, global or per workspace; the Feedback page's Orchestrator tab edits the
 workspace's own). A workspace's projects share them:
 
@@ -391,9 +391,6 @@ workspace's own). A workspace's projects share them:
 - `orchestratorCooldownSeconds`: how long a change keeps its slot after its agent stops working, so
   an answer you type straight away does not let another change start in between. A whole number, 0
   or more (0 frees the slot at once), 60 by default.
-- `orchestratorHarnessProfile`: the harness profile of a project's standing agent, by key
-  (`workspace:claude-opus`).
-  Empty: the default user harness profile.
 
 ## Harnesses and harness profiles
 

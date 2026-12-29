@@ -132,7 +132,7 @@ test "an orchestrator's setting is a number, or empty for the global one" {
 }
 
 test "a time zone that is taken out of a schedule is written as null" {
-    let edit = ScheduleUpdate { revision: "r", title: "t", cron: "0 9 * * 1", text: "x", timezone: .None, waits: false, agent: "new" }
+    let edit = ScheduleUpdate { revision: "r", title: "t", cron: "0 9 * * 1", text: "x", timezone: .None, waits: false }
     assert std.json.encode(edit).contains("\"timezone\":null")
     assert std.json.encode(ProjectUpdate { revision: "r", archived: .Some(false) }) == "{\"revision\":\"r\",\"archived\":false}"
     assert std.json.encode(ProjectMove { project: .None }) == "{\"project\":null}"

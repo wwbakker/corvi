@@ -40,11 +40,9 @@ bundle Running = {
     Asking, corvi_base.News, corvi_event_log.EventLog, corvi_harnesses.Trust, std.sys.Process, std.sys.Random, std.sys.Stdio
 }
 
-/// What a run that is due waits for: "slot" or "agent"; empty for nothing.
+/// What a run that is due waits for: "slot"; empty for nothing.
 fn held_by(project: corvi_projects.Project, rule: Rule) -> str needs { Asking } fails { corvi_base.Refusal } {
-    if rule.waits && !corvi_orchestrator.has_slot(project.workspace)? { return "slot" }
-    if rule.is_standing && !corvi_orchestrator.is_standing_agent_free(project)? { return "agent" }
-    ""
+    if rule.waits && !corvi_orchestrator.has_slot(project.workspace)? { "slot" } else { "" }
 }
 
 fn run_when_due(project: corvi_projects.Project, id: str, rule: Rule) needs { Running } fails { corvi_base.Refusal } {
@@ -52,9 +50,7 @@ fn run_when_due(project: corvi_projects.Project, id: str, rule: Rule) needs { Ru
     // It stays due: a later look finds it again, or a later time in its place.
     if !held_by(project, rule)?.is_empty() { return }
     let shelf = shelf_of(project.workspace, project.id)
-    let before = shelf.claim(id, at)? ?? return
-    // Somebody gave the standing agent other work just now.
-    if run(project, id, rule, at, false)?.is_none() { shelf.unclaim(id, at, before)? }
+    if shelf.claim(id, at)? { let _ = run(project, id, rule, at, false)? }
 }
 
 /// The last thing that went wrong with a schedule or a project, so that it is said once and not at every look.

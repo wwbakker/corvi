@@ -58,8 +58,7 @@ size. Agents have the same two as their `terminal` tool ([agent tools](install.m
 - `--window <id>` names the window; without it, the active one. A split window is read at its focused
   pane; `--pane <id>` reads another.
 - `--lines <n>` adds up to 1000 rows of scrollback above the screen. A full-screen program has none.
-- `corvi subagent screen <id>` reads a subagent's pane, and `corvi orchestrator screen` that of a
-  project's standing agent.
+- `corvi subagent screen <id>` reads a subagent's pane.
 
 Reading changes nothing: nothing is typed, resized or selected, and an open terminal tab stays
 attached. A window that has ended still prints what it last showed, with when and how it ended. Corvi keeps

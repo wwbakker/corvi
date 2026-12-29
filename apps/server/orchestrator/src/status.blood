@@ -61,9 +61,8 @@ pub fn overview(workspace: str) -> corvi_api.OrchestratorOverview needs { Observ
     let queue = oldest_first(reading.entries.filter { it => is_queued(it) })
     let all: Vec<corvi_api.OrchestratorProject> = []
     for project in projects {
-        let agent = standing_agent(project)?
         all.push(corvi_api.OrchestratorProject {
-            project: project.id.clone(), title: project.title.clone(), running: agent.is_some(), agent_status: if agent is .Some(it) { it.status() } else { "" }
+            project: project.id.clone(), title: project.title.clone()
             queued: queue.filter { it => covers(project, it) }.len(), open: tally.started.filter { it => it.project == project.id }.len()
         })
     }

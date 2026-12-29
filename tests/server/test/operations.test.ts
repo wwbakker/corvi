@@ -15,7 +15,7 @@ const corvi = suite("suite-operations", {
       {
         id: "main",
         name: "Main",
-        settings: { orchestratorMaxActive: 5, orchestratorHarnessProfile: "harness:pi" },
+        settings: { orchestratorMaxActive: 5 },
       },
     ],
     harnessProfileDefaults: { user: "harness:pi" },
@@ -276,12 +276,6 @@ test.concurrent("a project has its schedules and its queue", async () => {
   expect(await said(["orchestrator", "status", ...about])).toContain("Pick me");
   noted(["orchestrator", "await"]);
   expect((await run(["orchestrator", "await", ...about])).code).toBeOneOf([0, 6]);
-  await api.post("/api/orchestrator/pane?workspace=main&project=shop");
-  await until(
-    async () => (await run(["orchestrator", "screen", ...about])).out.includes("pi is ready"),
-    true,
-  );
-  noted(["orchestrator", "screen"]);
 });
 
 test("what happened is all in the events, and then the change ends", async () => {

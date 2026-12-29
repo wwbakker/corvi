@@ -140,9 +140,7 @@
     "GET /api/identity": "IdentityResponse",
     "GET /api/orchestrator/await": "OrchestratorAwaitResult",
     "GET /api/orchestrator/overview": "OrchestratorOverview",
-    "GET /api/orchestrator/pane": "OrchestratorPane",
-    "POST /api/orchestrator/pane": "OrchestratorPane",
-    "GET /api/orchestrator/pane/screen": "TerminalScreen",
+    "POST /api/orchestrator/pickup": "OrchestratorPickup",
     "GET /api/orchestrator/settings": "OrchestratorSettings",
     "PATCH /api/orchestrator/settings": "OrchestratorSettings",
     "POST /api/orchestrator/start": "OrchestratorStartResult",
@@ -990,43 +988,31 @@
         {
           "project": "string",
           "title": "string",
-          "running": "boolean",
-          "agentStatus?": { "=": ["working", "waiting"] },
           "queued": "number",
           "open": "number"
         }
       ],
       "uncovered": ["string"]
     },
-    "OrchestratorPane": {
-      "workspace": "string",
-      "project": "string",
-      "running": "boolean",
-      "window?": "string",
-      "agentStatus?": { "=": ["working", "waiting"] },
-      "harness?": "string"
-    },
+    "OrchestratorPickup": { "window": "string" },
     "OrchestratorSettings": {
       "workspace": "string",
       "own": "OrchestratorSettingsValues",
       "effective": {
         "maxActive": "number",
         "maxOpen?": "number",
-        "cooldownSeconds": "number",
-        "harnessProfile": "string"
+        "cooldownSeconds": "number"
       }
     },
     "OrchestratorSettingsPatch": {
       "maxActive?": { "|": ["number", "null"] },
       "maxOpen?": { "|": ["number", "null"] },
-      "cooldownSeconds?": { "|": ["number", "null"] },
-      "harnessProfile?": { "|": ["string", "null"] }
+      "cooldownSeconds?": { "|": ["number", "null"] }
     },
     "OrchestratorSettingsValues": {
       "maxActive?": "number",
       "maxOpen?": "number",
-      "cooldownSeconds?": "number",
-      "harnessProfile?": "string"
+      "cooldownSeconds?": "number"
     },
     "OrchestratorStart": { "entry": "string" },
     "OrchestratorStartResult": {
@@ -1292,23 +1278,20 @@
       "cron": "string",
       "timezone?": "string",
       "waitForSlot?": "boolean",
-      "agent?": "ScheduleAgent",
       "enabled": "boolean",
       "text": "string",
       "revision": "string",
       "problem?": "string",
       "next?": "string",
-      "waiting?": { "=": ["slot", "agent"] },
+      "waiting?": { "=": ["slot"] },
       "runs": ["ScheduleRun"]
     },
-    "ScheduleAgent": { "=": ["new", "standing"] },
     "ScheduleCreate": {
       "title": "string",
       "cron": "string",
       "text": "string",
       "timezone?": "string",
-      "waitForSlot?": "boolean",
-      "agent?": "ScheduleAgent"
+      "waitForSlot?": "boolean"
     },
     "ScheduleList": { "schedules": ["Schedule"] },
     "ScheduleRun": {
@@ -1316,9 +1299,7 @@
       "outcome": { "=": ["started", "skipped", "failed"] },
       "manual?": "boolean",
       "window?": "string",
-      "standing?": "boolean",
       "startedAt?": "string",
-      "endedAt?": "string",
       "changes?": ["string"],
       "detail?": "string"
     },
@@ -1330,7 +1311,6 @@
       "text?": "string",
       "timezone?": { "|": ["string", "null"] },
       "waitForSlot?": "boolean",
-      "agent?": "ScheduleAgent",
       "enabled?": "boolean"
     },
     "ScriptSummary": {
@@ -1370,7 +1350,6 @@
         "orchestratorMaxActive?": { "|": ["number", "null"] },
         "orchestratorMaxOpen?": { "|": ["number", "null"] },
         "orchestratorCooldownSeconds?": { "|": ["number", "null"] },
-        "orchestratorHarnessProfile?": "string",
         "worktreeCopy?": ["string"],
         "extensions?": ["string"],
         "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
@@ -1397,7 +1376,6 @@
         "orchestratorMaxActive": "number",
         "orchestratorMaxOpen?": "number",
         "orchestratorCooldownSeconds": "number",
-        "orchestratorHarnessProfile": "string",
         "worktreeCopy": ["string"],
         "extensions?": ["string"],
         "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
@@ -1424,7 +1402,6 @@
               "orchestratorMaxActive?": { "|": ["number", "null"] },
               "orchestratorMaxOpen?": { "|": ["number", "null"] },
               "orchestratorCooldownSeconds?": { "|": ["number", "null"] },
-              "orchestratorHarnessProfile?": "string",
               "worktreeCopy?": ["string"],
               "extensions?": ["string"],
               "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
@@ -1661,8 +1638,7 @@
       "agentSessions?": ["OpenAgentSession"],
       "agent?": "boolean",
       "working?": "boolean",
-      "silent?": "boolean",
-      "standing?": "string"
+      "silent?": "boolean"
     },
     "TerminalsResponse": { "*": ["TerminalWindow"] },
     "Text": { "text?": "string" },
@@ -1851,7 +1827,6 @@
             "orchestratorMaxActive?": { "|": ["number", "null"] },
             "orchestratorMaxOpen?": { "|": ["number", "null"] },
             "orchestratorCooldownSeconds?": { "|": ["number", "null"] },
-            "orchestratorHarnessProfile?": "string",
             "worktreeCopy?": ["string"],
             "extensions?": ["string"],
             "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },

@@ -20,7 +20,6 @@ fn view(project: corvi_projects.Project, file: File) -> corvi_api.Schedule needs
     view.enabled = rule.is_on
     view.text = rule.text.clone()
     if rule.waits { view.waits = .Some(true) }
-    if rule.is_standing { view.agent = "standing" }
     if read is .Err(refusal) {
         view.problem = refusal.message()
         return view
@@ -93,7 +92,7 @@ pub fn edit(project: corvi_projects.Project, id: str, edit: std.json.Value) -> c
 pub fn run_asked(project: corvi_projects.Project, id: str) -> corvi_api.Schedule needs { Running } fails { corvi_base.Refusal } {
     let file = read_file(project, id)?
     let rule = file.rule ?? fail corvi_base.wrong(file.problem)
-    let run = run(project, id, rule, std.time.wall_ns(), true)? ?? fail corvi_base.conflict("the project's standing agent is busy")
+    let run = run(project, id, rule, std.time.wall_ns(), true)?
     if run.outcome == "skipped" { fail corvi_base.conflict(run.detail) }
     view(project, read_file(project, id)?)
 }

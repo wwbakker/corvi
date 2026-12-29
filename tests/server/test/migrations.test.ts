@@ -44,6 +44,7 @@ const OLD: Record<string, unknown> = {
 const corvi = suite("suite-migrations", {
   config: {
     harnessDefaults: { user: "builtin:claude" },
+    orchestratorHarnessProfile: "builtin:pi",
     workspaces: [
       {
         id: "home",
@@ -51,6 +52,7 @@ const corvi = suite("suite-migrations", {
         settings: {
           defaultWorkflow: "builtin:feature",
           harnessProfileDefaults: { subagents: "builtin:pi-bare" },
+          orchestratorHarnessProfile: "workspace:mine",
         },
       },
       { id: "away", name: "Away" },
@@ -168,6 +170,7 @@ test("what could not be converted is told, once", async () => {
 test("each conversion is written down, so that a second start changes nothing", async () => {
   const config = await corvi.json("config.json");
   expect(config.ownKey).toEqual({ kept: true });
+  expect(JSON.stringify(config)).not.toContain("orchestratorHarnessProfile");
   // A Corvi that knows more or fewer of them finds these by name: they are not renamed.
   expect(config.migrations).toEqual([
     "2026-12-18-scripts-and-prompts",
@@ -177,6 +180,7 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-22-notes-into-extension",
     "2026-12-25-without-workers",
     "2026-12-29-builtins-into-workspaces",
+    "2026-12-29-without-standing-agent",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   const converted = await read();

@@ -5,11 +5,11 @@ namespace corvi_settings
 pub const MASK: str = "********"
 
 /// What kind of value each setting has.
-const KINDS: [(str, str); 20] = [
+const KINDS: [(str, str); 19] = [
     ("changesRoot", "text"), ("archiveRoot", "text"), ("repositoriesDirectory", "text"), ("notificationSound", "flag"), ("notifications", "texts by name")
     ("contextMenu", "flag"), ("terminalLinkClick", "text"), ("pageLinkClick", "text"), ("planTemplate", "text"), ("defaultWorkflow", "text")
     ("harnessProfileDefaults", "texts by name"), ("orchestratorMaxActive", "number from 1"), ("orchestratorMaxOpen", "number from 1")
-    ("orchestratorCooldownSeconds", "number from 0"), ("orchestratorHarnessProfile", "text"), ("worktreeCopy", "list of texts")
+    ("orchestratorCooldownSeconds", "number from 0"), ("worktreeCopy", "list of texts")
     ("extensions", "list of texts"), ("extensionSettings", "settings by extension"), ("disabledHarnesses", "list of texts"), ("env", "texts by name")
 ]
 

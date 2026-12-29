@@ -68,7 +68,6 @@ pub struct Schedule {
     cron: str
     @std.Json(omit_empty) timezone: str = ""
     @std.Json(rename: "waitForSlot", omit_empty) waits: Option<bool> = Option.None
-    @std.Json(omit_empty) agent: str = ""
     enabled: bool
     text: str
     revision: str
@@ -88,7 +87,6 @@ pub struct ScheduleCreate {
     text: str
     timezone: str
     @std.Json(rename: "waitForSlot") waits: bool
-    agent: str
 }
 
 /// All that the dialog has of a schedule. No time zone is written as null, which takes it out of the file.
@@ -100,7 +98,6 @@ pub struct ScheduleUpdate {
     text: str
     timezone: Option<str>
     @std.Json(rename: "waitForSlot") waits: bool
-    agent: str
 }
 
 @derive(std.Json, Eq, Show)
@@ -195,8 +192,6 @@ pub fn Timing.told(t: Timing) -> str {
 pub struct OrchestratorProject {
     project: str
     title: str
-    running: bool
-    @std.Json(rename: "agentStatus", omit_empty) agent_status: str = ""
     queued: u64
     open: u64
 }
@@ -236,20 +231,11 @@ pub struct OrchestratorStatus {
     others: Vec<Orchestrated>
 }
 
-/// The project's standing agent.
-@derive(std.Json, Eq, Show)
-pub struct StandingAgent {
-    running: bool
-    @std.Json(omit_empty) window: str = ""
-    @std.Json(rename: "agentStatus", omit_empty) agent_status: str = ""
-}
-
 @derive(std.Json, Eq, Show)
 pub struct OrchestratorValues {
     @std.Json(rename: "maxActive", omit_empty) max_active: Option<u64> = Option.None
     @std.Json(rename: "maxOpen", omit_empty) max_open: Option<u64> = Option.None
     @std.Json(rename: "cooldownSeconds", omit_empty) cooldown: Option<u64> = Option.None
-    @std.Json(rename: "harnessProfile", omit_empty) profile: str = ""
 }
 
 @derive(std.Json, Eq, Show)

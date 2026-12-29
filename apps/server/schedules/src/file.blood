@@ -11,8 +11,6 @@ struct Rule {
     zone: str = ""
     /// It runs only while fewer changes are worked on than there may be.
     waits: bool = false
-    /// Its text is for the standing agent of the project, and not for a new one.
-    is_standing: bool = false
     is_on: bool = true
     text: str
 }
@@ -59,9 +57,6 @@ fn read_rule(text: str) -> Rule needs { std.sys.Fs } fails { corvi_base.Refusal 
         problems.push("cron: required, $FIELDS")
     }
     rule.waits = flag_in(fields, "waitForSlot", false, mut problems)
-    let agent = if corvi_base.field(fields, "agent") is .Some(it) { if it is .Null { "new" } else { corvi_base.text_field(fields, "agent") ?? "" } } else { "new" }
-    if agent != "new" && agent != "standing" { problems.push("agent: must be new or standing") }
-    rule.is_standing = agent == "standing"
     rule.is_on = flag_in(fields, "enabled", true, mut problems)
     if rule.text.is_empty() { problems.push("the text is empty: it is what the agent is asked") }
     if !problems.is_empty() { fail corvi_base.wrong(std.text.join(problems, "; ")) }
@@ -114,10 +109,10 @@ fn files_of(project: corvi_projects.Project) -> Vec<File> needs { std.sys.Fs } f
 /// The text with the fields that `edit` names. Null and an empty text take one out, and so does what goes without saying.
 fn with_edits(text: str, edit: std.json.Value) -> str fails { corvi_base.Refusal } {
     let next = text.clone()
-    for name in ["title", "cron", "timezone", "waitForSlot", "agent", "enabled"] {
+    for name in ["title", "cron", "timezone", "waitForSlot", "enabled"] {
         let value = corvi_base.field(edit, name) ?? continue
         let kept: Option<std.json.Value> = match value {
-            .Str { value } => if value.trim().is_empty() || name == "agent" && value == "new" { .None } else { .Some(corvi_base.text_value(value.trim())) }
+            .Str { value } => if value.trim().is_empty() { .None } else { .Some(corvi_base.text_value(value.trim())) }
             .Bool { value } => if value == (name == "enabled") { .None } else { .Some(corvi_base.flag_value(value)) }
             _ => .None
         }
@@ -130,7 +125,7 @@ fn with_edits(text: str, edit: std.json.Value) -> str fails { corvi_base.Refusal
 fn check_edit(edit: std.json.Value) fails { corvi_base.Refusal } {
     for (name, value) in corvi_base.fields_of(edit) {
         let is_right = match name {
-            "title" | "cron" | "text" | "agent" => value is .Str { .. }
+            "title" | "cron" | "text" => value is .Str { .. }
             "timezone" => value is .Str { .. } || value is .Null
             "waitForSlot" | "enabled" => value is .Bool { .. }
             _ => true

@@ -86,7 +86,7 @@ test "a schedule is edited in pickers, and kept with what the dialog holds" {
     assert m.text(.ScheduleCron) == "30 7 * * 1-5"
     m.update(.Type { field: .ScheduleZone, text: "" })
     m.update(.Project(.KeepSchedule))
-    assert m.sent() == "PATCH /projects/web/schedules/deps?workspace=oss {\"revision\":\"s1\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"text\":\"Update\",\"timezone\":null,\"waitForSlot\":false,\"agent\":\"new\"}\n"
+    assert m.sent() == "PATCH /projects/web/schedules/deps?workspace=oss {\"revision\":\"s1\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"text\":\"Update\",\"timezone\":null,\"waitForSlot\":false}\n"
     m.granted(.Office(.ScheduleKept), 400, "{\"error\":\"no such time\"}")
     assert m.dialog == .Some(.Schedule) && m.office.problem == "no such time" && !m.office.is_busy
     m.granted(.Office(.ScheduleKept), 200, "{}")
@@ -135,7 +135,7 @@ test "the caps of a workspace are kept when they are numbers, and go back when n
     let m = with_web()
     m.picks[Choice.Workspace.slot()] = 2
     m.update(.Go(.Feedback { orchestrator: true }))
-    m.office_heard(.Settings { workspace: "oss" }, 200, "{\"workspace\":\"oss\",\"own\":{\"maxOpen\":4},\"effective\":{\"maxActive\":3,\"maxOpen\":4,\"cooldownSeconds\":60,\"harnessProfile\":\"harness:claude\"}}")
+    m.office_heard(.Settings { workspace: "oss" }, 200, "{\"workspace\":\"oss\",\"own\":{\"maxOpen\":4},\"effective\":{\"maxActive\":3,\"maxOpen\":4,\"cooldownSeconds\":60}}")
     assert m.text(.OrchestratorOpen) == "4" && m.text(.OrchestratorActive) == ""
     m.update(.Type { field: .OrchestratorOpen, text: "" })
     m.update(.Type { field: .OrchestratorActive, text: "none" })

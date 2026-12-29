@@ -1,5 +1,5 @@
 /** The orchestrator: a project's queue of marked feedback, the changes it starts from it, how many may
- * run at once, and the project's own agent. */
+ * run at once, and the agents that are started to do so. */
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { until } from "@corvi/test-support/wait";
@@ -91,7 +91,6 @@ test("the queue holds the marked feedback about the project's repositories, olde
   expect(overview.projects).toContainEqual({
     project: "shop",
     title: "Shop",
-    running: false,
     queued: 2,
     open: 0,
   });
@@ -204,66 +203,53 @@ test("settings are the workspace's own over the defaults, and null takes one bac
   expect(await read("other")).toEqual({
     workspace: "other",
     own: {},
-    effective: { maxActive: 3, cooldownSeconds: 60, harnessProfile: "harness:pi" },
+    effective: { maxActive: 3, cooldownSeconds: 60 },
   });
-  const set = await settings({ maxActive: 5, harnessProfile: "harness:claude" });
+  const set = await settings({ maxActive: 5, cooldownSeconds: 7 });
   expect(set.body).toEqual(await read("main"));
   expect(set.body).toMatchObject({
-    own: { maxActive: 5, harnessProfile: "harness:claude" },
-    effective: { maxActive: 5, harnessProfile: "harness:claude" },
+    own: { maxActive: 5, cooldownSeconds: 7 },
+    effective: { maxActive: 5, cooldownSeconds: 7 },
   });
   const written = async (): Promise<Record<string, unknown>> =>
     (await corvi.json("config.json")).workspaces[0].settings;
-  expect(await written()).toMatchObject({
-    orchestratorMaxActive: 5,
-    orchestratorHarnessProfile: "harness:claude",
-  });
-  const back = await settings({ maxActive: null, harnessProfile: null });
-  expect(back.body.effective).toMatchObject({ maxActive: 3, harnessProfile: "harness:pi" });
+  expect(await written()).toMatchObject({ orchestratorMaxActive: 5, orchestratorCooldownSeconds: 7 });
+  const back = await settings({ maxActive: null, cooldownSeconds: null });
+  expect(back.body.effective).toMatchObject({ maxActive: 3, cooldownSeconds: 60 });
   const before = await written();
   expect(before).not.toHaveProperty("orchestratorMaxActive");
-  for (const wrong of [
-    { maxActive: 0 },
-    { maxActive: 1.5 },
-    { cooldownSeconds: -1 },
-    { maxOpen: "many" },
-    { harnessProfile: "workspace:nobody" },
-  ])
+  for (const wrong of [{ maxActive: 0 }, { maxActive: 1.5 }, { cooldownSeconds: -1 }, { maxOpen: "many" }])
     expect({ wrong, status: (await settings(wrong)).status }).toEqual({ wrong, status: 400 });
   expect(await written()).toEqual(before);
 });
 
-test("a project's agent is started in its folder, and told again when it runs already", async () => {
-  const pane = async (): Promise<Answer["body"]> => (await api.get(`/api/orchestrator/pane${project}`)).body;
-  expect(await pane()).toEqual({ workspace: "main", project: "shop", running: false });
-  expect((await api.get(`/api/orchestrator/pane/screen${project}`)).status).toBe(404);
-  const first = await api.post(`/api/orchestrator/pane${project}`);
+test("Start opens an ordinary agent of the project, and another one each time", async () => {
+  const pickup = (): Promise<Answer> => api.post(`/api/orchestrator/pickup${project}`);
+  const first = await pickup();
   expect(first.status).toBe(201);
-  expect(first.body).toMatchObject({ project: "shop", running: true, harness: "harness:pi" });
   const agent = await agentOf("projects/shop");
-  expect(agent.window).toMatchObject({ id: first.body.window, label: "Project agent" });
+  expect(first.body).toEqual({ window: agent.window.id });
+  // It is called what any agent on its profile is called, and nothing marks it.
+  expect(agent.window).toMatchObject({ label: "pi", agent: true });
+  expect(agent.window).not.toHaveProperty("standing");
   expect(agent.cwd).toBe(join(corvi.root(), "projects", "main", "shop"));
   expect(agent.args).toHaveLength(2);
   expect(agent.args[1]).toContain("PROJECT.md");
-  await until(
-    async () => (await api.get(`/api/orchestrator/pane/screen${project}`)).body.screen[0],
-    "pi is ready",
+  const second = await pickup();
+  expect(second.body.window).not.toBe(first.body.window);
+  const { list } = windowsOf(api, "projects/shop");
+  const ids = (await list()).map(({ id }) => id);
+  expect(ids.sort()).toEqual([first.body.window, second.body.window].sort());
+  expect((await api.post("/api/orchestrator/pickup?workspace=main&project=nothing")).status).toBe(404);
+});
+
+test("two agents that start the same entry make one change of it", async () => {
+  await settings({ maxActive: 9 });
+  const entry = await feedback("Fix it once");
+  const answers = await Promise.all([start(entry), start(entry), start(entry)]);
+  expect(answers.map(({ status: code }) => code).sort()).toEqual([201, 409, 409]);
+  const changes = (await api.get("/api/changes")).body.filter(
+    ({ title }: { title: string }) => title === "Fix it once",
   );
-  // The same words are typed into the one that runs: as one paste, then the key that sends it.
-  const again = await api.post(`/api/orchestrator/pane${project}`);
-  expect(again.body.window).toBe(first.body.window);
-  await until(agent.typed, `\x15\x1b[200~${agent.args[1]}\x1b[201~\r`);
-  expect(await windowsOf(api, "projects/shop").list()).toHaveLength(1);
-  await reporterIn(corvi.root(), agent.env)("waiting", "--name", "pi", "--reason", "input");
-  expect((await pane()).agentStatus).toBe("waiting");
-  const { projects } = (await api.get("/api/orchestrator/overview?workspace=main")).body;
-  expect(projects.find((one: { project: string }) => one.project === "shop")).toMatchObject({
-    running: true,
-    agentStatus: "waiting",
-  });
-  // It is still known as the project's agent by the next server, and gone with its window.
-  await corvi.restart();
-  expect(await pane()).toMatchObject({ running: true, window: first.body.window });
-  await windowsOf(api, "projects/shop").act("close", { window: first.body.window });
-  await until(async () => (await pane()).running, false);
+  expect(changes).toHaveLength(1);
 });

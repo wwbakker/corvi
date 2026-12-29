@@ -118,7 +118,6 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
         "orchestrator" => match q.part(1) {
             "overview" => .Some(std.json.encode(sample_overview(q.get("workspace"))))
             "settings" => .Some(std.json.encode(sample_orchestrator()))
-            "pane" => .Some(std.json.encode(corvi_core.StandingAgent { running: false }))
             "status" => .Some(std.json.encode(sample_status_of(q.get("project"))))
             _ => .None
         }
@@ -390,7 +389,6 @@ priv fn Sample.keep_schedule(mut s: Sample, id: str, body: str) -> Option<str> {
         one.cron = it.cron.clone()
         one.text = it.text.clone()
         one.waits = .Some(it.waits)
-        one.agent = it.agent.clone()
         return .Some(std.json.encode(one))
     }
     .None

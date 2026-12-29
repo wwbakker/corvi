@@ -9,12 +9,9 @@ pub struct ScheduleRun {
     outcome: str
     /// Somebody asked for it.
     @std.Json(omit_empty) manual: Option<bool> = .None
-    /// The window of its agent, and whether that is the standing one of the project, which does other work too.
+    /// The window of its agent, and when that got the text.
     @std.Json(omit_empty) window: str = ""
-    @std.Json(omit_empty) standing: Option<bool> = .None
-    /// When its agent got the text, and when the standing one was done with it.
     @std.Json(rename: "startedAt", omit_empty) started_at: str = ""
-    @std.Json(rename: "endedAt", omit_empty) ended_at: str = ""
     /// The changes that its agent made, or for one that was skipped the change that was still open.
     @std.Json(omit_empty) changes: Vec<str> = []
     /// Why it was skipped or failed.
@@ -33,15 +30,13 @@ pub struct Schedule {
     @std.Json(omit_empty) timezone: str = ""
     /// It waits until fewer changes are worked on than there may be.
     @std.Json(rename: "waitForSlot", omit_empty) waits: Option<bool> = .None
-    /// "standing" for the standing agent of the project; left out for a new one each time.
-    @std.Json(omit_empty) agent: str = ""
     enabled: bool
     text: str
     revision: str
     /// Why it does not run.
     @std.Json(omit_empty) problem: str = ""
     @std.Json(omit_empty) next: str = ""
-    /// What a run that is due waits for: "slot" or "agent".
+    /// What a run that is due waits for: "slot".
     @std.Json(omit_empty) waiting: str = ""
     /// The last ones, the newest first.
     runs: Vec<ScheduleRun> = []

@@ -117,8 +117,6 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
                                       turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free
   orchestrator await [--since <since>] [--project <project>] [--workspace <workspace>]
                                       block until the status changes (a slot frees, a change settles, the queue changes); answers timeout after five minutes
-  orchestrator screen [--lines <lines>] [--project <project>] [--workspace <workspace>]
-                                      what the project's standing agent, which picks up feedback, shows now, as text
 
   project list [--archived] [--workspace <workspace>]
                                       the workspace's projects, each with its folder
@@ -128,7 +126,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
                                       make a project: a folder with a PROJECT.md and a history of its own
   project schedule list [<project>] [--workspace <workspace>]
                                       a project's schedules: when each runs next and how its last run went
-  project schedule create <title> --cron <cron> --text <text> [--timezone <timezone>] [--wait-for-slot] [--agent new|standing] [--project <project>] [--workspace <workspace>]
+  project schedule create <title> --cron <cron> --text <text> [--timezone <timezone>] [--wait-for-slot] [--project <project>] [--workspace <workspace>]
                                       make a schedule: at its times an agent of the project gets its text. It is a file, <name>.schedule.md in the project's folder: edit or delete that to change it
   project schedule run <schedule> [--project <project>] [--workspace <workspace>]
                                       run a schedule now, whatever its times: refused while an earlier run is not finished (its agent, or a change it made)
@@ -247,8 +245,7 @@ usage: corvi terminal <command> [args]
 screen prints a window as text: the rows as they are drawn, with --lines <n> for the scrollback above
 them. It only looks: nothing is typed or resized, and a page that has the terminal open keeps it. Without
 --window it reads the active window. A window that ended still prints what it last showed: Corvi keeps
-that for the 64 that ended last, until it restarts. For a subagent's pane: corvi subagent screen <id>;
-for a project's standing agent: corvi orchestrator screen.
+that for the 64 that ended last, until it restarts. For a subagent's pane: corvi subagent screen <id>.
 
 
 === subagent
@@ -397,13 +394,10 @@ usage: corvi orchestrator <command> [args]
                                       turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free
   await [--since <since>] [--project <project>] [--workspace <workspace>]
                                       block until the status changes (a slot frees, a change settles, the queue changes); answers timeout after five minutes
-  screen [--lines <lines>] [--project <project>] [--workspace <workspace>]
-                                      what the project's standing agent, which picks up feedback, shows now, as text
 
-Each project has its own queue: the entries that are only about its repositories. The project's
-standing agent picks them up once you start that from the project's page, and any other agent of the
-project does when asked. These are the operations it works
-with, and they work from any shell. An entry is queued by marking it for automated pickup on the
+Each project has its own queue: the entries that are only about its repositories. Any agent of
+the project picks them up when asked, and the project's page starts one that does. These are the
+operations it works with, and they work from any shell. An entry is queued by marking it for automated pickup on the
 Feedback page, which names the workflow its change follows. start turns one into a change, attaches
 that workflow and starts an agent on it, and is refused (exit 4) when no slot is free: at most
 orchestratorMaxActive (a setting, 3 unless set) of the workspace's changes may have an agent working,
@@ -428,7 +422,7 @@ usage: corvi project <command> [args]
                                       make a project: a folder with a PROJECT.md and a history of its own
   schedule list [<project>] [--workspace <workspace>]
                                       a project's schedules: when each runs next and how its last run went
-  schedule create <title> --cron <cron> --text <text> [--timezone <timezone>] [--wait-for-slot] [--agent new|standing] [--project <project>] [--workspace <workspace>]
+  schedule create <title> --cron <cron> --text <text> [--timezone <timezone>] [--wait-for-slot] [--project <project>] [--workspace <workspace>]
                                       make a schedule: at its times an agent of the project gets its text. It is a file, <name>.schedule.md in the project's folder: edit or delete that to change it
   schedule run <schedule> [--project <project>] [--workspace <workspace>]
                                       run a schedule now, whatever its times: refused while an earlier run is not finished (its agent, or a change it made)

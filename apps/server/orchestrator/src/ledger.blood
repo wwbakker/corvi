@@ -4,8 +4,6 @@ namespace corvi_orchestrator
 
 /// How long a change that was just started counts as worked on, before its agent said anything.
 const START_MS: u64 = 60_000
-/// How long a standing agent that was just given a text counts as busy with it.
-const TAKES_UP_MS: u64 = 60_000
 
 @derive(Eq, Show)
 struct Memory {
@@ -15,10 +13,7 @@ struct Memory {
     worked_at: Option<u64> = .None
 }
 
-/// A text for a standing agent, by its terminal.
-struct Given { pane: str, at: u64 }
-
-struct Pages { changes: Vec<Memory> = [], given: Vec<Given> = [] }
+struct Pages { changes: Vec<Memory> = [] }
 
 /// What the threads of the server share.
 pub struct Ledger { pages: std.sync.Shared<std.sync.Mutex<Pages>> }
@@ -39,10 +34,6 @@ pub shareable service Memories {
     fn note(change: str, is_working: bool) -> Memory;
     /// Forgets all changes but these.
     fn keep(changes: [str]);
-    /// The agent in this terminal was given a text, or is done with it.
-    fn give(pane: str);
-    fn is_done(pane: str);
-    fn takes_up(pane: str) -> bool;
 }
 
 fn Pages.of(pages: Pages, change: str) -> Memory { if pages.changes.find_index({ it => it.change == change }) is .Some(at) { pages.changes[at].clone() } else { Memory { change: change.clone() } } }
@@ -71,20 +62,5 @@ pub layer InLedger(ledger: Ledger): Memories needs { std.sys.Clock } {
         let now = corvi_web.now_ms()
         // One that was started just now can be newer than what the caller saw.
         ledger.pages.with_mutex { mut pages => pages.changes.retain({ it => (it.started_at ?? 0) + START_MS > now || changes.any({ id => id == it.change }) }) }
-    }
-
-    fn give(pane: str) {
-        let now = corvi_web.now_ms()
-        ledger.pages.with_mutex { mut pages =>
-            pages.given.retain({ it => it.pane != pane && std.u64.saturating_sub(now, it.at) < TAKES_UP_MS })
-            pages.given.push(Given { pane: pane.clone(), at: now })
-        }
-    }
-
-    fn is_done(pane: str) { ledger.pages.with_mutex { mut pages => pages.given.retain({ it => it.pane != pane }) } }
-
-    fn takes_up(pane: str) -> bool {
-        let now = corvi_web.now_ms()
-        ledger.pages.with_mutex { mut pages => pages.given.any({ it => it.pane == pane && std.u64.saturating_sub(now, it.at) < TAKES_UP_MS }) }
     }
 }

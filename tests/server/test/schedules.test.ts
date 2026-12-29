@@ -15,7 +15,6 @@ const corvi = suite("suite-schedules", {
       { id: "beta", name: "Beta", settings: { harnessProfileDefaults: { user: "harness:opencode" } } },
     ],
     harnessProfileDefaults: { user: "harness:claude" },
-    orchestratorHarnessProfile: "harness:claude",
     orchestratorMaxActive: 1,
   },
   before: (root) => agentStandIn(root, "claude"),
@@ -31,11 +30,9 @@ type Run = {
   outcome: string;
   window?: string;
   startedAt?: string;
-  endedAt?: string;
   detail?: string;
   changes?: string[];
   manual?: boolean;
-  standing?: boolean;
 };
 type Schedule = {
   id: string;
@@ -79,7 +76,7 @@ const overdue = async (id: string, schedule: string, workspace = "alpha"): Promi
 test("a schedule is made as a file of its project, and says when it runs next", async () => {
   const id = await project("Made");
   const draft = { title: "Update dependencies", cron: "*/15 9 * * 1", text: "Update them." };
-  const made = await api.post(at(id), { ...draft, timezone: "", waitForSlot: false, agent: "new" });
+  const made = await api.post(at(id), { ...draft, timezone: "", waitForSlot: false });
   expect(made.status).toBe(201);
   expect(made.body).toMatchObject({
     ...draft,
@@ -91,7 +88,7 @@ test("a schedule is made as a file of its project, and says when it runs next", 
   expect(Date.parse(made.body.next)).toBeGreaterThan(Date.now());
   // Only what was chosen is written.
   const text = await corvi.file("projects", "alpha", id, "update-dependencies.schedule.md");
-  expect(text).not.toMatch(/timezone|waitForSlot|agent|enabled/);
+  expect(text).not.toMatch(/timezone|waitForSlot|enabled/);
   expect(text).toEndWith("\n---\nUpdate them.\n");
   expect(await list(id)).toEqual([made.body]);
   // Its times count from now, also when Corvi is closed before it first looks.
@@ -115,7 +112,6 @@ test("an edit changes its fields and leaves the rest of the file as written", as
     revision: listed?.revision,
     enabled: false,
     waitForSlot: true,
-    agent: "standing",
     text: "Update them all.",
   });
   expect(edited.status).toBe(200);
@@ -123,7 +119,7 @@ test("an edit changes its fields and leaves the rest of the file as written", as
   expect(edited.body).not.toHaveProperty("next");
   const text = (): Promise<string> => corvi.file("projects", "alpha", id, "deps.schedule.md");
   expect(await text()).toBe(
-    "---\ntitle: Update dependencies # weekly\ncron: 0 9 * * 1\nmine: 1\nwaitForSlot: true\nagent: standing\nenabled: false\n---\nUpdate them all.\n",
+    "---\ntitle: Update dependencies # weekly\ncron: 0 9 * * 1\nmine: 1\nwaitForSlot: true\nenabled: false\n---\nUpdate them all.\n",
   );
   // Made against the file as it was before.
   expect((await api.patch(one(id, "deps"), { revision: listed?.revision, enabled: true })).status).toBe(409);
@@ -131,7 +127,6 @@ test("an edit changes its fields and leaves the rest of the file as written", as
     revision: edited.body.revision,
     enabled: true,
     waitForSlot: false,
-    agent: "new",
   });
   expect(back.body.next).toBeDefined();
   expect(await text()).toBe(
@@ -290,36 +285,28 @@ test("a time that comes while the last run is unfinished is skipped, and one tha
   await waitFor("the log", async () => (await logged("schedule.skipped")).includes(id));
 }, 60_000);
 
-test("a schedule for the project's standing agent shares it, and waits while it is busy", async () => {
+test("a schedule that was for the standing agent gets a new agent for each run", async () => {
   const id = await project("Shared");
   await byHand(id, "first", yearly("First", "\nagent: standing"));
   await byHand(id, "second", yearly("Second", "\nagent: standing"));
-  await overdue(id, "first");
-  await corvi.restart();
-  await until(async () => (await runsOf(id, "first")).length, 1);
-  const [run] = await runsOf(id, "first");
-  expect(run).toMatchObject({ outcome: "started", standing: true });
-  const agent = await agentIn(corvi.root(), api, run?.window ?? "");
+  // As an earlier Corvi left it: a run that shared its agent with other work.
+  const at = new Date().toISOString();
+  const shared = { at, outcome: "started", window: "gone", standing: true, startedAt: at, endedAt: at };
+  await corvi.write(stateFile(id, "second"), { timing: `${YEARLY} UTC`, since: at, runs: [shared] });
+  const run = async (schedule: string): Promise<string> => {
+    const answer = await api.post(one(id, schedule, "/run"));
+    expect(answer.status).toBe(200);
+    expect(answer.body).not.toHaveProperty("problem");
+    return answer.body.runs[0].window;
+  };
+  const windows = [await run("first")];
+  const agent = await agentIn(corvi.root(), api, windows[0] ?? "");
   await agent.report("working", { name: "claude" });
-  expect((await api.post(one(id, "second", "/run"))).status).toBe(409);
-  await overdue(id, "second");
-  const second = async (): Promise<Schedule | undefined> =>
-    (await list(id)).find((listed) => listed.id === "second");
-  expect((await second())?.waiting).toBe("agent");
-  expect((await second())?.runs).toEqual([]);
-
-  // Nothing of it has passed any more, so that only what is asked for here is run.
-  const since = new Date().toISOString();
-  await corvi.write(stateFile(id, "second"), { timing: `${YEARLY} UTC`, since, runs: [] });
-
-  // Its turn ends, and with it the run; the next text is typed into the same window.
+  // That the agent of one works holds up nothing of the other.
+  windows.push(await run("second"));
   await agent.report("waiting", { name: "claude", reason: "done" });
-  await waitFor("the run to end", async () => (await runsOf(id, "first"))[0]?.endedAt !== undefined);
-  expect((await api.post(one(id, "second", "/run"))).body.runs[0]).toMatchObject({
-    window: agent.window,
-    standing: true,
-  });
-  await waitFor("the text", async () => (await agent.typed()).includes('the schedule "Second"'));
+  windows.push(await run("first"));
+  expect(new Set(windows).size).toBe(3);
 }, 60_000);
 
 test("a schedule that waits for a slot stays due until a change that is worked on makes room", async () => {

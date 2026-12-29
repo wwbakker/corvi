@@ -1,4 +1,4 @@
-/// The orchestrators, which turn marked feedback into changes, and the standing agents of projects that do so.
+/// The orchestrators, which turn marked feedback into changes, and the agents of projects that are started to do so.
 Package {
     name: "corvi_orchestrator"
     src: "src"

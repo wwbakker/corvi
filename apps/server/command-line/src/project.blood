@@ -44,7 +44,6 @@ fn project_operations() -> Vec<Operation> {
                 text("text", "what the agent is asked, as Markdown. It can make a change for it").filled().needed()
                 text("timezone", "the time zone of the times, such as Europe/Amsterdam (default: the computer's)")
                 flag("waitForSlot", "true to wait while the workspace has as many changes working as orchestratorMaxActive allows (default: start on time)")
-                text("agent", "new for a new agent each time, standing for the project's standing agent, which remembers earlier runs and takes the text once it is free (default: new)").one_of(["new", "standing"])
                 text("project", "the project's id (default: this pane's own project, or its change's)")
                 text("workspace", "the workspace's id (default: this pane's own, else the default workspace)")
             ]
@@ -176,7 +175,6 @@ fn schedule_line(schedule: std.json.Value) -> str {
     let when = if corvi_base.text_field(schedule, "problem") is .Some(problem) { "does not run: $problem" } else if !is_true(schedule, "enabled") { "off" } else {
         match shown(schedule, "waiting") {
             "" => "next ${corvi_base.text_field(schedule, "next") ?? "-"}"
-            "agent" => "due, waits for the standing agent"
             _ => "due, waits for a free slot"
         }
     }

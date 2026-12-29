@@ -227,7 +227,7 @@ priv fn change_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.Vi
     }
 }
 
-/// A project's terminals, each one a tap away. Its standing agent is one of them.
+/// A project's terminals, each one a tap away.
 priv fn project_screen(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
     let quiet = v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED))
     top_bar("Changes", space, mut v)

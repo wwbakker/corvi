@@ -63,7 +63,6 @@ const READ: Readonly<Record<string, string>> = {
   ScheduleTimes: "ScheduleTimes",
   Overview: "OrchestratorOverview",
   OrchestratorStatus: "OrchestratorStatus",
-  StandingAgent: "OrchestratorPane",
   OrchestratorSettings: "OrchestratorSettings",
   TranscriptSummary: "TranscriptSummary",
   TranscriptEntry: "TranscriptEntry",

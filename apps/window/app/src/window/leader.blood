@@ -428,13 +428,7 @@ priv fn Model.project_caps(m: Model, at: u64, view: ProjectView, mut slots: Vec<
         .Orchestrator => {
             let key = m.windows_key(.Project(at))
             let inside = "$place/scroll/orchestrator"
-            let (start, open): (Option<KeyCap>, Option<KeyCap>) = (.None, .None)
-            if m.office.agents.get_view(key) is .Some(it) {
-                if !m.office.is_busy && !is_archived { start = on_page(under("$inside/state/start"), .Above, .Press(.Project(.StartAgent))) }
-                if !it.window.is_empty() { open = on_page(under("$inside/state/open"), .Above, .Press(.Project(.ShowWindow(it.window.clone())))) }
-            }
-            slots.push(move start)
-            slots.push(move open)
+            slots.push(if m.office.is_busy || is_archived { .None } else { on_page(under("$inside/state/start"), .Above, .Press(.Project(.StartAgent))) })
             if m.office.statuses.get_view(key) is .Some(it) {
                 for i in 0..it.changes.len() { items.push(pressing(under("$inside/own").index(i), .Project(.ShowChange(it.changes[i].id.clone())))) }
                 for i in 0..it.others.len() { items.push(pressing(under("$inside/other").index(i), .Project(.ShowChange(it.others[i].id.clone())))) }

@@ -21,13 +21,11 @@ pub enum Paperwork {
     ScheduleKept
     Ran
     Times { path: str }
-    Agent { key: str }
-    Started { key: str }
+    Started
     Status { key: str }
     Overview { workspace: str }
     Settings { workspace: str }
     Set { workspace: str }
-    Profiles
     Moved
 }
 
@@ -59,11 +57,9 @@ pub struct Office {
     schedules: Map<str, Vec<corvi_core.Schedule>> = Map.new()
     /// By the path that asked for them.
     times: Map<str, Times> = Map.new()
-    agents: Map<str, corvi_core.StandingAgent> = Map.new()
     statuses: Map<str, corvi_core.OrchestratorStatus> = Map.new()
     overviews: Map<str, corvi_core.Overview> = Map.new()
     settings: Map<str, corvi_core.OrchestratorSettings> = Map.new()
-    profiles: Vec<corvi_core.Profile> = []
     /// The schedule the dialog edits, by its id; empty for a new one.
     schedule: str = ""
     /// Why the last try of a dialog failed.
@@ -262,12 +258,10 @@ fn Model.follow_office(mut m: Model) {
         m.want(path, .Never, .Office(.Times { path: path.clone() }))
     }
     match m.screen {
-        .Projects => for id in m.shown_workspaces() { m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() })) }
         .Feedback { orchestrator: true } => for id in m.shown_workspaces() {
             let of = "?workspace=${corvi_core.escaped(id)}"
             m.want("/orchestrator/overview$of", .Orchestrators, .Office(.Overview { workspace: id.clone() }))
             m.want("/orchestrator/settings$of", .Never, .Office(.Settings { workspace: id.clone() }))
-            if m.shown_workspaces().len() == 1 { m.want("/harness-profiles$of", .Changes, .Office(.Profiles)) }
         }
         .Project { at, view } => if at < m.projects.len() { m.follow_project(at, view) }
         _ => {}
@@ -290,10 +284,7 @@ priv fn Model.follow_project(mut m: Model, at: u64, view: ProjectView) {
             m.follow_tree(b)
         }
         .Schedules => m.want("$of/schedules?$whose", .Projects, .Office(.Schedules { key }))
-        .Orchestrator => {
-            m.want(orchestrator_path("pane", one), .Orchestrators, .Office(.Agent { key: key.clone() }))
-            m.want(orchestrator_path("status", one), .Orchestrators, .Office(.Status { key }))
-        }
+        .Orchestrator => m.want(orchestrator_path("status", one), .Orchestrators, .Office(.Status { key }))
     }
 }
 
@@ -357,7 +348,7 @@ priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
         .StartAgent => {
             m.office.is_busy = true
             m.office.problem = ""
-            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: orchestrator_path("pane", one) }, then: .Office(.Started { key }) })
+            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: orchestrator_path("pickup", one) }, then: .Office(.Started) })
         }
         .KeepSchedule => m.keep_schedule(at)
         .Turn { id, on } => for s in m.schedules_of(at) {
@@ -460,14 +451,13 @@ fn Model.times_path(m: Model) -> str {
 priv fn Model.ask_schedule(mut m: Model, id: str) {
     let Some(at) = m.open_project() else { return }
     let timing = corvi_core.Timing {}
-    let (title, text, zone, agent, waits) = ("", "", "", "", false)
+    let (title, text, zone, waits) = ("", "", "", false)
     for one in m.schedules_of(at) {
         if one.id != id { continue }
         timing = corvi_core.timing_of(one.cron)
         title = one.title.clone()
         text = one.text.clone()
         zone = one.timezone.clone()
-        agent = one.agent.clone()
         waits = one.waits ?? false
     }
     m.settle()
@@ -481,7 +471,6 @@ priv fn Model.ask_schedule(mut m: Model, id: str) {
     m.write(.ScheduleCron, timing.cron.clone())
     for i in 0..corvi_core.REPEATS.len() { if corvi_core.REPEATS[i] == timing.repeat { m.picks[Choice.ScheduleRepeat.slot()] = i } }
     m.picks[Choice.ScheduleWeekday.slot()] = timing.weekday
-    m.picks[Choice.ScheduleAgent.slot()] = if agent == "standing" { 1 } else { 0 }
     m.flags[Flag.ScheduleWaits.slot()] = waits
     m.papers.retain({ one => one.pad.name != "schedule" })
     m.lay_out("schedule", "markdown", text)
@@ -494,18 +483,17 @@ priv fn Model.keep_schedule(mut m: Model, at: u64) {
     if !m.is_schedule_complete() || m.office.is_busy { return }
     let one = m.projects[at].clone()
     let zone = m.text(.ScheduleZone).trim()
-    let agent = if m.picked(.ScheduleAgent) == 1 { "standing" } else { "new" }
     let (title, cron, text, waits) = (m.text(.ScheduleTitle).trim(), m.timing().expression(), m.words("schedule"), m.has(.ScheduleWaits))
     let request = corvi_core.Request {
         method: "POST", path: "/projects/${corvi_core.escaped(one.id)}/schedules?workspace=${corvi_core.escaped(one.workspace)}"
-        body: std.json.encode(corvi_core.ScheduleCreate { title: title.clone(), cron: cron.clone(), text: text.clone(), timezone: zone.clone(), waits, agent: agent.clone() })
+        body: std.json.encode(corvi_core.ScheduleCreate { title: title.clone(), cron: cron.clone(), text: text.clone(), timezone: zone.clone(), waits })
     }
     for s in m.schedules_of(at) {
         if s.id != m.office.schedule { continue }
         request = corvi_core.Request {
             method: "PATCH", path: schedule_path(one, s.id, "")
             body: std.json.encode(corvi_core.ScheduleUpdate {
-                revision: s.revision.clone(), title: title.clone(), cron: cron.clone(), text: text.clone(), timezone: if zone.is_empty() { .None } else { .Some(zone.clone()) }, waits, agent: agent.clone()
+                revision: s.revision.clone(), title: title.clone(), cron: cron.clone(), text: text.clone(), timezone: if zone.is_empty() { .None } else { .Some(zone.clone()) }, waits
             })
         }
     }
@@ -547,22 +535,12 @@ priv fn Model.set_orchestrator(mut m: Model, workspace: str, body: str) {
     })
 }
 
-/// The harness profile was picked: the first is the inherited one.
-fn Model.pick_orchestrator_harness(mut m: Model, option: u64) {
-    let shown = m.shown_workspaces()
-    if shown.len() != 1 { return }
-    let body = if option > 0 && option <= m.office.profiles.len() { "{\"harnessProfile\":${std.json.encode(m.office.profiles[option - 1].key)}}" } else { "{\"harnessProfile\":null}" }
-    m.set_orchestrator(shown[0], body)
-}
-
 /// Show in the fields what the workspace has set.
 priv fn Model.show_settings(mut m: Model, workspace: str) {
     let shown = m.shown_workspaces()
     if shown.len() != 1 || shown[0] != workspace { return }
     let settings = if m.office.settings.get_view(workspace) is .Some(it) { it.to_owned() } else { return }
     for (field, key, _) in ORCHESTRATOR_NUMBERS { m.write(field, own_number(settings, key)) }
-    m.picks[Choice.OrchestratorHarness.slot()] = 0
-    for i in 0..m.office.profiles.len() { if m.office.profiles[i].key == settings.own.profile { m.picks[Choice.OrchestratorHarness.slot()] = i + 1 } }
 }
 
 // --- The answers
@@ -663,18 +641,13 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             let times = if is_good && (try std.json.decode<corvi_core.ScheduleTimes>(body)) is .Ok(it) { Times { next: it.next.clone() } } else { Times { problem: corvi_core.refusal_of(status, body) } }
             m.office.times.insert(path.clone(), move times)
         }
-        .Agent { key } => if is_good && (try std.json.decode<corvi_core.StandingAgent>(body)) is .Ok(it) {
-            it.window = m.known_as(it.window)
-            m.office.agents.insert(key.clone(), move it)
-        } else if status != 0 { m.office.problem = corvi_core.refusal_of(status, body) }
-        .Started { key } => {
+        .Started => {
             m.office.is_busy = false
-            let Ok(it) = try std.json.decode<corvi_core.StandingAgent>(body) else {
+            if !is_good {
                 m.office.problem = corvi_core.refusal_of(status, body)
                 return
             }
-            it.window = m.known_as(it.window)
-            m.office.agents.insert(key.clone(), move it)
+            // It opened in front of the project's other terminals.
             m.show_terminal()
             m.outdate(.Orchestrators)
         }
@@ -692,11 +665,6 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             if is_good && (try std.json.decode<corvi_core.OrchestratorSettings>(body)) is .Ok(it) { m.office.settings.insert(workspace.clone(), move it) } else { m.notice = corvi_core.refusal_of(status, body) }
             m.show_settings(workspace)
             m.outdate(.Orchestrators)
-        }
-        .Profiles => if is_good && (try std.json.decode<corvi_core.HarnessList>(body)) is .Ok(it) {
-            m.office.profiles = move it.all
-            let shown = m.shown_workspaces()
-            if shown.len() == 1 { m.show_settings(shown[0]) }
         }
         .Moved => {
             m.office.is_busy = false

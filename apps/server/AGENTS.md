@@ -39,7 +39,7 @@ one program.
   messages. A record is only written through `Talks`, which also wakes who waits (`next`, `await_done`).
 - `orchestrator/` (`corvi_orchestrator`): picking up feedback. `tally.blood` counts who has a slot, from entries, changes
   and what agents say, and nothing of that is stored; the `Ledger` remembers starts and stops in memory only.
-  `standing.blood` is the standing agent of a project, which schedules use too.
+  `pickup.blood` starts an agent of a project on it, an ordinary one.
 - `schedules/` (`corvi_schedules`): files in a project's folder that start an agent at set times. `timing.blood` has the
   times, `looking.blood` what is due and `running.blood` a run. A run is claimed with a file first (`Shelf.claim`),
   because two servers can share the folder.

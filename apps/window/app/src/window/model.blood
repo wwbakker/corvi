@@ -50,12 +50,10 @@ pub enum Choice {
     TerminalPlace
     TerminalSession
     FlowTemplate
-    OrchestratorHarness
     ProjectWorkspace
     ChangeProject
     ScheduleRepeat
     ScheduleWeekday
-    ScheduleAgent
     ShellProfile
     SubagentProfile
     PipelineBranch
@@ -75,8 +73,8 @@ fn Choice.slot(c: Choice) -> u64 {
         .EventSource => 4, .EventChange => 5, .FeedbackKind => 6, .FeedbackSource => 7
         .IdeaWorkspace => 8, .IdeaProject => 9, .IdeaHarness => 10, .IdeaSubagents => 11, .IdeaWorkflow => 12
         .EntryKind => 13, .EntryChange => 14, .TerminalKind => 15, .TerminalPlace => 16
-        .OrchestratorHarness => 17, .PipelineBranch => 18, .Worktree => 19, .Phone => 20, .TerminalSession => 21, .FlowTemplate => 22
-        .ProjectWorkspace => 23, .ChangeProject => 24, .ScheduleRepeat => 25, .ScheduleWeekday => 26, .ScheduleAgent => 27, .ShellProfile => 28, .SubagentProfile => 29, .NewKind => 31, .FeedbackTag => 32
+        .PipelineBranch => 18, .Worktree => 19, .Phone => 20, .TerminalSession => 21, .FlowTemplate => 22
+        .ProjectWorkspace => 23, .ChangeProject => 24, .ScheduleRepeat => 25, .ScheduleWeekday => 26, .ShellProfile => 28, .SubagentProfile => 29, .NewKind => 31, .FeedbackTag => 32
     }
 }
 
@@ -561,10 +559,6 @@ priv fn Model.pick(mut m: Model, choice: Choice, option: u64) {
         }
         .Phase => if at is .Some(i) { m.set_phase(i, PHASES[option]) }
         .Actions => m.carry(option)
-        .OrchestratorHarness => {
-            m.picks[choice.slot()] = option
-            m.pick_orchestrator_harness(option)
-        }
         // Another server has other changes to filter the events by.
         .Workspace => {
             let source = m.page_source()

@@ -20,7 +20,7 @@ fn projects_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
 
 priv fn open_told(n: u64) -> str { if n == 0 { "no open changes" } else { "$n open ${if n == 1 { "change" } else { "changes" }}" } }
 
-/// How an agent of a project does, by the server's word for it.
+/// How a change does that holds a slot, by the server's word for it.
 priv fn agent_color(status: str, p: Palette) -> ui.Color { match status { "working" => p.ok, "waiting" => p.warn, _ => p.muted } }
 
 priv fn project_row(m: Model, p: Palette, at: u64, says_workspace: bool, mut v: ui.View<Msg>) {
@@ -32,11 +32,6 @@ priv fn project_row(m: Model, p: Palette, at: u64, says_workspace: bool, mut v: 
         v.row("top", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             say(mut v, "title", one.title, 14.0, ui.FACE_SEMIBOLD, p.text)
             for i in m.terminals_of(.Project(at)) { if m.terminals[i].agent { v.row_ix(i, ui.Box {}) { mut v => glyph(mut v, "agent", .Agent, 13.0, m.terminals[i].agent_state.color(p)) } } }
-            if m.office.overviews.get_view(one.workspace) is .Some(overview) {
-                for o in overview.projects {
-                    if o.project == one.id && o.running { pill(mut v, "standing", if o.agent_status.is_empty() { "agent" } else { "agent ${o.agent_status}" }, agent_color(o.agent_status, p)) }
-                }
-            }
             if !one.problem.is_empty() { pill(mut v, "problem", "PROJECT.md has a problem", p.error) }
             push(mut v)
             if says_workspace { say(mut v, "workspace", m.workspace_name(one.workspace), 11.5, ui.FACE_REGULAR, p.faint) }
@@ -183,7 +178,7 @@ priv fn schedule_row(m: Model, p: Palette, s: corvi_core.Schedule, is_archived: 
         }
         if s.problem.is_empty() {
             let when = "${corvi_core.timing_of(s.cron).told()}${if s.timezone.is_empty() { "" } else { " (${s.timezone})" }}"
-            let next = if s.waiting == "agent" { "due, waits for the standing agent" } else if !s.waiting.is_empty() { "due, waits for a free slot" }
+            let next = if !s.waiting.is_empty() { "due, waits for a free slot" }
                 else if !s.next.is_empty() { "next ${m.shelf.zone.moment(s.next)}" } else if is_archived { "does not run in an archived project" } else { "turned off" }
             say(mut v, "when", "$when · $next", 12.5, ui.FACE_REGULAR, p.muted)
         } else { prose(mut v, "problem", "${s.file} does not run: ${s.problem}.${if s.cron.is_empty() { " Correct it in the Files view." } else { "" }}", 12.5, p.error) }
@@ -203,7 +198,7 @@ priv fn schedule_row(m: Model, p: Palette, s: corvi_core.Schedule, is_archived: 
 fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let is_new = m.office.schedule.is_empty()
     title(mut v, p, if is_new { "New schedule" } else { "Edit schedule" })
-    prose(mut v, "help", "Each time, an agent of this project gets the text below, in the background. It makes a change when the work belongs in one. A run is skipped until the one before it is finished: its agent, and the changes it made.", 12.5, p.muted)
+    prose(mut v, "help", "Each time, an agent of this project gets the text below, in the background. It starts without what earlier runs knew, and makes a change when the work belongs in one. A run is skipped until the one before it is finished: its agent, and the changes it made.", 12.5, p.muted)
     trouble_with_it(m, p, mut v)
     labelled(mut v, p, "name", "Title", "") { mut v => entry(m, mut v, p, .ScheduleTitle, "entry", "Title", "Update dependencies", .Fixed(34.0)) }
     let repeats: Vec<str> = []
@@ -224,8 +219,6 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     } else { say(mut v, "next", "Next: …", 12.5, ui.FACE_REGULAR, p.muted) }
     say(mut v, "asks-title", "What the agent is asked", 12.5, ui.FACE_REGULAR, p.muted)
     v.col("asks", ui.Box { h: .Fixed(150.0) }) { mut v => paper_view(m, p, "schedule", "Update every dependency to its latest version…", mut v) }
-    let help = if m.picked(.ScheduleAgent) == 0 { "It starts without what earlier runs knew, and its terminal is closed as the next run starts." } else { "The one agent that also picks up feedback. It remembers earlier runs, and is started when it is not running. While it is busy, the run waits." }
-    labelled(mut v, p, "agent", "Agent", help) { mut v => select(m, mut v, p, .ScheduleAgent, .Fill, ["A new agent each time", "The project's standing agent"]) }
     check(mut v, p, "waits", "Wait while the workspace has its maximum of changes working", m.has(.ScheduleWaits), .Flip(.ScheduleWaits))
     // Enter is a new line in the text, so the button alone keeps it.
     let label = if m.office.is_busy { "Saving…" } else if is_new { "Create schedule" } else { "Save" }
@@ -244,25 +237,18 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 priv fn orchestrator(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let key = m.windows_key(.Project(at))
     let is_archived = m.projects[at].is_archived
-    let agent: Option<corvi_core.StandingAgent> = if m.office.agents.get_view(key) is .Some(it) { .Some(it.to_owned()) } else { .None }
     let most: Option<u64> = if m.office.statuses.get_view(key) is .Some(it) { .Some(it.max_active) } else { .None }
-    let runs = if agent is .Some(it) { it.running } else { false }
     v.row("state", ui.Box { gap: 10.0, align: .Center }) { mut v =>
         if m.office.statuses.get_view(key) is .Some(it) { clipped(mut v, "slots", corvi_core.slots_told(it.active, it.max_active, it.open, it.max_open, it.queue.len()), 13.0, ui.FACE_REGULAR, p.text) } else { clipped(mut v, "slots", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
-        let Some(it) = agent else { return }
-        if it.running && !it.agent_status.is_empty() { pill(mut v, "agent", it.agent_status, agent_color(it.agent_status, p)) }
-        if !it.window.is_empty() { button(mut v, p, "open", "Open terminal", .Plain, .Project(.ShowWindow(it.window.clone()))) }
-        let label = if m.office.is_busy { "Starting…" } else if it.running { "Pick up again" } else { "Start" }
-        button(mut v, p, "start", label, if m.office.is_busy || is_archived { .Off } else if it.running { .Plain } else { .Accent }, .Project(.StartAgent))
+        button(mut v, p, "start", if m.office.is_busy { "Starting…" } else { "Start" }, if m.office.is_busy || is_archived { .Off } else { .Accent }, .Project(.StartAgent))
     }
     trouble_with_it(m, p, mut v)
     if m.office.statuses.get_view(key) is .Some(it) {
         for i in 0..it.changes.len() { orchestrated(p, "own", i, it.changes[i], false, mut v) }
         for i in 0..it.others.len() { orchestrated(p, "other", i, it.others[i], true, mut v) }
     }
-    if agent is .None { return }
-    let help = if is_archived { "The project is archived: take it out of the archive to pick up its feedback." } else if runs { "The project's agent is one of its terminals: close that to stop it. The changes it started go on." } else {
-        "Mark feedback entries about this project's repositories for automated pickup, then press Start. The project's agent opens as a terminal and turns them into changes of this project, each on its workflow with an agent of its own. It keeps at most ${if most is .Some(n) { "$n" } else { "a few" }} working at a time in the workspace."
+    let help = if is_archived { "The project is archived: take it out of the archive to pick up its feedback." } else {
+        "Mark feedback entries about this project's repositories for automated pickup, then press Start, or ask an agent of this project that runs already. An agent opens as one of its terminals and turns the entries into changes of this project, each on its workflow with an agent of its own. Close the terminal to stop it: the changes it started go on. It keeps at most ${if most is .Some(n) { "$n" } else { "a few" }} working at a time in the workspace."
     }
     prose(mut v, "help", help, 13.0, p.muted)
 }
@@ -316,8 +302,6 @@ fn orchestrators(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 v.row_ix(j, ui.Box { h: .Fixed(34.0), gap: 8.0, align: .Center, style: st }) { mut v =>
                     v.on_click(if at is .Some(place) { Msg.Go(.Project { at: place, view: .Orchestrator }) } else { Msg.CloseMenu })
                     v.describe(0, one.title)
-                    let state = if !one.running { "not running" } else if one.agent_status.is_empty() { "running" } else { one.agent_status.clone() }
-                    pill(mut v, "state", state, agent_color(if one.running { one.agent_status.clone() } else { "" }, p))
                     clipped(mut v, "title", one.title, 13.0, ui.FACE_REGULAR, p.text)
                     say(mut v, "counts", "${one.queued} queued · ${one.open} open", 12.0, ui.FACE_REGULAR, p.muted)
                 }
@@ -338,11 +322,6 @@ priv fn orchestrator_settings(m: Model, p: Palette, workspace: str, mut v: ui.Vi
             let set = match key { "maxActive" => it.effective.max_active, "maxOpen" => it.effective.max_open, _ => it.effective.cooldown }
             if m.text(field).trim() != own_number(it, key) { is_typed = true }
             labelled(mut v, p, key, name, "") { mut v => entry(m, mut v, p, field, "entry", name, if set is .Some(n) { "$n" } else { "no limit" }, .Fixed(34.0)) }
-        }
-        labelled(mut v, p, "harness", "Harness profile", "") { mut v =>
-            let names: Vec<str> = [if it.own.profile.is_empty() { "Default (${it.effective.profile})" } else { "Default" }]
-            for one in m.office.profiles { names.push(if one.problem.is_empty() { one.label.clone() } else { "${one.label} — ${one.problem}" }) }
-            select(m, mut v, p, .OrchestratorHarness, .Fill, names.view_of())
         }
     }
     if is_typed { v.row("keep", ui.Box {}) { mut v => button(mut v, p, "save", "Save the caps", .Primary, .Project(.KeepSettings)) } }

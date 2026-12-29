@@ -266,7 +266,6 @@ priv fn ideation_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     number_field(m, p, "orchestratorMaxActive", "Orchestrator: changes working at once", "How many changes of the workspace may have an agent working at the same time. One that waits for you, or that is finished, frees its place.", "3", 1, mut v)
     number_field(m, p, "orchestratorMaxOpen", "Orchestrator: changes open at most", "How many of the changes the orchestrators started may be open at once, working or waiting for you. Empty: no limit.", "no limit", 1, mut v)
     number_field(m, p, "orchestratorCooldownSeconds", "Orchestrator: cooldown, in seconds", "How long a change keeps its place after its agent stops working, so that an answer you type at once lets no other change start in between.", "60", 0, mut v)
-    setting_field(m, p, ["orchestratorHarnessProfile"], "Orchestrator: harness profile", "The harness profile of a project's agent that picks up feedback, by key (workspace:deep-review).", "default user harness profile", mut v)
 }
 
 priv fn environment_page(m: Model, p: Palette, mut v: ui.View<Msg>) {

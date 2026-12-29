@@ -25,12 +25,6 @@ pub fn Scene.user_key(scene: Scene) -> str needs { corvi_settings.Settings, std.
     scene.usual().key
 }
 
-/// The key of the profile for the one agent of a project that picks up its work.
-pub fn Scene.standing_key(scene: Scene) -> str needs { corvi_settings.Settings, std.sys.Fs } {
-    let key = scene.workspace.scope.orchestrator_profile.clone()
-    if key.is_empty() { scene.user_key() } else { key }
-}
-
 fn Scene.subagent_key(scene: Scene) -> str needs { corvi_settings.Settings, std.sys.Fs } {
     if !scene.subagent_profile.is_empty() { return scene.subagent_profile.clone() }
     if !scene.workspace.scope.subagent_profile.is_empty() { return scene.workspace.scope.subagent_profile.clone() }

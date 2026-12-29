@@ -19,7 +19,7 @@ const TERMINALS: str = """
 
 /// The windows of a project are listed under its own key.
 const PROJECT_TERMINALS: str = """
-{"new":[],"project/client/shop":[{"index":0,"id":"w9","label":"Project agent","detail":"","icon":"agent","state":"idle","attention":true,"attentionReason":"input","active":true,"activity":false,"panes":["p9"],"activePane":"p9","standing":"p9"}]}
+{"new":[],"project/client/shop":[{"index":0,"id":"w9","label":"Claude","detail":"","icon":"agent","state":"idle","attention":true,"attentionReason":"input","active":true,"activity":false,"panes":["p9"],"activePane":"p9"}]}
 """
 
 const PROJECTS: str = """

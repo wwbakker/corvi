@@ -112,10 +112,9 @@ fn Search.in_files(mut search: Search, seen: u64, folder: Folder) {
 }
 
 /// The settings that name a file, with what they are called.
-const NAMING: [(str, str, Kind, str); 4] = [
+const NAMING: [(str, str, Kind, str); 3] = [
     ("harnessProfileDefaults", "user", .Harness, "the harness profile default for your panes")
     ("harnessProfileDefaults", "subagents", .Harness, "the harness profile default for subagents")
-    ("orchestratorHarnessProfile", "", .Harness, "the orchestrator's harness profile")
     ("defaultWorkflow", "", .Workflow, "the default workflow")
 ]
 

@@ -767,14 +767,6 @@
               "type": "boolean",
               "description": "true to wait while the workspace has as many changes working as orchestratorMaxActive allows (default: start on time) (schedule.create)"
             },
-            "agent": {
-              "type": "string",
-              "enum": [
-                "new",
-                "standing"
-              ],
-              "description": "new for a new agent each time, standing for the project's standing agent, which remembers earlier runs and takes the text once it is free (default: new) (schedule.create)"
-            },
             "schedule": {
               "type": "string",
               "minLength": 1,

@@ -269,7 +269,7 @@ that [picks up feedback](interface.md#automated-pickup-and-the-orchestrator)), t
 and `change` to list, show and create. The pane's environment says which it is:
 `CORVI_PROJECT_WORKSPACE` and `CORVI_PROJECT_ID` in a project's terminal, `CORVI_CHANGE_ID`
 in a change's pane, where `CORVI_CHANGE_PROJECT_DIR` is the folder of the change's project. On the
-command line `corvi orchestrator <queue|status|start|await|screen>` works from any shell (`--project <id>`
+command line `corvi orchestrator <queue|status|start|await>` works from any shell (`--project <id>`
 names the project, `--workspace <id>` its workspace); `start` exits `4` when no slot is free, and `await` exits `6` at its five-minute horizon.
 
 An operation acts on the pane's change unless the call names another as `change`. With the app closed, the

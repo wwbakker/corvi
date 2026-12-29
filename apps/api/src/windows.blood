@@ -36,8 +36,6 @@ pub struct Window {
     working: bool
     /// An agent was started in it that said nothing yet.
     @std.Json(omit_empty) silent: Option<bool> = .None
-    /// The pane of the project's one standing agent.
-    @std.Json(omit_empty) standing: str = ""
     active: bool
     /// It printed something since it was last looked at.
     activity: bool

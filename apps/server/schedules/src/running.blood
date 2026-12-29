@@ -31,8 +31,6 @@ fn unfinished(project: corvi_projects.Project, last: corvi_api.ScheduleRun) -> (
         let change = corvi_changes.Changes.find(id)? ?? continue
         if !change.is_finished() { return ("a change of an earlier run is still open: ${change.name()}", id.clone()) }
     }
-    // The standing agent had other work since: it is asked whether it is free, not whether it is done.
-    if last.standing == .Some(true) { return ("", "") }
     match corvi_terminals.doing(last.window)? {
         .Working => return ("the agent of an earlier run is still working", "")
         .Unheard => { if corvi_base.clock_ms().to_i64() - ns_of(began_at(last)) / 1_000_000 < STARTS_UP_MS.to_i64() { return ("the agent of an earlier run is still starting", "") } }
@@ -44,13 +42,12 @@ fn unfinished(project: corvi_projects.Project, last: corvi_api.ScheduleRun) -> (
     ("", "")
 }
 
-/// Starts an agent for a run, and answers its window; none when the standing agent is busy.
-fn start_agent(project: corvi_projects.Project, rule: Rule) -> Option<str> needs { Running } fails { corvi_base.Refusal } {
+/// Starts an agent for a run, and answers its window.
+fn start_agent(project: corvi_projects.Project, rule: Rule) -> str needs { Running } fails { corvi_base.Refusal } {
     let prompt = prompt_of(project, rule)
-    if rule.is_standing { return corvi_orchestrator.give(project, prompt, .Schedule)? }
     let scene = corvi_harnesses.scene_of_project(place_of(project))
     // It has to say how it goes: the next run looks at whether it is done.
-    .Some(scene.open(corvi_harnesses.Wish { profile: scene.user_key(), prompt, is_work: true })?)
+    scene.open(corvi_harnesses.Wish { profile: scene.user_key(), prompt, is_work: true })?
 }
 
 fn record(project: corvi_projects.Project, kind: str, title: str, detail: str, change: str) needs { corvi_base.News, corvi_event_log.EventLog } {
@@ -60,9 +57,8 @@ fn record(project: corvi_projects.Project, kind: str, title: str, detail: str, c
     corvi_base.News.announce("projects")
 }
 
-/// Runs a schedule now, for the time `at`. What goes wrong is in the answer, and remembered. It answers none when the standing
-/// agent is busy, and then nothing happened.
-fn run(project: corvi_projects.Project, id: str, rule: Rule, at: i64, is_manual: bool) -> Option<corvi_api.ScheduleRun> needs { Running } fails { corvi_base.Refusal } {
+/// Runs a schedule now, for the time `at`. What goes wrong is in the answer, and remembered.
+fn run(project: corvi_projects.Project, id: str, rule: Rule, at: i64, is_manual: bool) -> corvi_api.ScheduleRun needs { Running } fails { corvi_base.Refusal } {
     corvi_changes.wait_for(RUNNING)
     defer corvi_changes.Changes.done_with(RUNNING)
     let shelf = shelf_of(project.workspace, project.id)
@@ -75,17 +71,16 @@ fn run(project: corvi_projects.Project, id: str, rule: Rule, at: i64, is_manual:
             run.detail = detail.clone()
             if !change.is_empty() { run.changes = [change.clone()] }
             // Whoever asked for it is told, and nothing was due: there is nothing to remember.
-            if is_manual { return .Some(run) }
+            if is_manual { return run }
             shelf.edit(id, { mut memory => memory.add(run) })?
             record(project, "schedule.skipped", "${rule.title} was skipped", detail, change)
-            return .Some(run)
+            return run
         }
     }
     match (try start_agent(project, rule)) {
         .Ok(window) => {
-            run.window = window ?? return .None
+            run.window = window
             run.started_at = corvi_base.now_text()
-            if rule.is_standing { run.standing = .Some(true) }
         }
         .Err(refusal) => {
             run.outcome = "failed"
@@ -94,5 +89,5 @@ fn run(project: corvi_projects.Project, id: str, rule: Rule, at: i64, is_manual:
     }
     shelf.edit(id, { mut memory => memory.add(run) })?
     if run.outcome == "failed" { record(project, "schedule.failed", "${rule.title} failed to start", run.detail, "") } else { record(project, "schedule.started", "${rule.title} started", "", "") }
-    .Some(run)
+    run
 }
