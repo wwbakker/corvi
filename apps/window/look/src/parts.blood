@@ -172,6 +172,8 @@ pub fn entry_with<Msg>(
     })
     v.stack(key, ui.Box { h }) { mut v =>
         v.field("field", "", text, ui.FieldSpec { h: .Fill, style: st }, typed)
+        // It takes nothing from the field: Blood counts the clicks only where somebody listens.
+        v.on_input_masked(ui.InputMask.of(.Down)) { move _e => .Pass }
         for (one, mods, msg) in move keys { v.on_key(one, mods, move msg) }
         if text.is_empty() {
             let quiet = v.style(ui.Style { pad: ui.Insets.xy(11.0, 7.0), ..ink(13.0, face, p.faint) })

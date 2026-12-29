@@ -2,8 +2,8 @@
 /// news makes that old, and then it is asked for once more.
 namespace corvi_desktop
 
-/// Something a page needs, and what makes it old.
-struct Asked { path: str, topic: corvi_core.Topic }
+/// Something a page needs, what makes it old, and what its answer is for.
+struct Asked { path: str, topic: corvi_core.Topic, then: Then }
 
 pub struct Shelf {
     asked: Vec<Asked> = []
@@ -53,12 +53,13 @@ pub struct Shelf {
     now: std.time.Timestamp = std.time.Timestamp { ns: 0 }
 }
 
-/// Ask for this, unless it was asked for since the last news of its kind.
+/// Ask for this, unless it was asked for since the last news of its kind. Two pages can want the same for something else:
+/// each gets its answer.
 fn Model.want(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then) {
-    for one in m.shelf.asked { if one.path == path { return } }
+    for one in m.shelf.asked { if one.path == path && one.then == then { return } }
     // It is asked for once its server answers again.
     if !m.answers(corvi_core.source_in(path)) { return }
-    m.shelf.asked.push(Asked { path: path.clone(), topic })
+    m.shelf.asked.push(Asked { path: path.clone(), topic, then: then.clone() })
     m.wishes.push(Wish { request: corvi_core.Request.read(path), then: move then })
 }
 
