@@ -22,7 +22,7 @@ fn starts(temp: std.r#test.TempDir, count: u64) -> u64 needs { std.sys.Clock, st
 }
 
 /// Looks after it until another process than `before` runs, as the window does.
-fn started_again(mut served: Served, before: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+fn started_again(mut served: Served, before: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
     for _i in 0..300 {
         let _ = served.look_after()
         if !served.child.is_empty() && served.child[0].pid().to_u64() != before { return }
@@ -30,7 +30,15 @@ fn started_again(mut served: Served, before: u64) needs { std.sys.Clock, std.sys
     }
 }
 
-fn in_trouble(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+fn moved_over(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
+    for _i in 0..300 {
+        if !served.is_own { return }
+        let _ = served.look_after()
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+fn in_trouble(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
     for _i in 0..300 {
         let _ = served.look_after()
         if !served.trouble().is_empty() { return }
@@ -170,6 +178,65 @@ test "windows that open together have one server" {
         first.answered()
         assert !turn_is_taken(places)
         first.end()
+    }
+}
+
+/// A `corvi` that does `line`, and what a window knows of it.
+fn programs_in(temp: std.r#test.TempDir, line: str) -> (Beside, corvi_base.Places) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Fs.write("${temp.path()}/corvi", std.bytes.of_str("#!/bin/sh\n$line\n"))?
+    let _ = told_by(["chmod", "+x", "${temp.path()}/corvi"])
+    let places = corvi_base.places_of([("HOME", temp.path().clone()), ("SHELL", "/bin/sh")])
+    std.sys.Fs.make_dir_all(places.state)?
+    (beside_of("${temp.path()}/corvi-window"), places)
+}
+
+test "a window goes on with the server that another one started elsewhere, and not with one for development" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let (beside, places) = programs_in(temp, "exit 1")?
+        let socket = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move socket)
+        let port = std.sys.Net.local_port(socket)?
+        let record = "${places.state}/corvi-app-$port.json"
+        let pid = std.sys.Process.pid()
+        std.sys.Fs.write(record, std.bytes.of_str("{\"port\":$port,\"pid\":$pid}"))?
+        // Its own is refused, as the other works with the files.
+        let own = Served.start(beside, places)?
+        in_trouble(mut own)
+        assert own.is_own
+        let _ = try std.sys.Fs.write(record, std.bytes.of_str("{\"port\":$port,\"pid\":$pid,\"window\":1}"))
+        moved_over(mut own)
+        assert !own.is_own && !own.has_answered && own.trouble().is_empty()
+        std.test.assert_eq("own", own.host.clone(), "127.0.0.1:$port")
+        own.end()
+        // The server that it shared is gone, and the window that had it began again on another port.
+        let shared = Served { beside: beside.clone(), places: places.clone(), is_own: false, host: "127.0.0.1:1", port: 1 }
+        std.test.assert_eq("soon", shared.look_after(), .Some(LOOK_AGAIN_MS))
+        std.test.assert_eq("shared", shared.host.clone(), "127.0.0.1:$port")
+        assert !shared.is_own && shared.child.is_empty() && !turn_is_taken(places)
+        shared.end()
+    }
+}
+
+test "a window whose server fails or is late lets another one try" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let (beside, places) = programs_in(temp, "exit 1")?
+        let failing = Served.shared_or_started(beside, places)?
+        assert turn_is_taken(places)
+        in_trouble(mut failing)
+        assert !turn_is_taken(places)
+        failing.end()
+        let _ = programs_in(temp, "exec sleep 60")?
+        let late = Served.shared_or_started(beside, places)?
+        let _ = late.look_after()
+        assert turn_is_taken(places)
+        late.began_ns = std.sys.Clock.now() - STARTED_NS
+        let _ = late.look_after()
+        assert !turn_is_taken(places)
+        late.end()
     }
 }
 

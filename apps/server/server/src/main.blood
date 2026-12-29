@@ -222,11 +222,12 @@ fn port_of(places: corvi_base.Places) -> u16 fails { std.sys.IoError } {
 fn run() -> u8
     needs { Machine, std.sys.Env, std.sys.Signals } fails { std.sys.IoError } {
     let places = corvi_base.places_of(std.sys.Env.vars())
+    let port = port_of(places)?
+    // Before the signals are caught, so that one ends a server that still waits here.
+    let .Some(right) = move right_to_serve(places)? else { return 1 }
+    defer give_back(move right)
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer { let _ = try std.sys.Signals.close(move signals) }
-    let port = port_of(places)?
-    let .Some(right) = move right_to_serve(places)? else { return 1 }
-    defer std.sys.Fs.Lock.release(move right)
     let shop = Shop.open(places)
     defer Shop.release(move shop)
     provide {
@@ -325,19 +326,26 @@ fn window_of(places: corvi_base.Places) -> u64 { std.num.parse_u64(places.set_va
 /// How long a server that stops may still be busy with the files.
 const STOPPING_MS: u64 = GRACE_MS + 3_000
 
+fn give_back(move right: Vec<std.sys.Fs.Lock>) needs { std.sys.Fs } { right.drain_with({ move it => std.sys.Fs.Lock.release(move it) }) }
+
 /// The right to write the files of this configuration, which one server has at a time, until its process ends. Another
-/// may share the state folder, as a development server and the app do.
-fn right_to_serve(places: corvi_base.Places) -> Option<std.sys.Fs.Lock> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+/// may share the state folder, as a development server and the app do. It is empty on a disk without locks.
+fn right_to_serve(places: corvi_base.Places) -> Option<Vec<std.sys.Fs.Lock>> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(places.state)?
     let name = "${places.state}/serves-${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(places.config)))[0..12]}"
+    let right: Vec<std.sys.Fs.Lock> = []
     match move (try std.sys.Fs.lock_path_within(name, std.time.millis(STOPPING_MS.to_i64()))) {
-        .Ok(lock) => .Some(move lock)
+        .Ok(lock) => right.push(move lock)
         .Err(error) => {
-            if error.kind != .TimedOut { fail error }
-            corvi_base.complain("another Corvi already works with ${places.config}, and two would write the same files")
-            .None
+            if error.kind == .TimedOut {
+                corvi_base.complain("another Corvi already works with ${places.config}, and two would write the same files")
+                give_back(move right)
+                return .None
+            }
+            corvi_base.complain("no file can be locked, so a second Corvi would not be stopped: ${corvi_base.io_failure(error)}")
         }
     }
+    .Some(move right)
 }
 
 /// What is done now and then, until a signal ends the server.

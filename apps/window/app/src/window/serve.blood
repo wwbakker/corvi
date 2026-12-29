@@ -152,6 +152,8 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     s.live.m.now_ns = r.now_ns()
     let has_opened = false
     let has_started = false
+    // What was last said of a server that does not start.
+    let told_trouble = ""
     r.wake_now()
     while r.next(
         mut s,
@@ -196,15 +198,21 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         let has_more = calls.turn(mut told)
         let is_told = s.take_in(mut calls, move told)
         if std.mem.take(mut s.is_unheard) {
-            if served.look_after() is .Some(soon_ms) { s.listen_ns = .Some(s.live.m.now_ns + soon_ms * 1_000_000) }
+            let soon = served.look_after()
+            if served.host != calls.host {
+                calls.host = served.host.clone()
+                feeds.move_to(served.host)
+            }
+            if soon is .Some(soon_ms) { s.listen_ns = .Some(s.live.m.now_ns + soon_ms * 1_000_000) }
             let trouble = served.trouble()
             if !trouble.is_empty() && s.live.m.notice != trouble {
-                s.live.m.notice = trouble
+                s.live.m.notice = trouble.clone()
+                told_trouble = trouble
                 r.invalidate(ui.app.MAIN)
             }
         }
         if s.server.reach is .Here && !served.has_answered {
-            if s.live.m.notice == served.trouble() { s.live.m.notice = "" }
+            if s.live.m.notice == told_trouble { s.live.m.notice = "" }
             served.answered()
             s.live.m.can_restart = served.is_own
         }

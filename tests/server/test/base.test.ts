@@ -1,6 +1,6 @@
 /** The server itself: starting, saying where it is, whom it answers, and stopping. */
 import { expect, test } from "bun:test";
-import { readdir, realpath, rm } from "node:fs/promises";
+import { mkdir, readdir, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { pidAlive, testTempDir } from "@corvi/test-support/temp";
 import { waitFor } from "@corvi/test-support/wait";
@@ -82,6 +82,25 @@ test("a second server over the same files waits for the first to end, and gives 
     await Bun.sleep(300);
     expect(await first.stop()).toBe(0);
     const second = await next;
+    expect(pidAlive(second.pid)).toBe(true);
+    expect(await second.stop()).toBe(0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("a server also starts on a disk where no file can be locked", async () => {
+  const root = await realpath(await testTempDir("suite-lockless"));
+  try {
+    const first = await startServer(root);
+    expect(await first.stop()).toBe(0);
+    const all = await readdir(root, { recursive: true });
+    const lock = all.find((name) => /\.serves-[0-9a-f]{12}\.lock$/.test(name));
+    if (lock === undefined) throw new Error(`no lock among ${all.join(", ")}`);
+    // What is a folder cannot be locked as a file either.
+    await rm(join(root, lock));
+    await mkdir(join(root, lock));
+    const second = await startServer(root);
     expect(pidAlive(second.pid)).toBe(true);
     expect(await second.stop()).toBe(0);
   } finally {

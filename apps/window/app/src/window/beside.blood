@@ -68,12 +68,16 @@ fn Served.start(beside: Beside, places: corvi_base.Places) -> Served needs { std
     move served
 }
 
+priv fn listens(port: u16) -> bool needs { std.sys.Net } {
+    let Ok(socket) = try std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: 1, nsec: 0 })) else { return false }
+    std.sys.Net.close_quiet(move socket)
+    true
+}
+
 /// The server of a window that is open already. Two of them would write the same files.
 fn Served.shared(beside: Beside, places: corvi_base.Places) -> Option<Served> needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
     for (port, _) in corvi_base.servers_in(places) {
-        let address = std.sys.SocketAddr.localhost(port)
-        let Ok(socket) = try std.sys.Net.connect(address, .Some(std.os.Timespec { sec: 1, nsec: 0 })) else { continue }
-        std.sys.Net.close_quiet(move socket)
+        if !listens(port) { continue }
         return .Some(Served { beside: beside.clone(), places: places.clone(), is_own: false, host: "127.0.0.1:$port", port })
     }
     .None
@@ -170,14 +174,35 @@ priv fn Served.begin(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.
     if (try std.sys.spawn_io(command, options)) is .Ok(child) { served.child.push(move child) }
 }
 
-/// Looks after the server when it does not answer. Answers when to look for it again, or nothing to leave that to the
-/// window.
-fn Served.look_after(mut served: Served) -> Option<u64> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+/// Goes on with the server that another window started meanwhile, on a port of its own. One that no window started, as for
+/// development, is not for windows that had another.
+priv fn Served.move_over(mut served: Served) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
+    for (port, pid) in corvi_base.servers_in(served.places) {
+        if port == served.port || corvi_base.keeper_of(served.places, port) == pid || !listens(port) { continue }
+        served.host = "127.0.0.1:$port"
+        served.port = port
+        served.is_own = false
+        served.failures = 0
+        served.is_late = false
+        served.has_answered = false
+        served.end_turn()
+        return true
+    }
+    false
+}
+
+/// Looks after the server when it does not answer, which can change `host`. Answers when to look for it again, or nothing
+/// to leave that to the window.
+fn Served.look_after(mut served: Served) -> Option<u64> needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
     if !served.is_own {
-        if served.port == 0 || corvi_base.is_running(corvi_base.keeper_of(served.places, served.port)) { return .None }
+        if served.port == 0 { return .None }
+        if served.move_over() { return .Some(LOOK_AGAIN_MS) }
+        if corvi_base.is_running(corvi_base.keeper_of(served.places, served.port)) { return .None }
         // The window whose server this was is closed: from now on one of the others has it, which are on its port too.
         let .Some(turn) = move turn_to_start(served.places) else { return .Some(LOOK_AGAIN_MS) }
         served.take_turn(move turn)
+        // The window that had it before may have just started one.
+        if served.move_over() { return .Some(LOOK_AGAIN_MS) }
         if corvi_base.is_running(corvi_base.keeper_of(served.places, served.port)) {
             served.end_turn()
             return .Some(LOOK_AGAIN_MS)
@@ -190,8 +215,13 @@ fn Served.look_after(mut served: Served) -> Option<u64> needs { std.sys.Clock, s
     if served.is_there() {
         if age < STARTED_NS { return .Some(LOOK_AGAIN_MS) }
         served.is_late = !served.has_answered
+        // The others need not wait for it any longer.
+        served.end_turn()
         return .None
     }
+    // It ends by itself when another one works with the files already.
+    if served.move_over() { return .Some(LOOK_AGAIN_MS) }
+    served.end_turn()
     served.failures = if age < STARTED_NS { served.failures + 1 } else { 0 }
     // One that does not start is tried again as often as the window looks for it: now and then.
     if served.failures > 1 && age < served.failures * 1_000_000_000 { return .None }

@@ -32,8 +32,8 @@ fn trim_log(path: str, most: u64, kept: u64) needs { std.sys.Fs } fails { std.sy
     defer std.sys.Fs.close_quiet(move fd)
     let size = std.sys.Fs.size(fd)?
     if size <= most { return }
-    // Nobody else shortens it meanwhile. The lock goes with the file's closing.
-    if (try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)) is .Err(error) { if error.kind == .WouldBlock { return } else { fail error } }
+    // Nobody else shortens it meanwhile. The lock goes with the file's closing. A disk without locks has one all the same.
+    if (try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)) is .Err(error) { if error.kind == .WouldBlock { return } }
     let size = std.sys.Fs.size(fd)?
     if size <= most { return }
     let from = start_of_line(fd, size - kept)?
