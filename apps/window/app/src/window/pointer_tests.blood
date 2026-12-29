@@ -236,3 +236,48 @@ test "scrolling and pointing are no typing, for the cursor that blinks" {
     m.papers[at].pad.bar_grip = .Some(1.0)
     assert m.is_only_pointing(typed(.Drag { x: 95.0, y: 9.0 }))
 }
+
+/// Drag over a field of one line, from and to these places in it.
+priv fn Desk.sweep(mut d: Desk, id: ui.Id, from: f32, to: f32) {
+    let Some(r) = d.w.rect_of(id) else { return }
+    let y = r.y + r.h / 2.0
+    d.send(.Move { x: r.x + from, y })
+    d.send(.Down { x: r.x + from, y })
+    // It goes on where the pointer leaves the field.
+    d.send(.Move { x: r.x + (from + to) / 2.0, y })
+    d.send(.Move { x: r.x + to, y: y + 60.0 })
+    d.send(.Up { x: r.x + to, y: y + 60.0 })
+}
+
+priv fn Desk.selected(d: Desk) -> (u32, u32) { if d.w.eph.selection is .Some(it) { (it.anchor, it.head) } else { (0, 0) } }
+
+test "dragging over a field of one line selects, in either direction, and typing replaces that" {
+    let d = Desk.opened([.Show(.NewFeedback), .Type { field: .EntryTitle, text: "one two three" }])
+    let id = dialog_field("description")
+    d.sweep(id, 0.0, 2000.0)
+    assert d.w.focused() == id && d.selected() == (0, 13)
+    d.sweep(id, 600.0, -200.0)
+    assert d.selected() == (13, 0)
+    d.sweep(id, 30.0, 60.0)
+    let (from, to) = d.selected()
+    assert from > 0 && from < to && to < 13
+    // The pointer that let go changes nothing.
+    d.send(.Move { x: 4.0, y: 4.0 })
+    assert d.selected() == (from, to)
+    d.send(.Commit { text: "-" })
+    std.test.assert_eq("replaced", d.m.text(.EntryTitle), "${"one two three"[0..from.to_u64()]}-${"one two three"[to.to_u64()..13]}")
+}
+
+test "a click in a field selects nothing, and typing while it is held is not selected" {
+    let d = Desk.opened([.Go(.Feedback { orchestrator: false }), .Type { field: .FeedbackSearch, text: "one two" }])
+    let id = place_of("body/page/behind/sheet/scroll/content/filters/search/field")
+    d.sweep(id, 0.0, 2000.0)
+    assert d.selected() == (0, 7)
+    let Some(r) = d.w.rect_of(id) else { assert false; return }
+    d.send(.Down { x: r.x + 30.0, y: r.y + 10.0 })
+    assert d.selected() == (0, 0)
+    d.send(.Commit { text: "x" })
+    assert d.selected() == (0, 0) && d.m.text(.FeedbackSearch).len() == 8
+    d.send(.Up { x: r.x + 30.0, y: r.y + 10.0 })
+    assert d.selected() == (0, 0)
+}

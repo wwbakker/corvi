@@ -105,15 +105,21 @@ pub fn well_style(p: Palette) -> ui.Style {
 }
 
 /// Buttons that are one control: exactly one is on.
-pub fn segments<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, names: [str], on: u64, choose: |u64| -> Msg) {
+pub fn segments<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, names: [str], on: u64, choose: |u64| -> Msg) { segments_in(mut v, p, key, names, [], on, choose) }
+
+/// The same, each in a colour of its own; without colours they are all alike.
+pub fn segments_in<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, names: [str], colors: [ui.Color], on: u64, choose: |u64| -> Msg) {
     let frame = v.style(ui.Style { border_w: 1.0, border: .Some(p.line), radius: 6.0, bg: .Some(p.raise), clip_children: true })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), style: frame }) { mut v =>
         for i in 0..names.len() {
             let is_on = i == on
+            let has_color = i < colors.len()
+            let face = if !is_on { ui.Color.clear() } else if has_color { tint(colors[i], 0.28) } else { p.selection }
+            let letters = if !has_color { if is_on { p.text } else { p.muted } } else if is_on { colors[i] } else { tint(colors[i], 0.75) }
             let st = v.style(ui.Style {
-                bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if is_on { p.selection } else { p.hover })
+                bg: .Some(face), hover_bg: .Some(if is_on { face } else { p.hover })
                 pad: ui.Insets.xy(11.0, 0.0), text_align: .Some(.Center), text_trim: .Cap
-                ..ink(12.5, ui.FACE_REGULAR, if is_on { p.text } else { p.muted })
+                ..ink(12.5, if is_on && has_color { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, letters)
             })
             v.button_box(names[i], names[i], .Hug, .Fill, st, choose(i))
         }

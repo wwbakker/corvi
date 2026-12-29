@@ -119,12 +119,12 @@ test "an idea starts from the template, and is made with what the form has" {
     let asked = m.sent()
     assert asked.contains("GET /wizard?workspace=default \nGET /harness-profiles?workspace=default \n") && asked.contains("GET /repos/recent?workspace=default \n")
     let wizard = "{\"steps\":[],\"planTemplate\":\"# \\n\\nWhy:\",\"workflows\":[{\"key\":\"builtin:feature\",\"id\":\"feature\",\"label\":\"Feature\"}],\"defaultWorkflow\":\"feature\"}"
-    m.granted(.Wizard, 200, wizard)
+    m.granted(.Wizard { workspace: "default" }, 200, wizard)
     assert m.idea_plan() == "# \n\nWhy:" && m.picked(.IdeaWorkflow) == 1
     // The caret is where the name goes.
     m.update(written("Faster lists"))
     // Read again, it does not write over your words.
-    m.granted(.Wizard, 200, wizard)
+    m.granted(.Wizard { workspace: "default" }, 200, wizard)
     m.update(.ToggleRepository("/r/web"))
     m.update(.Flip(.StartAgent))
     m.update(.CreateIdea)

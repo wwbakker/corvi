@@ -23,7 +23,18 @@ fn feedback_screen(m: Model, p: Palette, orchestrates: bool, mut v: ui.View<Msg>
     }
 }
 
-priv fn kind_color(p: Palette, kind: str) -> ui.Color { if kind == "issue" { p.error } else if kind == "idea" { p.ideation } else { p.warn } }
+priv fn kind_color(p: Palette, kind: str) -> ui.Color { if kind == "issue" { p.error } else if kind == "idea" { p.ok } else { p.warn } }
+
+/// The kinds as one control, each in its colour.
+priv fn kind_tabs(p: Palette, now: str, mut v: ui.View<Msg>, pick: |u64| -> Msg) {
+    let colors: Vec<ui.Color> = []
+    let on: u64 = 0
+    for i in 0..ENTRY_KINDS.len() {
+        colors.push(kind_color(p, ENTRY_KINDS[i]))
+        if ENTRY_KINDS[i] == now { on = i }
+    }
+    segments_in(mut v, p, "kind", ENTRY_KINDS, colors.view_of(), on, pick)
+}
 
 priv fn entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
     v.row("filters", ui.Box { gap: 9.0, align: .Center }) { mut v =>
@@ -111,10 +122,7 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_core.FeedbackEntry, mut v: u
         let states: [str; 3] = ["open", "done", "dismissed"]
         let on: u64 = match one.status { "open" => 0, "done" => 1, _ => 2 }
         segments(mut v, p, "status", states, on) { i => Msg.MarkEntry(states[i].clone()) }
-        let kinds: [str; 3] = ["issue", "improvement", "idea"]
-        let kind = m.typed_part(.Kind)
-        let chosen: u64 = match kind { "issue" => 0, "improvement" => 1, _ => 2 }
-        segments(mut v, p, "kind", kinds, chosen) { i => Msg.Triage(.Write { part: .Kind, text: kinds[i].clone() }) }
+        kind_tabs(p, m.typed_part(.Kind), mut v) { i => Msg.Triage(.Write { part: .Kind, text: ENTRY_KINDS[i].clone() }) }
     }
     part_line(m, p, .Description, "description", "", mut v)
     part_line(m, p, .Tags, "tags", "comma-separated", mut v)
@@ -164,21 +172,22 @@ priv fn pickup_part(m: Model, p: Palette, one: corvi_core.FeedbackEntry, mut v: 
         if one.merged_into.is_empty() || !now.is_empty() { check(mut v, p, "mark", "Automated pickup", !now.is_empty(), .Triage(.Mark(now.is_empty()))) }
         if !now.is_empty() {
             let key = now[1..now.len()].clone()
-            let options: Vec<(str, str)> = []
-            if key.is_empty() { options.push(("", "Choose a workflow…")) }
-            let is_there = key.is_empty()
-            for it in m.triage.workflows {
-                options.push((it.key.clone(), it.label.clone()))
-                if it.key == key { is_there = true }
-            }
-            // One that is no longer there stays to be seen.
-            if !is_there { options.push((key.clone(), key.clone())) }
+            let options = workflow_options(m.workflows_in(one.metadata.workspace).view_of(), key)
             pick_one(m, p, "workflow", "Workflow", options, key, { move to => Msg.Triage(.Write { part: .Pickup, text: to }) }, mut v)
         }
         let is_uncovered = m.is_uncovered(one)
         prose(mut v, "help", if is_uncovered { UNCOVERED } else { "The orchestrator turns a marked entry into a change that follows this workflow, with an agent of its own. Save to apply." }, 12.0, if is_uncovered { p.warn } else { p.muted })
         if is_uncovered { button(mut v, p, "cover", "Add to a project…", .Plain, .Triage(.AskCover)) }
     }
+}
+
+/// The workflows an entry can be picked up with, by their keys. One that is no longer there stays to be seen.
+priv fn workflow_options(workflows: [corvi_core.WorkflowChoice], now: str) -> Vec<(str, str)> {
+    let options: Vec<(str, str)> = []
+    if now.is_empty() { options.push(("", "Choose a workflow…")) }
+    for it in workflows { options.push((it.key.clone(), it.label.clone())) }
+    if !now.is_empty() && !has_workflow(workflows, now) { options.push((now.clone(), now.clone())) }
+    options
 }
 
 priv fn comments_part(m: Model, p: Palette, one: corvi_core.FeedbackEntry, mut v: ui.View<Msg>) {
@@ -261,19 +270,36 @@ fn new_feedback(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "New feedback")
     if !m.triage.problem.is_empty() { prose(mut v, "problem", m.triage.problem, 13.0, p.error) }
     for mods in [ui.Mods { cmd: true }, ui.Mods { ctrl: true }] { v.key(.Char { ch: 'v' }, mods, .Triage(.PastePicture)) }
+    kind_tabs(p, ENTRY_KINDS[m.picked(.EntryKind)], mut v) { i => Msg.Pick { choice: .EntryKind, option: i } }
     labelled(mut v, p, "description", "Description", "") { mut v =>
         entry(m, mut v, p, .EntryTitle, "entry", "Description", "What went wrong or could be better?", .Fixed(34.0))
     }
     labelled(mut v, p, "details", "Details and examples (Markdown)", "") { mut v => v.col("text", ui.Box { h: .Fixed(92.0) }) { mut v => paper_view(m, p, NEW_DETAILS, "Optional", mut v) } }
     v.row("more", ui.Box { gap: 12.0 }) { mut v =>
-        labelled(mut v, p, "kind", "Kind", "") { mut v => select(m, mut v, p, .EntryKind, .Fill, ENTRY_KINDS) }
+        labelled(mut v, p, "change", "Change", "") { mut v =>
+            let names: Vec<str> = ["No change"]
+            for i in m.entry_changes() { names.push("${m.changes[i].title} (${corvi_core.plain(m.changes[i].id)})") }
+            let on = m.picked(.EntryChange)
+            menu(m, mut v, p, .EntryChange, names[if on < names.len() { on } else { 0 }], p.line, .Fill, names.view_of(), .Some(on))
+        }
         labelled(mut v, p, "tags", "Tags", "") { mut v => entry(m, mut v, p, .EntryTags, "entry", "Tags", "comma-separated", .Fixed(32.0)) }
     }
-    labelled(mut v, p, "change", "Change", "") { mut v =>
-        let names: Vec<str> = ["No change"]
-        for i in m.entry_changes() { names.push("${m.changes[i].title} (${corvi_core.plain(m.changes[i].id)})") }
-        let on = m.picked(.EntryChange)
-        menu(m, mut v, p, .EntryChange, names[if on < names.len() { on } else { 0 }], p.line, .Fill, names.view_of(), .Some(on))
+    v.row("pickup", ui.Box { h: .Fixed(30.0), gap: 12.0, align: .Center }) { mut v =>
+        check(mut v, p, "mark", "Automated pickup", m.triage.takes_up, .Triage(.TakeUp(!m.triage.takes_up)))
+        if m.triage.takes_up {
+            let now = m.new_entry_workflow()
+            let options = workflow_options(m.workflows_in(m.new_entry_workspace()).view_of(), now)
+            let names: Vec<str> = []
+            let on: u64 = 0
+            for i in 0..options.len() {
+                names.push(options[i].1.clone())
+                if options[i].0 == now { on = i }
+            }
+            v.row("workflow", ui.Box { w: .Fixed(260.0) }) { mut v =>
+                hung_select(m, mut v, p, "new entry workflow", names.view_of(), .Some(on), p.line, false, names[on]) { i => Msg.Triage(.TakeUpWith(options[i].0.clone())) }
+            }
+            clipped(mut v, "help", "The orchestrator makes it a change on this workflow.", 12.0, ui.FACE_REGULAR, p.muted)
+        }
     }
     v.scroll("rest", ui.Box { w: .Fill, h: .Fixed(210.0) }) { mut v =>
         v.col("inside", ui.Box { gap: 8.0 }) { mut v =>

@@ -65,6 +65,28 @@ fn Model.find_bar(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     !is_same || was_moved
 }
 
+/// Blood puts the cursor in a field of one line where it is pressed, and does nothing while the pointer then moves. So its
+/// selection is made here, up to the letter that Blood itself finds under the pointer. True when it has to be drawn again.
+fn Model.sweep_field(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
+    let id = scene.pressed()
+    let x = scene.eph.pointer_x
+    let is_field = !id.is_none() && id == scene.focused() && scene.field_route(id) is .Some(route) && route.kind is .SingleLine
+    if !is_field {
+        m.swept = .None
+        return false
+    }
+    let was = std.mem.replace(mut m.swept, .Some(x))
+    // Held still it selects nothing: you may be typing.
+    if was is .Some(before) && before == x { return false }
+    let Some(caret) = scene.eph.caret else { return false }
+    if caret.field != id { return false }
+    let from = if scene.eph.selection is .Some(it) && it.field == id { it.anchor } else { caret.at }
+    let _ = ui.engine.place_field_hit(mut scene, id, x, .None)
+    let Some(to) = scene.eph.caret else { return false }
+    if to.at != from { let _ = scene.eph.select(id, from, to.at) }
+    to.at != caret.at
+}
+
 fn bar_over(p: Palette, it: Bar, mut v: ui.View<Msg>) {
     let layer = v.style(ui.Style { overlay: true, blocks_input: false })
     v.col("bar", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: it.area.right() - BAR_W, top: it.area.y, right: 0.0, bottom: 0.0, specified: true }, style: layer }) { mut v =>
