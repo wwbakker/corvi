@@ -268,7 +268,8 @@ test("saves at the same moment are done one after another, and none takes a devi
     save({ ...page, planTemplate: "# A" }),
     api.delete(`/api/devices/${id}`),
     save({ ...page, planTemplate: "# B" }),
-    pairDevice(api, "Paired meanwhile"),
+    // Revoking takes back the codes there are, also one that was given a moment ago: then it takes another.
+    pairDevice(api, "Paired meanwhile").catch(() => pairDevice(api, "Paired meanwhile")),
     save({ ...page, planTemplate: "# C" }),
   ]);
   for (const answer of answers) if ("status" in answer) expect(answer.status).toBe(200);
