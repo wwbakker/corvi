@@ -4,7 +4,7 @@ namespace corvi_desktop
 
 fn configuration_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        title_bar(mut v, p, "Configuration") { mut _v => {} }
+        title_bar(m, mut v, p, "Configuration") { mut _v => {} }
         sheet(mut v, p) { mut v =>
             v.col("content", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.xy(24.0, 14.0) }) { mut v =>
                 prose(mut v, "help", "Your scripts, prompts, profiles, workflow steps and templates, skills, and design principles and decisions, as files: each workspace's own, and the ones Corvi ships. A copy of a built-in in a workspace is used in its place. A repository's own, in its .corvi/ and docs/, are edited in a change's Files view.", 12.5, p.muted)

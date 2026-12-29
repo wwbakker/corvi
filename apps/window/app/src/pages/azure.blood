@@ -243,7 +243,7 @@ fn Model.azure_heard(mut m: Model, errand: AzureErrand, status: u64, body: str) 
 // --- On screen
 
 fn azure_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    titled(mut v, p, "Azure DevOps", { mut v => icon_button(mut v, p, "refresh", .Refresh, "Refresh", if m.azure.out > 0 { p.warn } else { p.nav_muted }, false, .Azure(.Refresh)) }) { mut v =>
+    titled(m, mut v, p, "Azure DevOps", { mut v => icon_button(mut v, p, "refresh", .Refresh, "Refresh", if m.azure.out > 0 { p.warn } else { p.nav_muted }, false, .Azure(.Refresh)) }) { mut v =>
         if !m.azure.problem.is_empty() { prose(mut v, "problem", m.azure.problem, 13.0, p.error) }
         let .Some(listing) = m.azure.listing else {
             if m.azure.problem.is_empty() { say(mut v, "reading", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }

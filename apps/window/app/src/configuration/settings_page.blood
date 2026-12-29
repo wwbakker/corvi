@@ -11,7 +11,7 @@ priv fn Model.section(m: Model, page: u64) -> (str, str) {
 fn settings_screen(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
     let can_save = m.prefs.is_dirty() && !m.prefs.is_saving
     v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        title_bar(mut v, p, "Settings") { mut v =>
+        title_bar(m, mut v, p, "Settings") { mut v =>
             if m.prefs.has_saved && !m.prefs.is_dirty() { say(mut v, "saved", "saved", 12.5, ui.FACE_REGULAR, p.nav_muted) }
             button(mut v, p, "save", if m.prefs.is_saving || m.config.is_leaving { "Saving…" } else { "Save" }, if can_save { .Primary } else { .Off }, .Setting(.Save))
         }

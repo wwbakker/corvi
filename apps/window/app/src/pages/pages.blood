@@ -2,7 +2,7 @@
 namespace corvi_desktop
 
 fn events_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    titled(mut v, p, "Events", { mut _v => {} }) { mut v =>
+    titled(m, mut v, p, "Events", { mut _v => {} }) { mut v =>
         v.row("filters", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             let sources: Vec<str> = ["All events"]
             for group in corvi_core.event_groups() { sources.push(group.name.clone()) }

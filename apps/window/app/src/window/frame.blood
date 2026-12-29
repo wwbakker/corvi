@@ -6,19 +6,16 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let base = v.style(ui.Style { bg: .Some(p.bg) })
     v.stack("window", ui.Box { w: .Fill, h: .Fill, style: base }) { mut v =>
         backdrop(m.look, m.hues(), mut v)
-        let above = m.bar_room() + if m.lost_source() is .Some(_) { LOST_LINE } else { 0.0f32 }
+        let above = if m.lost_source() is .Some(_) { LOST_LINE } else { 0.0f32 }
         v.row("body", ui.Box { w: m.body_width(), h: .Fill, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
-            if m.is_narrow() && !m.drawer { rail(p, mut v) } else {
+            if m.is_narrow() && !m.drawer { rail(m, p, mut v) } else {
                 column(m, p, mut v)
                 column_edge(p, mut v)
             }
             page(m, p, mut v)
         }
         if m.is_narrow() && m.drawer { beside_drawer(m, mut v) }
-        v.col("top", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            if m.bar_room() > 0.0 { v.rect("bar", ui.Box { w: .Fill, h: .Fixed(m.bar_room()), style: v.style(ui.Style { bg: .Some(p.nav) }) }) }
-            lost_banner(m, p, mut v)
-        }
+        lost_banner(m, p, mut v)
         if m.dialog is .Some(dialog) { dialog_over(m, p, dialog, mut v) }
         if !m.notice.is_empty() { notice(m, p, mut v) } else if m.reach is .Away { away(p, mut v) } else if m.habits.called is .Some(call) { called_notice(m, p, call, mut v) } else { update_notice(m, p, mut v) }
         hung_menu(m, p, mut v)
@@ -33,9 +30,6 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Back)
     v.key(.Char { ch: ']' }, ui.Mods { cmd: true }, .Forward)
 }
-
-/// The same room when the interface is larger or smaller, which the desktop's buttons are not.
-priv fn Model.bar_room(m: Model) -> f32 { m.habits.bar_pt * 100.0 / m.habits.interface_size.to_f32() }
 
 /// The keys for the size of the whole interface. A terminal takes them for its own text before they get here.
 priv fn size_keys(mut v: ui.View<Msg>) {
@@ -87,7 +81,7 @@ priv fn column_edge(p: Palette, mut v: ui.View<Msg>) {
 priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { bg: .Some(p.nav), pad: ui.Insets.xy(10.0, 0.0) })
     v.col("column", ui.Box { w: .Fixed(m.habits.column_w), h: .Fill, style: st }) { mut v =>
-        let brand = v.style(ui.Style { pad: ui.Insets.xy(4.0, 0.0) })
+        let brand = v.style(ui.Style { pad: ui.Insets { left: m.past_buttons(10.0, 4.0), top: 0.0, right: 4.0, bottom: 0.0, specified: true } })
         v.row("brand", ui.Box { h: .Fixed(52.0), gap: 10.0, align: .Center, style: brand }) { mut v =>
             if m.is_narrow() { icon_button(mut v, p, "drawer", .Back, "Close the menu", p.nav_muted, false, .Drawer(false)) }
             raven(mut v, "raven", 26.0)
@@ -253,9 +247,9 @@ priv fn page(m: Model, p: Palette, mut v: ui.View<Msg>) {
 }
 
 /// A page with a title, its buttons, and a scrolling body.
-fn titled(mut v: ui.View<Msg>, p: Palette, title: str, buttons: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
+fn titled(m: Model, mut v: ui.View<Msg>, p: Palette, title: str, buttons: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
     v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        title_bar(mut v, p, title) { mut v => buttons(mut v) }
+        title_bar(m, mut v, p, title) { mut v => buttons(mut v) }
         sheet(mut v, p) { mut v =>
             v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
                 v.col("content", ui.Box { gap: 14.0 }) { mut v => body(mut v) }
@@ -264,8 +258,8 @@ fn titled(mut v: ui.View<Msg>, p: Palette, title: str, buttons: |mut ui.View<Msg
     }
 }
 
-fn title_bar(mut v: ui.View<Msg>, p: Palette, title: str, buttons: |mut ui.View<Msg>| -> ()) {
-    let st = v.style(ui.Style { bg: .Some(p.nav), pad: ui.Insets.xy(24.0, 0.0) })
+fn title_bar(m: Model, mut v: ui.View<Msg>, p: Palette, title: str, buttons: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { bg: .Some(p.nav), pad: m.bar_sides(24.0) })
     v.row("title-bar", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, style: st }) { mut v =>
         say(mut v, "title", title, 18.0, ui.FACE_SEMIBOLD, p.nav_text)
         push(mut v)

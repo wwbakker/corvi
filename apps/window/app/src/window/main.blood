@@ -8,7 +8,7 @@ const TITLE: str = "Corvi"
 priv fn ignore(mut _m: Model, move _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.sys.ProcSys, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+    provide { std.sys.Host, std.sys.ProcSys, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, Buttons } {
         let args = std.os.args()
         // An update puts another program in the place of this one, so this is asked first.
         let beside = beside_of(std.sys.Process.self_path() ?? "corvi-window")
@@ -44,7 +44,6 @@ pub fn main() -> u8 {
                 return 2
             }
         }
-        if std.os.macos() { m.habits.bar_pt = MAC_BAR }
         m.place_hung()
         // The library presses keys of its own while it renders without a window, which a picture should not show.
         if given(args, "--headless-render") is .Some(_) { return ui.app.run(TITLE, 1280.0, 840.0, move m, draw, ignore) }
@@ -72,9 +71,6 @@ pub fn main() -> u8 {
         }
     }
 }
-
-/// How high the title bar of macOS is, which has the window's buttons. What is under it is dragged and not clicked.
-const MAC_BAR: f32 = 28.0
 
 /// The font with the marks that the window draws in a terminal by itself, beside the program.
 const SYMBOLS: str = "CorviSymbols.ttf"

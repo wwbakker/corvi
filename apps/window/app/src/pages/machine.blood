@@ -319,7 +319,7 @@ fn away(p: Palette, mut v: ui.View<Msg>) {
 }
 
 fn leftovers_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    titled(mut v, p, "Leftovers", { mut _v => {} }) { mut v =>
+    titled(m, mut v, p, "Leftovers", { mut _v => {} }) { mut v =>
         if !m.machine.leftover_problem.is_empty() { prose(mut v, "problem", m.machine.leftover_problem, 13.0, p.error) }
         let .Some(list) = m.machine.leftovers else {
             if m.machine.leftover_problem.is_empty() { say(mut v, "reading", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }

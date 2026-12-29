@@ -60,16 +60,31 @@ test "tabs that do not fit are made smaller, the widest first" {
     std.test.assert_eq("the smallest", widths, [46.0, 46.0, 46.0])
 }
 
-test "nothing is drawn where macOS has the buttons of the window" {
+/// Where a part begins.
+priv fn Desk.left_of(d: Desk, path: str) -> f32 { if d.w.rect_of(under(path)) is .Some(it) { it.x } else { -1.0 } }
+
+test "the raven stands beside the buttons that macOS draws, and nothing else moves" {
     let d = Desk.opened([])
-    let was = d.w.rect_of(under("body/column/brand"))
-    d.m.habits.bar_pt = 28.0
+    std.test.assert_eq("without them", d.left_of("body/column/brand/raven"), 14.0)
+    let (list, page) = (d.w.rect_of(under("body/column/list")), d.w.rect_of(under("body/page")))
+    d.m.habits.buttons = Room { w: 70.0, h: 24.0 }
     d.show()
-    if was is .Some(was) && d.w.rect_of(under("body/column/brand")) is .Some(it) { std.test.assert_eq("lower", it.y - was.y, 28.0) } else { assert false }
+    std.test.assert_eq("beside them", d.left_of("body/column/brand/raven"), 82.0)
+    assert list is .Some(_) && d.w.rect_of(under("body/column/list")) == list && d.w.rect_of(under("body/page")) == page
     // They stay as large as they are when the interface grows.
     d.m.habits.interface_size = 200
     d.show()
-    if d.w.rect_of(under("body/column")) is .Some(it) { std.test.assert_eq("half", it.y, 14.0) } else { assert false }
-    assert d.click("$LISTED/events")
-    assert d.m.screen == .Events
+    std.test.assert_eq("in a large interface", d.left_of("body/column/brand/raven"), 41.0)
+}
+
+test "in a narrow window the raven is under the buttons of macOS, and the title beside them" {
+    let d = Desk.opened([])
+    d.m.habits.window = Room { w: 700.0, h: 840.0 }
+    d.m.habits.buttons = Room { w: 70.0, h: 24.0 }
+    d.show()
+    if d.w.rect_of(under("body/rail/open")) is .Some(it) { std.test.assert_eq("under them", it.y, 30.0) } else { assert false }
+    std.test.assert_eq("beside them", d.m.bar_sides(20.0).left, 36.0)
+    assert d.click("body/rail/open")
+    d.show()
+    assert d.m.drawer && d.left_of("body/column/brand/drawer") >= 82.0
 }

@@ -129,7 +129,7 @@ pub enum Ended {
 /// Run the window over that server until it closes. A server of its own ends after the window is gone.
 ///
 /// `memory` is the file with what the window remembers of the last time; without one it starts fresh, and keeps nothing.
-pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -> Ended needs { ui.WindowHost, ui.desktop.Host, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random } {
+pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -> Ended needs { ui.WindowHost, Buttons, ui.desktop.Host, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random } {
     let host = served.host.clone()
     defer served.end()
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
@@ -143,6 +143,8 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     let keeper = Keeper.at(memory)
     m.recall(keeper.kept)
     m.can_restart = served.is_own
+    // About what it will be, as it is only known once the window was drawn.
+    if std.os.macos() { m.habits.buttons = Room { w: 70.0, h: 24.0 } }
     m.shelf.zone = zone_here()
     m.shelf.now = std.sys.Clock.wall()
     let s = Session { live: Live { m: move m } }

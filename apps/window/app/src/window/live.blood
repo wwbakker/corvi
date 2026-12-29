@@ -140,7 +140,7 @@ priv fn Live.show_pictures(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main,
 
 /// Look at the window after a turn: the room the terminal got, its pictures, and the clipboard. True when it has to
 /// be drawn again.
-fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost } {
+fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost, Buttons } {
     let is_scaled = false
     if s.scaled != s.m.habits.interface_size {
         let was = s.scaled
@@ -182,6 +182,11 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
         s.is_unsettled = true
     }
     let is_fit = s.fit_pads(slot) || is_scaled
+    let buttons = buttons_now()
+    if buttons.w != s.m.habits.buttons.w || buttons.h != s.m.habits.buttons.h {
+        s.m.habits.buttons = buttons
+        is_fit = true
+    }
     if s.show_pictures(mut slot) { is_fit = true }
     if slot.session.scene.rect_of(panes_area()) is .Some(rect) && rect.w != s.m.habits.panes_w {
         s.m.habits.panes_w = rect.w

@@ -188,7 +188,7 @@ priv fn stale_line(one: corvi_core.AskingChange) -> str {
 // --- How it is drawn
 
 fn questions_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    titled(mut v, p, "Questions", { mut _v => {} }) { mut v =>
+    titled(m, mut v, p, "Questions", { mut _v => {} }) { mut v =>
         prose(mut v, "help", "What the agents of your changes asked. Each is already working on its recommendation: confirm it, or answer otherwise and the agent redoes what your answer changes.", 13.0, p.muted)
         let changes = m.asking_changes()
         if changes.is_empty() { say(mut v, "none", if !m.asked.is_read { "Reading…" } else { "No active changes in this workspace." }, 13.0, ui.FACE_REGULAR, p.muted) }

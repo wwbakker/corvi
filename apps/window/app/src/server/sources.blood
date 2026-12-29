@@ -70,7 +70,7 @@ const LOST_LINE: f32 = 40.0
 
 fn lost_banner(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let .Some(one) = m.lost_source() else { return }
-    let st = v.style(ui.Style { bg: .Some(tint(p.warn, 0.18)), pad: ui.Insets.xy(16.0, 0.0) })
+    let st = v.style(ui.Style { bg: .Some(tint(p.warn, 0.18)), pad: ui.Insets { left: m.clear_of_buttons(0.0, 16.0), top: 0.0, right: 16.0, bottom: 0.0, specified: true } })
     v.row("unavailable", ui.Box { w: .Fill, h: .Fixed(LOST_LINE), gap: 10.0, align: .Center, style: st }) { mut v =>
         let words = "${one.name} is unavailable: ${one.why}"
         v.describe(0, words)

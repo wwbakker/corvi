@@ -2,7 +2,7 @@
 namespace corvi_desktop
 
 fn projects_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    titled(mut v, p, "Projects", { mut v => button(mut v, p, "new", "New project", .Primary, .Show(.NewProject)) }) { mut v =>
+    titled(m, mut v, p, "Projects", { mut v => button(mut v, p, "new", "New project", .Primary, .Show(.NewProject)) }) { mut v =>
         let shown = m.shown_workspaces()
         let (open, archived) = (0u64, 0u64)
         for one in m.projects { if shown.contains(one.workspace) { if one.is_archived { archived += 1 } else { open += 1 } } }
@@ -69,7 +69,7 @@ fn project_screen(m: Model, p: Palette, at: u64, view: ProjectView, mut v: ui.Vi
     let is_archived = m.projects[at].is_archived
     let page = WorkPage { own: move own, split, has_tabs: true, can_open: !is_archived, title, is_page: if view is .Overview { .Some(m.has(.PlanAsPage)) } else { .None }, tabs: m.project_strip(at, view) }
     work_page(m, p, page, mut v, { mut v =>
-        v.row("header", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+        v.row("header", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, pad: m.bar_sides(20.0) }) { mut v =>
             say(mut v, "title", m.projects[at].title, 15.5, ui.FACE_SEMIBOLD, p.nav_text)
             if is_archived { badge(mut v, "archived", "archived", p.muted) }
             push(mut v)

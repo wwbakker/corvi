@@ -5,7 +5,7 @@ priv const UNCOVERED: str = "No project has all of this entry's repositories, so
 
 fn feedback_screen(m: Model, p: Palette, orchestrates: bool, mut v: ui.View<Msg>) {
     v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        title_bar(mut v, p, "Feedback") { mut v => button(mut v, p, "new", "New feedback", .Primary, .Show(.NewFeedback)) }
+        title_bar(m, mut v, p, "Feedback") { mut v => button(mut v, p, "new", "New feedback", .Primary, .Show(.NewFeedback)) }
         let st = v.style(ui.Style { bg: .Some(p.nav) })
         v.row("tabs", ui.Box { h: .Fixed(33.0), gap: 6.0, pad: ui.Insets.xy(24.0, 0.0), style: st }) { mut v =>
             tab(mut v, p, "Entries", !orchestrates, .Go(.Feedback { orchestrator: false }))

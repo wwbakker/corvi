@@ -43,8 +43,8 @@ struct Habitual {
     is_focused: bool = false
     /// How large the window is.
     window: Room = Room {}
-    /// How much of its top the desktop draws its buttons over, in points of the screen.
-    bar_pt: f32 = 0.0
+    /// How far the buttons that macOS draws over it reach from its top left, in points of the screen.
+    buttons: Room = Room {}
 }
 
 /// How far Blood scales a window.

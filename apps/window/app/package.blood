@@ -20,5 +20,9 @@ Package {
         Dep { name: "ui.terminal", source: .Blood, allow_ffi: true, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
     ]
     // It starts itself again in the same process: with other fonts, and after an update.
-    ffi: Ffi { symbols: ["execve"] }
+    ffi: Ffi {
+        symbols: ["execve", "corvi_window_*"]
+        common: Link { c_sources: ["src/window/buttons.m"], c_flags: ["-Wall", "-Wextra"] }
+        macos: Link { frameworks: ["AppKit"] }
+    }
 }
