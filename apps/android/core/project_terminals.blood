@@ -1,6 +1,9 @@
 /// The terminals of all projects on one screen, and which project a new one is for.
 namespace corvi
 
+/// What the keys of all projects begin with.
+const ALL_PROJECTS: str = "project/"
+
 /// The terminals of one project.
 pub struct Group {
     owner: Owner
@@ -76,15 +79,18 @@ pub fn Model.projects_activity(m: Model) -> Activity {
     sum
 }
 
-/// The project a new terminal is for: the one chosen last, or the first where that one is gone or archived.
+/// The project a new terminal is for: that of a notification, else the one chosen last, or the first where those are gone or
+/// archived.
 pub fn Model.chosen_project(m: Model) -> Option<Owner> {
     let live = m.live_projects()
+    for p in live { if m.suggested == Option.Some(p.owner()) { return m.suggested.clone() } }
     for p in live { if m.project == Option.Some(p.owner()) { return m.project.clone() } }
     if live.is_empty() { .None } else { .Some(live[0].owner()) }
 }
 
 fn Model.choose_project(mut m: Model, project: Owner, mut out: Vec<Command>) {
     m.picking_project = false
+    m.suggested = .None
     m.making_problem = ""
     if m.project == Option.Some(project.clone()) { return }
     m.project = .Some(project.clone())

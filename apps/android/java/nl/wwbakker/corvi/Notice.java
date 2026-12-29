@@ -68,9 +68,15 @@ final class Notice {
         return reason.equals("done") ? "Done" : "Waiting for you";
     }
 
-    /** One for each window: a newer one takes the place of the one before it. */
+    /** One for each window: a newer one takes the place of the one before it. Those of schedules are about no window,
+     * and each prompt or script has its own. */
     private String tag() {
-        return about + "\n" + (window.isEmpty() ? kind : window);
+        return about + "\n" + (!window.isEmpty() ? window : kind.startsWith(OF_SCHEDULE) ? kind + "\n" + label : kind);
+    }
+
+    /** Whether it falls under what is on screen: a key, or what the keys of several begin with, which ends with a slash. */
+    static boolean isUnder(String about, String onScreen) {
+        return onScreen.endsWith("/") ? about.startsWith(onScreen) : !onScreen.isEmpty() && about.equals(onScreen);
     }
 
     void show(Context context) {
@@ -94,9 +100,12 @@ final class Notice {
      * not show stays until the user puts it away. */
     static void clear(Context context, String about) {
         NotificationManager manager = manager(context);
-        for (StatusBarNotification shown : manager.getActiveNotifications())
-            if (shown.getTag() != null && shown.getTag().startsWith(about + "\n") && !shown.getTag().startsWith(about + "\n" + OF_SCHEDULE))
-                manager.cancel(shown.getTag(), shown.getId());
+        for (StatusBarNotification shown : manager.getActiveNotifications()) {
+            String tag = shown.getTag();
+            int end = tag == null ? -1 : tag.indexOf('\n');
+            if (end >= 0 && isUnder(tag.substring(0, end), about) && !tag.startsWith(OF_SCHEDULE, end + 1))
+                manager.cancel(tag, shown.getId());
+        }
     }
 
     /** About the app itself. Silent: it can wait. */

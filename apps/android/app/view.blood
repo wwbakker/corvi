@@ -253,7 +253,8 @@ priv fn projects_screen(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
 /// Which project a new terminal is for, and the button that opens it.
 priv fn new_terminal(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
     let .Some(chosen) = m.chosen_project() else {
-        v.text("no-projects", "Make a project on your computer to open a terminal in it.", v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED)))
+        let why = if m.projects.is_empty() { "Make a project on your computer to open a terminal in it." } else { "All projects are archived, and take no new terminals." }
+        v.text("no-projects", why, v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED)))
         return
     }
     let live = m.live_projects()

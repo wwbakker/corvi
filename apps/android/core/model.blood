@@ -238,6 +238,8 @@ pub struct Model {
     open: Option<Owner> = .None
     /// The project that a new terminal is for, as last chosen. It may be gone since; see `chosen_project`.
     project: Option<Owner> = .None
+    /// The project a notification led to: a new terminal is likely for that one, until the user chooses.
+    suggested: Option<Owner> = .None
     picking_project: bool = false
     /// The project that a terminal is being opened in.
     making: Option<Owner> = .None
@@ -464,6 +466,7 @@ pub fn Model.leave_server(mut m: Model) {
     m.confirming_disconnect = false
     m.open = .None
     m.project = .None
+    m.suggested = .None
     m.picking_project = false
     m.making = .None
     m.making_problem = ""
@@ -527,11 +530,13 @@ pub fn Model.is_settled(m: Model) -> bool {
     was_read && m.online && !reading.in_flight
 }
 
-/// The key of what the user is looking at, which needs no notification; empty when it is none.
+/// The key of what the user is looking at, which needs no notification; empty when it is none. One that ends with a slash
+/// stands for all whose keys begin with it.
 pub fn Model.viewing(m: Model) -> str {
     match m.screen {
         .Terminal => m.terminal.owner.key()
-        .Change | .Projects => if m.open is .Some(owner) { owner.key() } else { "" }
+        .Change => if m.open is .Some(owner) { owner.key() } else { "" }
+        .Projects => ALL_PROJECTS
         _ => ""
     }
 }
@@ -565,8 +570,8 @@ priv fn Model.open_from_notice(mut m: Model, about: Option<Owner>, mut out: Vec<
     m.leave_terminal(mut out)
     let .Some(owner) = about else { m.screen = .Changes; return }
     m.show(owner)
-    // What the user does about it is likely in that project.
-    if owner is .Project { .. } { m.choose_project(owner, mut out) }
+    m.picking_project = false
+    m.suggested = if owner is .Project { .. } { .Some(owner.clone()) } else { Option<Owner>.None }
 }
 
 /// Attach the open terminal once the grid it is shown in is known.
@@ -755,11 +760,13 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
         .OpenChange(id) => m.show(.Change { id: id.clone() })
         .OpenProjects => {
             m.open = .None
+            m.suggested = .None
+            m.picking_project = false
             m.making_problem = ""
             m.screen = .Projects
         }
         .OpenTerminal { owner, session } => m.open_terminal(owner, session)
-        .PickProject => m.picking_project = !m.picking_project
+        .PickProject => m.picking_project = !m.picking_project && m.live_projects().len() > 1
         .ChooseProject(project) => m.choose_project(project, mut out)
         .NewTerminal => m.make_terminal(mut out)
         .TakeOver => m.attach(0, mut out)

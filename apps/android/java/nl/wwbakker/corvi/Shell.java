@@ -98,7 +98,8 @@ final class Shell implements TerminalInput.Receiver {
     private Activity activity;
     private BloodView view;
     private TerminalInput input;
-    /** The change or project on screen, by its key as {@link Notice#about}; empty when none is. */
+    /** The change or project on screen, by its key as {@link Notice#about}, or what the keys of all projects begin with;
+     * empty when none is. */
     private String viewing = "";
     /** What a tapped notification is about, until the app can be told. */
     private String toOpen;
@@ -141,7 +142,7 @@ final class Shell implements TerminalInput.Receiver {
         if (pairing == null) tell(UNPAIRED, "");
         else tell(PAIRED, pairing.address);
         // Before what a notification opens, which chooses a project too.
-        tell(REMEMBERED, remembered().getString(PROJECT, ""));
+        if (pairing != null) tell(REMEMBERED, remembered().getString(PROJECT, ""));
         updater.tellAgain();
         tellNotices();
         if (toOpen != null) tell(OPENED, toOpen);
@@ -270,6 +271,8 @@ final class Shell implements TerminalInput.Receiver {
         }
         epoch++;
         pairing = made;
+        // Of a server before this one, whose pairing could not be read any more.
+        remembered().edit().clear().apply();
         NoticeService.forget(context);
         updater.cancel();
         tell(PAIRED, made.address);
@@ -329,7 +332,7 @@ final class Shell implements TerminalInput.Receiver {
 
     /** What the user is looking at needs no notification. */
     boolean isShowing(String about) {
-        return visible && !about.isEmpty() && about.equals(viewing);
+        return visible && Notice.isUnder(about, viewing);
     }
 
     boolean isVisible() {
