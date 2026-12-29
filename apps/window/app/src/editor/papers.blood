@@ -70,6 +70,7 @@ fn Model.move_papers(mut m: Model, root: corvi_core.FileRoot, file: str, to_root
         m.papers[i].is_by_hand = is_saved_by_hand(to_root)
         // The answer to a save of the old file finds no text by that name.
         m.papers[i].sending = .None
+        m.papers[i].approves = false
         m.papers[i].due = if m.papers[i].is_kept() || m.papers[i].is_by_hand { .None } else { .Some(m.now_ns) }
     }
 }

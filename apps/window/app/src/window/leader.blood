@@ -399,7 +399,7 @@ priv fn Model.project_caps(m: Model, at: u64, view: ProjectView, place: str, mut
             if is_archived { return }
             slots.push(on_page(under("$place/scroll/schedules/does/new"), .Above, .Press(.Project(.AskSchedule("")))))
             let all = m.schedules_of(at)
-            for i in 0..all.len() { if all[i].problem.is_empty() { items.push(pressing(under("$place/scroll/schedules").index(i).child("schedule").child("top").child("edit"), .Project(.AskSchedule(all[i].id.clone())))) } }
+            for i in 0..all.len() { if all[i].problem.is_empty() && !all[i].cron.is_empty() { items.push(pressing(under("$place/scroll/schedules").index(i).child("schedule").child("top").child("edit"), .Project(.AskSchedule(all[i].id.clone())))) } }
             slots.push(numbers(.Start, false, move items))
         }
         .Orchestrator => {
@@ -648,7 +648,7 @@ fn leader_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
 }
 
 /// The rows of the column are wide enough for a number at their end, where it covers no icon.
-priv fn Model.leader_group_is_list(m: Model) -> bool { m.leader.group == "E" || m.leader.group == "R" || m.leader.group == "U" }
+priv fn Model.leader_group_is_list(m: Model) -> bool { m.leader.group == "T" }
 
 priv fn heard_by_leader(move e: ui.InputEvent) -> ui.Reply<Msg> {
     let is_chord = e.mods.ctrl || e.mods.cmd

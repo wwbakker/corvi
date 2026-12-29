@@ -61,7 +61,7 @@ pub enum Then {
     Local { change: str, repo: str }
     Patch { path: str }
     Shelves { change: str }
-    AllFiles { mount: u64 }
+    AllFiles { of: corvi_core.FileRoot }
     Placed { from: str, kind: Placing }
     Assessed { path: str }
     Removed { path: str }

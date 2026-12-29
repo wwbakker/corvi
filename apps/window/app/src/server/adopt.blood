@@ -27,7 +27,7 @@ priv fn Model.serial_of(mut m: Model, window: str) -> u64 {
 }
 
 /// What is on screen, by names that outlast the lists it is in.
-priv struct Held { screen: str, past: Vec<str>, future: Vec<str>, front: str, was_active: Vec<str>, project: str }
+priv struct Held { screen: str, past: Vec<str>, future: Vec<str>, front: str, was_active: Vec<str>, project: str, picked: Vec<str> }
 
 priv fn Model.called(m: Model, s: Screen) -> str {
     match s {
@@ -37,11 +37,38 @@ priv fn Model.called(m: Model, s: Screen) -> str {
     }
 }
 
+/// The menus with the changes or projects of the lists themselves, after a first option that is none of them.
+priv const PICKED_BY_NAME: [Choice; 3] = [.EventChange, .EventProject, .ChangeProject]
+
+priv fn Model.names_in(m: Model, choice: Choice) -> Vec<str> {
+    match choice {
+        .EventChange => m.event_changes().map({ at => m.changes[at].id.clone() })
+        .EventProject => m.event_projects().map({ at => m.project_key(at) })
+        _ => m.movable_to().map({ at => m.project_key(at) })
+    }
+}
+
+/// What is picked there, by a name that outlasts the lists.
+priv fn Model.name_picked(m: Model, choice: Choice) -> str {
+    let names = m.names_in(choice)
+    let n = m.picked(choice)
+    if n > 0 && n <= names.len() { names[n - 1].clone() } else { "" }
+}
+
+/// Pick it again where it is now. One that is gone leaves none picked.
+priv fn Model.pick_again(mut m: Model, choice: Choice, name: str) {
+    if name.is_empty() { return }
+    m.picks[choice.slot()] = 0
+    let names = m.names_in(choice)
+    for i in 0..names.len() { if names[i] == name { m.picks[choice.slot()] = i + 1 } }
+}
+
 priv fn Model.hold(m: Model) -> Held {
     let held = Held {
         screen: m.called(m.screen), past: [], future: [], front: if m.terminal < m.terminals.len() { m.terminals[m.terminal].window.clone() } else { "" }
-        was_active: [], project: m.idea_project()
+        was_active: [], project: m.idea_project(), picked: []
     }
+    for one in PICKED_BY_NAME { held.picked.push(m.name_picked(one)) }
     for one in m.past { held.past.push(m.called(one)) }
     for one in m.future { held.future.push(m.called(one)) }
     for at in m.strip() { if m.terminals[at].active { held.was_active.push(m.terminals[at].window.clone()) } }
@@ -87,16 +114,22 @@ priv fn Model.resume(mut m: Model, move held: Held) {
     for i in 0..m.projects.len() { m.terminals_from(.Project(i), mut terminals) }
     m.terminals = move terminals
     m.terminal = 0
-    for i in 0..m.terminals.len() { if m.terminals[i].window == held.front { m.terminal = i } }
+    let is_there = false
+    for i in 0..m.terminals.len() {
+        if m.terminals[i].window != held.front { continue }
+        m.terminal = i
+        is_there = true
+    }
     m.past = m.refind_all(m.past.view_of(), held.past.view_of())
     m.future = m.refind_all(m.future.view_of(), held.future.view_of())
     m.screen = m.refind(m.screen, held.screen) ?? (if m.screen is .Places(_) { Screen.Places(.File) } else { Screen.Changes })
     m.pick_project(held.project)
+    for i in 0..held.picked.len() { m.pick_again(PICKED_BY_NAME[i], held.picked[i]) }
     // The one that was in front, when it is still there; else one of its project.
     if m.screen is .Places(_) { m.habits.front = held.front.clone() }
     let own = m.strip()
     // Another window comes to the front when the one that was there has closed.
-    if !own.contains(m.terminal) && m.front_of(m.screen) is .Some(at) { m.terminal = at }
+    if !(is_there && own.contains(m.terminal)) && m.front_of(m.screen) is .Some(at) { m.terminal = at }
     // What came to the front on the server does here too: a new terminal, or one picked in another window. In another project
     // than you are at it is no reason to go there.
     let here = m.open_owner()
@@ -137,11 +170,15 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
         m.workspaces.push(if server.is_lost(w) { "${w.name} (Unavailable)" } else { w.name.clone() })
         m.workspace_ids.push(w.key())
     }
+    // Those of a workspace that was removed went with it.
+    let kept = m.workspace_ids.clone()
+    m.projects.retain({ one => kept.contains(one.workspace) })
     m.resume(move held)
     m.unshelve()
     if !m.awaited.is_empty() && m.place_of(m.awaited) is .Some(at) {
         m.awaited = ""
-        m.go(.Change { at, view: .Plan })
+        let made: Screen = .Change { at, view: .Plan }
+        if !m.is_held(.Go(made)) { m.go(made) }
     }
     m.sweep()
 }

@@ -114,7 +114,7 @@ fn Model.carry(mut m: Model, option: u64) {
         .CheatSheet => m.dialog = .Some(.CheatSheet)
         deed => match owner {
             .Change(at) => m.carry_change(at, deed)
-            .Project(at) => if deed is .NewChange { m.idea_in(at) } else { m.go(.Places(.Project { at, view: m.project_view_kept(at) })) }
+            .Project(at) => if deed is .NewChange { m.update(.NewIdeaIn(at)) } else { m.go(.Places(.Project { at, view: m.project_view_kept(at) })) }
         }
     }
 }

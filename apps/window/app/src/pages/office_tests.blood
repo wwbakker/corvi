@@ -1,12 +1,15 @@
 /// Projects: what is read of them, what is done to them, and that what is open is found again.
 namespace corvi_desktop
 
-priv fn server(windows: str) -> corvi_core.Server {
+priv fn server(windows: str) -> corvi_core.Server { server_with(windows, "") }
+
+/// Also with terminals of other projects, by their key.
+priv fn server_with(windows: str, others: str) -> corvi_core.Server {
     let s = corvi_core.Server {}
     let out: Vec<corvi_core.Command> = []
     s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"home\",\"name\":\"Home\"},{\"id\":\"oss\",\"name\":\"Open\"}]}", mut out)
     s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Implementation\",\"workspace\":\"oss\",\"project\":\"web\",\"createdAt\":\"x\"},{\"id\":\"b\",\"title\":\"B\",\"state\":\"Completed\",\"workspace\":\"oss\",\"project\":\"web\",\"createdAt\":\"x\"}]", mut out)
-    s.answered(.Terminals, "", 200, "{\"project/oss/web\":[$windows]}", mut out)
+    s.answered(.Terminals, "", 200, "{\"project/oss/web\":[$windows]$others}", mut out)
     s
 }
 
@@ -114,6 +117,45 @@ test "a project whose name another has too is told apart by its workspace" {
 
 const NIGHTLY: str = "---\nlabel: Nightly\ncron: \"0 3 * * *\"\ncronRunner: desk\n---\nTidy up.\n"
 
+test "the projects of a workspace that is removed go with it, also when their list comes late" {
+    let m = on_web(.Overview)
+    let left = server("")
+    left.workspaces.retain({ it => it.id == "home" })
+    m.adopt(left)
+    assert m.projects.is_empty() && m.screen is .Places(.File)
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")}]}")
+    assert m.projects.is_empty()
+}
+
+test "when a terminal closes, the next in front is of the same project" {
+    let m = with_web()
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("api", "Api", "")},${record_of("web", "Web", "")}]}")
+    let of_api = ",\"project/oss/api\":[${window_of("x1", true)}]"
+    m.adopt(server_with("${window_of("p1", true)},${window_of("p2", false)}", of_api))
+    m.update(.Go(.Places(.File)))
+    for i in 0..m.terminals.len() { if m.terminals[i].window == "p1" { m.update(.Terminal(i)) } }
+    assert m.terminals[0].window == "x1" && m.terminals[m.terminal].window == "p1"
+    m.adopt(server_with(window_of("p2", true), of_api))
+    assert m.terminals[m.terminal].window == "p2"
+}
+
+test "what is picked in a menu of projects stays picked when another comes before it" {
+    let m = on_web(.Overview)
+    m.update(.Go(.Events))
+    m.update(.Pick { choice: .EventProject, option: 1 })
+    let both = "{\"projects\":[${record_of("api", "Api", "")},${record_of("web", "Web", "")}]}"
+    m.office_heard(.Listed { workspace: "oss" }, 200, both)
+    assert m.picked(.EventProject) == 2 && m.projects[m.event_projects()[1]].id == "web"
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("api", "Api", "")}]}")
+    assert m.picked(.EventProject) == 0
+    let n = on_web(.Overview)
+    n.update(.Go(.Change { at: 0, view: .Plan }))
+    n.ask_project(0)
+    assert n.picked(.ChangeProject) == 1
+    n.office_heard(.Listed { workspace: "oss" }, 200, both)
+    assert n.picked(.ChangeProject) == 2
+}
+
 /// The prompt of a project that runs at night, open to edit.
 priv fn on_nightly() -> (Model, str) {
     let m = with_web()
@@ -159,6 +201,23 @@ test "a prompt that runs by itself is saved, and approved only when that is aske
     m.update(.Config(.Save))
     m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r4\"}")
     assert !m.sent().contains("/approve")
+    // Of the version you approved a form is enough, but not of one that is on the disk since, nor when it hides something.
+    m.update(.Config(.Mode(0)))
+    for (revision, is_enough) in [("r4", true), ("r5", false)] {
+        let one = corvi_core.Schedule { id: "nightly.prompt.md", kind: "prompt", title: "Nightly", enabled: true, text: "", content: "", revision: revision.clone(), approved: true, runs: [] }
+        m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, std.json.encode(corvi_core.ScheduleList { machine: "desk", schedules: [one] }))
+        assert m.approves_file() == is_enough
+        m.update(.Config(.Field { name: "label", value: .Some("\"\u{200B}Late\"") }))
+        assert !m.approves_file()
+        m.update(.Config(.Field { name: "label", value: .Some("\"Later\"") }))
+    }
+    m.update(.Config(.Mode(1)))
+    // A prompt sets nothing up, so nothing would run.
+    m.update(.Config(.Field { name: "cron", value: .None }))
+    m.update(.Config(.Field { name: "onCreate", value: .Some("true") }))
+    assert !m.approves_file()
+    m.update(.Config(.Field { name: "cron", value: .Some("\"0 3 * * *\"") }))
+    assert m.approves_file()
     // Another computer runs it, or nothing does.
     m.update(.Config(.Field { name: "cronRunner", value: .Some("\"laptop\"") }))
     assert !m.approves_file()

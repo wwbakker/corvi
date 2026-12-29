@@ -62,8 +62,8 @@ pub struct Cabinet {
     picked: Vec<str> = []
     anchor: str = ""
     typing: Typing = Typing {}
-    /// Every file of the tree on screen, for "Go to file".
-    all: Vec<(u64, Vec<str>)> = []
+    /// Every file of the places in the tree on screen, for "Go to file".
+    all: Vec<(corvi_core.FileRoot, Vec<str>)> = []
     found: u64 = 0
 }
 
@@ -207,7 +207,10 @@ fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
             if content.tag == "Image" { m.have_picture(name, content.base64) }
             m.cabinet.others.insert(name.clone(), corvi_core.FileContent { base64: "", ..move content })
         }
-        .AllFiles { mount } => if is_good && (try std.json.decode<corvi_core.FileList>(body)) is .Ok(it) { m.cabinet.all.push((mount, move it.files)) }
+        .AllFiles { of } => if is_good && (try std.json.decode<corvi_core.FileList>(body)) is .Ok(it) {
+            m.cabinet.all.retain({ one => one.0 != of })
+            m.cabinet.all.push((of.clone(), move it.files))
+        }
         .Placed { from, kind } => m.placed(from, kind, status, body)
         .Assessed { path } => {
             let Some(b) = m.browse() else { return }
@@ -312,7 +315,7 @@ fn Model.file_deed(mut m: Model, move deed: FileDeed) {
             m.cabinet.all = []
             m.ask_about_files(.GoToFile)
             for i in 0..m.cabinet.browses[b].mounts.len() {
-                m.wishes.push(Wish { request: corvi_core.Request.read("/files/all?${m.cabinet.browses[b].mounts[i].root.query()}"), then: .AllFiles { mount: i } })
+                m.wishes.push(Wish { request: corvi_core.Request.read("/files/all?${m.cabinet.browses[b].mounts[i].root.query()}"), then: .AllFiles { of: m.cabinet.browses[b].mounts[i].root.clone() } })
             }
         }
         .Next(by) => {
@@ -570,8 +573,8 @@ priv fn Model.placed_one(mut m: Model, from: str, kind: Placing, status: u64, bo
 fn Model.found_files(m: Model) -> Vec<str> {
     let Some(b) = m.browse() else { return [] }
     let paths: Vec<str> = []
-    for (mount, files) in m.cabinet.all {
-        if mount >= m.cabinet.browses[b].mounts.len() { continue }
+    for (of, files) in m.cabinet.all {
+        let .Some(mount) = m.cabinet.browses[b].mount_of(of) else { continue }
         for file in files { paths.push(joined(m.cabinet.browses[b].mounts[mount].name, file)) }
     }
     corvi_core.rank_paths(m.text(.FileQuery), paths, 12)

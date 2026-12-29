@@ -178,6 +178,12 @@ fn Browse.spot(b: Browse, path: str) -> Option<(u64, str)> {
     if top is .Some(i) { .Some((i, path.clone())) } else { .None }
 }
 
+/// The place in the tree that has this.
+fn Browse.mount_of(b: Browse, root: corvi_core.FileRoot) -> Option<u64> {
+    for i in 0..b.mounts.len() { if b.mounts[i].root == root { return .Some(i) } }
+    .None
+}
+
 /// Where a file of a repository is in the tree.
 fn Browse.path_in(b: Browse, repo: str, file: str) -> str {
     for one in b.mounts { if one.root.repo == repo { return joined(one.name, file) } }

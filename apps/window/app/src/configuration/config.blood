@@ -101,7 +101,7 @@ pub enum ConfigErrand {
     Importable
     Imported { mount: u64 }
     /// A file that Corvi ships was copied in: from the tree, for an agent that wants it, or with the others for a new workspace.
-    BuiltinCopied { file: str, mount: u64 }
+    BuiltinCopied { file: str, to: corvi_core.FileRoot }
     LackingCopied { file: str }
     BuiltinsCopied { name: str }
 }
@@ -182,12 +182,11 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
         .AskCopy { path, from } => m.hang(Hung { key: "copy-to", from, items: m.copy_places(b, path) })
         .CopyTo { path, to } => {
             // The places may be others than when it was asked.
-            let found: Option<u64> = .None
-            for i in 0..m.cabinet.browses[b].mounts.len() { if m.cabinet.browses[b].mounts[i].root == to { found = .Some(i) } }
-            let .Some(mount) = found else { return }
+            let .Some(mount) = m.cabinet.browses[b].mount_of(to) else { return }
             let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
             if m.cabinet.browses[b].mounts[i].root.tag == "builtin" {
-                m.copy_builtin(m.cabinet.browses[b].mounts[mount].root, file, .BuiltinCopied { file: file.clone(), mount })
+                m.cabinet.work.is_busy = true
+                m.copy_builtin(to, file, .BuiltinCopied { file: file.clone(), to: to.clone() })
                 return
             }
             m.carry_file(b, path, i, file, mount, file, false)
@@ -426,7 +425,17 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             if is_good && (try std.json.decode<corvi_core.ImportableSkills>(body)) is .Ok(it) { m.config.skills = .Some(move it.skills) }
             else { m.cabinet.work.problem = corvi_core.refusal_of(status, body) }
         }
-        .BuiltinCopied { file, mount } => m.placed("$BUILTIN/$file", .Copied { mount }, if is_good { 200 } else { status }, if is_good { std.json.encode(corvi_core.FilePlaced { file: file.clone() }) } else { body.clone() })
+        .BuiltinCopied { file, to } => {
+            // Another tree may be on screen by now.
+            let there = if m.browse() is .Some(b) { m.cabinet.browses[b].mount_of(to) } else { Option<u64>.None }
+            let Some(mount) = there else {
+                m.cabinet.work.is_busy = false
+                m.outdate(.Files)
+                m.outdate(.Local)
+                return
+            }
+            m.placed("$BUILTIN/$file", .Copied { mount }, if is_good { 200 } else { status }, if is_good { std.json.encode(corvi_core.FilePlaced { file: file.clone() }) } else { body.clone() })
+        }
         .LackingCopied { file } => {
             m.outdate(.Files)
             m.outdate(.Local)

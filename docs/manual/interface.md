@@ -7,7 +7,7 @@
 The left column starts with [**Projects & Workspaces**](#projects--workspaces) and **Changes**. Under the heading
 **Changes** are the changes that are not finished, ideas too, the oldest first, and **+** starts a new one. The menu over the
 list picks what you work on: **All**, a workspace, or a project. It filters the list and the pages below it, and a new change
-starts in what is picked. **Projects & Workspaces** always has everything. Each change shows its state as a coloured
+starts in what is picked; **Events** has filters of its own. **Projects & Workspaces** always has everything. Each change shows its state as a coloured
 bar, an activity icon (a robot when it has an agent window, green while one is working; click it to
 open that window), its builds (▶) and its [workflow](changes.md#workflows) step, marked when the
 workflow is halted waiting for you. A waiting agent shows as a dot on its change and on its terminal
@@ -195,15 +195,15 @@ A change's state is yours to choose; Corvi does not infer it from pipelines, rev
 ## Reading Markdown
 
 A Markdown document you open has two modes, **Edit** and **View**: the plan, a `.md` file in **Files**, and
-one on the **Configuration** page, where a file with an editor of its own has **View** beside **Form** and
+one in **Projects & Workspaces**, where a file with an editor of its own has **View** beside **Form** and
 **Text**. `Ctrl+E` (`Cmd+E` on macOS) in the document switches between its source and **View**. They show the
 same draft at the same place, and the next document opens in the mode you chose last; files with an editor
 of their own remember theirs apart from the rest. Scripts have no **View**: what they
 hold is code.
 
 In **View**, web links open where your link setting says, and a link to a heading scrolls to it. In
-**Files** and on the **Configuration** page, a link to another file of the same checkout or workspace opens
-it. Images are shown as links, and a document's own HTML as text, so reading a document never loads or runs
+**Files** and in **Projects & Workspaces**, a link to another file of the same checkout, project or workspace
+opens it. Images are shown as links, and a document's own HTML as text, so reading a document never loads or runs
 anything it names.
 
 ## Projects & Workspaces

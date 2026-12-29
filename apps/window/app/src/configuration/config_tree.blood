@@ -7,11 +7,22 @@ const PLACES_TREE: str = "configuration"
 /// The folder in that tree with the projects that are archived.
 const ARCHIVED: str = "Archived"
 
-/// The name of a place's folder in the tree: its own, in which a slash would be another folder.
-priv fn folder_name(name: str, id: str, taken: [str]) -> str {
+/// How a place is called while places change names. No folder has it, since a slash is in none.
+priv const BETWEEN: str = "/"
+
+/// The name of a place's folder in the tree: its own, in which a slash would be another folder. No two have the same, since
+/// a path finds its place by it.
+fn folder_name(name: str, id: str, taken: Vec<str>) -> str {
+    let id = corvi_core.plain(id)
     let own = if name.trim().is_empty() { id.clone() } else { name.replace("/", "-") }
-    for one in taken { if one == own { return "$own ($id)" } }
-    own
+    if !taken.contains(own) { return own }
+    let named = "$own ($id)"
+    let nth: u64 = 2
+    while taken.contains(named) {
+        named = "$own ($id $nth)"
+        nth += 1
+    }
+    named
 }
 
 /// Every place of the tree, as they are there: the projects, the workspaces, what Corvi ships, and then what is archived.
@@ -48,7 +59,11 @@ fn Model.have_config_tree(mut m: Model) -> u64 {
         let was = m.cabinet.browses[i].mounts.clone()
         // The workspaces came after the page.
         if !was.any({ one => one.root.tag == "workspace" }) && !first.is_empty() { m.cabinet.browses[i].open.push(first.clone()) }
-        for old in was { for one in mounts { if one.root == old.root && one.name != old.name { m.rename_place(i, old.name, one.name) } } }
+        let others: Vec<(str, str)> = []
+        for old in was { for one in mounts { if one.root == old.root && one.name != old.name { others.push((old.name.clone(), one.name.clone())) } } }
+        // One may get the name that another had: first none has any of them.
+        for n in 0..others.len() { m.rename_place(i, others[n].0, "$BETWEEN$n") }
+        for n in 0..others.len() { m.rename_place(i, "$BETWEEN$n", others[n].1) }
         m.cabinet.browses[i].mounts = move mounts
         return i
     }

@@ -422,6 +422,12 @@ priv fn Model.move_change(mut m: Model) {
     m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: change_path(m.changes[at].id), body }, then: .Office(.Moved) })
 }
 
+/// The projects to pick from for the change in the dialog, or else for the entry of feedback that is open.
+fn Model.movable_to(m: Model) -> Vec<u64> {
+    if m.dialog is .Some(.ChangeProject) { return if m.open_change() is .Some(at) { m.projects_in(m.workspace_id(m.changes[at].workspace)) } else { [] } }
+    if m.open_entry() is .Some(one) { m.projects_in(one.metadata.workspace) } else { [] }
+}
+
 /// The dialog in which a change goes to another project, on the one it is in.
 fn Model.ask_project(mut m: Model, at: u64) {
     m.office.problem = ""
@@ -474,16 +480,21 @@ priv fn Model.file_schedule(m: Model) -> Option<corvi_core.Schedule> {
 /// Whether the open file can be approved as it is saved: it would run on this computer by itself, and you approved the one it
 /// takes the place of, or have the whole text of this one before you.
 fn Model.approves_file(m: Model) -> bool {
-    let Some((at, _)) = m.schedule_file() else { return false }
+    let Some((at, file)) = m.schedule_file() else { return false }
     let Some(b) = m.browse() else { return false }
     let machine = m.machine_of(at)
-    let text = m.words(m.cabinet.browses[b].name_of(m.open_path()))
+    let name = m.cabinet.browses[b].name_of(m.open_path())
+    let text = m.words(name)
     let front = corvi_core.front_of(text) ?? return false
     if machine.is_empty() || corvi_core.json_flag(front, ["enabled"]) == .Some(false) { return false }
     let is_timed = !(corvi_core.json_text(front, ["cron"]) ?? "").is_empty() && corvi_core.json_text(front, ["cronRunner"]) == .Some(machine)
-    if !is_timed && corvi_core.json_flag(front, ["onCreate"]) != .Some(true) { return false }
+    let sets_up = file.ends_with(".script.md") && corvi_core.json_flag(front, ["onCreate"]) == .Some(true) && corvi_core.json_text(front, ["target"]) == .Some("new")
+    if !is_timed && !sets_up { return false }
     // What does not show, such as a mark that turns the order of a line around, is not before you.
-    m.file_schedule() is .Some(one) && one.approved || (m.shows_text(b) && !text.replace("\r\n", "\n").split("\n").any({ line => corvi_core.plainly(line) != line }))
+    if text.replace("\r\n", "\n").split("\n").any({ line => corvi_core.plainly(line) != line }) { return false }
+    // The version you approved is the one the edits began from, or else the whole text is shown.
+    let disk = if m.paper(name) is .Some(paper) { m.papers[paper].disk.clone() } else { "" }
+    (m.file_schedule() is .Some(one) && one.approved && one.revision == disk) || m.shows_text(b)
 }
 
 /// The project whose schedules ask to approve the open file, as it is on the disk.
@@ -630,7 +641,8 @@ priv fn Model.show_settings(mut m: Model, workspace: str) {
 fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     match what {
-        .Listed { workspace } => if is_good && (try std.json.decode<corvi_core.ProjectList>(body)) is .Ok(it) {
+        // The workspace may be gone since it was asked.
+        .Listed { workspace } => if is_good && m.workspace_ids.contains(workspace) && (try std.json.decode<corvi_core.ProjectList>(body)) is .Ok(it) {
             if !m.office.read.contains(workspace) { m.office.read.push(workspace.clone()) }
             m.adopt_projects(workspace, it.projects.view_of())
         }

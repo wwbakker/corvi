@@ -101,8 +101,8 @@ test "a file is found by a few letters over the whole change" {
     let _ = m.sent()
     m.update(.Files(.GoTo))
     assert m.sent() == "GET /files/all?root=checkout&change=a&repo=%2Fr%2Fweb \nGET /files/all?root=change&change=a \n"
-    m.granted(.AllFiles { mount: 0 }, 200, "{\"files\":[\"src/server.ts\",\"src/client.ts\"],\"truncated\":false}")
-    m.granted(.AllFiles { mount: 1 }, 200, "{\"files\":[\"PLAN.md\"],\"truncated\":false}")
+    m.granted(.AllFiles { of: m.cabinet.browses[0].mounts[0].root.clone() }, 200, "{\"files\":[\"src/server.ts\",\"src/client.ts\"],\"truncated\":false}")
+    m.granted(.AllFiles { of: m.cabinet.browses[0].mounts[1].root.clone() }, 200, "{\"files\":[\"PLAN.md\"],\"truncated\":false}")
     m.update(.Type { field: .FileQuery, text: "sts" })
     m.update(.Files(.OpenFound(.None)))
     assert m.dialog is .None && m.cabinet.browses[0].focus == .File { path: "web/src/server.ts" }
