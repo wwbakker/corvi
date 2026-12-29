@@ -54,7 +54,8 @@ pub fn button_with<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, label: str, t
     if tone is .Off { v.describe(ui.DISABLED, "") }
 }
 
-/// A square button that is an icon.
+/// A button that is an icon alone. `label` is what it is called, which the window shows when the pointer rests on it. It
+/// knows such a button by the key of its glyph, so one that is drawn in another way gives its glyph that key too.
 pub fn icon_button<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, icon: Icon, label: str, color: ui.Color, on: bool, move msg: Msg) {
     let st = v.style(ui.Style {
         bg: .Some(if on { p.nav_current } else { ui.Color.clear() }), hover_bg: .Some(p.nav_hover), radius: 6.0
@@ -62,7 +63,7 @@ pub fn icon_button<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, icon: Icon, l
     v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: st }) { mut v =>
         v.on_click(move msg)
         v.describe(0, label)
-        glyph(mut v, "icon", icon, 14.0, color)
+        glyph(mut v, "alone", icon, 14.0, color)
     }
 }
 

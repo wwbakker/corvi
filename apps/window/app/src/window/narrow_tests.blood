@@ -24,6 +24,16 @@ test "in a narrow window the column is a drawer, and the page keeps its width" {
     assert !d.m.drawer && d.m.screen == .Events
 }
 
+test "the bird that opens the drawer says so" {
+    let d = Desk.narrow([.Go(.Events)])
+    let .Some(at) = d.w.rect_of(under("body/rail/open")) else { assert false; return }
+    d.send(.Move { x: at.x + 5.0, y: at.y + 5.0 })
+    d.m.now_ns += TIP_NS
+    d.show()
+    std.test.assert_eq("its name", d.m.tip.name, "Open the menu")
+    assert d.w.rect_of(under("tip/box")) is .Some(_)
+}
+
 test "a terminal and a view take turns when there is no room for both" {
     let d = Desk.narrow([.Go(.Change { at: 2, view: .Plan })])
     let own = d.m.terminals_of(.Change(2))

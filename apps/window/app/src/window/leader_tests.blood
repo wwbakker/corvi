@@ -84,7 +84,7 @@ test "Back and Forward have their keys on them, and no key lies on an icon that 
         if !(one.place is .Over) { continue }
         found.push(one.key.clone())
         let .Some(at) = d.w.rect_of(one.id) else { assert false; return }
-        let .Some(icon) = d.w.rect_of(one.id.child("icon")) else { assert false; return }
+        let .Some(icon) = d.w.rect_of(one.id.child("alone")) else { assert false; return }
         let (_, top) = cap_corner(Area { x: at.x, y: at.y, w: at.w, h: at.h }, one.place, 0.0)
         assert top + CAP <= icon.y
     }

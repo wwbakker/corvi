@@ -42,7 +42,7 @@ fn rail(m: Model, p: Palette, mut v: ui.View<Msg>) {
         v.row("open", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), align: .Center, justify: .Center, style: face }) { mut v =>
             v.on_click(.Drawer(true))
             v.describe(0, "Open the menu")
-            raven(mut v, "raven", 24.0)
+            raven(mut v, "alone", 24.0)
         }
     }
 }

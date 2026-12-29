@@ -25,8 +25,8 @@ restores its draft.
 
 Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dashboard**, **Files**)
 open beside its terminal, and clicking a view's button again hides it. The arrows at the bottom of the column
-are Back and Forward, also with `Ctrl+Space` and then `[` or `]`; resting the pointer on an icon there says what it is and
-its keys. Coming back to a change lands on the view you last had open
+are Back and Forward, also with `Ctrl+Space` and then `[` or `]`. Resting the pointer on any button that is only an icon says
+what it is; at the bottom of the column also its keys. Coming back to a change lands on the view you last had open
 there, or on its terminal alone when you had put the view away, until the app restarts. Leaving a page or closing Corvi with unsaved edits asks first
 ([saving settings](configuration.md#saving-settings)).
 

@@ -218,7 +218,7 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
         v.row("close", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: close }) { mut v =>
             v.on_click(.CloseTerminal(at))
             v.describe(0, "Close the terminal")
-            glyph(mut v, "cross", .Close, 9.0, p.nav_faint)
+            glyph(mut v, "alone", .Close, 9.0, p.nav_faint)
         }
     }
     if on {

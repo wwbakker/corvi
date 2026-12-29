@@ -1,4 +1,4 @@
-/// The row of icons at the foot of the column, and what each says when the pointer rests on it.
+/// The row of icons at the foot of the column.
 namespace corvi_desktop
 
 /// `cap` is its key in the leader mode, and `chord` the one that works outside it; empty when it has none.
@@ -41,66 +41,10 @@ fn Model.foot_caps(m: Model, mut caps: Vec<KeyCap>) {
     for one in m.foot(m.palette()) { caps.push(KeyCap { key: one.cap.clone(), id: under("$FOOT/${one.key}"), place: .Over, deed: .Press(one.msg.clone()) }) }
 }
 
-// --- What an icon says
-
-/// How long the pointer rests on an icon before it says what it is.
-const TIP_NS: u64 = 500_000_000
-
-/// The icon under the pointer.
-struct Tip {
-    on: ui.Id = ui.Id.none()
-    since: u64 = 0
-    /// Something was done since: it says nothing until the pointer comes back.
-    is_away: bool = false
-    /// Where the icon is, once it says what it is.
-    area: Option<Area> = Option.None
-}
-
-/// Look at which icon the pointer is. True when what is said is another thing than before.
-fn Model.find_tip(mut m: Model, scene: ui.Scene<Msg>) -> bool {
-    let hovered = if scene.eph.pointer is .Away || m.leader.is_on { ui.Id.none() } else { scene.hovered() }
-    let on = ui.Id.none()
-    if !hovered.is_none() { for one in m.foot(m.palette()) { if under("$FOOT/${one.key}") == hovered { on = hovered } } }
-    if on != m.tip.on {
-        let was_shown = m.tip.area is .Some(_)
-        m.tip = Tip { on, since: m.now_ns }
-        return was_shown
+/// The keys of a button in the row, for beside its name; none for any other.
+fn Model.foot_keys(m: Model, id: ui.Id) -> str {
+    for one in m.foot(m.palette()) {
+        if under("$FOOT/${one.key}") == id { return if one.chord.is_empty() { "Ctrl+Space ${one.cap}" } else { one.chord.clone() } }
     }
-    if on.is_none() || m.tip.is_away || m.tip.area is .Some(_) || m.now_ns < m.tip.since + TIP_NS { return false }
-    let .Some(r) = scene.rect_of(on) else { return false }
-    m.tip.area = .Some(Area { x: r.x, y: r.y, w: r.w, h: r.h })
-    true
-}
-
-/// When the icon under the pointer is to say what it is.
-fn Model.next_tip(m: Model) -> Option<u64> {
-    if m.tip.on.is_none() || m.tip.is_away || m.tip.area is .Some(_) { .None } else { .Some(m.tip.since + TIP_NS) }
-}
-
-fn Model.drop_tip(mut m: Model) {
-    m.tip.is_away = true
-    m.tip.area = .None
-}
-
-fn tip_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let .Some(area) = m.tip.area else { return }
-    for one in m.foot(p) {
-        if under("$FOOT/${one.key}") != m.tip.on { continue }
-        let keys = if one.chord.is_empty() { "Ctrl+Space ${one.cap}" } else { one.chord.clone() }
-        let wide = v.measure_text(one.label, ui.Font.sized(12.0, ui.FACE_REGULAR)) + v.measure_text(keys, ui.Font.sized(11.0, ui.FACE_REGULAR)) + 30.0
-        let most = m.habits.window.w - wide - 6.0
-        let middle = area.x + (area.w - wide) / 2.0
-        let x = if m.habits.window.w > 0.0 && middle > most { most } else { middle }
-        placed_at(mut v, "tip", x.max(6.0), (area.y - 32.0).max(0.0)) { mut v =>
-            let st = v.style(ui.Style {
-                overlay: true, blocks_input: false, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0)
-                shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.5
-            })
-            v.row("box", ui.Box { w: .Hug, h: .Fixed(26.0), gap: 10.0, align: .Center, style: st }) { mut v =>
-                say(mut v, "says", one.label, 12.0, ui.FACE_REGULAR, p.text)
-                say(mut v, "keys", keys, 11.0, ui.FACE_REGULAR, p.muted)
-            }
-            v.decorative()
-        }
-    }
+    ""
 }

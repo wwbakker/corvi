@@ -96,6 +96,83 @@ test "an icon at the foot of the column says what it is once the pointer rests o
     assert d.m.screen == .Changes && d.w.rect_of(tip) is .None && d.m.next_tip() is .None
 }
 
+/// Every button that is an icon alone, and what is one by its looks and does not say so: it has a name, and is too small for words.
+priv fn Desk.icons(d: Desk) -> (Vec<ui.Id>, Vec<str>) {
+    let out: Vec<ui.Id> = []
+    let silent: Vec<str> = []
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = d.w.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    for one in nodes {
+        let id = ui.Id { bits: one.id }
+        if d.w.rect_of(id.child("alone")) is .Some(_) { out.push(id); continue }
+        let .Some(it) = d.w.a11y.node(id) else { continue }
+        if it.role is .Button && it.value_len > 0 && it.bounds.w <= 40.0 && it.bounds.h <= 40.0 { silent.push(said_name(d.w, id)) }
+    }
+    (move out, move silent)
+}
+
+/// Small, and no icon: two boxes to tick, and a pill with a word in it.
+priv const NO_ICONS: str = "|On|no|20261120.7 on main is newer|"
+
+test "every icon that is a button says what it is, beside itself and inside the window" {
+    let wrong: Vec<str> = []
+    let names: Vec<str> = []
+    for scene in scenes() {
+        let d = Desk.opened(scene.msgs)
+        let (icons, silent) = d.icons()
+        for one in silent { if !NO_ICONS.contains("|$one|") { wrong.push("${scene.name}: $one has no mark") } }
+        for id in icons {
+            let .Some(at) = d.w.rect_of(id) else { continue }
+            d.send(.Move { x: at.x + at.w / 2.0, y: at.y + at.h / 2.0 })
+            // Under a dialog, or scrolled away.
+            if d.w.hovered() != id { continue }
+            d.m.now_ns += TIP_NS
+            d.show()
+            let .Some(tip) = d.w.rect_of(place_of("tip/box")) else { wrong.push("${scene.name}: nothing said"); continue }
+            if d.m.tip.name.is_empty() || d.m.tip.name.contains("?") { wrong.push("${scene.name}: ${d.m.tip.name}") }
+            if tip.x < 0.0 || tip.y < 0.0 || tip.x + tip.w > 1280.0 || tip.y + tip.h > 840.0 { wrong.push("${scene.name}: ${d.m.tip.name} is outside") }
+            if tip.y < at.y + at.h && at.y < tip.y + tip.h { wrong.push("${scene.name}: ${d.m.tip.name} is on its icon") }
+            if !names.contains(d.m.tip.name) { names.push(d.m.tip.name.clone()) }
+        }
+    }
+    std.test.assert_eq(std.text.join(wrong, " / "), wrong.len(), 0)
+    for one in ["Power", "New terminal", "Go to file…", "Save as a template", "Only this view", "New idea", "Close the terminal"] { assert names.contains(one) }
+}
+
+test "what an icon says goes with it when it moves or is renamed, and away when it moves from under the pointer" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    let agent = ui.Id.none()
+    let (icons, _) = d.icons()
+    for id in icons { if said_name(d.w, id).starts_with("Open ") { agent = id; break } }
+    let .Some(at) = d.w.rect_of(agent) else { assert false; return }
+    d.send(.Move { x: at.x + at.w / 2.0, y: at.y + at.h / 2.0 })
+    d.m.now_ns += TIP_NS
+    d.show()
+    let before = d.m.tip.name.clone()
+    for i in 0..d.m.terminals.len() { d.m.terminals[i].name = "another name" }
+    d.show()
+    assert before != d.m.tip.name
+    std.test.assert_eq("renamed", d.m.tip.name, "Open another name")
+    // The row of icons goes up with the bottom of the window: by less than its height, and then past the pointer.
+    d.rest_on("power")
+    d.m.now_ns += TIP_NS
+    d.show()
+    let .Some(was) = d.w.rect_of(place_of("tip/box")) else { assert false; return }
+    d.send(.Resize { width: 1280.0, height: 836.0 })
+    if d.w.rect_of(place_of("tip/box")) is .Some(now) { std.test.assert_eq("higher", now.y, was.y - 4.0) } else { assert false }
+    d.send(.Resize { width: 1280.0, height: 600.0 })
+    assert d.w.rect_of(place_of("tip/box")) is .None && d.m.next_tip() is .None
+}
+
+test "what an icon says is above it, below it at the top of the window, and never past a side" {
+    assert tip_corner(Area { x: 400.0, y: 300.0, w: 26.0, h: 26.0 }, 100.0, 800.0) == (363.0, 300.0 - TIP_AWAY - TIP_H)
+    assert tip_corner(Area { x: 400.0, y: 8.0, w: 26.0, h: 26.0 }, 100.0, 800.0) == (363.0, 34.0 + TIP_AWAY)
+    assert tip_corner(Area { x: 770.0, y: 300.0, w: 26.0, h: 26.0 }, 100.0, 800.0).0 == 700.0 - TIP_AWAY
+    assert tip_corner(Area { x: 4.0, y: 300.0, w: 26.0, h: 26.0 }, 100.0, 800.0).0 == TIP_AWAY
+}
+
 test "the pointer says what is under it" {
     let d = on_long_plan()
     let (_, _, r) = d.pad_on_screen()
