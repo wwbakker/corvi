@@ -13,7 +13,9 @@ one program.
 - `base/` (`corvi_base`): what every subject uses: the folders (`Places`), files, the log, JSON of any shape, why
   something is refused (`Refusal`, a status of HTTP each) and what clients are told by themselves (`News`).
 - `settings/`: the config file, what is in effect for a workspace (`Scope`), and the rules of a save. Everything that
-  changes the file does it through `Settings.edit`, one after another.
+  changes the file does it through `Settings.edit`, one after another. Its secrets are in `secrets.json`, which only the
+  keeper knows of: `edit` gives the two as one, and `read_file` of the config file has none
+  ([why](../../docs/principles/decisions/secrets-in-a-file-apart.decision.md)).
 - `event-log/`: what happened, by day, and the notices of it. `migrations/`: what an earlier Corvi left, converted once.
 - `trackers/` (`corvi_trackers`): GitHub (`.github`, with its issues), Jira (`.jira`) and Azure DevOps (`.azure`): their
   cards, the issue of a change, merging and deploying. `Linked` is what completing and cancelling a change ask of them.

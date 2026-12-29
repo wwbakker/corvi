@@ -209,6 +209,32 @@ test("a config file that does not read stays as it is, and can be corrected whil
   await server.stop();
 }, 20_000);
 
+test("secrets that do not read stay as they are, and nothing is converted or saved until they do", async () => {
+  const folder = join(directory, "server-secrets");
+  await mkdir(folder, { recursive: true });
+  const path = join(folder, "secrets.json");
+  // A token at a place where nothing looks for it.
+  const misplaced = '{"workspaces": {"a": {"extensionSettings": {"jira": "t0ken"}}}}';
+  await writeFile(path, misplaced);
+  const config = '{"planTemplate": "# Mine"}';
+  const server = await start(config, "0", folder);
+  const url = `http://127.0.0.1:${server.port}/api`;
+  expect(server.output()).toContain("cannot be read as a file of secrets");
+  expect(server.output()).not.toContain("t0ken");
+  const save = (): Promise<Response> => fetch(`${url}/settings`, { method: "PUT", body: "{}" });
+  expect((await save()).status).toBe(409);
+  expect(await readFile(path, "utf8")).toBe(misplaced);
+  expect(await readFile(join(folder, "config.json"), "utf8")).toBe(config);
+  // It is no failed conversion.
+  expect(await (await fetch(`${url}/event-log?kind=migration.failed`)).json()).toMatchObject({ events: [] });
+  await writeFile(path, '{"extensionSettings": {"jira": {"token": "t0ken"}}}');
+  type Settings = { readonly file: { readonly extensionSettings?: unknown } };
+  await until(async () => (await save()).status, 200);
+  const { file } = (await (await fetch(`${url}/settings`)).json()) as Settings;
+  expect(file.extensionSettings).toBeUndefined();
+  await server.stop();
+}, 20_000);
+
 test("it says why it cannot start", async () => {
   const first = await start("{}");
   const second = await start("{}", String(first.port));

@@ -8,8 +8,7 @@
 and builds around it — and the terminals where you and your agents do the work. Everything is
 read live from the vendors' own CLIs — and, for Jira, from its REST API — so Corvi owns no copy
 of their data. The one secret it can hold is a Jira token you choose to type into the settings
-page: kept in your own config file, masked in the interface, and readable from the file only by
-you.
+page: kept in a file apart from your settings, masked in the interface, and readable only by you.
 
 ![The Corvi dashboard](docs/images/home.png)
 

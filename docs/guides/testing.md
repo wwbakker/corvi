@@ -158,7 +158,7 @@ the last runs of CI. `bun run ci:watch` waits for the CI of this commit, or of a
 - A change that is completed or cancelled stays readable, and says what of it failed.
 - Looking around starts no terminal. A server that stops ends none; completing or cancelling a change ends its own.
 - Configuration, accounts and remembered answers of one workspace never reach another.
-- Secrets are left out of answers and logs, and the config file stays readable for its owner only.
+- Secrets are left out of answers and logs, out of the config file and its `.bak`, and `secrets.json` stays readable for its owner only.
 - The local port refuses other websites and other names.
 - A migration throws nothing away silently.
 

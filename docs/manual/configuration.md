@@ -47,8 +47,7 @@ at `/settings` edits the same file.
       "name": "Acme (other machine)",
       "remote": {
         "url": "https://other-machine.tailnet.ts.net",
-        "workspace": "acme",
-        "token": "…"
+        "workspace": "acme"
       }
     }
   ]
@@ -665,7 +664,8 @@ fields mean unset and show the applicable value as a placeholder — inside a wo
 global value it would inherit. Fields controlled by an environment variable are locked and name
 that variable. A workspace's own decision offers **use Global's**, which drops it and inherits
 again. Each save keeps the file it replaces as `config.json.bak` beside it — one generation,
-owner-only — so a save that went wrong is a copy away from undone.
+owner-only — so a save that went wrong is a copy away from undone. It has no secrets in it
+([credentials](#credentials)), so undoing a save does not bring back a token that the save cleared.
 
 When a new version stores something differently, Corvi converts what is on disk once, as it starts,
 and lists what it has done under `migrations` in the config file. What could not be converted stays
@@ -684,14 +684,32 @@ Saving preserves unrecognized file keys rather than discarding content from anot
 GitHub and Azure DevOps use your CLI credentials (`gh auth login`, `az login`). Jira uses its
 configured email and API token over HTTP basic authentication.
 
-`config.json` can hold secrets: a Jira token, and the device token of each remote workspace. It is saved
-with owner-only permissions (`0600`), and a client only ever receives a mask. Never share the file or an
-unredacted log as a bug report.
+Corvi keeps two kinds of secret: a Jira token, and the device token of each remote workspace. They are in
+`secrets.json`, beside `config.json`, so that looking at a setting, or handing the config file to an agent,
+shows none. It is saved with owner-only permissions (`0600`), and a client only ever receives a mask. Never
+share it, or an unredacted log, as a bug report.
 
+```json
+{
+  "extensionSettings": { "jira": { "token": "…" } },
+  "workspaces": {
+    "acme": { "extensionSettings": { "jira": { "token": "…" } } },
+    "remote-acme": {
+      "remote": { "url": "https://other-machine.tailnet.ts.net", "workspace": "acme", "token": "…" }
+    }
+  }
+}
+```
+
+- An edit of `secrets.json` by hand is applied like one of `config.json`. A secret that you type into
+  `config.json` itself works too, and moves to `secrets.json` the next time the settings are saved.
+- When `secrets.json` cannot be read, or has anything in it that is not in its place above, Corvi starts without
+  the secrets and refuses to save settings until the file is corrected or removed.
+- Any program that runs as you can read the file. To keep a Jira token out of Corvi's files, use `tokenEnv`.
 - A Jira `token` in settings takes precedence over the variable named by `tokenEnv` (default
   `JIRA_API_TOKEN`). Leaving the mask unchanged keeps it; clearing the field returns to the variable.
-- A device token is kept only while `remote.url` and `remote.workspace` are unchanged. Changing either
-  drops it, and the workspace has to be paired again.
+- A device token is kept only while `remote.url` and `remote.workspace` are unchanged. Changing either, on
+  the settings page or by hand, drops it, and the workspace has to be paired again.
 
 The root `extensionSettings.jira` is the default site. Workspace settings override it field by
 field: `server`, `email`, `project`, `board`, `token`, and `tokenEnv`. A workspace with its own
@@ -715,9 +733,11 @@ ones, but it names a workspace on another server and carries no settings of its 
 {
   "id": "remote-acme",
   "name": "Acme (other machine)",
-  "remote": { "url": "https://other-machine.tailnet.ts.net", "workspace": "acme", "token": "…" }
+  "remote": { "url": "https://other-machine.tailnet.ts.net", "workspace": "acme" }
 }
 ```
+
+Its device token is in `secrets.json` ([credentials](#credentials)).
 
 The local `id` is the workspace's identity in this client; `remote.workspace` is the id of the
 workspace on the **remote** server, and `remote.url` is that server's published base URL (see
@@ -795,7 +815,7 @@ variable. Common variables include:
 
 | Variable | Purpose |
 | --- | --- |
-| `CORVI_CONFIG` | Config file path |
+| `CORVI_CONFIG` | Config file path; `secrets.json` and `workspaces/` are beside it |
 | `CORVI_ROOT`, `CORVI_ARCHIVE_ROOT` | Change and archive locations |
 | `CORVI_PROJECTS` | Where [projects](interface.md#projects) are kept, `~/corvi/projects` unless set. Not a setting |
 | `CORVI_REPOSITORIES_DIRECTORY` | Where choosing a repository starts |
