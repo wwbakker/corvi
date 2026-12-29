@@ -31,6 +31,11 @@ pub fn edit_settings(id: str, patch: std.json.Value) -> corvi_api.OrchestratorSe
         let is_right = value is .Null || (if name == "harnessProfile" { value is .Str { .. } } else { value is .Number { .. } })
         if !is_right { fail corvi_base.wrong("\"$name\" has to be ${if name == "harnessProfile" { "text" } else { "a number" }}, or null for no value of its own") }
     }
+    let profile = (corvi_base.text_field(patch, "harnessProfile") ?? "").trim().clone()
+    if !profile.is_empty() {
+        let workspace = corvi_settings.Settings.now().workspace(id)
+        let _ = corvi_harnesses.scene_of_folders(workspace, corvi_configuration.workspace_folders(workspace)).must_fit(profile)?
+    }
     corvi_settings.edit_workspace(id, { own =>
         let next = own.clone()
         for (name, key) in KEYS {

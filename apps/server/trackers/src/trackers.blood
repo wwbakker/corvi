@@ -37,7 +37,7 @@ pub layer Linked: corvi_changes.Trackers
         provide { corvi_base.InEnvironment(environment_of(change.workspace)) } {
             for checkout in change.checkouts { if corvi_trackers.github.loose_end(change, checkout) is .Some(line) { all.push(line) } }
         }
-        if corvi_trackers.jira.ticket_of(change) is .Some(key) { all.push("$key is still open in Jira") }
+        if has(change, "jira") { if corvi_trackers.jira.loose_end(change) is .Some(line) { all.push(line) } }
         all
     }
 }

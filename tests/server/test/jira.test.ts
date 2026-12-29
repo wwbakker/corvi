@@ -11,12 +11,13 @@ type Asked = {
 }; // eslint-disable-line @typescript-eslint/no-explicit-any
 const asked: Asked[] = [];
 let broken: string | undefined;
+const done = new Set<string>();
 
 const issue = (key: string): object => ({
   key,
   fields: {
     summary: `Summary of ${key}`,
-    status: { name: "To Do" },
+    status: { name: done.has(key) ? "Done" : "To Do" },
     issuetype: { name: "Story" },
     assignee: { displayName: "Me" },
   },
@@ -141,8 +142,18 @@ test("completing the change finishes its ticket, and cancelling leaves it alone"
   });
   const cancelled = await api.post("/api/changes/SHOP-2/cancel", { force: true });
   expect(cancelled.status).toBe(200);
-  expect(JSON.stringify(cancelled.body)).toContain("SHOP-2");
+  expect(JSON.stringify(cancelled.body)).toContain("SHOP-2 is still open");
   expect(moves()).toEqual([]);
+  // One that somebody finished meanwhile is no loose end, and one that cannot be read may be.
+  for (const id of ["SHOP-5", "SHOP-6"])
+    await api.post("/api/changes", { id, state: "Ideation", extensions: { jira: { key: id } } });
+  done.add("SHOP-5");
+  const over = await api.post("/api/changes/SHOP-5/cancel", { force: true });
+  expect([over.status, JSON.stringify(over.body).includes("still open")]).toEqual([200, false]);
+  broken = "Jira is away";
+  const unread = await api.post("/api/changes/SHOP-6/cancel", { force: true });
+  broken = undefined;
+  expect(JSON.stringify(unread.body)).toContain("SHOP-6 could not be read");
 });
 
 test("the ticket can be another one, but not of a finished change", async () => {

@@ -130,6 +130,16 @@ fn finish_ticket(change: corvi_changes.Change) needs { corvi_calls.Answers, corv
     if site.status_of(key).lower() != done.lower() { site.move_ticket(key, done)? }
 }
 
+/// The ticket that would stay open. One that cannot be read is told too: somebody has to look.
+pub fn loose_end(change: corvi_changes.Change) -> Option<str> needs { corvi_calls.Calls, corvi_settings.Settings } {
+    let key = ticket_of(change) ?? return .None
+    let workspace = workspace_of(change)
+    let status = if (try site_of(workspace)) is .Ok(site) { site.status_of(key) } else { "" }
+    if status.is_empty() { return .Some("$key could not be read in Jira, and may still be open") }
+    let is_done = state_of(status) == "ok" || status.lower() == status_named(workspace, "doneTransition", "Done").lower()
+    if is_done { .None } else { .Some("$key is still open in Jira") }
+}
+
 fn state_of(status: str) -> str {
     let status = status.lower()
     for word in ["done", "closed", "resolved"] { if status.contains(word) { return "ok" } }

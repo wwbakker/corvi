@@ -8,6 +8,7 @@ const STARTUP_MS: u64 = 2_000
 pub fn send(party: Party, id: str, text: str, from: str, key: str) -> Message needs { Work } fails { corvi_base.Refusal } {
     let folder = party.change.folder.clone()
     let before = must_find(folder, id)?
+    if text.trim().is_empty() { fail corvi_base.wrong("a message needs a text") }
     let is_typed = corvi_harnesses.is_typed_to(before.harness)
     let sights = party.sights()
     let sight = sights.of(id)

@@ -202,6 +202,7 @@ test("the relay takes a message once, and its reply answers that message", async
   // Nothing new: the ask is held open, then answered with nothing.
   expect(await next(1)).toEqual({ status: "none" });
   expect((await send("Two.")).body).toMatchObject({ number: 3, role: "orchestrator", body: "Two." });
+  for (const text of ["", " \n"]) expect((await send(text)).status).toBe(400);
   // While a message waits, an earlier reply is not an answer to it.
   expect((await wait(`id=${id}&wait=0`)).status).toBe("timeout");
   expect((await wait(`id=${id}&turn=1&wait=0`)).status).toBe("ready");
