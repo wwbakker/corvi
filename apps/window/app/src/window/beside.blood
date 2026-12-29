@@ -178,7 +178,9 @@ priv fn Served.begin(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.
 /// development, is not for windows that had another.
 priv fn Served.move_over(mut served: Served) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
     for (port, pid) in corvi_base.servers_in(served.places) {
-        if port == served.port || corvi_base.keeper_of(served.places, port) == pid || !listens(port) { continue }
+        let keeper = corvi_base.keeper_of(served.places, port)
+        // Without a record it is stopping.
+        if port == served.port || keeper == 0 || keeper == pid || !listens(port) { continue }
         served.host = "127.0.0.1:$port"
         served.port = port
         served.is_own = false
@@ -222,7 +224,8 @@ fn Served.look_after(mut served: Served) -> Option<u64> needs { std.sys.Clock, s
     // It ends by itself when another one works with the files already.
     if served.move_over() { return .Some(LOOK_AGAIN_MS) }
     served.end_turn()
-    served.failures = if age < STARTED_NS { served.failures + 1 } else { 0 }
+    // A slow login shell can take longer than that by itself.
+    served.failures = if !served.has_answered || age < STARTED_NS { served.failures + 1 } else { 0 }
     // One that does not start is tried again as often as the window looks for it: now and then.
     if served.failures > 1 && age < served.failures * 1_000_000_000 { return .None }
     served.begin()

@@ -80,6 +80,21 @@ test "a server that does not start is told, with where to look" {
     }
 }
 
+test "one that ends late without an answer did not start either" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let served = served_by(temp, "exit 3")?
+        for _i in 0..2 {
+            if !served.child.is_empty() { until_gone(served.child[0].pid().to_u64()) }
+            served.began_ns = std.sys.Clock.now() - STARTED_NS
+            let _ = served.look_after()
+        }
+        assert served.trouble().contains("does not start")
+        served.end()
+    }
+}
+
 test "the server is started by the login shell, without what the window arranged for itself" {
     let beside = Beside { programs: "/it's/app", bundle: "", window: "/it's/app/corvi-window" }
     std.test.assert_eq("plain", server_line(beside, 4100, 7, .None), "exec env CORVI_PORT=4100 CORVI_APP_KIND=app CORVI_WINDOW=7 '/it'\\''s/app/corvi' serve")
