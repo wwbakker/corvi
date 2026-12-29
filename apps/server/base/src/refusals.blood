@@ -46,12 +46,13 @@ pub fn Refusal.answer(refusal: Refusal) -> corvi_web.Answer {
     }
 }
 
+const NO_JSON: str = "the body is no JSON"
+
 /// The JSON a request brought.
 pub fn body_of(ask: corvi_web.Ask) -> std.json.Value fails { Refusal } {
-    let text = ask.text() ?? fail .Wrong { message: "the body is no text" }
-    match (try std.json.Value.parse(text)) {
+    match (try std.json.Value.parse(text_of(ask)?)) {
         .Ok(value) => value
-        .Err(bad) => fail .Wrong { message: "the body is no JSON: ${bad.format()}" }
+        .Err(_) => fail .Wrong { message: NO_JSON }
     }
 }
 
@@ -61,3 +62,80 @@ pub fn object_body(ask: corvi_web.Ask) -> std.json.Value fails { Refusal } {
     if !value.is_object() { fail .Wrong { message: "the body has to be a JSON object" } }
     value
 }
+
+/// The body as the type of `corvi_api` that clients send.
+pub fn read_body<T: std.Json>(ask: corvi_web.Ask) -> T fails { Refusal } { read_sent(text_of(ask)?, [])? }
+
+/// The same for an edit, where `null` takes out what is under one of `clears`: the type cannot say that, so the body as it
+/// was sent goes with it, for `cleared` and `is_null`.
+pub fn read_edit<T: std.Json>(ask: corvi_web.Ask, clears: [str]) -> (T, std.json.Value) fails { Refusal } {
+    let sent = read_sent<T>(text_of(ask)?, clears)?
+    (sent, object_body(ask)?)
+}
+
+fn text_of(ask: corvi_web.Ask) -> str fails { Refusal } { ask.text() ?? fail .Wrong { message: "the body is no text" } }
+
+/// A text that a client sent. A `null` under a key that is not in `clears` is refused: an `Option` reads it as "not said", and
+/// that can mean "all of them" or "without a check".
+pub fn read_sent<T: std.Json>(text: str, clears: [str]) -> T fails { Refusal } {
+    let sent = match (try std.json.decode<T>(text)) {
+        .Ok(it) => it
+        .Err(bad) => fail .Wrong { message: said_of(bad, text) }
+    }
+    if text.contains("null") {
+        let looked_up = 0
+        for (key, value) in fields_of(std.json.Value.parse(text) ?? .Null) {
+            if !value.is_null() || clears.any({ it => it == key }) { continue }
+            if looked_up == MOST_NULLS { fail .Wrong { message: "more than $MOST_NULLS fields are null: leave them out instead" } }
+            looked_up += 1
+            if has_field<T>(text, key) { fail .Wrong { message: "\"$key\" is null: leave it out instead" } }
+        }
+    }
+    sent
+}
+
+/// Whether a type has the field `key`, which `text` has and which it was read from. One that is there twice is refused, but
+/// not when it is unknown: a client that is newer may send what is not known here.
+fn has_field<T: std.Json>(text: str, key: str) -> bool {
+    let twice = "${text.trim_end()[0..text.trim_end().len() - 1]},${std.json.encode(key)}:null}"
+    (try std.json.decode<T>(twice)) is .Err(_)
+}
+
+/// How many fields of a body may be null. Each is looked up by reading the whole body once more.
+const MOST_NULLS: u64 = 32
+
+/// The words that a client can send as an enumeration. Every other type of the API is an object, one of which (`AnswerInput`)
+/// is told by its `kind`.
+const WORDS: [str; 3] = ["FeedbackKind", "FeedbackStatus", "FeedbackSource"]
+
+/// What is wrong with a body, for who sent it.
+fn said_of(bad: std.json.Bad, text: str) -> str {
+    if bad.found == .End || bad.found == .Other { return NO_JSON }
+    let name = bad.field ?? return "the body has to be a JSON object"
+    if bad.found == .Missing { return "\"$name\" is missing" }
+    if bad.expected == "a unique field" { return "\"$name\" is there twice" }
+    if WORDS.any({ it => it == bad.expected }) || (bad.expected == "AnswerInput" && name == "kind") { return "\"$name\" has a value that is not known" }
+    let wanted = match bad.expected {
+        "str" => "text"
+        "bool" => "true or false"
+        "u64" | "i64" | "f64" => "a number"
+        "a list" => "a list"
+        _ => "an object"
+    }
+    // What is wrong may be an item of the list or of the map with that name, and not the whole.
+    let is_inside = match field(std.json.Value.parse(text) ?? .Null, name) {
+        .Some(.List { .. }) => bad.found != .OpenList
+        .Some(.Object { .. }) => bad.found != .Open
+        _ => false
+    }
+    "${if is_inside { "what is in " } else { "" }}\"$name\" has to be $wanted"
+}
+
+/// A text that `null` takes out: none when it was left out, and `""` when it is to go. `body` is what `sent` was read from.
+pub fn cleared(sent: Option<Option<str>>, body: std.json.Value, key: str) -> Option<str> {
+    if sent is .Some(.Some(text)) { return .Some(text.trim().clone()) }
+    if is_null(body, key) { .Some("") } else { .None }
+}
+
+/// Whether a body says `null` for a field.
+pub fn is_null(body: std.json.Value, key: str) -> bool { field(body, key) is .Some(.Null) }

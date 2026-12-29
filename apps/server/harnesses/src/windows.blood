@@ -19,12 +19,11 @@ pub struct Wish {
     is_standing: bool = false
 }
 
-pub fn read_wish(body: std.json.Value) -> Wish fails { corvi_base.Refusal } {
-    let wish = Wish { profile: corvi_base.text_field(body, "harnessProfile") ?? fail corvi_base.wrong("harnessProfile is needed: the key of a harness profile") }
-    if corvi_base.field(body, "directory") is .Some(it) { if it is .Str { value } { wish.folder = value.clone() } else { fail corvi_base.wrong("directory has to be text") } }
-    if corvi_base.field(body, "resume") is .Some(it) {
-        wish.session = corvi_base.text_field(it, "sessionId") ?? ""
-        wish.session_harness = corvi_base.text_field(it, "harness") ?? ""
+pub fn read_wish(sent: corvi_api.AgentStart) -> Wish fails { corvi_base.Refusal } {
+    let wish = Wish { profile: sent.profile.clone(), folder: sent.directory.clone() }
+    if sent.resume is .Some(it) {
+        wish.session = it.id.clone()
+        wish.session_harness = it.harness.clone()
         if wish.session.is_empty() || wish.session_harness.is_empty() { fail corvi_base.wrong("resume needs a harness and a sessionId") }
     }
     wish

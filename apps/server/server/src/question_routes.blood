@@ -21,14 +21,6 @@ const WAIT_MS: u64 = 240_000
 /// What a terminal was opened with: where the questions of its agent go.
 const QUESTIONS_FACT: str = "questions"
 
-/// The body as one of the shapes that clients share.
-fn body_as<T: std.Json>(ask: corvi_web.Ask) -> T fails { corvi_base.Refusal } {
-    match (try std.json.decode<T>(ask.text() ?? "")) {
-        .Ok(it) => it
-        .Err(bad) => fail corvi_base.wrong(bad.format())
-    }
-}
-
 fn answer_question(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
         corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_questions.Bells, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
@@ -38,13 +30,13 @@ fn answer_question(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
     match found.id {
         CHANGE_QUESTIONS => corvi_base.answer_json(200, corvi_questions.standing(change)?)
         ASK => {
-            let asks = body_as<corvi_api.NewQuestions>(ask)?
+            let asks = corvi_base.read_body<corvi_api.NewQuestions>(ask)?
             let asked = corvi_questions.ask(change, asks.questions, asks.session)?
             corvi_base.News.announce("questions")
             corvi_base.answer_json(201, asked)
         }
         ANSWER_QUESTIONS => {
-            let standing = corvi_questions.answer(change, body_as<corvi_api.AnswersRequest>(ask)?.answers)?
+            let standing = corvi_questions.answer(change, corvi_base.read_body<corvi_api.AnswersRequest>(ask)?.answers)?
             corvi_base.News.announce("questions")
             corvi_questions.ring_askers(change)
             corvi_base.answer_json(200, standing)

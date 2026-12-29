@@ -66,10 +66,10 @@ fn repository(root: str, name: str) -> str needs { corvi_base.Commands, std.sys.
     folder
 }
 
-fn body_of(id: str, paths: [str]) -> std.json.Value {
-    let checkouts: Vec<str> = []
-    for path in paths { checkouts.push("{\"path\":\"$path\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}") }
-    json("{\"id\":\"$id\",\"checkouts\":[${std.text.join(checkouts, ",")}]}")
+/// A change of these repositories, with a checkout of each.
+fn made_of(id: str, paths: [str]) -> Change needs { Changes, Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    let checkouts = std.slice.to_vec(paths).map { it => json("{\"path\":\"$it\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}") }
+    create(corvi_api.NewChange { id: .Some(id.clone()) }, checkouts)?
 }
 
 /// The states of the steps that were written, in their order.
@@ -131,7 +131,7 @@ test "a merge that fails stops completing, and doing it again goes on from there
             Nobody, AnyProject
         } {
             let paths = [repository(root, "one")?, repository(root, "two")?]
-            let change = create(body_of("C-1", paths))?
+            let change = made_of("C-1", paths)?
             assert provision(change, .None)?.checked_out.len() == 2
             let first = provide { Merging("two") } { try complete(change, false) }
             assert message_of(first) == "the base branch was modified"
@@ -163,14 +163,14 @@ test "cancelling puts work aside and keeps commits, asks first, and reopening ta
             corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), corvi_base.Telling(bench.room), corvi_event_log.Written(bench.writing), OnDisk(bench.books)
             Merging(""), Nobody, AnyProject
         } {
-            let made = create(body_of("X-1", [repository(root, "app")?]))?
+            let made = made_of("X-1", [repository(root, "app")?])?
             let _ = provision(made, .None)?
             let place = "${made.folder}/app"
             write("$place/b.txt", "mine\n")?
             let _ = corvi_git.commit(place, "second", ["b.txt"])?
             write("$place/a.txt", "changed\n")?
-            let change = edit(made, json("{\"state\":\"Verification\"}"))?.change
-            assert message_of(try edit(change, json("{\"state\":\"Cancelled\"}"))) == "Cancelled is what completing or cancelling a change sets"
+            let change = edit(made, corvi_api.ChangePatch { state: .Some("Verification") }, .Null)?.change
+            assert message_of(try edit(change, corvi_api.ChangePatch { state: .Some("Cancelled") }, .Null)) == "Cancelled is what completing or cancelling a change sets"
 
             let asked = cancel(change, false)?
             assert if asked is .Asks { hurdle } { hurdle.needs_force == ["app"] } else { false }

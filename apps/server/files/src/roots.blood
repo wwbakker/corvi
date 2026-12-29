@@ -56,10 +56,11 @@ pub fn asked_root(ask: corvi_web.Ask) -> Root fails { corvi_base.Refusal } {
     root_from(ask.query_value("root") ?? "", { name => ask.query_value(name) ?? "" })?
 }
 
-/// The root in a body, under `key`.
-pub fn sent_root(body: std.json.Value, key: str) -> Root fails { corvi_base.Refusal } {
-    let sent = corvi_base.field(body, key) ?? fail corvi_base.wrong("\"$key\" is missing")
-    root_from(corvi_base.text_field(sent, "_tag") ?? "", { name => corvi_base.text_field(sent, name) ?? "" })?
+/// The root in a body.
+pub fn sent_root(sent: corvi_api.FileRoot) -> Root fails { corvi_base.Refusal } {
+    root_from(sent.tag, { name =>
+        match name { "change" => sent.change.clone(), "repo" => sent.repo.clone(), "workspace" => sent.workspace.clone(), _ => sent.project.clone() }
+    })?
 }
 
 /// A path without links, or as it is when it leads nowhere.

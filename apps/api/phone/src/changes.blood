@@ -33,20 +33,25 @@ pub struct CheckoutSpec {
 
 @derive(std.Json, Eq, Show)
 pub struct NewChange {
-    @std.Json(omit_empty) id: str = ""
+    /// Made of the title when it is not said.
+    @std.Json(omit_empty) id: Option<str> = .None
     @std.Json(omit_empty) title: str = ""
     @std.Json(omit_empty) branch: str = ""
     checkouts: Vec<CheckoutSpec> = []
     @std.Json(omit_empty) workspace: str = ""
     @std.Json(omit_empty) project: str = ""
-    state: str = "Ideation"
+    /// "Ideation" or "Implementation", which it is when this is not said.
+    @std.Json(omit_empty) state: str = ""
     @std.Json(rename: "userHarnessProfile", omit_empty) user_harness: str = ""
     @std.Json(rename: "subagentHarnessProfile", omit_empty) subagent_harness: str = ""
-    plan: str
-    /// The empty string is none, so it is always said.
-    workflow: str
+    plan: str = ""
+    /// The empty string is none, and the workspace's usual one when it is not said.
+    @std.Json(omit_empty) workflow: Option<str> = .None
     @std.Json(rename: "startAgent", omit_empty) start_agent: Option<bool> = .None
-    extensions: ChangeLinks = ChangeLinks {}
+    /// The terminal of the agent that makes it.
+    @std.Json(omit_empty) session: str = ""
+    /// What its extensions know of it, by their names: usually its `ChangeLinks`. A server keeps it as it is.
+    @std.Json(omit_empty) extensions: Option<std.json.Value> = .None
 }
 
 @derive(std.Json, Eq, Show)

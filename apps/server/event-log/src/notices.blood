@@ -4,7 +4,7 @@
 /// was not told yet. A notice that comes meanwhile is sent at once. The id of a message holds what the device was told
 /// until then, and it gives the last one back: a phone loses its connection all day, and nothing is kept here for it.
 ///
-/// While somebody is at Corvi nothing is told, because a window shows it.
+/// While somebody is at Corvi nothing is told, because a window shows it. `News.notify` sees to that for what comes at once.
 namespace corvi_event_log
 
 /// A phone wakes for each ping, so they are only frequent enough to notice a connection that died.
@@ -123,7 +123,7 @@ pub fn tell_device(mut visit: corvi_web.Visit)
         match visit.next_news(next) {
             .Text { text } => {
                 let notice = std.json.decode<corvi_api.Notice>(text) ?? continue
-                if !is_for_device(notice) || corvi_base.News.is_at_desk() { continue }
+                if !is_for_device(notice) { continue }
                 let now = corvi_base.clock_ms()
                 let subject = subject_of(notice)
                 // Should this be a new one after all, then the log has it, for the next ping.

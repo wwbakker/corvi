@@ -12,6 +12,9 @@ pub struct Request {
     data: Vec<u8> = []
 }
 
+/// A text of a request that is only said when there is one.
+pub fn some_text(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
+
 /// A name as a part of a path or a query.
 pub fn escaped(name: str) -> str {
     let out = ""

@@ -72,11 +72,8 @@ fn create_change(entry: Entry, workspace: str, project: str) -> corvi_changes.Ch
     for number in 1..MOST_WITH_ONE_ID + 1 {
         let id = if number == 1 { "$base" } else { "$base-$number" }
         if corvi_changes.Changes.find(id)?.is_some() { continue }
-        let body = corvi_base.object_of([
-            ("id", corvi_base.text_value(id)), ("title", corvi_base.text_value(title)), ("workspace", corvi_base.text_value(workspace)), ("project", corvi_base.text_value(project))
-            ("state", corvi_base.text_value("Ideation")), ("checkouts", corvi_base.list_of(repositories_in(entry.record)))
-        ])
-        match (try corvi_changes.create(body)) {
+        let wanted = corvi_api.NewChange { id: .Some(id), title: title.clone(), workspace: workspace.clone(), project: project.clone(), state: "Ideation" }
+        match (try corvi_changes.create(wanted, repositories_in(entry.record))) {
             .Ok(change) => return change.clone()
             // Somebody else took it just now.
             .Err(.Conflict { .. }) => continue

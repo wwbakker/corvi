@@ -126,16 +126,14 @@ pub fn must_be_open(workspace: str, id: str) -> Project needs { corvi_settings.S
     project
 }
 
-fn checked_title(body: std.json.Value) -> str fails { corvi_base.Refusal } {
-    let title = (corvi_base.text_field(body, "title") ?? fail corvi_base.wrong("\"title\" is missing, or is no text")).trim()
+fn checked_title(sent: str) -> str fails { corvi_base.Refusal } {
+    let title = sent.trim()
     if title.is_empty() { fail corvi_base.wrong("a project needs a title") }
-    title
+    title.clone()
 }
 
-fn checked_repositories(body: std.json.Value) -> Vec<str> needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
-    let sent = corvi_base.field(body, "repositories") ?? return []
-    if corvi_base.texts_in(sent).len() != corvi_base.items_in(sent).len() || !(sent is .List { .. }) { fail corvi_base.wrong("\"repositories\" has to be a list of paths") }
-    let all = tidy(corvi_base.texts_in(sent))
+fn checked_repositories(sent: [str]) -> Vec<str> needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let all = tidy(sent)
     if first_relative(all) is .Some(path) { fail corvi_base.wrong("a repository is an absolute path, not $path") }
     all
 }
@@ -145,10 +143,10 @@ fn save(folder: str, text: str) needs { std.sys.Fs } fails { corvi_base.Refusal 
 }
 
 /// Makes the folder with its record. The id comes from the title, and one that is taken is refused.
-pub fn create(workspace: str, body: std.json.Value) -> Project needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
-    let title = checked_title(body)?
-    let repositories = checked_repositories(body)?
-    let about = (corvi_base.text_field(body, "about") ?? "").trim()
+pub fn create(workspace: str, sent: corvi_api.ProjectCreate) -> Project needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let title = checked_title(sent.title)?
+    let repositories = checked_repositories(sent.repositories)?
+    let about = sent.about.trim()
     let id = corvi_changes.slug(title, 60)
     if id.is_empty() { fail corvi_base.wrong("the title needs a letter or a digit: it names the folder") }
     let folder = folder_of(workspace, id)?
@@ -169,21 +167,20 @@ pub fn create(workspace: str, body: std.json.Value) -> Project needs { corvi_set
 
 /// Sets the fields that were sent, in the file as it is written. Refused when that is no longer the version that was
 /// read before, and when it does not read.
-pub fn edit(workspace: str, id: str, body: std.json.Value) -> Project needs { Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn edit(workspace: str, id: str, sent: corvi_api.ProjectUpdate) -> Project needs { Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let folder = folder_of(workspace, id)?
     let fields: Vec<(str, Option<std.json.Value>)> = []
-    if corvi_base.field(body, "title").is_some() { fields.push(("title", .Some(corvi_base.text_value(checked_title(body)?)))) }
-    if corvi_base.field(body, "repositories").is_some() { fields.push(("repositories", .Some(corvi_base.texts_value(checked_repositories(body)?)))) }
-    if corvi_base.flag_field(body, "archived") is .Some(is_archived) {
+    if sent.title is .Some(title) { fields.push(("title", .Some(corvi_base.text_value(checked_title(title)?)))) }
+    if sent.repositories is .Some(all) { fields.push(("repositories", .Some(corvi_base.texts_value(checked_repositories(all)?)))) }
+    if sent.archived is .Some(is_archived) {
         let value: Option<std.json.Value> = if is_archived { .Some(corvi_base.flag_value(true)) } else { .None }
         fields.push(("archived", value))
     }
-    let expected = corvi_base.text_field(body, "revision") ?? fail corvi_base.wrong("\"revision\" is missing, or is no text")
     Desk.in_turn({ =>
         try {
             let text = record_text(folder)? ?? fail no_project(id)
             let before = project_in(workspace, id, folder, text)
-            if before.revision != expected { fail corvi_base.conflict("$RECORD changed since you opened it: read it again, then make the edit") }
+            if before.revision != sent.revision { fail corvi_base.conflict("$RECORD changed since you opened it: read it again, then make the edit") }
             let next: Option<str> = if corvi_configuration.fields_of(text).is_some() { .Some(text.clone()) } else { .None }
             for (name, value) in fields { if next is .Some(it) { next = corvi_configuration.with_front(it, name, value) } }
             let written = next ?? fail corvi_base.wrong("${if before.problem.is_empty() { "$RECORD does not read as YAML" } else { before.problem.clone() }}. Correct the file first.")

@@ -225,7 +225,7 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
 
 /// Copy a file that Corvi ships into a workspace. The workspace's own server does it, with the files of that one.
 priv fn Model.copy_builtin(mut m: Model, root: corvi_api.FileRoot, file: str, errand: ConfigErrand) {
-    m.ask_config("POST", "/config/builtins${corvi_core.root_within(root)}", std.json.encode(corvi_api.BuiltinsCopy { root: root.clone(), file: file.clone() }), errand)
+    m.ask_config("POST", "/config/builtins${corvi_core.root_within(root)}", std.json.encode(corvi_api.BuiltinsCopy { root: root.clone(), file: corvi_core.some_text(file) }), errand)
 }
 
 /// Copy all of them into a new workspace.
@@ -447,7 +447,7 @@ priv fn Model.write_config(mut m: Model, path: str, status: u64, body: str, text
     let .Some(b) = m.browse() else { return }
     let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
     let root = m.cabinet.browses[b].mounts[i].root.clone()
-    let save = std.json.encode(corvi_api.FileSave { root: root.clone(), file, text: next.clone(), base: content.revision.clone() })
+    let save = std.json.encode(corvi_api.FileSave { root: root.clone(), file, text: next.clone(), base: corvi_core.some_text(content.revision) })
     m.ask_config("PUT", "/files/save${corvi_core.root_within(root)}", save, .Written { said: said.clone() })
 }
 

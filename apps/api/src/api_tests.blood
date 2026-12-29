@@ -13,3 +13,29 @@ test "an older Corvi says less of a terminal" {
     let one = std.json.decode<Window>("{\"id\":\"w\",\"index\":0,\"label\":\"zsh\",\"detail\":\"\",\"attention\":false,\"active\":true,\"panes\":[\"w\"],\"activePane\":\"w\"}")?
     assert !one.agent && !one.busy && !one.working && one.icon.is_empty()
 }
+
+/// Why a request is not read; empty when it is.
+fn unread<T: std.Json>(text: str) -> str { match (try std.json.decode<T>(text)) { .Ok(_) => "", .Err(bad) => "$text: ${bad.format()}" } }
+
+test "a request that says no more than it has to is read" {
+    let root = "\"root\":{\"_tag\":\"change\",\"change\":\"A\"}"
+    let problems = [
+        unread<NewChange>("{}"), unread<ChangePatch>("{}"), unread<ReposRequest>("{\"checkouts\":[]}"), unread<Force>("{}"), unread<CardAct>("{}"), unread<PlanEdit>("{}"), unread<Text>("{}")
+        unread<AgentStart>("{\"harnessProfile\":\"p\"}"), unread<RunRequest>("{\"key\":\"k\"}"), unread<WindowAction>("{\"action\":\"new\"}")
+        unread<TerminalStatus>("{\"sessionId\":\"s\",\"incarnation\":1,\"status\":\"working\"}"), unread<SubagentCreateRequest>("{\"profile\":\"p\"}"), unread<SubagentSend>("{\"text\":\"t\"}")
+        unread<SubagentTurnRequest>("{\"text\":\"t\"}"), unread<FlowWrite>("{\"text\":\"t\"}"), unread<FlowAttach>("{\"template\":\"t\"}"), unread<FlowRequest>("{\"operation\":{\"op\":\"proceed\"},\"by\":\"user\"}")
+        unread<FlowSaveAs>("{\"id\":\"i\",\"scope\":\"workspace\"}"), unread<BuiltinsCopy>("{$root}"), unread<ConfigMove>("{$root,\"from\":\"a\",\"to\":\"b\",\"rewrite\":false}")
+        unread<FileCreate>("{$root,\"file\":\"f\"}"), unread<FileMove>("{$root,\"from\":\"a\",\"to\":\"b\"}"), unread<FileSave>("{$root,\"file\":\"f\",\"text\":\"\"}")
+        unread<CommitRequest>("{\"message\":\"m\",\"files\":{}}"), unread<PushRequest>("{}"), unread<ShelveRequest>("{\"repository\":\"r\"}"), unread<NewJiraIssue>("{\"summary\":\"s\"}")
+        unread<NewGithubIssue>("{\"repo\":\"r\",\"title\":\"t\"}"), unread<PairDevice>("{\"code\":\"c\"}"), unread<PairRemote>("{\"url\":\"u\",\"code\":\"c\"}"), unread<WorktreeInstall>("{\"path\":\"/p\"}")
+        unread<NewFeedback>("{\"description\":\"d\"}"), unread<FeedbackPatch>("{}"), unread<NewComment>("{\"text\":\"t\"}"), unread<ProjectCreate>("{\"title\":\"t\"}"), unread<ProjectUpdate>("{\"revision\":\"r\"}")
+        unread<ScheduleCreate>("{\"title\":\"t\",\"cron\":\"c\",\"text\":\"x\"}"), unread<ScheduleUpdate>("{\"revision\":\"r\"}"), unread<OrchestratorSettingsPatch>("{}")
+    ]
+    for problem in problems { std.test.assert_eq("a small request", problem, "") }
+}
+
+test "what is not said is not made up" {
+    let change = std.json.decode<NewChange>("{}")?
+    assert change.state.is_empty() && change.workflow is .None && std.json.decode<NewChange>("{\"workflow\":\"\"}")?.workflow == .Some("")
+    assert std.json.decode<PlanEdit>("{\"text\":\"t\",\"baseRevision\":\"\"}")?.base == .Some("") && std.json.decode<PlanEdit>("{\"text\":\"t\"}")?.base is .None
+}

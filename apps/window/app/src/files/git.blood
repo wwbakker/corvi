@@ -147,7 +147,7 @@ fn Git.push_commits(mut g: Git, b: Browse, mut out: Vec<WindowAsk>) {
     let repos: Vec<str> = []
     for local in g.locals_in(b) { if local.unpushed > 0 { repos.push(local.repo.clone()) } }
     if repos.len() == 0 || g.is_busy { return }
-    g.ask(b, "POST", "/push", std.json.encode(corvi_api.PushRequest { repos: move repos }), .Pushed, mut out)
+    g.ask(b, "POST", "/push", std.json.encode(corvi_api.PushRequest { repos: .Some(move repos) }), .Pushed, mut out)
 }
 
 priv fn Git.ask(mut g: Git, b: Browse, method: str, path: str, move body: str, move then: Then, mut out: Vec<WindowAsk>) {

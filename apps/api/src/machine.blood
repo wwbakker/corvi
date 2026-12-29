@@ -72,7 +72,7 @@ pub struct AppTrial {
 }
 
 @derive(std.Json, Eq, Show)
-pub struct WorktreeInstall { path: str, extensions: bool }
+pub struct WorktreeInstall { path: str, extensions: bool = false }
 
 @derive(std.Json, Eq, Show)
 pub struct WorktreeTrial { path: str }

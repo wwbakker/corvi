@@ -342,9 +342,9 @@
     },
     "ChangePatch": {
       "title?": "string",
-      "subagentHarnessProfile?": "string",
+      "subagentHarnessProfile?": { "|": ["string", "null"] },
       "state?": "string",
-      "userHarnessProfile?": "string",
+      "userHarnessProfile?": { "|": ["string", "null"] },
       "project?": { "|": ["string", "null"] }
     },
     "ChangeQuestions": { "questions": ["Question"], "unread": "number" },
@@ -416,7 +416,7 @@
       "base?": "string",
       "target?": "string"
     },
-    "CommitRequest": { "message": "string", "files?": { "*": ["string"] } },
+    "CommitRequest": { "message": "string", "files": { "*": ["string"] } },
     "CommitResult": {
       "repo": "string",
       "name": "string",

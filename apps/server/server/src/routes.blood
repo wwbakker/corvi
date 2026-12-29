@@ -160,11 +160,7 @@ fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
         }
         EVENT_LOG => event_log(ask)?
         _ => {
-            let report = match (try std.json.decode<corvi_api.DeskReport>(ask.text() ?? "")) {
-                .Ok(it) => it
-                .Err(bad) => fail corvi_base.wrong(bad.format())
-            }
-            corvi_base.News.use_desk(report)
+            corvi_base.News.use_desk(corvi_base.read_body<corvi_api.DeskReport>(ask)?)
             corvi_base.answer_json(200, corvi_api.Done {})
         }
     }

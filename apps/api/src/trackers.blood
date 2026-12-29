@@ -56,10 +56,10 @@ pub struct ExtensionPage {
 pub struct GithubIssueMade { repository: str, issue: GithubIssue }
 
 @derive(std.Json, Eq, Show)
-pub struct NewJiraIssue { summary: str, description: str, @std.Json(omit_empty) workspace: str = "" }
+pub struct NewJiraIssue { summary: str, description: str = "", @std.Json(omit_empty) workspace: str = "" }
 
 @derive(std.Json, Eq, Show)
-pub struct NewGithubIssue { repo: str, title: str, description: str }
+pub struct NewGithubIssue { repo: str, title: str, description: str = "" }
 
 @derive(std.Json, Eq, Show)
 pub struct ExtensionPages { pages: Vec<ExtensionPage> }

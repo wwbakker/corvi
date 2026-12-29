@@ -50,12 +50,13 @@ fn checked(id: str, text: str) -> File needs { std.sys.Fs } fails { corvi_base.R
 }
 
 /// Makes the file of a schedule, with a name from its title.
-pub fn create(project: corvi_projects.Project, draft: std.json.Value) -> corvi_api.Schedule needs { Asking } fails { corvi_base.Refusal } {
-    check_edit(draft)?
-    for name in ["title", "cron", "text"] { if corvi_base.text_field(draft, name).is_none() { fail corvi_base.wrong("\"$name\" is missing") } }
-    let id = corvi_changes.slug(corvi_base.text_field(draft, "title") ?? "", 60)
+pub fn create(project: corvi_projects.Project, draft: corvi_api.ScheduleCreate) -> corvi_api.Schedule needs { Asking } fails { corvi_base.Refusal } {
+    let id = corvi_changes.slug(draft.title, 60)
     if id.is_empty() { fail corvi_base.wrong("the title needs a letter or a digit: it names the file") }
-    let text = with_edits("", corvi_base.without_field(draft, "enabled"))?
+    let fields = corvi_api.ScheduleUpdate {
+        revision: "", title: .Some(draft.title.clone()), cron: .Some(draft.cron.clone()), text: .Some(draft.text.clone()), waits: .Some(draft.waits), agent: .Some(draft.agent.clone())
+    }
+    let text = with_edits("", fields, .Some(draft.timezone.clone()))?
     let file = checked(id, text)?
     let path = path_of(project, id)?
     let done: Result<(), std.sys.IoError> = try {
@@ -74,15 +75,13 @@ pub fn create(project: corvi_projects.Project, draft: std.json.Value) -> corvi_a
 }
 
 /// Edits the file, when it is still the version that the edit was made for.
-pub fn edit(project: corvi_projects.Project, id: str, edit: std.json.Value) -> corvi_api.Schedule needs { Asking } fails { corvi_base.Refusal } {
-    check_edit(edit)?
-    let revision = corvi_base.text_field(edit, "revision") ?? fail corvi_base.wrong("\"revision\" is missing: it says which version the edit is for")
+pub fn edit(project: corvi_projects.Project, id: str, edit: corvi_api.ScheduleUpdate, zone: Option<str>) -> corvi_api.Schedule needs { Asking } fails { corvi_base.Refusal } {
     let path = path_of(project, id)?
     corvi_changes.wait_for(path)
     defer corvi_changes.Changes.done_with(path)
     let text = text_at(path, id)?
-    if corvi_changes.revision_of(text) != revision { fail corvi_base.conflict("$id$ENDING changed since you opened it: read it again, then make the edit") }
-    let next = with_edits(text, edit)?
+    if corvi_changes.revision_of(text) != edit.revision { fail corvi_base.conflict("$id$ENDING changed since you opened it: read it again, then make the edit") }
+    let next = with_edits(text, edit, zone)?
     let file = checked(id, next)?
     if (try corvi_base.write_with(path, next, 0o644)) is .Err(error) { fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}") }
     settle(project, file)

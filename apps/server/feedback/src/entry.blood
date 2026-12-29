@@ -163,50 +163,32 @@ fn without_comment(entry: Entry, id: str) -> std.json.Value fails { corvi_base.R
     corvi_base.with_field(entry.record, "comments", corvi_base.list_of(left))
 }
 
-/// The text that is sent under `key`: none when it is not, and `""` when it is to be taken out.
-fn sent_text(body: std.json.Value, key: str) -> Option<str> fails { corvi_base.Refusal } {
-    match corvi_base.field(body, key) {
-        .None => .None
-        .Some(.Null) => .Some("")
-        .Some(.Str { value }) => .Some(value.trim().clone())
-        .Some(_) => fail corvi_base.wrong("\"$key\" has to be text")
-    }
-}
-
 fn with_text(record: std.json.Value, key: str, text: str) -> std.json.Value {
     if text.is_empty() { corvi_base.without_field(record, key) } else { corvi_base.with_field(record, key, corvi_base.text_value(text)) }
 }
 
-/// A list that is sent under `key`; none when it is not.
-fn sent_items(body: std.json.Value, key: str) -> Option<Vec<std.json.Value>> fails { corvi_base.Refusal } {
-    match corvi_base.field(body, key) {
-        .None => .None
-        .Some(.List { items }) => .Some(corvi_base.items_in(.List { items }))
-        .Some(_) => fail corvi_base.wrong("\"$key\" has to be a list")
-    }
-}
-
 /// The record with what a client sent. What it does not name stays, and the workspace always does: the entry is kept there.
-fn edited(entry: Entry, body: std.json.Value) -> std.json.Value fails { corvi_base.Refusal } {
+/// `body` is what `sent` was read from, for what it takes out with null and for the repositories, which are kept as they were
+/// sent.
+fn edited(entry: Entry, sent: corvi_api.FeedbackPatch, body: std.json.Value) -> std.json.Value fails { corvi_base.Refusal } {
     let record = entry.record.clone()
-    if sent_text(body, "description")? is .Some(text) {
-        if text.is_empty() { fail corvi_base.wrong("feedback needs a description") }
-        record = with_text(record, "description", text)
+    if sent.description is .Some(text) {
+        if text.trim().is_empty() { fail corvi_base.wrong("feedback needs a description") }
+        record = with_text(record, "description", text.trim())
     }
-    if sent_text(body, "kind")? is .Some(word) { record = corvi_base.with_field(record, "kind", value_of(word_of<corvi_api.FeedbackKind>("kind", word)?)) }
-    if sent_text(body, "status")? is .Some(word) { record = corvi_base.with_field(record, "status", value_of(word_of<corvi_api.FeedbackStatus>("status", word)?)) }
-    if sent_text(body, "details")? is .Some(text) { record = with_text(record, "details", text) }
-    if sent_items(body, "tags")? is .Some(tags) {
-        let texts: Vec<str> = []
-        for tag in tags { if tag is .Str { value } { texts.push(value.clone()) } else { fail corvi_base.wrong("a tag has to be text") } }
-        record = corvi_base.with_field(record, "tags", corvi_base.texts_value(clean_tags(texts)))
+    if sent.kind is .Some(word) { record = corvi_base.with_field(record, "kind", value_of(word_of<corvi_api.FeedbackKind>("kind", word.trim())?)) }
+    if sent.status is .Some(word) { record = corvi_base.with_field(record, "status", value_of(word_of<corvi_api.FeedbackStatus>("status", word.trim())?)) }
+    if corvi_base.cleared(sent.details, body, "details") is .Some(text) { record = with_text(record, "details", text) }
+    if sent.tags is .Some(tags) { record = corvi_base.with_field(record, "tags", corvi_base.texts_value(clean_tags(tags))) }
+    if sent.metadata is .Some(about) {
+        let origin = corvi_base.field(record, "metadata") ?? .Null
+        let said = corvi_base.field(body, "metadata") ?? .Null
+        if about.repositories.is_some() { origin = corvi_base.with_field(origin, "repositories", corvi_base.list_of(clean_repositories(corvi_base.items_field(said, "repositories"))?)) }
+        for (key, text) in [
+            ("machine", about.machine.clone()), ("changeId", about.change.clone()), ("harness", about.harness.clone()), ("agent", about.agent.clone()), ("sessionName", about.session.clone())
+        ] { if corvi_base.cleared(text, said, key) is .Some(text) { origin = with_text(origin, key, text) } }
+        record = corvi_base.with_field(record, "metadata", origin)
     }
-    let origin = corvi_base.field(record, "metadata") ?? .Null
-    let sent = corvi_base.field(body, "metadata") ?? corvi_base.object_of([])
-    if !sent.is_object() { fail corvi_base.wrong("\"metadata\" has to be an object") }
-    if sent_items(sent, "repositories")? is .Some(values) { origin = corvi_base.with_field(origin, "repositories", corvi_base.list_of(clean_repositories(values)?)) }
-    for key in ["machine", "changeId", "harness", "agent", "sessionName"] { if sent_text(sent, key)? is .Some(text) { origin = with_text(origin, key, text) } }
-    record = corvi_base.with_field(record, "metadata", origin)
     with_pickup(entry, record, corvi_base.field(body, "pickup"))?
 }
 

@@ -54,7 +54,7 @@ const WORKFLOWS: str = """
 
 /// What the app sends to make a change.
 const NEW_CHANGE: str = """
-{"title":"Faster login","checkouts":[{"path":"/code/api","location":"new","branch":{"kind":"change"}}],"workspace":"client","state":"Ideation","plan":"# Faster login\\n\\nIt takes \\"ages\\".\\n","workflow":"workspace:fix","startAgent":true,"extensions":{}}
+{"title":"Faster login","checkouts":[{"path":"/code/api","location":"new","branch":{"kind":"change"}}],"workspace":"client","state":"Ideation","plan":"# Faster login\\n\\nIt takes \\"ages\\".\\n","workflow":"workspace:fix","startAgent":true}
 """
 
 const CREATED: str = """

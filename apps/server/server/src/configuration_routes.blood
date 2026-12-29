@@ -60,28 +60,36 @@ fn answer_configuration(id: u32, ask: corvi_web.Ask) -> corvi_web.Answer
         }
         OFFERED_SKILLS => corvi_base.answer_json(200, corvi_files.importable_skills(corvi_files.asked_root(ask)?)?)
         _ => {
-            let body = corvi_base.object_body(ask)?
-            let root = corvi_files.sent_root(body, "root")?
-            let answer = change_configuration(id, root, body)?
+            let (root, answer) = change_configuration(id, ask)?
             announce_files(root)
             answer
         }
     }
 }
 
-fn change_configuration(id: u32, root: corvi_files.Root, body: std.json.Value) -> corvi_web.Answer
+/// What is asked for in a body, with the root that it is about.
+fn change_configuration(id: u32, ask: corvi_web.Ask) -> (corvi_files.Root, corvi_web.Answer)
     needs { corvi_base.Commands, corvi_changes.Changes, corvi_configuration.Pins, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
-    if id == SPLIT_ACTIONS { return split_actions(root)? }
+    if id == SPLIT_ACTIONS {
+        let root = corvi_files.sent_root(corvi_base.read_body<corvi_api.ActionsSplitBody>(ask)?.root)?
+        let answer = split_actions(root)?
+        return (root, answer)
+    }
     if id == COPY_BUILTINS {
-        let file: Option<str> = if corvi_base.field(body, "file").is_some() { .Some(needed(body, "file")?) } else { .None }
-        return corvi_base.answer_json(200, corvi_api.BuiltinsCopied { copied: corvi_files.copy_builtins(root, file)? })
+        let sent = corvi_base.read_body<corvi_api.BuiltinsCopy>(ask)?
+        let root = corvi_files.sent_root(sent.root)?
+        let copied = corvi_files.copy_builtins(root, sent.file)?
+        return (root, corvi_base.answer_json(200, corvi_api.BuiltinsCopied { copied }))
     }
     if id == IMPORT_SKILLS {
-        let skills: Vec<(str, str)> = []
-        for one in corvi_base.items_field(body, "skills") { skills.push((needed(one, "folder")?, needed(one, "name")?)) }
-        return corvi_base.answer_json(200, corvi_api.SkillsImported { paths: corvi_files.import_skills(root, needed(body, "into")?, skills)? })
+        let sent = corvi_base.read_body<corvi_api.SkillImport>(ask)?
+        let root = corvi_files.sent_root(sent.root)?
+        let paths = corvi_files.import_skills(root, sent.into, sent.skills.map { it => (it.folder.clone(), it.name.clone()) })?
+        return (root, corvi_base.answer_json(200, corvi_api.SkillsImported { paths }))
     }
-    let (placed, count) = corvi_files.move_configuration(root, needed(body, "from")?, needed(body, "to")?, is_set(body, "git")?, is_set(body, "rewrite")?)?
+    let sent = corvi_base.read_body<corvi_api.ConfigMove>(ask)?
+    let root = corvi_files.sent_root(sent.root)?
+    let (placed, count) = corvi_files.move_configuration(root, sent.from, sent.to, sent.git ?? false, sent.rewrite)?
     let it = placed.view()
-    corvi_base.answer_json(200, corvi_api.ConfigMoved { file: it.file, ignored: it.ignored, rewritten: count })
+    (root, corvi_base.answer_json(200, corvi_api.ConfigMoved { file: it.file, ignored: it.ignored, rewritten: count }))
 }

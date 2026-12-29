@@ -38,8 +38,7 @@ fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, as
     if id == CARD_ITEMS { path = asked(ask, "path")? }
     if id == CARD_ACTION {
         if change.is_finished() { fail corvi_base.conflict("${change.id} is finished") }
-        let body = corvi_base.object_body(ask)?
-        if corvi_base.field(body, "arg").is_some() { path = needed(body, "arg")? }
+        path = corvi_base.read_body<corvi_api.CardAct>(ask)?.arg
         act(card[0], change, found.place("action") ?? "", path)?
     }
     if card[0].per_repo && path.is_empty() { return whole(corvi_api.Card { integration: name, title: card[0].title.clone(), state: "error", summary: "${card[0].title} reports per repository" }) }

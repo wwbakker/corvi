@@ -45,7 +45,7 @@ pub layer Nearby(all: Neighbours): Remotes
         relayed.reply
     }
 
-    fn pair(ask: corvi_web.Ask) -> corvi_api.PairedRemote fails { corvi_base.Refusal } { pair_with(corvi_base.object_body(ask)?)? }
+    fn pair(ask: corvi_web.Ask) -> corvi_api.PairedRemote fails { corvi_base.Refusal } { pair_with(corvi_base.read_body<corvi_api.PairRemote>(ask)?)? }
 }
 
 fn not_paired(why: str) -> corvi_base.Refusal { corvi_base.wrong("could not pair with the remote: $why") }
@@ -63,13 +63,12 @@ fn call(method: str, url: str, headers: [(str, str)], body: str, until: u64) -> 
     said
 }
 
-fn pair_with(body: std.json.Value) -> corvi_api.PairedRemote needs { corvi_calls.Calls, std.sys.Clock } fails { corvi_base.Refusal } {
-    let url = (corvi_base.text_field(body, "url") ?? fail corvi_base.wrong("url has to be a text")).trim().clone()
-    let code = corvi_base.text_field(body, "code") ?? fail corvi_base.wrong("code has to be a text")
+fn pair_with(sent: corvi_api.PairRemote) -> corvi_api.PairedRemote needs { corvi_calls.Calls, std.sys.Clock } fails { corvi_base.Refusal } {
+    let url = sent.url.trim().clone()
     if !corvi_settings.is_web_address(url) { fail corvi_base.wrong("the remote address must be a full http or https URL") }
     while url.ends_with("/") { url = url[0..url.len() - 1].clone() }
     let until = corvi_web.now_ms() + PAIRING_MS
-    let asked = corvi_api.PairDevice { code, name: (corvi_base.text_field(body, "name") ?? "").trim().clone() }
+    let asked = corvi_api.PairDevice { code: sent.code.clone(), name: sent.name.trim().clone() }
     let paired = call("POST", "$url/api/devices/pairing-codes/redeem", [("content-type", "application/json")], std.json.encode(asked), until)?
     let token = corvi_base.text_field(paired, "token") ?? fail not_paired("what answers there is no Corvi")
     let device = (try std.json.decode<corvi_api.Device>((corvi_base.field(paired, "device") ?? .Null).encode())).ok() ?? fail not_paired("what answers there is no Corvi")

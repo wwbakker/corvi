@@ -55,9 +55,9 @@ pub struct ScheduleCreate {
     title: str
     cron: str
     text: str
-    timezone: str
-    @std.Json(rename: "waitForSlot") waits: bool
-    agent: str
+    timezone: str = ""
+    @std.Json(rename: "waitForSlot") waits: bool = false
+    agent: str = "new"
 }
 
 /// What is edited of a schedule, on the version that `revision` names. What is left out stays.

@@ -63,11 +63,11 @@ fn profiles_answer(scene: corvi_harnesses.Scene, key: str, has_views: bool) -> c
     corvi_base.answer_json(200, corvi_api.Profiles { all: list.all, skipped: list.skipped, selection: scene.selection() })
 }
 
-fn opened(scene: corvi_harnesses.Scene, body: std.json.Value) -> corvi_web.Answer
+fn opened(scene: corvi_harnesses.Scene, sent: corvi_api.AgentStart) -> corvi_web.Answer
     needs {
         corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
     } fails { corvi_base.Refusal } {
-    let window = scene.open(corvi_harnesses.read_wish(body)?)?
+    let window = scene.open(corvi_harnesses.read_wish(sent)?)?
     corvi_base.answer_json(201, corvi_api.OpenedWindow { window, windows: corvi_terminals.Terminals.windows(scene.place)? })
 }
 
@@ -88,7 +88,7 @@ fn answer_harness(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
         PROJECT_HARNESS_WINDOW => {
             let workspace = workspace_asked(ask)?
             let _ = corvi_projects.must_be_open(workspace, id)?
-            return opened(corvi_harnesses.scene_of_project(place_of_project(workspace, id)), corvi_base.object_body(ask)?)?
+            return opened(corvi_harnesses.scene_of_project(place_of_project(workspace, id)), corvi_base.read_body<corvi_api.AgentStart>(ask)?)?
         }
         _ => {}
     }
@@ -105,7 +105,7 @@ fn answer_harness(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
         TRANSCRIPT => corvi_base.answer_json(200, corvi_harnesses.copy_of(change.folder, asked(ask, "id")?)?)
         _ => {
             if change.is_finished() { fail corvi_base.wrong("this change is completed: its terminal is gone") }
-            opened(scene_for(change), corvi_base.object_body(ask)?)?
+            opened(scene_for(change), corvi_base.read_body<corvi_api.AgentStart>(ask)?)?
         }
     }
 }

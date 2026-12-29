@@ -225,8 +225,8 @@ fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: [str], reposi
         let raw = typed[part.slot()].clone()
         let text: str = stored(part, raw)
         match part {
-            .Description => edit.description = text.clone()
-            .Kind => edit.kind = text.clone()
+            .Description => edit.description = .Some(text.clone())
+            .Kind => edit.kind = .Some(text.clone())
             .Tags => edit.tags = .Some(corvi_core.tags_in(text))
             .Details => edit.details = or_out(text)
             .Pickup => edit.pickup = if text.is_empty() { .Some(.None) } else { .Some(.Some(corvi_api.FeedbackPickup { workflow: text[1..text.len()].clone() })) }

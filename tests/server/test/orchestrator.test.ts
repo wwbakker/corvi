@@ -218,10 +218,13 @@ test("settings are the workspace's own over the defaults, and null takes one bac
     orchestratorMaxActive: 5,
     orchestratorHarnessProfile: "harness:claude",
   });
-  const back = await settings({ maxActive: null, harnessProfile: null });
+  await settings({ cooldownSeconds: 7 });
+  expect(await written()).toMatchObject({ orchestratorCooldownSeconds: 7 });
+  const back = await settings({ maxActive: null, cooldownSeconds: null, harnessProfile: null });
   expect(back.body.effective).toMatchObject({ maxActive: 3, harnessProfile: "harness:pi" });
   const before = await written();
   expect(before).not.toHaveProperty("orchestratorMaxActive");
+  expect(before).not.toHaveProperty("orchestratorCooldownSeconds");
   for (const wrong of [
     { maxActive: 0 },
     { maxActive: 1.5 },

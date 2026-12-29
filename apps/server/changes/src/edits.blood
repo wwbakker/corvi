@@ -6,41 +6,39 @@ pub shareable service Projects {
     fn check(workspace: str, project: str) fails { corvi_base.Refusal };
 }
 
-/// The text a client sent, without the space around it; `""` for none or for `null`.
-fn sent(body: std.json.Value, key: str) -> str fails { corvi_base.Refusal } {
-    if corvi_base.field(body, key) is .Some(.Null) { return "" }
-    text_at(body, key)?.trim().clone()
-}
-
-/// Makes a change of what a client sent. Its checkouts are not there yet.
-pub fn create(body: std.json.Value) -> Change
+/// Makes a change of what a client sent. Its checkouts are not there yet. `checkouts` are those of `sent` as they
+/// came: they go into the record with what this Corvi does not know of them.
+pub fn create(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> Change
     needs { Changes, Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
-    let title = sent(body, "title")?
-    let id = if corvi_base.field(body, "id").is_some() { sent(body, "id")? } else { slug(title, 60) }
-    if id.is_empty() { fail corvi_base.wrong(if corvi_base.field(body, "id").is_some() { "a change needs an id" } else { "the title needs a letter or a digit" }) }
+    let title = sent.title.trim().clone()
+    let id = if sent.id is .Some(id) { id.trim().clone() } else { slug(title, 60) }
+    if id.is_empty() { fail corvi_base.wrong(if sent.id.is_none() { "the title needs a letter or a digit" } else { "a change needs an id" }) }
     if !corvi_base.is_path_segment(id) || id.starts_with(".") { fail corvi_base.wrong("invalid change id: $id") }
     if Changes.find(id)?.is_some() { fail corvi_base.conflict("change already exists: $id") }
-    let state = sent(body, "state")?
+    let state = sent.state.trim()
     let phase = if state.is_empty() { Phase.Implementation } else { phase_named(state) ?? fail corvi_base.wrong("no state \"$state\"") }
     if phase != .Ideation && phase != .Implementation { fail corvi_base.wrong("a change is created as Ideation or Implementation, not $state") }
-    let checkouts = read_checkouts(corvi_base.items_field(body, "checkouts"))?
+    let checkouts = read_checkouts(checkouts)?
     if phase != .Ideation && checkouts.is_empty() { fail corvi_base.wrong("select at least one repository") }
-    let workspace = sent(body, "workspace")?
-    let project = sent(body, "project")?
+    let workspace = sent.workspace.trim().clone()
+    let project = sent.project.trim().clone()
     if !project.is_empty() {
         // Whatever is wrong with the project, it is the request that names it.
         if (try Projects.check(corvi_settings.Settings.now().workspace(workspace).id, project)) is .Err(refusal) { fail corvi_base.wrong(refusal.message()) }
     }
-    let branch = sent(body, "branch")?
+    let branch = sent.branch.trim().clone()
     let now = corvi_base.now_text()
     let record = corvi_base.object_of([("id", corvi_base.text_value(id)), ("branch", corvi_base.text_value(if branch.is_empty() { id.clone() } else { branch }))])
     record = with_checkouts(record, checkouts)
-    if corvi_base.field(body, "extensions") is .Some(it) { if it.is_object() { record = corvi_base.with_field(record, "extensions", it) } }
+    if sent.extensions is .Some(it) {
+        if !it.is_object() { fail corvi_base.wrong("\"extensions\" has to be an object") }
+        record = corvi_base.with_field(record, "extensions", it)
+    }
     record = with_text(record, "workspace", workspace)
     record = with_text(record, "project", project)
     record = with_text(record, "title", title)
     if !title.is_empty() { record = corvi_base.with_field(record, "titleEdited", corvi_base.flag_value(true)) }
-    for key in ["userHarnessProfile", "subagentHarnessProfile"] { record = with_text(record, key, sent(body, key)?) }
+    record = with_text(with_text(record, "userHarnessProfile", sent.user_harness.trim()), "subagentHarnessProfile", sent.subagent_harness.trim())
     record = with_text(record, "state", phase.name())
     record = with_text(record, "createdAt", now)
     if phase != .Ideation { record = with_text(record, "startedAt", now) }
@@ -62,32 +60,28 @@ pub struct Edited {
     has_started: bool
 }
 
-/// Applies what a client sent to the change that it saw: a phase, a title, a project or the profiles of its agents.
-pub fn edit(seen: Change, body: std.json.Value) -> Edited
+/// Applies what a client sent to the change that it saw: a phase, a title, a project or the profiles of its agents. `body`
+/// is what `sent` was read from.
+pub fn edit(seen: Change, sent: corvi_api.ChangePatch, body: std.json.Value) -> Edited
     needs { Changes, Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let record = seen.record.clone()
     let is_edited = false
     let phase = seen.phase
-    if corvi_base.field(body, "state").is_some() {
-        let state = text_at(body, "state")?
-        phase = phase_named(state) ?? fail corvi_base.wrong("unknown state: $state")
-    }
+    if sent.state is .Some(state) { phase = phase_named(state) ?? fail corvi_base.wrong("unknown state: $state") }
     if phase != seen.phase {
         if phase.is_finished() { fail corvi_base.conflict("${phase.name()} is what completing or cancelling a change sets") }
         if seen.is_finished() { fail corvi_base.conflict("a change cannot move from ${seen.phase.name()} to ${phase.name()}") }
         record = with_text(record, "state", phase.name())
         is_edited = true
     }
-    if corvi_base.field(body, "title").is_some() {
-        // Without a title it is named by its tracker again.
-        let title = sent(body, "title")?
+    if sent.title is .Some(title) {
+        let title = title.trim()
         record = with_text(record, "title", title)
         record = if title.is_empty() { corvi_base.without_field(record, "titleEdited") } else { corvi_base.with_field(record, "titleEdited", corvi_base.flag_value(true)) }
         is_edited = true
     }
-    for key in ["project", "userHarnessProfile", "subagentHarnessProfile"] {
-        if corvi_base.field(body, key).is_none() { continue }
-        let value = sent(body, key)?
+    for (key, sent) in [("project", sent.project.clone()), ("userHarnessProfile", sent.shells.clone()), ("subagentHarnessProfile", sent.subagents.clone())] {
+        let value = corvi_base.cleared(sent, body, key) ?? continue
         if key == "project" {
             if value == seen.project { continue }
             if !value.is_empty() { Projects.check(corvi_settings.Settings.now().workspace(seen.workspace).id, value)? }

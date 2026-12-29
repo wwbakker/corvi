@@ -120,7 +120,7 @@ fn Model.rename_change(mut m: Model) {
     m.dialog = .None
     if title.is_empty() || title == m.changes[at].title { return }
     let path = change_path(m.changes[at].id)
-    m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path, body: std.json.encode(corvi_api.ChangePatch { title }) }, then: .Told })
+    m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path, body: std.json.encode(corvi_api.ChangePatch { title: .Some(title) }) }, then: .Told })
 }
 
 /// Ask the server to end the change, or to give it other repositories.
@@ -352,10 +352,10 @@ fn Model.post_idea(mut m: Model) {
     if id.is_empty() || m.is_making { return }
     let workflow = m.picked(.IdeaWorkflow)
     let body = corvi_api.NewChange {
-        id, title, branch: m.text(.IdeaBranch).trim(), checkouts: m.repos[0].clone(), workspace: m.idea_workspace()
+        id: .Some(id), title, branch: m.text(.IdeaBranch).trim(), checkouts: m.repos[0].clone(), workspace: m.idea_workspace()
         user_harness: m.profile_picked(.IdeaHarness), subagent_harness: m.profile_picked(.IdeaSubagents), plan: m.idea_plan(), project: m.idea_project()
-        workflow: if workflow > 0 && workflow <= m.shelf.wizard.workflows.len() { m.shelf.wizard.workflows[workflow - 1].key.clone() } else { "" }
-        start_agent: if m.has(.StartAgent) && workflow > 0 { .Some(true) } else { .None }, extensions: m.idea_links()
+        workflow: .Some(if workflow > 0 && workflow <= m.shelf.wizard.workflows.len() { m.shelf.wizard.workflows[workflow - 1].key.clone() } else { "" }), state: "Ideation"
+        start_agent: if m.has(.StartAgent) && workflow > 0 { .Some(true) } else { .None }, extensions: (try std.json.Value.parse(std.json.encode(m.idea_links()))).ok()
     }
     m.is_making = true
     m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "/changes", body: std.json.encode(body) }, then: .Provisioned { is_new: true } })

@@ -155,6 +155,6 @@ pub struct ResumeSession { harness: str, @std.Json(rename: "sessionId") id: str 
 @derive(std.Json, Eq, Show)
 pub struct AgentStart {
     @std.Json(rename: "harnessProfile") profile: str
-    directory: str
+    directory: str = ""
     @std.Json(omit_empty) resume: Option<ResumeSession> = .None
 }

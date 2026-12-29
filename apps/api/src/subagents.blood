@@ -182,4 +182,18 @@ pub struct SubagentProfile {
 pub struct SubagentProfiles { profiles: Vec<SubagentProfile>, skipped: Vec<Skipped> }
 
 @derive(std.Json, Eq, Show)
-pub struct SubagentSend { text: str, from: str }
+pub struct SubagentSend { text: str, from: str = "orchestrator" }
+
+/// A subagent that an agent or a script asks for.
+@derive(std.Json, Eq, Show)
+pub struct SubagentCreateRequest { profile: str, prompt: str = "", from: str = "orchestrator" }
+
+/// The answer of a subagent, or why there is none.
+@derive(std.Json, Eq, Show)
+pub struct SubagentTurnRequest {
+    text: str
+    @std.Json(omit_empty) pane: str = ""
+    /// The number of the message that it answers.
+    @std.Json(rename: "inReplyTo", omit_empty) replies_to: Option<u64> = .None
+    @std.Json(omit_empty) failed: Option<str> = .None
+}

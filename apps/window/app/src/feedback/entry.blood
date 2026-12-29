@@ -212,7 +212,7 @@ fn Model.uncovered_by(m: Model, project: u64) -> Vec<str> {
     out
 }
 
-fn Model.mark_entry(mut m: Model, status: str) { m.ask_of_entry("PATCH", "", std.json.encode(corvi_api.FeedbackPatch { status: status.clone() }), .Entry) }
+fn Model.mark_entry(mut m: Model, status: str) { m.ask_of_entry("PATCH", "", std.json.encode(corvi_api.FeedbackPatch { status: .Some(status.clone()) }), .Entry) }
 
 fn Model.comment_entry(mut m: Model) {
     let text = m.words(ENTRY_COMMENT).trim()

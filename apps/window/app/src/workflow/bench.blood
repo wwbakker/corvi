@@ -486,7 +486,7 @@ priv fn Model.save_for_others(mut m: Model, flow: corvi_core.Flow, step: str, st
     let old = m.replaces(kind, id)
     if !m.bench.is_template {
         let overwrite: Option<bool> = if old is .Some(_) { .Some(true) } else { .None }
-        let body = std.json.encode(corvi_api.FlowSaveAs { id, step: step.clone(), overwrite })
+        let body = std.json.encode(corvi_api.FlowSaveAs { id, step: step.clone(), scope: "workspace", overwrite })
         m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "${change_path(m.bench.of)}/workflow/save-as", body }, then: .Bench(.Saved) })
         m.bench.is_busy = true
         return
@@ -526,7 +526,7 @@ priv fn Model.save_for_others(mut m: Model, flow: corvi_core.Flow, step: str, st
     }
     m.bench.is_busy = true
     let key = "${if root.tag == "checkout" { "repository" } else { "workspace" }}:$identity"
-    let request = if old is .Some(_) { corvi_core.Request { method: "PUT", path: "/files/save${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileSave { root: root.clone(), file: to, text, base: "" }) } }
+    let request = if old is .Some(_) { corvi_core.Request { method: "PUT", path: "/files/save${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileSave { root: root.clone(), file: to, text }) } }
     else { corvi_core.Request { method: "POST", path: "/files/create${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileCreate { root: root.clone(), file: to, kind: "file", content: text }) } }
     m.wishes.push(Wish { request, then: .Bench(.Made { key }) })
 }

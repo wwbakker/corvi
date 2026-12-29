@@ -44,6 +44,11 @@ layer Asking(asked: std.sync.Shared<std.sync.Mutex<Vec<str>>>): Starts {
 
 fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
 
+/// An edit as a client sends it.
+fn sent_edit(workspace: str, id: str, body: str, note: Option<Remark>) -> Entry needs { Entries } fails { corvi_base.Refusal } {
+    edit(workspace, id, corvi_base.read_sent<corvi_api.FeedbackPatch>(body, ["details", "pickup"])?, json(body), note)?
+}
+
 fn why<T>(result: Result<T, corvi_base.Refusal>) -> str { match result { .Ok(_) => "", .Err(it) => it.message() } }
 
 fn said(text: str) -> Draft { Draft { workspace: "alpha", description: text.clone() } }
@@ -113,25 +118,29 @@ test "an edit changes what it names, and a mark for the orchestrator needs what 
         defer Bench.close(move bench)
         provide { corvi_settings.Kept(bench.keeper), OnShelf(bench.shelf) } {
             let id = Entries.create(Draft { workspace: "alpha", description: "Before", details: "Long", source: .Agent, author: Author { agent: "pi" } })?.it.id
-            let after = edit("alpha", id, json("{\"description\":\" After \",\"details\":null,\"tags\":[\"b\",\"b\"],\"metadata\":{\"agent\":\" \",\"machine\":\"other\",\"workspace\":\"beta\"}}"), .None)?
+            let after = sent_edit("alpha", id, "{\"description\":\" After \",\"details\":null,\"tags\":[\"b\",\"b\"],\"metadata\":{\"agent\":\" \",\"machine\":\"other\",\"workspace\":\"beta\"}}", .None)?
             assert after.it.description == "After" && after.it.details.is_empty() && corvi_base.field(after.record, "details") is .None
             assert after.it.tags == ["b"] && after.it.kind == "issue"
             assert after.it.metadata == corvi_api.FeedbackOrigin { workspace: "alpha", machine: "other", repositories: [] }
+            for key in ["machine", "changeId", "harness", "agent", "sessionName"] {
+                assert corvi_base.field(corvi_base.field(sent_edit("alpha", id, "{\"metadata\":{\"$key\":\"x\"}}", .None)?.record, "metadata") ?? .Null, key) == .Some(corvi_base.text_value("x"))
+                assert corvi_base.field(corvi_base.field(sent_edit("alpha", id, "{\"metadata\":{\"$key\":null}}", .None)?.record, "metadata") ?? .Null, key) is .None
+            }
             for (body, message) in [
                 ("{\"description\":\" \"}", "feedback needs a description"), ("{\"status\":\"later\"}", "unknown status: later"), ("{\"kind\":\"wish\"}", "unknown kind: wish")
                 ("{\"tags\":\"a\"}", "\"tags\" has to be a list"), ("{\"pickup\":{\"workflow\":\"feature\"}}", "automated pickup needs a repository"), ("{\"pickup\":{\"workflow\":\" \"}}", "automated pickup needs a workflow")
-            ] { std.test.assert_eq(body, why(try edit("alpha", id, json(body), .None)), message) }
+            ] { std.test.assert_eq(body, why(try sent_edit("alpha", id, body, .None)), message) }
             // A note comes with the status that it explains, or neither is kept.
-            std.test.assert_eq("no status", why(try edit("alpha", id, json("{}"), .Some(Remark { text: "why" }))), "a note needs the status it explains")
-            std.test.assert_eq("no text", why(try edit("alpha", id, json("{\"status\":\"done\"}"), .Some(Remark { text: " " }))), "a note needs text")
+            std.test.assert_eq("no status", why(try sent_edit("alpha", id, "{}", .Some(Remark { text: "why" }))), "a note needs the status it explains")
+            std.test.assert_eq("no text", why(try sent_edit("alpha", id, "{\"status\":\"done\"}", .Some(Remark { text: " " }))), "a note needs text")
             assert Entries.find("alpha", id)?.it.status == OPEN
-            let done = edit("alpha", id, json("{\"status\":\"done\"}"), .Some(Remark { text: "Fixed" }))?
+            let done = sent_edit("alpha", id, "{\"status\":\"done\"}", .Some(Remark { text: "Fixed" }))?
             assert done.it.status == DONE && done.it.comments[0].status == DONE && done.it.comments[0].text == "Fixed"
 
-            let marked = edit("alpha", id, json("{\"metadata\":{\"repositories\":[{\"path\":\"/a\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]},\"pickup\":{\"workflow\":\" feature \"}}"), .None)?
+            let marked = sent_edit("alpha", id, "{\"metadata\":{\"repositories\":[{\"path\":\"/a\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]},\"pickup\":{\"workflow\":\" feature \"}}", .None)?
             assert marked.it.pickup == .Some(corvi_api.FeedbackPickup { workflow: "feature" })
-            std.test.assert_eq("the last one", why(try edit("alpha", id, json("{\"metadata\":{\"repositories\":[]}}"), .None)), "automated pickup needs a repository")
-            assert edit("alpha", id, json("{\"pickup\":null}"), .None)?.it.pickup is .None
+            std.test.assert_eq("the last one", why(try sent_edit("alpha", id, "{\"metadata\":{\"repositories\":[]}}", .None)), "automated pickup needs a repository")
+            assert sent_edit("alpha", id, "{\"pickup\":null}", .None)?.it.pickup is .None
         }
     }
 }
@@ -146,7 +155,7 @@ test "a merge gathers what the others say, and writes nothing when it is refused
             let target = Entries.create(Draft { workspace: "alpha", description: "Slow", tags: ["speed"] })?.it.id
             let source = Entries.create(Draft { workspace: "alpha", description: "Also slow", details: "In the list.", tags: ["list", "speed"], repositories: [corvi_api.CheckoutSpec { path: "/a" }] })?.it.id
             for id in [target.clone(), source.clone()] { let _ = Entries.add_image("alpha", id, "x/shot.png", .Bytes { bytes: std.slice.to_vec(std.bytes.of_str(id)) })? }
-            let _ = edit("alpha", source, json("{\"status\":\"open\",\"pickup\":{\"workflow\":\"feature\"}}"), .Some(Remark { text: "Me too" }))?
+            let _ = sent_edit("alpha", source, "{\"status\":\"open\",\"pickup\":{\"workflow\":\"feature\"}}", .Some(Remark { text: "Me too" }))?
             let _ = Entries.take("alpha", source)?
             std.test.assert_eq("taken", why(try Entries.merge("alpha", target, [source.clone()])), "feedback $source is being turned into a change")
             assert why(try Entries.delete("alpha", source)).contains("is being turned into a change")
@@ -161,7 +170,7 @@ test "a merge gathers what the others say, and writes nothing when it is refused
             let left = Entries.find("alpha", source)?
             assert left.it.status == DONE && left.it.merged_into == target && left.it.pickup is .None
             std.test.assert_eq("again", why(try Entries.merge("alpha", target, [source.clone()])), "feedback $source was already merged into $target")
-            assert why(try edit("alpha", source, json("{\"pickup\":{\"workflow\":\"x\"}}"), .None)).contains("mark that one instead")
+            assert why(try sent_edit("alpha", source, "{\"pickup\":{\"workflow\":\"x\"}}", .None)).contains("mark that one instead")
 
             assert Entries.remove_image("alpha", target, "shot.png")?.it.images == ["shot-1.png"]
             // A name that was written by hand never leads out of the folder.
@@ -237,7 +246,7 @@ test "an entry becomes one change, which has its workflow, and only the orchestr
             let picked = convert("alpha", third, .Orchestrator { project: "own" })?
             assert picked.change.id == "feedback" && picked.change.project == "own" && picked.entry.it.pickup.is_some()
             assert bench.asked.with_mutex { mut all => all.clone() } == ["fix-it:", "fix-it-2:gone"]
-            assert why(try edit("alpha", third, json("{\"pickup\":null}"), .None)).contains("is already the change feedback")
+            assert why(try sent_edit("alpha", third, "{\"pickup\":null}", .None)).contains("is already the change feedback")
         }
     }
 }

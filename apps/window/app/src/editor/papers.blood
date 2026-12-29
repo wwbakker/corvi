@@ -178,9 +178,9 @@ fn Model.keep_paper(mut m: Model, at: u64, over: str) {
     let text = m.papers[at].pad.text.clone()
     let request = match m.papers[at].keep.clone() {
         .Nowhere => return
-        .Plan { change } => corvi_core.Request { method: "PUT", path: "${change_path(change)}/plan", body: std.json.encode(corvi_api.PlanEdit { text, base: over.clone() }) }
+        .Plan { change } => corvi_core.Request { method: "PUT", path: "${change_path(change)}/plan", body: std.json.encode(corvi_api.PlanEdit { text, base: corvi_core.some_text(over) }) }
         .File { root, file } => corvi_core.Request {
-            method: "PUT", path: "/files/save${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileSave { root: root.clone(), file: file.clone(), text, base: over.clone() })
+            method: "PUT", path: "/files/save${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileSave { root: root.clone(), file: file.clone(), text, base: corvi_core.some_text(over) })
         }
     }
     m.wishes.push(Wish { request: move request, then: .Kept { name: m.papers[at].pad.name.clone() } })

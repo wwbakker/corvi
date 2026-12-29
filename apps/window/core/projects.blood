@@ -96,15 +96,15 @@ pub fn slots_told(active: u64, most_active: u64, open: u64, most_open: Option<u6
     "$active of $most_active working$opened · $queued queued"
 }
 
-/// A setting as it is typed: empty goes back to the global one. None when it is no value the setting takes.
-pub fn setting_patch(key: str, typed: str, least: u64) -> Option<str> {
+/// A setting as it is typed: empty goes back to the global one, which is none. The outer none is no value the setting takes.
+pub fn setting_typed(typed: str, least: u64) -> Option<Option<u64>> {
     let text = typed.trim()
-    if text.is_empty() { return .Some("{\"$key\":null}") }
+    if text.is_empty() { return .Some(.None) }
     if text.len() > 6 { return .None }
     let n: u64 = 0
     for b in std.bytes.of_str(text) {
         if b < '0' || b > '9' { return .None }
         n = n * 10 + (b - '0').to_u64()
     }
-    if n < least { .None } else { .Some("{\"$key\":$n}") }
+    if n < least { .None } else { .Some(.Some(n)) }
 }

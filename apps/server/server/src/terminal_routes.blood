@@ -53,7 +53,7 @@ fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Ans
             corvi_base.answer_json(200, corvi_terminals.Terminals.host()?)
         }
         TERMINAL_STATUS => {
-            let report = corvi_terminals.read_report(corvi_base.object_body(ask)?)?
+            let report = corvi_terminals.read_report(corvi_base.read_body<corvi_api.TerminalStatus>(ask)?)?
             if corvi_terminals.Terminals.report(report)? { end_standing_turn(report.session) }
             // What was answered while it worked can be told now.
             if report.status is .Some(status) { if !status.is_working { corvi_questions.Bells.ring(report.session) } }
@@ -94,7 +94,7 @@ fn answer_owner(id: u32, place: corvi_terminals.Place, ask: corvi_web.Ask) -> co
             corvi_base.answer_json(200, corvi_api.Url { url: "/api/$path/terminal/socket" })
         }
         CHANGE_WINDOWS => corvi_base.answer_json(200, corvi_terminals.Terminals.windows(place)?)
-        CHANGE_WINDOW_ACT => corvi_base.answer_json(200, corvi_terminals.Terminals.act(place, corvi_terminals.read_act(corvi_base.object_body(ask)?)?)?)
+        CHANGE_WINDOW_ACT => corvi_base.answer_json(200, corvi_terminals.Terminals.act(place, corvi_terminals.read_act(corvi_base.read_body<corvi_api.WindowAction>(ask)?)?)?)
         CHANGE_SCREEN => corvi_base.answer_json(200, corvi_terminals.Terminals.screen(place, terminal_asked(ask)?, rows_asked(ask)?)?)
         _ => {
             let is_ignored = place.owner is .Project { .. }

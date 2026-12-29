@@ -284,8 +284,8 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
             let at = s.place(q.part(1)) ?? return .None
             match q.under(2) {
                 "" => if method == "PATCH" && (try std.json.decode<corvi_api.ChangePatch>(body)) is .Ok(it) {
-                    if !it.state.is_empty() { s.made[at].change.state = it.state.clone() }
-                    if !it.title.is_empty() { s.made[at].change.title = it.title.clone() }
+                    if it.state is .Some(state) { s.made[at].change.state = state.clone() }
+                    if it.title is .Some(title) { s.made[at].change.title = title.clone() }
                     s.list_changes()
                     .Some("{}")
                 } else { .None }
@@ -361,13 +361,16 @@ priv fn Sample.keep_file(mut s: Sample, root: corvi_api.FileRoot, path: str, tex
 
 priv fn Sample.make_change(mut s: Sample, body: str) -> Option<str> {
     let it = (try std.json.decode<corvi_api.NewChange>(body)).ok() ?? return .None
+    let id = it.id ?? corvi_core.slug(it.title)
+    let links: Option<corvi_api.ChangeLinks> = if it.extensions is .Some(said) { (try std.json.decode<corvi_api.ChangeLinks>(said.encode())).ok() } else { .None }
     let change = corvi_api.Change {
-        id: it.id.clone(), title: it.title.clone(), state: it.state.clone(), branch: if it.branch.is_empty() { it.id.clone() } else { it.branch.clone() }, workspace: it.workspace.clone(), project: it.project.clone()
-        created_at: SAMPLE_NOW, completed_at: "", shell_profile: it.user_harness.clone(), subagent_profile: it.subagent_harness.clone(), checkouts: it.checkouts.clone(), extensions: .Some(it.extensions.clone())
+        id: id.clone(), title: it.title.clone(), state: it.state.clone(), branch: if it.branch.is_empty() { id.clone() } else { it.branch.clone() }, workspace: it.workspace.clone(), project: it.project.clone()
+        created_at: SAMPLE_NOW, completed_at: "", shell_profile: it.user_harness.clone(), subagent_profile: it.subagent_harness.clone(), checkouts: it.checkouts.clone(), extensions: links
     }
     for file in files_of(change, it.plan) { s.files.push(file.clone()) }
-    if !it.workflow.is_empty() { s.flows.insert(it.id.clone(), sample_flow(0)) }
-    s.questions.changes.push(corvi_api.AskingChange { id: it.id.clone(), title: it.title.clone(), mode: if it.workflow.is_empty() { "no-workflow" } else { "corvi" }, questions: [], stale: [] })
+    let has_workflow = !(it.workflow ?? "").is_empty()
+    if has_workflow { s.flows.insert(id.clone(), sample_flow(0)) }
+    s.questions.changes.push(corvi_api.AskingChange { id: id.clone(), title: it.title.clone(), mode: if has_workflow { "corvi" } else { "no-workflow" }, questions: [], stale: [] })
     s.made.push(MadeChange { change: change.clone(), step: 0, says: [], builds: "" })
     s.list_changes()
     .Some(std.json.encode(corvi_api.Provisioned { change, provision: [] }))

@@ -168,16 +168,16 @@ pub shareable service Updates {
     fn check() -> corvi_api.UpdateStatus;
     /// Begins an update, or goes on with one that stopped. False when there is nothing to do.
     fn update() -> (bool, corvi_api.UpdateStatus) fails { corvi_base.Refusal };
-    /// Begins to install the app from another checkout of its repository, which the body names.
-    fn install(body: std.json.Value) -> corvi_api.UpdateStatus fails { corvi_base.Refusal };
-    /// Begins to open the Corvi of a checkout beside this one, with nothing of the user's in it. The body names the checkout.
-    fn try_out(body: std.json.Value) -> corvi_api.UpdateStatus fails { corvi_base.Refusal };
+    /// Begins to install the app from another checkout of its repository.
+    fn install(wanted: corvi_api.WorktreeInstall) -> corvi_api.UpdateStatus fails { corvi_base.Refusal };
+    /// Begins to open the Corvi of a checkout beside this one, with nothing of the user's in it.
+    fn try_out(path: str) -> corvi_api.UpdateStatus fails { corvi_base.Refusal };
     /// The Android app for phones that use this server.
     fn offer() -> Option<corvi_api.AndroidApp>;
     fn android_app() -> Vec<u8> fails { corvi_base.Refusal };
     fn phones() -> corvi_api.Phones;
-    /// Begins to put the Android app on a connected phone, which the body names.
-    fn install_on_phone(body: std.json.Value) -> corvi_api.PhoneInstall fails { corvi_base.Refusal };
+    /// Begins to put the Android app on a connected phone.
+    fn install_on_phone(serial: str) -> corvi_api.PhoneInstall fails { corvi_base.Refusal };
 }
 
 pub layer InWorkshop(shop: Workshop): Updates needs { corvi_base.Commands, corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
@@ -194,16 +194,16 @@ pub layer InWorkshop(shop: Workshop): Updates needs { corvi_base.Commands, corvi
         (has_begun, shop.told(status))
     }
 
-    fn install(body: std.json.Value) -> corvi_api.UpdateStatus fails { corvi_base.Refusal } {
-        let path = checkout_in(body)?
+    fn install(wanted: corvi_api.WorktreeInstall) -> corvi_api.UpdateStatus fails { corvi_base.Refusal } {
+        let path = whole_path(wanted.path)?
         shop.take()?
-        let opened: Result<corvi_api.UpdateStatus, corvi_base.Refusal> = try { shop.open_install(corvi_settings.Settings.places(), path, corvi_base.flag_field(body, "extensions") ?? false)? }
+        let opened: Result<corvi_api.UpdateStatus, corvi_base.Refusal> = try { shop.open_install(corvi_settings.Settings.places(), path, wanted.extensions)? }
         if opened is .Err(_) { shop.let_go() }
         shop.told(opened?)
     }
 
-    fn try_out(body: std.json.Value) -> corvi_api.UpdateStatus fails { corvi_base.Refusal } {
-        let path = checkout_in(body)?
+    fn try_out(path: str) -> corvi_api.UpdateStatus fails { corvi_base.Refusal } {
+        let path = whole_path(path)?
         shop.take()?
         let opened: Result<(), corvi_base.Refusal> = try { shop.open_trial(corvi_settings.Settings.places(), path)? }
         if opened is .Err(_) { shop.let_go() }
@@ -224,24 +224,22 @@ pub layer InWorkshop(shop: Workshop): Updates needs { corvi_base.Commands, corvi
         corvi_api.Phones { available: can_build, phones: if can_build { shop.app.phones() } else { [] }, install: shop.phone() }
     }
 
-    fn install_on_phone(body: std.json.Value) -> corvi_api.PhoneInstall fails { corvi_base.Refusal } {
-        let serial = corvi_base.text_field(body, "serial") ?? fail corvi_base.wrong("serial has to be a text")
+    fn install_on_phone(serial: str) -> corvi_api.PhoneInstall fails { corvi_base.Refusal } {
         shop.take()?
         let checked: Result<(), corvi_base.Refusal> = try { shop.app.check_phone(serial)? }
         if checked is .Err(_) { shop.let_go() }
         checked?
-        let begun = corvi_api.PhoneInstall { serial, state: "building" }
+        let begun = corvi_api.PhoneInstall { serial: serial.clone(), state: "building" }
         shop.bench.with_mutex { mut bench => bench.phone = .Some(begun.clone()) }
         shop.begin(.InstallOnPhone { serial: begun.serial.clone() })
         begun
     }
 }
 
-/// The checkout that a request names.
-fn checkout_in(body: std.json.Value) -> str fails { corvi_base.Refusal } {
-    let path = corvi_base.text_field(body, "path") ?? ""
+/// The path of a checkout that a request names.
+fn whole_path(path: str) -> str fails { corvi_base.Refusal } {
     if !path.starts_with("/") { fail corvi_base.wrong("path has to be the whole path of a checkout") }
-    path
+    path.clone()
 }
 
 /// The worktree of the app's repository that is at `path`, as git names it. Nothing else is ever built.

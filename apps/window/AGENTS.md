@@ -43,7 +43,7 @@ The rules of what may be done, which are the server's, and putting an installed 
   requests and answers them in the server's JSON, so there is one way through the window and no page knows which it has. A
   page that reads something new gets its answer there; a test fails while a screen's question has none.
 - The types of the API are in `../api` (`corvi_api`), which the server uses too; those of a workflow are in `core`. `test/api.test.ts`
-  holds what is sent, and the news that the window knows (`Topic` in `core/news.blood`), to `apps/api/shapes.json`.
+  holds the news that the window knows (`Topic` in `core/news.blood`) to `apps/api/shapes.json`.
 - The window finds `corvi` beside itself, starts it and ends it. One that dies is started again.
 - On Linux, helpers of the desktop do what Blood's toolkit does not: `notify-send`, `wl-paste`, `xdg-open`.
 

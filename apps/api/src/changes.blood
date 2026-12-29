@@ -147,8 +147,9 @@ pub struct Hurdle {
 /// What is edited of a change. What is left out stays.
 @derive(std.Json, Eq, Show)
 pub struct ChangePatch {
-    @std.Json(omit_empty) state: str = ""
-    @std.Json(omit_empty) title: str = ""
+    @std.Json(omit_empty) state: Option<str> = .None
+    /// Without a title it is named by its tracker again.
+    @std.Json(omit_empty) title: Option<str> = .None
     /// No project takes it out of the one it is in.
     @std.Json(omit_empty) project: Option<Option<str>> = .None
     /// The harness profiles of its new terminals. None is the default.
@@ -165,6 +166,7 @@ pub struct PlanDoc {
 /// A plan to keep, and which one it was made from; empty to put it over whatever is there.
 @derive(std.Json, Eq, Show)
 pub struct PlanEdit {
-    text: str
-    @std.Json(rename: "baseRevision", omit_empty) base: str = ""
+    text: str = ""
+    /// Refused when the plan is another one by now. Without it, it is written whatever is there.
+    @std.Json(rename: "baseRevision", omit_empty) base: Option<str> = .None
 }

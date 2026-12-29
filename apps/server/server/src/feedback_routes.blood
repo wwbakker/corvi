@@ -52,20 +52,20 @@ fn answer_feedback(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
         IMAGE => return answer_picture(workspace, id, found.place("name") ?? "")?
         CONVERT_ENTRY => return convert_entry(workspace, id, ask)?
         EDIT_ENTRY => {
-            let body = corvi_base.object_body(ask)?
-            let note: Option<corvi_feedback.Remark> = if corvi_base.field(body, "note") is .Some(it) { .Some(remark_in(it.encode())?) } else { .None }
-            corvi_base.answer_json(200, corvi_feedback.edit(workspace, id, body, note)?.it)
+            let (sent, body) = corvi_base.read_edit<corvi_api.FeedbackPatch>(ask, ["details", "pickup"])?
+            let note: Option<corvi_feedback.Remark> = if sent.note is .Some(it) { .Some(remark_of(it)) } else { .None }
+            corvi_base.answer_json(200, corvi_feedback.edit(workspace, id, sent, body, note)?.it)
         }
         DELETE_ENTRY => {
             corvi_feedback.Entries.delete(workspace, id)?
             corvi_base.answer_json(200, corvi_api.FeedbackDeleted { deleted: id })
         }
         MERGE_ENTRIES => {
-            let sources = body_as<corvi_api.FeedbackMerge>(ask)?.sources
+            let sources = corvi_base.read_body<corvi_api.FeedbackMerge>(ask)?.sources
             let entry = corvi_feedback.Entries.merge(workspace, id, sources)?.it
             corvi_base.answer_json(200, corvi_api.FeedbackMerged { entry, merged: sources })
         }
-        ADD_COMMENT => corvi_base.answer_json(201, corvi_feedback.comment(workspace, id, remark_in(ask.text() ?? "")?)?.it)
+        ADD_COMMENT => corvi_base.answer_json(201, corvi_feedback.comment(workspace, id, remark_of(corvi_base.read_body<corvi_api.NewComment>(ask)?))?.it)
         REMOVE_COMMENT => corvi_base.answer_json(200, corvi_feedback.remove_comment(workspace, id, found.place("comment") ?? "")?.it)
         ADD_IMAGE => {
             if ask.body.is_empty() { fail corvi_base.wrong("an image needs a body") }
@@ -92,17 +92,13 @@ fn author_of(asker: Option<corvi_api.Asker>) -> corvi_feedback.Author needs { co
     author
 }
 
-fn remark_in(text: str) -> corvi_feedback.Remark needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } {
-    let sent = match (try std.json.decode<corvi_api.NewComment>(text)) {
-        .Ok(it) => it
-        .Err(bad) => fail corvi_base.wrong(bad.format())
-    }
-    corvi_feedback.Remark { text: sent.text, source: sent.source, agent: author_of(sent.session).agent }
+fn remark_of(sent: corvi_api.NewComment) -> corvi_feedback.Remark needs { corvi_terminals.Terminals } {
+    corvi_feedback.Remark { text: sent.text.clone(), source: sent.source, agent: author_of(sent.session).agent }
 }
 
 fn create_entry(ask: corvi_web.Ask) -> corvi_feedback.Entry
     needs { corvi_changes.Changes, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
-    let sent = body_as<corvi_api.NewFeedback>(ask)?
+    let sent = corvi_base.read_body<corvi_api.NewFeedback>(ask)?
     // The type fills in what a repository lacks; one that is sent has to say it.
     for one in corvi_base.items_field(corvi_base.object_body(ask)?, "repositories") { let _ = corvi_changes.read_checkout(one)? }
     let named = if sent.change.trim().is_empty() { asked_word(ask, "change") } else { sent.change.trim().clone() }
@@ -147,7 +143,7 @@ fn convert_entry(workspace: str, id: str, ask: corvi_web.Ask) -> corvi_web.Answe
         corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_feedback.Starts, corvi_settings.Settings
         std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
-    let starts_agent = if ask.body.is_empty() { false } else { body_as<corvi_api.FeedbackConversion>(ask)?.starts_agent }
+    let starts_agent = if ask.body.is_empty() { false } else { corvi_base.read_body<corvi_api.FeedbackConversion>(ask)?.starts_agent }
     let env = corvi_settings.Settings.now().workspace(workspace).scope.env.clone()
     provide { corvi_base.InEnvironment(env) } {
         let made = corvi_feedback.convert(workspace, id, .User)?

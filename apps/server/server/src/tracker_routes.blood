@@ -78,19 +78,18 @@ fn answer_tracker(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
             }
             JIRA_BOARD => corvi_base.answer_json(200, corvi_trackers.jira.board_view(workspace, ask.query_value("refresh").is_some()))
             CREATE_TICKET => {
-                let body = corvi_base.object_body(ask)?
-                let summary = (corvi_base.text_field(body, "summary") ?? "").trim().clone()
+                let sent = corvi_base.read_body<corvi_api.NewJiraIssue>(ask)?
+                let summary = sent.summary.trim()
                 if summary.is_empty() { fail corvi_base.wrong("summary required") }
-                if corvi_base.text_field(body, "workspace") is .Some(id) { workspace = corvi_settings.Settings.now().workspace(id) }
-                corvi_base.answer_json(201, corvi_trackers.jira.create_issue(workspace, summary, corvi_base.text_field(body, "description") ?? "")?)
+                if !sent.workspace.is_empty() { workspace = corvi_settings.Settings.now().workspace(sent.workspace) }
+                corvi_base.answer_json(201, corvi_trackers.jira.create_issue(workspace, summary, sent.description)?)
             }
             HUB_ISSUES => corvi_base.answer_json(200, corvi_trackers.github.open_issues(workspace.id, ask.query_value("repo") ?? "")?)
             _ => {
-                let body = corvi_base.object_body(ask)?
-                let folder = corvi_base.text_field(body, "repo") ?? ""
-                let title = (corvi_base.text_field(body, "title") ?? "").trim().clone()
-                if folder.is_empty() || title.is_empty() { fail corvi_base.wrong("repository and title required") }
-                let (repository, issue) = corvi_trackers.github.create_issue(workspace.id, folder, title, corvi_base.text_field(body, "description") ?? "")?
+                let sent = corvi_base.read_body<corvi_api.NewGithubIssue>(ask)?
+                let title = sent.title.trim()
+                if sent.repo.is_empty() || title.is_empty() { fail corvi_base.wrong("repository and title required") }
+                let (repository, issue) = corvi_trackers.github.create_issue(workspace.id, sent.repo, title, sent.description)?
                 corvi_base.answer_json(201, corvi_api.GithubIssueMade { repository, issue })
             }
         }
@@ -113,12 +112,11 @@ fn answer_linked(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> c
         }
         _ => {}
     }
-    let body = corvi_base.object_body(ask)?
-    let linked = if id == LINK_TICKET { corvi_trackers.jira.link_ticket(change, (corvi_base.text_field(body, "key") ?? "").trim())? } else {
-        let folder = (corvi_base.text_field(body, "repo") ?? "").trim().clone()
-        let number = (corvi_base.field(body, "number") ?? .Null).as_u64() ?? 0
-        if folder.is_empty() || number == 0 { fail corvi_base.wrong("repository and issue number required") }
-        corvi_trackers.github.link_issue(change, folder, number)?
+    let linked = if id == LINK_TICKET { corvi_trackers.jira.link_ticket(change, corvi_base.read_body<corvi_api.JiraLink>(ask)?.key.trim())? } else {
+        let sent = corvi_base.read_body<corvi_api.GithubLink>(ask)?
+        let folder = sent.repo.trim()
+        if folder.is_empty() || sent.number == 0 { fail corvi_base.wrong("repository and issue number required") }
+        corvi_trackers.github.link_issue(change, folder, sent.number)?
     }
     corvi_base.News.announce("changes")
     corvi_base.answer_json(200, linked.view())
@@ -143,18 +141,14 @@ fn answer_azure(found: corvi_web.Found, workspace: str, ask: corvi_web.Ask) -> c
         MAIN_BUILD => corvi_base.answer_json(200, corvi_trackers.azure.main_builds(workspace, service, target_asked(ask)?, is_fresh)?)
         VERSIONS => corvi_base.answer_json(200, corvi_trackers.azure.versions(workspace, service, target_asked(ask)?, is_fresh)?)
         PIPELINE_BRANCHES => corvi_base.answer_json(200, corvi_trackers.azure.pipeline_branches(workspace, service, target_asked(ask)?)?)
-        _ => corvi_base.answer_json(200, deploy(workspace, service, corvi_base.object_body(ask)?)?)
+        _ => corvi_base.answer_json(200, deploy(workspace, service, corvi_base.read_body<corvi_api.DeployRequest>(ask)?)?)
     }
 }
 
-fn deploy(workspace: str, service: str, body: std.json.Value) -> corvi_api.DeployRun
+fn deploy(workspace: str, service: str, sent: corvi_api.DeployRequest) -> corvi_api.DeployRun
     needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
-    let version = corvi_base.text_field(body, "version") ?? ""
-    let environment = corvi_base.text_field(body, "environment") ?? ""
-    let target = (try std.json.decode<corvi_api.DeployTarget>((corvi_base.field(body, "target") ?? .Null).encode())).ok()
-    let target = target ?? fail corvi_base.wrong("version, environment and target required")
-    if version.is_empty() || environment.is_empty() { fail corvi_base.wrong("version, environment and target required") }
-    let branch = (corvi_base.text_field(body, "branch") ?? "").trim().clone()
-    let (run, url) = corvi_trackers.azure.deploy(workspace, corvi_trackers.azure.Wanted { service: service.clone(), version, environment, branch, target })?
+    let corvi_api.DeployRequest { version, environment, target, .. } = sent
+    if version.is_empty() || environment.is_empty() { fail corvi_base.wrong("version and environment required") }
+    let (run, url) = corvi_trackers.azure.deploy(workspace, corvi_trackers.azure.Wanted { service: service.clone(), version: version.clone(), environment: environment.clone(), branch: sent.branch.trim().clone(), target: target.clone() })?
     corvi_api.DeployRun { run, url }
 }

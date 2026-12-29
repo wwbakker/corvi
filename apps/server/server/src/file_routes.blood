@@ -41,30 +41,32 @@ fn answer_file(id: u32, ask: corvi_web.Ask) -> corvi_web.Answer
             nothing()
         }
         _ => {
-            let body = corvi_base.object_body(ask)?
-            let root = corvi_files.sent_root(body, "root")?
-            let answer = change_file(id, root, body)?
+            let (root, answer) = change_file(id, ask)?
             announce_files(root)
             answer
         }
     }
 }
 
-/// What is asked for in a body.
-fn change_file(id: u32, root: corvi_files.Root, body: std.json.Value) -> corvi_web.Answer
+/// What is asked for in a body, with the root that it is about.
+fn change_file(id: u32, ask: corvi_web.Ask) -> (corvi_files.Root, corvi_web.Answer)
     needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     if id == SAVE_FILE {
-        let revision = corvi_files.save(root, needed(body, "file")?, needed(body, "text")?, corvi_base.text_field(body, "baseRevision"))?
-        return corvi_base.answer_json(200, corvi_api.FileSaved { revision })
+        let sent = corvi_base.read_body<corvi_api.FileSave>(ask)?
+        let root = corvi_files.sent_root(sent.root)?
+        let revision = corvi_files.save(root, sent.file, sent.text, sent.base)?
+        return (root, corvi_base.answer_json(200, corvi_api.FileSaved { revision }))
     }
     if id == CREATE_FILE {
-        let kind = corvi_base.text_field(body, "kind") ?? "file"
-        if kind != "file" && kind != "folder" { fail corvi_base.wrong("\"kind\" has to be \"file\" or \"folder\"") }
-        return corvi_base.answer_json(200, corvi_files.create(root, needed(body, "file")?, kind == "folder", corvi_base.text_field(body, "content") ?? "")?.view())
+        let sent = corvi_base.read_body<corvi_api.FileCreate>(ask)?
+        let root = corvi_files.sent_root(sent.root)?
+        if sent.kind != "file" && sent.kind != "folder" { fail corvi_base.wrong("\"kind\" has to be \"file\" or \"folder\"") }
+        let made = corvi_files.create(root, sent.file, sent.kind == "folder", sent.content)?
+        return (root, corvi_base.answer_json(200, made.view()))
     }
-    let to_root: Option<corvi_files.Root> = if corvi_base.field(body, "toRoot").is_some() { .Some(corvi_files.sent_root(body, "toRoot")?) } else { .None }
-    let from = needed(body, "from")?
-    let to = needed(body, "to")?
-    let placed = if id == MOVE_FILE { corvi_files.move_to(root, from, to, to_root, is_set(body, "git")?)? } else { corvi_files.copy(root, from, to, to_root)? }
-    corvi_base.answer_json(200, placed.view())
+    let sent = corvi_base.read_body<corvi_api.FileMove>(ask)?
+    let root = corvi_files.sent_root(sent.root)?
+    let to_root: Option<corvi_files.Root> = if sent.to_root is .Some(it) { .Some(corvi_files.sent_root(it)?) } else { .None }
+    let placed = if id == MOVE_FILE { corvi_files.move_to(root, sent.from, sent.to, to_root, sent.git ?? false)? } else { corvi_files.copy(root, sent.from, sent.to, to_root)? }
+    (root, corvi_base.answer_json(200, placed.view()))
 }

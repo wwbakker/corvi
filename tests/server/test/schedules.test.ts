@@ -137,7 +137,11 @@ test("an edit changes its fields and leaves the rest of the file as written", as
   expect(await text()).toBe(
     "---\ntitle: Update dependencies # weekly\ncron: 0 9 * * 1\nmine: 1\n---\nUpdate them all.\n",
   );
-  const { revision } = back.body;
+  const zoned = await api.patch(one(id, "deps"), { revision: back.body.revision, timezone: "Asia/Tokyo" });
+  expect(await text()).toContain("timezone: Asia/Tokyo\n");
+  const { revision } = (await api.patch(one(id, "deps"), { revision: zoned.body.revision, timezone: null }))
+    .body;
+  expect(await text()).not.toContain("timezone");
   expect((await api.patch(one(id, "deps"), { revision, cron: "daily" })).status).toBe(400);
   expect((await api.patch(one(id, "none"), { revision })).status).toBe(404);
 });

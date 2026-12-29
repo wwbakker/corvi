@@ -100,6 +100,19 @@ pub struct OrchestratorValues {
     @std.Json(rename: "harnessProfile", omit_empty) profile: str = ""
 }
 
+/// Sets what it names. Null takes a value of the workspace's own back.
+@derive(std.Json, Eq, Show)
+pub struct OrchestratorSettingsPatch {
+    @std.Json(rename: "maxActive", omit_empty) most_active: Option<Option<u64>> = .None
+    @std.Json(rename: "maxOpen", omit_empty) most_open: Option<Option<u64>> = .None
+    @std.Json(rename: "cooldownSeconds", omit_empty) cooldown: Option<Option<u64>> = .None
+    @std.Json(rename: "harnessProfile", omit_empty) profile: Option<Option<str>> = .None
+}
+
+/// The entry that an agent is started for.
+@derive(std.Json, Eq, Show)
+pub struct EntryStart { entry: str }
+
 /// What a workspace says itself, and what counts there.
 @derive(std.Json, Eq, Show)
 pub struct OrchestratorSettings { workspace: str, own: OrchestratorValues, effective: OrchestratorValues }

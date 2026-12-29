@@ -139,7 +139,7 @@ priv fn NewChange.request(f: NewChange) -> corvi_api.NewChange {
     for path in f.chosen { checkouts.push(corvi_api.CheckoutSpec { path: path.clone(), location: "new", branch: corvi_api.CheckoutBranch { kind: "change" } }) }
     corvi_api.NewChange {
         title: title.clone(), plan: if words.is_empty() { "# $title\n" } else { "# $title\n\n$words\n" }
-        state: "Ideation", workspace: f.workspace.clone(), checkouts, workflow: f.workflow.clone()
+        state: "Ideation", workspace: f.workspace.clone(), checkouts, workflow: .Some(f.workflow.clone())
         start_agent: if f.starts_agent && !f.workflow.is_empty() { .Some(true) } else { .None }
     }
 }

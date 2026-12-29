@@ -14,7 +14,7 @@ reviewed: 2026-12-29
 | Decision | Reason and boundary |
 | --- | --- |
 | `apps/api/shapes.json` has every request and answer | Data, not code: the TypeScript tests read it, and a client in any language can be held to it. |
-| The server and its clients use the same types (`apps/api`), with the names that the file has | They cannot drift apart. What the server answers is held to the file by its suite. What a client sends is held by a test, since the server takes most requests apart by hand to say what is wrong with one. |
+| The server and its clients use the same types (`apps/api`), with the names that the file has | They cannot drift apart. What the server answers is held to the file by its suite. The server reads what a client sends in the type that the client wrote it in. |
 | What the phone uses is a package of its own (`apps/api/phone`), in the same namespace | A phone is offered an update when the app's sources change, and the rest of the API is no part of them. The compiler refuses the app a type that is not there; it is then moved. |
 | A word that can get a new one is text in a type that is read, and a field that came later has a default | A list with one entry from a newer Corvi would not be read at all otherwise. The server checks the words of what it takes and of its files. |
 | It is checked by the tests, and not while Corvi runs | The server checks what comes in by itself, with a sentence for who sent it. |

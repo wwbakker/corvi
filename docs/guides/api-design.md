@@ -37,13 +37,19 @@ A shape is the name of a kind (`"string"`) or of a type, a list with the shape o
 object. `"key?"` may be absent, `{ "*": … }` has any keys, `{ "=": […] }` is one of these values, and `{ "|": […] }` one of
 these shapes. `packages/test-support/src/node/shapes.ts` reads it.
 
-- Change the file first, then the type of the same name in `apps/api`, then the server and the clients. The suite of the server fails on an answer that is not in the
-  file, and on a request it takes that is not.
+- Change the file first, then the type of the same name in `apps/api`, then the server and the clients. The suite of the
+  server fails on an answer that is not in the file, and on a request it takes that is not.
 - A client that is older than the server is normal: a phone, or another Corvi. Add a field, and do not change what one
   means. A client ignores what it does not know.
 - So a field that is added later has a default in its type, since an older server does not say it. A word that can get a
   new one is a `str` in what a client reads: an unknown word of an enum makes the whole answer unreadable.
-- What comes in is checked: a wrong type is a 400 with one sentence. A refusal is `{ "error": "…" }`.
+- A route reads a body with `corvi_base.read_body<corvi_api.…>`, which answers a wrong one with a 400 and one sentence. The
+  subject gets the type, and checks the words and the lengths it has rules for. A refusal is `{ "error": "…" }`.
+- In a type that is sent, a default means "not said", and never what one client happens to want: the sender says that. When
+  empty is something else than not said, it is an `Option`.
+- `null` takes out what is there, for the fields that `corvi_base.read_edit` names, and is refused for any other. A type reads
+  it as "not said", so the server asks the body as well: `corvi_base.cleared` and `is_null`. Only what
+  goes into a file as it was sent, such as a change's repositories, is taken from the raw body.
 - A secret never goes out, also not inside a settings file that a client asks for.
 - The types are structures without methods in `apps/api` (`corvi_api`): what is done with one is a function of who does it. What
   the phone app uses is in `apps/api/phone`, in the same namespace. Anything else there offers phones an update for nothing.

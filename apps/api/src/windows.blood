@@ -78,3 +78,19 @@ pub struct WindowAction {
     @std.Json(omit_empty) from: Option<u64> = .None
     @std.Json(omit_empty) to: Option<u64> = .None
 }
+
+/// What the agent in a terminal says that it is doing.
+@derive(std.Json, Eq, Show)
+pub struct TerminalStatus {
+    @std.Json(rename: "sessionId") session: str
+    incarnation: u64
+    /// "working", "waiting" or "clear".
+    status: str
+    /// Why it waits: "done" or "input".
+    @std.Json(omit_empty) reason: str = ""
+    @std.Json(omit_empty) name: str = ""
+    @std.Json(rename: "sessionName", omit_empty) session_name: str = ""
+    @std.Json(rename: "agentSession", omit_empty) conversation: str = ""
+    @std.Json(omit_empty) message: str = ""
+    @std.Json(omit_empty) blocked: Option<bool> = .None
+}

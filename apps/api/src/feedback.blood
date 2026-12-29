@@ -115,9 +115,9 @@ pub struct FeedbackList { entries: Vec<FeedbackEntry> }
 pub struct FeedbackPatch {
     /// A comment that is added with it.
     @std.Json(omit_empty) note: Option<NewComment> = .None
-    @std.Json(omit_empty) description: str = ""
-    @std.Json(omit_empty) kind: str = ""
-    @std.Json(omit_empty) status: str = ""
+    @std.Json(omit_empty) description: Option<str> = .None
+    @std.Json(omit_empty) kind: Option<str> = .None
+    @std.Json(omit_empty) status: Option<str> = .None
     @std.Json(omit_empty) details: Option<Option<str>> = .None
     @std.Json(omit_empty) tags: Option<Vec<str>> = .None
     @std.Json(omit_empty) metadata: Option<FeedbackOriginPatch> = .None

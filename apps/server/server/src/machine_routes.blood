@@ -26,7 +26,7 @@ const MACHINE_PATHS: [(str, str, u32); 13] = [
 fn answer_machine(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_power.Power, corvi_updates.Updates } fails { corvi_base.Refusal } {
     if found.id >= UPDATE { return answer_update(found, ask)? }
     if found.id == POWER { return corvi_base.answer_json(200, corvi_power.Power.view()?) }
-    corvi_base.answer_json(200, corvi_power.Power.turn(found.id == ARM, corvi_base.object_body(ask)?)?)
+    corvi_base.answer_json(200, corvi_power.Power.turn(found.id == ARM, corvi_base.read_body<corvi_api.PowerTargets>(ask)?.targets)?)
 }
 
 fn answer_update(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_updates.Updates } fails { corvi_base.Refusal } {
@@ -36,14 +36,14 @@ fn answer_update(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
             let (has_begun, status) = corvi_updates.Updates.update()?
             corvi_base.answer_json(if has_begun { 202 } else { 200 }, status)
         }
-        INSTALL_APP => corvi_base.answer_json(202, corvi_updates.Updates.install(corvi_base.object_body(ask)?)?)
-        TRY_APP => corvi_base.answer_json(202, corvi_updates.Updates.try_out(corvi_base.object_body(ask)?)?)
+        INSTALL_APP => corvi_base.answer_json(202, corvi_updates.Updates.install(corvi_base.read_body<corvi_api.WorktreeInstall>(ask)?)?)
+        TRY_APP => corvi_base.answer_json(202, corvi_updates.Updates.try_out(corvi_base.read_body<corvi_api.WorktreeTrial>(ask)?.path)?)
         ANDROID_APP => corvi_base.answer_json(200, corvi_api.AndroidAppOffer { offer: corvi_updates.Updates.offer() })
         ANDROID_FILE => corvi_web.Answer {
             status: 200, headers: [("content-type", "application/vnd.android.package-archive"), ("cache-control", "no-store")], body: corvi_updates.Updates.android_app()?
         }
         PHONES => corvi_base.answer_json(200, corvi_updates.Updates.phones())
-        INSTALL_ON_PHONE => corvi_base.answer_json(202, corvi_updates.Updates.install_on_phone(corvi_base.object_body(ask)?)?)
+        INSTALL_ON_PHONE => corvi_base.answer_json(202, corvi_updates.Updates.install_on_phone(corvi_base.read_body<corvi_api.InstallOnPhone>(ask)?.serial)?)
         _ => corvi_base.answer_json(200, corvi_updates.Updates.status())
     }
 }

@@ -111,30 +111,28 @@ fn files_of(project: corvi_projects.Project) -> Vec<File> needs { std.sys.Fs } f
     all
 }
 
-/// The text with the fields that `edit` names. Null and an empty text take one out, and so does what goes without saying.
-fn with_edits(text: str, edit: std.json.Value) -> str fails { corvi_base.Refusal } {
+/// The text with what `edit` names. An empty text takes a field out, and so does what goes without saying. `zone` is that of
+/// the edit, where null means the same.
+fn with_edits(text: str, edit: corvi_api.ScheduleUpdate, zone: Option<str>) -> str fails { corvi_base.Refusal } {
+    // In the order that they get in a file that does not have them.
+    let fields = [
+        ("title", kept_text(edit.title, "")), ("cron", kept_text(edit.cron, "")), ("timezone", kept_text(zone, "")), ("waitForSlot", kept_flag(edit.waits, false)), ("agent", kept_text(edit.agent, "new"))
+        ("enabled", kept_flag(edit.enabled, true))
+    ]
     let next = text.clone()
-    for name in ["title", "cron", "timezone", "waitForSlot", "agent", "enabled"] {
-        let value = corvi_base.field(edit, name) ?? continue
-        let kept: Option<std.json.Value> = match value {
-            .Str { value } => if value.trim().is_empty() || name == "agent" && value == "new" { .None } else { .Some(corvi_base.text_value(value.trim())) }
-            .Bool { value } => if value == (name == "enabled") { .None } else { .Some(corvi_base.flag_value(value)) }
-            _ => .None
-        }
-        next = corvi_configuration.with_front(next, name, kept) ?? fail corvi_base.wrong("the frontmatter does not read as YAML: correct the file first")
+    for (name, value) in fields {
+        if value is .Some(value) { next = corvi_configuration.with_front(next, name, value) ?? fail corvi_base.wrong("the frontmatter does not read as YAML: correct the file first") }
     }
-    if corvi_base.text_field(edit, "text") is .Some(body) { corvi_configuration.with_body(next, body) } else { next }
+    if edit.text is .Some(body) { corvi_configuration.with_body(next, body) } else { next }
 }
 
-/// Refuses what a client sends when a field is of another kind than it has to be.
-fn check_edit(edit: std.json.Value) fails { corvi_base.Refusal } {
-    for (name, value) in corvi_base.fields_of(edit) {
-        let is_right = match name {
-            "title" | "cron" | "text" | "agent" => value is .Str { .. }
-            "timezone" => value is .Str { .. } || value is .Null
-            "waitForSlot" | "enabled" => value is .Bool { .. }
-            _ => true
-        }
-        if !is_right { fail corvi_base.wrong("\"$name\" has to be ${if name == "waitForSlot" || name == "enabled" { "true or false" } else { "text" }}") }
-    }
+/// What a file gets of a field that is sent: the outer none leaves it, and the inner one takes it out.
+fn kept_text(sent: Option<str>, usual: str) -> Option<Option<std.json.Value>> {
+    let text = (sent ?? return .None).trim()
+    .Some(if text.is_empty() || text == usual { .None } else { .Some(corvi_base.text_value(text)) })
+}
+
+fn kept_flag(sent: Option<bool>, usual: bool) -> Option<Option<std.json.Value>> {
+    let value = sent ?? return .None
+    .Some(if value == usual { .None } else { .Some(corvi_base.flag_value(value)) })
 }

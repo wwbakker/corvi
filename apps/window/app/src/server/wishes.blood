@@ -158,7 +158,7 @@ fn Model.rename_window(mut m: Model) {
 }
 
 fn Model.set_phase(mut m: Model, at: u64, phase: Phase) {
-    let body = std.json.encode(corvi_api.ChangePatch { state: phase.name() })
+    let body = std.json.encode(corvi_api.ChangePatch { state: .Some(phase.name()) })
     m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: "/changes/${corvi_core.escaped(m.changes[at].id)}", body }, then: .Told })
 }
 

@@ -533,18 +533,22 @@ priv fn Model.keep_settings(mut m: Model) {
     let settings = if m.office.settings.get_view(workspace) is .Some(it) { it.to_owned() } else { return }
     for (field, key, least) in ORCHESTRATOR_NUMBERS {
         if m.text(field).trim() == own_number(settings, key) { continue }
-        let Some(body) = corvi_core.setting_patch(key, m.text(field), least) else {
+        let Some(number) = corvi_core.setting_typed(m.text(field), least) else {
             // Not a value the setting takes: back to what is set.
             m.write(field, own_number(settings, key))
             continue
         }
-        m.set_orchestrator(workspace, body)
+        m.set_orchestrator(workspace, match key {
+            "maxActive" => corvi_api.OrchestratorSettingsPatch { most_active: .Some(number) }
+            "maxOpen" => corvi_api.OrchestratorSettingsPatch { most_open: .Some(number) }
+            _ => corvi_api.OrchestratorSettingsPatch { cooldown: .Some(number) }
+        })
     }
 }
 
-priv fn Model.set_orchestrator(mut m: Model, workspace: str, body: str) {
+priv fn Model.set_orchestrator(mut m: Model, workspace: str, sent: corvi_api.OrchestratorSettingsPatch) {
     m.wishes.push(Wish {
-        request: corvi_core.Request { method: "PATCH", path: "/orchestrator/settings?workspace=${corvi_core.escaped(workspace)}", body: body.clone() }, then: .Office(.Set { workspace: workspace.clone() })
+        request: corvi_core.Request { method: "PATCH", path: "/orchestrator/settings?workspace=${corvi_core.escaped(workspace)}", body: std.json.encode(sent) }, then: .Office(.Set { workspace: workspace.clone() })
     })
 }
 
@@ -552,8 +556,8 @@ priv fn Model.set_orchestrator(mut m: Model, workspace: str, body: str) {
 fn Model.pick_orchestrator_harness(mut m: Model, option: u64) {
     let shown = m.shown_workspaces()
     if shown.len() != 1 { return }
-    let body = if option > 0 && option <= m.office.profiles.len() { "{\"harnessProfile\":${std.json.encode(m.office.profiles[option - 1].key)}}" } else { "{\"harnessProfile\":null}" }
-    m.set_orchestrator(shown[0], body)
+    let profile: Option<str> = if option > 0 && option <= m.office.profiles.len() { .Some(m.office.profiles[option - 1].key.clone()) } else { .None }
+    m.set_orchestrator(shown[0], corvi_api.OrchestratorSettingsPatch { profile: .Some(profile) })
 }
 
 /// Show in the fields what the workspace has set.

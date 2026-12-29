@@ -51,10 +51,8 @@ fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
         SEND_PROMPT => run_asked(change, .Prompt, ask)?
         SHOW_WORKFLOW => corvi_base.answer_json(200, corvi_change_workflow.view(change))
         REPLACE_WORKFLOW => {
-            let body = corvi_base.object_body(ask)?
-            let revision = if corvi_base.field(body, "revision").is_some() { needed(body, "revision")? } else { "" }
-            let text = needed(body, "text")?
-            try { corvi_change_workflow.replace(change, text, revision)? } catch {
+            let sent = corvi_base.read_body<corvi_api.FlowWrite>(ask)?
+            try { corvi_change_workflow.replace(change, sent.text, sent.revision)? } catch {
                 corvi_change_workflow.Stop { reason, message } => return stopped(reason, message)
                 refusal => fail refusal
             }
@@ -65,9 +63,9 @@ fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
             corvi_base.answer_json(200, corvi_change_workflow.view(change))
         }
         OPERATE_WORKFLOW => {
-            let body = corvi_base.object_body(ask)?
-            let operation = corvi_change_workflow.read_operation(corvi_base.field(body, "operation") ?? .Null)?
-            let by = corvi_change_workflow.read_actor(body, "")?
+            let sent = corvi_base.read_body<corvi_api.FlowRequest>(ask)?
+            let operation = corvi_change_workflow.read_operation(sent.operation)?
+            let by = corvi_change_workflow.read_actor(sent.by)?
             let phase = try { corvi_change_workflow.operate(change, operation, by)? } catch {
                 corvi_change_workflow.Stop { reason, message } => return stopped(reason, message)
                 refusal => fail refusal
@@ -76,13 +74,13 @@ fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
             corvi_base.answer_json(200, corvi_change_workflow.view(change))
         }
         ATTACH_WORKFLOW => {
-            let body = corvi_base.object_body(ask)?
-            follow_phase(change, corvi_change_workflow.attach(change, needed(body, "template")?, corvi_change_workflow.read_actor(body, "user")?)?)
+            let sent = corvi_base.read_body<corvi_api.FlowAttach>(ask)?
+            follow_phase(change, corvi_change_workflow.attach(change, sent.template, corvi_change_workflow.read_actor(sent.by)?)?)
             corvi_base.answer_json(200, corvi_change_workflow.view(change))
         }
-        SAVE_WORKFLOW_AS => corvi_base.answer_json(200, corvi_change_workflow.save_as(change, corvi_change_workflow.read_save(corvi_base.object_body(ask)?)?)?)
+        SAVE_WORKFLOW_AS => corvi_base.answer_json(200, corvi_change_workflow.save_as(change, corvi_base.read_body<corvi_api.FlowSaveAs>(ask)?)?)
         WAITING_AGENT => {
-            match needed(corvi_base.object_body(ask)?, "waiting")? {
+            match corvi_base.read_body<corvi_api.WaitingAgent>(ask)?.waiting {
                 "start" => corvi_change_workflow.Starts.start_now(change.id)
                 "drop" => corvi_change_workflow.Starts.drop(change.id)
                 _ => fail corvi_base.wrong("\"waiting\" is start or drop")
@@ -101,10 +99,8 @@ fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
 
 fn run_asked(change: corvi_changes.Change, kind: corvi_configuration.Kind, ask: corvi_web.Ask) -> corvi_web.Answer
     needs { corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
-    let body = corvi_base.object_body(ask)?
-    let key = needed(body, "key")?
-    let window = if corvi_base.field(body, "window").is_some() { needed(body, "window")? } else { "" }
-    corvi_base.answer_json(200, corvi_scripts.run(stage_of(change), kind, key, window)?)
+    let sent = corvi_base.read_body<corvi_api.RunRequest>(ask)?
+    corvi_base.answer_json(200, corvi_scripts.run(stage_of(change), kind, sent.key, sent.window)?)
 }
 
 /// What the rules of a workflow do not allow, with a reason that a client can act on.
@@ -121,7 +117,7 @@ fn follow_phase(seen: corvi_changes.Change, phase: str)
         // Somebody can have changed it since this request began.
         let change = corvi_changes.Changes.find(seen.id)? ?? return
         if change.is_finished() || change.phase.name() == phase { return }
-        let edited = corvi_changes.edit(change, corvi_base.object_of([("state", corvi_base.text_value(phase))]))?
+        let edited = corvi_changes.edit(change, corvi_api.ChangePatch { state: .Some(phase.clone()) }, .Null)?
         if edited.has_started { provide { corvi_base.InEnvironment(corvi_settings.Settings.now().workspace(change.workspace).scope.env.clone()) } { corvi_trackers.start(edited.change) } }
         corvi_base.News.announce("changes")
     }

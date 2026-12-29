@@ -10,7 +10,8 @@ pub struct FlowPointer {
     status: str
 }
 
-/// Something you do to a workflow: `done`, `proceed`, `jump`, `halt` or `active`.
+/// Something you do to a workflow. `op` says what, and with it which of the others count: `done`, `proceed`, `jump`, `halt`,
+/// `active`, or an edit (`add`, `remove`, `connect`, `disconnect`, `instructions`), which agents and scripts ask for.
 @derive(std.Json, Eq, Show)
 pub struct FlowOperation {
     op: str
@@ -18,10 +19,16 @@ pub struct FlowOperation {
     @std.Json(omit_empty) outcome: str = ""
     @std.Json(omit_empty) note: str = ""
     @std.Json(omit_empty) on: Option<bool> = .None
+    @std.Json(omit_empty) template: str = ""
+    @std.Json(omit_empty) after: str = ""
+    @std.Json(omit_empty) from: str = ""
+    /// No step is the end.
+    @std.Json(omit_empty) to: str = ""
+    @std.Json(omit_empty) text: Option<str> = .None
 }
 
 @derive(std.Json, Eq, Show)
-pub struct FlowRequest { operation: FlowOperation, by: str = "user" }
+pub struct FlowRequest { operation: FlowOperation, by: str }
 
 @derive(std.Json, Eq, Show)
 pub struct FlowAttach { template: str, by: str = "user" }
@@ -62,11 +69,19 @@ pub struct FlowLibrary {
 
 /// A change's workflow as it is written whole, over the one that was read.
 @derive(std.Json, Eq, Show)
-pub struct FlowWrite { text: str, revision: str }
+pub struct FlowWrite { text: str, revision: str = "" }
 
 /// The workflow, or one step of it, saved for other workflows to use.
 @derive(std.Json, Eq, Show)
-pub struct FlowSaveAs { id: str, @std.Json(omit_empty) step: str = "", scope: str = "workspace", @std.Json(omit_empty) overwrite: Option<bool> = .None }
+pub struct FlowSaveAs {
+    id: str
+    @std.Json(omit_empty) step: str = ""
+    /// "workspace", which is the change's own unless it is named, or "repository" with its name.
+    scope: str
+    @std.Json(omit_empty) workspace: str = ""
+    @std.Json(omit_empty) repository: str = ""
+    @std.Json(omit_empty) overwrite: Option<bool> = .None
+}
 
 @derive(std.Json, Eq, Show)
 pub struct FlowSaved { key: str, library: FlowLibrary }

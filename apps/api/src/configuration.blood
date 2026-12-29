@@ -70,7 +70,7 @@ pub struct SkillsImported { paths: Vec<str> }
 
 /// Copy a file that Corvi ships into a workspace, or all that it does not have.
 @derive(std.Json, Eq, Show)
-pub struct BuiltinsCopy { root: FileRoot, @std.Json(omit_empty) file: str = "" }
+pub struct BuiltinsCopy { root: FileRoot, @std.Json(omit_empty) file: Option<str> = .None }
 
 @derive(std.Json, Eq, Show)
 pub struct BuiltinsCopied { copied: Vec<str> }
