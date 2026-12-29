@@ -94,9 +94,9 @@ final class Shell implements TerminalInput.Receiver {
     private Activity activity;
     private BloodView view;
     private TerminalInput input;
-    /** The change on screen; empty when none is. */
+    /** The change or project on screen, by its key as {@link Notice#about}; empty when none is. */
     private String viewing = "";
-    /** The change of a tapped notification, until the app can be told. */
+    /** What a tapped notification is about, until the app can be told. */
     private String toOpen;
     private final TerminalLink terminal;
     private final Dictation dictation;
@@ -303,20 +303,20 @@ final class Shell implements TerminalInput.Receiver {
         if (wanted && activity != null) Notices.ask(activity, insists);
     }
 
-    /** Open the change of a notification that was tapped; empty for one about no change. */
-    void open(String change) {
-        if (view == null) toOpen = change;
-        else tell(OPENED, change);
+    /** Open what a tapped notification is about; empty for one about no change or project. */
+    void open(String about) {
+        if (view == null) toOpen = about;
+        else tell(OPENED, about);
     }
 
-    private void viewing(String change) {
-        viewing = change;
-        if (visible && !change.isEmpty()) Notice.clear(context, change);
+    private void viewing(String about) {
+        viewing = about;
+        if (visible && !about.isEmpty()) Notice.clear(context, about);
     }
 
     /** What the user is looking at needs no notification. */
-    boolean isShowing(String change) {
-        return visible && !change.isEmpty() && change.equals(viewing);
+    boolean isShowing(String about) {
+        return visible && !about.isEmpty() && about.equals(viewing);
     }
 
     boolean isVisible() {

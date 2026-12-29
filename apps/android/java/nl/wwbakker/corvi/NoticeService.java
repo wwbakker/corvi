@@ -227,7 +227,7 @@ public final class NoticeService extends Service {
         if (event.equals("notify")) {
             try {
                 Notice notice = new Notice(data);
-                if (!Shell.of(this).isShowing(notice.change)) notice.show(this);
+                if (!Shell.of(this).isShowing(notice.about)) notice.show(this);
             } catch (JSONException unreadable) {
                 Log.w("corvi", "a notice could not be read", unreadable);
             }

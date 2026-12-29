@@ -176,5 +176,5 @@ fn Model.change_made(mut m: Model, status: u32, body: str, mut out: Vec<Command>
     let was_shown = m.screen is .NewChange
     m.form = NewChange { number: m.form.number }
     if m.find_change(made.change.id) is .None { m.changes.push(made.change.clone()) }
-    if was_shown { m.show_change(made.change.id) }
+    if was_shown { m.show(.Change { id: made.change.id.clone() }) }
 }

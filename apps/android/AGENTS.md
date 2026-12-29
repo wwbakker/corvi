@@ -6,7 +6,7 @@ The Corvi app for Android: a client of a Corvi server's external listener, reach
 It pairs as a device, like a browser on another machine does.
 
 - `core`: the app's rules, in Blood: the API it reads (`wire.blood`), its state and how it changes
-  (`model.blood`, with the new-change form in `new_change.blood`, dictation in `voice.blood` and its own update in
+  (`model.blood`, with what has terminals in `owner.blood`, the new-change form in `new_change.blood`, dictation in `voice.blood` and its own update in
   `update.blood`), and the
   wire to the Java shell (`shell.blood`). It depends on nothing, so its tests
   run on any machine.
@@ -68,8 +68,10 @@ The emulator hears speech through its gRPC call `injectAudio`; start it with `-g
   one connection that carries nothing but notices, and only while Android lets them be shown.
 - `NoticeService` keeps the id of the last message, and only after it showed what the message holds: the
   next connection gives it back, and the server tells the rest. The server pings every minute, so silence means a lost connection.
-- A notice about the change on screen is not shown, and opening a change takes its notices away. The
+- A notice about the change or project on screen is not shown, and opening one takes its notices away. The
   model says which one that is (`VIEWING`).
+- What a notice is about crosses to Java and back as its key in the server's list of terminals: a change's id, or
+  `project/<workspace>/<id>`. `Notice` makes it and `core/owner.blood` reads it.
 - A recording ends when its target leaves the screen or the app is put away. Its events carry a number, as
   a terminal's do. Spoken text never runs anything: no Enter is added.
 - A terminal's sockets are numbered, and each of their events carries the number, so that a late word of

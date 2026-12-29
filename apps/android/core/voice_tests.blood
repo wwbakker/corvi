@@ -96,7 +96,7 @@ test "leaving where the text would go cancels, whatever leaves it" {
     let taken = listening()
     assert hears(mut taken, .Socket(1, .Detached)) == [Command.CancelDictating]
     let notice = listening()
-    assert hears(mut notice, .Opened("old")) == [Command.Detach, Command.CancelDictating]
+    assert hears(mut notice, .Opened(owner_of("old"))) == [Command.Detach, Command.CancelDictating]
     let revoked = listening()
     assert hears(mut revoked, .Unpaired("")) == [Command.CancelDictating]
     // A connection that is made again by itself is not left.
@@ -133,10 +133,10 @@ test "a recording crosses to the shell and back" {
 test "a notification opens its change, also before the list was read" {
     let m = Model {}
     // The shell says that the phone is paired first; without a pairing there is nothing to open.
-    assert hears(mut m, .Opened("new")).is_empty() && (m.screen is .Starting)
+    assert hears(mut m, .Opened(owner_of("new"))).is_empty() && (m.screen is .Starting)
     let _ = hears(mut m, .Paired("https://box.ts.net"))
-    let _ = hears(mut m, .Opened("new"))
-    assert (m.screen is .Change) && m.open_change == "new" && m.viewing() == "new"
+    let _ = hears(mut m, .Opened(owner_of("new")))
+    assert (m.screen is .Change) && m.open_change() == "new" && m.viewing() == "new"
     // Not in the list: unknown as long as the list is, and gone once that was read.
     assert !m.is_settled()
     let _ = hears(mut m, .Online)
@@ -149,9 +149,9 @@ test "a notification about no change opens the list, and one about the open chan
     let m = at_terminal()
     let _ = does(mut m, .Back)
     let _ = does(mut m, .Pick(2, "Postgres"))
-    let _ = hears(mut m, .Opened("new"))
+    let _ = hears(mut m, .Opened(owner_of("new")))
     assert (m.answers() ?? [])[0].label == "Postgres"
-    let _ = hears(mut m, .Opened(""))
+    let _ = hears(mut m, .Opened(.None))
     assert (m.screen is .Changes) && m.viewing().is_empty()
 }
 
@@ -163,5 +163,5 @@ test "notifications are the shell's to turn on: it knows what Android allows" {
     assert does(mut m, .TurnNotices(true)) == [Command.SetNotices(true)]
     assert m.notices is .Blocked
     assert event_of(15, [9]) is .None && event_of(15, []) is .None
-    assert event_of(16, std.bytes.of_str("new").view_of()) == Option.Some(Event.Opened("new"))
+    assert event_of(16, std.bytes.of_str("new").view_of()) == Option.Some(Event.Opened(owner_of("new")))
 }

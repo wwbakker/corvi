@@ -31,7 +31,7 @@ test "coming online reads everything" {
     assert out.is_empty()
     assert m.screen is .Changes
     receive(mut m, .Online, mut out)
-    assert out == [Command.Read(.Changes), Command.Read(.Terminals), Command.Read(.Questions), Command.ReadOffer]
+    assert out == [Command.Read(.Changes), Command.Read(.Terminals), Command.Read(.Questions), Command.Read(.Projects), Command.ReadOffer]
 }
 
 test "the list leaves out finished changes and keeps the desktop's order" {
@@ -48,8 +48,8 @@ test "a change with agents counts those, not its other terminals" {
     let m = paired()
     let _ = got(mut m, .Terminals, 200, TERMINALS)
     let _ = got(mut m, .Questions, 200, QUESTIONS)
-    assert m.activity("new") == Activity { agents: true, needs_input: 1, working: 1, done: 0, questions: 1 }
-    assert m.activity("old") == Activity {}
+    assert m.activity(.Change { id: "new" }) == Activity { agents: true, needs_input: 1, working: 1, done: 0, questions: 1 }
+    assert m.activity(.Change { id: "old" }) == Activity {}
 }
 
 test "news during a read asks once more, when the read is answered" {
@@ -83,8 +83,9 @@ test "a read the network lost is not retried in a loop, and coming online reads 
     assert got(mut m, .Changes, 0, "").is_empty()
     let _ = got(mut m, .Terminals, 0, "")
     let _ = got(mut m, .Questions, 0, "")
+    let _ = got(mut m, .Projects, 0, "")
     receive(mut m, .Online, mut out)
-    assert out.len() == 4
+    assert out.len() == 5
 }
 
 test "an answer the app cannot read keeps the list and says so" {
@@ -176,7 +177,7 @@ test "a terminal is attached once its grid is known, at that size" {
     press(mut m, .OpenTerminal("p1"), mut out)
     assert out.is_empty() && (m.terminal.link is .Opening)
     m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
-    assert out == [Command.Attach { socket: 1, change: "new", session: "p1", grid: Grid { cols: 50, rows: 30 }, delay_ms: 0 }]
+    assert out == [Command.Attach { socket: 1, owner: .Change { id: "new" }, session: "p1", grid: Grid { cols: 50, rows: 30 }, delay_ms: 0 }]
     assert on_socket(mut m, .Screen("")).is_empty()
     assert m.terminal.link is .Live
 }
@@ -293,7 +294,7 @@ test "a socket's frames and commands cross to the shell and back" {
     assert event_of(9, data.view_of()) == Option.Some(Event.Socket(7, .Screen("hi")))
     assert event_of(10, [7, 0, 0, 0, 1]) == Option.Some(Event.Socket(7, .Closed { missing: true }))
     assert event_of(10, [7, 0]) is .None
-    let (attach, target) = encode(.Attach { socket: 3, change: "a b", session: "s/1", grid: Grid { cols: 50, rows: 30 }, delay_ms: 500 })
+    let (attach, target) = encode(.Attach { socket: 3, owner: .Change { id: "a b" }, session: "s/1", grid: Grid { cols: 50, rows: 30 }, delay_ms: 500 })
     assert attach == 4
     assert std.bytes.load_u32_le(target.view_of(), 4) == 500
     assert std.text.from_utf8_lossy(target.view_of()[8..target.len()]) == "/api/changes/a%20b/terminal/socket?session=s%2F1&cols=50&rows=30"

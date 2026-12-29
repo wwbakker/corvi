@@ -110,7 +110,7 @@ test "a change that was made opens, with what could not be set up" {
     let _ = pressed(mut m, .MakeChange)
     let out: Vec<Command> = []
     receive(mut m, .ChangeMade(201, CREATED), mut out)
-    assert (m.screen is .Change) && m.open_change == "faster-login"
+    assert (m.screen is .Change) && m.open_change() == "faster-login"
     // The list has it before it was read again.
     assert m.find_change("faster-login") is .Some(_)
     assert out == [Command.Read(.Changes)]
