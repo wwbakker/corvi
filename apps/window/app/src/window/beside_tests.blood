@@ -30,6 +30,15 @@ fn started_again(mut served: Served, before: u64) needs { std.sys.Clock, std.sys
     }
 }
 
+/// Waits until what it started has ended. The process itself stays until it is let go of, which only Linux tells from one
+/// that runs.
+fn has_ended(mut served: Served) needs { std.sys.Clock, std.sys.Process } {
+    for _i in 0..500 {
+        if served.child.is_empty() || !((try served.child[0].try_wait()) is .Ok(.None)) { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
 fn moved_over(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
     for _i in 0..300 {
         if !served.is_own { return }
@@ -86,7 +95,7 @@ test "one that ends late without an answer did not start either" {
         defer temp.close_quiet()
         let served = served_by(temp, "exit 3")?
         for _i in 0..2 {
-            if !served.child.is_empty() { until_gone(served.child[0].pid().to_u64()) }
+            has_ended(mut served)
             served.began_ns = std.sys.Clock.now() - STARTED_NS
             let _ = served.look_after()
         }
