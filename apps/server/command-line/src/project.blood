@@ -97,7 +97,7 @@ fn run_project(name: str, mut context: Context, given: Given) -> Outcome needs {
                 }
                 "project.schedule.create" => {
                     let body: Vec<(str, std.json.Value)> = []
-                    for key in ["title", "cron", "text", "timezone", "waitForSlot", "agent"] { if given.value(key) is .Some(value) { body.push((key.clone(), value.clone())) } }
+                    for key in ["title", "cron", "text", "timezone", "waitForSlot"] { if given.value(key) is .Some(value) { body.push((key.clone(), value.clone())) } }
                     let schedule = context.post("$path${query(whose)}", object(body))?
                     done(schedule, "created ${shown(schedule, "file")}\n${schedule_line(schedule)}")
                 }

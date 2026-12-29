@@ -8,6 +8,7 @@ GET /api/app/update
 POST /api/app/update
 POST /api/app/update/check
 POST /api/app/update/install
+POST /api/app/update/try
 GET /api/changes
 POST /api/changes
 GET /api/changes/:id
@@ -76,6 +77,7 @@ POST /api/changes/:id/workflow/operations
 POST /api/changes/:id/workflow/save-as
 GET /api/config/actions-folder
 POST /api/config/actions-folder
+POST /api/config/builtins
 GET /api/config/index
 POST /api/config/move
 GET /api/config/references
@@ -119,9 +121,7 @@ GET /api/identity
 GET /api/notices
 GET /api/orchestrator/await
 GET /api/orchestrator/overview
-GET /api/orchestrator/pane
-POST /api/orchestrator/pane
-GET /api/orchestrator/pane/screen
+POST /api/orchestrator/pickup
 GET /api/orchestrator/settings
 PATCH /api/orchestrator/settings
 POST /api/orchestrator/start

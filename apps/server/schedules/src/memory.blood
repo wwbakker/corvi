@@ -55,7 +55,7 @@ fn Shelf.edit(shelf: Shelf, id: str, edit: |mut Memory|) needs { corvi_changes.C
 
 /// The last run that started an agent: until that is finished, no other starts.
 fn Memory.last_started(memory: Memory) -> Option<corvi_api.ScheduleRun> {
-    for run in memory.runs { if !run.window.is_empty() { return .Some(run.clone()) } }
+    for run in memory.runs { if run.outcome == "started" { return .Some(run.clone()) } }
     .None
 }
 

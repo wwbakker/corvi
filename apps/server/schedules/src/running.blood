@@ -31,6 +31,8 @@ fn unfinished(project: corvi_projects.Project, last: corvi_api.ScheduleRun) -> (
         let change = corvi_changes.Changes.find(id)? ?? continue
         if !change.is_finished() { return ("a change of an earlier run is still open: ${change.name()}", id.clone()) }
     }
+    // What an earlier Corvi gave to an agent that also had other work: that terminal is not the schedule's to close.
+    if last.window.is_empty() { return ("", "") }
     match corvi_terminals.doing(last.window)? {
         .Working => return ("the agent of an earlier run is still working", "")
         .Unheard => { if corvi_base.clock_ms().to_i64() - ns_of(began_at(last)) / 1_000_000 < STARTS_UP_MS.to_i64() { return ("the agent of an earlier run is still starting", "") } }

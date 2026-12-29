@@ -39,6 +39,22 @@ const OLD: Record<string, unknown> = {
     createdAt,
     updatedAt: createdAt,
   },
+  // The terminal of the standing agent can still be there. The next run of the schedule must not close it.
+  "workspaces-data/home/schedules/shop/deps.json": {
+    timing: "0 9 * * 1 UTC",
+    since: createdAt,
+    runs: [
+      {
+        at: createdAt,
+        outcome: "started",
+        window: "w2",
+        standing: true,
+        endedAt: createdAt,
+        changes: ["OLD-1"],
+      },
+      { at: createdAt, outcome: "started", window: "w3" },
+    ],
+  },
 };
 
 const corvi = suite("suite-migrations", {
@@ -104,6 +120,7 @@ const FILES = [
   "workspaces/home/new.step.md",
   "workspaces/away/claude.harness.md",
   "changes/OLD-1/subagents/r-1/session.json",
+  "workspaces-data/home/schedules/shop/deps.json",
 ];
 
 test("a server serves what an earlier one left in today's shape", async () => {
@@ -120,6 +137,10 @@ test("a server serves what an earlier one left in today's shape", async () => {
   expect(await corvi.file("workspaces", "home", "scripts", "lint.script.md")).toBe(
     "---\nlabel: Lint\n---\ntrue\n",
   );
+  expect((await corvi.json("workspaces-data/home/schedules/shop/deps.json")).runs).toEqual([
+    { at: createdAt, outcome: "started", changes: ["OLD-1"] },
+    { at: createdAt, outcome: "started", window: "w3" },
+  ]);
 });
 
 test("each workspace has what Corvi ships as files of its own, and nothing names a built-in", async () => {

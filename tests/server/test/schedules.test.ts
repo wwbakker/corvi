@@ -289,9 +289,9 @@ test("a schedule that was for the standing agent gets a new agent for each run",
   const id = await project("Shared");
   await byHand(id, "first", yearly("First", "\nagent: standing"));
   await byHand(id, "second", yearly("Second", "\nagent: standing"));
-  // As an earlier Corvi left it: a run that shared its agent with other work.
+  // As it is after the migration: the agent of that run had other work too, so its terminal is not known.
   const at = new Date().toISOString();
-  const shared = { at, outcome: "started", window: "gone", standing: true, startedAt: at, endedAt: at };
+  const shared = { at, outcome: "started", startedAt: at };
   await corvi.write(stateFile(id, "second"), { timing: `${YEARLY} UTC`, since: at, runs: [shared] });
   const run = async (schedule: string): Promise<string> => {
     const answer = await api.post(one(id, schedule, "/run"));

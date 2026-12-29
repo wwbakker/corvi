@@ -3,7 +3,7 @@ namespace corvi_orchestrator
 
 const KEYS: [(str, str); 3] = [("maxActive", "orchestratorMaxActive"), ("maxOpen", "orchestratorMaxOpen"), ("cooldownSeconds", "orchestratorCooldownSeconds")]
 
-pub fn settings(id: str) -> corvi_api.OrchestratorSettings needs { corvi_settings.Settings, std.sys.Fs } {
+pub fn settings(id: str) -> corvi_api.OrchestratorSettings needs { corvi_settings.Settings } {
     let workspace = corvi_settings.Settings.now().workspace(id)
     let own = workspace.own()
     let scope = workspace.scope
@@ -24,7 +24,7 @@ fn number_in(own: std.json.Value, key: str) -> Option<u64> {
 }
 
 /// Sets what `patch` names. Null takes one back.
-pub fn edit_settings(id: str, patch: std.json.Value) -> corvi_api.OrchestratorSettings needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn edit_settings(id: str, patch: std.json.Value) -> corvi_api.OrchestratorSettings needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
     for (name, _) in KEYS {
         let value = corvi_base.field(patch, name) ?? continue
         if !(value is .Null || value is .Number { .. }) { fail corvi_base.wrong("\"$name\" has to be a number, or null for no value of its own") }

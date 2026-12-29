@@ -46,7 +46,10 @@ fn run(name: str, file: std.json.Value, places: corvi_base.Places, mut reports: 
             file.clone()
         }
         "2026-12-29-builtins-into-workspaces" => without_builtins(file, config, places, mut reports)?
-        "2026-12-29-without-standing-agent" => settings_without(file, ["orchestratorHarnessProfile"])
+        "2026-12-29-without-standing-agent" => {
+            for path in schedule_records(places)? { edit_file(path, { it => with_items(it, "runs", { run => without_standing(run) }) })? }
+            settings_without(file, ["orchestratorHarnessProfile"])
+        }
         _ => {
             for folder in change_folders(config)? { without_worker(folder, mut reports)? }
             let windows = "${places.state}/terminal-windows.json"
@@ -94,6 +97,24 @@ fn with_checkouts(entry: std.json.Value) -> std.json.Value {
         } else { next.push(one.clone()) }
     }
     corvi_base.with_field(entry, "metadata", corvi_base.with_field(metadata, "repositories", corvi_base.list_of(next)))
+}
+
+/// What is remembered of the schedules of each project.
+fn schedule_records(places: corvi_base.Places) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found: Vec<str> = []
+    for workspace in corvi_base.names_in(places.workspaces_data)? {
+        let folder = "${places.workspaces_data}/$workspace/schedules"
+        for project in corvi_base.names_in(folder)? {
+            for name in corvi_base.names_in("$folder/$project")? { if name.ends_with(".json") { found.push("$folder/$project/$name") } }
+        }
+    }
+    found
+}
+
+/// A run that a project's standing agent did. Its terminal can still be there, and is the user's now: with it in the
+/// record, the next run would close it.
+fn without_standing(run: std.json.Value) -> std.json.Value {
+    if corvi_base.flag_field(run, "standing") == .Some(true) { without(run, ["standing", "endedAt", "window"]) } else { without(run, ["standing", "endedAt"]) }
 }
 
 fn with_profile_defaults(file: std.json.Value) -> std.json.Value {
