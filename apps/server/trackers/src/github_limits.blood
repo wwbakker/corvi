@@ -60,10 +60,20 @@ fn Hub.stop_asking(hub: Hub, budget: str) needs { corvi_base.Commands, corvi_cal
     corvi_calls.Answers.note(hub.limit_key(budget), "$until", (until - now) / 1_000)
 }
 
+/// Whether `gh` changes nothing with this. What is not known here is taken for something that does.
+fn only_reads(words: [str]) -> bool {
+    if words.len() < 2 { return false }
+    if words[0] != "api" { return words[1] == "list" || words[1] == "view" || words[1] == "checks" }
+    if words.any({ it => it == "-X" || it == "--method" || it == "--input" }) { return false }
+    // With fields it is a POST, which is a question only for GraphQL.
+    if words[1] == "graphql" { return words.any({ it => it.starts_with("query=query") }) }
+    !words.any({ it => it == "-f" || it == "-F" || it == "--field" || it == "--raw-field" })
+}
+
 fn Hub.run_now(hub: Hub, words: [str]) -> corvi_base.Ran needs { corvi_base.Commands } {
     let all: Vec<str> = ["gh"]
     for word in words { all.push(word.clone()) }
-    corvi_base.Commands.run(corvi_base.Order { words: all, folder: hub.folder.clone() })
+    corvi_base.Commands.run(corvi_base.Order { words: all, folder: hub.folder.clone(), is_only_reading: only_reads(words) })
 }
 
 /// What `gh` answered, also when it failed. Only a limit is a refusal.

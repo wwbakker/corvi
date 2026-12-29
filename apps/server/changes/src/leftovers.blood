@@ -47,7 +47,7 @@ fn find_leftovers() -> Vec<Leftover> needs { corvi_settings.Settings, std.sys.Fs
 pub fn has_no_leftovers() -> bool needs { corvi_settings.Settings, std.sys.Fs } { find_leftovers().is_empty() }
 
 fn kilobytes_of(folder: str) -> u64 needs { corvi_base.Commands } {
-    let ran = corvi_base.Commands.run(corvi_base.Order { words: ["du", "-sk", folder.clone()] })
+    let ran = corvi_base.Commands.run(corvi_base.Order { words: ["du", "-sk", folder.clone()], is_only_reading: true })
     std.num.parse_u64(ran.out.replace("\t", " ").split(" ")[0]) ?? 0
 }
 

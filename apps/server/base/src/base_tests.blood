@@ -104,6 +104,37 @@ test "a program runs, says how it ended, and gets no input" {
     }
 }
 
+fn close_soon(move runner: Runner) needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.millis(200))
+    runner.close()
+    Runner.release(move runner)
+}
+
+test "when the server stops, programs that only read are cut off, and others are not" {
+    let runner = Runner.new(places_of([("PATH", "/usr/bin:/bin")]))
+    defer Runner.release(move runner)
+    provide { std.sys.Host, std.sys.Threads.Live, Running(runner) } {
+        let slow = Order { words: ["sh", "-c", "sleep 20 & echo a; sleep 20"], is_only_reading: true }
+        assert Commands.run(Order { words: ["sh", "-c", "echo a; echo b >&2; exit 3"], is_only_reading: true }) == Ran { code: 3, out: "a\n", err: "b\n" }
+        std.test.assert_eq("late", Commands.run(Order { seconds: .Some(1), ..slow.clone() }).code, 124)
+        let thread = match move std.sys.Thread.spawn(runner.share(), { move own => close_soon(own) }) {
+            .Ok(thread) => move thread
+            .Err(refused) => {
+                let std.sys.Thread.SpawnError { arg, .. } = move refused
+                Runner.release(move arg)
+                assert false
+                return
+            }
+        }
+        let began = steady_ms()
+        std.test.assert_eq("cut off", Commands.run(slow).code, 143)
+        assert steady_ms() - began < 3_000
+        std.sys.Thread.join(move thread)
+        std.test.assert_eq("no more", Commands.run(Order { words: ["echo"], is_only_reading: true }).code, 143)
+        std.test.assert_eq("others", Commands.run(order(["echo", "a"])).out, "a\n")
+    }
+}
+
 test "text for people has no colours" {
     std.test.assert_eq("coloured", plain(" \x1b[1;31mred\x1b[0m é\x1b[ \n"), "red é\x1b[")
     std.test.assert_eq("plain", plain("a\n"), "a")

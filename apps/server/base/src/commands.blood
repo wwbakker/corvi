@@ -15,6 +15,9 @@ pub struct Order {
     /// Whether it may go on after this: a program that opens a window for the user. It is only looked at for a moment, to
     /// see whether it fails, and what it says is not kept.
     may_stay: bool = false
+    /// Whether it only reads, and may be cut off when the server stops. For what can take long, as it asks another computer
+    /// or goes over a whole disk. Who asked is told that it failed.
+    is_only_reading: bool = false
 }
 
 /// How a program ended. One that could not be started ended with 127, as a shell says, and one that took too long
@@ -42,6 +45,7 @@ pub struct Runner {
     gate: std.sync.Shared<std.sync.Semaphore>
     environment: Vec<(str, str)>
     seconds: u64
+    is_closing: std.sync.Shared<std.sync.Atomic<bool>>
 }
 
 const AT_ONCE: u64 = 8
@@ -52,16 +56,21 @@ pub fn Runner.new(places: Places) -> Runner {
     Runner {
         gate: std.sync.Shared.new(std.sync.Semaphore.new(std.num.max(at_once, 1))), environment: environment_for_programs(places.environment)
         seconds: std.num.parse_u64(places.set_variable("CORVI_CLI_TIMEOUT") ?? "") ?? USUAL_SECONDS
+        is_closing: std.sync.Shared.new(std.sync.Atomic.new(false))
     }
 }
 
 pub fn Runner.share(runner: Runner) -> Runner {
-    Runner { gate: runner.gate.share(), environment: runner.environment.clone(), seconds: runner.seconds }
+    Runner { gate: runner.gate.share(), environment: runner.environment.clone(), seconds: runner.seconds, is_closing: runner.is_closing.share() }
 }
 
+/// The server stops: programs that only read are cut off, and no more of them start.
+pub fn Runner.close(runner: Runner) { runner.is_closing.with { it => it.store(true, .Release) } }
+
 pub fn Runner.release(move runner: Runner) {
-    let Runner { gate, .. } = move runner
+    let Runner { gate, is_closing, .. } = move runner
     std.sync.Shared.release(move gate)
+    std.sync.Shared.release(move is_closing)
 }
 
 /// The server's own environment without what was meant for the server: a Corvi that a program starts is another one.
@@ -83,7 +92,7 @@ pub fn set_variables(mut into: Vec<(str, str)>, more: [(str, str)]) {
 
 pub layer Running(runner: Runner): Commands needs { std.sys.Process } {
     fn run(order: Order) -> Ran {
-        runner.gate.with { gate => gate.with_permit(1, { => run_now(order, runner.environment, runner.seconds) }) }
+        runner.gate.with { gate => gate.with_permit(1, { => runner.run_now(order) }) }
     }
 }
 
@@ -106,20 +115,30 @@ pub layer Within(seconds: u64): Commands needs { Commands } {
     }
 }
 
-fn run_now(order: Order, environment: Vec<(str, str)>, usual: u64) -> Ran needs { std.sys.Process } {
+fn Runner.run_now(runner: Runner, order: Order) -> Ran needs { std.sys.Process } {
     if order.words.is_empty() { return Ran { code: 127, out: "", err: "no program was named" } }
-    let env = environment.clone()
+    let env = runner.environment.clone()
     set_variables(mut env, order.env)
     let command = std.sys.command(order.words[0])
     for i in 1..order.words.len() { command.args.push(order.words[i].clone()) }
     command.cwd = order.folder.clone()
     command.env = .Some(env.map { it => "${it.0}=${it.1}" })
-    let seconds = order.seconds ?? usual
+    let seconds = order.seconds ?? runner.seconds
     command.timeout_ns = seconds * 1_000_000_000
     if order.may_stay { return leave_running(order.words[0], command) }
     let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true, detached: true }
     let ended = try {
+        if order.is_only_reading && runner.is_cut_off() { return cut_off(order) }
         let child = std.sys.spawn_io(command, options)?
+        while order.is_only_reading {
+            // What it says meanwhile is kept. One that takes too long is told by the end.
+            if (try child.wait_within(LOOK_AGAIN_NS)) is .Ok(.None) {
+                if !runner.is_cut_off() { continue }
+                std.sys.IoChild.abort(move child)
+                return cut_off(order)
+            }
+            break
+        }
         std.sys.IoChild.close(move child)?
     }
     match ended {
@@ -130,6 +149,13 @@ fn run_now(order: Order, environment: Vec<(str, str)>, usual: u64) -> Ran needs 
         }
     }
 }
+
+/// How often a program that only reads is asked whether it may go on.
+const LOOK_AGAIN_NS: u64 = 100_000_000
+
+fn Runner.is_cut_off(runner: Runner) -> bool { runner.is_closing.with { it => it.load(.Acquire) } }
+
+fn cut_off(order: Order) -> Ran { Ran { code: 143, out: "", err: "${order.words[0]} was cut off, as Corvi stops" } }
 
 /// How long a program that may stay is looked at, to see whether it fails.
 const LOOK_AT_NS: u64 = 3_000_000_000

@@ -49,6 +49,18 @@ fn conventions_of(workspace: str) -> Conventions needs { corvi_settings.Settings
     found
 }
 
+/// Whether `az` changes nothing with this. What is not known here is taken for something that does.
+fn only_reads(words: [str]) -> bool {
+    let verb = ""
+    for word in words {
+        if word.starts_with("-") { break }
+        verb = word.clone()
+    }
+    // Without a method, invoking is reading.
+    if verb == "invoke" { return !words.any({ it => it == "--http-method" }) }
+    verb == "list" || verb == "show" || (verb == "configure" && words.any({ it => it == "-l" }))
+}
+
 /// Runs `az`. A failure is told as one line, with the part of the command that says what was asked.
 fn az(words: [str]) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     let all: Vec<str> = ["az"]
@@ -60,7 +72,7 @@ fn az(words: [str]) -> str needs { corvi_base.Commands } fails { corvi_base.Refu
         all.push(word.clone())
     }
     // Without this it first looks on the internet for an extension that is not installed, for half a minute.
-    let ran = corvi_base.Commands.run(corvi_base.Order { words: all, env: [("AZURE_EXTENSION_USE_DYNAMIC_INSTALL", "no")] })
+    let ran = corvi_base.Commands.run(corvi_base.Order { words: all, env: [("AZURE_EXTENSION_USE_DYNAMIC_INSTALL", "no")], is_only_reading: only_reads(all) })
     if ran.is_ok() { return ran.out }
     let said = corvi_trackers.first_line(ran.complaint())
     fail corvi_base.wrong("$question failed: ${if said.is_empty() { "exit code ${ran.code}" } else { said }}")

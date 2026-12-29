@@ -1,7 +1,11 @@
 /** Azure DevOps through an `az` that answers what the test says: a change's pipelines, and what is
  * deployed where. */
 import { beforeAll, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { rename } from "node:fs/promises";
 import { join } from "node:path";
+import { pidAlive } from "@corvi/test-support/temp";
+import { waitFor } from "@corvi/test-support/wait";
 import type { Answer } from "../src/api.ts";
 import { scripted, standIn } from "../src/programs.ts";
 import { git, repositoryWithRemote } from "../src/repositories.ts";
@@ -147,3 +151,39 @@ test("az does not go looking for an extension that is not installed", async () =
   const answer = (await api.get("/api/ext/azure-devops/services?refresh=1")).body;
   expect(answer.error).toContain("looks: no");
 });
+
+test("a server that stops does not wait for what az only reads", async () => {
+  const read = "devops-was-asked";
+  await standIn(corvi.root(), "az", `echo $$ > "${corvi.root()}/${read}"; sleep 30 & wait; echo '[]'`);
+  const asked = api.get("/api/ext/azure-devops/services?refresh=1").catch(() => undefined);
+  await waitFor("the question", async () => existsSync(join(corvi.root(), read)));
+  const pid = Number(await corvi.file(read));
+  const began = performance.now();
+  expect(await corvi.server().stop()).toBe(0);
+  expect(performance.now() - began).toBeLessThan(3_000);
+  expect(pidAlive(pid)).toBe(false);
+  await asked;
+  await corvi.restart();
+}, 30_000);
+
+test("a server that stops waits for what az changes", async () => {
+  await az.answers("pipelines list", { out: [DEPLOY, BUILD] });
+  await az.answers("pipelines run --id 7", { out: { id: 99 } });
+  await deployed(run(2, "v2", "accept"));
+  const bin = join(corvi.root(), "bin");
+  await rename(join(bin, "az"), join(bin, "az-that-answers"));
+  const slow = `case "$*" in "pipelines run --id"*) echo > "${corvi.root()}/began"; sleep 1; echo > "${corvi.root()}/ended";; esac`;
+  await standIn(corvi.root(), "az", `${slow}\nexec "${bin}/az-that-answers" "$@"`);
+  const deploy = api
+    .post("/api/ext/azure-devops/services/web/deploy", {
+      target: TARGET,
+      version: "v2",
+      environment: "production",
+    })
+    .catch(() => undefined);
+  await waitFor("the deploy", async () => existsSync(join(corvi.root(), "began")));
+  expect(await corvi.server().stop()).toBe(0);
+  expect(existsSync(join(corvi.root(), "ended"))).toBe(true);
+  await deploy;
+  await corvi.restart();
+}, 30_000);

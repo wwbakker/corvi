@@ -27,7 +27,7 @@ pub struct Phones { available: bool, phones: Vec<Phone>, install: Option<PhoneIn
 /// Whether this computer has what it takes to build the app of that checkout.
 fn can_build_android(checkout: str) -> bool needs { corvi_base.Commands, std.sys.Fs } {
     if (try corvi_base.stat_of("$checkout/$ANDROID_SCRIPT")) is .Err(_) { return false }
-    corvi_base.Commands.run(corvi_base.Order { words: android_command(["--check"]), folder: checkout.clone() }).is_ok()
+    corvi_base.Commands.run(corvi_base.Order { words: android_command(["--check"]), folder: checkout.clone(), is_only_reading: true }).is_ok()
 }
 
 /// Whether to build it along: when there is a device that it could be for.
@@ -57,6 +57,6 @@ fn App.offer(app: App) -> Option<Offer> needs { std.sys.Fs } {
 
 /// The phones on the cables of this computer.
 fn App.phones(app: App) -> Vec<Phone> needs { corvi_base.Commands } {
-    let ran = corvi_base.Commands.run(corvi_base.Order { words: android_command(["--phones"]), folder: app.root.clone() })
+    let ran = corvi_base.Commands.run(corvi_base.Order { words: android_command(["--phones"]), folder: app.root.clone(), is_only_reading: true })
     (try std.json.decode<Vec<Phone>>(ran.out)).ok() ?? []
 }

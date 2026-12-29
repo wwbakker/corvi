@@ -1,7 +1,7 @@
 /** What lies in the folder of the changes and belongs to none: found, and deleted without losing work. */
 import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Answer } from "../src/api.ts";
 import { changeWith, commit, worktree } from "../src/checkouts.ts";
@@ -66,6 +66,15 @@ test("a folder without a change is left over, and only then is there a page for 
   expect(await page()).toEqual({ ...shown, empty: true });
   // Someone else was first.
   expect((await remove("SMALL")).status).toBe(200);
+});
+
+test("a folder with a file name that is no UTF-8 is deleted too", async () => {
+  await corvi.write("changes/ODD/notes.txt", "x");
+  // As an old Windows program or a zip file can leave one.
+  await writeFile(Buffer.concat([Buffer.from(`${at("ODD")}/caf`), Buffer.from([0xe9])]), "x");
+  expect(await names()).toContain("ODD");
+  expect((await remove("ODD")).status).toBe(200);
+  expect(existsSync(at("ODD"))).toBe(false);
 });
 
 test("a finished change leaves nothing over", async () => {
