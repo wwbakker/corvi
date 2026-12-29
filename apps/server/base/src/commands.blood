@@ -155,7 +155,12 @@ const LOOK_AGAIN_NS: u64 = 100_000_000
 
 fn Runner.is_cut_off(runner: Runner) -> bool { runner.is_closing.with { it => it.load(.Acquire) } }
 
-fn cut_off(order: Order) -> Ran { Ran { code: 143, out: "", err: "${order.words[0]} was cut off, as Corvi stops" } }
+const CUT_OFF: u64 = 143
+
+/// Whether it was ended before it could answer, which says nothing about what it was asked.
+pub fn Ran.is_cut_off(ran: Ran) -> bool { ran.code == CUT_OFF }
+
+fn cut_off(order: Order) -> Ran { Ran { code: CUT_OFF, out: "", err: "${order.words[0]} was cut off, as Corvi stops" } }
 
 /// How long a program that may stay is looked at, to see whether it fails.
 const LOOK_AT_NS: u64 = 3_000_000_000

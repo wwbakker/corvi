@@ -337,7 +337,13 @@ priv fn Model.ask_setting(mut m: Model, method: str, path: str, move body: str, 
 priv fn Model.refuse_save(mut m: Model, why: str) {
     m.prefs.problem = why.clone()
     if m.dialog == .Some(.Unsaved) { m.dialog = .None }
+    m.stay()
+}
+
+/// Nothing is left any more, also not by what is being saved now.
+fn Model.stay(mut m: Model) {
     m.prefs.leaving = .None
+    m.config.is_leaving = false
 }
 
 priv fn Model.save_settings(mut m: Model) {

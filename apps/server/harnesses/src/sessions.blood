@@ -108,13 +108,13 @@ fn files_of(harness: str, roots: [str], ground: Ground) -> Vec<Kept> needs { std
 struct Listed { id: str, folder: str, title: str, updated_at: str }
 
 /// Asks opencode, in a server that ends with the question. One without a database was never used, and is not started.
-fn ask_opencode(places: corvi_base.Places, folder: str, words: Vec<str>) -> Option<corvi_base.Ran> needs { corvi_base.Commands, std.sys.Fs } {
+fn ask_opencode(places: corvi_base.Places, folder: str, words: Vec<str>, is_only_reading: bool) -> Option<corvi_base.Ran> needs { corvi_base.Commands, std.sys.Fs } {
     let database = places.set_variable("OPENCODE_DB") ?? "${places.set_variable("XDG_DATA_HOME") ?? "${places.home}/.local/share"}/opencode/opencode.db"
     if !(std.sys.Fs.exists(database) ?? false) || corvi_base.program_path(places, "opencode").is_none() { return .None }
     let all: Vec<str> = ["opencode"]
     all.append_cloned(words)
     all.push("--standalone")
-    .Some(corvi_base.Commands.run(corvi_base.Order { words: all, folder: folder.clone(), seconds: .Some(OPENCODE_SECONDS), is_only_reading: true }))
+    .Some(corvi_base.Commands.run(corvi_base.Order { words: all, folder: folder.clone(), seconds: .Some(OPENCODE_SECONDS), is_only_reading }))
 }
 
 /// The sessions that opencode has of a folder and the folders in it that agents run in. What went wrong is in the notes.
@@ -126,7 +126,7 @@ fn opencode_sessions(places: corvi_base.Places, folder: str, mut notes: Vec<str>
     let all: Vec<Listed> = []
     for one in folders {
         if !(std.sys.Fs.exists(one) ?? false) { continue }
-        let ran = ask_opencode(places, one, ["session", "list", "--format", "json", "--max-count", "10000"]) ?? return []
+        let ran = ask_opencode(places, one, ["session", "list", "--format", "json", "--max-count", "10000"], true) ?? return []
         if !ran.is_ok() {
             notes.push("opencode session list exited with ${ran.code} in $one")
             continue
@@ -214,7 +214,7 @@ pub fn keep_sessions(folder: str) -> (u64, Vec<str>) needs { Reading } fails { c
         for one in opencode_sessions(places, folder, mut notes) {
             let place = ground.place_of(one.folder) ?? continue
             if is_within(COPIES, place) { continue }
-            let ran = ask_opencode(places, places.home, ["session", "export", one.id.clone()]) ?? break
+            let ran = ask_opencode(places, places.home, ["session", "export", one.id.clone()], false) ?? break
             if !ran.is_ok() {
                 notes.push("opencode session export ${one.id} failed")
                 continue

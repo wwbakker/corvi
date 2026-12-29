@@ -152,7 +152,7 @@ test("a halt stops the work before its step until the user says to go on", async
     label: "Build",
     status: "waiting",
   });
-  expect(await moved(path, { op: "proceed" })).toMatchObject({ current: "build" });
+  expect(await moved(path, { op: "proceed" })).toMatchObject({ current: "build", status: "running" });
   expect(await phase(path)).toBe("Implementation");
   const kinds = async (): Promise<string[]> =>
     (await api.get("/api/event-log?change=WF-4")).body.events
@@ -398,6 +398,13 @@ test("what was written by hand stays when the workflow moves on or is edited", a
   await moved(path, { op: "add", template: "human-review" });
   expect((await text()).startsWith(less.slice(0, less.indexOf("edges:")))).toBe(true);
   expect((await file("WF-30")).steps).toHaveLength(3);
+
+  // The first one goes: where the others stand is written now, as it no longer follows from their number.
+  await moved(path, { op: "remove", step: "plan" });
+  const last = await text();
+  expect(last).toContain("label: Build   # the work itself\n");
+  expect(last).not.toContain("Never skip");
+  expect((await file("WF-30")).steps[0]).toMatchObject({ id: "build", position: { x: 0, y: 140 } });
 
   // One that is written as a whole keeps its own remarks.
   const { revision } = (await api.get(`${path}/workflow`)).body;

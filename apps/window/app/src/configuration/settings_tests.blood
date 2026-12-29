@@ -85,6 +85,17 @@ test "closing the window and beginning again ask first too" {
         m.update(.Setting(.SaveAndLeave))
         m.setting_heard(.Saved, 200, VIEW.replace("~/all", "~/x"))
         assert m.wants_close || m.wants_restart
+        // Who stays does not leave by a later save, nor by one that is on its way.
+        for is_on_its_way in [false, true] {
+            let stays = on_settings(LOCATIONS)
+            stays.sets(["changesRoot"], "\"~/x\"")
+            stays.update(leaving.clone())
+            if is_on_its_way { stays.update(.Setting(.SaveAndLeave)) }
+            stays.update(.CloseDialog)
+            if !is_on_its_way { stays.update(.Setting(.Save)) }
+            stays.setting_heard(.Saved, 200, VIEW.replace("~/all", "~/x"))
+            assert !stays.wants_close && !stays.wants_restart && !stays.prefs.is_dirty()
+        }
         let other = on_settings(LOCATIONS)
         other.sets(["changesRoot"], "\"~/x\"")
         other.update(leaving.clone())

@@ -641,6 +641,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         // Escape closes the menu a dialog has open before the dialog.
         .CloseWindow => m.wants_close = true
         .CloseDialog => if m.hung is .Some(_) { m.let_down() } else {
+            if m.dialog == .Some(.Unsaved) { m.stay() }
             m.dialog = .None
             m.cabinet.work.queue = .None
         }

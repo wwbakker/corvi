@@ -431,7 +431,7 @@ fn Model.discard_and_leave(mut m: Model) {
 fn Model.config_kept(mut m: Model, is_good: bool) {
     if !m.config.is_leaving { return }
     if !is_good {
-        m.config.is_leaving = false
+        m.stay()
         m.dialog = .None
     } else if m.unkept().is_empty() {
         m.config.is_leaving = false

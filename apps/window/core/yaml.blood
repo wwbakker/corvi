@@ -149,11 +149,18 @@ priv fn key_of(line: str) -> Option<str> {
 /// A remark at the end of a line with a value on it.
 priv fn remark_of(line: str) -> str {
     let quote: u8 = 0
-    for i in 0..line.len() {
+    let before: u8 = 0
+    let i: u64 = 0
+    while i < line.len() {
         let b = line.byte(i)
-        if quote != 0 { if b == quote { quote = 0 } }
-        else if (b == '"' || b == '\'') && i > 0 && line.byte(i - 1) == ' ' { quote = b }
-        else if b == '#' && i > 0 && line.byte(i - 1) == ' ' { return " ${line[i..line.len()]}" }
+        // What a backslash is before does not end the value, and two single quotes are one that is in it.
+        if quote == '"' && b == '\\' { i += 1 }
+        else if quote == '\'' && b == quote && i + 1 < line.len() && line.byte(i + 1) == quote { i += 1 }
+        else if quote != 0 { if b == quote { quote = 0 } }
+        else if (b == '"' || b == '\'') && (before == ' ' || before == '[' || before == '{' || before == ',') { quote = b }
+        else if b == '#' && before == ' ' { return " ${line[i..line.len()]}" }
+        before = b
+        i += 1
     }
     ""
 }
@@ -228,8 +235,11 @@ priv fn room_of(line: str) -> u64 { line.len() - line.trim_start().len() }
 /// One item of a list as it is written, with the remarks that stand above it.
 priv struct Item { above: Vec<str> = [], lines: Vec<str> = [] }
 
-/// The items that lines hold, and how far their dashes are in; none when they are written in another way.
-priv fn items_of(lines: [str]) -> Option<(u64, Vec<Item>)> {
+/// A list as it is written: how far the dashes are in, and the remarks after its last item.
+priv struct Listed { room: u64, items: Vec<Item>, below: Vec<str> }
+
+/// The items that lines hold; none when they are written in another way.
+priv fn items_of(lines: [str]) -> Option<Listed> {
     let room: Option<u64> = .None
     let items: Vec<Item> = []
     let loose: Vec<str> = []
@@ -251,8 +261,7 @@ priv fn items_of(lines: [str]) -> Option<(u64, Vec<Item>)> {
         items[last].lines.append_cloned(std.mem.take(mut loose))
         items[last].lines.push(line.clone())
     }
-    if !loose.is_empty() { return .None }
-    .Some((room ?? return .None, items))
+    .Some(Listed { room: room ?? return .None, items, below: loose })
 }
 
 /// The lines of a new item, whose dash is that far in.
@@ -283,8 +292,9 @@ priv fn item_put(item: Item, was: str, now: str, room: u64) -> Vec<str> {
         text = yaml_put(text, name, next, false) ?? return item_lines(now, room)
     }
     let out: Vec<str> = []
-    for line in text.split("\n") { out.push(if line.is_empty() { "" } else if out.is_empty() { "${" ".repeat(room)}-${" ".repeat(inside - room - 1)}$line" } else { "${" ".repeat(inside)}$line" }) }
-    out
+    // Without its first field it can begin with an empty line.
+    for line in text.split("\n") { if !(out.is_empty() && line.is_empty()) { out.push(if line.is_empty() { "" } else if out.is_empty() { "${" ".repeat(room)}-${" ".repeat(inside - room - 1)}$line" } else { "${" ".repeat(inside)}$line" }) } }
+    if out.is_empty() { item_lines(now, room) } else { out }
 }
 
 /// The text of YAML with a list in it that was one and is now another. An item that stays, stays as it was written, with
@@ -295,7 +305,7 @@ pub fn yaml_put_items(text: str, name: str, was: [str], now: [str]) -> Option<st
     let (from, to) = field_lines(lines, name) ?? return .None
     let head = lines[from][(lines[from].find(":") ?? return .None) + 1..lines[from].len()].trim()
     if !head.is_empty() && !head.starts_with("#") { return .None }
-    let (room, items) = items_of(lines[from + 1..to]) ?? return .None
+    let Listed { room, items, below } = items_of(lines[from + 1..to]) ?? return .None
     if items.len() != was.len() { return .None }
     let out: Vec<str> = []
     for i in 0..from + 1 { out.push(lines[i].clone()) }
@@ -314,6 +324,7 @@ pub fn yaml_put_items(text: str, name: str, was: [str], now: [str]) -> Option<st
         out.append_cloned(items[at].above)
         out.append_cloned(if is_other { item_put(items[at], was[at], one, room) } else { items[at].lines.clone() })
     }
+    out.append_cloned(below)
     for i in to..lines.len() { out.push(lines[i].clone()) }
     .Some(std.text.join(out, "\n"))
 }

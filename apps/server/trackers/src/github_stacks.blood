@@ -15,8 +15,9 @@ pub fn merge(change: corvi_changes.Change, checkout: corvi_changes.Checkout, num
     if !corvi_changes.has_checkout(change, checkout) { fail corvi_base.wrong("no worktree for ${change.branch} in ${checkout.path}") }
     let hub = hub_of(change, checkout)
     defer forget_pull(change, checkout)
-    let repository = hub.run(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"])?.text()
-    let pull = if repository.is_empty() { std.json.Value.Null } else { corvi_trackers.read_json(hub.run(["api", "repos/$repository/pulls/$number"])?.out) }
+    // One of a stack is merged in another way, so nothing is merged before it is known.
+    let repository = hub.must(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"])?
+    let pull = corvi_trackers.read_json(hub.must(["api", "repos/$repository/pulls/$number"])?)
     if corvi_trackers.at(pull, ["stack"]).is_null() {
         let _ = hub.must(["pr", "merge", "$number", "--squash"])?
         return ""
@@ -74,7 +75,10 @@ fn Hub.stack_on(hub: Hub, branch: str, number: u64) needs { corvi_base.Commands,
     let listed = corvi_base.items_in(corvi_trackers.read_json(hub.maybe(["pr", "list", "--head", branch.clone(), "--state", "open", "--json", "number", "--limit", "1"])))
     if repository.is_empty() || listed.is_empty() { return }
     let below = corvi_trackers.number_at(listed[0], ["number"]) ?? return
-    let pull = corvi_trackers.read_json(hub.maybe(["api", "repos/$repository/pulls/$below", "-H", STACKS_API]))
+    let pull = match (try hub.must(["api", "repos/$repository/pulls/$below", "-H", STACKS_API])) {
+        .Ok(said) => corvi_trackers.read_json(said)
+        .Err(refusal) => return corvi_base.complain("could not stack #$number onto #$below: ${refusal.message()}")
+    }
     let words: Vec<str> = ["api", "-X", "POST", "-H", STACKS_API]
     if corvi_trackers.number_at(pull, ["stack", "number"]) is .Some(stack) {
         words.append_cloned(["repos/$repository/stacks/$stack/add", "-F", "pull_requests[]=$number"])

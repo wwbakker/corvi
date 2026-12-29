@@ -236,11 +236,16 @@ pub fn address(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -
     if found.pull is .Some(pull) { .Some(pull.url) } else { .None }
 }
 
-/// The pull request that would stay open.
+/// The pull request that would stay open. One that could not be asked about now is told too: somebody has to look.
 pub fn loose_end(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Option<str>
     needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     if !corvi_changes.has_checkout(change, checkout) { return .None }
-    let pull = (try known_pull(change, checkout)).ok() ?? return .None
-    let pull = pull.pull ?? return .None
+    let found = match (try known_pull(change, checkout)) {
+        .Ok(found) => found
+        .Err(.TooOften { .. } | .Broken { .. }) => return .Some("the pull request of ${checkout.name()} could not be read, and may still be open")
+        // Not every repository is on GitHub.
+        .Err(_) => return .None
+    }
+    let pull = found.pull ?? return .None
     if pull.is_open() { .Some("${checkout.name()} #${pull.number} is still open") } else { .None }
 }

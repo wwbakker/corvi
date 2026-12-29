@@ -166,6 +166,13 @@ test("a merge that GitHub refuses stops there, and says where", async () => {
   expect((await api.get("/api/changes/GH-5")).body.completedAt).toBeUndefined();
   const progress = (await api.get("/api/changes/GH-5/completion/progress")).body;
   expect(progress.error).toContain("the base branch was modified");
+
+  // One of a stack is merged in another way: nothing is merged when nobody can say whether it is one.
+  const before = (await gh.calls()).filter((call) => call.startsWith("pr merge 9")).length;
+  await gh.answers("api repos/acme/shop/pulls/9", { err: "GitHub is away", code: 1 });
+  const unknown = await api.post("/api/changes/GH-5/complete", {});
+  expect(unknown.body.error).toContain("GitHub is away");
+  expect((await gh.calls()).filter((call) => call.startsWith("pr merge 9"))).toHaveLength(before);
 });
 
 test("issues are listed and made for the wizard, and a change is called after its issue", async () => {

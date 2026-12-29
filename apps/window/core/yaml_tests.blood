@@ -111,5 +111,10 @@ test "a list is written by the items that change" {
     std.test.assert_eq("a new one", listed([PLAN_ITEM, BUILD_ITEM, LOOK_ITEM, "{\"id\":\"end\",\"instructions\":\"A\\nB\"}"]), LISTED.replace("label: Look\n", "label: Look\n  - id: end\n    instructions: |-\n      A\n      B\n"))
     std.test.assert_eq("in another order", listed([LOOK_ITEM, PLAN_ITEM]), "# Mine\nsteps:\n  - id: look\n    label: Look\n  # First think\n  - { id: plan, label: Plan } # short\n# After\nstart: plan\n")
     assert yaml_put_items("steps: [a, b]\n", "steps", ["\"a\"", "\"b\""], ["\"a\""]) is .None
+    std.test.assert_eq("without its first field", yaml_put_items("all:\n  - id: a\n    b: 1\n    c: 2\n", "all", ["{\"id\":\"a\",\"b\":1,\"c\":2}"], ["{\"b\":1,\"c\":2}"]) ?? "no", "all:\n  - b: 1\n    c: 2\n")
+    std.test.assert_eq("a remark below", yaml_put_items("all:\n  - a\n  - b\n  # no more\nend: 1\n", "all", ["\"a\"", "\"b\""], ["\"a\""]) ?? "no", "all:\n  - a\n  # no more\nend: 1\n")
+    for (value, raw) in [("\"Say \\\"hi\\\" #1\"", "Say \\\"hi\\\" #1"), ("'it''s # one'", "it's # one"), ("it's", "it's")] {
+        std.test.assert_eq("quotes", yaml_put_items("all:\n  - { id: a, label: $value } # mine\n", "all", ["{\"id\":\"a\",\"label\":\"$raw\"}"], ["{\"id\":\"a\",\"label\":\"B\"}"]) ?? "no", "all:\n  - { id: a, label: B } # mine\n")
+    }
     std.test.assert_eq("at the edge", yaml_put_items("all:\n- a\n- b # two\n", "all", ["\"a\"", "\"b\""], ["\"b\"", "\"c\""]) ?? "no", "all:\n- b # two\n- c\n")
 }

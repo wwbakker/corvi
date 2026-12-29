@@ -355,10 +355,36 @@ priv fn fields_put(text: str, was: [(str, str)], now: [(str, str)], is_whole: bo
         let new = raw_of(now, name)
         if old == new { continue }
         let items: Option<str> = .None
-        if !is_whole && old is .Some(before) && new is .Some(after) { if before.starts_with("[") && after.starts_with("[") { items = yaml_put_items(out, name, raws_in(before), raws_in(after)) } }
+        if !is_whole && old is .Some(before) && new is .Some(after) {
+            if before.starts_with("[") && after.starts_with("[") {
+                let (there, wanted) = as_written(text, name, raws_in(before), raws_in(after))
+                items = yaml_put_items(out, name, there, wanted)
+            }
+        }
         out = items ?? yaml_put(out, name, new, false) ?? return .None
     }
     .Some(out)
+}
+
+/// The items of a list as the text has them. A step that is written without a position stands where its number puts it: it
+/// only needs one when it would stand elsewhere by its new number.
+priv fn as_written(text: str, name: str, was: [str], now: [str]) -> (Vec<str>, Vec<str>) {
+    let written = raws_in(json_at(yaml_json(text) ?? "", [name.clone()]) ?? "")
+    if name != "steps" || written.len() != was.len() { return (was.to_vec(), now.to_vec()) }
+    let there: Vec<str> = []
+    let placed: Vec<Option<str>> = []
+    for i in 0..was.len() {
+        let is_placed = (json_at(written[i], ["position"]) ?? "null") != "null"
+        there.push(if is_placed { was[i].clone() } else { json_put(was[i], ["position"], .None) })
+        if is_placed { placed.push(json_at(was[i], ["id"])) }
+    }
+    let wanted: Vec<str> = []
+    for i in 0..now.len() {
+        let usual = json_object([("x", round_json(0.0)), ("y", round_json(i.to_f64() * 140.0))])
+        let is_usual = json_at(now[i], ["position"]) == .Some(usual) && !placed.contains(json_at(now[i], ["id"]))
+        wanted.push(if is_usual { json_put(now[i], ["position"], .None) } else { now[i].clone() })
+    }
+    (there, wanted)
 }
 
 priv fn raws_in(list: str) -> Vec<str> { json_members(list).map { it => it.1.clone() } }
@@ -374,8 +400,10 @@ pub fn Flow.file_text_in(f: Flow, text: str, was: Flow, reads: |str| -> bool) ->
 pub fn Flow.put_in(f: Flow, text: str, id: str) -> str {
     let was = flow_in(text, id).flow.fields(true)
     let now = f.fields(true)
-    for is_whole in [false, true] { if fields_put(text, was, now, is_whole) is .Some(done) { if is_whole || flow_in(done, id).flow.fields(true) == now { return done } } }
-    f.template_text()
+    let anew = f.template_text()
+    let wanted = flow_in(anew, id).flow.fields(true)
+    for is_whole in [false, true] { if fields_put(text, was, now, is_whole) is .Some(done) { if flow_in(done, id).flow.fields(true) == wanted { return done } } }
+    anew
 }
 
 /// A workflow step file's text.
