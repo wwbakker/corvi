@@ -131,8 +131,11 @@ the last runs of CI. `bun run ci:watch` waits for the CI of this commit, or of a
 - Building needs Clang, and on Linux the files to build with libcurl and the window's libraries
   ([installing](../manual/install.md)). The tests of the terminal host also need Clang's AddressSanitizer (`libclang-rt-dev` on
   Debian and Ubuntu).
-- CI runs everything on Linux and on macOS. Much is another program there: AppKit and Metal, libcurl, the poller, looking up
-  processes, and a file system that takes `A` and `a` for one name.
+- CI runs everything on Linux. On macOS it does so [after the merge](../principles/decisions/macos-after-the-merge.decision.md),
+  and in a pull request only when that changes what is specific to macOS (the paths in `.github/workflows/macos.yml`). Much is
+  another program there: AppKit and Metal, libcurl, the poller, looking up processes, and a file system that takes `A` and `a`
+  for one name. `gh workflow run macOS --ref <branch>` runs it for a branch before the merge.
+- A red macOS run on `main` is for whoever merged last to fix.
 - Do not claim that something works on macOS from a run on Linux. Say which checks were skipped, apart from what passed.
 - Terminals under test run `/bin/bash`. `CORVI_TEST_SHELL=/bin/zsh` tries another.
 
