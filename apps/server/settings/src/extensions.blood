@@ -50,7 +50,7 @@ fn jira_settings() -> Vec<ExtensionSetting> {
         }
         ExtensionSetting {
             key: "token", label: "API token", placeholder: "ATATT…", secret: .Some(true)
-            hint: "Stored in this config file and used instead of the environment's token. Leave the mask to keep it, clear the field to fall back to the variable below."
+            hint: "Stored in a file for secrets on this computer and used instead of the environment's token. Leave the mask to keep it, clear the field to fall back to the variable below."
         }
         ExtensionSetting {
             key: "tokenEnv", label: "Token variable", placeholder: "JIRA_API_TOKEN"

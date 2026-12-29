@@ -6,10 +6,10 @@ namespace corvi_migrations
 @derive(Eq, Show)
 pub struct Report { title: str, detail: str }
 
-const NAMES: [str; 7] = [
+const NAMES: [str; 8] = [
     "2026-12-18-scripts-and-prompts", "2026-12-22-change-harness-profiles", "2026-12-22-feedback-repositories"
     "2026-12-22-harness-profile-defaults", "2026-12-22-notes-into-extension", "2026-12-25-without-workers"
-    "2026-12-29-builtins-into-workspaces"
+    "2026-12-29-builtins-into-workspaces", "2026-12-29-secrets-apart"
 ]
 
 /// Settings of when Corvi could run work in containers and on other computers.
@@ -46,6 +46,8 @@ fn run(name: str, file: std.json.Value, places: corvi_base.Places, mut reports: 
             file.clone()
         }
         "2026-12-29-builtins-into-workspaces" => without_builtins(file, config, places, mut reports)?
+        // Whatever is written has its secrets apart, and recording this name is a write.
+        "2026-12-29-secrets-apart" => file.clone()
         _ => {
             for folder in change_folders(config)? { without_worker(folder, mut reports)? }
             let windows = "${places.state}/terminal-windows.json"
@@ -201,11 +203,12 @@ fn settings_without_workers(file: std.json.Value) -> std.json.Value {
 }
 
 /// Runs what is not done yet, and answers what the user has to know. It never fails: a server that does not start
-/// converts nothing. The file is written once for all of them, so `config.json.bak` is the one from before.
+/// converts nothing. The file is written once for all of them, so `config.json.bak` is the one from before, but
+/// for its secrets.
 pub fn migrate() -> Vec<Report> needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let places = corvi_settings.Settings.places()
-    if corvi_settings.read_file(places.config).is_none() {
-        corvi_base.complain("${places.config} cannot be read as a config file: no migration was run.")
+    if corvi_settings.what_does_not_read(places) is .Some(refusal) {
+        corvi_base.complain("No migration was run: ${refusal.message()}")
         return []
     }
     let reports: Vec<Report> = []

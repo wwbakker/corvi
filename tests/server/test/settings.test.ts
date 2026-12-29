@@ -1,6 +1,7 @@
 /** The settings: the file they are, what a save does to it, and an edit made by hand. */
 import { expect, test } from "bun:test";
-import { chmod, readFile, stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import type { Answer } from "../src/api.ts";
@@ -15,6 +16,7 @@ const { api } = corvi;
 const view = async (): Promise<any> => (await api.get("/api/settings")).body;
 const effective = async (): Promise<any> => (await view()).effective;
 const onDisk = (): Promise<any> => corvi.json("config.json");
+const secrets = (): Promise<any> => corvi.json("secrets.json");
 /* eslint-enable @typescript-eslint/no-explicit-any */
 const save = (settings: object): Promise<Answer> => api.put("/api/settings", settings);
 const remote = (more: object = {}): object => ({
@@ -185,11 +187,19 @@ test("a secret of an extension is never shown, and sent back as it was shown it 
     expect(text).not.toContain("s3cret");
   expect(saved.body.file).toMatchObject(both(MASK));
 
+  const kept = (value: string): object => ({
+    extensionSettings: bag(value),
+    workspaces: { home: { extensionSettings: bag(value) } },
+  });
   expect((await save(saved.body.file)).status).toBe(200);
-  expect(await onDisk()).toMatchObject(both("s3cret"));
+  expect(await secrets()).toEqual(kept("s3cret"));
   expect((await save(both("another"))).status).toBe(200);
-  expect(await onDisk()).toMatchObject(both("another"));
+  expect(await secrets()).toEqual(kept("another"));
+  expect((await stat(join(corvi.root(), "secrets.json"))).mode & 0o777).toBe(0o600);
+  for (const file of ["config.json", "config.json.bak"])
+    expect(await corvi.file(file)).not.toMatch(/s3cret|another/);
   expect((await save({ workspaces: [] })).status).toBe(200);
+  expect(existsSync(join(corvi.root(), "secrets.json"))).toBe(false);
   // A mask for a secret there is none of is no secret.
   await save({ extensionSettings: bag(MASK) });
   expect(await corvi.file("config.json")).not.toContain(MASK);
@@ -202,7 +212,10 @@ test("another machine's token is never shown, and stays with the address it is f
     expect(saved.status).toBe(200);
     expect(saved.text).not.toContain(token);
     expect((await api.get("/api/workspaces")).text).not.toContain(token);
-    return (await onDisk()).workspaces[0].remote.token;
+    expect((await onDisk()).workspaces[0].remote).not.toHaveProperty("token");
+    return existsSync(join(corvi.root(), "secrets.json"))
+      ? (await secrets()).workspaces.far.remote.token
+      : undefined;
   };
   expect(await saveRemote({ token })).toBe(token);
   expect((await view()).file.workspaces[0].remote).toEqual(remote({ token: MASK }));
@@ -215,6 +228,40 @@ test("another machine's token is never shown, and stays with the address it is f
   expect(await saveRemote({ token })).toBe(token);
   expect(await saveRemote({ token: "" })).toBeUndefined();
   await save({ workspaces: [] });
+});
+
+test("a secret can be typed into either file, and one in the config file moves at the next save", async () => {
+  const masked = async (): Promise<unknown> => (await view()).file.extensionSettings?.jira?.token;
+  await corvi.write("secrets.json", { extensionSettings: { jira: { token: "by-hand" } } });
+  await until(async () => (await effective()).extensionSettings?.jira?.token, MASK);
+  expect(await masked()).toBe(MASK);
+
+  await corvi.write("config.json", { ...(await onDisk()), extensionSettings: { jira: { token: "typed" } } });
+  await waitFor("the server to tell of it", () =>
+    Promise.resolve(corvi.server().output().includes("has a secret in it")),
+  );
+  expect(corvi.server().output()).not.toContain("typed");
+  const { file } = await view();
+  expect((await save(file)).status).toBe(200);
+  expect(await secrets()).toEqual({ extensionSettings: { jira: { token: "typed" } } });
+  for (const name of ["config.json", "config.json.bak"])
+    expect(await corvi.file(name)).not.toContain("typed");
+
+  // Nothing is written over secrets that do not read, and what runs keeps those it had.
+  const said = corvi.server().output().length;
+  await corvi.write("secrets.json", "{ half");
+  await waitFor("the server to look at the broken file", () =>
+    Promise.resolve(corvi.server().output().slice(said).includes("secrets.json")),
+  );
+  expect((await effective()).extensionSettings.jira.token).toBe(MASK);
+  const before = await corvi.file("config.json");
+  const refused = await api.put("/api/settings", JSON.stringify({ planTemplate: "# Lost" }));
+  expect(refused.status).toBe(409);
+  expect(refused.body.error).toContain("secrets.json");
+  expect(await corvi.file("secrets.json")).toBe("{ half");
+  expect(await corvi.file("config.json")).toBe(before);
+  await rm(join(corvi.root(), "secrets.json"));
+  expect((await save({ workspaces: [] })).status).toBe(200);
 });
 
 test("an edit by hand is applied without a restart; a file that does not read changes nothing", async () => {

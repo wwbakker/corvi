@@ -5,6 +5,7 @@ import { suite } from "../src/suite.ts";
 
 const createdAt = "2025-01-01T12:00:00.000Z";
 const ENTRY = "20250101-120000-abcd";
+const FAR = { url: "http://127.0.0.1:9", workspace: "work" };
 const OLD: Record<string, unknown> = {
   // From when a script could wait for a slot: nothing runs it any more, so the user is told.
   "changes/OLD-1/queued-runs.json": { runs: [{ label: "Tests" }] },
@@ -44,6 +45,7 @@ const OLD: Record<string, unknown> = {
 const corvi = suite("suite-migrations", {
   config: {
     harnessDefaults: { user: "builtin:claude" },
+    extensionSettings: { jira: { project: "OLD", token: "jira-s3cret" } },
     workspaces: [
       {
         id: "home",
@@ -54,10 +56,12 @@ const corvi = suite("suite-migrations", {
         },
       },
       { id: "away", name: "Away" },
+      { id: "far", name: "Far", remote: { ...FAR, token: "far-s3cret" } },
     ],
     ownKey: { kept: true },
   },
   before: async (root) => {
+    await Bun.write(`${root}/config.json.bak`, '{"extensionSettings":{"jira":{"token":"older-s3cret"}}}');
     for (const [path, value] of Object.entries(OLD))
       await Bun.write(`${root}/${path}`, JSON.stringify(value));
     await Bun.write(
@@ -93,6 +97,7 @@ const { api } = corvi;
 
 const FILES = [
   "config.json",
+  "secrets.json",
   "changes/OLD-1/change.json",
   "changes/OLD-1/extensions/notes/notes.md",
   `workspaces-data/home/feedback/${ENTRY}.json`,
@@ -154,6 +159,18 @@ test("each workspace has what Corvi ships as files of its own, and nothing names
   });
 });
 
+test("the secrets of the config file are in a file of their own, and in no copy of the old one", async () => {
+  expect(await corvi.json("secrets.json")).toEqual({
+    extensionSettings: { jira: { token: "jira-s3cret" } },
+    workspaces: { far: { remote: { ...FAR, token: "far-s3cret" } } },
+  });
+  for (const name of ["config.json", "config.json.bak"])
+    expect(await corvi.file(name)).not.toContain("s3cret");
+  const { file } = (await api.get("/api/settings")).body;
+  expect(file.extensionSettings.jira).toEqual({ project: "OLD", token: "********" });
+  expect(file.workspaces[2].remote).toEqual({ ...FAR, token: "********" });
+});
+
 test("what could not be converted is told, once", async () => {
   const told = async (): Promise<{ title: string }[]> =>
     (await api.get("/api/event-log?kind=migration.failed")).body.events;
@@ -177,6 +194,7 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-22-notes-into-extension",
     "2026-12-25-without-workers",
     "2026-12-29-builtins-into-workspaces",
+    "2026-12-29-secrets-apart",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   const converted = await read();
