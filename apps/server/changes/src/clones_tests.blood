@@ -19,6 +19,7 @@ test "a clone is found near the top first, by any address of it, and never insid
         provide { corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), OnDisk(bench.books) } {
             let code = "$root/code"
             clone_at("$code/.cache/shop", "https://github.com/acme/shop")?
+            clone_at("$code/.shop", "https://github.com/acme/shop")?
             clone_at("$code/a-other", "https://github.com/acme/other")?
             clone_at("$code/a-other/inside", "https://github.com/acme/shop")?
             clone_at("$code/local", "")?

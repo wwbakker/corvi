@@ -16,6 +16,10 @@ pub struct Address {
 const SSH_HOST: str = "ssh."
 /// Azure DevOps says `<org>/<project>/_git/<name>` over HTTPS, and `v3/<org>/<project>/<name>` over SSH.
 const AZURE: str = "dev.azure.com"
+/// Any other name before `://` makes git start a program called `git-remote-<name>`.
+const SCHEMES: [str; 4] = ["https", "http", "ssh", "git"]
+/// For a big repository over a slow line. One that hangs must not hold its place for ever.
+const CLONE_SECONDS: u64 = 3_600
 
 fn after_last(text: str, mark: str) -> str { if (try text.rfind(mark)) is .Ok(at) { text[at + mark.len()..text.len()].clone() } else { text.clone() } }
 
@@ -40,7 +44,10 @@ fn address(url: str, host: str, path: str) -> Option<Address> {
     if cut_at(host, ":") is .Some((only, _)) { host = only }
     if host.starts_with(SSH_HOST) { host = host[SSH_HOST.len()..host.len()].clone() }
     if host.is_empty() || host.starts_with("-") { return .None }
-    if host == AZURE { steps = steps.filter { it => it != "_git" && it != "v3" } }
+    if host == AZURE {
+        if steps[0] == "v3" { let _ = try steps.remove(0) }
+        if steps.len() > 2 && steps[steps.len() - 2] == "_git" { let _ = try steps.remove(steps.len() - 2) }
+    }
     .Some(Address { url: url.clone(), id: "$host/${std.text.join(steps, "/").lower()}", name })
 }
 
@@ -58,27 +65,37 @@ pub fn read_address(text: str) -> Option<Address> {
     if cut_at(text, "://") is .Some((scheme, rest)) {
         let scheme = scheme.lower()
         if scheme == "file" { return address_on_disk(rest) }
+        if !SCHEMES[..].any({ it => it == scheme }) { return .None }
         let is_web = scheme == "https" || scheme == "http"
         if is_web { for mark in ["?", "#"] { if cut_at(rest, mark) is .Some((before, _)) { rest = before } } }
         let (door, path) = cut_at(rest, "/") ?? return .None
         let host = after_last(door, "@")
         let user = if is_web || host.len() == door.len() { "" } else { door[0..door.len() - host.len() - 1].clone() }
         if cut_at(user, ":") is .Some((name, _)) { user = name }
+        // SSH would take it for an option.
+        if user.starts_with("-") { return .None }
         return address(if user.is_empty() { "$scheme://$host/$path" } else { "$scheme://$user@$host/$path" }, host, path)
     }
     // `git@github.com:owner/name.git`
     let (door, path) = cut_at(text, ":") ?? return .None
     // `ext::` and its like are ways to run a program, and no hosts.
-    if door.contains("/") || path.starts_with(":") { return .None }
+    if door.contains("/") || door.starts_with("-") || path.starts_with(":") { return .None }
+    // `me:secret@host:path` is no address to git either, and has a password in it.
+    if (cut_at(path, "/") ?? (path.clone(), "")).0.contains("@") { return .None }
     address(text, after_last(door, "@"), path)
 }
+
+const UNASKED: [(str, str); 4] = [("GIT_TERMINAL_PROMPT", "0"), ("GIT_ASKPASS", ""), ("SSH_ASKPASS", ""), ("SSH_ASKPASS_REQUIRE", "never")]
 
 /// The address of a repository on this disk: where its `origin` is.
 pub fn origin_of(folder: str) -> Option<Address> needs { corvi_base.Commands } { read_address(remote_url(folder, "origin") ?? return .None) }
 
-/// Clones a repository into a folder that is not there yet. It can take as long as it wants, and asks for nothing.
+/// Clones a repository into a folder that is not there yet. Nobody is there to answer git or SSH, so neither may ask: not in a
+/// terminal, and not with a window of the desktop.
 pub fn clone_from(address: Address, folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     let words: Vec<str> = ["git", "clone", "--quiet", "--", address.url.clone(), folder.clone()]
-    let ran = corvi_base.Commands.run(corvi_base.Order { words, env: [("GIT_TERMINAL_PROMPT", "0")], seconds: .Some(0) })
+    let env: Vec<(str, str)> = []
+    for one in UNASKED { env.push(one.clone()) }
+    let ran = corvi_base.Commands.run(corvi_base.Order { words, env, seconds: .Some(CLONE_SECONDS) })
     if !ran.is_ok() { fail corvi_base.wrong(if ran.complaint().is_empty() { "git clone failed" } else { ran.complaint() }) }
 }

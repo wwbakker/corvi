@@ -162,10 +162,11 @@ pub fn attach(change: corvi_changes.Change, template: str, by: str) -> str needs
     phase_of(rewrite_plainly(change, { before => if before.trim().is_empty() { .Ok(first.clone()) } else { no(corvi_base.conflict(HAS_ONE)) } })?)
 }
 
-/// The workflow that a new change starts with: the `chosen` one, `""` for none, or else the usual one of its workspace.
+/// The workflow that a new change starts with: the `chosen` one, `""` for none, or else the usual one of its project or its
+/// workspace.
 /// A change is there without it too, so this answers why it has none, and `""` when nothing is wrong.
 pub fn attach_first(change: corvi_changes.Change, chosen: Option<str>) -> str needs { Desk, corvi_changes.Projects } {
-    let template = (chosen ?? workspace_of(change).scope.workflow.clone()).trim().clone()
+    let template = (chosen ?? corvi_changes.within(workspace_of(change), corvi_changes.project_of(change)).scope.workflow.clone()).trim().clone()
     if template.is_empty() { return "" }
     if (try attach(change, template, "user")) is .Err(refusal) { refusal.message() } else { "" }
 }

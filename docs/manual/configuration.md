@@ -265,7 +265,7 @@ it came from, and the change's directory for any other. A script gets them shell
 | `{project_dir}` | the project's folder, the one with `PROJECT.md` |
 | `{project_repos}` | the folder of each of its repositories, or its address when it is not on this computer, with commas between them |
 
-In a project's own terminals the placeholders of a change are all empty.
+In a project's own terminals the placeholders of a change are all empty. Give a script that must not run there `phases`.
 
 A script into a new window closes its window when it ends, unless a field says otherwise:
 

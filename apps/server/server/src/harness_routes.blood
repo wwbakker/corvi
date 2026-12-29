@@ -48,6 +48,8 @@ fn project_named(ask: corvi_web.Ask, workspace: str) -> Option<corvi_changes.Pro
 fn profiles_to_choose(ask: corvi_web.Ask) -> corvi_web.Answer
     needs { corvi_base.Commands, corvi_changes.Projects, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { corvi_base.Refusal } {
     let id = workspace_named(ask)?
+    // A project is in a workspace, also when that is the usual one and goes without saying.
+    if id.is_empty() && !(ask.query_value("project") ?? "").is_empty() { id = corvi_settings.Settings.now().workspace("").id }
     let project = project_named(ask, id)?
     let workspace = corvi_changes.within(corvi_settings.Settings.now().workspace(id), project)
     let folders = corvi_configuration.project_folders(workspace, project)

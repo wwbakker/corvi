@@ -46,7 +46,7 @@ fn look_in(folder: str, id: str, most: u64) -> Option<str> needs { Changes, corv
         let here = queue[at].clone()
         at += 1
         let names: Vec<str> = []
-        for entry in std.sys.Fs.list(here) ?? [] { if entry.kind == .Dir { names.push(entry.name.clone()) } }
+        for entry in std.sys.Fs.list(here) ?? [] { if entry.kind == .Dir && !entry.name.starts_with(".") { names.push(entry.name.clone()) } }
         names.sort()
         for name in names {
             seen += 1
@@ -54,7 +54,7 @@ fn look_in(folder: str, id: str, most: u64) -> Option<str> needs { Changes, corv
             let path = "$here/$name"
             if is_there("$path/.git") {
                 if is_clone_of(path, id) { return .Some(path) }
-            } else if !name.starts_with(".") { queue.push(path) }
+            } else { queue.push(path) }
         }
     }
     .None

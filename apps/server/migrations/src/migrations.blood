@@ -131,6 +131,7 @@ fn repositories_by_address(folder: str, places: corvi_base.Places, mut reports: 
     let text = corvi_base.read_if_there(path)? ?? return
     let fields = corvi_configuration.fields_of(text) ?? return
     let next: Vec<str> = []
+    let ids: Vec<str> = []
     let is_changed = false
     for written in corvi_base.texts_in(corvi_base.field(fields, "repositories") ?? .Null) {
         let one = places.expand(written.trim())
@@ -143,9 +144,15 @@ fn repositories_by_address(folder: str, places: corvi_base.Places, mut reports: 
                 detail: "$path: $one ${if is_repository { "has no remote named origin" } else { "is not a repository, or is not there" }}. A project names a repository by the address it is cloned from: take it out, and add it again once it has one."
             })
         }
-        if !next.contains(now) { next.push(now) }
+        // Two folders can have been clones of one.
+        let id = if corvi_git.read_address(now) is .Some(it) { it.id.clone() } else { now.clone() }
+        if ids.contains(id) { continue }
+        ids.push(id)
+        next.push(now)
     }
     if !is_changed { return }
+    // A link to it stays one.
+    let path = std.sys.Fs.resolve(path)?
     let written = corvi_configuration.with_front(text, "repositories", .Some(corvi_base.texts_value(next))) ?? return
     corvi_base.write_with(path, written, std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.mode.to_u32() & 0o777)?
 }

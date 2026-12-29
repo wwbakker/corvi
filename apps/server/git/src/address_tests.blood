@@ -10,6 +10,7 @@ test "every way to write the address of one repository means the same" {
     ]
     for one in same { std.test.assert_eq(one, id_of(one), "github.com/acme/shop") }
     std.test.assert_eq("azure over ssh", id_of("git@ssh.dev.azure.com:v3/org/project/shop"), id_of("https://org@dev.azure.com/org/project/_git/shop"))
+    std.test.assert_eq("azure, called v3", id_of("https://dev.azure.com/org/project/_git/v3"), "dev.azure.com/org/project/v3")
     std.test.assert_eq("a group in a group", id_of("git@gitlab.com:acme/web/shop.git"), "gitlab.com/acme/web/shop")
     assert id_of("https://github.com/acme/shop") != id_of("https://github.com/other/shop")
     assert id_of("https://github.com/acme/shop") != id_of("https://gitlab.com/acme/shop")
@@ -27,5 +28,5 @@ test "a folder on this disk is an address too, and what leads nowhere is none" {
     std.test.assert_eq("url", url_of("/srv/git/shop.git"), "file:///srv/git/shop.git")
     std.test.assert_eq("id", id_of("file:///srv/git/shop.git"), id_of("/srv/git/shop"))
     std.test.assert_eq("case counts on a disk", id_of("/srv/Shop") == id_of("/srv/shop"), false)
-    for one in ["", "/", "../shop.git", "shop", "./a:b/c", "https://github.com", "https://github.com/", "https:///acme/shop", "ext::sh -c id", "-oProxyCommand=id:acme/shop"] { std.test.assert_eq(one, id_of(one), "none") }
+    for one in ["", "/", "../shop.git", "shop", "./a:b/c", "https://github.com", "https://github.com/", "https:///acme/shop", "ext::sh -c id", "-oProxyCommand=id:acme/shop", "-oProxyCommand=id@github.com:acme/shop", "ssh://-oProxyCommand=id@github.com/acme/shop", "me:secret@github.com:acme/shop.git", "evil://github.com/acme/shop"] { std.test.assert_eq(one, id_of(one), "none") }
 }

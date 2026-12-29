@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
-import { repository } from "../src/repositories.ts";
+import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
 const corvi = suite("suite-feedback", {
@@ -315,6 +315,19 @@ test("an entry becomes a change whose plan says all that the entry said", async 
   expect(await corvi.file("changes", changeId, "feedback-images", "night.png")).toBe("pixels");
   expect(existsSync(join(corvi.root(), "changes", changeId, "convert", ".git"))).toBe(true);
 
+  // Two clones of one repository, as merged entries can name, are one checkout.
+  const shop = await repositoryWithRemote(corvi.root(), "twice");
+  const second = join(corvi.root(), "repositories", "other", "twice");
+  await git(corvi.root(), "clone", "--quiet", remoteOf(corvi.root(), "twice"), second);
+  const twice = await add({
+    description: "Twice",
+    repositories: [shop, second].map((it) => ({ path: it, location: "new", branch: { kind: "change" } })),
+  });
+  const once = await api.post(`/api/feedback/${twice.id}/convert`);
+  expect(once.status).toBe(201);
+  const { checkouts } = (await api.get(`/api/changes/${once.body.changeId}`)).body;
+  expect(checkouts.map((it: { path: string }) => it.path)).toEqual([shop]);
+
   // A converted entry is finished: not converted again, and not merged either.
   expect((await api.post(`/api/feedback/${entry.id}/convert`)).status).toBe(409);
   const other = await add({ description: "Darker colours" });
@@ -325,7 +338,7 @@ test("an entry becomes a change whose plan says all that the entry said", async 
     (await api.get("/api/event-log?kind=feedback.converted&limit=5")).body.events.map(
       (event: { kind: string }) => event.kind,
     );
-  await until(async () => (await kinds()).length, 2);
+  await until(async () => (await kinds()).length, 3);
 }, 60_000);
 
 test("an entry asked to be converted twice at once becomes one change", async () => {

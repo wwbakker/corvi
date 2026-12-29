@@ -448,4 +448,14 @@ test("a project can have a workflow of its own to start with, before that of its
 
   const made = await change("WF-OURS", { project: "shop", workflow: "project:ours" });
   expect((await api.get(`${made}/workflow`)).body.workflow.label).toBe("Ours");
+  // The same when nobody chooses, as a change that an agent makes.
+  const unchosen = await api.post("/api/changes", {
+    id: "WF-USUAL",
+    title: "Usual",
+    state: "Ideation",
+    workspace: "alpha",
+    project: "shop",
+  });
+  expect(unchosen.status).toBe(201);
+  expect((await api.get("/api/changes/WF-USUAL/workflow")).body.workflow.label).toBe("Ours");
 });

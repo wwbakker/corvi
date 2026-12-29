@@ -438,6 +438,8 @@ test("a project can choose its own profiles, for itself, its changes and those s
     "/api/projects/chooses/harness-profiles",
     "/api/changes/HP-CH/harness-profiles",
     `/api/harness-profiles?workspace=${workspace}&project=chooses`,
+    // The usual workspace goes without saying.
+    "/api/harness-profiles?project=chooses",
   ]) {
     const { harnessProfiles, ...more } = (await api.get(where)).body;
     expect(keys(harnessProfiles)).toContain("project:mine");

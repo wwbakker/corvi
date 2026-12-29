@@ -206,12 +206,17 @@ fn Model.suggested(m: Model) -> Vec<corvi_core.Directory> {
         for one in m.projects[at].repositories { if !one.path.is_empty() { all.push(corvi_core.Directory { path: one.path.clone(), name: last_part(one.path), is_repo: true, repository: one.id.clone() }) } }
     }
     for one in m.shelf.recent { all.push(one.clone()) }
+    // By folder and by what it is: two clones are one repository, and a change has each once.
     let seen: Vec<str> = []
-    for one in m.repos[m.hand()] { seen.push(one.path.clone()) }
+    for picked in m.repos[m.hand()] {
+        seen.push(picked.path.clone())
+        for one in all { if one.path == picked.path && !one.repository.is_empty() { seen.push(one.repository.clone()) } }
+    }
     let out: Vec<corvi_core.Directory> = []
     for one in all {
-        if !one.is_repo || seen.contains(one.path) { continue }
+        if !one.is_repo || seen.contains(one.path) || seen.contains(one.repository) { continue }
         seen.push(one.path.clone())
+        if !one.repository.is_empty() { seen.push(one.repository.clone()) }
         out.push(one.clone())
     }
     out

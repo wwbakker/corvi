@@ -1,7 +1,8 @@
 /** What an earlier Corvi left behind, converted once when the server starts. */
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import { until } from "@corvi/test-support/wait";
-import { remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
+import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
 const createdAt = "2025-01-01T12:00:00.000Z";
@@ -108,9 +109,12 @@ const corvi = suite("suite-migrations", {
     await Bun.write(`${root}/changes/OLD-1/notes.md`, "remember\n");
     const shop = await repositoryWithRemote(root, "shop");
     const bare = await repository(root, "bare");
+    // Another clone of the first.
+    const again = join(root, "again");
+    await git(root, "clone", "--quiet", remoteOf(root, "shop"), again);
     await Bun.write(
       `${root}/projects/home/store/PROJECT.md`,
-      `---\n# mine\ntitle: Store\nrepositories:\n  - ${shop}\n  - ${bare}\n  - /srv/gone\n---\n\nAbout it.\n`,
+      `---\n# mine\ntitle: Store\nrepositories:\n  - ${shop}\n  - ${again}\n  - ${bare}\n  - /srv/gone\n---\n\nAbout it.\n`,
     );
   },
 });
