@@ -49,7 +49,8 @@ pub shareable service Desk {
     /// One commit or step forward at a time: two in one repository would refuse each other. Answers what `work` does.
     fn alone(work: || -> str) -> str;
     fn sharing(folder: str) -> Sharing;
-    fn keep_sharing(sharing: Sharing);
+    /// Nobody else changes it between the look and the change. Answers how it was.
+    fn change_sharing(folder: str, change: |Sharing| -> Sharing) -> Sharing;
 }
 
 pub struct Drawer {
@@ -105,10 +106,13 @@ pub layer Watching(drawer: Drawer): Desk {
         }
     }
 
-    fn keep_sharing(sharing: Sharing) {
+    fn change_sharing(folder: str, change: |Sharing| -> Sharing) -> Sharing {
         drawer.remotes.with_mutex { mut remotes =>
-            remotes = remotes.filter { it => it.folder != sharing.folder }
-            remotes.push(sharing.clone())
+            let before = Sharing { folder: folder.clone() }
+            for one in remotes { if one.folder == folder { before = one.clone() } }
+            remotes = remotes.filter { it => it.folder != folder }
+            remotes.push(change(before))
+            before
         }
     }
 }
@@ -185,7 +189,7 @@ fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Co
                 if after.problem.is_empty() {
                     after = Watched { folder: folder.clone() }
                     // What is new goes out now.
-                    Desk.keep_sharing(Sharing { at: 0, ..Desk.sharing(folder) })
+                    let _ = Desk.change_sharing(folder, { it => it.asked() })
                 }
             }
         }

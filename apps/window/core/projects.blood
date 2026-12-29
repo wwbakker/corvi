@@ -25,7 +25,7 @@ pub fn ProjectRemote.told(r: ProjectRemote, now: std.time.Timestamp) -> str {
     let parts: Vec<str> = []
     for (count, what) in [(r.ahead, "to push"), (r.behind, "to take in")] { if count > 0 { parts.push("$count ${if count == 1 { "commit" } else { "commits" }} $what") } }
     if parts.is_empty() {
-        if !r.problem.is_empty() { parts.push("Nothing to push") } else { parts.push(if r.checked.is_empty() { "Checking…" } else { "Up to date" }) }
+        if r.problem.is_empty() { parts.push(if r.checked.is_empty() { "Checking…" } else { "Up to date" }) } else if r.checked.is_empty() { parts.push("Not in touch yet") }
     }
     if !r.checked.is_empty() { parts.push("last in touch ${age(r.checked, now)}") }
     std.text.join(parts, " · ")
@@ -34,6 +34,15 @@ pub fn ProjectRemote.told(r: ProjectRemote, now: std.time.Timestamp) -> str {
 /// A project that was cloned, and what came with it that can tell this computer what to do.
 @derive(std.Json, Eq, Show)
 pub struct ProjectImported { project: ProjectRecord, scripts: Vec<str>, profiles: Vec<str>, schedules: Vec<str> }
+
+/// What came with it in one sentence, for who did not wait for the list.
+pub fn ProjectImported.told(it: ProjectImported) -> str {
+    let parts: Vec<str> = []
+    for (count, one, more) in [(it.scripts.len(), "script", "scripts"), (it.profiles.len(), "harness profile", "harness profiles"), (it.schedules.len(), "schedule", "schedules")] {
+        if count > 0 { parts.push("$count ${if count == 1 { one } else { more }}") }
+    }
+    if parts.is_empty() { "" } else { " Read what came with it before you use it: ${std.text.join(parts, ", ")}." }
+}
 
 /// How a project's files stand in the history that Corvi keeps of them.
 @derive(std.Json, Eq, Show)

@@ -157,7 +157,7 @@ priv fn remote_facts(m: Model, p: Palette, remote: Option<corvi_core.ProjectRemo
     prose(mut v, "told", it.told(m.shelf.now), 12.0, if it.is_parted() { p.warn } else { p.muted })
     if !it.problem.is_empty() { prose(mut v, "problem", if it.is_parted() { it.problem.clone() } else { "Not in touch: ${it.problem}" }, 12.0, p.error) }
     v.row("does", ui.Box { gap: 8.0 }) { mut v =>
-        if it.is_parted() && !is_archived { button(mut v, p, "terminal", "Open terminal", .Primary, .Show(.NewTerminal)) }
+        if it.is_parted() && !is_archived { button(mut v, p, "terminal", "Open terminal", .Primary, .Project(.OpenShell)) }
         button(mut v, p, "check", if it.problem.is_empty() { "Check now" } else { "Try again" }, .Plain, .Project(.CheckRemote))
         button(mut v, p, "leave", "Stop sharing", .Quiet, .Project(.LeaveRemote))
     }

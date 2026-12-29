@@ -456,9 +456,9 @@ test "a project is shared where the user typed, and why not is told in the dialo
     m.update(.Project(.Share))
     m.update(.Project(.Share))
     assert m.sent() == "PUT /projects/web/remote?workspace=oss {\"url\":\"/r/web.git\"}\n"
-    m.granted(.Office(.Shared { key: "project/oss/web" }), 409, "{\"error\":\"not of this project\"}")
+    m.granted(.Office(.Shared { key: "project/oss/web", turn: m.office.turn }), 409, "{\"error\":\"not of this project\"}")
     assert m.dialog == .Some(.ShareProject) && m.office.problem == "not of this project" && !m.office.is_busy
-    m.granted(.Office(.Shared { key: "project/oss/web" }), 200, SHARED)
+    m.granted(.Office(.Shared { key: "project/oss/web", turn: m.office.turn }), 200, SHARED)
     assert m.dialog is .None && (m.remote_of(0) is .Some(it) && it.shared)
     let _ = m.sent()
     m.update(.Project(.CheckRemote))
@@ -483,15 +483,32 @@ test "an imported project is shown with what came with it" {
     // Whoever closed the dialog is told, and stays where they are.
     let away = m.clone()
     away.update(.CloseDialog)
-    away.granted(.Office(.Imported), 201, answer)
-    assert away.dialog is .None && away.notice.contains("is imported") && away.screen == m.screen
-    m.granted(.Office(.Imported), 400, "{\"error\":\"no PROJECT.md\"}")
+    away.granted(.Office(.Imported { turn: m.office.turn }), 201, answer)
+    assert away.dialog is .None && away.notice.contains("is imported") && away.notice.contains("1 script.") && away.screen == m.screen
+    // The dialog of another one is not taken for the one that asked.
+    let next = m.clone()
+    next.update(.Show(.ImportProject))
+    next.update(.Type { field: .ProjectAddress, text: "git@host:me/shop.git" })
+    next.update(.Project(.Import))
+    next.granted(.Office(.Imported { turn: m.office.turn }), 400, "{\"error\":\"no PROJECT.md\"}")
+    assert next.dialog == .Some(.ImportProject) && next.office.problem.is_empty() && next.office.is_busy && next.notice.contains("no PROJECT.md")
+    m.granted(.Office(.Imported { turn: m.office.turn }), 400, "{\"error\":\"no PROJECT.md\"}")
     assert m.dialog == .Some(.ImportProject) && m.office.problem == "no PROJECT.md"
-    m.granted(.Office(.Imported), 201, answer)
+    m.granted(.Office(.Imported { turn: m.office.turn }), 201, answer)
     assert m.dialog == .Some(.ImportedProject) && m.projects.len() == 2
     let at = m.project_at("oss", "api") ?? 99
     assert m.screen == .Places(.Project { at, view: .Overview })
     assert m.office.imported is .Some(it) && it.scripts == ["a.script.md"]
+}
+
+test "the terminal to merge in is of the project that is open" {
+    let m = with_four()
+    m.habits.project = m.project_key(0)
+    m.update(.Go(.Places(.Project { at: 1, view: .Overview })))
+    m.habits.terminal_kind = "agent"
+    m.habits.project = m.project_key(0)
+    m.update(.Project(.OpenShell))
+    assert m.dialog == .Some(.NewTerminal) && m.opening.kind is .Shell && m.opening.project == m.project_key(1)
 }
 
 test "how a remote stands is told in words" {

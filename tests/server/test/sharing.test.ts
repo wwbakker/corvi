@@ -1,7 +1,7 @@
 /** Projects that are shared: Corvi keeps a project's repository the same as the remote that the user set. */
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { rename, writeFile } from "node:fs/promises";
+import { readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { budget, waitFor } from "@corvi/test-support/wait";
 import { git } from "../src/repositories.ts";
@@ -13,6 +13,7 @@ const corvi = suite("suite-sharing", {
     workspaces: [
       { id: "alpha", name: "Alpha" },
       { id: "beta", name: "Beta" },
+      { id: "slow", name: "Slow" },
     ],
   },
   // The quiet minute, and a check of the remotes every fifth of it.
@@ -167,9 +168,97 @@ test("a remote with something else in it is refused, and so is what is no addres
   expect(
     (await api.put(`/api/projects/${id}/remote`, { url: join(corvi.root(), "nowhere.git") })).status,
   ).toBe(400);
+  // The remote it has stays as it was.
+  const kept = await shared("Kept");
+  expect((await api.put(`/api/projects/${kept.id}/remote`, { url: taken.remote })).status).toBe(409);
+  expect(await remoteNow(kept.id)).toMatchObject({
+    url: `file://${kept.remote}`,
+    shared: true,
+    ahead: 0,
+    behind: 0,
+  });
   // Nothing is left of it.
   expect(await git(path, "remote")).toBe("");
   expect(await remoteNow(id)).toBeUndefined();
+});
+
+test("a step forward writes over nothing that the history here does not know", async () => {
+  const { id, path, other } = await shared("Spared");
+  await writeFile(join(path, ".gitignore"), "secret.txt\nplace\n");
+  await until(
+    "the push of what is ignored",
+    async () => (await subjects(path)).length === 2 && (await isLevel(id)),
+  );
+  await writeFile(join(path, "secret.txt"), "Mine.\n");
+  await git(other, "pull", "--quiet");
+  await writeFile(join(other, "secret.txt"), "Theirs.\n");
+  await git(other, "add", "--force", "secret.txt");
+  await git(other, "commit", "--quiet", "-m", "Theirs");
+  await git(other, "push", "--quiet");
+  await until("the refusal", async () => (await remoteNow(id)).problem?.includes("secret.txt") === true);
+  expect(await Bun.file(join(path, "secret.txt")).text()).toBe("Mine.\n");
+  await rename(join(path, "secret.txt"), join(path, "place"));
+  await until("their file", async () => existsSync(join(path, "secret.txt")) && (await isLevel(id)));
+
+  // The same for a file where a folder has to be.
+  await Bun.write(join(other, "place", "one.md"), "One.\n");
+  await git(other, "add", "--force", "place/one.md");
+  await git(other, "commit", "--quiet", "-m", "A folder");
+  await git(other, "push", "--quiet");
+  await until("the refusal", async () => (await remoteNow(id)).problem?.includes("place") === true);
+  expect(await Bun.file(join(path, "place")).text()).toBe("Mine.\n");
+});
+
+test("a record that became a link out of the project is not read, and the remote can put it right", async () => {
+  const { id, path, other } = await shared("Linked");
+  const outside = join(corvi.root(), "outside.md");
+  await writeFile(outside, "---\ntitle: Outside\n---\n");
+  await rm(join(other, "PROJECT.md"));
+  await symlink(outside, join(other, "PROJECT.md"));
+  await git(other, "commit", "--quiet", "--all", "-m", "A link");
+  await git(other, "push", "--quiet");
+  const listed = async (): Promise<{ title: string; problem?: string }> =>
+    (await api.get("/api/projects")).body.projects.find((one: { id: string }) => one.id === id);
+  await until("the link", async () => (await listed()).problem !== undefined);
+  expect(await readlink(join(path, "PROJECT.md"))).toBe(outside);
+  expect((await listed()).title).not.toBe("Outside");
+  await git(other, "revert", "--no-edit", "HEAD");
+  await git(other, "push", "--quiet");
+  await until("the record", async () => (await listed()).title === "Linked");
+});
+
+test("a remote that does not answer holds up nothing else, and leaving it meanwhile lets nothing out", async () => {
+  const held = join(corvi.root(), "held");
+  const asked = join(corvi.root(), "asked");
+  // It says that it was asked, and goes on once nobody holds it.
+  const ssh = join(corvi.root(), "slow-ssh");
+  await writeFile(
+    ssh,
+    `echo asked >>"${asked}"\nwhile [ -e "${held}" ]; do sleep 0.02; done\nfor last; do :; done\neval "$last"\n`,
+  );
+  const { id, path } = (await api.post("/api/projects?workspace=slow", { title: "Slow" })).body;
+  const remote = await bare("slow", await git(path, "branch", "--show-current"));
+  await git(path, "config", "core.sshCommand", `sh "${ssh}"`);
+  const url = `/api/projects/${id}/remote?workspace=slow`;
+  expect(await api.put(url, { url: `ssh://box${remote}` })).toMatchObject({ status: 200 });
+  const now = async (): Promise<Remote> =>
+    (await api.get(`/api/projects/${id}?workspace=slow`)).body.history.remote;
+  await until("the first push", async () => (await now()).checked !== undefined && (await now()).ahead === 0);
+
+  await writeFile(held, "");
+  await writeFile(asked, "");
+  await writeFile(join(path, "secret.md"), "A password.\n");
+  await until("the question", async () => (await now()).ahead === 1 && (await Bun.file(asked).text()) !== "");
+  // Another project goes on.
+  const other = await shared("Beside");
+  await writeFile(join(other.path, "one.md"), "One.\n");
+  await until("the push of another", async () => (await subjects(other.remote)).length === 2);
+
+  expect((await api.delete(url)).body.history.remote.shared).toBe(false);
+  await rm(held);
+  await Bun.sleep(1_000);
+  expect(await subjects(remote)).toEqual(["Create Slow"]);
+  expect(await now()).toMatchObject({ shared: false, ahead: 0 });
 });
 
 test("a remote that is left alone is neither pushed to nor asked, and can be used again", async () => {

@@ -125,8 +125,19 @@ fn project_in(workspace: str, id: str, folder: str, text: str) -> Project needs 
     project
 }
 
+/// Whether this is a file of the folder: itself, or as a link to one inside. What comes from another computer can link to anything
+/// on this one.
+fn is_file_of(folder: str, path: str) -> bool needs { std.sys.Fs } {
+    let Ok(stat) = try std.sys.Fs.lstat("$folder/$path") else { return false }
+    if stat.kind != .Symlink { return stat.kind == .File }
+    let Ok(root) = try std.sys.Fs.resolve(folder) else { return false }
+    let Ok(to) = try std.sys.Fs.resolve("$folder/$path") else { return false }
+    to.starts_with("$root/") && (try std.sys.Fs.lstat(to)) is .Ok(it) && it.kind == .File
+}
+
 /// The text of a project's file; none when there is none, and so no project.
 fn record_text(folder: str) -> Option<str> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    if (try std.sys.Fs.lstat("$folder/$RECORD")) is .Ok(it) && it.kind == .Symlink && !is_file_of(folder, RECORD) { fail corvi_base.wrong("$folder/$RECORD is a link to something outside the project, which is not read") }
     match (try corvi_base.read_if_there("$folder/$RECORD")) {
         .Ok(text) => text
         .Err(error) => fail corvi_base.broken("could not read $folder/$RECORD: ${corvi_base.io_failure(error)}")

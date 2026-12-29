@@ -277,6 +277,8 @@ and takes in what others pushed: when it starts, when you open the project, befo
   [by itself](#schedules) before you approve it on the computer that would run it.
 - Corvi never merges. When both sides have new commits it stops pushing and taking in, goes on committing, and says so on
   the Overview. **Open terminal** there, merge, and Corvi goes on by itself.
+- A new file from there never takes the place of one of yours that is not in the history, such as one in `.gitignore`: the
+  Overview names it, and Corvi goes on once you moved it away.
 - Git cannot ask you for a password: use an SSH key, or a credential helper that has the login. What git says when the
   repository refuses or cannot be reached is on the Overview, and Corvi tries again at the next check.
 - **Stop sharing** leaves the repository as it is, and Corvi no longer looks at it.

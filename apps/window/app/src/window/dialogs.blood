@@ -104,7 +104,7 @@ priv fn new_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
 }
 
 /// What it means that others can push to a project's repository.
-const WHO_CAN_PUSH: str = "Whoever can push there can change what agents on this computer are told. Nothing in it runs by itself before you approve it here."
+const WHO_CAN_PUSH: str = "Whoever can push there can change what the agents of this project are told. Nothing in it runs by itself before you approve it."
 
 priv fn address_of_project(m: Model, p: Palette, hint: str, mut v: ui.View<Msg>) {
     labelled(mut v, p, "address", "Address of the repository", hint) { mut v => entry(m, mut v, p, .ProjectAddress, "entry", "Address of the repository", "git@github.com:you/project.git", .Fixed(34.0)) }

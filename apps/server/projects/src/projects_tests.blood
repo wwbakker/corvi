@@ -13,6 +13,23 @@ test "files are committed once they are left alone, or have waited long enough" 
     std.test.assert_eq("nothing waits", again.after("", 60_000), Watched { folder: "/p" })
 }
 
+test "what is asked for while a remote is asked is looked at once more, and nothing of it is lost" {
+    let idle = Sharing { folder: "/p", at: 5, level: 5 }
+    let first = idle.begun()
+    assert first.is_running && !first.is_asked
+    // A save meanwhile: the one who is at it goes on.
+    let again = first.begun()
+    assert again.is_running && again.is_asked && first.asked() == again
+    let next = again.tried(true, "", 9)
+    assert next.is_running && !next.is_asked
+    std.test.assert_eq("done", next.tried(true, "", 11), Sharing { folder: "/p", at: 11, level: 11 })
+    std.test.assert_eq("out of reach", next.tried(true, "gone", 11), Sharing { folder: "/p", at: 11, level: 9, problem: "gone" })
+    // Who left it is not asked again, whatever was asked for.
+    std.test.assert_eq("left", again.tried(false, "", 9), Sharing { folder: "/p" })
+    // With nobody at it, its turn is at the next look.
+    std.test.assert_eq("later", idle.asked(), Sharing { folder: "/p", level: 5 })
+}
+
 fn named(count: u64) -> Vec<corvi_git.ChangedFile> {
     let all: Vec<corvi_git.ChangedFile> = []
     for i in 0..count { all.push(corvi_git.ChangedFile { path: "f$i.md", change: "modified", bytes: 1 }) }

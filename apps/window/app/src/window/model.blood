@@ -680,6 +680,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             if dialog is .NewProject | .ImportProject {
                 m.repos[1] = []
                 m.write(.ProjectAddress, "")
+                m.office.turn += 1
                 m.office.problem = ""
                 m.office.is_busy = false
                 // It starts in the workspace that is worked in.
