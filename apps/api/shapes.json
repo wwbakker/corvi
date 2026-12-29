@@ -74,6 +74,7 @@
     "POST /api/changes/:id/workflow/save-as": "WorkflowSaved",
     "GET /api/config/actions-folder": "ActionsFolder",
     "POST /api/config/actions-folder": "ActionsSplit",
+    "POST /api/config/builtins": "BuiltinsCopied",
     "GET /api/config/index": "ConfigIndex",
     "POST /api/config/move": "ConfigMoved",
     "GET /api/config/references": "ConfigReferences",
@@ -212,6 +213,7 @@
     "POST /api/changes/:id/workflow/operations": "WorkflowOperationRequest",
     "POST /api/changes/:id/workflow/save-as": "WorkflowSaveAsRequest",
     "POST /api/config/actions-folder": "ActionsSplitBody",
+    "POST /api/config/builtins": "BuiltinsCopyBody",
     "POST /api/config/move": "ConfigMoveBody",
     "POST /api/config/skills/import": "SkillImportBody",
     "POST /api/desk": "DeskReport",
@@ -319,6 +321,8 @@
       "startedAt?": "string",
       "expectedMs?": "number"
     },
+    "BuiltinsCopied": { "copied": ["string"] },
+    "BuiltinsCopyBody": { "root": "FileRootRef", "file?": "string" },
     "CancelledResponse": { "change": "ChangeWire", "notes?": ["string"], "loose": ["string"] },
     "CardAction": { "arg?": "string" },
     "CardInfo": {
@@ -428,7 +432,7 @@
       "overridden?": ["string"]
     },
     "CompletionReason": { "text": "string", "kind": { "=": ["forceable", "hard"] } },
-    "ConfigFileSource": { "=": ["builtin", "workspace", "repository"] },
+    "ConfigFileSource": { "=": ["workspace", "repository"] },
     "ConfigFileType": {
       "=": ["script", "prompt", "harness", "subagent", "step", "workflow", "principle", "decision"]
     },
@@ -442,7 +446,7 @@
       "enabled?": { "=": [false] },
       "problems?": ["string"],
       "warnings?": ["string"],
-      "shadows?": { "key": "string", "same": "boolean" },
+      "builtin?": { "key": "string", "same": "boolean" },
       "text?": "string"
     },
     "ConfigMoveBody": {
@@ -625,7 +629,8 @@
       "changeId": "string",
       "workflowProblem?": "string",
       "agentStarted?": "boolean",
-      "agentProblem?": "string"
+      "agentProblem?": "string",
+      "agentLacks?": "string"
     },
     "FeedbackCreate": {
       "description": "string",
@@ -747,7 +752,7 @@
       "id": "string",
       "label": "string",
       "program": "string",
-      "builtinProfile": "string",
+      "profile": "string",
       "default": "boolean",
       "efforts": { "|": [{ "=": ["none", "any"] }, ["string"]] },
       "resumes": "boolean",
@@ -762,7 +767,7 @@
       "key": "string",
       "id": "string",
       "label": "string",
-      "source": "ConfigFileSource",
+      "source": "HarnessProfileSource",
       "sourceLabel?": "string"
     },
     "HarnessProfileChoicesResponse": {
@@ -782,10 +787,11 @@
       "userDefaultNote?": "string",
       "subagentDefaultNote?": "string"
     },
+    "HarnessProfileSource": { "=": ["harness", "workspace", "repository"] },
     "HarnessProfileSummary": {
       "key": "string",
       "id": "string",
-      "source": "ConfigFileSource",
+      "source": "HarnessProfileSource",
       "sourceLabel?": "string",
       "label": "string",
       "harness?": "string",
@@ -793,7 +799,6 @@
       "effort?": "string",
       "enabled?": { "=": [false] },
       "unavailable?": "string",
-      "hidden?": { "=": [true] },
       "view?": "HarnessProfileView",
       "problem?": "string"
     },
@@ -801,7 +806,7 @@
       "key": "string",
       "id": "string",
       "label": "string",
-      "source": "ConfigFileSource",
+      "source": "HarnessProfileSource",
       "sourceLabel?": "string",
       "harness": "string",
       "chain": ["HarnessProfileChainLink"],
@@ -1115,7 +1120,13 @@
       "sourceLabel?": "string",
       "target": { "=": ["active", "agent", "new"] }
     },
-    "ProvisionResult": { "integration": "string", "ok": "boolean", "error?": "string", "detail?": "string" },
+    "ProvisionResult": {
+      "integration": "string",
+      "ok": "boolean",
+      "error?": "string",
+      "detail?": "string",
+      "lacks?": "string"
+    },
     "ProvisionedChange": {
       "change": "ChangeWire",
       "provision": ["ProvisionResult"],

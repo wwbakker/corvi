@@ -6,8 +6,8 @@ fn a_file(source: Source, origin: str, name: str, text: str) -> ConfigFile {
 
 fn some_files() -> Vec<ConfigFile> {
     [
-        a_file(.Shipped, "", "plan.step.md", ""), a_file(.Workspace, "home", "mine/plan.step.md", ""), a_file(.Repository, "alpha", "a/plan.step.md", "")
-        a_file(.Repository, "beta", "plan.step.md", ""), a_file(.Shipped, "", "check.step.md", "")
+        a_file(.Workspace, "home", "plan.step.md", ""), a_file(.Workspace, "home", "mine/plan.step.md", ""), a_file(.Repository, "alpha", "a/plan.step.md", "")
+        a_file(.Repository, "beta", "plan.step.md", ""), a_file(.Workspace, "home", "qa/check.step.md", "")
     ]
 }
 
@@ -19,10 +19,11 @@ test "a name finds the nearest file, and a key only its own" {
     // One repository does not see another.
     std.test.assert_eq("from alpha", find("plan", alpha), Match.One { at: 2 })
     std.test.assert_eq("a path", find("mine/plan", .None), Match.One { at: 1 })
-    std.test.assert_eq("shipped", find("builtin:plan", alpha), Match.One { at: 0 })
+    std.test.assert_eq("nothing names what is shipped", find("builtin:plan", alpha), Match.None)
     std.test.assert_eq("a repository", find("repository:beta:plan", .None), Match.One { at: 3 })
     std.test.assert_eq("a workspace that was named", find("workspace:home:mine/plan", .None), Match.One { at: 1 })
-    std.test.assert_eq("nothing", find("workspace:check", .None), Match.None)
+    std.test.assert_eq("a key by name", find("workspace:check", .None), Match.One { at: 4 })
+    std.test.assert_eq("nothing", find("workspace:other", .None), Match.None)
     std.test.assert_eq("by name", find("check", alpha), Match.One { at: 4 })
 }
 
@@ -48,5 +49,56 @@ test "a profile adds to what it is based on, and a mode starts over" {
 test "only principles and decisions of docs are configuration" {
     for (path, wanted) in [(".corvi/a.prompt.md", true), ("docs/a.principle.md", true), ("docs/a.prompt.md", false), ("src/a.principle.md", false), (".corvix/a", false)] {
         std.test.assert_eq(path, holds_checkout_configuration(path), wanted)
+    }
+}
+
+test "a repository's file hides the workspace's at the same path, and no other" {
+    std.test.assert_eq("left", most_specific(some_files(), { _ => true }), [1, 2, 3, 4])
+    std.test.assert_eq("all of the workspace", most_specific(some_files(), { at => at != 3 }), [0, 1, 2, 4])
+}
+
+fn known_of(profiles: [(str, str)]) -> Known {
+    let files: Vec<ConfigFile> = []
+    for (name, fields) in profiles { files.push(a_file(.Workspace, "home", "$name.harness.md", "---\nlabel: L\n$fields\n---\n")) }
+    let said = files.map { it => said_of(it) }
+    Known { files, said, skills: [] }
+}
+
+fn resolved(known: Known, reference: str) -> str {
+    match (try known.resolve(reference, .None, ProfileFields {})) {
+        .Ok(it) => "${it.harness} ${it.fields.model} ${it.chain.len()}"
+        .Err(it) => if it.is_mixed { "mixed" } else if it.is_reference { "nothing" } else { "wrong" }
+    }
+}
+
+test "a profile runs in the harness that the end of its chain names, and a harness is a choice by itself" {
+    let known = known_of([
+        ("alone", "model: m"), ("base", "harness: claude\nmodel: opus"), ("on", "basedOnHarnessProfile: base"), ("both", "basedOnHarnessProfile: base\nharness: pi")
+        ("claude", "model: mine"), ("file", "basedOnHarnessProfile: harness:claude"), ("odd", "harness: other"), ("asks", "basedOnHarnessProfile: alone\nharness: claude")
+    ])
+    for (reference, wanted) in [
+        ("alone", "pi m 1"), ("base", "claude opus 1"), ("on", "claude opus 2"), ("both", "mixed"), ("asks", "mixed"), ("claude", "pi mine 1")
+        ("harness:claude", "claude  0"), ("harness:other", "wrong"), ("file", "nothing"), ("odd", "wrong"), ("builtin:pi", "nothing"), ("", "nothing")
+    ] { std.test.assert_eq(reference, resolved(known, reference), wanted) }
+}
+
+test "what a workspace does not have is copied, whichever folder it is in, and nothing is written over" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-copied")?
+        defer temp.close_quiet()
+        let folder = Folder { source: .Workspace, origin: "home", origin_label: "Home", path: "${temp.path()}/home" }
+        std.sys.Fs.make_dir_all("${folder.path}/steps")?
+        std.sys.write_text("${folder.path}/steps/plan.step.md", "mine")?
+        std.sys.write_text("${folder.path}/feature.workflow.yaml", "mine")?
+        let copied = copy_missing(folder)?
+        std.test.assert_eq("all but two", copied.len(), SHIPPED.len() - 2)
+        assert !copied.contains("plan.step.md") && !copied.contains("feature.workflow.yaml") && copied.contains("workflow.prompt.md")
+        std.test.assert_eq("kept", std.sys.Fs.read_text("${folder.path}/feature.workflow.yaml")?, "mine")
+        std.test.assert_eq("again", copy_missing(folder)?, [])
+        std.test.assert_eq("one that is there", if (try copy_shipped(folder, "plan.step.md")) is .Err(refusal) { refusal is .Conflict { .. } } else { false }, true)
+        std.sys.Fs.remove("${folder.path}/steps/plan.step.md")?
+        copy_shipped(folder, "plan.step.md")?
+        assert std.sys.Fs.read_text("${folder.path}/plan.step.md")?.contains("label: Plan")
+        std.test.assert_eq("one that is not shipped", if (try copy_shipped(folder, "../x")) is .Err(refusal) { refusal is .Missing { .. } } else { false }, true)
     }
 }

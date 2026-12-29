@@ -1,6 +1,6 @@
 namespace corvi_desktop
 
-const PROFILES: str = "{\"harnessProfiles\":[{\"key\":\"builtin:pi\",\"label\":\"Pi\",\"harness\":\"pi\"},{\"key\":\"builtin:claude\",\"label\":\"Claude\",\"harness\":\"claude\"},{\"key\":\"workspace:broken\",\"label\":\"Broken\",\"harness\":\"claude\",\"problem\":\"its program is gone\"}],\"selection\":{\"userDefault\":\"builtin:pi\",\"subagentDefault\":\"builtin:pi\"}}"
+const PROFILES: str = "{\"harnessProfiles\":[{\"key\":\"harness:pi\",\"label\":\"Pi\",\"harness\":\"pi\"},{\"key\":\"harness:claude\",\"label\":\"Claude\",\"harness\":\"claude\"},{\"key\":\"workspace:broken\",\"label\":\"Broken\",\"harness\":\"claude\",\"problem\":\"its program is gone\"}],\"selection\":{\"userDefault\":\"harness:pi\",\"subagentDefault\":\"harness:pi\"}}"
 const SESSIONS: str = "[{\"harness\":\"claude\",\"sessionId\":\"s1\",\"cwd\":\"/x\",\"where\":\"\",\"title\":\"First\",\"updatedAt\":\"t\"},{\"harness\":\"claude\",\"sessionId\":\"s2\",\"cwd\":\"/y\",\"where\":\"y\",\"updatedAt\":\"t\"},{\"harness\":\"agy\",\"sessionId\":\"s3\",\"cwd\":\"/z\",\"where\":\"z\",\"updatedAt\":\"t\"}]"
 
 priv fn opened_dialog() -> Model {
@@ -19,14 +19,14 @@ test "an agent starts with the profile that was picked, or the change's own" {
     let m = opened_dialog()
     m.update(.Opening(.Kind(.Agent)))
     m.update(.StartTerminal)
-    assert m.dialog is .None && m.sent().ends_with("/harness-window {\"harnessProfile\":\"builtin:pi\",\"directory\":\"current\"}\n")
+    assert m.dialog is .None && m.sent().ends_with("/harness-window {\"harnessProfile\":\"harness:pi\",\"directory\":\"current\"}\n")
     m.update(.Show(.NewTerminal))
     m.granted(.Profiles, 200, PROFILES)
     let _ = m.sent()
     m.update(.Pick { choice: .TerminalKind, option: 2 })
     m.update(.Pick { choice: .TerminalPlace, option: 1 })
     m.update(.StartTerminal)
-    assert m.sent().ends_with("/harness-window {\"harnessProfile\":\"builtin:claude\",\"directory\":\"change\"}\n")
+    assert m.sent().ends_with("/harness-window {\"harnessProfile\":\"harness:claude\",\"directory\":\"change\"}\n")
     // One that cannot run starts nothing.
     m.update(.Show(.NewTerminal))
     m.granted(.Profiles, 200, PROFILES)
@@ -44,7 +44,7 @@ test "a session goes on where it ran, with a profile of its own program" {
     m.update(.Pick { choice: .TerminalKind, option: 1 })
     assert m.picked(.TerminalKind) == 2
     m.update(.StartTerminal)
-    assert m.sent().ends_with("{\"harnessProfile\":\"builtin:claude\",\"directory\":\"/x\",\"resume\":{\"harness\":\"claude\",\"sessionId\":\"s1\"}}\n")
+    assert m.sent().ends_with("{\"harnessProfile\":\"harness:claude\",\"directory\":\"/x\",\"resume\":{\"harness\":\"claude\",\"sessionId\":\"s1\"}}\n")
     assert m.habits.terminal_kind.is_empty()
     let n = opened_dialog()
     n.update(.Opening(.Session(3)))

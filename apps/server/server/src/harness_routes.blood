@@ -42,7 +42,7 @@ fn profiles_to_choose(ask: corvi_web.Ask) -> corvi_web.Answer
     let id = workspace_named(ask)?
     let workspace = corvi_settings.Settings.now().workspace(id)
     let folders = corvi_configuration.workspace_folders(workspace)
-    if id.is_empty() { folders = [corvi_configuration.shipped_folder()] }
+    if id.is_empty() { folders = [] }
     let tracked = ask.query_values("trackedRepository").filter { it => !it.is_empty() }
     for path in tracked { if !path.starts_with("/") { fail corvi_base.wrong("repository must be an absolute path") } }
     for path in ask.query_values("repository") {

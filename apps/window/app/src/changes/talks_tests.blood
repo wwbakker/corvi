@@ -5,7 +5,7 @@ priv fn with_state(state: str) -> Model {
     let m = Model.empty()
     let s = corvi_core.Server {}
     let out: Vec<corvi_core.Command> = []
-    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"$state\",\"createdAt\":\"x\",\"subagentHarnessProfile\":\"builtin:pi\"}]", mut out)
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"$state\",\"createdAt\":\"x\",\"subagentHarnessProfile\":\"harness:pi\"}]", mut out)
     m.adopt(s)
     m
 }
@@ -55,8 +55,8 @@ test "a subagent is opened, closed and told to go on from the dashboard" {
     m.update(.Go(.Change { at: 0, view: .Dashboard }))
     m.follow()
     assert m.sent().contains("GET /changes/a/subagents \n")
-    m.granted(.Talks(.Subagents { change: "a" }), 200, "{\"instances\":[{\"id\":\"r-1\",\"changeId\":\"a\",\"profile\":\"w:r\",\"label\":\"R\",\"harness\":\"pi\",\"currentHarnessProfileKey\":\"builtin:pi\",\"currentHarnessProfileFrom\":\"change\",\"presence\":\"detached\",\"activity\":\"idle\",\"interrupted\":true,\"awaitingReply\":false}]}")
-    assert m.talks.subagents[0].runs_in() == "builtin:pi · change"
+    m.granted(.Talks(.Subagents { change: "a" }), 200, "{\"instances\":[{\"id\":\"r-1\",\"changeId\":\"a\",\"profile\":\"w:r\",\"label\":\"R\",\"harness\":\"pi\",\"currentHarnessProfileKey\":\"harness:pi\",\"currentHarnessProfileFrom\":\"change\",\"presence\":\"detached\",\"activity\":\"idle\",\"interrupted\":true,\"awaitingReply\":false}]}")
+    assert m.talks.subagents[0].runs_in() == "harness:pi · change"
     m.update(.Talks(.Call { id: "r-1", call: .GoOn }))
     assert m.sent().starts_with("POST /changes/a/subagents/r-1/messages {\"text\":\"The machine was interrupted")
     // One thing at a time.
@@ -79,7 +79,7 @@ test "a change has harness profiles of its own, and one that is off is offered o
     let offers = m.offers(0)
     for i in 0..offers.len() { if offers[i].label == "Harness profiles…" { m.carry(i) } }
     assert m.sent().contains("GET /changes/a/harness-profiles?views=0 ")
-    m.granted(.Profiles, 200, "{\"harnessProfiles\":[{\"key\":\"builtin:claude\",\"label\":\"Claude\",\"enabled\":false},{\"key\":\"builtin:pi\",\"label\":\"Pi\",\"enabled\":false},{\"key\":\"w:mine\",\"label\":\"Mine\"}],\"selection\":{\"userDefault\":\"w:mine\",\"subagentDefault\":\"w:mine\"}}")
+    m.granted(.Profiles, 200, "{\"harnessProfiles\":[{\"key\":\"harness:claude\",\"label\":\"Claude\",\"enabled\":false},{\"key\":\"harness:pi\",\"label\":\"Pi\",\"enabled\":false},{\"key\":\"w:mine\",\"label\":\"Mine\"}],\"selection\":{\"userDefault\":\"w:mine\",\"subagentDefault\":\"w:mine\"}}")
     assert m.profiles.all.len() == 2 && m.profiles.all[0].told() == "Pi (off)"
     assert m.picked(.ShellProfile) == 0 && m.picked(.SubagentProfile) == 1
     m.update(.Pick { choice: .ShellProfile, option: 2 })

@@ -8,7 +8,7 @@ pub struct Offer {
     label: str
     /// "active", "agent" or "new".
     target: str
-    /// "builtin", "workspace" or "repository", and how people call that one.
+    /// "workspace" or "repository", and how people call that one.
     source: str
     @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
 }

@@ -1,6 +1,6 @@
 /** A change's workflow: the steps its agent follows, kept as `workflow.yaml` in the change's folder. */
 import { expect, test } from "bun:test";
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import { agentIn, agentStandIn, agentWindows } from "../src/agents.ts";
@@ -10,7 +10,7 @@ import { suite } from "../src/suite.ts";
 const corvi = suite("suite-workflow", {
   config: {
     workspaces: [{ id: "alpha", name: "Alpha" }],
-    harnessProfileDefaults: { user: "builtin:claude" },
+    harnessProfileDefaults: { user: "harness:claude" },
   },
   before: (root) => agentStandIn(root, "claude"),
 });
@@ -263,7 +263,7 @@ test("a workflow is saved as a template for others, and one step as a step", asy
     (await api.get(`${path}/workflow/library`)).body;
   const keys = (entries: readonly { key: string }[]): string[] => entries.map(({ key }) => key);
   expect(keys((await library()).templates)).toEqual(
-    expect.arrayContaining(["builtin:feature", "workspace:mine"]),
+    expect.arrayContaining(["workspace:feature", "workspace:mine"]),
   );
   // The template is a start for others: how far this change is stays out of it.
   const other = await change("WF-11", { workflow: "mine" });
@@ -275,7 +275,7 @@ test("a workflow is saved as a template for others, and one step as a step", asy
   const step = { id: "my-plan", step: "plan", scope: "workspace" };
   expect((await api.post(`${path}/workflow/save-as`, step)).body.key).toBe("workspace:my-plan");
   expect(keys((await library()).steps)).toEqual(
-    expect.arrayContaining(["builtin:human-review", "workspace:my-plan"]),
+    expect.arrayContaining(["workspace:human-review", "workspace:my-plan"]),
   );
   // The step says from now on which file it is from.
   expect((await file("WF-10")).steps[0].step).toBe("my-plan");
@@ -411,4 +411,19 @@ test("what was written by hand stays when the workflow moves on or is edited", a
   const given = (await text()).replace("# Ours, for the shop.", "# Ours, for all shops.");
   expect((await api.put(`${path}/workflow`, { text: given, revision })).status).toBe(200);
   expect(await text()).toBe(given);
+});
+
+test("an agent does not start without the workflow prompt, and the answer names the file to copy in", async () => {
+  const prompt = join(corvi.root(), "workspaces/alpha/workflow.prompt.md");
+  await rm(prompt);
+  const made = async (id: string): Promise<{ integration: string; ok: boolean; lacks?: string }> => {
+    const body = { id, state: "Ideation", workflow: "feature", startAgent: true };
+    const { provision } = (await api.post("/api/changes", body)).body;
+    return provision.find((one: { integration: string }) => one.integration === "agent");
+  };
+  expect(await made("WF-LACKS")).toMatchObject({ ok: false, lacks: "workflow.prompt.md" });
+  const root = { _tag: "workspace", workspace: "alpha" };
+  const copied = await api.post("/api/config/builtins", { root, file: "workflow.prompt.md" });
+  expect(copied.body).toEqual({ copied: ["workflow.prompt.md"] });
+  expect(await made("WF-HAS")).toMatchObject({ ok: true });
 });

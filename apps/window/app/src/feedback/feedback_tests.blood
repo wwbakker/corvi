@@ -98,14 +98,14 @@ test "a mark for pickup needs a workflow and a repository, and remembers the wor
     m.update(.Triage(.Mark(true)))
     m.update(.Triage(.Save))
     assert m.triage.problem.contains("needs a workflow")
-    m.update(.Triage(.Write { part: .Pickup, text: "builtin:feature" }))
+    m.update(.Triage(.Write { part: .Pickup, text: "workspace:feature" }))
     m.update(.Triage(.Save))
     assert m.triage.problem.contains("needs a repository") && m.sent().is_empty()
     m.update(.ToggleRepository("/r/web"))
     assert m.repos[2].len() == 1
     m.update(.Triage(.Save))
-    std.test.assert_eq("marked", m.sent(), "PATCH /feedback/e1?workspace=default {\"metadata\":{\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]},\"pickup\":{\"workflow\":\"builtin:feature\"}}\n")
-    let marked = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"builtin:feature\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}")
+    std.test.assert_eq("marked", m.sent(), "PATCH /feedback/e1?workspace=default {\"metadata\":{\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]},\"pickup\":{\"workflow\":\"workspace:feature\"}}\n")
+    let marked = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"workspace:feature\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}")
     m.granted(.EntrySaved, 200, marked)
     assert m.unsaved_parts().is_empty()
     m.update(.Triage(.Mark(false)))
@@ -114,10 +114,10 @@ test "a mark for pickup needs a workflow and a repository, and remembers the wor
     // The next entry proposes it, also in the next window, as long as the workflow is there.
     let next = at_feedback(entry_json("e2", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
     next.recall(m.habits_now())
-    next.granted(.EntryWorkflows, 200, "{\"plan\":\"\",\"workflows\":[{\"id\":\"feature\",\"key\":\"builtin:feature\",\"label\":\"Feature\"}]}")
+    next.granted(.EntryWorkflows, 200, "{\"plan\":\"\",\"workflows\":[{\"id\":\"feature\",\"key\":\"workspace:feature\",\"label\":\"Feature\"}]}")
     next.update(.OpenEntry("e2"))
     next.update(.Triage(.Mark(true)))
-    assert next.typed_part(.Pickup) == "+builtin:feature"
+    assert next.typed_part(.Pickup) == "+workspace:feature"
 }
 
 test "an entry is commented, marked, merged, turned into a change and deleted" {

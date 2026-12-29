@@ -262,7 +262,7 @@ priv fn ideation_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     labelled(mut v, p, "template", "Plan template", "The first text of a new idea's PLAN.md, in Markdown. Nothing is filled in. A lone # makes the first thing you type the name of the change.") { mut v =>
         v.col("text", ui.Box { h: .Fixed(210.0) }) { mut v => paper_view(m, p, TEMPLATE, words_in(m.prefs.inherited(["planTemplate"])) ?? "", mut v) }
     }
-    setting_field(m, p, ["defaultWorkflow"], "Default workflow", "The workflow template a new change starts on, by id (feature) or key (builtin:feature). Empty: new changes start without one.", "none", mut v)
+    setting_field(m, p, ["defaultWorkflow"], "Default workflow", "The workflow template a new change starts on, by id (feature) or key (workspace:feature). Empty: new changes start without one.", "none", mut v)
     number_field(m, p, "orchestratorMaxActive", "Orchestrator: changes working at once", "How many changes of the workspace may have an agent working at the same time. One that waits for you, or that is finished, frees its place.", "3", 1, mut v)
     number_field(m, p, "orchestratorMaxOpen", "Orchestrator: changes open at most", "How many of the changes the orchestrators started may be open at once, working or waiting for you. Empty: no limit.", "no limit", 1, mut v)
     number_field(m, p, "orchestratorCooldownSeconds", "Orchestrator: cooldown, in seconds", "How long a change keeps its place after its agent stops working, so that an answer you type at once lets no other change start in between.", "60", 0, mut v)
@@ -399,6 +399,11 @@ priv fn context_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     check(mut v, p, "remote", "Hosted on another server", is_remote, if is_remote { .Setting(.Drop(path.clone())) } else { .Setting(.HostElsewhere) })
     prose(mut v, "about", "A workspace another Corvi server has. Its settings are there; this computer only shows it.", 11.5, p.muted)
     if is_remote { remote_page(m, p, at, mut v) }
+    if m.prefs.is_new() {
+        let is_on = !m.prefs.bare.contains(at)
+        check(mut v, p, "builtins", "Copy in Corvi's built-in files", is_on, .Setting(.WithBuiltins(!is_on)))
+        prose(mut v, "builtins-about", "The prompts, workflow, steps and profiles that come with Corvi, as files of this workspace. Without them it starts empty; you can copy each one later, from Built-in in Configuration.", 11.5, p.muted)
+    }
     if m.prefs.contexts().len() > 0 { v.row("away", ui.Box {}) { mut v => button(mut v, p, "remove", "Remove this context", .Plain, .Setting(.RemoveContext)) } }
 }
 

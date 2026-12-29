@@ -8,6 +8,15 @@ const ENTRY = "20250101-120000-abcd";
 const OLD: Record<string, unknown> = {
   // From when a script could wait for a slot: nothing runs it any more, so the user is told.
   "changes/OLD-1/queued-runs.json": { runs: [{ label: "Tests" }] },
+  "changes/OLD-1/subagents/r-1/session.json": {
+    id: "r-1",
+    changeId: "OLD-1",
+    profile: "builtin:reviewer",
+    harnessProfileKey: "builtin:pi",
+    label: "Reviewer",
+    harness: "pi",
+    createdAt,
+  },
   "changes/OLD-1/change.json": {
     id: "OLD-1",
     branch: "OLD-1",
@@ -25,6 +34,7 @@ const OLD: Record<string, unknown> = {
     description: "Old entry",
     tags: [],
     images: [],
+    pickup: { workflow: "builtin:feature" },
     metadata: { workspace: "home", repositories: ["/repo"] },
     createdAt,
     updatedAt: createdAt,
@@ -34,7 +44,17 @@ const OLD: Record<string, unknown> = {
 const corvi = suite("suite-migrations", {
   config: {
     harnessDefaults: { user: "builtin:claude" },
-    workspaces: [{ id: "home", name: "Home" }],
+    workspaces: [
+      {
+        id: "home",
+        name: "Home",
+        settings: {
+          defaultWorkflow: "builtin:feature",
+          harnessProfileDefaults: { subagents: "builtin:pi-bare" },
+        },
+      },
+      { id: "away", name: "Away" },
+    ],
     ownKey: { kept: true },
   },
   before: async (root) => {
@@ -43,6 +63,28 @@ const corvi = suite("suite-migrations", {
     await Bun.write(
       `${root}/workspaces/home/actions/lint.script.md`,
       "---\nlabel: Lint\nkind: command\n---\ntrue\n",
+    );
+    const own = `${root}/workspaces/home`;
+    await Bun.write(`${own}/steps/plan.step.md`, "---\nlabel: Our plan\nkind: agent\n---\nPlan.\n");
+    await Bun.write(
+      `${own}/deep.harness.md`,
+      "---\nlabel: Deep # ours\nbasedOnHarnessProfile: builtin:claude\n---\n",
+    );
+    await Bun.write(
+      `${own}/ours.workflow.yaml`,
+      "label: Ours\nstart: a\nsteps:\n  - { id: a, step: builtin:plan } # first\n  - { id: b, step: builtin:new }\n",
+    );
+    // Another plan than Corvi's, where nothing chose that by its key.
+    const away = `${root}/workspaces/away`;
+    await Bun.write(`${away}/plan.step.md`, "---\nlabel: Away plan\nkind: agent\n---\nPlan.\n");
+    await Bun.write(`${away}/claude.harness.md`, "---\nlabel: Claude, ours\n---\n");
+    await Bun.write(
+      `${root}/state/corvi/terminal-windows.json`,
+      JSON.stringify({
+        version: 1,
+        changes: { "OLD-1": [{ id: "w1", label: "claude", harness: "builtin:claude" }] },
+        closed: [],
+      }),
     );
     await Bun.write(`${root}/changes/OLD-1/notes.md`, "remember\n");
   },
@@ -55,13 +97,18 @@ const FILES = [
   "changes/OLD-1/extensions/notes/notes.md",
   `workspaces-data/home/feedback/${ENTRY}.json`,
   "workspaces/home/scripts/lint.script.md",
+  "workspaces/home/deep.harness.md",
+  "workspaces/home/ours.workflow.yaml",
+  "workspaces/home/new.step.md",
+  "workspaces/away/claude.harness.md",
+  "changes/OLD-1/subagents/r-1/session.json",
 ];
 
 test("a server serves what an earlier one left in today's shape", async () => {
   const settings = (await api.get("/api/settings")).body.file;
-  expect(settings.harnessProfileDefaults).toEqual({ user: "builtin:claude" });
+  expect(settings.harnessProfileDefaults).toEqual({ user: "harness:claude" });
   expect(await corvi.json("changes", "OLD-1", "change.json")).toMatchObject({
-    userHarnessProfile: "builtin:claude",
+    userHarnessProfile: "harness:claude",
     mine: "kept",
   });
   expect((await api.get("/api/ext/notes/changes/OLD-1/notes")).body).toEqual({ text: "remember\n" });
@@ -73,11 +120,49 @@ test("a server serves what an earlier one left in today's shape", async () => {
   );
 });
 
+test("each workspace has what Corvi ships as files of its own, and nothing names a built-in", async () => {
+  const { files } = (await api.get("/api/config/index?root=workspace&workspace=home")).body;
+  const paths = files.map(({ path }: { path: string }) => path);
+  expect(paths).toEqual(expect.arrayContaining(["feature.workflow.yaml", "steps/plan.step.md"]));
+  // The user's own plan is the only one, so that `plan` still names one step.
+  expect(paths).not.toContain("plan.step.md");
+  expect(await corvi.file("workspaces/home/deep.harness.md")).toBe(
+    "---\nlabel: Deep # ours\nharness: claude\n---\n",
+  );
+  expect(await corvi.file("workspaces/away/claude.harness.md")).toBe(
+    "---\nlabel: Claude, ours\nharness: claude\n---\n",
+  );
+  const ours = await corvi.file("workspaces/home/ours.workflow.yaml");
+  expect(ours).toContain("{ id: a, step: workspace:plan } # first");
+  expect(ours).toContain("step: workspace:new");
+  // The empty step is no file of Corvi's any more, so a template that points at it gets one.
+  expect(await corvi.file("workspaces/home/new.step.md")).toContain("label: New");
+  const template = files.find(({ path }: { path: string }) => path === "ours.workflow.yaml");
+  expect(template.problems ?? []).toEqual([]);
+  expect(await corvi.file("state/corvi/terminal-windows.json")).not.toContain("builtin:");
+  const [home] = (await corvi.json("config.json")).workspaces;
+  expect(home.settings).toEqual({
+    defaultWorkflow: "workspace:feature",
+    harnessProfileDefaults: { subagents: "workspace:pi-bare" },
+  });
+  expect(await corvi.json("changes/OLD-1/subagents/r-1/session.json")).toMatchObject({
+    profile: "workspace:reviewer",
+    harnessProfileKey: "harness:pi",
+  });
+  expect((await corvi.json(`workspaces-data/home/feedback/${ENTRY}.json`)).pickup).toEqual({
+    workflow: "workspace:feature",
+  });
+});
+
 test("what could not be converted is told, once", async () => {
   const told = async (): Promise<{ title: string }[]> =>
     (await api.get("/api/event-log?kind=migration.failed")).body.events;
-  await until(async () => (await told()).length, 1);
-  expect((await told())[0]?.title).toContain("Tests");
+  await until(async () => (await told()).length, 3);
+  expect((await told()).map(({ title }) => title).sort()).toEqual([
+    'The harness profile "claude" of Away runs only where it is chosen',
+    'The script "Tests" was waiting for a slot and was not run',
+    "steps/plan.step.md of Home is used now where Corvi's own was chosen",
+  ]);
 });
 
 test("each conversion is written down, so that a second start changes nothing", async () => {
@@ -91,6 +176,7 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-22-harness-profile-defaults",
     "2026-12-22-notes-into-extension",
     "2026-12-25-without-workers",
+    "2026-12-29-builtins-into-workspaces",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   const converted = await read();
@@ -98,7 +184,7 @@ test("each conversion is written down, so that a second start changes nothing", 
   expect(await read()).toEqual(converted);
   const { events } = (await api.get("/api/event-log?limit=100")).body;
   const kinds = events.map(({ kind }: { kind: string }) => kind);
-  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(1);
+  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(3);
 });
 
 test("notes are the change's own file", async () => {

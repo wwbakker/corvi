@@ -204,7 +204,9 @@ fn Model.ended(mut m: Model, change: str, ending: Ending, status: u64, body: str
 priv fn Model.told_provision(mut m: Model, body: str) {
     let Ok(it) = try std.json.decode<corvi_core.Provisioned>(body) else { return }
     let trouble = it.trouble()
-    if !trouble.is_empty() { m.notice = "Not everything worked: $trouble" }
+    if trouble.is_empty() { return }
+    m.notice = "Not everything worked: $trouble"
+    for one in it.provision { if !one.lacks.is_empty() { m.miss_builtin("Not everything worked: $trouble", m.known_as(it.change.workspace), one.lacks) } }
 }
 
 fn Model.provisioned(mut m: Model, is_new: bool, status: u64, body: str) {

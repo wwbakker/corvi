@@ -100,7 +100,7 @@ pub struct ProfileChoice { @std.Json(rename: "userHarnessProfile") shells: Optio
 pub fn offered(all: [Profile], kept: [str]) -> Vec<Profile> {
     let out: Vec<Profile> = []
     for one in all {
-        let is_offered = (one.enabled ?? true) && one.unavailable.is_empty() && !(one.hidden ?? false)
+        let is_offered = (one.enabled ?? true) && one.unavailable.is_empty()
         for key in kept { if key == one.key { is_offered = true } }
         if is_offered { out.push(one.clone()) }
     }
@@ -111,7 +111,6 @@ pub fn offered(all: [Profile], kept: [str]) -> Vec<Profile> {
 pub fn Profile.told(p: Profile) -> str {
     let out = p.label.clone()
     if !(p.enabled ?? true) { out.push(" (off)") }
-    if p.hidden ?? false { out.push(" (hidden by the workspace's copy)") }
     if !p.unavailable.is_empty() { out.push(" — ${p.unavailable}") }
     if !p.problem.is_empty() { out.push(" — ${p.problem}") }
     out

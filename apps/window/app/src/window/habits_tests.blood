@@ -177,12 +177,12 @@ test "a new terminal offers what the last one was" {
     let m = Model.opened()
     m.sample = .None
     m.update(.Go(.Change { at: 0, view: .Plan }))
-    m.recall(corvi_core.Habits { terminal_kind: "agent", terminal_profile: "builtin:claude", terminal_place: "change", ..corvi_core.Habits.nothing() })
+    m.recall(corvi_core.Habits { terminal_kind: "agent", terminal_profile: "harness:claude", terminal_place: "change", ..corvi_core.Habits.nothing() })
     m.update(.Show(.NewTerminal))
-    m.granted(.Profiles, 200, "{\"harnessProfiles\":[{\"key\":\"builtin:pi\",\"label\":\"Pi\",\"harness\":\"pi\"},{\"key\":\"builtin:claude\",\"label\":\"Claude\",\"harness\":\"claude\"}],\"selection\":{}}")
+    m.granted(.Profiles, 200, "{\"harnessProfiles\":[{\"key\":\"harness:pi\",\"label\":\"Pi\",\"harness\":\"pi\"},{\"key\":\"harness:claude\",\"label\":\"Claude\",\"harness\":\"claude\"}],\"selection\":{}}")
     assert m.opening.kind is .Agent && m.picked(.TerminalKind) == 2 && m.picked(.TerminalPlace) == 1
     m.update(.Opening(.Start(.Shell)))
-    assert m.habits_now().terminal_kind == "shell" && m.habits_now().terminal_profile == "builtin:claude" && m.habits_now().terminal_place == "change"
+    assert m.habits_now().terminal_kind == "shell" && m.habits_now().terminal_profile == "harness:claude" && m.habits_now().terminal_place == "change"
     // An earlier window could open web pages too.
     m.habits.terminal_kind = "web"
     m.update(.Show(.NewTerminal))

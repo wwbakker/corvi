@@ -207,6 +207,8 @@ pub struct Converted {
     @std.Json(rename: "changeId") change: str
     /// Why the agent that was asked for did not start. The change is there all the same.
     @std.Json(rename: "agentProblem", omit_empty) agent_problem: str = ""
+    /// The built-in file that the workspace would have to have for it.
+    @std.Json(rename: "agentLacks", omit_empty) agent_lacks: str = ""
 }
 
 /// Whether an entry says this anywhere you would look for it, whatever the case of its letters.

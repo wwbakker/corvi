@@ -135,7 +135,7 @@ test "the caps of a workspace are kept when they are numbers, and go back when n
     let m = with_web()
     m.picks[Choice.Workspace.slot()] = 2
     m.update(.Go(.Feedback { orchestrator: true }))
-    m.office_heard(.Settings { workspace: "oss" }, 200, "{\"workspace\":\"oss\",\"own\":{\"maxOpen\":4},\"effective\":{\"maxActive\":3,\"maxOpen\":4,\"cooldownSeconds\":60,\"harnessProfile\":\"builtin:claude\"}}")
+    m.office_heard(.Settings { workspace: "oss" }, 200, "{\"workspace\":\"oss\",\"own\":{\"maxOpen\":4},\"effective\":{\"maxActive\":3,\"maxOpen\":4,\"cooldownSeconds\":60,\"harnessProfile\":\"harness:claude\"}}")
     assert m.text(.OrchestratorOpen) == "4" && m.text(.OrchestratorActive) == ""
     m.update(.Type { field: .OrchestratorOpen, text: "" })
     m.update(.Type { field: .OrchestratorActive, text: "none" })

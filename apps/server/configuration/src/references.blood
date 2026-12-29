@@ -1,6 +1,7 @@
 /// How one configuration file names another: by its name, its path, or its key with where it comes from in front.
 namespace corvi_configuration
 
+/// Where a file comes from. What Corvi ships is only there to be read and copied: nothing outside it names one of those.
 @derive(Copy, Eq, Show)
 pub enum Source { Repository, Workspace, Shipped }
 
@@ -61,16 +62,12 @@ fn reference_in(text: str) -> Reference {
 pub fn without_source(reference: str) -> str { reference_in(reference).rest }
 
 /// The files that nothing more specific hides, by their place in the list, of those that `counts` says yes to. A file of a
-/// repository hides one with the same id of the workspace, and that one hides what Corvi ships.
+/// repository hides one with the same id of the workspace.
 pub fn most_specific(files: [ConfigFile], counts: |u64| -> bool) -> Vec<u64> {
-    let winners: std.Map<str, Source> = std.Map.new()
-    for i in 0..files.len() {
-        if !counts(i) { continue }
-        let is_better = match winners.get(files[i].id) ?? .Shipped { .Shipped => true, _ => files[i].source == .Repository }
-        if is_better { winners.insert(files[i].id.clone(), files[i].source) }
-    }
+    let taken: Vec<str> = []
+    for i in 0..files.len() { if counts(i) && files[i].source == .Repository { taken.push(files[i].id.clone()) } }
     let all: Vec<u64> = []
-    for i in 0..files.len() { if counts(i) && (winners.get(files[i].id) ?? .Shipped) == files[i].source { all.push(i) } }
+    for i in 0..files.len() { if counts(i) && (files[i].source == .Repository || !taken.contains(files[i].id)) { all.push(i) } }
     all
 }
 
@@ -78,8 +75,7 @@ pub fn most_specific(files: [ConfigFile], counts: |u64| -> bool) -> Vec<u64> {
 @derive(Eq, Show)
 pub enum Match { None, One { at: u64 }, Several { all: Vec<u64> } }
 
-/// Looks a reference up among the files that `counts` says yes to. Those of repositories come before the workspace's,
-/// and those before what Corvi ships.
+/// Looks a reference up among the files that `counts` says yes to. Those of repositories come before the workspace's.
 pub fn match_in(files: [ConfigFile], reference: str, viewer: Option<Viewer>, counts: |u64| -> bool) -> Match {
     let named = reference_in(reference)
     if named.rest.is_empty() { return .None }

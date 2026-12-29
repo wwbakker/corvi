@@ -60,7 +60,7 @@ fn sample_overview(workspace: str) -> corvi_core.Overview {
 }
 
 fn sample_orchestrator() -> corvi_core.OrchestratorSettings {
-    corvi_core.OrchestratorSettings { effective: corvi_core.OrchestratorValues { max_active: .Some(3), cooldown: .Some(60), profile: "builtin:claude" } }
+    corvi_core.OrchestratorSettings { effective: corvi_core.OrchestratorValues { max_active: .Some(3), cooldown: .Some(60), profile: "harness:claude" } }
 }
 
 // --- Azure DevOps

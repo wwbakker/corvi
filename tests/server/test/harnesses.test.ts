@@ -71,14 +71,14 @@ test("the catalogue names every harness, whether it can run here, and the defaul
   const [pi, , , agy] = body.harnesses;
   expect(pi).toMatchObject({
     program: "pi",
-    builtinProfile: "builtin:pi",
+    profile: "harness:pi",
     default: true,
     installed: true,
     enabled: true,
     resumes: true,
     programPath: join(corvi.root(), "bin", "pi"),
   });
-  expect(agy).toMatchObject({ program: "agy", builtinProfile: "builtin:antigravity", resumes: false });
+  expect(agy).toMatchObject({ program: "agy", profile: "harness:antigravity", resumes: false });
   expect(body.harnesses.map((one: { efforts: unknown }) => one.efforts)).toEqual([
     "any",
     ["low", "medium", "high", "xhigh", "max"],
@@ -97,25 +97,19 @@ test("a workspace that turns the default harness off gets the next one, and says
   expect((await api.get("/api/harnesses?workspace=nowhere")).status).toBe(400);
 });
 
-test("profiles are built in, or files of the workspace that build on others", async () => {
-  await workspaceProfile(
-    "review",
-    "label: Review",
-    "basedOnHarnessProfile: claude",
-    "model: opus",
-    "effort: high",
-  );
-  await workspaceProfile("resting", "label: Resting", "basedOnHarnessProfile: pi", "enabled: false");
+test("a harness is a choice by itself, and a profile is a file of the workspace that can build on others", async () => {
+  await workspaceProfile("review", "label: Review", "harness: claude", "model: opus", "effort: high");
+  await workspaceProfile("resting", "label: Resting", "basedOnHarnessProfile: pi-bare", "enabled: false");
   await workspaceProfile("lost", "label: Lost", "basedOnHarnessProfile: nothing-there");
   await workspaceProfile("wrong", "label: Wrong", "harness: pi", "extensions: 7");
   const answer = await api.get("/api/harness-profiles?workspace=main");
   expect(keys(answer.body.harnessProfiles)).toEqual(
     expect.arrayContaining([
-      "builtin:pi",
-      "builtin:pi-bare",
-      "builtin:claude",
-      "builtin:opencode",
-      "builtin:antigravity",
+      "harness:pi",
+      "harness:claude",
+      "harness:opencode",
+      "harness:antigravity",
+      "workspace:pi-bare",
       "workspace:harnesses/review",
     ]),
   );
@@ -129,15 +123,17 @@ test("profiles are built in, or files of the workspace that build on others", as
   expect(profile(answer, "workspace:harnesses/resting").enabled).toBe(false);
   expect(typeof profile(answer, "workspace:harnesses/lost").problem).toBe("string");
   expect(answer.body.skipped).toMatchObject([{ key: "workspace:harnesses/wrong" }]);
-  // Another workspace has only the built-in ones.
+  // Another workspace has only the harnesses, and what was copied into it.
   const other = await api.get("/api/harness-profiles?workspace=strict");
-  expect(keys(other.body.harnessProfiles).filter((key) => !key.startsWith("builtin:"))).toEqual([]);
+  expect(keys(other.body.harnessProfiles).filter((key) => !key.startsWith("harness:"))).toEqual([
+    "workspace:pi-bare",
+  ]);
   expect((await api.get("/api/harness-profiles?workspace=nowhere")).status).toBe(400);
 });
 
 test("a repository brings its own profiles: all of a checkout, the committed ones of a new worktree", async () => {
   const path = await repository(corvi.root(), "orders");
-  const text = (label: string): string => `---\nlabel: ${label}\nbasedOnHarnessProfile: pi\n---\n`;
+  const text = (label: string): string => `---\nlabel: ${label}\nharness: pi\n---\n`;
   await corvi.write("repositories/orders/.corvi/harnesses/team.harness.md", text("Team"));
   await git(path, "add", ".");
   await git(path, "commit", "--quiet", "-m", "profile");
@@ -162,7 +158,7 @@ test("a change selects a profile by its key, and can be asked for one by name", 
     api.get(`/api/changes/SELECT/harness-profiles${query}`);
   const before = await read();
   expect(before.body.selection.userHarnessProfile).toBeUndefined();
-  expect(before.body.selection.userDefault).toBe("builtin:pi");
+  expect(before.body.selection.userDefault).toBe("harness:pi");
   expect(before.body.harnessProfiles.some((one: Named) => one.view !== undefined)).toBe(false);
   const chosen = await api.patch("/api/changes/SELECT", {
     userHarnessProfile: "workspace:harnesses/review",
@@ -171,8 +167,8 @@ test("a change selects a profile by its key, and can be asked for one by name", 
   expect((await read()).body.selection.userHarnessProfile).toBe("workspace:harnesses/review");
   const one = await read("?reference=review&views=0");
   expect(keys(one.body.harnessProfiles)).toEqual(["workspace:harnesses/review"]);
-  const { view } = (await read("?reference=pi")).body.harnessProfiles[0];
-  expect(view).toMatchObject({ key: "builtin:pi", chain: [{ key: "builtin:pi" }], warnings: [] });
+  const { view } = (await read("?reference=harness:pi")).body.harnessProfiles[0];
+  expect(view).toMatchObject({ key: "harness:pi", chain: [{ key: "harness:pi" }], warnings: [] });
   expect(view.sections.skills).toMatchObject({
     mode: "all",
     items: [{ name: "sketch", state: "included", origin: "inherited" }],
@@ -213,12 +209,12 @@ test("a harness window runs the program with the profile's model and effort, in 
 test("each harness starts its own way", async () => {
   const dir = await change("WAYS");
   await corvi.write("changes/WAYS/inner/file", "");
-  const pi = await started("WAYS", "pi", { harnessProfile: "builtin:pi", directory: join(dir, "inner") });
+  const pi = await started("WAYS", "pi", { harnessProfile: "harness:pi", directory: join(dir, "inner") });
   expect(pi).toMatchObject({ args: [], cwd: join(dir, "inner") });
-  const agy = await started("WAYS", "agy", { harnessProfile: "builtin:antigravity" });
+  const agy = await started("WAYS", "agy", { harnessProfile: "harness:antigravity" });
   expect(agy.args[0]).toBe("--settings");
   expect(JSON.parse(agy.args[1] as string)).toEqual({ trustedWorkspaces: [dir] });
-  await workspaceProfile("open", "label: Open", "basedOnHarnessProfile: opencode", "model: zai/glm");
+  await workspaceProfile("open", "label: Open", "harness: opencode", "model: zai/glm");
   const opencode = await started("WAYS", "opencode", { harnessProfile: "workspace:harnesses/open" });
   const config = JSON.parse(opencode.env.OPENCODE_CONFIG_CONTENT as string);
   expect(config).toMatchObject({
@@ -232,7 +228,7 @@ test("pi gets a folder of its own, made from the user's and the profile, and mad
   await change("FOLDER");
   const own = join(corvi.root(), "pi-agent");
   const text = (section: string): string =>
-    `---\nlabel: Plain\nbasedOnHarnessProfile: pi\n${section}: { mode: none }\n---\n`;
+    `---\nlabel: Plain\nharness: pi\n${section}: { mode: none }\n---\n`;
   await corvi.write("workspaces/main/harnesses/plain.harness.md", text("skills"));
   const run = await started("FOLDER", "pi", { harnessProfile: "workspace:harnesses/plain" });
   const folder = run.env.PI_CODING_AGENT_DIR as string;
@@ -259,7 +255,7 @@ test("pi gets a folder of its own, made from the user's and the profile, and mad
 test("a window that cannot start as asked is refused, and none opens", async () => {
   await change("REFUSE");
   await change("REFUSE-STRICT", { workspace: "strict" });
-  const pi = "builtin:pi";
+  const pi = "harness:pi";
   for (const [id, body, status] of [
     ["REFUSE", { harnessProfile: "workspace:none" }, 400],
     ["REFUSE", {}, 400],
@@ -361,13 +357,13 @@ test("the sessions agents ran in a change are offered, and one is resumed where 
     ]),
   );
   const pi = await started("SESSIONS", "pi", {
-    harnessProfile: "builtin:pi",
+    harnessProfile: "harness:pi",
     directory: join(dir, "inner"),
     resume: { harness: "pi", sessionId: "pi-1" },
   });
   expect(pi).toMatchObject({ args: ["--session", "pi-1"], cwd: join(dir, "inner") });
   const claude = await started("SESSIONS", "claude", {
-    harnessProfile: "builtin:claude",
+    harnessProfile: "harness:claude",
     directory: dir,
     resume: { harness: "claude", sessionId: "11111111-1111-4111-8111-111111111111" },
   });
@@ -419,7 +415,7 @@ test("a project starts a harness in its own folder, and has profiles and session
   expect((await api.get("/api/projects/shop/harness-sessions")).body).toMatchObject([
     { harness: "pi", sessionId: "pi-shop", where: "" },
   ]);
-  const answer = await api.post("/api/projects/shop/harness-window", { harnessProfile: "builtin:pi" });
+  const answer = await api.post("/api/projects/shop/harness-window", { harnessProfile: "harness:pi" });
   expect(answer.status).toBe(201);
   const run = await agentIn(corvi.root(), "pi", answer.body.window);
   expect(run.cwd).toBe(path);

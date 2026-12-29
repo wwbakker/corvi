@@ -144,7 +144,7 @@ fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     if found.id >= TERMINALS { return answer_terminals(found, ask)? }
     if found.id >= PROJECTS && found.id <= EDIT_PROJECT { return answer_project(found, ask)? }
     if found.id >= LIST_FILES && found.id <= DELETE_FILE { return answer_file(found.id, ask)? }
-    if found.id >= CONFIGURATION && found.id <= MOVE_CONFIGURATION { return answer_configuration(found.id, ask)? }
+    if found.id >= CONFIGURATION && found.id <= COPY_BUILTINS { return answer_configuration(found.id, ask)? }
     if found.id >= CHANGES { return answer_change(found, ask)? }
     match found.id {
         SETTINGS => corvi_base.answer_json(200, corvi_settings.settings_view(SecondPort.status().view()))

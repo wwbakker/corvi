@@ -56,6 +56,7 @@ fn catcher(mut v: ui.View<Msg>) {
 priv fn notice(m: Model, p: Palette, mut v: ui.View<Msg>) {
     toast(p, "notice", mut v) { mut v =>
         say(mut v, "text", m.notice, 13.0, ui.FACE_REGULAR, p.text)
+        if m.can_copy_in() { button(mut v, p, "copy", "Copy it in", .Primary, .Config(.CopyLacking)) }
         icon_button(mut v, p, "close", .Close, "Close the notice", p.muted, false, .CloseNotice)
     }
 }

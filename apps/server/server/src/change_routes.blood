@@ -132,7 +132,9 @@ fn create_change(body: std.json.Value) -> corvi_web.Answer
     results.append_cloned(corvi_scripts.set_up(stage_of(change), made.checked_out))
     if has_agent {
         let started = try corvi_change_workflow.start_agent(change, false)
-        results.push(corvi_changes.result_value("agent", if started is .Err(refusal) { refusal.message() } else { "" }))
+        let result = corvi_changes.result_value("agent", if started is .Err(refusal) { refusal.message() } else { "" })
+        let lacks = if started is .Err(_) { corvi_change_workflow.lacks_prompt(change) } else { "" }
+        results.push(if lacks.is_empty() { result } else { corvi_base.with_field(result, "lacks", corvi_base.text_value(lacks)) })
     }
     corvi_base.News.announce("changes")
     corvi_base.answer_json(201, corvi_base.object_of([

@@ -1,0 +1,55 @@
+/// Copying what Corvi ships into a workspace, which then has files of its own. Nothing that is there is written over.
+namespace corvi_configuration
+
+/// Whether a file of a workspace is there in the place of one that Corvi ships: of its type and with its name, in
+/// whichever folder.
+pub fn is_twin(file: ConfigFile, shipped: ConfigFile) -> bool { file.kind == shipped.kind && corvi_changes.last_part(file.id) == shipped.id }
+
+/// Writes a new file; false when there is one. Half a file is taken away again: it would count as one that is there.
+fn write_new(path: str, text: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = match (try std.sys.Fs.open(path, .CreateNew)) {
+        .Ok(it) => move it
+        .Err(error) => if error.kind == .Exists { return false } else { fail error }
+    }
+    let done: Result<(), std.sys.IoError> = try {
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, text)?
+    }
+    if done is .Err(error) {
+        let _ = try std.sys.Fs.remove(path)
+        fail error
+    }
+    true
+}
+
+/// Copies what a workspace does not have yet to the top of its folder, and answers the names. Asked twice, the second
+/// time does nothing.
+pub fn copy_missing(folder: Folder) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (there, _) = read_folder(folder)
+    let copied: Vec<str> = []
+    std.sys.Fs.make_dir_all(folder.path)?
+    for one in shipped_files() {
+        if there.any({ it => is_twin(it, one) }) { continue }
+        if write_new("${folder.path}/${one.relative}", one.text)? { copied.push(one.relative.clone()) }
+    }
+    copied
+}
+
+/// Copies one file, by its name. Refused when the workspace has it: a second one of a name would make that name mean neither.
+pub fn copy_shipped(folder: Folder, name: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    for one in shipped_files() {
+        if one.relative != name { continue }
+        let (there, _) = read_folder(folder)
+        for file in there { if is_twin(file, one) { fail corvi_base.conflict("${folder.origin_label} has ${file.relative} already: delete that first to copy it again") } }
+        let written: Result<bool, std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all(folder.path)?
+            write_new("${folder.path}/$name", one.text)?
+        }
+        match written {
+            .Ok(is_new) => if !is_new { fail corvi_base.conflict("${folder.origin_label} has $name already") }
+            .Err(error) => fail corvi_base.broken(corvi_base.io_failure(error))
+        }
+        return
+    }
+    fail corvi_base.missing("Corvi ships no $name")
+}

@@ -122,6 +122,11 @@ pub fn run(stage: Stage, kind: corvi_configuration.Kind, name: str, window: str)
     run_found(stage, named(all, name, if kind == .Script { "script" } else { "prompt" }, stage.change.phase)?, window)?
 }
 
+/// Whether a prompt of this name is there for a change.
+pub fn has_prompt(change: corvi_changes.Change, name: str) -> bool needs { corvi_settings.Settings, std.sys.Fs } {
+    !(corvi_configuration.match_in(files_of(read_kind(corvi_configuration.change_folders(change), .Prompt)), name, .None, { _ => true }) is .None)
+}
+
 /// The text of a prompt for this change, to start an agent with.
 pub fn prompt_text(change: corvi_changes.Change, name: str) -> str needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let all = read_kind(corvi_configuration.change_folders(change), .Prompt)
@@ -130,7 +135,7 @@ pub fn prompt_text(change: corvi_changes.Change, name: str) -> str needs { corvi
             let text = if all[at].does is .Prompt { it } { it.body.clone() } else { "" }
             fill(text, facts_of(change, checkout_of(change, all[at].file)), .Person)
         }
-        .None => fail corvi_base.wrong("there is no \"$name\" prompt to start the agent on: restore it in Configuration")
+        .None => fail corvi_base.wrong("the workspace has no \"$name\" prompt, which the agent starts on: copy it from Built-in, in Configuration")
         .Several { all: places } => {
             let keys: Vec<str> = []
             for at in places { keys.push(all[at].file.key()) }

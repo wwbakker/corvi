@@ -20,8 +20,13 @@ pub struct Harness {
 /// The words that `.These` stands for.
 pub const EFFORTS: [str; 5] = ["low", "medium", "high", "xhigh", "max"]
 
-/// What a profile is based on that does not say so.
-pub const DEFAULT_HARNESS: str = "pi"
+/// What a profile runs in that names no harness and is based on nothing.
+const DEFAULT_HARNESS: str = "pi"
+
+/// What the key of a harness itself starts with: the program as its user has it, without a profile.
+const OF_HARNESS: str = "harness:"
+
+pub fn harness_key(id: str) -> str { "$OF_HARNESS$id" }
 
 /// In the order in which they are offered.
 pub fn harnesses() -> Vec<Harness> {

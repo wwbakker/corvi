@@ -57,9 +57,6 @@ fn delete_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
             }
         }
     } else if m.cabinet.work.problem.is_empty() { prose(mut v, "help", "Looking at what would be lost…", 13.0, p.muted) }
-    if m.browse() is .Some(b) && m.config_entry(b, m.cabinet.work.deleting[0]) is .Some(one) && one.shadows is .Some(hidden) {
-        prose(mut v, "reset", "${hidden.key} is read in its place. A choice that stored ${one.key} will then name nothing.", 13.0, p.text)
-    }
     trouble(p, m.cabinet.work.problem, mut v)
     actions(m, mut v, p, "Delete", if m.cabinet.work.deletion() is .Some(_) && !m.cabinet.work.is_busy { .Accent } else { .Off }, .Files(.Delete))
 }

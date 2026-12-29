@@ -68,12 +68,12 @@ pub const FIELDS: [FieldSpec; 64] = [
         about: "How the Harness profiles page and the selectors name it."
     }
     FieldSpec {
-        of: "harness", name: "harness", kind: "text", fallback: "the program of the built-in the chain ends at", note: "a harness id"
-        about: "The program the environment runs, by its harness id (Settings › Harnesses lists them). Only a built-in chain end declares it; every other file inherits it, and a file that switches it is an error."
+        of: "harness", name: "harness", kind: "text", fallback: "the harness of the profile it is based on; else pi", note: "a harness id"
+        about: "The program the environment runs, by its harness id (Settings › Harnesses lists them). A profile based on another one inherits it, and a file that switches it is an error."
     }
     FieldSpec {
-        of: "harness", name: "basedOnHarnessProfile", kind: "text", fallback: "the built-in of this file's name, when a workspace's file hides one; else the default harness's built-in profile", note: "a harness profile id or key"
-        about: "The harness profile this file inherits from, by id or key (`builtin:<id>`). The chain ends at one of the built-in profiles; a user file may name one by id or key."
+        of: "harness", name: "basedOnHarnessProfile", kind: "text", fallback: "none: only what this file says", note: "a harness profile id or key"
+        about: "The harness profile file this file inherits from, by id or key (`workspace:<id>`). For a harness as it is on your computer, name it under `harness` instead."
     }
     FieldSpec {
         of: "harness", name: "model", kind: "text", fallback: "the harness profile's own default", note: "a model id, e.g. zai/glm-5.3-flash"
@@ -124,7 +124,7 @@ pub const FIELDS: [FieldSpec; 64] = [
         about: "The program this subagent runs, by its harness id (Settings › Harnesses lists them). It must agree with the harness profile it is based on; a value that disagrees is an error."
     }
     FieldSpec {
-        of: "subagent", name: "basedOnHarnessProfile", kind: "text", fallback: "the change's subagent selector, then the settings default, then the default harness's own profile (the workspace's copy of its built-in, or the built-in)", note: "a harness profile id or key, e.g. subagents-base"
+        of: "subagent", name: "basedOnHarnessProfile", kind: "text", fallback: "the change's subagent selector, then the settings default, then the default harness itself", note: "a harness profile id or key, e.g. subagents-base"
         about: "The harness profile this subagent is layered on, by id (`subagents-base`) or key (`workspace:subagents-base`). Its environment comes from that profile; this file's fields overlay it."
     }
     FieldSpec {

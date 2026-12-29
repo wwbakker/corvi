@@ -143,9 +143,14 @@ pub fn Bench.clear(mut b: Bench) {
     b.of = ""
 }
 
-/// What a template can point to, by the shortest name each has there.
+/// A step with nothing in it yet, to start from.
+pub fn empty_tool() -> BenchTool {
+    BenchTool { key: "new", inner: .None, step: corvi_core.FlowStep { id: "new", label: "New", kind: "agent", halt: false, phase: "", outcomes: [], instructions: "", position: corvi_core.Position { x: 0.0, y: 0.0 } } }
+}
+
+/// An empty step, and what a template can point to, by the shortest name each has there.
 priv fn tools_of(files: Vec<corvi_core.FlowFile>, at: u64) -> Vec<BenchTool> {
-    let out: Vec<BenchTool> = []
+    let out: Vec<BenchTool> = [empty_tool()]
     for i in 0..files.len() {
         if !files[i].is_on || i == at { continue }
         let kind = files[i].kind.clone()
@@ -166,8 +171,6 @@ priv fn tools_of(files: Vec<corvi_core.FlowFile>, at: u64) -> Vec<BenchTool> {
             id: reference.clone(), workflow: reference, label: inner.label.clone(), kind: "agent", halt: false, phase: "", outcomes: [], instructions: "", position: corvi_core.Position { x: 0.0, y: 0.0 }
         } })
     }
-    // The empty step is the one to start from.
-    for i in 0..out.len() { if (out[i].step.id == "new" || out[i].step.id.ends_with("/new")) && i > 0 { out.insert(0, out.remove(i) ?? return out) ?? return out } }
     out
 }
 

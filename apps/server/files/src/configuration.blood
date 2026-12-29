@@ -15,6 +15,20 @@ pub fn realm_of(root: Root) -> Option<corvi_configuration.Realm>
     }
 }
 
+/// Copies one file that Corvi ships into a workspace, or all that it does not have yet. Answers which.
+pub fn copy_builtins(root: Root, file: Option<str>) -> Vec<str>
+    needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let refused = corvi_base.wrong("built-in files are copied into a workspace")
+    if !(root is .Workspace { .. }) { fail refused }
+    let realm = realm_of(root)? ?? fail refused
+    let folder = realm.parts[0]
+    if file is .Some(name) {
+        corvi_configuration.copy_shipped(folder, name)?
+        return [name.clone()]
+    }
+    on_disk("the workspace's folder", try corvi_configuration.copy_missing(folder))?
+}
+
 /// What names a file or folder. With `to`, how it would after a move; without, or when the move leaves this folder of
 /// configuration, all that would then name nothing.
 pub fn references_to(root: Root, from: str, to: Option<str>) -> Vec<corvi_configuration.Rewrite>
