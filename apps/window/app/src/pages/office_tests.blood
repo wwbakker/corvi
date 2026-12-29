@@ -324,6 +324,10 @@ test "turning a schedule off keeps its approval, and gives none to one without" 
 
 test "a new schedule needs a title and a text" {
     let m = on_web(.Schedules)
+    // Not before it is known what the Corvi of the project can do.
+    m.update(.Project(.AskSchedule("")))
+    assert m.dialog is .None
+    m.office_heard(.Schedules { key: "project/oss/web" }, 200, "{\"machine\":\"desk\",\"schedules\":[]}")
     m.update(.Project(.AskSchedule("")))
     m.update(.Type { field: .ScheduleTitle, text: "Tidy" })
     m.update(.Project(.KeepSchedule))

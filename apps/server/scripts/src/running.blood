@@ -125,22 +125,23 @@ pub fn run(stage: Stage, kind: corvi_configuration.Kind, name: str, window: str)
     run_found(stage, named(all, name, noun, stage.of.phase())?, window)?
 }
 
-/// Whether a prompt of this name is there for a change.
+/// Whether a prompt of this name is there for a change, or may be: in what could not be read.
 pub fn has_prompt(change: corvi_changes.Change, name: str) -> bool needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
-    !(corvi_configuration.match_in(files_of(read_kind(corvi_configuration.change_folders(change), .Prompt)), name, .None, { _ => true }) is .None)
+    let Reading { all, gap, .. } = look_for(corvi_configuration.change_folders(change), .Prompt)
+    !gap.is_empty() || !(corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) is .None)
 }
 
 /// The text of a prompt for this change, to start an agent with.
 pub fn prompt_text(change: corvi_changes.Change, name: str) -> str
     needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let subject = subject_of_change(change)
-    let all = read_kind(subject.folders(), .Prompt)
+    let Reading { all, gap, .. } = look_for(subject.folders(), .Prompt)
     match corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) {
         .One { at } => {
             let text = if all[at].does is .Prompt { it } { it.body.clone() } else { "" }
             fill(text, facts_of(subject, subject.checkout_of(all[at].file)), .Person)
         }
-        .None => fail corvi_base.wrong("the workspace has no \"$name\" prompt, which the agent starts on: copy it from Built-in, in Projects & Workspaces")
+        .None => if !gap.is_empty() { fail corvi_base.broken("the prompt \"$name\", which the agent starts on, was not found, and not everything was read: $gap") } else { fail corvi_base.wrong("the workspace has no \"$name\" prompt, which the agent starts on: copy it from Built-in, in Projects & Workspaces") }
         .Several { all: places } => {
             let keys: Vec<str> = []
             for at in places { keys.push(all[at].file.key()) }

@@ -295,6 +295,22 @@ test("a project's script that sets up new checkouts needs an approval too", asyn
   expect(JSON.stringify(await make("SET-1"))).toContain("needs your approval");
   await approve(id, "install.script.md");
   expect(JSON.stringify(await make("SET-2"))).not.toContain("needs your approval");
+
+  // One in a folder that cannot be read may have to run, and may be the one that is copied or saved.
+  const secret = join(corvi.root(), "projects", "alpha", id, "secret");
+  await mkdir(secret);
+  await chmod(secret, 0);
+  try {
+    expect(JSON.stringify(await make("SET-3"))).toContain("secret could not be read");
+    const root = { _tag: "project", workspace: "alpha", project: id };
+    const copied = await api.post("/api/config/builtins", { root, file: "plan.step.md" });
+    expect([copied.status, copied.body.error]).toEqual([
+      500,
+      expect.stringContaining("secret could not be read"),
+    ]);
+  } finally {
+    await chmod(secret, 0o755);
+  }
 }, 60_000);
 
 test("a run asked for starts an agent on the text, and the next waits until all of that is finished", async () => {

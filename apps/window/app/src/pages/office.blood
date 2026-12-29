@@ -536,6 +536,9 @@ fn Model.schedules_of(m: Model, at: u64) -> Vec<corvi_core.Schedule> {
 /// What files call the computer that has a project's schedules.
 fn Model.machine_of(m: Model, at: u64) -> str { if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(found) { found.machine.clone() } else { "" } }
 
+/// Whether the list was read. Without it, it is not known what the Corvi that has them can do.
+fn Model.knows_schedules(m: Model, at: u64) -> bool { m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(_) }
+
 /// Whether an older Corvi has them, which would take a script for a prompt.
 fn Model.runs_prompts_only(m: Model, at: u64) -> bool { if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(found) { found.machine.is_empty() } else { false } }
 
@@ -635,6 +638,7 @@ const SCHEDULE_KINDS: [(str, str); 2] = [("prompt", "A prompt for an agent"), ("
 
 priv fn Model.ask_schedule(mut m: Model, id: str) {
     let Some(at) = m.open_project() else { return }
+    if id.is_empty() && !m.knows_schedules(at) { return }
     let timing = corvi_core.Timing {}
     let (title, text, waits, kind): (str, str, bool, u64) = ("", "", false, 0)
     for one in m.schedules_of(at) {

@@ -1,6 +1,6 @@
 /** A change's workflow: the steps its agent follows, kept as `workflow.yaml` in the change's folder. */
 import { expect, test } from "bun:test";
-import { rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import { agentIn, agentStandIn, agentWindows } from "../src/agents.ts";
@@ -285,6 +285,19 @@ test("a workflow is saved as a template for others, and one step as a step", asy
   expect((await api.post(`${path}/workflow/save-as`, { ...step, id: "other", step: "nowhere" })).status).toBe(
     400,
   );
+  // Nor is it known what a folder has that cannot be read.
+  const closed = join(corvi.root(), "workspaces", "alpha", "closed");
+  await mkdir(closed);
+  await chmod(closed, 0);
+  try {
+    const refused = await api.post(`${path}/workflow/save-as`, { ...step, id: "unseen" });
+    expect([refused.status, refused.body.error]).toEqual([
+      500,
+      expect.stringContaining("closed could not be read"),
+    ]);
+  } finally {
+    await chmod(closed, 0o755);
+  }
 });
 
 test("a workflow taken off leaves the change with none", async () => {
