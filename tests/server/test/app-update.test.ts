@@ -89,6 +89,14 @@ const status = async (): Promise<Status> => (await api.get("/api/app/update")).b
 const start = (): Promise<Answer> => api.post("/api/app/update");
 const steps = async (): Promise<string[]> =>
   ((await status()).progress?.steps ?? []).map(({ id, state }) => `${id} ${state}`);
+/** The steps, and why one failed: for a test that waits, to say so. */
+const stands = async (): Promise<object> => {
+  const { progress } = await status();
+  return {
+    steps: (progress?.steps ?? []).map(({ id, state }) => `${id} ${state}`),
+    error: progress?.error ?? "",
+  };
+};
 const finished = async (): Promise<Status> => {
   await waitFor("the run to end", async () => (await status()).progress?.finishedAt !== undefined);
   return status();
@@ -182,7 +190,7 @@ test("an update goes step by step, one at a time, and asks for a restart", async
   const started = await start();
   expect(started.status).toBe(202);
   expect(started.body.progress.steps.map(({ id }: Step) => id)).toEqual(["pull", "install", "reinstall"]);
-  await until(steps, ["pull done", "install running", "reinstall waiting"]);
+  await until(stands, { steps: ["pull done", "install running", "reinstall waiting"], error: "" });
   expect(await status()).toMatchObject({ behind: 0, restartPending: false });
   // Anything else that builds waits its turn, by being refused.
   expect((await start()).status).toBe(409);
@@ -222,7 +230,7 @@ test("an update the server's end cut off is not running any more", async () => {
   await released("third.txt");
   await hold();
   expect((await start()).status).toBe(202);
-  await until(steps, ["pull done", "install running", "reinstall waiting"]);
+  await until(stands, { steps: ["pull done", "install running", "reinstall waiting"], error: "" });
   await corvi.restart();
   await letGo();
   const { progress } = await status();

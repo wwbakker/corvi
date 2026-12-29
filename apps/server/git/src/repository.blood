@@ -2,8 +2,10 @@
 /// words. A question that git answers with no, such as whether a branch is there, is no refusal.
 namespace corvi_git
 
+/// Without optional locks: `git status` otherwise writes down what it saw, and a commit or a pull that someone else starts
+/// in that moment fails. What has to lock still does.
 pub fn run(folder: str, args: [str]) -> corvi_base.Ran needs { corvi_base.Commands } {
-    let words: Vec<str> = ["git"]
+    let words: Vec<str> = ["git", "--no-optional-locks"]
     for arg in args { words.push(arg.clone()) }
     corvi_base.Commands.run(corvi_base.Order { words, folder: folder.clone() })
 }
