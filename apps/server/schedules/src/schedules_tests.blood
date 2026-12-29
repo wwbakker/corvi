@@ -26,7 +26,8 @@ test "a prompt or a script is here when it has a cron, sets up checkouts, or was
     std.test.assert_eq("here", [
         is_here(.Prompt, "---\nlabel: A\ncron: 0 9 * * *\n---\nx"), is_here(.Script, "---\nlabel: A\ncron: 0 9 * * *\n---\nx"), is_here(.Script, "---\nlabel: A\ntarget: new\nonCreate: true\n---\nx")
         is_here(.Prompt, "---\nlabel: A\ncron: daily\n---\nx"), is_here(.Prompt, "---\nlabel: A\ncron: * * * * *\n---\nx")
-    ], [true, true, true, true, true])
+        is_here(.Script, "---\nlabel: A\nonCreate: true\ntarget: active\n---\nx"), is_here(.Script, "---\nlabel: [\nonCreate: true\n---\nx")
+    ], [true, true, true, true, true, true, true])
     std.test.assert_eq("not here", [is_here(.Prompt, "---\nlabel: A\n---\nx"), is_here(.Script, "---\nenabled: 3\n---\nx"), is_here(.Step, "---\nlabel: A\ncron: 0 9 * * *\n---\nx")], [false, false, false])
 }
 

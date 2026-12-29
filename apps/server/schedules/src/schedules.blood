@@ -38,13 +38,16 @@ fn view(project: corvi_projects.Project, file: File) -> corvi_api.Schedule needs
 pub fn list(project: corvi_projects.Project) -> Vec<corvi_api.Schedule> needs { Asking, corvi_base.Commands } { files_of(project).map { it => view(project, it) } }
 
 /// Its times count from now on, and not from the next look, which can be after the first of them. That does it again when this
-/// fails.
-fn settle(project: corvi_projects.Project, file: File) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
-    if file.does is .Some(does) { if !does.timer().cron.is_empty() { let _ = try look_now(project, file, does) } }
+/// fails. What was not approved until now has none to make up for, also when no look saw that it was not.
+fn settle(project: corvi_projects.Project, file: File, was_approved: bool) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    let does = file.does ?? return
+    if does.timer().cron.is_empty() { return }
+    if !was_approved { let _ = try shelf_of(project.workspace, project.id).edit(file.id(), { mut memory => memory.timing = OFF.clone() }) }
+    let _ = try look_now(project, file, does)
 }
 
 /// Approves the text that the user just wrote, when they said so with it.
-fn approve_with(project: corvi_projects.Project, file: File, asked: std.json.Value) needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+fn approve_with(project: corvi_projects.Project, file: File, asked: std.json.Value) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     if corvi_base.flag_field(asked, "approve") == .Some(true) { corvi_scripts.approve(project.facts(), file.id(), file.file.text)? }
 }
 
@@ -83,7 +86,7 @@ pub fn create(project: corvi_projects.Project, draft: std.json.Value) -> corvi_a
     }
     shelf_of(project.workspace, project.id).forget(name)
     approve_with(project, file, draft)?
-    settle(project, file)
+    settle(project, file, false)
     view(project, file)
 }
 
@@ -107,8 +110,9 @@ pub fn edit(project: corvi_projects.Project, id: str, edit: std.json.Value) -> c
     // A link to it stays one.
     let at = std.sys.Fs.resolve(path) ?? path.clone()
     if (try corvi_base.write_with(at, next, 0o644)) is .Err(error) { fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}") }
+    let was_approved = is_approved(project, before)
     approve_with(project, file, edit)?
-    settle(project, file)
+    settle(project, file, was_approved)
     view(project, file)
 }
 
@@ -116,8 +120,9 @@ pub fn edit(project: corvi_projects.Project, id: str, edit: std.json.Value) -> c
 pub fn approve(project: corvi_projects.Project, id: str, asked: std.json.Value) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
     let file = must_be(project, id, asked, "the approval")?
     if !file.problem.is_empty() { fail corvi_base.wrong(file.problem) }
+    let was_approved = is_approved(project, file)
     corvi_scripts.approve(project.facts(), file.id(), file.file.text)?
-    settle(project, file)
+    settle(project, file, was_approved)
     view(project, file)
 }
 

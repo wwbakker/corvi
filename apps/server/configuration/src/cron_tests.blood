@@ -21,6 +21,7 @@ test "a prompt and a script say when they run, where, and all that is wrong with
 }
 
 test "a cron does nothing outside a project, or without a computer" {
+    std.test.assert_eq("without a cron", Timer { runner: "desk", waits: true }.warnings(.Project), ["cronRunner: does nothing without a cron", "waitForSlot: does nothing without a cron"])
     let timer = Timer { cron: "0 9 * * *", runner: "desk" }
     std.test.assert_eq("counts", [timer.warnings(.Workspace).len(), timer.warnings(.Repository).len(), timer.warnings(.Project).len(), Timer { cron: "0 9 * * *" }.warnings(.Project).len(), Timer {}.warnings(.Workspace).len()], [1, 1, 0, 1, 0])
 }

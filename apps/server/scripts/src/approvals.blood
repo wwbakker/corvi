@@ -48,13 +48,20 @@ pub fn is_approved(project: corvi_changes.ProjectFacts, file: str, text: str) ->
 pub fn approved_text(project: corvi_changes.ProjectFacts, file: str) -> str needs { corvi_settings.Settings, std.sys.Fs } { approval_of(project, file).text.clone() }
 
 /// The user read this text, and lets it run by itself.
-pub fn approve(project: corvi_changes.ProjectFacts, file: str, text: str) needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn approve(project: corvi_changes.ProjectFacts, file: str, text: str) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let path = approval_path(project, file)
+    corvi_changes.wait_for(path)
+    defer corvi_changes.Changes.done_with(path)
     let revision = corvi_changes.revision_of(text)
     keep_approval(project, file, Approval { asked: revision.clone(), revision, text: text.clone(), at: corvi_base.now_text() })?
 }
 
 /// Whether the user still has to be asked about this text. After this they were.
-pub fn asks_first(project: corvi_changes.ProjectFacts, file: str, text: str) -> bool needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn asks_first(project: corvi_changes.ProjectFacts, file: str, text: str) -> bool needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    // The user can approve it at this moment, which is not to be written over.
+    let path = approval_path(project, file)
+    corvi_changes.wait_for(path)
+    defer corvi_changes.Changes.done_with(path)
     let approval = approval_of(project, file)
     let revision = corvi_changes.revision_of(text)
     if approval.revision == revision || approval.asked == revision { return false }

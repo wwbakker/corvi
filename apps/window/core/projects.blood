@@ -125,6 +125,9 @@ pub struct ScheduleList { machine: str = "", schedules: Vec<Schedule> = [] }
 /// Whether a schedule runs on a computer, or what keeps it from that.
 @derive(Copy, Eq, Show) pub enum ScheduleStanding { Ready, Unapproved, Broken, Off, Elsewhere, Nowhere }
 
+/// Whether another computer has its times, or none, also when it is off or does more than run at set times.
+pub fn Schedule.is_elsewhere(s: Schedule, machine: str) -> bool { !s.cron.is_empty() && (s.runner.is_empty() || s.runner != machine) }
+
 pub fn Schedule.standing(s: Schedule, machine: str) -> ScheduleStanding {
     if !s.problem.is_empty() { return .Broken }
     if !s.enabled { return .Off }

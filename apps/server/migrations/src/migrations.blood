@@ -285,7 +285,7 @@ fn schedules_into_prompts(folder: str, memories: str, machine: str, mut reports:
     let names = corvi_base.names_in(folder)?
     names.sort()
     for name in names {
-        if !name.ends_with(OF_SCHEDULE) || kind_at("$folder/$name")? != .Some(.File) { continue }
+        if !name.ends_with(OF_SCHEDULE) || !is_file("$folder/$name")? { continue }
         let id = name[0..name.len() - OF_SCHEDULE.len()].clone()
         let text = std.text.from_utf8_lossy(std.sys.Fs.read("$folder/$name")?)
         let .Some(next) = as_prompt(text, machine) else {
@@ -297,7 +297,7 @@ fn schedules_into_prompts(folder: str, memories: str, machine: str, mut reports:
         // Its times go on from where they were, and its last runs stay in the list.
         if kind_at("$memories/$id.json")? is .Some(_) { std.sys.Fs.rename("$memories/$id.json", "$memories/${to.replace("%", "%25")}.json")? }
         std.sys.Fs.remove("$folder/$name")?
-        if corvi_base.text_field(corvi_configuration.fields_of(text) ?? .Null, "timezone") is .Some(zone) {
+        if corvi_base.text_field(corvi_configuration.fields_of(text) ?? .Null, "timezone") is .Some(zone) && !zone.trim().is_empty() {
             reports.push(Report { title: "The schedule $id was for the time zone $zone", detail: "$folder/$to: its times are those of this computer now. Change its cron when that is another zone." })
         }
     }
@@ -324,7 +324,7 @@ fn prompt_beside(folder: str, id: str, text: str) -> str needs { std.sys.Fs } fa
 }
 
 /// Runs what is not done yet, and answers what the user has to know. It never fails: a server that does not start
-/// converts nothing. The file is written once for all of them, so `config.json.bak` is the one from before.
+/// converts nothing. The file is written once for all of them, so `config.json.bak` is the one from before them.
 pub fn migrate() -> Vec<Report> needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
     let places = corvi_settings.Settings.places()
     if corvi_settings.read_file(places.config).is_none() {
@@ -334,9 +334,14 @@ pub fn migrate() -> Vec<Report> needs { corvi_base.Commands, corvi_settings.Sett
     let reports: Vec<Report> = []
     let done: Vec<str> = []
     let machine = corvi_settings.machine_name(std.sys.Env.hostname() ?? "", std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(corvi_base.new_id())))[0..4].clone())
+    // Files say by its name which computer runs them. It is written down before any of them does: a start that stops halfway
+    // goes on under the same name.
+    if (try corvi_settings.Settings.edit({ file => .Ok(corvi_settings.with_machine(file, machine)) })) is .Err(refusal) {
+        corvi_base.complain("This computer got no name, and no migration was run: ${refusal.message()}")
+        return []
+    }
     let written = try corvi_settings.Settings.edit({ file =>
-        // Files say by its name which computer runs them, so it has one from its first start.
-        let next = corvi_settings.with_machine(file, machine)
+        let next = file.clone()
         for name in NAMES {
             let before = corvi_settings.migrations_in(next)
             if before.contains(name) { continue }

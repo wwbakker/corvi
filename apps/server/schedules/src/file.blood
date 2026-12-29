@@ -38,7 +38,7 @@ fn file_from(file: corvi_configuration.ConfigFile) -> Option<File> {
         }
         _ => return .None
     }
-    let is_ours = if read.does is .Some(does) { !does.timer().cron.is_empty() || does.sets_up() } else { corvi_configuration.is_timed(file.text) }
+    let is_ours = if read.does is .Some(does) { !does.timer().cron.is_empty() || does.sets_up() } else { corvi_configuration.has_field(file.text, "cron") || (file.kind == .Script && corvi_configuration.has_field(file.text, "onCreate")) }
     if is_ours { .Some(read) } else { .None }
 }
 

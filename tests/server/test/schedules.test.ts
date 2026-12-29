@@ -244,6 +244,11 @@ test("nothing runs before the user approved it as it is, and they are asked once
     approvedContent: expect.stringContaining("Update them."),
   });
   expect((await api.post(one(id, "deps", "/run"))).status).toBe(400);
+  // Nor are those that passed while no look had seen the change yet.
+  await overdue(id, "deps");
+  await approve(id, "deps");
+  expect(Date.parse((await corvi.json(stateFile(id, "deps"))).since)).toBeGreaterThan(Date.now() - 60_000);
+  expect(await runsOf(id, "deps")).toEqual([]);
 }, 60_000);
 
 test("a script runs in a terminal of its own, and the next run waits until it ended", async () => {

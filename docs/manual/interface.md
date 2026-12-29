@@ -316,7 +316,8 @@ shows the whole file, or what changed since you approved it last. You get a noti
 
 - An approval is for the file exactly as it is. After any change it needs another one.
 - Until then it does not run, with **Run now** neither. The times that pass are not made up for.
-- What you write in the dialog of a schedule is approved as you save it.
+- **New schedule** approves what you write as you save it, and so does **Edit** for a file that was approved. For
+  another file, **Edit** only saves: the dialog does not show all of it, so you approve it in the list.
 - A script of the project with [`onCreate`](configuration.md#scripts-and-prompts) needs an approval too, and is in the
   same view.
 - You can approve from another computer, through a [remote workspace](configuration.md#workspaces), which is

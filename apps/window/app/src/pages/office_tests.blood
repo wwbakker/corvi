@@ -97,16 +97,23 @@ test "a schedule is edited in pickers, and kept and approved with what the dialo
     assert m.dialog is .None
 }
 
-test "a schedule of another computer is approved only when this one takes it over" {
+test "keeping a schedule approves it only when it was approved, and is for this computer" {
     let m = on_web(.Schedules)
+    // An approved one of another computer, also when it is off, and then one that this computer takes over.
+    for more in ["", ",\"enabled\":false"] {
+        m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"laptop\",\"approved\":true$more"))
+        m.update(.Project(.AskSchedule("deps.prompt.md")))
+        assert !m.approves_schedule()
+        m.update(.Flip(.ScheduleHere))
+        assert m.approves_schedule()
+    }
+    // The dialog does not show all of a file that nobody approved.
     m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"laptop\",\"approved\":false"))
     m.update(.Project(.AskSchedule("deps.prompt.md")))
-    assert !m.approves_schedule()
     m.update(.Flip(.ScheduleHere))
-    assert m.approves_schedule()
     m.update(.Project(.KeepSchedule))
     let sent = m.sent()
-    assert sent.contains("\"cronRunner\":\"desk\"") && sent.contains("\"approve\":true")
+    assert sent.contains("\"cronRunner\":\"desk\"") && sent.contains("\"approve\":false")
 }
 
 test "turning a schedule off keeps its approval, and gives none to one without" {

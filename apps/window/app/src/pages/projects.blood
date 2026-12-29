@@ -176,8 +176,9 @@ priv fn schedules(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
 /// When it runs, and what keeps it from that.
 priv fn when_told(m: Model, s: corvi_core.Schedule, machine: str, is_archived: bool) -> str {
     let when = if s.cron.is_empty() { "When a change of this project gets a checkout" } else { corvi_core.timing_of(s.cron).told() }
+    let standing = s.standing(machine)
     let next = if is_archived { "does not run in an archived project" } else {
-        match s.standing(machine) {
+        match standing {
             .Ready | .Broken => if !s.waiting.is_empty() { "due, waits for a free slot" } else if !s.next.is_empty() { "next ${m.shelf.zone.moment(s.next)}" } else { "" }
             .Unapproved => "not before you approve it"
             .Off => "turned off"
@@ -185,7 +186,11 @@ priv fn when_told(m: Model, s: corvi_core.Schedule, machine: str, is_archived: b
             .Nowhere => "runs nowhere: it names no computer"
         }
     }
-    if next.is_empty() { when } else { "$when · $next" }
+    // One that sets up checkouts too does that on every computer.
+    let away = if standing is .Elsewhere | .Nowhere || !s.is_elsewhere(machine) || is_archived { "" } else if s.runner.is_empty() { "at no computer's times: it names none" } else { "at the times of ${s.runner}, and not of this computer" }
+    let said: Vec<str> = [when]
+    for one in [next, away] { if !one.is_empty() { said.push(one.clone()) } }
+    std.text.join(said, " · ")
 }
 
 priv fn schedule_row(m: Model, p: Palette, s: corvi_core.Schedule, machine: str, is_archived: bool, mut v: ui.View<Msg>) {
@@ -278,9 +283,12 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     check(mut v, p, "waits", "Wait while the workspace has its maximum of changes working", m.has(.ScheduleWaits), .Flip(.ScheduleWaits))
     if edited is .Some(one) && m.open_project() is .Some(at) {
         let machine = m.machine_of(at)
-        if one.standing(machine) is .Elsewhere | .Nowhere {
+        if one.is_elsewhere(machine) {
             check(mut v, p, "here", if one.runner.is_empty() { "Run it on this computer, $machine" } else { "Run it on this computer, $machine, and no longer on ${one.runner}" }, m.has(.ScheduleHere), .Flip(.ScheduleHere))
         }
+    }
+    if edited is .Some(one) && !one.approved && m.open_project() is .Some(at) && (m.has(.ScheduleHere) || !one.is_elsewhere(m.machine_of(at))) {
+        prose(mut v, "after", "The list asks you to approve the whole file once it is saved.", 12.5, p.muted)
     }
     // Enter is a new line in the text, so the button alone keeps it.
     let label = if m.office.is_busy { "Saving…" } else if is_new { "Create and approve" } else if m.approves_schedule() { "Save and approve" } else { "Save" }

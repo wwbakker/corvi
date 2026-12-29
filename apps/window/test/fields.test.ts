@@ -29,11 +29,18 @@ const READERS = {
 
 const PHASES = "Ideation Implementation Verification Blocked";
 
-/** What the function that reads such a file asks it for. */
-const asked = (kind: keyof typeof READERS): Fields => {
-  const [path, name] = READERS[kind];
+const bodyOf = (path: string, name: string): string => {
   const body = new RegExp(`^(?:pub )?fn (?:Reading\\.)?${name}\\(.*?^\\}`, "ms").exec(read(path))?.[0];
   if (body === undefined) throw new Error(`${path} has no ${name}`);
+  return body;
+};
+
+/** What the function that reads such a file asks it for. */
+const asked = (kind: keyof typeof READERS): Fields => {
+  const own = bodyOf(...READERS[kind]);
+  const body = own.includes("reading.timer(")
+    ? own + bodyOf("server/configuration/src/cron.blood", "timer")
+    : own;
   const found: Record<string, string> = {};
   for (const [, called] of body.matchAll(/reading\.(label|phases)\(\)/g))
     found[called!] = called === "phases" ? `${PHASES} Completed Cancelled` : "";

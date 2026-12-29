@@ -57,7 +57,7 @@ fn held_by(project: corvi_projects.Project, does: Does) -> str needs { Asking, c
 }
 
 /// Tells the user once of each version of a file that waits for them.
-fn ask_when_needed(project: corvi_projects.Project, file: File, does: Does) needs { corvi_base.News, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+fn ask_when_needed(project: corvi_projects.Project, file: File, does: Does) needs { corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let is_wanted = is_ours(project, does) || (does.sets_up() && does.is_on() && !project.is_archived)
     if !is_wanted || !corvi_scripts.asks_first(project.facts(), file.id(), file.file.text)? { return }
     let before = corvi_scripts.approved_text(project.facts(), file.id())

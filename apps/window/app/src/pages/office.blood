@@ -473,11 +473,12 @@ fn Model.edited_schedule(m: Model) -> Option<corvi_core.Schedule> {
     .None
 }
 
-/// Whether what the dialog keeps is for this computer to run, so that keeping it is approving it.
+/// Whether keeping what the dialog has is approving it: it is for this computer to run, and was approved as it is now.
 fn Model.approves_schedule(m: Model) -> bool {
     let Some(at) = m.open_project() else { return false }
     let Some(one) = m.edited_schedule() else { return true }
-    m.has(.ScheduleHere) || !(one.standing(m.machine_of(at)) is .Elsewhere | .Nowhere)
+    // The dialog has not all of the file, so the first yes to a version is in the list, which shows the whole of it.
+    one.approved && (m.has(.ScheduleHere) || !one.is_elsewhere(m.machine_of(at)))
 }
 
 /// When the schedule in the dialog runs.
@@ -488,7 +489,11 @@ fn Model.timing(m: Model) -> corvi_core.Timing {
     }
 }
 
-fn Model.times_path(m: Model) -> str { "/schedules/next?cron=${corvi_core.escaped(m.timing().expression())}" }
+/// Its times are those of the computer that has the project.
+fn Model.times_path(m: Model) -> str {
+    let source = if m.open_project() is .Some(at) { corvi_core.source_of(m.projects[at].workspace) } else { "" }
+    corvi_core.asked_of(source, "/schedules/next?cron=${corvi_core.escaped(m.timing().expression())}")
+}
 
 /// What a schedule can be, and how the dialog says it.
 const SCHEDULE_KINDS: [(str, str); 2] = [("prompt", "A prompt for an agent"), ("script", "A script")]

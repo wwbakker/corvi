@@ -137,7 +137,11 @@ test "what keeps a schedule from running here is said" {
     assert (Schedule { approved: true, ..one.clone() }).standing("desk") is .Ready
     assert (Schedule { runner: "", ..one.clone() }).standing("desk") is .Nowhere && (Schedule { runner: "", ..one.clone() }).standing("") is .Nowhere
     assert (Schedule { enabled: false, ..one.clone() }).standing("desk") is .Off && (Schedule { problem: "p", ..one.clone() }).standing("desk") is .Broken
-    assert (Schedule { cron: "", runner: "", sets_up: .Some(true), ..one.clone() }).standing("desk") is .Unapproved
+    let sets_up = Schedule { sets_up: .Some(true), ..one.clone() }
+    assert (Schedule { cron: "", runner: "", ..sets_up.clone() }).standing("desk") is .Unapproved
+    // Its times are another computer's, whatever else is so.
+    assert sets_up.standing("laptop") is .Unapproved && sets_up.is_elsewhere("laptop") && !sets_up.is_elsewhere("desk")
+    assert (Schedule { enabled: false, ..one.clone() }).is_elsewhere("laptop") && !(Schedule { cron: "", runner: "", ..one.clone() }).is_elsewhere("laptop")
 }
 
 test "nothing hides in a text that somebody approves" {
