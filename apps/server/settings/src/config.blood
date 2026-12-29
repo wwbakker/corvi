@@ -130,7 +130,12 @@ pub fn read_config(file: std.json.Value, places: corvi_base.Places) -> Config {
 }
 
 /// The file at `path`: an empty object when there is none, and `.None` when it is no config file.
-pub fn read_file(path: str) -> Option<std.json.Value> needs { std.sys.Fs } {
+pub fn read_file(path: str) -> Option<std.json.Value> needs { std.sys.Fs } { read_object(path, { it => shape_problems(it).is_empty() }) }
+
+/// The secrets at `path`, in the same way.
+fn read_secrets(path: str) -> Option<std.json.Value> needs { std.sys.Fs } { read_object(path, { it => are_secrets(it) }) }
+
+fn read_object(path: str, is_right: |std.json.Value| -> bool) -> Option<std.json.Value> needs { std.sys.Fs } {
     let text = match (try corvi_base.read_if_there(path)) {
         .Ok(.Some(text)) => text
         .Ok(.None) => return .Some(corvi_base.object_of([]))
@@ -140,5 +145,5 @@ pub fn read_file(path: str) -> Option<std.json.Value> needs { std.sys.Fs } {
         .Ok(value) => value
         .Err(_) => return .None
     }
-    if value.is_object() && shape_problems(value).is_empty() { .Some(value) } else { .None }
+    if value.is_object() && is_right(value) { .Some(value) } else { .None }
 }

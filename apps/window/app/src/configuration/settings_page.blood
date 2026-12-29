@@ -410,7 +410,7 @@ priv fn context_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
 priv fn remote_page(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     context_field(m, p, ["remote", "url"], "Remote address", "The other server's address, as its Tailscale serve publishes it.", "https://machine.tailnet.ts.net", mut v)
     context_field(m, p, ["remote", "workspace"], "Remote workspace", "That server's own id for it, not the id above.", "default", mut v)
-    context_field(m, p, ["remote", "token"], "Device token", "Kept in this computer's settings file, and covered here. It stays as long as you leave the cover.", "", mut v)
+    context_field(m, p, ["remote", "token"], "Device token", "Kept in a file for secrets on this computer, and covered here. It stays as long as you leave the cover.", "", mut v)
     let was = corvi_core.json_at(m.prefs.file(), ["workspaces", "$at", "remote"]) ?? ""
     let now = corvi_core.json_at(m.prefs.draft, ["workspaces", "$at", "remote"]) ?? ""
     let is_moved = !was.is_empty() && (corvi_core.json_text(was, ["url"]) != corvi_core.json_text(now, ["url"]) || corvi_core.json_text(was, ["workspace"]) != corvi_core.json_text(now, ["workspace"]))

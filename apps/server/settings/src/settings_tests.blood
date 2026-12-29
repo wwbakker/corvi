@@ -96,3 +96,59 @@ test "a secret is shown as a mask, and the mask is no secret" {
     let elsewhere = json(shown.encode().replace("http://a", "http://b"))
     assert !saved(elsewhere, stored).encode().contains("t0ken")
 }
+
+test "the secrets of a file go apart and come back, each to where it was" {
+    let whole = json("{'extensionSettings': {'jira': {'project': 'P', 'token': 's3cret'}}, 'workspaces': [{'id': 'a', 'name': 'A', 'settings': {'extensionSettings': {'jira': {'token': 'other'}}}}, {'id': 'far', 'name': 'F', 'remote': {'url': 'http://a', 'workspace': 'w', 'token': 't0ken'}}, {'id': 'b', 'name': 'B'}], 'later': 1}")
+    let (config, kept) = apart(whole)
+    for secret in ["s3cret", "other", "t0ken"] { assert !config.encode().contains(secret) && kept.encode().contains(secret) }
+    std.test.assert_eq("secrets", kept.encode(), quoted("{'extensionSettings':{'jira':{'token':'s3cret'}},'workspaces':{'a':{'extensionSettings':{'jira':{'token':'other'}}},'far':{'remote':{'url':'http://a','workspace':'w','token':'t0ken'}}}}"))
+    std.test.assert_eq("together", joined(config, kept).encode(), whole.encode())
+    assert has_secrets(whole) && !has_secrets(config) && are_secrets(kept)
+    let plain = json("{'workspaces': [{'id': 'a', 'name': 'A', 'settings': {}}, 3], 'extensionSettings': {'jira': {'project': 'P'}}}")
+    std.test.assert_eq("none", apart(plain).0.encode(), plain.encode())
+    std.test.assert_eq("nothing kept", apart(plain).1.encode(), "{}")
+}
+
+const KEPT: str = "{'extensionSettings': {'jira': {'token': 's3cret'}}, 'workspaces': {'a': {'extensionSettings': {'jira': {'token': 'other'}}}, 'far': {'remote': {'url': 'http://a', 'workspace': 'w', 'token': 't0ken'}}}}"
+
+/// The settings with the secrets of `KEPT` and one remote workspace.
+fn far(remote: str) -> str { joined(json("{'workspaces': [{'id': 'far', 'remote': $remote}]}"), json(KEPT)).encode() }
+
+test "a secret comes back only to what it is for" {
+    let kept = json(KEPT)
+    assert far("{'url': 'http://a', 'workspace': 'w'}").contains("t0ken")
+    for other in ["{'url': 'http://b', 'workspace': 'w'}", "{'url': 'http://a', 'workspace': 'x'}", "{'url': 'http://a'}", "{}"] { assert !far(other).contains("t0ken") }
+    // What somebody typed into the config file wins, also when that is nothing.
+    std.test.assert_eq("typed", joined(json("{'extensionSettings': {'jira': {'token': 'new'}}}"), kept).encode(), quoted("{'extensionSettings':{'jira':{'token':'new'}}}"))
+    std.test.assert_eq("emptied", joined(json("{'extensionSettings': {'jira': {'token': ''}}}"), kept).encode(), quoted("{'extensionSettings':{'jira':{'token':''}}}"))
+    // By its id, in whatever order, and not to one that became remote.
+    std.test.assert_eq("by id", joined(json("{'extensionSettings': {}, 'workspaces': [{'id': 'b'}, {'id': 'a'}]}"), kept).encode()
+        quoted("{'extensionSettings':{'jira':{'token':'s3cret'}},'workspaces':[{'id':'b'},{'id':'a','settings':{'extensionSettings':{'jira':{'token':'other'}}}}]}"))
+    assert !joined(json("{'workspaces': [{'id': 'a', 'remote': {'url': 'http://a', 'workspace': 'w'}}]}"), kept).encode().contains("other")
+}
+
+test "secrets that are not in their place are not taken for secrets" {
+    assert are_secrets(json("{}")) && are_secrets(json(KEPT))
+    for wrong in [
+        "[]", "{'workspaces': []}", "{'workspaces': {'a': 't0ken'}}", "{'extensionSettings': {'jira': 't0ken'}}", "{'extensionSettings': {'jira': {'tokn': 't0ken'}}}", "{'jira': {'token': 't0ken'}}"
+        "{'workspaces': {'a': {'extensionSettings': {'jira': 't0ken'}}}}", "{'workspaces': {'a': {'settings': {'extensionSettings': {'jira': {'token': 't0ken'}}}}}}"
+        "{'workspaces': {'a': {'remote': 't0ken'}}}", "{'workspaces': {'a': {'remote': {'token': 't0ken'}}}}", "{'workspaces': {'a': {'remote': {'url': 'u', 'workspace': 'w', 'tokn': 't0ken'}}}}"
+    ] { std.test.assert_eq(wrong, are_secrets(json(wrong)), false) }
+}
+
+test "an empty secret is none, and is kept nowhere" {
+    let (config, kept) = apart(json("{'extensionSettings': {'jira': {'token': ''}}, 'workspaces': [{'id': 'far', 'remote': {'url': 'http://a', 'workspace': 'w', 'token': ''}}]}"))
+    std.test.assert_eq("config", config.encode(), quoted("{'extensionSettings':{'jira':{}},'workspaces':[{'id':'far','remote':{'url':'http://a','workspace':'w'}}]}"))
+    std.test.assert_eq("kept", kept.encode(), "{}")
+}
+
+test "a secret that could not be found again stays where it is" {
+    let bag = "'settings': {'extensionSettings': {'jira': {'token': 'other'}}}"
+    let (config, kept) = apart(json("{'workspaces': [{'name': 'Without', $bag}, {'id': 'a', 'settings': {'extensionSettings': {'jira': {'token': 'first'}}}}, {'id': 'a', $bag}]}"))
+    assert config.encode().contains("other") && !config.encode().contains("first")
+    std.test.assert_eq("kept", kept.encode(), quoted("{'workspaces':{'a':{'extensionSettings':{'jira':{'token':'first'}}}}}"))
+    // Of two with one id the first is meant, also when only the other has a secret, or lacks one.
+    for alone in ["{'workspaces': [{'id': 'a'}, {'id': 'a', $bag}]}", "{'workspaces': [{'id': 'far', 'remote': {'url': 'http://a', 'token': 't0ken'}}]}"] { std.test.assert_eq(alone, apart(json(alone)).0.encode(), json(alone).encode()) }
+    let twice = joined(json("{'workspaces': [{'id': 'a'}, {'id': 'a', 'name': 'Second'}]}"), kept).encode()
+    assert twice.contains("first") && twice.ends_with(quoted("{'id':'a','name':'Second'}]}"))
+}
