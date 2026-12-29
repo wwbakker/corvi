@@ -8,7 +8,9 @@ const LOG_KEPT: u64 = 200_000_000
 const LOG_STEP: u64 = 1_000_000
 
 /// The file that the window puts the server's output in.
-pub fn Places.log(places: Places) -> str { if std.os.macos() { "${places.home}/Library/Logs/corvi.log" } else { places.extensions_log() } }
+pub fn Places.log(places: Places) -> str {
+    places.set_variable("CORVI_SERVER_LOG") ?? (if std.os.macos() { "${places.home}/Library/Logs/corvi.log" } else { places.extensions_log() })
+}
 
 /// The file that an agent's extensions write what goes wrong to. Only macOS has another one for it.
 pub fn Places.extensions_log(places: Places) -> str { "${places.state}/log" }
@@ -28,6 +30,10 @@ fn trim_log(path: str, most: u64, kept: u64) needs { std.sys.Fs } fails { std.sy
         .Err(error) => if error.kind == .NotFound || error.kind == .NotDir { return } else { fail error }
     }
     defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.size(fd)?
+    if size <= most { return }
+    // Nobody else shortens it meanwhile. The lock goes with the file's closing.
+    if (try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)) is .Err(error) { if error.kind == .WouldBlock { return } else { fail error } }
     let size = std.sys.Fs.size(fd)?
     if size <= most { return }
     let from = start_of_line(fd, size - kept)?

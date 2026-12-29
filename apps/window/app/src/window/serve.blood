@@ -205,9 +205,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         }
         if s.server.reach is .Here && !served.has_answered {
             if s.live.m.notice == served.trouble() { s.live.m.notice = "" }
-            served.failures = 0
-            served.is_late = false
-            served.has_answered = true
+            served.answered()
             s.live.m.can_restart = served.is_own
         }
         if is_told {

@@ -225,6 +225,8 @@ fn run() -> u8
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer { let _ = try std.sys.Signals.close(move signals) }
     let port = port_of(places)?
+    let .Some(right) = move right_to_serve(places)? else { return 1 }
+    defer std.sys.Fs.Lock.release(move right)
     let shop = Shop.open(places)
     defer Shop.release(move shop)
     provide {
@@ -262,8 +264,9 @@ fn run() -> u8
         }
         SecondPort.apply(true)
         corvi_remotes.Remotes.apply()
-        sweep_records(places)
+        // In this order: a window that finds no record of a crashed server takes it for one that nobody looks after.
         write_record(places, port, SecondPort.status().url())
+        sweep_records(places)
         corvi_base.say("corvi on http://127.0.0.1:$port/")
         provide { corvi_changes.OnDisk(shop.books), Outfits, corvi_change_workflow.ByWorkflow } {
             shop.office.log_ended(is_new_log)
@@ -313,9 +316,28 @@ fn are_finished(threads: [std.sys.Thread<()>]) -> bool {
 /// Whether the window that started this server is gone without ending it, as one that crashed is. Without a window there is
 /// nothing that it is for.
 fn is_left(places: corvi_base.Places) -> bool needs { std.sys.Fs, std.sys.Process } {
-    let said: Option<u64> = try std.num.parse_u64(places.set_variable("CORVI_WINDOW") ?? "")
-    let window = said ?? return false
-    !corvi_base.is_running(window)
+    let window = window_of(places)
+    window > 0 && !corvi_base.is_running(window)
+}
+
+fn window_of(places: corvi_base.Places) -> u64 { std.num.parse_u64(places.set_variable("CORVI_WINDOW") ?? "") ?? 0 }
+
+/// How long a server that stops may still be busy with the files.
+const STOPPING_MS: u64 = GRACE_MS + 3_000
+
+/// The right to write the files of this configuration, which one server has at a time, until its process ends. Another
+/// may share the state folder, as a development server and the app do.
+fn right_to_serve(places: corvi_base.Places) -> Option<std.sys.Fs.Lock> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(places.state)?
+    let name = "${places.state}/serves-${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(places.config)))[0..12]}"
+    match move (try std.sys.Fs.lock_path_within(name, std.time.millis(STOPPING_MS.to_i64()))) {
+        .Ok(lock) => .Some(move lock)
+        .Err(error) => {
+            if error.kind != .TimedOut { fail error }
+            corvi_base.complain("another Corvi already works with ${places.config}, and two would write the same files")
+            .None
+        }
+    }
 }
 
 /// What is done now and then, until a signal ends the server.

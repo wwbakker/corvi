@@ -68,6 +68,27 @@ test("a running server has a record that says where it is, and takes it away whe
   await corvi.restart();
 });
 
+test("a second server over the same files waits for the first to end, and gives up when it does not", async () => {
+  const root = await realpath(await testTempDir("suite-twice"));
+  try {
+    const first = await startServer(root);
+    const waiting = startServer(root);
+    const refused = await waiting.then(
+      () => "",
+      (error: Error) => error.message,
+    );
+    expect(refused).toContain("another Corvi already works with");
+    const next = startServer(root);
+    await Bun.sleep(300);
+    expect(await first.stop()).toBe(0);
+    const second = await next;
+    expect(pidAlive(second.pid)).toBe(true);
+    expect(await second.stop()).toBe(0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("a server ends when the window that started it is gone", async () => {
   const window = Bun.spawn(["sleep", "60"]);
   const root = await realpath(await testTempDir("suite-window"));

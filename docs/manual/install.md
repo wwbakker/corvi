@@ -53,7 +53,7 @@ The app takes its environment from your login shell, so it finds the tools and v
 works in a terminal but not in the app, look at what that shell sets.
 
 What Corvi writes about itself is in `~/Library/Logs/corvi.log` on macOS and `~/.local/state/corvi/log` on Linux: errors, and a
-line for each request that may have changed something. Above 250 MB its oldest lines are removed. Uninstalling leaves the log, your changes and your settings.
+line for each request that may have changed something. Above 250 MB its oldest lines are removed. `CORVI_SERVER_LOG` puts it in another file. Uninstalling leaves the log, your changes and your settings.
 
 ### Without installing it
 

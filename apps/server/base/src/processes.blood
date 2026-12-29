@@ -17,6 +17,14 @@ fn has_ended(stat: str) -> bool {
     close > 0 && stat[close + 1..stat.len()].trim().starts_with("Z")
 }
 
+/// Which process looks after the server of a port: the window that started it, or itself without one. It is also known
+/// of a server that crashed, and nothing when it ended in good order.
+pub fn keeper_of(places: Places, port: u16) -> u64 needs { std.sys.Fs } {
+    let record = std.json.Value.parse((read_if_there("${places.state}/corvi-app-$port.json") ?? .None) ?? "") ?? return 0
+    let window = (field(record, "window") ?? .Null).as_u64() ?? 0
+    if window > 0 { window } else { (field(record, "pid") ?? .Null).as_u64() ?? 0 }
+}
+
 /// The port and the process of each server that runs over the same state folder, by what it wrote down there.
 pub fn servers_in(places: Places) -> Vec<(u16, u64)> needs { std.sys.Fs, std.sys.Process } {
     let found: Vec<(u16, u64)> = []

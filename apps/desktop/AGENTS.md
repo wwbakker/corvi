@@ -15,8 +15,8 @@ The programs, and which of them there are: `apps/window/src/parts.ts`.
 - An installed Corvi updates itself with this installer out of the new version, also one of before the window was in Blood.
   The folder, its commands and their arguments stay as they are, and so does the place of what the app starts from.
 - `install --in-place <bundle>` replaces the bundle of an app that runs, and leaves that running: it is the one that asks.
-- `src/old-app.ts` ends what an Electron app of before still runs. It goes by the app's own bundle and process, never by a
-  name.
+- `src/old-app.ts` waits on macOS until an Electron app of before has ended, and opens the new one then. It goes by the
+  app's own process, never by a name.
 - It runs before `node_modules` is there or up to date: what it uses of other packages is imported after `bun install`.
 
 ## Verification

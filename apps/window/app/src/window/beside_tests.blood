@@ -127,10 +127,56 @@ test "a second window uses the server of the first, and has its own when that is
         assert second.child.is_empty()
         let _ = try std.sys.Process.kill(first, 9)
         until_gone(first)
+        // A third window was sooner, and starts one.
+        let .Some(turn) = move turn_to_start(places) else {
+            assert false
+            return
+        }
+        std.test.assert_eq("not now", second.look_after(), .Some(LOOK_AGAIN_MS))
+        assert !second.is_own && second.child.is_empty()
+        give_up(move turn)
         std.test.assert_eq("own", second.look_after(), .Some(LOOK_AGAIN_MS))
         assert second.is_own && second.child.len() == 1 && second.host == "127.0.0.1:$port"
         second.end()
     }
+}
+
+test "a server that crashed is left to its own window" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let places = corvi_base.places_of([("HOME", temp.path().clone()), ("SHELL", "/bin/sh")])
+        std.sys.Fs.make_dir_all(places.state)?
+        // The server is gone, and the window that started it, which this process is, is not.
+        std.sys.Fs.write("${places.state}/corvi-app-4100.json", std.bytes.of_str("{\"port\":4100,\"pid\":0,\"window\":${std.sys.Process.pid()}}"))?
+        let second = Served { beside: beside_of("${temp.path()}/corvi-window"), places: places.clone(), is_own: false, host: "127.0.0.1:4100", port: 4100 }
+        std.test.assert_eq("left alone", second.look_after(), .None)
+        assert !second.is_own && second.child.is_empty()
+        second.end()
+    }
+}
+
+test "windows that open together have one server" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        std.sys.Fs.write("${temp.path()}/corvi", std.bytes.of_str("#!/bin/sh\nexec sleep 60\n"))?
+        let _ = told_by(["chmod", "+x", "${temp.path()}/corvi"])
+        let places = corvi_base.places_of([("HOME", temp.path().clone()), ("SHELL", "/bin/sh")])
+        let first = Served.shared_or_started(beside_of("${temp.path()}/corvi-window"), places)?
+        assert first.is_own && first.turn.len() == 1
+        // Its server is not there yet, so it still has the turn.
+        assert turn_is_taken(places)
+        first.answered()
+        assert !turn_is_taken(places)
+        first.end()
+    }
+}
+
+fn turn_is_taken(places: corvi_base.Places) -> bool needs { std.sys.Fs } {
+    let .Some(turn) = move turn_to_start(places) else { return true }
+    give_up(move turn)
+    false
 }
 
 fn until_gone(pid: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {

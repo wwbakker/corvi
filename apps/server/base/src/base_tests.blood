@@ -149,5 +149,7 @@ test "the servers of a state folder are the ones that run" {
             std.sys.Fs.write("${places.state}/$name", std.bytes.of_str(text))?
         }
         assert servers_in(places) == [(4000, own), (4100, own)]
+        std.sys.Fs.write("${places.state}/corvi-app-4200.json", std.bytes.of_str("{\"port\":4200,\"pid\":0,\"window\":7}"))?
+        assert keeper_of(places, 4100) == own && keeper_of(places, 4200) == 7 && keeper_of(places, 2) == 0 && keeper_of(places, 5) == 0
     }
 }

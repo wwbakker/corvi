@@ -7,6 +7,8 @@ struct Record {
     url: str
     port: u16
     pid: u32
+    /// The window that started it and starts it again, or 0.
+    window: u64 = 0
     @std.Json(rename: "startedAt") started_at: str
     /// Where paired devices come in, when they can.
     @std.Json(rename: "remoteUrl", omit_empty) remote_url: str = ""
@@ -28,7 +30,7 @@ fn sweep_records(places: corvi_base.Places) needs { std.sys.Fs, std.sys.Process 
 
 /// A server that cannot be found this way still serves.
 fn write_record(places: corvi_base.Places, port: u16, remote_url: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    let record = Record { url: "http://127.0.0.1:$port/", port, pid: std.sys.Process.pid(), started_at: corvi_base.now_text(), remote_url: remote_url.clone() }
+    let record = Record { url: "http://127.0.0.1:$port/", port, pid: std.sys.Process.pid(), window: window_of(places), started_at: corvi_base.now_text(), remote_url: remote_url.clone() }
     let written: Result<(), std.sys.IoError> = try {
         std.sys.Fs.make_dir_all(places.state)?
         corvi_base.write_with(record_path(places, port), std.json.encode(record), 0o644)?

@@ -21,6 +21,8 @@ export const isolatedEnv = (root: string) =>
     CORVI_PROJECTS: join(root, "projects"),
     // Pid-files, logs and terminal snapshots, else under ~/.local/state.
     XDG_STATE_HOME: join(root, "state"),
+    // What a server says, else in ~/Library/Logs on macOS. The server also shortens it.
+    CORVI_SERVER_LOG: join(root, "server.log"),
     // What this machine keeps per workspace (feedback entries), else under ~/.local/share/corvi.
     CORVI_WORKSPACES_DATA: join(root, "workspaces-data"),
     // The agents' own session stores, which archiving a change reads: pi's agent directory and
