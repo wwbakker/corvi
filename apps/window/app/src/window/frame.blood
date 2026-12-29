@@ -94,32 +94,26 @@ priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
         }
         v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("inside", ui.Box { gap: 2.0 }) { mut v =>
-                let shown: u64 = 0
-                for c in m.changes { if m.shows_workspace(c.workspace) && !c.phase.is_over() { shown += 1 } }
-                place(mut v, p, "changes", .Changes, "Changes", m.screen is .Changes, "${shown}", false, .Go(.Changes))
-                section(mut v, "ideas", 10.0) { mut v =>
-                    heading(mut v, "title", "IDEAS", p.nav_faint)
+                place(mut v, p, "places", .Projects, "Projects & Workspaces", m.screen is .Places(_), if m.project_waits() { "•" } else { "" }, false, .Go(.Places(m.place_kept())))
+                place(mut v, p, "changes", .Changes, "Changes", m.screen is .Changes, "", false, .Go(.Changes))
+                section(mut v, "work", 10.0) { mut v =>
+                    heading(mut v, "title", "CHANGES", p.nav_faint)
                     push(mut v)
                     let st = v.style(ui.Style {
                         bg: .Some(tint(p.ok, 0.2)), hover_bg: .Some(tint(p.ok, 0.35)), border_w: 1.0
                         border: .Some(tint(p.ok, 0.7)), radius: 6.0
                     })
                     v.row("new", ui.Box { w: .Fixed(26.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: st }) { mut v =>
-                        v.on_click(.Go(.NewIdea))
+                        v.on_click(.NewIdeaHere)
                         v.describe(0, "New idea")
                         glyph(mut v, "alone", .Plus, 12.0, p.nav_text)
                     }
                 }
+                v.row("scope", ui.Box { pad: ui.Insets { left: 7.0, top: 0.0, right: 6.0, bottom: 5.0, specified: true } }) { mut v => select(m, mut v, p, .Workspace, .Fill, m.options_of(.Workspace).view_of()) }
                 if m.screen is .NewIdea || m.paper("idea") is .Some(_) { draft(m, p, mut v) }
-                rows(m, p, true, mut v)
-                section(mut v, "work", 12.0) { mut v => heading(mut v, "title", "CHANGES", p.nav_faint) }
-                rows(m, p, false, mut v)
-                section(mut v, "workspace", 12.0) { mut v =>
-                    heading(mut v, "title", "WORKSPACE", p.nav_faint)
-                    push(mut v)
-                    select(m, mut v, p, .Workspace, .Hug, m.options_of(.Workspace).view_of())
-                }
-                places(m, p, mut v)
+                rows(m, p, mut v)
+                v.spacer("above-pages", .Fill, .Fixed(12.0))
+                pages(m, p, mut v)
             }
         }
         rule(mut v, "line", Palette { line: p.nav_line, ..p })
@@ -127,13 +121,11 @@ priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-/// The pages of the workspace.
-priv fn places(m: Model, p: Palette, mut v: ui.View<Msg>) {
+/// The pages about the work that is picked.
+priv fn pages(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let asked = m.open_questions()
-    place(mut v, p, "configuration", .Gear, "Configuration", m.screen is .Configuration, "", false, .Go(.Configuration))
     if m.has_page("azure-devops") { place(mut v, p, "azure-devops", .Page, "Azure DevOps", m.screen is .AzureDevops, "", false, .Go(.AzureDevops)) }
     if m.has_page("leftovers") { place(mut v, p, "leftovers", .Leftovers, "Leftovers", m.screen is .Leftovers, "", false, .Go(.Leftovers)) }
-    place(mut v, p, "projects", .Projects, "Projects", m.screen is .Projects | .Project { .. }, "", false, .Go(.Projects))
     place(mut v, p, "feedback", .Feedback, "Feedback", m.screen is .Feedback { .. }, "", false, .Go(.Feedback { orchestrator: false }))
     place(mut v, p, "questions", .Questions, "Questions", m.screen is .Questions, if asked == 0 { "" } else { "${asked}" }, true, .Go(.Questions))
     place(mut v, p, "events", .Events, "Events", m.screen is .Events, "", false, .Go(.Events))
@@ -161,7 +153,7 @@ priv fn place(mut v: ui.View<Msg>, p: Palette, key: str, icon: Icon, name: str, 
         say(mut v, "name", name, 13.0, ui.FACE_REGULAR, p.nav_text)
         push(mut v)
         if !count.is_empty() {
-            if wants_you { pill(mut v, "count", count, p.error) } else { say(mut v, "count", count, 11.0, ui.FACE_REGULAR, p.nav_muted) }
+            if wants_you { pill(mut v, "count", count, p.error) } else if count == "•" { dot(mut v, "waits", p.warn) } else { say(mut v, "count", count, 11.0, ui.FACE_REGULAR, p.nav_muted) }
         }
     }
 }
@@ -180,17 +172,21 @@ priv fn draft(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-/// The changes in the column that are ideas, or those that are not.
-fn Model.listed(m: Model, is_idea: bool) -> Vec<u64> {
+/// The changes that are not finished, the oldest first.
+fn Model.listed(m: Model) -> Vec<u64> {
     let rows: Vec<u64> = []
-    for i in 0..m.changes.len() { if !m.changes[i].phase.is_over() && (m.changes[i].phase is .Ideation) == is_idea && m.shows_workspace(m.changes[i].workspace) { rows.push(i) } }
+    for i in 0..m.changes.len() {
+        if m.changes[i].phase.is_over() || !m.shows_change(i) { continue }
+        // Those that began in the same minute stay as the server has them.
+        let at = rows.len()
+        while at > 0 && m.changes[rows[at - 1]].created > m.changes[i].created { at -= 1 }
+        rows.insert(at, i) ?? continue
+    }
     rows
 }
 
-priv fn rows(m: Model, p: Palette, ideas: bool, mut v: ui.View<Msg>) {
-    v.col(if ideas { "idea-rows" } else { "change-rows" }, ui.Box { gap: 2.0 }) { mut v =>
-        for at in m.listed(ideas) { change_row(m, p, at, mut v) }
-    }
+priv fn rows(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    v.col("rows", ui.Box { gap: 2.0 }) { mut v => for at in m.listed() { change_row(m, p, at, mut v) } }
 }
 
 priv fn change_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
@@ -226,11 +222,9 @@ priv fn page(m: Model, p: Palette, mut v: ui.View<Msg>) {
         .Changes => changes_screen(m, p, mut v)
         .NewIdea => idea_screen(m, p, mut v)
         .Change { at, view } => if at < m.changes.len() { change_screen(m, p, at, view, mut v) }
-        .Configuration => configuration_screen(m, p, mut v)
+        .Places(place) => places_screen(m, p, place, mut v)
         .AzureDevops => azure_screen(m, p, mut v)
         .Leftovers => leftovers_screen(m, p, mut v)
-        .Projects => projects_screen(m, p, mut v)
-        .Project { at, view } => if at < m.projects.len() { project_screen(m, p, at, view, mut v) }
         .Feedback { orchestrator } => feedback_screen(m, p, orchestrator, mut v)
         .Questions => questions_screen(m, p, mut v)
         .Events => events_screen(m, p, mut v)
@@ -271,8 +265,11 @@ fn sheet(mut v: ui.View<Msg>, p: Palette, body: |mut ui.View<Msg>| -> ()) { fram
 /// How round the corners are that the page has in the frame.
 priv const CORNER: f32 = 14.0
 
+/// The page with what it has at its right: the edge of the window, or the frame.
+fn page_sheet(mut v: ui.View<Msg>, p: Palette, is_last: bool, body: |mut ui.View<Msg>| -> ()) { if is_last { sheet(mut v, p) { mut v => body(mut v) } } else { sheet_between(mut v, p) { mut v => body(mut v) } } }
+
 /// The page with the frame at its right too.
-fn sheet_between(mut v: ui.View<Msg>, p: Palette, body: |mut ui.View<Msg>| -> ()) { framed(mut v, p, ui.CornerRadii { tl: CORNER, tr: CORNER }) { mut v => body(mut v) } }
+priv fn sheet_between(mut v: ui.View<Msg>, p: Palette, body: |mut ui.View<Msg>| -> ()) { framed(mut v, p, ui.CornerRadii { tl: CORNER, tr: CORNER }) { mut v => body(mut v) } }
 
 priv fn framed(mut v: ui.View<Msg>, p: Palette, corners: ui.CornerRadii, body: |mut ui.View<Msg>| -> ()) {
     let solid = p.nav.a >= 1.0

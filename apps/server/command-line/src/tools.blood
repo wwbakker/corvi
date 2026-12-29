@@ -25,13 +25,16 @@ fn Pane.of(role: Role, places: corvi_base.Places) -> Pane {
 fn Pane.has_subagents(pane: Pane) -> bool { !(pane.role is .Change { .. }) || (pane.subagents != "harness" && pane.subagents != "none") }
 
 fn Pane.tools(pane: Pane) -> Vec<str> {
-    if pane.role is .Project { .. } { return ["project", "orchestrator", "feedback", "change"] }
+    if pane.role is .Project { .. } { return ["project", "orchestrator", "feedback", "change", "script", "prompt"] }
     let all: Vec<str> = ["change", "workflow"]
     if pane.has_subagents() { all.push("subagent") }
     all.append_cloned(["script", "prompt", "terminal", "setup", "feedback"])
     if pane.role is .Change { .. } && pane.asks { all.push("inbox") }
     all
 }
+
+/// What the pane is of, as a word.
+fn Pane.owner(pane: Pane) -> str { if pane.role is .Project { .. } { "project" } else { "change" } }
 
 /// The operations of a tool in this pane.
 fn Pane.operations(pane: Pane, tool: str) -> Vec<Operation> {
@@ -62,7 +65,7 @@ fn Pane.tool(pane: Pane, name: str) -> std.json.Value {
     if own.any({ it => it.is_of_change }) && !is_of_workspace {
         let about = match pane.role {
             .Change { id } => "the change to act on, by id (default: this pane's change, $id)"
-            .Project { .. } => "the change to act on, by id"
+            .Project { .. } => if name == "script" || name == "prompt" { "a change to act on instead, by id (default: this pane's project)" } else { "the change to act on, by id" }
             .Nobody => "the change to act on, by id (default: the change of the working directory)"
         }
         properties.push(("change", object([("type", str_value("string")), ("description", str_value(about))])))

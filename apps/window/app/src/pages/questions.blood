@@ -36,7 +36,7 @@ fn Model.asking_changes(m: Model) -> Vec<corvi_core.AskingChange> {
     for rank in 0..3 {
         for one in all {
             let .Some(at) = m.place_of(one.id) else { continue }
-            if !m.shows_workspace(m.changes[at].workspace) { continue }
+            if !m.shows_change(at) { continue }
             let (open, asked) = m.asked_of_change(one.id)
             let own: u64 = if open > 0 { 0 } else if asked > 0 { 1 } else { 2 }
             if own == rank { out.push(one.clone()) }
@@ -78,7 +78,7 @@ fn Model.card_change(m: Model) -> Option<u64> {
     if !(m.screen is .Questions) { return .None }
     let .Some(id) = m.asked.card.clone() else { return .None }
     let .Some(at) = m.place_of(id) else { return .None }
-    if m.shows_workspace(m.changes[at].workspace) { .Some(at) } else { .None }
+    if m.shows_change(at) { .Some(at) } else { .None }
 }
 
 /// The terminal beside the questions: of the agent that asked the newest open one, else the newest one; otherwise the

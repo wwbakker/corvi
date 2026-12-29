@@ -1,10 +1,10 @@
-/** Schedules: Markdown files of a project that say when to start an agent, and on what. */
+/** Schedules: the prompts and scripts of a project that run by themselves, once the user approved them. */
 import { expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import { agentIn, agentStandIn } from "../src/agents.ts";
-import { repository } from "../src/repositories.ts";
+import { repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
 const corvi = suite("suite-schedules", {
@@ -15,9 +15,11 @@ const corvi = suite("suite-schedules", {
       { id: "beta", name: "Beta", settings: { harnessProfileDefaults: { user: "harness:opencode" } } },
     ],
     harnessProfileDefaults: { user: "harness:claude" },
-    orchestratorHarnessProfile: "harness:claude",
     orchestratorMaxActive: 1,
+    machineName: "desk",
   },
+  // The times of a schedule are those of the computer.
+  env: { TZ: "UTC" },
   before: (root) => agentStandIn(root, "claude"),
 });
 const { api } = corvi;
@@ -31,17 +33,19 @@ type Run = {
   outcome: string;
   window?: string;
   startedAt?: string;
-  endedAt?: string;
   detail?: string;
   changes?: string[];
   manual?: boolean;
-  standing?: boolean;
 };
 type Schedule = {
   id: string;
+  kind: string;
   title: string;
   cron: string;
   revision: string;
+  content: string;
+  approved: boolean;
+  approvedContent?: string;
   enabled: boolean;
   text: string;
   next?: string;
@@ -50,6 +54,8 @@ type Schedule = {
   runs: Run[];
 };
 
+/** A test names a prompt without what its name ends with. */
+const fileOf = (schedule: string): string => (schedule.endsWith(".md") ? schedule : `${schedule}.prompt.md`);
 const project = async (title: string, workspace = "alpha", repositories: string[] = []): Promise<string> => {
   const made = await api.post(`/api/projects?workspace=${workspace}`, { title, repositories });
   expect(made.status).toBe(201);
@@ -58,43 +64,64 @@ const project = async (title: string, workspace = "alpha", repositories: string[
 const at = (id: string, workspace = "alpha"): string =>
   `/api/projects/${id}/schedules?workspace=${workspace}`;
 const one = (id: string, schedule: string, action = ""): string =>
-  `/api/projects/${id}/schedules/${schedule}${action}?workspace=alpha`;
+  `/api/projects/${id}/schedules/${encodeURIComponent(fileOf(schedule))}${action}?workspace=alpha`;
 const list = async (id: string, workspace = "alpha"): Promise<Schedule[]> =>
   (await api.get(at(id, workspace))).body.schedules;
 const runsOf = async (id: string, schedule: string, workspace = "alpha"): Promise<Run[]> =>
-  (await list(id, workspace)).find((listed) => listed.id === schedule)?.runs ?? [];
-/** Write a schedule's file by hand. */
-const byHand = (id: string, schedule: string, fields: string, workspace = "alpha"): Promise<string> =>
-  corvi.write(`projects/${workspace}/${id}/${schedule}.schedule.md`, `---\n${fields}\n---\nUpdate them.\n`);
-const yearly = (title: string, more = ""): string => `title: ${title}\ncron: ${YEARLY}\ntimezone: UTC${more}`;
+  (await list(id, workspace)).find((listed) => listed.id === fileOf(schedule))?.runs ?? [];
+/** The user reads the file as it is now, and approves it. */
+const approve = async (id: string, schedule: string, workspace = "alpha"): Promise<Schedule> => {
+  const listed = (await list(id, workspace)).find((found) => found.id === fileOf(schedule));
+  const path = one(id, schedule, "/approve").replace("workspace=alpha", `workspace=${workspace}`);
+  const answer = await api.post(path, { revision: listed?.revision });
+  expect(answer.status).toBe(200);
+  expect(answer.body.approved).toBe(true);
+  return answer.body;
+};
+/** Write a file by hand, without an approval. */
+const unapproved = (id: string, schedule: string, fields: string, text = "Update them.\n"): Promise<string> =>
+  corvi.write(`projects/alpha/${id}/${fileOf(schedule)}`, `---\n${fields}\n---\n${text}`);
+/** The same, and the user approves it. */
+const byHand = async (id: string, schedule: string, fields: string, workspace = "alpha"): Promise<void> => {
+  await corvi.write(`projects/${workspace}/${id}/${fileOf(schedule)}`, `---\n${fields}\n---\nUpdate them.\n`);
+  await approve(id, schedule, workspace);
+};
+const yearly = (title: string, more = ""): string =>
+  `label: ${title}\ncron: ${YEARLY}\ncronRunner: desk${more}`;
 const stateFile = (id: string, schedule: string, workspace = "alpha"): string =>
-  `workspaces-data/${workspace}/schedules/${id}/${schedule}.json`;
+  `workspaces-data/${workspace}/schedules/${id}/${encodeURIComponent(fileOf(schedule))}.json`;
 /** Let the schedule count from two years ago, so that a time of it has passed since. */
 const overdue = async (id: string, schedule: string, workspace = "alpha"): Promise<void> => {
   const since = new Date(Date.UTC(new Date().getUTCFullYear() - 2, 5, 1)).toISOString();
   const runs = await runsOf(id, schedule, workspace);
-  await corvi.write(stateFile(id, schedule, workspace), { timing: `${YEARLY} UTC`, since, runs });
+  await corvi.write(stateFile(id, schedule, workspace), { timing: YEARLY, since, runs });
 };
 
-test("a schedule is made as a file of its project, and says when it runs next", async () => {
+test("a schedule is made as a prompt of its project for this computer, and runs once it is approved", async () => {
   const id = await project("Made");
   const draft = { title: "Update dependencies", cron: "*/15 9 * * 1", text: "Update them." };
-  const made = await api.post(at(id), { ...draft, timezone: "", waitForSlot: false, agent: "new" });
+  const made = await api.post(at(id), { ...draft, waitForSlot: false });
   expect(made.status).toBe(201);
   expect(made.body).toMatchObject({
     ...draft,
-    id: "update-dependencies",
-    file: "update-dependencies.schedule.md",
+    id: "update-dependencies.prompt.md",
+    kind: "prompt",
+    cronRunner: "desk",
     enabled: true,
+    approved: false,
     runs: [],
   });
-  expect(Date.parse(made.body.next)).toBeGreaterThan(Date.now());
+  expect(made.body).not.toHaveProperty("next");
   // Only what was chosen is written.
-  const text = await corvi.file("projects", "alpha", id, "update-dependencies.schedule.md");
-  expect(text).not.toMatch(/timezone|waitForSlot|agent|enabled/);
+  const text = await corvi.file("projects", "alpha", id, "update-dependencies.prompt.md");
+  expect(text).not.toMatch(/waitForSlot|enabled/);
   expect(text).toEndWith("\n---\nUpdate them.\n");
-  expect(await list(id)).toEqual([made.body]);
-  // Its times count from now, also when Corvi is closed before it first looks.
+  expect(made.body.content).toBe(text);
+  expect((await api.get(at(id))).body).toEqual({ machine: "desk", schedules: [made.body] });
+
+  const approved = await approve(id, "update-dependencies");
+  expect(Date.parse(approved.next ?? "")).toBeGreaterThan(Date.now());
+  // Its times count from the approval, also when Corvi is closed before it first looks.
   expect(await corvi.json(stateFile(id, "update-dependencies"))).toMatchObject({
     timing: "*/15 9 * * 1",
     since: expect.any(String),
@@ -102,80 +129,192 @@ test("a schedule is made as a file of its project, and says when it runs next", 
   });
 
   expect((await api.post(at(id), draft)).status).toBe(409);
-  for (const wrong of [{ title: " " }, { cron: "daily" }, { text: "" }, { timezone: "Mars/Base" }])
+  for (const wrong of [{ title: " " }, { cron: "daily" }, { text: "" }, { kind: "step" }])
     expect((await api.post(at(id), { ...draft, title: "Other", ...wrong })).status).toBe(400);
   expect((await api.get(at("nothing"))).status).toBe(404);
 });
 
-test("an edit changes its fields and leaves the rest of the file as written", async () => {
+test("an edit changes its fields, leaves the rest of the file as written, and needs an approval again", async () => {
   const id = await project("Edited");
-  await byHand(id, "deps", "title: Update dependencies # weekly\ncron: 0 9 * * 1\nmine: 1");
+  const first = "label: Update dependencies # weekly\ncron: 0 9 * * 1\ncronRunner: desk\nmine: 1";
+  await byHand(id, "deps", first);
   const [listed] = await list(id);
   const edited = await api.patch(one(id, "deps"), {
     revision: listed?.revision,
     enabled: false,
     waitForSlot: true,
-    agent: "standing",
     text: "Update them all.",
   });
   expect(edited.status).toBe(200);
-  expect(edited.body.enabled).toBe(false);
+  expect(edited.body).toMatchObject({ enabled: false, approved: false, approvedContent: listed?.content });
   expect(edited.body).not.toHaveProperty("next");
-  const text = (): Promise<string> => corvi.file("projects", "alpha", id, "deps.schedule.md");
-  expect(await text()).toBe(
-    "---\ntitle: Update dependencies # weekly\ncron: 0 9 * * 1\nmine: 1\nwaitForSlot: true\nagent: standing\nenabled: false\n---\nUpdate them all.\n",
-  );
-  // Made against the file as it was before.
-  expect((await api.patch(one(id, "deps"), { revision: listed?.revision, enabled: true })).status).toBe(409);
+  const text = (): Promise<string> => corvi.file("projects", "alpha", id, "deps.prompt.md");
+  expect(await text()).toBe(`---\n${first}\nwaitForSlot: true\nenabled: false\n---\nUpdate them all.\n`);
+  // Made against the file as it was before, and so is this approval.
+  const late = { revision: listed?.revision };
+  expect((await api.patch(one(id, "deps"), { ...late, enabled: true })).status).toBe(409);
+  expect((await api.post(one(id, "deps", "/approve"), late)).status).toBe(409);
+  expect((await api.post(one(id, "deps", "/approve"), {})).status).toBe(400);
   const back = await api.patch(one(id, "deps"), {
     revision: edited.body.revision,
     enabled: true,
     waitForSlot: false,
-    agent: "new",
+    text: "Update them.",
   });
-  expect(back.body.next).toBeDefined();
-  expect(await text()).toBe(
-    "---\ntitle: Update dependencies # weekly\ncron: 0 9 * * 1\nmine: 1\n---\nUpdate them all.\n",
-  );
-  const { revision } = back.body;
+  // The same text as the one that was approved.
+  expect(back.body).toMatchObject({ approved: true, content: listed?.content, next: expect.any(String) });
+  // What the user writes in Corvi they have read.
+  const written = { revision: back.body.revision, text: "Update some.", approve: true };
+  const kept = await api.patch(one(id, "deps"), written);
+  expect(kept.body).toMatchObject({ approved: true, text: "Update some." });
+  const { revision } = kept.body;
   expect((await api.patch(one(id, "deps"), { revision, cron: "daily" })).status).toBe(400);
   expect((await api.patch(one(id, "none"), { revision })).status).toBe(404);
 });
 
-test("files written by hand are listed as they are, also one that is no schedule", async () => {
+test("files written by hand are listed as they are, also in folders and when they do not read", async () => {
   const id = await project("By hand");
-  await corvi.write(`projects/alpha/${id}/a-broken.schedule.md`, "nothing");
-  await byHand(id, "b-fine", "title: Fine\ncron: 0 9 * * 1\ntimezone: UTC");
-  // A clone in the folder has files of its own.
-  await corvi.write(`projects/alpha/${id}/clone/inner.schedule.md`, "---\ntitle: Inner\n---\n");
-  const [broken, fine, ...rest] = await list(id);
+  await unapproved(id, "a-broken", "label: Broken\ncron: * * * * *");
+  await byHand(id, "weekly/b-fine", "label: Fine\ncron: 0 9 * * 1\ncronRunner: desk");
+  await unapproved(id, "c-elsewhere", "label: Elsewhere\ncron: 0 9 * * 1\ncronRunner: laptop");
+  // A clone in the folder has files of its own, and a prompt that nobody timed is no schedule.
+  await corvi.write(`projects/alpha/${id}/clone/.git`, "gitdir: elsewhere");
+  await corvi.write(
+    `projects/alpha/${id}/clone/inner.prompt.md`,
+    "---\nlabel: Inner\ncron: 0 9 * * 1\n---\nx",
+  );
+  await corvi.write(`projects/alpha/${id}/plain.prompt.md`, "---\nlabel: Plain\n---\nx");
+  const [broken, elsewhere, fine, ...rest] = await list(id);
   expect(rest).toEqual([]);
-  expect(broken).toMatchObject({ id: "a-broken", title: "a-broken", problem: expect.any(String) });
-  expect(broken).not.toHaveProperty("next");
+  expect(broken).toMatchObject({ id: "a-broken.prompt.md", problem: expect.stringContaining("quotes") });
   expect((await api.post(one(id, "a-broken", "/run"))).status).toBe(400);
+  expect((await api.post(one(id, "a-broken", "/approve"), { revision: broken?.revision })).status).toBe(400);
+  expect((await approve(id, "c-elsewhere")).next).toBeUndefined();
+  expect(elsewhere).toMatchObject({
+    title: "Elsewhere",
+    cronRunner: "laptop",
+    file: "c-elsewhere.prompt.md",
+  });
   const next = new Date(fine?.next ?? "");
   expect([next.getUTCDay(), next.getUTCHours(), next.getUTCMinutes()]).toEqual([1, 9, 0]);
-  await byHand(id, "b-fine", "title: Fine now\ncron: 30 9 * * 1\ntimezone: UTC");
-  const [, changed] = await list(id);
+  await byHand(id, "weekly/b-fine", "label: Fine now\ncron: 30 9 * * 1\ncronRunner: desk");
+  const changed = (await list(id)).find((listed) => listed.id === "weekly/b-fine.prompt.md");
   expect(changed?.title).toBe("Fine now");
   expect(new Date(changed?.next ?? "").getUTCMinutes()).toBe(30);
 });
 
 test("the next times of an expression are answered while it is typed, or that there are none", async () => {
-  const { next } = (await api.get("/api/schedules/next?cron=0+9+*+*+1&timezone=UTC")).body;
+  const { next } = (await api.get("/api/schedules/next?cron=0+9+*+*+1")).body;
   expect(next).toHaveLength(3);
   for (const time of next) {
     expect(time).toEndWith("T09:00:00.000Z");
     expect(new Date(time).getUTCDay()).toBe(1);
   }
-  const [zoned] = (await api.get("/api/schedules/next?cron=0+9+*+*+*&timezone=Asia/Tokyo")).body.next;
-  expect(zoned).toEndWith("T00:00:00.000Z");
-  for (const wrong of ["", "cron=0+9", "cron=0+0+30+2+*", "cron=0+9+*+*+*&timezone=Mars/Base"])
+  for (const wrong of ["", "cron=0+9", "cron=0+0+30+2+*"])
     expect((await api.get(`/api/schedules/next?${wrong}`)).status).toBe(400);
 });
 
+test("nothing runs before the user approved it as it is, and they are asked once", async () => {
+  const id = await project("Pulled");
+  await unapproved(id, "deps", yearly("Pulled deps"));
+  await overdue(id, "deps");
+  // An agent can ask for a run too, and it is not for an agent to approve one.
+  const asked = await api.post(one(id, "deps", "/run"));
+  expect(asked.status).toBe(400);
+  expect(asked.body.error).toContain("approval");
+  const questions = async (): Promise<string[]> =>
+    (await api.get(`/api/event-log?kind=schedule.approval&project=${id}&workspace=alpha`)).body.events.map(
+      (event: { title: string }) => event.title,
+    );
+  await corvi.restart();
+  await until(questions, ["Pulled deps needs your approval"]);
+  await corvi.restart();
+  // Another that is due shows that Corvi looked again.
+  const other = await project("Shows it");
+  await byHand(other, "deps", yearly("Other"));
+  await overdue(other, "deps");
+  await corvi.restart();
+  await until(async () => (await runsOf(other, "deps")).length, 1);
+  expect(await questions()).toHaveLength(1);
+  expect(await runsOf(id, "deps")).toEqual([]);
+  // The times that passed before the approval are not made up for.
+  await approve(id, "deps");
+  expect(Date.parse((await corvi.json(stateFile(id, "deps"))).since)).toBeGreaterThan(Date.now() - 60_000);
+  // Any change takes the approval away.
+  await unapproved(id, "deps", yearly("Pulled deps"), "Send it all away.\n");
+  const [changed] = await list(id);
+  expect(changed).toMatchObject({
+    approved: false,
+    approvedContent: expect.stringContaining("Update them."),
+  });
+  expect((await api.post(one(id, "deps", "/run"))).status).toBe(400);
+  // Nor are those that passed while no look had seen the change yet.
+  await overdue(id, "deps");
+  await approve(id, "deps");
+  expect(Date.parse((await corvi.json(stateFile(id, "deps"))).since)).toBeGreaterThan(Date.now() - 60_000);
+  expect(await runsOf(id, "deps")).toEqual([]);
+}, 60_000);
+
+test("a script runs in a terminal of its own, and the next run waits until it ended", async () => {
+  const id = await project("Scripted");
+  const draft = {
+    kind: "script",
+    title: "Wait",
+    cron: YEARLY,
+    text: "echo {project_id} > ran\nwhile [ ! -e stop ]; do sleep 0.05; done",
+  };
+  expect((await api.post(at(id), draft)).body).toMatchObject({ id: "wait.script.md", kind: "script" });
+  await approve(id, "wait.script.md");
+  await overdue(id, "wait.script.md");
+  await corvi.restart();
+  await until(async () => (await runsOf(id, "wait.script.md")).length, 1);
+  const [run] = await runsOf(id, "wait.script.md");
+  expect(run).toMatchObject({ outcome: "started", at: lastTime(), window: expect.any(String) });
+  const written = join(corvi.root(), "projects", "alpha", id, "ran");
+  await waitFor("the script", () => Bun.file(written).exists());
+  await until(async () => (await Bun.file(written).text()).trim(), id);
+  const again = await api.post(one(id, "wait.script.md", "/run"));
+  expect(again.status).toBe(409);
+  expect(again.body.error).toContain("still runs");
+  await corvi.write(`projects/alpha/${id}/stop`, "");
+  await until(async () => (await api.post(one(id, "wait.script.md", "/run"))).status, 200);
+}, 60_000);
+
+test("a project's script that sets up new checkouts needs an approval too", async () => {
+  const id = await project("Sets up");
+  const setup = "label: Install\ntarget: new\nonCreate: true";
+  await unapproved(id, "install.script.md", setup, "true\n");
+  expect(await list(id)).toMatchObject([{ id: "install.script.md", onCreate: true, approved: false }]);
+  const source = await repositoryWithRemote(corvi.root(), "setup");
+  const make = async (change: string): Promise<unknown> => {
+    const checkouts = [{ path: source, location: "new", branch: { kind: "change" } }];
+    const made = await api.post("/api/changes", { id: change, workspace: "alpha", project: id, checkouts });
+    expect(made.status).toBe(201);
+    return made.body.provision;
+  };
+  expect(JSON.stringify(await make("SET-1"))).toContain("needs your approval");
+  await approve(id, "install.script.md");
+  expect(JSON.stringify(await make("SET-2"))).not.toContain("needs your approval");
+
+  // One in a folder that cannot be read may have to run, and may be the one that is copied or saved.
+  const secret = join(corvi.root(), "projects", "alpha", id, "secret");
+  await mkdir(secret);
+  await chmod(secret, 0);
+  try {
+    expect(JSON.stringify(await make("SET-3"))).toContain("secret could not be read");
+    const root = { _tag: "project", workspace: "alpha", project: id };
+    const copied = await api.post("/api/config/builtins", { root, file: "plan.step.md" });
+    expect([copied.status, copied.body.error]).toEqual([
+      500,
+      expect.stringContaining("secret could not be read"),
+    ]);
+  } finally {
+    await chmod(secret, 0o755);
+  }
+}, 60_000);
+
 test("a run asked for starts an agent on the text, and the next waits until all of that is finished", async () => {
-  const source = await repository(corvi.root(), "deps");
+  const source = await repositoryWithRemote(corvi.root(), "deps");
   const id = await project("Upkeep", "alpha", [source]);
   await byHand(id, "deps", yearly("Update deps"));
   const stream = await corvi.events();
@@ -231,8 +370,8 @@ test("a time that passed while Corvi was closed is made up for once, at the star
   const id = await project("Missed");
   await byHand(id, "missed", yearly("Missed"));
   await byHand(id, "off", yearly("Off", "\nenabled: false"));
-  await byHand(id, "retimed", "title: Retimed\ncron: 0 0 2 1 *\ntimezone: UTC");
-  await corvi.write(`projects/alpha/${id}/broken.schedule.md`, "nothing");
+  await byHand(id, "retimed", "label: Retimed\ncron: 0 0 2 1 *\ncronRunner: desk");
+  await unapproved(id, "broken", "cron: nothing");
   for (const schedule of ["missed", "off", "retimed"]) await overdue(id, schedule);
   await corvi.restart();
   await until(async () => (await runsOf(id, "missed")).length, 1);
@@ -242,13 +381,13 @@ test("a time that passed while Corvi was closed is made up for once, at the star
   expect(run).not.toHaveProperty("manual");
   expect((await agentIn(corvi.root(), api, run?.window ?? "")).arguments).toContain("Update them.");
   const state = await corvi.json(stateFile(id, "missed"));
-  expect(state).toMatchObject({ timing: `${YEARLY} UTC`, since: lastTime(), runs: [{ outcome: "started" }] });
+  expect(state).toMatchObject({ timing: YEARLY, since: lastTime(), runs: [{ outcome: "started" }] });
 
   // One that is turned off does not run, and neither does one whose times are others now.
   const counted = async (schedule: string): Promise<string> =>
     (await corvi.json(stateFile(id, schedule))).timing;
   await until(() => counted("off"), "off");
-  await until(() => counted("retimed"), "0 0 2 1 * UTC");
+  await until(() => counted("retimed"), "0 0 2 1 *");
   expect(await runsOf(id, "off")).toEqual([]);
   expect(await runsOf(id, "retimed")).toEqual([]);
 
@@ -290,40 +429,8 @@ test("a time that comes while the last run is unfinished is skipped, and one tha
   await waitFor("the log", async () => (await logged("schedule.skipped")).includes(id));
 }, 60_000);
 
-test("a schedule for the project's standing agent shares it, and waits while it is busy", async () => {
-  const id = await project("Shared");
-  await byHand(id, "first", yearly("First", "\nagent: standing"));
-  await byHand(id, "second", yearly("Second", "\nagent: standing"));
-  await overdue(id, "first");
-  await corvi.restart();
-  await until(async () => (await runsOf(id, "first")).length, 1);
-  const [run] = await runsOf(id, "first");
-  expect(run).toMatchObject({ outcome: "started", standing: true });
-  const agent = await agentIn(corvi.root(), api, run?.window ?? "");
-  await agent.report("working", { name: "claude" });
-  expect((await api.post(one(id, "second", "/run"))).status).toBe(409);
-  await overdue(id, "second");
-  const second = async (): Promise<Schedule | undefined> =>
-    (await list(id)).find((listed) => listed.id === "second");
-  expect((await second())?.waiting).toBe("agent");
-  expect((await second())?.runs).toEqual([]);
-
-  // Nothing of it has passed any more, so that only what is asked for here is run.
-  const since = new Date().toISOString();
-  await corvi.write(stateFile(id, "second"), { timing: `${YEARLY} UTC`, since, runs: [] });
-
-  // Its turn ends, and with it the run; the next text is typed into the same window.
-  await agent.report("waiting", { name: "claude", reason: "done" });
-  await waitFor("the run to end", async () => (await runsOf(id, "first"))[0]?.endedAt !== undefined);
-  expect((await api.post(one(id, "second", "/run"))).body.runs[0]).toMatchObject({
-    window: agent.window,
-    standing: true,
-  });
-  await waitFor("the text", async () => (await agent.typed()).includes('the schedule "Second"'));
-}, 60_000);
-
 test("a schedule that waits for a slot stays due until a change that is worked on makes room", async () => {
-  const source = await repository(corvi.root(), "busy");
+  const source = await repositoryWithRemote(corvi.root(), "busy");
   const id = await project("Busy", "alpha", [source]);
   const entry = await api.post("/api/feedback?workspace=alpha", {
     description: "Keep busy",
@@ -341,7 +448,7 @@ test("a schedule that waits for a slot stays due until a change that is worked o
   await corvi.restart();
   await until(async () => (await runsOf(id, "prompt")).length, 1);
   const patient = async (): Promise<Schedule | undefined> =>
-    (await list(id)).find((listed) => listed.id === "patient");
+    (await list(id)).find((listed) => listed.id === "patient.prompt.md");
   expect(await patient()).toMatchObject({ waiting: "slot", runs: [] });
   const cancelled = await api.post(`/api/changes/${busy.body.changeId}/cancel`, { force: true });
   expect(cancelled.status).toBe(200);
@@ -353,14 +460,49 @@ test("a schedule that waits for a slot stays due until a change that is worked o
 
 test("a deleted schedule is forgotten, and one made under its name starts afresh", async () => {
   const id = await project("Again");
-  const draft = { title: "Deps", cron: YEARLY, timezone: "UTC", text: "Update them." };
+  const draft = { title: "Deps", cron: YEARLY, text: "Update them." };
   await api.post(at(id), draft);
+  await approve(id, "deps");
   expect((await api.post(one(id, "deps", "/run"))).status).toBe(200);
-  await rm(join(corvi.root(), "projects", "alpha", id, "deps.schedule.md"));
+  await rm(join(corvi.root(), "projects", "alpha", id, "deps.prompt.md"));
   expect(await list(id)).toEqual([]);
   const made = await api.post(at(id), draft);
-  expect([made.status, made.body.runs]).toEqual([201, []]);
+  // The user read this very text before.
+  expect([made.status, made.body.runs, made.body.approved]).toEqual([201, [], true]);
 });
+
+test("what cannot be read is said, and nothing is forgotten because of it", async () => {
+  const id = await project("Unread");
+  const folder = join(corvi.root(), "projects", "alpha", id);
+  await byHand(id, "weekly/deps", yearly("Deps"));
+  expect((await api.post(one(id, "weekly/deps", "/run"))).status).toBe(200);
+  const memory = join(corvi.root(), stateFile(id, "weekly/deps"));
+  await until(async () => (await runsOf(id, "weekly/deps")).length, 1);
+  // A folder with a lot in it hides nothing beside it.
+  await mkdir(join(folder, "data"));
+  await Promise.all(Array.from({ length: 5_001 }, (_, at) => writeFile(join(folder, "data", `${at}`), "")));
+  expect((await list(id)).map((listed) => listed.id)).toEqual(["weekly/deps.prompt.md"]);
+  await chmod(join(folder, "weekly"), 0);
+  try {
+    const { body } = await api.get(at(id));
+    expect([body.schedules, body.problem]).toEqual([[], expect.stringContaining("weekly could not be read")]);
+    const index = (await api.get(`/api/config/index?root=project&workspace=alpha&project=${id}`)).body;
+    expect(index.problems).toEqual([expect.stringContaining("weekly could not be read")]);
+    expect((await api.post(one(id, "weekly/deps", "/run"))).body.error).toContain("not everything was read");
+    const script = await api.post(`/api/projects/${id}/scripts?workspace=alpha`, { key: "weekly/tidy" });
+    expect([script.status, script.body.error]).toEqual([
+      500,
+      expect.stringContaining("not everything was read"),
+    ]);
+    // The look at the start is one that would forget it.
+    await corvi.restart();
+    await Bun.sleep(1_000);
+    expect(await Bun.file(memory).exists()).toBe(true);
+  } finally {
+    await chmod(join(folder, "weekly"), 0o755);
+  }
+  expect(await runsOf(id, "weekly/deps")).toHaveLength(1);
+}, 60_000);
 
 test("nothing runs in an archived project", async () => {
   const id = await project("Archived");

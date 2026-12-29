@@ -15,6 +15,8 @@ struct RowLook {
     /// It is open beside the tree, or was chosen; and the cursor is on it.
     is_shown: bool = false
     is_at: bool = false
+    /// What its arrow does, when the row itself does something else than fold.
+    folds: Option<Msg> = Option.None
 }
 
 /// Around the rows, for the ring of the keyboard, which a list would cut off at its edge.
@@ -29,7 +31,15 @@ fn tree_line(p: Palette, keys: ui.Id, row: TreeRow, at: u64, look: RowLook, mut 
     })
     v.row_ix(at, ui.Box { h: .Fixed(TREE_ROW), gap: 5.0, align: .Center, style: st, pad: ui.Insets { left: 4.0 + row.depth.to_f32() * 13.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true } }) { mut v =>
         v.describe(if look.is_shown { ui.SELECTED } else if row.is_open { ui.EXPANDED } else { 0 }, row.name)
-        if row.is_folder { glyph(mut v, "fold", if row.is_open { .ChevronDown } else { .ChevronRight }, 10.0, p.muted) } else { v.spacer("fold", .Fixed(10.0), .Fixed(1.0)) }
+        let arrow: Icon = if row.is_open { .ChevronDown } else { .ChevronRight }
+        if look.folds is .Some(folds) {
+            // As wide as in the other rows, and higher to press.
+            v.row("fold", ui.Box { w: .Fixed(10.0), h: .Fill, align: .Center }) { mut v =>
+                v.on_click(folds.clone())
+                v.describe(0, if row.is_open { "Collapse ${row.name}" } else { "Expand ${row.name}" })
+                glyph(mut v, "alone", arrow, 10.0, p.muted)
+            }
+        } else if row.is_folder { glyph(mut v, "fold", arrow, 10.0, p.muted) } else { v.spacer("fold", .Fixed(10.0), .Fixed(1.0)) }
         glyph(mut v, "icon", look.icon, 12.5, look.icon_color)
         clipped(mut v, "name", row.name, 12.5, look.face, look.color)
         if !look.mark.is_empty() { say(mut v, "mark", look.mark, 11.0, ui.FACE_MONO, look.mark_color) }

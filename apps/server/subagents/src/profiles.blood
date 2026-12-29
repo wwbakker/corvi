@@ -17,7 +17,7 @@ pub fn party_of(change: corvi_changes.Change) -> Party needs { corvi_settings.Se
 }
 
 /// Agents that are started here leave nothing to the workflow of their change.
-fn Party.scene(party: Party) -> corvi_harnesses.Scene needs { corvi_settings.Settings, std.sys.Fs } { corvi_harnesses.scene_of_change(party.change, party.place, corvi_harnesses.Manners {}) }
+fn Party.scene(party: Party) -> corvi_harnesses.Scene needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } { corvi_harnesses.scene_of_change(party.change, party.place, corvi_harnesses.Manners {}) }
 
 /// The profiles of subagents, without those that a more specific one hides.
 fn profiles_in(known: corvi_configuration.Known) -> Vec<u64> { corvi_configuration.most_specific(known.files, { at => known.files[at].kind == .Subagent && known.counts(at) }) }
@@ -29,7 +29,7 @@ fn offered_in(known: corvi_configuration.Known, phase: corvi_changes.Phase) -> V
 }
 
 /// What can be made in the change now, and which files cannot be used.
-pub fn offers(party: Party) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } {
+pub fn offers(party: Party) -> std.json.Value needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
     let known = party.scene().known
     let all: Vec<std.json.Value> = []
     for at in offered_in(known, party.change.phase) {
@@ -93,7 +93,7 @@ fn Subagent.decide(subagent: Subagent, scene: corvi_harnesses.Scene) -> corvi_ha
 }
 
 /// Makes the folders again that harnesses of subagents read their settings from, where there are any.
-pub fn make_again(party: Party) needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+pub fn make_again(party: Party) needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     let all = all_in(party.change.folder, false) ?? []
     if all.is_empty() { return }
     let scene = party.scene()

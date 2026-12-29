@@ -90,6 +90,8 @@ test("which tools a pane gets depends on whose it is and how it asks and delegat
   expect(delegating).not.toContain("subagent");
   expect(project).toContain("project");
   expect(project).toContain("orchestrator");
+  expect(project).toContain("script");
+  expect(project).toContain("prompt");
   expect(project).not.toContain("workflow");
 });
 

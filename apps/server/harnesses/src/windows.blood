@@ -1,8 +1,6 @@
 /// Windows with an agent.
 namespace corvi_harnesses
 
-const STANDING_LABEL: str = "Project agent"
-
 /// What a window with an agent is asked to be.
 pub struct Wish {
     /// A profile, by its key or as a file would name it.
@@ -15,8 +13,6 @@ pub struct Wish {
     prompt: str = ""
     /// Work that Corvi starts for the user: it opens behind, and only when its agent can tell how it goes.
     is_work: bool = false
-    /// It is the project's one agent that picks up work.
-    is_standing: bool = false
 }
 
 pub fn read_wish(body: std.json.Value) -> Wish fails { corvi_base.Refusal } {
@@ -71,10 +67,8 @@ pub fn Scene.open(scene: Scene, wish: Wish) -> str
     let command = window_command(start)
     if !launch.warning.is_empty() { command = "printf '%s\\n' ${shell_word(launch.warning)}; $command" }
     Trust.give(fit.harness, scene.trusted, folder)
-    let facts: Vec<(str, str)> = [(corvi_terminals.AGENT, fit.harness.clone())]
-    if wish.is_standing { facts.push((corvi_terminals.STANDING, "true")) }
     corvi_terminals.Terminals.open(scene.place, corvi_terminals.Opening {
-        words: [corvi_settings.Settings.places().set_variable("SHELL") ?? "/bin/sh", "-c", command.clone()], folder, is_behind: wish.is_work, label: if wish.is_standing { STANDING_LABEL } else { fit.label.clone() }
-        command, harness: fit.key.clone(), conversation: wish.session.clone(), env: launch.env, facts
+        words: [corvi_settings.Settings.places().set_variable("SHELL") ?? "/bin/sh", "-c", command.clone()], folder, is_behind: wish.is_work, label: fit.label.clone()
+        command, harness: fit.key.clone(), conversation: wish.session.clone(), env: launch.env, facts: [(corvi_terminals.AGENT, fit.harness.clone())]
     })?
 }

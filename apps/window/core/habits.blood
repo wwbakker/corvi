@@ -27,8 +27,11 @@ pub struct Habits {
     @std.Json(omit_empty) opening_ms: Option<u64>
     /// The version the notice of an update was closed for.
     @std.Json(omit_empty) update_seen: str
-    /// The workspace in the column, by its id; empty is all of them.
+    /// The workspace in the column, by its id, or the project in it; empty is all of them.
     @std.Json(omit_empty) workspace: str
+    @std.Json(omit_empty) project: str
+    /// The project that was used last, with its workspace before it.
+    @std.Json(omit_empty) last_project: str
     /// Whether a new idea starts an agent, by workspace.
     @std.Json(omit_empty) start_agent: Option<Map<str, bool>>
     /// Whether an agent starts in a change that is made of feedback, and the workflow last picked for that, by workspace.
@@ -43,7 +46,7 @@ pub struct Habits {
 pub fn Habits.nothing() -> Habits {
     Habits {
         theme: "", terminal_text: .None, interface_size: .None, mono_font: "", column: .None, list: .None, terminal_share: .None, catalogue: .None, list_hidden: .None
-        docs_hidden: .None, compare_beside: .None, as_page: .None, opening_ms: .None, update_seen: "", workspace: "", start_agent: .None, convert_agent: .None, pickup_workflow: .None, terminal_kind: ""
+        docs_hidden: .None, compare_beside: .None, as_page: .None, opening_ms: .None, update_seen: "", workspace: "", project: "", last_project: "", start_agent: .None, convert_agent: .None, pickup_workflow: .None, terminal_kind: ""
         terminal_profile: "", terminal_place: ""
     }
 }

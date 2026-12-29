@@ -27,10 +27,18 @@ fn owner_of(key: str) -> Option<Owner> {
     .Some(.Project { workspace: rest[0..at].clone(), id: rest[at + 1..rest.len()].clone() })
 }
 
-/// Where the server has it.
+/// Where the server has it, for the socket of a terminal.
 fn Owner.path(owner: Owner) -> str {
     match owner {
         .Change { id } => "/api/changes/${url_encoded(id)}"
         .Project { workspace, id } => "/api/projects/${url_encoded(workspace)}/${url_encoded(id)}"
+    }
+}
+
+/// Where its terminals are opened.
+fn Owner.windows_path(owner: Owner) -> str {
+    match owner {
+        .Change { id } => "/api/changes/${url_encoded(id)}/terminal/windows"
+        .Project { workspace, id } => "/api/projects/${url_encoded(id)}/terminal/windows?workspace=${url_encoded(workspace)}"
     }
 }

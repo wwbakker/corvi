@@ -337,7 +337,7 @@
       },
       {
         "name": "script",
-        "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts this change may run (their keys)\n- run (key): run one script, optionally in a named window",
+        "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts that may run here (their keys)\n- run (key): run one script, optionally in a named window",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -370,7 +370,7 @@
       },
       {
         "name": "prompt",
-        "description": "The prompts this change may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts this change may send (their keys)\n- run (key): send one prompt, optionally into a named window",
+        "description": "The prompts this change may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts that may be sent here (their keys)\n- run (key): send one prompt, optionally into a named window",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -443,7 +443,7 @@
       },
       {
         "name": "setup",
-        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the Configuration view, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, kind, halt, phase and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
+        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the window, under Projects & Workspaces, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, kind, halt, phase and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -473,7 +473,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",
@@ -484,6 +484,16 @@
             "everything": {
               "type": "boolean",
               "description": "true for every change's events, not only this one's (events.list)"
+            },
+            "project": {
+              "type": "string",
+              "minLength": 1,
+              "description": "only what happened in this project and its changes, by the project's id (events.list)"
+            },
+            "workspace": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the workspace to look in, by its id (default for a project: this pane's own, else the default workspace) (events.list)"
             },
             "change": {
               "type": "string",
@@ -701,7 +711,7 @@
     "tools": [
       {
         "name": "project",
-        "description": "The Corvi project this pane belongs to is shop, and your working directory is its folder. Read PROJECT.md there before anything else: it says what the project is about, and names its repositories. What you write in this folder is kept: documentation, notes, anything that must outlast this session. Corvi commits it for you once it has been quiet for a minute, and never pushes it, so do not commit it yourself. Files that are not worth keeping go in .gitignore. A project is a long-lived folder of a workspace, beside its changes: list them, show one for its folder and read its files there, or create one. A schedule of a project (schedule.list, schedule.create, schedule.run) starts an agent of it at set times: make one only when the user asks for it.\n\nOperations (required fields in parentheses):\n- list: the workspace's projects, each with its folder\n- show: a project's folder, repositories and last commit; its files are read as files\n- create (title): make a project: a folder with a PROJECT.md and a history of its own\n- schedule.list: a project's schedules: when each runs next and how its last run went\n- schedule.create (title, cron, text): make a schedule: at its times an agent of the project gets its text. It is a file, <name>.schedule.md in the project's folder: edit or delete that to change it\n- schedule.run (schedule): run a schedule now, whatever its times: refused while an earlier run is not finished (its agent, or a change it made)",
+        "description": "The Corvi project this pane belongs to is shop, and your working directory is its folder. Read PROJECT.md there before anything else: it says what the project is about, and names its repositories. What you write in this folder is kept: documentation, notes, anything that must outlast this session. Corvi commits it for you once it has been quiet for a minute, so do not commit it yourself. When the user shares the project, Corvi pushes every commit too, with all that was ever in it: never write a password, a key or another secret here. Files that are not worth keeping go in .gitignore. A project is a long-lived folder of a workspace, beside its changes: list them, show one for its folder and read its files there, or create one. A prompt or a script in a project's folder with a `cron` and a `cronRunner` runs by itself at those times, on the computer with that name (schedule.list, schedule.run). Write one only when the user asks for it: it runs once they approved the file as it is, and only they can.\n\nOperations (required fields in parentheses):\n- list: the workspace's projects, each with its folder\n- show: a project's folder, repositories and last commit; its files are read as files\n- create (title): make a project: a folder with a PROJECT.md and a history of its own\n- schedule.list: a project's schedules, which are its prompts and scripts with a cron: when each runs next, how its last run went, and which wait for the user's approval\n- schedule.run (schedule): run a schedule now, whatever its times: refused while an earlier run is not finished (its agent or script, or a change it made), and before the user approved its file",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -712,7 +722,6 @@
                 "show",
                 "create",
                 "schedule.list",
-                "schedule.create",
                 "schedule.run"
               ],
               "description": "which operation to run; the description lists each one"
@@ -723,7 +732,7 @@
             },
             "workspace": {
               "type": "string",
-              "description": "the workspace's id (default: this pane's own, else the default workspace) (list, show, create, schedule.list, schedule.create, schedule.run)"
+              "description": "the workspace's id (default: this pane's own, else the default workspace) (list, show, create, schedule.list, schedule.run)"
             },
             "id": {
               "type": "string",
@@ -732,14 +741,14 @@
             "title": {
               "type": "string",
               "minLength": 1,
-              "description": "create: the project's title, which names its folder too; schedule.create: what it is called: it names the file"
+              "description": "the project's title, which names its folder too (create)"
             },
             "repositories": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "the paths of the repositories it is about (relative to the working directory) (create)"
+              "description": "the repositories it is about: the address each is cloned from, or the path of a clone (relative to the working directory) (create)"
             },
             "about": {
               "type": "string",
@@ -747,38 +756,12 @@
             },
             "project": {
               "type": "string",
-              "description": "the project's id (default: this pane's own project, or its change's) (schedule.list, schedule.create, schedule.run)"
-            },
-            "cron": {
-              "type": "string",
-              "minLength": 1,
-              "description": "when: minute, hour, day of the month, month, day of the week (0 9 * * 1 is Mondays at nine) (schedule.create)"
-            },
-            "text": {
-              "type": "string",
-              "minLength": 1,
-              "description": "what the agent is asked, as Markdown. It can make a change for it (schedule.create)"
-            },
-            "timezone": {
-              "type": "string",
-              "description": "the time zone of the times, such as Europe/Amsterdam (default: the computer's) (schedule.create)"
-            },
-            "waitForSlot": {
-              "type": "boolean",
-              "description": "true to wait while the workspace has as many changes working as orchestratorMaxActive allows (default: start on time) (schedule.create)"
-            },
-            "agent": {
-              "type": "string",
-              "enum": [
-                "new",
-                "standing"
-              ],
-              "description": "new for a new agent each time, standing for the project's standing agent, which remembers earlier runs and takes the text once it is free (default: new) (schedule.create)"
+              "description": "the project's id (default: this pane's own project, or its change's) (schedule.list, schedule.run)"
             },
             "schedule": {
               "type": "string",
               "minLength": 1,
-              "description": "the schedule's id, as project schedule list prints it (schedule.run)"
+              "description": "the schedule's id, as project schedule list prints it: the path of its file (schedule.run)"
             }
           },
           "required": [
@@ -994,6 +977,72 @@
             "change": {
               "type": "string",
               "description": "the change to act on, by id"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "script",
+        "description": "The scripts (shell commands) this project may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts that may run here (their keys)\n- run (key): run one script, optionally in a named window",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "run"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the script's key, as script list prints it (run)"
+            },
+            "window": {
+              "type": "string",
+              "description": "the window to run it in (default: the script's own) (run)"
+            },
+            "change": {
+              "type": "string",
+              "description": "a change to act on instead, by id (default: this pane's project)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "prompt",
+        "description": "The prompts this project may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts that may be sent here (their keys)\n- run (key): send one prompt, optionally into a named window",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "run"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the prompt's key, as prompt list prints it (run)"
+            },
+            "window": {
+              "type": "string",
+              "description": "the window to send it to (default: the prompt's own) (run)"
+            },
+            "change": {
+              "type": "string",
+              "description": "a change to act on instead, by id (default: this pane's project)"
             }
           },
           "required": [
@@ -1341,7 +1390,7 @@
       },
       {
         "name": "script",
-        "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts this change may run (their keys)\n- run (key): run one script, optionally in a named window",
+        "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts that may run here (their keys)\n- run (key): run one script, optionally in a named window",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1374,7 +1423,7 @@
       },
       {
         "name": "prompt",
-        "description": "The prompts this change may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts this change may send (their keys)\n- run (key): send one prompt, optionally into a named window",
+        "description": "The prompts this change may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts that may be sent here (their keys)\n- run (key): send one prompt, optionally into a named window",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1447,7 +1496,7 @@
       },
       {
         "name": "setup",
-        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the Configuration view, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, kind, halt, phase and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
+        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the window, under Projects & Workspaces, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, kind, halt, phase and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1477,7 +1526,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",
@@ -1488,6 +1537,16 @@
             "everything": {
               "type": "boolean",
               "description": "true for every change's events, not only this one's (events.list)"
+            },
+            "project": {
+              "type": "string",
+              "minLength": 1,
+              "description": "only what happened in this project and its changes, by the project's id (events.list)"
+            },
+            "workspace": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the workspace to look in, by its id (default for a project: this pane's own, else the default workspace) (events.list)"
             },
             "change": {
               "type": "string",

@@ -2,13 +2,12 @@
 /// reaches outside: the window's loop carries out `Model.asks`, and gives back what the server said.
 namespace corvi_desktop
 
-/// The terminal on screen, by its number: one of the open change.
+/// The terminal on screen, by its number: one of the page.
 priv fn Model.shown(m: Model) -> Option<u64> {
     if !m.runs() { return .None }
     if m.screen is .Questions { return if m.asker_terminal() is .Some(at) { .Some(m.terminals[at].serial) } else { .None } }
     if m.split_now() is .ViewOnly || m.terminal >= m.terminals.len() { return .None }
-    let terminal = m.terminals[m.terminal]
-    if m.open_owner() == .Some(terminal.owner) { .Some(terminal.serial) } else { .None }
+    if m.strip().contains(m.terminal) { .Some(m.terminals[m.terminal].serial) } else { .None }
 }
 
 /// The running terminal in front, by its place in `consoles`.

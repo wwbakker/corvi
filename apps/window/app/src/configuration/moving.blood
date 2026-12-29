@@ -59,7 +59,7 @@ pub enum Progress {
 /// Whether other files may name this one, so that a move asks first.
 fn Browse.is_named(b: Browse, path: str) -> bool {
     let .Some((i, file)) = b.spot(path) else { return false }
-    match b.mounts[i].root.tag { "workspace" => true, "checkout" => !area_of(file).is_empty(), _ => false }
+    match b.mounts[i].root.tag { "workspace" | "project" => true, "checkout" => !area_of(file).is_empty(), _ => false }
 }
 
 /// The folder of a checkout in which files name each other.

@@ -1,6 +1,6 @@
 /** A change's workflow: the steps its agent follows, kept as `workflow.yaml` in the change's folder. */
 import { expect, test } from "bun:test";
-import { rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import { agentIn, agentStandIn, agentWindows } from "../src/agents.ts";
@@ -285,6 +285,19 @@ test("a workflow is saved as a template for others, and one step as a step", asy
   expect((await api.post(`${path}/workflow/save-as`, { ...step, id: "other", step: "nowhere" })).status).toBe(
     400,
   );
+  // Nor is it known what a folder has that cannot be read.
+  const closed = join(corvi.root(), "workspaces", "alpha", "closed");
+  await mkdir(closed);
+  await chmod(closed, 0);
+  try {
+    const refused = await api.post(`${path}/workflow/save-as`, { ...step, id: "unseen" });
+    expect([refused.status, refused.body.error]).toEqual([
+      500,
+      expect.stringContaining("closed could not be read"),
+    ]);
+  } finally {
+    await chmod(closed, 0o755);
+  }
 });
 
 test("a workflow taken off leaves the change with none", async () => {
@@ -426,4 +439,36 @@ test("an agent does not start without the workflow prompt, and the answer names 
   const copied = await api.post("/api/config/builtins", { root, file: "workflow.prompt.md" });
   expect(copied.body).toEqual({ copied: ["workflow.prompt.md"] });
   expect(await made("WF-HAS")).toMatchObject({ ok: true });
+});
+
+test("a project can have a workflow of its own to start with, before that of its workspace", async () => {
+  const { path } = (await api.post("/api/projects", { title: "Shop" })).body;
+  await writeFile(join(path, "ours.workflow.yaml"), REVIEWED.replace("label: Reviewed", "label: Ours"));
+  const record = join(path, "PROJECT.md");
+  const text = await Bun.file(record).text();
+  await writeFile(record, text.replace("title: Shop", "title: Shop\ndefaultWorkflow: project:ours"));
+  const wizard = async (query: string): Promise<{ defaultWorkflow: string; keys: string[] }> => {
+    const { defaultWorkflow, workflows } = (await api.get(`/api/wizard?workspace=alpha${query}`)).body;
+    return { defaultWorkflow, keys: workflows.map(({ key }: { key: string }) => key) };
+  };
+  const own = await wizard("&project=shop");
+  expect(own.defaultWorkflow).toBe("project:ours");
+  expect(own.keys).toContain("project:ours");
+  const other = await wizard("");
+  expect(other.defaultWorkflow).not.toBe("project:ours");
+  expect(other.keys).not.toContain("project:ours");
+  expect((await api.get("/api/wizard?workspace=alpha&project=nowhere")).status).toBe(400);
+
+  const made = await change("WF-OURS", { project: "shop", workflow: "project:ours" });
+  expect((await api.get(`${made}/workflow`)).body.workflow.label).toBe("Ours");
+  // The same when nobody chooses, as a change that an agent makes.
+  const unchosen = await api.post("/api/changes", {
+    id: "WF-USUAL",
+    title: "Usual",
+    state: "Ideation",
+    workspace: "alpha",
+    project: "shop",
+  });
+  expect(unchosen.status).toBe(201);
+  expect((await api.get("/api/changes/WF-USUAL/workflow")).body.workflow.label).toBe("Ours");
 });

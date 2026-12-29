@@ -7,7 +7,7 @@ const MOST_EVENTS: i64 = 500
 fn kinds() -> Vec<str> {
     [
         "agent.working", "agent.input", "agent.done", "subagent.created", "subagent.replied", "terminal.opened", "terminal.ended", "script.ended", "change.created", "change.phase", "change.completed", "change.cancelled"
-        "change.reopened", "workflow.step", "workflow.halted", "question.asked", "question.answered", "feedback.created", "feedback.converted", "schedule.started", "schedule.skipped", "schedule.failed", "server.started", "migration.failed"
+        "change.reopened", "workflow.step", "workflow.halted", "question.asked", "question.answered", "feedback.created", "feedback.converted", "schedule.approval", "schedule.started", "schedule.skipped", "schedule.failed", "server.started", "migration.failed"
     ]
 }
 
@@ -19,6 +19,8 @@ fn event_operations() -> Vec<Operation> {
                 words("kind", "only these kinds of event (${std.text.join(kinds(), ", ")})")
                 whole("limit", "how many events at most, up to 500", -9007199254740991, 9007199254740991)
                 flag("everything", "true for every change's events, not only this one's")
+                text("project", "only what happened in this project and its changes, by the project's id").filled()
+                text("workspace", "the workspace to look in, by its id (default for a project: this pane's own, else the default workspace)").filled()
             ]
         }
     ]
@@ -44,7 +46,9 @@ fn status_operations() -> Vec<Operation> {
 
 fn list_events(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
     let which: Vec<(str, str)> = []
-    if !given.flag("everything") {
+    if given.set_text("project") is .Some(project) {
+        which.append_cloned([("project", project.clone()), ("workspace", workspace_of(context, given)?)])
+    } else if given.set_text("workspace") is .Some(workspace) { which.push(("workspace", workspace.clone())) } else if !given.flag("everything") {
         match context.role {
             .Change { id } => which.push(("change", id.clone()))
             .Project { workspace, .. } => which.push(("workspace", workspace.clone()))
@@ -62,6 +66,16 @@ fn list_events(context: Context, given: Given) -> Outcome needs { Asking } fails
         lines.push("${shown(it, "at")}\t${shown(it, "kind")}\t${one_line(whose)}\t${one_line(what)}")
     }
     done(page, if lines.is_empty() { "no events" } else { std.text.join(lines, "\n") })
+}
+
+/// The workspace that is named, else that of the pane, else the first one.
+fn workspace_of(context: Context, given: Given) -> str needs { Asking } fails { Failure } {
+    if given.set_text("workspace") is .Some(workspace) { return workspace.clone() }
+    match context.role {
+        .Change { .. } => shown(context.get(context.of_change("")?)?, "workspace")
+        .Project { workspace, .. } => workspace.clone()
+        .Nobody => ""
+    }
 }
 
 /// Every run of white space as one space.

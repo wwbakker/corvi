@@ -20,7 +20,7 @@ fn wanted_by(window: corvi_api.Window) -> str { if !window.attention { "no" } el
 /// The notice about a window that wants something.
 fn notice_about(place: Place, window: corvi_api.Window) -> Option<corvi_api.Notice> needs { corvi_settings.Settings } {
     let wants = wanted_by(window)
-    if wants == "no" || !window.standing.is_empty() && wants != "input" { return .None }
+    if wants == "no" { return .None }
     let kind = if !window.agent { "script.ended" } else if wants == "input" { "agent.input" } else { "agent.done" }
     let notice = notice_of(place.owner, window.id, window.label)
     notice.note = window.note.clone()

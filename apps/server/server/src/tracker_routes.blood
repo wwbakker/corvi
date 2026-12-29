@@ -54,7 +54,7 @@ fn value_of<T: std.Json>(it: T) -> std.json.Value { (try std.json.Value.parse(st
 
 fn answer_tracker(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Terminals
         std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     if found.id >= DESCRIPTION {
@@ -67,10 +67,11 @@ fn answer_tracker(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
         if found.id >= SERVICES { return answer_azure(found, workspace.id, ask)? }
         match found.id {
             WIZARD => {
+                let project = project_named(ask, workspace.id)?
                 let steps = wizard_steps().filter({ it => workspace.scope.has_extension(it.extension) })
                 good([
-                    ("steps", value_of(steps)), ("planTemplate", corvi_base.text_value(workspace.scope.plan_template)), ("workflows", corvi_change_workflow.templates_for(workspace))
-                    ("defaultWorkflow", corvi_base.text_value(corvi_change_workflow.usual_template(workspace)))
+                    ("steps", value_of(steps)), ("planTemplate", corvi_base.text_value(workspace.scope.plan_template)), ("workflows", corvi_change_workflow.templates_for(workspace, project))
+                    ("defaultWorkflow", corvi_base.text_value(corvi_change_workflow.usual_template(workspace, project)))
                 ])
             }
             PAGES => good([("pages", value_of(pages_of(workspace)))])

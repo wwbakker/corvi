@@ -9,8 +9,8 @@ priv fn opened_dialog() -> Model {
     m.terminals = [Terminal { owner: .Change(0), name: "one", agent: false, serial: 1, window: "w1", cwd: "/here" }, Terminal { owner: .Change(0), name: "First", agent: true, serial: 2, window: "w2", sessions: [corvi_core.OpenSession { pane: "p2", harness: "claude", id: "s2" }] }]
     m.terminal = 0
     m.update(.Show(.NewTerminal))
-    m.granted(.Profiles, 200, PROFILES)
-    m.granted(.Sessions, 200, SESSIONS)
+    m.granted(.Profiles { whose: m.opening.asked.clone() }, 200, PROFILES)
+    m.granted(.Sessions { whose: m.opening.asked.clone() }, 200, SESSIONS)
     let _ = m.sent()
     m
 }
@@ -21,7 +21,7 @@ test "an agent starts with the profile that was picked, or the change's own" {
     m.update(.StartTerminal)
     assert m.dialog is .None && m.sent().ends_with("/harness-window {\"harnessProfile\":\"harness:pi\",\"directory\":\"current\"}\n")
     m.update(.Show(.NewTerminal))
-    m.granted(.Profiles, 200, PROFILES)
+    m.granted(.Profiles { whose: m.opening.asked.clone() }, 200, PROFILES)
     let _ = m.sent()
     m.update(.Pick { choice: .TerminalKind, option: 2 })
     m.update(.Pick { choice: .TerminalPlace, option: 1 })
@@ -29,7 +29,7 @@ test "an agent starts with the profile that was picked, or the change's own" {
     assert m.sent().ends_with("/harness-window {\"harnessProfile\":\"harness:claude\",\"directory\":\"change\"}\n")
     // One that cannot run starts nothing.
     m.update(.Show(.NewTerminal))
-    m.granted(.Profiles, 200, PROFILES)
+    m.granted(.Profiles { whose: m.opening.asked.clone() }, 200, PROFILES)
     m.update(.Pick { choice: .TerminalKind, option: 3 })
     let _ = m.sent()
     m.update(.StartTerminal)

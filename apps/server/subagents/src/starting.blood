@@ -25,7 +25,7 @@ fn Party.live_pane(party: Party, id: str) -> Option<corvi_terminals.SubagentPane
 
 /// Opens a window for a subagent and answers which. It starts on the message that waits for it, when its harness takes
 /// one on its command line: what is typed into a program that only just started can get lost.
-fn Party.launch(party: Party, subagent: Subagent) -> str needs { Work } fails { corvi_base.Refusal } {
+fn Party.launch(party: Party, subagent: Subagent) -> str needs { Work, corvi_changes.Projects } fails { corvi_base.Refusal } {
     let places = corvi_settings.Settings.places()
     let harness = corvi_configuration.harness_named(subagent.harness) ?? fail corvi_base.wrong(corvi_configuration.unknown_harness(subagent.harness, ""))
     let scene = party.scene()
@@ -78,7 +78,7 @@ fn Party.release(party: Party, id: str, number: u64) needs { Talks, std.sys.Cloc
 }
 
 /// Launches it, and writes down which window it has.
-fn Party.start(party: Party, subagent: Subagent) -> str needs { Work } fails { corvi_base.Refusal } {
+fn Party.start(party: Party, subagent: Subagent) -> str needs { Work, corvi_changes.Projects } fails { corvi_base.Refusal } {
     let window = party.launch(subagent)?
     let _ = Talks.edit(party.change.folder, subagent.id, { mut it =>
         it.opened(window, corvi_base.now_text())
@@ -119,12 +119,12 @@ fn alone<T>(name: str, work: || -> Result<T, corvi_base.Refusal>) -> T needs { c
 }
 
 /// Makes a subagent and opens its window. Answers its id. With a key that was used before, that is the one from then.
-pub fn create(party: Party, wish: Wish) -> str needs { Work } fails { corvi_base.Refusal } {
+pub fn create(party: Party, wish: Wish) -> str needs { Work, corvi_base.Commands, corvi_changes.Projects } fails { corvi_base.Refusal } {
     if party.change.is_finished() { fail corvi_base.wrong("this change is finished: no new subagents") }
     alone("new subagent ${party.change.id}", { => try party.create_now(wish) })?
 }
 
-fn Party.create_now(party: Party, wish: Wish) -> str needs { Work } fails { corvi_base.Refusal } {
+fn Party.create_now(party: Party, wish: Wish) -> str needs { Work, corvi_base.Commands, corvi_changes.Projects } fails { corvi_base.Refusal } {
     let folder = party.change.folder.clone()
     if !wish.key.is_empty() { for one in all_in(folder, false)? { if one.created_key == wish.key { return one.id.clone() } } }
     let scene = party.scene()
@@ -143,7 +143,7 @@ fn Party.create_now(party: Party, wish: Wish) -> str needs { Work } fails { corv
         effort: if !profile.fields.effort.is_empty() { profile.fields.effort.clone() } else if corvi_harnesses.pins_effort(fit.harness) { fit.fields.effort.clone() } else { "" }
     }
     subagent.note("created", now, "")
-    let _ = subagent.ask(wish.from, first_message(profile.body, corvi_scripts.facts_of(party.change, ""), wish.prompt), "", now, false)
+    let _ = subagent.ask(wish.from, first_message(profile.body, corvi_scripts.facts_of(corvi_scripts.subject_of_change(party.change), ""), wish.prompt), "", now, false)
     Talks.add(folder, subagent)?
     let window = match (try party.start(subagent)) {
         .Ok(it) => it
@@ -161,7 +161,7 @@ fn Party.create_now(party: Party, wish: Wish) -> str needs { Work } fails { corv
 fn Party.lock_of(party: Party, id: str) -> str { "subagent $id of ${party.change.id}" }
 
 /// Brings the window of a subagent to the front, or opens one.
-pub fn open(party: Party, id: str) needs { Work } fails { corvi_base.Refusal } {
+pub fn open(party: Party, id: str) needs { Work, corvi_changes.Projects } fails { corvi_base.Refusal } {
     let _ = must_find(party.change.folder, id)?
     alone(party.lock_of(id), { => try {
         let window = if party.live_pane(id)? is .Some(pane) { pane.window.clone() } else { party.start(must_find(party.change.folder, id)?)? }
@@ -172,7 +172,7 @@ pub fn open(party: Party, id: str) needs { Work } fails { corvi_base.Refusal } {
 
 /// Opens a window behind the others for a subagent that has none, for the message that waits for it. False when there is
 /// no need or the change is finished.
-fn Party.reopen(party: Party, id: str) -> bool needs { Work } fails { corvi_base.Refusal } {
+fn Party.reopen(party: Party, id: str) -> bool needs { Work, corvi_changes.Projects } fails { corvi_base.Refusal } {
     if party.change.is_finished() { return false }
     let is_opened: bool = alone(party.lock_of(id), { => try {
         if party.live_pane(id)?.is_some() { false } else {

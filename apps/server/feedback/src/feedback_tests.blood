@@ -31,7 +31,13 @@ fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { 
 
 fn is_at(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat(path)) is .Ok(_) }
 
-layer AnyProject: corvi_changes.Projects { fn check(workspace: str, project: str) fails { corvi_base.Refusal } {} }
+layer AnyProject: corvi_changes.Projects {
+    fn check(workspace: str, project: str) fails { corvi_base.Refusal } {}
+
+    fn of(workspace: str) -> Vec<corvi_changes.ProjectFacts> { [] }
+
+    fn find(workspace: str, project: str) -> Option<corvi_changes.ProjectFacts> { .None }
+}
 
 layer Asking(asked: std.sync.Shared<std.sync.Mutex<Vec<str>>>): Starts {
     fn attach(change: corvi_changes.Change, workflow: str) -> Option<str> {
@@ -197,7 +203,7 @@ test "an entry becomes one change, which has its workflow, and only the orchestr
         let bench = Bench.open(root)?
         defer Bench.close(move bench)
         provide {
-            corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_event_log.Written(bench.writing), corvi_base.Running(bench.runner), corvi_changes.OnDisk(bench.books)
+            corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), corvi_changes.InProjects, corvi_event_log.Written(bench.writing), corvi_base.Running(bench.runner)
             OnShelf(bench.shelf), AnyProject, Asking(bench.asked)
         } {
             write("$root/shot.png", "pixels")?

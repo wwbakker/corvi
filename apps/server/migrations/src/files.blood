@@ -10,6 +10,12 @@ fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { s
     }
 }
 
+/// Whether there is a file, or a link to one.
+fn is_file(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let kind = kind_at(path)?
+    kind == .Some(.File) || (kind == .Some(.Symlink) && (try corvi_base.stat_of(path)) is .Ok(it) && it.kind == .File)
+}
+
 fn is_folder(path: str) -> bool needs { std.sys.Fs } { (kind_at(path) ?? .None) == .Some(.Dir) }
 
 /// The folder of every change, at work and archived.

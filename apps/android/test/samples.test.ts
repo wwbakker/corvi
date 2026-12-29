@@ -18,6 +18,8 @@ const held: Readonly<Record<string, Shape>> = {
   CHANGES: ["ChangeWire"],
   TERMINALS: "TerminalsResponse",
   PROJECT_TERMINALS: "TerminalsResponse",
+  NEW_TERMINAL: "WindowActionBody",
+  TERMINAL_MADE: ["TerminalWindow"],
   PROJECTS: "ProjectList",
   QUESTIONS: "QuestionsOverview",
   ANSWER_CHOICE: "QuestionsAnswerRequest",

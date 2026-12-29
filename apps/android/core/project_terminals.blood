@@ -1,0 +1,127 @@
+/// The terminals of all projects on one screen, and which project a new one is for.
+namespace corvi
+
+/// What the keys of all projects begin with.
+const ALL_PROJECTS: str = "project/"
+
+/// The terminals of one project.
+pub struct Group {
+    owner: Owner
+    /// What it is called: its id as long as its title is not known.
+    title: str
+    /// What more the user should know of it: its workspace, where titles alone do not tell the projects apart.
+    detail: str
+    has_problem: bool = false
+    windows: Vec<Window> = []
+}
+
+pub fn Project.owner(p: Project) -> Owner { .Project { workspace: p.workspace.clone(), id: p.id.clone() } }
+
+/// Those a terminal can be opened in.
+pub fn Model.live_projects(m: Model) -> Vec<Project> {
+    let live: Vec<Project> = []
+    for p in m.projects { if !p.archived { live.push(p.clone()) } }
+    live
+}
+
+/// Whether the projects are of several workspaces, so that a title alone may not say which it is.
+fn Model.has_projects_apart(m: Model) -> bool {
+    for p in m.projects { if p.workspace != m.projects[0].workspace { return true } }
+    false
+}
+
+pub fn Model.group_of(m: Model, owner: Owner) -> Group {
+    let group = Group { owner: owner.clone(), title: m.name_of(owner), detail: "", windows: m.windows.lookup(owner.key()) ?? [] }
+    let .Project { workspace, id } = owner else { return group }
+    if m.has_projects_apart() { group.detail = workspace.clone() }
+    let .Some(p) = m.find_project(workspace, id) else { return group }
+    group.has_problem = !p.problem.is_empty()
+    if p.archived { group.detail = if group.detail.is_empty() { "Archived" } else { "${group.detail} · archived" } }
+    group
+}
+
+/// The projects with terminals, in the order of the projects. The one that a notification led to comes first,
+/// also without any: that there is none is what the user came to see.
+pub fn Model.project_groups(m: Model) -> Vec<Group> {
+    let groups: Vec<Group> = []
+    let first = m.open_project()
+    if first is .Some(owner) { groups.push(m.group_of(owner)) }
+    for p in m.projects {
+        let owner = p.owner()
+        if first == Option.Some(owner.clone()) { continue }
+        let group = m.group_of(owner)
+        if !group.windows.is_empty() { groups.push(move group) }
+    }
+    groups
+}
+
+/// The project that a notification opened the screen at, unless it is known to be gone.
+priv fn Model.open_project(m: Model) -> Option<Owner> {
+    let .Some(owner) = m.open else { return .None }
+    let .Project { workspace, id } = owner else { return .None }
+    if m.is_settled() && m.find_project(workspace, id) is .None { return .None }
+    .Some(owner.clone())
+}
+
+/// Whether a notification led to a project that is not there any more.
+pub fn Model.is_project_gone(m: Model) -> bool { (m.open is .Some(.Project { .. })) && m.open_project() is .None }
+
+/// What the terminals of all projects want together.
+pub fn Model.projects_activity(m: Model) -> Activity {
+    let sum = Activity {}
+    for p in m.projects {
+        let one = m.activity(p.owner())
+        sum.agents = sum.agents || one.agents
+        sum.needs_input += one.needs_input
+        sum.working += one.working
+        sum.done += one.done
+    }
+    sum
+}
+
+/// The project a new terminal is for: that of a notification, else the one chosen last, or the first where those are gone or
+/// archived.
+pub fn Model.chosen_project(m: Model) -> Option<Owner> {
+    let live = m.live_projects()
+    for p in live { if m.suggested == Option.Some(p.owner()) { return m.suggested.clone() } }
+    for p in live { if m.project == Option.Some(p.owner()) { return m.project.clone() } }
+    if live.is_empty() { .None } else { .Some(live[0].owner()) }
+}
+
+fn Model.choose_project(mut m: Model, project: Owner, mut out: Vec<Command>) {
+    m.picking_project = false
+    m.suggested = .None
+    m.making_problem = ""
+    if m.project == Option.Some(project.clone()) { return }
+    m.project = .Some(project.clone())
+    out.push(.Remember(project.clone()))
+}
+
+fn Model.make_terminal(mut m: Model, mut out: Vec<Command>) {
+    if m.making is .Some(_) { return }
+    let .Some(project) = m.chosen_project() else { return }
+    m.choose_project(project, mut out)
+    m.making = .Some(project.clone())
+    out.push(.MakeTerminal(project))
+}
+
+/// The terminal was opened, or was not. Asking again could open a second one, so without an answer the user is
+/// told to look first.
+fn Model.terminal_made(mut m: Model, status: u32, body: str, mut out: Vec<Command>) {
+    let .Some(project) = m.making.clone() else { return }
+    m.making = .None
+    m.read(.Terminals, mut out)
+    if status == 0 {
+        m.making_problem = "No answer came. The terminal may have been opened: look in the list before you try again."
+        return
+    }
+    if status < 200 || status >= 300 { m.making_problem = refusal(body, "Corvi did not open a terminal"); return }
+    let windows = try { std.json.decode<Vec<Window>>(body)? } catch {
+        std.json.Bad { .. } => { m.making_problem = "This Corvi answers in a way the app does not know. Update the app."; return }
+    }
+    m.windows.insert(project.key(), windows.clone())
+    // The user may have gone elsewhere meanwhile.
+    if !(m.screen is .Projects) { return }
+    // A new one is the one in front.
+    for w in windows { if w.active { m.open_terminal(project, w.active_pane); return } }
+}

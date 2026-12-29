@@ -7,15 +7,26 @@ fn due(all: [Found], change: corvi_changes.Change, made: [str]) -> Vec<Found> {
     let names: Vec<str> = []
     for checkout in change.checkouts { if checkout.is_new && made.any({ it => it == checkout.path }) { names.push(checkout.name()) } }
     if names.is_empty() { return [] }
-    offered(all, change.phase).filter({ it => (if it.does is .Script { it: script } { script.on_create } else { false }) && (it.file.source != .Repository || names.contains(it.file.origin)) })
+    offered(all, .Some(change.phase)).filter({ it => (if it.does is .Script { it: script } { script.on_create } else { false }) && (it.file.source != .Repository || names.contains(it.file.origin)) })
 }
 
 /// Runs them, each in a window of its own, and does not wait for them. Answers those that could not be started, as parts
 /// of what is said about making the checkouts.
 pub fn set_up(stage: Stage, made: [str]) -> Vec<std.json.Value> needs { Terms } {
+    let change = stage.of.change ?? return []
     if made.is_empty() { return [] }
     let failures: Vec<std.json.Value> = []
-    for script in due(read_kind(corvi_configuration.change_folders(stage.change), .Script), stage.change, made) {
+    let Reading { all, gap, is_large } = look_for(stage.of.folders(), .Script)
+    if !gap.is_empty() && !is_large { failures.push(corvi_changes.result_value("scripts", "there can be more to run: $gap")) }
+    for script in due(all, change, made) {
+        // Nobody clicks on it, and the project can come from somebody else.
+        if script.file.source == .Project {
+            let (is_fine, whose) = if stage.of.project is .Some(project) { (is_approved(project, script.file.relative, script.file.text), project.title.clone()) } else { (false, script.file.origin_label.clone()) }
+            if !is_fine {
+                failures.push(corvi_changes.result_value("scripts", "${script.label} did not run: it needs your approval, on the Schedules tab of $whose"))
+                continue
+            }
+        }
         if (try run_found(stage, script, "")) is .Err(refusal) { failures.push(corvi_changes.result_value("scripts", "${script.label}: ${refusal.message()}")) }
     }
     failures

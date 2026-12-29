@@ -37,11 +37,11 @@ test "two pages that ask the same for something else both get their answer, and 
     m.update(.Go(.NewIdea))
     m.follow()
     assert m.sent().contains(profiles)
-    m.update(.Go(.Feedback { orchestrator: true }))
-    m.follow()
+    // The page of the defaults in the settings of that workspace.
+    let of_settings: Then = .Setting(.Choices { of: "default" })
+    m.want("/harness-profiles?workspace=default", .Settings, of_settings.clone())
     assert m.sent().contains(profiles)
-    m.granted(.Office(.Profiles), 200, "{\"harnessProfiles\":[{\"key\":\"builtin:claude\",\"label\":\"Claude\"}],\"selection\":{}}")
-    assert m.office.profiles.len() == 1
+    m.want("/harness-profiles?workspace=default", .Settings, of_settings.clone())
     m.follow()
     assert !m.sent().contains(profiles)
 }

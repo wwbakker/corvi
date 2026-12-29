@@ -73,7 +73,7 @@ priv fn at_new_entry(workflows: str) -> Model {
     let m = at_feedback("")
     m.changes[0].specs = [corvi_core.CheckoutSpec { path: "/r/web" }]
     m.update(.Show(.NewFeedback))
-    m.granted(.Wizard { workspace: "default" }, 200, workflows)
+    m.granted(.Wizard { workspace: "default", project: "" }, 200, workflows)
     m.update(.Type { field: .EntryTitle, text: "Slow" })
     let _ = m.sent()
     m
@@ -125,7 +125,7 @@ test "an entry that is there is marked with a workflow of its own workspace, wha
     let m = at_new_entry(TWO_WORKFLOWS)
     m.workspace_ids.push("other")
     m.changes[1].workspace = 1
-    m.granted(.Wizard { workspace: "other" }, 200, TWO_WORKFLOWS.replace("workspace:feature", "workspace:other"))
+    m.granted(.Wizard { workspace: "other", project: "" }, 200, TWO_WORKFLOWS.replace("workspace:feature", "workspace:other"))
     m.update(.Pick { choice: .EntryChange, option: 1 })
     m.update(.AddFeedback)
     let _ = m.sent()
@@ -168,7 +168,7 @@ test "an entry has its workflows also when a new idea asked for them first, and 
     m.update(.Go(.NewIdea))
     m.follow()
     assert m.sent().contains("GET /wizard?workspace=default ")
-    m.granted(.Wizard { workspace: "default" }, 200, TWO_WORKFLOWS)
+    m.granted(.Wizard { workspace: "default", project: "" }, 200, TWO_WORKFLOWS)
     m.update(.Show(.NewFeedback))
     m.follow()
     assert !m.sent().contains("/wizard") && m.new_entry_workflow() == "workspace:feature"
@@ -249,7 +249,7 @@ test "a mark for pickup needs a workflow and a repository, and remembers the wor
     // The next entry proposes it, also in the next window, as long as the workflow is there.
     let next = at_feedback(entry_json("e2", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
     next.recall(m.habits_now())
-    next.granted(.Wizard { workspace: "default" }, 200, "{\"plan\":\"\",\"workflows\":[{\"id\":\"feature\",\"key\":\"workspace:feature\",\"label\":\"Feature\"}]}")
+    next.granted(.Wizard { workspace: "default", project: "" }, 200, "{\"plan\":\"\",\"workflows\":[{\"id\":\"feature\",\"key\":\"workspace:feature\",\"label\":\"Feature\"}]}")
     next.update(.OpenEntry("e2"))
     next.update(.Triage(.Mark(true)))
     assert next.typed_part(.Pickup) == "+workspace:feature"
@@ -294,7 +294,7 @@ test "an entry is commented, marked, merged, turned into a change and deleted" {
 
 test "an entry that nobody picks up can have its repositories put in a project" {
     let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}},{\"path\":\"/r/api\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}"))
-    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[\"/r/web\"],\"archived\":false,\"revision\":\"r1\"}]}")
+    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
     m.granted(.Office(.Overview { workspace: "default" }), 200, "{\"workspace\":\"default\",\"maxActive\":1,\"active\":0,\"open\":0,\"projects\":[],\"uncovered\":[\"e1\"]}")
     m.update(.OpenEntry("e1"))
     assert m.is_uncovered(m.shelf.entries[0])
@@ -304,8 +304,8 @@ test "an entry that nobody picks up can have its repositories put in a project" 
     m.update(.Pick { choice: .ChangeProject, option: 1 })
     m.update(.Triage(.Cover))
     assert m.dialog is .None && m.sent() == "GET /projects/shop?workspace=default \n"
-    m.granted(.Office(.Read { key: "project/default/shop", edit: .AddAll(["/r/api"]), is_again: false }), 200, "{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[\"/r/web\"],\"archived\":false,\"revision\":\"r1\"}")
-    std.test.assert_eq("covered", m.sent(), "PATCH /projects/shop?workspace=default {\"revision\":\"r1\",\"repositories\":[\"/r/web\",\"/r/api\"]}\n")
+    m.granted(.Office(.Read { key: "project/default/shop", edit: .AddAll(["/r/api"]), is_again: false }), 200, "{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}")
+    std.test.assert_eq("covered", m.sent(), "PATCH /projects/shop?workspace=default {\"revision\":\"r1\",\"repositories\":[\"https://host/web\",\"/r/api\"]}\n")
     m.update(.Triage(.CoverWithNew))
     assert m.dialog == .Some(.NewProject) && m.repos[1].len() == 2
 }
@@ -365,4 +365,31 @@ test "a picture is shown large with a click, and Escape closes it" {
     assert d.m.dialog == .Some(.EntryPicture)
     d.send(.Key { key: .Escape })
     assert d.m.dialog is .None
+}
+
+test "an entry about another clone of a project's repository is that project's" {
+    let entry = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/elsewhere/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"repository\":\"host/web\"}]}")
+    let m = at_feedback(entry)
+    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
+    m.update(.OpenEntry("e1"))
+    assert m.open_entry() is .Some(_) && m.uncovered_by(0).is_empty()
+}
+
+priv fn Model.shown_ids(m: Model) -> str {
+    let out = ""
+    for one in m.shelf.entries { if m.shows_entry(one) { out.push("${one.id} ") } }
+    out
+}
+
+test "with a project picked the list has the entries that are all about its repositories" {
+    let web = "{\"path\":\"/elsewhere/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"repository\":\"host/web\"}"
+    let api = web.replace("web", "api")
+    let all: Vec<str> = []
+    for (id, repositories) in [("own", web.clone()), ("both", "$web,$api"), ("none", "")] { all.push(entry_json(id, ",\"description\":\"$id\",\"metadata\":{\"workspace\":\"default\",\"repositories\":[$repositories]}")) }
+    let m = at_feedback(std.text.join(all, ","))
+    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
+    assert m.shown_ids() == "own both none "
+    let options = m.options_of(.Workspace)
+    m.update(.Pick { choice: .Workspace, option: options.len() - 1 })
+    assert m.scoped_project() == .Some(0) && m.shown_ids() == "own "
 }

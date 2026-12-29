@@ -66,8 +66,21 @@ fn plan_of(entry: Entry) -> str {
 /// How a value of an enumeration is written.
 fn word_in<T: std.Json>(it: T) -> str { if value_of(it) is .Str { value } { value } else { "" } }
 
+/// The repositories of an entry, each once: entries that were merged can name two clones of one, and a change has it once.
+fn each_once(repositories: [std.json.Value]) -> Vec<std.json.Value> needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let all: Vec<std.json.Value> = []
+    let ids: Vec<str> = []
+    for one in repositories {
+        let id = corvi_changes.repository_id(path_of(one))
+        if ids.contains(id) { continue }
+        ids.push(id)
+        all.push(one.clone())
+    }
+    all
+}
+
 /// Makes the change with an id that none has yet: `fix-it`, then `fix-it-2`.
-fn create_change(entry: Entry, workspace: str, project: str) -> corvi_changes.Change
+fn create_change(entry: Entry, repositories: [std.json.Value], workspace: str, project: str) -> corvi_changes.Change
     needs { corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let title = title_of(entry)
     let slug = corvi_changes.slug(title, 60)
@@ -77,7 +90,7 @@ fn create_change(entry: Entry, workspace: str, project: str) -> corvi_changes.Ch
         if corvi_changes.Changes.find(id)?.is_some() { continue }
         let body = corvi_base.object_of([
             ("id", corvi_base.text_value(id)), ("title", corvi_base.text_value(title)), ("workspace", corvi_base.text_value(workspace)), ("project", corvi_base.text_value(project))
-            ("state", corvi_base.text_value("Ideation")), ("checkouts", corvi_base.list_of(entry.it.metadata.repositories))
+            ("state", corvi_base.text_value("Ideation")), ("checkouts", corvi_base.list_of(repositories))
         ])
         match (try corvi_changes.create(body)) {
             .Ok(change) => return change.clone()
@@ -109,7 +122,7 @@ pub fn convert(workspace: str, id: str, by: Converter) -> Converted
     } fails { corvi_base.Refusal } {
     let entry = Entries.take(workspace, id)?
     defer Entries.let_go(workspace, id)
-    let change = create_change(entry, workspace, if by is .Orchestrator { project } { project.clone() } else { "" })?
+    let change = create_change(entry, each_once(entry.it.metadata.repositories), workspace, if by is .Orchestrator { project } { project.clone() } else { "" })?
     if (try write_into(change, workspace, entry)) is .Err(refusal) {
         // There is nothing but this folder yet, so it goes, and the entry can be converted again.
         if (try std.sys.Fs.remove_tree(change.folder)) is .Err(error) { complain(entry, change, corvi_base.io_failure(error)) }

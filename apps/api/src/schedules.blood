@@ -1,4 +1,4 @@
-/// Schedules: files of a project that say when an agent gets to work, and on what.
+/// Schedules: the prompts and scripts of a project that run by themselves.
 namespace corvi_api
 
 @derive(std.Json, Eq, Show)
@@ -9,12 +9,9 @@ pub struct ScheduleRun {
     outcome: str
     /// Somebody asked for it.
     @std.Json(omit_empty) manual: Option<bool> = .None
-    /// The window of its agent, and whether that is the standing one of the project, which does other work too.
+    /// The window it runs in, and since when.
     @std.Json(omit_empty) window: str = ""
-    @std.Json(omit_empty) standing: Option<bool> = .None
-    /// When its agent got the text, and when the standing one was done with it.
     @std.Json(rename: "startedAt", omit_empty) started_at: str = ""
-    @std.Json(rename: "endedAt", omit_empty) ended_at: str = ""
     /// The changes that its agent made, or for one that was skipped the change that was still open.
     @std.Json(omit_empty) changes: Vec<str> = []
     /// Why it was skipped or failed.
@@ -23,26 +20,46 @@ pub struct ScheduleRun {
 
 @derive(std.Json, Eq, Show)
 pub struct Schedule {
+    /// The path of its file in the folder of the project.
     id: str
-    /// The name of its file in the folder of the project.
+    /// The same, for a client of before a schedule was a prompt or a script.
     file: str
+    /// "prompt" or "script".
+    kind: str
     title: str
-    /// Five fields: minute, hour, day of the month, month and day of the week.
-    cron: str
-    /// Where those times are; left out for that of the server's computer.
-    @std.Json(omit_empty) timezone: str = ""
+    /// Five fields: minute, hour, day of the month, month and day of the week. Empty for a script that only sets up new
+    /// checkouts, which is here because it needs an approval too.
+    cron: str = ""
+    /// The name of the computer that runs it.
+    @std.Json(rename: "cronRunner", omit_empty) runner: str = ""
+    @std.Json(rename: "onCreate", omit_empty) sets_up: Option<bool> = .None
     /// It waits until fewer changes are worked on than there may be.
     @std.Json(rename: "waitForSlot", omit_empty) waits: Option<bool> = .None
-    /// "standing" for the standing agent of the project; left out for a new one each time.
-    @std.Json(omit_empty) agent: str = ""
     enabled: bool
+    /// What the agent is asked, or the command.
     text: str
+    /// The whole file, which is what an approval is for, and what tells it from another version.
+    content: str
     revision: str
+    /// Whether the user approved this version on the computer that answers.
+    approved: bool
+    /// The whole file as it was approved last, when that is another version.
+    @std.Json(rename: "approvedContent", omit_empty) approved_content: str = ""
     /// Why it does not run.
     @std.Json(omit_empty) problem: str = ""
     @std.Json(omit_empty) next: str = ""
-    /// What a run that is due waits for: "slot" or "agent".
+    /// What a run that is due waits for: "slot".
     @std.Json(omit_empty) waiting: str = ""
     /// The last ones, the newest first.
     runs: Vec<ScheduleRun> = []
+}
+
+/// What runs by itself in a project.
+@derive(std.Json, Eq, Show)
+pub struct ScheduleList {
+    /// What files call the computer that answers.
+    machine: str
+    /// What could not be read: there can be more schedules in that.
+    @std.Json(omit_empty) problem: str = ""
+    schedules: Vec<Schedule>
 }

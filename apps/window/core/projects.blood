@@ -4,13 +4,85 @@ namespace corvi_core
 @derive(std.Json, Eq, Show)
 pub struct Commit { hash: str, subject: str, at: str }
 
+/// Where a project is shared, and how it stands there.
+@derive(std.Json, Eq, Show)
+pub struct ProjectRemote {
+    url: str
+    /// Whether Corvi uses it: git may know a remote that the user did not set here.
+    shared: bool
+    /// Commits to push, and to take in.
+    ahead: u64
+    behind: u64
+    /// When it was last the same or taken in.
+    @std.Json(omit_empty) checked: str = ""
+    @std.Json(omit_empty) problem: str = ""
+}
+
+/// Whether both sides have commits, which somebody has to merge.
+pub fn ProjectRemote.is_parted(r: ProjectRemote) -> bool { r.ahead > 0 && r.behind > 0 }
+
+pub fn ProjectRemote.told(r: ProjectRemote, now: std.time.Timestamp) -> str {
+    let parts: Vec<str> = []
+    for (count, what) in [(r.ahead, "to push"), (r.behind, "to take in")] { if count > 0 { parts.push("$count ${if count == 1 { "commit" } else { "commits" }} $what") } }
+    if parts.is_empty() {
+        if r.problem.is_empty() { parts.push(if r.checked.is_empty() { "Checking…" } else { "Up to date" }) } else if r.checked.is_empty() { parts.push("Not in touch yet") }
+    }
+    if !r.checked.is_empty() { parts.push("last in touch ${age(r.checked, now)}") }
+    std.text.join(parts, " · ")
+}
+
+/// A project that was cloned, and what came with it that can tell this computer what to do.
+@derive(std.Json, Eq, Show)
+pub struct ProjectImported { project: ProjectRecord, scripts: Vec<str>, profiles: Vec<str>, schedules: Vec<str> }
+
+/// What came with it in one sentence, for who did not wait for the list.
+pub fn ProjectImported.told(it: ProjectImported) -> str {
+    let parts: Vec<str> = []
+    for (count, one, more) in [(it.scripts.len(), "script", "scripts"), (it.profiles.len(), "harness profile", "harness profiles"), (it.schedules.len(), "schedule", "schedules")] {
+        if count > 0 { parts.push("$count ${if count == 1 { one } else { more }}") }
+    }
+    if parts.is_empty() { "" } else { " Read what came with it before you use it: ${std.text.join(parts, ", ")}." }
+}
+
 /// How a project's files stand in the history that Corvi keeps of them.
 @derive(std.Json, Eq, Show)
 pub struct ProjectHistory {
     @std.Json(omit_empty) latest: Option<Commit> = Option.None
     uncommitted: u64 = 0
     @std.Json(omit_empty) problem: str = ""
+    @std.Json(omit_empty) remote: Option<ProjectRemote> = Option.None
 }
+
+/// A repository of a project. `id` is the same for every clone of it, and for every way to write its address.
+@derive(std.Json, Eq, Show)
+pub struct ProjectRepository {
+    id: str = ""
+    /// Its address; a folder in a record of an older Corvi.
+    url: str
+    /// Its clone on the server's computer; empty for none.
+    @std.Json(omit_empty) path: str = ""
+    @std.Json(omit_empty) problem: str = ""
+}
+
+/// `shop` of `https://github.com/acme/shop.git`.
+pub fn ProjectRepository.name(r: ProjectRepository) -> str {
+    let from: u64 = 0
+    let to = r.url.len()
+    while to > 0 && r.url.byte(to - 1) == '/' { to -= 1 }
+    for i in 0..to { if r.url.byte(i) == '/' || r.url.byte(i) == ':' { from = i + 1 } }
+    let name = r.url[from..to].clone()
+    if name.ends_with(".git") && name.len() > 4 { name[0..name.len() - 4].clone() } else { name }
+}
+
+/// Whether it is the repository in a folder, of which the server said which one it is.
+pub fn ProjectRepository.is_in(r: ProjectRepository, path: str, id: str) -> bool {
+    if !id.is_empty() && !r.id.is_empty() { return r.id == id }
+    !path.is_empty() && (r.path == path || r.url == path)
+}
+
+/// The request to clone one that is not there, to use a remote, or to import a project.
+@derive(std.Json, Eq, Show)
+pub struct ProjectClone { url: str }
 
 @derive(std.Json, Eq, Show)
 pub struct ProjectRecord {
@@ -18,12 +90,20 @@ pub struct ProjectRecord {
     workspace: str
     path: str
     title: str
-    repositories: Vec<str>
+    /// A folder or an address of each. An older Corvi answers no more than these: `known_repositories` has them either way.
+    @std.Json(rename: "repositories") repository_names: Vec<str> = []
+    @std.Json(rename: "repositoryInfo", omit_empty) repository_info: Vec<ProjectRepository> = []
     archived: bool
     revision: str
     @std.Json(omit_empty) problem: str = ""
     /// Only when one project was asked for.
     @std.Json(omit_empty) history: Option<ProjectHistory> = Option.None
+}
+
+/// Its repositories, also from an older Corvi, which knows them by their folders.
+pub fn ProjectRecord.known_repositories(r: ProjectRecord) -> Vec<ProjectRepository> {
+    if !r.repository_info.is_empty() { return r.repository_info.clone() }
+    r.repository_names.map { it => ProjectRepository { url: it.clone(), path: if it.starts_with("/") || it.starts_with("~") { it.clone() } else { "" } } }
 }
 
 @derive(std.Json)
@@ -60,51 +140,88 @@ pub struct ScheduleRun {
     @std.Json(omit_empty) detail: str = ""
 }
 
+/// A prompt or a script of a project that runs by itself.
 @derive(std.Json, Eq, Show)
 pub struct Schedule {
+    /// The path of its file in the folder of the project.
     id: str
-    file: str
+    /// "prompt" or "script". An older Corvi has prompts only, answers no file and asks for no approval.
+    kind: str = "prompt"
     title: str
-    cron: str
-    @std.Json(omit_empty) timezone: str = ""
+    /// Empty for a script that only makes new checkouts ready.
+    cron: str = ""
+    /// The computer that runs it.
+    @std.Json(rename: "cronRunner", omit_empty) runner: str = ""
+    @std.Json(rename: "onCreate", omit_empty) sets_up: Option<bool> = Option.None
     @std.Json(rename: "waitForSlot", omit_empty) waits: Option<bool> = Option.None
-    @std.Json(omit_empty) agent: str = ""
     enabled: bool
     text: str
+    /// The whole file, which is what is approved.
+    content: str = ""
     revision: str
+    approved: bool = true
+    @std.Json(rename: "approvedContent", omit_empty) approved_content: str = ""
     @std.Json(omit_empty) problem: str = ""
     @std.Json(omit_empty) next: str = ""
     @std.Json(omit_empty) waiting: str = ""
     runs: Vec<ScheduleRun>
 }
 
+/// `machine` is what files call the computer that answers.
 @derive(std.Json)
-pub struct ScheduleList { schedules: Vec<Schedule> }
+pub struct ScheduleList {
+    machine: str = ""
+    /// What could not be read: there can be more schedules in that.
+    @std.Json(omit_empty) problem: str = ""
+    schedules: Vec<Schedule> = []
+}
+
+/// Whether a schedule runs on a computer, or what keeps it from that.
+@derive(Copy, Eq, Show) pub enum ScheduleStanding { Ready, Unapproved, Broken, Off, Elsewhere, Nowhere }
+
+/// Whether it is of an older Corvi, which does not answer the file, and runs all that it has without asking.
+priv fn Schedule.is_older(s: Schedule) -> bool { s.content.is_empty() }
+
+/// Whether another computer has its times, or none, also when it is off or does more than run at set times.
+pub fn Schedule.is_elsewhere(s: Schedule, machine: str) -> bool { !s.is_older() && !s.cron.is_empty() && (s.runner.is_empty() || s.runner != machine) }
+
+pub fn Schedule.standing(s: Schedule, machine: str) -> ScheduleStanding {
+    if !s.problem.is_empty() { return .Broken }
+    if !s.enabled { return .Off }
+    let is_here = s.is_older() || (s.sets_up ?? false) || (!s.runner.is_empty() && s.runner == machine)
+    if is_here { return if s.approved { .Ready } else { .Unapproved } }
+    if s.runner.is_empty() { .Nowhere } else { .Elsewhere }
+}
 
 @derive(std.Json, Eq, Show)
 pub struct ScheduleCreate {
+    kind: str
     title: str
     cron: str
     text: str
-    timezone: str
     @std.Json(rename: "waitForSlot") waits: bool
-    agent: str
+    /// The user wrote it here, so they have read it.
+    approve: bool
 }
 
-/// All that the dialog has of a schedule. No time zone is written as null, which takes it out of the file.
+/// All that the dialog has of a schedule. `runner` is empty when that stays as it is.
 @derive(std.Json, Eq, Show)
 pub struct ScheduleUpdate {
     revision: str
     title: str
     cron: str
     text: str
-    timezone: Option<str>
+    @std.Json(rename: "cronRunner", omit_empty) runner: str = ""
     @std.Json(rename: "waitForSlot") waits: bool
-    agent: str
+    approve: bool
 }
 
 @derive(std.Json, Eq, Show)
-pub struct ScheduleSwitch { revision: str, enabled: bool }
+pub struct ScheduleSwitch { revision: str, enabled: bool, approve: bool }
+
+/// The version that the user read and approves.
+@derive(std.Json, Eq, Show)
+pub struct ScheduleApproval { revision: str }
 
 @derive(std.Json)
 pub struct ScheduleTimes { next: Vec<str> }
@@ -195,8 +312,6 @@ pub fn Timing.told(t: Timing) -> str {
 pub struct OrchestratorProject {
     project: str
     title: str
-    running: bool
-    @std.Json(rename: "agentStatus", omit_empty) agent_status: str = ""
     queued: u64
     open: u64
 }
@@ -236,20 +351,11 @@ pub struct OrchestratorStatus {
     others: Vec<Orchestrated>
 }
 
-/// The project's standing agent.
-@derive(std.Json, Eq, Show)
-pub struct StandingAgent {
-    running: bool
-    @std.Json(omit_empty) window: str = ""
-    @std.Json(rename: "agentStatus", omit_empty) agent_status: str = ""
-}
-
 @derive(std.Json, Eq, Show)
 pub struct OrchestratorValues {
     @std.Json(rename: "maxActive", omit_empty) max_active: Option<u64> = Option.None
     @std.Json(rename: "maxOpen", omit_empty) max_open: Option<u64> = Option.None
     @std.Json(rename: "cooldownSeconds", omit_empty) cooldown: Option<u64> = Option.None
-    @std.Json(rename: "harnessProfile", omit_empty) profile: str = ""
 }
 
 @derive(std.Json, Eq, Show)

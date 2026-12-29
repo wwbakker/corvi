@@ -1,0 +1,32 @@
+namespace corvi_git
+
+fn id_of(text: str) -> str { if read_address(text) is .Some(it) { it.id.clone() } else { "none" } }
+fn url_of(text: str) -> str { if read_address(text) is .Some(it) { it.url.clone() } else { "none" } }
+
+test "every way to write the address of one repository means the same" {
+    let same: Vec<str> = [
+        "https://github.com/Acme/shop.git", "https://github.com/acme/shop", "http://github.com/acme/shop/", "git@github.com:acme/shop.git", "ssh://git@github.com/acme/shop.git", "ssh://git@ssh.github.com:443/acme/shop.git"
+        "https://me:secret@github.com/acme/shop.git", " github.com:acme/shop "
+    ]
+    for one in same { std.test.assert_eq(one, id_of(one), "github.com/acme/shop") }
+    std.test.assert_eq("azure over ssh", id_of("git@ssh.dev.azure.com:v3/org/project/shop"), id_of("https://org@dev.azure.com/org/project/_git/shop"))
+    std.test.assert_eq("azure, called v3", id_of("https://dev.azure.com/org/project/_git/v3"), "dev.azure.com/org/project/v3")
+    std.test.assert_eq("a group in a group", id_of("git@gitlab.com:acme/web/shop.git"), "gitlab.com/acme/web/shop")
+    assert id_of("https://github.com/acme/shop") != id_of("https://github.com/other/shop")
+    assert id_of("https://github.com/acme/shop") != id_of("https://gitlab.com/acme/shop")
+}
+
+test "an address is kept without a password, and with what SSH needs" {
+    std.test.assert_eq("token", url_of("https://me:secret@github.com/acme/shop.git"), "https://github.com/acme/shop.git")
+    std.test.assert_eq("token as a name", url_of("https://ghp_secret@github.com/acme/shop.git"), "https://github.com/acme/shop.git")
+    std.test.assert_eq("in the query", url_of("https://host/acme/shop?token=secret"), "https://host/acme/shop")
+    std.test.assert_eq("ssh", url_of("ssh://git:secret@host:2222/acme/shop.git"), "ssh://git@host:2222/acme/shop.git")
+    std.test.assert_eq("short", url_of("git@github.com:acme/shop.git"), "git@github.com:acme/shop.git")
+}
+
+test "a folder on this disk is an address too, and what leads nowhere is none" {
+    std.test.assert_eq("url", url_of("/srv/git/shop.git"), "file:///srv/git/shop.git")
+    std.test.assert_eq("id", id_of("file:///srv/git/shop.git"), id_of("/srv/git/shop"))
+    std.test.assert_eq("case counts on a disk", id_of("/srv/Shop") == id_of("/srv/shop"), false)
+    for one in ["", "/", "../shop.git", "shop", "./a:b/c", "https://github.com", "https://github.com/", "https:///acme/shop", "ext::sh -c id", "-oProxyCommand=id:acme/shop", "-oProxyCommand=id@github.com:acme/shop", "ssh://-oProxyCommand=id@github.com/acme/shop", "me:secret@github.com:acme/shop.git", "evil://github.com/acme/shop"] { std.test.assert_eq(one, id_of(one), "none") }
+}

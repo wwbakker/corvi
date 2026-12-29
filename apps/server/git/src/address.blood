@@ -1,0 +1,101 @@
+/// The address that a repository is cloned from, and what makes two of them the same repository. Git writes one in many
+/// ways, and one that is kept or shown never has a password in it.
+namespace corvi_git
+
+@derive(Eq, Show)
+pub struct Address {
+    /// As it is kept: git can clone from it.
+    url: str
+    /// The same for every address of one repository: its host, its owner and its name.
+    id: str
+    /// The last part, which names the folder of a clone.
+    name: str
+}
+
+/// Hosts that take SSH under a name of their own.
+const SSH_HOST: str = "ssh."
+/// Azure DevOps says `<org>/<project>/_git/<name>` over HTTPS, and `v3/<org>/<project>/<name>` over SSH.
+const AZURE: str = "dev.azure.com"
+/// Any other name before `://` makes git start a program called `git-remote-<name>`.
+const SCHEMES: [str; 4] = ["https", "http", "ssh", "git"]
+/// For a big repository over a slow line. One that hangs must not hold its place for ever.
+const CLONE_SECONDS: u64 = 3_600
+
+fn after_last(text: str, mark: str) -> str { if (try text.rfind(mark)) is .Ok(at) { text[at + mark.len()..text.len()].clone() } else { text.clone() } }
+
+/// What is before the first of `mark`, and what is after; none without one.
+fn cut_at(text: str, mark: str) -> Option<(str, str)> { if (try text.find(mark)) is .Ok(at) { .Some((text[0..at].clone(), text[at + mark.len()..text.len()].clone())) } else { .None } }
+
+fn steps_of(path: str) -> Vec<str> {
+    let steps = path.split("/").filter { it => !it.is_empty() }.map { it => it.clone() }
+    if steps.is_empty() { return steps }
+    let last = steps.len() - 1
+    if steps[last].ends_with(".git") && steps[last].len() > ".git".len() { steps[last] = steps[last][0..steps[last].len() - ".git".len()].clone() }
+    steps
+}
+
+/// The address with this host and path; none when they name no repository.
+fn address(url: str, host: str, path: str) -> Option<Address> {
+    let steps = steps_of(path)
+    if steps.is_empty() { return .None }
+    let name = steps[steps.len() - 1].clone()
+    let host = host.lower()
+    // The port is of the way in, and SSH has another one.
+    if cut_at(host, ":") is .Some((only, _)) { host = only }
+    if host.starts_with(SSH_HOST) { host = host[SSH_HOST.len()..host.len()].clone() }
+    if host.is_empty() || host.starts_with("-") { return .None }
+    if host == AZURE {
+        if steps[0] == "v3" { let _ = try steps.remove(0) }
+        if steps.len() > 2 && steps[steps.len() - 2] == "_git" { let _ = try steps.remove(steps.len() - 2) }
+    }
+    .Some(Address { url: url.clone(), id: "$host/${std.text.join(steps, "/").lower()}", name })
+}
+
+fn address_on_disk(path: str) -> Option<Address> {
+    if !path.starts_with("/") { return .None }
+    let steps = steps_of(std.path.normalize(path))
+    if steps.is_empty() { return .None }
+    .Some(Address { url: "file://$path", id: "file:///${std.text.join(steps, "/")}", name: steps[steps.len() - 1].clone() })
+}
+
+/// Reads an address in any of the ways git writes one. None for what is none, such as a path within a folder.
+pub fn read_address(text: str) -> Option<Address> {
+    let text = text.trim().clone()
+    if text.starts_with("/") { return address_on_disk(text) }
+    if cut_at(text, "://") is .Some((scheme, rest)) {
+        let scheme = scheme.lower()
+        if scheme == "file" { return address_on_disk(rest) }
+        if !SCHEMES[..].any({ it => it == scheme }) { return .None }
+        let is_web = scheme == "https" || scheme == "http"
+        if is_web { for mark in ["?", "#"] { if cut_at(rest, mark) is .Some((before, _)) { rest = before } } }
+        let (door, path) = cut_at(rest, "/") ?? return .None
+        let host = after_last(door, "@")
+        let user = if is_web || host.len() == door.len() { "" } else { door[0..door.len() - host.len() - 1].clone() }
+        if cut_at(user, ":") is .Some((name, _)) { user = name }
+        // SSH would take it for an option.
+        if user.starts_with("-") { return .None }
+        return address(if user.is_empty() { "$scheme://$host/$path" } else { "$scheme://$user@$host/$path" }, host, path)
+    }
+    // `git@github.com:owner/name.git`
+    let (door, path) = cut_at(text, ":") ?? return .None
+    // `ext::` and its like are ways to run a program, and no hosts.
+    if door.contains("/") || door.starts_with("-") || path.starts_with(":") { return .None }
+    // `me:secret@host:path` is no address to git either, and has a password in it.
+    if (cut_at(path, "/") ?? (path.clone(), "")).0.contains("@") { return .None }
+    address(text, after_last(door, "@"), path)
+}
+
+/// The address of a repository on this disk: where its `origin` is.
+pub fn origin_of(folder: str) -> Option<Address> needs { corvi_base.Commands } { read_address(remote_url(folder, "origin") ?? return .None) }
+
+/// Clones a repository into a folder that is not there yet.
+pub fn clone_from(address: Address, folder: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } { clone_with([], address, folder)? }
+
+/// The same without any hooks, also those the user has for all repositories: for one of Corvi's own, that nobody has seen yet.
+pub fn clone_alone(address: Address, folder: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } { clone_with(["-c", "core.hooksPath=/dev/null"], address, folder)? }
+
+fn clone_with(options: Vec<str>, address: Address, folder: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let ran = run_unasked("", with_paths(options, ["clone", "--quiet", "--", address.url.clone(), folder.clone()]).view_of(), CLONE_SECONDS)
+    if ran.is_cut_off() && (try std.sys.Fs.remove_tree(folder)) is .Err(error) { fail corvi_base.broken("half a clone is left in $folder: ${corvi_base.io_failure(error)}") }
+    let _ = must_answer(ran)?
+}

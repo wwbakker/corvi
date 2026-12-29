@@ -1,7 +1,7 @@
 /// A change: its header, its terminals, and the view beside them.
 namespace corvi_desktop
 
-/// A page of terminals with a view beside them, and the strip to pick the view from.
+/// A page of terminals with a view beside them, and the strip to pick the view from when it has several.
 struct WorkPage { own: Vec<u64>, split: Split, has_tabs: bool, can_open: bool, title: str, is_page: Option<bool>, tabs: Vec<(str, Icon, bool, Msg)> }
 
 fn Model.split_of(m: Model, own: [u64]) -> Split { if own.len() == 0 { .ViewOnly } else { m.split_now() } }
@@ -20,7 +20,7 @@ fn work_page(m: Model, p: Palette, page: WorkPage, mut v: ui.View<Msg>, head: |m
             if page.has_tabs { terminal_tabs(m, p, page.own.view_of(), split, page.can_open, mut v) }
         }
         v.row("work", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            sheet_between(mut v, p) { mut v =>
+            page_sheet(mut v, p, page.tabs.is_empty()) { mut v =>
                 v.row("panes", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
                     if split is .ViewOnly {} else { terminal_pane(m, p, split is .Both, mut v) }
                     if split is .TerminalOnly { return }
@@ -31,6 +31,7 @@ fn work_page(m: Model, p: Palette, page: WorkPage, mut v: ui.View<Msg>, head: |m
                     }
                 }
             }
+            if page.tabs.is_empty() { return }
             v.col("views", ui.Box { w: .Fixed(76.0), h: .Fill, gap: 4.0, pad: ui.Insets.xy(4.0, 10.0), style: st }) { mut v =>
                 for (name, icon, on, msg) in page.tabs { view_tab(mut v, p, name, icon, on, msg.clone()) }
             }
@@ -44,6 +45,8 @@ priv fn share_edge(mut v: ui.View<Msg>) {
 }
 
 priv fn view_head(m: Model, p: Palette, page: WorkPage, mut v: ui.View<Msg>) {
+    // It would be empty.
+    if page.title.is_empty() && page.own.is_empty() { return }
     v.row("view-head", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
         say(mut v, "name", page.title.upper(), 11.5, ui.FACE_SEMIBOLD, p.muted)
         push(mut v)
@@ -123,7 +126,7 @@ priv fn change_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         glyph(mut v, "branch-icon", .Branch, 12.0, p.nav_muted)
         clipped(mut v, "branch", m.changes[at].branch, 12.0, ui.FACE_MONO, p.nav_muted)
         if m.project_of(at) is .Some(project) {
-            button(mut v, p, "project", m.projects[project].title, .Plain, .Go(.Project { at: project, view: .Overview }))
+            button(mut v, p, "project", m.projects[project].title, .Plain, .Go(.Places(.Project { at: project, view: .Overview })))
         }
         if m.flow_of(at) is .Some(flow) {
             let label = if !flow.active { "Workflow disabled" } else if flow.status == "finished" { "Finished" } else { flow.name_of(flow.current) }
@@ -147,7 +150,7 @@ fn terminal_tabs(m: Model, p: Palette, own: [u64], split: Split, can_open: bool,
     let widths: Vec<f32> = []
     for at in own {
         let more: f32 = if m.terminals[at].printed { 78.0 } else { 62.0 }
-        widths.push((v.measure_text(m.terminals[at].name, ui.Font.sized(12.5, ui.FACE_REGULAR)) + more).round().min(240.0))
+        widths.push((v.measure_text(m.tab_name(at), ui.Font.sized(12.5, ui.FACE_REGULAR)) + more).round().min(240.0))
     }
     fit_tabs(mut widths, m.tabs_room(can_open))
     v.row("terminals", ui.Box { h: .Fixed(34.0), gap: TAB_GAP, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
@@ -188,9 +191,16 @@ fn Model.is_carried(m: Model, place: u64) -> bool { m.tab_carried is .Some((from
 /// Put a tab in the place of another in the row.
 fn Model.move_tab(mut m: Model, from: u64, to: u64) {
     m.tab_carried = .None
-    let .Some(owner) = m.open_owner() else { return }
-    let count = m.terminals_of(owner).len()
-    if from != to && from < count && to < count { m.act(owner, corvi_core.WindowAction { action: "move", from: .Some(from), to: .Some(to) }) }
+    let row = m.strip()
+    if from >= row.len() || to >= row.len() { return }
+    // A row can have those of several projects: each stays among its own.
+    let owner = m.terminals[row[from]].owner
+    let own = m.terminals_of(owner)
+    let first: u64 = 0
+    while row[first] != own[0] { first += 1 }
+    let last = first + own.len() - 1
+    let goal = if to < first { first } else if to > last { last } else { to }
+    if from != goal { m.act(owner, corvi_core.WindowAction { action: "move", from: .Some(from - first), to: .Some(goal - first) }) }
 }
 
 /// A tab of the row. The place where the one that is dragged would go has an outline.
@@ -210,9 +220,9 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
         v.on_drag { e => tab_dragged(e, widths, place, m.is_carried(place), .Terminal(at)) }
         let count = widths.len()
         v.on_input { move e => if m.has_menus() { hung_tab(e, at, place, count) } else { .Pass } }
-        v.describe(if on { ui.SELECTED } else { 0 }, m.terminals[at].name)
+        v.describe(if on { ui.SELECTED } else { 0 }, m.tab_name(at))
         glyph(mut v, "icon", if m.terminals[at].agent { .Agent } else { .Terminal }, 13.0, if m.terminals[at].agent { m.terminals[at].agent_state.color(p) } else { p.nav_muted })
-        clipped(mut v, "name", m.terminals[at].name, 12.5, ui.FACE_REGULAR, ink)
+        clipped(mut v, "name", m.tab_name(at), 12.5, ui.FACE_REGULAR, ink)
         if m.terminals[at].printed && !on { dot(mut v, "printed", p.info) }
         let close = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 4.0 })
         v.row("close", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: close }) { mut v =>

@@ -1,4 +1,4 @@
-/// Which scripts and prompts a change has, and which one somebody means.
+/// Which scripts and prompts a change or a project has, and which one somebody means.
 namespace corvi_scripts
 
 /// What a file does when it is run.
@@ -16,7 +16,13 @@ struct Found {
     is_on: bool
 }
 
-fn Found.is_offered_in(found: Found, phase: corvi_changes.Phase) -> bool { found.phases.is_empty() || found.phases.contains(phase.name()) }
+/// Whether it is the prompt that tells an agent to follow the workflow of its change.
+fn Found.is_for_workflow(found: Found) -> bool { found.file.kind == .Prompt && corvi_changes.last_part(found.file.id) == WORKFLOW_PROMPT }
+
+/// A project is in no phase and has no workflow, so what is for those is not for a project.
+fn Found.is_offered_in(found: Found, phase: Option<corvi_changes.Phase>) -> bool {
+    if phase is .Some(it) { found.phases.is_empty() || found.phases.contains(it.name()) } else { found.phases.is_empty() && !found.is_for_workflow() }
+}
 
 fn read_file(file: corvi_configuration.ConfigFile) -> Option<Found> {
     if !file.is_readable || file.text.is_empty() { return .None }
@@ -33,14 +39,27 @@ fn read_file(file: corvi_configuration.ConfigFile) -> Option<Found> {
     }
 }
 
+/// What was found, and what could not be read, where there can be more.
+struct Reading { all: Vec<Found>, gap: str = "", is_large: bool = false }
+
 /// All of one kind in some folders, also those that another one hides.
-fn read_kind(folders: [corvi_configuration.Folder], kind: corvi_configuration.Kind) -> Vec<Found> needs { std.sys.Fs } {
+fn read_kind(folders: [corvi_configuration.Folder], kind: corvi_configuration.Kind) -> Vec<Found> needs { std.sys.Fs } { look_for(folders, kind).all }
+
+fn look_for(folders: [corvi_configuration.Folder], kind: corvi_configuration.Kind) -> Reading needs { std.sys.Fs } {
     let all: Vec<Found> = []
+    let gap = ""
+    let is_large = false
     for folder in folders {
-        let (files, _) = corvi_configuration.read_folder(folder)
+        let there = corvi_configuration.read_folder(folder)
+        // What did not read at all says more than that there is much.
+        if !there.gap.is_empty() && (gap.is_empty() || is_large) {
+            gap = there.gap.clone()
+            is_large = there.is_large
+        }
+        let files = there.files
         for file in files { if file.kind == kind && read_file(file) is .Some(found) { all.push(found) } }
     }
-    all
+    Reading { all, gap, is_large }
 }
 
 fn files_of(all: [Found]) -> Vec<corvi_configuration.ConfigFile> {
@@ -50,14 +69,14 @@ fn files_of(all: [Found]) -> Vec<corvi_configuration.ConfigFile> {
 }
 
 /// What is offered in a phase. One that is off is not, and still hides those it is more specific than.
-fn offered(all: [Found], phase: corvi_changes.Phase) -> Vec<Found> {
+fn offered(all: [Found], phase: Option<corvi_changes.Phase>) -> Vec<Found> {
     let out: Vec<Found> = []
     for at in corvi_configuration.most_specific(files_of(all), { _ => true }) { if all[at].is_on && all[at].is_offered_in(phase) { out.push(all[at].clone()) } }
     out
 }
 
 /// The one that a key, a path or a name means, when it can be run now.
-fn named(all: [Found], name: str, noun: str, phase: corvi_changes.Phase) -> Found fails { corvi_base.Refusal } {
+fn named(all: [Found], name: str, noun: str, phase: Option<corvi_changes.Phase>) -> Found fails { corvi_base.Refusal } {
     let found = match corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) {
         .None => fail corvi_base.wrong("no such $noun: $name")
         .Several { all: places } => {
@@ -68,13 +87,13 @@ fn named(all: [Found], name: str, noun: str, phase: corvi_changes.Phase) -> Foun
         .One { at } => all[at].clone()
     }
     if !found.is_on { fail corvi_base.wrong("\"${found.label}\" is turned off") }
-    if !found.is_offered_in(phase) { fail corvi_base.wrong("\"${found.label}\" is not offered in ${phase.name()}") }
+    if !found.is_offered_in(phase) { fail corvi_base.wrong("\"${found.label}\" is ${if phase is .Some(it) { "not offered in ${it.name()}" } else { "for changes, and not for a project" }}") }
     found
 }
 
-/// The scripts or the prompts that a change offers now.
-pub fn offers(change: corvi_changes.Change, kind: corvi_configuration.Kind) -> Vec<corvi_api.Offer> needs { corvi_settings.Settings, std.sys.Fs } {
-    offered(read_kind(corvi_configuration.change_folders(change), kind), change.phase).map { it =>
+/// The scripts or the prompts that there are now for a change or a project.
+pub fn offers(subject: Subject, kind: corvi_configuration.Kind) -> Vec<corvi_api.Offer> needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    offered(read_kind(subject.folders(), kind), subject.phase()).map { it =>
         corvi_api.Offer { key: it.file.key(), label: it.label.clone(), target: it.target.clone(), source: it.file.source.word(), source_label: it.file.origin_name() }
     }
 }

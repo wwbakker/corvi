@@ -1,0 +1,69 @@
+namespace corvi_changes
+
+/// A folder that git takes for a clone of `url`; none for `""`.
+fn clone_at(path: str, url: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(path)?
+    let _ = corvi_git.must(path, ["init", "--quiet"])?
+    if !url.is_empty() { let _ = corvi_git.must(path, ["remote", "add", "origin", url.clone()])? }
+}
+
+const SHOP: str = "github.com/acme/shop"
+
+test "a clone is found near the top first, by any address of it, and never inside another repository or a hidden folder" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-changes")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        let bench = Bench.open(root)?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), OnDisk(bench.books) } {
+            let code = "$root/code"
+            clone_at("$code/.cache/shop", "https://github.com/acme/shop")?
+            clone_at("$code/.shop", "https://github.com/acme/shop")?
+            clone_at("$code/a-other", "https://github.com/acme/other")?
+            clone_at("$code/a-other/inside", "https://github.com/acme/shop")?
+            clone_at("$code/local", "")?
+            std.test.assert_eq("not there", look_in(code, SHOP, 100), .None)
+            clone_at("$code/a/b/shop", "https://me:secret@github.com/Acme/shop.git")?
+            std.test.assert_eq("deep", look_in(code, SHOP, 100), .Some("$code/a/b/shop"))
+            clone_at("$code/z/shop", "git@github.com:acme/shop.git")?
+            std.test.assert_eq("nearer", look_in(code, SHOP, 100), .Some("$code/z/shop"))
+            std.test.assert_eq("it stops", look_in(code, SHOP, 4), .None)
+
+            std.test.assert_eq("one without an origin is itself", repository_id("$code/local"), "$code/local")
+            std.test.assert_eq("a folder in a repository is not that repository", repository_id("$code/a-other/src"), "$code/a-other/src")
+            // Git's answer is kept, but not after its settings changed.
+            let _ = corvi_git.must("$code/z/shop", ["remote", "set-url", "origin", "https://github.com/acme/moved"])?
+            std.test.assert_eq("another origin", repository_id("$code/z/shop"), "github.com/acme/moved")
+        }
+    }
+}
+
+test "a clone is made where the workspace keeps its repositories, once, and beside nothing that is there" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-changes")?
+        defer folder.close_quiet()
+        let root = std.sys.Fs.resolve(folder.path())?
+        let bench = Bench.open(root)?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), OnDisk(bench.books) } {
+            let code = corvi_settings.Settings.now().workspace("").scope.repositories
+            assert code.starts_with(root)
+            let shop = repository("$root/remotes", "shop")?
+            let missing = locate("", "file://$shop")
+            std.test.assert_eq("not here", (missing.path.clone(), missing.problem), ("", ""))
+            std.test.assert_eq("cloned", clone_here("", "file://$shop")?, "$code/shop")
+            std.test.assert_eq("again", clone_here("", "file://$shop")?, "$code/shop")
+            std.test.assert_eq("found", locate("", "file://$shop").path, "$code/shop")
+            let other = repository("$root/others", "shop")?
+            std.test.assert_eq("taken", message_of(try clone_here("", "file://$other")).starts_with("$code/shop is already there"), true)
+            assert message_of(try clone_here("", "file://$root/remotes/nowhere")).contains("nowhere")
+
+            std.test.assert_eq("picked", address_picked("$code/shop")?.url, "file://$shop")
+            assert message_of(try address_picked(shop)).contains("no remote named origin")
+            assert message_of(try address_picked("$root/config")).starts_with("not a repository")
+            assert message_of(try address_picked("here")).contains("neither")
+            std.test.assert_eq("a folder of an older record", (locate("", shop).id, locate("", shop).path, locate("", shop).problem.is_empty()), (shop.clone(), shop.clone(), false))
+        }
+    }
+}

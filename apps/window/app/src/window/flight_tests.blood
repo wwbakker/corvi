@@ -177,7 +177,7 @@ test "what the server answers during the flight is there when the page comes in"
     d.m.now_ns = 5_000_000_000
     d.m.take_off()
     d.fly_to(0)
-    let first = under("$LIST/change-rows").index(2)
+    let first = under("$LIST/rows").index(2)
     assert d.w.rect_of(first) is .None
     d.fly_to(400)
     d.m.adopt(Sample.made_up().server)

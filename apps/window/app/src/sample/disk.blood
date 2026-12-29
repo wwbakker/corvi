@@ -47,6 +47,6 @@ fn directories_of(path: str, is_hidden: bool) -> Option<corvi_core.Directories> 
 /// The repositories that were used lately.
 fn sample_recent() -> corvi_core.Directories {
     let entries: Vec<corvi_core.Directory> = []
-    for name in ["example-web", "example-api", "example-worker"] { entries.push(corvi_core.Directory { path: "$REPOSITORIES/$name", name: name.clone(), is_repo: true }) }
+    for name in ["example-web", "example-api", "example-worker"] { entries.push(corvi_core.Directory { path: "$REPOSITORIES/$name", name: name.clone(), is_repo: true, repository: "github.com/example/$name" }) }
     corvi_core.Directories { path: "", entries: move entries }
 }

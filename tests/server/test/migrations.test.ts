@@ -1,6 +1,8 @@
 /** What an earlier Corvi left behind, converted once when the server starts. */
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import { until } from "@corvi/test-support/wait";
+import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
 const createdAt = "2025-01-01T12:00:00.000Z";
@@ -40,11 +42,31 @@ const OLD: Record<string, unknown> = {
     createdAt,
     updatedAt: createdAt,
   },
+  // The terminal of the standing agent can still be there. The next run of the schedule must not close it.
+  "workspaces-data/home/schedules/shop/deps.json": {
+    timing: "0 9 * * 1 UTC",
+    since: createdAt,
+    runs: [
+      {
+        at: createdAt,
+        outcome: "started",
+        window: "w2",
+        standing: true,
+        endedAt: createdAt,
+        changes: ["OLD-1"],
+      },
+      { at: createdAt, outcome: "started", window: "w3" },
+    ],
+  },
 };
+
+/** A schedule in another encoding: `é` is one byte. */
+const LATIN = new Uint8Array(Buffer.from("---\ntitle: Caf\u00e9\ncron: 0 9 * * 1\n---\nx\n", "latin1"));
 
 const corvi = suite("suite-migrations", {
   config: {
     harnessDefaults: { user: "builtin:claude" },
+    orchestratorHarnessProfile: "builtin:pi",
     extensionSettings: { jira: { project: "OLD", token: "jira-s3cret" } },
     workspaces: [
       {
@@ -53,6 +75,7 @@ const corvi = suite("suite-migrations", {
         settings: {
           defaultWorkflow: "builtin:feature",
           harnessProfileDefaults: { subagents: "builtin:pi-bare" },
+          orchestratorHarnessProfile: "workspace:mine",
         },
       },
       { id: "away", name: "Away" },
@@ -90,12 +113,33 @@ const corvi = suite("suite-migrations", {
         closed: [],
       }),
     );
+    const shopOf = `${root}/projects/home/shop`;
+    await Bun.write(`${shopOf}/PROJECT.md`, "---\ntitle: Shop\n---\n");
+    const old =
+      "---\ntitle: Dependencies # weekly\ncron: 0 9 * * 1\ntimezone: UTC\nmine: 1\n---\nUpdate them.\n";
+    await Bun.write(`${shopOf}/deps.schedule.md`, old);
+    await Bun.write(`${shopOf}/broken.schedule.md`, "nothing");
+    await Bun.write(`${shopOf}/latin.schedule.md`, LATIN);
+    await Bun.write(
+      `${shopOf}/braces.schedule.md`,
+      "---\ntitle: Braces\ncron: 0 9 * * 1\n---\nKeep {title} as it is.\n",
+    );
     await Bun.write(`${root}/changes/OLD-1/notes.md`, "remember\n");
+    const shop = await repositoryWithRemote(root, "shop");
+    const bare = await repository(root, "bare");
+    // Another clone of the first.
+    const again = join(root, "again");
+    await git(root, "clone", "--quiet", remoteOf(root, "shop"), again);
+    await Bun.write(
+      `${root}/projects/home/store/PROJECT.md`,
+      `---\n# mine\ntitle: Store\nrepositories:\n  - ${shop}\n  - ${again}\n  - ${bare}\n  - /srv/gone\n---\n\nAbout it.\n`,
+    );
   },
 });
 const { api } = corvi;
 
 const FILES = [
+  "projects/home/shop/deps.prompt.md",
   "config.json",
   "secrets.json",
   "changes/OLD-1/change.json",
@@ -107,6 +151,8 @@ const FILES = [
   "workspaces/home/new.step.md",
   "workspaces/away/claude.harness.md",
   "changes/OLD-1/subagents/r-1/session.json",
+  "workspaces-data/home/schedules/shop/deps.prompt.md.json",
+  "projects/home/store/PROJECT.md",
 ];
 
 test("a server serves what an earlier one left in today's shape", async () => {
@@ -123,6 +169,32 @@ test("a server serves what an earlier one left in today's shape", async () => {
   expect(await corvi.file("workspaces", "home", "scripts", "lint.script.md")).toBe(
     "---\nlabel: Lint\n---\ntrue\n",
   );
+  expect((await corvi.json("workspaces-data/home/schedules/shop/deps.prompt.md.json")).runs).toEqual([
+    { at: createdAt, outcome: "started", changes: ["OLD-1"] },
+    { at: createdAt, outcome: "started", window: "w3" },
+  ]);
+});
+
+test("a schedule is a prompt with a cron for this computer, which the user approves once", async () => {
+  const { machine, schedules } = (await api.get("/api/projects/shop/schedules?workspace=home")).body;
+  expect(machine).toMatch(/^[a-z0-9-]+-[0-9a-f]{4}$/);
+  expect(schedules).toMatchObject([
+    { id: "braces.prompt.md", cronRunner: machine, approved: false },
+    { id: "deps.prompt.md", cronRunner: machine, approved: false },
+  ]);
+  expect(schedules[1].runs).toHaveLength(2);
+  const text = await corvi.file("projects/home/shop/deps.prompt.md");
+  expect(text).toContain("label: Dependencies");
+  expect(text).toContain("mine: 1");
+  expect(text).not.toMatch(/title|timezone/);
+  // One that does not read stays, and the user is told.
+  expect(await corvi.file("projects/home/shop/broken.schedule.md")).toBe("nothing");
+  const latin = await Bun.file(`${corvi.root()}/projects/home/shop/latin.schedule.md`).bytes();
+  expect(latin).toEqual(LATIN);
+  const { events } = (await api.get("/api/event-log?kind=migration.failed")).body;
+  const told = events.map((event: { title: string }) => event.title);
+  expect(told).toContain("The schedule broken was left as it is, and does not run");
+  expect(told).toContain("The schedule deps was for the time zone UTC");
 });
 
 test("each workspace has what Corvi ships as files of its own, and nothing names a built-in", async () => {
@@ -174,17 +246,41 @@ test("the secrets of the config file are in a file of their own, and in no copy 
 test("what could not be converted is told, once", async () => {
   const told = async (): Promise<{ title: string }[]> =>
     (await api.get("/api/event-log?kind=migration.failed")).body.events;
-  await until(async () => (await told()).length, 3);
+  await until(async () => (await told()).length, 9);
   expect((await told()).map(({ title }) => title).sort()).toEqual([
+    "A project's repository is still a folder",
+    "A project's repository is still a folder",
     'The harness profile "claude" of Away runs only where it is chosen',
+    "The schedule braces has words in braces, which are filled in now",
+    "The schedule broken was left as it is, and does not run",
+    "The schedule deps was for the time zone UTC",
+    "The schedule latin was left as it is, and does not run",
     'The script "Tests" was waiting for a slot and was not run',
     "steps/plan.step.md of Home is used now where Corvi's own was chosen",
   ]);
 });
 
+test("a project names its repositories by their address, and one without any stays and is told", async () => {
+  const bare = `${corvi.root()}/repositories/bare`;
+  const url = `file://${remoteOf(corvi.root(), "shop")}`;
+  const text = await corvi.file("projects/home/store/PROJECT.md");
+  expect(text).toContain("# mine\ntitle: Store\n");
+  expect(text).toEndWith("\nAbout it.\n");
+  expect((Bun.YAML.parse(text.split("---")[1] ?? "") as { repositories: string[] }).repositories).toEqual([
+    url,
+    bare,
+    "/srv/gone",
+  ]);
+  const { events } = (await api.get("/api/event-log?kind=migration.failed")).body;
+  const told = events.map(({ detail }: { detail?: string }) => detail ?? "").join("\n");
+  expect(told).toContain(`${bare} has no remote named origin`);
+  expect(told).toContain("/srv/gone is not a repository");
+});
+
 test("each conversion is written down, so that a second start changes nothing", async () => {
   const config = await corvi.json("config.json");
   expect(config.ownKey).toEqual({ kept: true });
+  expect(JSON.stringify(config)).not.toContain("orchestratorHarnessProfile");
   // A Corvi that knows more or fewer of them finds these by name: they are not renamed.
   expect(config.migrations).toEqual([
     "2026-12-18-scripts-and-prompts",
@@ -195,6 +291,9 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-25-without-workers",
     "2026-12-29-builtins-into-workspaces",
     "2026-12-29-secrets-apart",
+    "2026-12-29-without-standing-agent",
+    "2026-12-29-project-repositories",
+    "2026-12-29-schedules-into-prompts",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   const converted = await read();
@@ -202,7 +301,7 @@ test("each conversion is written down, so that a second start changes nothing", 
   expect(await read()).toEqual(converted);
   const { events } = (await api.get("/api/event-log?limit=100")).body;
   const kinds = events.map(({ kind }: { kind: string }) => kind);
-  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(3);
+  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(9);
 });
 
 test("notes are the change's own file", async () => {

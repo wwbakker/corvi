@@ -13,22 +13,33 @@ enum Look {
     Due { at: i64 }
 }
 
-fn look_at(rule: Rule, is_active: bool, memory: Option<Memory>, now: i64) -> Look needs { std.sys.Clock, std.sys.Fs } {
-    let timing = if is_active { "${rule.cron} ${rule.zone}".trim().clone() } else { OFF.clone() }
+/// `is_active` is whether it would run here if it were due.
+fn look_at(cron: str, is_active: bool, memory: Option<Memory>, now: i64) -> Look needs { std.sys.Clock } {
+    let timing = if is_active { cron.clone() } else { OFF.clone() }
     let memory = memory ?? return .CountFrom { timing }
     if memory.timing != timing { return .CountFrom { timing } }
     if !is_active { return .Nothing }
-    let times = (try timing_of(rule.cron, rule.zone)).ok() ?? return .Nothing
-    if times.last(ns_of(memory.since), now) is .Some(at) { .Due { at } } else { .Nothing }
+    let cron = (try corvi_configuration.read_cron(cron)).ok() ?? return .Nothing
+    if last_time(cron, ns_of(memory.since), now) is .Some(at) { .Due { at } } else { .Nothing }
 }
 
-/// Looks, and remembers at once from when its times count when that is now.
-fn look_now(project: corvi_projects.Project, id: str, rule: Rule) -> Look needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+/// Whether it is for this computer to run: turned on, in a project that is, and with this one as its runner.
+fn is_ours(project: corvi_projects.Project, does: Does) -> bool needs { corvi_settings.Settings } {
+    let machine = corvi_settings.Settings.now().machine
+    let timer = does.timer()
+    does.is_on() && !project.is_archived && !timer.cron.is_empty() && !machine.is_empty() && timer.runner == machine
+}
+
+fn is_approved(project: corvi_projects.Project, file: File) -> bool needs { corvi_settings.Settings, std.sys.Fs } { corvi_scripts.is_approved(project.facts(), file.id(), file.file.text) }
+
+/// Looks, and remembers at once from when its times count when that is now. What is not approved is as what is turned off: the
+/// times that pass meanwhile are not made up for.
+fn look_now(project: corvi_projects.Project, file: File, does: Does) -> Look needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let shelf = shelf_of(project.workspace, project.id)
     let now = std.time.wall_ns()
-    let look = look_at(rule, rule.is_on && !project.is_archived, shelf.read(id)?, now)
+    let look = look_at(does.timer().cron, is_ours(project, does) && is_approved(project, file), shelf.read(file.id())?, now)
     if look is .CountFrom { timing } {
-        shelf.edit(id, { mut memory =>
+        shelf.edit(file.id(), { mut memory =>
             memory.timing = timing.clone()
             memory.since = text_of(now)
         })?
@@ -37,24 +48,32 @@ fn look_now(project: corvi_projects.Project, id: str, rule: Rule) -> Look needs 
 }
 
 bundle Running = {
-    Asking, corvi_base.News, corvi_event_log.EventLog, corvi_harnesses.Trust, std.sys.Process, std.sys.Random, std.sys.Stdio
+    Asking, corvi_base.News, corvi_event_log.EventLog, corvi_harnesses.Trust, corvi_terminals.Outfitter, std.sys.Process, std.sys.Random, std.sys.Stdio
 }
 
-/// What a run that is due waits for: "slot" or "agent"; empty for nothing.
-fn held_by(project: corvi_projects.Project, rule: Rule) -> str needs { Asking } fails { corvi_base.Refusal } {
-    if rule.waits && !corvi_orchestrator.has_slot(project.workspace)? { return "slot" }
-    if rule.is_standing && !corvi_orchestrator.is_standing_agent_free(project)? { return "agent" }
-    ""
+/// What a run that is due waits for: "slot"; empty for nothing.
+fn held_by(project: corvi_projects.Project, does: Does) -> str needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
+    if does.timer().waits && !corvi_orchestrator.has_slot(project.workspace)? { "slot" } else { "" }
 }
 
-fn run_when_due(project: corvi_projects.Project, id: str, rule: Rule) needs { Running } fails { corvi_base.Refusal } {
-    let .Due { at } = look_now(project, id, rule)? else { return }
+/// Tells the user once of each version of a file that waits for them.
+fn ask_when_needed(project: corvi_projects.Project, file: File, does: Does) needs { corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let is_wanted = is_ours(project, does) || (does.sets_up() && does.is_on() && !project.is_archived)
+    if !is_wanted || !corvi_scripts.asks_first(project.facts(), file.id(), file.file.text)? { return }
+    let before = corvi_scripts.approved_text(project.facts(), file.id())
+    let detail = "${if before.is_empty() { "It is new" } else { "It was changed" }}, and does not run by itself until you approve it on the Schedules tab of ${project.title}."
+    record(project, "schedule.approval", "${does.title()} needs your approval", detail, "")
+}
+
+/// Runs a file when it is due. The text that is approved is the one that runs: it is read once.
+fn run_when_due(project: corvi_projects.Project, file: File, does: Does) needs { Running, corvi_base.Commands, corvi_changes.Projects } fails { corvi_base.Refusal } {
+    ask_when_needed(project, file, does)?
+    if does.timer().cron.is_empty() { return }
+    let .Due { at } = look_now(project, file, does)? else { return }
     // It stays due: a later look finds it again, or a later time in its place.
-    if !held_by(project, rule)?.is_empty() { return }
+    if !held_by(project, does)?.is_empty() { return }
     let shelf = shelf_of(project.workspace, project.id)
-    let before = shelf.claim(id, at)? ?? return
-    // Somebody gave the standing agent other work just now.
-    if run(project, id, rule, at, false)?.is_none() { shelf.unclaim(id, at, before)? }
+    if shelf.claim(file.id(), at)? { let _ = run(project, file, does, at, false)? }
 }
 
 /// The last thing that went wrong with a schedule or a project, so that it is said once and not at every look.
@@ -84,27 +103,20 @@ fn Diary.note(diary: Diary, about: str, done: Result<(), corvi_base.Refusal>) ne
 
 const LOOKING: str = "schedules"
 
-/// Looks at the schedules of all projects that this server has, and runs what is due.
-pub fn look_at_all(diary: Diary) needs { Running } {
+/// Looks at what runs by itself in all projects that this server has, and runs what is due.
+pub fn look_at_all(diary: Diary) needs { Running, corvi_base.Commands, corvi_changes.Projects } {
     // The last look still starts agents.
     if !corvi_changes.Changes.begin(LOOKING) { return }
     defer corvi_changes.Changes.done_with(LOOKING)
     for workspace in corvi_settings.Settings.now().workspaces {
         if workspace.remote.is_some() { continue }
         for project in corvi_projects.all_in(workspace.id) {
-            let files = match (try files_of(project)) {
-                .Ok(it) => {
-                    diary.note("the schedules of ${project.folder}", .Ok(()))
-                    it
-                }
-                .Err(refusal) => {
-                    diary.note("the schedules of ${project.folder}", .Err(refusal))
-                    continue
-                }
-            }
-            shelf_of(project.workspace, project.id).keep(files.map { it => it.id.clone() })
+            let Found { files, gap } = files_of(project)
+            // One that was not found because its folder did not read is not gone.
+            if gap.is_empty() { shelf_of(project.workspace, project.id).keep(files.map { it => it.id() }) }
+            diary.note("schedules of ${project.folder}", if gap.is_empty() { .Ok(()) } else { .Err(corvi_base.broken(gap)) })
             // One that does not read can be in the middle of an edit: what is remembered of it stays.
-            for file in files { if file.rule is .Some(rule) { diary.note("${project.folder}/${file.id}$ENDING", try run_when_due(project, file.id, rule)) } }
+            for file in files { if file.does is .Some(does) { diary.note("${project.folder}/${file.id()}", try run_when_due(project, file, does)) } }
         }
     }
 }

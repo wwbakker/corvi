@@ -2,10 +2,10 @@
 namespace corvi_desktop
 
 /// Where a page with a tree of files draws it.
-fn Model.files_place(m: Model) -> str { if m.screen is .Configuration { "body/page/behind/sheet/content/files" } else { "body/page/work/behind/sheet/panes/view/files" } }
+const FILES_PLACE: str = "body/page/work/behind/sheet/panes/view/files"
 
 /// What takes the keys of the page's tree of files.
-fn Model.tree_keys(m: Model) -> ui.Id { under("${m.files_place()}/side/tree") }
+fn Model.tree_keys(m: Model) -> ui.Id { under("${FILES_PLACE}/side/tree") }
 
 /// The rows of a tree, by what takes its keys.
 fn tree_rows_in(keys: ui.Id) -> ui.Id { keys.child("scroll").child("rows") }

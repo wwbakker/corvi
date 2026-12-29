@@ -109,8 +109,8 @@ access as you, so revoke a lost device promptly.
 
 ### On an Android phone
 
-The Android app shows the changes in progress and the [projects](interface.md#projects), lets you use their
-terminals, answers agents' questions, makes new changes, and notifies you when an agent needs you. It is not
+The Android app shows the changes in progress and the terminals of your [projects](interface.md#projects), lets you use
+and open those, answers agents' questions, makes new changes, and notifies you when an agent needs you. It is not
 in a store: your computer builds it from Corvi's source. That needs a JDK, `zip` and the Android SDK with its NDK. `bun apps/android/src/build.ts --check`, in Corvi's folder, names what is missing.
 
 **The first install** goes over USB. Turn on USB debugging in the phone's developer options, connect it, and
@@ -145,10 +145,15 @@ both, or Android holds notifications back while the phone sleeps. They come stra
 over Tailscale, so both must be on; what you missed while the phone had no connection follows when it is
 back. Android shows a silent "Connected to Corvi" as long as the app waits for them; you can hide that one
 in Android's settings for the app, under Notifications. Settings → Notifications on the computer says
-[what notifies](terminals.md#attention-notifications), and the phone follows it. A tap opens the change or project
-it is about, with the terminal one tap further, so that it stays on the computer until you open it. The phone stays silent
+[what notifies](terminals.md#attention-notifications), and the phone follows it. A tap opens the change
+it is about, or the terminals at its project, with the terminal one tap further, so that it stays on the computer until you open it. The phone stays silent
 while you use Corvi on the computer, and starts two minutes after you last did. Turn them off for this
 phone below the list of changes.
+
+**Project terminals.** Below the changes, the terminals of all projects are on one screen, grouped by project. **New
+terminal** opens one in the project named above it; tap the project to choose another, which the phone remembers. A
+notification about a project opens this screen with that project first. A prompt or script that needs your approval before
+it [runs by itself](interface.md#schedules) is approved on a computer: the phone only tells you.
 
 **New change.** Give it a title, say what should change, and choose the repositories and a workflow. The
 list holds the repositories you used lately; add another on the computer. With a workflow, an agent starts
@@ -250,9 +255,9 @@ same checks, each tool with an `operation` field:
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.
 - `project`: the workspace's [projects](interface.md#projects): `list` them, `show` one for its folder and
-  repositories, and `create` one, and `schedule.list`, `schedule.create` and `schedule.run` for its
+  repositories, with where each is on this computer, and `create` one, and `schedule.list` and `schedule.run` for its
   [schedules](interface.md#schedules). Its files are read and written as files. Also
-  `corvi project <list|show|create>` and `corvi project schedule <list|create|run>` on the command line; `corvi change create --project <id>` makes a
+  `corvi project <list|show|create>` and `corvi project schedule <list|run>` on the command line; `corvi change create --project <id>` makes a
   change in one.
 - `inbox`: the questions for you, only in a pane of a change whose workflow said `questions: corvi` when
   the pane opened ([workflows](changes.md#questions)). `ask` posts one to four questions, each with a
@@ -266,10 +271,10 @@ same checks, each tool with an `operation` field:
 The panes of a [project](interface.md#projects)'s agents are no change's, and are offered a different,
 smaller set: `project`, `orchestrator` (`queue`, `status`, `start`, `await`; its description carries the loop
 that [picks up feedback](interface.md#automated-pickup-and-the-orchestrator)), the workspace's `feedback`,
-and `change` to list, show and create. The pane's environment says which it is:
+`script` and `prompt` for the project's own, and `change` to list, show and create. The pane's environment says which it is:
 `CORVI_PROJECT_WORKSPACE` and `CORVI_PROJECT_ID` in a project's terminal, `CORVI_CHANGE_ID`
 in a change's pane, where `CORVI_CHANGE_PROJECT_DIR` is the folder of the change's project. On the
-command line `corvi orchestrator <queue|status|start|await|screen>` works from any shell (`--project <id>`
+command line `corvi orchestrator <queue|status|start|await>` works from any shell (`--project <id>`
 names the project, `--workspace <id>` its workspace); `start` exits `4` when no slot is free, and `await` exits `6` at its five-minute horizon.
 
 An operation acts on the pane's change unless the call names another as `change`. With the app closed, the
