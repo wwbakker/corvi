@@ -71,6 +71,7 @@ bun apps/window/src/build.ts --shots <folder>             # a picture of every s
 bun apps/window/src/drive.ts --try --drawn < steps        # the window over made-up work, used with a pointer and keys
 bun apps/window/src/drive.ts --try < steps                # the same on a sandbox server, which goes after the last step
 bun apps/window/src/drive.ts --server <url> < steps       # or on a server that you started
+bun apps/window/src/drive.ts --home <folder> --bar < steps   # or an app installed in a folder, with a bar that shows its tray icon
 ```
 
 `drive.ts` says in its header which steps it knows. Use it when a change is about what has the keyboard, or what is under the

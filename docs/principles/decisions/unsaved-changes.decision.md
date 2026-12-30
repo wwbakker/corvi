@@ -15,6 +15,6 @@ reviewed: 2026-12-28
 | A navigation guard asks before leaving with unsaved edits | Auto-save would write decisions the user never made, and dropping the draft loses work. |
 | Three answers: Save and leave, Discard and leave, Stay | "Leave without saving" and "I did not mean to leave" are different intentions. Escape is Stay. |
 | Back and Forward are guarded like clicks | They leave the page just as well. |
-| Closing the window, quitting and **Restart now** are guarded too | They lose the draft for good. When nothing is unsaved the window closes at once. |
+| Closing the window, quitting and **Restart now** are guarded too | They lose the draft for good. When nothing is unsaved the window closes at once. A window that only goes [to the tray](tray-over-d-bus.decision.md) keeps the draft, and does not ask. |
 
 The guard is `Model.is_held` in `apps/window/app/src/configuration/settings.blood`.

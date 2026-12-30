@@ -347,9 +347,13 @@ fn Model.is_held(mut m: Model, msg: Msg) -> bool {
         .Go(to) => m.is_away(to)
         .Back => m.past.len() > 0 && m.is_away(m.past[m.past.len() - 1])
         .Forward => m.future.len() > 0 && m.is_away(m.future[m.future.len() - 1])
-        .CloseWindow | .Machine(.BeginAgain) => true
+        // One that is only put away keeps its edits.
+        .CloseWindow => !m.stays
+        .Quit | .Machine(.BeginAgain | .Exit) => true
         .NewIdeaHere | .NewIdeaIn(_) => m.is_away(.NewIdea)
         .Project(.ShowChange(_)) => m.is_away(.Changes)
+        // The terminal of an agent is asked about when it is opened.
+        .Machine(.ShowWaiting) => m.waiting().questions > 0 && m.is_away(.Questions)
         .OpenTerminal(window) => m.is_away_at(window)
         .Habit(.OpenCalled) => if m.habits.called is .Some(it) { if it.change.is_empty() { m.is_away(.Places(.File)) } else { m.is_away(.Changes) } } else { false }
         _ => false
@@ -358,6 +362,8 @@ fn Model.is_held(mut m: Model, msg: Msg) -> bool {
     m.settle()
     m.prefs.leaving = .Some(msg.clone())
     m.dialog = .Some(.Unsaved)
+    // Nobody sees the question otherwise.
+    if m.is_away || msg is .Quit { m.wants_front = true }
     true
 }
 

@@ -42,6 +42,8 @@ linear struct Served {
     /// As `127.0.0.1:43117`.
     host: str
     port: u16
+    /// The process that has a server which is not the window's, when it can start that again; else 0.
+    keeper: u32 = 0
     /// The turn to start a server, until that is there. Windows that open together would start one each.
     turn: Vec<std.sys.Fs.Lock> = []
     /// The process, when there is one.
@@ -52,6 +54,8 @@ linear struct Served {
     /// Whether this one answered since it began, and whether it takes longer over that than one that starts.
     has_answered: bool = false
     is_late: bool = false
+    /// Since when it is being ended, for another one to start.
+    ending_ns: Option<u64> = Option.None
 }
 
 /// A port that nothing listens on.
@@ -140,7 +144,13 @@ priv fn Served.take_turn(mut served: Served, move turn: Vec<std.sys.Fs.Lock>) { 
 priv fn Served.end_turn(mut served: Served) needs { std.sys.Fs } { give_up(std.mem.take(mut served.turn)) }
 
 /// One that runs already.
-fn Served.elsewhere(beside: Beside, places: corvi_base.Places, host: str) -> Served { Served { beside: beside.clone(), places: places.clone(), is_own: false, host: host.clone(), port: 0 } }
+fn Served.elsewhere(beside: Beside, places: corvi_base.Places, host: str, keeper: u32) -> Served { Served { beside: beside.clone(), places: places.clone(), is_own: false, host: host.clone(), port: 0, keeper } }
+
+/// What `scripts/sandbox-server.ts` starts its server again for: SIGUSR2.
+priv fn again_signal() -> i32 { if std.os.macos() { 31 } else { 12 } }
+
+/// Whether the window can have its server started again. One of another window is that window's.
+fn Served.can_restart(served: Served) -> bool { served.is_own || served.keeper > 0 }
 
 priv fn quoted(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
 
@@ -193,9 +203,42 @@ priv fn Served.move_over(mut served: Served) -> bool needs { std.sys.Fs, std.sys
     false
 }
 
+/// Asks the window's own server to end, for `Served.start_next` to start another. The terminals go on. False when another window
+/// starts one right now: then this has to be tried again.
+fn Served.restart(mut served: Served) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if served.keeper > 0 {
+        let _ = try std.sys.Process.kill(served.keeper.to_u64(), again_signal())
+        return true
+    }
+    if !served.is_own || served.child.is_empty() || served.ending_ns is .Some(_) { return true }
+    // Until the next one answers. Otherwise a window that shares this one would take over in between.
+    if served.turn.is_empty() {
+        let .Some(turn) = move turn_to_start(served.places) else { return false }
+        served.take_turn(move turn)
+    }
+    let _ = try std.sys.Process.kill(served.child[0].pid().to_u64(), 15)
+    served.ending_ns = .Some(std.sys.Clock.now())
+    true
+}
+
+/// Starts the next server, on the same port, once the one that was asked to end is gone. True when there is nothing left to
+/// wait for.
+fn Served.start_next(mut served: Served) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let .Some(since) = served.ending_ns else { return true }
+    if served.is_there() {
+        if std.sys.Clock.now() - since > STOP_NS { let _ = try std.sys.Process.kill(served.child[0].pid().to_u64(), 9) }
+        return false
+    }
+    served.ending_ns = .None
+    served.failures = 0
+    served.begin()
+    true
+}
+
 /// Looks after the server when it does not answer, which can change `host`. Answers when to look for it again, or nothing
 /// to leave that to the window.
 fn Served.look_after(mut served: Served) -> Option<u64> needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
+    if served.ending_ns is .Some(_) { return .Some(LOOK_AGAIN_MS) }
     if !served.is_own {
         if served.port == 0 { return .None }
         if served.move_over() { return .Some(LOOK_AGAIN_MS) }

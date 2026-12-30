@@ -1,0 +1,363 @@
+/// The messages of D-Bus, as bytes: https://dbus.freedesktop.org/doc/dbus-specification.html. What comes in is from other
+/// programs, so every length is held to what is there before it is used.
+namespace corvi_tray
+
+/// A value that a message has. One that comes in and that nobody here asks for is an `Other`.
+@derive(Eq, Show)
+enum Value {
+    Flag(bool)
+    Int(i32)
+    Count(u32)
+    Text(str)
+    Path(str)
+    /// The type of its values, which an empty one has too.
+    Items { of: str, all: Vec<Value> }
+    Group(Vec<Value>)
+    /// Named values of any type.
+    Facts(Vec<(str, Value)>)
+    /// A value that brings its type along.
+    Any(Vec<Value>)
+    Other
+}
+
+/// What a message is for.
+@derive(Copy, Eq, Show)
+enum Kind { Call, Answer, Failure, Signal }
+
+const KINDS: [(u8, Kind); 4] = [(1, Kind.Call), (2, .Answer), (3, .Failure), (4, .Signal)]
+
+@derive(Eq, Show)
+struct Message {
+    kind: Kind
+    serial: u32 = 0
+    /// Nobody waits for an answer.
+    is_told: bool = false
+    /// The call that this answers.
+    answers: u32 = 0
+    path: str = ""
+    interface: str = ""
+    member: str = ""
+    failure: str = ""
+    to: str = ""
+    from: str = ""
+    body: Vec<Value> = []
+}
+
+const LITTLE: u8 = 'l'
+const VERSION: u8 = 1
+/// It does not start a program to have it answered.
+const NO_START: u8 = 2
+const NO_ANSWER: u8 = 1
+/// What is longer is not for a tray.
+const LONGEST: u64 = 1_048_576
+/// What comes before the fields, with their length.
+const START: u64 = 16
+/// How far values may be in one another.
+const DEEPEST: u64 = 16
+
+/// The fields of a message, by their number.
+const PATH: u8 = 1
+const INTERFACE: u8 = 2
+const MEMBER: u8 = 3
+const FAILURE: u8 = 4
+const ANSWERS: u8 = 5
+const TO: u8 = 6
+const FROM: u8 = 7
+const TYPES: u8 = 8
+
+fn text(words: str) -> Value { .Text(words.clone()) }
+
+fn any(move value: Value) -> Value { .Any([move value]) }
+
+fn Value.type_of(value: Value) -> str {
+    match value {
+        .Flag(_) => "b"
+        .Int(_) => "i"
+        .Count(_) => "u"
+        .Text(_) => "s"
+        .Path(_) => "o"
+        .Items { of, .. } => "a$of"
+        .Group(all) => "(${types_of(all)})"
+        .Facts(_) => "a{sv}"
+        .Any(_) => "v"
+        .Other => ""
+    }
+}
+
+fn types_of(all: Vec<Value>) -> str {
+    let types = ""
+    for value in all { types.push(value.type_of()) }
+    types
+}
+
+// --- Writing
+
+priv fn pad(mut out: std.bytes.Bytes, to: u64) { while out.len() % to != 0 { out.push_byte(0) } }
+
+priv fn put_text(mut out: std.bytes.Bytes, words: str) {
+    pad(mut out, 4)
+    out.push_u32_le(words.len().to_u32())
+    out.push_str(words)
+    out.push_byte(0)
+}
+
+priv fn put_type(mut out: std.bytes.Bytes, types: str) {
+    out.push_byte(types.len().to_u8())
+    out.push_str(types)
+    out.push_byte(0)
+}
+
+/// The length of a list is written when it is known. It leaves out what lies between it and the first value.
+priv fn begin_list(mut out: std.bytes.Bytes, to: u64) -> (u64, u64) {
+    pad(mut out, 4)
+    let at = out.len()
+    out.push_u32_le(0)
+    pad(mut out, to)
+    (at, out.len())
+}
+
+priv fn end_list(mut out: std.bytes.Bytes, list: (u64, u64)) {
+    let (at, from) = list
+    let length = (out.len() - from).to_u32()
+    out.put_u32_le(at, length)
+}
+
+/// Where a value of this type may begin.
+priv fn step_of(first: u8) -> u64 {
+    match first {
+        'y' | 'g' | 'v' => 1
+        'n' | 'q' => 2
+        'x' | 't' | 'd' | '(' | '{' => 8
+        _ => 4
+    }
+}
+
+priv fn put(mut out: std.bytes.Bytes, value: Value) {
+    match value {
+        .Flag(is_on) => {
+            pad(mut out, 4)
+            out.push_u32_le(if is_on { 1 } else { 0 })
+        }
+        .Int(number) => {
+            pad(mut out, 4)
+            out.push_u32_le(number.to_u32())
+        }
+        .Count(number) => {
+            pad(mut out, 4)
+            out.push_u32_le(number)
+        }
+        .Text(words) | .Path(words) => put_text(mut out, words)
+        .Items { of, all } => {
+            let first = std.bytes.of_str(of)
+            let list = begin_list(mut out, if first.len() > 0 { step_of(first[0]) } else { 4 })
+            for one in all { put(mut out, one) }
+            end_list(mut out, list)
+        }
+        .Group(all) => {
+            pad(mut out, 8)
+            for one in all { put(mut out, one) }
+        }
+        .Facts(all) => {
+            let list = begin_list(mut out, 8)
+            for (name, one) in all {
+                pad(mut out, 8)
+                put_text(mut out, name)
+                put_any(mut out, one)
+            }
+            end_list(mut out, list)
+        }
+        .Any(all) => for one in all { put_any(mut out, one) }
+        .Other => {}
+    }
+}
+
+priv fn put_any(mut out: std.bytes.Bytes, value: Value) {
+    put_type(mut out, value.type_of())
+    put(mut out, value)
+}
+
+fn Message.bytes(message: Message) -> std.bytes.Bytes {
+    let body = std.bytes.Bytes.new()
+    for value in message.body { put(mut body, value) }
+    let out = std.bytes.Bytes.new()
+    out.push_byte(LITTLE)
+    for (number, kind) in KINDS { if kind == message.kind { out.push_byte(number) } }
+    out.push_byte(if message.is_told { NO_ANSWER + NO_START } else { NO_START })
+    out.push_byte(VERSION)
+    out.push_u32_le(body.len().to_u32())
+    out.push_u32_le(message.serial)
+    let list = begin_list(mut out, 8)
+    for (number, words) in [(INTERFACE, message.interface.clone()), (MEMBER, message.member.clone()), (FAILURE, message.failure.clone()), (TO, message.to.clone())] {
+        if !words.is_empty() { put_field(mut out, number, .Text(words.clone())) }
+    }
+    if !message.path.is_empty() { put_field(mut out, PATH, .Path(message.path.clone())) }
+    if message.answers != 0 { put_field(mut out, ANSWERS, .Count(message.answers)) }
+    if !message.body.is_empty() {
+        pad(mut out, 8)
+        out.push_byte(TYPES)
+        put_type(mut out, "g")
+        put_type(mut out, types_of(message.body))
+    }
+    end_list(mut out, list)
+    pad(mut out, 8)
+    out.push_bytes(body.view_of())
+    out
+}
+
+priv fn put_field(mut out: std.bytes.Bytes, number: u8, value: Value) {
+    pad(mut out, 8)
+    out.push_byte(number)
+    put_any(mut out, value)
+}
+
+// --- Reading
+
+/// What stands at the beginning of what came in.
+@derive(Eq, Show)
+enum Read {
+    /// Not all of it is there yet.
+    More
+    /// This is no D-Bus, or not of this kind of computer.
+    Broken
+    /// A message, and how many bytes it takes. One that cannot be understood is skipped.
+    One { message: Option<Message>, length: u64 }
+}
+
+fn message_in(data: [u8]) -> Read {
+    if data.len() < START { return .More }
+    let start = std.bytes.Reader.new(data)
+    let (Some(order), Some(kind), Some(flags), Some(version)) = (start.u8(), start.u8(), start.u8(), start.u8()) else { return .Broken }
+    let (Some(body), Some(serial), Some(fields)) = (start.u32_le(), start.u32_le(), start.u32_le()) else { return .Broken }
+    if order != LITTLE || version != VERSION || body.to_u64() > LONGEST || fields.to_u64() > LONGEST { return .Broken }
+    let before = START + (fields.to_u64() + 7) / 8 * 8
+    let length = before + body.to_u64()
+    if data.len() < length { return .More }
+    .One { message: understood(data[0..length], kind, flags, serial, before), length }
+}
+
+priv fn understood(data: [u8], number: u8, flags: u8, serial: u32, before: u64) -> Option<Message> {
+    let found: Option<Kind> = .None
+    for (one, kind) in KINDS { if one == number { found = .Some(kind) } }
+    let message = Message { kind: found?, serial, is_told: flags % 2 == NO_ANSWER }
+    let types = ""
+    let reader = std.bytes.Reader.new(data[0..before])
+    reader.seek(12)?
+    let .Items { all, .. } = take(mut reader, "a(yv)", 0)? else { return .None }
+    for field in all {
+        let .Group(parts) = field else { continue }
+        if parts.len() != 2 { continue }
+        let .Count(name) = parts[0] else { continue }
+        let .Any(held) = parts[1] else { continue }
+        if held.len() != 1 { continue }
+        match held[0] {
+            .Text(words) | .Path(words) => match name.to_u8() {
+                PATH => message.path = words.clone()
+                INTERFACE => message.interface = words.clone()
+                MEMBER => message.member = words.clone()
+                FAILURE => message.failure = words.clone()
+                TO => message.to = words.clone()
+                FROM => message.from = words.clone()
+                TYPES => types = words.clone()
+                _ => {}
+            }
+            .Count(serial) => if name.to_u8() == ANSWERS { message.answers = serial }
+            _ => {}
+        }
+    }
+    let body = std.bytes.Reader.new(data[before..data.len()])
+    let at: u64 = 0
+    let letters = std.bytes.of_str(types)
+    while at < letters.len() {
+        let end = end_of_type(letters, at, 0)?
+        message.body.push(take(mut body, types[at..end].clone(), 0)?)
+        at = end
+    }
+    .Some(message)
+}
+
+/// Where the type that begins at `at` ends; nothing when it is none.
+fn end_of_type(types: [u8], at: u64, depth: u64) -> Option<u64> {
+    if at >= types.len() || depth > DEEPEST { return .None }
+    match types[at] {
+        'a' => end_of_type(types, at + 1, depth + 1)
+        '(' | '{' => {
+            let close: u8 = if types[at] == '(' { ')' } else { '}' }
+            let next = at + 1
+            while next < types.len() && types[next] != close { next = end_of_type(types, next, depth + 1)? }
+            if next < types.len() && next > at + 1 { .Some(next + 1) } else { .None }
+        }
+        'y' | 'b' | 'n' | 'q' | 'i' | 'u' | 'x' | 't' | 'd' | 'h' | 's' | 'o' | 'g' | 'v' => .Some(at + 1)
+        _ => .None
+    }
+}
+
+priv fn line_up(mut reader: std.bytes.Reader, to: u64) -> Option<()> { reader.skip((to - reader.pos() % to) % to) }
+
+priv fn take_text(mut reader: std.bytes.Reader, length: u64) -> Option<str> {
+    let words = (try std.bytes.to_str(reader.take(length)?)).ok()?
+    reader.skip(1)?
+    .Some(words)
+}
+
+/// One value of this type, which is one that `end_of_type` knows. A byte is a count, and a type is text.
+priv fn take(mut reader: std.bytes.Reader, of: str, depth: u64) -> Option<Value> {
+    let types = std.bytes.of_str(of)
+    if types.len() == 0 || depth > DEEPEST { return .None }
+    line_up(mut reader, step_of(types[0]))?
+    match types[0] {
+        'y' => .Some(.Count(reader.u8()?.to_u32()))
+        'b' => .Some(.Flag(reader.u32_le()? != 0))
+        'i' => .Some(.Int(reader.i32_le()?))
+        'u' => .Some(.Count(reader.u32_le()?))
+        'n' | 'q' => {
+            reader.skip(2)?
+            .Some(.Other)
+        }
+        'h' => {
+            reader.skip(4)?
+            .Some(.Other)
+        }
+        'x' | 't' | 'd' => {
+            reader.skip(8)?
+            .Some(.Other)
+        }
+        's' | 'o' => {
+            let length = reader.u32_le()?.to_u64()
+            let words = take_text(mut reader, length)?
+            .Some(if types[0] == 's' { .Text(words) } else { .Path(words) })
+        }
+        'g' => {
+            let length = reader.u8()?.to_u64()
+            .Some(.Text(take_text(mut reader, length)?))
+        }
+        'v' => {
+            let length = reader.u8()?.to_u64()
+            let held = take_text(mut reader, length)?
+            if end_of_type(std.bytes.of_str(held), 0, 0)? != held.len() { return .None }
+            .Some(.Any([take(mut reader, held, depth + 1)?]))
+        }
+        'a' => {
+            let one = of[1..of.len()].clone()
+            let length = reader.u32_le()?.to_u64()
+            line_up(mut reader, step_of(types[1]))?
+            if length > reader.remaining() { return .None }
+            let end = reader.pos() + length
+            let all: Vec<Value> = []
+            // Each value takes at least a byte, so this ends.
+            while reader.pos() < end { all.push(take(mut reader, one, depth + 1)?) }
+            if reader.pos() != end { return .None }
+            .Some(.Items { of: one, all })
+        }
+        '(' | '{' => {
+            let parts: Vec<Value> = []
+            let at: u64 = 1
+            while at + 1 < types.len() {
+                let end = end_of_type(types, at, 0)?
+                parts.push(take(mut reader, of[at..end].clone(), depth + 1)?)
+                at = end
+            }
+            .Some(.Group(parts))
+        }
+        _ => .None
+    }
+}

@@ -27,8 +27,12 @@ pub struct Machine {
     is_sending: bool = false
     /// The terminal host, when it is of another Corvi.
     host: Option<corvi_core.HostAge> = Option.None
+    /// What runs in the terminal host, whichever that is; nothing while none runs.
+    load: Option<corvi_api.HostSessions> = Option.None
     host_problem: str = ""
     is_restarting: bool = false
+    /// The terminal host is being ended, for Corvi to exit after it.
+    is_stopping: bool = false
 }
 
 @derive(Eq, Show)
@@ -50,13 +54,22 @@ pub enum MachineDeed {
     /// Go on with the update that stopped, the way it was started.
     UpdateAgain
     AskHost
+    /// Restart the terminal host, or ask first when something runs in it.
+    RenewHost
     RestartHost
+    RestartServer
+    /// Go to what waits for you: the questions, and else the terminal of an agent.
+    ShowWaiting
+    /// Close Corvi, or ask first when terminals are active. The other two are the answers: leave those running, or end them.
+    Exit
+    ExitAndLeave
+    ExitAndEnd
     /// Close the window, and open the version that was installed.
     BeginAgain
 }
 
 @derive(Eq, Show)
-pub enum Errand { Pages, Leftovers, Deleted, Power, Armed, Update, Updating, Tried, Checked, Phones, SentToPhone, Host, HostRestarted }
+pub enum Errand { Pages, Leftovers, Deleted, Power, Armed, Update, Updating, Tried, Checked, Phones, SentToPhone, Host, HostRestarted, HostStopped }
 
 const PHONES: str = "/android-app/phones"
 
@@ -157,6 +170,24 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
             m.machine.host_problem = ""
             m.dialog = .Some(.RestartHost)
         }
+        .RenewHost => m.machine_deed(if m.live_terminals() == 0 { .RestartHost } else { .AskHost })
+        .RestartServer => {
+            // What waits for you to rest goes to the one that is there.
+            m.hasten()
+            m.wants_new_server = true
+        }
+        .Exit => if m.live_terminals() == 0 { m.wants_close = true } else {
+            m.settle()
+            m.machine.host_problem = ""
+            m.dialog = .Some(.Exit)
+        }
+        .ShowWaiting => m.show_waiting()
+        .ExitAndLeave => m.wants_close = true
+        .ExitAndEnd => if !m.machine.is_stopping {
+            m.machine.is_stopping = true
+            m.machine.host_problem = ""
+            m.post("/terminals/host/stop", "", .HostStopped)
+        }
         .RestartHost => if !m.machine.is_restarting {
             m.machine.is_restarting = true
             m.machine.host_problem = ""
@@ -168,6 +199,9 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
         }
     }
 }
+
+/// How many shells and agents run, as far as is known.
+fn Model.live_terminals(m: Model) -> u64 { if m.machine.load is .Some(load) { load.live } else { 0 } }
 
 /// The phone an install is for: the picked one of those that trust this computer.
 priv fn Model.phone_picked(m: Model) -> Option<corvi_api.ConnectedPhone> {
@@ -220,15 +254,24 @@ fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
             }
             m.forget(PHONES)
         }
-        .Host | .HostRestarted => {
-            if errand is .HostRestarted {
-                m.machine.is_restarting = false
-                m.machine.host_problem = trouble
+        .Host | .HostRestarted | .HostStopped => {
+            let asks_to_restart = m.dialog == .Some(.RestartHost)
+            let asks_to_exit = m.dialog == .Some(.Exit)
+            if errand is .HostRestarted { m.machine.is_restarting = false }
+            if errand is .HostStopped { m.machine.is_stopping = false }
+            if !(errand is .Host) {
+                m.machine.host_problem = trouble.clone()
+                // It was started without a question, or that was put away meanwhile.
+                if !is_good && !asks_to_restart && !asks_to_exit { m.notice = trouble }
             }
             if !is_good { return }
+            let was_other = m.machine.host is .Some(_)
             m.machine.host = corvi_core.host_age_in(body)
+            m.machine.load = corvi_core.host_load_in(body)
             // There is nothing left to answer.
-            if m.machine.host is .None && m.dialog == .Some(.RestartHost) { m.dialog = .None }
+            if asks_to_restart && (errand is .HostRestarted || was_other && m.machine.host is .None) { m.dialog = .None }
+            // Who put the question away meanwhile stays.
+            if errand is .HostStopped && asks_to_exit { m.wants_close = true }
         }
         .Power => if is_good && (try std.json.decode<corvi_api.PowerState>(body)) is .Ok(it) { m.machine.power = .Some(move it) }
         .Armed => {
@@ -251,15 +294,31 @@ fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
 
 fn restart_host_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Restart the terminal host")
-    let .Some(it) = m.machine.host else { return }
-    prose(mut v, "what", "Corvi uses a terminal host it did not start. A restart ends every shell, agent and script in it. Their windows come back empty.", 13.0, p.muted)
-    for i in 0..it.told.len() { v.row_ix(i, ui.Box { h: .Hug }) { mut v => prose(mut v, "told", it.told[i], 13.0, p.text) } }
-    prose(mut v, "cost", it.cost(), 13.0, if it.live == 0 { p.muted } else { p.warn })
+    let whose = if m.machine.host is .Some(_) { "Corvi uses a terminal host it did not start. " } else { "" }
+    prose(mut v, "what", "${whose}A restart ends every shell, agent and script in it. Their windows come back empty.", 13.0, p.muted)
+    if m.machine.host is .Some(it) { for i in 0..it.told.len() { v.row_ix(i, ui.Box { h: .Hug }) { mut v => prose(mut v, "told", it.told[i], 13.0, p.text) } } }
+    if m.machine.load is .Some(load) { prose(mut v, "cost", corvi_core.restart_cost(load), 13.0, if load.live == 0 { p.muted } else { p.warn }) }
     if !m.machine.host_problem.is_empty() { prose(mut v, "problem", m.machine.host_problem, 13.0, p.error) }
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
         push(mut v)
         button(mut v, p, "close", "Not now", .Plain, .CloseDialog)
         button(mut v, p, "restart", if m.machine.is_restarting { "Restarting…" } else { "Restart the terminal host" }, .Primary, .Machine(.RestartHost))
+    }
+}
+
+/// Corvi is to exit while terminals are active.
+fn exit_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Exit Corvi")
+    if m.machine.load is .Some(load) { prose(mut v, "active", corvi_core.still_active(load), 13.0, if load.live == 0 { p.muted } else { p.warn }) }
+    prose(mut v, "what", "They can go on without Corvi, and are there when you open it again. Ending them ends every shell, agent and script in them.", 13.0, p.muted)
+    if !m.machine.host_problem.is_empty() { prose(mut v, "problem", m.machine.host_problem, 13.0, p.error) }
+    let tone: Tone = if m.machine.is_stopping { .Off } else { .Plain }
+    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+        push(mut v)
+        button(mut v, p, "stay", "Stay", .Plain, .CloseDialog)
+        button(mut v, p, "end", if m.machine.is_stopping { "Ending them…" } else { "End them and exit" }, tone, .Machine(.ExitAndEnd))
+        button(mut v, p, "do", "Exit and leave them running", if m.machine.is_stopping { .Off } else { .Primary }, .Machine(.ExitAndLeave))
+        if !m.machine.is_stopping { v.key(.Enter, ui.Mods {}, .Machine(.ExitAndLeave)) }
     }
 }
 

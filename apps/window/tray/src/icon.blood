@@ -1,0 +1,64 @@
+/// The icon of a program, wherever this desktop has a place for one: the tray of Linux, or the menu bar of macOS.
+namespace corvi_tray
+
+pub linear struct Icon {
+    /// The address of the desktop's bus; empty when there is none.
+    address: str
+    /// The program's own process, which is in the name that a tray knows it by.
+    process: u32
+    tray: Vec<Tray> = []
+    bar: Vec<MenuBar> = []
+    /// It was asked for. A bus that is not there or that ended is not tried again.
+    was_opened: bool = false
+}
+
+/// It is there from the first `turn` on.
+pub fn Icon.at(address: str, process: u32) -> Icon { Icon { address: address.clone(), process } }
+
+/// Show it like this from now on, and answer what the user did. True in `has_more` when there may be more.
+pub fn Icon.turn(mut icon: Icon, face: Face, mut has_more: bool) -> Vec<Heard> needs { MenuBarSys, std.os.Libc, std.sys.Net } {
+    if !icon.was_opened {
+        icon.was_opened = true
+        if move MenuBar.open(face.clone()) is .Some(bar) { icon.bar.push(move bar) } else if move Tray.open(icon.address, icon.process, face.clone()) is .Some(tray) { icon.tray.push(move tray) }
+    }
+    if !icon.bar.is_empty() {
+        icon.bar[0].show(face)
+        return icon.bar[0].turn()
+    }
+    if icon.tray.is_empty() { return [] }
+    icon.tray[0].show(face)
+    let heard = icon.tray[0].turn(mut has_more)
+    if icon.tray[0].is_over() { icon.drop() }
+    heard
+}
+
+/// Take it away, until the next `turn`.
+pub fn Icon.leave(mut icon: Icon) needs { MenuBarSys, std.sys.Net } {
+    icon.drop()
+    icon.was_opened = false
+}
+
+/// Whether it can be seen now, as far as is known.
+pub fn Icon.is_shown(icon: Icon) -> bool { !icon.bar.is_empty() || !icon.tray.is_empty() && icon.tray[0].is_shown() }
+
+/// There is none, and none will come. A bar that is only restarted gets it again.
+pub fn Icon.is_gone(icon: Icon) -> bool { icon.bar.is_empty() && icon.tray.is_empty() }
+
+/// What to wait for.
+pub fn Icon.handles(icon: Icon) -> Vec<i32> {
+    let all: Vec<i32> = []
+    for bar in icon.bar { all.push(bar.handle()) }
+    for tray in icon.tray { all.push(tray.handle()) }
+    all
+}
+
+priv fn Icon.drop(mut icon: Icon) needs { MenuBarSys, std.sys.Net } {
+    std.mem.take(mut icon.tray).drain_with({ move tray => tray.close() })
+    std.mem.take(mut icon.bar).drain_with({ move bar => bar.close() })
+}
+
+pub fn Icon.close(move icon: Icon) needs { MenuBarSys, std.sys.Net } {
+    let Icon { tray, bar, .. } = move icon
+    bar.drain_with({ move bar => bar.close() })
+    tray.drain_with({ move tray => tray.close() })
+}

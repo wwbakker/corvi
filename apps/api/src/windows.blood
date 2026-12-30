@@ -27,6 +27,7 @@ pub struct HostStatus {
     running: bool
     identity: Option<HostIdentity> = .None
     stale: Vec<HostMismatch>
+    /// Of one that runs.
     @std.Json(omit_empty) sessions: Option<HostSessions> = .None
 }
 

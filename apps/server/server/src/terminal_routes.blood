@@ -5,6 +5,7 @@ const TERMINALS: u32 = 240
 const TERMINAL_HOST: u32 = 241
 const RESTART_HOST: u32 = 242
 const TERMINAL_STATUS: u32 = 243
+const STOP_HOST: u32 = 244
 /// From here on they are of one owner, which `terminal_place` finds.
 const CHANGE_TERMINAL: u32 = 250
 const CHANGE_WINDOWS: u32 = 251
@@ -16,8 +17,9 @@ const CHANGE_SOCKET: u32 = 255
 const OF_PROJECT: u32 = 10
 const PROJECT_SOCKET: u32 = 265
 
-const TERMINAL_PATHS: [(str, str, u32); 16] = [
-    ("GET", "/api/terminals", TERMINALS), ("GET", "/api/terminals/host", TERMINAL_HOST), ("POST", "/api/terminals/host/restart", RESTART_HOST), ("POST", "/api/terminals/status", TERMINAL_STATUS)
+const TERMINAL_PATHS: [(str, str, u32); 17] = [
+    ("GET", "/api/terminals", TERMINALS), ("GET", "/api/terminals/host", TERMINAL_HOST), ("POST", "/api/terminals/host/restart", RESTART_HOST)
+    ("POST", "/api/terminals/host/stop", STOP_HOST), ("POST", "/api/terminals/status", TERMINAL_STATUS)
     ("GET", "/api/changes/:id/terminal", CHANGE_TERMINAL), ("GET", "/api/changes/:id/terminal/windows", CHANGE_WINDOWS), ("POST", "/api/changes/:id/terminal/windows", CHANGE_WINDOW_ACT)
     ("GET", "/api/changes/:id/terminal/screen", CHANGE_SCREEN), ("POST", "/api/changes/:id/terminal/attachments", CHANGE_ATTACHMENT), ("GET", "/api/changes/:id/terminal/socket", CHANGE_SOCKET)
     ("GET", "/api/projects/:id/terminal", CHANGE_TERMINAL + OF_PROJECT), ("GET", "/api/projects/:id/terminal/windows", CHANGE_WINDOWS + OF_PROJECT), ("POST", "/api/projects/:id/terminal/windows", CHANGE_WINDOW_ACT + OF_PROJECT)
@@ -50,6 +52,10 @@ fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Ans
         TERMINAL_HOST => corvi_base.answer_json(200, corvi_terminals.Terminals.host()?)
         RESTART_HOST => {
             corvi_terminals.Terminals.restart_host()?
+            corvi_base.answer_json(200, corvi_terminals.Terminals.host()?)
+        }
+        STOP_HOST => {
+            corvi_terminals.Terminals.stop_host()?
             corvi_base.answer_json(200, corvi_terminals.Terminals.host()?)
         }
         TERMINAL_STATUS => {

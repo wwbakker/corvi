@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { withoutPaneVariables } from "@corvi/test-support/isolation";
 import { pidAlive, testTempDir } from "@corvi/test-support/temp";
+import { waitFor } from "@corvi/test-support/wait";
 
 const REPO = join(import.meta.dir, "..", "..", "..");
 const SCRIPT = join(REPO, "scripts", "sandbox-server.ts");
@@ -112,6 +113,36 @@ test("Ctrl+C still ends a sandbox as an interruption, and cleans up", async () =
   expect(Number(recordedPid)).toBe(sandbox.pid);
   sandbox.kill("SIGINT");
   expect(await sandbox.exited).toBe(130);
+  expect(existsSync(root)).toBe(false);
+}, 120_000);
+
+test("SIGUSR2 starts the server again where it was, with its change and its terminals", async () => {
+  const { sandbox, root, url } = await startSandbox(["--agents", "input"]);
+  const windows = async (): Promise<unknown> =>
+    (await fetch(`${url}/api/changes/sandbox/terminal/windows`)).json();
+  const record = join(root, "state", "corvi", `corvi-app-${new URL(url).port}.json`);
+  const before = { windows: await windows(), pid: (await Bun.file(record).json()).pid as number };
+  // Also when it is asked again before the next one is up.
+  for (const pause of [0, 5, 20, 60]) {
+    sandbox.kill("SIGUSR2");
+    await Bun.sleep(pause);
+  }
+  await waitFor("another server", async () => {
+    const now = await Bun.file(record)
+      .json()
+      .catch(() => undefined);
+    const answers = await fetch(`${url}/api/changes`).then(
+      ({ ok }) => ok,
+      () => false,
+    );
+    return now !== undefined && now.pid !== before.pid && pidAlive(now.pid) && answers;
+  });
+  expect(pidAlive(before.pid)).toBe(false);
+  expect(await windows()).toMatchObject(
+    (before.windows as readonly { readonly id: string }[]).map(({ id }) => ({ id })),
+  );
+  sandbox.kill("SIGTERM");
+  expect(await sandbox.exited).toBe(0);
   expect(existsSync(root)).toBe(false);
 }, 120_000);
 

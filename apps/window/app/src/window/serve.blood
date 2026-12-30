@@ -14,7 +14,14 @@ struct Session {
     ask_ns: Option<u64> = Option.None
     /// The stream of news ended, or never opened.
     is_unheard: bool = false
+    /// The server is to be restarted, once what goes to it has arrived and otherwise at this time.
+    renew_ns: Option<u64> = Option.None
+    /// When to look whether it ended, for the next one to start.
+    next_ns: Option<u64> = Option.None
 }
+
+/// How long a restart of the server waits for what is on its way there.
+const RENEW_NS: u64 = 3_000_000_000
 
 /// Carry out what the core asks for.
 priv fn Session.carry_out(mut s: Session, mut calls: Calls, commands: Vec<corvi_core.Command>, mut told: Vec<Told>) needs { std.sys.Net } {
@@ -75,6 +82,48 @@ fn Session.take_in(mut s: Session, mut calls: Calls, move told: Vec<Told>) -> bo
     is_new
 }
 
+/// Restart the server when that was asked for. It is not waited for here, since the window draws meanwhile.
+priv fn Session.renew(mut s: Session, calls: Calls, mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let now = s.live.m.now_ns
+    if std.mem.take(mut s.live.m.wants_new_server) { s.renew_ns = .Some(now + RENEW_NS) }
+    if s.renew_ns is .Some(until) && (now >= until || !s.live.m.is_keeping() && !calls.is_changing()) {
+        if served.restart() {
+            s.renew_ns = .None
+            s.next_ns = .Some(now)
+        } else { s.renew_ns = .Some(now + LOOK_AGAIN_MS * 1_000_000) }
+    }
+    if s.next_ns is .Some(at) && now >= at { s.next_ns = if served.start_next() { .None } else { .Some(now + LOOK_AGAIN_MS * 1_000_000) } }
+}
+
+/// Show the icon as things are now, and do what was chosen there. True when the window is there and has to be raised by Blood's library,
+/// which only macOS lets it do.
+priv fn Session.tend_icon(mut s: Session, mut r: ui.app.Runner<ui.app.Main, Msg>, mut icon: corvi_tray.Icon, mut outside: Outside, served: Served, title: str, mut has_more: bool) -> bool
+    needs { ui.WindowHost, corvi_tray.MenuBarSys, std.os.Libc, std.sys.Net, std.sys.Process } {
+    // One icon for all windows that share a server. A window to try something out has one too.
+    let has_icon = served.is_own || !s.live.m.trying.is_empty()
+    if !has_icon { icon.leave() }
+    let all_heard: Vec<corvi_tray.Heard> = if has_icon { icon.turn(s.live.m.tray_face(title), mut has_more) } else { [] }
+    for heard in all_heard {
+        if deed_of(heard) is .Some(msg) { let _ = r.send(mut s, ui.app.MAIN, msg, { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
+        // Another version was installed meanwhile, and Corvi was started to have that.
+        let is_old = heard is .Recalled && served.beside.window != (std.sys.Process.self_path() ?? "")
+        if is_old && s.live.m.unsaved().is_empty() { s.live.m.wants_restart = true } else if s.live.m.comes_forward(heard) { s.live.m.wants_front = true }
+        s.live.is_unsettled = true
+    }
+    // A window that others look after, or that nobody could bring back, is closed as any other.
+    s.live.m.stays = has_icon && icon.is_shown()
+    if s.live.m.is_away && icon.is_gone() { s.live.m.wants_front = true }
+    if !std.mem.take(mut s.live.m.wants_front) { return false }
+    if s.live.m.is_away {
+        // The desktop puts a window that appears in front.
+        s.live.m.is_away = false
+        s.live.is_unsettled = true
+        return false
+    }
+    outside.raise(served.places)
+    std.os.macos()
+}
+
 /// Send what was typed in the last moment, and wait for the server to have it, though not for long.
 fn Session.finish(mut s: Session, mut calls: Calls, mut feeds: Feeds) needs { std.sys.Net, std.sys.Clock, std.sys.Random } {
     s.live.m.hasten()
@@ -129,7 +178,7 @@ pub enum Ended {
 /// Run the window over that server until it closes. A server of its own ends after the window is gone.
 ///
 /// `memory` is the file with what the window remembers of the last time; without one it starts fresh, and keeps nothing.
-pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -> Ended needs { ui.WindowHost, Buttons, ui.desktop.Host, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random } {
+pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -> Ended needs { ui.WindowHost, Buttons, corvi_tray.MenuBarSys, ui.desktop.Host, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random } {
     let host = served.host.clone()
     defer served.end()
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
@@ -140,10 +189,14 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     defer feeds.close()
     let outside = Outside { before: plainly(served.places) }
     defer outside.close()
+    let icon = tray_icon(served.places)
+    defer icon.close()
+    m.can_come_forward = std.os.macos() || !raise_command(served.places, std.sys.Process.pid()).is_empty()
     let keeper = Keeper.at(memory)
     m.recall(keeper.kept)
     m.take_off()
     m.can_restart = served.is_own
+    m.can_restart_server = served.can_restart()
     // About what it will be, as it is only known once the window was drawn.
     if std.os.macos() { m.habits.buttons = Room { w: 70.0, h: 24.0 } }
     m.shelf.zone = zone_here()
@@ -159,12 +212,11 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     while r.next(
         mut s,
         { s, mut shell =>
-            shell.window(ui.app.MAIN, title, 1280.0, 840.0)
-            // Without this it closes at once.
-            if !s.live.m.unsaved().is_empty() {
-                shell.on_close(.CloseWindow)
-                shell.on_quit(.CloseWindow)
-            }
+            shell.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: 1280.0, h: 840.0 }, visible: !s.live.m.is_away } })
+            // Always: the library takes the last window that closes for quitting, and would have `Quit` ask in a window that is gone.
+            shell.on_close(.CloseWindow)
+            // Without this it ends at once.
+            if s.live.m.asks_to_quit() { shell.on_quit(.Quit) }
             for fd in s.handles { shell.fd(fd, .Listen) }
             if s.live.m.next_tick() is .Some(deadline) { shell.at("terminal", deadline, .Wake) }
             if s.live.m.blink.next(s.live.m.now_ns) is .Some(deadline) { shell.at("cursor", deadline, .Wake) }
@@ -173,6 +225,8 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             if s.listen_ns is .Some(deadline) { shell.at("news", deadline, .Wake) }
             if s.keep_ns is .Some(deadline) { shell.at("memory", deadline, .Wake) }
             if s.ask_ns is .Some(deadline) { shell.at("desktop", deadline, .Wake) }
+            if s.renew_ns is .Some(deadline) { shell.at("renew", deadline, .Wake) }
+            if s.next_ns is .Some(deadline) { shell.at("next", deadline, .Wake) }
             if s.live.is_behind { shell.at("server", s.live.m.now_ns + RETRY_NS, .Wake) }
         },
         { _id, s, mut v => draw(s.live.m, mut v) },
@@ -222,6 +276,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             if s.live.m.notice == told_trouble { s.live.m.notice = "" }
             served.answered()
             s.live.m.can_restart = served.is_own
+            s.live.m.can_restart_server = served.can_restart()
         }
         if is_told {
             s.live.m.adopt(s.server)
@@ -238,13 +293,14 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             s.live.is_unsettled = true
         }
         if window is .Some(it) {
-            s.live.m.habits.is_focused = it.focused
+            s.live.m.habits.is_focused = it.focused && !s.live.m.is_away
             s.live.m.habits.window = Room { w: it.w, h: it.h }
         }
         let calls_out = std.mem.take(mut s.live.m.habits.calls)
         for one in calls_out { outside.notify(one, s.live.m.called_from(one), s.live.m.now_ns) }
         for key in outside.turn() {
             s.live.m.answer_call(key)
+            if s.live.m.is_away { s.live.m.wants_front = true }
             r.invalidate(ui.app.MAIN)
             s.live.is_unsettled = true
         }
@@ -274,8 +330,11 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         s.ask_ns = if outside.is_waiting(s.live.m.now_ns) { .Some(s.live.m.now_ns + ASK_NS) } else { .None }
         keeper.turn(s.live.m.habits_now(), s.live.m.now_ns)
         s.keep_ns = keeper.due_ns
+        let is_raised = s.tend_icon(mut r, mut icon, mut outside, served, title, mut has_more)
+        if s.live.is_unsettled { r.wake_now() }
         let Some(at) = r.find_slot(ui.app.MAIN) else { continue }
         let Some(slot) = r.take_slot(at) else { continue }
+        if is_raised { slot.sh.set_visible(true) }
         let has_changed = s.live.look(mut slot)
         s.live.m.refresh()
         if has_changed || said.len() > 0 || s.live.m.take_stale() { slot.session.invalidate() }
@@ -298,6 +357,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         }
         if has_joined { let _ = r.send(mut s, ui.app.MAIN, .TypeHere, { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
         if s.live.m.is_look_due() { let _ = r.send(mut s, ui.app.MAIN, .Leader(.Looked), { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
+        s.renew(calls, mut served)
         // What was asked now goes out now.
         let late: Vec<Said> = []
         if feeds.turn(mut late) { has_more = true }
@@ -306,6 +366,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         s.live.is_behind = calls.is_behind() || feeds.is_behind()
         s.handles = calls.handles()
         s.handles.append_move(feeds.handles())
+        s.handles.append_move(icon.handles())
         if s.live.is_unsettled || has_changed || has_more {
             s.live.is_unsettled = false
             r.wake_now()

@@ -95,7 +95,6 @@ fn Model.want_shown(mut m: Model, path: str, topic: corvi_core.Topic, move then:
         m.forget(path)
         if corvi_core.source_in(before) != corvi_core.source_in(path) {
             match then {
-                .Questions => m.shelf.questions = corvi_api.QuestionsOverview { changes: [] }
                 .Events { .. } => m.shelf.events = []
                 .Entries => m.shelf.entries = []
                 _ => {}

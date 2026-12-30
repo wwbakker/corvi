@@ -120,14 +120,11 @@ pub struct HostAge {
     /// How it differs: "checkout", "build" or "protocol", with a sentence about each.
     kinds: Vec<str>
     told: Vec<str>
-    /// How many shells and agents end with it, and how many agents of those are in a turn.
-    live: u64
-    working: u64
 }
 
 /// None when it is this Corvi's own, or when there is none.
 pub fn host_age_in(body: str) -> Option<HostAge> {
-    let age = HostAge { kinds: [], told: [], live: number_in(body, "live"), working: number_in(body, "working") }
+    let age = HostAge { kinds: [], told: [] }
     for (_, one) in json_members(json_at(body, ["stale"]) ?? "[]") {
         let kind = json_text(one, ["kind"]) ?? ""
         // The protocol is a number.
@@ -143,7 +140,11 @@ pub fn host_age_in(body: str) -> Option<HostAge> {
     if age.kinds.is_empty() { .None } else { .Some(age) }
 }
 
-priv fn number_in(body: str, of: str) -> u64 { (try std.json.decode<u64>(json_at(body, ["sessions", of.clone()]) ?? "0")).ok() ?? 0 }
+/// How many terminals the host has, and how many of them have an agent that works; nothing when no host runs.
+pub fn host_load_in(body: str) -> Option<corvi_api.HostSessions> {
+    let Ok(status) = try std.json.decode<corvi_api.HostStatus>(body) else { return .None }
+    if status.running { status.sessions } else { .None }
+}
 
 pub fn HostAge.brief(a: HostAge) -> str {
     let parts: Vec<str> = []
@@ -154,9 +155,19 @@ pub fn HostAge.brief(a: HostAge) -> str {
 }
 
 /// What a restart costs.
-pub fn HostAge.cost(a: HostAge) -> str {
-    if a.live == 0 { return "Nothing runs in it, so a restart costs no work." }
-    let all = "${a.live} terminal${if a.live == 1 { "" } else { "s" }} will be closed with it."
-    if a.working == 0 { return all }
-    if a.working == 1 { "$all 1 of them runs an agent that is working, and loses its turn." } else { "$all ${a.working} of them run agents that are working, and lose their turns." }
+pub fn restart_cost(load: corvi_api.HostSessions) -> str {
+    if load.live == 0 { return "Nothing runs in it, so a restart costs no work." }
+    let all = "${terminals_told(load.live)} will be closed with it."
+    if load.working == 0 { return all }
+    if load.working == 1 { "$all 1 of them runs an agent that is working, and loses its turn." } else { "$all ${load.working} of them run agents that are working, and lose their turns." }
 }
+
+/// What is still going on when Corvi is to exit.
+pub fn still_active(load: corvi_api.HostSessions) -> str {
+    if load.live == 0 { return "No terminal is active any more." }
+    let all = "${terminals_told(load.live)} ${if load.live == 1 { "is" } else { "are" }} still active."
+    if load.working == 0 { return all }
+    if load.working == 1 { "$all 1 of them runs an agent that is working." } else { "$all ${load.working} of them run agents that are working." }
+}
+
+pub fn terminals_told(count: u64) -> str { "$count terminal${if count == 1 { "" } else { "s" }}" }

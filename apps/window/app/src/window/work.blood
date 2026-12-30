@@ -112,6 +112,9 @@ pub struct Question {
     asker: str = ""
 }
 
+/// Whether it waits for the user.
+fn Question.is_open(q: Question) -> bool { !q.sent && !q.withdrawn }
+
 @derive(Copy, Eq, Show) pub enum EntryState { Open, Done, Dismissed }
 
 @derive(Eq, Show)

@@ -1,0 +1,85 @@
+namespace corvi_tray
+
+/// What `gdbus` and `busctl` begin with, as they sent it to a socket. Each has an order of its own for the fields.
+const HELLOS: [str; 2] = [
+    "6c01000100000000010000006e00000001016f00150000002f6f72672f667265656465736b746f702f4442757300000002017300140000006f72672e667265656465736b746f702e444275730000000006017300140000006f72672e667265656465736b746f702e4442757300000000030173000500000048656c6c6f000000"
+    "6c01000100000000010000006d00000001016f00150000002f6f72672f667265656465736b746f702f44427573000000030173000500000048656c6c6f00000002017300140000006f72672e667265656465736b746f702e444275730000000006017300140000006f72672e667265656465736b746f702e4442757300000000"
+]
+
+priv fn hello() -> Message {
+    Message { kind: .Call, serial: 1, path: "/org/freedesktop/DBus", interface: "org.freedesktop.DBus", member: "Hello", to: "org.freedesktop.DBus" }
+}
+
+/// All of a message as it comes back.
+priv fn again(message: Message) -> Option<Message> {
+    let bytes = message.bytes()
+    if message_in(bytes.view_of()) is .One { message, length } && length == bytes.len() { message } else { .None }
+}
+
+test "a message that another program wrote is read" {
+    for written in HELLOS {
+        let bytes = std.bytes.Bytes.new()
+        let _ = bytes.push_hex_decoded(written)?
+        assert message_in(bytes.view_of()) == .One { message: .Some(hello()), length: 128 }
+    }
+}
+
+test "every kind of value comes back as it was" {
+    let menu = Value.Group([.Int(-3), .Facts([("label", text("Dé")), ("enabled", .Flag(false))]), .Items { of: "v", all: [any(.Group([.Int(7), .Facts([]), .Items { of: "v", all: [] }]))] }])
+    let sent = Message { kind: .Signal, serial: 9, is_told: true, path: "/a", interface: "b.c", member: "D", body: [.Count(4_000_000_000), menu, .Path("/x"), .Items { of: "s", all: [text(""), text("two")] }, .Flag(true)] }
+    let .Some(got) = again(sent) else { assert false; return }
+    assert got.body.len() == 5 && got.member == "D" && got.is_told && got.serial == 9
+    assert got.body[0] == .Count(4_000_000_000) && got.body[2] == .Path("/x") && got.body[3] == sent.body[3] && got.body[4] == .Flag(true)
+    let .Group(parts) = got.body[1] else { assert false; return }
+    // Named values are read as the pairs that they are on the wire.
+    assert parts[0] == .Int(-3)
+    assert parts[1] == .Items { of: "{sv}", all: [.Group([text("label"), any(text("Dé"))]), .Group([text("enabled"), any(.Flag(false))])] }
+    let .Items { all, .. } = parts[2] else { assert false; return }
+    assert all == [any(.Group([.Int(7), .Items { of: "{sv}", all: [] }, .Items { of: "v", all: [] }]))]
+}
+
+test "an answer says what it answers" {
+    let .Some(got) = again(Message { kind: .Failure, serial: 2, is_told: true, answers: 77, failure: "a.B", to: ":1.5", body: [text("no")] }) else { assert false; return }
+    assert got.kind == .Failure && got.answers == 77 && got.failure == "a.B" && got.to == ":1.5" && got.body == [text("no")]
+}
+
+test "a message that is cut off anywhere is waited for" {
+    let bytes = hello().bytes()
+    for length in 0..bytes.len() { assert message_in(bytes.view_range(0, length)) == .More }
+}
+
+test "what is no D-Bus is broken, and so is a length that no tray has" {
+    let bytes = hello().bytes()
+    bytes.set(0, 'B')
+    assert message_in(bytes.view_of()) == .Broken
+    for at in [4u64, 12] {
+        let long = hello().bytes()
+        long.put_u32_le(at, std.u32.MAX)
+        assert message_in(long.view_of()) == .Broken
+    }
+}
+
+/// A broken message may not end the window: a byte of it is another one, at every place.
+test "a message with any byte changed is read, refused or skipped" {
+    let sent = Message { kind: .Call, serial: 3, path: "/a", interface: "b", member: "C", body: [.Items { of: "(ia{sv})", all: [.Group([.Int(1), .Facts([("k", text("v"))])])] }, any(.Count(3)), text("end")] }
+    let count: u64 = 0
+    for at in 0..sent.bytes().len() {
+        for other in [0u8, 1, 7, 40, 97, 123, 127, 128, 255] {
+            let bytes = sent.bytes()
+            bytes.set(at, other)
+            match message_in(bytes.view_of()) {
+                .One { length, .. } => assert length <= bytes.len()
+                .More | .Broken => {}
+            }
+            count += 1
+        }
+    }
+    assert count == sent.bytes().len() * 9
+}
+
+test "a type ends where it ends, and one that is in itself too often is none" {
+    assert end_of_type(std.bytes.of_str("a(isvu)s"), 0, 0) == .Some(7)
+    assert end_of_type(std.bytes.of_str("s"), 0, 0) == .Some(1)
+    for none in ["", "a", "(", "()", "(i", "{s", "z", ")"] { assert end_of_type(std.bytes.of_str(none), 0, 0) == .None }
+    assert end_of_type(std.bytes.of_str("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai"), 0, 0) == .None
+}

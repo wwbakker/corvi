@@ -40,14 +40,30 @@ const check = async (): Promise<void> => {
   for (const verb of ["check", "lint"]) await runBlood([verb, OURS], { cwd: APP });
 };
 
+/** Runs a command on a bus of its own, whose address the tray's test gets under a name that no desktop sets: on the bus of
+ * whoever runs the tests it would take the place of their bar. */
+const ON_A_BUS = [
+  ...["dbus-run-session", "--", "sh", "-c"],
+  ...['BLOOD_CORVI_BUS="$DBUS_SESSION_BUS_ADDRESS" exec "$@"', "sh"],
+];
+
 const test = async (): Promise<void> => {
   requireClang();
   await fetchPackages();
   const unbuilt = hostUnbuilt();
+  const hasBus = Bun.which("dbus-run-session") !== null;
+  // macOS has no such tray.
+  if (!hasBus && process.platform === "linux")
+    console.error("the test of the tray is skipped: dbus-run-session is missing");
+  const inside = hasBus ? ON_A_BUS : [];
+  const withoutBus = hasBus ? [] : ["bus"];
+  const leaving = (tags: readonly string[]): readonly string[] =>
+    tags.length === 0 ? [] : ["--skip-tag", tags.join(",")];
   if (unbuilt === undefined)
     return withSandbox(({ url, change, pane }) =>
-      runBlood(["test", OURS], {
+      runBlood(["test", OURS, ...leaving(withoutBus)], {
         cwd: APP,
+        inside,
         env: {
           ...process.env,
           BLOOD_CORVI_URL: url,
@@ -57,7 +73,7 @@ const test = async (): Promise<void> => {
       }),
     );
   console.error(`the tests against a real server are skipped: ${unbuilt}`);
-  return runBlood(["test", OURS, "--skip-tag", "server"], { cwd: APP });
+  return runBlood(["test", OURS, ...leaving(["server", ...withoutBus])], { cwd: APP, inside });
 };
 
 /** Start the window and wait for it to end. */
@@ -105,7 +121,10 @@ const tryOut = async (args: readonly string[]): Promise<void> => {
   if (args.includes("--build")) return buildCorvi();
   const marked = [...args, "--trying", branchTried()];
   if (isDrawn) return start(WINDOW, marked);
-  return withSandbox(({ url }) => start(WINDOW, [...marked, "--server", url]), "working,done,input");
+  return withSandbox(
+    ({ url, keeper }) => start(WINDOW, [...marked, "--server", url, "--keeper", String(keeper)]),
+    "working,done,input",
+  );
 };
 
 const main = async ([mode, ...rest]: readonly string[]): Promise<void> => {

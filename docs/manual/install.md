@@ -41,12 +41,14 @@ the installer makes `~/Applications/Corvi.app`. On Linux it makes:
 | `~/.local/share/applications/corvi.desktop` | The entry in your desktop's menu |
 | `~/.local/share/icons/hicolor/` | Its icon, for which `rsvg-convert` is needed |
 
-The app starts its own server on a free port and stops it when you close the window. Your terminals and agents go on, and
-are there when you open it again. A server that crashes is started again.
+The app starts its own server on a free port and stops it when you exit. Closing the window leaves both in
+[the tray](interface.md#the-icon-in-the-tray), when your desktop has one. Your terminals and agents go on after an exit too, and are
+there when you open it again. A server that crashes is started again.
 
 An installed Corvi runs by itself, but [updates](#updates) itself from the repository that it was installed from: leave
 that where it is, or install again after moving it. On macOS, `app:install` quits an app that
-runs and opens the new one. On Linux one that runs goes on, and the next start is the new one. The terminal host is left
+runs and opens the new one. On Linux one that runs goes on, and the next start is the new one, also when Corvi was only in the tray (with
+unsaved edits it comes back as it was). The terminal host is left
 running, so your shells survive it.
 
 The app takes its environment from your login shell, so it finds the tools and variables that you have there. If an integration

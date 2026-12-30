@@ -38,6 +38,8 @@ pub shareable service Terminals {
     fn host() -> corvi_api.HostStatus fails { corvi_base.Refusal };
     /// Ends all terminals, for a host that is as this server would start it.
     fn restart_host() fails { corvi_base.Refusal };
+    /// The same, and starts no other: the next terminal does.
+    fn stop_host() fails { corvi_base.Refusal };
 
     /// For a client that wants to see a terminal: first which one, and then its screen and all that follows, in `post`.
     fn find(place: Place, target: Target) -> Session fails { corvi_base.Refusal };
@@ -172,7 +174,6 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
             .None => return corvi_api.HostStatus { running: false, stale: [] }
         }
         let status = corvi_api.HostStatus { running: true, identity: .Some(identity), stale }
-        if status.stale.is_empty() { return status }
         // How much would end with it.
         let live: u64 = 0
         let working: u64 = 0
@@ -190,6 +191,11 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
 
     fn restart_host() fails { corvi_base.Refusal } {
         office.board.with_mutex { _ => office.lead.restart()? }
+        corvi_base.News.announce("windows")
+    }
+
+    fn stop_host() fails { corvi_base.Refusal } {
+        office.board.with_mutex { _ => office.lead.stop()? }
         corvi_base.News.announce("windows")
     }
 

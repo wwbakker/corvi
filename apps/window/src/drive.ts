@@ -11,7 +11,7 @@
  * The steps, one on a line: `move x y`, `down`, `up`, `click x y [ctrl|shift]`, `right x y`, `wheel n`, `type words`,
  * `key [ctrl+|shift+|alt+]Name` (as XKB names it: Return, Escape, Down, F2, a), `wait seconds`, `shot file.png`, `copy file`
  * (puts a file on the clipboard, as a file manager does), `copy-text words`, `run command` (a shell command, which has the
- * window's environment) and `close` (closes the window). The desktop is 1400 by 900 points.
+ * window's environment) and `close` (closes the window, which stays in the tray when a bar runs there that has its icon). The desktop is 1400 by 900 points.
  * There is a keyboard only while a key is pressed: between keys the window is not in front, and a text cursor does not blink.
  * `run (wtype -s 9000 -k Shift_L >/dev/null 2>&1 &)` keeps one for nine seconds.
  * After every step it rests a moment, since the window answers when it is drawn; `now` before a step leaves that out. Before the
@@ -25,7 +25,11 @@
  * are done; with `--drawn` it is over made-up data, with something on every page. Or a server, one made to try things on
  * (`bun run sandbox:server`): every step is really done there, publishing included. Or a home folder that an app was
  * installed in to try it, whose window starts its own server: `HOME=<folder> bun run app:install`, and then
- * `--home <folder>` here. It needs `sway`, `wtype`, `grim` and `wl-copy`.
+ * `--home <folder>` here. It needs `sway`, `wtype`, `grim` and `wl-copy`. With `dbus-daemon` the desktop has a bus of its own, on
+ * which `run gdbus call --session …` finds the window's icon in the tray; without, it has none. Never yours.
+ *
+ * `--bar` runs a bar there too (`bar.qml`, with `quickshell`), which draws the icon in the tray and its menu. Only then does Corvi stay when
+ * the window is closed, and only with `--home` or `--try`: over a server that somebody else started it closes.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -38,6 +42,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const WIDTH = 1400;
 const HEIGHT = 900;
 const BUILD = fileURLToPath(new URL("build.ts", import.meta.url));
+const BAR = fileURLToPath(new URL("bar.qml", import.meta.url));
 const MANAGER = "zwlr_virtual_pointer_manager_v1";
 const LEFT = 0x110;
 const RIGHT = 0x111;
@@ -224,7 +229,7 @@ const installedIn = (
   env: NodeJS.ProcessEnv,
 ): readonly [string, readonly string[], NodeJS.ProcessEnv] => {
   if (resolve(home) === homedir()) throw new Error("that is your own home folder, with your own Corvi");
-  const kept = ["PATH", "LANG", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "SWAYSOCK"];
+  const kept = ["PATH", "LANG", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"];
   const own = Object.fromEntries(kept.map((name) => [name, env[name]]));
   return [
     join(resolve(home), ".local/bin/corvi"),
@@ -233,8 +238,12 @@ const installedIn = (
   ];
 };
 
-const main = async (args: readonly string[]): Promise<void> => {
+const main = async (given: readonly string[]): Promise<void> => {
   if (process.platform !== "linux") throw new Error("the desktop that nobody sees is sway's, so Linux only");
+  const hasBar = given.includes("--bar");
+  if (hasBar && Bun.which("quickshell") === null) throw new Error("--bar needs quickshell");
+  if (hasBar && Bun.which("dbus-daemon") === null) throw new Error("--bar needs dbus-daemon");
+  const args = given.filter((flag) => flag !== "--bar");
   const home = args[0] === "--home" ? args[1] : undefined;
   if (home === undefined && !["--server", "--drawn", "--try"].some((flag) => args.includes(flag)))
     throw new Error("name what to try it on: --try, --drawn, --server <url>, or --home <folder>");
@@ -252,6 +261,7 @@ const main = async (args: readonly string[]): Promise<void> => {
     DISPLAY: _d,
     SWAYSOCK: _s,
     HYPRLAND_INSTANCE_SIGNATURE: _h,
+    DBUS_SESSION_BUS_ADDRESS: _b,
     ...own
   } = process.env;
   const env: NodeJS.ProcessEnv = {
@@ -260,7 +270,9 @@ const main = async (args: readonly string[]): Promise<void> => {
     WLR_BACKENDS: "headless",
     WLR_LIBINPUT_NO_DEVICES: "1",
   };
+  let bus: ChildProcess | undefined;
   let desktop: ChildProcess | undefined;
+  let bar: ChildProcess | undefined;
   let app: ChildProcess | undefined;
   let pointer: Pointer | undefined;
   try {
@@ -269,6 +281,15 @@ const main = async (args: readonly string[]): Promise<void> => {
       config,
       `output HEADLESS-1 resolution ${WIDTH}x${HEIGHT} position 0 0\ndefault_border none\nxwayland disable\n`,
     );
+    if (Bun.which("dbus-daemon") !== null) {
+      const socket = join(directory, "bus");
+      env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${socket}`;
+      bus = spawn("dbus-daemon", ["--session", "--nofork", `--address=${env.DBUS_SESSION_BUS_ADDRESS}`], {
+        env,
+        stdio: "ignore",
+      });
+      await until("the bus", () => existsSync(socket), 10_000);
+    }
     desktop = spawn("sway", ["-c", config], { env, stdio: "ignore" });
     const isMissing = new Promise<never>((_, fail) => desktop?.once("error", fail));
     await Promise.race([until("sway", () => existsSync(join(directory, "wayland-1")), 10_000), isMissing]);
@@ -276,15 +297,19 @@ const main = async (args: readonly string[]): Promise<void> => {
     const outside = { ...env, WAYLAND_DISPLAY: "wayland-1", SWAYSOCK: join(directory, socket ?? "") };
     const [program, words, inside] =
       home === undefined ? (["bun", [BUILD, ...asked], outside] as const) : installedIn(home, outside);
+    // The icons are those that were installed in that home.
+    const icons = home === undefined ? {} : { XDG_DATA_HOME: join(resolve(home), ".local/share") };
+    if (hasBar) bar = spawn("quickshell", ["-p", BAR], { env: { ...outside, ...icons }, stdio: "ignore" });
     pointer = await Pointer.on(join(directory, "wayland-1"));
     app = spawn(program, words, { env: inside, stdio: ["ignore", "inherit", "inherit"] });
     const opening = app;
+    const isShown = (): boolean => run("swaymsg", ["-t", "get_tree"], inside).includes('"name": "Corvi');
     await until(
       "the window",
       () => {
         if (opening.exitCode !== null || opening.signalCode !== null)
           throw new Error("the window ended before it was shown");
-        return run("swaymsg", ["-t", "get_tree"], inside).includes('"name": "Corvi');
+        return isShown();
       },
       120_000,
     );
@@ -294,15 +319,16 @@ const main = async (args: readonly string[]): Promise<void> => {
       const isAtOnce = step.startsWith("now ");
       const deed = isAtOnce ? step.slice(4) : step;
       await act(deed, pointer, inside);
-      // The window sends what was typed last before it ends.
-      const running = app;
-      if (deed === "close") await until("the end of the window", () => running.exitCode !== null, 10_000);
-      else if (!isAtOnce) await rest(350);
+      // The window sends what was typed last before it goes.
+      if (deed === "close") await until("the end of the window", () => !isShown(), 10_000);
+      if (!isAtOnce) await rest(350);
     }
   } finally {
     pointer?.close();
     await ended(app);
+    await ended(bar);
     await ended(desktop);
+    await ended(bus);
     await rm(directory, { recursive: true, force: true });
   }
 };

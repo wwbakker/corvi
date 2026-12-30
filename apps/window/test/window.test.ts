@@ -40,7 +40,8 @@ test.skipIf(!canBuild)(
     expect(said).toMatch(/\bfailed=0\b/);
     expect(said).not.toContain("is skipped");
   },
-  240_000,
+  // They compute for minutes, and GitHub's macOS runner has few cores: it took 144 to 256 seconds there.
+  480_000,
 );
 
 test("the window is written for the Blood that Corvi runs", () => {
