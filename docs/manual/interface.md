@@ -2,10 +2,10 @@
 
 ![The changes list](../images/home.png)
 
-When Corvi opens, its raven flies in and lands on the icon at the top left, and the column and the page follow: a second in all,
-while the server starts behind it. A click or `Escape` ends it at once, and so does a key that does something. **Settings →
-Appearance & Behavior → Appearance** has a slider for how long it takes, up to 10 seconds, and **Play** to see it. At 0 Corvi opens
-without it.
+When Corvi opens, its raven flies in and lands on the icon at the top left, and the column and the page come in while it lands.
+That takes a second, while the server starts behind it. A click or `Escape` ends it at once, and so does a key that does something.
+**Settings → Appearance & Behavior → Appearance** has a slider for how long it takes, up to 10 seconds, and **Play** to see it. At 0
+Corvi opens without it.
 
 ## Navigation
 
