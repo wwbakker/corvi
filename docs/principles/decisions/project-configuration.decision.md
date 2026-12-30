@@ -8,13 +8,13 @@ from:
 context: >
   A workflow, prompt or profile for one subject had to be in the workspace, where every change saw it, or in a
   repository, where everyone who clones it did.
-reviewed: 2026-12-29
+reviewed: 2026-12-30
 ---
 
 | Decision | Reason and boundary |
 | --- | --- |
 | A repository's file wins over a project's, and a project's over the workspace's | A repository already won over the workspace: its files are committed with the code they are about. |
-| The project's defaults are fields of `PROJECT.md`, not settings | They move with the project to another computer. |
+| The project's defaults are fields of `PROJECT.md`, not settings | They move with the project to another computer. Its page edits them under **Settings**, where each says which level its value is from. |
 | Repositories cloned into the folder are not read | Their files are theirs, and a change with a checkout of them reads them there. |
 | A project's agents have scripts and prompts, and no subagents | A subagent works on a change's checkouts, which a project does not have. |
 | Changing the project of a change changes what it is offered, and nothing it has | A workflow is copied when it is attached. |

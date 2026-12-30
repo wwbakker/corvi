@@ -152,7 +152,7 @@ test "a file that does not read is told, and can be let go of" {
 /// The made-up template that has a block.
 priv fn on_template() -> Model {
     let m = Model.opened()
-    m.update(.Go(.Places(.File)))
+    m.update(.Go(.Workspace { at: 0, view: .Files }))
     m.update(.Files(.Focus(.File { path: "Default workspace/release.workflow.yaml" })))
     m
 }

@@ -11,6 +11,113 @@ priv fn on_settings(page: u64) -> Model {
     m
 }
 
+/// The settings on the page of a workspace, by its place, in a window that has a project in each.
+priv fn on_settings_of(at: u64) -> Model {
+    let m = on_settings(LOCATIONS)
+    m.workspaces = ["A", "b"]
+    m.workspace_ids = ["a", "b"]
+    m.projects = [Project { id: "web", title: "Web", workspace: "a" }, Project { id: "api", title: "Api", workspace: "b" }]
+    m.update(.Go(.Workspace { at, view: .Settings }))
+    m
+}
+
+/// Where the values are from that a level shows.
+priv fn Model.from(m: Model, key: [str]) -> str { m.prefs.origin(m.prefs.level(), key, m.prefs.own(key) is .Some(_)).told() }
+
+test "each level says where a value is from, and gives back its own" {
+    let m = on_settings(LOCATIONS)
+    // Of Corvi itself: its own, nobody's, and one that the environment decides.
+    assert m.from(["changesRoot"]) == "set here" && m.from(["repositoriesDirectory"]) == "Corvi's default" && m.from(["archiveRoot"]) == "set by CORVI_ARCHIVE_ROOT"
+    m.sets(["repositoriesDirectory"], "\"~/code\"")
+    assert m.from(["repositoriesDirectory"]) == "set here"
+    m.update(.Setting(.Drop(m.prefs.path(["repositoriesDirectory"]))))
+    assert m.from(["repositoriesDirectory"]) == "Corvi's default" && !m.prefs.is_dirty()
+
+    let w = on_settings_of(0)
+    assert w.prefs.scope == .Some(0) && w.from(["changesRoot"]) == "from Corvi" && w.from(["repositoriesDirectory"]) == "Corvi's default" && w.from(["archiveRoot"]) == "set by CORVI_ARCHIVE_ROOT"
+    w.sets(["changesRoot"], "\"~/a\"")
+    assert w.from(["changesRoot"]) == "set here" && w.prefs.above(w.prefs.level(), ["changesRoot"]).named() == "Corvi's"
+    // A project says only what is its own, over what its workspace says, over Corvi.
+    let flow = ["defaultWorkflow"]
+    let level = Level.Project { workspace: .Some(0) }
+    assert w.prefs.origin(level, flow, false) == .Usual && w.prefs.origin(level, flow, true) == .Here
+    w.prefs.put(flow, "\"feature\"")
+    assert w.prefs.origin(level, flow, false) == .Corvi && w.prefs.said_in(0, flow) == .Some("feature")
+    w.sets(flow, "\"fix\"")
+    assert w.prefs.origin(level, flow, false).told() == "from A" && w.prefs.above(level, flow).named() == "A's" && w.prefs.said_in(0, flow) == .Some("fix")
+    w.update(.Setting(.Drop(w.prefs.path(flow))))
+    assert w.prefs.origin(level, flow, false) == .Corvi
+    // What another server says of its workspace is not known, and not made up.
+    w.prefs.put(["workspaces", "0", "remote"], "{\"url\":\"u\"}")
+    assert w.prefs.origin(level, flow, false).told() == "from A" && w.prefs.said_in(0, flow) is .None
+}
+
+test "the settings of a workspace are on its page, and leaving them with edits asks first" {
+    let m = on_settings_of(1)
+    assert m.prefs.scope == .Some(1) && m.open_settings() == .Some(LOCATIONS)
+    // What is of this computer is not there, and neither is the list of workspaces.
+    let pages = m.settings_pages()
+    assert !pages.contains(CONTEXTS) && !pages.contains(DEVICES) && !pages.contains(APPEARANCE) && pages.contains(EXTENSIONS) && pages.contains(OWN_FILES)
+    m.update(.Setting(.Page(IDEATION)))
+    m.sets(["defaultWorkflow"], "\"fix\"")
+    assert m.unsaved() == "Unsaved settings" && m.dialog is .None
+    for away in [Screen.Workspace { at: 1, view: .Projects }, .Workspace { at: 0, view: .Settings }, .Settings { page: LOCATIONS }, .Events] {
+        m.update(.Go(away))
+        assert m.dialog == .Some(.Unsaved) && m.screen == .Workspace { at: 1, view: .Settings }
+        m.update(.CloseDialog)
+    }
+    m.update(.Go(.Settings { page: LOCATIONS }))
+    m.update(.Setting(.DiscardAndLeave))
+    // Corvi's own are about no workspace.
+    assert m.screen == .Settings { page: LOCATIONS } && m.prefs.scope is .None && !m.prefs.is_dirty()
+    m.update(.Back)
+    assert m.prefs.scope == .Some(1) && m.open_settings() == .Some(IDEATION)
+    m.update(.Go(.Events))
+    assert m.prefs.scope is .None && m.dialog is .None
+}
+
+test "a file that is opened from the settings of a workspace asks about edits too, and so does closing the window from any page" {
+    let m = on_settings_of(1)
+    let root = corvi_api.FileRoot { tag: "workspace", workspace: m.workspace_id(1) }
+    m.sets(["defaultWorkflow"], "\"fix\"")
+    for away in [ConfigDeed.Open { root: root.clone(), path: "a.prompt.md" }, .New("prompt")] {
+        m.update(.Config(away.clone()))
+        assert m.dialog == .Some(.Unsaved) && m.screen == .Workspace { at: 1, view: .Settings } && m.prefs.is_dirty()
+        m.update(.CloseDialog)
+    }
+    // However you came to another page, the edits are there and not forgotten.
+    m.go(.Events)
+    assert m.unsaved() == "Unsaved settings"
+    m.update(.CloseWindow)
+    assert m.dialog == .Some(.Unsaved)
+    // There it can be saved or left behind as well.
+    let _ = m.sent()
+    m.update(.Setting(.SaveAndLeave))
+    assert m.sent().contains("PUT /settings")
+    m.setting_heard(.Saved, 400, "{\"error\":\"no\"}")
+    assert m.dialog is .None && m.notice == "no" && m.prefs.is_dirty()
+    m.update(.CloseWindow)
+    m.update(.Setting(.DiscardAndLeave))
+    assert m.dialog != .Some(.Unsaved) && !m.prefs.is_dirty() && m.unsaved().is_empty()
+    m.dialog = .None
+    m.go(.Workspace { at: 1, view: .Settings })
+    m.sets(["defaultWorkflow"], "\"fix\"")
+    m.update(.Config(.Open { root, path: "a.prompt.md" }))
+    m.update(.Setting(.DiscardAndLeave))
+    assert m.screen == .Workspace { at: 1, view: .Files } && m.dialog is .None && !m.prefs.is_dirty()
+}
+
+test "a workspace that is not in the settings gets no field, and one on another server only what is asked there" {
+    let m = on_settings_of(0)
+    m.workspace_ids = ["gone", "b"]
+    m.update(.Go(.Events))
+    m.update(.Go(.Workspace { at: 0, view: .Settings }))
+    assert m.prefs.scope is .None && m.no_fields(LOCATIONS).contains("not in Corvi's settings")
+    m.setting_heard(.View, 200, VIEW.replace("{\"id\":\"b\",", "{\"id\":\"b\",\"remote\":{\"url\":\"u\"},"))
+    m.update(.Go(.Workspace { at: 1, view: .Settings }))
+    assert m.prefs.is_remote() && m.settings_pages() == [IDEATION, OWN_FILES] && m.no_fields(IDEATION).contains("on the server that has it")
+}
+
 priv fn Model.sets(mut m: Model, key: [str], value: str) { m.update(.Setting(.Put { path: m.prefs.path(key), value: value.clone() })) }
 
 test "a workspace says its own, and gives back what is said for all" {
@@ -308,4 +415,29 @@ test "the page is about the model that is set up, whoever began that" {
         m.setting_heard(.Voice, 200, voice_as(!ready.is_empty(), ready, setup))
         std.test.assert_eq("$picked $ready $setup", if m.prefs.voice_wanted() is .Some(one) { one.name.clone() } else { "" }, wanted)
     }
+}
+
+test "a workspace of another server is found by the name it has here, and what it says is not known" {
+    let m = on_settings(0)
+    m.prefs.put(["workspaces", "1", "remote"], "{\"url\":\"u\",\"workspace\":\"main\"}")
+    let far = corvi_core.marked("b", "main")
+    assert m.prefs.place_of(far) == .Some(1) && m.prefs.place_of(corvi_core.marked("gone", "main")) is .None
+    let level = Level.Project { workspace: m.prefs.place_of(far) }
+    assert m.prefs.above(level, ["defaultWorkflow"]) is .Workspace(_) && m.prefs.said_in(1, ["defaultWorkflow"]) is .None
+}
+
+test "what a project goes by is told, whatever letter its workspace begins with" {
+    let m = on_settings(0)
+    m.prefs.put(["workspaces", "1", "settings", "defaultWorkflow"], "\"review\"")
+    for (name, told) in [("\u{c9}lan", "\u{c9}lan's (review)"), ("acme", "Acme's (review)")] {
+        m.prefs.put(["workspaces", "1", "name"], std.json.encode(name))
+        std.test.assert_eq("told", usual_told(m, .Project { workspace: .Some(1) }, ["defaultWorkflow"], "none"), told)
+    }
+}
+
+test "a choice is only said to be missing once what there is was read" {
+    let m = on_settings(0)
+    std.test.assert_eq("not read", m.profile_options("b", "workspace:x", "usual")[1].1, "workspace:x")
+    m.setting_heard(.Choices { of: "b" }, 200, "{\"harnessProfiles\":[]}")
+    std.test.assert_eq("read", m.profile_options("b", "workspace:x", "usual")[1].1, "workspace:x (not available here)")
 }

@@ -22,25 +22,25 @@ priv fn files_with(more: [Msg]) -> Vec<Msg> {
 
 /// The configuration with some of its folders open, on a prompt, and what is done there.
 priv fn configuration_with(more: [Msg]) -> Vec<Msg> {
-    let out: Vec<Msg> = [.Go(.Places(.File))]
+    let out: Vec<Msg> = [.Go(.Workspace { at: 0, view: .Files })]
     for dir in [BUILTIN, "Default workspace/prompts", "Default workspace/principles"] { out.push(.Files(.Unfold(dir.clone()))) }
     out.push(.Files(.Focus(.File { path: "Default workspace/prompts/sharpen-plan.prompt.md" })))
     for one in more { out.push(one.clone()) }
     out
 }
 
-/// The projects with a terminal each, two of which have the same name.
+/// A project with several terminals.
 priv fn project_terminals() -> Vec<Msg> {
-    let out: Vec<Msg> = [.Go(.Places(.Project { at: 1, view: .Overview }))]
-    for option in [0u64, 1, 2, 3] { for one in [Msg.Show(.NewTerminal), .Pick { choice: .TerminalProject, option }, .StartTerminal] { out.push(one.clone()) } }
+    let out: Vec<Msg> = [.Go(.Project { at: 1, view: .Overview })]
+    for _ in 0..3 { for one in [Msg.Show(.NewTerminal), .StartTerminal] { out.push(one.clone()) } }
     out.push(.Arrange(.Both))
     out
 }
 
 pub fn scenes() -> Vec<Scene> {
     [
-        Scene { name: "changes", msgs: [.Go(.Changes)] }
-        Scene { name: "changes-workspace-menu", msgs: [.Toggle(.Workspace)] }
+        Scene { name: "change-archive", msgs: [.Go(.Archive)] }
+        Scene { name: "column-folded", msgs: [.Go(.Archive), .Habit(.FoldInTree("default/the-interface")), .Habit(.FoldInTree("open-source"))] }
         Scene { name: "new-idea", msgs: [.Go(.NewIdea)] }
         Scene { name: "new-idea-written", msgs: [
             .Go(.NewIdea), .Pad { name: "idea", input: .Text("# Search every change\n\n- find a word in all plans"), room: Room {} }
@@ -81,22 +81,32 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "configuration-new", msgs: configuration_with([.Files(.AskNew { dir: "Default workspace", is_folder: false })]) }
         Scene { name: "azure-devops", msgs: [.Go(.AzureDevops)] }
         Scene { name: "leftovers", msgs: [.Go(.Leftovers), .Machine(.Unfold("example-api-2f4c"))] }
-        Scene { name: "projects", msgs: [.Go(.Places(.File))] }
-        Scene { name: "project", msgs: [.Go(.Places(.Project { at: 1, view: .Overview }))] }
-        Scene { name: "project-parted", msgs: [.Go(.Places(.Project { at: 0, view: .Overview }))] }
-        Scene { name: "project-files", msgs: [.Go(.Places(.Project { at: 1, view: .Overview })), .Files(.Unfold("The interface (Default workspace)")), .Files(.Focus(.File { path: "The interface (Default workspace)/notes/themes.md" }))] }
+        Scene { name: "workspace", msgs: [.Go(.Workspace { at: 0, view: .Projects })] }
+        Scene { name: "workspace-workflows", msgs: [.Go(.Workspace { at: 0, view: .Workflows })] }
+        Scene { name: "workspace-prompts", msgs: [.Go(.Workspace { at: 0, view: .Prompts })] }
+        Scene { name: "workspace-profiles", msgs: [.Go(.Workspace { at: 0, view: .Profiles })] }
+        Scene { name: "workspace-settings", msgs: [.Go(.Workspace { at: 0, view: .Settings })] }
+        Scene { name: "workspace-settings-ideation", msgs: [.Go(.Workspace { at: 1, view: .Settings }), .Setting(.Page(IDEATION))] }
+        Scene { name: "workspace-settings-notifications", msgs: [.Go(.Workspace { at: 1, view: .Settings }), .Setting(.Page(NOTIFICATIONS))] }
+        Scene { name: "workspace-settings-files", msgs: [.Go(.Workspace { at: 0, view: .Settings }), .Setting(.Page(OWN_FILES))] }
+        Scene { name: "project-settings", msgs: [.Go(.Project { at: 1, view: .Settings })] }
+        Scene { name: "project", msgs: [.Go(.Project { at: 1, view: .Overview })] }
+        Scene { name: "project-close", msgs: [.Go(.Project { at: 1, view: .Overview }), .Project(.AskClose(1))] }
+        Scene { name: "project-parted", msgs: [.Go(.Project { at: 0, view: .Overview })] }
+        Scene { name: "project-files", msgs: [.Go(.Project { at: 1, view: .Files }), .Files(.Focus(.File { path: "The interface/notes/themes.md" }))] }
+        Scene { name: "project-changes", msgs: [.Go(.Project { at: 1, view: .Changes })] }
+        Scene { name: "project-shared-file", msgs: [.Go(.Project { at: 1, view: .Files }), .Files(.Unfold("Default workspace/prompts")), .Files(.Focus(.File { path: "Default workspace/prompts/sharpen-plan.prompt.md" }))] }
         Scene { name: "project-terminals", msgs: project_terminals() }
-        Scene { name: "project-new-terminal", msgs: [.Go(.Places(.Project { at: 1, view: .Overview })), .Show(.NewTerminal)] }
-        Scene { name: "project-schedules", msgs: [.Go(.Places(.Project { at: 1, view: .Schedules }))] }
-        Scene { name: "schedule", msgs: [.Go(.Places(.Project { at: 1, view: .Schedules })), .Project(.AskSchedule("update-dependencies.prompt.md"))] }
-        Scene { name: "project-orchestrator", msgs: [.Go(.Places(.Project { at: 1, view: .Orchestrator }))] }
-        Scene { name: "project-insights", msgs: [.Go(.Places(.Project { at: 1, view: .Insights }))] }
-        Scene { name: "project-insights-runs", msgs: [.Go(.Places(.Project { at: 1, view: .Insights })), .Insight(.Rank { kind: "command", name: "bun run test" }), .Insight(.Point { chart: "runs", at: .Some(14) })] }
-        Scene { name: "project-insights-graph", msgs: [.Go(.Places(.Project { at: 2, view: .Insights })), .Insight(.Point { chart: "workspace:time-per-command.query.md", at: .Some(20) })] }
-        Scene { name: "feedback", msgs: [.Go(.Feedback { orchestrator: false })] }
-        Scene { name: "feedback-entry", msgs: [.Go(.Feedback { orchestrator: false }), .OpenEntry("halted-row")] }
-        Scene { name: "feedback-merge", msgs: [.Go(.Feedback { orchestrator: false }), .OpenEntry("diff-plus"), .Triage(.AskMerge), .Triage(.PickMerge("halted-row"))] }
-        Scene { name: "feedback-orchestrator", msgs: [.Pick { choice: .Workspace, option: 1 }, .Go(.Feedback { orchestrator: true })] }
+        Scene { name: "project-new-terminal", msgs: [.Go(.Project { at: 1, view: .Overview }), .Show(.NewTerminal)] }
+        Scene { name: "project-schedules", msgs: [.Go(.Project { at: 1, view: .Schedules })] }
+        Scene { name: "schedule", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies.prompt.md"))] }
+        Scene { name: "project-feedback", msgs: [.Go(.Project { at: 1, view: .Feedback })] }
+        Scene { name: "project-insights", msgs: [.Go(.Project { at: 1, view: .Insights })] }
+        Scene { name: "project-insights-runs", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Rank { kind: "command", name: "bun run test" }), .Insight(.Point { chart: "runs", at: .Some(14) })] }
+        Scene { name: "project-insights-graph", msgs: [.Go(.Project { at: 2, view: .Insights }), .Insight(.Point { chart: "workspace:time-per-command.query.md", at: .Some(20) })] }
+        Scene { name: "feedback", msgs: [.Go(.Feedback)] }
+        Scene { name: "feedback-entry", msgs: [.Go(.Feedback), .OpenEntry("halted-row")] }
+        Scene { name: "feedback-merge", msgs: [.Go(.Feedback), .OpenEntry("diff-plus"), .Triage(.AskMerge), .Triage(.PickMerge("halted-row"))] }
         Scene { name: "questions", msgs: [.Go(.Questions)] }
         Scene { name: "events", msgs: [.Go(.Events)] }
         Scene { name: "settings", msgs: [.Go(.Settings { page: APPEARANCE })] }
@@ -116,11 +126,12 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "settings-remote", msgs: [.Go(.Settings { page: 11 })] }
         Scene { name: "settings-devices", msgs: [.Go(.Settings { page: 12 })] }
         Scene { name: "settings-voice", msgs: [.Go(.Settings { page: 14 })] }
-        Scene { name: "unsaved", msgs: [.Go(.Settings { page: 1 }), .Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }), .Go(.Changes)] }
-        Scene { name: "new-project", msgs: [.Go(.Places(.File)), .Show(.NewProject)] }
-        Scene { name: "import-project", msgs: [.Go(.Places(.File)), .Show(.ImportProject)] }
-        Scene { name: "imported-project", msgs: [.Go(.Places(.File)), .Show(.ImportProject), .Type { field: .ProjectAddress, text: "git@github.com:example/their-shop.git" }, .Project(.Import)] }
-        Scene { name: "share-project", msgs: [.Go(.Places(.Project { at: 0, view: .Overview })), .Project(.AskShare)] }
+        Scene { name: "settings-files", msgs: [.Go(.Settings { page: OWN_FILES })] }
+        Scene { name: "unsaved", msgs: [.Go(.Settings { page: 1 }), .Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }), .Go(.Archive)] }
+        Scene { name: "new-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.NewProject)] }
+        Scene { name: "import-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.ImportProject)] }
+        Scene { name: "imported-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.ImportProject), .Type { field: .ProjectAddress, text: "git@github.com:example/their-shop.git" }, .Project(.Import)] }
+        Scene { name: "share-project", msgs: [.Go(.Project { at: 0, view: .Overview }), .Project(.AskShare)] }
         Scene { name: "new-feedback", msgs: [change(.Plan), .Show(.NewFeedback)] }
         Scene { name: "new-terminal", msgs: [change(.Plan), .Show(.NewTerminal)] }
         Scene { name: "deploy", msgs: [.Go(.AzureDevops), .Azure(.Ask { service: "example-api", version: "", environment: "" })] }

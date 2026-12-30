@@ -1,5 +1,5 @@
 /// Files and folders as a tree, what is picked in it, and what is done to them. A tree is of a change (its own folder,
-/// with each checkout as a folder in it), or of all projects and workspaces.
+/// with each checkout as a folder in it), of a project (its files and its workspace's), or of a workspace.
 namespace corvi_desktop
 
 /// Everything a key, a click or a dialog does with files. A path is one of the tree on screen.
@@ -74,10 +74,15 @@ pub struct Picture { name: str, base64: str, id: Option<ui.ImageId> = Option.Non
 fn Model.browse(m: Model) -> Option<u64> {
     let key = match m.screen {
         .Change { at, .. } => if at < m.changes.len() { "change ${m.changes[at].id}" } else { return .None }
-        .Places(_) => PLACES_TREE.clone()
-        _ => return .None
+        it => corvi_core.root_query(m.place_of_page(it)?)
     }
     for i in 0..m.cabinet.browses.len() { if m.cabinet.browses[i].key == key { return .Some(i) } }
+    .None
+}
+
+/// The tree that files are made, moved or copied in, also when another one is on screen by now.
+fn Model.tree_at_work(m: Model) -> Option<u64> {
+    for i in 0..m.cabinet.browses.len() { if m.cabinet.browses[i].key == m.cabinet.work.at { return .Some(i) } }
     .None
 }
 
@@ -315,6 +320,7 @@ fn Model.file_deed(mut m: Model, move deed: FileDeed) {
             m.cabinet.all = []
             m.ask_about_files(.GoToFile)
             for i in 0..m.cabinet.browses[b].mounts.len() {
+                if m.cabinet.browses[b].mounts[i].is_aside { continue }
                 m.wishes.push(Wish { request: corvi_core.Request.read("/files/all?${corvi_core.root_query(m.cabinet.browses[b].mounts[i].root)}"), then: .AllFiles { of: m.cabinet.browses[b].mounts[i].root.clone() } })
             }
         }
@@ -401,9 +407,19 @@ fn Model.ask_about_files(mut m: Model, dialog: Dialog) {
 }
 
 priv fn Model.focus_on(mut m: Model, b: u64, move focus: Focus) {
+    if m.browse() != .Some(b) {
+        // It is there when that page is opened again.
+        if focus is .File { path } { m.cabinet.browses[b].cursor = path.clone() }
+        m.cabinet.browses[b].focus = move focus
+        return
+    }
     m.pick_none()
-    // It takes the place of the project beside the tree.
-    if m.screen is .Places(.Project { .. }) { m.go(.Places(.File)) }
+    // It is opened beside the tree, from any view of the page.
+    match m.screen {
+        .Project { at, view } => if !(view is .Files) { m.go(.Project { at, view: .Files }) }
+        .Workspace { at, view } => if !(view is .Files) { m.go(.Workspace { at, view: .Files }) }
+        _ => {}
+    }
     if focus != m.cabinet.browses[b].focus {
         m.config.trail = []
         m.config.compared = ""
@@ -451,7 +467,7 @@ priv fn Model.tree_key(mut m: Model, b: u64, key: ui.KeyIn, mods: ui.Mods) {
     match step {
         .To(to) => return m.move_cursor(b, rows[to].path)
         .Fold(at) => return m.unfold(b, rows[at].path)
-        .Take(at) => return if m.project_row(b, rows[at].path) is .Some(project) { m.go(.Places(.Project { at: project, view: m.project_view_kept(project) })) } else if rows[at].is_folder { m.unfold(b, rows[at].path) } else { m.focus_on(b, .File { path: rows[at].path.clone() }) }
+        .Take(at) => return if rows[at].is_folder { m.unfold(b, rows[at].path) } else { m.focus_on(b, .File { path: rows[at].path.clone() }) }
         .Stay => {}
     }
     let Some(at) = row_at(rows, cursor) else { return }
@@ -474,7 +490,7 @@ priv fn Model.tree_key(mut m: Model, b: u64, key: ui.KeyIn, mods: ui.Mods) {
 priv fn Model.name_file(mut m: Model, b: u64) {
     let typed = m.text(.FileName).trim()
     if typed.is_empty() || m.cabinet.work.is_busy { return }
-    let is_config = m.screen is .Places(_) || m.config.child_of is .Some(_)
+    let is_config = m.cabinet.browses[b].is_config() || m.config.child_of is .Some(_)
     m.cabinet.work.problem = name_problem(typed)
     if m.cabinet.work.problem.is_empty() && is_config { m.cabinet.work.problem = corvi_core.config_path_problem(typed) }
     if !m.cabinet.work.problem.is_empty() { return }
@@ -521,7 +537,7 @@ fn new_kinds() -> Vec<(str, str)> {
 /// Move or copy one thing to a folder.
 fn Model.bring_file(mut m: Model, b: u64, from: str, dir: str, is_cut: bool) {
     let asks: Vec<WindowAsk> = []
-    let detour = m.cabinet.work.put(m.cabinet.browses[b], from, dir, is_cut, m.screen is .Places(_), mut asks)
+    let detour = m.cabinet.work.put(m.cabinet.browses[b], from, dir, is_cut, m.cabinet.browses[b].is_config(), mut asks)
     m.do_asked(move asks)
     match detour {
         .Some(.Named { mount, to }) => m.move_named(b, from, mount, to, false)
@@ -546,9 +562,16 @@ priv fn Model.placed_one(mut m: Model, from: str, kind: Placing, status: u64, bo
     if m.dialog == .Some(.NameFile) { m.settle() }
     m.outdate(.Files)
     m.outdate(.Local)
-    let Some(b) = m.browse() else { return }
+    let Some(b) = m.tree_at_work() else { return }
     let mount = match kind { .Made { mount, .. } => mount, .Moved { mount } => mount, .Copied { mount } => mount }
     if mount >= m.cabinet.browses[b].mounts.len() { return }
+    // It is on the page of its own place, which opens when that leaves nothing here.
+    if m.cabinet.browses[b].mounts[mount].is_aside {
+        let place = m.cabinet.browses[b].mounts[mount].clone()
+        if m.browse() == .Some(b) && m.page_of(place.root) is .Some(to) && !m.is_away(to) { return m.open_place(place.root, it.file) }
+        m.notice = "${it.file} is copied to ${place.name}."
+        return
+    }
     let to = joined(m.cabinet.browses[b].mounts[mount].name, it.file)
     let is_folder = kind is .Made { is_folder: true, .. }
     let is_ignored = it.ignored ?? false

@@ -151,6 +151,7 @@ test("a halt stops the work before its step until the user says to go on", async
     step: "build",
     label: "Build",
     status: "waiting",
+    yours: false,
   });
   expect(await moved(path, { op: "proceed" })).toMatchObject({ current: "build", status: "running" });
   expect(await phase(path)).toBe("Implementation");

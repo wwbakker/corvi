@@ -1,0 +1,213 @@
+/// The tree on the first screen: every workspace with its projects, and the changes of each. What waits for you is counted
+/// at whose it is. The rules are those of the window's column (`apps/window/app/src/window/branches.blood`), and a test of
+/// each reads the same answers of a server (`apps/api/tree.json`).
+namespace corvi
+
+@derive(Eq, Show)
+pub enum Branch {
+    /// By its id.
+    Workspace(str)
+    Project(Owner)
+    /// Over the changes of this workspace that are in no project.
+    Loose(str)
+    Change(str)
+    /// How many projects of a workspace are closed.
+    Closed { workspace: str, count: u64 }
+}
+
+/// What waits for you: what is stopped until you do something, and the questions that are open.
+@derive(Copy, Eq, Show)
+pub struct Waits { stopped: u64 = 0, questions: u64 = 0 }
+
+priv fn Waits.with(a: Waits, b: Waits) -> Waits { Waits { stopped: a.stopped + b.stopped, questions: a.questions + b.questions } }
+
+pub fn project_owner(p: corvi_api.ProjectRecord) -> Owner { .Project { workspace: p.workspace.clone(), id: p.id.clone() } }
+
+/// Whether everything that the tree is made of was read.
+pub fn Model.has_tree(m: Model) -> bool { m.loaded && m.has_projects && m.has_workspaces }
+
+// --- What is in it
+
+/// The workspace of a change; the first when it names none that is here.
+priv fn Model.workspace_of(m: Model, c: corvi_api.Change) -> str {
+    for w in m.workspaces { if w.id == c.workspace { return w.id.clone() } }
+    if m.workspaces.is_empty() { "" } else { m.workspaces[0].id.clone() }
+}
+
+/// The project a change is in, when it is known.
+pub fn Model.project_of(m: Model, c: corvi_api.Change) -> Option<corvi_api.ProjectRecord> {
+    if c.project.is_empty() { .None } else { m.find_project(m.workspace_of(c), c.project) }
+}
+
+/// The changes that are not finished, the oldest first.
+pub fn Model.listed(m: Model) -> Vec<corvi_api.Change> {
+    let rows: Vec<corvi_api.Change> = []
+    for c in m.changes {
+        // An older Corvi sends those of a closed project too.
+        if m.project_of(c) is .Some(project) && project.is_closed { continue }
+        // Those that began in the same minute stay as the server has them.
+        let at = rows.len()
+        while at > 0 && minute(rows[at - 1].created_at) > minute(c.created_at) { at -= 1 }
+        rows.insert(at, c.clone()) ?? continue
+    }
+    rows
+}
+
+priv const TO_THE_MINUTE: u64 = 16
+
+priv fn minute(time: str) -> str { if time.len() > TO_THE_MINUTE { time[0..TO_THE_MINUTE].clone() } else { time.clone() } }
+
+/// The projects of a workspace that are open.
+pub fn Model.projects_in(m: Model, workspace: str) -> Vec<corvi_api.ProjectRecord> { m.projects.filter { p => p.workspace == workspace && !p.is_closed } }
+
+pub fn Model.is_folded(m: Model, key: str) -> bool { m.folded.contains(key) }
+
+/// The rows from the top, without those in what is folded.
+pub fn Model.tree(m: Model) -> Vec<Branch> {
+    let out: Vec<Branch> = []
+    let all = m.listed()
+    for w in m.workspaces {
+        out.push(.Workspace(w.id.clone()))
+        if m.is_folded(w.id) { continue }
+        for p in m.projects_in(w.id) {
+            let owner = project_owner(p)
+            let is_folded = m.is_folded(owner.key())
+            out.push(.Project(owner.clone()))
+            if is_folded { continue }
+            for c in all { if m.is_in(c, owner) { out.push(.Change(c.id.clone())) } }
+        }
+        let loose = m.loose_in(all.view_of(), w.id)
+        if !loose.is_empty() { out.push(.Loose(w.id.clone())) }
+        for c in loose { out.push(.Change(c.id.clone())) }
+        let count: u64 = 0
+        for p in m.projects { if p.workspace == w.id && p.is_closed { count += 1 } }
+        if count > 0 { out.push(.Closed { workspace: w.id.clone(), count }) }
+    }
+    out
+}
+
+priv fn Model.is_in(m: Model, c: corvi_api.Change, project: Owner) -> bool { m.project_of(c) is .Some(one) && project_owner(one) == project }
+
+/// Of these the ones in no project that is known, in a workspace.
+priv fn Model.loose_in(m: Model, all: [corvi_api.Change], workspace: str) -> Vec<corvi_api.Change> {
+    let out: Vec<corvi_api.Change> = []
+    for c in all { if m.workspace_of(c) == workspace && m.project_of(c) is .None { out.push(c.clone()) } }
+    out
+}
+
+/// Fold a workspace, by its id, or a project, by its key; or unfold it.
+fn Model.fold(mut m: Model, key: str, mut out: Vec<Command>) {
+    if m.is_folded(key) { m.folded.retain({ one => one != key }) } else { m.folded.push(key.clone()) }
+    out.push(.KeepFolded(m.folded.clone()))
+}
+
+/// The lists were read: one that is gone is not folded any more.
+fn Model.forget_folded(mut m: Model) {
+    if !m.has_projects || !m.has_workspaces { return }
+    let kept: Vec<str> = []
+    for w in m.workspaces { kept.push(w.id.clone()) }
+    for p in m.projects { kept.push(project_owner(p).key()) }
+    m.folded.retain({ one => kept.contains(one) })
+}
+
+// --- What waits in it
+
+/// Whether the workflow of a change is at a step that waits for you, by a halt or because it is yours to do.
+pub fn Model.is_yours(m: Model, change: str) -> bool { m.pointers.get_view(change) is .Some(it) && (it.status == "waiting" || it.is_yours == .Some(true)) }
+
+/// What the step of its workflow is called; empty without one.
+pub fn Model.step_of(m: Model, change: str) -> str {
+    if m.pointers.get_view(change) is .Some(it) { if it.status == "finished" { "done" } else { it.label.clone() } } else { "" }
+}
+
+/// How many agents of it wait for you.
+priv fn Model.agents_waiting(m: Model, key: str) -> u64 {
+    let count: u64 = 0
+    if m.windows.get_view(key) is .Some(windows) { for w in windows { if w.icon == "agent" && w.attention && w.reason == "input" { count += 1 } } }
+    count
+}
+
+/// What of a change waits: once for what stops it, and its open questions.
+pub fn Model.waits_of_change(m: Model, id: str) -> Waits {
+    Waits { stopped: if m.agents_waiting(id) > 0 || m.is_yours(id) { 1 } else { 0 }, questions: m.open_questions(id).len() }
+}
+
+/// What of a project waits. While it is unfolded its changes say it themselves.
+pub fn Model.waits_of_project(m: Model, owner: Owner, is_folded: bool) -> Waits {
+    let all = Waits { stopped: m.agents_waiting(owner.key()) }
+    if owner is .Project { workspace, id } && m.find_project(workspace, id) is .Some(p) { all.stopped += p.approvals ?? 0 }
+    if is_folded { for c in m.listed() { if m.is_in(c, owner) { all = all.with(m.waits_of_change(c.id)) } } }
+    all
+}
+
+/// All that waits in a workspace, which it says while it is folded.
+pub fn Model.waits_of_workspace(m: Model, workspace: str) -> Waits {
+    let all = Waits {}
+    for p in m.projects_in(workspace) { all = all.with(m.waits_of_project(project_owner(p), true)) }
+    for c in m.loose_in(m.listed().view_of(), workspace) { all = all.with(m.waits_of_change(c.id)) }
+    all
+}
+
+// --- The page of a project
+
+pub fn Model.workspace_name(m: Model, id: str) -> str {
+    for w in m.workspaces { if w.id == id { return w.name.clone() } }
+    id.clone()
+}
+
+/// The project whose page is open, as it was last read.
+pub fn Model.shown_project(m: Model) -> Option<corvi_api.ProjectRecord> { if m.open is .Some(.Project { workspace, id }) { m.find_project(workspace, id) } else { .None } }
+
+/// It was used: a new change is for it, until another is.
+fn Model.use_project(mut m: Model, owner: Owner, mut out: Vec<Command>) {
+    let .Project { workspace, id } = owner else { return }
+    let is_open = m.find_project(workspace, id) is .Some(p) && !p.is_closed
+    if !is_open || m.project == Option.Some(owner.clone()) { return }
+    m.project = .Some(owner.clone())
+    out.push(.Remember(owner.clone()))
+}
+
+/// The one that was used last, or the first while none was.
+pub fn Model.last_project(m: Model) -> Option<Owner> {
+    if m.project is .Some(.Project { workspace, id }) && m.find_project(workspace, id) is .Some(p) && !p.is_closed { return m.project.clone() }
+    for p in m.projects { if !p.is_closed { return .Some(project_owner(p)) } }
+    .None
+}
+
+/// Open a terminal in the project whose page is open.
+fn Model.make_terminal(mut m: Model, mut out: Vec<Command>) {
+    if m.making is .Some(_) { return }
+    let .Some(p) = m.shown_project() else { return }
+    if p.is_closed { return }
+    m.making_problem = ""
+    m.making = .Some(project_owner(p))
+    out.push(.MakeTerminal(project_owner(p)))
+}
+
+/// The terminal was opened, or was not. Asking again could open a second one, so without an answer the user is
+/// told to look first.
+fn Model.terminal_made(mut m: Model, status: u32, body: str, mut out: Vec<Command>) {
+    let .Some(project) = m.making.clone() else { return }
+    m.making = .None
+    m.read(.Terminals, mut out)
+    // The user may have gone elsewhere meanwhile.
+    let is_shown = (m.screen is .Project) && m.open == Option.Some(project.clone())
+    if status == 0 {
+        if is_shown { m.making_problem = "No answer came. The terminal may have been opened: look in the list before you try again." }
+        return
+    }
+    if status < 200 || status >= 300 {
+        if is_shown { m.making_problem = refusal(body, "Corvi did not open a terminal") }
+        return
+    }
+    let windows = try { std.json.decode<Vec<corvi_api.Window>>(body)? } catch {
+        std.json.Bad { .. } => {
+            if is_shown { m.making_problem = "This Corvi answers in a way the app does not know. Update the app." }
+            return
+        }
+    }
+    m.windows.insert(project.key(), windows.clone())
+    if !is_shown { return }
+    // A new one is the one in front.
+    for w in windows { if w.active { m.open_terminal(project, w.active_pane); return } }
+}

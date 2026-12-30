@@ -20,7 +20,7 @@ pub enum Then {
     Answers { change: str }
     Events { is_more: bool }
     /// The feedback, and one entry of it that was written.
-    Entries
+    Entries { workspace: str }
     Entry
     EntrySaved
     EntryMade { is_picture: bool }
@@ -207,7 +207,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Provisioned { is_new } => m.provisioned(is_new, status, body)
         // What a click on a row did is told; what was only read again fails quietly.
         .Card { .. } | .CardRows { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
-        .Questions | .Events { .. } | .Entries | .Pointers | .Templates | .Scripts { .. } | .Prompts { .. } | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
+        .Questions | .Events { .. } | .Entries { .. } | .Pointers | .Templates | .Scripts { .. } | .Prompts { .. } | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
         | .Summary { .. } | .Wizard { .. } | .Recent { .. } | .IdeaProfiles | .Branches { .. } => if is_good { m.shelve(then, body) }
         .Listing { .. } | .Opened { .. } | .Local { .. } | .Patch { .. } | .Shelves { .. } | .AllFiles { .. } | .Placed { .. } | .Assessed { .. } | .Removed { .. } | .Committed | .Pushed
         | .ShelvedAway | .ShelfBack { .. } | .ShelfGone { .. } => m.filed(then, status, body)

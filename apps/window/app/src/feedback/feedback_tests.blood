@@ -6,15 +6,14 @@ priv fn at_feedback(entries: str) -> Model {
     m.adopt(lists())
     m.triage = Triage {}
     m.shelf.entries = []
-    m.update(.Go(.Feedback { orchestrator: false }))
+    m.update(.Go(.Feedback))
     m.gives(entries)
     let _ = m.sent()
     m
 }
 
 priv fn Model.gives(mut m: Model, entries: str) {
-    m.shelf.shown.insert(.Feedback, "/feedback")
-    m.granted(.Entries, 200, "{\"entries\":[$entries]}")
+    m.granted(.Entries { workspace: "default" }, 200, "{\"entries\":[$entries]}")
 }
 
 /// An entry with these fields besides the ones each has.
@@ -180,7 +179,7 @@ test "an entry has its workflows also when a new idea asked for them first, and 
 }
 
 test "the kinds are tabs at the top of a new entry, and the keyboard starts at its description" {
-    let d = Desk.opened([.Go(.Feedback { orchestrator: false })])
+    let d = Desk.opened([.Go(.Feedback)])
     assert d.click("body/page/title-bar/new") && d.w.focused() == dialog_field("description")
     // The last of the tabs comes right before it.
     d.send(.Key { key: .Tab, mods: ui.Mods { shift: true } })
@@ -282,11 +281,11 @@ test "an entry is commented, marked, merged, turned into a change and deleted" {
     std.test.assert_eq("convert", m.sent(), "POST /feedback/e1/convert?workspace=default {\"startAgent\":true}\n")
     m.granted(.Converted, 201, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"changeId\":\"b\",\"agentProblem\":\"no harness\"}")
     m.adopt(lists())
-    assert m.screen is .Feedback { .. } && m.triage.problem.contains("its agent did not start: no harness")
+    assert m.screen is .Feedback && m.triage.problem.contains("its agent did not start: no harness")
     m.granted(.Converted, 201, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"changeId\":\"b\"}")
     m.adopt(lists())
     assert m.open_change() == .Some(1)
-    m.update(.Go(.Feedback { orchestrator: false }))
+    m.update(.Go(.Feedback))
     m.update(.DeleteEntry)
     std.test.assert_eq("delete", m.sent(), "DELETE /feedback/e1?workspace=default \n")
     assert m.open_entry() is .None
@@ -336,7 +335,7 @@ test "a picture that is too large is made smaller, each point the mean of those 
 }
 
 test "the list says what each entry is, and is narrowed by its tags" {
-    let d = Desk.opened([.Go(.Feedback { orchestrator: false })])
+    let d = Desk.opened([.Go(.Feedback)])
     let all = "body/page/behind/sheet/scroll/content"
     assert d.click("$all/filters/menu-32/button")
     assert d.m.menu_open() == .Some(.FeedbackTag)
@@ -357,7 +356,7 @@ test "the list says what each entry is, and is narrowed by its tags" {
 }
 
 test "a picture is shown large with a click, and Escape closes it" {
-    let d = Desk.opened([.Go(.Feedback { orchestrator: false })])
+    let d = Desk.opened([.Go(.Feedback)])
     d.m.shelf.entries[0].images = ["a.png"]
     d.m.update(.OpenEntry(d.m.shelf.entries[0].id.clone()))
     d.show()
@@ -381,15 +380,33 @@ priv fn Model.shown_ids(m: Model) -> str {
     out
 }
 
-test "with a project picked the list has the entries that are all about its repositories" {
+test "each entry says the projects that have all of its repositories, or else its workspace" {
     let web = "{\"path\":\"/elsewhere/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"repository\":\"host/web\"}"
     let api = web.replace("web", "api")
     let all: Vec<str> = []
     for (id, repositories) in [("own", web.clone()), ("both", "$web,$api"), ("none", "")] { all.push(entry_json(id, ",\"description\":\"$id\",\"metadata\":{\"workspace\":\"default\",\"repositories\":[$repositories]}")) }
     let m = at_feedback(std.text.join(all, ","))
+    m.workspace_ids = ["default", "oss"]
+    m.workspaces = ["Default", "Open"]
     m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
-    assert m.shown_ids() == "own both none "
-    let options = m.options_of(.Workspace)
-    m.update(.Pick { choice: .Workspace, option: options.len() - 1 })
-    assert m.scoped_project() == .Some(0) && m.shown_ids() == "own "
+    let told = ""
+    for one in m.shelf.entries { told.push("${one.id}: ${m.entry_owner(one)}, ") }
+    std.test.assert_eq("owners", told, "own: Shop, both: Default, none: Default, ")
+}
+
+test "the feedback of every workspace is in one list, the newest first" {
+    let m = at_feedback(entry_json("first", ",\"description\":\"One\"$PLAIN_ORIGIN").replace("\"createdAt\":\"x\"", "\"createdAt\":\"2026-01-01\""))
+    m.workspace_ids = ["default", "oss"]
+    m.workspaces = ["Default", "Open"]
+    m.follow()
+    let asked = m.sent()
+    assert asked.contains("GET /feedback?workspace=default ") && asked.contains("GET /feedback?workspace=oss ")
+    let theirs = entry_json("second", ",\"description\":\"Two\",\"metadata\":{\"workspace\":\"oss\",\"repositories\":[]}").replace("\"createdAt\":\"x\"", "\"createdAt\":\"2026-01-02\"")
+    m.granted(.Entries { workspace: "oss" }, 200, "{\"entries\":[$theirs]}")
+    assert m.shown_ids() == "second first "
+    // News of one leaves the other's.
+    m.gives("")
+    assert m.shown_ids() == "second "
+    m.granted(.Entries { workspace: "gone" }, 200, "{\"entries\":[$theirs]}")
+    assert m.shown_ids() == "second "
 }

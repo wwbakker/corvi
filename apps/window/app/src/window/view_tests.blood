@@ -86,14 +86,20 @@ test "the smallest and the widest window draw" {
 test "every page of the column opens with a click" {
     let d = Desk.opened([])
     for (key, screen) in [
-        ("places", Screen.Places(.File)), ("azure-devops", .AzureDevops), ("leftovers", .Leftovers)
-        ("feedback", .Feedback { orchestrator: false }), ("questions", .Questions), ("events", .Events), ("changes", .Changes)
+        ("azure-devops", Screen.AzureDevops), ("leftovers", .Leftovers)
+        ("feedback", .Feedback), ("questions", .Questions), ("events", .Events)
     ] {
-        assert d.click("$LIST/$key")
+        assert d.click("$PAGES/$key")
         assert d.m.screen == screen
     }
-    assert d.click("$LIST/work/new")
-    assert d.m.screen == .NewIdea
+    assert d.click("$PAGES/archive")
+    assert d.m.screen == .Archive
+    assert d.click_on(place_of("$LIST/tree/workspace").index(0).child("row"))
+    assert d.m.screen == .Workspace { at: 0, view: .Projects }
+    assert d.click_on(place_of("$LIST/tree/project").index(1).child("row"))
+    assert d.m.screen == .Project { at: 1, view: .Overview }
+    assert d.click_on(place_of("$LIST/tree/project").index(1).child("new"))
+    assert d.m.screen == .NewIdea && d.m.idea_project() == d.m.projects[1].id
     assert d.click("body/column/bottom/settings")
     assert d.m.screen == .Settings { page: APPEARANCE }
     assert d.click("body/column/bottom/back")
@@ -104,7 +110,7 @@ test "every page of the column opens with a click" {
 
 test "a change opens from its row, and its views from the strip" {
     let d = Desk.opened([])
-    let row = place_of("$LIST/rows").index(3)
+    let row = place_of("$LIST/tree/change").index(3).child("row")
     let .Some(at) = d.w.rect_of(row) else { assert false; return }
     d.click_at(at.x + 60.0, at.y + 10.0)
     assert d.m.screen == .Change { at: 3, view: .Plan }
@@ -119,6 +125,25 @@ test "a change opens from its row, and its views from the strip" {
     assert d.m.split == .Both
 }
 
+test "every view of a project and a workspace opens from the strip" {
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Overview })])
+    for (view, _, name) in PROJECT_VIEWS {
+        // The one that is open would be put away for the terminal.
+        if d.m.screen != (Screen.Project { at: 1, view }) { assert d.click("body/page/work/views/$name") }
+        assert d.m.screen == .Project { at: 1, view } && d.w.rect_of(d.m.shown_area()) is .Some(_)
+    }
+    assert d.click("body/page/head/header/workspace")
+    for (view, _, name) in WORKSPACE_VIEWS {
+        assert d.click("body/page/work/views/$name")
+        let is_drawn = if view is .Settings { d.is_there("body/page/work/behind/sheet/panes/view/content/settings/inside/changesRoot") } else { d.w.rect_of(d.m.shown_area()) is .Some(_) }
+        assert d.m.screen == .Workspace { at: 0, view } && is_drawn
+    }
+    // A file of a list is opened among all of them.
+    assert d.click("body/page/work/views/Prompts")
+    assert d.click_on(place_of("body/page/work/behind/sheet/panes/view/shown/scroll/inside/prompt").index(0).child("row"))
+    assert d.m.screen == .Workspace { at: 0, view: .Files } && d.m.open_path().ends_with(".prompt.md")
+}
+
 test "the changes that ended have their phases and their dates under each other" {
     let d = Desk.opened([])
     let ended: Vec<u64> = []
@@ -127,7 +152,7 @@ test "the changes that ended have their phases and their dates under each other"
     for part in ["ended", "when"] {
         let first: Option<f32> = .None
         for i in ended {
-            let .Some(at) = d.w.rect_of(place_of("body/page/behind/sheet/scroll/content/finished/rows").index(i).child("row").child(part)) else { assert false; return }
+            let .Some(at) = d.w.rect_of(place_of("body/page/behind/sheet/scroll/content/rows").index(i).child("row").child(part)) else { assert false; return }
             if first is .Some(x) { assert at.x == x }
             first = .Some(at.x)
         }
@@ -153,10 +178,10 @@ test "the cross on a terminal's tab closes it, and does not select it" {
 }
 
 test "a click beside an open menu closes it, and does nothing else" {
-    let d = Desk.opened([.Toggle(.Workspace)])
-    assert d.click("$LIST/events")
+    let d = Desk.opened([.Go(.NewIdea), .Toggle(.IdeaWorkspace)])
+    assert d.click("$PAGES/feedback")
     assert d.m.hung is .None
-    assert d.m.screen == .Changes
+    assert d.m.screen == .NewIdea
 }
 
 test "an option of a menu is picked with a click, over what lies under it" {
@@ -178,8 +203,8 @@ test "a menu does not move what is beside its button" {
 
 test "a dialog keeps clicks from the page, and closes with Escape or beside it" {
     let d = Desk.opened([.Show(.Power)])
-    assert d.click("$LIST/events")
-    assert d.m.screen == .Changes
+    assert d.click("$PAGES/events")
+    assert d.m.screen == .Archive
     assert d.m.dialog is .None
     d.m.update(.Show(.NewTerminal))
     d.show()
@@ -190,7 +215,7 @@ test "a dialog keeps clicks from the page, and closes with Escape or beside it" 
 }
 
 test "a project is made by typing and clicking" {
-    let d = Desk.opened([.Go(.Places(.File)), .Show(.NewProject)])
+    let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Show(.NewProject)])
     assert d.click("dialog/middle/panel/actions/do")
     assert d.m.dialog is .Some(_)
     assert d.click("dialog/middle/panel/name/entry/field")
@@ -198,20 +223,20 @@ test "a project is made by typing and clicking" {
     assert d.m.text(.ProjectTitle) == "Search"
     assert d.click("dialog/middle/panel/actions/do")
     // Between the two that were there, by its name.
-    assert d.m.screen == .Places(.Project { at: 1, view: .Overview }) && d.m.projects[1].title == "Search"
+    assert d.m.screen == .Project { at: 1, view: .Overview } && d.m.projects[1].title == "Search"
 }
 
 test "the keyboard goes back and forward" {
     let d = Desk.opened([.Go(.Events)])
     d.send(.Key { key: .Char { ch: '[' }, mods: ui.Mods { cmd: true } })
-    assert d.m.screen == .Changes
+    assert d.m.screen == .Archive
     d.send(.Key { key: .Char { ch: ']' }, mods: ui.Mods { cmd: true } })
     assert d.m.screen == .Events
 }
 
 test "a new idea takes typing at once, and Enter starts the next line" {
     let d = Desk.opened([])
-    assert d.click("$LIST/work/new")
+    assert d.click_on(place_of("$LIST/tree/project").index(0).child("new"))
     let .Some(_) = d.w.rect_of(idea_field()) else { assert false; return }
     d.send(.Commit { text: "# Search" })
     d.send(.Key { key: .Enter })
@@ -324,7 +349,7 @@ test "what is typed into a field stays in order" {
 }
 
 test "Ctrl+Enter confirms a dialog with a text of several lines, and Enter does not" {
-    let d = Desk.opened([.Go(.Places(.Project { at: 1, view: .Schedules })), .Project(.AskSchedule("update-dependencies.prompt.md"))])
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies.prompt.md"))])
     assert d.click("dialog/middle/panel/asks/paper/pad")
     d.send(.Key { key: .Enter })
     assert d.m.dialog == .Some(.Schedule) && d.m.words("schedule").contains("\n")
@@ -346,17 +371,17 @@ test "Escape closes a dialog, also one that was opened with a button and has no 
 }
 
 test "the insights of a project are read with clicks and keys" {
-    let d = Desk.opened([.Go(.Places(.Project { at: 1, view: .Overview }))])
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Overview })])
     // Tall enough for all of the page: what is scrolled away cannot be clicked.
     d.send(.Resize { width: 1280.0, height: 4000.0 })
-    let shown = "body/page/work/behind/sheet/panes/view/files/shown"
-    assert d.click("$shown/tabs/Insights/open")
-    assert d.m.screen == .Places(.Project { at: 1, view: .Insights })
+    let shown = "body/page/work/behind/sheet/panes/view/shown"
+    assert d.click("body/page/work/views/Insights")
+    assert d.m.screen == .Project { at: 1, view: .Insights }
     let insights = "$shown/scroll/insights"
     assert d.click("$insights/does/period/90 days")
     assert d.m.insights.days == 90
 
-    d.lead_with("J1")
+    d.lead_with("H1")
     assert d.m.insights.days == 7
     d.send(.Key { key: .Space, mods: ui.Mods { cmd: true } })
 
@@ -391,7 +416,7 @@ test "the insights of a project are read with clicks and keys" {
     assert d.m.sent().contains("/insights/queries/workspace%3Aci-duration.query.md/approve")
 
     // A graph that Corvi ships is copied into the workspace of the project.
-    let other = Desk.opened([.Go(.Places(.Project { at: 2, view: .Insights }))])
+    let other = Desk.opened([.Go(.Project { at: 2, view: .Insights })])
     other.send(.Resize { width: 1280.0, height: 4000.0 })
     other.m.sample = .None
     assert other.click_on(place_of("$insights/graphs/offered").index(0).child("add"))

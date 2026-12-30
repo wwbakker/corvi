@@ -37,10 +37,11 @@ pub struct Config {
     resolved_for: str = ""
     /// The new file is a decision that follows from this one: how it is named, and what it is called.
     child_of: Option<(str, str)> = Option.None
-    /// A file to open once it is known where it is, by its key, and the workspace it is in.
+    /// A file of the page to open once it is known where it is, by its key.
     awaited: str = ""
     awaited_in: str = ""
-    awaited_project: str = ""
+    /// The places whose index was refused, by their query, and why.
+    unread: Vec<(str, str)> = []
 }
 
 /// A file that Corvi ships and that a workspace does not have, and the notice that says so.
@@ -60,6 +61,9 @@ pub enum ConfigDeed {
     CopyTo { path: str, to: corvi_api.FileRoot }
     /// Ask where to: the menu with every place.
     AskCopy { path: str, from: HungFrom }
+    /// Open a file by its place, and ask for the name of a new one of this kind.
+    Open { root: corvi_api.FileRoot, path: str }
+    New(str)
     Compare(str)
     /// Copy in what an agent could not start without.
     CopyLacking
@@ -111,15 +115,14 @@ pub enum ConfigErrand {
 
 /// The path in the tree of the file that is open.
 fn Model.open_path(m: Model) -> str {
-    // Beside the tree is the project, whatever file was before it.
-    if m.open_project() is .Some(_) { return "" }
+    if m.browse() is .Some(b) && m.cabinet.browses[b].is_config() && !m.screen.has_files() { return "" }
     if m.browse() is .Some(b) { m.cabinet.browses[b].focused() } else { "" }
 }
 
 /// The file on screen with edits that are not saved, by the place of its paper: the one that is open, or a project's record.
 fn Model.edited_here(m: Model) -> Option<u64> {
     let b = m.browse()?
-    let name = if m.screen is .Places(.Project { at, view: .Overview }) && at < m.projects.len() { about_name(m.projects[at]) } else { m.cabinet.browses[b].name_of(m.open_path()) }
+    let name = if m.screen is .Project { at, view: .Overview } && at < m.projects.len() { about_name(m.projects[at]) } else { m.cabinet.browses[b].name_of(m.open_path()) }
     if m.is_unkept(name) { m.paper(name) } else { .None }
 }
 
@@ -136,7 +139,7 @@ fn Model.unkept(m: Model) -> Vec<u64> {
 
 priv fn Model.split_actions(mut m: Model, b: u64, mount: u64) {
     if m.cabinet.work.is_busy || mount >= m.cabinet.browses[b].mounts.len() { return }
-    m.cabinet.work.is_busy = true
+    m.cabinet.work.start(m.cabinet.browses[b])
     let root = m.cabinet.browses[b].mounts[mount].root.clone()
     m.ask_config("POST", "/config/actions-folder${corvi_core.root_within(root)}", std.json.encode(corvi_api.ActionsSplitBody { root: root.clone() }), .Split)
 }
@@ -148,6 +151,7 @@ fn Model.ask_config(mut m: Model, method: str, path: str, move body: str, errand
 fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
     // The notice that offers this is over any page, with a tree or without.
     if deed is .CopyLacking { return m.copy_lacking() }
+    if deed is .Open { root, path } { return m.open_place(root, path) }
     let .Some(b) = m.browse() else { return }
     let open = m.open_path()
     match deed {
@@ -186,7 +190,7 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             let .Some(mount) = m.cabinet.browses[b].mount_of(to) else { return }
             let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
             if m.cabinet.browses[b].mounts[i].root.tag == "builtin" {
-                m.cabinet.work.is_busy = true
+                m.cabinet.work.start(m.cabinet.browses[b])
                 m.copy_builtin(to, file, .BuiltinCopied { file: file.clone(), to: to.clone() })
                 return
             }
@@ -206,7 +210,13 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             m.config.shipped = .None
             m.ask_config("GET", "/files/read?root=builtin&file=${corvi_core.escaped(file)}", "", .Shipped { of: path.clone() })
         }
-        .CopyLacking => {}
+        .New(kind) => {
+            let kinds = new_kinds()
+            for i in 0..kinds.len() { if kinds[i].0 == kind { m.picks[Choice.NewKind.slot()] = i } }
+            // The place of the page is the first in its tree.
+            m.file_deed(.AskNew { dir: m.cabinet.browses[b].mounts[0].name.clone(), is_folder: false })
+        }
+        .CopyLacking | .Open { .. } => {}
         .Follow(path) => {
             let trail = m.config.trail.clone()
             if !open.is_empty() { trail.push(open.clone()) }
@@ -236,7 +246,7 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             let picked = m.picked_skills()
             let .Some((i, into)) = m.cabinet.browses[b].spot(m.config.into) else { return }
             if picked.is_empty() || m.cabinet.work.is_busy || !clash_in(picked).is_empty() { return }
-            m.cabinet.work.is_busy = true
+            m.cabinet.work.start(m.cabinet.browses[b])
             m.cabinet.work.problem = ""
             let root = m.cabinet.browses[b].mounts[i].root.clone()
             m.ask_config("POST", "/config/skills/import${corvi_core.root_within(root)}", std.json.encode(corvi_api.SkillImport { root: root.clone(), into, skills: move picked }), .Imported { mount: i })
@@ -304,7 +314,7 @@ fn Model.move_named(mut m: Model, b: u64, from: str, to_mount: u64, to: str, git
 priv fn Model.move_asked(mut m: Model, b: u64, rewrite: bool) {
     if m.config.moves.moving is .None { return }
     if m.dialog == .Some(.MoveReferences) { m.dialog = .None }
-    m.cabinet.work.is_busy = true
+    m.cabinet.work.start(m.cabinet.browses[b])
     let asks: Vec<WindowAsk> = []
     let step = m.config.moves.go(m.cabinet.browses[b], rewrite, mut asks)
     m.do_asked(move asks)
@@ -313,7 +323,7 @@ priv fn Model.move_asked(mut m: Model, b: u64, rewrite: bool) {
 
 /// Copy a file or a folder to another place, and delete the original when it moves.
 fn Model.carry_file(mut m: Model, b: u64, from: str, mount: u64, file: str, to_mount: u64, to: str, is_move: bool) {
-    m.cabinet.work.is_busy = true
+    m.cabinet.work.start(m.cabinet.browses[b])
     let asks: Vec<WindowAsk> = []
     let step = m.config.moves.carry(m.cabinet.browses[b], from, mount, file, to_mount, to, is_move, mut asks)
     m.do_asked(move asks)
@@ -359,10 +369,15 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
                 let known: Vec<str> = if m.config.indexes.get_view(of) is .Some(before) { before.problems.clone() } else { [] }
                 for one in it.problems { if !known.contains(one) { m.notice = "Not all configuration was read: $one" } }
                 m.config.indexes.insert(of.clone(), move it)
+                m.config.unread.retain({ one => one.0 != of })
                 m.config.round += 1
                 m.open_awaited()
             }
-            else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
+            else {
+                m.config.unread.retain({ one => one.0 != of })
+                m.config.unread.push((of.clone(), corvi_core.refusal_of(status, body)))
+                if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
+            }
         }
         .Resolved { change } => if is_good && (try std.json.decode<corvi_api.ProfileList>(body)) is .Ok(it) {
             m.config.resolved = move it.all
@@ -386,12 +401,13 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         }
         .Moved { from, mount } => {
             // A skill is called what its folder is called.
-            let was_skill = b is .Some(at) && m.skill_entry(at, from) is .Some(_)
+            let of = m.tree_at_work()
+            let was_skill = of is .Some(at) && m.skill_entry(at, from) is .Some(_)
             m.placed(from, .Moved { mount }, status, body)
             let Ok(it) = try std.json.decode<corvi_api.ConfigMoved>(body) else { return }
             if it.rewritten > 0 { m.notice = if it.rewritten == 1 { "1 reference is rewritten." } else { "${it.rewritten} references are rewritten." } }
             if !was_skill || last_part(from) == last_part(it.file) { return }
-            let .Some(at) = b else { return }
+            let .Some(at) = of else { return }
             let path = joined(joined(m.cabinet.browses[at].mounts[mount].name, it.file), "SKILL.md")
             m.read_config(at, path, .NameRead { path: path.clone(), name: last_part(it.file) })
         }
@@ -430,8 +446,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             else { m.cabinet.work.problem = corvi_core.refusal_of(status, body) }
         }
         .BuiltinCopied { file, to } => {
-            // Another tree may be on screen by now.
-            let there = if m.browse() is .Some(b) { m.cabinet.browses[b].mount_of(to) } else { Option<u64>.None }
+            let there = if m.tree_at_work() is .Some(b) { m.cabinet.browses[b].mount_of(to) } else { Option<u64>.None }
             let Some(mount) = there else {
                 m.cabinet.work.is_busy = false
                 m.outdate(.Files)
@@ -452,7 +467,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         .BuiltinsCopied { name } => {
             m.outdate(.Files)
             m.outdate(.Local)
-            if !is_good { m.notice = "Corvi's built-in files were not copied into $name: ${corvi_core.refusal_of(status, body)} Copy the ones you want from Built-in, in Projects & Workspaces." }
+            if !is_good { m.notice = "Corvi's built-in files were not copied into $name: ${corvi_core.refusal_of(status, body)} Copy the ones you want from Built-in, under Files of the workspace." }
         }
         .Imported { mount } => {
             m.cabinet.work.is_busy = false
@@ -463,7 +478,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.settle()
             m.outdate(.Files)
             m.notice = if it.paths.len() == 1 { "Imported ${it.paths[0]}." } else { "Imported ${it.paths.len()} skills." }
-            if b is .Some(at) && it.paths.len() > 0 && mount < m.cabinet.browses[at].mounts.len() {
+            if b is .Some(at) && b == m.tree_at_work() && it.paths.len() > 0 && mount < m.cabinet.browses[at].mounts.len() {
                 m.file_deed(.Focus(.File { path: "${joined(m.cabinet.browses[at].mounts[mount].name, it.paths[0])}/SKILL.md" }))
             }
         }

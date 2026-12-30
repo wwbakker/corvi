@@ -1,0 +1,89 @@
+/// Whose the work is: the project of what is open, what a project is called, and the terminals of the page.
+namespace corvi_desktop
+
+// --- What is open
+
+/// The projects that are open, as they are listed.
+fn Model.open_projects(m: Model) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..m.projects.len() { if !m.projects[i].is_closed { out.push(i) } }
+    out
+}
+
+/// The project of what is open, or else the one that was used last. None while a workspace without any is open.
+fn Model.project_here(m: Model) -> Option<u64> {
+    if m.open_project() is .Some(at) { return .Some(at) }
+    if m.open_change() is .Some(change) && m.project_of(change) is .Some(at) { return .Some(at) }
+    let last = m.last_project()
+    let Some(i) = m.open_workspace() else { return last }
+    if last is .Some(at) && m.projects[at].workspace == m.workspace_ids[i] { return last }
+    let own = m.projects_in(m.workspace_ids[i])
+    if own.is_empty() { .None } else { .Some(own[0]) }
+}
+
+/// The workspace of what is open, or else that of the project that was used last, or the first.
+fn Model.workspace_here(m: Model) -> str {
+    if m.open_workspace() is .Some(i) { return m.workspace_id(i) }
+    if m.open_change() is .Some(at) { return m.workspace_id(m.changes[at].workspace) }
+    if m.project_here() is .Some(at) { m.projects[at].workspace.clone() } else { m.workspace_id(0) }
+}
+
+/// Start an idea in the project of what is open. One that was begun stays where it is.
+fn Model.begin_idea(mut m: Model) {
+    if m.idea_name().is_empty() && m.idea_plan().trim().is_empty() && m.idea_issues.is_empty() && m.has_given_repositories() {
+        if m.project_here() is .Some(at) { return m.idea_in(at) }
+        let workspace = m.workspace_here()
+        for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == workspace { m.pick(.IdeaWorkspace, i) } }
+    }
+    m.go(.NewIdea)
+}
+
+// --- What a project is called
+
+/// With its workspace, for projects of all of them are in one list.
+fn Model.project_label(m: Model, at: u64) -> str { "${m.projects[at].title} (${m.workspace_name(m.projects[at].workspace)})" }
+
+/// In little room: with its workspace only when another has this title too.
+fn Model.project_name(m: Model, at: u64) -> str {
+    let title = m.projects[at].title.clone()
+    for i in m.open_projects() { if i != at && m.projects[i].title == title { return m.project_label(at) } }
+    title
+}
+
+// --- The project that is used
+
+fn Model.project_keyed(m: Model, key: str) -> Option<u64> {
+    for i in 0..m.projects.len() { if m.project_key(i) == key { return .Some(i) } }
+    .None
+}
+
+fn Model.use_project(mut m: Model, at: u64) { if !m.projects[at].is_closed { m.habits.project = m.project_key(at) } }
+
+/// The one that was used last, or the first while none was.
+fn Model.last_project(m: Model) -> Option<u64> {
+    if m.project_keyed(m.habits.project) is .Some(at) && !m.projects[at].is_closed { return .Some(at) }
+    let all = m.open_projects()
+    if all.is_empty() { .None } else { .Some(all[0]) }
+}
+
+// --- The terminals of the page
+
+/// Those in its row: of the open change or the open project.
+fn Model.strip(m: Model) -> Vec<u64> { m.strip_of(m.screen) }
+
+priv fn Model.strip_of(m: Model, s: Screen) -> Vec<u64> {
+    match s {
+        .Change { at, .. } => m.terminals_of(.Change(at))
+        .Project { at, .. } => m.terminals_of(.Project(at))
+        _ => []
+    }
+}
+
+/// The one that a page has in front when you come to it.
+fn Model.front_of(m: Model, to: Screen) -> Option<u64> { m.active_in(m.strip_of(to).view_of()) }
+
+/// Of these the one that is in front on the server, or else the first.
+priv fn Model.active_in(m: Model, own: [u64]) -> Option<u64> {
+    for at in own { if m.terminals[at].active { return .Some(at) } }
+    if own.is_empty() { .None } else { .Some(own[0]) }
+}

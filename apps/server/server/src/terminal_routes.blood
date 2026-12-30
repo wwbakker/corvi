@@ -33,11 +33,7 @@ fn place_of_project(workspace: str, id: str) -> corvi_terminals.Place needs { co
     corvi_terminals.Place { owner: .Project { workspace: workspace.clone(), id: id.clone() }, workspace: workspace.clone(), folder: "${corvi_settings.Settings.places().projects}/$workspace/$id" }
 }
 
-fn places_of_changes() -> Vec<corvi_terminals.Place> needs { corvi_changes.Changes, corvi_settings.Settings } {
-    let all: Vec<corvi_terminals.Place> = []
-    for change in corvi_changes.Changes.all() { all.push(place_of_change(change)) }
-    all
-}
+fn places_of(changes: Vec<corvi_changes.Change>) -> Vec<corvi_terminals.Place> needs { corvi_settings.Settings } { changes.map { it => place_of_change(it) } }
 
 fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
@@ -46,7 +42,7 @@ fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Ans
     match found.id {
         TERMINALS => {
             let all: std.Map<str, Vec<corvi_api.Window>> = std.Map.new()
-            for (key, windows) in corvi_terminals.Terminals.everything(places_of_changes())? { all.insert(key.clone(), windows.clone()) }
+            for (key, windows) in corvi_terminals.Terminals.everything(places_of(shown_changes()))? { all.insert(key.clone(), windows.clone()) }
             corvi_base.answer_json(200, all)
         }
         TERMINAL_HOST => corvi_base.answer_json(200, corvi_terminals.Terminals.host()?)
@@ -82,6 +78,7 @@ fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Ans
             let change = corvi_changes.must_find(found.place("id") ?? "")?
             let is_reading = found.id == CHANGE_WINDOWS || found.id == CHANGE_SCREEN
             if change.is_finished() && !is_reading { fail corvi_base.wrong("this change is completed: its terminal is gone") }
+            if !is_reading { must_run(change)? }
             answer_owner(found.id, place_of_change(change), ask)?
         }
     }
@@ -139,6 +136,7 @@ fn attend_terminal(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi_
         }
         let change = corvi_changes.must_find(id)?
         if change.is_finished() { fail corvi_base.missing("no terminal for this change") }
+        must_run(change)?
         place_of_change(change)
     }
     match place {
@@ -174,7 +172,7 @@ layer AtWork: corvi_power.Agents needs { corvi_change_workflow.Starts, corvi_cha
         let is_settling = corvi_terminals.Terminals.is_settling()
         let agents: Vec<corvi_power.Agent> = []
         let owners: Vec<str> = []
-        for (key, windows) in corvi_terminals.Terminals.everything(places_of_changes())? {
+        for (key, windows) in corvi_terminals.Terminals.everything(places_of(corvi_changes.Changes.all()))? {
             owners.push(key.clone())
             for window in windows {
                 let is_working = window.working || is_settling && window.silent == .Some(true)

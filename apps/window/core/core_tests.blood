@@ -149,7 +149,7 @@ test "nothing hides in a text that somebody approves" {
 }
 
 test "a project's edit has only what is edited" {
-    assert std.json.encode(corvi_api.ProjectUpdate { revision: "r", archived: .Some(false) }) == "{\"revision\":\"r\",\"archived\":false}"
+    assert std.json.encode(corvi_api.ProjectUpdate { is_closed: .Some(true), can_end: .Some(true) }) == "{\"revision\":\"\",\"archived\":true,\"endTerminals\":true}"
     assert std.json.encode(corvi_api.ChangePatch { project: .Some(.None) }) == "{\"project\":null}"
 }
 

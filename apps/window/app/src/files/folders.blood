@@ -104,7 +104,7 @@ fn Model.disk_place(m: Model) -> str {
     }
     match m.screen {
         .NewIdea => "$FIELDS_OF_IDEA/repositories/walk"
-        .Places(_) => "$FILES_PLACE/shown/overview/facts/inside/repositories/walk"
+        .Project { .. } => "$SHOWN_PLACE/overview/facts/inside/repositories/walk"
         _ => "body/page/behind/sheet/scroll/content/repositories/walk"
     }
 }

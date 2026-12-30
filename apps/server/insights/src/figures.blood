@@ -115,7 +115,7 @@ fn followed_of(folder: str, project: corvi_projects.Project, lens: Lens) -> Vec<
         if (seconds_between(known.looked_at, corvi_base.now_text()) ?? OLD_SECONDS) >= OLD_SECONDS { is_old = true }
         all.push(corvi_api.InsightRepository { repository: repository.clone(), looked_at: known.looked_at, problem: known.problem })
     }
-    if is_old && !project.is_archived && corvi_changes.Changes.is_due("insights: the CI of ${project.workspace}/${project.id}", OLD_SECONDS.to_u64() * 1_000) { Looks.at_runs() }
+    if is_old && !project.is_closed && corvi_changes.Changes.is_due("insights: the CI of ${project.workspace}/${project.id}", OLD_SECONDS.to_u64() * 1_000) { Looks.at_runs() }
     all
 }
 

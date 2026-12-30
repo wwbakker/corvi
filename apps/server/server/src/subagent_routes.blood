@@ -52,6 +52,7 @@ fn answer_subagent(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
     let party = corvi_subagents.party_of(corvi_changes.must_find(found.place("id") ?? "")?)
     let id = found.place("subagent") ?? ""
     let key = ask.header("idempotency-key") ?? ""
+    if found.id == CREATE_SUBAGENT || found.id == OPEN_SUBAGENT || found.id == MESSAGE_SUBAGENT { must_run(party.change)? }
     match found.id {
         SUBAGENT_PROFILES => corvi_base.answer_json(200, corvi_subagents.offers(party))
         LIST_SUBAGENTS => corvi_base.answer_json(200, corvi_subagents.list(party))

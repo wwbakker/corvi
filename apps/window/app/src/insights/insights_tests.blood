@@ -17,7 +17,7 @@ priv fn on_make() -> (Model, str) {
     m.projects = []
     m.adopt(insight_server())
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[],\"repositoryInfo\":[],\"archived\":false,\"revision\":\"1\"}]}")
-    m.update(.Go(.Places(.Project { at: 0, view: .Insights })))
+    m.update(.Go(.Project { at: 0, view: .Insights }))
     m.follow()
     assert_asked(mut m, "GET /projects/web/insights?days=30&workspace=oss")
     m.insight_heard(.All { key: m.windows_key(.Project(0)) }, 200, insights_said(30, rank_said("make")))
@@ -80,7 +80,7 @@ test "a run opens what its agent said, else its change, else its page on GitHub"
             "talk" => assert m.screen == .Change { at: 0, view: .Transcripts } && m.talks.open == "claude/x.jsonl"
             "change" => assert m.screen is .Change { at: 0, .. } && m.talks.open.is_empty()
             "web" => assert m.opens == ["https://github.com/x"]
-            _ => assert m.screen is .Places(_) && !m.notice.is_empty()
+            _ => assert m.screen is .Project { .. } && !m.notice.is_empty()
         }
     }
 }

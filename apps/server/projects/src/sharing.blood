@@ -136,12 +136,12 @@ pub fn share_now(workspace: str, id: str) needs { Reaching, corvi_base.News } {
 /// Has the remote asked for news as the project is opened, unless that was done a moment ago.
 pub fn ask_when_opened(project: Project) needs { Couriers, Desk, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock } { ask_after(project, pace_in(corvi_settings.Settings.places())) }
 
-/// Sends for every project whose turn it is.
+/// Sends for every open project whose turn it is.
 pub fn share_all() needs { Couriers, Desk, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     let every = CHECKED * pace_in(corvi_settings.Settings.places())
     for workspace in corvi_settings.Settings.now().workspaces {
         if workspace.remote.is_some() { continue }
-        for project in all_in(workspace.id) { ask_after(project, every) }
+        for project in all_in(workspace.id) { if !project.is_closed { ask_after(project, every) } }
     }
 }
 
@@ -234,5 +234,6 @@ pub fn import(workspace: str, url: str) -> (Project, Brought) needs { Reaching }
     let now = corvi_base.clock_ms()
     let _ = Desk.change_sharing(folder, { it => Sharing { folder: it.folder.clone(), at: now, level: now } })
     corvi_changes.Errands.make_harnesses_again()
+    corvi_settings.set_closed(workspace, id, false)?
     (must_find(workspace, id)?, brought_in(folder))
 }

@@ -70,8 +70,8 @@ fn guidance(tool: str, pane: Pane) -> str {
         ]
         "setup" => [
             "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs"
-            "and profiles, and the configured workspaces. These files are written in the window, under Projects & Workspaces, or with your own"
-            "tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is"
+            "and profiles, and the configured workspaces. These files are written in the window, in the Files of a project or a workspace,"
+            "or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is"
             "copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: …"
             "}`) and then takes its label, kind, halt, phase and instructions from that file; a step without `step` is written"
             "out in full. A change's own workflow is under the workflow tool, not here."

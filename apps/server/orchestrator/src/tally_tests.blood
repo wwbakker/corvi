@@ -11,7 +11,7 @@ fn entry(id: str, change: str, repositories: Vec<str>) -> corvi_api.FeedbackEntr
 
 fn sight(change: str, project: str, is_working: bool) -> Sight { Sight { change: change.clone(), title: change.clone(), project: project.clone(), is_working } }
 
-fn shop() -> corvi_projects.Project { corvi_projects.Project { id: "shop", workspace: "alpha", folder: "/p/shop", title: "Shop", repositories: ["/r/web", "/r/api"], is_archived: false, revision: "" } }
+fn shop() -> corvi_projects.Project { corvi_projects.Project { id: "shop", workspace: "alpha", folder: "/p/shop", title: "Shop", repositories: ["/r/web", "/r/api"], is_closed: false, revision: "" } }
 
 fn reading(entries: Vec<corvi_api.FeedbackEntry>, sights: Vec<Sight>) -> Reading { Reading { workspace: "alpha", most_active: 2, most_open: .Some(3), cooldown: 60, entries: entries.clone(), sights: sights.clone(), now: NOW } }
 

@@ -1,0 +1,89 @@
+/// The tree, as the window makes it too.
+namespace corvi
+
+/// Answers of a server and the tree that both apps make of them: `apps/api/tree.json`.
+@derive(std.Json)
+priv struct TreeSample {
+    workspaces: std.json.Value
+    projects: std.json.Value
+    changes: std.json.Value
+    terminals: std.json.Value
+    questions: std.json.Value
+    pointers: std.json.Value
+    unfolded: Vec<str>
+    @std.Json(rename: "foldedProjects") folded_projects: Vec<str>
+    @std.Json(rename: "foldedWorkspaces") folded_workspaces: Vec<str>
+}
+
+/// The tests of the window start in its own folder, and others in `apps`.
+priv fn tree_sample() -> TreeSample needs { std.sys.Fs } fails { std.Malformed, std.sys.IoError, std.json.Bad } {
+    let path = "api/tree.json"
+    for _i in 0..2 { if !(std.sys.Fs.exists(path)?) { path = "../$path" } }
+    std.json.decode<TreeSample>(std.sys.Fs.read_text(path)?)?
+}
+
+priv fn row_told(name: str, waits: Waits) -> str {
+    "$name${if waits.stopped > 0 { ", ${waits.stopped} stopped" } else { "" }}${if waits.questions > 0 { ", ${waits.questions} asked" } else { "" }}"
+}
+
+priv fn rows_of(m: Model) -> Vec<str> {
+    m.tree().map { row =>
+        match row {
+            .Workspace(id) => row_told(m.workspace_name(id), if m.is_folded(id) { m.waits_of_workspace(id) } else { Waits {} })
+            .Project(owner) => "- ${row_told(m.name_of(owner), m.waits_of_project(owner, m.is_folded(owner.key())))}"
+            .Loose(_) => "- no project"
+            .Change(id) => "-- ${row_told(m.name_of(.Change { id: id.clone() }), m.waits_of_change(id))}"
+            .Closed { count, .. } => "- $count closed"
+        }
+    }
+}
+
+test "the phone and the window make the same tree of what a server says" {
+    provide { std.sys.Host } {
+        let sample = tree_sample()?
+        let m = Model {}
+        let _ = hears(mut m, .Paired("https://box.ts.net"))
+        for (resource, body) in [
+            (Resource.Workspaces, sample.workspaces.clone()), (Resource.Projects, sample.projects.clone()), (Resource.Changes, sample.changes.clone())
+            (Resource.Terminals, sample.terminals.clone()), (Resource.Questions, sample.questions.clone()), (Resource.Pointers, sample.pointers.clone())
+        ] {
+            let _ = hears(mut m, .Answered(resource, 200, body.encode()))
+            assert m.problem.is_empty()
+        }
+        assert m.has_tree()
+        std.test.assert_eq("unfolded", rows_of(m), sample.unfolded)
+        for p in m.projects { m.folded.push(project_owner(p).key()) }
+        std.test.assert_eq("folded projects", rows_of(m), sample.folded_projects)
+        for w in m.workspaces { m.folded.push(w.id.clone()) }
+        std.test.assert_eq("folded workspaces", rows_of(m), sample.folded_workspaces)
+    }
+}
+
+test "what is folded is kept on the phone, and forgotten for what is gone" {
+    let m = ready()
+    assert does(mut m, .Fold(SHOP.key())) == [Command.KeepFolded(["project/client/shop"])]
+    let kept = does(mut m, .Fold("own"))
+    let (number, payload) = encode(kept[0])
+    assert number == 22 && event_of(25, payload.view_of()) == Option.Some(Event.Folded(["project/client/shop", "own"])) && event_of(25, []) == Option.Some(Event.Folded([]))
+    assert !m.tree().contains(.Project(OWN_SHOP)) && m.tree().contains(.Workspace("own"))
+    // Told before the lists are there, it waits for both of them.
+    let again = Model {}
+    let _ = hears(mut again, .Paired("https://box.ts.net"))
+    let _ = hears(mut again, .Folded(["project/client/shop", "own", "project/client/never"]))
+    let _ = hears(mut again, .Answered(.Projects, 200, PROJECTS))
+    assert again.folded.len() == 3
+    let _ = hears(mut again, .Answered(.Workspaces, 200, WORKSPACES))
+    assert again.folded == ["project/client/shop", "own"]
+    assert does(mut again, .Fold("own")) == [Command.KeepFolded(["project/client/shop"])]
+}
+
+test "the tree waits until all of it was read, and has only what this server has" {
+    let m = Model {}
+    let _ = hears(mut m, .Paired("https://box.ts.net"))
+    for (resource, body) in [(Resource.Changes, CHANGES.clone()), (Resource.Projects, PROJECTS.clone())] { let _ = hears(mut m, .Answered(resource, 200, body.clone())) }
+    assert !m.has_tree()
+    let _ = hears(mut m, .Answered(.Workspaces, 200, WORKSPACES))
+    assert m.has_tree() && !m.tree().contains(.Workspace("far"))
+    // These changes name no workspace: they are in the first, in no project.
+    assert m.tree()[0..4].to_vec() == [Branch.Workspace("client"), .Project(SHOP), .Loose("client"), .Change("old")]
+}

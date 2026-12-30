@@ -152,3 +152,14 @@ pub struct Refusal {
     /// A word for programs that act on it.
     @std.Json(omit_empty) reason: str = ""
 }
+
+/// Where a change is in its workflow.
+@derive(std.Json, Eq, Show)
+pub struct FlowPointer {
+    step: str
+    label: str
+    /// "running", "waiting" or "finished".
+    status: str
+    /// Whether only the user can finish the step that it is at; none from an older Corvi.
+    @std.Json(rename: "yours", omit_empty) is_yours: Option<bool> = .None
+}

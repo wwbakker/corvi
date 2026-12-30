@@ -12,8 +12,6 @@ struct Opening {
     is_read: bool = false
     is_bad: bool = false
     problem: str = ""
-    /// The project it will be of, by `project_key`, on the page with the terminals of all of them.
-    project: str = ""
     /// The one whose profiles and sessions these are, by `windows_key`.
     asked: str = ""
 }
@@ -41,7 +39,7 @@ const NEW_KINDS: [NewKind; 2] = [.Shell, .Agent]
 /// Open the dialog as it was used the last time, and read what it offers.
 fn Model.begin_terminal(mut m: Model) {
     let last = m.habits.terminal_kind.clone()
-    m.opening = Opening { kind: if last == AGENT_KIND { .Agent } else { .Shell }, project: if m.last_project() is .Some(at) { m.project_key(at) } else { "" } }
+    m.opening = Opening { kind: if last == AGENT_KIND { .Agent } else { .Shell } }
     m.picks[Choice.TerminalSession.slot()] = 0
     m.picks[Choice.TerminalPlace.slot()] = 0
     let places = m.new_places()
@@ -51,7 +49,7 @@ fn Model.begin_terminal(mut m: Model) {
 
 /// Read which profiles there are, and which sessions can go on.
 fn Model.offer(mut m: Model) {
-    let .Some(owner) = m.new_owner() else { return }
+    let .Some(owner) = m.open_owner() else { return }
     m.opening.is_read = false
     m.opening.is_bad = false
     m.opening.problem = ""
@@ -92,7 +90,7 @@ fn Model.recall_profile(mut m: Model) {
 
 /// Where a terminal can start: what the server calls it, and what the list says.
 priv fn Model.new_places(m: Model) -> Vec<(str, str)> {
-    let own = m.new_owner()
+    let own = m.open_owner()
     let front = ""
     if m.terminal < m.terminals.len() && own == .Some(m.terminals[m.terminal].owner) { front = m.terminals[m.terminal].cwd.clone() }
     let out: Vec<(str, str)> = [("current", if front.is_empty() { "Current pane" } else { "Current pane ($front)" }), ("change", if own is .Some(.Project(_)) { "Project folder" } else { "Change root" })]
@@ -133,7 +131,7 @@ priv fn Model.new_session(m: Model) -> Option<corvi_api.HarnessSession> {
 
 /// The terminal that has this session open, by its place, and the pane in it.
 priv fn Model.session_open_in(m: Model, one: corvi_api.HarnessSession) -> Option<(u64, str)> {
-    let .Some(owner) = m.new_owner() else { return .None }
+    let .Some(owner) = m.open_owner() else { return .None }
     for at in m.terminals_of(owner) {
         for open in m.terminals[at].sessions { if open.harness == one.harness && open.session == one.id { return .Some((at, open.pane.clone())) } }
     }
@@ -191,9 +189,8 @@ priv fn Model.can_start(m: Model) -> bool {
 
 /// Start what the dialog shows.
 fn Model.start_new(mut m: Model) {
-    let .Some(owner) = m.new_owner() else { return }
+    let .Some(owner) = m.open_owner() else { return }
     if !m.can_start() { return }
-    if owner is .Project(at) { m.use_project(at) }
     let kind = m.opening.kind
     let session = m.new_session()
     if session is .Some(one) && m.session_open_in(one) is .Some((at, pane)) {
@@ -238,12 +235,7 @@ fn new_choices() -> ui.Id {
 
 fn new_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "New terminal")
-    let noun = if m.new_owner() is .Some(.Project(_)) { "project" } else { "change" }
-    if noun == "project" {
-        let names: Vec<str> = []
-        for at in m.open_projects() { names.push(m.project_label(at)) }
-        labelled(mut v, p, "project", "Project", "") { mut v => select(m, mut v, p, .TerminalProject, .Fill, names.view_of()) }
-    }
+    let noun = if m.open_owner() is .Some(.Project(_)) { "project" } else { "change" }
     v.row("choices", ui.Box { gap: 10.0 }) { mut v =>
         for i in 0..NEW_KINDS.len() {
             let (name, about) = match NEW_KINDS[i] {

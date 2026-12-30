@@ -10,7 +10,7 @@ fn name_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         .Rename { path } => ("Rename or move ${last_part(path)}", "New path", "Rename")
     }
     title(mut v, p, if m.config.child_of is .Some((_, parent)) { "New decision that follows from $parent" } else { head })
-    if m.screen is .Places(_) && m.cabinet.work.naming is .NewFile { .. } && m.config.child_of is .None {
+    if m.browse() is .Some(b) && m.cabinet.browses[b].is_config() && m.cabinet.work.naming is .NewFile { .. } && m.config.child_of is .None {
         let kinds: Vec<str> = []
         for (_, called) in new_kinds() { kinds.push(called.clone()) }
         labelled(mut v, p, "kind", "What", "Its kind is the end of its name, which is added. A skill is a folder with a SKILL.md.") { mut v => select(m, mut v, p, .NewKind, .Fill, kinds.view_of()) }

@@ -3,20 +3,13 @@ namespace corvi_desktop
 
 priv const UNCOVERED: str = "No project has all of this entry's repositories, so no orchestrator picks it up."
 
-fn feedback_screen(m: Model, p: Palette, orchestrates: bool, mut v: ui.View<Msg>) {
+fn feedback_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     page_box(m, mut v) { mut v =>
         title_bar(m, mut v, p, "Feedback") { mut v => button(mut v, p, "new", "New feedback", .Primary, .Show(.NewFeedback)) }
-        let st = v.style(ui.Style { bg: .Some(p.nav) })
-        v.row("tabs", ui.Box { h: .Fixed(33.0), gap: 6.0, pad: ui.Insets.xy(24.0, 0.0), style: st }) { mut v =>
-            tab(mut v, p, "Entries", !orchestrates, .Go(.Feedback { orchestrator: false }))
-            tab(mut v, p, "Orchestrator", orchestrates, .Go(.Feedback { orchestrator: true }))
-        }
         sheet(mut v, p) { mut v =>
             v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
                 card(mut v, p, "content") { mut v =>
-                    if orchestrates {
-                        orchestrators(m, p, mut v)
-                    } else if m.open_entry() is .Some(one) { entry_page(m, p, one, mut v) } else { entries(m, p, mut v) }
+                    if m.open_entry() is .Some(one) { entry_page(m, p, one, mut v) } else { entries(m, p, mut v) }
                 }
             }
         }
@@ -78,6 +71,8 @@ priv fn entry_row(m: Model, p: Palette, at: u64, one: corvi_api.FeedbackEntry, m
         if !one.converted_to.is_empty() { pill(mut v, "converted", "→ ${corvi_core.plain(one.converted_to)}", p.ok) }
         if !one.merged_into.is_empty() { pill(mut v, "merged", "merged", p.muted) }
         if !one.comments.is_empty() { pill(mut v, "comments", count_of(one.comments.len(), "comment"), p.muted) }
+        let owner = m.entry_owner(one)
+        if !owner.is_empty() { say(mut v, "owner", shortened(owner, 32), 12.0, ui.FACE_REGULAR, p.muted) }
         say(mut v, "source", "${one.source} · ${corvi_core.age(one.created_at, m.shelf.now)}", 12.0, ui.FACE_REGULAR, p.muted)
     }
 }

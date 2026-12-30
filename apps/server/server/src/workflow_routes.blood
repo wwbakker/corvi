@@ -46,7 +46,7 @@ fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
     } fails { corvi_base.Refusal } {
     if found.id == WORKFLOW_POINTERS {
         let all: std.Map<str, corvi_api.FlowPointer> = std.Map.new()
-        for change in corvi_changes.Changes.all() {
+        for change in shown_changes() {
             if change.is_finished() { continue }
             if corvi_change_workflow.pointer(change) is .Some(pointer) { all.insert(change.id.clone(), pointer) }
         }
@@ -66,8 +66,10 @@ fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
     match found.id {
         SCRIPTS => corvi_base.answer_json(200, corvi_scripts.offers(corvi_scripts.subject_of_change(change), .Script))
         PROMPTS => corvi_base.answer_json(200, corvi_scripts.offers(corvi_scripts.subject_of_change(change), .Prompt))
-        RUN_SCRIPT => run_asked(stage_of(change), .Script, ask)?
-        SEND_PROMPT => run_asked(stage_of(change), .Prompt, ask)?
+        RUN_SCRIPT | SEND_PROMPT => {
+            must_run(change)?
+            run_asked(stage_of(change), if found.id == RUN_SCRIPT { .Script } else { .Prompt }, ask)?
+        }
         SHOW_WORKFLOW => corvi_base.answer_json(200, corvi_change_workflow.view(change))
         REPLACE_WORKFLOW => {
             let sent = corvi_base.read_body<corvi_api.FlowWrite>(ask)?

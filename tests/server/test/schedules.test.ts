@@ -504,12 +504,16 @@ test("what cannot be read is said, and nothing is forgotten because of it", asyn
   expect(await runsOf(id, "weekly/deps")).toHaveLength(1);
 }, 60_000);
 
-test("nothing runs in an archived project", async () => {
-  const id = await project("Archived");
+test("nothing runs in a closed project", async () => {
+  const id = await project("Closed");
   await byHand(id, "deps", yearly("Update deps"));
-  const { revision } = (await api.get(`/api/projects/${id}?workspace=alpha`)).body;
-  const archived = await api.patch(`/api/projects/${id}?workspace=alpha`, { revision, archived: true });
-  expect(archived.status).toBe(200);
+  await unapproved(id, "more", yearly("Update more"));
+  const { approvals } = (await api.get(`/api/projects/${id}?workspace=alpha`)).body;
+  expect(approvals).toBe(1);
+  const closed = await api.patch(`/api/projects/${id}?workspace=alpha`, { archived: true });
+  expect(closed.status).toBe(200);
+  // One that does not run needs nobody's approval.
+  expect(closed.body.approvals).toBe(0);
   const [listed] = await list(id);
   expect(listed).not.toHaveProperty("next");
   expect((await api.post(one(id, "deps", "/run"))).status).toBe(400);

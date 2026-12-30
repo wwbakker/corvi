@@ -34,8 +34,10 @@ priv const UPDATE_READY: i32 = 21
 priv const UPDATE_FAILED: i32 = 22
 /// One byte, 1 when Android has a question for the user, and the id of the app.
 priv const UPDATE_INSTALLING: i32 = 23
-/// The key of the project that was chosen last; empty for none.
+/// The key of the project that was used last; empty for none.
 priv const REMEMBERED: i32 = 24
+/// What is folded in the tree, each on a line.
+priv const FOLDED: i32 = 25
 
 priv const PAIR: u32 = 1
 priv const READ: u32 = 2
@@ -62,6 +64,8 @@ priv const PROJECTS_TAG: u32 = 10
 priv const TERMINAL_MADE_TAG: u32 = 11
 priv const VOICE_TAG: u32 = 12
 priv const VOICE_SETUP_TAG: u32 = 13
+priv const TREE_WORKSPACES_TAG: u32 = 14
+priv const POINTERS_TAG: u32 = 15
 /// How long an answer may take, in seconds. Making a change also makes its worktrees.
 priv const ANSWER_SECONDS: u32 = 20
 priv const MAKING_SECONDS: u32 = 120
@@ -77,19 +81,27 @@ priv const CANCEL_DICTATING: u32 = 17
 priv const DOWNLOAD_UPDATE: u32 = 18
 priv const INSTALL_UPDATE: u32 = 19
 priv const DROP_UPDATE: u32 = 20
-/// The key of the chosen project, to tell again when the app is opened.
+/// The key of the project that was used, and what is folded, to tell again when the app is opened.
 priv const REMEMBER: u32 = 21
+priv const KEEP_FOLDED: u32 = 22
 
 pub fn Resource.tag(r: Resource) -> u32 {
-    match r { .Changes => 1, .Terminals => 2, .Questions => 3, .Projects => PROJECTS_TAG }
+    match r { .Changes => 1, .Terminals => 2, .Questions => 3, .Projects => PROJECTS_TAG, .Workspaces => TREE_WORKSPACES_TAG, .Pointers => POINTERS_TAG }
 }
 
 pub fn Resource.path(r: Resource) -> str {
-    match r { .Changes => "/api/changes", .Terminals => "/api/terminals", .Questions => "/api/questions?workspace=*", .Projects => "/api/projects?workspace=*" }
+    match r {
+        .Changes => "/api/changes"
+        .Terminals => "/api/terminals"
+        .Questions => "/api/questions?workspace=*"
+        .Projects => "/api/projects?workspace=*"
+        .Workspaces => "/api/workspaces"
+        .Pointers => "/api/workflow-pointers"
+    }
 }
 
 priv fn resource_of(tag: u32) -> Option<Resource> {
-    match tag { 1 => .Some(.Changes), 2 => .Some(.Terminals), 3 => .Some(.Questions), PROJECTS_TAG => .Some(.Projects), _ => .None }
+    match tag { 1 => .Some(.Changes), 2 => .Some(.Terminals), 3 => .Some(.Questions), PROJECTS_TAG => .Some(.Projects), TREE_WORKSPACES_TAG => .Some(.Workspaces), POINTERS_TAG => .Some(.Pointers), _ => .None }
 }
 
 /// An answer is a resource and an HTTP status (0: none came), each a little-endian u32, then the body.
@@ -160,6 +172,7 @@ pub fn event_of(code: i32, data: [u8]) -> Option<Event> {
         NOTICES => .Some(.Notices(notices_of(data)?))
         OPENED => .Some(.Opened(owner_of(std.text.from_utf8_lossy(data))))
         REMEMBERED => .Some(.Remembered(owner_of(std.text.from_utf8_lossy(data))))
+        FOLDED => .Some(.Folded(std.text.from_utf8_lossy(data).split("\n").filter { one => !one.is_empty() }))
         VOICE_STARTED | VOICE_SAID => voice_event_of(code, data)
         INSTALLED => .Some(.Installed(std.text.from_utf8_lossy(data)))
         UPDATE_PROGRESS => if data.len() == 0 { .None } else { .Some(.UpdateProgress(data[0].to_u32(), std.text.from_utf8_lossy(data[1..data.len()]))) }
@@ -190,11 +203,12 @@ pub fn url_encoded(text: str) -> str {
 
 priv const HEX: str = "0123456789ABCDEF"
 
-priv fn form_read(part: FormPart, number: u32, workspace: str) -> std.bytes.Bytes {
+priv fn form_read(part: FormPart, number: u32, workspace: str, project: str) -> std.bytes.Bytes {
+    let of = "workspace=${url_encoded(workspace)}${if project.is_empty() { "" } else { "&project=${url_encoded(project)}" }}"
     let (tag, path) = match part {
         .Workspaces => (WORKSPACES_TAG, "/api/workspaces")
-        .Repositories => (REPOSITORIES_TAG, "/api/repos/recent?workspace=${url_encoded(workspace)}")
-        .Workflows => (WORKFLOWS_TAG, "/api/wizard?workspace=${url_encoded(workspace)}")
+        .Repositories => (REPOSITORIES_TAG, "/api/repos/recent?$of")
+        .Workflows => (WORKFLOWS_TAG, "/api/wizard?$of")
     }
     let out = std.bytes.Bytes.new()
     out.push_u32_le(number * 256 + tag)
@@ -244,8 +258,12 @@ pub fn encode(command: Command) -> (u32, std.bytes.Bytes) {
             out.push_str(project.key())
             (REMEMBER, out)
         }
+        .KeepFolded(keys) => {
+            out.push_str(std.text.join(keys, "\n"))
+            (KEEP_FOLDED, out)
+        }
         .SetNotices(on) => (SET_NOTICES, std.bytes.Bytes.from_vec([if on { 1 } else { 0 }]))
-        .ReadForm { part, number, workspace } => (READ, form_read(part, number, workspace))
+        .ReadForm { part, number, workspace, project } => (READ, form_read(part, number, workspace, project))
         .MakeChange(body) => post(CHANGE_MADE_TAG, MAKING_SECONDS, "/api/changes", body)
         .Dictate(number) => {
             out.push_u32_le(number)

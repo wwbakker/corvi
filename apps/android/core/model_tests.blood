@@ -29,19 +29,17 @@ test "coming online reads everything" {
     let out: Vec<Command> = []
     receive(mut m, .Paired("https://box.ts.net"), mut out)
     assert out.is_empty()
-    assert m.screen is .Changes
+    assert m.screen is .Tree
     receive(mut m, .Online, mut out)
-    assert out == [Command.Read(.Changes), Command.Read(.Terminals), Command.Read(.Questions), Command.Read(.Projects), Command.ReadOffer]
+    assert out == [Command.Read(.Changes), Command.Read(.Terminals), Command.Read(.Questions), Command.Read(.Projects), Command.Read(.Workspaces), Command.Read(.Pointers), Command.ReadOffer]
 }
 
-test "the list leaves out finished changes and keeps the desktop's order" {
+test "the list leaves out finished changes, and has the oldest first" {
     let m = paired()
     let _ = got(mut m, .Changes, 200, CHANGES)
     let ids: Vec<str> = []
-    for c in m.changes { ids.push(c.id.clone()) }
-    assert ids == ["idea", "new", "old", "stuck"]
-    assert change_name(m.changes[1]) == "A newer one"
-    assert change_name(m.changes[2]) == "old"
+    for c in m.listed() { ids.push(change_name(c)) }
+    assert ids == ["old", "idea", "A newer one", "stuck"]
 }
 
 test "a change with agents counts those, not its other terminals" {
@@ -58,8 +56,11 @@ test "news during a read asks once more, when the read is answered" {
     receive(mut m, .News("changes"), mut out)
     receive(mut m, .News("changes"), mut out)
     assert out.is_empty()
-    assert got(mut m, .Changes, 200, "[]") == [Command.Read(.Changes)]
-    assert got(mut m, .Changes, 200, "[]").is_empty()
+    // The step that each is at changes with them.
+    for one in [Resource.Changes, .Pointers] {
+        assert got(mut m, one, 200, if one is .Changes { "[]" } else { "{}" }) == [Command.Read(one)]
+        assert got(mut m, one, 200, if one is .Changes { "[]" } else { "{}" }).is_empty()
+    }
     receive(mut m, .News("windows"), mut out)
     receive(mut m, .News("power"), mut out)
     assert out.is_empty()
@@ -83,9 +84,9 @@ test "a read the network lost is not retried in a loop, and coming online reads 
     assert got(mut m, .Changes, 0, "").is_empty()
     let _ = got(mut m, .Terminals, 0, "")
     let _ = got(mut m, .Questions, 0, "")
-    let _ = got(mut m, .Projects, 0, "")
+    for one in [Resource.Projects, .Workspaces, .Pointers] { let _ = got(mut m, one, 0, "") }
     receive(mut m, .Online, mut out)
-    assert out.len() == 5
+    assert out.len() == 7
 }
 
 test "an answer the app cannot read keeps the list and says so" {
@@ -284,7 +285,7 @@ test "Back leaves a terminal, then a change, and then the app" {
     assert out == [Command.Detach]
     assert (m.screen is .Change) && (m.terminal.link is .Closed)
     press(mut m, .Back, mut out)
-    assert (m.screen is .Changes) && !m.can_go_back()
+    assert (m.screen is .Tree) && !m.can_go_back()
 }
 
 test "a socket's frames and commands cross to the shell and back" {

@@ -37,8 +37,15 @@ fn workspaces_listed(ask: corvi_web.Ask) -> Vec<str> needs { corvi_changes.Chang
     all
 }
 
-fn project_view(project: corvi_projects.Project) -> corvi_api.ProjectRecord needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } {
+/// As it is in a list.
+fn listed_view(project: corvi_projects.Project) -> corvi_api.ProjectRecord needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
     let view = project.view()
+    view.approvals = corvi_schedules.approvals(project)
+    view
+}
+
+fn project_view(project: corvi_projects.Project) -> corvi_api.ProjectRecord needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } {
+    let view = listed_view(project)
     view.history = .Some(corvi_projects.history_of(project))
     view
 }
@@ -56,12 +63,11 @@ fn keep_saved(workspace: str, project: str, file: str) needs { corvi_base.Comman
 
 fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_projects.Couriers, corvi_projects.Desk, corvi_settings.Settings, corvi_terminals.Terminals
-        std.sys.Clock, std.sys.Fs
+        Closing
     } fails { corvi_base.Refusal } {
     if found.id == PROJECTS {
         let all: Vec<corvi_api.ProjectRecord> = []
-        for workspace in workspaces_listed(ask)? { for project in corvi_projects.all_in(workspace) { all.push(project.view()) } }
+        for workspace in workspaces_listed(ask)? { for project in corvi_projects.all_in(workspace) { all.push(listed_view(project)) } }
         return corvi_base.answer_json(200, corvi_api.ProjectList { projects: all })
     }
     let workspace = workspace_asked(ask)?
@@ -102,16 +108,17 @@ fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
         }
         _ => {
             let id = found.place("id") ?? ""
-            let sent = corvi_base.read_body<corvi_api.ProjectUpdate>(ask)?
-            if sent.archived == .Some(true) {
-                // An archived project has no page where they could be seen.
-                let count = corvi_terminals.Terminals.windows(place_of_project(workspace, id))?.len()
-                if count > 0 { fail corvi_base.conflict("${if count == 1 { "a terminal is" } else { "$count terminals are" }} open in this project: close what is open, then archive it") }
+            let (sent, body) = corvi_base.read_edit<corvi_api.ProjectUpdate>(ask, ["defaultWorkflow"])?
+            let project = corvi_projects.must_find(workspace, id)?
+            // Before anything is written: what is refused changes nothing.
+            if sent.is_closed == .Some(true) { may_close(project, sent.can_end ?? false)? }
+            if sent.title.is_some() || sent.repositories.is_some() || sent.workflow.is_some() || corvi_base.is_null(body, "defaultWorkflow") || sent.profiles.is_some() {
+                project = corvi_projects.edit(workspace, id, sent, body)?
+                keep_saved(workspace, id, corvi_projects.RECORD)
+                corvi_base.News.announce("projects")
             }
-            let project = corvi_projects.edit(workspace, id, sent)?
-            keep_saved(workspace, id, corvi_projects.RECORD)
-            corvi_base.News.announce("projects")
-            project_answer(200, project)
+            if sent.is_closed is .Some(is_closed) { if is_closed { close_project(project, sent.can_end ?? false)? } else { open_project(project)? } }
+            project_answer(200, corvi_projects.must_find(workspace, id)?)
         }
     }
 }

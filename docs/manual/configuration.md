@@ -1,7 +1,7 @@
 # Configuration
 
-Corvi reads `~/.config/corvi/config.json`; `CORVI_CONFIG` overrides its location. The settings page
-at `/settings` edits the same file.
+Corvi reads `~/.config/corvi/config.json`; `CORVI_CONFIG` overrides its location. The settings pages
+edit the same file.
 
 ```json
 {
@@ -54,13 +54,14 @@ at `/settings` edits the same file.
 }
 ```
 
-## Settings and scopes
+## Settings and levels
 
 The theme is not a setting in this file: it is a preference of this computer's window, chosen in
 **Settings → Appearance & Behavior → Appearance** (see [themes](interface.md#themes)).
 
-Every setting exists at two scopes: at the top level of the file (the global level) and inside a
-workspace's `settings`, where it overrides the global one key by key. The settings are:
+Every setting exists at two levels: at the top of the file, for all workspaces, and inside a
+workspace's `settings`, where it overrides the other key by key. A project says two of them for itself, in its
+[`PROJECT.md`](interface.md#projects). Each level has its own [settings page](interface.md#settings). The settings are:
 
 - `changesRoot`: one directory per active change.
 - `archiveRoot`: completed and cancelled change records/documents.
@@ -84,12 +85,12 @@ workspace's `settings`, where it overrides the global one key by key. The settin
 - `terminalLinkClick`, `pageLinkClick`: what a left click on a web link does in a terminal, and in
   Corvi's own pages: `external` (it opens in your browser; the default) or `none`. A value Corvi does not know,
   such as `tab` of older versions, reads as the default. See [Links](interface.md#links).
-- `extensions`: which of the included integrations exist in this scope. Absent means all of
+- `extensions`: which of the included integrations exist at this level. Absent means all of
   them; an empty list means none. See [integrations](integrations.md).
 - `extensionSettings`: the settings the extensions declare, under their own name.
-- `env`: environment variables added to every `gh`, `az` and Jira call made in this scope.
-- `disabledHarnesses`: the harnesses turned off in this scope, by id (`["antigravity"]`). A
-  workspace's list replaces the global one, as `extensions` does: it can turn a harness off for
+- `env`: environment variables added to every `gh`, `az` and Jira call made at this level.
+- `disabledHarnesses`: the harnesses turned off at this level, by id (`["antigravity"]`). A
+  workspace's list replaces the one for all, as `extensions` does: it can turn a harness off for
   itself, or back on. Absent means none is off. Edited under Settings → Workspace → Harnesses; see
   [harnesses and harness profiles](#harnesses-and-harness-profiles).
 
@@ -106,21 +107,21 @@ Top-level and machine-level — not settings, and with no workspace override —
 
 One chain decides what applies to a piece of work:
 
-1. an **environment variable** that names the setting wins at every scope (see below);
+1. an **environment variable** that names the setting wins at every level (see below);
 2. the **workspace's** value;
-3. the **global** value;
+3. the value **for all workspaces**;
 4. the built-in **default**.
 
 An empty or absent value means "not set" and hands the question to the next level; a set value
 replaces the inherited one whole (a list is replaced, not merged). The record-shaped settings —
-`extensionSettings` and `env` — resolve entry by entry: a workspace entry beats the global entry
+`extensionSettings` and `env` — resolve entry by entry: a workspace entry beats the one for all workspaces
 for its key and leaves the others inherited. The exception is a secret setting (a Jira token,
 say): its environment variable is a fallback rather than an override, so a stored token wins.
 
 ## The configuration files
 
-Scripts, prompts, workflow steps and templates, harness profiles and subagent profiles are files. The page
-[**Projects & Workspaces**](interface.md#projects--workspaces) is a tree of them, with the open file's editor beside it. A file's extension says what it is:
+Scripts, prompts, workflow steps and templates, harness profiles and subagent profiles are files. **Files**, on the page of a
+[project](interface.md#projects) or a [workspace](interface.md#the-page-of-a-workspace), is a tree of them, with the open file's editor beside it. A file's extension says what it is:
 
 | Extension | What it is |
 | --- | --- |
@@ -169,7 +170,7 @@ and when files point to what moves (a template's `step:` or `workflow:`, a subag
 `basedOnHarnessProfile:`, a workspace's or a project's setting such as `defaultWorkflow`, or a change's harness
 profile selections) Corvi lists them first: **Move and rewrite** updates them in the same move, keeping the
 form each used; **Move, leave them** leaves them pointing to the old name, marked until they are fixed.
-**Copy to…**, in a file's menu, copies it to the place you pick, a project or a workspace, under the same path. A file that
+**Copy to…**, in the menu of a file or a folder, copies it to the place you pick, a project or a workspace, under the same path. A file that
 does not read is marked with why, as is one whose references do not resolve.
 
 A file opens in an editor with its fields' documentation beside it, and what is wrong with it above. **Form**, **Text** and, for a file that is prose,
@@ -311,7 +312,7 @@ keeps working; **Move them**, in the change's Files tab, splits it, as a change 
 
 Every script, prompt, query script, workflow step, workflow template, harness profile and subagent profile has an
 `enabled` field, `true` when absent. **Turn off** and **Turn on**, in a file's right-click menu in
-**Projects & Workspaces**, write `enabled: false` into the file or take it out, and change nothing
+**Files**, write `enabled: false` into the file or take it out, and change nothing
 else. A file that is off stays in the tree, dimmed, so it can be turned on again; elsewhere it is
 not offered:
 
@@ -355,7 +356,7 @@ jq -cs 'map(select(.outcome == "failed")) | group_by(.at[:10])[] | {x: .[0].at[:
 | `enabled` | `false` takes it off the tab |
 
 The script is run by `sh`, or by the program that its first line names (`#!/usr/bin/env python3`), in the project's folder and with the
-[environment](#settings-and-scopes) of its workspace. It has 30 seconds. On its input is one JSON object on each line: the records of this project, and of no
+[environment](#settings-and-levels) of its workspace. It has 30 seconds. On its input is one JSON object on each line: the records of this project, and of no
 other.
 
 | Field | What it is |
@@ -460,14 +461,13 @@ a name is looked for in the template's own place first: the checkout's, then the
 opens on the same graph editor as a change's Workflow tab. `corvi setup workflow-templates list`
 and `corvi setup workflow-steps list` show the files as written, with their problems.
 
-`defaultWorkflow` (Settings › Ideation, global or per workspace) names the template a new change
+`defaultWorkflow` (**Ideation** in the settings of all workspaces, of one, or on a project's own **Settings**) names the template a new change
 starts on, by name (`feature`) or key (`workspace:team/daily`). It is empty by
 default: a change starts
 without a workflow until you choose one.
 
 The [pickup of feedback](interface.md#automated-pickup-and-the-orchestrator) has three settings
-(Settings › Ideation, global or per workspace; the Feedback page's Orchestrator tab edits the
-workspace's own). A workspace's projects share them:
+(**Ideation** in the settings of all workspaces or of one). A workspace's projects share them:
 
 - `orchestratorMaxActive`: how many changes of its workspace may have an agent working at the same
   time: the ones a project's agent started, and the ones whose agent you started yourself. A whole number, 1 or
@@ -535,14 +535,14 @@ warning and not passed, except the [skills section](#which-skills-a-pane-gets).
 | `claude`, `antigravity` | `model`, and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) |
 
 **Settings → Workspace → Harness profile defaults** chooses the shell-pane and subagent defaults
-globally and per workspace. A project overrides them in its [`PROJECT.md`](interface.md#projects), and a change
+for all workspaces or for one. A project overrides them on its **Settings**, and a change
 overrides them all from **Actions → Harness profiles…**. A repository profile reaches a change through its checkout: a fresh worktree carries only files
 committed (tracked) in the source repository, while an in-place checkout also offers an untracked
 file there, because launch discovery reads that same directory.
 
 **Settings → Workspace → Harnesses** lists every harness with whether its program is installed —
 on the `PATH` Corvi's panes get, looked up each time the page is opened — and turns each one on or
-off, globally and per workspace (`disabledHarnesses`). A harness that is off or not installed is
+off, for all workspaces or for one (`disabledHarnesses`). A harness that is off or not installed is
 not offered: its profiles leave the selectors (one already selected stays, marked with why its
 harness cannot run, so it can be changed), and starting a window, a subagent or a project's agent on a
 harness that is off is refused, naming this setting. A shell pane always opens.
@@ -724,8 +724,8 @@ edit of `config.json` made outside Corvi is applied the same way, within a few s
 save; a file that cannot be read as a config file (a half-finished edit) is not applied, the
 server's log says so once, and what runs stays as it was until the file is fixed. Empty
 fields mean unset and show the applicable value as a placeholder — inside a workspace, the
-global value it would inherit. Fields controlled by an environment variable are locked and name
-that variable. A workspace's own decision offers **use Global's**, which drops it and inherits
+value it would inherit. Fields controlled by an environment variable are locked and name
+that variable. Beside a value that is **set here** is a button that drops it and inherits
 again. Each save keeps the file it replaces as `config.json.bak` beside it — one generation,
 owner-only — so a save that went wrong is a copy away from undone. It has no secrets in it
 ([credentials](#credentials)), so undoing a save does not bring back a token that the save cleared.
@@ -739,7 +739,7 @@ Leaving the settings page with unsaved edits asks first: **Save and leave**, **D
 **Stay**. Closing Corvi and **Restart now** ask the same.
 
 The server validates paths, workspace names/IDs, environment names, and worktree-copy names at
-both scopes. Relative location paths and entries such as `../.ssh` in `worktreeCopy` are refused.
+both levels. Relative location paths and entries such as `../.ssh` in `worktreeCopy` are refused.
 Saving preserves unrecognized file keys rather than discarding content from another version.
 
 ## Credentials
@@ -786,8 +786,7 @@ can fall back to `az devops configure`.
 ## Workspaces
 
 A workspace is a configured context such as a client or personal projects: an identity (`id`,
-`name`) and a `settings` scope over the same settings the global level holds. The settings page
-shows the two scopes as `Global` and one tab per workspace.
+`name`) and `settings` of its own over those for all workspaces. They are on the page of the workspace, under **Settings**.
 
 A workspace is also **local or remote**. A remote workspace is a normal entry beside the local
 ones, but it names a workspace on another server and carries no settings of its own:
@@ -806,8 +805,8 @@ The local `id` is the workspace's identity in this client; `remote.workspace` is
 workspace on the **remote** server, and `remote.url` is that server's published base URL (see
 [local and remote access](#local-and-remote-access)). `remote` and `settings` are mutually
 exclusive: a remote workspace's settings live on the server that hosts it, so Corvi refuses a save
-that carries both. Pick it over the list of changes like any other workspace — its changes are read
-through the local server's gateway and shown beside the local ones, and **All** shows both.
+that carries both. It is in the column like any other workspace: its projects and changes are read
+through the local server's gateway and shown beside the local ones.
 The settings page's editor adds, pairs, edits and removes one; see
 [remote access](install.md#remote-access).
 
@@ -819,7 +818,7 @@ single workspace (the common case) is unaffected.
 
 ### Remote workspaces that are unavailable
 
-An unreachable remote workspace stays in the workspace menu, marked **(Unavailable)**, and its last
+An unreachable remote workspace stays in the column, marked **(Unavailable)**, and its last
 successfully read data stays readable, marked stale and read-only. A banner names it and the reason,
 with **Retry now** (check this workspace immediately) and **Local settings** (which reaches no remote).
 
@@ -857,23 +856,24 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://other-machine.tailnet.ts.net/a
 
 A published server whose app is closed answers 502; a server nobody published refuses the connection.
 
-The menu over the list of changes filters the changes and the available features, by workspace or by project. **All** is no
-workspace. With no configured workspace, Corvi supplies a default. Changes without a recorded
-workspace belong to the first workspace. A direct link can still open a change outside the
-currently selected filter.
+With no configured workspace, Corvi supplies a default. Changes without a recorded
+workspace belong to the first workspace.
+
+`closedProjects`, beside a workspace's `settings`, has the ids of its projects that are
+[closed](interface.md#open-and-close-a-project). Close and open them in Corvi: what a save of the settings says of it is not taken over.
 
 The `extensions` list selects included features/integrations; the workspace's list overrides the
-global one. An omitted list enables all; an empty list enables none; a nonempty list is the
+one for all workspaces. An omitted list enables all; an empty list enables none; a nonempty list is the
 complete selection. Jira and GitHub issues can both be enabled for one change. The settings page
 provides switches, so manual editing is optional.
 
-`env` values are applied to the scope's CLI operations, with `~` expanded for paths. This allows
+`env` values are applied to the level's CLI operations, with `~` expanded for paths. This allows
 separate GitHub accounts or Azure logins in simultaneous workspaces. Requests about a change use
-that change's workspace; other views use the selected workspace.
+that change's workspace; other views use the workspace of the page you are on.
 
 ## Environment overrides
 
-An override wins at every scope — the settings page shows the field locked and names the
+An override wins at every level: the settings page shows the field locked and names the
 variable. Common variables include:
 
 | Variable | Purpose |

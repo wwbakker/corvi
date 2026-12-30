@@ -31,9 +31,9 @@ pub fn within(workspace: corvi_settings.Workspace, project: Option<ProjectFacts>
 pub shareable service Projects {
     /// Refuses when a project takes no new changes.
     fn check(workspace: str, project: str) fails { corvi_base.Refusal };
-    /// All of a workspace, but for those in the archive.
+    /// All of a workspace, the closed ones too: what is written for them has to be right when they open.
     fn of(workspace: str) -> Vec<ProjectFacts>;
-    /// One by its id, also from the archive; none when it is not there.
+    /// One by its id, also a closed one; none when it is not there.
     fn find(workspace: str, project: str) -> Option<ProjectFacts>;
 }
 

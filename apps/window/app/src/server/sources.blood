@@ -44,18 +44,16 @@ fn Model.source_name(m: Model, source: str) -> str {
     source.clone()
 }
 
-/// The server the pages are about, by the workspace that is picked.
-fn Model.page_source(m: Model) -> str { corvi_core.source_of(m.page_workspace()) }
-
 /// The server that has what is on screen.
 fn Model.shown_source(m: Model) -> str {
     match m.screen {
         .Change { at, .. } => if at < m.changes.len() { corvi_core.source_of(m.changes[at].id) } else { "" }
-        .Places(.Project { at, .. }) => if at < m.projects.len() { corvi_core.source_of(m.projects[at].workspace) } else { "" }
+        .Project { at, .. } => if at < m.projects.len() { corvi_core.source_of(m.projects[at].workspace) } else { "" }
         .Settings { .. } => ""
-        .Places(.File) => if m.browse() is .Some(b) && m.cabinet.browses[b].spot(m.open_path()) is .Some((i, _)) { corvi_core.source_of(m.cabinet.browses[b].mounts[i].root.workspace) } else { "" }
+        .Workspace { at, .. } => corvi_core.source_of(m.workspace_id(at))
         .NewIdea => corvi_core.source_of(m.idea_workspace())
-        _ => m.page_source()
+        .AzureDevops => corvi_core.source_of(m.azure_workspace())
+        _ => ""
     }
 }
 
@@ -87,30 +85,9 @@ fn Model.look_for(mut m: Model, source: str) {
     m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "/remotes/${corvi_core.escaped(source)}/availability/retry" }, then: .Told })
 }
 
-/// Ask for what one page shows at a time. When it is about something else than before, that is asked for again.
-fn Model.want_shown(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then) {
-    let before = m.shelf.shown.get(topic) ?? ""
-    if before != path {
-        m.shelf.shown.insert(topic, path.clone())
-        m.forget(path)
-        if corvi_core.source_in(before) != corvi_core.source_in(path) {
-            match then {
-                .Events { .. } => m.shelf.events = []
-                .Entries => m.shelf.entries = []
-                _ => {}
-            }
-            m.unshelve()
-        }
-    }
-    m.want(path, topic, move then)
-}
-
 /// The servers that answer now: this computer's own first.
 fn Model.answering(m: Model) -> Vec<str> {
     let out: Vec<str> = [""]
     for one in m.sources { if one.is_there { out.push(one.id.clone()) } }
     out
 }
-
-/// Whether the answer that comes in is still what its page is about.
-fn Model.is_shown(m: Model, topic: corvi_core.Topic) -> bool { corvi_core.source_in(m.shelf.shown.get(topic) ?? "") == m.hearing }

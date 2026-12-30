@@ -40,7 +40,7 @@ priv fn card_key(change: str, card: str, repo: str) -> str { "$change $card $rep
 priv fn Model.rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
     let second: u64 = 1_000_000_000
     let out = m.page_rhythms()
-    out.push((.Summaries, if m.screen is .Changes { 15 * second } else { 30 * second }))
+    out.push((.Summaries, 30 * second))
     out
 }
 
@@ -56,7 +56,7 @@ fn Model.page_rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
         .Settings { page: VOICE } => if m.prefs.voice is .Some(it) && corvi_core.is_voice_going(it) { [(.Voice, second)] } else { [] }
         .AzureDevops => [(.AzureWatch, 10 * second), (.Azure, 60 * second)]
         .Change { view: .Dashboard, .. } => if m.at_work.len() > 0 { [(.Soon, second), (.Slow, 15 * second)] } else { [(.Slow, 15 * second), (.Soon, 15 * second)] }
-        .Places(.Project { view: .Orchestrator, .. }) | .Feedback { orchestrator: true } => [(.Orchestrators, 5 * second)]
+        .Project { view: .Feedback, .. } => [(.Orchestrators, 5 * second)]
         // You work on these files while you look.
         .Change { view: .Files, .. } => [(.Local, 3 * second), (.Files, 15 * second)]
         _ => []

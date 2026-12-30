@@ -8,9 +8,9 @@ struct Asked { path: str, topic: corvi_core.Topic, then: Then }
 pub struct Shelf {
     asked: Vec<Asked> = []
     questions: corvi_api.QuestionsOverview = corvi_api.QuestionsOverview { changes: [] }
-    events: Vec<corvi_api.LoggedEvent> = []
-    /// Where the older events start, when there are.
-    older: str = ""
+    /// By the server that has them, the newest first, and where its older ones start when there are.
+    events: Map<str, Vec<corvi_api.LoggedEvent>> = Map.new()
+    older: Map<str, str> = Map.new()
     entries: Vec<corvi_api.FeedbackEntry> = []
     pointers: Map<str, corvi_api.FlowPointer> = Map.new()
     /// The workflow of a change by its id; none when it has none.
@@ -33,9 +33,8 @@ pub struct Shelf {
     /// By change, card and repository.
     widgets: Map<str, corvi_api.Card> = Map.new()
     rows: Map<str, Vec<corvi_api.CardItem>> = Map.new()
-    /// The notes and the facts of a change, by its id.
+    /// The notes of a change, by its id.
     notes: Map<str, str> = Map.new()
-    facts: Map<str, Vec<corvi_api.SummaryFact>> = Map.new()
     /// How the builds of a change do, by its id.
     builds: Map<str, str> = Map.new()
     /// What the form of a new idea was filled from, and what each workspace offers.
@@ -49,8 +48,8 @@ pub struct Shelf {
     profiles: Vec<corvi_api.Profile> = []
     /// What was asked for them.
     profiles_of: str = ""
-    /// What the pages that show one thing at a time asked for last, by what makes it old.
-    shown: Map<corvi_core.Topic, str> = Map.new()
+    /// What the Events page asked of each server last.
+    events_asked: Map<str, str> = Map.new()
     zone: corvi_core.Zone = corvi_core.Zone {}
     now: std.time.Timestamp = std.time.Timestamp { ns: 0 }
 }
@@ -103,42 +102,115 @@ fn Model.forget(mut m: Model, path: str) { m.shelf.asked.retain({ one => one.pat
 
 fn change_path(id: str) -> str { "/changes/${corvi_core.escaped(id)}" }
 
+/// The servers whose events are on the page: all, or the one that has the change and the project that are picked.
+priv fn Model.event_sources(m: Model) -> Vec<str> {
+    // What was read of one that does not answer now stays in the list.
+    let out: Vec<str> = [""]
+    for one in m.sources { out.push(one.id.clone()) }
+    if m.event_change() is .Some(at) { out.retain({ one => one == corvi_core.source_of(m.changes[at].id) }) }
+    if m.event_project() is .Some(at) { out.retain({ one => one == corvi_core.source_of(m.projects[at].workspace) }) }
+    out
+}
+
 /// The events page's own question: its group, its change and its project are asked of the server, which has more than is shown.
-priv fn Model.events_path(m: Model) -> str {
-    let path = corvi_core.asked_of(m.page_source(), "/event-log?limit=200")
+priv fn Model.events_path(m: Model, source: str) -> str {
+    let path = corvi_core.asked_of(source, "/event-log?limit=200")
     let groups = corvi_core.event_groups()
     let group = m.picked(.EventSource)
     if group > 0 && group <= groups.len() { for kind in groups[group - 1].kinds { path.push("&kind=$kind") } }
-    let change = m.picked(.EventChange)
-    let own = m.event_changes()
-    if change > 0 && change <= own.len() { path.push("&change=${corvi_core.escaped(m.changes[own[change - 1]].id)}") }
-    let project = m.picked(.EventProject)
-    let from = m.event_projects()
-    if project > 0 && project <= from.len() {
-        let one = m.projects[from[project - 1]].clone()
-        path.push("&workspace=${corvi_core.escaped(one.workspace)}&project=${corvi_core.escaped(one.id)}")
-    }
+    if m.event_change() is .Some(at) { path.push("&change=${corvi_core.escaped(m.changes[at].id)}") }
+    if m.event_project() is .Some(at) { path.push("&workspace=${corvi_core.escaped(m.projects[at].workspace)}&project=${corvi_core.escaped(m.projects[at].id)}") }
     path
 }
 
-/// The projects to pick from there, those that are archived too: what happened in them is kept as long.
+/// The projects to pick from there, those that are closed too: what happened in them is kept as long.
 fn Model.event_projects(m: Model) -> Vec<u64> {
     let out: Vec<u64> = []
-    for at in 0..m.projects.len() { if corvi_core.source_of(m.projects[at].workspace) == m.page_source() { out.push(at) } }
+    for at in 0..m.projects.len() { out.push(at) }
     out
 }
 
-/// The changes to pick from on the events page: those of the server that is asked.
 fn Model.event_changes(m: Model) -> Vec<u64> {
     let out: Vec<u64> = []
-    for at in 0..m.changes.len() { if corvi_core.source_of(m.changes[at].id) == m.page_source() { out.push(at) } }
+    for at in 0..m.changes.len() { if m.shows_change(at) { out.push(at) } }
     out
 }
+
+/// The change and the project that are picked there.
+priv fn Model.event_change(m: Model) -> Option<u64> {
+    let (n, own) = (m.picked(.EventChange), m.event_changes())
+    if n > 0 && n <= own.len() { .Some(own[n - 1]) } else { .None }
+}
+
+priv fn Model.event_project(m: Model) -> Option<u64> {
+    let (n, own) = (m.picked(.EventProject), m.event_projects())
+    if n > 0 && n <= own.len() { .Some(own[n - 1]) } else { .None }
+}
+
+priv fn Model.follow_events(mut m: Model) {
+    for source in m.event_sources() {
+        let path = m.events_path(source)
+        // Something else is asked for than before, so what was read says nothing of that.
+        if (m.shelf.events_asked.get(source) ?? "") != path {
+            m.shelf.events_asked.insert(source.clone(), path.clone())
+            m.forget(path)
+        }
+        m.want(path, .EventLog, .Events { is_more: false })
+    }
+}
+
+/// The events of all servers together, the newest first. Of a server that has older ones it is not known what was before
+/// those that were read, so none from before that are among them.
+priv fn Model.known_events(m: Model) -> Vec<corvi_api.LoggedEvent> {
+    let all: Vec<corvi_api.LoggedEvent> = []
+    let since = m.known_since()
+    // Two workspaces of one server both have all of its events. One counts that is of something the window knows.
+    let places: Map<str, u64> = Map.new()
+    for source in m.event_sources() { if m.shelf.events.get_view(source) is .Some(found) { for one in found {
+        // What a server that does not answer said before was about another question.
+        if one.at < since || (!m.answers(source) && !m.is_picked_event(one)) { continue }
+        if places.get_view(one.id) is .Some(at) {
+            if m.is_of_known(one) { all[at] = one.clone() }
+            continue
+        }
+        places.insert(one.id.clone(), all.len())
+        all.push(one.clone())
+    } } }
+    all.sort_by({ a, b => b.at.cmp(a.at) })
+    all
+}
+
+priv fn Model.is_of_known(m: Model, one: corvi_api.LoggedEvent) -> bool { m.place_of(one.change) is .Some(_) || m.project_at(one.workspace, one.project) is .Some(_) }
+
+/// Whether an event is what the page asks for, as its server would say.
+priv fn Model.is_picked_event(m: Model, one: corvi_api.LoggedEvent) -> bool {
+    let groups = corvi_core.event_groups()
+    let group = m.picked(.EventSource)
+    if group > 0 && group <= groups.len() && !groups[group - 1].kinds.contains(one.kind) { return false }
+    if m.event_change() is .Some(at) && one.change != m.changes[at].id { return false }
+    if m.event_project() is .Some(at) { one.workspace == m.projects[at].workspace && one.project == m.projects[at].id } else { true }
+}
+
+/// From when on all events are known.
+priv fn Model.known_since(m: Model) -> str {
+    let since = ""
+    for source in m.event_sources() { if m.oldest_known(source) > since { since = m.oldest_known(source) } }
+    since
+}
+
+/// When the oldest event that was read of a server was, when it has older ones. One that does not answer holds up nothing.
+priv fn Model.oldest_known(m: Model, source: str) -> str {
+    if !m.has_older(source) { return "" }
+    if m.shelf.events.get_view(source) is .Some(found) && found.len() > 0 { found[found.len() - 1].at.clone() } else { "" }
+}
+
+priv fn Model.has_older(m: Model, source: str) -> bool { m.answers(source) && !(m.shelf.older.get(source) ?? "").is_empty() }
+
+fn Model.has_older_events(m: Model) -> bool { m.event_sources().any({ one => m.has_older(one) }) }
 
 /// Ask for what the screen shows and is not known yet, or is old.
 fn Model.follow(mut m: Model) {
     for source in m.answering() { m.want(corvi_core.asked_of(source, "/workflow-pointers"), .Changes, .Pointers) }
-    // Of all of them, whatever is picked: the icon in the tray tells of every question.
     for source in m.answering() { m.want(corvi_core.asked_of(source, "/questions?workspace=*"), .Questions, .Questions) }
     m.follow_office()
     m.follow_machine()
@@ -162,10 +234,14 @@ fn Model.follow(mut m: Model) {
             if view is .Workflow && m.flow_known(id) is .Some(_) { m.want("$of/workflow/library", .Changes, .Templates) }
         }
         .NewIdea => m.look_up_wizard()
-        .Places(_) => m.follow_config()
+        .Project { .. } | .Workspace { .. } => {
+            m.follow_config()
+            if m.screen is .Project { at, view: .Settings } && at < m.projects.len() { m.follow_project_settings(at) }
+            if m.open_settings() is .Some(page) { m.follow_settings(page) }
+        }
         .AzureDevops => m.follow_azure()
         .Settings { page } => m.follow_settings(page)
-        .Events => m.want_shown(m.events_path(), .EventLog, .Events { is_more: false })
+        .Events => m.follow_events()
         .Feedback { .. } => m.follow_feedback()
         .Questions => if m.asked.is_plan && m.card_change() is .Some(at) {
             let id = m.changes[at].id.clone()
@@ -175,11 +251,15 @@ fn Model.follow(mut m: Model) {
     }
 }
 
-/// The events before the oldest that is shown.
+/// The events before the oldest that is shown, of the servers that have them.
 fn Model.more_events(mut m: Model) {
-    if m.shelf.older.is_empty() { return }
-    let path = "${m.events_path()}&before=${corvi_core.escaped(m.shelf.older)}"
-    m.wishes.push(Wish { request: corvi_core.Request.read(path), then: .Events { is_more: true } })
+    let since = m.known_since()
+    for source in m.event_sources() {
+        let older = m.shelf.older.get(source) ?? ""
+        if !m.has_older(source) || m.oldest_known(source) < since { continue }
+        let path = "${m.events_path(source)}&before=${corvi_core.escaped(older)}"
+        m.wishes.push(Wish { request: corvi_core.Request.read(path), then: .Events { is_more: true } })
+    }
 }
 
 /// The workflow of a change: none when it was not read yet, and a none in it when the change has none.
@@ -205,20 +285,25 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             if !m.asked.read_from.contains(m.hearing) { m.asked.read_from.push(m.hearing.clone()) }
         }
         .Events { is_more } => if (try std.json.decode<corvi_api.EventLogPage>(body)) is .Ok(it) {
-            if !m.is_shown(.EventLog) { return }
-            if !is_more { m.shelf.events = [] }
-            m.shelf.older = it.older.clone()
+            let all: Vec<corvi_api.LoggedEvent> = if is_more { m.shelf.events.get(m.hearing) ?? [] } else { [] }
+            m.shelf.older.insert(m.hearing.clone(), it.older.clone())
             for one in mut it.events {
                 one.change = m.known_as(one.change)
                 one.workspace = m.known_as(one.workspace)
                 one.window = m.known_as(one.window)
-                m.shelf.events.push(one.clone())
+                all.push(one.clone())
             }
+            m.shelf.events.insert(m.hearing.clone(), move all)
         }
-        .Entries => if (try std.json.decode<corvi_api.FeedbackList>(body)) is .Ok(it) {
-            if !m.is_shown(.Feedback) { return }
-            for one in mut it.entries { m.name_entry(mut one) }
-            m.shelf.entries = move it.entries
+        // The workspace may be gone since it was asked.
+        .Entries { workspace } => if m.workspace_ids.contains(workspace) && (try std.json.decode<corvi_api.FeedbackList>(body)) is .Ok(it) {
+            m.shelf.entries.retain({ one => one.metadata.workspace != workspace })
+            for one in mut it.entries {
+                m.name_entry(mut one)
+                one.metadata.workspace = workspace.clone()
+                m.shelf.entries.push(one.clone())
+            }
+            m.shelf.entries.sort_by({ a, b => b.created_at.cmp(a.created_at) })
             m.follow_entry()
         }
         .Pointers => if (try std.json.decode<Map<str, corvi_api.FlowPointer>>(body)) is .Ok(it) {
@@ -244,7 +329,6 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
         .Notes { change } => if (try std.json.decode<corvi_api.Text>(body)) is .Ok(it) { m.notes_read(change, it.text) }
         .Summary { change } => if (try std.json.decode<corvi_api.ChangeSummary>(body)) is .Ok(it) {
             m.shelf.builds.insert(change.clone(), it.state.clone())
-            m.shelf.facts.insert(change.clone(), move it.facts)
         }
         .Wizard { workspace, project } => if (try std.json.decode<corvi_api.Wizard>(body)) is .Ok(it) {
             m.shelf.wizards.insert(wizard_key(workspace, project), it.clone())
@@ -270,7 +354,7 @@ fn Model.unshelve(mut m: Model) {
         for asking in m.shelf.questions.changes {
             let .Some(change) = m.place_of(asking.id) else { continue }
             // Nobody waits for an answer in one that is finished. The server leaves it out too, once it is asked again.
-            if m.changes[change].phase.is_over() { continue }
+            if m.changes[change].phase.is_over() || !m.shows_change(change) { continue }
             for q in asking.questions {
                 if (q.state == "open") != is_open { continue }
                 m.questions.push(question_from(q, change, asking.id, old.view_of()))
@@ -279,7 +363,7 @@ fn Model.unshelve(mut m: Model) {
     }
     if m.screen is .Questions { m.settle_card() }
     m.events = []
-    for e in m.shelf.events {
+    for e in m.known_events() {
         m.events.push(Event {
             time: m.shelf.zone.second(e.at), day: m.shelf.zone.day(e.at), source: corvi_core.group_of(e.kind), text: e.title.clone()
             detail: e.detail.clone(), kind: e.kind.clone(), change: e.change.clone(), workspace: e.workspace.clone(), project: e.project.clone(), window: e.window.clone()
@@ -290,9 +374,11 @@ fn Model.unshelve(mut m: Model) {
         c.notes = m.shelf.notes.get(c.id) ?? ""
         c.pipelines = match m.shelf.builds.get(c.id) ?? "" { "ok" => .Good, "pending" => .Busy, "error" => .Bad, _ => .None }
         c.is_halted = false
+        c.is_yours = false
         if m.shelf.pointers.get_view(c.id) is .Some(pointer) {
             c.step_name = if pointer.status == "finished" { "done" } else { pointer.label.clone() }
             c.is_halted = pointer.status == "waiting"
+            c.is_yours = c.is_halted || pointer.is_yours == .Some(true)
         }
     }
 }

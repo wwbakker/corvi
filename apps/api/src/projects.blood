@@ -4,13 +4,24 @@ namespace corvi_api
 @derive(std.Json, Eq, Show)
 pub struct ProjectCreate { title: str, repositories: Vec<str> = [], @std.Json(omit_empty) about: str = "" }
 
-/// An edit of the record, on the version that `revision` names. What is left out stays.
+/// An edit of the record, on the version that `revision` names, which only closing and opening do without. What is left out stays.
 @derive(std.Json, Eq, Show)
 pub struct ProjectUpdate {
-    revision: str
+    revision: str = ""
     @std.Json(omit_empty) title: Option<str> = .None
     @std.Json(omit_empty) repositories: Option<Vec<str>> = .None
-    @std.Json(omit_empty) archived: Option<bool> = .None
+    /// What the project chooses for itself; null gives it back to the workspace, here and in the profiles.
+    @std.Json(rename: "defaultWorkflow", omit_empty) workflow: Option<Option<str>> = .None
+    @std.Json(rename: "harnessProfileDefaults", omit_empty) profiles: Option<ProjectProfilesUpdate> = .None
+    @std.Json(rename: "archived", omit_empty) is_closed: Option<bool> = .None
+    /// Whether closing ends the terminals in it and in its changes. Without it, it is refused while there are any.
+    @std.Json(rename: "endTerminals", omit_empty) can_end: Option<bool> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ProjectProfilesUpdate {
+    @std.Json(omit_empty) user: Option<Option<str>> = .None
+    @std.Json(omit_empty) subagents: Option<Option<str>> = .None
 }
 
 /// The address to clone a repository from, to share a project through, or to import one from.

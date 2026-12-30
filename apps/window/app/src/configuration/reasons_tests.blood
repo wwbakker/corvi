@@ -11,7 +11,7 @@ priv fn on_decision() -> (Model, str) {
     m.workspaces = ["Work"]
     m.workspace_ids = ["w"]
     m.config = Config {}
-    m.update(.Go(.Places(.File)))
+    m.update(.Go(.Workspace { at: 0, view: .Files }))
     m.follow()
     let index = corvi_api.ConfigIndex { files: [
         corvi_api.ConfigFile { path: "principles/simple.principle.md", kind: "principle", id: "principles/simple", key: "workspace:principles/simple", text: .Some(SIMPLE) }

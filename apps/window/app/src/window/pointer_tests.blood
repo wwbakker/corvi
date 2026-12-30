@@ -113,7 +113,7 @@ priv fn Desk.rest_on(mut d: Desk, key: str) {
 }
 
 test "an icon at the foot of the column says what it is once the pointer rests on it" {
-    let d = Desk.opened([.Go(.Places(.File))])
+    let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files })])
     d.m.now_ns = 1_000_000_000
     let tip = place_of("tip/box/says")
     d.rest_on("power")
@@ -131,7 +131,7 @@ test "an icon at the foot of the column says what it is once the pointer rests o
     assert d.click("body/column/bottom/back")
     d.m.now_ns += TIP_NS
     d.show()
-    assert d.m.screen == .Changes && d.w.rect_of(tip) is .None && d.m.next_tip() is .None
+    assert d.m.screen == .Archive && d.w.rect_of(tip) is .None && d.m.next_tip() is .None
 }
 
 /// Every button that is an icon alone, and what is one by its looks and does not say so: it has a name, and is too small for words.
@@ -176,7 +176,7 @@ test "every icon that is a button says what it is, beside itself and inside the 
         }
     }
     std.test.assert_eq(std.text.join(wrong, " / "), wrong.len(), 0)
-    for one in ["Power", "New terminal", "Go to file…", "Save as a template", "Only this view", "New idea", "Close the terminal"] { assert names.contains(one) }
+    for one in ["Power", "New terminal", "Go to file…", "Save as a template", "Only this view", "New change in The interface", "Close the terminal"] { assert names.contains(one) }
 }
 
 test "what an icon says goes with it when it moves or is renamed, and away when it moves from under the pointer" {
@@ -307,7 +307,7 @@ test "dragging over a field of one line selects, in either direction, and typing
 }
 
 test "a click in a field selects nothing, and typing while it is held is not selected" {
-    let d = Desk.opened([.Go(.Feedback { orchestrator: false }), .Type { field: .FeedbackSearch, text: "one two" }])
+    let d = Desk.opened([.Go(.Feedback), .Type { field: .FeedbackSearch, text: "one two" }])
     let id = place_of("body/page/behind/sheet/scroll/content/filters/search/field")
     d.sweep(id, 0.0, 2000.0)
     assert d.selected() == (0, 7)

@@ -23,6 +23,8 @@ pub struct Change {
     /// What the step of its workflow is called; empty without one. Halted: it waits for you.
     step_name: str = ""
     is_halted: bool = false
+    /// Its workflow is at a step that waits for you, by a halt or because it is yours to do.
+    is_yours: bool = false
     agent: Agent = Agent.None
     /// How its builds do.
     pipelines: Health = Health.None
@@ -44,6 +46,9 @@ pub struct Change {
     links: corvi_api.ChangeLinks = corvi_api.ChangeLinks {}
 }
 
+/// The colour of its step, which is `plain` while nobody waits for you.
+fn Change.step_color(c: Change, p: Palette, plain: ui.Color) -> ui.Color { if c.is_yours { p.warn } else { plain } }
+
 @derive(Eq, Show)
 pub struct Project {
     id: str
@@ -52,7 +57,13 @@ pub struct Project {
     /// Its workspace's id, and its folder.
     workspace: str = ""
     path: str = ""
-    is_archived: bool = false
+    /// What it chooses in the place of its workspace; empty for nothing.
+    workflow: str = ""
+    profiles: Option<corvi_api.ProjectProfiles> = Option.None
+    /// Closed in its workspace: it and its changes are nowhere but in the list of closed projects there.
+    is_closed: bool = false
+    /// How many of its schedules wait for approval; none when that is not known.
+    approvals: Option<u64> = Option.None
     /// Why its record could not be read.
     problem: str = ""
 }

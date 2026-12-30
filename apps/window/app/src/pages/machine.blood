@@ -3,7 +3,8 @@ namespace corvi_desktop
 
 pub struct Machine {
     /// The pages the integrations add; none before they were read.
-    pages: Option<Vec<corvi_api.ExtensionPage>> = Option.None
+    /// By workspace.
+    pages: Map<str, Vec<corvi_api.ExtensionPage>> = Map.new()
     leftovers: Option<Vec<corvi_api.Leftover>> = Option.None
     leftover_problem: str = ""
     /// The one that is unfolded, the one a dialog asks about, and the one that is being deleted.
@@ -69,32 +70,49 @@ pub enum MachineDeed {
 }
 
 @derive(Eq, Show)
-pub enum Errand { Pages, Leftovers, Deleted, Power, Armed, Update, Updating, Tried, Checked, Phones, SentToPhone, Host, HostRestarted, HostStopped }
+pub enum Errand { Pages { workspace: str }, Leftovers, Deleted, Power, Armed, Update, Updating, Tried, Checked, Phones, SentToPhone, Host, HostRestarted, HostStopped }
 
 const PHONES: str = "/android-app/phones"
 
-/// A question about the picked workspace.
-fn Model.in_workspace(m: Model, path: str, more: str) -> str {
-    let workspace = m.page_workspace()
-    let query = if workspace.is_empty() { more.clone() } else if more.is_empty() { "workspace=${corvi_core.escaped(workspace)}" } else { "workspace=${corvi_core.escaped(workspace)}&$more" }
-    if query.is_empty() { path.clone() } else { "$path?$query" }
+/// A question about a workspace.
+fn in_workspace(workspace: str, path: str, more: str) -> str {
+    let of = "$path?workspace=${corvi_core.escaped(workspace)}"
+    if more.is_empty() { of } else { "$of&$more" }
 }
 
 fn Model.follow_machine(mut m: Model) {
-    m.want(m.in_workspace("/pages", ""), .Changes, .Machine(.Pages))
+    for id in m.workspace_ids.clone() { m.want(in_workspace(id, "/pages", ""), .Changes, .Machine(.Pages { workspace: id.clone() })) }
     m.want("/power", .Power, .Machine(.Power))
     m.want("/app/update", .Update, .Machine(.Update))
     m.want("/terminals/host", .Windows, .Machine(.Host))
     // Nothing tells when one is plugged in: they are looked for as the dialog opens, and when you ask.
     if m.dialog == .Some(.Update) { m.want(PHONES, .Phones, .Machine(.Phones)) }
-    if m.screen is .Leftovers { m.want(m.in_workspace("/ext/leftovers/list", ""), .Changes, .Machine(.Leftovers)) }
+    if m.screen is .Leftovers { for id in m.leftover_workspaces() { m.want(in_workspace(id, LEFTOVERS, ""), .Changes, .Machine(.Leftovers)) } }
 }
 
-/// Whether the column lists this page of an integration.
-fn Model.has_page(m: Model, id: str) -> bool {
-    let .Some(pages) = m.machine.pages else { return false }
-    for one in pages { if one.id == id { return !(one.empty ?? false) } }
-    false
+const LEFTOVERS: str = "/ext/leftovers/list"
+
+/// The workspaces that have this page of an integration.
+fn Model.workspaces_with(m: Model, page: str) -> Vec<str> {
+    m.workspace_ids.filter { id => if m.machine.pages.get_view(id) is .Some(pages) { pages.any({ one => one.id == page && !(one.empty ?? false) }) } else { false } }
+}
+
+/// Whether the column lists it.
+fn Model.has_page(m: Model, id: str) -> bool { !m.workspaces_with(id).is_empty() }
+
+/// Which server has a workspace: its address, or nothing for this computer. Two workspaces can be on one.
+priv fn Model.server_of(m: Model, id: str) -> str {
+    for (_, one) in corvi_core.json_members(corvi_core.json_at(m.prefs.view, ["effective", "workspaces"]) ?? "[]") {
+        if corvi_core.json_text(one, ["id"]) == .Some(id.clone()) { return corvi_core.json_text(one, ["remote", "url"]) ?? "" }
+    }
+    corvi_core.source_of(id)
+}
+
+/// What is left behind belongs to a server, and not to a workspace: one of each is asked.
+priv fn Model.leftover_workspaces(m: Model) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in m.workspaces_with("leftovers") { if !out.any({ one => m.server_of(one) == m.server_of(id) }) { out.push(id.clone()) } }
+    out
 }
 
 fn Model.leftover_asked(m: Model) -> Option<corvi_api.Leftover> {
@@ -119,8 +137,11 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
             m.dialog = .None
             m.machine.deleting = m.machine.leaving.clone()
             m.machine.leftover_problem = ""
-            let path = m.in_workspace("/ext/leftovers/list/${corvi_core.escaped(m.machine.deleting)}", "")
-            m.wishes.push(Wish { request: corvi_core.Request { method: "DELETE", path }, then: .Machine(.Deleted) })
+            for id in m.leftover_workspaces() {
+                if corvi_core.source_of(id) != corvi_core.source_of(m.machine.deleting) { continue }
+                let path = in_workspace(id, "$LEFTOVERS/${corvi_core.escaped(m.machine.deleting)}", "")
+                m.wishes.push(Wish { request: corvi_core.Request { method: "DELETE", path }, then: .Machine(.Deleted) })
+            }
         }
         .Arm(on) => {
             m.machine.is_arming = true
@@ -225,15 +246,23 @@ priv fn Model.see_update(mut m: Model) { if m.machine.update is .Some(it) { m.ma
 
 fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
-    let trouble = if is_good || status == 0 && errand is .Pages | .Leftovers | .Power | .Update | .Phones { "" } else { corvi_core.refusal_of(status, body) }
+    let trouble = if is_good || status == 0 && errand is .Pages { .. } | .Leftovers | .Power | .Update | .Phones { "" } else { corvi_core.refusal_of(status, body) }
     match errand {
-        .Pages => if is_good && (try std.json.decode<corvi_api.ExtensionPages>(body)) is .Ok(it) { m.machine.pages = .Some(move it.pages) }
+        .Pages { workspace } => if is_good && (try std.json.decode<corvi_api.ExtensionPages>(body)) is .Ok(it) { m.machine.pages.insert(workspace.clone(), move it.pages) }
         .Leftovers | .Deleted => {
             if errand is .Deleted {
                 m.machine.deleting = ""
-                m.forget(m.in_workspace("/pages", ""))
+                for id in m.workspace_ids.clone() { m.forget(in_workspace(id, "/pages", "")) }
             }
-            if is_good && (try std.json.decode<Vec<corvi_api.Leftover>>(body)) is .Ok(it) { m.machine.leftovers = .Some(move it) }
+            if is_good && (try std.json.decode<Vec<corvi_api.Leftover>>(body)) is .Ok(it) {
+                let all = m.machine.leftovers.clone() ?? []
+                all.retain({ one => corvi_core.source_of(one.name) != m.hearing })
+                for one in mut it {
+                    one.name = m.known_as(one.name)
+                    all.push(one.clone())
+                }
+                m.machine.leftovers = .Some(all)
+            }
             m.machine.leftover_problem = trouble
         }
         .Phones => if is_good && (try std.json.decode<corvi_api.Phones>(body)) is .Ok(it) {
@@ -409,7 +438,7 @@ priv fn left_row(m: Model, p: Palette, one: corvi_api.Leftover, mut v: ui.View<M
     v.col("left-${one.name}", ui.Box { gap: 4.0 }) { mut v =>
         v.row("one", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             icon_button(mut v, p, "fold", if is_open { .ChevronDown } else { .ChevronRight }, "What is in it", p.muted, false, .Machine(.Unfold(one.name.clone())))
-            say(mut v, "name", one.name, 13.5, ui.FACE_MEDIUM, p.text)
+            say(mut v, "name", corvi_core.plain(one.name), 13.5, ui.FACE_MEDIUM, p.text)
             clipped(mut v, "about", "${corvi_core.leftover_size(one)} · ${count_of(one.entries.len(), "item")} · ${one.path}", 12.5, ui.FACE_REGULAR, p.muted)
             button(mut v, p, "delete", if is_going { "Deleting…" } else { "Delete…" }, if is_going { .Off } else { .Plain }, .Machine(.AskDelete(one.name.clone())))
         }
@@ -428,7 +457,7 @@ priv fn left_row(m: Model, p: Palette, one: corvi_api.Leftover, mut v: ui.View<M
 }
 
 fn delete_leftover(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "Delete ${m.machine.leaving}?")
+    title(mut v, p, "Delete ${corvi_core.plain(m.machine.leaving)}?")
     prose(mut v, "help", "The directory goes with everything in it. This cannot be undone.", 13.0, p.muted)
     if m.leftover_asked() is .Some(one) && !corvi_core.leftover_warning(one).is_empty() { prose(mut v, "warning", corvi_core.leftover_warning(one), 13.0, p.warn) }
     actions(m, mut v, p, "Delete", .Accent, .Machine(.Delete))

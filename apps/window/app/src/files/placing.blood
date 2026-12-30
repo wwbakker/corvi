@@ -31,8 +31,16 @@ pub struct FileWork {
     assessed: Vec<corvi_api.Deletion> = []
     deleted: u64 = 0
     is_busy: bool = false
+    /// The tree that what was asked last is about, by its key. Another one may be on screen when the answer comes.
+    at: str = ""
     /// Why the last try of a dialog failed.
     problem: str = ""
+}
+
+/// Something is asked about this tree.
+fn FileWork.start(mut w: FileWork, b: Browse) {
+    w.is_busy = true
+    w.at = b.key.clone()
 }
 
 /// A dialog about it opens: nothing is known to be wrong yet.
@@ -51,7 +59,7 @@ fn FileWork.make(mut w: FileWork, b: Browse, dir: str, name: str, kind: str, con
     let Some((mount, at)) = b.spot(dir) else { return }
     let root = b.mounts[mount].root.clone()
     let body = std.json.encode(corvi_api.FileCreate { root: root.clone(), file: joined(at, name), kind: kind.clone(), content: content.clone() })
-    w.is_busy = true
+    w.start(b)
     out.push(sent("POST", "/files/create${corvi_core.root_within(root)}", body, .Placed { from: "", kind: .Made { mount, is_folder: kind == "folder" } }))
 }
 
@@ -59,7 +67,7 @@ fn FileWork.rename(mut w: FileWork, b: Browse, path: str, to: str, mut out: Vec<
     let Some((mount, file)) = b.spot(path) else { return }
     let root = b.mounts[mount].root.clone()
     let body = std.json.encode(corvi_api.FileMove { root: root.clone(), from: file, to: to.clone(), git: if w.with_git { .Some(true) } else { .None } })
-    w.is_busy = true
+    w.start(b)
     out.push(sent("POST", "/files/move${corvi_core.root_within(root)}", body, .Placed { from: path.clone(), kind: .Moved { mount } }))
 }
 
@@ -117,6 +125,7 @@ fn FileWork.put(mut w: FileWork, b: Browse, from: str, dir: str, is_cut: bool, i
     if is_cut { w.drop_clip(from) }
     if is_cut && b.is_named(from) { return .Some(.Named { mount: to_mount, to }) }
     if is_apart && mount != to_mount { return .Some(.Carried { mount, file, to_mount, to }) }
+    w.at = b.key.clone()
     let source = b.mounts[mount].root.clone()
     let target = b.mounts[to_mount].root.clone()
     let body = std.json.encode(corvi_api.FileMove { root: source.clone(), from: file, to, to_root: if source == target { .None } else { .Some(target) } })

@@ -4,13 +4,18 @@ namespace corvi_desktop
 
 /// The icon of a row of a tree.
 fn row_icon(m: Model, b: u64, row: TreeRow) -> Icon {
-    if row.is_mount && m.cabinet.browses[b].key != PLACES_TREE { return .Branch }
-    if m.project_row(b, row.path) is .Some(_) { return .Projects }
+    if row.is_mount && !m.cabinet.browses[b].is_config() { return .Branch }
+    if row.is_mount && m.cabinet.browses[b].spot(row.path) is .Some((i, _)) && m.cabinet.browses[b].mounts[i].root.tag == "project" { return .Projects }
     if row.is_folder { return if m.skill_entry(b, row.path) is .Some(_) { .Bolt } else { .Folder } }
-    match m.cabinet.browses[b].config_kind(row.path) {
+    let kind = m.cabinet.browses[b].config_kind(row.path)
+    if kind.is_empty() && language_of(row.name) == "markdown" { .Plan } else { kind_icon(kind) }
+}
+
+fn kind_icon(kind: str) -> Icon {
+    match kind {
         "script" => .Terminal, "prompt" => .Questions, "query" => .Insights, "harness" => .Harness, "subagent" => .Subagents, "step" => .Plan, "workflow" => .Workflow
         "principle" => .Principle, "decision" => .Decision
-        _ => if language_of(row.name) == "markdown" { .Plan } else { .Page }
+        _ => .Page
     }
 }
 
@@ -35,7 +40,7 @@ fn config_tools(m: Model, p: Palette, b: u64, path: str, kind: str, name: str, m
         icon_button(mut v, p, "docs", .Questions, if m.has(.HideDocs) { "Show what the fields are for" } else { "Hide what the fields are for" }, if m.has(.HideDocs) { p.muted } else { p.text }, !m.has(.HideDocs), .Flip(.HideDocs))
     }
     save_tools(m, p, name, mut v)
-    if path.starts_with("$BUILTIN/") && m.cabinet.browses[b].key == PLACES_TREE {
+    if path.starts_with("$BUILTIN/") && m.cabinet.browses[b].is_config() {
         let from = HungFrom.Control(v.scope_id().child("copy"))
         button(mut v, p, "copy", "Copy to…", .Plain, .Config(.AskCopy { path: path.clone(), from }))
     }
@@ -50,7 +55,7 @@ fn Model.shows_text(m: Model, b: u64) -> bool {
     if kind == "workflow" { m.has(.FlowAsText) } else { !m.has(.AsForm) && (corvi_core.is_code(kind) || !m.has(.PlanAsPage)) }
 }
 
-priv fn save_tools(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
+fn save_tools(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
     if m.paper(name) is .Some(at) && m.papers[at].is_by_hand {
         let can_save = !m.papers[at].is_kept() && m.papers[at].sending is .None
         if can_save { button(mut v, p, "revert", "Revert", .Quiet, .Config(.Revert)) }
@@ -66,10 +71,19 @@ fn config_notes(m: Model, p: Palette, b: u64, path: str, kind: str, mut v: ui.Vi
     if path.starts_with("$BUILTIN/") {
         prose(mut v, "shipped", "A ${corvi_core.kind_label(kind)} that comes with Corvi, read-only. Corvi does not use it from here: copy it to a workspace or a project to use it there.", 12.0, p.muted)
     }
+    if m.open_project() is .Some(_) && m.cabinet.browses[b].spot(path) is .Some((i, _)) && m.cabinet.browses[b].mounts[i].root.tag == "workspace" {
+        prose(mut v, "shared", "Shared by all projects of ${m.workspace_name(m.cabinet.browses[b].mounts[i].root.workspace)}: a change here is a change for each of them.", 12.0, p.muted)
+    }
+    if m.hidden_by(b, path) is .Some(own) {
+        v.row("hidden", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            say(mut v, "text", "This project has its own, which is used instead.", 12.0, ui.FACE_REGULAR, p.warn)
+            link_to(mut v, p, "own", "To the project's", .Config(.Follow(own)))
+        }
+    }
     if m.awaits_approval() is .Some(project) {
         v.row("approval", ui.Box { gap: 6.0, align: .Center }) { mut v =>
             say(mut v, "text", "It does not run by itself before you approve it.", 12.0, ui.FACE_REGULAR, p.warn)
-            link_to(mut v, p, "schedules", "To the schedules", .Go(.Places(.Project { at: project, view: .Schedules })))
+            link_to(mut v, p, "schedules", "To the schedules", .Go(.Project { at: project, view: .Schedules }))
         }
     }
     if one.builtin is .Some(it) && m.config.compared != path {
@@ -171,7 +185,7 @@ priv fn field_control(m: Model, p: Palette, spec: corvi_core.FieldSpec, fields: 
         return
     }
     let harnesses: Vec<str> = []
-    if name == "harness" && m.prefs.harnesses is .Some(all) { for one in all.harnesses { harnesses.push(one.id.clone()) } }
+    if name == "harness" && m.prefs.harnesses.get_view("") is .Some(all) { for one in all.harnesses { harnesses.push(one.id.clone()) } }
     match spec.kind {
         "toggle" => {
             let usual = if spec.follows.is_empty() { spec.fallback == "true" } else { corvi_core.json_at(fields, [spec.follows.clone()]) == .Some("true") }
@@ -364,13 +378,19 @@ priv fn resolved_section(p: Palette, name: str, section: corvi_api.ResolvedSecti
 
 /// What can be done with a configuration file or a folder of them, besides what can be with any.
 fn Model.config_items(m: Model, b: u64, row: TreeRow, from: HungFrom, mut out: Vec<HungItem>) {
-    if m.cabinet.browses[b].key != PLACES_TREE { return }
+    if !m.cabinet.browses[b].is_config() { return }
     let path = row.path.clone()
     if row.is_folder {
         if !m.cabinet.browses[b].is_closed(path) && !(m.skill_entry(b, path) is .Some(_)) { out.push(item("Import skills…", .Config(.AskImport(path.clone())))) }
+        // Not a place itself: that is a project or a workspace.
+        if !row.is_mount && !m.cabinet.browses[b].is_closed(path) && m.copy_places(b, path).len() > 0 { out.push(item("Copy to…", .Config(.AskCopy { path: path.clone(), from }))) }
         return
     }
-    let .Some(one) = m.config_entry(b, path) else { return }
+    let copy = item("Copy to…", .Config(.AskCopy { path: path.clone(), from }))
+    let .Some(one) = m.config_entry(b, path) else {
+        if !m.cabinet.browses[b].is_closed(path) && m.copy_places(b, path).len() > 0 { out.push(move copy) }
+        return
+    }
     let is_shipped = path.starts_with("$BUILTIN/")
     if !is_shipped {
         let is_off = one.enabled == .Some(false)
@@ -378,12 +398,13 @@ fn Model.config_items(m: Model, b: u64, row: TreeRow, from: HungFrom, mut out: V
     }
     if corvi_core.original_of(one) is .Some(name) {
         out.push(item("Compare with the built-in", .Config(.Compare(path.clone()))))
-        out.push(item("Open the built-in", .Config(.Follow("$BUILTIN/$name"))))
+        // It is in the tree of a workspace.
+        if m.cabinet.browses[b].mounts.any({ it => it.root.tag == "builtin" }) { out.push(item("Open the built-in", .Config(.Follow("$BUILTIN/$name")))) }
     }
     if m.copy_places(b, path).len() > 0 { out.push(item("Copy to…", .Config(.AskCopy { path: path.clone(), from }))) }
 }
 
-/// Where a file can be copied to: every project and workspace but its own.
+/// Where a file or a folder can be copied to: every project and workspace but its own.
 fn Model.copy_places(m: Model, b: u64, path: str) -> Vec<HungItem> {
     let out: Vec<HungItem> = []
     for one in m.cabinet.browses[b].mounts { if !one.is_fixed && !is_within(path, one.name) { out.push(item(one.name, .Config(.CopyTo { path: path.clone(), to: one.root.clone() }))) } }

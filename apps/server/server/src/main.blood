@@ -411,7 +411,7 @@ fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
         shop.office.save()
         // Without anyone to tell, nobody has to look.
         let has_followers = corvi_base.News.followers() > 0
-        if has_followers { shop.office.tell(places_of_changes(), mut watch) } else { watch = corvi_terminals.Watch {} }
+        if has_followers { shop.office.tell(places_of(shown_changes()), mut watch) } else { watch = corvi_terminals.Watch {} }
         let now = if has_followers { corvi_changes.state_of_all() } else { "" }
         if now != seen && !now.is_empty() { corvi_base.News.announce("changes") }
         seen = now

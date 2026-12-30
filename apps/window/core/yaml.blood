@@ -329,6 +329,40 @@ pub fn yaml_put_items(text: str, name: str, was: [str], now: [str]) -> Option<st
     .Some(std.text.join(out, "\n"))
 }
 
+/// The text of YAML with a field under one of its fields set to a value of JSON, or without it.
+priv fn yaml_put_under(text: str, name: str, under: str, value: Option<str>) -> Option<str> {
+    let was = yaml_json(text) ?? return .None
+    let lines = text.split("\n")
+    let (from, to) = field_lines(lines, name) ?? return .None
+    let head = lines[from][(lines[from].find(":") ?? return .None) + 1..lines[from].len()].trim()
+    if !head.is_empty() && !head.starts_with("#") || to == from + 1 { return .None }
+    let room = room_of(lines[to - 1])
+    for i in from + 1..to { if !lines[i].trim().is_empty() && !lines[i].trim_start().starts_with("#") && room_of(lines[i]) < room { room = room_of(lines[i]) } }
+    let own: Vec<str> = []
+    // Remarks that stand further to the left than the fields go back to where they were.
+    let left: Vec<str> = []
+    for i in from + 1..to {
+        if room_of(lines[i]) < room && !lines[i].trim().is_empty() {
+            left.push(lines[i].clone())
+            own.push(lines[i].trim_start().clone())
+        } else { own.push(if lines[i].len() > room { lines[i][room..lines[i].len()].clone() } else { "" }) }
+    }
+    let next = yaml_put(std.text.join(own, "\n"), under, value, false) ?? return .None
+    let out: Vec<str> = []
+    for i in 0..from + 1 { out.push(lines[i].clone()) }
+    for line in next.split("\n") {
+        if left.find_index({ it => it.trim_start() == line }) is .Some(at) {
+            out.push(left[at].clone())
+            continue
+        }
+        out.push(if line.is_empty() { "" } else { "${" ".repeat(room)}$line" })
+    }
+    for i in to..lines.len() { out.push(lines[i].clone()) }
+    let done = std.text.join(out, "\n")
+    let now = yaml_json(done) ?? return .None
+    if is_same_json(now, json_put(was, [name.clone(), under.clone()], value)) { .Some(done) } else { .None }
+}
+
 priv fn is_same_json(a: str, b: str) -> bool {
     if a == b { return true }
     let ours = json_members(a)
@@ -403,6 +437,13 @@ pub fn front_put(text: str, name: str, value: Option<str>) -> Option<str> {
     let fields = yaml_put(parts.fields, name, value, false) ?? return .None
     while fields.ends_with("\n") { fields = fields[0..fields.len() - 1].clone() }
     if fields.starts_with("\n") && parts.fields.is_empty() { fields = fields[1..fields.len()].clone() }
+    .Some(ended_as(text, "---\n$fields\n---${parts.rest}"))
+}
+
+/// The same for a field under another one, when each has lines of its own: those of the others stay, with their remarks.
+pub fn front_put_under(text: str, name: str, under: str, value: Option<str>) -> Option<str> {
+    let parts = parts_of(text) ?? return .None
+    let fields = yaml_put_under(parts.fields, name, under, value) ?? return .None
     .Some(ended_as(text, "---\n$fields\n---${parts.rest}"))
 }
 

@@ -19,8 +19,8 @@ enum CapPlace {
     Start
     /// At the edge of the column, beside its row.
     Rail
-    /// Halfway down a list, at its right edge.
-    Middle
+    /// On the first of several, at its right edge.
+    First
 }
 
 /// One of the things a number picks. It does what a key of its own would do, but for having numbers itself.
@@ -101,6 +101,8 @@ fn under(path: str) -> ui.Id {
 }
 
 const LISTED: str = "body/column/list/inside"
+/// The entries under it, which stay in sight.
+const PAGES: str = "body/column/pages"
 
 /// The button of a menu that a key can open.
 fn Model.menu_button(m: Model, choice: Choice) -> ui.Id { under(m.menu_place(choice)).child(choice_key(choice)).child("button") }
@@ -108,7 +110,6 @@ fn Model.menu_button(m: Model, choice: Choice) -> ui.Id { under(m.menu_place(cho
 /// Where the menu that is open is drawn, for those a key can open.
 priv fn Model.menu_place(m: Model, choice: Choice) -> str {
     match choice {
-        .Workspace => "$LISTED/scope"
         .Step | .Phase | .Actions => "body/page/head/header"
         .IdeaWorkspace => "$FIELDS_OF_IDEA/workspace"
         .IdeaHarness => "$FIELDS_OF_IDEA/harnesses/left/harness"
@@ -124,11 +125,6 @@ const FIELDS_OF_IDEA: str = "body/page/behind/sheet/form/side/fields/inside"
 fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
     let names: Vec<str> = []
     match choice {
-        .Workspace => {
-            names.push("All")
-            for name in m.workspaces { names.push(name.clone()) }
-            for at in m.open_projects() { names.push(m.project_label(at)) }
-        }
         .Step => {
             if m.open_change() is .Some(at) { if m.flow_of(at) is .Some(flow) { for (name, _) in flow.moves() { names.push(name.clone()) } } }
         }
@@ -181,23 +177,30 @@ fn Model.parts(m: Model) -> Vec<KeyCap> {
     let caps = m.column_caps()
     let slots: Vec<Option<KeyCap>> = []
     match m.screen {
-        .Changes => slots = [part(["${PAGE_PLACE}/title-bar"]), part(["${BODY_PLACE}/unfinished"]), part(["${BODY_PLACE}/finished"])]
+        .Archive => slots = [part(["${PAGE_PLACE}/title-bar"]), part([BODY_PLACE])]
         .NewIdea => m.idea_parts(mut slots)
         .Change { at, view } => if at < m.changes.len() {
             m.work_parts(mut slots)
             slots.push(part(["${PAGE_PLACE}/work/views"]))
             if m.shows_view() { view_parts(view, mut slots) }
         }
-        .Places(place) => {
+        .Project { at, view } => if at < m.projects.len() {
             m.work_parts(mut slots)
-            if m.shows_view() { m.places_parts(place, mut slots) }
+            slots.push(part(["${PAGE_PLACE}/work/views"]))
+            if m.shows_view() { m.project_parts(view, mut slots) }
+        }
+        .Workspace { at, view } => if at < m.workspace_ids.len() {
+            m.work_parts(mut slots)
+            slots.push(part(["${PAGE_PLACE}/work/views"]))
+            if view is .Files { m.tree_parts(mut slots) }
+            else if view is .Settings { for one in ["pages", "settings"] { slots.push(part(["${VIEW_PLACE}/content/$one"])) } }
+            else { slots.push(part([SHOWN_PLACE])) }
         }
         .AzureDevops => slots = [part(["${PAGE_PLACE}/title-bar"]), part([BODY_PLACE])]
         .Leftovers => slots = [part([BODY_PLACE])]
-        .Feedback { orchestrator } => {
-            slots = [part(["${PAGE_PLACE}/title-bar"]), part(["${PAGE_PLACE}/tabs"])]
-            if orchestrator { slots.push(part([BODY_PLACE])) } else if m.open_entry() is .Some(_) { m.entry_parts(mut slots) }
-            else { for one in [part(["${BODY_PLACE}/filters"]), part([BODY_PLACE])] { slots.push(one.clone()) } }
+        .Feedback => {
+            slots = [part(["${PAGE_PLACE}/title-bar"])]
+            if m.open_entry() is .Some(_) { m.entry_parts(mut slots) } else { for one in [part(["${BODY_PLACE}/filters"]), part([BODY_PLACE])] { slots.push(one.clone()) } }
         }
         .Questions => {
             let heads: Vec<str> = []
@@ -206,7 +209,10 @@ fn Model.parts(m: Model) -> Vec<KeyCap> {
             slots = [part(heads.view_of()), part(["$open/asked"]), part(["$open/beside"])]
         }
         .Events => slots = [part(["${BODY_PLACE}/filters"]), part(["${BODY_PLACE}/list"]), part([BODY_PLACE])]
-        .Settings { .. } => slots = [part(["${PAGE_PLACE}/title-bar"]), part(["${SHEET_PLACE}/content/pages"]), part(["${SHEET_PLACE}/content/settings/inside/scopes"]), part(["${SHEET_PLACE}/content/settings"])]
+        .Settings { .. } => {
+            slots = [part(["${PAGE_PLACE}/title-bar"]), part(["${SHEET_PLACE}/content/pages"]), part(["${SHEET_PLACE}/content/settings/inside/scopes"])]
+            slots.push(part(["${SHEET_PLACE}/content/settings"]))
+        }
     }
     deal(move slots, mut caps)
     // What lies over the page comes first: it asks for something.
@@ -237,22 +243,35 @@ fn Model.caps(m: Model) -> Vec<KeyCap> {
 priv fn numbers(place: CapPlace, move items: Vec<CapItem>) -> Option<KeyCap> { if items.is_empty() { .None } else { on_page(ui.Id.none(), place, .Number(move items)) } }
 
 priv fn Model.column_caps(m: Model) -> Vec<KeyCap> {
-    let caps: Vec<KeyCap> = [
-        cap("Q", under("$LISTED/places"), .Rail, .Press(.Go(.Places(m.place_kept()))))
-        cap("W", under("$LISTED/changes"), .Rail, .Press(.Go(.Changes)))
-        cap("E", under("$LISTED/work/new"), .Rail, .Press(.NewIdeaHere))
-        cap("R", m.menu_button(.Workspace), .Rail, .Press(.Toggle(.Workspace)))
-    ]
-    let items: Vec<CapItem> = []
-    if m.screen is .NewIdea || m.paper("idea") is .Some(_) { items.push(pressing(under("$LISTED/draft"), .Go(.NewIdea))) }
-    // The next key is often the view or the terminal of the change that you went to.
-    for at in m.listed() { items.push(CapItem { id: under("$LISTED/rows").index(at), deed: .Pass(.Go(.Change { at, view: m.view_kept(at) })) }) }
-    if items.len() > 0 { caps.push(cap("T", ui.Id.none(), .Middle, .Number(move items))) }
-    if m.has_page("azure-devops") { caps.push(cap("Y", under("$LISTED/azure-devops"), .Rail, .Press(.Go(.AzureDevops)))) }
-    if m.has_page("leftovers") { caps.push(cap("U", under("$LISTED/leftovers"), .Rail, .Press(.Go(.Leftovers)))) }
-    caps.push(cap("I", under("$LISTED/feedback"), .Rail, .Press(.Go(.Feedback { orchestrator: false }))))
-    caps.push(cap("O", under("$LISTED/questions"), .Rail, .Press(.Go(.Questions))))
-    caps.push(cap("P", under("$LISTED/events"), .Rail, .Press(.Go(.Events))))
+    let caps: Vec<KeyCap> = []
+    let (places, work, news, arrows): (Vec<CapItem>, Vec<CapItem>, Vec<CapItem>, Vec<CapItem>) = ([], [], [], [])
+    // The next key is often the view or the terminal of what you went to, so these keep the mode on.
+    for row in m.tree() {
+        match row {
+            .Workspace(i) => {
+                let id = under("$LISTED/tree/workspace").index(i)
+                places.push(CapItem { id: id.child("row"), deed: .Pass(.Go(.Workspace { at: i, view: m.workspace_view_kept(i) })) })
+                arrows.push(CapItem { id: id.child("arrow"), deed: .Pass(.Habit(.FoldInTree(m.workspace_ids[i].clone()))) })
+            }
+            .Project(at) => {
+                let id = under("$LISTED/tree/project").index(at)
+                places.push(CapItem { id: id.child("row"), deed: .Pass(.Go(.Project { at, view: m.project_view_kept(at) })) })
+                arrows.push(CapItem { id: id.child("arrow"), deed: .Pass(.Habit(.FoldInTree(m.project_key(at)))) })
+                news.push(pressing(id.child("new"), .NewIdeaIn(at)))
+            }
+            .Closed(i) => places.push(CapItem { id: under("$LISTED/tree/closed").index(i).child("row"), deed: .Pass(.Go(.Workspace { at: i, view: .Projects })) })
+            .Draft => work.push(pressing(under("$LISTED/tree/draft/row"), .Go(.NewIdea)))
+            .Change(at) => work.push(CapItem { id: under("$LISTED/tree/change").index(at).child("row"), deed: .Pass(.Go(.Change { at, view: m.view_kept(at) })) })
+            .Loose(_) => {}
+        }
+    }
+    for (key, items) in [("Q", places), ("W", work), ("E", news), ("R", arrows)] { if items.len() > 0 { caps.push(cap(key, ui.Id.none(), .First, .Number(items.clone()))) } }
+    caps.push(cap("T", under("$PAGES/archive"), .Rail, .Press(.Go(.Archive))))
+    if m.has_page("azure-devops") { caps.push(cap("Y", under("$PAGES/azure-devops"), .Rail, .Press(.Go(.AzureDevops)))) }
+    if m.has_page("leftovers") { caps.push(cap("U", under("$PAGES/leftovers"), .Rail, .Press(.Go(.Leftovers)))) }
+    caps.push(cap("I", under("$PAGES/feedback"), .Rail, .Press(.Go(.Feedback))))
+    caps.push(cap("O", under("$PAGES/questions"), .Rail, .Press(.Go(.Questions))))
+    caps.push(cap("P", under("$PAGES/events"), .Rail, .Press(.Go(.Events))))
     m.foot_caps(mut caps)
     caps
 }
@@ -291,7 +310,7 @@ priv fn Model.repository_parts(m: Model, place: str, mut slots: Vec<Option<KeyCa
 
 priv fn tab_of(terminal: u64) -> ui.Id { under("${PAGE_PLACE}/head/terminals").index(terminal).child("tab") }
 
-/// What is around every view of a change and of the projects: what is over it, the terminals, and how large the view is.
+/// What is around every view of a change, a project and a workspace: what is over it, the terminals, and how large the view is.
 /// What is in the view comes after that, so these have the same keys in all of them.
 priv fn Model.work_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
     slots.push(part(["${PAGE_PLACE}/head/header"]))
@@ -299,9 +318,7 @@ priv fn Model.work_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
     let tabs: Vec<CapItem> = []
     for at in m.strip() { tabs.push(pressing(tab_of(at), .Terminal(at))) }
     slots.push(numbers(.Start, move tabs))
-    // One that is put away comes back with the key that makes it larger.
-    let is_away = m.screen is .Places(_) && !m.shows_view()
-    slots.push(if is_away { part_at(.End, ["${PAGE_PLACE}/work/views"]) } else { part_at(.Over, ["${VIEW_PLACE}/view-head/size"]) })
+    slots.push(part_at(.Over, ["${VIEW_PLACE}/view-head/size"]))
 }
 
 /// Whether the view beside the terminals is on screen, and not put away for them.
@@ -331,20 +348,32 @@ priv fn bench_parts_in(place: str, mut slots: Vec<Option<KeyCap>>) {
     for one in ["graph", "side/catalogue", "side/about"] { slots.push(part(["$place/bench/$one"])) }
 }
 
-/// Projects & Workspaces: the tree with all that is over it, the buttons of what is beside it, and that itself.
-priv fn Model.places_parts(m: Model, place: Place, mut slots: Vec<Option<KeyCap>>) {
+/// What is in the open view of a project.
+priv fn Model.project_parts(m: Model, view: ProjectView, mut slots: Vec<Option<KeyCap>>) {
+    match view {
+        .Overview => {
+            slots.push(part(["${VIEW_PLACE}/view-head"]))
+            let own = [part(["$SHOWN_PLACE/overview/text"]), part(["$SHOWN_PLACE/overview/facts"])]
+            // The facts are over the text where there is no room beside it.
+            if !m.is_shown_wide() { own = [own[1].clone(), own[0].clone()] }
+            for one in own { slots.push(one.clone()) }
+        }
+        .Insights => {
+            let inside = "$SHOWN_PLACE/scroll/insights"
+            slots.append_move([part(["$inside/does"]), part(["$inside/command", "$inside/ci-job"]), part(["$inside/graphs"]), part([SHOWN_PLACE])])
+        }
+        .Files => m.tree_parts(mut slots)
+        .Changes | .Schedules | .Feedback | .Settings => slots.push(part([SHOWN_PLACE]))
+    }
+}
+
+/// The tree of a project or a workspace with all that is over it, the buttons of the file beside it, and that itself.
+priv fn Model.tree_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
     let shown = "$FILES_PLACE/shown"
     slots.push(part(["$FILES_PLACE/rail", "$FILES_PLACE/side"]))
-    slots.push(part(["$shown/head", "$shown/tabs", "$shown/approval", "$shown/copy"]))
-    if place is .Project { view: .Overview, .. } {
-        let own = [part(["$shown/overview/text"]), part(["$shown/overview/facts"])]
-        // The facts are over the text where there is no room beside it.
-        if !m.is_shown_wide() { own = [own[1].clone(), own[0].clone()] }
-        for one in own { slots.push(one.clone()) }
-    } else if place is .Project { view: .Insights, .. } {
-        let inside = "$shown/scroll/insights"
-        slots.append_move([part(["$inside/does"]), part(["$inside/command", "$inside/ci-job"]), part(["$inside/graphs"])])
-    } else if m.has_bench() { return bench_parts_in(shown, mut slots) } else { slots.push(part(["$shown/panes/own"])) }
+    slots.push(part(["$shown/head", "$shown/hidden", "$shown/approval", "$shown/copy"]))
+    // There is no key left for each of the two beside the drawing.
+    if m.has_bench() { for one in ["$shown/bench/graph", "$shown/bench/side"] { slots.push(part([one.clone()])) } } else { slots.push(part(["$shown/panes/own"])) }
     slots.push(part([shown]))
 }
 
@@ -573,6 +602,11 @@ fn Leader.box_of(l: Leader, id: ui.Id) -> Option<Area> {
     .None
 }
 
+priv fn Leader.first_seen(l: Leader, items: Vec<CapItem>) -> Option<Area> {
+    for item in items { if l.box_of(item.id) is .Some(it) { return .Some(it) } }
+    .None
+}
+
 /// The box around all of them.
 priv fn Leader.area_of(l: Leader, items: Vec<CapItem>) -> Option<Area> {
     let all: Option<Area> = .None
@@ -591,7 +625,7 @@ fn cap_corner(area: Area, place: CapPlace, rail: f32) -> (f32, f32) {
         .Over => (area.x + (area.w - CAP) / 2.0, area.y + 5.0 - CAP)
         .Start => (area.x - CAP + 7.0, area.y + 2.0)
         .Rail => (rail - CAP / 2.0, area.y + 2.0)
-        .Middle => (right - CAP / 2.0, area.y + (area.h - CAP) / 2.0)
+        .First => (right - CAP, area.y + (area.h - CAP) / 2.0)
     }
 }
 
@@ -625,21 +659,24 @@ fn leader_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
         }
         for one in m.caps() {
             let area = NO_AREA
-            if one.deed is .Number(items) {
+            if one.deed is .Number(items) && one.place is .First {
+                let .Some(it) = l.first_seen(items) else { continue }
+                area = it
+            } else if one.deed is .Number(items) {
                 let .Some(all) = l.area_of(items) else { continue }
                 area = all
             } else {
                 let .Some(it) = l.box_of(one.id) else { continue }
                 area = it
             }
-            if one.deed is .Number(_) { ring(mut v, "ring-${one.key}", area, 1.0, 10.0, tint(p.accent, 0.55), ui.Color.clear()) }
+            if one.deed is .Number(_) && !(one.place is .First) { ring(mut v, "ring-${one.key}", area, 1.0, 10.0, tint(p.accent, 0.55), ui.Color.clear()) }
             key_cap(mut v, one.key, one.key, cap_corner(area, one.place, rail), p.accent, rgb(0xffffff))
         }
     }
 }
 
 /// The rows of the column are wide enough for a number at their end, where it covers no icon.
-priv fn Model.leader_group_is_list(m: Model) -> bool { m.leader.group == "T" }
+priv fn Model.leader_group_is_list(m: Model) -> bool { m.leader.group == "Q" || m.leader.group == "W" }
 
 priv fn heard_by_leader(move e: ui.InputEvent) -> ui.Reply<Msg> {
     let is_chord = e.mods.ctrl || e.mods.cmd

@@ -104,8 +104,8 @@ fn Model.insight_deed(mut m: Model, deed: InsightDeed) {
             let Some(runs) = m.runs_shown(at) else { return }
             for run in runs.runs { if run.id == id { return m.open_run(run) } }
         }
-        .ShowFile { is_shared, path } => m.open_place(if is_shared { corvi_api.FileRoot { tag: "workspace", workspace: one.workspace.clone() } } else { project_root(one) }, path)
-        .Add(file) => m.copy_builtin(corvi_api.FileRoot { tag: "workspace", workspace: one.workspace.clone() }, file, .QueryCopied)
+        .ShowFile { is_shared, path } => m.open_place(if is_shared { workspace_root(one.workspace) } else { project_root(one) }, path)
+        .Add(file) => m.copy_builtin(workspace_root(one.workspace), file, .QueryCopied)
         .Approve { id, revision } => {
             let request = corvi_core.Request { method: "POST", path: "${insights_path(one, "/queries/${corvi_core.escaped(id)}/approve")}?${whose(one)}", body: std.json.encode(corvi_api.InsightApproval { revision: revision.clone() }) }
             m.wishes.push(Wish { request: move request, then: .Insights(.Approved) })

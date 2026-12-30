@@ -154,7 +154,7 @@ test "every page waits for the raven" {
 
 test "nothing moves when the parts have come in" {
     let d = Desk.opening(300)
-    let places = ["body/column", "body/column/list/inside/changes", "body/page", "body/page/behind/sheet/scroll/content"]
+    let places = ["body/column", "body/column/list/inside/tree", "body/page", "body/page/behind/sheet/scroll/content"]
     let during: Vec<Option<ui.Rect>> = []
     for path in places { during.push(d.w.rect_of(under(path))) }
     d.fly_to(1000)
@@ -163,9 +163,9 @@ test "nothing moves when the parts have come in" {
 
 test "a click ends the flight and opens nothing" {
     let d = Desk.opening(300)
-    let .Some(row) = d.w.rect_of(under("$LIST/events")) else { assert false; return }
+    let .Some(row) = d.w.rect_of(under("$PAGES/events")) else { assert false; return }
     d.click_at(row.x + 20.0, row.y + 10.0)
-    assert d.m.flight is .None && d.m.screen is .Changes
+    assert d.m.flight is .None && d.m.screen is .Archive
     d.click_at(row.x + 20.0, row.y + 10.0)
     assert d.m.screen is .Events
 }
@@ -186,7 +186,7 @@ test "a notification on the desktop that is clicked ends the flight" {
 test "Escape ends the flight" {
     let d = Desk.opening(300)
     d.send(.Key { key: .Escape })
-    assert d.m.flight is .None && d.m.screen is .Changes
+    assert d.m.flight is .None && d.m.screen is .Archive
 }
 
 /// Whether a screen reader hears this as the value of something.
@@ -258,7 +258,7 @@ test "what the server answers during the flight is there when the page comes in"
     d.m.now_ns = 5_000_000_000
     d.m.take_off()
     d.fly_to(0)
-    let first = under("$LIST/rows").index(2)
+    let first = under("$LIST/tree/change").index(2)
     assert d.w.rect_of(first) is .None
     d.fly_to(400)
     d.m.adopt(Sample.made_up().server)

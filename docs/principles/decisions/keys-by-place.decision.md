@@ -13,4 +13,6 @@ reviewed: 2026-12-30
 
 The upper row of the keyboard is the column, the middle row the page, and the lower row the foot of the column. A part that is not
 there keeps its place in the list, so the others do not move. `;`, after the last letter, has every control that is in no part. What belongs together shares a key and is numbered, which is also what
-to do when a page has more than nine controls: on a change's page the menus at the top right are one group.
+to do when a page has more than nine controls: on a change's page the menus at the top right are one group. The tree in the column
+is four such groups, its places, its changes, the **+** and the arrows. They lie through each other, so there the order is how often
+they are used.

@@ -118,7 +118,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   orchestrator await [--since <since>] [--project <project>] [--workspace <workspace>]
                                       block until the status changes (a slot frees, a change settles, the queue changes); answers timeout after five minutes
 
-  project list [--archived] [--workspace <workspace>]
+  project list [--closed] [--workspace <workspace>]
                                       the workspace's projects, each with its folder
   project show [<id>] [--workspace <workspace>]
                                       a project's folder, repositories and last commit; its files are read as files
@@ -213,7 +213,7 @@ usage: corvi script <command> [args]
 A repository's scripts are in the change's checkout, under <checkout>/.corvi/ in any folder;
 they show up in 'script list' unless their frontmatter says enabled: false, which turns them off.
 'script files' lists every script file with its problems. Files are made, edited and moved in the window,
-under Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools.
+in the Files of a project or a workspace (a checkout's in the change's Files tab), or with your own tools.
 
 
 === prompt
@@ -228,7 +228,7 @@ usage: corvi prompt <command> [args]
 A repository's prompts are in the change's checkout, under <checkout>/.corvi/ in any folder;
 they show up in 'prompt list' unless their frontmatter says enabled: false, which turns them off.
 'prompt files' lists every prompt file with its problems. Files are made, edited and moved in the window,
-under Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools.
+in the Files of a project or a workspace (a checkout's in the change's Files tab), or with your own tools.
 
 
 === terminal
@@ -294,8 +294,8 @@ To delegate work:
 A profile is one Markdown file (frontmatter: label, harness; body: the initial prompt).
 enabled: false turns a profile off: it is not listed here and create refuses it.
 A profile file is <name>.subagent.md; a repository's are in the change's checkout, under
-<checkout>/.corvi/ in any folder. Files are made and edited in the window, under
-Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools.
+<checkout>/.corvi/ in any folder. Files are made and edited in the window, in the Files
+of a project or a workspace (a checkout's in the change's Files tab), or with your own tools.
 
 
 === setup
@@ -412,7 +412,7 @@ corvi project — a workspace's projects: long-lived folders of files, beside it
 
 usage: corvi project <command> [args]
 
-  list [--archived] [--workspace <workspace>]
+  list [--closed] [--workspace <workspace>]
                                       the workspace's projects, each with its folder
   show [<id>] [--workspace <workspace>]
                                       a project's folder, repositories and last commit; its files are read as files
@@ -423,8 +423,9 @@ usage: corvi project <command> [args]
   schedule run <schedule> [--project <project>] [--workspace <workspace>]
                                       run a schedule now, whatever its times: refused while an earlier run is not finished (its agent or script, or a change it made), and before the user approved its file
 
-A project is a folder with a PROJECT.md: its frontmatter holds the title, the repositories it is
-about and whether it is archived; the text below says what it is about. 'project show' prints the folder:
+A project is a folder with a PROJECT.md: its frontmatter holds the title and the repositories it is
+about; the text below says what it is about. The user can close one: then nothing of it runs, and it is
+listed with --closed alone. 'project show' prints the folder:
 read and write the files there as files. Corvi commits them to the project's own repository once they
 have been quiet for a minute, and pushes every commit when the user shares the project: write no
 password, key or other secret there. Give --repositories (or --repository) once for each one: a folder

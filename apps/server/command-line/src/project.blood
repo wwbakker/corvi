@@ -6,7 +6,7 @@ fn project_operations() -> Vec<Operation> {
         Operation {
             name: "project.list", words: "project list", tool: "project", is_of_change: false, summary: "the workspace's projects, each with its folder"
             takes: [
-                flag("archived", "true to list the archived ones too")
+                flag("closed", "true to list the closed ones too")
                 text("workspace", "the workspace's id (default: this pane's own, else the default workspace)")
             ]
         }
@@ -53,7 +53,7 @@ fn run_project(name: str, mut context: Context, given: Given) -> Outcome needs {
     match name {
         "project.list" => {
             let all = corvi_base.items_field(context.get("/projects${query(whose)}")?, "projects")
-            let listed = all.filter { it => given.flag("archived") || !is_true(it, "archived") }
+            let listed = all.filter { it => given.flag("closed") || !is_true(it, "archived") }
             let lines = [project_line(it) for it in listed]
             done(corvi_base.list_of(listed), if lines.is_empty() { "no projects" } else { std.text.join(lines, "\n") })
         }
@@ -125,7 +125,7 @@ fn project_named(context: Context, given: Given, named: Option<str>, otherwise: 
 
 fn project_line(project: std.json.Value) -> str {
     let notes: Vec<str> = []
-    if is_true(project, "archived") { notes.push("archived") }
+    if is_true(project, "archived") { notes.push("closed") }
     if corvi_base.text_field(project, "problem") is .Some(problem) { notes.push(problem) }
     "${shown(project, "id")}\t${shown(project, "title")}${if notes.is_empty() { "" } else { " (${std.text.join(notes, "; ")})" }}\t${shown(project, "path")}"
 }
@@ -166,7 +166,7 @@ fn project_text(project: std.json.Value) -> str {
         "id:           ${shown(project, "id")}", "title:        ${shown(project, "title")}", "workspace:    ${shown(project, "workspace")}"
         "folder:       ${shown(project, "path")}", "repositories: ${if repositories.is_empty() { "-" } else { std.text.join(repositories, "\n              ") }}"
     ]
-    if is_true(project, "archived") { lines.push("archived:     yes") }
+    if is_true(project, "archived") { lines.push("closed:       yes") }
     lines.push("last commit:  $latest$waiting")
     if corvi_base.text_field(history, "problem") is .Some(problem) { lines.push("not committed: $problem") }
     if corvi_base.field(history, "remote") is .Some(remote) { lines.push("remote:       ${remote_text(remote)}") }

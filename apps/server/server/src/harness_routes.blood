@@ -116,6 +116,7 @@ fn answer_harness(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
         TRANSCRIPT => corvi_base.answer_json(200, corvi_harnesses.copy_of(change.folder, asked(ask, "id")?)?)
         _ => {
             if change.is_finished() { fail corvi_base.wrong("this change is completed: its terminal is gone") }
+            must_run(change)?
             opened(scene_for(change), corvi_base.read_body<corvi_api.AgentStart>(ask)?)?
         }
     }
@@ -123,6 +124,14 @@ fn answer_harness(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
 
 /// What terminals get for the agents that are started in them.
 layer Outfits: corvi_terminals.Outfitter needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    /// A change that is gone, or cannot be read now, is no reason to refuse.
+    fn check(owner: corvi_terminals.Owner) fails { corvi_base.Refusal } {
+        match owner {
+            .Change { id } => if (corvi_changes.Changes.find(id) ?? .None) is .Some(change) { must_run(change)? }
+            .Project { workspace, id } => if corvi_settings.Settings.now().is_closed(workspace, id) { fail corvi_base.wrong("the project $id is closed: open it first") }
+        }
+    }
+
     /// A shell opens also when the profile is wrong: the user may need it to mend that.
     fn of_shell(place: corvi_terminals.Place) -> (str, Vec<(str, str)>) {
         let scene = match place.owner {
@@ -153,11 +162,13 @@ fn first_window(change: corvi_changes.Change, prompt: str, is_behind: bool) -> (
 layer AsUser: corvi_change_workflow.Agents
     needs { corvi_changes.Projects, corvi_orchestrator.Memories, corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     fn check(change: corvi_changes.Change, is_behind: bool) fails { corvi_base.Refusal } {
+        must_run(change)?
         let (scene, wish) = first_window(change, "", is_behind)
         let _ = scene.check(wish)?
     }
 
     fn open(change: corvi_changes.Change, prompt: str, is_behind: bool) fails { corvi_base.Refusal } {
+        must_run(change)?
         let (scene, wish) = first_window(change, prompt, is_behind)
         let _ = scene.open(wish)?
         if is_behind { corvi_orchestrator.Memories.note_start(change.id) }

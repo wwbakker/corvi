@@ -191,6 +191,17 @@ test("a client asks everything of it through this server", async () => {
   expect(files).toContainEqual(expect.objectContaining({ path: file, label: "Brief" }));
 });
 
+test("a project there is closed through this server, on the one that hosts it", async () => {
+  const made = await api.post("/remote/far/api/projects?workspace=work", { title: "Afar" });
+  expect(made.status).toBe(201);
+  const path = "/api/projects/afar?workspace=work";
+  expect((await api.patch(`/remote/far${path}`, { archived: true })).body.archived).toBe(true);
+  expect((await there.api.get(path)).body.archived).toBe(true);
+  expect(await Bun.file(join(there.root(), "config.json")).text()).toContain('"closedProjects"');
+  expect(await corvi.file("config.json")).not.toContain("closedProjects");
+  expect((await api.patch(`/remote/far${path}`, { archived: false })).status).toBe(200);
+});
+
 test("what happens there is heard here, under the name of its workspace", async () => {
   const stream = await corvi.events();
   await stream.next(({ event }) => event === "open");

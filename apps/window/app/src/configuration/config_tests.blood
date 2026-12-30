@@ -12,7 +12,7 @@ priv fn on_config() -> Model {
     m.workspaces = ["Work/own"]
     m.workspace_ids = ["w"]
     m.config = Config {}
-    m.update(.Go(.Places(.File)))
+    m.update(.Go(.Workspace { at: 0, view: .Files }))
     m.follow()
     m.config_heard(.Index { of: corvi_core.root_query(corvi_api.FileRoot { tag: "builtin" }) }, 200, "{\"files\":[{\"path\":\"plan.step.md\",\"type\":\"step\",\"id\":\"plan\",\"key\":\"builtin:plan\"}]}")
     m.config_heard(.Index { of: corvi_core.root_query(corvi_api.FileRoot { tag: "workspace", workspace: "w" }) }, 200, "{\"files\":[{\"path\":\"hello.prompt.md\",\"type\":\"prompt\",\"id\":\"hello\",\"key\":\"workspace:hello\",\"enabled\":false,\"problems\":[\"no\"]},{\"path\":\"plan.step.md\",\"type\":\"step\",\"id\":\"plan\",\"key\":\"workspace:plan\",\"builtin\":{\"key\":\"builtin:plan\",\"same\":false}}],\"skills\":[{\"path\":\"skills/review\",\"id\":\"skills/review\",\"name\":\"review\",\"key\":\"workspace:skills/review\"}]}")
@@ -101,18 +101,18 @@ test "leaving with edits asks, and saves them on the way" {
     let m = on_config()
     let name = m.open_prompt()
     m.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
-    m.update(.Go(.Changes))
-    assert m.dialog == .Some(.Unsaved) && m.unsaved() == "Unsaved changes to hello.prompt.md" && m.screen is .Places(.File)
+    m.update(.Go(.Archive))
+    assert m.dialog == .Some(.Unsaved) && m.unsaved() == "Unsaved changes to hello.prompt.md" && m.screen is .Workspace { view: .Files, .. }
     m.update(.Setting(.SaveAndLeave))
-    assert m.sent().starts_with("PUT /files/save") && m.screen is .Places(.File)
+    assert m.sent().starts_with("PUT /files/save") && m.screen is .Workspace { view: .Files, .. }
     m.granted(.Kept { name }, 200, "{\"revision\":\"r2\"}")
-    assert m.screen is .Changes && m.dialog is .None
+    assert m.screen is .Archive && m.dialog is .None
     let again = on_config()
     let other = again.open_prompt()
     again.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
-    again.update(.Go(.Changes))
+    again.update(.Go(.Archive))
     again.update(.Setting(.DiscardAndLeave))
-    assert again.screen is .Changes && again.words(other) == PROMPT
+    assert again.screen is .Archive && again.words(other) == PROMPT
 }
 
 test "every way off the page asks about edits, and so does closing the window from another page" {
@@ -122,13 +122,13 @@ test "every way off the page asks about edits, and so does closing the window fr
         let _ = m.open_prompt()
         m.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
         m.update(msg.clone())
-        assert m.dialog == .Some(.Unsaved) && m.screen is .Places(.File) && m.prefs.leaving == .Some(msg.clone())
+        assert m.dialog == .Some(.Unsaved) && m.screen is .Workspace { view: .Files, .. } && m.prefs.leaving == .Some(msg.clone())
     }
     // The page was left without asking, as when its change is made: the edits are still there to lose.
     let m = on_config()
     let name = m.open_prompt()
     m.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
-    m.go(.Changes)
+    m.go(.Archive)
     m.update(.Go(.Events))
     assert m.screen is .Events && m.dialog is .None
     m.update(.CloseWindow)
@@ -145,13 +145,15 @@ test "no two places have the same name, and none shows how another server's is m
     assert taken == ["Shop (Home)", "Shop (Home) (shop)", "Shop (Home) (shop 2)"]
 }
 
-test "places that swap their names keep what is open in them" {
+test "a project and its workspace that swap their names keep what is open in them" {
     let m = on_config()
-    m.workspaces = ["One", "Two"]
-    m.workspace_ids = ["w", "v"]
-    let b = m.have_config_tree()
+    m.projects = [Project { workspace: "w", id: "p", title: "One" }]
+    m.workspaces = ["Two"]
+    m.update(.Go(.Project { at: 0, view: .Files }))
+    let b = m.have_config_tree() ?? 99
     m.cabinet.browses[b].open = ["One/a", "Two/b"]
-    m.workspaces = ["Two", "One"]
+    m.projects[0].title = "Two"
+    m.workspaces = ["One"]
     let _ = m.have_config_tree()
     assert m.cabinet.browses[b].open == ["Two/a", "One/b"]
 }
@@ -278,7 +280,7 @@ test "an agent that lacks a built-in prompt is told of with a button that copies
 test "what a workspace lacks is copied in from any page, by the server that has the workspace" {
     let made = "{\"change\":{\"id\":\"b\",\"branch\":\"b\",\"workspace\":\"default\",\"createdAt\":\"x\"},\"provision\":[{\"integration\":\"agent\",\"ok\":false,\"error\":\"no prompt\",\"lacks\":\"workflow.prompt.md\"}],\"refresh\":[]}"
     let converted = "{\"entry\":{\"id\":\"e1\",\"kind\":\"idea\",\"status\":\"done\",\"source\":\"user\",\"description\":\"Slow\",\"tags\":[],\"images\":[],\"createdAt\":\"x\",\"updatedAt\":\"x\",\"metadata\":{\"workspace\":\"default\",\"repositories\":[]}},\"changeId\":\"b\",\"agentProblem\":\"no prompt\",\"agentLacks\":\"workflow.prompt.md\"}"
-    for (screen, then, body) in [(Msg.Go(.NewIdea), Then.Provisioned { is_new: true }, made), (Msg.Go(.Feedback { orchestrator: false }), Then.Converted, converted)] {
+    for (screen, then, body) in [(Msg.Go(.NewIdea), Then.Provisioned { is_new: true }, made), (Msg.Go(.Feedback), Then.Converted, converted)] {
         for source in ["", "acme"] {
             let m = Model.empty()
             m.adopt(lists())

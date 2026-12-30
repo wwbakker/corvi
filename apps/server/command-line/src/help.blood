@@ -13,13 +13,13 @@ fn groups() -> Vec<Group> {
             "A repository's scripts are in the change's checkout, under <checkout>/.corvi/ in any folder;"
             "they show up in 'script list' unless their frontmatter says enabled: false, which turns them off."
             "'script files' lists every script file with its problems. Files are made, edited and moved in the window,"
-            "under Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools."
+            "in the Files of a project or a workspace (a checkout's in the change's Files tab), or with your own tools."
         ] }
         Group { name: "prompt", title: "the prompts a change or a project may send to an agent, each a <name>.prompt.md file", notes: [
             "A repository's prompts are in the change's checkout, under <checkout>/.corvi/ in any folder;"
             "they show up in 'prompt list' unless their frontmatter says enabled: false, which turns them off."
             "'prompt files' lists every prompt file with its problems. Files are made, edited and moved in the window,"
-            "under Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools."
+            "in the Files of a project or a workspace (a checkout's in the change's Files tab), or with your own tools."
         ] }
         Group { name: "terminal", title: "this change's terminal windows, to read", notes: [
             "screen prints a window as text: the rows as they are drawn, with --lines <n> for the scrollback above"
@@ -54,8 +54,8 @@ fn groups() -> Vec<Group> {
             "A profile is one Markdown file (frontmatter: label, harness; body: the initial prompt)."
             "enabled: false turns a profile off: it is not listed here and create refuses it."
             "A profile file is <name>.subagent.md; a repository's are in the change's checkout, under"
-            "<checkout>/.corvi/ in any folder. Files are made and edited in the window, under"
-            "Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools."
+            "<checkout>/.corvi/ in any folder. Files are made and edited in the window, in the Files"
+            "of a project or a workspace (a checkout's in the change's Files tab), or with your own tools."
         ] }
         Group { name: "harness", title: "the programs a pane can run, and the profiles that configure them", notes: [
             "A harness is the program a pane runs; 'harness list' names the ones this server has, the key each"
@@ -109,8 +109,9 @@ fn groups() -> Vec<Group> {
             "change between the two is not missed."
         ] }
         Group { name: "project", title: "a workspace's projects: long-lived folders of files, beside its changes", notes: [
-            "A project is a folder with a PROJECT.md: its frontmatter holds the title, the repositories it is"
-            "about and whether it is archived; the text below says what it is about. 'project show' prints the folder:"
+            "A project is a folder with a PROJECT.md: its frontmatter holds the title and the repositories it is"
+            "about; the text below says what it is about. The user can close one: then nothing of it runs, and it is"
+            "listed with --closed alone. 'project show' prints the folder:"
             "read and write the files there as files. Corvi commits them to the project's own repository once they"
             "have been quiet for a minute, and pushes every commit when the user shares the project: write no"
             "password, key or other secret there. Give --repositories (or --repository) once for each one: a folder"

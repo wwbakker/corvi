@@ -23,7 +23,7 @@ pub fn set_up(stage: Stage, made: [str]) -> Vec<corvi_api.Provision> needs { Ter
         if script.file.source == .Project {
             let (is_fine, whose) = if stage.of.project is .Some(project) { (is_approved(project, script.file.relative, script.file.text), project.title.clone()) } else { (false, script.file.origin_label.clone()) }
             if !is_fine {
-                failures.push(corvi_changes.result_of("scripts", "${script.label} did not run: it needs your approval, on the Schedules tab of $whose"))
+                failures.push(corvi_changes.result_of("scripts", "${script.label} did not run: it needs your approval, in Schedules on the page of $whose"))
                 continue
             }
         }

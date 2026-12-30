@@ -1,62 +1,22 @@
-/// Projects & Workspaces, what is beside its tree of a project, and the orchestrators of all of them.
+/// The views of a project, and what its orchestrator may do.
 namespace corvi_desktop
-
-/// Projects & Workspaces: the terminals of every project, and beside them the tree with what is picked in it.
-fn places_screen(m: Model, p: Palette, place: Place, mut v: ui.View<Msg>) {
-    let own = m.strip()
-    let split = m.split_of(own.view_of())
-    let page = WorkPage { split, has_tabs: true, can_open: !m.open_projects().is_empty(), own: move own, title: "", is_page: .None, tabs: m.places_strip(split) }
-    work_page(m, p, page, mut v, { mut v =>
-        v.row("header", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, pad: m.bar_sides(20.0) }) { mut v =>
-            clipped(mut v, "title", "Projects & Workspaces", 15.5, ui.FACE_SEMIBOLD, p.nav_text)
-            push(mut v)
-            // They are done to one project, which the button names.
-            if m.open_owner() is .Some(.Project(at)) { menu(m, mut v, p, .Actions, "Actions: ${shortened(m.project_name(at), 28)}", p.line, .Hug, m.options_of(.Actions).view_of(), .None) }
-        }
-    }) { mut v => places_view(m, p, place, mut v) }
-    if m.dialog is .None && m.edited_here() is .Some(_) {
-        v.key(.Char { ch: 's' }, ui.Mods { ctrl: true }, .Config(.Save))
-        v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .Config(.Save))
-    }
-}
-
-/// The strip beside the page once it shares its room with terminals: one button, which puts the page away and brings it back.
-fn Model.places_strip(m: Model, split: Split) -> Vec<(str, Icon, bool, Msg)> {
-    if m.strip().is_empty() { return [] }
-    let is_on = !(split is .TerminalOnly)
-    [("Projects", .Projects, is_on, .Arrange(if is_on { .TerminalOnly } else { .Both }))]
-}
 
 /// How a change does that holds a slot, by the server's word for it.
 priv fn agent_color(status: str, p: Palette) -> ui.Color { match status { "working" => p.ok, "waiting" => p.warn, _ => p.muted } }
 
-const PROJECT_VIEWS: [(ProjectView, str); 4] = [(ProjectView.Overview, "Overview"), (.Schedules, "Schedules"), (.Orchestrator, "Orchestrator"), (.Insights, "Insights")]
-
 /// Whether what is known of a project has room beside its record.
 fn Model.is_shown_wide(m: Model) -> bool { m.shown_room.w >= 760.0 }
 
-/// A project beside the tree, with its tabs over it.
+/// A view of a project other than its files.
 fn project_view(m: Model, p: Palette, at: u64, view: ProjectView, mut v: ui.View<Msg>) {
-    let one = m.projects[at].clone()
-    let is_wide = m.is_shown_wide()
-    // The buttons would leave nothing of the name.
-    let is_tight = view is .Overview && m.shown_room.w < 440.0
-    if is_tight { v.row("name", ui.Box { h: .Fixed(20.0), align: .Center }) { mut v => clipped(mut v, "title", m.project_label(at), 14.0, ui.FACE_SEMIBOLD, p.text) } }
-    v.row("head", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
-        if !is_tight { clipped(mut v, "title", m.project_label(at), 14.0, ui.FACE_SEMIBOLD, p.text) }
-        if one.is_archived { badge(mut v, "archived", "archived", p.muted) }
-        push(mut v)
-        if view is .Overview {
-            read_switch(mut v, p, m.has(.PlanAsPage))
-            save_tools(m, p, about_name(one), mut v)
-        }
-    }
-    v.row("tabs", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v => for (each, name) in PROJECT_VIEWS { tab(mut v, p, name, each == view, .Go(.Places(.Project { at, view: each }))) } }
     match view {
-        .Overview => overview(m, p, at, is_wide, mut v)
+        .Overview => overview(m, p, at, m.is_shown_wide(), mut v)
+        .Changes => project_changes(m, p, at, mut v)
         .Schedules => schedules(m, p, at, mut v)
         .Insights => insights_view(m, p, at, mut v)
-        .Orchestrator => v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("orchestrator", ui.Box { gap: 12.0, style: v.style(card_style(p)) }) { mut v => orchestrator(m, p, at, mut v) } }
+        .Feedback => v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("orchestrator", ui.Box { gap: 12.0, style: v.style(card_style(p)) }) { mut v => orchestrator(m, p, at, mut v) } }
+        .Settings => project_settings(m, p, at, mut v)
+        .Files => {}
     }
 }
 
@@ -90,10 +50,11 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     // What is wrong between two computers is not left for the end.
     let remote = m.remote_of(at)
     let is_first = if remote is .Some(it) { !it.problem.is_empty() } else { false }
-    if is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, remote, one.is_archived, mut v) } }
+    if is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, remote, mut v) } }
     v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
-        button(mut v, p, "new", "New change", if one.is_archived { .Off } else { .Primary }, .NewIdeaIn(at))
-        if one.is_archived { button(mut v, p, "archive", "Take out of the archive", .Plain, .Project(.Edit(.Archive(false)))) } else { button(mut v, p, "archive", "Archive…", .Plain, .Project(.AskArchive)) }
+        button(mut v, p, "new", "New change", .Primary, .NewIdeaIn(at))
+        let is_busy = m.office.closing == m.project_key(at)
+        button(mut v, p, "close", if is_busy { "Closing…" } else { "Close project" }, if is_busy { .Off } else { .Plain }, .Project(.AskClose(at)))
     }
     v.col("repositories", ui.Box { gap: 4.0 }) { mut v =>
         say(mut v, "title", "Repositories", 12.0, ui.FACE_REGULAR, p.muted)
@@ -103,7 +64,6 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             v.row_at("one", i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
                 say(mut v, "name", corvi_core.repository_name(it), 13.0, ui.FACE_SEMIBOLD, p.text)
                 clipped(mut v, "path", if is_here { it.path.clone() } else { it.url.clone() }, 11.5, ui.FACE_REGULAR, p.faint)
-                if one.is_archived { return }
                 if !is_here && it.problem.is_empty() {
                     let is_busy = m.office.cloning == it.url
                     button(mut v, p, "clone", if is_busy { "Cloning…" } else { "Clone" }, if m.office.cloning.is_empty() { .Plain } else { .Off }, .Project(.Clone(it.url.clone())))
@@ -113,7 +73,6 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             if !it.problem.is_empty() { v.row_at("problem", i, ui.Box {}) { mut v => prose(mut v, "text", "${corvi_core.repository_name(it)} is ${it.problem}. Take it out, and add it again.", 11.5, p.warn) } }
             else if !is_here { v.row_at("absent", i, ui.Box {}) { mut v => say(mut v, "text", "Not on this computer", 11.5, ui.FACE_REGULAR, p.warn) } }
         }
-        if one.is_archived { return }
         let offered: u64 = 0
         for i in 0..m.shelf.recent.len() {
             let recent = m.shelf.recent[i].clone()
@@ -123,94 +82,111 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         }
         repository_finder(m, p, one.workspace, .Project(.TakeRepository), mut v)
     }
-    v.col("changes", ui.Box { gap: 4.0 }) { mut v =>
-        say(mut v, "title", "Changes", 12.0, ui.FACE_REGULAR, p.muted)
-        let own = m.changes_in(at)
-        if own.is_empty() { say(mut v, "none", "No change belongs to this project yet.", 12.5, ui.FACE_REGULAR, p.muted) }
-        for i in own {
-            let st = v.style(ui.Style { bg: .Some(p.raise), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.line), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0) })
-            v.row_ix(i, ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center, style: st }) { mut v =>
-                v.on_click(.Go(.Change { at: i, view: m.view_kept(i) }))
-                v.describe(0, m.changes[i].title)
-                clipped(mut v, "title", m.changes[i].title, 13.0, ui.FACE_REGULAR, p.text)
-                say(mut v, "phase", m.changes[i].phase.name(), 11.5, ui.FACE_REGULAR, m.changes[i].phase.color(p))
-            }
-        }
-    }
     if m.office.histories.get_view(m.windows_key(.Project(at))) is .Some(history) {
         prose(mut v, "history", corvi_core.history_told(history, m.shelf.now), 12.0, p.muted)
         if !history.problem.is_empty() { prose(mut v, "uncommitted", "Not committed: ${history.problem}", 12.0, p.error) }
-        if !is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, remote, one.is_archived, mut v) } }
+        if !is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, remote, mut v) } }
     }
 }
 
 /// Where the project is shared, whether it is the same there, and what is wrong.
-priv fn remote_facts(m: Model, p: Palette, remote: Option<corvi_api.ProjectRemote>, is_archived: bool, mut v: ui.View<Msg>) {
+priv fn remote_facts(m: Model, p: Palette, remote: Option<corvi_api.ProjectRemote>, mut v: ui.View<Msg>) {
     say(mut v, "title", "Shared through git", 12.0, ui.FACE_REGULAR, p.muted)
     let is_used = if remote is .Some(it) { it.shared } else { false }
     let .Some(it) = remote else {
         prose(mut v, "none", "Its files and their history are only on this computer.", 12.5, p.muted)
-        if !is_archived { v.row("does", ui.Box {}) { mut v => button(mut v, p, "share", "Share…", .Plain, .Project(.AskShare)) } }
+        v.row("does", ui.Box {}) { mut v => button(mut v, p, "share", "Share…", .Plain, .Project(.AskShare)) }
         return
     }
     clipped(mut v, "url", it.url, 12.0, ui.FACE_MONO, p.text)
     if !is_used {
         prose(mut v, "none", "Git knows this repository, and Corvi neither pushes to it nor asks it for news.", 12.5, p.muted)
-        if !is_archived { v.row("does", ui.Box {}) { mut v => button(mut v, p, "share", "Share…", .Plain, .Project(.AskShare)) } }
+        v.row("does", ui.Box {}) { mut v => button(mut v, p, "share", "Share…", .Plain, .Project(.AskShare)) }
         return
     }
     prose(mut v, "told", corvi_core.remote_told(it, m.shelf.now), 12.0, if corvi_core.is_parted(it) { p.warn } else { p.muted })
     if !it.problem.is_empty() { prose(mut v, "problem", if corvi_core.is_parted(it) { it.problem.clone() } else { "Not in touch: ${it.problem}" }, 12.0, p.error) }
     v.row("does", ui.Box { gap: 8.0 }) { mut v =>
-        if corvi_core.is_parted(it) && !is_archived { button(mut v, p, "terminal", "Open terminal", .Primary, .Project(.OpenShell)) }
+        if corvi_core.is_parted(it) { button(mut v, p, "terminal", "Open terminal", .Primary, .Project(.OpenShell)) }
         button(mut v, p, "check", if it.problem.is_empty() { "Check now" } else { "Try again" }, .Plain, .Project(.CheckRemote))
         button(mut v, p, "leave", "Stop sharing", .Quiet, .Project(.LeaveRemote))
+    }
+}
+
+// --- Its changes
+
+priv fn project_changes(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let (open, ended): (Vec<u64>, Vec<u64>) = ([], [])
+    for i in m.changes_in(at) { if m.changes[i].phase.is_over() { ended.push(i) } else { open.push(i) } }
+    open.sort_by({ a, b => m.changes[a].created.cmp(m.changes[b].created) })
+    ended.sort_by({ a, b => m.changes[b].finished.cmp(m.changes[a].finished) })
+    v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("changes", ui.Box { gap: 14.0 }) { mut v =>
+            v.row("does", ui.Box {}) { mut v => button(mut v, p, "new", "New change", .Primary, .NewIdeaIn(at)) }
+            if open.is_empty() && ended.is_empty() { say(mut v, "none", "No change belongs to this project yet.", 13.0, ui.FACE_REGULAR, p.muted) }
+            for (key, title, all) in [("open", "Unfinished", open), ("ended", "Finished", ended)] {
+                if all.is_empty() { continue }
+                v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+                    say(mut v, "title", title, 12.0, ui.FACE_REGULAR, p.muted)
+                    for i in all { v.row_ix(i, ui.Box {}) { mut v => change_listed(m, p, i, mut v) } }
+                }
+            }
+        }
+    }
+}
+
+priv fn change_listed(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let one = m.changes[at].clone()
+    v.row("row", ui.Box { h: .Fixed(34.0), gap: 10.0, align: .Center, style: v.style(listed_style(p)) }) { mut v =>
+        v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
+        v.describe(0, one.title)
+        clipped(mut v, "title", one.title, 13.0, ui.FACE_REGULAR, p.text)
+        if !one.step_name.is_empty() && !one.phase.is_over() { say(mut v, "step", one.step_name, 11.5, ui.FACE_REGULAR, one.step_color(p, p.muted)) }
+        if one.phase.is_over() { say(mut v, "when", one.finished, 11.5, ui.FACE_REGULAR, p.muted) }
+        pill(mut v, "phase", one.phase.name(), one.phase.color(p))
     }
 }
 
 // --- Schedules
 
 priv fn schedules(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
-    let is_archived = m.projects[at].is_archived
     let all = m.schedules_of(at)
     v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("schedules", ui.Box { gap: 10.0 }) { mut v =>
-            v.row("does", ui.Box {}) { mut v => button(mut v, p, "new", "New schedule", if is_archived || !m.knows_schedules(at) { .Off } else { .Primary }, .Project(.AskSchedule(""))) }
+            v.row("does", ui.Box {}) { mut v => button(mut v, p, "new", "New schedule", if !m.knows_schedules(at) { .Off } else { .Primary }, .Project(.AskSchedule(""))) }
             if !m.knows_schedules(at) { say(mut v, "none", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
             else if all.is_empty() && m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(it) && it.problem.is_empty() { prose(mut v, "none", "No schedules yet. A schedule is a prompt or a script of this project that runs at set times, such as updating the dependencies every Monday. It runs while Corvi does: a time that passed meanwhile is made up for once Corvi is back.", 13.0, p.muted) }
             if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(it) && !it.problem.is_empty() { prose(mut v, "unread", "There can be more: ${it.problem}", 13.0, p.warn) }
-            for i in 0..all.len() { v.row_ix(i, ui.Box {}) { mut v => schedule_row(m, p, all[i], m.machine_of(at), is_archived, mut v) } }
+            for i in 0..all.len() { v.row_ix(i, ui.Box {}) { mut v => schedule_row(m, p, all[i], m.machine_of(at), mut v) } }
         }
     }
 }
 
 /// When it runs, and what keeps it from that.
-priv fn when_told(m: Model, s: corvi_api.Schedule, machine: str, is_archived: bool) -> str {
+priv fn when_told(m: Model, s: corvi_api.Schedule, machine: str) -> str {
     let when = if s.cron.is_empty() { "When a change of this project gets a checkout" } else { corvi_core.timing_of(s.cron).told() }
     let standing = corvi_core.standing_of(s, machine)
-    let next = if is_archived { "does not run in an archived project" } else {
-        match standing {
-            .Ready | .Broken => if !s.waiting.is_empty() { "due, waits for a free slot" } else if !s.next.is_empty() { "next ${m.shelf.zone.moment(s.next)}" } else { "" }
-            .Unapproved => "not before you approve it"
-            .Off => "turned off"
-            .Elsewhere => "runs on ${s.runner}, and not on this computer"
-            .Nowhere => "runs nowhere: it names no computer"
-        }
+    let next = match standing {
+        .Ready | .Broken => if !s.waiting.is_empty() { "due, waits for a free slot" } else if !s.next.is_empty() { "next ${m.shelf.zone.moment(s.next)}" } else { "" }
+        .Unapproved => "not before you approve it"
+        .Off => "turned off"
+        .Elsewhere => "runs on ${s.runner}, and not on this computer"
+        .Nowhere => "runs nowhere: it names no computer"
     }
     // One that sets up checkouts too does that on every computer.
-    let away = if standing is .Elsewhere | .Nowhere || !corvi_core.is_elsewhere(s, machine) || is_archived { "" } else if s.runner.is_empty() { "at no computer's times: it names none" } else { "at the times of ${s.runner}, and not of this computer" }
+    let away = if standing is .Elsewhere | .Nowhere || !corvi_core.is_elsewhere(s, machine) { "" } else if s.runner.is_empty() { "at no computer's times: it names none" } else { "at the times of ${s.runner}, and not of this computer" }
     let said: Vec<str> = [when]
     for one in [next, away] { if !one.is_empty() { said.push(one.clone()) } }
     std.text.join(said, " · ")
 }
 
-priv fn schedule_row(m: Model, p: Palette, s: corvi_api.Schedule, machine: str, is_archived: bool, mut v: ui.View<Msg>) {
+priv fn schedule_row(m: Model, p: Palette, s: corvi_api.Schedule, machine: str, mut v: ui.View<Msg>) {
     let standing = corvi_core.standing_of(s, machine)
-    let is_shown = !is_archived && !(standing is .Broken) && (standing is .Unapproved || m.office.reading == s.id)
+    let is_shown = !(standing is .Broken) && (standing is .Unapproved || m.office.reading == s.id)
     card(mut v, p, "schedule") { mut v =>
         v.row("top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             clipped(mut v, "title", s.title, 14.0, ui.FACE_SEMIBOLD, if s.enabled { p.text } else { p.muted })
-            if standing is .Broken || is_archived { return }
+            if standing is .Broken { return }
             if standing is .Unapproved { say(mut v, "asks", "Needs approval", 12.5, ui.FACE_SEMIBOLD, p.warn) }
             check(mut v, p, "on", "On", s.enabled, .Project(.Turn { id: s.id.clone(), on: !s.enabled }))
             if !s.approved && !(standing is .Unapproved) { button(mut v, p, "read", if is_shown { "Put away" } else { "Review…" }, .Plain, .Project(.ReadSchedule(s.id.clone()))) }
@@ -219,7 +195,7 @@ priv fn schedule_row(m: Model, p: Palette, s: corvi_api.Schedule, machine: str, 
         }
         if standing is .Broken { prose(mut v, "problem", "${s.id} does not run: ${s.problem}. Correct it in its file.", 12.5, p.error) }
         else {
-            prose(mut v, "when", when_told(m, s, machine, is_archived), 12.5, p.muted)
+            prose(mut v, "when", when_told(m, s, machine), 12.5, p.muted)
             clipped(mut v, "file", s.id, 12.0, ui.FACE_MONO, p.faint)
         }
         if is_shown { to_approve(m, p, s, mut v) }
@@ -323,11 +299,10 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 /// What the orchestrator of a project does now, and the button that starts it.
 priv fn orchestrator(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let key = m.windows_key(.Project(at))
-    let is_archived = m.projects[at].is_archived
     let most: Option<u64> = if m.office.statuses.get_view(key) is .Some(it) { .Some(it.most_active) } else { .None }
     v.row("state", ui.Box { gap: 10.0, align: .Center }) { mut v =>
         if m.office.statuses.get_view(key) is .Some(it) { clipped(mut v, "slots", corvi_core.slots_told(it.active, it.most_active, it.open, it.most_open, it.queue.len()), 13.0, ui.FACE_REGULAR, p.text) } else { clipped(mut v, "slots", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
-        button(mut v, p, "start", if m.office.is_busy { "Starting…" } else { "Start" }, if m.office.is_busy || is_archived { .Off } else { .Accent }, .Project(.StartAgent))
+        button(mut v, p, "start", if m.office.is_busy { "Starting…" } else { "Start" }, if m.office.is_busy { .Off } else { .Accent }, .Project(.StartAgent))
     }
     trouble_with_it(m, p, mut v)
     if m.office.statuses.get_view(key) is .Some(it) {
@@ -341,9 +316,7 @@ priv fn orchestrator(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             orchestrated(p, "other", i, one.id, one.title, "working", !one.cooling_until.is_empty(), true, mut v)
         }
     }
-    let help = if is_archived { "The project is archived: take it out of the archive to pick up its feedback." } else {
-        "Mark feedback entries about this project's repositories for automated pickup, then press Start, or ask an agent of this project that runs already. An agent opens as one of its terminals and turns the entries into changes of this project, each on its workflow with an agent of its own. Close the terminal to stop it: the changes it started go on. It keeps at most ${if most is .Some(n) { "$n" } else { "a few" }} working at a time in the workspace."
-    }
+    let help = "Mark feedback entries about this project's repositories for automated pickup, then press Start, or ask an agent of this project that runs already. An agent opens as one of its terminals and turns the entries into changes of this project, each on its workflow with an agent of its own. Close the terminal to stop it: the changes it started go on. It keeps at most ${if most is .Some(n) { "$n" } else { "a few" }} working at a time in the workspace."
     prose(mut v, "help", help, 13.0, p.muted)
 }
 
@@ -360,43 +333,20 @@ priv fn orchestrated(p: Palette, key: str, at: u64, id: str, title: str, state: 
     }
 }
 
-/// Every project's orchestrator, and the caps they share.
-fn orchestrators(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let shown = m.shown_workspaces()
-    for i in 0..shown.len() {
-        let Some(it) = m.office.overviews.get_view(shown[i]) else {
-            v.row_at("reading", i, ui.Box {}) { mut v => say(mut v, "text", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
-            continue
-        }
-        let queued: u64 = 0
-        for one in it.projects { queued += one.queued }
-        v.col_at("workspace", i, ui.Box { gap: 8.0 }) { mut v =>
-            if shown.len() > 1 { say(mut v, "name", m.workspace_name(shown[i]), 14.0, ui.FACE_SEMIBOLD, p.text) }
-            say(mut v, "slots", corvi_core.slots_told(it.active, it.most_active, it.open, it.most_open, queued), 13.0, ui.FACE_REGULAR, p.text)
-            if shown.len() == 1 { orchestrator_settings(m, p, shown[0], mut v) }
-            if it.projects.len() == 0 { prose(mut v, "none", "This workspace has no projects yet: make one under Projects & Workspaces, with the repositories whose feedback an orchestrator should pick up.", 13.0, p.muted) }
-            for j in 0..it.projects.len() {
-                let one = it.projects[j].clone()
-                let at = m.project_at(shown[i], one.project)
-                if m.scoped_project() is .Some(picked) && at != .Some(picked) { continue }
-                let st = v.style(ui.Style { bg: .Some(p.raise), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.line), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0) })
-                v.row_ix(j, ui.Box { h: .Fixed(34.0), gap: 8.0, align: .Center, style: st }) { mut v =>
-                    v.on_click(if at is .Some(place) { Msg.Go(.Places(.Project { at: place, view: .Orchestrator })) } else { Msg.CloseMenu })
-                    v.describe(0, one.title)
-                    clipped(mut v, "title", one.title, 13.0, ui.FACE_REGULAR, p.text)
-                    say(mut v, "counts", "${one.queued} queued · ${one.open} open", 12.0, ui.FACE_REGULAR, p.muted)
-                }
-            }
-            let left = it.uncovered.len()
-            if left > 0 { prose(mut v, "uncovered", if left == 1 { "1 marked entry is about repositories no project has together, so nobody picks it up." } else { "$left marked entries are about repositories no project has together, so nobody picks them up." }, 13.0, p.warn) }
-        }
+/// What the orchestrators of a workspace's projects may do together, to set.
+fn orchestrator_settings(m: Model, p: Palette, workspace: str, mut v: ui.View<Msg>) {
+    let Some(found) = m.office.settings.get_view(workspace) else {
+        say(mut v, "reading", "Reading…", 13.0, ui.FACE_REGULAR, p.muted)
+        return
     }
-    prose(mut v, "help", "Each project has its own orchestrator, for the entries about its repositories. Those of a workspace share its caps.${if shown.len() > 1 { " Pick one workspace in the column to set them." } else { "" }}", 13.0, p.muted)
-}
-
-priv fn orchestrator_settings(m: Model, p: Palette, workspace: str, mut v: ui.View<Msg>) {
-    let Some(found) = m.office.settings.get_view(workspace) else { return }
     let it = found.to_owned()
+    say(mut v, "title", "Orchestrator", 14.0, ui.FACE_SEMIBOLD, p.text)
+    prose(mut v, "help", "How many changes the orchestrators of these projects start from marked feedback. The projects share these numbers.", 13.0, p.muted)
+    if m.office.overviews.get_view(workspace) is .Some(now) {
+        let queued: u64 = 0
+        for one in now.projects { queued += one.queued }
+        say(mut v, "slots", corvi_core.slots_told(now.active, now.most_active, now.open, now.most_open, queued), 13.0, ui.FACE_REGULAR, p.text)
+    }
     let is_typed = false
     v.row("settings", ui.Box { gap: 12.0 }) { mut v =>
         for (field, key, name) in [(Field.OrchestratorActive, "maxActive", "Working at once"), (.OrchestratorOpen, "maxOpen", "Open at most"), (.OrchestratorCooldown, "cooldownSeconds", "Cooldown (s)")] {

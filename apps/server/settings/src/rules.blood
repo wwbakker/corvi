@@ -198,6 +198,19 @@ fn kept_token(workspace: std.json.Value, before: std.json.Value) -> std.json.Val
     corvi_base.with_field(workspace, "remote", remote)
 }
 
+/// The workspace with these projects closed.
+fn with_closed(workspace: std.json.Value, closed: [str]) -> std.json.Value {
+    if closed.is_empty() { corvi_base.without_field(workspace, CLOSED) } else { corvi_base.with_field(workspace, CLOSED, corvi_base.texts_value(closed)) }
+}
+
+/// The same with one of them closed or open.
+fn with_project(workspace: std.json.Value, project: str, is_closed: bool) -> std.json.Value {
+    let closed = closed_in(workspace)
+    if closed.contains(project) == is_closed { return workspace.clone() }
+    if is_closed { closed.push(project.clone()) } else { closed.retain({ it => it != project }) }
+    with_closed(workspace, closed)
+}
+
 /// Without what says nothing, so that the file holds only what someone chose. `.None` when nothing is left.
 fn pruned(value: std.json.Value) -> Option<std.json.Value> {
     match value {
@@ -213,7 +226,8 @@ fn pruned(value: std.json.Value) -> Option<std.json.Value> {
 }
 
 /// The file after a save. A setting that was not sent is cleared: a client sends all of them. What stays by itself is
-/// what this Corvi does not know, what the server keeps for itself, and the workspaces when they are not mentioned.
+/// what this Corvi does not know, what the server keeps for itself, such as which projects are closed, and the workspaces
+/// when they are not mentioned.
 fn saved(next: std.json.Value, stored: std.json.Value) -> std.json.Value {
     let all: Vec<(str, std.json.Value)> = corvi_base.fields_of(stored).filter { it => !is_known(it.0) }
     for (key, value) in corvi_base.fields_of(kept_secrets(next, stored)) {
@@ -227,8 +241,12 @@ fn saved(next: std.json.Value, stored: std.json.Value) -> std.json.Value {
             if corvi_base.field(kept, "settings") is .Some(own) {
                 kept = corvi_base.with_field(kept, "settings", kept_secrets(own, corvi_base.field(before, "settings") ?? .Null))
             }
+            kept = with_closed(kept, closed_in(before))
             workspaces.push(kept)
         }
+        // With none left there is still the usual one, and it has the same projects closed.
+        let closed = closed_in(stored_workspace(stored, "default"))
+        if workspaces.is_empty() && !closed.is_empty() { workspaces.push(with_closed(usual_workspace(), closed)) }
         all.push(("workspaces", corvi_base.list_of(workspaces)))
     } else if corvi_base.field(stored, "workspaces") is .Some(it) {
         all.push(("workspaces", it))

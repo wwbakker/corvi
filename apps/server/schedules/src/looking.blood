@@ -23,11 +23,12 @@ fn look_at(cron: str, is_active: bool, memory: Option<Memory>, now: i64) -> Look
     if last_time(cron, ns_of(memory.since), now) is .Some(at) { .Due { at } } else { .Nothing }
 }
 
-/// Whether it is for this computer to run: turned on, in a project that is, and with this one as its runner.
+/// Whether it is for this computer to run: turned on, in a project that is open now, and with this one as its runner.
 fn is_ours(project: corvi_projects.Project, does: Does) -> bool needs { corvi_settings.Settings } {
-    let machine = corvi_settings.Settings.now().machine
+    let config = corvi_settings.Settings.now()
+    let machine = config.machine
     let timer = does.timer()
-    does.is_on() && !project.is_archived && !timer.cron.is_empty() && !machine.is_empty() && timer.runner == machine
+    does.is_on() && !config.is_closed(project.workspace, project.id) && !timer.cron.is_empty() && !machine.is_empty() && timer.runner == machine
 }
 
 fn is_approved(project: corvi_projects.Project, file: File) -> bool needs { corvi_settings.Settings, std.sys.Fs } { corvi_scripts.is_approved(project.facts(), file.id(), file.file.text) }
@@ -56,12 +57,14 @@ fn held_by(project: corvi_projects.Project, does: Does) -> str needs { Asking, c
     if does.timer().waits && !corvi_orchestrator.has_slot(project.workspace)? { "slot" } else { "" }
 }
 
+/// Whether it would do something here once it is approved.
+fn is_wanted(project: corvi_projects.Project, does: Does) -> bool needs { corvi_settings.Settings } { is_ours(project, does) || (does.sets_up() && does.is_on() && !project.is_closed) }
+
 /// Tells the user once of each version of a file that waits for them.
 fn ask_when_needed(project: corvi_projects.Project, file: File, does: Does) needs { corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
-    let is_wanted = is_ours(project, does) || (does.sets_up() && does.is_on() && !project.is_archived)
-    if !is_wanted || !corvi_scripts.asks_first(project.facts(), file.id(), file.file.text)? { return }
+    if !is_wanted(project, does) || !corvi_scripts.asks_first(project.facts(), file.id(), file.file.text)? { return }
     let before = corvi_scripts.approved_text(project.facts(), file.id())
-    let detail = "${if before.is_empty() { "It is new" } else { "It was changed" }}, and does not run by itself until you approve it on the Schedules tab of ${project.title}."
+    let detail = "${if before.is_empty() { "It is new" } else { "It was changed" }}, and does not run by itself until you approve it in Schedules on the page of ${project.title}."
     record(project, "schedule.approval", "${does.title()} needs your approval", detail, "")
 }
 
