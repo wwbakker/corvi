@@ -84,3 +84,7 @@ test("a download that is not the pinned file is refused and not kept", async () 
 test("the computers Corvi supports can have Blood", () => {
   expect(bloodRefusal()).toBeUndefined();
 });
+
+test("a try-out that fails, to see that `test` goes red", () => {
+  expect(1).toBe(2);
+});
