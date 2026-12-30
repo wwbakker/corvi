@@ -1,8 +1,9 @@
-# The tests on macOS, where much is another program: the terminal host's poller, libcurl, AppKit and Metal.
+# What is specific to macOS, where much is another program: the terminal host's poller, libcurl, AppKit and Metal, looking up
+# processes, and a file system that takes `A` and `a` for one name. All else is tested on Linux alone (ci.yml).
 #
 # Apart from CI, since a macOS runner can take very long to come, and GitHub cancels a job that got none in 15 minutes: a
-# pull request waits for one only when it changes what is specific to macOS. Everything else is tested here once it is on
-# main. For another branch: `gh workflow run macOS --ref <branch>`.
+# pull request waits for one only when it changes what is specific to macOS. For another branch:
+# `gh workflow run macOS --ref <branch>`.
 name: macOS
 
 on:
@@ -40,7 +41,7 @@ concurrency:
 jobs:
   test-macos:
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       # One file at a time in one process: a worker that does not end would hold up the whole run.
       CORVI_TEST_SERIAL: "1"
@@ -63,7 +64,20 @@ jobs:
             ~/voice-model.bin
           key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-${{ steps.today.outputs.date }}
           restore-keys: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-
-      - run: bun run test
+      # Terminals, processes, files and the installer.
+      - run: bun run test packages/terminal-host tests/server/test/hooks tests/server/test/files apps/desktop
+      # The system's libcurl.
+      - if: ${{ !cancelled() }}
+        run: bun run test apps/server/test/trials -t libcurl
+      # The window as macOS builds it, a picture of it that Metal draws, the menu bar, and the keys of a terminal.
+      - if: ${{ !cancelled() }}
+        run: |
+          bun apps/window/src/build.ts
+          apps/window/out/corvi-window --screen changes --headless-render "$RUNNER_TEMP/changes.png" --frames 3
+          test -s "$RUNNER_TEMP/changes.png"
+      - if: ${{ !cancelled() }}
+        run: bun ../../../packages/blood/src/node/main.ts test ../tray ../terminal src/terminal --skip-tag bus,server
+        working-directory: apps/window/app
       # As `voice` in ci.yml. In this job, so that there is one runner to wait for, and also when a test failed.
       - if: ${{ !cancelled() }}
         run: |

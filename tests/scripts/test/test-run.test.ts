@@ -75,6 +75,17 @@ test("each test file is in one of the parts that CI runs", () => {
   expect([...parts].sort()).toEqual([...files]);
 });
 
+// Else a file that is renamed fails the workflow only after the merge.
+test("each name that the macOS workflow tests is of a test file", () => {
+  const workflow = readFileSync(join(REPO, ".github/workflows/macos.yml"), "utf8");
+  const runs = [...workflow.matchAll(/run: bun run test (.+)$/gm)].map(([, args = ""]) =>
+    askedOf(args.split(" ")),
+  );
+  expect(runs.length).toBeGreaterThan(0);
+  for (const asked of runs)
+    expect(typeof asked === "string" ? asked : chosenOf(testFiles(REPO), asked)).toBeArray();
+});
+
 test("files run beside each other, or one by one where that is asked for", () => {
   const serial = process.env.CORVI_TEST_SERIAL;
   try {
