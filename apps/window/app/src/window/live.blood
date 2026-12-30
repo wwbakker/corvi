@@ -171,17 +171,15 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
             s.m.wants_picture = true
         } else { s.m.press(.Paste(text)) }
     }
+    let is_pasted = false
     if !s.m.pastes_into.is_empty() {
         let name = std.mem.take(mut s.m.pastes_into)
-        let text = slot.sh.clipboard_read() ?? ""
-        if (name == ENTRY_DETAILS || name == ENTRY_COMMENT || name == NEW_DETAILS) && (text.is_empty() || may_be_files(text, std.os.macos())) {
-            s.m.triage.unsure = text
-            s.m.triage.unsure_on = name
-            s.m.triage.wants_picture = true
-        } else if !text.is_empty() { s.m.write_on(name, .Paste(text), Room {}) }
-        s.is_unsettled = true
+        is_pasted = s.m.paste_into(name, slot.sh.clipboard_read() ?? "")
+        // The picture is looked for in the next turn.
+        if s.m.triage.wants_picture { s.is_unsettled = true }
     }
-    let is_fit = s.fit_pads(slot) || is_scaled
+    if s.m.clip_field_on(mut slot.session.scene, slot.sh.host_handle()) { is_pasted = true }
+    let is_fit = s.fit_pads(slot) || is_scaled || is_pasted
     let buttons = buttons_now()
     if buttons.w != s.m.habits.buttons.w || buttons.h != s.m.habits.buttons.h {
         s.m.habits.buttons = buttons

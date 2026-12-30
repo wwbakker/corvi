@@ -560,6 +560,12 @@ priv fn Pad.climb(mut p: Pad, rows: i64, extend: bool) {
     p.goal = .Some(goal)
 }
 
+/// What is selected, to be copied.
+priv fn Pad.copied(p: Pad) -> PadAsk {
+    let (from, to) = p.selection()
+    if from == to { .Nothing } else { .Copy(p.text[from..to].clone()) }
+}
+
 priv fn Pad.press(mut p: Pad, key: ui.KeyIn, mods: ui.Mods, ns: u64, grid: Grid) -> PadAsk {
     // Blood says command for the key that commands go with on a Mac, and Linux has control for it.
     let main = mods.cmd || mods.ctrl
@@ -594,6 +600,8 @@ priv fn Pad.press(mut p: Pad, key: ui.KeyIn, mods: ui.Mods, ns: u64, grid: Grid)
             let end = if from != to { to } else if to == p.text.len() { to } else if by_word { p.word_right(to) } else { p.text.next_grapheme(to) }
             p.change(from, end, "", ns, false)
         }
+        // With Ctrl or with Shift: the others are not for a pad.
+        .Insert => return if extend { .Paste } else { p.copied() }
         .Enter => p.break_line(ns)
         .Space => p.change(from, to, " ", ns, true)
         .Tab => if extend || p.line_of(from) != p.line_of(to) { p.shift_lines(extend, ns) } else { p.change(from, to, "  ", ns, true) }
@@ -608,10 +616,9 @@ priv fn Pad.press(mut p: Pad, key: ui.KeyIn, mods: ui.Mods, ns: u64, grid: Grid)
             else if letter == 's' { return .Save }
             else if letter == 'v' { return .Paste }
             else if letter == 'c' || letter == 'x' {
-                if from == to { return .Nothing }
-                let taken = p.text[from..to].clone()
-                if letter == 'x' { p.change(from, to, "", ns, false) }
-                return .Copy(move taken)
+                let taken = p.copied()
+                if letter == 'x' && from != to { p.change(from, to, "", ns, false) }
+                return taken
             }
         }
         _ => {}

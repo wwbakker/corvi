@@ -27,6 +27,7 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
         tip_over(m, p, mut v)
     }
     leader_key(mut v)
+    clip_keys(m, mut v)
     size_keys(mut v)
     if m.reads_or_writes() { for mods in [ui.Mods { cmd: true }, ui.Mods { ctrl: true }] { v.key(.Char { ch: 'e' }, mods, .Read(.Turn)) } }
     v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Back)

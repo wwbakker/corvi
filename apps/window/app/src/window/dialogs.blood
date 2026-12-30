@@ -7,6 +7,7 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
         v.key(.Escape, ui.Mods {}, .CloseDialog)
         // The keys of the window do not come through a dialog.
         leader_key(mut v)
+        clip_keys(m, mut v)
         v.rect("beside", ui.Box { w: .Fill, h: .Fill })
         v.on_click(.CloseDialog)
         v.decorative()

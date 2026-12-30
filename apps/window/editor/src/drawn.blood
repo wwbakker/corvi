@@ -45,7 +45,9 @@ priv fn is_for_pad(key: ui.KeyIn, mods: ui.Mods) -> bool {
         .Enter => !(mods.cmd || mods.ctrl)
         // With Ctrl it is the leader's.
         .Space => !(mods.cmd || mods.ctrl)
-        .Escape | .Insert | .F { .. } | .Hotkey { .. } => false
+        // Copy and paste, as in a terminal.
+        .Insert => !std.os.macos() && (mods.cmd || mods.ctrl) != mods.shift
+        .Escape | .F { .. } | .Hotkey { .. } => false
         .Char { ch } => (mods.cmd || mods.ctrl) && ch < 128 && "aczxvysZ".contains(std.text.from_scalar(ch))
         _ => true
     }
