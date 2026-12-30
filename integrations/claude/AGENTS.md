@@ -51,6 +51,10 @@ What is easy to break:
   was ever typed in. It is told by that description; its `type` in a `Stop` is not known.
   `StopFailure` carries no `background_tasks`, so a
   failed turn reads `waiting` until its work wakes the session: a known false `waiting`.
+- A compaction leaves the state as it was. Claude Code runs `SessionStart` with `source` `compact` after each one, in the
+  middle of a turn and for its own subagents too: read as `waiting`, it would tell the user that a working session is
+  done. After a `/compact` at the prompt the session still waits: the summary it writes has a `turnPosition`, and is told
+  from a turn by `isCompactSummary`. Verified in transcripts of `claude` 2.1.333 to 2.1.358.
 - `timeout` (ms) in `.mcp.json` bounds an MCP tool call as a hard wall clock: past it Claude Code
   sends `notifications/cancelled`, and progress notifications do not extend it; 1860000 lets a
   30-minute `subagent await` be answered. Verified against `claude` 2.1.337 with

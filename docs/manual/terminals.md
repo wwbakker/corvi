@@ -92,6 +92,7 @@ when its session ends.
   monitor) keeps the session **working**, because it wakes the session when it finishes. pi waits as soon
   as its agent has settled; a retry or a compaction is not settled. A scheduled wake-up (`/loop`, a cron) does
   not, nor does Claude Code's watch on an artifact it published.
+- When Claude Code compacts a conversation, its own or that of one of its subagents, the session stays what it was.
 - A turn that fails reads **waiting** for your input, with the error as its message. So does one blocked
   on a permission prompt or a question; **Power down when done** may go ahead then.
 - **Claude Code** runs no hook when you interrupt a turn with Esc, so the window keeps saying working
