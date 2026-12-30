@@ -172,6 +172,7 @@ POST /api/tailscale/unpublish
 GET /api/terminals
 GET /api/terminals/host
 POST /api/terminals/host/restart
+POST /api/terminals/host/stop
 POST /api/terminals/status
 GET /api/titles
 GET /api/voice/socket

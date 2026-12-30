@@ -17,12 +17,12 @@ reviewed: 2026-12-28
 | Decision | Reason and boundary |
 | --- | --- |
 | The server is a program beside the window, and not a part of it | The phone, the command line and other Corvis need it too, with the same API. A mistake in drawing does not end the server, and the other way around. |
-| It ends with the window | One thing to open and to close. Terminals [live on](terminal-host.decision.md). |
+| It ends with the program of the window | One thing to open and to exit. A window that is closed [stays in the tray](tray-over-d-bus.decision.md), and its server with it. Terminals [live on](terminal-host.decision.md). |
 | One program is the server, the command line, the MCP server and the hooks of agents | One file to install, and all of it is of one version. A command starts in milliseconds. |
 | There is no web page | Another computer opens a Corvi of its own on this one's workspaces, and the phone has an app. |
 | There are no browser tabs | Links open in the user's browser. An agent that needs a browser has tools of its own for it. |
 | TLS to others is the libcurl of the system | It is looked at by many and updated with the system. Blood's own is young. TLS towards Corvi is Tailscale's. |
-| On Linux, helpers of the desktop do what Blood's toolkit does not: `notify-send`, `wl-paste`, `xdg-open` | Each is one program with one job, and only the Linux half needs them. |
+| On Linux, helpers of the desktop do what Blood's toolkit does not: `notify-send`, `wl-paste`, `xdg-open`, `hyprctl`, `swaymsg` | Each is one program with one job, and only the Linux half needs them. |
 
 ## Measured
 

@@ -10,7 +10,8 @@ test "a terminal host of another Corvi is told, and only replaced when you say s
     let .Some(it) = m.machine.host else { return }
     std.test.assert_eq("told", it.told, ["It runs build a1. This Corvi is build b2.", "It speaks version 3 of the protocol. This Corvi speaks 4."])
     std.test.assert_eq("brief", it.brief(), "Terminal host running another build and speaking another protocol: restart it")
-    std.test.assert_eq("cost", it.cost(), "3 terminals will be closed with it. 1 of them runs an agent that is working, and loses its turn.")
+    let .Some(load) = m.machine.load else { return }
+    std.test.assert_eq("cost", corvi_core.restart_cost(load), "3 terminals will be closed with it. 1 of them runs an agent that is working, and loses its turn.")
     m.wishes = []
     m.update(.Machine(.AskHost))
     assert m.dialog == .Some(.RestartHost) && m.wishes.is_empty()

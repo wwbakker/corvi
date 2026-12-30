@@ -26,7 +26,7 @@ pub enum Screen {
 }
 
 
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, ArchiveProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, ArchiveProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
 /// How a change's page is divided over its terminals and the open view.
 @derive(Copy, Eq, Show) pub enum Split { Both, TerminalOnly, ViewOnly }
@@ -186,8 +186,10 @@ pub enum Msg {
     /// Look at once whether this workspace answers.
     LookFor(str)
     Go(Screen)
-    /// The window is asked to close. It only comes here while something is unsaved.
+    /// The window is asked to close. It only comes here while something is unsaved, or while Corvi stays in the tray.
     CloseWindow
+    /// To end Corvi, as Cmd+Q on macOS does.
+    Quit
     Back
     Forward
     /// Open this menu, or close it when it is the open one.
@@ -414,6 +416,14 @@ pub struct Model {
     can_restart: bool = false
     wants_restart: bool = false
     wants_close: bool = false
+    /// The server is to be restarted, and the window to come to the foreground.
+    wants_new_server: bool = false
+    wants_front: bool = false
+    /// Whether this desktop lets the window do the latter.
+    can_come_forward: bool = false
+    /// Closing the window puts it away, since there is an icon to bring it back; and whether it is away.
+    stays: bool = false
+    is_away: bool = false
     /// Addresses to open in the browser.
     opens: Vec<str> = []
     /// The window a dialog asks about.
@@ -695,7 +705,8 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             }
         }
         // Escape closes the menu a dialog has open before the dialog.
-        .CloseWindow => m.wants_close = true
+        .CloseWindow => m.put_away()
+        .Quit => m.wants_close = true
         .CloseDialog => if m.hung is .Some(_) { m.let_down() } else {
             if m.dialog == .Some(.Unsaved) { m.stay() }
             m.dialog = .None

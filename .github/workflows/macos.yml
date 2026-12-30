@@ -20,6 +20,9 @@ on:
       - apps/window/app/package.blood
       - apps/window/app/src/window/buttons.*
       - apps/window/app/src/window/outside.blood
+      - apps/window/app/src/window/serve.blood
+      - apps/window/app/src/window/tray.blood
+      - apps/window/tray/**
       - packages/blood/src/**
       - packages/terminal-host/host/**
       - packages/terminal-host/src/node/**

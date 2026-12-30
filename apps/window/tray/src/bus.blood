@@ -1,0 +1,118 @@
+/// A connection to the bus of the session. It never waits: `turn` sends what can be sent and takes what is there.
+namespace corvi_tray
+
+const READS: u64 = 65_536
+/// What the bus has not taken yet. With more than this it takes nothing any more.
+const MOST_UNSENT: u64 = 1_048_576
+
+const BUS: str = "org.freedesktop.DBus"
+
+linear struct Bus {
+    fd: std.os.Fd
+    heard: std.bytes.Bytes = std.bytes.Bytes.new()
+    unsent: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// The bus knows who this is, and speaks in messages from there on.
+    is_let_in: bool = false
+    /// The number of the last message.
+    serial: u32 = 0
+    /// Nothing more can come of it.
+    is_over: bool = false
+}
+
+/// Where the socket is, in an address as `DBUS_SESSION_BUS_ADDRESS` has it: `unix:path=/run/user/1000/bus,guid=…`.
+fn socket_in(address: str) -> Option<str> {
+    for one in address.split(";") {
+        let Ok(rest) = try one.strip_prefix("unix:") else { continue }
+        for part in rest.split(",") { if (try part.strip_prefix("path=")) is .Ok(path) && !path.is_empty() { return .Some(path.clone()) } }
+    }
+    .None
+}
+
+/// Nothing when there is no bus at this address.
+fn Bus.open(address: str) -> Option<Bus> needs { std.os.Libc, std.sys.Net } {
+    let path = socket_in(address)?
+    let Ok(fd) = try std.os.unix_connect(path) else { return .None }
+    if (try std.sys.Net.set_nonblocking(fd, true)) is .Err(_) {
+        std.sys.Net.close_quiet(move fd)
+        return .None
+    }
+    let bus = Bus { fd: move fd }
+    // The socket itself tells the bus whose this is. What follows is sent without waiting for its answers.
+    bus.unsent.push_byte(0)
+    bus.unsent.push_str("AUTH EXTERNAL\r\nDATA\r\nBEGIN\r\n")
+    let _ = bus.ask("Hello", [])
+    .Some(move bus)
+}
+
+fn Bus.close(move bus: Bus) needs { std.sys.Net } {
+    let Bus { fd, .. } = move bus
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// Send a message, and answer its number.
+fn Bus.send(mut bus: Bus, move message: Message) -> u32 {
+    // No message has the number 0.
+    bus.serial = if bus.serial == std.u32.MAX { 1 } else { bus.serial + 1 }
+    message.serial = bus.serial
+    bus.unsent.push_bytes(message.bytes().view_of())
+    if bus.unsent.len() > MOST_UNSENT { bus.is_over = true }
+    bus.serial
+}
+
+/// Ask the bus itself something.
+fn Bus.ask(mut bus: Bus, member: str, move body: Vec<Value>) -> u32 {
+    bus.send(Message { kind: .Call, path: "/org/freedesktop/DBus", interface: BUS, member: member.clone(), to: BUS, body: move body })
+}
+
+/// Send what waits, and answer what came. True in `has_more` when there may be more.
+fn Bus.turn(mut bus: Bus, mut has_more: bool) -> Vec<Message> needs { std.sys.Net } {
+    let all: Vec<Message> = []
+    if !bus.is_over { bus.hear(mut has_more) }
+    if !bus.is_let_in { bus.be_let_in() }
+    while bus.is_let_in && !bus.is_over {
+        match message_in(bus.heard.view_of()) {
+            .More => break
+            .Broken => bus.is_over = true
+            .One { message, length } => {
+                bus.heard.consume(length)
+                if message is .Some(it) { all.push(it.clone()) }
+            }
+        }
+    }
+    bus.flush()
+    all
+}
+
+priv fn Bus.hear(mut bus: Bus, mut has_more: bool) needs { std.sys.Net } {
+    match try std.sys.Net.recv_upto(bus.fd, mut bus.heard, READS) {
+        .Ok(0) => bus.is_over = true
+        .Ok(count) => if count == READS { has_more = true }
+        .Err(error) => if error.kind != .WouldBlock { bus.is_over = true }
+    }
+}
+
+fn Bus.flush(mut bus: Bus) needs { std.sys.Net } {
+    while !bus.unsent.is_empty() && !bus.is_over {
+        match try std.sys.Net.send_from(bus.fd, bus.unsent, 0) {
+            .Ok(count) => bus.unsent.consume(count)
+            .Err(error) => {
+                if error.kind != .WouldBlock { bus.is_over = true }
+                return
+            }
+        }
+    }
+}
+
+/// The lines before the first message: `DATA`, and `OK` when it knows who this is.
+priv fn Bus.be_let_in(mut bus: Bus) {
+    while !bus.is_let_in && !bus.is_over {
+        let end = std.bytes.find_byte(bus.heard.view_of(), 0, bus.heard.len(), '\n')
+        if end >= bus.heard.len() {
+            if end > READS { bus.is_over = true }
+            return
+        }
+        let line = std.text.from_utf8_lossy(bus.heard.view_range(0, end))
+        bus.heard.consume(end + 1)
+        if line.starts_with("OK") { bus.is_let_in = true } else if !line.starts_with("DATA") { bus.is_over = true }
+    }
+}

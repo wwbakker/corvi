@@ -1,0 +1,130 @@
+/// Corvi's icon in the tray of the desktop, or in the menu bar of macOS: the rows of its menu, and what each of them does. While there
+/// is one, closing the window only puts it away: Corvi goes on, with its server.
+namespace corvi_desktop
+
+const OPEN_ROW: i32 = 1
+const HOST_ROW: i32 = 2
+const RESTART_HOST_ROW: i32 = 3
+const SERVER_ROW: i32 = 4
+const RESTART_SERVER_ROW: i32 = 5
+const LINE_ROW: i32 = 6
+const EXIT_ROW: i32 = 7
+
+fn Model.tray_rows(m: Model) -> Vec<corvi_tray.Row> {
+    let rows: Vec<corvi_tray.Row> = []
+    if m.can_come_forward || m.is_away { rows.push(corvi_tray.Row { id: OPEN_ROW, label: "Open" }) }
+    rows.push(if m.machine.load is .Some(load) {
+        corvi_tray.Row { id: HOST_ROW, label: "Terminal host (${corvi_core.terminals_told(load.live)} active)", under: [corvi_tray.Row { id: RESTART_HOST_ROW, label: "Restart" }] }
+    } else { corvi_tray.Row { id: HOST_ROW, label: "Terminal host (not running)", is_enabled: false } })
+    if m.can_restart { rows.push(corvi_tray.Row { id: SERVER_ROW, label: "Server", under: [corvi_tray.Row { id: RESTART_SERVER_ROW, label: "Restart" }] }) }
+    rows.push(corvi_tray.Row { id: LINE_ROW, is_line: true })
+    rows.push(corvi_tray.Row { id: EXIT_ROW, label: "Exit" })
+    rows
+}
+
+/// What a row does to the window; nothing for one that only brings it to the foreground.
+fn deed_of(heard: corvi_tray.Heard) -> Option<Msg> {
+    match heard {
+        .Pressed(RESTART_HOST_ROW) => .Some(.Machine(.RenewHost))
+        .Pressed(RESTART_SERVER_ROW) => .Some(.Machine(.RestartServer))
+        .Pressed(EXIT_ROW) => .Some(.Machine(.Exit))
+        _ => .None
+    }
+}
+
+/// After what was pressed was done: the window comes to the foreground when that was asked, and when it has a question.
+fn Model.comes_forward(m: Model, heard: corvi_tray.Heard) -> bool {
+    match heard {
+        .Pressed(RESTART_HOST_ROW) => m.dialog == .Some(.RestartHost)
+        .Pressed(RESTART_SERVER_ROW) => false
+        .Pressed(EXIT_ROW) => m.dialog == .Some(.Exit) || m.dialog == .Some(.Unsaved)
+        _ => true
+    }
+}
+
+/// The window was closed: Corvi stays in the tray, or ends where there is none.
+fn Model.put_away(mut m: Model) {
+    if !m.stays {
+        m.wants_close = true
+        return
+    }
+    // Closing the window answers whether to exit too.
+    if m.dialog == .Some(.Exit) { m.dialog = .None }
+    m.is_away = true
+}
+
+/// Brings back the window of a Corvi that runs already and is only in the tray. True when it did, and there is nothing to start.
+fn is_brought_back(places: corvi_base.Places) -> bool needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
+    // macOS starts no second one: it tells the first (`menubar.m`).
+    if std.os.macos() { return false }
+    let address = places.variable("DBUS_SESSION_BUS_ADDRESS") ?? return false
+    for (port, _) in corvi_base.servers_in(places) {
+        let window = corvi_base.keeper_of(places, port)
+        if window > 0 && window <= std.u32.MAX.to_u64() && corvi_tray.bring_back(address, window.to_u32()) { return true }
+    }
+    false
+}
+
+/// The icon, while there is one.
+linear struct TrayIcon {
+    /// The address of the desktop's bus; empty when there is none.
+    address: str
+    title: str
+    tray: Vec<corvi_tray.Tray> = []
+    bar: Vec<corvi_tray.MenuBar> = []
+    /// It was asked for. A bus that is not there or that ended is not tried again.
+    was_opened: bool = false
+}
+
+fn TrayIcon.on(places: corvi_base.Places, title: str) -> TrayIcon {
+    TrayIcon { address: if std.os.macos() { "" } else { places.variable("DBUS_SESSION_BUS_ADDRESS") ?? "" }, title: title.clone() }
+}
+
+/// Another window has the icon.
+fn TrayIcon.leave(mut icon: TrayIcon) needs { corvi_tray.MenuBarSys, std.sys.Net } {
+    icon.drop()
+    icon.was_opened = false
+}
+
+/// Show the menu as it is now, and answer what was pressed. True in `has_more` when there may be more.
+fn TrayIcon.turn(mut icon: TrayIcon, m: Model, mut has_more: bool) -> Vec<corvi_tray.Heard> needs { corvi_tray.MenuBarSys, std.os.Libc, std.sys.Net, std.sys.Process } {
+    let face = corvi_tray.Face { title: icon.title.clone(), icon: "corvi", rows: m.tray_rows(), is_away: m.is_away }
+    if !icon.was_opened {
+        icon.was_opened = true
+        if move corvi_tray.Tray.open(icon.address, std.sys.Process.pid(), face.clone()) is .Some(tray) { icon.tray.push(move tray) }
+        if move corvi_tray.MenuBar.open(face.clone()) is .Some(bar) { icon.bar.push(move bar) }
+    }
+    if !icon.bar.is_empty() {
+        icon.bar[0].show(face)
+        return icon.bar[0].turn()
+    }
+    if icon.tray.is_empty() { return [] }
+    icon.tray[0].show(face)
+    let heard = icon.tray[0].turn(mut has_more)
+    if icon.tray[0].is_over() { icon.drop() }
+    heard
+}
+
+/// Whether the icon can be seen now, as far as is known.
+fn TrayIcon.is_shown(icon: TrayIcon) -> bool { !icon.bar.is_empty() || !icon.tray.is_empty() && icon.tray[0].is_shown() }
+
+/// There is no icon, and none will come. A bar that is only restarted gets it again.
+fn TrayIcon.is_gone(icon: TrayIcon) -> bool { icon.bar.is_empty() && icon.tray.is_empty() }
+
+fn TrayIcon.handles(icon: TrayIcon) -> Vec<i32> {
+    let all: Vec<i32> = []
+    for bar in icon.bar { all.push(bar.handle()) }
+    for tray in icon.tray { all.push(tray.handle()) }
+    all
+}
+
+priv fn TrayIcon.drop(mut icon: TrayIcon) needs { corvi_tray.MenuBarSys, std.sys.Net } {
+    std.mem.take(mut icon.tray).drain_with({ move tray => tray.close() })
+    std.mem.take(mut icon.bar).drain_with({ move bar => bar.close() })
+}
+
+fn TrayIcon.close(move icon: TrayIcon) needs { corvi_tray.MenuBarSys, std.sys.Net } {
+    let TrayIcon { tray, bar, .. } = move icon
+    bar.drain_with({ move bar => bar.close() })
+    tray.drain_with({ move tray => tray.close() })
+}

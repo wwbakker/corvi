@@ -122,6 +122,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "deploy", msgs: [.Go(.AzureDevops), .Azure(.Ask { service: "example-api", version: "", environment: "" })] }
         Scene { name: "cheat-sheet", msgs: [change(.Plan), .Show(.CheatSheet)] }
         Scene { name: "restart-host", msgs: [.Show(.RestartHost)] }
+        Scene { name: "exit", msgs: [.Show(.Exit)] }
         Scene { name: "power", msgs: [.Show(.Power)] }
         Scene { name: "update", msgs: [.Machine(.ShowUpdate)] }
         Scene { name: "notice", msgs: files_with([.Tell("Commit: this example has no repository.")]) }

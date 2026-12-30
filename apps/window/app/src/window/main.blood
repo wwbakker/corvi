@@ -8,7 +8,7 @@ const TITLE: str = "Corvi"
 priv fn ignore(mut _m: Model, move _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.sys.ProcSys, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, Buttons } {
+    provide { std.sys.Host, std.sys.ProcSys, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, Buttons, corvi_tray.MenuBarSys, std.os.Libc } {
         let args = std.os.args()
         // An update puts another program in the place of this one, so this is asked first.
         let beside = beside_of(std.sys.Process.self_path() ?? "corvi-window")
@@ -18,10 +18,12 @@ pub fn main() -> u8 {
                 return 0
             }
         }
+        let is_named = given(args, "--server") is .Some(_)
         let is_drawn = args.contains("--drawn") || given(args, "--headless-render") is .Some(_)
         let places = corvi_base.places_of(std.sys.Env.vars())
+        if !is_drawn && !is_named && is_brought_back(places) { return 0 }
         // A server that was named is one to try things on: the window leaves nothing behind then.
-        let memory = given(args, "--memory") ?? (if given(args, "--server") is .Some(_) { "" } else { "${places.state}/corvi-window" })
+        let memory = given(args, "--memory") ?? (if is_named { "" } else { "${places.state}/corvi-window" })
         if !is_drawn { arrange_fonts(beside.window, places, memory) }
         let m = if is_drawn { Model.opened() } else { Model.empty() }
         if given(args, "--look") is .Some(name) {

@@ -1,0 +1,204 @@
+namespace corvi_desktop
+
+/// The menu as words: a row with those under it, and whether it is off.
+priv fn menu_told(rows: Vec<corvi_tray.Row>) -> str {
+    let all: Vec<str> = []
+    for row in rows { all.push(if row.is_line { "-" } else if !row.is_enabled { "(${row.label})" } else if row.under.is_empty() { row.label.clone() } else { "${row.label} > ${menu_told(row.under)}" }) }
+    std.text.join(all, " | ")
+}
+
+priv fn host_with(live: u64, working: u64) -> str { "{\"running\":true,\"identity\":null,\"stale\":[],\"sessions\":{\"live\":$live,\"working\":$working}}" }
+
+const NO_HOST: str = "{\"running\":false,\"identity\":null,\"stale\":[]}"
+
+/// The window after this row was pressed, as its loop does it. True when it comes to the foreground.
+priv fn Model.press_row(mut m: Model, id: i32) -> bool {
+    let heard = corvi_tray.Heard.Pressed(id)
+    if deed_of(heard) is .Some(msg) { m.update(msg) }
+    m.comes_forward(heard)
+}
+
+test "the menu says how many terminals are active, and offers only what works" {
+    let m = Model.empty()
+    std.test.assert_eq("bare", menu_told(m.tray_rows()), "(Terminal host (not running)) | - | Exit")
+    m.can_come_forward = true
+    m.can_restart = true
+    for (live, words) in [(0u64, "0 terminals"), (1, "1 terminal"), (3, "3 terminals")] {
+        m.machine_heard(.Host, 200, host_with(live, 0))
+        std.test.assert_eq("rows", menu_told(m.tray_rows()), "Open | Terminal host ($words active) > Restart | Server > Restart | - | Exit")
+    }
+    m.machine_heard(.Host, 200, NO_HOST)
+    assert menu_told(m.tray_rows()).contains("(Terminal host (not running))")
+}
+
+test "every row of the menu has a number of its own" {
+    let m = Model.opened()
+    m.can_come_forward = true
+    m.can_restart = true
+    let seen: Vec<i32> = []
+    for row in m.tray_rows() {
+        assert row.id > 0 && !seen.contains(row.id)
+        seen.push(row.id)
+        for one in row.under {
+            assert !seen.contains(one.id)
+            seen.push(one.id)
+        }
+    }
+    assert seen.len() == 7
+}
+
+test "Open and a click on the icon only bring the window to the foreground" {
+    let m = Model.empty()
+    assert m.press_row(OPEN_ROW) && m.comes_forward(.Clicked) && deed_of(.Clicked) is .None
+    assert m.dialog is .None && !m.wants_close && m.wishes.is_empty()
+}
+
+test "the terminal host is restarted at once when nothing runs in it, and else after a question" {
+    let m = Model.empty()
+    m.machine_heard(.Host, 200, host_with(0, 0))
+    m.wishes = []
+    assert !m.press_row(RESTART_HOST_ROW)
+    assert m.dialog is .None && m.sent().trim() == "POST /terminals/host/restart"
+    m.machine_heard(.HostRestarted, 500, "{\"error\":\"It did not stop.\"}")
+    assert m.notice == "It did not stop."
+    m.machine_heard(.Host, 200, host_with(2, 1))
+    m.wishes = []
+    assert m.press_row(RESTART_HOST_ROW)
+    assert m.dialog == .Some(.RestartHost) && m.wishes.is_empty()
+    // News of the host leaves the question where it is: this one is Corvi's own.
+    m.machine_heard(.Host, 200, host_with(3, 1))
+    assert m.dialog == .Some(.RestartHost)
+    m.update(.Machine(.RestartHost))
+    assert m.sent().trim() == "POST /terminals/host/restart"
+    m.machine_heard(.HostRestarted, 200, host_with(0, 0))
+    assert m.dialog is .None && m.live_terminals() == 0
+}
+
+test "the server is restarted without a question" {
+    let m = Model.empty()
+    m.machine_heard(.Host, 200, host_with(2, 1))
+    assert !m.press_row(RESTART_SERVER_ROW)
+    assert m.wants_new_server && m.dialog is .None && !m.wants_close
+}
+
+test "Exit closes Corvi at once when no terminal is active" {
+    for answer in [NO_HOST.clone(), host_with(0, 0)] {
+        let m = Model.empty()
+        m.machine_heard(.Host, 200, answer)
+        assert !m.press_row(EXIT_ROW) && m.wants_close && m.dialog is .None
+    }
+}
+
+test "Exit asks when terminals are active, and leaves them running or ends them first" {
+    let m = Model.empty()
+    m.machine_heard(.Host, 200, host_with(3, 1))
+    m.wishes = []
+    assert m.press_row(EXIT_ROW)
+    assert m.dialog == .Some(.Exit) && !m.wants_close
+    m.update(.CloseDialog)
+    assert m.dialog is .None && !m.wants_close
+    let leaves = m.clone()
+    let _ = leaves.press_row(EXIT_ROW)
+    leaves.update(.Machine(.ExitAndLeave))
+    assert leaves.wants_close && leaves.wishes.is_empty()
+    let _ = m.press_row(EXIT_ROW)
+    m.update(.Machine(.ExitAndEnd))
+    m.update(.Machine(.ExitAndEnd))
+    // It is waited for, and one that does not end keeps Corvi open.
+    assert m.sent().trim() == "POST /terminals/host/stop" && !m.wants_close
+    m.machine_heard(.HostStopped, 500, "{\"error\":\"It does not stop.\"}")
+    assert !m.wants_close && m.machine.host_problem == "It does not stop." && m.dialog == .Some(.Exit)
+    m.update(.Machine(.ExitAndEnd))
+    m.machine_heard(.HostStopped, 200, NO_HOST)
+    assert m.wants_close
+}
+
+test "closing the window puts it away while there is an icon, and else ends Corvi" {
+    let m = Model.empty()
+    m.update(.CloseWindow)
+    assert m.wants_close && !m.is_away
+    m = Model.empty()
+    m.stays = true
+    m.update(.CloseWindow)
+    assert m.is_away && !m.wants_close
+    // It can always be brought back, also on a desktop where one behind others cannot be.
+    assert !m.can_come_forward && menu_told(m.tray_rows()).starts_with("Open | ")
+    assert m.press_row(OPEN_ROW) && m.comes_forward(.Recalled)
+    // Quitting is not closing.
+    m.update(.Quit)
+    assert m.wants_close
+}
+
+test "a window that is put away keeps its edits without asking, and quitting asks" {
+    let m = Model.opened()
+    m.stays = true
+    m.update(.Go(.Settings { page: 1 }))
+    m.update(.Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }))
+    m.update(.CloseWindow)
+    assert m.is_away && m.dialog is .None && !m.unsaved().is_empty()
+    m.update(.Quit)
+    // It has to be seen.
+    assert m.dialog == .Some(.Unsaved) && !m.wants_close && m.wants_front
+    m.wants_front = false
+    // Without an icon they would be lost.
+    m.dialog = .None
+    m.is_away = false
+    m.stays = false
+    m.update(.CloseWindow)
+    assert m.dialog == .Some(.Unsaved) && !m.is_away && !m.wants_close && !m.wants_front
+}
+
+test "a row brings the window back for a question of its own only" {
+    let m = Model.empty()
+    m.stays = true
+    m.machine_heard(.Host, 200, host_with(0, 0))
+    m.dialog = .Some(.Power)
+    m.update(.CloseWindow)
+    assert m.is_away && !m.press_row(RESTART_HOST_ROW) && !m.press_row(RESTART_SERVER_ROW)
+    m.machine_heard(.Host, 200, host_with(1, 0))
+    assert m.press_row(RESTART_HOST_ROW)
+}
+
+test "closing the window that asks whether to exit is an answer: Corvi stays" {
+    let m = Model.empty()
+    m.stays = true
+    m.machine_heard(.Host, 200, host_with(2, 0))
+    m.update(.CloseWindow)
+    // It has to be there to ask.
+    assert m.press_row(EXIT_ROW) && m.dialog == .Some(.Exit)
+    m.is_away = false
+    m.update(.CloseWindow)
+    assert m.dialog is .None && m.is_away && !m.wants_close
+}
+
+test "who puts the question away while the terminals end stays in Corvi" {
+    let m = Model.empty()
+    m.machine_heard(.Host, 200, host_with(1, 0))
+    let _ = m.press_row(EXIT_ROW)
+    m.update(.Machine(.ExitAndEnd))
+    m.update(.CloseDialog)
+    m.machine_heard(.HostStopped, 200, NO_HOST)
+    assert !m.wants_close
+}
+
+test "Exit asks about unsaved edits first, and about the terminals after that" {
+    let m = Model.opened()
+    m.machine_heard(.Host, 200, host_with(2, 0))
+    m.update(.Go(.Settings { page: 1 }))
+    m.update(.Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }))
+    assert m.press_row(EXIT_ROW)
+    assert m.dialog == .Some(.Unsaved)
+    m.update(.Setting(.DiscardAndLeave))
+    assert m.dialog == .Some(.Exit) && !m.wants_close
+}
+
+priv fn desktop_with(name: str) -> corvi_base.Places { corvi_base.places_of([("HOME", "/h"), (name.clone(), "x")]) }
+
+test "a desktop that can bring a window forward is asked to, by the process" {
+    assert raise_command(desktop_with("OTHER"), 42).is_empty()
+    if std.os.macos() { return }
+    assert raise_command(desktop_with("SWAYSOCK"), 42) == ["swaymsg", "[pid=42] focus"]
+    let command = raise_command(desktop_with("HYPRLAND_INSTANCE_SIGNATURE"), 42)
+    assert command[0] == "sh" && command[command.len() - 1] == "42"
+    assert command[2] == "hyprctl dispatch \"hl.dsp.focus({ window = 'pid:$$1' })\" | grep -qx ok || hyprctl dispatch focuswindow \"pid:$$1\""
+}

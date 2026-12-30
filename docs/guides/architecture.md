@@ -50,7 +50,7 @@ the window and the phone app are in one: `apps/workspace.blood`.
 
 ### The window
 
-[Its notes](../../apps/window/AGENTS.md) have its six packages. `core` is what it knows and decides, without drawing or
+[Its notes](../../apps/window/AGENTS.md) have its seven packages. `core` is what it knows and decides, without drawing or
 I/O; the others draw.
 
 ## The API
@@ -84,7 +84,7 @@ The server follows the events of each remote one, and that tells whether it can 
 
 ## What lives how long
 
-- The server ends with the window. Terminals do not: the terminal host keeps them, and the next server finds them again
+- The server ends with the window's program, which goes on in the tray when the window is closed. Terminals do not end: the terminal host keeps them, and the next server finds them again
   ([terminal architecture](terminal-architecture.md)).
 - A client that lets go of a terminal ends nothing in it.
 - A conversation with an agent has an identity of its own. Looking at a terminal again, starting a program again and going
