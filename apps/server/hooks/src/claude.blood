@@ -29,8 +29,12 @@ fn claude_meaning(event: str, input: std.json.Value, end: Option<Lines>, nonce: 
 fn claude_change(event: str, input: std.json.Value) -> Option<State> {
     let said = first_sentence(text_in(input, "last_assistant_message"), MOST_LETTERS)
     match event {
-        // It has said nothing yet, so nothing is done.
-        "SessionStart" => .Some(State { status: .Waiting })
+        "SessionStart" => {
+            // A context was compacted, in the middle of a turn or at the prompt, or that of one of Claude's own subagents.
+            if text_in(input, "source") == "compact" { return .None }
+            // It has said nothing yet, so nothing is done.
+            .Some(State { status: .Waiting })
+        }
         "UserPromptSubmit" | "PostToolUse" | "PostToolUseFailure" | "ElicitationResult" => .Some(State { status: .Working })
         "Notification" => {
             let kind = text_in(input, "notification_type")
@@ -107,9 +111,12 @@ fn claude_title(lines: Lines) -> str {
 }
 
 /// Whether one of these lines begins a turn: a prompt, a task that ended and a wake-up all have a place in the order of
-/// turns. The output of a command such as `/config` has none.
+/// turns. The output of a command such as `/config` has none. The summary that `/compact` writes has one, and begins
+/// nothing.
 fn begins_turn(lines: Lines) -> bool {
-    lines.all.any { it => text_in(it.1, "type") == "user" && (corvi_base.field(it.1, "turnPosition") ?? .Null) is .Object { .. } }
+    lines.all.any { it =>
+        text_in(it.1, "type") == "user" && (corvi_base.field(it.1, "turnPosition") ?? .Null) is .Object { .. } && corvi_base.flag_field(it.1, "isCompactSummary") != .Some(true)
+    }
 }
 
 /// The turn that is over. The key has the event in it: a turn that failed may not be in the transcript yet, and would

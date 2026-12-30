@@ -155,6 +155,30 @@ test("a stopped session that something wakes is told as working before any hook 
   expect((await claude.told(5)).slice(3)).toEqual([expect.objectContaining({ message: "Again." }), working]);
 });
 
+test("a compaction leaves a session as it was, also that of one of Claude's own subagents", async () => {
+  await using claude = await startAgent(root, "claude", "compacted");
+  const compact = { source: "compact" };
+  await claude.hook("UserPromptSubmit");
+  await claude.told(1);
+  await claude.hook("SessionStart", compact);
+  // Room for the reporter, which looks four times a second, to tell what this wrote before the next hook writes over it.
+  await Bun.sleep(600);
+  const path = await transcript("compacted", said("Done for now."));
+  await claude.hook("Stop", { transcript_path: path });
+  const waiting = { status: "waiting", reason: "done", name: "claude", message: "Done for now." };
+  expect(await claude.told(2)).toEqual([working, waiting]);
+  // The user compacts it at the prompt. The summary has a place in the order of turns, and begins none.
+  const position = { turnPosition: { promptIndex: 1, turnIndex: 2 } };
+  const summary = { type: "user", isCompactSummary: true, message: { content: "Continued." }, ...position };
+  await appendFile(path, jsonl({ type: "system", subtype: "compact_boundary" }, summary));
+  await claude.hook("SessionStart", compact);
+  // Room for the reporter to look in the transcript, which it does once a second.
+  await Bun.sleep(2_300);
+  expect(claude.statuses()).toHaveLength(2);
+  await appendFile(path, jsonl({ type: "user", message: { content: "Go on." }, ...position }));
+  expect((await claude.told(3))[2]).toEqual(working);
+});
+
 test("each turn of a subagent is told once, with why it failed", async () => {
   await using claude = await startAgent(root, "claude", "turns", SUBAGENT);
   const path = await transcript("turns", said("Old.", "a1"));
