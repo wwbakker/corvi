@@ -59,9 +59,27 @@ test "the keys of a terminal copy, cut and paste in a field of one line, on a pa
     }
 }
 
-test "without a field that has the keyboard those keys do nothing" {
-    let d = Desk.opened([.FieldClip(.Paste)])
-    assert !d.m.clip_field(mut d.w) && d.m.field_clip is .None
+test "with nothing to type in, those keys paste a picture in feedback, and do nothing on another page" {
+    if std.os.macos() { return }
+    for (key, mods) in [(ui.KeyIn.Char { ch: 'v' }, ui.Mods { cmd: true, shift: true }), (ui.KeyIn.Insert, ui.Mods { shift: true })] {
+        for (open, has_pictures) in [(Msg.Show(.NewFeedback), true), (Msg.Go(.Changes), false)] {
+            let d = Desk.opened([open.clone()])
+            assert d.w.focused().is_none()
+            let _ = d.clip(key, mods)
+            assert d.m.triage.wants_picture == has_pictures && d.m.field_clip is .None
+        }
+    }
+}
+
+test "a text that got the keyboard after one of those keys does not get the key" {
+    let d = Desk.opened([.Show(.NewFeedback)])
+    let Some(r) = d.w.rect_of(d.m.pads_on_screen()[0].1.child("pad")) else { assert false; return }
+    d.click_at(r.x + 20.0, r.y + 15.0)
+    for clip in [FieldClip.Copy, FieldClip.Cut, FieldClip.Paste] {
+        d.m.field_clip = .Some(clip)
+        assert !d.m.clip_field(mut d.w)
+        assert d.m.field_clip is .None && d.m.pastes_into.is_empty() && !d.m.triage.wants_picture
+    }
 }
 
 test "those keys leave the leader's keys up, and the opening as it is" {

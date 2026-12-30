@@ -28,11 +28,14 @@ priv fn letter_of(clip: FieldClip) -> u32 {
     }
 }
 
-/// Give the field that has the keyboard the key that Blood knows for what was asked. True when it has to be drawn again.
+/// Give the field that has the keyboard the key that Blood knows for what was asked, or the page when nothing you type in has it:
+/// in feedback that pastes a picture. True when it has to be drawn again.
 fn Model.clip_field(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     let Some(clip) = std.mem.take(mut m.field_clip) else { return false }
-    let Some(route) = scene.field_route(scene.focused()) else { return false }
-    if !(route.kind is .SingleLine) { return false }
+    let of = scene.focused()
+    let is_field = scene.field_route(of) is .Some(route) && route.kind is .SingleLine
+    // The keyboard went to a terminal after the key: Ctrl+C would end what runs there.
+    if !is_field && is_typed_in(scene, of) { return false }
     scene.input_with(mut m, .Key { key: .Char { ch: letter_of(clip) }, mods: ui.Mods { cmd: true } }, draw, answer)
     true
 }

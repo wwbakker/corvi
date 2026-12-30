@@ -192,7 +192,7 @@ pub enum Msg {
     Quit
     Back
     Forward
-    /// Copy, cut or paste in the field of one line that has the keyboard.
+    /// Copy, cut or paste in the field of one line that has the keyboard, or on the page.
     FieldClip(FieldClip)
     /// Open this menu, or close it when it is the open one.
     Toggle(Choice)
