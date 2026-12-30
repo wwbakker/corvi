@@ -49,13 +49,15 @@ fn Model.find_bar(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
         grip = .Some(from)
         of = it.of
         most = it.most
+        // The hand has it now, and not the wheel whose step still glides.
+        let _ = scene.eph.cancel_wheel_ease(of, m.now_ns)
     }
     if grip is .None && !(scene.eph.pointer is .Away) && scene.scroll_range(scene.eph.pointer_x, scene.eph.pointer_y) is .Some(range) && range.most > 1.0 {
         of = ui.Id { bits: range.key }
         most = range.most
     }
     let now: Option<Bar> = .None
-    if !of.is_none() && scene.rect_of(of) is .Some(r) { now = .Some(Bar { of, area: Area { x: r.x, y: r.y, w: r.w, h: r.h }, most, top: scene.scroll_of(of), grip }) }
+    if !of.is_none() && scene.rect_of(of) is .Some(r) { now = .Some(Bar { of, area: Area { x: r.x, y: r.y, w: r.w, h: r.h }, most, top: scene.eph.scroll_at(of, scene.now_ns).x, grip }) }
     let is_same = match (m.bar, now) {
         (.Some(a), .Some(b)) => a.of == b.of && a.area == b.area && a.most == b.most && a.top == b.top
         (.None, .None) => true

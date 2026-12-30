@@ -20,10 +20,14 @@ priv fn mods_of(m: ui.Mods) -> vt.KeyMods {
 
 priv fn button_of(b: ui.Button) -> vt.MouseButton { match b { .Left => .Left, .Right => .Right, .Middle => .Middle } }
 
+/// One step of a wheel, in the points that Blood's window makes of it: its `shell_mac.m` says 40, and its
+/// `wayland_linux.c` and `x11_linux.c` say 120.
+priv fn wheel_step() -> f32 { if ui.terminal.HostPlatform.current() is .MacOs { 40.0 } else { 120.0 } }
+
 /// How many lines to go back for the wheel, with what was left the last time: three for a step of a wheel, and a
 /// touchpad's own distance. Down in the window is back to the present.
 priv fn Console.lines(c: Console, dy: f32, precise: bool) -> f32 {
-    c.scrolled - if precise { dy / c.pane.metrics.cell_h } else { dy * 3.0 / 40.0 }
+    c.scrolled - if precise { dy / c.pane.metrics.cell_h } else { dy * 3.0 / wheel_step() }
 }
 
 /// Enter with Shift, Ctrl or both, which most programs take for a new line. A terminal has no code of its own for them,

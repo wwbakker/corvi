@@ -238,6 +238,12 @@ test "the cursor of a long tree stays in sight" {
     d.press([.Home])
     let .Some(first) = d.w.rect_of(tree_rows_in(d.m.tree_keys()).index(0)) else { assert false; return }
     assert first.y >= sight.y - 1.0
+    // Also when the wheel still takes the tree elsewhere.
+    assert d.glides_past(list, TREE_ROW * 2.0)
+    d.press([.Down])
+    d.pause()
+    let .Some(second) = d.w.rect_of(tree_rows_in(d.m.tree_keys()).index(1)) else { assert false; return }
+    assert (second.y - sight.y).abs() < TREE_ROW / 2.0
 }
 
 test "a file of the configuration is found, opened and renamed without the pointer" {

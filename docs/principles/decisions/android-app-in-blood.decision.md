@@ -9,7 +9,7 @@ context: >
   Blood is a young language with its own UI toolkit for Android and a terminal pane that draws natively.
   The app shows changes, projects, terminals and questions, makes changes, takes dictation and notifies; each computer
   builds its own from source, and it has no release.
-reviewed: 2026-12-29
+reviewed: 2026-12-30
 ---
 
 | Decision | Reason and boundary |
@@ -17,7 +17,7 @@ reviewed: 2026-12-29
 | Screens, state and the terminal are Blood (`apps/android/core`, `apps/android/app`); network, token, keyboard and clipboard are Java (`apps/android/java`) | Blood's terminal pane is a real one, so the phone needs no web view. HTTP over TLS with the system's certificates, the Keystore and the input method are Android's own, and a socket in Java works the way every Android app's does. |
 | The rules live in a package that needs only the types of the API (`core`), and the shell only carries out what they ask | It is tested on any machine and in CI. The screens are type-checked there and otherwise looked at on an emulator: Blood's UI package does not link for a test on Linux. |
 | The app reads the API in the types that the server writes it in, of a package with only what the app uses (`apps/api/phone`) | They cannot drift apart, and a change of the rest of the API offers phones no update ([contracts](boundary-contracts.decision.md)). |
-| Blood is pinned to one release, by `packages/blood`, as for all of Corvi | A new release may change the language. Moving is a change of its own. The build asks for that release by name, since a newer Blood refuses an old one in a checkout it is not told to trust. |
+| Blood is pinned to one release, by `packages/blood`, as for all of Corvi | It moves [with all of Corvi](terminal-host-in-blood.decision.md). The build asks for that release by name, since a newer Blood refuses an old one in a checkout it is not told to trust. |
 | Built without Gradle, by `apps/android/src/build.ts` | It is a page of calls to the SDK's own tools, and Blood makes the native library either way. |
 
 ## Leaving Blood

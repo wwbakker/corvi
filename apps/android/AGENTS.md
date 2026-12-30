@@ -37,7 +37,9 @@ write `bun ../packages/blood/src/node/main.ts` for `blood`.
 Every checkout signs with one key, `$XDG_DATA_HOME/corvi/android/debug.keystore` (`~/.local/share` by
 default): Android refuses an update signed with another.
 
-A build with `--debug` may also reach a server without TLS on the emulator's own computer (`10.0.2.2`).
+A build with `--debug` may also reach a server without TLS on the emulator's own computer (`10.0.2.2`). Since Android 17 that
+takes a permission, which only this build has and which it does not ask for:
+`adb shell pm grant nl.wwbakker.corvi android.permission.ACCESS_LOCAL_NETWORK`.
 `bun run sandbox:server --agents working,done,input --remote` starts one, and prints the address and a pairing
 code. To check notifications there:
 

@@ -98,15 +98,17 @@ priv fn Desk.cell(d: Desk, col: u64, row: u64) -> (f32, f32) {
     (at.x + cell.pad_x + (col.to_f32() + 0.5) * cell.cell_w, at.y + cell.pad_y + (row.to_f32() + 0.5) * cell.cell_h)
 }
 
-test "the wheel goes back through what was printed" {
+test "a step of the wheel goes three lines back through what was printed, on both systems" {
+    // What Blood's window makes of one step.
+    let step: f32 = if std.os.macos() { 40.0 } else { 120.0 }
     let d = Desk.with_shell()
     for i in 0..200 { d.prints("line $i\r\n") }
     let bottom = d.row(0)
     let (x, y) = d.cell(3, 3)
     d.send(.Move { x, y })
-    d.send(.Wheel { x, y, dy: -40.0 })
+    d.send(.Wheel { x, y, dy: -step, notch: true })
     assert d.row(3) == bottom
-    d.send(.Wheel { x, y, dy: 40.0 })
+    d.send(.Wheel { x, y, dy: step, notch: true })
     assert d.row(0) == bottom
 }
 

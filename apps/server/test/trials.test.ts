@@ -235,7 +235,7 @@ test("whatever a client sends, the server answers the next one", async () => {
     // A message in pieces, with a sign of life between them.
     const socket = connect(port, "127.0.0.1");
     let said = Buffer.alloc(0);
-    socket.on("data", (data) => (said = Buffer.concat([said, data])));
+    socket.on("data", (data: Buffer) => (said = Buffer.concat([said, data])));
     socket.write(upgrade([0x01, 0x81, 0, 0, 0, 0, 65, 0x89, 0x80, 0, 0, 0, 0, 0x80, 0x81, 0, 0, 0, 0, 66]));
     for (let i = 0; i < 200 && !said.includes("AB"); i++) await Bun.sleep(10);
     expect([...said.subarray(said.indexOf("\r\n\r\n") + 4)]).toEqual([0x8a, 0, 0x81, 2, 65, 66]);

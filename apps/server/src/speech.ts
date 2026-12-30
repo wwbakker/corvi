@@ -12,8 +12,8 @@ const OUT = join(HERE, "out");
 const PLACE = join(HERE, "speech", "whisper");
 
 const REPOSITORY = "https://github.com/ggml-org/whisper.cpp";
-/** Version 1.8.3. Git checks that what it gets is this commit. */
-const COMMIT = "2eeeba56e9edd762b4b38467bab96c2517163158";
+/** Version 1.9.6. Git checks that what it gets is this commit. */
+const COMMIT = "96ec4d9823e9d0211944172da35f9f29134af990";
 
 const isMac = process.platform === "darwin";
 

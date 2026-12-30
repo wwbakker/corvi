@@ -6,7 +6,7 @@
 /// - `android`: the phone app: `core` has its rules, `app` the screens and the library that Android loads.
 /// - `api`: the shapes that all of them share; `api/phone` has those that the phone app uses too.
 Workspace {
-    toolchain: "0.0.26"
+    toolchain: "0.0.28"
     members: [
         "api", "api/phone",
         "android/core", "android/app",
@@ -16,8 +16,8 @@ Workspace {
     // What the terminal pane brings along, in the window and the phone app. It can start programs and reach the
     // network by itself, which neither uses: the terminal host has the ptys.
     grants: [
-        Grant { via: ["ui.terminal", "pty"], allow_ffi: true }
-        Grant { via: ["http", "tls"], caps: [.Fs] }
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { source: .Blood, via: ["ui.terminal", "pty"], allow_ffi: true }
+        Grant { source: .Blood, via: ["http", "tls"], caps: [.Fs] }
+        Grant { source: .Blood, via: ["http", "tls.io"], caps: [.Fs, .Net] }
     ]
 }

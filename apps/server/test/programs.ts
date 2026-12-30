@@ -46,7 +46,7 @@ export const allOf = (port: number, bytes: string | Uint8Array, end = false): Pr
       socket.destroy();
       reject(new Error(`still open after ${Buffer.concat(said).length} bytes`));
     });
-    socket.on("data", (data) => said.push(data));
+    socket.on("data", (data: Buffer) => said.push(data));
     socket.on("end", () => {
       socket.destroy();
       resolve(Buffer.concat(said));
