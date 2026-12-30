@@ -116,7 +116,7 @@ test "leaving with edits asks, and saves them on the way" {
 }
 
 test "every way off the page asks about edits, and so does closing the window from another page" {
-    let away = [Msg.NewIdeaHere, .NewIdeaIn(0), .Project(.ShowChange("a")), .CloseWindow]
+    let away = [Msg.NewIdeaHere, .NewIdeaIn(0), .NewIdeaLoose(0), .Project(.ShowChange("a")), .CloseWindow]
     for msg in away {
         let m = on_config()
         let _ = m.open_prompt()

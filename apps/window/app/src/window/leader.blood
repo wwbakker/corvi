@@ -262,7 +262,11 @@ priv fn Model.column_caps(m: Model) -> Vec<KeyCap> {
             .Closed(i) => places.push(CapItem { id: under("$LISTED/tree/closed").index(i).child("row"), deed: .Pass(.Go(.Workspace { at: i, view: .Projects })) })
             .Draft => work.push(pressing(under("$LISTED/tree/draft/row"), .Go(.NewIdea)))
             .Change(at) => work.push(CapItem { id: under("$LISTED/tree/change").index(at).child("row"), deed: .Pass(.Go(.Change { at, view: m.view_kept(at) })) })
-            .Loose(_) => {}
+            .Loose(i) => {
+                let id = under("$LISTED/tree/loose").index(i)
+                arrows.push(CapItem { id: id.child("arrow"), deed: .Pass(.Habit(.FoldInTree(loose_key(m.workspace_ids[i])))) })
+                news.push(pressing(id.child("new"), .NewIdeaLoose(i)))
+            }
         }
     }
     for (key, items) in [("Q", places), ("W", work), ("E", news), ("R", arrows)] { if items.len() > 0 { caps.push(cap(key, ui.Id.none(), .First, .Number(items.clone()))) } }

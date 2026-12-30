@@ -154,11 +154,11 @@ and they all stay until you open or dismiss them. The phone stays silent while y
 computer, and starts two minutes after you last did. Turn them off for this phone below the list of projects.
 
 **Projects.** The first screen is the tree of the window: each workspace, its projects, and under those their changes. The arrow folds a
-workspace or a project, which the phone remembers, and what is folded says how much waits for you in it. A tap on a project opens
+workspace, a project or **No project**, which the phone remembers, and what is folded says how much waits for you in it. A tap on a project opens
 its page, with its terminals and **New terminal**. Closing a project and opening it again is done on a computer, and so is
 approving a prompt or script that [runs by itself](interface.md#schedules): the phone only tells you.
 
-**New change.** **+** on a project starts one there, and **New change** one in the project you used last. Give it a title, say what should change, and choose another project if you want, the repositories and a workflow. The
+**New change.** **+** on a project starts one there, on **No project** one without a project, and **New change** one in the project you used last. Give it a title, say what should change, and choose another project if you want, the repositories and a workflow. The
 list holds the repositories you used lately; add another on the computer. With a workflow, an agent starts
 on it at once, unless you turn that off.
 

@@ -31,7 +31,7 @@ priv fn rows_of(m: Model) -> Vec<str> {
         match row {
             .Workspace(id) => row_told(m.workspace_name(id), if m.is_folded(id) { m.waits_of_workspace(id) } else { Waits {} })
             .Project(owner) => "- ${row_told(m.name_of(owner), m.waits_of_project(owner, m.is_folded(owner.key())))}"
-            .Loose(_) => "- no project"
+            .Loose(id) => "- ${row_told("no project", m.waits_of_loose(id, m.is_folded(loose_key(id))))}"
             .Change(id) => "-- ${row_told(m.name_of(.Change { id: id.clone() }), m.waits_of_change(id))}"
             .Closed { count, .. } => "- $count closed"
         }
@@ -53,6 +53,7 @@ test "the phone and the window make the same tree of what a server says" {
         assert m.has_tree()
         std.test.assert_eq("unfolded", rows_of(m), sample.unfolded)
         for p in m.projects { m.folded.push(project_owner(p).key()) }
+        for w in m.workspaces { m.folded.push(loose_key(w.id)) }
         std.test.assert_eq("folded projects", rows_of(m), sample.folded_projects)
         for w in m.workspaces { m.folded.push(w.id.clone()) }
         std.test.assert_eq("folded workspaces", rows_of(m), sample.folded_workspaces)
@@ -75,6 +76,11 @@ test "what is folded is kept on the phone, and forgotten for what is gone" {
     let _ = hears(mut again, .Answered(.Workspaces, 200, WORKSPACES))
     assert again.folded == ["project/client/shop", "own"]
     assert does(mut again, .Fold("own")) == [Command.KeepFolded(["project/client/shop"])]
+    // What is in no project is there as long as its workspace is.
+    let _ = does(mut again, .Fold(loose_key("own")))
+    let _ = hears(mut again, .Folded(["loose/own", "loose/never"]))
+    let _ = hears(mut again, .Answered(.Projects, 200, PROJECTS))
+    assert again.folded == ["loose/own"]
 }
 
 test "the tree waits until all of it was read, and has only what this server has" {

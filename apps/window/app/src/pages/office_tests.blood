@@ -148,7 +148,7 @@ test "a file of the workspace is edited beside the project's terminal, and is th
     m.follow()
     m.update(.Files(.Focus(.File { path: "Open/brief.prompt.md" })))
     assert m.cabinet.browses[m.browse() ?? 99].shown() == name && m.words(name) == "Now: Say it.\n"
-    m.update(.Go(.Workspace { at: 1, view: .Prompts }))
+    m.update(.Go(.Workspace { at: 1, view: .Projects }))
     assert m.dialog is .None
     // Another workspace does not have it.
     m.update(.Go(.Workspace { at: 0, view: .Projects }))
@@ -207,10 +207,10 @@ test "a file that was asked for is not looked for on another page" {
     m.shelf.flow_workspace = "oss"
     m.open_config("k:brief")
     assert m.screen == .Workspace { at: 1, view: .Files } && !m.config.awaited.is_empty()
-    m.update(.Go(.Workspace { at: 0, view: .Prompts }))
+    m.update(.Go(.Workspace { at: 0, view: .Projects }))
     m.follow()
     m.config_heard(.Index { of: corvi_core.root_query(workspace_root("home")) }, 200, index_with(["brief.prompt.md"]))
-    assert m.screen == .Workspace { at: 0, view: .Prompts } && m.config.awaited.is_empty()
+    assert m.screen == .Workspace { at: 0, view: .Projects } && m.config.awaited.is_empty()
 }
 
 test "a project chooses for itself in its record, and gives it back" {
@@ -250,25 +250,27 @@ test "what a project can choose is asked for, and its files are listed with thos
     assert !d.is_there("$shown/workflow/name/origin/back") && d.m.projects[1].workflow.is_empty()
 }
 
-test "a list of a workspace says when its files were not read, and makes a file of its kind there" {
+test "the list of files in a project's settings says when they were not read, and makes a file of its kind there" {
     let d = Desk.opened([])
     d.m = with_api()
     d.m.config = Config {}
-    d.m.update(.Go(.Workspace { at: 1, view: .Prompts }))
-    let shown = "body/page/work/behind/sheet/panes/view/shown/scroll/inside"
+    d.m.update(.Go(.Project { at: 1, view: .Settings }))
+    let shown = "body/page/work/behind/sheet/panes/view/shown/scroll/settings"
     d.show()
-    assert d.is_there("$shown/none0")
-    let of = corvi_core.root_query(workspace_root("oss"))
+    assert d.is_there("$shown/none0") && d.is_there("$shown/none1")
+    let of = corvi_core.root_query(project_root(d.m.projects[1]))
     d.m.config_heard(.Index { of: of.clone() }, 500, "{\"error\":\"no such folder\"}")
     d.show()
-    assert d.is_there("$shown/unread0") && !d.is_there("$shown/none0")
+    assert d.is_there("$shown/unread0") && !d.is_there("$shown/none0") && d.is_there("$shown/none1")
     d.m.config_heard(.Index { of }, 200, index_with([]))
+    d.m.config_heard(.Index { of: corvi_core.root_query(workspace_root("oss")) }, 200, index_with([]))
     d.m.follow()
     let _ = d.m.sent()
     d.m.update(.Config(.New("script")))
     d.m.update(.Type { field: .FileName, text: "check" })
     d.m.update(.Files(.Name))
-    assert d.m.sent().contains("POST /files/create?workspace=oss {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"oss\"},\"file\":\"check.script.md\"")
+    let sent = d.m.sent()
+    assert sent.contains("POST /files/create?workspace=oss {\"root\":{\"_tag\":\"project\"") && sent.contains("\"file\":\"check.script.md\"")
 }
 
 priv fn folder_row(path: str) -> TreeRow { TreeRow { path: path.clone(), name: last_part(path), depth: 1, is_folder: true, is_open: false, is_mount: false } }
@@ -580,7 +582,7 @@ test "the caps of a workspace are kept when they are numbers, and go back when n
 
 test "a project is made in the workspace that is open, and opens" {
     let m = with_web()
-    m.update(.Go(.Workspace { at: 1, view: .Prompts }))
+    m.update(.Go(.Workspace { at: 1, view: .Projects }))
     m.update(.Show(.NewProject))
     m.update(.Type { field: .ProjectTitle, text: "Api" })
     m.update(.ToggleRepository("/r/api"))

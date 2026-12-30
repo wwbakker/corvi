@@ -107,6 +107,16 @@ fn Model.begin_change(mut m: Model, project: Option<Owner>, mut out: Vec<Command
     let is_free = !m.form.is_begun() && m.form.has_given()
     let wanted = if project is .Some(_) { project.clone() } else if is_free { m.last_project() } else { Option<Owner>.None }
     if wanted is .Some(.Project { workspace, id }) { m.form.place(workspace, m.find_project(workspace, id)) }
+    m.open_form(mut out)
+}
+
+/// The same for a change in this workspace and in no project.
+fn Model.begin_loose_change(mut m: Model, workspace: str, mut out: Vec<Command>) {
+    m.form.place(workspace, .None)
+    m.open_form(mut out)
+}
+
+priv fn Model.open_form(mut m: Model, mut out: Vec<Command>) {
     m.before_form = if m.screen is .Project { .Project } else { .Tree }
     m.screen = .NewChange
     m.form.load(mut out)

@@ -203,6 +203,8 @@ pub enum Msg {
     NewChange
     /// The same, for a change in this project.
     NewChangeIn(Owner)
+    /// The same, for a change in this workspace and in no project.
+    NewChangeLoose(str)
     ChooseWorkspace(str)
     /// By its id; empty for none.
     ChooseProject(str)
@@ -789,6 +791,7 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
         .TurnNotices(on) => out.push(.SetNotices(on))
         .NewChange => m.begin_change(.None, mut out)
         .NewChangeIn(project) => m.begin_change(.Some(project.clone()), mut out)
+        .NewChangeLoose(workspace) => m.begin_loose_change(workspace, mut out)
         .ChooseWorkspace(id) => m.form.choose(id, .None, mut out)
         .ChooseProject(id) => m.form.choose(m.form.workspace.clone(), m.find_project(m.form.workspace, id), mut out)
         .ToggleRepository(path) => m.form.toggle(path)

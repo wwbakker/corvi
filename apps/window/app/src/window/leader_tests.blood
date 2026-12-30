@@ -194,6 +194,21 @@ test "the mode ends when the pointer is pressed, and when something else opens" 
     assert d.m.dialog == .Some(.NewFeedback) && !d.m.leader.is_on
 }
 
+/// The number of what does this under a key of the column.
+priv fn Desk.number_of(d: Desk, key: str, msg: Msg) -> u64 {
+    for one in d.m.caps() { if one.key == key && one.deed is .Number(items) { for i in 0..items.len() { if items[i].deed == .Press(msg.clone()) || items[i].deed == .Pass(msg.clone()) { return i + 1 } } } }
+    0
+}
+
+test "the keys begin an idea in no project and fold what is in none" {
+    let d = Desk.opened([.Go(.Archive)])
+    let workspace = d.m.workspace_ids[1].clone()
+    d.lead_with("r${d.number_of("R", .Habit(.FoldInTree(loose_key(workspace))))}")
+    assert d.m.is_folded(loose_key(workspace)) && d.m.screen is .Archive
+    d.keys("e${d.number_of("E", .NewIdeaLoose(1))}")
+    assert d.m.screen == .NewIdea && d.m.idea_workspace() == workspace && d.m.idea_project().is_empty()
+}
+
 test "it starts from a text that is typed in, which has the keyboard again after it" {
     let d = Desk.opened([.Go(.Archive)])
     assert d.click_on(under("$LIST/tree/project").index(0).child("new"))
@@ -294,8 +309,7 @@ test "every control has a key, also in a dialog, and every one of a page has a p
         if d.m.dialog is .None {
             for one in d.m.caps() { if one.deed is .Number(items) { for item in items { reached.push(item.id) } } else { reached.push(one.id) } }
             for item in d.m.leader.items_of(REST_KEY) {
-                // The nine keys before it are all taken there.
-                if d.is_within(item.id, under("body/page")) && item.id != under("body/page/work/views/Projects") { missing.push("${scene.name}, under $REST_KEY: ${item.deed}") }
+                if d.is_within(item.id, under("body/page")) { missing.push("${scene.name}, under $REST_KEY: ${item.deed}") }
             }
         }
         for one in d.w.routing.displayed.tabs {

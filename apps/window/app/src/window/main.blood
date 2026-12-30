@@ -157,7 +157,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let is_going = msg is .Go(.Change { .. } | .Project { .. }) | .Arrange(_)
     // And into the one that came to the front.
     if m.runs() && msg is .Terminal(_) | .OpenTerminal(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear) | .Find(.Close) { cmds.focus(m.pane_area()) }
-    if msg is .Go(.NewIdea) | .NewIdeaIn(_) | .NewIdeaHere { cmds.focus(idea_field()) }
+    if msg is .Go(.NewIdea) | .NewIdeaIn(_) | .NewIdeaLoose(_) | .NewIdeaHere { cmds.focus(idea_field()) }
     if msg is .AskName(_) { cmds.focus(dialog_field("name")) }
     if msg is .Config(.New(_)) | .Files(.AskNew { .. }) | .Files(.AskRename(_)) | .Files(.GoTo) | .Files(.AskShelve(_)) { cmds.focus(dialog_field("name")) }
     if msg is .Files(.AskCommit) { cmds.focus(paper_area(["dialog", "middle", "panel", "message"]).child("pad")) }
@@ -175,7 +175,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let had_dialog = m.dialog is .Some(_)
     let had_bench = m.dialog == .Some(.Bench)
     // Coming to a page is not for its repositories alone.
-    let was_browsing = m.is_browsing() || msg is .Go(_) | .NewIdeaIn(_) | .NewIdeaHere | .Back | .Forward
+    let was_browsing = m.is_browsing() || msg is .Go(_) | .NewIdeaIn(_) | .NewIdeaLoose(_) | .NewIdeaHere | .Back | .Forward
     let is_to_agent = msg is .Machine(.ShowWaiting) && m.waiting().questions == 0 && m.waiting().agents > 0
     // A row that was clicked may go away; the tree it is in stays.
     let is_in_files = msg is .Files(.Into | .Unfold(_) | .Pick { .. } | .Focus(.File { .. }))

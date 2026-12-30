@@ -249,7 +249,7 @@ priv fn branch_row(m: corvi.Model, branch: corvi.Branch, space: Space, mut v: ui
             }
         }
         .Project(owner) => project_row(m, owner, space, mut v)
-        .Loose(id) => v.col("loose-$id", ui.Box { pad: BETWEEN }) { mut v => v.text("name", "No project", faint) }
+        .Loose(id) => loose_row(m, id, space, mut v)
         .Change(id) => if m.find_change(id) is .Some(c) { change_row(m, c, space, mut v) }
         .Closed { workspace, count } => v.col("closed-$workspace", ui.Box { pad: BETWEEN }) { mut v => v.text("name", if count == 1 { "1 closed project" } else { "$count closed projects" }, faint) }
     }
@@ -278,11 +278,31 @@ priv fn project_row(m: corvi.Model, owner: corvi.Owner, space: Space, mut v: ui.
             v.text("name", title, v.style(space.type_of(16.0, ui.FACE_MEDIUM, TEXT)))
             words_line(words_of(m.waits_of_project(owner, is_folded)), space, mut v)
         }
-        v.row("new", ui.Box { w: .Fixed(TOUCH), h: .Fixed(TOUCH), align: .Center, justify: .Center, style: pressed }) { mut v =>
-            v.on_click(.Do(.NewChangeIn(owner.clone())))
-            v.describe(0, "New change in $title")
-            v.text("plus", "+", v.style(space.type_of(22.0, ui.FACE_REGULAR, ACCENT)))
+        new_button(title, .NewChangeIn(owner.clone()), space, mut v)
+    }
+}
+
+/// The changes in no project fold like those of one, but there is no page of them to go to.
+priv fn loose_row(m: corvi.Model, workspace: str, space: Space, mut v: ui.View<Tap>) {
+    let key = corvi.loose_key(workspace)
+    let is_folded = m.is_folded(key)
+    v.row("loose-$workspace", ui.Box { w: .Fill, align: .Center, pad: inward(INWARD) }) { mut v =>
+        fold_button("No project", key, is_folded, space, mut v)
+        v.col("words", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.xy(4.0, 8.0) }) { mut v =>
+            v.text("name", "No project", v.style(space.type_of(16.0, ui.FACE_MEDIUM, TEXT)))
+            words_line(words_of(m.waits_of_loose(workspace, is_folded)), space, mut v)
         }
+        new_button("no project", .NewChangeLoose(workspace.clone()), space, mut v)
+    }
+}
+
+/// Begins a change in what the row is of.
+priv fn new_button(whose: str, move msg: corvi.Msg, space: Space, mut v: ui.View<Tap>) {
+    let style = v.style(ui.Style { pressed_bg: .Some(rgb(CARD_PRESSED)), radius: 10.0 })
+    v.row("new", ui.Box { w: .Fixed(TOUCH), h: .Fixed(TOUCH), align: .Center, justify: .Center, style }) { mut v =>
+        v.on_click(.Do(move msg))
+        v.describe(0, "New change in $whose")
+        v.text("plus", "+", v.style(space.type_of(22.0, ui.FACE_REGULAR, ACCENT)))
     }
 }
 
