@@ -708,6 +708,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Bar(deed) => m.bar_deed(deed)
         .Pick { choice, option } => {
             m.pick(choice, option)
+            if choice is .IdeaWorkspace | .IdeaProject { m.unfold_idea() }
             if m.dialog == .Some(.NewTerminal) { m.suit_session() }
         }
         .CloseMenu => {
@@ -795,7 +796,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         }
         .NewIdeaLoose(workspace) => {
             m.settle()
-            m.loose_idea_in(workspace)
+            m.start_idea(workspace, .None)
         }
         .CreateProject => m.post_project()
         .Project(deed) => m.project_deed(deed)
@@ -895,6 +896,7 @@ fn Model.clear_idea(mut m: Model) {
     for c in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] { m.picks[c.slot()] = 0 }
     m.flags[Flag.IdeaRepositories.slot()] = false
     m.papers.retain({ one => one.pad.name != "idea" })
+    m.recall_start()
 }
 
 /// Go to the terminal an event is about, or to its change once that terminal is gone.

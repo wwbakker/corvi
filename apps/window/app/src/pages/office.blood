@@ -305,23 +305,32 @@ fn Model.has_given_repositories(m: Model) -> bool {
     m.repos[0].is_empty() || m.project_at(m.idea_workspace(), m.idea_project()) is .Some(at) && m.repos[0] == idea_specs(m.projects[at])
 }
 
-/// Start an idea in this project. A draft that was begun keeps its repositories. One that is not on the computer is left out.
+/// Start an idea in this project. One that is not on the computer is left out of its repositories.
 fn Model.idea_in(mut m: Model, project: u64) {
     if project >= m.projects.len() { return }
-    let one = m.projects[project].clone()
-    if m.has_given_repositories() { m.repos[0] = idea_specs(one) }
-    for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == one.workspace { m.picks[Choice.IdeaWorkspace.slot()] = i } }
-    m.pick_project(one.id)
+    for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == m.projects[project].workspace { return m.start_idea(i, .Some(project)) } }
+}
+
+/// Start an idea in this workspace, and in this project of it or in none. A draft that was begun keeps what you chose for it.
+fn Model.start_idea(mut m: Model, workspace: u64, project: Option<u64>) {
+    if workspace >= m.workspace_ids.len() { return }
+    if m.has_given_repositories() { m.repos[0] = if project is .Some(at) { idea_specs(m.projects[at]) } else { [] } }
+    m.pick(.IdeaWorkspace, workspace)
+    if project is .Some(at) { m.pick_project(m.projects[at].id.clone()) }
+    m.open_idea()
+}
+
+/// Go to the idea, with its row in sight.
+fn Model.open_idea(mut m: Model) {
+    m.unfold_idea()
     m.go(.NewIdea)
 }
 
-/// Start an idea in this workspace and in no project. A draft that was begun keeps what you chose for it.
-fn Model.loose_idea_in(mut m: Model, workspace: u64) {
-    if workspace >= m.workspace_ids.len() { return }
-    if m.has_given_repositories() { m.repos[0] = [] }
-    if m.idea_workspace() != m.workspace_ids[workspace] { m.pick(.IdeaWorkspace, workspace) }
-    m.pick(.IdeaProject, 0)
-    m.go(.NewIdea)
+/// Unfold what the idea is in.
+fn Model.unfold_idea(mut m: Model) {
+    let workspace = m.idea_workspace()
+    let place = if m.project_at(workspace, m.idea_project()) is .Some(at) { m.project_key(at) } else { loose_key(workspace) }
+    m.habits.folded.retain({ one => one != workspace && one != place })
 }
 
 fn project_root(one: Project) -> corvi_api.FileRoot { corvi_api.FileRoot { tag: "project", workspace: one.workspace.clone(), project: one.id.clone() } }

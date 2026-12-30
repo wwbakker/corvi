@@ -42,7 +42,7 @@ have started, a restart icon ([terminals](terminals.md#sessions-and-attachment))
 edge to resize it. On a narrow window it is a drawer with a toggle.
 
 An unfinished wizard is in the tree, in the project it is for or under **No project**, as **New idea** or the title you typed; opening it
-restores its draft. Like a change it is out of sight while that is folded.
+restores its draft. Beginning one, or giving it another project, unfolds what it is in; folding that again hides it, as it hides a change.
 
 Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dashboard**, **Files**)
 open beside its terminal, and clicking a view's button again hides it. The arrows at the bottom of the column

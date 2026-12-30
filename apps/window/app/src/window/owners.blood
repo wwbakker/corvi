@@ -22,9 +22,9 @@ fn Model.workspace_here(m: Model) -> str {
 fn Model.begin_idea(mut m: Model) {
     if m.idea_name().is_empty() && m.idea_plan().trim().is_empty() && m.idea_issues.is_empty() && m.has_given_repositories() {
         if m.last_project() is .Some(at) { return m.idea_in(at) }
-        m.pick(.IdeaWorkspace, 0)
+        if !m.workspace_ids.is_empty() { return m.start_idea(0, .None) }
     }
-    m.go(.NewIdea)
+    m.open_idea()
 }
 
 // --- What a project is called

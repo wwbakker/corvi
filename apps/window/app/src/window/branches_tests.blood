@@ -104,6 +104,56 @@ test "the + of no project starts an idea in its workspace and in no project, and
     assert d.m.idea_workspace() == d.m.workspace_ids[0] && d.m.idea_project().is_empty() && d.m.idea_name() == "Search" && d.m.repos[0].len() == 1
 }
 
+test "an idea that begins in something folded is in sight, and can be folded away again" {
+    let tree = "body/column/list/inside/tree"
+    for (name, at, key) in [("project", 0u64, "default/a"), ("loose", 0, "default/")] {
+        let d = Desk.opened([])
+        d.m = with_tree()
+        d.m.update(.Habit(.FoldInTree(key.clone())))
+        d.show()
+        assert d.click_on(under("$tree/$name").index(at).child("new"))
+        assert !d.m.is_folded(key) && d.w.rect_of(under("$tree/draft")) is .Some(_)
+        assert d.click_on(under("$tree/$name").index(at).child("arrow"))
+        assert d.m.is_folded(key) && d.w.rect_of(under("$tree/draft")) is .None
+    }
+    // One that was begun comes back in sight with New change, also out of a folded workspace.
+    let m = with_tree()
+    m.update(.NewIdeaIn(1))
+    m.update(.Type { field: .IdeaTitle, text: "Search" })
+    m.update(.Go(.Archive))
+    for key in ["default", "default/b", "default/a"] { m.update(.Habit(.FoldInTree(key.clone()))) }
+    m.update(.NewIdeaHere)
+    assert m.screen is .NewIdea && m.habits.folded == ["default/a"] && m.tree().contains(.Draft)
+    // And so does one that you put somewhere else in the wizard.
+    m.update(.Pick { choice: .IdeaProject, option: 1 })
+    assert m.habits.folded.is_empty() && m.tree().contains(.Draft)
+    m.update(.Habit(.FoldInTree("open-source")))
+    m.update(.Pick { choice: .IdeaWorkspace, option: 1 })
+    assert m.habits.folded.is_empty() && m.tree().contains(.Draft)
+}
+
+test "an idea begins with an agent or without as its workspace remembers, however it begins" {
+    let m = with_tree()
+    m.habits.start_agent.insert("default", true)
+    m.update(.NewIdeaIn(0))
+    assert m.has(.StartAgent)
+    m.update(.NewIdeaLoose(1))
+    assert !m.has(.StartAgent)
+    m.update(.NewIdeaLoose(0))
+    assert m.has(.StartAgent)
+    // What you choose is remembered at once, so beginning again does not undo it.
+    m.update(.Flip(.StartAgent))
+    m.update(.NewIdeaIn(1))
+    assert !m.has(.StartAgent)
+    // Without an idea the wizard is of the first workspace again, also when you go back to it.
+    m.habits.start_agent.insert("open-source", true)
+    m.update(.NewIdeaLoose(1))
+    assert m.has(.StartAgent)
+    m.update(.DiscardIdea)
+    m.update(.Back)
+    assert m.screen is .NewIdea && m.idea_workspace() == "default" && !m.has(.StartAgent)
+}
+
 test "everything in the tree begins at the edge of the column" {
     let d = Desk.opened([])
     d.m = with_tree()
