@@ -155,6 +155,15 @@ test "a file of the workspace is edited beside the project's terminal, and is th
     assert m.dialog == .Some(.Unsaved) && m.open_workspace() == .Some(1)
 }
 
+test "closing a project asks about an unsaved file of it first, and closing another one does not" {
+    let (m, name) = with_shared_edit()
+    m.update(.Project(.AskClose(1)))
+    assert m.dialog == .Some(.Unsaved) && m.is_unkept(name)
+    let (n, _) = with_shared_edit()
+    n.update(.Project(.AskClose(0)))
+    assert n.dialog != .Some(.Unsaved)
+}
+
 test "a file that is copied elsewhere opens there, but not when that leaves unsaved work" {
     let (m, _) = with_shared_edit()
     let b = m.browse() ?? 99

@@ -17,6 +17,31 @@ test "every screen is one message away" {
     }
 }
 
+/// The tests of the window start in its own folder, and others in `apps`.
+priv fn ci_folder() -> str needs { std.sys.Fs } {
+    let path = "../.github/workflows"
+    for _ in 0..2 { if !(std.sys.Fs.exists(path) ?? false) { path = "../$path" } }
+    path
+}
+
+test "every screen that CI draws is there" {
+    let count: u64 = 0
+    let gone: Vec<str> = []
+    provide { std.sys.Host } {
+        let folder = ci_folder()
+        for file in std.sys.Fs.list(folder) ?? [] {
+            let words = (std.sys.Fs.read_text("$folder/${file.name}") ?? "").replace("\n", " ").split(" ")
+            for i in 1..words.len() {
+                if words[i - 1] != "--screen" { continue }
+                count += 1
+                if !scenes().any({ scene => scene.name == words[i] }) { gone.push("${file.name}: ${words[i]}") }
+            }
+        }
+    }
+    if !gone.is_empty() { std.test.fail_msg("screens that are gone: ${std.text.join(gone, ", ")}") }
+    assert count > 0
+}
+
 test "back and forward walk the screens that were open" {
     let m = after([.Go(.Workspace { at: 0, view: .Files }), .Go(.Settings { page: 0 }), .Back])
     assert m.screen == .Workspace { at: 0, view: .Files }

@@ -1,0 +1,104 @@
+/// No control on a page with unsaved edits leads away from it without the question about them.
+namespace corvi_desktop
+
+/// Every page of the settings of a level, with an edit that was made there. Corvi's own have a screen for each page.
+priv fn edited_settings(to: Screen) -> Vec<Vec<Msg>> {
+    let there = Desk.opened([.Go(to)])
+    let edit = Msg.Setting(.Put { path: there.m.prefs.path(["changesRoot"]), value: "\"~/elsewhere\"" })
+    let pages: Vec<Vec<Msg>> = []
+    for page in there.m.settings_pages() {
+        let msgs: Vec<Msg> = []
+        if to is .Settings { .. } { msgs.push(.Go(.Settings { page })) } else {
+            msgs.push(.Go(to))
+            msgs.push(.Setting(.Page(page)))
+        }
+        msgs.push(edit.clone())
+        assert Desk.opened(msgs).m.open_settings() == .Some(page)
+        pages.push(msgs)
+    }
+    pages
+}
+
+/// Presses all that Tab goes to on these pages, what that brings up beside them, and what is in the menus. What is on several
+/// of them, as the column is, is pressed on the first. Answers what led away without a question, and how much was pressed.
+priv fn led_away(pages: [Vec<Msg>]) -> (Vec<str>, u64) {
+    let astray: Vec<str> = []
+    let pressed: Vec<ui.Id> = []
+    for msgs in pages {
+        let before = Desk.tall(msgs)
+        assert !before.m.unsaved().is_empty() && before.m.dialog is .None
+        for id in before.controls() {
+            if pressed.contains(id) { continue }
+            pressed.push(id)
+            let after = Desk.pressed(msgs, [id])
+            let name = "${before.m.screen}: ${before.called(id)}"
+            if before.m.forgets(after.m) { astray.push(name.clone()) }
+            if after.m.hung is .Some(it) {
+                for at in 0..it.menu.items.len() {
+                    let further = Desk.pressed(msgs, [id])
+                    further.m.update(.HungTake(at))
+                    if before.m.forgets(further.m) { astray.push("$name, $at in its menu") }
+                }
+            }
+            if after.m.screen != before.m.screen || after.m.dialog is .Some(_) || after.m.hung is .Some(_) { continue }
+            for inner in after.controls() {
+                if pressed.contains(inner) || before.controls().contains(inner) { continue }
+                pressed.push(inner)
+                if before.m.forgets(Desk.pressed(msgs, [id, inner]).m) { astray.push("$name, then ${after.called(inner)}") }
+            }
+        }
+    }
+    (astray, pressed.len())
+}
+
+priv fn Desk.pressed(msgs: [Msg], ids: [ui.Id]) -> Desk {
+    let d = Desk.tall(msgs)
+    for id in ids { let _ = d.click_on(id) }
+    d
+}
+
+/// All that Tab goes to.
+priv fn Desk.controls(d: Desk) -> Vec<ui.Id> { d.w.routing.displayed.tabs.map { one => ui.Id { bits: one.owner.key } } }
+
+/// What a control is called, or where it is when it only has a text.
+priv fn Desk.called(d: Desk, id: ui.Id) -> str {
+    let name = said_name(d.w, id)
+    if !name.is_empty() { return name }
+    if d.w.rect_of(id) is .Some(it) { "what is at ${it.x}, ${it.y}" } else { "what is not drawn" }
+}
+
+/// Tall enough for all of a page.
+priv fn Desk.tall(msgs: [Msg]) -> Desk {
+    let d = Desk.opened(msgs)
+    d.send(.Resize { width: 1280.0, height: 3000.0 })
+    d
+}
+
+/// Whether what came after this is another page, where the edits are not and nothing asks about them.
+priv fn Model.forgets(m: Model, after: Model) -> bool { m.is_away(after.screen) && after.dialog != .Some(.Unsaved) }
+
+priv fn asks_everywhere(pages: [Vec<Msg>]) needs { std.test.Asserts } {
+    let (astray, count) = led_away(pages)
+    if !astray.is_empty() { std.test.fail_msg("away without a question:\n${std.text.join(astray, "\n")}") }
+    assert count > 100
+}
+
+test "nothing on the settings of a workspace leaves their edits without a question" { asks_everywhere(edited_settings(.Workspace { at: 0, view: .Settings })) }
+
+test "nothing on Corvi's own settings leaves their edits without a question" { asks_everywhere(edited_settings(.Settings { page: LOCATIONS })) }
+
+test "nothing on the pages of a project leaves an edited file of it without a question" {
+    let edited: Vec<Msg> = []
+    for scene in scenes() { if scene.name == "project-files" { edited = scene.msgs.clone() } }
+    let d = Desk.opened(edited)
+    let name = d.m.cabinet.browses[d.m.browse() ?? 99].shown()
+    edited.push(.Pad { name, input: .Text("Now: "), room: Room {} })
+    let at = d.m.open_project() ?? 99
+    let pages: Vec<Vec<Msg>> = []
+    for (view, _, _) in PROJECT_VIEWS {
+        let msgs = edited.clone()
+        msgs.push(.Go(.Project { at, view }))
+        pages.push(msgs)
+    }
+    asks_everywhere(pages)
+}
