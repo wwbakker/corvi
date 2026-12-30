@@ -255,3 +255,41 @@ test "a phone is told what happens while nobody is at Corvi, whatever they do ri
         }
     }
 }
+
+/// Here somebody at the desk leaves as soon as their page has a notice: before the next time that anyone asks what time it is.
+layer LeavesOnceTold(room: Newsroom, page: corvi_web.Postbox): std.sys.Clock needs { std.sys.Clock } {
+    fn now() -> u64 { std.sys.Clock.now() }
+    fn wall() -> std.time.Timestamp {
+        if page.waiting() > 0 {
+            room.desk.with_mutex { mut last => if last is .Some(use) { last = .Some(Use { page: use.page.clone(), at: use.at, has_left: true }) } }
+        }
+        std.sys.Clock.wall()
+    }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { std.sys.Clock.zone_offset(t)? }
+    fn sleep(d: std.time.Duration) { std.sys.Clock.sleep(d) }
+}
+
+test "a phone is not told what a page showed to somebody who left right after it" {
+    provide { std.sys.Host } {
+        let room = Newsroom.new()
+        defer Newsroom.release(move room)
+        let window = corvi_web.Lookout.open()?
+        defer corvi_web.Lookout.close(move window)
+        let phone = corvi_web.Lookout.open()?
+        defer corvi_web.Lookout.close(move phone)
+        let page = window.postbox()
+        defer corvi_web.Postbox.release(move page)
+        let post = phone.postbox()
+        defer corvi_web.Postbox.release(move post)
+        provide { LeavesOnceTold(room, page) } {
+            provide { Telling(room) } {
+                News.follow(window.postbox())
+                News.follow_notices(phone.postbox())
+                News.use_desk(corvi_api.DeskReport { page: "a", using: true })
+                News.notify(corvi_api.Notice { kind: "change.created", label: "seen", sound: false })
+                assert page.waiting() > 0 && post.waiting() == 0
+                assert !News.is_at_desk()
+            }
+        }
+    }
+}
