@@ -12,6 +12,8 @@ export interface Sandbox {
   readonly change: string;
   /** A shell of that change with nothing running in it. */
   readonly pane: string;
+  /** The process of the sandbox, which starts its server again on SIGUSR2. */
+  readonly keeper: number;
 }
 
 /** Use a server for tests, which shares nothing with a Corvi that is used, and has one change with a shell. */
@@ -40,7 +42,7 @@ export const withSandbox = async <T>(use: (sandbox: Sandbox) => Promise<T>, agen
     const [change, windows] = Object.entries(all)[0] ?? [];
     const pane = windows?.[0]?.activePane;
     if (change === undefined || pane === undefined) throw new Refusal("the sandbox server has no terminal");
-    return await use({ url, change, pane });
+    return await use({ url, change, pane, keeper: child.pid! });
   } finally {
     stop();
     await ended;

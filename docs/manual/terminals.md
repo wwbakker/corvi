@@ -194,7 +194,7 @@ has not heard from yet counts as working.
 
 Once the machine is quiet a 60-second countdown starts, and an agent that starts working cancels it
 until the machine is quiet again. **Disarm** stops it. The machine's own server runs the countdown, and
-closing Corvi stops its server and disarms. A remote machine powers
+exiting Corvi stops its server and disarms. A remote machine powers
 off on *its* own agents. A machine whose state cannot be read cannot be armed.
 
 If the power command fails, the dialog shows the reason and the machine is disarmed, not retried. On

@@ -116,6 +116,22 @@ priv fn Outside.run(mut o: Outside, words: Vec<str>, key: str) -> bool needs { s
     true
 }
 
+/// What brings the windows of a process to the foreground; empty where nothing can. Wayland leaves that to the desktop, and Blood's
+/// library cannot ask it.
+fn raise_command(places: corvi_base.Places, process: u32) -> Vec<str> {
+    if std.os.macos() { return [] }
+    if places.set_variable("SWAYSOCK") is .Some(_) { return ["swaymsg", "[pid=$process] focus"] }
+    if places.set_variable("HYPRLAND_INSTANCE_SIGNATURE") is .None { return [] }
+    // One that is configured in Lua knows only the first, and one that is not only the second.
+    ["sh", "-c", "hyprctl dispatch \"hl.dsp.focus({ window = 'pid:$$1' })\" | grep -qx ok || hyprctl dispatch focuswindow \"pid:$$1\"", "raise", "$process"]
+}
+
+/// Bring the window to the foreground.
+fn Outside.raise(mut o: Outside, places: corvi_base.Places) needs { std.sys.Process } {
+    let command = raise_command(places, std.sys.Process.pid())
+    if !command.is_empty() { let _ = o.run(command, "") }
+}
+
 /// Open an address in the browser of this computer. False when that is not possible.
 fn Outside.open(mut o: Outside, url: str) -> bool needs { std.sys.Process, ui.desktop.Host } {
     if (try ui.desktop.validate_open_url(url)) is .Err(_) { return false }

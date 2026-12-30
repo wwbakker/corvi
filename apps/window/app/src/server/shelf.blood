@@ -138,7 +138,8 @@ fn Model.event_changes(m: Model) -> Vec<u64> {
 /// Ask for what the screen shows and is not known yet, or is old.
 fn Model.follow(mut m: Model) {
     for source in m.answering() { m.want(corvi_core.asked_of(source, "/workflow-pointers"), .Changes, .Pointers) }
-    m.want_shown(corvi_core.asked_of(m.page_source(), "/questions"), .Questions, .Questions)
+    // Of all of them, whatever is picked: the icon in the tray tells of every question.
+    for source in m.answering() { m.want(corvi_core.asked_of(source, "/questions?workspace=*"), .Questions, .Questions) }
     m.follow_office()
     m.follow_machine()
     m.want("/settings", .Never, .Setting(.View))
@@ -198,10 +199,10 @@ fn Model.flow_of(m: Model, at: u64) -> Option<corvi_core.Flow> {
 fn Model.shelve(mut m: Model, then: Then, body: str) {
     match then {
         .Questions => if (try std.json.decode<corvi_api.QuestionsOverview>(body)) is .Ok(it) {
-            if !m.is_shown(.Questions) { return }
+            m.shelf.questions.changes.retain({ one => corvi_core.source_of(one.id) != m.hearing })
             for one in mut it.changes { one.id = m.known_as(one.id) }
-            m.shelf.questions = move it
-            m.asked.is_read = true
+            m.shelf.questions.changes.append_move(std.mem.take(mut it.changes))
+            if !m.asked.read_from.contains(m.hearing) { m.asked.read_from.push(m.hearing.clone()) }
         }
         .Events { is_more } => if (try std.json.decode<corvi_api.EventLogPage>(body)) is .Ok(it) {
             if !m.is_shown(.EventLog) { return }
@@ -268,6 +269,8 @@ fn Model.unshelve(mut m: Model) {
     for is_open in [true, false] {
         for asking in m.shelf.questions.changes {
             let .Some(change) = m.place_of(asking.id) else { continue }
+            // Nobody waits for an answer in one that is finished. The server leaves it out too, once it is asked again.
+            if m.changes[change].phase.is_over() { continue }
             for q in asking.questions {
                 if (q.state == "open") != is_open { continue }
                 m.questions.push(question_from(q, change, asking.id, old.view_of()))

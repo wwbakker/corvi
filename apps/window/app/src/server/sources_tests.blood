@@ -53,23 +53,56 @@ test "a change elsewhere is worked on through its own server" {
 
 test "a page is about the server of the workspace that is picked" {
     let m = both()
-    m.go(.Questions)
+    m.go(.Events)
     m.follow()
-    assert m.goes_out().contains("GET /api/questions ")
-    m.granted(.Questions, 200, "{\"changes\":[{\"id\":\"a\",\"title\":\"Here\",\"mode\":\"corvi\",\"questions\":[]}]}")
+    assert m.goes_out().contains("GET /api/event-log?limit=200 ")
+    let of_here = "{\"events\":[{\"id\":\"1\",\"at\":\"2026-01-01T00:00:00.000Z\",\"kind\":\"server.started\",\"title\":\"Here\"}]}"
+    m.granted(.Events { is_more: false }, 200, of_here)
+    assert m.shelf.events.len() == 1
     m.update(.Pick { choice: .Workspace, option: 2 })
     m.follow()
-    assert m.goes_out().contains("GET /remote/acme/api/questions ") && m.shelf.questions.changes.is_empty()
+    assert m.goes_out().contains("GET /remote/acme/api/event-log?limit=200 ") && m.shelf.events.is_empty()
     // An answer of the page before comes too late.
-    m.granted(.Questions, 200, "{\"changes\":[{\"id\":\"a\",\"title\":\"Here\",\"mode\":\"corvi\",\"questions\":[]}]}")
-    assert m.shelf.questions.changes.is_empty()
-    m.hearing = "acme"
-    m.granted(.Questions, 200, "{\"changes\":[{\"id\":\"a\",\"title\":\"There\",\"mode\":\"corvi\",\"questions\":[]}]}")
-    assert m.place_of(m.shelf.questions.changes[0].id) == .Some(1)
+    m.granted(.Events { is_more: false }, 200, of_here)
+    assert m.shelf.events.is_empty()
     // Back again: what is there now is asked, not what was read then.
     m.update(.Pick { choice: .Workspace, option: 0 })
     m.follow()
-    assert m.goes_out().contains("GET /api/questions ")
+    assert m.goes_out().contains("GET /api/event-log?limit=200 ")
+}
+
+/// What a server answers about a change `a`, with one question in it.
+priv fn asks(state: str) -> str {
+    "{\"changes\":[{\"id\":\"a\",\"title\":\"A\",\"mode\":\"corvi\",\"stale\":[],\"questions\":[{\"id\":1,\"question\":\"Which?\",\"header\":\"Way\",\"options\":[{\"label\":\"A\",\"description\":\"a\"}],\"state\":\"$state\",\"createdAt\":\"x\",\"updatedAt\":\"x\"}]}]}"
+}
+
+test "the questions of every server are known, whichever workspace is picked" {
+    let m = both()
+    m.follow()
+    let asked = m.goes_out()
+    assert asked.contains("GET /api/questions?workspace=* ") && asked.contains("GET /remote/acme/api/questions?workspace=* ")
+    m.granted(.Questions, 200, asks("open"))
+    m.hearing = "acme"
+    m.granted(.Questions, 200, asks("open"))
+    m.unshelve()
+    assert m.waiting().questions == 2 && m.open_questions() == 2
+    // News of one leaves what the other said.
+    m.granted(.Questions, 200, asks("answered"))
+    m.unshelve()
+    assert m.waiting().questions == 1
+    // What is picked is about the page. The row in the tray leads to all of it.
+    m.update(.Pick { choice: .Workspace, option: 2 })
+    m.follow()
+    assert !m.goes_out().contains("/questions") && m.open_questions() == 0 && m.waiting().questions == 1
+    m.update(.Machine(.ShowWaiting))
+    assert m.screen is .Questions && m.open_questions() == 1 && m.asked.card == .Some("a")
+    // Another workspace has a card of its own.
+    m.granted(.Questions, 200, asks("open"))
+    m.hearing = ""
+    m.granted(.Questions, 200, asks("answered"))
+    m.unshelve()
+    m.update(.Pick { choice: .Workspace, option: 2 })
+    assert m.asked.card == .Some(m.changes[1].id.clone())
 }
 
 test "a new idea is made where its workspace lives" {

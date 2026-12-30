@@ -1,0 +1,276 @@
+/// The icon in the tray and its menu, as the bars of Linux desktops know them: a StatusNotifierItem
+/// (https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) and a `com.canonical.dbusmenu`. The bar draws both.
+namespace corvi_tray
+
+/// A row of the menu. `id` is above 0, and no two have the same.
+@derive(Eq, Show)
+pub struct Row {
+    id: i32
+    label: str = ""
+    is_enabled: bool = true
+    /// A line between two parts of the menu, which has no words.
+    is_line: bool = false
+    /// The rows of the menu that it opens.
+    under: Vec<Row> = []
+}
+
+/// What the bar shows.
+@derive(Eq, Show)
+pub struct Face {
+    title: str
+    /// The name of the icon in the desktop's theme. There is another one with `-waiting` after it.
+    icon: str
+    /// Something waits for the user, which the icon shows.
+    wants_you: bool = false
+    rows: Vec<Row>
+    /// The window is not on screen: starting the program again brings it back.
+    is_away: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Heard {
+    /// The icon was clicked.
+    Clicked
+    Pressed(i32)
+    /// The program was started again while its window was away.
+    Recalled
+}
+
+linear struct Tray {
+    bus: Bus
+    face: Face
+    /// How the bar finds it: it has to be another name for each program, and for each icon in one.
+    name: str
+    /// Counts the menus that were shown.
+    revision: u32 = 1
+    /// The message that asked the bar to take the icon, and whether it did.
+    asked: u32 = 0
+    is_shown: bool = false
+}
+
+const WATCHER: str = "org.kde.StatusNotifierWatcher"
+const ITEM: str = "org.kde.StatusNotifierItem"
+const MENU: str = "com.canonical.dbusmenu"
+const FACTS: str = "org.freedesktop.DBus.Properties"
+const ITEM_PATH: str = "/StatusNotifierItem"
+const MENU_PATH: str = "/MenuBar"
+/// What the program itself is asked, by another one of it.
+const OURS: str = "corvi.Window"
+
+priv fn name_of(process: u32) -> str { "$ITEM-$process-1" }
+
+/// Nothing when there is no bus at this address. A desktop without a tray shows nothing, until it gets one.
+fn Tray.open(address: str, process: u32, move face: Face) -> Option<Tray> needs { std.os.Libc, std.sys.Net } {
+    let tray = match move Bus.open(address) {
+        .Some(bus) => Tray { bus: move bus, face: move face, name: name_of(process) }
+        .None => return .None
+    }
+    let _ = tray.bus.ask("RequestName", [text(tray.name), .Count(0)])
+    // The bar may come later, or again.
+    let _ = tray.bus.ask("AddMatch", [text("type='signal',sender='$BUS',interface='$BUS',member='NameOwnerChanged',arg0='$WATCHER'")])
+    tray.register()
+    tray.bus.flush()
+    .Some(move tray)
+}
+
+fn Tray.close(move tray: Tray) needs { std.sys.Net } {
+    let Tray { bus, .. } = move tray
+    bus.close()
+}
+
+/// The connection to wait for.
+fn Tray.handle(tray: Tray) -> i32 { std.os.Fd.borrow(tray.bus.fd).raw_fd() }
+
+/// The bus is gone, and the icon with it.
+fn Tray.is_over(tray: Tray) -> bool { tray.bus.is_over }
+
+/// Whether a bar has the icon now.
+fn Tray.is_shown(tray: Tray) -> bool { tray.is_shown && !tray.bus.is_over }
+
+priv fn Tray.register(mut tray: Tray) {
+    tray.asked = tray.bus.send(Message {
+        kind: .Call, path: "/StatusNotifierWatcher", interface: WATCHER, member: "RegisterStatusNotifierItem", to: WATCHER, body: [text(tray.name)]
+    })
+}
+
+/// Show this from now on.
+fn Tray.show(mut tray: Tray, face: Face) needs { std.sys.Net } {
+    if tray.face == face { return }
+    let has_rows = tray.face.rows != face.rows
+    let has_title = tray.face.title != face.title
+    let has_status = tray.face.wants_you != face.wants_you
+    tray.face = face.clone()
+    if has_title { tray.tell(ITEM_PATH, ITEM, "NewTitle", []) }
+    if has_status { tray.tell(ITEM_PATH, ITEM, "NewStatus", [text(status_of(face))]) }
+    if has_rows {
+        tray.revision = if tray.revision == std.u32.MAX { 1 } else { tray.revision + 1 }
+        tray.tell(MENU_PATH, MENU, "LayoutUpdated", [.Count(tray.revision), .Int(0)])
+    }
+    tray.bus.flush()
+}
+
+priv fn Tray.tell(mut tray: Tray, path: str, interface: str, member: str, move body: Vec<Value>) {
+    let _ = tray.bus.send(Message { kind: .Signal, is_told: true, path: path.clone(), interface: interface.clone(), member: member.clone(), body: move body })
+}
+
+/// Answer the bar, and tell what the user did. True in `has_more` when there may be more.
+fn Tray.turn(mut tray: Tray, mut has_more: bool) -> Vec<Heard> needs { std.sys.Net } {
+    let heard: Vec<Heard> = []
+    for message in tray.bus.turn(mut has_more) {
+        if message.kind == .Signal && message.from == BUS && message.member == "NameOwnerChanged" {
+            // Its third word is the new owner.
+            if message.body.len() == 3 && message.body[0] == text(WATCHER) {
+                tray.is_shown = false
+                if message.body[2] != text("") { tray.register() }
+            }
+        }
+        if message.kind == .Answer && message.answers == tray.asked { tray.is_shown = true }
+        if message.kind != .Call { continue }
+        let reply = answer_to(message, tray.face, tray.revision, mut heard)
+        if message.is_told { continue }
+        reply.answers = message.serial
+        reply.to = message.from.clone()
+        let _ = tray.bus.send(move reply)
+    }
+    tray.bus.flush()
+    heard
+}
+
+/// Asks the program that runs as this process to bring its window back. False when it is not away, or does not answer.
+pub fn bring_back(address: str, process: u32) -> bool needs { std.os.Libc, std.sys.Clock, std.sys.Net } {
+    let bus = match move Bus.open(address) {
+        .Some(bus) => move bus
+        .None => return false
+    }
+    defer bus.close()
+    let asked = bus.send(Message { kind: .Call, path: ITEM_PATH, interface: OURS, member: "BringBack", to: name_of(process) })
+    for _i in 0..300 {
+        let has_more = false
+        for one in bus.turn(mut has_more) { if one.answers == asked { return one.kind == .Answer && one.body == [.Flag(true)] } }
+        if bus.is_over { return false }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    false
+}
+
+priv fn good(move body: Vec<Value>) -> Message { Message { kind: .Answer, is_told: true, body: move body } }
+
+priv fn refusal(name: str, why: str) -> Message { Message { kind: .Failure, is_told: true, failure: "$BUS.Error.$name", body: [text(why)] } }
+
+/// The answer to a call of the bar, with what the user did by it in `heard`.
+fn answer_to(call: Message, face: Face, revision: u32, mut heard: Vec<Heard>) -> Message {
+    let is_item = call.path == ITEM_PATH
+    if !is_item && call.path != MENU_PATH { return refusal("UnknownObject", "there is nothing at ${call.path}") }
+    if call.interface == FACTS {
+        let facts = if is_item { item_facts(face) } else { menu_facts() }
+        if call.member == "GetAll" { return good([.Facts(facts)]) }
+        if call.member == "Get" && call.body.len() == 2 {
+            for (name, value) in facts { if call.body[1] == text(name) { return good([any(value.clone())]) } }
+            return refusal("UnknownProperty", "it has no such property")
+        }
+    } else if is_item && call.interface == OURS {
+        if call.member == "BringBack" {
+            if face.is_away { heard.push(.Recalled) }
+            return good([.Flag(face.is_away)])
+        }
+    } else if is_item {
+        match call.member {
+            "Activate" => {
+                heard.push(.Clicked)
+                return good([])
+            }
+            // The menu is drawn by the bar, and there is nothing to do with the other buttons and the wheel.
+            "ContextMenu" | "SecondaryActivate" | "Scroll" | "ProvideXdgActivationToken" => return good([])
+            _ => {}
+        }
+    } else if menu_answer(call, face.rows, revision, mut heard) is .Some(answer) { return answer }
+    refusal("UnknownMethod", "there is no ${call.member} with these arguments")
+}
+
+priv fn status_of(face: Face) -> str { if face.wants_you { "NeedsAttention" } else { "Active" } }
+
+priv fn item_facts(face: Face) -> Vec<(str, Value)> {
+    // Pictures by width, height and points; the icon has a name instead.
+    let none = Value.Items { of: "(iiay)", all: [] }
+    [
+        ("Category", text("ApplicationStatus")), ("Id", text("corvi")), ("Title", text(face.title)), ("Status", text(status_of(face))), ("WindowId", .Int(0))
+        ("IconName", text(face.icon)), ("IconPixmap", none.clone()), ("IconThemePath", text("")), ("OverlayIconName", text("")), ("OverlayIconPixmap", none.clone())
+        ("AttentionIconName", text("${face.icon}-waiting")), ("AttentionIconPixmap", none.clone()), ("AttentionMovieName", text(""))
+        ("ToolTip", .Group([text(""), none.clone(), text(face.title), text("")])), ("ItemIsMenu", .Flag(false)), ("Menu", .Path(MENU_PATH))
+    ]
+}
+
+priv fn menu_facts() -> Vec<(str, Value)> { [("Version", .Count(3)), ("TextDirection", text("ltr")), ("Status", text("normal")), ("IconThemePath", .Items { of: "s", all: [] })] }
+
+/// What the menu says of a row. What it leaves out is as usual: words that can be pressed.
+fn row_facts(row: Row) -> Vec<(str, Value)> {
+    if row.is_line { return [("type", text("separator"))] }
+    // One underline would mark the letter after it as a key.
+    let facts: Vec<(str, Value)> = [("label", text(row.label.replace("_", "__")))]
+    if !row.is_enabled { facts.push(("enabled", .Flag(false))) }
+    if !row.under.is_empty() { facts.push(("children-display", text("submenu"))) }
+    facts
+}
+
+/// A row with those under it, so many levels deep; all of them below 0.
+priv fn layout(row: Row, depth: i32) -> Value {
+    let under: Vec<Value> = []
+    if depth != 0 { for one in row.under { under.push(any(layout(one, if depth < 0 { -1 } else { depth - 1 }))) } }
+    .Group([.Int(row.id), .Facts(row_facts(row)), .Items { of: "v", all: under }])
+}
+
+/// The whole menu as the row that it hangs under.
+priv fn root(rows: Vec<Row>) -> Row { Row { id: 0, under: rows.clone() } }
+
+fn row_in(row: Row, id: i32) -> Option<Row> {
+    if row.id == id { return .Some(row.clone()) }
+    for one in row.under { if row_in(one, id) is .Some(found) { return .Some(found) } }
+    .None
+}
+
+priv fn all_rows(row: Row) -> Vec<Row> {
+    let all: Vec<Row> = [row.clone()]
+    for one in row.under { all.append_move(all_rows(one)) }
+    all
+}
+
+/// Take an event about a row, which may be that it was pressed. False when there is no such row.
+priv fn press(menu: Row, id: Value, event: Value, mut heard: Vec<Heard>) -> bool {
+    let .Int(id) = id else { return false }
+    let .Some(row) = row_in(menu, id) else { return false }
+    if event == text("clicked") && row.is_enabled && !row.is_line && row.under.is_empty() && id > 0 { heard.push(.Pressed(id)) }
+    true
+}
+
+priv fn menu_answer(call: Message, rows: Vec<Row>, revision: u32, mut heard: Vec<Heard>) -> Option<Message> {
+    let menu = root(rows)
+    let body = call.body.clone()
+    match call.member {
+        "GetLayout" => if body.len() == 3 && body[0] is .Int(id) && body[1] is .Int(depth) {
+            let .Some(row) = row_in(menu, id) else { return .Some(refusal("InvalidArgs", "there is no row $id")) }
+            return .Some(good([.Count(revision), layout(row, depth)]))
+        }
+        "GetGroupProperties" => if body.len() == 2 && body[0] is .Items { all: ids, .. } {
+            let found: Vec<Value> = []
+            // None are asked for: all of them.
+            for row in all_rows(menu) { if ids.is_empty() || ids.contains(.Int(row.id)) { found.push(.Group([.Int(row.id), .Facts(row_facts(row))])) } }
+            return .Some(good([.Items { of: "(ia{sv})", all: found }]))
+        }
+        "GetProperty" => if body.len() == 2 && body[0] is .Int(id) && row_in(menu, id) is .Some(row) {
+            for (name, value) in row_facts(row) { if body[1] == text(name) { return .Some(good([any(value.clone())])) } }
+        }
+        "Event" => if body.len() == 4 {
+            return .Some(if press(menu, body[0], body[1], mut heard) { good([]) } else { refusal("InvalidArgs", "there is no such row") })
+        }
+        "EventGroup" => if body.len() == 1 && body[0] is .Items { all: events, .. } {
+            let missing: Vec<Value> = []
+            for event in events { if event is .Group(parts) && parts.len() == 4 && parts[0] is .Int(id) && !press(menu, parts[0], parts[1], mut heard) { missing.push(.Int(id)) } }
+            return .Some(good([.Items { of: "i", all: missing }]))
+        }
+        // It is always as the bar was told.
+        "AboutToShow" => return .Some(good([.Flag(false)]))
+        "AboutToShowGroup" => return .Some(good([.Items { of: "i", all: [] }, .Items { of: "i", all: [] }]))
+        _ => {}
+    }
+    .None
+}

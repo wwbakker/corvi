@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { pidAlive } from "@corvi/test-support/temp";
 import { until, waitFor } from "@corvi/test-support/wait";
 import type { Answer } from "../src/api.ts";
 import { corviIn } from "../src/cli.ts";
@@ -549,16 +550,41 @@ test("a finished change opens no terminal", async () => {
   expect((await api.post("/api/changes/DONE/terminal/attachments?name=a", "x")).status).toBe(400);
 });
 
-// Last: it ends every terminal of this file.
+// Last, these two: they end every terminal of this file.
 test("starting the terminal host again ends all terminals", async () => {
   const { list, open: openWindow, owner } = await change("HOST");
   await openWindow();
   const viewer = await open(owner);
+  const { sessions } = (await api.get("/api/terminals/host")).body;
+  expect(sessions.live).toBeGreaterThan(0);
   const answer = await api.post("/api/terminals/host/restart");
   expect(answer.status).toBe(200);
   await viewer.closed;
   await until(list, []);
   const window = await openWindow();
   expect(ids(await list())).toEqual([window.id]);
-  expect((await api.get("/api/terminals/host")).body).toMatchObject({ running: true, stale: [] });
+  expect((await api.get("/api/terminals/host")).body).toMatchObject({
+    running: true,
+    stale: [],
+    sessions: { live: 1, working: 0 },
+  });
+});
+
+test("a terminal host that is stopped takes its terminals along, and the next terminal starts another", async () => {
+  const { list, open: openWindow, owner } = await change("STOP");
+  await openWindow();
+  const viewer = await open(owner);
+  viewer.type("echo pid-$$-\r");
+  await waitFor("the shell's pid", () => Promise.resolve(/pid-\d+-/.test(viewer.output())));
+  const pid = Number(/pid-(\d+)-/.exec(viewer.output())?.[1]);
+  const none = { running: false, identity: null, stale: [] };
+  expect((await api.post("/api/terminals/host/stop")).body).toEqual(none);
+  await viewer.closed;
+  await waitFor("the shell to end", () => Promise.resolve(!pidAlive(pid)));
+  await until(list, []);
+  // Looking does not start one, and there is nothing to stop any more.
+  expect((await api.post("/api/terminals/host/stop")).body).toEqual(none);
+  const window = await openWindow();
+  expect(ids(await list())).toEqual([window.id]);
+  expect((await api.get("/api/terminals/host")).body.sessions).toEqual({ live: 1, working: 0 });
 });

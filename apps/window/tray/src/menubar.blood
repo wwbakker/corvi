@@ -1,0 +1,66 @@
+/// The icon in the menu bar of macOS, with its menu. AppKit draws it.
+namespace corvi_tray
+
+pub extern service MenuBarSys {
+    fn open() -> i32 = "corvi_tray_open";
+    fn close() = "corvi_tray_close";
+    fn begin() = "corvi_tray_begin";
+    fn row(id: i32, under: i32, is_enabled: i32, is_line: i32, label: [u8]) = "corvi_tray_row";
+    fn show(title: [u8], wants_you: i32) = "corvi_tray_show";
+    fn heard() -> i32 = "corvi_tray_heard";
+}
+
+/// A program has one.
+linear struct MenuBar {
+    face: Face
+    fd: i32
+}
+
+/// Nothing where there is no such bar.
+fn MenuBar.open(move face: Face) -> Option<MenuBar> needs { MenuBarSys } {
+    let fd = MenuBarSys.open()
+    if fd < 0 { return .None }
+    let bar = MenuBar { face: move face, fd }
+    bar.draw()
+    .Some(move bar)
+}
+
+fn MenuBar.close(move bar: MenuBar) needs { MenuBarSys } {
+    let MenuBar { .. } = move bar
+    MenuBarSys.close()
+}
+
+/// What to wait for.
+fn MenuBar.handle(bar: MenuBar) -> i32 { bar.fd }
+
+/// Show this from now on.
+fn MenuBar.show(mut bar: MenuBar, face: Face) needs { MenuBarSys } {
+    let is_same = bar.face.rows == face.rows && bar.face.title == face.title && bar.face.wants_you == face.wants_you
+    bar.face = face.clone()
+    if !is_same { bar.draw() }
+}
+
+/// What the user did. A click on the icon opens the menu, which macOS does by itself.
+fn MenuBar.turn(bar: MenuBar) -> Vec<Heard> needs { MenuBarSys } {
+    let all: Vec<Heard> = []
+    loop {
+        match MenuBarSys.heard() {
+            0 => return all
+            id => all.push(if id > 0 { Heard.Pressed(id) } else { .Clicked })
+        }
+    }
+    all
+}
+
+priv fn MenuBar.draw(bar: MenuBar) needs { MenuBarSys } {
+    MenuBarSys.begin()
+    add_rows(bar.face.rows, 0)
+    MenuBarSys.show(std.bytes.of_str(bar.face.title), if bar.face.wants_you { 1 } else { 0 })
+}
+
+priv fn add_rows(rows: Vec<Row>, under: i32) needs { MenuBarSys } {
+    for row in rows {
+        MenuBarSys.row(row.id, under, if row.is_enabled { 1 } else { 0 }, if row.is_line { 1 } else { 0 }, std.bytes.of_str(row.label))
+        add_rows(row.under, row.id)
+    }
+}

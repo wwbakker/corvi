@@ -1,0 +1,252 @@
+namespace corvi_tray
+
+priv fn some_rows() -> Vec<Row> {
+    [Row { id: 1, label: "Open" }, Row { id: 2, label: "Host_1", under: [Row { id: 3, label: "Restart" }, Row { id: 4, label: "Off", is_enabled: false }] }, Row { id: 5, is_line: true }, Row { id: 6, label: "Exit" }]
+}
+
+priv fn some_face() -> Face { Face { title: "Corvi", icon: "corvi", rows: some_rows() } }
+
+priv fn call(path: str, interface: str, member: str, move body: Vec<Value>) -> Message {
+    Message { kind: .Call, serial: 8, path: path.clone(), interface: interface.clone(), member: member.clone(), from: ":1.9", body: move body }
+}
+
+priv fn asked(member: str, move body: Vec<Value>) -> (Message, Vec<Heard>) {
+    let heard: Vec<Heard> = []
+    let answer = answer_to(call(MENU_PATH, MENU, member, move body), some_face(), 4, mut heard)
+    (answer, heard)
+}
+
+priv fn clicked(id: i32) -> Vec<Value> { [.Int(id), text("clicked"), any(text("")), .Count(0)] }
+
+test "the menu is told with its rows, and only as deep as was asked" {
+    let (all, _) = asked("GetLayout", [.Int(0), .Int(-1), .Items { of: "s", all: [] }])
+    assert all.kind == .Answer && types_of(all.body) == "u(ia{sv}av)" && all.body[0] == .Count(4)
+    let .Group(top) = all.body[1] else { assert false; return }
+    let .Items { all: rows, .. } = top[2] else { assert false; return }
+    assert rows.len() == 4
+    let inner = Value.Group([.Int(3), .Facts([("label", text("Restart"))]), .Items { of: "v", all: [] }])
+    let off = Value.Group([.Int(4), .Facts([("label", text("Off")), ("enabled", .Flag(false))]), .Items { of: "v", all: [] }])
+    // An underline that is a letter is written twice.
+    assert rows[1] == any(.Group([.Int(2), .Facts([("label", text("Host__1")), ("children-display", text("submenu"))]), .Items { of: "v", all: [any(inner), any(off)] }]))
+    assert rows[2] == any(.Group([.Int(5), .Facts([("type", text("separator"))]), .Items { of: "v", all: [] }]))
+    let (shallow, _) = asked("GetLayout", [.Int(2), .Int(0), .Items { of: "s", all: [] }])
+    assert shallow.body[1] == .Group([.Int(2), .Facts([("label", text("Host__1")), ("children-display", text("submenu"))]), .Items { of: "v", all: [] }])
+}
+
+test "a row that can be pressed is, and no other" {
+    let (answer, heard) = asked("Event", clicked(3))
+    assert answer.kind == .Answer && heard == [.Pressed(3)]
+    // One that opens others, one that is off, and a line.
+    for id in [0i32, 2, 4, 5] {
+        let (quiet, none) = asked("Event", clicked(id))
+        assert quiet.kind == .Answer && none.is_empty()
+    }
+    let (hovered, nothing) = asked("Event", [.Int(3), text("hovered"), any(text("")), .Count(0)])
+    assert hovered.kind == .Answer && nothing.is_empty()
+    let (refused, silent) = asked("Event", clicked(99))
+    assert refused.kind == .Failure && silent.is_empty()
+    let (several, two) = asked("EventGroup", [.Items { of: "(isvu)", all: [.Group(clicked(1)), .Group(clicked(99)), .Group(clicked(6))] }])
+    assert several.body == [.Items { of: "i", all: [.Int(99)] }] && two == [.Pressed(1), .Pressed(6)]
+}
+
+test "the rows are told by their numbers, and all of them when none is asked for" {
+    let (some, _) = asked("GetGroupProperties", [.Items { of: "i", all: [.Int(6), .Int(99)] }, .Items { of: "s", all: [] }])
+    assert some.body == [.Items { of: "(ia{sv})", all: [.Group([.Int(6), .Facts([("label", text("Exit"))])])] }]
+    let (every, _) = asked("GetGroupProperties", [.Items { of: "i", all: [] }, .Items { of: "s", all: [] }])
+    let .Items { all, .. } = every.body[0] else { assert false; return }
+    assert all.len() == 7
+    let (one, _) = asked("GetProperty", [.Int(4), text("enabled")])
+    assert one.body == [any(.Flag(false))]
+}
+
+test "the icon says who it is and where its menu is, and a click on it is heard" {
+    let heard: Vec<Heard> = []
+    let menu = answer_to(call(ITEM_PATH, FACTS, "Get", [text(ITEM), text("Menu")]), some_face(), 1, mut heard)
+    assert menu.body == [any(.Path(MENU_PATH))]
+    let all = answer_to(call(ITEM_PATH, FACTS, "GetAll", [text(ITEM)]), some_face(), 1, mut heard)
+    let .Facts(facts) = all.body[0] else { assert false; return }
+    assert facts.contains(("IconName", text("corvi"))) && facts.contains(("Title", text("Corvi"))) && heard.is_empty()
+    let click = answer_to(call(ITEM_PATH, ITEM, "Activate", [.Int(1), .Int(2)]), some_face(), 1, mut heard)
+    assert click.kind == .Answer && heard == [.Clicked]
+}
+
+test "a second start brings back a window that is away, and no other" {
+    let heard: Vec<Heard> = []
+    let there = answer_to(call(ITEM_PATH, OURS, "BringBack", []), some_face(), 1, mut heard)
+    assert there.body == [.Flag(false)] && heard.is_empty()
+    let away = some_face()
+    away.is_away = true
+    let back = answer_to(call(ITEM_PATH, OURS, "BringBack", []), away, 1, mut heard)
+    assert back.body == [.Flag(true)] && heard == [.Recalled]
+}
+
+test "what it does not know is refused, whatever comes with it" {
+    let heard: Vec<Heard> = []
+    for (path, interface, member) in [("/", ITEM, "Activate"), (ITEM_PATH, ITEM, "Dance"), (ITEM_PATH, OURS, "Dance"), (MENU_PATH, OURS, "BringBack"), (MENU_PATH, MENU, "Dance"), (MENU_PATH, MENU, "GetLayout"), (MENU_PATH, MENU, "Event"), (ITEM_PATH, FACTS, "Get"), (ITEM_PATH, FACTS, "Set")] {
+        assert answer_to(call(path, interface, member, [text("x")]), some_face(), 1, mut heard).kind == .Failure
+    }
+    assert heard.is_empty()
+}
+
+test "the socket of the bus is found in its address" {
+    assert socket_in("unix:path=/run/user/1000/bus") == .Some("/run/user/1000/bus")
+    assert socket_in("tcp:host=a;unix:guid=12,path=/tmp/b") == .Some("/tmp/b")
+    for none in ["", "unix:abstract=/tmp/c", "unix:path=", "/run/bus"] { assert socket_in(none) is .None }
+}
+
+// --- On a bus of its own (`build.ts --test` runs one)
+
+/// Turns both until the bar has a message for which `is_it` holds, or some seconds are over.
+priv fn heard_by(mut bar: Bus, mut tray: Tray, mut heard: Vec<Heard>, member: str, answers: u32) -> Option<Message> needs { std.sys.Net, std.sys.Clock } {
+    for _i in 0..1_000 {
+        let has_more = false
+        heard.append_move(tray.turn(mut has_more))
+        let found: Option<Message> = .None
+        for one in bar.turn(mut has_more) { if answers != 0 && one.answers == answers || answers == 0 && one.member == member { found = .Some(one.clone()) } }
+        if found is .Some(_) { return found }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    .None
+}
+
+/// Turns it until no bar has the icon, or some seconds are over.
+priv fn is_let_go(mut tray: Tray) -> bool needs { std.sys.Net, std.sys.Clock } {
+    for _i in 0..1_000 {
+        let has_more = false
+        let _ = tray.turn(mut has_more)
+        if !tray.is_shown() { return true }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    false
+}
+
+priv fn a_bar(address: str) -> Option<Bus> needs { std.os.Libc, std.sys.Net } {
+    let bar = match move Bus.open(address) {
+        .Some(bus) => move bus
+        .None => return .None
+    }
+    let _ = bar.ask("RequestName", [text(WATCHER), .Count(0)])
+    .Some(move bar)
+}
+
+@tag("bus")
+test "a bar gets the icon, reads its menu, presses a row, and gets it again when it comes back" {
+    provide { std.sys.Host, std.os.Libc } {
+        let .Some(address) = std.sys.Env.var("BLOOD_CORVI_BUS") else { assert false; return }
+        // The icon is there before the bar.
+        let .Some(tray) = move Tray.open(address, 4242, some_face()) else { assert false; return }
+        defer tray.close()
+        let heard: Vec<Heard> = []
+        assert !tray.is_shown()
+        for _round in 0..2 {
+            let .Some(bar) = move a_bar(address) else { assert false; return }
+            defer bar.close()
+            let .Some(came) = heard_by(mut bar, mut tray, mut heard, "RegisterStatusNotifierItem", 0) else { assert false; return }
+            assert came.body == [text("$ITEM-4242-1")]
+            // It is there once the bar took it.
+            assert !tray.is_shown()
+            let _ = bar.send(Message { kind: .Answer, is_told: true, answers: came.serial, to: came.from.clone() })
+            let layout = bar.send(Message { kind: .Call, path: MENU_PATH, interface: MENU, member: "GetLayout", to: tray.name.clone(), body: [.Int(0), .Int(-1), .Items { of: "s", all: [] }] })
+            let .Some(told) = heard_by(mut bar, mut tray, mut heard, "", layout) else { assert false; return }
+            assert told.kind == .Answer && told.body.len() == 2 && tray.is_shown()
+            let pressed = bar.send(Message { kind: .Call, path: MENU_PATH, interface: MENU, member: "Event", to: tray.name.clone(), body: clicked(6) })
+            assert heard_by(mut bar, mut tray, mut heard, "", pressed) is .Some(_)
+            assert heard == [.Pressed(6)]
+            heard = []
+            // Another menu is announced to who listens.
+            let _ = bar.ask("AddMatch", [text("type='signal',interface='$MENU'")])
+            let ready = bar.ask("GetId", [])
+            assert heard_by(mut bar, mut tray, mut heard, "", ready) is .Some(_)
+            let less = some_face()
+            less.rows = [Row { id: 6, label: "Exit" }]
+            tray.show(less)
+            assert heard_by(mut bar, mut tray, mut heard, "LayoutUpdated", 0) is .Some(_)
+            tray.show(some_face())
+            // So is that something waits, and that nothing does any more.
+            let _ = bar.ask("AddMatch", [text("type='signal',interface='$ITEM'")])
+            let listens = bar.ask("GetId", [])
+            assert heard_by(mut bar, mut tray, mut heard, "", listens) is .Some(_)
+            for (wants_you, status) in [(true, "NeedsAttention"), (false, "Active")] {
+                let face = some_face()
+                face.wants_you = wants_you
+                tray.show(face)
+                let .Some(news) = heard_by(mut bar, mut tray, mut heard, "NewStatus", 0) else { assert false; return }
+                assert news.body == [text(status)]
+                let asked = bar.send(Message { kind: .Call, path: ITEM_PATH, interface: FACTS, member: "Get", to: tray.name.clone(), body: [text(ITEM), text("Status")] })
+                let .Some(told) = heard_by(mut bar, mut tray, mut heard, "", asked) else { assert false; return }
+                assert told.body == [any(text(status))]
+            }
+        }
+        assert !tray.is_over()
+        // The program is started again: first while its window is there, and then while that is away.
+        let .Some(second) = move Bus.open(address) else { assert false; return }
+        defer second.close()
+        for is_away in [false, true] {
+            let face = some_face()
+            face.is_away = is_away
+            tray.show(face)
+            heard = []
+            let asked = second.send(Message { kind: .Call, path: ITEM_PATH, interface: OURS, member: "BringBack", to: name_of(4242) })
+            let .Some(told) = heard_by(mut second, mut tray, mut heard, "", asked) else { assert false; return }
+            assert told.kind == .Answer && told.body == [.Flag(is_away)] && heard.contains(.Recalled) == is_away
+        }
+        // Without a bar there is no icon.
+        assert is_let_go(mut tray)
+        // No program has this name.
+        assert !bring_back(address, 4243)
+    }
+}
+
+/// Presses a row as the mouse does.
+extern service Mouse {
+    fn press(id: i32) = "corvi_tray_press";
+    fn waits() -> i32 = "corvi_tray_waits";
+}
+
+test "a row of the menu bar is pressed, and one that is off is not" {
+    provide { MenuBarSys, Mouse } {
+        let face = some_face()
+        let bar = match move MenuBar.open(face.clone()) {
+            .Some(bar) => move bar
+            .None => {
+                // Only macOS has one.
+                assert !std.os.macos()
+                return
+            }
+        }
+        defer bar.close()
+        assert bar.turn().is_empty()
+        Mouse.press(6)
+        Mouse.press(4)
+        assert bar.turn() == [.Pressed(6)]
+        let less = face.clone()
+        less.rows = [Row { id: 9, label: "Exit" }]
+        bar.show(less)
+        Mouse.press(6)
+        Mouse.press(9)
+        assert bar.turn() == [.Pressed(9)] && Mouse.waits() == 0
+        less.wants_you = true
+        bar.show(less)
+        assert Mouse.waits() == 1
+        less.wants_you = false
+        bar.show(less)
+        assert Mouse.waits() == 0
+    }
+}
+
+@tag("bus")
+test "an icon comes with the first turn, goes, and can come again" {
+    provide { std.sys.Host, MenuBarSys, std.os.Libc } {
+        let .Some(address) = std.sys.Env.var("BLOOD_CORVI_BUS") else { assert false; return }
+        let has_more = false
+        let icon = Icon.at(address, 4243)
+        defer icon.close()
+        assert icon.is_gone() && icon.handles().is_empty()
+        for _ in 0..2 {
+            let _ = icon.turn(some_face(), mut has_more)
+            assert !icon.is_gone() && icon.handles().len() == 1
+            icon.leave()
+            assert icon.is_gone() && !icon.is_shown() && icon.handles().is_empty()
+        }
+    }
+}

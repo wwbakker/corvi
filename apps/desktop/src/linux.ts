@@ -8,8 +8,8 @@
  *
  * A Corvi that runs goes on with the programs it started with, and an install is what its next start opens.
  */
-import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { placeParts } from "@corvi/window/node/parts";
 import { sh } from "./exec.ts";
@@ -25,29 +25,45 @@ const APP = join(dataDir(), "app");
 /** The sizes of a PNG icon that a theme has; the desktop scales the nearest one. */
 const ICON_SIZES = [16, 32, 48, 64, 128, 256, 512];
 
-const iconPath = (size: number): string => join(ICONS, `${size}x${size}`, "apps", `${ID}.png`);
+/** The icon, and the one that the tray shows when something waits for the user. */
+const ICON_NAMES = [ID, `${ID}-waiting`] as const;
+
+const iconPath = (name: string, size: number): string =>
+  join(ICONS, `${size}x${size}`, "apps", `${name}.png`);
+
+/** With a dot at the top right, in the colour that the window gives to what waits (`warn` of its first theme). */
+export const waitingIcon = (svg: string): string =>
+  svg.replace(
+    /<\/svg>\s*$/,
+    '<circle cx="790" cy="234" r="190" fill="#ffcf5a" stroke="#000" stroke-width="48"/></svg>\n',
+  );
 
 const refreshIcons = (): Promise<unknown> => sh(["gtk-update-icon-cache", "-f", "-t", ICONS]);
 
 /** Draws the icon in every size. False when `rsvg-convert` is missing: an app without an icon still works. */
 async function icons(): Promise<boolean> {
   if (Bun.which("rsvg-convert") === null) return false;
-  for (const size of ICON_SIZES) {
-    await mkdir(dirname(iconPath(size)), { recursive: true });
-    const drawn = await sh([
-      "rsvg-convert",
-      "-w",
-      String(size),
-      "-h",
-      String(size),
-      "assets/icon.svg",
-      "-o",
-      iconPath(size),
-    ]);
-    if (drawn.code !== 0) {
-      console.error(drawn.stderr || drawn.stdout);
-      return false;
+  const folder = await mkdtemp(join(tmpdir(), "icons-"));
+  try {
+    const own = await Bun.file("assets/icon.svg").text();
+    for (const [name, svg] of [
+      [ICON_NAMES[0], own],
+      [ICON_NAMES[1], waitingIcon(own)],
+    ] as const) {
+      const drawing = join(folder, `${name}.svg`);
+      await writeFile(drawing, svg);
+      for (const size of ICON_SIZES) {
+        const path = iconPath(name, size);
+        await mkdir(dirname(path), { recursive: true });
+        const drawn = await sh(["rsvg-convert", "-w", String(size), "-h", String(size), drawing, "-o", path]);
+        if (drawn.code !== 0) {
+          console.error(drawn.stderr || drawn.stdout);
+          return false;
+        }
+      }
     }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
   }
   await refreshIcons();
   return true;
@@ -57,7 +73,7 @@ const quoted = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
 const launcher = (): string => `#!/bin/sh
 # Corvi, as 'bun run app:install' put it in the folder below. 'corvi start' opens the window, which starts a server of its
-# own and stops it again when it closes. Every other command goes to the Corvi that runs: see 'corvi --help'.
+# own and stops it again on Exit. Every other command goes to the Corvi that runs: see 'corvi --help'.
 APP=${quoted(APP)}
 [ "\${1:-}" = start ] && exec "$APP/corvi-window"
 exec "$APP/corvi" "$@"
@@ -125,7 +141,8 @@ export async function uninstall(): Promise<void> {
   await rm(ENTRY, { force: true });
   await rm(LAUNCHER, { force: true });
   await rm(APP, { recursive: true, force: true });
-  for (const size of ICON_SIZES) await rm(iconPath(size), { force: true });
+  for (const name of ICON_NAMES)
+    for (const size of ICON_SIZES) await rm(iconPath(name, size), { force: true });
   await refreshIcons();
   console.log(`removed: ${ENTRY}`);
   console.log(`removed: ${LAUNCHER}`);

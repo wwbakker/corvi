@@ -290,18 +290,26 @@ pub fn Lead.identity(lead: Lead) -> Option<(corvi_api.HostIdentity, Vec<corvi_ap
 /// Ends the host, with every terminal in it, and starts another. Only the user asks for this.
 pub fn Lead.restart(lead: Lead) needs { Wire, corvi_base.Commands, std.sys.Process } fails { corvi_base.Refusal } {
     lead.held.with_mutex { mut held =>
-        let kept: Option<Link> = std.mem.replace(mut held, .None)
-        if move kept is .Some(link) { Link.close(move link) }
-        lead.ask_to_end()
-        let until = corvi_web.now_ms() + 1_500
-        while lead.is_there() {
-            if corvi_web.now_ms() > until {
-                lead.end_by_force()?
-                break
-            }
-            std.sys.Clock.sleep(std.time.millis(20))
-        }
+        lead.end(mut held)?
         put_back(mut held, lead.start()?)
+    }
+}
+
+/// Ends the host, with every terminal in it. The next terminal starts another. Only the user asks for this.
+fn Lead.stop(lead: Lead) needs { Wire, corvi_base.Commands, std.sys.Process } fails { corvi_base.Refusal } { lead.held.with_mutex { mut held => lead.end(mut held)? } }
+
+/// `held` is the connection of `lead`, which nobody else has meanwhile.
+priv fn Lead.end(lead: Lead, mut held: Option<Link>) needs { Wire, corvi_base.Commands, std.sys.Process } fails { corvi_base.Refusal } {
+    let kept: Option<Link> = std.mem.replace(mut held, .None)
+    if move kept is .Some(link) { Link.close(move link) }
+    lead.ask_to_end()
+    let until = corvi_web.now_ms() + 1_500
+    while lead.is_there() {
+        if corvi_web.now_ms() > until {
+            lead.end_by_force()?
+            break
+        }
+        std.sys.Clock.sleep(std.time.millis(20))
     }
 }
 

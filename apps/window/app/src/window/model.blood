@@ -26,7 +26,7 @@ pub enum Screen {
 }
 
 
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, ArchiveProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, ArchiveProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
 /// How a change's page is divided over its terminals and the open view.
 @derive(Copy, Eq, Show) pub enum Split { Both, TerminalOnly, ViewOnly }
@@ -186,8 +186,10 @@ pub enum Msg {
     /// Look at once whether this workspace answers.
     LookFor(str)
     Go(Screen)
-    /// The window is asked to close. It only comes here while something is unsaved.
+    /// The window is asked to close. It only comes here while something is unsaved, or while Corvi stays in the tray.
     CloseWindow
+    /// To end Corvi, as Cmd+Q on macOS does.
+    Quit
     Back
     Forward
     /// Open this menu, or close it when it is the open one.
@@ -414,8 +416,18 @@ pub struct Model {
     beats: Map<corvi_core.Topic, u64> = Map.new()
     /// Whether the window has a server of its own, and can begin again with the version that was installed.
     can_restart: bool = false
+    /// Only its server, which somebody else can have.
+    can_restart_server: bool = false
     wants_restart: bool = false
     wants_close: bool = false
+    /// The server is to be restarted, and the window to come to the foreground.
+    wants_new_server: bool = false
+    wants_front: bool = false
+    /// Whether this desktop lets the window do the latter.
+    can_come_forward: bool = false
+    /// Closing the window puts it away, since there is an icon to bring it back; and whether it is away.
+    stays: bool = false
+    is_away: bool = false
     /// Addresses to open in the browser.
     opens: Vec<str> = []
     /// The window a dialog asks about.
@@ -514,9 +526,12 @@ pub fn Model.terminals_of(m: Model, owner: Owner) -> Vec<u64> {
 
 pub fn Model.open_questions(m: Model) -> u64 {
     let open: u64 = 0
-    for q in m.questions { if !q.sent && !q.withdrawn && m.shows_change(q.change) { open += 1 } }
+    for q in m.questions { if q.is_open() && m.shows_change(q.change) { open += 1 } }
     open
 }
+
+/// Whether quitting has something to ask first.
+fn Model.asks_to_quit(m: Model) -> bool { !m.unsaved().is_empty() || m.live_terminals() > 0 }
 
 /// Whether this is a view of files, which takes the whole page.
 priv fn Screen.is_files(s: Screen) -> bool { s is .Change { view: .Files, .. } }
@@ -597,6 +612,7 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
             let source = m.page_source()
             m.pick_scope(option)
             if m.page_source() != source { for one in [Choice.EventChange, .EventProject] { m.picks[one.slot()] = 0 } }
+            if m.screen is .Questions { m.settle_card() }
         }
         .TerminalProject => m.pick_terminal_project(option)
         // The projects are those of the workspace.
@@ -697,7 +713,12 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             }
         }
         // Escape closes the menu a dialog has open before the dialog.
-        .CloseWindow => m.wants_close = true
+        .CloseWindow => m.put_away()
+        .Quit => {
+            m.machine_deed(.Exit)
+            // It has to be seen to ask: macOS also quits a window that is away, or behind others.
+            if !m.wants_close { m.wants_front = true }
+        }
         .CloseDialog => if m.hung is .Some(_) { m.let_down() } else {
             if m.dialog == .Some(.Unsaved) { m.stay() }
             m.dialog = .None

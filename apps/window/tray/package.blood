@@ -1,0 +1,15 @@
+/// Corvi's icon in the tray of a Linux desktop, over the session's D-Bus, and in the menu bar of macOS, with its menu. Which rows the menu has, and what is
+/// done when one is pressed, is the window's: this knows rows, and tells which was chosen.
+Package {
+    name: "corvi_tray"
+    src: "src"
+    caps: [.Clock, .Net]
+    // Its test on a real bus is told where that is.
+    test_caps: [.Clock, .Env, .Net]
+    // The socket is opened with the system's own function, and AppKit has the menu bar.
+    ffi: Ffi {
+        symbols: ["corvi_tray_*"]
+        common: Link { c_sources: ["src/menubar.m"], c_flags: ["-Wall", "-Wextra"] }
+        macos: Link { frameworks: ["AppKit"] }
+    }
+}

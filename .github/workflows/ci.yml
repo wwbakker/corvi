@@ -50,7 +50,7 @@ jobs:
       - run: >-
           sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends
           libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev
-          libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev libcurl4-openssl-dev fonts-dejavu-core
+          libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev dbus-daemon libcurl4-openssl-dev fonts-dejavu-core
       - run: bun install --frozen-lockfile
       # The compiler, and what it built before. Without it Blood's interface library is compiled too.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

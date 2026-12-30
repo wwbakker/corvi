@@ -142,7 +142,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
         "app" => .Some(std.json.encode(sample_update()))
         "android-app" => .Some(std.json.encode(sample_phones()))
         // The terminals are run by this Corvi's own host.
-        "terminals" => .Some("{}")
+        "terminals" => .Some(if q.part(1) == "host" { std.json.encode(corvi_api.HostStatus { running: true, stale: [], sessions: .Some(corvi_api.HostSessions { live: 3, working: 1 }) }) } else { "{}" })
         "settings" => .Some(SAMPLE_SETTINGS)
         "harnesses" => .Some(std.json.encode(sample_harnesses()))
         "harness-profiles" => .Some(std.json.encode(corvi_api.ProfileList { all: sample_profiles() }))

@@ -55,6 +55,7 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                     .Update => update_dialog(m, p, mut v)
                     .DeleteLeftover => delete_leftover(m, p, mut v)
                     .RestartHost => restart_host_dialog(m, p, mut v)
+                    .Exit => exit_dialog(m, p, mut v)
                     .CheatSheet => cheat_sheet(p, mut v)
                     .Unsaved => unsaved_dialog(m, p, mut v)
                     .ChooseDirectory => directory_dialog(m, p, mut v)

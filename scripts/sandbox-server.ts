@@ -34,7 +34,8 @@
  *
  * It cannot power this computer off: the program that would is a stand-in here, which refuses that and passes on the rest.
  *
- * An edit to the server needs a restart.
+ * An edit to the server needs a restart. SIGUSR2 to the sandbox's process starts its server again, on the same port and without
+ * building it: the terminals go on. A window that is tried (`bun run app:try`) does that from its menu in the tray.
  *
  * `--json` is for scripts: stdout holds one line, the URL and the root, once the sandbox is up and
  * seeded, and everything else goes to stderr.
@@ -503,21 +504,26 @@ const main = async (): Promise<void> => {
       say(`sandbox:server: seeded ${workspace} from ${args.seed}`);
     }
 
-    server = Bun.spawn([CORVI, "serve"], {
-      env: serverEnv(root, {
-        CORVI_PORT: args.port,
-        PATH: [await withoutPowerOff(root), process.env.PATH ?? ""].join(delimiter),
-        ...(await besideIn(join(root, "beside"))),
-      }),
-      stdout: "pipe",
-      stderr: "inherit",
+    const env = serverEnv(root, {
+      CORVI_PORT: args.port,
+      PATH: [await withoutPowerOff(root), process.env.PATH ?? ""].join(delimiter),
+      ...(await besideIn(join(root, "beside"))),
     });
-    // The server's output is passed through for its whole life, and read for it: a pipe nobody
-    // reads fills up, and a server writing to it then blocks.
-    const url = await followServerUrl(
-      { stdout: server.stdout as ReadableStream<Uint8Array>, exited: server.exited },
-      { forward: (text) => void (args.json ? process.stderr : process.stdout).write(text) },
-    );
+    const serve = (port: string): Promise<string> => {
+      const started = Bun.spawn([CORVI, "serve"], {
+        env: { ...env, CORVI_PORT: port },
+        stdout: "pipe",
+        stderr: "inherit",
+      });
+      server = started;
+      // The server's output is passed through for its whole life, and read for it: a pipe nobody
+      // reads fills up, and a server writing to it then blocks.
+      return followServerUrl(
+        { stdout: started.stdout, exited: started.exited },
+        { forward: (text) => void (args.json ? process.stderr : process.stdout).write(text) },
+      );
+    };
+    const url = await serve(args.port);
 
     const kept = await isSeeded(url);
     if (!args.empty && !kept) await seed(url, root);
@@ -530,6 +536,12 @@ const main = async (): Promise<void> => {
     setInterval(() => void repeat(), REPEAT_MS).unref();
     const remote = args.remote ? await openRemote(url) : undefined;
 
+    // Before anybody is told that it is up: until then the signal would end this process.
+    let isAgain = false;
+    process.on("SIGUSR2", () => {
+      isAgain = true;
+      server?.kill();
+    });
     say(`
 sandbox:server: ${url}
   root:    ${root}${owned && !args.keep ? " (removed on exit)" : ""}
@@ -549,7 +561,15 @@ sandbox:server: ${url}
         }),
       );
 
-    const code = await server.exited;
+    let code = await server!.exited;
+    while (isAgain && !stopping) {
+      isAgain = false;
+      await serve(new URL(url).port).catch((error: unknown) => {
+        // Asked to stop or to start again meanwhile, it does not come up.
+        if (!stopping && !isAgain) throw error;
+      });
+      code = await server!.exited;
+    }
     server = undefined;
     if (stopping) return;
     console.error(`sandbox:server: the server exited (${code})`);

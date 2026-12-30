@@ -33,7 +33,7 @@ Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dash
 open beside its terminal, and clicking a view's button again hides it. The arrows at the bottom of the column
 are Back and Forward, also with `Ctrl+Space` and then `N` or `M`. Resting the pointer on any button that is only an icon says
 what it is; at the bottom of the column also its keys. Coming back to a change lands on the view you last had open
-there, or on its terminal alone when you had put the view away, until the app restarts. Leaving a page or closing Corvi with unsaved edits asks first
+there, or on its terminal alone when you had put the view away, until the app restarts. Leaving a page or exiting Corvi with unsaved edits asks first
 ([saving settings](configuration.md#saving-settings)).
 
 Arriving at a change or a dashboard never starts a terminal: only **+**, its leader key, or work you
@@ -42,6 +42,28 @@ a subagent) leaves the terminal you are looking at selected.
 
 A remote workspace that cannot be reached stays selectable, marked **(Unavailable)**, and shows its
 last known data ([unavailable workspaces](configuration.md#remote-workspaces-that-are-unavailable)).
+
+### The icon in the tray
+
+Corvi has an icon in the tray of a Linux desktop, and in the menu bar of macOS. **Closing the window leaves Corvi there**: its server,
+your notifications and what you did not save yet go on. A click on the icon brings the window back (on macOS
+it opens the menu), and so does starting Corvi again, a click on a notification, or on macOS a click in the Dock. Where there is no tray to show the icon, closing the window closes Corvi.
+
+While a [question](#questions) or an agent waits for you, in any workspace, the icon has a yellow dot. The first row of the menu says how
+many there are, and leads to them.
+
+The menu also has:
+
+- **Open**, which brings the window back or to the foreground. For a window that is only behind others it is there on macOS, Hyprland and
+  Sway: other desktops do not let Corvi do that.
+- **Terminal host**, with the number of terminals that are active, and **Restart**. That ends every shell and agent, so it asks first when
+  there are any.
+- **Server → Restart**, for Corvi's own server. Terminals and agents go on.
+- **Exit**, which ends Corvi. When terminals are active, you choose between leaving them running and ending them first. `Cmd+Q` on macOS
+  does the same, and so macOS asks too when it shuts down.
+
+Windows that are open together share one icon. The one that has it stays in the tray when you close it, and is the one that Exit
+closes; closing another only closes that.
 
 ## Keyboard
 

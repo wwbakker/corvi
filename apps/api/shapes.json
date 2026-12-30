@@ -193,6 +193,7 @@
     "GET /api/terminals": "TerminalsResponse",
     "GET /api/terminals/host": "HostStatus",
     "POST /api/terminals/host/restart": "HostStatus",
+    "POST /api/terminals/host/stop": "HostStatus",
     "POST /api/terminals/status": "Done",
     "GET /api/titles": { "*": "string" },
     "GET /api/wizard": "Wizard",
