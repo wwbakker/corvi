@@ -1,38 +1,39 @@
 /// What happened, and how it is told: the event log, and the notices of what someone should hear of.
 namespace corvi_api
 
-/// A kind of event, the group it is listed under, what people call it, and how it tells of itself until a setting says
-/// otherwise: "off" is in the log only, "toast" a message in Corvi, "silent" and "sound" a notification of the system.
+/// A kind of event, the name of the group it is listed under, what people call it, and how it tells of itself until a
+/// setting says otherwise: "off" is in the log only, "toast" a message in Corvi, "silent" and "sound" a notification of
+/// the system. Groups are shown in the order that they have here.
 pub const EVENT_KINDS: [(str, str, str, str); 26] = [
-    ("agent.working", "agents", "Agent starts working", "off")
-    ("agent.input", "agents", "Agent needs your input", "sound")
-    ("agent.done", "agents", "Agent is done", "sound")
-    ("subagent.created", "subagents", "Subagent created", "off")
-    ("subagent.replied", "subagents", "Subagent replied", "off")
-    ("terminal.opened", "terminals", "Terminal opened", "off")
-    ("terminal.ended", "terminals", "Terminal ended", "off")
-    ("script.ended", "terminals", "Script ended", "sound")
-    ("change.created", "changes", "Change created", "off")
-    ("change.phase", "changes", "Change moved to another phase", "off")
-    ("change.completed", "changes", "Change completed", "off")
-    ("change.cancelled", "changes", "Change cancelled", "off")
-    ("change.reopened", "changes", "Change reopened", "off")
+    ("agent.working", "Agents", "Agent starts working", "off")
+    ("agent.input", "Agents", "Agent needs your input", "sound")
+    ("agent.done", "Agents", "Agent is done", "sound")
+    ("subagent.created", "Subagents", "Subagent created", "off")
+    ("subagent.replied", "Subagents", "Subagent replied", "off")
+    ("terminal.opened", "Terminals", "Terminal opened", "off")
+    ("terminal.ended", "Terminals", "Terminal ended", "off")
+    ("script.ended", "Terminals", "Script ended", "sound")
+    ("change.created", "Changes", "Change created", "off")
+    ("change.phase", "Changes", "Change moved to another phase", "off")
+    ("change.completed", "Changes", "Change completed", "off")
+    ("change.cancelled", "Changes", "Change cancelled", "off")
+    ("change.reopened", "Changes", "Change reopened", "off")
     // Who asked for it was told. This is for who finds later what was left behind.
-    ("removal.failed", "changes", "Checkout could not be removed", "off")
-    ("workflow.step", "workflow", "Workflow moved to a step", "off")
-    ("workflow.halted", "workflow", "Workflow halted", "off")
-    ("question.asked", "questions", "Agent asked a question", "sound")
-    ("question.answered", "questions", "Questions answered", "off")
-    ("feedback.created", "feedback", "Feedback created", "off")
-    ("feedback.converted", "feedback", "Feedback became a change", "off")
-    ("schedule.approval", "schedules", "Schedule needs your approval", "sound")
-    ("schedule.started", "schedules", "Schedule started", "off")
-    ("schedule.skipped", "schedules", "Scheduled run skipped", "off")
+    ("removal.failed", "Changes", "Checkout could not be removed", "off")
+    ("workflow.step", "Workflow", "Workflow moved to a step", "off")
+    ("workflow.halted", "Workflow", "Workflow halted", "off")
+    ("question.asked", "Questions", "Agent asked a question", "sound")
+    ("question.answered", "Questions", "Questions answered", "off")
+    ("feedback.created", "Feedback", "Feedback created", "off")
+    ("feedback.converted", "Feedback", "Feedback became a change", "off")
+    ("schedule.approval", "Schedules", "Schedule needs your approval", "sound")
+    ("schedule.started", "Schedules", "Schedule started", "off")
+    ("schedule.skipped", "Schedules", "Scheduled run skipped", "off")
     // Nobody was there to see it fail.
-    ("schedule.failed", "schedules", "Scheduled run failed", "silent")
-    ("server.started", "corvi", "Corvi started", "off")
+    ("schedule.failed", "Schedules", "Scheduled run failed", "silent")
+    ("server.started", "Corvi", "Corvi started", "off")
     // While Corvi starts nobody is there to be told.
-    ("migration.failed", "corvi", "Old data could not be converted", "off")
+    ("migration.failed", "Corvi", "Old data could not be converted", "off")
 ]
 
 pub fn is_event_kind(kind: str) -> bool {
