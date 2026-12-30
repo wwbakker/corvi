@@ -142,7 +142,8 @@ repository carries in its `.corvi/`.
 An agent started with the change waits for it: its window opens when the scripts have ended, or after
 ten minutes (`CORVI_SETUP_WAIT_MS`, in milliseconds) if one is still running. Until then the **Workflow**
 view says **The agent waits for the setup to end.** There you can start the agent now, or drop it. When setup failed, or
-is not done by then, the agent's workflow step says so, naming the window unless you closed it.
+is not done by then, the agent's workflow step says so, naming the window unless you closed it. After a failure every step
+says it until the script is run again, by you from the menu or by the agent with `corvi script run`, and ends well.
 
 ## Dashboard and review
 

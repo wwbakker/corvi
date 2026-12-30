@@ -11,10 +11,12 @@ context: >
 reviewed: 2026-12-19
 ---
 
-`openOnceSetUp` (`apps/server/src/change-workflow/server/held-start.ts`) holds the window; a held agent
-counts as working for the power rule, and for its slot when the orchestrator started it. The title row shows the wait,
-and the user can start the agent now or drop it (`startHeldNow`, `dropHeldStart`). A server that
-stops drops the starts it holds. After a failed setup, or at the limit, `renderWorkflowStep` says so.
+The `Lounge` (`apps/server/change-workflow/src/starts.blood`) holds the window; a held agent
+counts as working for the power rule, and for its slot when the orchestrator started it. The Workflow view shows the wait,
+and the user can start the agent now or drop it (`Starts.start_now`, `Starts.drop`). A server that
+stops drops the starts it holds. After a failed setup, or at the limit, `step_guide` says so, at every
+step until the script is run again through Corvi and ends well: the terminals are the only record of a setup, so what
+was set up by hand is not known.
 
 ## Rules
 

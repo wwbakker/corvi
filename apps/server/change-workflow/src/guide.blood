@@ -120,9 +120,9 @@ fn setup_lines(runs: [corvi_scripts.SetupRun], mut lines: Vec<str>) {
         match run.state {
             .Done => {}
             .Running => running.push("  \"${run.label}\" is running in window ${run.window}")
-            .Stopped => failed.push("  \"${run.label}\" was stopped")
+            .Stopped => failed.push("  \"${run.label}\" (${run.key}) was stopped")
             .Failed { code } => {
-                failed.push("  \"${run.label}\" failed with exit code $code (window ${run.window})")
+                failed.push("  \"${run.label}\" (${run.key}) failed with exit code $code (window ${run.window})")
                 has_output = true
             }
         }
@@ -140,7 +140,13 @@ fn setup_lines(runs: [corvi_scripts.SetupRun], mut lines: Vec<str>) {
     lines.append_cloned(["", "Setting up the change's new worktrees did not succeed:"])
     lines.append_cloned(failed)
     if has_output { lines.push("`corvi terminal screen --window <window>` shows a failed one's output.") }
-    lines.push("Set the worktree up yourself before you rely on it.")
+    lines.append_cloned([
+        "Before you rely on the worktree, put right what made it fail and run each again through Corvi:"
+        "`corvi script run <key>`, with the key in brackets above. Do so even if the worktree was set up by hand:"
+        "every step says this until such a run has ended well. The command does not wait for the script: go on"
+        "once `workflow step` no longer says that it is running. If Corvi refuses to run it, or it fails again,"
+        "set the worktree up yourself, and say so in the note of each `workflow done`: every next step still says this."
+    ])
 }
 
 /// The step the workflow is at: what it says, its ways out, and the note that led to it.
