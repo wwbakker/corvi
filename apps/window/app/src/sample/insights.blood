@@ -37,7 +37,7 @@ fn sample_insights(project: str, days: u64) -> corvi_api.Insights {
     for i in 0..14 { failing.points.push(corvi_api.InsightPoint { x: sample_day(13 - i), value: .Some((i * 5 % 4).to_f64()) }) }
     let broken = corvi_api.InsightQuery { id: "project:per-agent.query.md", source: "project", path: "per-agent.query.md", problem: "It ended with code 5.\njq: error: syntax error, unexpected INVALID_CHARACTER", ..sample_query("per-agent", "Time per agent", "command", 30, "failed") }
     if project != "the-interface" {
-        return corvi_api.Insights { days, commands_read_at: SAMPLE_NOW, commands: 48, repositories: [], ranks: [rank("command", "cargo build", 48, 5, 182.0, 725.0)], queries: [commands, failing, broken] }
+        return corvi_api.Insights { days, commands_read_at: SAMPLE_NOW, commands: 48, repositories: [], ranks: [rank("command", "cargo build", 48, 5, 182.0, 725.0)], queries: [commands, failing, broken], offered: [corvi_api.InsightOffer { file: "ci-duration.query.md", label: "How long the CI takes" }] }
     }
     corvi_api.Insights {
         days, commands_read_at: SAMPLE_NOW, commands: 4_182, not_read: 3, not_counted: 61

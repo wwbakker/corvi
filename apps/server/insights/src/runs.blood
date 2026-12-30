@@ -96,8 +96,15 @@ fn Harvest.take(mut harvest: Harvest, actions: corvi_trackers.github.Actions, re
             one = actions.attempt(run.id, attempt)? ?? continue
         }
         if one.outcome.is_empty() || one.outcome == "skipped" { continue }
-        if !budget.allows(actions)? { return false }
-        let jobs = actions.jobs(one)?
+        let jobs: Vec<corvi_trackers.github.CiJob> = []
+        let page: u64 = 1
+        loop {
+            if !budget.allows(actions)? { return false }
+            let (more, has_more) = actions.jobs(one, page)?
+            jobs.append_cloned(more)
+            if !has_more { break }
+            page += 1
+        }
         for job in jobs { harvest.records.push(record_of_job(repository, one, job)) }
         // After its jobs, so that a run that is known has them.
         harvest.records.push(record_of_run(repository, one, jobs))

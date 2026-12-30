@@ -49,7 +49,8 @@ one program.
   text that runs, read once.
 - `insights/` (`corvi_insights`): what is measured. `looking.blood` makes records of what agents ran, as the harnesses read it from their
   sessions, and `runs.blood` of the CI, as the trackers ask for it. `records.blood` keeps them, a file for each kind and day, and an `id` keeps one
-  that is read twice from being there twice. `forms.blood` names a command without anything in it that can be a secret: a test puts one everywhere.
+  that is read twice from being there twice. `forms.blood` names a command without anything in it that can be a secret: a test puts one everywhere, and
+  another compares it with bash on random lines.
   `figures.blood` counts for the page, and `queries.blood` runs the query scripts that the user approved. Who wants a look says so to
   `Looks`; the look is an errand on threads of its own.
 - `command-line/` (`corvi_command`): the `corvi` command and `corvi mcp`. Each operation is written down once, in the

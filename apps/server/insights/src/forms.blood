@@ -23,11 +23,6 @@ const LOOKS: [str; 44] = [
 /// The same of git.
 const GIT_LOOKS: [str; 14] = ["status", "diff", "log", "show", "add", "branch", "rev-parse", "grep", "blame", "ls-files", "remote", "config", "merge-base", "reset"]
 
-/// What the shell reads before a command in the same part.
-const BEFORE: [str; 9] = ["if", "then", "else", "elif", "while", "until", "do", "!", "{"]
-/// Parts that begin with these start nothing.
-const NOTHING: [str; 9] = ["for", "select", "case", "function", "fi", "done", "esac", "}", "in"]
-
 /// Programs that start another: those of their options that take a word, and those that do not. After any other option it is
 /// not known which word is the program.
 const WRAPPERS: [(str, str, str); 14] = [
@@ -252,8 +247,8 @@ fn steps_of(part: Part, depth: u64) -> Vec<Step> fails { Unclosed } {
     let words = part.words.view_of()
     let from: u64 = 0
     loop {
-        while from < words.len() && (is_assignment(words[from]) || (words[from].is_plain && BEFORE.any({ it => it == words[from].text }))) { from += 1 }
-        if from == words.len() || (words[from].is_plain && NOTHING.any({ it => it == words[from].text })) { return steps_in(part.inner, part.is_in_loop, depth)? }
+        while from < words.len() && is_assignment(words[from]) { from += 1 }
+        if from == words.len() || part.is_header { return steps_in(part.inner, part.is_in_loop, depth)? }
         let program = program_of(words[from])
         let next = from
         for (name, taking, alone) in WRAPPERS { if name == program { next = past_wrapper(name, taking, alone, words, from + 1) ?? from } }

@@ -79,6 +79,7 @@ const TESTED = [
   "remotes",
   "schedules",
   "scripts",
+  "server",
   "settings",
   "subagents",
   "tailscale",

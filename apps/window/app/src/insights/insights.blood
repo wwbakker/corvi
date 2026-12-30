@@ -29,6 +29,8 @@ pub enum InsightDeed {
     Table(str)
     /// The file of a script, of the project or of its workspace.
     ShowFile { is_shared: bool, path: str }
+    /// Copy a query that Corvi ships into the workspace.
+    Add(str)
     /// This version of a script was read, and may run by itself.
     Approve { id: str, revision: str }
 }
@@ -103,6 +105,7 @@ fn Model.insight_deed(mut m: Model, deed: InsightDeed) {
             for run in runs.runs { if run.id == id { return m.open_run(run) } }
         }
         .ShowFile { is_shared, path } => m.open_place(if is_shared { corvi_api.FileRoot { tag: "workspace", workspace: one.workspace.clone() } } else { project_root(one) }, path)
+        .Add(file) => m.copy_builtin(corvi_api.FileRoot { tag: "workspace", workspace: one.workspace.clone() }, file, .QueryCopied)
         .Approve { id, revision } => {
             let request = corvi_core.Request { method: "POST", path: "${insights_path(one, "/queries/${corvi_core.escaped(id)}/approve")}?${whose(one)}", body: std.json.encode(corvi_api.InsightApproval { revision: revision.clone() }) }
             m.wishes.push(Wish { request: move request, then: .Insights(.Approved) })

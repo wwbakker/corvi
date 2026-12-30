@@ -140,8 +140,21 @@ fn query_view(project: corvi_projects.Project, asked: Asked, lens: Lens) -> corv
     view
 }
 
-/// The queries of a project by their labels, and what could not be read.
-fn queries_of(project: corvi_projects.Project, lens: Lens) -> (Vec<corvi_api.InsightQuery>, str) needs { corvi_changes.Changes, corvi_settings.Settings, Looks, std.sys.Clock, std.sys.Fs } {
+/// The queries that Corvi ships, but for those that are among these files.
+fn offered_beside(all: [Asked]) -> Vec<corvi_api.InsightOffer> {
+    let offers: Vec<corvi_api.InsightOffer> = []
+    for one in corvi_configuration.shipped_files() {
+        if one.kind != .Query || all.any({ it => corvi_configuration.is_twin(it.file, one) }) { continue }
+        if corvi_configuration.read_query(one.text) is .Ok(query) { offers.push(corvi_api.InsightOffer { file: one.relative.clone(), label: query.label.clone() }) }
+    }
+    offers
+}
+
+/// What the page of a project says of its queries.
+struct Graphs { queries: Vec<corvi_api.InsightQuery>, offered: Vec<corvi_api.InsightOffer>, gap: str }
+
+/// The queries of a project by their labels, those that it could have, and what could not be read.
+fn graphs_of(project: corvi_projects.Project, lens: Lens) -> Graphs needs { corvi_changes.Changes, corvi_settings.Settings, Looks, std.sys.Clock, std.sys.Fs } {
     let (all, gap) = all_asked(project)
     let views: Vec<corvi_api.InsightQuery> = []
     for asked in all {
@@ -149,7 +162,9 @@ fn queries_of(project: corvi_projects.Project, lens: Lens) -> (Vec<corvi_api.Ins
         views.push(query_view(project, asked, lens))
     }
     views.sort_by_key({ it => "${it.label.lower()}\0${it.id}" })
-    (views, gap)
+    // What was not read can be the very file.
+    let offered = if gap.is_empty() && !project.is_archived { offered_beside(all) } else { [] }
+    Graphs { queries: views, offered, gap }
 }
 
 /// The user read this version of a query, and lets it run by itself.

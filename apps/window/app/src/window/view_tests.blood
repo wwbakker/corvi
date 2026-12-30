@@ -394,4 +394,11 @@ test "the insights of a project are read with clicks and keys" {
     d.m.sample = .None
     assert d.click_on(approve)
     assert d.m.sent().contains("/insights/queries/workspace%3Aci-duration.query.md/approve")
+
+    // A graph that Corvi ships is copied into the workspace of the project.
+    let other = Desk.opened([.Go(.Places(.Project { at: 2, view: .Insights }))])
+    other.send(.Resize { width: 1280.0, height: 4000.0 })
+    other.m.sample = .None
+    assert other.click_on(place_of("$insights/graphs/offered").index(0).child("add"))
+    assert other.m.sent().contains("POST /config/builtins?workspace=default {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"default\"},\"file\":\"ci-duration.query.md\"}")
 }

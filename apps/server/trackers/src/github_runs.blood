@@ -67,16 +67,12 @@ pub fn Actions.attempt(actions: Actions, run: str, attempt: u64) -> Option<CiRun
     run_in(actions.ask(actions.path("/$run/attempts/$attempt"))?)
 }
 
-/// The jobs of an attempt that ran and are over.
-pub fn Actions.jobs(actions: Actions, run: CiRun) -> Vec<CiJob> needs { Asking } fails { corvi_base.Refusal } {
-    let all: Vec<CiJob> = []
-    let page: u64 = 1
-    loop {
-        let items = corvi_base.items_field(actions.ask(actions.path("/${run.id}/attempts/${run.attempt}/jobs?per_page=$A_PAGE&page=$page"))?, "jobs")
-        for item in items { if job_in(item) is .Some(job) { all.push(job) } }
-        if items.len() < A_PAGE { return all }
-        page += 1
-    }
+/// A page of the jobs of an attempt that ran and are over, and whether there is another. The first page is 1.
+pub fn Actions.jobs(actions: Actions, run: CiRun, page: u64) -> (Vec<CiJob>, bool) needs { Asking } fails { corvi_base.Refusal } {
+    let items = corvi_base.items_field(actions.ask(actions.path("/${run.id}/attempts/${run.attempt}/jobs?per_page=$A_PAGE&page=$page"))?, "jobs")
+    let jobs: Vec<CiJob> = []
+    for item in items { if job_in(item) is .Some(job) { jobs.push(job) } }
+    (jobs, items.len() == A_PAGE)
 }
 
 /// How something ended, in the words of the records.

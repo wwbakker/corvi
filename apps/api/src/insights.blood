@@ -70,6 +70,9 @@ pub struct InsightRepository {
 }
 
 @derive(std.Json, Eq, Show)
+pub struct InsightOffer { file: str, label: str }
+
+@derive(std.Json, Eq, Show)
 pub struct Insights {
     /// The period that the ranks are of.
     days: u64
@@ -82,6 +85,8 @@ pub struct Insights {
     /// What took the most time together first.
     ranks: Vec<InsightRank>
     queries: Vec<InsightQuery>
+    /// The queries that Corvi ships and that neither the project nor its workspace has.
+    offered: Vec<InsightOffer> = []
     /// What could not be read, so that this may not be all.
     @std.Json(omit_empty) problem: str = ""
 }

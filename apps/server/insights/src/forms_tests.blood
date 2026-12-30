@@ -46,6 +46,18 @@ test "a line whose end is not known says nothing" {
     for text in ["echo 'a", "make \"x", "make $$(ls", "a `b"] { std.test.assert_eq(text, said(text), "?") }
 }
 
+test "a line that a shell refuses says nothing, and one that looks like it is read" {
+    for text in [
+        "then a", "do a", "done", "fi", "esac", "}", ";;", "&& a", "| a", "a; ; b", "a & ; b", "a &&", "a |", "if a; fi", "if a; then b", "if a; else b; fi", "while a; done", "for i in a; b", "for i in a; do b", "{ a", "{ a }", "( a", "()", "a)", "a >"
+        "a > ; b", "fi a", "if a; then b; fi c", "{ a; } b", "(a) b", "a (b)", "case a in a) b;;", "case a b in a) b;; esac", "[[ a == b", "a; done", "x=$$(then a)"
+    ] { std.test.assert_eq(text, said(text), "?") }
+    for (text, want) in [
+        ("a;", "a"), ("a &", "a"), ("a & b", "a + b"), ("a &&\n\n b", "a + b"), ("a |\nb", "a + b"), ("a |& b", "a + b"), ("> x", ""), ("> x a", "a"), ("<<E a\nx\nE", "a"), ("a done", "a done"), ("a then; b }", "a then + b …"), ("\"then\" a", "then a")
+        ("if a; then b; elif c; then d; else e; fi", "a + b + c + d + e"), ("if (a) then b; fi", "a + b"), ("{ (a) }", "a"), ("{ a; } 2>&1 | b", "a + b"), ("while read x; do a; done < y", "a (loop)"), ("until a\ndo\n  b\ndone", "a + b (loop)"), ("for x; do a; done", "a (loop)")
+        ("case x in a) ;; esac; a", "a"), ("case x in esac; a", "a"), ("case x in a) b; esac", "b"), ("function f { a; }; b", "a + b"), ("function f() { a; }", "a"), ("! a", "a"), ("if ! { a; }; then b; fi", "a + b"), ("(a; (b))", "a + b"), ("[[ a ]] && { b; }", "b")
+    ] { std.test.assert_eq(text, said(text), want) }
+}
+
 test "no text is too strange to read" {
     for text in ["\\", "é", "\\é", "'é' é\"é\"", "a\\", "$$", "\"$$\"", "<", ">", "<<", "a <<", "&", "((", "))", "$$((1+2))", "a=", "é=1", "[[", "\"a\\\"", "🙂 🙂", "-", "--", "x -é --é=1", "$$(", "2>", "\"\\", "{", "}", ";;", "<(a) >(b)", "do", "done", "esac", "a()"] {
         let _ = form_of(text)

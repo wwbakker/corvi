@@ -915,6 +915,7 @@
       "series?": "string",
       "more?": { "*": "string" }
     },
+    "InsightOffer": { "file": "string", "label": "string" },
     "InsightQuery": {
       "id": "string",
       "label": "string",
@@ -972,6 +973,7 @@
       "repositories": ["InsightRepository"],
       "ranks": ["InsightRank"],
       "queries": ["InsightQuery"],
+      "offered": ["InsightOffer"],
       "problem?": "string"
     },
     "InstallOnPhone": { "serial": "string" },

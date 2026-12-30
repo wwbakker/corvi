@@ -424,6 +424,8 @@ lines, bars or a table; point at a graph or go through it with `Left` and `Right
 there is no graph, the page says why: the script needs a program that is not here, failed, took longer than 30 seconds, or
 printed something else than results.
 
+Corvi comes with two. A new workspace has them; in another the page offers to **Add** those that are not there.
+
 As with [schedules](#approval), nothing runs before you approved the file as it is, on this computer. One of the workspace is
 approved once, for all of its projects.
 

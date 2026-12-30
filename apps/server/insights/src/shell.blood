@@ -11,7 +11,7 @@ struct Word {
     plain: u64 = 0
 }
 
-/// A program with its words, or what the shell does itself.
+/// A program with its words, or what the shell does itself. What only holds commands together (`if`, `do`, `{`) is not in it.
 @derive(Eq, Show)
 struct Part {
     words: Vec<Word> = []
@@ -19,6 +19,29 @@ struct Part {
     inner: Vec<str> = []
     /// It is between `do` and `done`.
     is_in_loop: bool = false
+    /// Its words are those of `for` or `case`: they start nothing.
+    is_header: bool = false
+}
+
+/// What was opened, by what can come next: `then` makes `Then` of `If`.
+@derive(Copy, Eq, Show)
+enum Open { If, Then, Else, For, While, Do, Brace, Round, Case }
+
+/// What can stand at a place.
+@derive(Copy, Eq, Show)
+enum Stand {
+    /// A command, or nothing.
+    Start
+    /// A command: something was opened, or an operator asks for one.
+    Needed
+    /// More words of a command.
+    Inside
+    /// What was closed can only be followed by an operator or another end.
+    Closed
+    /// What `case` compares, and its `in`.
+    Compared
+    /// The name of a function.
+    Name
 }
 
 /// What a here-document ends with.
@@ -29,7 +52,7 @@ struct Document {
     has_tabs: bool
 }
 
-/// Something has no end, or one that is not understood here. Where the parts are is then a guess, and a guess can take a
+/// Something has no end, or one that is not understood here, or a shell would refuse it. Where the parts are is then a guess, and a guess can take a
 /// secret for a program.
 @derive(Eq, Show)
 struct Unclosed {}
@@ -45,10 +68,10 @@ struct Reader {
     is_place: bool = false
     /// The here-documents that begin after this line.
     documents: Vec<Document> = []
-    loops: u64 = 0
-    cases: u64 = 0
-    /// Where `case` is among the words of the part, until the `in` that belongs to it.
-    case_at: Option<u64> = .None
+    open: Vec<Open> = []
+    stand: Stand = Stand.Start
+    /// A function just got its name, which `()` can follow.
+    is_named: bool = false
     /// What stands here is what a case is compared with, up to its `)`.
     is_pattern: bool = false
     is_in_test: bool = false
@@ -66,18 +89,82 @@ fn Reader.take(mut reader: Reader, from: u64, to: u64, is_plain: bool) {
     if reader.word.is_plain { reader.word.plain = reader.word.text.len() }
 }
 
-/// Whether a command, or a word such as `case`, can still begin after the words of this part.
-fn Reader.is_at_start(reader: Reader) -> bool {
-    let words = reader.part.words.view_of()
-    for i in 0..words.len() {
-        if !words[i].is_plain { return false }
-        let is_time = words[i].text == "time" || (words[i].text == "-p" && i > 0 && words[i - 1].text == "time")
-        if !is_time && !BEFORE.any({ it => it == words[i].text }) { return false }
+fn Reader.top(reader: Reader) -> Option<Open> { if reader.open.is_empty() { .None } else { .Some(reader.open[reader.open.len() - 1]) } }
+
+/// Whether a command can begin here. After `for …;` only `do` can come.
+fn Reader.can_begin(reader: Reader) -> bool { reader.stand is .Needed || (reader.stand is .Start && reader.top() != .Some(.For)) }
+
+/// Whether there is something here that an operator or a bracket can end.
+fn Reader.has_command(reader: Reader) -> bool { reader.stand is .Inside || reader.stand is .Closed || !reader.part.words.is_empty() }
+
+fn Reader.keep_part(mut reader: Reader) {
+    let part = std.mem.replace(mut reader.part, Part {})
+    if part.words.is_empty() && part.inner.is_empty() { return }
+    part.is_in_loop = reader.open.contains(.Do)
+    reader.parts.push(part)
+}
+
+/// Opens something, in which a command has to come. `time` can stand before it.
+fn Reader.opens(mut reader: Reader, what: Open) {
+    reader.part = Part {}
+    reader.open.push(what)
+    reader.stand = .Needed
+}
+
+/// Goes on with what was opened last, or closes it, when that is what comes next in it.
+fn Reader.goes_on(mut reader: Reader, from: [Open], to: Option<Open>) fails { Unclosed } {
+    let .Some(top) = reader.top() else { fail Unclosed {} }
+    if !from.any({ it => it == top }) || !(reader.stand is .Start || reader.stand is .Closed) { fail Unclosed {} }
+    reader.keep_part()
+    reader.open.truncate(reader.open.len() - 1)
+    if to is .Some(next) { reader.open.push(next) }
+    reader.stand = if to is .None { .Closed } else { .Needed }
+}
+
+/// Takes a word that is the shell's own where a command can begin. Answers whether it was one.
+fn Reader.take_own(mut reader: Reader, word: Word) -> bool fails { Unclosed } {
+    match word.text {
+        "then" => reader.goes_on([.If], .Some(.Then))?
+        "elif" => reader.goes_on([.Then], .Some(.If))?
+        "else" => reader.goes_on([.Then], .Some(.Else))?
+        "fi" => reader.goes_on([.Then, .Else], .None)?
+        "do" => reader.goes_on([.For, .While], .Some(.Do))?
+        "done" => reader.goes_on([.Do], .None)?
+        "}" => reader.goes_on([.Brace], .None)?
+        "esac" => reader.goes_on([.Case], .None)?
+        _ => {
+            if !reader.can_begin() { fail Unclosed {} }
+            match word.text {
+                "if" => reader.opens(.If)
+                "while" | "until" => reader.opens(.While)
+                "{" => reader.opens(.Brace)
+                "for" | "select" => {
+                    reader.opens(.For)
+                    reader.part.is_header = true
+                    reader.stand = .Inside
+                }
+                "case" => {
+                    reader.opens(.Case)
+                    reader.part.is_header = true
+                    reader.stand = .Compared
+                }
+                "function" => reader.stand = .Name
+                "!" => reader.stand = .Needed
+                "[[" => {
+                    reader.part.words = [word.clone()]
+                    reader.is_in_test = true
+                }
+                // It is a program too, and has its options then.
+                "time" => reader.part.words.push(word.clone())
+                "-p" if reader.part.words.len() == 1 => reader.part.words.push(word.clone())
+                _ => return false
+            }
+        }
     }
     true
 }
 
-fn Reader.end_word(mut reader: Reader) {
+fn Reader.end_word(mut reader: Reader) fails { Unclosed } {
     if !reader.has_word { return }
     let word = std.mem.replace(mut reader.word, Word {})
     reader.has_word = false
@@ -87,38 +174,48 @@ fn Reader.end_word(mut reader: Reader) {
     }
     if reader.is_pattern {
         if word.is_plain && word.text == "esac" && reader.part.words.is_empty() {
-            reader.cases = reader.cases.saturating_sub(1)
             reader.is_pattern = false
+            reader.stand = .Start
+            reader.goes_on([.Case], .None)?
+        } else { reader.part.words.push(word) }
+        return
+    }
+    if reader.is_in_test {
+        if word.is_plain && word.text == "]]" {
+            reader.is_in_test = false
+            reader.stand = .Closed
         }
-    } else if reader.case_at is .Some(at) {
-        // What comes between them is what is compared, also when that is called `in`.
-        if word.is_plain && word.text == "in" && reader.part.words.len() == at + 2 {
+        reader.part.words.push(word)
+        return
+    }
+    reader.is_named = false
+    match reader.stand {
+        .Compared => {
+            // What comes first is what is compared, also when that is called `in`.
+            if reader.part.words.is_empty() { reader.part.words.push(word); return }
+            if !word.is_plain || word.text != "in" { fail Unclosed {} }
+            reader.keep_part()
             reader.is_pattern = true
-            reader.case_at = .None
         }
-    } else if word.is_plain && reader.is_at_start() {
-        match word.text {
-            "do" => reader.loops += 1
-            "done" => reader.loops = reader.loops.saturating_sub(1)
-            "case" => {
-                reader.cases += 1
-                reader.case_at = .Some(reader.part.words.len())
-            }
-            "esac" => reader.cases = reader.cases.saturating_sub(1)
-            "[[" => reader.is_in_test = true
-            _ => {}
+        .Name => {
+            reader.is_named = true
+            reader.stand = .Needed
         }
-    } else if word.is_plain && word.text == "]]" { reader.is_in_test = false }
-    reader.part.words.push(word)
+        .Inside => reader.part.words.push(word)
+        _ => {
+            if word.is_plain && reader.take_own(word)? { return }
+            if !reader.can_begin() { fail Unclosed {} }
+            reader.part.words.push(word)
+            reader.stand = .Inside
+        }
+    }
 }
 
-fn Reader.end_part(mut reader: Reader) {
-    reader.end_word()
-    reader.is_place = false
-    let part = std.mem.replace(mut reader.part, Part {})
-    if part.words.is_empty() && part.inner.is_empty() { return }
-    part.is_in_loop = reader.loops > 0
-    reader.parts.push(part)
+/// Ends a command at an operator, after which another can come or has to.
+fn Reader.end_command(mut reader: Reader, next: Stand) fails { Unclosed } {
+    if reader.is_place || !reader.has_command() || reader.stand is .Compared { fail Unclosed {} }
+    reader.keep_part()
+    reader.stand = next
 }
 
 /// Where a quoted text ends that begins at `at`: the place of the closing quote.
@@ -279,8 +376,9 @@ fn Reader.pass_documents(mut reader: Reader) fails { Unclosed } {
 /// What the shell runs first and puts in the word.
 fn Reader.take_inner(mut reader: Reader, from: u64, to: u64) {
     reader.part.inner.push(reader.text[from..to].clone())
-    reader.has_word = true
-    reader.word.is_plain = false
+    // What stands against it is only a piece of a name.
+    reader.take(from, from, false)
+    reader.word.text.push("$$")
 }
 
 /// `$` and what belongs to it.
@@ -340,13 +438,16 @@ fn Reader.take_redirection(mut reader: Reader) fails { Unclosed } {
         reader.word = Word {}
         reader.has_word = false
     }
-    reader.end_word()
+    reader.end_word()?
     if reader.byte(1) == '(' {
         let end = end_of_group(reader.text, reader.at + 1)?
         reader.take_inner(reader.at + 2, end)
         reader.at = end + 1
         return
     }
+    if reader.is_place || reader.stand is .Compared || reader.stand is .Name { fail Unclosed {} }
+    // After it a word such as `then` is a program like any other.
+    if reader.can_begin() { reader.stand = .Inside }
     if reader.has("<<<") {
         reader.at += 3
         reader.is_place = true
@@ -369,7 +470,7 @@ fn parts_of(text: str) -> Vec<Part> fails { Unclosed } {
         let c = reader.byte(0)
         match c {
             ' ' | '\t' | '\r' => {
-                reader.end_word()
+                reader.end_word()?
                 reader.at += 1
             }
             '\\' => {
@@ -396,21 +497,29 @@ fn parts_of(text: str) -> Vec<Part> fails { Unclosed } {
             '#' if !reader.has_word => reader.at = text.find_from("\n", reader.at) ?? text.len()
             '<' | '>' => if reader.is_in_test && reader.byte(1) != '(' { reader.at += 1 } else { reader.take_redirection()? }
             '&' if reader.byte(1) == '>' => {
-                reader.end_word()
+                reader.end_word()?
                 reader.at += 1
                 reader.take_redirection()?
             }
             '\n' => {
-                reader.end_word()
-                if !reader.is_in_test && !reader.is_pattern && reader.case_at is .None { reader.end_part() }
+                reader.end_word()?
+                if !reader.is_in_test && !reader.is_pattern && !(reader.stand is .Compared) && (reader.is_place || reader.has_command()) { reader.end_command(.Start)? }
                 reader.at += 1
                 reader.pass_documents()?
             }
             ';' | '&' | '|' => {
-                reader.end_word()
-                if !reader.is_in_test && !reader.is_pattern { reader.end_part() }
-                if reader.cases > 0 && (reader.has(";;") || reader.has(";&")) { reader.is_pattern = true }
-                reader.at += 1
+                reader.end_word()?
+                if reader.is_in_test || reader.is_pattern { reader.at += 1; continue }
+                if reader.top() == .Some(.Case) && (reader.has(";;") || reader.has(";&")) {
+                    if reader.has_command() { reader.end_command(.Start)? }
+                    if !(reader.stand is .Start) { fail Unclosed {} }
+                    reader.is_pattern = true
+                    reader.at += if reader.has(";;&") { 3 } else { 2 }
+                    continue
+                }
+                let is_joined = reader.has("&&") || reader.has("||") || reader.has("|&")
+                reader.end_command(if is_joined || c == '|' { .Needed } else { .Start })?
+                reader.at += if is_joined { 2 } else { 1 }
             }
             '(' => {
                 if reader.is_in_test || reader.is_pattern { reader.at += 1; continue }
@@ -420,38 +529,45 @@ fn parts_of(text: str) -> Vec<Part> fails { Unclosed } {
                     reader.at = end_of_group(text, reader.at)? + 1
                     continue
                 }
-                // A function gets a name here, and runs later or never.
+                reader.end_word()?
                 let next = reader.at + 1
                 while next < text.len() && (text.byte(next) == ' ' || text.byte(next) == '\t') { next += 1 }
-                if (reader.has_word || !reader.part.words.is_empty()) && next < text.len() && text.byte(next) == ')' {
-                    reader.word = Word {}
-                    reader.has_word = false
+                // A function gets a name here, and runs later or never.
+                if next < text.len() && text.byte(next) == ')' && (reader.is_named || (reader.stand is .Inside && !reader.part.is_header && reader.part.words.len() == 1)) {
                     reader.part = Part {}
+                    reader.is_named = false
+                    reader.stand = .Needed
                     reader.at = next + 1
                     continue
                 }
+                let is_counted = reader.part.is_header && reader.stand is .Inside && reader.part.words.is_empty()
+                // Elsewhere it belongs to a pattern for names of files, or to no shell.
+                if !is_counted && !reader.can_begin() { fail Unclosed {} }
                 // Something is only calculated between two of them.
-                if !reader.has_word && reader.byte(1) == '(' {
+                if reader.byte(1) == '(' {
                     let end = end_of_group(text, reader.at)?
                     if text.byte(end - 1) == ')' {
+                        if !is_counted { reader.stand = .Closed }
                         reader.at = end + 1
                         continue
                     }
                 }
-                // Elsewhere it belongs to a pattern for names of files, or to no shell.
-                if reader.has_word || !reader.is_at_start() { fail Unclosed {} }
-                reader.part.words.clear()
-                reader.end_part()
+                if is_counted { fail Unclosed {} }
+                reader.opens(.Round)
                 reader.at += 1
             }
             ')' => {
-                if reader.is_in_test { reader.at += 1; continue }
+                reader.at += 1
+                if reader.is_in_test { continue }
+                reader.end_word()?
                 if reader.is_pattern {
-                    reader.end_word()
                     reader.part = Part {}
                     reader.is_pattern = false
-                } else { reader.end_part() }
-                reader.at += 1
+                    reader.stand = .Start
+                    continue
+                }
+                if reader.has_command() { reader.end_command(.Start)? }
+                reader.goes_on([.Round], .None)?
             }
             _ => {
                 let to = reader.at + 1
@@ -461,7 +577,9 @@ fn parts_of(text: str) -> Vec<Part> fails { Unclosed } {
             }
         }
     }
-    reader.end_part()
+    reader.end_word()?
+    if reader.has_command() { reader.end_command(.Start)? }
+    if !(reader.stand is .Start) || !reader.open.is_empty() || reader.is_in_test || reader.is_place { fail Unclosed {} }
     reader.parts
 }
 

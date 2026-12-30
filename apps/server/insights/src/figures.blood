@@ -96,8 +96,8 @@ pub fn insights_of(project: corvi_projects.Project, days: u64) -> corvi_api.Insi
     let jobs = match (try records_for(folder, CI_JOB, lens, from)) { .Ok(it) => it, .Err(error) => fail cannot_read(error) }
     let ranks = ranks_of(COMMAND, commands)
     ranks.append_cloned(ranks_of(CI_JOB, jobs))
-    let (queries, problem) = queries_of(project, lens)
-    let answer = corvi_api.Insights { days, commands_read_at: read_memory(folder).looked_at, commands: commands.len(), repositories: followed_of(folder, project, lens), ranks, queries, problem }
+    let graphs = graphs_of(project, lens)
+    let answer = corvi_api.Insights { days, commands_read_at: read_memory(folder).looked_at, commands: commands.len(), repositories: followed_of(folder, project, lens), ranks, queries: graphs.queries, offered: graphs.offered, problem: graphs.gap }
     for record in commands {
         if record.commands == .Some([]) { answer.not_read += 1 } else if seconds_of(record).is_none() { answer.not_counted += 1 }
     }

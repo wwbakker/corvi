@@ -1,7 +1,7 @@
 /** Insights: what agents ran becomes records, read from the sessions that claude and pi leave. */
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { appendFile, chmod, mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { poll } from "@corvi/test-support/wait";
 import { agentStandIn, openAgent } from "../src/agents.ts";
@@ -400,10 +400,44 @@ test("the runs of the CI and their jobs are recorded once, with every attempt", 
     steps: [{ name: "Run actions/checkout", duration: 2, outcome: "ok" }],
   });
   // Only what was not known was asked.
-  expect((await gh.calls()).slice(before).filter((call) => call.startsWith(runs))).toEqual([
+  const askedSince = async (from: number): Promise<string[]> =>
+    (await gh.calls()).slice(from).filter((call) => call.startsWith(runs));
+  expect(await askedSince(before)).toEqual([
     `${runs}?per_page=100&page=1`,
     `${runs}/1/attempts/1/jobs?per_page=100&page=1`,
   ]);
+
+  // Each page of the jobs of a large run is a request too. Half of a run is none: the next look takes it whole.
+  const many = Array.from({ length: 101 }, (_, nth) => ({
+    id: 5000 + nth,
+    name: `part ${nth}`,
+    status: "completed",
+    conclusion: "success",
+    created_at: daysAgo(1),
+    started_at: daysAgo(1),
+    completed_at: daysAgo(1, 9),
+  }));
+  await list(run(5, 1), again);
+  await gh.answers(`${runs}/5/attempts/1/jobs?per_page=100&page=1`, { out: { jobs: many.slice(0, 100) } });
+  await gh.answers(`${runs}/5/attempts/1/jobs?per_page=100&page=2`, { out: { jobs: many.slice(100) } });
+  await left(2502);
+  const paused = (await gh.calls()).length;
+  await corvi.restart();
+  await poll(memory, (known) => known.repositories[0]?.problem?.includes("are left to you"));
+  expect(await askedSince(paused)).toEqual([
+    `${runs}?per_page=100&page=1`,
+    `${runs}/5/attempts/1/jobs?per_page=100&page=1`,
+  ]);
+  const ofLarge = async (kind: string): Promise<number> =>
+    (await all(kind)).filter(({ id }) => id.startsWith("github:github.com/acme/ci:5:")).length;
+  expect([await ofLarge("ci-run"), await ofLarge("ci-job")]).toEqual([0, 0]);
+  await left(5000);
+  await corvi.restart();
+  await poll(
+    () => ofLarge("ci-run"),
+    (count) => count === 1,
+  );
+  expect(await ofLarge("ci-job")).toBe(101);
 }, 90_000);
 
 test("the page hears that there are more records, not more often than it can use, and also of the last", async () => {
@@ -687,6 +721,39 @@ test("a query script draws a graph once the user approved it, and says why when 
   expect(theirs.map((query) => query.id)).toEqual(["workspace:shared.query.md"]);
   expect(theirs[0]?.state).not.toBe("approval");
 }, 90_000);
+
+test("a workspace without the queries that Corvi ships is offered them", async () => {
+  const id = await project("Offered", "https://github.com/acme/offered.git");
+  const insights = async (): Promise<{ queries: Query[]; offered: { file: string; label: string }[] }> =>
+    (await api.get(`/api/projects/${id}/insights`)).body;
+  const files = ["ci-duration.query.md", "time-per-command.query.md"];
+  const root = { _tag: "workspace", workspace: "default" };
+  // A new workspace has them.
+  expect((await insights()).offered).toEqual([]);
+  for (const file of files) await rm(join(corvi.root(), "workspaces", "default", file));
+  expect((await insights()).offered.map(({ file }) => file).sort()).toEqual(files);
+  const archive = async (archived: boolean): Promise<void> => {
+    const { revision } = (await api.get(`/api/projects/${id}`)).body as { revision: string };
+    expect((await api.patch(`/api/projects/${id}`, { revision, archived })).status).toBe(200);
+  };
+  await archive(true);
+  expect((await insights()).offered).toEqual([]);
+  await archive(false);
+
+  // One of the project's own is as good.
+  await corvi.write(
+    `projects/default/${id}/graphs/${files[0]}`,
+    "---\nlabel: Ours\ninput: ci-run\n---\ntrue\n",
+  );
+  expect((await insights()).offered.map(({ file }) => file)).toEqual([files[1]!]);
+  expect((await api.post("/api/config/builtins", { root, file: files[1] })).status).toBe(200);
+  const now = await insights();
+  expect(now.offered).toEqual([]);
+  expect(now.queries.find((query) => query.id === `workspace:${files[1]}`)?.state).toBe("approval");
+
+  await rm(join(corvi.root(), "projects", "default", id, "graphs"), { recursive: true });
+  expect((await api.post("/api/config/builtins", { root, file: files[0] })).status).toBe(200);
+}, 60_000);
 
 test("the queries that Corvi ships read the records", async () => {
   if (Bun.which("jq") === null) return;
