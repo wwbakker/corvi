@@ -2,15 +2,14 @@
 namespace corvi_desktop
 
 /// The window's loop looks up the controls after it drew, and does what waited for that.
-priv fn Desk.settle_caps(mut d: Desk) {
+fn Desk.settle_caps(mut d: Desk) {
     for _ in 0..8 {
         let has_changed = d.m.find_caps(d.w)
         // The loops draw again only when it says so.
-        assert has_changed || !d.m.leader.is_due()
-        let is_due = d.m.leader.is_due()
-        if is_due {
-            // A key that the mode hears brings the message that the loop would send.
-            d.w.input_with(mut d.m, .Commit { text: "~" }, draw) { mut m, move _msg, move cmds => answer(mut m, .Leader(.Looked), move cmds) }
+        assert has_changed || !d.m.is_look_due()
+        if d.m.is_look_due() {
+            // The loop sends a message. Here a key that the window always hears brings it.
+            d.w.input_with(mut d.m, .Key { key: .Space, mods: ui.Mods { cmd: true } }, draw) { mut m, move _msg, move cmds => answer(mut m, .Leader(.Looked), move cmds) }
         }
         if !has_changed { return }
         d.show()
@@ -18,7 +17,7 @@ priv fn Desk.settle_caps(mut d: Desk) {
 }
 
 /// Press a key, and let the window look at what came of it.
-priv fn Desk.stroke(mut d: Desk, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+fn Desk.stroke(mut d: Desk, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
     d.send(.Key { key, mods })
     d.settle_caps()
 }
@@ -328,7 +327,7 @@ test "a look before the next page is drawn does not end the mode" {
     on(mut d.m, .Leader(.Typed("o")), mut cmds)
     // The window still shows the tree.
     let _ = d.m.find_caps(d.w)
-    assert d.m.screen == .Questions && !d.m.leader.is_found && !d.m.leader.is_due()
+    assert d.m.screen == .Questions && !d.m.leader.is_found && !d.m.is_look_due()
     d.show()
     d.settle_caps()
     assert d.m.leader.is_on && d.m.leader.is_found
@@ -439,8 +438,9 @@ test "the numbers of a dialog stay on when it was opened from where you type" {
         assert d.m.dialog == .Some(.Power) && !d.m.leader.is_on
         d.lead_with("2")
         assert d.m.dialog == .Some(.Power) && d.m.leader.is_on
+        let typed = d.m.typed.at
         d.keys("1")
-        assert d.m.dialog is .None
+        assert d.m.dialog is .None && !d.m.leader.is_on && d.w.focused() == typed
     }
 }
 

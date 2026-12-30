@@ -493,6 +493,7 @@ priv fn Model.leave_group(mut m: Model) {
 /// Take a key of the leader mode, and turn the mode on or off.
 fn led(mut m: Model, deed: LeaderDeed, mut cmds: ui.Cmds<Msg>) {
     if !m.leader.is_on {
+        if deed is .Looked && std.mem.take(mut m.typed.is_due) { cmds.focus(m.typed.at) }
         if !(deed is .Toggle) { return }
         m.let_down()
         m.leave_group()

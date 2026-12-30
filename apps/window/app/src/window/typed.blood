@@ -1,0 +1,41 @@
+/// What you typed in, which has the keyboard again when a dialog over it is gone. Dialogs close in many ways, also by an answer of
+/// the server, so this goes by what is drawn.
+namespace corvi_desktop
+
+struct Typed {
+    /// The field, text, tree or terminal that had the keyboard last.
+    at: ui.Id = ui.Id.none()
+    /// A dialog was drawn over it.
+    is_covered: bool = false
+    /// The dialog is gone, and nothing else has the keyboard.
+    is_due: bool = false
+}
+
+/// Whether the control does something with every key.
+fn is_typed_in(scene: ui.Scene<Msg>, id: ui.Id) -> bool {
+    let .Some(at) = scene.slab.v.decl.find(id) else { return false }
+    is_field(scene.slab.v.decl, at.to_u64()) || hears_keys(scene.slab.v.decl, at.to_u64())
+}
+
+/// What you type in on this page, when there is such a thing that needs no choice.
+fn Model.typed_here(m: Model, scene: ui.Scene<Msg>) -> ui.Id {
+    if m.dialog is .Some(_) { return ui.Id.none() }
+    for one in [m.pane_area(), m.tree_keys(), m.disk_keys()] { if scene.rect_of(one) is .Some(_) { return one } }
+    ui.Id.none()
+}
+
+/// Remember what is typed in, and see whether a dialog over it went away.
+fn Model.find_typed(mut m: Model, scene: ui.Scene<Msg>) {
+    if scene.rect_of(m.typed.at) is .None { m.typed.at = ui.Id.none() }
+    if scene.rect_of(under("dialog")) is .Some(_) {
+        m.typed.is_covered = true
+        return
+    }
+    let focused = scene.focused()
+    if std.mem.take(mut m.typed.is_covered) {
+        // A dialog that led somewhere else gave the keyboard to that.
+        m.typed.is_due = focused.is_none() || m.leader.is_on
+        if m.typed.is_due { return }
+    }
+    if m.dialog is .None && m.hung is .None && !m.leader.is_on && focused != leader_layer() && focused != hung_keys() && is_typed_in(scene, focused) { m.typed.at = focused }
+}

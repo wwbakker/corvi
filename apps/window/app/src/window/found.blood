@@ -14,7 +14,7 @@ fn Leader.items_of(l: Leader, key: str) -> Vec<CapItem> {
 }
 
 /// Whether the node hears keys by itself, such as a text, a tree or a terminal.
-priv fn hears_keys(d: ui.engine.Decl, at: u64) -> bool {
+fn hears_keys(d: ui.engine.Decl, at: u64) -> bool {
     for one in d.marks { if one.node.to_u64() == at && (one.input_mask & ui.InputMask.of(.Key).bits()) != 0u16 { return true } }
     false
 }
@@ -28,7 +28,7 @@ priv fn is_off(d: ui.engine.Decl, at: u64) -> bool {
 }
 
 /// A field of one line is a button without a message.
-priv fn is_field(d: ui.engine.Decl, at: u64) -> bool { d.kind[at] is .Button && d.msg[at] is .None }
+fn is_field(d: ui.engine.Decl, at: u64) -> bool { d.kind[at] is .Button && d.msg[at] is .None }
 
 priv fn has_field(d: ui.engine.Decl, at: u64) -> bool {
     for i in at + 1..d.end[at].to_u64() { if is_field(d, i) { return true } }
@@ -125,30 +125,27 @@ priv fn way_to(scene: ui.Scene<Msg>, id: ui.Id) -> Option<(ui.Id, f32)> {
     .None
 }
 
-/// What you type in on this page, when there is such a thing that needs no choice.
-priv fn Model.typed_here(m: Model, scene: ui.Scene<Msg>) -> ui.Id {
-    if m.dialog is .Some(_) { return ui.Id.none() }
-    for one in [m.pane_area(), m.tree_keys(), m.disk_keys()] { if scene.rect_of(one) is .Some(_) { return one } }
-    ui.Id.none()
-}
-
-priv fn is_typed_in(scene: ui.Scene<Msg>, id: ui.Id) -> bool {
-    let .Some(at) = scene.slab.v.decl.find(id) else { return false }
-    is_field(scene.slab.v.decl, at.to_u64()) || hears_keys(scene.slab.v.decl, at.to_u64())
-}
-
 /// Look up the controls with a key, and where they are on screen. True when that is another place than before.
 fn Model.find_caps(mut m: Model, scene: ui.Scene<Msg>) -> bool {
+    m.find_typed(scene)
     if !m.leader.is_on {
+        if m.typed.is_due {
+            if m.typed.at.is_none() { m.typed.at = m.typed_here(scene) }
+            m.typed.is_due = !m.typed.at.is_none()
+        }
         m.leader.was = scene.focused()
         m.leader.is_typed_in = is_typed_in(scene, m.leader.was)
         m.leader.found = []
-        if m.leader.boxes.is_empty() { return false }
+        if m.leader.boxes.is_empty() { return m.typed.is_due }
         m.leader.boxes = []
         return true
     }
     // The loop also comes by before what a key did is drawn.
     if scene.rect_of(ui.key("window").child("leader").child(drawn_mark(m.leader.turn))) is .None { return false }
+    if std.mem.take(mut m.typed.is_due) && !m.typed.at.is_none() {
+        m.leader.was = m.typed.at
+        m.leader.is_typed_in = true
+    }
     let is_there = m.leader.is_typed_in && scene.rect_of(m.leader.was) is .Some(_)
     m.leader.goes_back = m.leader.goes_back && is_there
     if m.leader.is_past && !is_there {
@@ -169,8 +166,8 @@ fn Model.find_caps(mut m: Model, scene: ui.Scene<Msg>) -> bool {
     if is_same { for i in 0..boxes.len() { if boxes[i].id != m.leader.boxes[i].id || boxes[i].area != m.leader.boxes[i].area { is_same = false } } }
     m.leader.boxes = move boxes
     // What waited changes what is drawn, also where every control stays in its place.
-    !is_same || m.leader.is_due()
+    !is_same || m.is_look_due()
 }
 
 /// Whether something waited for the controls to be looked up.
-fn Leader.is_due(l: Leader) -> bool { l.is_on && l.is_found && (l.goes_back || !l.held.is_empty()) }
+fn Model.is_look_due(m: Model) -> bool { if m.leader.is_on { m.leader.is_found && (m.leader.goes_back || !m.leader.held.is_empty()) } else { m.typed.is_due } }

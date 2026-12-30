@@ -154,12 +154,14 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     // Typing goes into the terminal that is on the page you go to.
     let is_going = msg is .Go(.Change { .. } | .Places(_)) | .Arrange(_)
     // And into the one that came to the front.
-    if m.runs() && msg is .Terminal(_) | .StartTerminal | .Opening(.StartSession(_)) | .OpenTerminal(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear) | .Find(.Close) { cmds.focus(m.pane_area()) }
+    if m.runs() && msg is .Terminal(_) | .OpenTerminal(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear) | .Find(.Close) { cmds.focus(m.pane_area()) }
     if msg is .Go(.NewIdea) | .NewIdeaIn(_) | .NewIdeaHere { cmds.focus(idea_field()) }
     if msg is .AskName(_) { cmds.focus(dialog_field("name")) }
     if msg is .Files(.AskNew { .. }) | .Files(.AskRename(_)) | .Files(.GoTo) | .Files(.AskShelve(_)) { cmds.focus(dialog_field("name")) }
     if msg is .Files(.AskCommit) { cmds.focus(paper_area(["dialog", "middle", "panel", "message"]).child("pad")) }
-    if msg is .Opening(.Kind(_) | .Start(_)) { cmds.focus(new_choices()) }
+    // The dialog for a new terminal leads to that, unless it cannot start what is chosen.
+    let is_starting = msg is .StartTerminal | .Opening(.StartSession(_) | .Start(_))
+    if msg is .Opening(.Kind(_)) { cmds.focus(new_choices()) }
     if msg is .Issue(.New(true)) { cmds.focus(dialog_field("name")) }
     if msg is .Show(.NewProject) { cmds.focus(dialog_field("name")) }
     if msg is .Show(.ImportProject) | .Project(.AskShare) { cmds.focus(dialog_field("address")) }
@@ -169,6 +171,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Hunt(.Open(name)) { cmds.focus(m.words_place(name, hunt_field())) }
     if msg is .Hunt(.Close) { cmds.focus(m.words_place(m.hunt.paper, "pad")) }
     let had_dialog = m.dialog is .Some(_)
+    let had_bench = m.dialog == .Some(.Bench)
     // Coming to a page is not for its repositories alone.
     let was_browsing = m.is_browsing() || msg is .Go(_) | .NewIdeaIn(_) | .NewIdeaHere | .Back | .Forward
     // A row that was clicked may go away; the tree it is in stays.
@@ -178,6 +181,12 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     // A button of the bar gives the keyboard back to its field.
     let finds = msg is .Press(.OpenFind) | .Pointed(.Find) | .Find(.Go { .. } | .Case)
     m.update(move msg)
+    if is_starting && m.dialog == .Some(.NewTerminal) { cmds.focus(new_choices()) }
+    if is_starting && m.dialog is .None && m.runs() {
+        // The first one is not there yet, and what is typed meanwhile is not for the text you came from.
+        m.typed.at = m.pane_area()
+        cmds.focus(m.pane_area())
+    }
     if is_going && m.runs() && m.shows_terminal() { cmds.focus(m.pane_area()) }
     if is_in_files || (is_at_places && !m.shows_terminal()) { cmds.focus(m.tree_keys()) }
     if is_on_disk || (!was_browsing && m.is_browsing()) { cmds.focus(m.disk_keys()) }
@@ -195,7 +204,6 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         if m.bench.ask is .Save { .. } { cmds.focus(dialog_field("id")) }
         if m.bench.ask is .Outcome { outcomes, .. } && outcomes.is_empty() { cmds.focus(dialog_field("this")) }
     }
-    // Once a dialog is gone you type where you typed before it.
-    if had_dialog && m.dialog is .None && m.has_bench() { cmds.focus(m.bench_area(["graph", "canvas", "middle", "steps"])) }
-    else if had_dialog && m.dialog is .None && m.runs() && m.open_owner() is .Some(_) { cmds.focus(m.pane_area()) }
+    // What a dialog did to the drawing of a workflow goes on there. After any other you type where you typed before it (`Model.find_typed`).
+    if had_bench && m.dialog is .None && m.has_bench() { cmds.focus(m.bench_area(["graph", "canvas", "middle", "steps"])) }
 }

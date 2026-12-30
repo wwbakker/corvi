@@ -297,7 +297,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             r.invalidate(ui.app.MAIN)
         }
         if has_joined { let _ = r.send(mut s, ui.app.MAIN, .TypeHere, { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
-        if s.live.m.leader.is_due() { let _ = r.send(mut s, ui.app.MAIN, .Leader(.Looked), { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
+        if s.live.m.is_look_due() { let _ = r.send(mut s, ui.app.MAIN, .Leader(.Looked), { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
         // What was asked now goes out now.
         let late: Vec<Said> = []
         if feeds.turn(mut late) { has_more = true }

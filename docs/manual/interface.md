@@ -62,7 +62,8 @@ next key is often a view or a terminal of it. `Escape` puts away one layer at a 
 - The keys of a page are dealt out in the order you read it: `A` is at the top, and the next key is on the next part of the
   page. A part that is not there now leaves its key unused, so the others stay where they are. `;` is for what lies
   over the page, such as a notice with a button, and for anything no other key has.
-- A dialog takes the keyboard when it opens: `Enter`, `Escape` and `Tab` work at once. `Ctrl+Space` numbers its controls.
+- A dialog takes the keyboard when it opens: `Enter`, `Escape` and `Tab` work at once. `Ctrl+Space` numbers its controls. When it
+  closes, what you were typing in has the keyboard again.
 
 On a change's page:
 
