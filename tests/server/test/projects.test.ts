@@ -75,6 +75,38 @@ test("several who ask for a new folder at once do not get in each other's way", 
   }
 });
 
+test("a new project gets its first commit, whoever asks for it meanwhile", async () => {
+  const path = join(corvi.root(), "projects", "alpha", "asked-early");
+  const [busy, refused] = ["making-it", "refused-it"].map((name) => join(corvi.root(), name));
+  // A git that takes long to make this repository, and that does not wait for another one at it, as git before
+  // `core.configLockTimeout`.
+  await standIn(
+    corvi.root(),
+    "git",
+    `git="${Bun.which("git")}"
+case "$PWD $*" in
+"${path} "*" init "*)
+  mkdir "${busy}" 2>/dev/null || { touch "${refused}"; echo "could not lock config file" >&2; exit 128; }
+  sleep 0.3; "$git" "$@"; code=$?
+  rmdir "${busy}"; exit $code ;;
+esac
+exec "$git" "$@"`,
+  );
+  const making = api.post("/api/projects", { title: "Asked early" });
+  await waitFor("its folder", async () => existsSync(join(path, "PROJECT.md")), budget(10_000));
+  const [seen, files, made] = await Promise.all([
+    api.get("/api/projects/asked-early"),
+    api.get("/api/files/list?root=project&workspace=alpha&project=asked-early"),
+    making,
+  ]);
+  expect(seen.body.history.problem ?? "").toBe("");
+  expect(files.status).toBe(200);
+  // A list of files does not say it when git refused.
+  expect(existsSync(refused!)).toBe(false);
+  expect(made.body.history.problem ?? "").toBe("");
+  expect(made.body.history).toMatchObject({ latest: { subject: "Create Asked early" }, uncommitted: 0 });
+});
+
 test("a taken name, a title that names no folder and a relative repository are refused", async () => {
   expect((await api.post("/api/projects", { title: "web shop" })).status).toBe(409);
   for (const body of [{ title: " " }, { title: "!!!" }, { title: "Other", repositories: ["here"] }, {}])

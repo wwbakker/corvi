@@ -56,7 +56,7 @@ pub fn Assessment.view(it: Assessment) -> corvi_api.Deletion {
     corvi_api.Deletion { file: it.file.clone(), kind: if it.is_folder { "folder" } else { "file" }, files: it.files, lost, lost_count: it.lost.len(), revision: it.revision.clone() }
 }
 
-pub fn assess(root: Root, file: str) -> Assessment needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn assess(root: Root, file: str) -> Assessment needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_to_write(root)?
     let name = relative(file)?
     if name.is_empty() { fail corvi_base.wrong("the folder itself is not deleted") }
@@ -87,7 +87,7 @@ pub fn assess(root: Root, file: str) -> Assessment needs { corvi_base.Commands, 
 }
 
 /// Deletes what was assessed, when it would still lose the same.
-pub fn delete(root: Root, file: str, revision: str) needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn delete(root: Root, file: str, revision: str) needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let it = assess(root, file)?
     if it.revision != revision { fail corvi_base.conflict("${it.file} changed since you were asked: nothing was deleted") }
     on_disk(it.file, if it.is_folder { try std.sys.Fs.remove_tree(it.path) } else { try std.sys.Fs.remove(it.path) })?

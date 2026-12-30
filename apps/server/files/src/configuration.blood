@@ -21,7 +21,7 @@ pub fn realm_of(root: Root) -> Option<corvi_configuration.Realm>
 
 /// Copies one file that Corvi ships into a workspace or a project, or all that it does not have yet. Answers which.
 pub fn copy_builtins(root: Root, file: Option<str>) -> Vec<str>
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let refused = corvi_base.wrong("built-in files are copied into a workspace or a project")
     if !(root is .Workspace { .. } || root is .Project { .. }) { fail refused }
     let realm = realm_of(root)? ?? fail refused
@@ -51,7 +51,7 @@ pub fn references_to(root: Root, from: str, to: Option<str>) -> Vec<corvi_config
 
 /// Moves configuration, and rewrites what names it when asked. Answers how many references that were.
 pub fn move_configuration(root: Root, from: str, to: str, by_git: bool, is_rewriting: bool) -> (Placed, u64)
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_configuration.Pins, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_configuration.Pins, corvi_projects.Desk, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     let plan: Option<corvi_configuration.Plan> = .None
     let rewrites: Vec<corvi_configuration.Rewrite> = []
     if realm_of(root)? is .Some(realm) {
@@ -124,7 +124,7 @@ pub fn importable_skills(root: Root) -> corvi_api.ImportableSkills needs { corvi
 
 /// Copies skills into a folder of the configuration, each a folder and a name in it. All of them can go there, or none does.
 pub fn import_skills(root: Root, into: str, skills: [(str, str)]) -> Vec<str>
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let into = relative(into)?
     let refused = corvi_base.wrong("skills are copied into the configuration of a workspace or a project, or a checkout's .corvi/")
     let realm = realm_of(root)? ?? fail refused
