@@ -46,6 +46,67 @@ test "two pages that ask the same for something else both get their answer, and 
     assert !m.sent().contains(profiles)
 }
 
+/// Every place there is one of. A new one goes here too: the compiler asks for it only in `two_of`.
+const SINGLES: [Single; 13] = [
+    .Templates, .Cards, .Checkouts, .Progress, .Recent, .IdeaProfiles, .Shelves, .Insights, .Runs, .Sessions, .Session, .Subagents, .Resolved
+]
+
+/// Two answers that take each other's place.
+priv fn two_of(what: Single) -> (Then, Then) {
+    match what {
+        .Templates => (.Templates { change: "a" }, .Templates { change: "b" })
+        .Cards => (.Cards { change: "a" }, .Cards { change: "b" })
+        .Checkouts => (.Checkouts { change: "a" }, .Checkouts { change: "b" })
+        .Progress => (.Progress { change: "a" }, .Progress { change: "b" })
+        .Recent => (.Recent { path: "/1" }, .Recent { path: "/2" })
+        .IdeaProfiles => (.IdeaProfiles { path: "/1" }, .IdeaProfiles { path: "/2" })
+        .Shelves => (.Shelves { change: "a" }, .Shelves { change: "b" })
+        .Insights => (.Insights(.All { key: "k", path: "/1" }), .Insights(.All { key: "k", path: "/2" }))
+        .Runs => (.Insights(.Runs { path: "/1", before: "" }), .Insights(.Runs { path: "/2", before: "" }))
+        .Sessions => (.Talks(.List { change: "a" }), .Talks(.List { change: "b" }))
+        .Session => (.Talks(.One { change: "a", id: "1" }), .Talks(.One { change: "a", id: "2" }))
+        .Subagents => (.Talks(.Subagents { change: "a" }), .Talks(.Subagents { change: "b" }))
+        .Resolved => (.Config(.Resolved { change: "a" }), .Config(.Resolved { change: "b" }))
+    }
+}
+
+test "what takes the place of something else is asked for again when it comes back, only once, and makes the other late" {
+    for what in SINGLES {
+        let m = real()
+        let (one, other) = two_of(what)
+        assert one.single() == .Some(what) && other.single() == .Some(what)
+        for (path, then, late) in [("/one", one.clone(), other.clone()), ("/other", other.clone(), one.clone()), ("/one", one, other)] {
+            m.want(path, .Never, then.clone())
+            assert m.is_late(late) && !m.is_late(then)
+            assert m.sent() == "GET $path \n"
+            m.want(path, .Never, then.clone())
+            assert m.sent() == ""
+        }
+    }
+}
+
+test "an answer that comes after something else was asked for in its place is left out" {
+    let m = real()
+    let said = "{\"entries\":[{\"path\":\"/r/web\",\"name\":\"web\",\"isRepo\":true}]}"
+    m.want("/a", .Never, .Recent { path: "/a" })
+    m.want("/b", .Never, .Recent { path: "/b" })
+    m.granted(.Recent { path: "/a" }, 200, said)
+    assert m.shelf.recent.is_empty()
+    m.granted(.Recent { path: "/b" }, 200, said)
+    assert m.shelf.recent.len() == 1
+}
+
+test "a change that is opened again has its subagents and its shelves again" {
+    for (view, what) in [(ChangeView.Dashboard, "/changes/a/subagents"), (.Files, "/ext/review/changes/a/shelves")] {
+        let m = real()
+        for (at, is_asked) in [(0u64, true), (1, false), (0, true)] {
+            m.update(.Go(.Change { at, view }))
+            m.follow()
+            assert m.sent().contains("GET $what ") == is_asked
+        }
+    }
+}
+
 test "a page asks once, and again after the news it goes by" {
     let m = real()
     m.update(.Go(.Questions))
@@ -97,11 +158,11 @@ test "events are asked for by group and change, page by page, and lead to their 
     m.update(.Go(.Events))
     m.follow()
     assert m.sent().ends_with("GET /event-log?limit=200 \n")
-    m.reads(.Events { is_more: false }, "{\"events\":[{\"id\":\"1\",\"at\":\"2026-12-27T23:30:05.000Z\",\"kind\":\"terminal.opened\",\"change\":\"a\",\"window\":\"w2\",\"title\":\"A terminal opened\"}],\"older\":\"t 1\"}")
+    m.reads(.Events { path: "/event-log?limit=200", is_more: false }, "{\"events\":[{\"id\":\"1\",\"at\":\"2026-12-27T23:30:05.000Z\",\"kind\":\"terminal.opened\",\"change\":\"a\",\"window\":\"w2\",\"title\":\"A terminal opened\"}],\"older\":\"t 1\"}")
     assert m.events[0].time == "00:30:05" && m.events[0].day == "Monday, December 28, 2026" && m.events[0].source == "Terminals"
     m.update(.MoreEvents)
     assert m.sent() == "GET /event-log?limit=200&before=t%201 \n"
-    m.reads(.Events { is_more: true }, "{\"events\":[{\"id\":\"0\",\"at\":\"2026-12-27T10:00:00.000Z\",\"kind\":\"server.started\",\"title\":\"Corvi started\"}]}")
+    m.reads(.Events { path: "/event-log?limit=200", is_more: true }, "{\"events\":[{\"id\":\"0\",\"at\":\"2026-12-27T10:00:00.000Z\",\"kind\":\"server.started\",\"title\":\"Corvi started\"}]}")
     assert m.events.len() == 2 && !m.has_older_events()
     m.update(.Pick { choice: .EventSource, option: 9 })
     m.update(.Pick { choice: .EventChange, option: 1 })
@@ -140,7 +201,7 @@ test "a change without a workflow offers the templates" {
     let _ = m.sent()
     m.follow()
     assert m.sent().contains("GET /changes/a/workflow/library \n")
-    m.reads(.Templates, "{\"templates\":[{\"key\":\"workspace:feature\",\"label\":\"Feature\"}],\"steps\":[]}")
+    m.reads(.Templates { change: "a" }, "{\"templates\":[{\"key\":\"workspace:feature\",\"label\":\"Feature\"}],\"steps\":[]}")
     m.update(.AttachFlow)
     assert m.sent().contains("POST /changes/a/workflow/attach {\"template\":\"workspace:feature\",\"by\":\"user\"}\n")
 }

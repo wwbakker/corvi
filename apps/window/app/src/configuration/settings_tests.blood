@@ -441,3 +441,21 @@ test "a choice is only said to be missing once what there is was read" {
     m.setting_heard(.Choices { of: "b" }, 200, "{\"harnessProfiles\":[]}")
     std.test.assert_eq("read", m.profile_options("b", "workspace:x", "usual")[1].1, "workspace:x (not available here)")
 }
+
+test "the harnesses are those of the workspace on screen, and so is why they are not there" {
+    let m = on_settings_of(0)
+    m.update(.Setting(.Page(HARNESS_LIST)))
+    let _ = m.sent()
+    m.follow()
+    // The files of the workspace want those of all of Corvi too.
+    let asked = m.sent()
+    assert asked.contains("GET /harnesses?workspace=a ") && asked.contains("GET /harnesses ")
+    m.granted(.Setting(.Harnesses { of: "a" }), 500, "{\"error\":\"no reason\"}")
+    assert (m.prefs.harnesses_problems.get("a") ?? "") == "no reason" && m.prefs.problem.is_empty()
+    m.update(.Go(.Settings { page: HARNESS_LIST }))
+    m.granted(.Setting(.Harnesses { of: "" }), 200, std.json.encode(corvi_api.Harnesses { note: "of all", harnesses: [] }))
+    // That of the first comes late, and is its own.
+    m.granted(.Setting(.Harnesses { of: "a" }), 200, std.json.encode(corvi_api.Harnesses { note: "of a", harnesses: [] }))
+    assert m.prefs.harnesses.get_view(m.prefs.saved_scope()) is .Some(all) && all.note == "of all"
+    assert (m.prefs.harnesses_problems.get("a") ?? "?").is_empty()
+}

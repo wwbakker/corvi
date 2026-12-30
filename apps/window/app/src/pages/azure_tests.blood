@@ -53,6 +53,17 @@ test "the services are read a few at a time, each for where it was listed" {
     assert m.azure.listing is .None && !m.azure.rows.contains("api")
 }
 
+test "the services of a workspace that is picked again are read again" {
+    let m = on_azure()
+    for (option, id) in [(0u64, "home"), (1, "oss")] {
+        m.update(.Pick { choice: .AzureWorkspace, option })
+        assert m.asked_of("azure") == ["GET /ext/azure-devops/services?workspace=$id&refresh=1"]
+        assert m.azure.listing is .None
+        m.granted(.Azure(.List { workspace: id.clone() }), 200, TWO_SERVICES)
+        assert m.azure.listing is .Some(_) && m.azure.out == 0
+    }
+}
+
 test "a version stands behind the newest build only when that is sure" {
     let main = corvi_api.MainBuilds {
         newest: .Some(corvi_api.MainBuild { run: 9, version: "20261201.3", branch: "main", finished_at: "" })

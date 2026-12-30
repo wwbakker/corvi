@@ -360,7 +360,7 @@ priv fn Model.project_parts(m: Model, view: ProjectView, mut slots: Vec<Option<K
         }
         .Insights => {
             let inside = "$SHOWN_PLACE/scroll/insights"
-            slots.append_move([part(["$inside/does"]), part(["$inside/command", "$inside/ci-job"]), part(["$inside/graphs"]), part([SHOWN_PLACE])])
+            slots.append_move([part(["$inside/does", "$inside/unread"]), part(["$inside/command", "$inside/ci-job"]), part(["$inside/graphs"]), part([SHOWN_PLACE])])
         }
         .Files => m.tree_parts(mut slots)
         .Changes | .Schedules | .Feedback | .Settings => slots.push(part([SHOWN_PLACE]))

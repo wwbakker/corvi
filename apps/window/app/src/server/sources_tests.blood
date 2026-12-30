@@ -62,9 +62,9 @@ test "the events of every server are in one list, and never with a part of the t
     let asked = m.goes_out()
     assert asked.contains("GET /api/event-log?limit=200 ") && asked.contains("GET /remote/acme/api/event-log?limit=200 ")
     // Here there is more before the fifth, and there everything was read.
-    m.granted(.Events { is_more: false }, 200, "{\"events\":[${told_at("8", "")},${told_at("5", "")}],\"older\":\"p5\"}")
+    m.granted(.Events { path: m.events_path(m.hearing), is_more: false }, 200, "{\"events\":[${told_at("8", "")},${told_at("5", "")}],\"older\":\"p5\"}")
     m.hearing = "acme"
-    m.granted(.Events { is_more: false }, 200, "{\"events\":[${told_at("7", ",\"change\":\"a\"")},${told_at("2", "")}]}")
+    m.granted(.Events { path: m.events_path(m.hearing), is_more: false }, 200, "{\"events\":[${told_at("7", ",\"change\":\"a\"")},${told_at("2", "")}]}")
     m.unshelve()
     std.test.assert_eq("as far as both are known", m.event_titles(), "8 7 5")
     assert m.events[1].change == m.changes[1].id && m.has_older_events()
@@ -82,18 +82,24 @@ test "the events of every server are in one list, and never with a part of the t
     m.more_events()
     assert m.goes_out() == "GET /api/event-log?limit=200&before=p5 \n"
     m.hearing = ""
-    m.granted(.Events { is_more: true }, 200, "{\"events\":[${told_at("3", "")}]}")
+    m.granted(.Events { path: m.events_path(m.hearing), is_more: true }, 200, "{\"events\":[${told_at("3", "")}]}")
     m.unshelve()
     std.test.assert_eq("all", m.event_titles(), "8 7 5 3 2")
     assert !m.has_older_events()
     // Another workspace of that server has the same events, and does not know the change.
     m.sources.push(Source { id: "also", ..m.sources[0].clone() })
+    m.follow()
+    let _ = m.goes_out()
     m.hearing = "also"
-    m.granted(.Events { is_more: false }, 200, "{\"events\":[${told_at("7", ",\"change\":\"a\"")},${told_at("2", "")}]}")
+    m.granted(.Events { path: m.events_path(m.hearing), is_more: false }, 200, "{\"events\":[${told_at("7", ",\"change\":\"a\"")},${told_at("2", "")}]}")
     m.hearing = ""
     m.unshelve()
     std.test.assert_eq("each once", m.event_titles(), "8 7 5 3 2")
     assert m.events[1].change == m.changes[1].id
+    // What was asked with another filter comes too late, whether it is the newest or what is before them.
+    for is_more in [false, true] { m.granted(.Events { path: "/event-log?limit=200&kind=change.created", is_more }, 200, "{\"events\":[${told_at("9", "")}]}") }
+    m.unshelve()
+    std.test.assert_eq("too late", m.event_titles(), "8 7 5 3 2")
     // What was read stays while its server does not answer, and nothing is asked there.
     for one in mut m.sources { one.is_there = false }
     m.unshelve()

@@ -5,6 +5,7 @@ fn insights_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     // The pictures are drawn before the page was measured.
     let w = (if m.shown_room.w > 0.0 { m.shown_room.w } else { 700.0 }) - 30.0
     let found = m.insights_of(at)
+    let problem = m.insights_problem(at)
     v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("insights", ui.Box { gap: 14.0 }) { mut v =>
         v.row("does", ui.Box { gap: 12.0, align: .Center }) { mut v =>
             let names: Vec<str> = []
@@ -16,8 +17,12 @@ fn insights_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             segments(mut v, p, "period", names.view_of(), on) { i => Msg.Insight(.Period(PERIODS[i].0)) }
             if found is .Some(it) { clipped(mut v, "read", when_read(m, it), 12.0, ui.FACE_REGULAR, p.muted) }
         }
+        if !problem.is_empty() { card(mut v, p, "unread") { mut v =>
+            let under = if found is .Some(it) { " Under this is still what was read of the last ${it.days} days." } else { "" }
+            unread(p, "The insights of the last ${m.insights.days} days are ${if found is .Some(it) && it.days == m.insights.days { "not up to date" } else { "missing" }}: $problem$under", mut v)
+        } }
         let .Some(it) = found else {
-            say(mut v, "none", "Reading…", 13.0, ui.FACE_REGULAR, p.muted)
+            if problem.is_empty() { say(mut v, "none", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
             return
         }
         if !it.problem.is_empty() { prose(mut v, "problem", "There can be more: ${it.problem}", 13.0, p.warn) }
@@ -29,6 +34,12 @@ fn insights_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         }
         if it.queries.is_empty() { card(mut v, p, "no-queries") { mut v => prose(mut v, "text", "Graphs of your own are scripts: a file whose name ends in .query.md, in this project or its workspace, that reads these records and prints a line for each point.", 12.5, p.muted) } }
     } }
+}
+
+/// What is missing and why, with a button that reads it again.
+priv fn unread(p: Palette, why: str, mut v: ui.View<Msg>) {
+    prose(mut v, "why", why, 12.5, p.warn)
+    v.row("does", ui.Box {}) { mut v => button(mut v, p, "again", "Try again", .Plain, .Insight(.Again)) }
 }
 
 /// The graphs that Corvi ships and that are not here.
@@ -103,8 +114,10 @@ priv fn ranking(m: Model, p: Palette, at: u64, all: corvi_api.Insights, kind: st
 
 /// How the unfolded row went from day to day, and its runs.
 priv fn runs_view(m: Model, p: Palette, at: u64, rank: corvi_api.InsightRank, w: f32, mut v: ui.View<Msg>) {
+    let problem = m.runs_problem(at)
+    if !problem.is_empty() { v.col("unread", ui.Box { gap: 6.0, pad: ui.Insets.xy(6.0, 0.0) }) { mut v => unread(p, "Its runs are ${if m.insights.runs.is_some() { "not up to date" } else { "missing" }}: $problem", mut v) } }
     let .Some(it) = m.runs_shown(at) else {
-        say(mut v, "reading", "Reading…", 12.5, ui.FACE_REGULAR, p.muted)
+        if problem.is_empty() { say(mut v, "reading", "Reading…", 12.5, ui.FACE_REGULAR, p.muted) }
         return
     }
     let points: Vec<corvi_api.InsightPoint> = []

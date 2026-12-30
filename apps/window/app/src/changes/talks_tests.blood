@@ -38,6 +38,22 @@ test "a change that ended shows the first of its sessions, a page at a time" {
     assert m.sent() == "GET /changes/a/transcript?id=pi%2Fone.jsonl \n"
 }
 
+test "the sessions of a change that is opened again are read again" {
+    let m = Model.empty()
+    let s = corvi_core.Server {}
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Completed\",\"createdAt\":\"x\"},{\"id\":\"b\",\"title\":\"B\",\"state\":\"Completed\",\"createdAt\":\"x\"}]", mut out)
+    m.adopt(s)
+    for id in ["a", "b", "a"] {
+        m.update(.Go(.Change { at: m.place_of(id) ?? 9, view: .Transcripts }))
+        m.follow()
+        assert m.sent().contains("GET /changes/$id/transcripts \n")
+        m.granted(.Talks(.List { change: id.clone() }), 200, TWO_SESSIONS)
+        m.follow()
+        assert m.sent().contains("GET /changes/$id/transcript?id=pi%2Fone.jsonl \n")
+    }
+}
+
 priv fn step_of(json: str) -> corvi_api.TranscriptEntry { std.json.decode<corvi_api.TranscriptEntry>(json) ?? corvi_api.TranscriptEntry { kind: "", role: "", text: "", name: "", input: "", output: "", error: .None, at: "" } }
 
 test "what an agent thought and ran is folded away, and what it said is not" {

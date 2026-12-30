@@ -46,23 +46,40 @@ pub struct Shelf {
     /// By the path of a repository.
     branches: Map<str, corvi_api.BranchList> = Map.new()
     profiles: Vec<corvi_api.Profile> = []
-    /// What was asked for them.
-    profiles_of: str = ""
     /// What the Events page asked of each server last.
     events_asked: Map<str, str> = Map.new()
+    /// What was asked for last of all that there is only one of.
+    shown: Map<Single, Then> = Map.new()
     zone: corvi_core.Zone = corvi_core.Zone {}
     now: std.time.Timestamp = std.time.Timestamp { ns: 0 }
 }
 
 /// Ask for this, unless it was asked for since the last news of its kind. Two pages can want the same for something else:
-/// each gets its answer.
+/// each gets its answer. What takes the place of something else is asked for again whenever it comes back.
 fn Model.want(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then) {
+    if then.single() is .Some(one) && m.last_asked(one) != .Some(then.clone()) {
+        m.clear(one)
+        // They do not say what they are of, and are not left on screen as if they were of this.
+        if one == .Templates { m.shelf.templates = [] }
+        m.shelf.shown.insert(one, then.clone())
+    }
     for one in m.shelf.asked { if one.path == path && one.then == then { return } }
     // It is asked for once its server answers again.
     if !m.answers(corvi_core.source_in(path)) { return }
     m.shelf.asked.push(Asked { path: path.clone(), topic, then: then.clone() })
     m.wishes.push(Wish { request: corvi_core.Request.read(path), then: move then })
 }
+
+/// What was asked for last of what there is only one of.
+fn Model.last_asked(m: Model, what: Single) -> Option<Then> { if (try m.shelf.shown.get(what)) is .Ok(it) { .Some(it.clone()) } else { .None } }
+
+/// Whether something else was asked for since in the place of this answer, and is there already or still comes.
+fn Model.is_late(m: Model, then: Then) -> bool {
+    if then.single() is .Some(one) && m.last_asked(one) is .Some(last) { last != then } else { false }
+}
+
+/// It is not there any more, whatever was asked for: who empties it says so here, and then it is read again.
+fn Model.clear(mut m: Model, what: Single) { m.shelf.asked.retain({ one => one.then.single() != .Some(what) }) }
 
 /// Read what a workspace, or a project of it, offers for a new change. An idea and an entry ask the same, so either has what
 /// the other asked for.
@@ -113,7 +130,7 @@ priv fn Model.event_sources(m: Model) -> Vec<str> {
 }
 
 /// The events page's own question: its group, its change and its project are asked of the server, which has more than is shown.
-priv fn Model.events_path(m: Model, source: str) -> str {
+fn Model.events_path(m: Model, source: str) -> str {
     let path = corvi_core.asked_of(source, "/event-log?limit=200")
     let groups = corvi_core.event_groups()
     let group = m.picked(.EventSource)
@@ -155,7 +172,7 @@ priv fn Model.follow_events(mut m: Model) {
             m.shelf.events_asked.insert(source.clone(), path.clone())
             m.forget(path)
         }
-        m.want(path, .EventLog, .Events { is_more: false })
+        m.want(path, .EventLog, .Events { path: path.clone(), is_more: false })
     }
 }
 
@@ -231,7 +248,7 @@ fn Model.follow(mut m: Model) {
             if view is .Dashboard { m.follow_dashboard(at) }
             if view is .Files { m.follow_files(at) }
             if view is .Transcripts { m.follow_transcripts(id) }
-            if view is .Workflow && m.flow_known(id) is .Some(_) { m.want("$of/workflow/library", .Changes, .Templates) }
+            if view is .Workflow && m.flow_known(id) is .Some(_) { m.want("$of/workflow/library", .Changes, .Templates { change: id.clone() }) }
         }
         .NewIdea => m.look_up_wizard()
         .Project { .. } | .Workspace { .. } => {
@@ -258,7 +275,7 @@ fn Model.more_events(mut m: Model) {
         let older = m.shelf.older.get(source) ?? ""
         if !m.has_older(source) || m.oldest_known(source) < since { continue }
         let path = "${m.events_path(source)}&before=${corvi_core.escaped(older)}"
-        m.wishes.push(Wish { request: corvi_core.Request.read(path), then: .Events { is_more: true } })
+        m.wishes.push(Wish { request: corvi_core.Request.read(path), then: .Events { path: m.events_path(source), is_more: true } })
     }
 }
 
@@ -284,7 +301,8 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             m.shelf.questions.changes.append_move(std.mem.take(mut it.changes))
             if !m.asked.read_from.contains(m.hearing) { m.asked.read_from.push(m.hearing.clone()) }
         }
-        .Events { is_more } => if (try std.json.decode<corvi_api.EventLogPage>(body)) is .Ok(it) {
+        // One of the filter before comes too late.
+        .Events { path, is_more } => if (m.shelf.events_asked.get(m.hearing) ?? "") == path && (try std.json.decode<corvi_api.EventLogPage>(body)) is .Ok(it) {
             let all: Vec<corvi_api.LoggedEvent> = if is_more { m.shelf.events.get(m.hearing) ?? [] } else { [] }
             m.shelf.older.insert(m.hearing.clone(), it.older.clone())
             for one in mut it.events {
@@ -313,7 +331,7 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             for (id, one) in it.entries() { all.insert(m.known_as(id), one.clone()) }
             m.shelf.pointers = move all
         }
-        .Templates => if (try std.json.decode<corvi_api.FlowLibrary>(body)) is .Ok(it) {
+        .Templates { .. } => if (try std.json.decode<corvi_api.FlowLibrary>(body)) is .Ok(it) {
             m.shelf.tools = it.steps.clone()
             m.shelf.nameable = it.nameable.clone()
             m.shelf.flow_workspace = m.known_as(it.workspace)
@@ -321,9 +339,9 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
         }
         .Scripts { whose } => if whose == m.shelf.runnables_of && (try std.json.decode<Vec<corvi_api.Runnable>>(body)) is .Ok(it) { m.shelf.scripts = move it }
         .Prompts { whose } => if whose == m.shelf.runnables_of && (try std.json.decode<Vec<corvi_api.Runnable>>(body)) is .Ok(it) { m.shelf.prompts = move it }
-        .Cards { change } => if change == m.shelf.cards_of && (try std.json.decode<Vec<corvi_api.CardInfo>>(body)) is .Ok(it) { m.shelf.cards = move it }
-        .Checkouts { change } => if change == m.shelf.cards_of && (try std.json.decode<Vec<corvi_api.CheckoutFacts>>(body)) is .Ok(it) { m.shelf.checkouts = move it }
-        .Progress { change } => if change == m.shelf.cards_of && (try std.json.decode<Option<corvi_api.Progress>>(body)) is .Ok(it) { m.shelf.progress = move it }
+        .Cards { .. } => if (try std.json.decode<Vec<corvi_api.CardInfo>>(body)) is .Ok(it) { m.shelf.cards = move it }
+        .Checkouts { .. } => if (try std.json.decode<Vec<corvi_api.CheckoutFacts>>(body)) is .Ok(it) { m.shelf.checkouts = move it }
+        .Progress { .. } => if (try std.json.decode<Option<corvi_api.Progress>>(body)) is .Ok(it) { m.shelf.progress = move it }
         .Card { key } => if (try std.json.decode<corvi_api.Card>(body)) is .Ok(it) { m.shelf.widgets.insert(key.clone(), move it) }
         .CardRows { key } => if (try std.json.decode<corvi_api.CardItems>(body)) is .Ok(it) { m.shelf.rows.insert(key.clone(), move it.items) }
         .Notes { change } => if (try std.json.decode<corvi_api.Text>(body)) is .Ok(it) { m.notes_read(change, it.text) }
@@ -334,8 +352,8 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             m.shelf.wizards.insert(wizard_key(workspace, project), it.clone())
             if m.screen is .NewIdea && workspace == m.idea_workspace() && project == m.idea_project() { m.take_wizard(move it) }
         }
-        .Recent { path } => if path == m.shelf.recent_of && (try std.json.decode<corvi_api.Directories>(body)) is .Ok(it) { m.shelf.recent = move it.entries }
-        .IdeaProfiles => if (try std.json.decode<corvi_api.ProfileList>(body)) is .Ok(it) { m.take_profiles(corvi_core.offered(it.all.view_of(), [])) }
+        .Recent { .. } => if (try std.json.decode<corvi_api.Directories>(body)) is .Ok(it) { m.shelf.recent = move it.entries }
+        .IdeaProfiles { .. } => if (try std.json.decode<corvi_api.ProfileList>(body)) is .Ok(it) { m.take_profiles(corvi_core.offered(it.all.view_of(), [])) }
         .Branches { path } => if (try std.json.decode<corvi_api.BranchList>(body)) is .Ok(it) { m.shelf.branches.insert(path.clone(), move it) }
         .Flow { change } => if (try std.json.decode<corvi_core.FlowAnswer>(body)) is .Ok(it) {
             m.shelf.flows.retain({ one => one.0 != change })

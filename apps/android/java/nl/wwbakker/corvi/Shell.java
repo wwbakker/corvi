@@ -181,11 +181,15 @@ final class Shell implements TerminalInput.Receiver {
             tell(OFFLINE, "");
             terminal.lose();
             dictation.fail("The recording stopped, because the app was put away.");
-        } else {
-            if (!viewing.isEmpty()) Notice.clear(context, viewing);
-            Notice.clearUpdate(context);
-        }
+        } else Notice.clearUpdate(context);
         restart();
+    }
+
+    /** The user looks at the screen. Android tells of a tapped notification between {@link #setVisible} and this, so
+     * only now is it known whether what was on screen before is what they see. */
+    void resumed() {
+        Notice.clear(context, viewing);
+        tellNotices();
     }
 
     private void carryOut(int command, byte[] data) {
@@ -329,13 +333,15 @@ final class Shell implements TerminalInput.Receiver {
 
     /** Open what a tapped notification is about; empty for one about no change or project. */
     void open(String about) {
+        // The app leaves what is on screen, and tells what comes in its place.
+        if (!Notice.isUnder(about, viewing)) viewing = "";
         if (view == null) toOpen = about;
         else tell(OPENED, about);
     }
 
     private void viewing(String about) {
         viewing = about;
-        if (visible && !about.isEmpty()) Notice.clear(context, about);
+        if (visible) Notice.clear(context, about);
     }
 
     /** What the user is looking at needs no notification. */

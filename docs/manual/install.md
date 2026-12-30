@@ -148,9 +148,10 @@ over Tailscale, so both must be on; what you missed while the phone had no conne
 back. Android shows a silent "Connected to Corvi" as long as the app waits for them; you can hide that one
 in Android's settings for the app, under Notifications. Settings → Notifications on the computer says
 [what notifies](terminals.md#attention-notifications), and the phone follows it. A tap opens the change
-it is about, or the page of its project, with the terminal one tap further, so that it stays on the computer until you open it. The phone stays silent
-while you use Corvi on the computer, and starts two minutes after you last did. Turn them off for this
-phone below the list of projects.
+it is about, or the page of its project, with the terminal one tap further, so that it stays on the
+computer until you open it. Android shows several as one group: a tap on that opens the list of projects,
+and they all stay until you open or dismiss them. The phone stays silent while you use Corvi on the
+computer, and starts two minutes after you last did. Turn them off for this phone below the list of projects.
 
 **Projects.** The first screen is the tree of the window: each workspace, its projects, and under those their changes. The arrow folds a
 workspace or a project, which the phone remembers, and what is folded says how much waits for you in it. A tap on a project opens

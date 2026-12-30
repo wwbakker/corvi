@@ -349,8 +349,10 @@ priv fn harness_defaults(m: Model, p: Palette, mut v: ui.View<Msg>) {
 
 priv fn harness_list(m: Model, p: Palette, mut v: ui.View<Msg>) {
     prose(mut v, "help", "The programs a pane can run. One that is off, or not installed here, is not offered, and nothing starts it; a shell still opens.", 13.0, p.muted)
+    let trouble = m.prefs.harnesses_problems.get(m.prefs.saved_scope()) ?? ""
+    if !trouble.is_empty() { prose(mut v, "trouble", trouble, 13.0, p.error) }
     let Some(all) = m.prefs.harnesses.get_view(m.prefs.saved_scope()) else {
-        if m.prefs.problem.is_empty() { say(mut v, "looking", "Looking for the harnesses…", 13.0, ui.FACE_REGULAR, p.muted) }
+        if trouble.is_empty() { say(mut v, "looking", "Looking for the harnesses…", 13.0, ui.FACE_REGULAR, p.muted) }
         return
     }
     if !all.note.is_empty() { prose(mut v, "note", "${all.note}.", 13.0, p.muted) }

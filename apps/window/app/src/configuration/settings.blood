@@ -55,6 +55,8 @@ pub struct Preferences {
     /// What can be chosen in a workspace, by its id, and in a project, by its key. Corvi's own is under no name.
     choices: Map<str, Vec<corvi_api.Profile>> = Map.new()
     harnesses: Map<str, corvi_api.Harnesses> = Map.new()
+    /// Why there is nothing newer of them, by the same names.
+    harnesses_problems: Map<str, str> = Map.new()
     devices: Option<Vec<corvi_api.Device>> = Option.None
     code: Option<corvi_api.PairingCode> = Option.None
     tailscale: Option<corvi_api.TailscaleStatus> = Option.None
@@ -723,7 +725,10 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
             m.leave_now()
         }
         .Choices { of } => if is_good && (try std.json.decode<corvi_api.Profiles>(body)) is .Ok(it) { m.prefs.choices.insert(of.clone(), move it.all) }
-        .Harnesses { of } => if is_good && (try std.json.decode<corvi_api.Harnesses>(body)) is .Ok(it) { m.prefs.harnesses.insert(of.clone(), move it) } else { m.prefs.problem = trouble }
+        .Harnesses { of } => {
+            m.prefs.harnesses_problems.insert(of.clone(), trouble)
+            if is_good && (try std.json.decode<corvi_api.Harnesses>(body)) is .Ok(it) { m.prefs.harnesses.insert(of.clone(), move it) }
+        }
         .Devices => if is_good && (try std.json.decode<corvi_api.Devices>(body)) is .Ok(it) { m.prefs.devices = .Some(move it.devices) } else { m.prefs.problem = trouble }
         .Code => {
             m.prefs.is_busy = false

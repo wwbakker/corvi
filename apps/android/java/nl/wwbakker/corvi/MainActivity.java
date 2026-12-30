@@ -71,7 +71,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        Shell.of(this).tellNotices();
+        Shell.of(this).resumed();
     }
 
     @Override protected void onStop() {
