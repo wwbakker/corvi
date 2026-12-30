@@ -1,0 +1,104 @@
+namespace corvi_insights
+
+fn said(text: str) -> str {
+    let form = form_of(text) ?? return "?"
+    "${std.text.join(form.commands, " + ")}${if form.is_looped { " (loop)" } else { "" }}"
+}
+
+test "a full run and a part of it are told apart, wherever they run" {
+    for (text, want) in [
+        ("bun run test", "bun run test"), ("bun run test tests/server", "bun run test …"), ("bun run test feedback", "bun run test …"), ("bun run test --repeat=10 x", "bun run test --repeat=… …")
+        ("bun run test -t \"a device\"", "bun run test -t …"), ("bun run test:e2e", "bun run test:e2e"), ("cargo test", "cargo test"), ("cargo test parser", "cargo test …"), ("./gradlew test", "gradlew test")
+        ("cd /x/y && bun run test 2>&1 | tail -20", "bun run test"), ("CI=1 bun run test > /tmp/log 2>&1; tail -5 /tmp/log", "bun run test"), ("git -C /a/b status --short", "git status --short")
+        ("npm --prefix web run build", "npm run build"), ("gh pr view 12 --json title", "gh pr view --json …"), ("python3 -m pytest tests/a.py", "python3 -m pytest …"), ("python3 x.py", "python3 …"), ("make", "make")
+    ] { std.test.assert_eq(text, said(text), want) }
+}
+
+test "what runs together is several commands, and what only looks is none" {
+    for (text, want) in [
+        ("bun run lint && bun run test", "bun run lint + bun run test"), ("bun run test; bun run test", "bun run test + bun run test"), ("(cd a; make) & make check", "make + make check")
+        ("cat a | wc -l", "cat … + wc -l"), ("cd /x", "cd …"), ("ls docs", "ls …"), ("git status --short && bun run test; ls x", "bun run test"), ("ls a; ls b", "ls …"), ("sleep 5; make", "make"), ("sleep 5", "sleep …"), ("", ""), ("# nothing", ""), ("cat list | bun run test", "bun run test")
+        ("if ! bun run lint; then echo no; fi", "bun run lint"), ("for f in a b; do bun test $$f; done", "bun test … (loop)"), ("while true; do make; done", "make (loop)"), ("[[ -f a && -n b ]] && make", "make")
+        ("case $$1 in a) make a;; b|c) make b;; esac", "make a + make b"), ("case a in\n  (a)\n    make a ;;\n  *) (make b) ;;\nesac\nmake c", "make a + make b + make c"), ("f() { make; }; f", "make + f"), ("OUT=$$(bun run test 2>&1); echo \"$$OUT\"", "bun run test"), ("echo \"$$(make x)\"", "make x")
+    ] { std.test.assert_eq(text, said(text), want) }
+}
+
+test "programs that start another are looked through" {
+    for (text, want) in [
+        ("timeout 600 bun run test", "bun run test"), ("timeout -k 5 600s bun run test", "bun run test"), ("env -u CI A=b bun run test", "bun run test"), ("sudo -u me make install", "make install"), ("nohup nice -n 5 make &", "make")
+        ("bash -lc 'cd x && make'", "make"), ("time make", "make"), ("bash scripts/x.sh a", "bash …"), ("env", "env"), ("time", "time"), ("sh -c \"bash -c 'make a'\"", "make a")
+    ] { std.test.assert_eq(text, said(text), want) }
+}
+
+test "what is written into a command is passed over" {
+    std.test.assert_eq("a document", said("cat > a <<'E'\nrm -rf x && make\nE\nmake b"), "make b")
+    std.test.assert_eq("a document with tabs", said("python3 - <<-END\n\timport os\n\tEND\nmake"), "python3 … + make")
+    std.test.assert_eq("a document in what it puts there", said("tool post --body \"$$(cat <<'EOF'\nIt doesn't (do \"that\nand make b\nEOF\n)\" && make"), "tool post --body … + make")
+    std.test.assert_eq("a comment in it", said("tool $$(make a # don't\n)"), "tool …")
+    std.test.assert_eq("a comment", said("make # and make b"), "make")
+    std.test.assert_eq("a line that goes on", said("bun run \\\n  test"), "bun run test")
+    std.test.assert_eq("a text", said("git commit -m 'a; b && c' && git push"), "git commit -m … + git push")
+    std.test.assert_eq("a list", said("a=(1 2 3); make"), "make")
+    std.test.assert_eq("a stream", said("make &> /dev/null; make b >& x"), "make + make b")
+}
+
+test "a line whose end is not known says nothing" {
+    for text in ["echo 'a", "make \"x", "make $$(ls", "a `b"] { std.test.assert_eq(text, said(text), "?") }
+}
+
+test "a line that a shell refuses says nothing, and one that looks like it is read" {
+    for text in [
+        "then a", "do a", "done", "fi", "esac", "}", ";;", "&& a", "| a", "a; ; b", "a & ; b", "a &&", "a |", "if a; fi", "if a; then b", "if a; else b; fi", "while a; done", "for i in a; b", "for i in a; do b", "{ a", "{ a }", "( a", "()", "a)", "a >"
+        "a > ; b", "fi a", "if a; then b; fi c", "{ a; } b", "(a) b", "a (b)", "case a in a) b;;", "case a b in a) b;; esac", "[[ a == b", "a; done", "x=$$(then a)"
+    ] { std.test.assert_eq(text, said(text), "?") }
+    for (text, want) in [
+        ("a;", "a"), ("a &", "a"), ("a & b", "a + b"), ("a &&\n\n b", "a + b"), ("a |\nb", "a + b"), ("a |& b", "a + b"), ("> x", ""), ("> x a", "a"), ("<<E a\nx\nE", "a"), ("a done", "a done"), ("a then; b }", "a then + b …"), ("\"then\" a", "then a")
+        ("if a; then b; elif c; then d; else e; fi", "a + b + c + d + e"), ("if (a) then b; fi", "a + b"), ("{ (a) }", "a"), ("{ a; } 2>&1 | b", "a + b"), ("while read x; do a; done < y", "a (loop)"), ("until a\ndo\n  b\ndone", "a + b (loop)"), ("for x; do a; done", "a (loop)")
+        ("case x in a) ;; esac; a", "a"), ("case x in esac; a", "a"), ("case x in a) b; esac", "b"), ("function f { a; }; b", "a + b"), ("function f() { a; }", "a"), ("! a", "a"), ("if ! { a; }; then b; fi", "a + b"), ("(a; (b))", "a + b"), ("[[ a ]] && { b; }", "b")
+    ] { std.test.assert_eq(text, said(text), want) }
+}
+
+test "no text is too strange to read" {
+    for text in ["\\", "é", "\\é", "'é' é\"é\"", "a\\", "$$", "\"$$\"", "<", ">", "<<", "a <<", "&", "((", "))", "$$((1+2))", "a=", "é=1", "[[", "\"a\\\"", "🙂 🙂", "-", "--", "x -é --é=1", "$$(", "2>", "\"\\", "{", "}", ";;", "<(a) >(b)", "do", "done", "esac", "a()"] {
+        let _ = form_of(text)
+    }
+    std.test.assert_eq("and the next is read", said("make"), "make")
+}
+
+test "a secret is kept nowhere, wherever it stands" {
+    for text in [
+        "TOKEN=hunter2x make", "export TOKEN=hunter2x", "make TOKEN=hunter2x", "tool --token=hunter2x", "tool --token hunter2x", "mysql -phunter2x db", "mysql -p hunter2x", "curl https://me:hunter2x@host/x"
+        "curl -H 'Authorization: Bearer hunter2x' https://host", "curl -H \"X: hunter2x\" host", "cat <<E > .env\nhunter2x\nE", "echo hunter2x | tool login --password-stdin", "tool hunter2x", "tool login hunter2x", "sshpass -phunter2x ssh host"
+        "psql postgres://a:hunter2x@h/d", "bash -c 'tool --key=hunter2x'", "tool <<< hunter2x", "tool $$(pass hunter2x)", "echo \"$$(tool login hunter2x)\"", "tool --hunter2x=1x hunter2x", "A=(hunter2x b) make", "tool -- hunter2x", "ssh hunter2x", "tool \\\nhunter2x"
+        "./hunter2x/tool a", "tool 'hunter2x'", "for x in hunter2x; do tool $$x; done", "case hunter2x in hunter2x) make;; esac", "[[ hunter2x == a ]] && make", "env KEY=hunter2x make", "tool > hunter2x", "gh secret set A --body hunter2x"
+    ] {
+        // The one place where a name can be anything is the name of an option itself.
+        if text.contains("--hunter2x=") { std.test.assert_eq("its value", said(text), "tool --hunter2x=… …"); continue }
+        std.test.assert_eq(text, said(text).contains("hunter2x"), false)
+    }
+}
+
+test "a secret is not taken for a program where quotes, documents, cases and wrappers end" {
+    let found: Vec<str> = []
+    for text in [
+        "echo \"$$((hunter2x + 1))\"", "X=\"$$((hunter2x))\" make", "echo $$((hunter2x))", "echo \"`tool login hunter2x`\""
+        "bash -c \"curl -H \\\"Cookie: a=1; hunter2x b\\\" https://host\"", "sh -c \"echo \\\"x; hunter2x y\\\"\"", "bash -c $$'tool \\'a; hunter2x b\\''", "echo $$'it\\'s; hunter2x b'"
+        "cat <<EOF > .env\n  EOF\nhunter2x\nEOF", "cat <<-EOF\n  EOF\nhunter2x\n\tEOF", "cat <<\\;\nhunter2x\n;", "cat <<$$(x)\nhunter2x\n$$(x)", "cat <<\\EOF\nhunter2x\nEOF", "cat <<\"E F\"\nE\nhunter2x\nE F", "x=$$(cat <<EOF\n EOF\nhunter2x\nEOF\n)", "cat <<A <<B\nA\nhunter2x\nB", "cat <<EOF\nhunter2x\nEOF2\nhunter2x"
+        "if true; then case $$x in a) make;; hunter2x) make;; esac; fi", "{ case $$x in a) make;; hunter2x) make;; esac; }", "case $$x in a) make;& hunter2x) make;; esac", "case $$x in a) make;;& hunter2x) make;; esac", "for i in 1; do case $$x in hunter2x) make;; esac; done", "! case $$x in a) make;; hunter2x) make;; esac", "case in\nin\na) make;; hunter2x) make;; esac", "x=$$(case $$y in a) make;; hunter2x) make;; esac)"
+        "tool \"`echo \"a; hunter2x\"`\"", "tool \"$${X:-\"a; hunter2x b\"}\"", "tool \"$${X:-it's}\" 'a; hunter2x b'", "tool $$'a\\'; hunter2x b' 'c'"
+        "env --unset hunter2x make", "env --chdir /tmp/hunter2x make", "env -S \"hunter2x a\" make", "sudo --prompt hunter2x make", "sudo -D /tmp/hunter2x make", "stdbuf -o hunter2x make", "nice --adjustment hunter2x make", "exec -a hunter2x make", "timeout --foo hunter2x 5 make", "xvfb-run -w hunter2x make", "time --output hunter2x make"
+        "curl -H \"--hunter2x\" https://host", "tool '--hunter2x'", "tool --$$hunter2x", "tool \\--hunter2x", "tool me:hunter2x", "printf hunter2x", "nice -Zhunter2x make", "rm !(hunter2x)", "echo a(hunter2x) b", "echo (hunter2x)", "(( hunter2x + 1 )) && make", "while (( hunter2x < end )); do make; done"
+        "echo \"`echo \\\"a; hunter2x b\\\"`\"", "X=\"`curl -H \\\"Cookie: a=1; hunter2x b\\\" https://host`\"", "X=$$(echo \"`echo \\\"a; hunter2x b\\\"`\")", "curl $$(echo $${X:-a) ; hunter2x b})", "diff <(echo $${X:-a) ; hunter2x b}) <(echo b)", "A=($${X:-a) ; hunter2x b}) make"
+        "curl $${X:-$$(cat <<'EOF'\n}\nhunter2x\nEOF\n)}", "[[ -n \"$$a\" &&\n  hunter2x == \"$$b\" ]] && make", "if [[ -n \"$$a\" ||\n  hunter2x == \"$$b\" ]]; then make; fi", "[[ a > <(make && [[ -n b ]]) &&\n hunter2x == a ]]", "time [[ -n \"$$a\" && hunter2x == \"$$b\" ]]", "time -p case $$x in a) make;; hunter2x) make;; esac", "bash -- -c hunter2x", "\"FOO=bar\" hunter2x", "nohup - hunter2x", "nohup -5 hunter2x", "curl -H \"--hunter2x=a\" https://host"
+    ] { if said(text).contains("hunter2x") { found.push("$text  ->  ${said(text)}") } }
+    std.test.assert_eq(std.text.join(found, "\n"), found.len(), 0)
+}
+
+test "what stands around a command does not hide it" {
+    for (text, want) in [
+        ("if true; then case $$x in a) make a;; b) make b;; esac; fi; make c", "make a + make b + make c"), ("case $$x in a) make a;& b) make b;; esac && make c", "make a + make b + make c")
+        ("bash -c \"cd \\\"a b\\\" && make\"", "make"), ("X=\"`make a`\"", "make a"), ("echo $$'it\\'s' && make", "make"), ("if [[ a > b ]]; then make; fi", "make")
+        ("tool \"$${X:-a b}\" $${Y%/*} --token=\"$$X\" && make", "tool --token=… … + make"), ("[[ -n $$a &&\n -n $$b ]] && make", "make"), ("stdbuf -oL make", "make"), ("stdbuf -o L -e0 make", "make"), ("nice -5 make", "make"), ("sudo -En --user=me make", "make"), ("env --unset=CI -i A=b make", "make"), ("timeout --signal=KILL 5 make", "make"), ("env --new x make", "env --new …")
+        ("cat <<\\E\n E\nE\nmake", "make"), ("cat <<'' && make\na\n\nmake b", "make + make b"), ("npm run user:e2e", "npm run user:e2e"), ("f () { make; }; f a", "make + f a"), ("((a = 1)) && make", "make"), ("for ((i = 0; i < 3; i++)); do make; done", "make (loop)"), ("time (cd a && make)", "make"), ("time -p { make; }", "make"), ("A=\"b c\" D+=e make", "make"), ("if (make); then x; fi", "make + x"), ("((cd a; make) && make b)", "make + make b")
+    ] { std.test.assert_eq(text, said(text), want) }
+}

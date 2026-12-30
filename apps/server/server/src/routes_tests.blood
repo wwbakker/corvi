@@ -1,0 +1,13 @@
+namespace corvi_server
+
+test "each address has a number of its own" {
+    let seen: Map<str, str> = Map.new()
+    let twice: Vec<str> = []
+    for one in paths() {
+        // What goes on to another Corvi is one address, whatever is asked of it.
+        let name = if one.path.ends_with("/*") { one.path.clone() } else { "${one.method} ${one.path}" }
+        if seen.get_view("${one.id}") is .Some(other) { if other != name { twice.push("${one.id}: $other and $name") } } else { seen.insert("${one.id}", name) }
+    }
+    std.test.assert_eq(std.text.join(twice, "\n"), twice.len(), 0)
+    assert seen.len() > 150
+}

@@ -54,7 +54,7 @@ fn Model.reads_or_writes(m: Model) -> bool {
             let .Some(b) = m.browse() else { return false }
             let .File { path } = m.cabinet.browses[b].focus else { return false }
             let kind = m.cabinet.browses[b].config_kind(path)
-            if kind.is_empty() { language_of(path) == "markdown" } else { kind != "script" && kind != "workflow" }
+            if kind.is_empty() { language_of(path) == "markdown" } else { !corvi_core.is_code(kind) && kind != "workflow" }
         }
         _ => false
     }

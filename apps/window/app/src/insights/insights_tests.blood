@@ -1,0 +1,106 @@
+/// The insights of a project: what is asked for them, what stays on the page, and where a run leads.
+namespace corvi_desktop
+
+priv fn insights_said(days: u64, ranks: str) -> str {
+    "{\"days\":$days,\"commands\":3,\"notRead\":0,\"notCounted\":0,\"repositories\":[],\"queries\":[],\"ranks\":[$ranks]}"
+}
+
+priv fn rank_said(name: str) -> str { "{\"kind\":\"command\",\"name\":\"$name\",\"runs\":2,\"failed\":0,\"total\":3,\"median\":1,\"slowest\":2}" }
+
+priv fn run_said(id: str, at: str, more: str) -> str { "{\"id\":\"$id\",\"at\":\"$at\"$more}" }
+
+priv fn runs_said(runs: str, older: str) -> str { "{\"days\":[],\"runs\":[$runs]${if older.is_empty() { "" } else { ",\"older\":\"$older\"" }}}" }
+
+/// On the insights of the project Web, with `make` unfolded.
+priv fn on_make() -> (Model, str) {
+    let m = Model.empty()
+    m.projects = []
+    m.adopt(insight_server())
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[],\"repositoryInfo\":[],\"archived\":false,\"revision\":\"1\"}]}")
+    m.update(.Go(.Places(.Project { at: 0, view: .Insights })))
+    m.follow()
+    assert_asked(mut m, "GET /projects/web/insights?days=30&workspace=oss")
+    m.insight_heard(.All { key: m.windows_key(.Project(0)) }, 200, insights_said(30, rank_said("make")))
+    m.update(.Insight(.Rank { kind: "command", name: "make" }))
+    m.follow()
+    let path = "/projects/web/insights/runs?days=30&kind=command&name=make&workspace=oss"
+    assert_asked(mut m, "GET $path")
+    (m, path)
+}
+
+priv fn insight_server() -> corvi_core.Server {
+    let s = corvi_core.Server {}
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"oss\",\"name\":\"Open\"}]}", mut out)
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Completed\",\"workspace\":\"oss\",\"project\":\"web\",\"createdAt\":\"x\"}]", mut out)
+    s.answered(.Terminals, "", 200, "{}", mut out)
+    s
+}
+
+priv fn assert_asked(mut m: Model, what: str) { assert m.sent().contains(what) }
+
+test "what was read stays on the page while another period is read, and only that one is taken" {
+    let (m, _) = on_make()
+    m.update(.Insight(.Period(90)))
+    m.follow()
+    assert_asked(mut m, "GET /projects/web/insights?days=90&workspace=oss")
+    let key = m.windows_key(.Project(0))
+    assert m.insights_of(0) is .Some(it) && it.days == 30
+    m.insight_heard(.All { key: key.clone() }, 200, insights_said(30, ""))
+    assert m.insights_of(0) is .Some(it) && it.ranks.len() == 1
+    m.insight_heard(.All { key }, 200, insights_said(90, ""))
+    assert m.insights_of(0) is .Some(it) && it.days == 90 && it.ranks.is_empty()
+}
+
+test "older runs come under those that are there, and stay when the first are read again" {
+    let (m, path) = on_make()
+    m.insight_heard(.Runs { path: path.clone(), is_more: false }, 200, runs_said("${run_said("4", "2026-12-04", "")},${run_said("3", "2026-12-03", "")}", "2026-12-03 3"))
+    m.update(.Insight(.Older))
+    m.update(.Insight(.Older))
+    let sent = m.sent()
+    assert sent.contains("&before=2026-12-03%203") && sent.split("before=").len() == 2
+    m.insight_heard(.Runs { path: path.clone(), is_more: true }, 200, runs_said(run_said("2", "2026-12-02", ""), ""))
+    m.insight_heard(.Runs { path: path.clone(), is_more: false }, 200, runs_said("${run_said("5", "2026-12-05", "")},${run_said("4", "2026-12-04", "")}", "2026-12-04 4"))
+    let Some(runs) = m.runs_shown(0) else { return }
+    let ids: Vec<str> = []
+    for run in runs.runs { ids.push(run.id.clone()) }
+    std.test.assert_eq("the newest first", ids, ["5", "4", "3", "2"])
+    assert runs.older.is_empty()
+    // Put away, and another row has runs of its own.
+    m.update(.Insight(.Rank { kind: "command", name: "other" }))
+    assert m.runs_shown(0) is .None
+}
+
+test "a run opens what its agent said, else its change, else its page on GitHub" {
+    for (more, place) in [(",\"change\":\"a\",\"transcript\":\"claude/x.jsonl\"", "talk"), (",\"change\":\"a\"", "change"), (",\"url\":\"https://github.com/x\"", "web"), (",\"change\":\"gone\"", "nowhere")] {
+        let (m, path) = on_make()
+        m.insight_heard(.Runs { path, is_more: false }, 200, runs_said(run_said("1", "2026-12-01", more), ""))
+        m.update(.Insight(.OpenRun("1")))
+        match place {
+            "talk" => assert m.screen == .Change { at: 0, view: .Transcripts } && m.talks.open == "claude/x.jsonl"
+            "change" => assert m.screen is .Change { at: 0, .. } && m.talks.open.is_empty()
+            "web" => assert m.opens == ["https://github.com/x"]
+            _ => assert m.screen is .Places(_) && !m.notice.is_empty()
+        }
+    }
+}
+
+test "a script is approved as the version that was shown" {
+    let (m, _) = on_make()
+    m.update(.Insight(.Approve { id: "workspace:ci duration.query.md", revision: "7" }))
+    assert_asked(mut m, "POST /projects/web/insights/queries/workspace%3Aci%20duration.query.md/approve?workspace=oss {\"revision\":\"7\"}")
+    m.follow()
+    let _ = m.sent()
+    m.insight_heard(.Approved, 409, "{\"error\":\"it changed\"}")
+    assert m.notice.contains("it changed")
+    m.follow()
+    assert_asked(mut m, "GET /projects/web/insights?days=30")
+}
+
+test "names are at the ends of lines that end apart, and in a legend otherwise" {
+    let points: Vec<corvi_api.InsightPoint> = []
+    for (series, value) in [("a", 1.0f64), ("b", 9.0)] { for x in ["2026-12-01", "2026-12-02"] { points.push(corvi_api.InsightPoint { x: x.clone(), value: .Some(value), series: series.clone() }) } }
+    assert ends_of(corvi_core.plot_of(points, "count", false)) is .Some(ends) && ends.len() == 2 && ends[0] > ends[1]
+    points.push(corvi_api.InsightPoint { x: "2026-12-03", value: .Some(8.9), series: "a" })
+    assert ends_of(corvi_core.plot_of(points, "count", false)) is .None
+}

@@ -43,3 +43,16 @@ test "the jobs of a build are one row" {
     assert rows[0].children.map { it => it.label.clone() } == ["linux", "mac"]
     assert rows[1].url == "b"
 }
+
+test "a run and its jobs are read without what was skipped" {
+    let run = run_in(corvi_trackers.read_json("{\"id\":5,\"path\":\".github/workflows/ci.yml\",\"status\":\"completed\",\"conclusion\":\"timed_out\",\"run_attempt\":2,\"created_at\":\"a\",\"run_started_at\":\"b\"}")) ?? return
+    std.test.assert_eq("a run", "${run.id} ${run.attempt} ${run.workflow} ${run.began} ${run.outcome}", "5 2 ci.yml b failed")
+    assert workflow_in("dynamic/github-code-scanning/codeql") == "dynamic/github-code-scanning/codeql"
+    let step = "{\"status\":\"completed\",\"conclusion\":\"success\",\"name\":\"Post Run actions/checkout@v4\"}"
+    let skipped = "{\"status\":\"completed\",\"conclusion\":\"skipped\",\"name\":\"Later\"}"
+    let job = job_in(corvi_trackers.read_json("{\"id\":6,\"status\":\"completed\",\"conclusion\":\"cancelled\",\"steps\":[$step,$skipped]}")) ?? return
+    assert job.outcome == "stopped" && job.steps.len() == 1
+    std.test.assert_eq("its step", job.steps[0].name, "Post Run actions/checkout")
+    assert job_in(corvi_trackers.read_json("{\"id\":6,\"status\":\"completed\",\"conclusion\":\"skipped\"}")) is .None && job_in(corvi_trackers.read_json("{\"id\":6,\"status\":\"queued\"}")) is .None
+    std.test.assert_eq("no action", without_versions("Mail me@home"), "Mail me@home")
+}

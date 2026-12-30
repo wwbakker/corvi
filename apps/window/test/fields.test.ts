@@ -22,6 +22,7 @@ const shown = (kind: string): Fields =>
 const READERS = {
   script: ["server/configuration/src/scripts.blood", "read_script"],
   prompt: ["server/configuration/src/scripts.blood", "read_prompt"],
+  query: ["server/configuration/src/queries.blood", "read_query"],
   harness: ["server/configuration/src/profiles.blood", "read_profile"],
   principle: ["server/configuration/src/principles.blood", "read_principle"],
   skill: ["server/configuration/src/skills.blood", "read_skill"],
@@ -46,7 +47,7 @@ const asked = (kind: keyof typeof READERS): Fields => {
   for (const [, called] of body.matchAll(/reading\.(label|phases)\(\)/g))
     found[called!] = called === "phases" ? `${PHASES} Completed Cancelled` : "";
   for (const [, field, list] of body.matchAll(
-    /(?:reading\.(?:text|flag|choice|section|has)|corvi_base\.(?:field|text_field|flag_field))\((?:reading\.fields, |fields, |raw, )?"(\w+)"(?:, at)?(?:, (\[[^\]]*\]|modes|corvi_core\.FLOW_PHASES))?/g,
+    /(?:reading\.(?:text|flag|choice|section|has|programs)|corvi_base\.(?:field|text_field|flag_field))\((?:reading\.fields, |fields, |raw, )?"(\w+)"(?:, at)?(?:, (\[[^\]]*\]|modes|corvi_core\.FLOW_PHASES))?/g,
   )) {
     const choices =
       list === "modes"
@@ -72,6 +73,7 @@ test("a form has every field and every choice that the server reads", () => {
   const script: Fields = { ...without(asked("script"), "submit"), notify: "false true on-failure" };
   expect(script).toEqual(shown("script"));
   expect(without(asked("prompt"), "notify", "keepOpen", "onCreate")).toEqual(shown("prompt"));
+  expect(asked("query")).toEqual(shown("query"));
   // Which efforts there are is the harness's.
   const effort = "off minimal low medium high xhigh max";
   const profile: Fields = { ...asked("harness"), effort };

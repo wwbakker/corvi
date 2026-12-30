@@ -126,6 +126,7 @@ Scripts, prompts, workflow steps and templates, harness profiles and subagent pr
 | --- | --- |
 | `.script.md` | a [script](#scripts-and-prompts): a shell command Corvi runs |
 | `.prompt.md` | a [prompt](#scripts-and-prompts): text Corvi sends to an agent |
+| `.query.md` | a [query script](#query-scripts): a graph on a project's Insights tab |
 | `.step.md` | a workflow step |
 | `.workflow.yaml` | a workflow template |
 | `.harness.md` | a harness profile |
@@ -184,7 +185,7 @@ type while a save is on its way (**Saving…**) stays, unsaved.
 ### The built-in files
 
 Corvi ships a few files to start with: the **Feature** workflow and its steps, the prompts **Send PLAN.md
-instructions** and **Follow the workflow**, a reviewer subagent and a bare Pi profile. They are the **Built-in**
+instructions** and **Follow the workflow**, a reviewer subagent, a bare Pi profile and two query scripts. They are the **Built-in**
 folder, read-only. Corvi never uses them from there: a workspace has only its own files, and no reference or
 setting can name a built-in.
 
@@ -308,7 +309,7 @@ keeps working; **Move them**, in the change's Files tab, splits it, as a change 
 
 ### Turning a file off
 
-Every script, prompt, workflow step, workflow template, harness profile and subagent profile has an
+Every script, prompt, query script, workflow step, workflow template, harness profile and subagent profile has an
 `enabled` field, `true` when absent. **Turn off** and **Turn on**, in a file's right-click menu in
 **Projects & Workspaces**, write `enabled: false` into the file or take it out, and change nothing
 else. A file that is off stays in the tree, dimmed, so it can be turned on again; elsewhere it is
@@ -317,6 +318,7 @@ not offered:
 | Kind | Turned off |
 | --- | --- |
 | Script or prompt | not in the change's menu or `corvi script list` / `corvi prompt list`; running it is refused |
+| Query script | not on the Insights tab |
 | Workflow step | not in the catalogue or `corvi workflow library`; `workflow add` is refused, and workflows that already copied it are unaffected |
 | Workflow template | not offered to attach, or as a block in the catalogue; attaching it by name is refused |
 | Harness profile | not in the selectors, unless it is the one already selected; it still works as another profile's base |
@@ -324,6 +326,67 @@ not offered:
 
 A file that is off still hides the one at the same path in a less specific place: the change then has neither. To stop
 offering a harness at all, turn it off in Settings › Harnesses.
+
+## Query scripts
+
+A **query script** (`<name>.query.md`) makes a graph on the [**Insights**](interface.md#insights) tab of a project. It reads
+what Corvi measured and prints what the graph shows:
+
+```markdown
+---
+label: Failed commands
+input: command
+since: 14d
+show: bar
+unit: count
+needs: [jq]
+---
+jq -cs 'map(select(.outcome == "failed")) | group_by(.at[:10])[] | {x: .[0].at[:10], value: length}'
+```
+
+| Field | What it is |
+| --- | --- |
+| `label` | The title over the graph. Required |
+| `input` | The records it reads: `command` (a line that an agent ran), `ci-run` or `ci-job`. Required |
+| `since` | Of how many days, such as `90d`; `30d` without it, `400d` at most |
+| `show` | `line`, `bar` or `table` |
+| `unit` | `seconds`, `count` or `percent` (`12.5` is 12.5%) |
+| `needs` | The programs it runs. The page names those that this computer does not have, instead of running it |
+| `enabled` | `false` takes it off the tab |
+
+The script is run by `sh`, or by the program that its first line names (`#!/usr/bin/env python3`), in the project's folder and with the
+[environment](#settings-and-scopes) of its workspace. It has 30 seconds. On its input is one JSON object on each line: the records of this project, and of no
+other.
+
+| Field | What it is |
+| --- | --- |
+| `id`, `kind`, `at` | `at` is when it began, in UTC (`2026-12-30T09:15:00Z`) |
+| `duration` | Seconds; not there when it is not known |
+| `outcome` | `ok`, `failed` or `stopped`; not there when it is not known |
+| `workspace`, `project`, `change`, `repository` | What is known of them |
+| `source` | `agent`, `session` and `call`, or the `url` of a run |
+| `commands` | Of a `command`: the names of what ran in the line. Empty when Corvi could not take it apart |
+| `background`, `loop`, `mayIncludeWaiting` | Of a `command`: `true`, or not there |
+| `workflow`, `branch`, `event`, `attempt` | Of a `ci-run` and a `ci-job` |
+| `job`, `queued`, `steps` | Of a `ci-job`: its name, the seconds that it waited, and the `name`, `duration` and `outcome` of each step |
+
+It prints one JSON object on each line:
+
+| Field | What it is |
+| --- | --- |
+| `x` | A day, a time or a name. Required |
+| `value` | A number, or `null` for a gap in a line. Required |
+| `series` | The name of the line or the bars, when there are more: eight at most in a graph |
+| any other | Shown beside the value, and in the table |
+
+At most 5,000 results are read. A script runs again when there are other records, when you changed it and on another day, and
+no more than once a minute.
+
+- It counts in a workspace, for each of its projects, and in a project. In a repository it does nothing, and is marked: each
+  change could have another version.
+- It runs only once you [approved](interface.md#graphs-of-your-own) it, as you, on this computer.
+- Corvi ships **How long commands take** (`time-per-command`) and **How long the CI takes** (`ci-duration`), which need
+  [`jq`](https://jqlang.org). A workspace that was there before them has none: [copy them](#the-built-in-files).
 
 ## Workflow templates and workflow steps
 

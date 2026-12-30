@@ -90,7 +90,7 @@ On the other pages:
 | Page | Its keys |
 | --- | --- |
 | **Changes** | `A` **New**, `S` the changes, `D` the finished ones |
-| **Projects & Workspaces** | `A`, `S`, `D` and `F` as on a change, with the terminals of all projects under `D`. `G` the tree with what is over it, `H` the tabs of the project or the buttons of the file, and `J` onwards what is under those |
+| **Projects & Workspaces** | `A`, `S`, `D` and `F` as on a change, with the terminals of all projects under `D`. `G` the tree with what is over it, `H` the tabs of the project or the buttons of the file, and `J` onwards what is under those. On **Insights**, `J` the period, `K` the rankings, `L` the graphs |
 | New idea | `A` creates it, `S` discards it, `D` the plan, `F` **Idea** or **Repositories**. On **Idea**, `G` to `L` go down the form. On **Repositories**, `G` those used lately, `H` what is over the tree, `J` the tree, `K` and `L` what you picked |
 | **Azure DevOps** | `A` the button at the top, `S` the services |
 | **Leftovers** | `A` the list |
@@ -251,7 +251,7 @@ changes, an agent that keeps working on one subject. It belongs to a workspace, 
 own, a list of repositories it is about, terminals, and changes.
 
 Projects are in [**Projects & Workspaces**](#projects--workspaces), each with a mark while an agent works or waits in it.
-**New project**, over the tree, asks for a title, a workspace and, if you like, repositories. A project has three tabs, and
+**New project**, over the tree, asks for a title, a workspace and, if you like, repositories. A project has four tabs, and
 its files are under it in the tree. Scripts, prompts, workflows, profiles and skills among them
 are [configuration](configuration.md#the-configuration-files) of the project and its changes.
 
@@ -261,6 +261,7 @@ are [configuration](configuration.md#the-configuration-files) of the project and
 - **Schedules**: what Corvi starts by itself in this project ([schedules](#schedules)).
 - **Orchestrator**: the pickup of this project's marked feedback, which its agent turns into changes
   ([automated pickup](#automated-pickup-and-the-orchestrator)).
+- **Insights**: what the commands of its agents and its CI take, day by day ([insights](#insights)).
 
 The terminals open in the project's folder, and take shells and agents as a change's do. Subagents are a change's.
 
@@ -310,7 +311,7 @@ and takes in what others pushed: when it starts, when you open the project, befo
 - **Stop sharing** leaves the repository as it is, and Corvi no longer looks at it.
 
 **Import…**, over the tree, clones a shared project from its repository into a workspace, under the name of the
-repository. One without a `PROJECT.md` is refused. It then lists the scripts, harness profiles and schedules that came with
+repository. One without a `PROJECT.md` is refused. It then lists the scripts (query scripts too), harness profiles and schedules that came with
 it: read them before you use them.
 
 **Archive** puts a project away: its files stay to be read, no terminal opens in it, and its changes are
@@ -389,6 +390,44 @@ agent gets.
 
 `corvi project schedule <list|run>` lists and runs them from a shell, and a change's or a project's agent has it in
 its `project` tool.
+
+### Insights
+
+What does the time go to while agents work, and does it get better? The project's **Insights** tab ranks the commands that
+agents ran and the jobs of the CI by the time that all of their runs took together, with how often each ran and failed,
+its median and its slowest run. Pick a row to see how it went from day to day, and its runs, the newest first. A click on a
+run opens what the agent said, when its change is finished, and else the change or the run on GitHub. The period, from 7
+days to a year, is over the page.
+
+What is measured is kept on this computer, as files under Corvi's state folder (`insights/`), for 400 days:
+
+- **Commands of agents** come from the sessions of Claude Code and Pi, also those from before you used this. Corvi reads
+  what is new when an agent stops working and when Corvi starts. Only what ran in a change or a project is kept.
+- **The CI** is GitHub Actions, asked with [`gh`](integrations.md) for the repositories of projects that are not archived:
+  every half hour, and when you open the tab. It goes back 90 days the first time, and leaves you at least half of the requests
+  that GitHub allows in an hour, so a busy repository can take a few hours to be complete. A run that is started again more than three
+  days after it began is not seen.
+
+Of a command only its name is kept: the program, what it is told to do and the names of its options, such as `bun run test …` or
+`gh pr view …`. Paths, values, texts and variables are not, because they can be secrets.
+
+- What ran in one line together (`bun install && bun run test`) is one row, with `+` in its name: how long each part took is
+  not known. What only passes a result on (`tail`, `grep`) or goes to a folder (`cd`) is not named.
+- Whether a line went well is what its shell said. After a pipe, that is about the last part.
+- A run that was stopped is in the list and does not count in the numbers. Neither does one whose end nobody told.
+- **May include waiting for your approval**: the agent wrote down when it asked for the command and not when that began.
+
+#### Graphs of your own
+
+A graph under the ranking is a [query script](configuration.md#query-scripts), a file of the project or its workspace. It draws
+lines, bars or a table; point at a graph or go through it with `Left` and `Right` to read its values, or press **As a table**. Where
+there is no graph, the page says why: the script needs a program that is not here, failed, took longer than 30 seconds, or
+printed something else than results.
+
+Corvi comes with two. A new workspace has them; in another the page offers to **Add** those that are not there.
+
+As with [schedules](#approval), nothing runs before you approved the file as it is, on this computer. One of the workspace is
+approved once, for all of its projects.
 
 ## Feedback
 

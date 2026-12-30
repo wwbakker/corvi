@@ -193,7 +193,7 @@ fn brought_in(folder: str) -> Brought needs { corvi_base.Commands, std.sys.Fs } 
     let all = Brought { scripts: [], profiles: [], schedules: [] }
     for path in corvi_git.all_tracked(folder) {
         let is_script = path.ends_with(".script.md")
-        if is_script { all.scripts.push(path.clone()) }
+        if is_script || path.ends_with(".query.md") { all.scripts.push(path.clone()) }
         if path.ends_with(".harness.md") { all.profiles.push(path.clone()) }
         if !is_script && !path.ends_with(".prompt.md") { continue }
         if !is_file_of(folder, path) { continue }

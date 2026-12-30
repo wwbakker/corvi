@@ -1,0 +1,288 @@
+/// Draws a graph: lines or bars over days or names, what is under the pointer or the keys, and the same as a table.
+namespace corvi_desktop
+
+/// The colours of the series, in this order. Beside each other these can be told apart also by who does not see red and green
+/// as others do, on the cards of every theme; another order would undo that.
+priv const SERIES: [u32; 8] = [0x338ced, 0xe76624, 0x00a888, 0xd28e05, 0xe24d8b, 0x0aac23, 0x9887ef, 0xeb6263]
+
+/// How high the graph is without its axis, and what is beside and under it.
+priv const PLOT_H: f32 = 170.0
+priv const AXIS_H: f32 = 22.0
+priv const AXIS_W: f32 = 58.0
+/// Above the highest line, for its label.
+priv const HEAD_H: f32 = 8.0
+priv const EDGE: f32 = 10.0
+priv const NAMES_W: f32 = 150.0
+priv const BAR_MOST: f32 = 24.0
+/// A canvas draws no more strokes than 256.
+priv const STROKES: u64 = 240
+priv const TABLE_ROWS: u64 = 200
+priv const TIP_W: f32 = 320.0
+
+priv fn series_color(at: u64) -> ui.Color { rgb(SERIES[at % SERIES.len()]) }
+
+priv fn letters(size: f32, align: ui.TextAlign) -> ui.Font { ui.Font { align, ..ui.Font.sized(size, ui.FACE_REGULAR) } }
+
+/// Where the graph is in its box.
+@derive(Copy)
+priv struct PlotRoom { left: f32, width: f32 }
+
+priv fn PlotRoom.x(f: PlotRoom, along: f64) -> f32 { f.left + f.width * along.to_f32() }
+
+priv fn height_of(plot: corvi_core.Plot, value: f64) -> f32 { HEAD_H + PLOT_H * (1.0 - plot.up(value).to_f32()) }
+
+/// Whether the names fit at the ends of the lines: then no legend is needed. By each series, where its name comes.
+priv fn ends_of(plot: corvi_core.Plot) -> Option<Vec<f32>> {
+    if plot.series.len() < 2 || plot.series.len() > 4 { return .None }
+    let ends: Vec<f32> = []
+    for one in plot.series {
+        let end: Option<f32> = .None
+        for (_, value) in one.points { if value is .Some(it) { end = .Some(height_of(plot, it)) } }
+        let y = end ?? return .None
+        for other in ends { if (other - y).abs() < 16.0 { return .None } }
+        ends.push(y)
+    }
+    .Some(ends)
+}
+
+/// A graph of points, `w` wide. `named` is what a series without a name is called where its value is read.
+fn chart(m: Model, p: Palette, key: str, label: str, points: [corvi_api.InsightPoint], show: str, unit: str, named: str, w: f32, mut v: ui.View<Msg>) {
+    let is_bars = show == "bar"
+    let plot = corvi_core.plot_of(points, unit, is_bars)
+    let ends: Option<Vec<f32>> = if is_bars || w < 520.0 { .None } else { ends_of(plot) }
+    let frame = PlotRoom { left: AXIS_W, width: w - AXIS_W - (if ends is .Some(_) { NAMES_W } else { EDGE }) }
+    let pointed: Option<u64> = if m.insights.pointed is .Some((chart, at)) && chart == key && at < plot.xs.len() { .Some(at) } else { .None }
+    v.col("chart", ui.Box { gap: 6.0 }) { mut v =>
+        if plot.series.len() > 1 && ends is .None { legend(p, plot, w, mut v) }
+        v.stack("plot", ui.Box { w: .Fixed(w), h: .Fixed(HEAD_H + PLOT_H + AXIS_H) }) { mut v =>
+            paint_axes(p, plot, unit, frame, mut v)
+            if is_bars { paint_bars(plot, frame, pointed, mut v) }
+            if pointed is .Some(at) && !is_bars { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: frame.x(plot.spots[at]) - 0.5, y: HEAD_H, w: 1.0, h: PLOT_H }, fill: p.muted }) }
+            if ends is .Some(all) { for i in 0..all.len() {
+                // The line is beside its name, which is in the colour of the text.
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: frame.left + frame.width + 12.0, y: all[i] - 1.0, w: 10.0, h: 2.0 }, fill: series_color(i), radius: 1.0 })
+                let name = shortened(plot.series[i].name, 18)
+                let _ = v.paint_text(name, ui.PaintText { at: ui.Rect { x: frame.left + frame.width + 28.0, y: all[i] - 8.0, w: NAMES_W - 28.0, h: 16.0 }, color: p.text, font: letters(11.5, .Left) })
+            } }
+            if !is_bars { for i in 0..plot.series.len() { draw_line(p, plot, i, frame, w, pointed, mut v) } }
+            if pointed is .Some(at) { readout(p, plot, points, at, unit, named, frame, w, mut v) }
+            hear(key, plot, frame, pointed, mut v)
+            v.describe(0, said_of(plot, points, label, unit, named, pointed))
+        }
+    }
+}
+
+/// What a screen reader says: the graph, and the place that is read.
+priv fn said_of(plot: corvi_core.Plot, points: [corvi_api.InsightPoint], label: str, unit: str, named: str, pointed: Option<u64>) -> str {
+    let Some(at) = pointed else { return "$label: a graph of ${plot.xs.len()} places. Left and Right go through them." }
+    let all: Vec<str> = [corvi_core.x_told(plot.xs[at])]
+    for (name, value, _) in values_at(plot, points, at, unit, named) { all.push("$name $value") }
+    std.text.join(all, ", ")
+}
+
+/// Every series that says something at a place with what else was said there, its value, and its colour.
+priv fn values_at(plot: corvi_core.Plot, points: [corvi_api.InsightPoint], at: u64, unit: str, named: str) -> Vec<(str, str, u64)> {
+    let all: Vec<(str, str, u64)> = []
+    for i in 0..plot.series.len() {
+        let value = plot.series[i].at(at) ?? continue
+        let said: Vec<str> = [if plot.series[i].name.is_empty() { named.clone() } else { plot.series[i].name.clone() }]
+        for one in points { if one.x == plot.xs[at] && one.series == plot.series[i].name { for (key, more) in one.more.entries() { said.push("$key $more") } } }
+        all.push((std.text.join(said, " · "), if value is .Some(it) { corvi_core.value_told(it, unit) } else { "nothing" }, i))
+    }
+    all
+}
+
+priv fn legend(p: Palette, plot: corvi_core.Plot, w: f32, mut v: ui.View<Msg>) {
+    // As many beside each other as fit.
+    let rows: Vec<Vec<u64>> = [[]]
+    let used: f32 = 0.0
+    for i in 0..plot.series.len() {
+        let own = shortened(plot.series[i].name, 40).len().to_f32() * 6.6 + 34.0
+        if used > 0.0 && used + own > w {
+            rows.push([])
+            used = 0.0
+        }
+        let last = rows.len() - 1
+        rows[last].push(i)
+        used += own
+    }
+    v.col("legend", ui.Box { gap: 4.0 }) { mut v =>
+        for r in 0..rows.len() { v.row_ix(r, ui.Box { gap: 14.0, align: .Center }) { mut v =>
+            for i in rows[r] { v.row_at("one", i, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                let st = v.style(ui.Style { bg: .Some(series_color(i)), radius: 1.5 })
+                v.rect("key", ui.Box { w: .Fixed(14.0), h: .Fixed(3.0), style: st })
+                say(mut v, "name", shortened(plot.series[i].name, 40), 11.5, ui.FACE_REGULAR, p.text)
+            } }
+        } }
+    }
+}
+
+priv fn paint_axes(p: Palette, plot: corvi_core.Plot, unit: str, frame: PlotRoom, mut v: ui.View<Msg>) {
+    for tick in plot.ticks {
+        let y = height_of(plot, tick)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: frame.left, y: y.round(), w: frame.width, h: 1.0 }, fill: if tick == 0.0 { p.faint } else { p.line } })
+        let _ = v.paint_text(corvi_core.value_told(tick, unit), ui.PaintText { at: ui.Rect { x: 0.0, y: y - 8.0, w: AXIS_W - 8.0, h: 16.0 }, color: p.muted, font: letters(11.0, .Right) })
+    }
+    // From the left, each that does not touch the one before it. The last day is the one that is looked for, so it goes first.
+    let n = plot.xs.len()
+    if n == 0 { return }
+    let taken: Vec<(f32, f32)> = []
+    for k in 0..n {
+        let i = if k == 0 { n - 1 } else { k - 1 }
+        let name = shortened(corvi_core.x_told(plot.xs[i]), 16)
+        let wide = v.measure_text(name, letters(11.0, .Left)) + 2.0
+        let most = frame.left + frame.width + EDGE - wide
+        let from = (frame.x(plot.spots[i]) - wide / 2.0).min(most).max(0.0)
+        if taken.any({ it => from < it.1 + 14.0 && it.0 < from + wide + 14.0 }) { continue }
+        taken.push((from, from + wide))
+        let _ = v.paint_text(name, ui.PaintText { at: ui.Rect { x: from, y: HEAD_H + PLOT_H + 5.0, w: wide, h: 15.0 }, color: p.muted, font: letters(11.0, .Left) })
+    }
+}
+
+/// How wide a bar is, and how far the first of a place is from its middle.
+priv fn bar_of(plot: corvi_core.Plot, frame: PlotRoom) -> (f32, f32, f32) {
+    let count = plot.series.len().to_f32()
+    let room = frame.width * plot.slot.to_f32() * 0.8
+    let gap: f32 = if room / count > 6.0 { 2.0 } else { 0.0 }
+    let wide = ((room - gap * (count - 1.0)) / count).min(BAR_MOST).max(1.0)
+    (wide, gap, (wide * count + gap * (count - 1.0)) / 2.0)
+}
+
+priv fn paint_bars(plot: corvi_core.Plot, frame: PlotRoom, pointed: Option<u64>, mut v: ui.View<Msg>) {
+    let (wide, gap, half) = bar_of(plot, frame)
+    let base = height_of(plot, 0.0)
+    for i in 0..plot.series.len() { for (at, value) in plot.series[i].points {
+        let Some(it) = value else { continue }
+        let end = height_of(plot, it)
+        let x = frame.x(plot.spots[at]) - half + i.to_f32() * (wide + gap)
+        let (top, tall) = (end.min(base), (end - base).abs())
+        let ink = if pointed is .Some(on) && on != at { series_color(i).with_alpha(0.55) } else { series_color(i) }
+        let round: f32 = if wide >= 8.0 && tall >= 8.0 { 4.0 } else { 0.0 }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y: top, w: wide, h: tall.max(1.0) }, fill: ink, radius: round })
+        // It is only round at its end: it stands on the axis.
+        if round > 0.0 && pointed is .None { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y: if end < base { base - round } else { base }, w: wide, h: round }, fill: ink }) }
+    } }
+}
+
+/// A line, in as many canvases as its strokes need. A point without a neighbour is a dot, or it would not be there.
+priv fn draw_line(p: Palette, plot: corvi_core.Plot, i: u64, frame: PlotRoom, w: f32, pointed: Option<u64>, mut v: ui.View<Msg>) {
+    let ink = series_color(i)
+    let points = plot.series[i].points.clone()
+    let strokes: Vec<(f32, f32, f32, f32)> = []
+    let dots: Vec<(f32, f32)> = []
+    for k in 0..points.len() {
+        let Some(value) = points[k].1 else { continue }
+        let (x, y) = (frame.x(plot.spots[points[k].0]), height_of(plot, value))
+        let is_joined = false
+        if k > 0 && points[k - 1].1 is .Some(before) {
+            strokes.push((frame.x(plot.spots[points[k - 1].0]), height_of(plot, before), x, y))
+            is_joined = true
+        }
+        if k + 1 < points.len() && points[k + 1].1 is .Some(_) { is_joined = true }
+        if !is_joined || pointed == .Some(points[k].0) { dots.push((x, y)) }
+    }
+    let size = ui.Size { w, h: HEAD_H + PLOT_H + AXIS_H }
+    let st = ui.canvas.StrokeStyle { width: 2.0, ink, caps: ROUND }
+    let from: u64 = 0
+    while from < strokes.len() {
+        let to = if from + STROKES < strokes.len() { from + STROKES } else { strokes.len() }
+        v.canvas_static("line-$i-$from", size) { mut c => for k in from..to { c.line(ui.canvas.Pt.new(strokes[k].0, strokes[k].1), ui.canvas.Pt.new(strokes[k].2, strokes[k].3), st) } }
+        from = to
+    }
+    // A dot is a stroke of no length: with a ring of the card around it, it is seen on another line too.
+    from = 0
+    while from < dots.len() {
+        let to = if from + STROKES / 2 < dots.len() { from + STROKES / 2 } else { dots.len() }
+        v.canvas_static("dots-$i-$from", size) { mut c => for k in from..to {
+            let (x, y) = dots[k]
+            for (width, color) in [(12.0f32, p.panel), (8.0, ink)] { c.line(ui.canvas.Pt.new(x - 0.05, y), ui.canvas.Pt.new(x + 0.05, y), ui.canvas.StrokeStyle { width, ink: color, caps: ROUND }) }
+        } }
+        from = to
+    }
+}
+
+/// Every value at the place that is pointed at, beside the line there.
+priv fn readout(p: Palette, plot: corvi_core.Plot, points: [corvi_api.InsightPoint], at: u64, unit: str, named: str, frame: PlotRoom, w: f32, mut v: ui.View<Msg>) {
+    let x = frame.x(plot.spots[at])
+    let all = values_at(plot, points, at, unit, named)
+    let wide = v.measure_text(corvi_core.x_told(plot.xs[at]), letters(11.5, .Left))
+    for (name, value, _) in all { wide = wide.max(v.measure_text(value, ui.Font.sized(12.5, ui.FACE_SEMIBOLD)) + v.measure_text(name, letters(11.5, .Left)) + 26.0) }
+    wide = (wide + 24.0).min(TIP_W)
+    let left = if x + 12.0 + wide <= w { x + 12.0 } else { (x - 12.0 - wide).max(0.0) }
+    placed_at(mut v, "readout", left, HEAD_H) { mut v =>
+        let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 6.0, pad: ui.Insets.xy(10.0, 7.0), shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.5 })
+        v.col("box", ui.Box { w: .Fixed(wide), gap: 3.0, style: st }) { mut v =>
+            clipped(mut v, "x", corvi_core.x_told(plot.xs[at]), 11.5, ui.FACE_REGULAR, p.muted)
+            for (name, value, i) in all { v.row_at("value", i, ui.Box { gap: 7.0, align: .Center }) { mut v =>
+                let key = v.style(ui.Style { bg: .Some(series_color(i)), radius: 1.0 })
+                v.rect("key", ui.Box { w: .Fixed(10.0), h: .Fixed(2.0), style: key })
+                say(mut v, "value", value, 12.5, ui.FACE_SEMIBOLD, p.text)
+                clipped(mut v, "name", name, 11.5, ui.FACE_REGULAR, p.muted)
+            } }
+        }
+        v.decorative()
+    }
+}
+
+/// The pointer reads the place that is nearest, and the arrow keys go through them.
+priv fn hear(key: str, plot: corvi_core.Plot, frame: PlotRoom, pointed: Option<u64>, mut v: ui.View<Msg>) {
+    let count = plot.xs.len()
+    if count == 0 { return }
+    let chart = key.clone()
+    let spots = corvi_core.Plot { spots: plot.spots.clone() }
+    v.on_input { move e =>
+        let to: Option<u64> = match e.kind {
+            .Move | .Down { button: .Left, .. } => spots.nearest(((e.x - frame.left) / frame.width).to_f64())
+            .Leave | .Blur => .None
+            .Focus => if pointed is .None { .Some(count - 1) } else { pointed }
+            .Key { key, .. } => match key {
+                .Left => .Some(if pointed is .Some(at) { at.saturating_sub(1) } else { count - 1 })
+                .Right => .Some(if pointed is .Some(at) && at + 1 < count { at + 1 } else { count - 1 })
+                .Home => .Some(0)
+                .End => .Some(count - 1)
+                _ => return .Pass
+            }
+            _ => return .Pass
+        }
+        if to == pointed { return .Pass }
+        .Send(.Insight(.Point { chart: chart.clone(), at: to }))
+    }
+}
+
+/// The same numbers as a table, with what else was said of each.
+fn numbers_table(p: Palette, points: [corvi_api.InsightPoint], unit: str, mut v: ui.View<Msg>) {
+    let more: Vec<str> = []
+    let has_series = false
+    for one in points {
+        if !one.series.is_empty() { has_series = true }
+        for (name, _) in one.more.entries() { if !more.contains(name) && more.len() < 4 { more.push(name.clone()) } }
+    }
+    more.sort()
+    let st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0), ..well_style(p) })
+    v.scroll("table", ui.Box { h: if points.len() > 9 { .Fixed(240.0) } else { .Hug }, style: st }) { mut v =>
+        v.col("rows", ui.Box { gap: 4.0 }) { mut v =>
+            v.row("names", ui.Box { gap: 12.0 }) { mut v =>
+                v.row("x", ui.Box { w: .Fixed(120.0) }) { mut v => say(mut v, "text", "", 11.5, ui.FACE_REGULAR, p.muted) }
+                if has_series { clipped(mut v, "series", "", 11.5, ui.FACE_REGULAR, p.muted) }
+                for i in 0..more.len() { figure(mut v, "more-$i", more[i], ui.FACE_REGULAR, p.muted) }
+                figure(mut v, "value", "value", ui.FACE_REGULAR, p.muted)
+            }
+            for i in 0..points.len() {
+                if i == TABLE_ROWS { break }
+                let one = points[i].clone()
+                v.row_ix(i, ui.Box { gap: 12.0 }) { mut v =>
+                    v.row("x", ui.Box { w: .Fixed(120.0) }) { mut v => clipped(mut v, "text", corvi_core.x_told(one.x), 12.0, ui.FACE_REGULAR, p.text) }
+                    if has_series { clipped(mut v, "series", one.series, 12.0, ui.FACE_REGULAR, p.text) }
+                    for k in 0..more.len() { figure(mut v, "more-$k", one.more.get(more[k]) ?? "", ui.FACE_REGULAR, p.muted) }
+                    figure(mut v, "value", if one.value is .Some(it) { corvi_core.value_told(it, unit) } else { "–" }, ui.FACE_SEMIBOLD, p.text)
+                }
+            }
+            if points.len() > TABLE_ROWS { say(mut v, "rest", "and ${points.len() - TABLE_ROWS} more", 12.0, ui.FACE_REGULAR, p.muted) }
+        }
+    }
+}
+
+/// A number in a column, at its right.
+fn figure(mut v: ui.View<Msg>, key: str, text: str, face: u8, color: ui.Color) {
+    v.row(key, ui.Box { w: .Fixed(76.0), justify: .End }) { mut v => say(mut v, "text", text, 12.0, face, color) }
+}

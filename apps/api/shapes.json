@@ -163,6 +163,9 @@
     "POST /api/projects/:id/harness-window": "OpenedWindow",
     "GET /api/projects/:id/prompts": ["PromptSummary"],
     "POST /api/projects/:id/prompts": "RunResult",
+    "GET /api/projects/:id/insights": "Insights",
+    "POST /api/projects/:id/insights/queries/:query/approve": "InsightQuery",
+    "GET /api/projects/:id/insights/runs": "InsightRuns",
     "GET /api/projects/:id/schedules": "ScheduleList",
     "POST /api/projects/:id/schedules": "Schedule",
     "PATCH /api/projects/:id/schedules/:schedule": "Schedule",
@@ -259,6 +262,7 @@
     "POST /api/project-imports": "ProjectClone",
     "POST /api/projects/:id/harness-window": "AgentStart",
     "POST /api/projects/:id/prompts": "RunRequest",
+    "POST /api/projects/:id/insights/queries/:query/approve": "InsightApproval",
     "POST /api/projects/:id/schedules": "ScheduleCreate",
     "PATCH /api/projects/:id/schedules/:schedule": "ScheduleUpdate",
     "POST /api/projects/:id/schedules/:schedule/approve": "ScheduleApproval",
@@ -457,7 +461,7 @@
     "CompletionReason": { "text": "string", "kind": { "=": ["forceable", "hard"] } },
     "ConfigFileSource": { "=": ["workspace", "project", "repository"] },
     "ConfigFileType": {
-      "=": ["script", "prompt", "harness", "subagent", "step", "workflow", "principle", "decision"]
+      "=": ["script", "prompt", "query", "harness", "subagent", "step", "workflow", "principle", "decision"]
     },
     "ConfigIndex": {
       "files": ["ConfigFile"],
@@ -627,6 +631,7 @@
         "feedback",
         "projects",
         "questions",
+        "insights",
         "event-log"
       ]
     },
@@ -902,6 +907,75 @@
     "InboxRead": { "items": ["InboxItem"] },
     "InboxUnread": { "unread": "number" },
     "IncomingCommit": { "sha": "string", "subject": "string", "url?": "string" },
+    "InsightApproval": { "revision": "string" },
+    "InsightDay": { "day": "string", "runs": "number", "median": "number", "slowest": "number" },
+    "InsightPoint": {
+      "x": "string",
+      "value": { "|": ["number", "null"] },
+      "series?": "string",
+      "more?": { "*": "string" }
+    },
+    "InsightOffer": { "file": "string", "label": "string" },
+    "InsightQuery": {
+      "id": "string",
+      "label": "string",
+      "source": { "=": ["workspace", "project"] },
+      "path": "string",
+      "input": "string",
+      "days": "number",
+      "show": { "=": ["line", "bar", "table"] },
+      "unit": { "=": ["seconds", "count", "percent"] },
+      "state": { "=": ["ready", "running", "approval", "needs", "failed", "slow", "wrong", "empty"] },
+      "problem?": "string",
+      "content": "string",
+      "approvedContent?": "string",
+      "revision": "string",
+      "ranAt?": "string",
+      "points?": ["InsightPoint"]
+    },
+    "InsightRank": {
+      "kind": { "=": ["command", "ci-job"] },
+      "name": "string",
+      "runs": "number",
+      "failed": "number",
+      "total": "number",
+      "median": "number",
+      "slowest": "number"
+    },
+    "InsightRepository": {
+      "repository": "string",
+      "lookedAt?": "string",
+      "problem?": "string"
+    },
+    "InsightRun": {
+      "id": "string",
+      "at": "string",
+      "duration?": "number",
+      "outcome?": { "=": ["ok", "failed", "stopped"] },
+      "background?": "boolean",
+      "mayIncludeWaiting?": "boolean",
+      "loop?": "boolean",
+      "agent?": "string",
+      "change?": "string",
+      "title?": "string",
+      "finished?": "boolean",
+      "transcript?": "string",
+      "branch?": "string",
+      "url?": "string"
+    },
+    "InsightRuns": { "days": ["InsightDay"], "runs": ["InsightRun"], "older?": "string" },
+    "Insights": {
+      "days": "number",
+      "commandsReadAt?": "string",
+      "commands": "number",
+      "notRead": "number",
+      "notCounted": "number",
+      "repositories": ["InsightRepository"],
+      "ranks": ["InsightRank"],
+      "queries": ["InsightQuery"],
+      "offered": ["InsightOffer"],
+      "problem?": "string"
+    },
     "InstallOnPhone": { "serial": "string" },
     "WorktreeInstall": { "path": "string", "extensions?": "boolean" },
     "JiraIssue": {

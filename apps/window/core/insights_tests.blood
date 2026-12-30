@@ -1,0 +1,49 @@
+/// The graphs of insights: their axes, their gaps, and their numbers.
+namespace corvi_core
+
+priv fn at(x: str, value: Option<f64>, series: str) -> corvi_api.InsightPoint { corvi_api.InsightPoint { x: x.clone(), value, series: series.clone() } }
+
+test "seconds and numbers are told as a person says them" {
+    for (value, said) in [(0.0f64, "0s"), (0.04, "0s"), (3.44, "3.4s"), (9.97, "10s"), (59.4, "59s"), (59.6, "1m"), (125.0, "2m 05s"), (3600.0, "1h"), (4350.0, "1h 13m"), (7199.9, "2h"), (1_116_792.0, "310h 13m")] {
+        std.test.assert_eq("seconds", seconds_told(value), said)
+    }
+    for (value, said) in [(0.0f64, "0"), (0.25, "0.25"), (0.5, "0.5"), (12_345.0, "12,345"), (1_000_000.0, "1,000,000"), (-3.0, "−3"), (999.999, "1,000")] { std.test.assert_eq("a number", number_told(value), said) }
+    assert value_told(12.5, "percent") == "12.5%" && value_told(90.0, "seconds") == "1m 30s" && value_told(90.0, "count") == "90"
+}
+
+test "days are as far apart as they are, in their order, and a series keeps its place by its name" {
+    let plot = plot_of([at("2026-12-11", .Some(30.0), "b"), at("2026-12-01", .Some(100.0), "b"), at("2026-12-02", .None, "a")], "seconds", false)
+    assert plot.xs == ["2026-12-01", "2026-12-02", "2026-12-11"] && plot.is_dated
+    assert plot.spots == [0.0, 0.1, 1.0]
+    assert plot.series[0].name == "a" && plot.series[1].points == [(0, .Some(100.0)), (2, .Some(30.0))]
+    assert plot.series[0].at(1) == .Some(.None) && plot.series[0].at(0) == .None
+    assert plot.low == 0.0 && plot.high == 120.0 && plot.ticks == [0.0, 30.0, 60.0, 90.0, 120.0]
+    assert plot.nearest(0.04) == .Some(0) && plot.nearest(0.7) == .Some(2) && plot.up(60.0) == 0.5
+}
+
+test "bars have room for the days without one, and words stay in the order they came" {
+    let days = plot_of([at("2026-12-01", .Some(1.0), ""), at("2026-12-04", .Some(2.0), "")], "count", true)
+    assert days.slot == 0.25 && days.spots == [0.125, 0.875]
+    let words = plot_of([at("test", .Some(3.0), ""), at("build", .Some(-1.0), "")], "count", true)
+    assert words.xs == ["test", "build"] && !words.is_dated && words.spots == [0.25, 0.75]
+    assert words.low <= -1.0 && words.high >= 3.0 && words.ticks.contains(0.0)
+}
+
+test "a graph of one point, of zeroes or of nothing has axes too" {
+    for points in [[at("2026-12-01", .Some(5.0), "")], [at("a", .Some(0.0), "")], [at("a", .None, "")]] {
+        let plot = plot_of(points, "count", false)
+        assert plot.spots == [0.5] && plot.high > plot.low && plot.ticks.len() > 1
+    }
+    let none = plot_of([], "seconds", false)
+    assert none.xs.is_empty() && none.nearest(0.5) == .None && none.high > none.low
+}
+
+test "a graph of numbers that nobody can read has an end" {
+    let plot = plot_of([corvi_api.InsightPoint { x: "a", value: .Some(-1.0e308) }, corvi_api.InsightPoint { x: "b", value: .Some(1.0e308) }], "seconds", false)
+    assert plot.ticks.len() > 1 && plot.ticks.len() < 20
+    assert !seconds_told(1.0e308).is_empty()
+}
+
+test "a day is told short, and a word as it is" {
+    assert x_told("2026-12-01") == "1 Dec" && x_told("2026-02-28T09:05:00Z") == "28 Feb 09:05" && x_told("ci.yml") == "ci.yml"
+}

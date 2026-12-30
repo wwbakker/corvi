@@ -103,6 +103,7 @@ pub enum ConfigErrand {
     /// A file that Corvi ships was copied in: from the tree, for an agent that wants it, or with the others for a new workspace.
     BuiltinCopied { file: str, to: corvi_api.FileRoot }
     LackingCopied { file: str }
+    QueryCopied
     BuiltinsCopied { name: str }
 }
 
@@ -244,7 +245,7 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
 }
 
 /// Copy a file that Corvi ships into a workspace. The workspace's own server does it, with the files of that one.
-priv fn Model.copy_builtin(mut m: Model, root: corvi_api.FileRoot, file: str, errand: ConfigErrand) {
+fn Model.copy_builtin(mut m: Model, root: corvi_api.FileRoot, file: str, errand: ConfigErrand) {
     m.ask_config("POST", "/config/builtins${corvi_core.root_within(root)}", std.json.encode(corvi_api.BuiltinsCopy { root: root.clone(), file: corvi_core.some_text(file) }), errand)
 }
 
@@ -443,6 +444,10 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.outdate(.Files)
             m.outdate(.Local)
             m.notice = if is_good { "$file is copied into the workspace. Start the agent again: open a terminal on the change and send it “Follow the workflow”." } else { corvi_core.refusal_of(status, body) }
+        }
+        .QueryCopied => {
+            for one in [corvi_core.Topic.Files, .Local, .Insights] { m.outdate(one) }
+            if !is_good { m.notice = corvi_core.refusal_of(status, body) }
         }
         .BuiltinsCopied { name } => {
             m.outdate(.Files)

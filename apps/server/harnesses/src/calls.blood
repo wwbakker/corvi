@@ -1,0 +1,179 @@
+/// The commands that agents ran in a shell, as the files of their sessions tell it, bit by bit: when one was asked for, when
+/// it began and how it ended. What only this harness or that writes down stays in this file.
+namespace corvi_harnesses
+
+/// A long session is read in pieces, so that it is never in memory as a whole.
+const PIECE: u64 = 16_777_216
+
+/// A file with a session of claude or pi, and what tells whether something was added.
+pub struct SessionFile { harness: str, path: str, size: u64, changed_at: std.time.Timestamp }
+
+/// What the rest of a file does not say again.
+@derive(Eq, Show)
+pub struct SessionHead { session: str = "", folder: str = "" }
+
+@derive(Eq, Show)
+pub enum CallEvent {
+    /// The agent asked for a command, in this folder. It can still be refused.
+    Asked { call: str, at: str, session: str, folder: str, text: str }
+    /// It began, when that is known: after whoever had to allow it did.
+    Began { call: str, at: str }
+    /// It ended: "ok", "failed" or "stopped". The time is empty when nobody saw when. The seconds are what the harness
+    /// measured itself, if it did.
+    Ended { call: str, at: str, outcome: str, seconds: Option<f64> }
+    /// It goes on while the agent does something else.
+    GoesOn { call: str }
+    /// It never ran.
+    Refused { call: str }
+}
+
+/// All files with sessions of claude and pi, those of the subagents of claude with them.
+pub fn session_files(places: corvi_base.Places) -> Vec<SessionFile> needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let all: Vec<SessionFile> = []
+    for root in pi_roots(places) {
+        add_files("pi", root, mut all)
+        for folder in folders_in(root) { add_files("pi", folder, mut all) }
+    }
+    for root in claude_roots(places) {
+        for folder in folders_in(root) {
+            add_files("claude", folder, mut all)
+            for session in folders_in(folder) { add_files("claude", "$session/subagents", mut all) }
+        }
+    }
+    all
+}
+
+fn folders_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    for entry in std.sys.Fs.list(folder) ?? [] { if entry.kind != .File { all.push("$folder/${entry.name}") } }
+    all
+}
+
+fn add_files(harness: str, folder: str, mut all: Vec<SessionFile>) needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(folder) ?? [] {
+        if entry.kind == .Dir || !entry.name.ends_with(".jsonl") { continue }
+        let path = "$folder/${entry.name}"
+        let stat = (try corvi_base.stat_of(path)).ok() ?? continue
+        all.push(SessionFile { harness: harness.clone(), path, size: stat.len, changed_at: stat.modified })
+    }
+}
+
+/// Reads what was added to a file after `from`, and answers how far that was: a line without an end is left for the next time.
+pub fn read_calls(file: SessionFile, from: u64, mut head: SessionHead, mut events: Vec<CallEvent>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(file.path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let at = from
+    let most = PIECE
+    loop {
+        let piece = std.bytes.Bytes.new()
+        let count = std.sys.Fs.read_at(fd, at, most, mut piece)?
+        let end = after_last_line(piece.view_of())
+        if end == 0 {
+            if count < most { return at }
+            // A line that is longer than a piece.
+            most *= 2
+            continue
+        }
+        for line in std.text.from_utf8_lossy(piece.view_of()[0..end]).split("\n") { if file.harness == "pi" { read_pi_line(line, mut head, mut events) } else { read_claude_line(line, mut events) } }
+        at += end
+        most = PIECE
+    }
+}
+
+fn after_last_line(bytes: [u8]) -> u64 {
+    let end = bytes.len()
+    while end > 0 && bytes[end - 1] != '\n' { end -= 1 }
+    end
+}
+
+fn read_pi_line(line: str, mut head: SessionHead, mut events: Vec<CallEvent>) {
+    if head.session.is_empty() && pi_head(line) is .Some((session, folder)) {
+        head.session = session
+        head.folder = folder
+        return
+    }
+    if !line.contains("\"bash\"") { return }
+    let row = line_in(line) ?? return
+    if corvi_base.text_field(row, "type") != .Some("message") { return }
+    let message = corvi_base.field(row, "message") ?? return
+    let at = time_in(corvi_base.field(row, "timestamp"))
+    match corvi_base.text_field(message, "role") ?? "" {
+        "assistant" => {
+            for part in corvi_base.items_field(message, "content") {
+                if corvi_base.text_field(part, "type") != .Some("toolCall") || corvi_base.text_field(part, "name") != .Some("bash") { continue }
+                let call = corvi_base.text_field(part, "id") ?? continue
+                let text = corvi_base.text_field(corvi_base.field(part, "arguments") ?? .Null, "command") ?? continue
+                events.push(.Asked { call, at: at.clone(), session: head.session.clone(), folder: head.folder.clone(), text })
+            }
+        }
+        "toolResult" => {
+            if corvi_base.text_field(message, "toolName") != .Some("bash") { return }
+            let call = corvi_base.text_field(message, "toolCallId") ?? return
+            let is_error = corvi_base.flag_field(message, "isError") ?? false
+            let is_stopped = is_error && said(corvi_base.field(message, "content")).trim_end().ends_with("Command aborted")
+            events.push(.Ended { call, at, outcome: if is_stopped { "stopped" } else if is_error { "failed" } else { "ok" }, seconds: seconds_in(corvi_base.field(message, "durationMs")) })
+        }
+        _ => {}
+    }
+}
+
+fn seconds_in(value: Option<std.json.Value>) -> Option<f64> {
+    if value is .Some(.Number { value }) { .Some(((try std.num.parse_u64(value.text.split(".")[0])).ok() ?? return .None).to_f64() / 1000.0) } else { .None }
+}
+
+fn read_claude_line(line: str, mut events: Vec<CallEvent>) {
+    // Most lines are something else, and long.
+    if !(line.contains("\"Bash\"") || line.contains("\"tool_result\"") || line.contains("\"call-started\"") || line.contains("<task-notification>")) { return }
+    let row = line_in(line) ?? return
+    let at = time_in(corvi_base.field(row, "timestamp"))
+    match corvi_base.text_field(row, "type") ?? "" {
+        "call-started" => if corvi_base.text_field(row, "name") == .Some("Bash") { events.push(.Began { call: corvi_base.text_field(row, "toolUseId") ?? return, at }) }
+        "queue-operation" => if corvi_base.text_field(row, "operation") == .Some("enqueue") { if told_in(corvi_base.text_field(row, "content") ?? "", at) is .Some(event) { events.push(event) } }
+        // Other rows repeat what these say.
+        "assistant" => {
+            for part in corvi_base.items_field(corvi_base.field(row, "message") ?? .Null, "content") {
+                if corvi_base.text_field(part, "type") != .Some("tool_use") || corvi_base.text_field(part, "name") != .Some("Bash") { continue }
+                let call = corvi_base.text_field(part, "id") ?? continue
+                let text = corvi_base.text_field(corvi_base.field(part, "input") ?? .Null, "command") ?? continue
+                events.push(.Asked { call, at: at.clone(), session: corvi_base.text_field(row, "sessionId") ?? "", folder: corvi_base.text_field(row, "cwd") ?? "", text })
+            }
+        }
+        "user" => {
+            for part in corvi_base.items_field(corvi_base.field(row, "message") ?? .Null, "content") {
+                if corvi_base.text_field(part, "type") != .Some("tool_result") { continue }
+                let call = corvi_base.text_field(part, "tool_use_id") ?? continue
+                events.push(claude_end(row, part, call, at))
+            }
+        }
+        _ => {}
+    }
+}
+
+/// How a call of claude ended, by the row with its result.
+fn claude_end(row: std.json.Value, part: std.json.Value, call: str, at: str) -> CallEvent {
+    let result = corvi_base.field(row, "toolUseResult") ?? .Null
+    if result is .Str { value } {
+        // What was refused has a text in the place of a result, as has what failed.
+        let is_run = value.starts_with("Error: Exit code ") || corvi_base.text_field(corvi_base.field(row, "permissionDecision") ?? .Null, "decision") == .Some("accept")
+        return if is_run { .Ended { call: call.clone(), at: at.clone(), outcome: "failed", seconds: .None } } else { .Refused { call: call.clone() } }
+    }
+    if !(corvi_base.text_field(result, "backgroundTaskId") ?? "").is_empty() { return .GoesOn { call: call.clone() } }
+    let is_stopped = corvi_base.flag_field(result, "interrupted") == .Some(true)
+    let is_error = corvi_base.flag_field(part, "is_error") == .Some(true)
+    .Ended { call: call.clone(), at: at.clone(), outcome: if is_stopped { "stopped" } else if is_error { "failed" } else { "ok" }, seconds: .None }
+}
+
+/// What claude is told when something ended that went on beside it.
+fn told_in(text: str, at: str) -> Option<CallEvent> {
+    if !text.trim_start().starts_with("<task-notification>") { return .None }
+    let call = tagged(text, "tool-use-id") ?? return .None
+    // A later claude says that one was stopped which ended with the earlier claude, some time before.
+    let (outcome, is_seen) = match tagged(text, "status") ?? "" { "completed" => ("ok", true), "failed" => ("failed", true), "killed" => ("stopped", true), "stopped" => ("stopped", false), _ => return .None }
+    .Some(.Ended { call, at: if is_seen { at.clone() } else { "" }, outcome: outcome.clone(), seconds: .None })
+}
+
+fn tagged(text: str, tag: str) -> Option<str> {
+    let from = (text.find("<$tag>") ?? return .None) + tag.len() + 2
+    let to = text.find_from("</$tag>", from) ?? return .None
+    .Some(text[from..to].trim().clone())
+}

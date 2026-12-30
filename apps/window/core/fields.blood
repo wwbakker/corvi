@@ -2,7 +2,7 @@
 /// `corvi_configuration` and the packages of each kind.
 namespace corvi_core
 
-pub const FIELDS: [FieldSpec; 70] = [
+pub const FIELDS: [FieldSpec; 78] = [
     FieldSpec {
         of: "script", name: "label", kind: "text", is_required: true, note: "free text"
         about: "How the menu names it."
@@ -86,6 +86,38 @@ pub const FIELDS: [FieldSpec; 70] = [
     FieldSpec {
         of: "prompt", name: "body", kind: "body", note: "free text — {id}, {title}, {branch}, {plan}, {state}, {dir}, {repos}, {checkout} (a repository prompt's own checkout), {project_id}, {project_title}, {project_dir} and {project_repos} are filled in when it is sent"
         about: "What the agent is sent: everything below the frontmatter."
+    }
+    FieldSpec {
+        of: "query", name: "label", kind: "text", is_required: true, note: "free text"
+        about: "What the graph is called on the Insights tab."
+    }
+    FieldSpec {
+        of: "query", name: "input", kind: "choice", is_required: true, choices: "command ci-run ci-job"
+        about: "The records that it reads, one JSON object on each line of its input: the lines that agents ran (command), or the runs or the jobs of the CI."
+    }
+    FieldSpec {
+        of: "query", name: "since", kind: "text", fallback: "30d", note: "a number of days, such as 30d"
+        about: "Of how many days it reads the records, up to 400d."
+    }
+    FieldSpec {
+        of: "query", name: "show", kind: "choice", fallback: "line", choices: "line bar table"
+        about: "How its results are shown."
+    }
+    FieldSpec {
+        of: "query", name: "unit", kind: "choice", fallback: "seconds", choices: "seconds count percent"
+        about: "What the values are: seconds are told as minutes and hours, and 12.5 percent is 12.5."
+    }
+    FieldSpec {
+        of: "query", name: "needs", kind: "list", note: "the name of a program, such as jq"
+        about: "The programs that it runs. The tab says which of them this computer does not have, instead of running it."
+    }
+    FieldSpec {
+        of: "query", name: "enabled", kind: "toggle", fallback: "true"
+        about: "Whether it is on the Insights tab."
+    }
+    FieldSpec {
+        of: "query", name: "body", kind: "body", note: "a script for sh, or for the program on its first line after #!"
+        about: "The script. It prints one JSON object on each line: x (a day, a time or a name), value (a number, or null for a gap), and when there are more lines in the graph their name as series. What else it says is in the table."
     }
     FieldSpec {
         of: "harness", name: "label", kind: "text", is_required: true, note: "free text"

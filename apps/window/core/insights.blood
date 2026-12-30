@@ -1,0 +1,176 @@
+/// What a graph of an insight is made of: where its points are, what its axes say, and how a number of it is told.
+namespace corvi_core
+
+/// From here on a number is not counted in, and an axis ends.
+priv const LARGEST: f64 = 1_000_000_000_000_000.0
+
+/// `3.4 s`, `2m 05s`, `1h 12m`.
+pub fn seconds_told(seconds: f64) -> str {
+    if seconds < 0.0 { return "−${seconds_told(0.0 - seconds)}" }
+    if seconds < 9.95 { return "${number_told((seconds * 10.0).round() / 10.0)}s" }
+    if seconds >= LARGEST { return "${seconds}s" }
+    let whole = seconds.round().to_u64()
+    if whole < 60 { return "${whole}s" }
+    if whole < 3600 { return "${whole / 60}m${if whole % 60 == 0 { "" } else { " ${two(whole % 60)}s" }}" }
+    let minutes = (whole + 30) / 60
+    "${minutes / 60}h${if minutes % 60 == 0 { "" } else { " ${two(minutes % 60)}m" }}"
+}
+
+/// A number as a person reads it: `12,345`, or `0.25`.
+pub fn number_told(value: f64) -> str {
+    if value < 0.0 { return "−${number_told(0.0 - value)}" }
+    if value >= LARGEST { return "$value" }
+    let hundredths = (value * 100.0).round().to_u64()
+    let whole = "${hundredths / 100}"
+    let out = ""
+    for i in 0..whole.len() {
+        if i > 0 && (whole.len() - i) % 3 == 0 { out.push(",") }
+        out.push(whole[i..i + 1])
+    }
+    let rest = hundredths % 100
+    if rest == 0 { out } else if rest % 10 == 0 { "$out.${rest / 10}" } else { "$out.${two(rest)}" }
+}
+
+/// A value in the unit of its graph: "seconds", "percent", or "count".
+pub fn value_told(value: f64, unit: str) -> str { match unit { "seconds" => seconds_told(value), "percent" => "${number_told(value)}%", _ => number_told(value) } }
+
+/// The points with one name, each at a place among the `xs`.
+@derive(Eq, Show)
+pub struct Series { name: str, points: Vec<(u64, Option<f64>)> = [] }
+
+/// A graph without its size: both axes go from 0 to 1, the values from below.
+@derive(Eq, Show)
+pub struct Plot {
+    /// What is on the horizontal axis, from left to right, and where.
+    xs: Vec<str> = []
+    spots: Vec<f64> = []
+    /// Whether those are days or times, so that the distance between two means something.
+    is_dated: bool = false
+    /// How much of the width one of them has for bars.
+    slot: f64 = 1.0
+    /// By their names, so that one keeps its colour whatever its values do.
+    series: Vec<Series> = []
+    /// The least and the most that the vertical axis shows, and the values it says.
+    low: f64 = 0.0
+    high: f64 = 1.0
+    ticks: Vec<f64> = []
+}
+
+/// A place on the vertical axis.
+pub fn Plot.up(plot: Plot, value: f64) -> f64 { (value - plot.low) / (plot.high - plot.low) }
+
+/// The point nearest to a place on the horizontal axis.
+pub fn Plot.nearest(plot: Plot, along: f64) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..plot.spots.len() { if best is .Some(at) && (plot.spots[at] - along).abs() <= (plot.spots[i] - along).abs() { continue } else { best = .Some(i) } }
+    best
+}
+
+/// What a series says at a place: nothing where it has no point, and a gap where it has one without a value.
+pub fn Series.at(one: Series, x: u64) -> Option<Option<f64>> {
+    for (at, value) in one.points { if at == x { return .Some(value) } }
+    .None
+}
+
+priv const DAY: i64 = 86_400_000_000_000
+
+/// A day or a time, by its moment.
+priv fn moment_of(x: str) -> Option<i64> {
+    let text = if x.len() == 10 { "${x}T00:00:00Z" } else { x.clone() }
+    if (try std.time.parse_rfc3339(text)) is .Ok(it) { .Some(it.ns) } else { .None }
+}
+
+/// The steps of an axis: round numbers, or for seconds those of a clock.
+priv fn step_for(span: f64, unit: str) -> f64 {
+    let least = span / 4.0
+    if unit == "seconds" { for step in [1.0f64, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0, 10_800.0, 21_600.0, 43_200.0, 86_400.0] { if step >= least && least > 0.5 { return step } } }
+    let power: f64 = 1.0
+    while power * 10.0 <= least { power *= 10.0 }
+    while power > least && power > 0.000_000_1 { power /= 10.0 }
+    for times in [1.0f64, 2.0, 5.0] { if power * times >= least { return power * times } }
+    power * 10.0
+}
+
+/// The graph of these points. Bars have a place each, also the days without one; a line has them where their time is.
+pub fn plot_of(points: [corvi_api.InsightPoint], unit: str, is_bars: bool) -> Plot {
+    let plot = Plot {}
+    let places: Map<str, u64> = Map.new()
+    let moments: Vec<i64> = []
+    let is_dated = !points.is_empty()
+    for one in points {
+        if places.contains(one.x) { continue }
+        places.insert(one.x.clone(), plot.xs.len())
+        plot.xs.push(one.x.clone())
+        if moment_of(one.x) is .Some(it) { moments.push(it) } else { is_dated = false }
+    }
+    if is_dated {
+        let order: Vec<(i64, str)> = []
+        for i in 0..plot.xs.len() { order.push((moments[i], plot.xs[i].clone())) }
+        order.sort_by_key({ it => it.0 })
+        let (first, last) = (order[0].0, order[order.len() - 1].0)
+        let is_days = plot.xs.all({ it => it.len() == 10 })
+        for i in 0..order.len() {
+            plot.xs[i] = order[i].1.clone()
+            places.insert(order[i].1.clone(), i)
+            let along = if last == first { 0.5 } else { (order[i].0 - first).to_f64() / (last - first).to_f64() }
+            if is_bars {
+                let count = if is_days { ((last - first) / DAY + 1).to_f64() } else { order.len().to_f64() }
+                let nth = if is_days { ((order[i].0 - first) / DAY).to_f64() } else { i.to_f64() }
+                plot.slot = 1.0 / count
+                along = (nth + 0.5) / count
+            }
+            plot.spots.push(along)
+        }
+    } else {
+        let count = plot.xs.len().to_f64()
+        if count > 0.0 { plot.slot = 1.0 / count }
+        for i in 0..plot.xs.len() { plot.spots.push((i.to_f64() + 0.5) / count) }
+    }
+    plot.is_dated = is_dated
+    let names: Map<str, u64> = Map.new()
+    let least: f64 = 0.0
+    let most: f64 = 0.0
+    for one in points {
+        let at = names.get(one.series) ?? plot.series.len()
+        if at == plot.series.len() {
+            names.insert(one.series.clone(), at)
+            plot.series.push(Series { name: one.series.clone() })
+        }
+        plot.series[at].points.push((places.get(one.x) ?? 0, one.value))
+        if one.value is .Some(value) {
+            least = least.min(value.max(0.0 - LARGEST))
+            most = most.max(value.min(LARGEST))
+        }
+    }
+    for one in mut plot.series { one.points.sort_by_key({ it => it.0 }) }
+    plot.series.sort_by_key({ it => it.name.clone() })
+    if most == least { most = least + 1.0 }
+    let step = step_for(most - least, unit)
+    plot.low = (least / step).floor() * step
+    plot.high = (most / step).ceil() * step
+    let count = ((plot.high - plot.low) / step).round().to_u64()
+    for i in 0..count + 1 { plot.ticks.push(plot.low + step * i.to_f64()) }
+    plot
+}
+
+/// `28 Dec`, of a day or a time; another word is what it is.
+pub fn x_told(x: str) -> str {
+    if moment_of(x) is .None { return x.clone() }
+    let day = if x[8..9] == "0" { x[9..10] } else { x[8..10] }
+    let month = (try std.num.parse_u64(x[5..7])).ok() ?? return x.clone()
+    let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    if month < 1 || month > 12 { return x.clone() }
+    "$day ${names[month - 1]}${if x.len() > 16 { " ${x[11..16]}" } else { "" }}"
+}
+
+/// How one stands: what to say where the graph would be; empty when there is a graph.
+pub fn query_standing(it: corvi_api.InsightQuery) -> str {
+    match it.state {
+        "ready" => ""
+        "running" => "Running…"
+        "approval" => if it.approved_content.is_empty() { "This script runs once you approve it: by itself, as you, on this computer." } else { "It changed since you approved it, so it does not run. A line with − is gone, and one with + is new." }
+        "needs" => "It needs ${it.problem}, which this computer does not have. Install it, and open this page again."
+        "empty" => "It printed nothing: there are no records for it in the last ${it.days} days."
+        _ => it.problem.clone()
+    }
+}

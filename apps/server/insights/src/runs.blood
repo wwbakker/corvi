@@ -1,0 +1,202 @@
+/// Follows the CI of the repositories of projects: each attempt at a run becomes a record, and each of its jobs. The newest
+/// come first and the past follows, for as long as half of the user's requests are left to them.
+namespace corvi_insights
+
+const RUNS_MEMORY: str = "runs.json"
+/// How far back the past is read.
+const PAST_DAYS: i64 = 90
+/// A run that was run again within this time after it was made is seen; later nobody looks.
+const AGAIN_DAYS: i64 = 3
+/// After so many requests is asked again how many are left: others use them too.
+const ASK_LEFT_AFTER: u64 = 50
+const RUNS_ASKED: str = "insights: a look at the CI"
+
+/// What is known of the CI of a repository.
+@derive(std.Json, Eq, Show)
+struct Followed {
+    repository: str
+    @std.Json(rename: "lookedAt", omit_empty) looked_at: str = ""
+    /// The past was read to its end once.
+    @std.Json(rename: "isWhole") is_whole: bool = false
+    /// Why the last look did not come to its end.
+    @std.Json(omit_empty) problem: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+struct RunsMemory { repositories: Vec<Followed> = [] }
+
+bundle LookingAtRuns = { Looking, corvi_base.News, corvi_calls.Answers }
+
+pub fn wants_look_at_runs() -> bool needs { corvi_changes.Changes } { corvi_changes.Changes.begin(RUNS_ASKED) }
+
+fn read_runs_memory(folder: str) -> RunsMemory needs { std.sys.Fs } { (try std.json.decode<RunsMemory>((corvi_base.read_if_there("$folder/$RUNS_MEMORY") ?? .None) ?? "")).ok() ?? RunsMemory {} }
+
+fn RunsMemory.of(memory: RunsMemory, repository: str) -> Followed {
+    for one in memory.repositories { if one.repository == repository { return one.clone() } }
+    Followed { repository: repository.clone() }
+}
+
+fn RunsMemory.keep(mut memory: RunsMemory, followed: Followed) {
+    memory.repositories.retain({ it => it.repository != followed.repository })
+    memory.repositories.push(followed.clone())
+}
+
+/// The ids of the repositories of a project.
+fn repositories_of(project: corvi_projects.Project) -> Vec<str> needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let all: Vec<str> = []
+    for one in project.repositories { all.push(corvi_changes.identity_of(one)) }
+    all
+}
+
+fn record_of_run(repository: str, run: corvi_trackers.github.CiRun, jobs: [corvi_trackers.github.CiJob]) -> Record {
+    // GitHub also calls a run updated when it only throws away its logs.
+    let ended = ""
+    for job in jobs { if job.ended > ended { ended = job.ended.clone() } }
+    Record {
+        id: "github:$repository:${run.id}:${run.attempt}", kind: CI_RUN, at: run.began.clone(), duration: seconds_between(run.began, if ended.is_empty() { run.ended.clone() } else { ended }), outcome: run.outcome.clone()
+        repository: repository.clone(), source: Source { url: run.url.clone() }, workflow: run.workflow.clone(), event: run.event.clone(), branch: run.branch.clone(), attempt: .Some(run.attempt)
+    }
+}
+
+fn record_of_job(repository: str, run: corvi_trackers.github.CiRun, job: corvi_trackers.github.CiJob) -> Record {
+    let steps: Vec<Stage> = []
+    for step in job.steps { steps.push(Stage { name: step.name.clone(), duration: seconds_between(step.began, step.ended), outcome: step.outcome.clone() }) }
+    Record {
+        id: "github:$repository:${run.id}:${run.attempt}:${job.id}", kind: CI_JOB, at: job.began.clone(), duration: seconds_between(job.began, job.ended), outcome: job.outcome.clone(), repository: repository.clone()
+        source: Source { url: job.url.clone() }, workflow: run.workflow.clone(), job: job.name.clone(), event: run.event.clone(), branch: run.branch.clone(), attempt: .Some(run.attempt)
+        queued: seconds_between(job.created_at, job.began), steps: .Some(steps)
+    }
+}
+
+/// How many requests may still be made.
+struct Budget { left: u64 = 0, asked: u64 = 0 }
+
+/// Whether another request may be made: half of what the hour has stays free for the user's own work.
+fn Budget.allows(mut budget: Budget, actions: corvi_trackers.github.Actions) -> bool needs { LookingAtRuns } fails { corvi_base.Refusal } {
+    if budget.asked % ASK_LEFT_AFTER == 0 {
+        let (left, most) = actions.requests_left()?
+        budget.left = left.saturating_sub(most / 2)
+    }
+    budget.asked += 1
+    if budget.left == 0 { return false }
+    budget.left -= 1
+    true
+}
+
+/// The runs that were found and are no records yet.
+struct Harvest { known: std.Set<str>, records: Vec<Record> = [] }
+
+/// Takes all attempts at a run, but for one that still goes on. Answers false when no more may be asked.
+fn Harvest.take(mut harvest: Harvest, actions: corvi_trackers.github.Actions, repository: str, run: corvi_trackers.github.CiRun, mut budget: Budget) -> bool needs { LookingAtRuns } fails { corvi_base.Refusal } {
+    for attempt in 1..run.attempt + 1 {
+        if harvest.known.contains("github:$repository:${run.id}:$attempt") { continue }
+        let one = run.clone()
+        if attempt < run.attempt {
+            if !budget.allows(actions)? { return false }
+            one = actions.attempt(run.id, attempt)? ?? continue
+        }
+        if one.outcome.is_empty() || one.outcome == "skipped" { continue }
+        let jobs: Vec<corvi_trackers.github.CiJob> = []
+        let page: u64 = 1
+        loop {
+            if !budget.allows(actions)? { return false }
+            let (more, has_more) = actions.jobs(one, page)?
+            jobs.append_cloned(more)
+            if !has_more { break }
+            page += 1
+        }
+        for job in jobs { harvest.records.push(record_of_job(repository, one, job)) }
+        // After its jobs, so that a run that is known has them.
+        harvest.records.push(record_of_run(repository, one, jobs))
+        // A run that begins meanwhile moves the others to the next page.
+        harvest.known.insert("github:$repository:${run.id}:$attempt")
+    }
+    true
+}
+
+/// Reads the runs back to a time, and answers whether it got there.
+fn read_runs(folder: str, actions: corvi_trackers.github.Actions, repository: str, from: str, mut count: u64) -> bool needs { LookingAtRuns } fails { corvi_base.Refusal } {
+    let harvest = Harvest { known: std.Set.new() }
+    // An attempt began no sooner than its run was made.
+    for record in must_store(move try records_since(folder, CI_RUN, day_in(from) ?? ""))? { harvest.known.insert(record.id.clone()) }
+    let budget = Budget {}
+    let page: u64 = 1
+    loop {
+        if !budget.allows(actions)? { return false }
+        let (runs, has_more) = actions.runs(page)?
+        let is_over = !has_more
+        // What was found is kept, however this ends.
+        let done: Result<bool, corvi_base.Refusal> = try {
+            let is_allowed = true
+            for run in runs {
+                if run.created_at < from {
+                    is_over = true
+                    break
+                }
+                if !harvest.take(actions, repository, run, mut budget)? {
+                    is_allowed = false
+                    break
+                }
+            }
+            is_allowed
+        }
+        count += must_store(move try add_records(folder, harvest.records, std.time.Timestamp { ns: std.time.wall_ns() }))?
+        harvest.records.clear()
+        if !done? { return false }
+        if is_over { return true }
+        page += 1
+    }
+}
+
+fn must_store<T>(move done: Result<T, std.sys.IoError>) -> T fails { corvi_base.Refusal } {
+    match move done {
+        .Ok(it) => it
+        .Err(error) => fail corvi_base.broken("could not keep records: ${corvi_base.io_failure(error)}")
+    }
+}
+
+/// Looks at one repository, and answers what is known of it now.
+fn follow_repository(folder: str, actions: corvi_trackers.github.Actions, before: Followed, mut count: u64) -> Followed needs { LookingAtRuns } {
+    let now = std.time.Timestamp { ns: std.time.wall_ns() }
+    let from = days_before(now, PAST_DAYS)
+    if before.is_whole { if (try std.time.parse_rfc3339(before.looked_at)) is .Ok(last) { from = days_before(last, AGAIN_DAYS) } }
+    let next = before.clone()
+    next.problem = ""
+    match (try read_runs(folder, actions, before.repository, corvi_base.time_text(from), mut count)) {
+        .Ok(is_done) => {
+            if is_done {
+                next.is_whole = true
+                next.looked_at = corvi_base.time_text(now)
+            } else { next.problem = "More runs follow later: half of this hour's requests to GitHub are left to you." }
+        }
+        .Err(refusal) => next.problem = refusal.message()
+    }
+    next
+}
+
+/// Makes records of the CI of all repositories of projects since the last look. Another server that shares the folder may
+/// be at it: then this one leaves it to that.
+pub fn look_at_runs() needs { LookingAtRuns } fails { std.sys.IoError } {
+    corvi_changes.Changes.done_with(RUNS_ASKED)
+    let folder = folder_of(corvi_settings.Settings.places())
+    corvi_base.make_private_folder(folder)?
+    let .Ok(lock) = move (try std.sys.Fs.lock_path_within("$folder/$RUNS_MEMORY", std.time.millis(0))) else { return }
+    defer std.sys.Fs.Lock.release(move lock)
+    let memory = read_runs_memory(folder)
+    let seen: Vec<str> = []
+    let count: u64 = 0
+    for workspace in corvi_settings.Settings.now().workspaces {
+        if workspace.remote.is_some() { continue }
+        for project in corvi_projects.all_in(workspace.id) {
+            if project.is_archived { continue }
+            for repository in repositories_of(project) {
+                if seen.contains(repository) { continue }
+                let actions = corvi_trackers.github.actions_of(workspace.id, repository) ?? continue
+                seen.push(repository.clone())
+                memory.keep(follow_repository(folder, actions, memory.of(repository), mut count))
+                corvi_base.write_private("$folder/$RUNS_MEMORY", std.json.encode(memory))?
+            }
+        }
+    }
+    if count > 0 { note_news() }
+}

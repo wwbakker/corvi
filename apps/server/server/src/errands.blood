@@ -9,6 +9,11 @@ pub enum Errand {
     Share { workspace: str, project: str }
     /// Runs the schedules that are due.
     LookAtSchedules
+    /// Makes records of what agents ran since the last look.
+    LookAtSessions
+    /// The same of the CI of projects.
+    LookAtRuns
+    RunQuery { workspace: str, project: str, query: str }
     TrimLogs
     MakeHarnessesAgain
     /// Has Tailscale lead to the port for other devices, or not any more.
@@ -62,6 +67,13 @@ layer AtTheBell(hallway: corvi_web.Hallway, basket: Basket): corvi_questions.Bel
     }
 }
 
+/// A look that was asked for and did not begin yet is enough.
+layer Reading(readings: Basket): corvi_insights.Looks needs { corvi_changes.Changes } {
+    fn at_sessions() { if corvi_insights.wants_look() { readings.add(.LookAtSessions) } }
+    fn at_runs() { if corvi_insights.wants_look_at_runs() { readings.add(.LookAtRuns) } }
+    fn at_query(workspace: str, project: str, id: str) { if corvi_insights.wants_query(workspace, project, id) { readings.add(.RunQuery { workspace: workspace.clone(), project: project.clone(), query: id.clone() }) } }
+}
+
 /// Does what is in this basket, one after the other, until there will be no more.
 fn run_errands(shop: Shop, basket: Basket) needs { Machine } {
     provide {
@@ -78,6 +90,9 @@ fn run_errands(shop: Shop, basket: Basket) needs { Machine } {
                 }
                 .Share { workspace, project } => corvi_projects.share_now(workspace, project)
                 .LookAtSchedules => corvi_schedules.look_at_all(shop.diary)
+                .LookAtSessions => if (try corvi_insights.look_at_sessions()) is .Err(error) { corvi_base.complain("could not record what agents ran: ${corvi_base.io_failure(error)}") }
+                .LookAtRuns => if (try corvi_insights.look_at_runs()) is .Err(error) { corvi_base.complain("could not record what the CI did: ${corvi_base.io_failure(error)}") }
+                .RunQuery { workspace, project, query } => if (try corvi_insights.run_query(workspace, project, query)) is .Err(refusal) { corvi_base.complain("the query $query of $project: ${refusal.message()}") }
                 .TrimLogs => corvi_base.trim_logs(corvi_settings.Settings.places())
                 .MakeHarnessesAgain => make_harnesses_again()
                 .FollowTailscale => shop.outside.follow_tailscale()
