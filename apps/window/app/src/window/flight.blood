@@ -8,10 +8,10 @@ const OPENING_MS: u64 = 1000
 const LONGEST_OPENING_MS: u64 = 10_000
 /// The times here are those of a flight of one second, in milliseconds since the first frame. A longer one goes slower as a whole.
 const FLIGHT_MS: f32 = 1000.0
-/// The raven beats its wings, then glides to its icon and slows down, and there it folds its wings and stands up.
+/// The raven beats its wings, then glides to its icon while it slows down and turns upright, and there it folds its wings.
 const BEATING_MS: (f32, f32) = (0.0, 700.0)
 const LANDING_MS: (f32, f32) = (700.0, 900.0)
-const STANDING_MS: (f32, f32) = (900.0, 1000.0)
+const FOLDING_MS: (f32, f32) = (900.0, 1000.0)
 /// From when until when each part comes into sight.
 const RAVEN_MS: (f32, f32) = (0.0, 60.0)
 const COLUMN_MS: (f32, f32) = (700.0, 900.0)
@@ -65,20 +65,27 @@ fn icon_or_nest(m: Model, mut v: ui.View<Msg>, key: str, size: f32) {
 /// The raven on its way from the bottom right of the window to its nest.
 fn raven_at(ms: f32, window: ui.Size, nest: Area) -> Raven {
     let way = way_at(ms)
-    let up = smooth(passed(ms, STANDING_MS))
+    let landed = smooth(passed(ms, LANDING_MS))
     let near = window.w.min(window.h) * 0.95
     let from = Spot { x: window.w * 0.78, y: window.h * 0.75 }
     let to = Spot { x: nest.x + nest.w / 2.0, y: nest.y + nest.h / 2.0 }
-    // It comes up to its nest from below: from above, its wings would be out of the window while it lands.
+    // It comes up to its nest from a little below, and so stays in the window while it lands.
     let dip = (std.f32.PI * way).sin() * window.h * 0.06
     Raven {
         at: Spot { x: from.x + (to.x - from.x) * way, y: from.y + (to.y - from.y) * way + dip }
         size: near + (nest.w - near) * way
-        lean: LEAN * (1.0 - up)
-        // The last beat ends with the wing out, where it stays until the raven stands up.
-        wing: if ms < BEATING_MS.1 { OUT + (1.0 - OUT) * (1.0 - (passed(ms, BEATING_MS) * BEATS * 2.0 * std.f32.PI).cos()) / 2.0 } else { OUT + (1.0 - OUT) * up }
-        legs: smooth(passed(ms, LANDING_MS))
+        lean: LEAN * (1.0 - landed)
+        wing: wing_at(ms)
+        legs: landed
     }
+}
+
+/// Where its wing is: it goes from raised to down and back in each beat, but the last time only up to where the landing holds it.
+priv fn wing_at(ms: f32) -> f32 {
+    if ms >= BEATING_MS.1 { return HELD + (1.0 - HELD) * smooth(passed(ms, FOLDING_MS)) }
+    let beat = passed(ms, BEATING_MS) * BEATS
+    let top = if beat > BEATS - 0.5 { HELD } else { RAISED }
+    top + (1.0 - top) * (1.0 - (beat * 2.0 * std.f32.PI).cos()) / 2.0
 }
 
 /// Which part of its way is behind it: at one speed, and in the landing evenly slower until it stops.
@@ -89,11 +96,12 @@ priv fn way_at(ms: f32) -> f32 {
     (passed(ms, BEATING_MS) * beating + (1.0 - left * left) * landing / 2.0) / (beating + landing / 2.0)
 }
 
-/// How far it is turned while it flies, in radians: its body lies along its way. How often it beats its wing, and where it holds
-/// that in the landing.
+/// How far it is turned while it flies, in radians: its body lies along its way. How often it beats its wing, how far that
+/// is raised in a beat, and where the landing holds it: in the middle between raised and down.
 priv const LEAN: f32 = -0.65
-priv const BEATS: f32 = 3.0
-priv const OUT: f32 = -0.6
+priv const BEATS: f32 = 2.0
+priv const RAISED: f32 = -0.6
+priv const HELD: f32 = (RAISED + 1.0) / 2.0
 
 /// Over the column and the page: the raven, and what a click lands on. Nothing under it is pressed before it can be seen.
 fn flight_over(m: Model, mut v: ui.View<Msg>) {

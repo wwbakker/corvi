@@ -33,7 +33,7 @@ test "the raven starts large at the bottom right, gets smaller all the time, and
     assert last.lean.abs() < 0.001 && (last.wing - 1.0).abs() < 0.001 && (last.legs - 1.0).abs() < 0.001
 }
 
-test "the raven beats its wings, glides to its icon ever slower, and stands up there" {
+test "the raven beats its wings, glides to its icon ever slower while it turns upright, and folds its wings there" {
     let (window, nest) = (ui.Size { w: 1280.0, h: 840.0 }, Area { x: 14.0, y: 13.0, w: 26.0, h: 26.0 })
     let (highest, lowest, turns) = (1.0f32, -1.0f32, 0u64)
     let (before, went_down) = (raven_at(0.0, window, nest).wing, false)
@@ -47,18 +47,21 @@ test "the raven beats its wings, glides to its icon ever slower, and stands up t
         highest = highest.min(it.wing)
         lowest = lowest.max(it.wing)
     }
-    // Three times down and up again.
-    std.test.assert_eq("turns", turns, 6)
-    assert highest < OUT + 0.05 && lowest > 0.95
+    // Twice down and up again.
+    std.test.assert_eq("turns", turns, 4)
+    assert highest < RAISED + 0.05 && lowest > 0.95
+    // The last beat ends where the landing holds the wing.
+    assert (raven_at(699.0, window, nest).wing - HELD).abs() < 0.01
     let step_before = raven_at(690.0, window, nest).at.x - raven_at(700.0, window, nest).at.x
     for ms in [710.0f32, 750.0, 800.0, 850.0, 890.0] {
         let (from, to) = (raven_at(ms - 10.0, window, nest), raven_at(ms, window, nest))
-        assert to.wing == OUT && to.lean == LEAN && to.legs > 0.0
+        assert to.wing == HELD && to.lean > from.lean && to.legs > from.legs
         assert from.at.x - to.at.x < step_before && from.at.x > to.at.x
         step_before = from.at.x - to.at.x
     }
     let (there, stands) = (raven_at(900.0, window, nest), raven_at(1000.0, window, nest))
-    assert there.at == stands.at && there.size == stands.size && there.lean == LEAN && stands.lean == 0.0 && stands.wing == 1.0
+    assert there.at == stands.at && there.size == stands.size && there.lean == 0.0 && stands.lean == 0.0
+    assert there.wing == HELD && stands.wing == 1.0
 }
 
 /// How visible a node is by itself.
