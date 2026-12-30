@@ -29,7 +29,7 @@
  * which `run gdbus call --session …` finds the window's icon in the tray; without, it has none. Never yours.
  *
  * `--bar` runs a bar there too (`bar.qml`, with `quickshell`), which draws the icon in the tray and its menu. Only then does Corvi stay when
- * the window is closed, and only with `--home`, as the window has to have a server of its own.
+ * the window is closed, and only with `--home` or `--try`: over a server that somebody else started it closes.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";

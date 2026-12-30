@@ -111,7 +111,7 @@ priv fn Session.tend_icon(mut s: Session, mut r: ui.app.Runner<ui.app.Main, Msg>
         s.live.is_unsettled = true
     }
     // A window that others look after, or that nobody could bring back, is closed as any other.
-    s.live.m.stays = served.is_own && icon.is_shown()
+    s.live.m.stays = has_icon && icon.is_shown()
     if s.live.m.is_away && icon.is_gone() { s.live.m.wants_front = true }
     if !std.mem.take(mut s.live.m.wants_front) { return false }
     if s.live.m.is_away {
@@ -196,6 +196,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     m.recall(keeper.kept)
     m.take_off()
     m.can_restart = served.is_own
+    m.can_restart_server = served.can_restart()
     // About what it will be, as it is only known once the window was drawn.
     if std.os.macos() { m.habits.buttons = Room { w: 70.0, h: 24.0 } }
     m.shelf.zone = zone_here()
@@ -212,10 +213,10 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         mut s,
         { s, mut shell =>
             shell.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: 1280.0, h: 840.0 }, visible: !s.live.m.is_away } })
-            // Without these it closes, and ends, at once.
-            let is_unsaved = !s.live.m.unsaved().is_empty()
-            if s.live.m.stays || is_unsaved { shell.on_close(.CloseWindow) }
-            if is_unsaved || s.live.m.live_terminals() > 0 { shell.on_quit(.Quit) }
+            // Always: the library takes the last window that closes for quitting, and would have `Quit` ask in a window that is gone.
+            shell.on_close(.CloseWindow)
+            // Without this it ends at once.
+            if s.live.m.asks_to_quit() { shell.on_quit(.Quit) }
             for fd in s.handles { shell.fd(fd, .Listen) }
             if s.live.m.next_tick() is .Some(deadline) { shell.at("terminal", deadline, .Wake) }
             if s.live.m.blink.next(s.live.m.now_ns) is .Some(deadline) { shell.at("cursor", deadline, .Wake) }
@@ -275,6 +276,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             if s.live.m.notice == told_trouble { s.live.m.notice = "" }
             served.answered()
             s.live.m.can_restart = served.is_own
+            s.live.m.can_restart_server = served.can_restart()
         }
         if is_told {
             s.live.m.adopt(s.server)

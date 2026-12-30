@@ -121,9 +121,24 @@ test "a server that is restarted is ended first, and the next one is on its port
 
 test "the server of another window is not restarted" {
     provide { std.sys.Host } {
-        let served = Served.elsewhere(beside_of("/x/corvi-window"), corvi_base.places_of([("HOME", "/x")]), "127.0.0.1:1")
-        assert served.restart() && served.ending_ns is .None && served.start_next()
+        let served = Served.elsewhere(beside_of("/x/corvi-window"), corvi_base.places_of([("HOME", "/x")]), "127.0.0.1:1", 0)
+        assert !served.can_restart() && served.restart() && served.ending_ns is .None && served.start_next()
         served.end()
+    }
+}
+
+test "who has the server of a tried window is told to start it again" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        // It only shows that the signal came.
+        let keeper = served_by(temp, "trap 'echo told > ${temp.path()}/told; exit' USR2; echo set > ${temp.path()}/ready; while :; do sleep 0.02; done")?
+        std.test.assert_eq("ready", said_in_file(temp, "ready"), "set")
+        let served = Served.elsewhere(keeper.beside, keeper.places, "127.0.0.1:1", keeper.child[0].pid())
+        assert served.can_restart() && served.restart() && served.start_next()
+        std.test.assert_eq("told", said_in_file(temp, "told"), "told")
+        served.end()
+        keeper.end()
     }
 }
 

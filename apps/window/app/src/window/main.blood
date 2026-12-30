@@ -1,7 +1,7 @@
 /// The window, and the arguments it starts with. Without any it is Corvi: the window with a server of its own.
 namespace corvi_desktop
 
-const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] [--drawn | --server <url> [--memory <folder>]] [--trying <branch>] | --list"
+const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] [--drawn | --server <url> [--memory <folder>]] [--trying <branch>] [--keeper <process>] | --list"
 
 const TITLE: str = "Corvi"
 
@@ -59,7 +59,7 @@ pub fn main() -> u8 {
             .Some(url) => Served.elsewhere(beside, places, host_in(url) ?? {
                 std.sys.Stdio.eprintln("not the address of a Corvi on this computer: $url")
                 return 2
-            })
+            }, std.num.parse_u32(given(args, "--keeper") ?? "") ?? 0)
             .None => match move (try Served.shared_or_started(beside, places)) {
                 .Ok(own) => move own
                 .Err(error) => {

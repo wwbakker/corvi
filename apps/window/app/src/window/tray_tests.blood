@@ -22,7 +22,7 @@ test "the menu says how many terminals are active, and offers only what works" {
     let m = Model.empty()
     std.test.assert_eq("bare", menu_told(m.tray_rows()), "(Terminal host (not running)) | - | Exit")
     m.can_come_forward = true
-    m.can_restart = true
+    m.can_restart_server = true
     for (live, words) in [(0u64, "0 terminals"), (1, "1 terminal"), (3, "3 terminals")] {
         m.machine_heard(.Host, 200, host_with(live, 0))
         std.test.assert_eq("rows", menu_told(m.tray_rows()), "Open | Terminal host ($words active) > Restart | Server > Restart | - | Exit")
@@ -34,7 +34,7 @@ test "the menu says how many terminals are active, and offers only what works" {
 test "every row of the menu has a number of its own" {
     let m = Model.opened()
     m.can_come_forward = true
-    m.can_restart = true
+    m.can_restart_server = true
     let seen: Vec<i32> = []
     for row in m.tray_rows() {
         assert row.id > 0 && !seen.contains(row.id)
@@ -143,7 +143,9 @@ test "quitting asks about terminals as Exit does, also when the window is away" 
     assert m.dialog == .Some(.Exit) && !m.wants_close && m.wants_front
     m.update(.Machine(.ExitAndLeave))
     assert m.wants_close
+    assert m.asks_to_quit()
     let quiet = Model.empty()
+    assert !quiet.asks_to_quit()
     quiet.machine_heard(.Host, 200, host_with(0, 0))
     quiet.is_away = true
     quiet.update(.Quit)

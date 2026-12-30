@@ -42,6 +42,8 @@ linear struct Served {
     /// As `127.0.0.1:43117`.
     host: str
     port: u16
+    /// The process that has a server which is not the window's, when it can start that again; else 0.
+    keeper: u32 = 0
     /// The turn to start a server, until that is there. Windows that open together would start one each.
     turn: Vec<std.sys.Fs.Lock> = []
     /// The process, when there is one.
@@ -142,7 +144,13 @@ priv fn Served.take_turn(mut served: Served, move turn: Vec<std.sys.Fs.Lock>) { 
 priv fn Served.end_turn(mut served: Served) needs { std.sys.Fs } { give_up(std.mem.take(mut served.turn)) }
 
 /// One that runs already.
-fn Served.elsewhere(beside: Beside, places: corvi_base.Places, host: str) -> Served { Served { beside: beside.clone(), places: places.clone(), is_own: false, host: host.clone(), port: 0 } }
+fn Served.elsewhere(beside: Beside, places: corvi_base.Places, host: str, keeper: u32) -> Served { Served { beside: beside.clone(), places: places.clone(), is_own: false, host: host.clone(), port: 0, keeper } }
+
+/// What `scripts/sandbox-server.ts` starts its server again for: SIGUSR2.
+priv fn again_signal() -> i32 { if std.os.macos() { 31 } else { 12 } }
+
+/// Whether the window can have its server started again. One of another window is that window's.
+fn Served.can_restart(served: Served) -> bool { served.is_own || served.keeper > 0 }
 
 priv fn quoted(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
 
@@ -198,6 +206,10 @@ priv fn Served.move_over(mut served: Served) -> bool needs { std.sys.Fs, std.sys
 /// Asks the window's own server to end, for `Served.start_next` to start another. The terminals go on. False when another window
 /// starts one right now: then this has to be tried again.
 fn Served.restart(mut served: Served) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if served.keeper > 0 {
+        let _ = try std.sys.Process.kill(served.keeper.to_u64(), again_signal())
+        return true
+    }
     if !served.is_own || served.child.is_empty() || served.ending_ns is .Some(_) { return true }
     // Until the next one answers. Otherwise a window that shares this one would take over in between.
     if served.turn.is_empty() {

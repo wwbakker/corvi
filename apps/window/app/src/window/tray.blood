@@ -77,7 +77,7 @@ fn Model.tray_rows(m: Model) -> Vec<corvi_tray.Row> {
     rows.push(if m.machine.load is .Some(load) {
         corvi_tray.Row { id: HOST_ROW, label: "Terminal host (${corvi_core.terminals_told(load.live)} active)", under: [corvi_tray.Row { id: RESTART_HOST_ROW, label: "Restart" }] }
     } else { corvi_tray.Row { id: HOST_ROW, label: "Terminal host (not running)", is_enabled: false } })
-    if m.can_restart { rows.push(corvi_tray.Row { id: SERVER_ROW, label: "Server", under: [corvi_tray.Row { id: RESTART_SERVER_ROW, label: "Restart" }] }) }
+    if m.can_restart_server { rows.push(corvi_tray.Row { id: SERVER_ROW, label: "Server", under: [corvi_tray.Row { id: RESTART_SERVER_ROW, label: "Restart" }] }) }
     rows.push(corvi_tray.Row { id: LINE_ROW, is_line: true })
     rows.push(corvi_tray.Row { id: EXIT_ROW, label: "Exit" })
     rows

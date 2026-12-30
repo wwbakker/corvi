@@ -121,7 +121,10 @@ const tryOut = async (args: readonly string[]): Promise<void> => {
   if (args.includes("--build")) return buildCorvi();
   const marked = [...args, "--trying", branchTried()];
   if (isDrawn) return start(WINDOW, marked);
-  return withSandbox(({ url }) => start(WINDOW, [...marked, "--server", url]), "working,done,input");
+  return withSandbox(
+    ({ url, keeper }) => start(WINDOW, [...marked, "--server", url, "--keeper", String(keeper)]),
+    "working,done,input",
+  );
 };
 
 const main = async ([mode, ...rest]: readonly string[]): Promise<void> => {

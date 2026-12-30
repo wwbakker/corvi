@@ -416,6 +416,8 @@ pub struct Model {
     beats: Map<corvi_core.Topic, u64> = Map.new()
     /// Whether the window has a server of its own, and can begin again with the version that was installed.
     can_restart: bool = false
+    /// Only its server, which somebody else can have.
+    can_restart_server: bool = false
     wants_restart: bool = false
     wants_close: bool = false
     /// The server is to be restarted, and the window to come to the foreground.
@@ -527,6 +529,9 @@ pub fn Model.open_questions(m: Model) -> u64 {
     for q in m.questions { if q.is_open() && m.shows_change(q.change) { open += 1 } }
     open
 }
+
+/// Whether quitting has something to ask first.
+fn Model.asks_to_quit(m: Model) -> bool { !m.unsaved().is_empty() || m.live_terminals() > 0 }
 
 /// Whether this is a view of files, which takes the whole page.
 priv fn Screen.is_files(s: Screen) -> bool { s is .Change { view: .Files, .. } }
