@@ -196,6 +196,9 @@ test("an update goes step by step, one at a time, and asks for a restart", async
   expect((await start()).status).toBe(409);
   expect((await api.post("/api/app/update/install", { path: corvi.root() })).status).toBe(409);
   expect((await api.post("/api/android-app/install", { serial: "x" })).status).toBe(409);
+  await corvi.write("scripts/voice-setup.ts", "throw new Error('never run');\n");
+  expect((await api.post("/api/voice/setup", {})).status).toBe(409);
+  expect((await api.get("/api/voice")).body.setup).toBeNull();
   await letGo();
   const done = await finished();
   expect(done.restartPending).toBe(true);
@@ -359,4 +362,14 @@ test("the app is put on a phone that is connected and allows it", async () => {
     reason: expect.stringContaining("no luck today"),
   });
   await rm(join(corvi.root(), "fail"));
+});
+
+test("nothing else is built while voice is set up", async () => {
+  await hold();
+  expect((await api.post("/api/voice/setup", {})).status).toBe(202);
+  expect((await api.post("/api/app/update/install", { path: corvi.root() })).status).toBe(409);
+  expect((await start()).status).toBe(409);
+  await letGo();
+  await until(async () => (await api.get("/api/voice")).body.setup?.state, "done");
+  expect((await start()).status).toBe(200);
 });

@@ -148,6 +148,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
         "harness-profiles" => .Some(std.json.encode(corvi_api.ProfileList { all: sample_profiles() }))
         "devices" => .Some(std.json.encode(sample_devices()))
         "tailscale" => .Some(std.json.encode(sample_tailscale()))
+        "voice" => .Some(std.json.encode(sample_voice()))
         "wizard" => .Some(std.json.encode(corvi_api.Wizard {
             steps: [corvi_api.WizardStep { id: "jira", title: "Jira", phase: "issue", extension: corvi_core.JIRA }, corvi_api.WizardStep { id: "github-issues", title: "GitHub issue", phase: "repos", extension: corvi_core.GITHUB_ISSUES }]
             workflows: [corvi_api.WorkflowChoice { key: "workspace:feature", id: "feature", label: "Feature" }, corvi_api.WorkflowChoice { key: "workspace:daily", id: "daily", label: "Daily" }]

@@ -111,12 +111,12 @@ fn close_soon(move runner: Runner) needs { std.sys.Clock } {
     Runner.release(move runner)
 }
 
-test "when the server stops, programs that only read are cut off, and others are not" {
+test "when the server stops, programs that may be cut off are, and others are not" {
     let runner = Runner.new(places_of([("PATH", "/usr/bin:/bin")]))
     defer Runner.release(move runner)
     provide { std.sys.Host, std.sys.Threads.Live, Running(runner) } {
-        let slow = Order { words: ["sh", "-c", "sleep 20 & echo a; sleep 20"], is_only_reading: true }
-        assert Commands.run(Order { words: ["sh", "-c", "echo a; echo b >&2; exit 3"], is_only_reading: true }) == Ran { code: 3, out: "a\n", err: "b\n" }
+        let slow = Order { words: ["sh", "-c", "sleep 20 & echo a; sleep 20"], may_be_cut_off: true }
+        assert Commands.run(Order { words: ["sh", "-c", "echo a; echo b >&2; exit 3"], may_be_cut_off: true }) == Ran { code: 3, out: "a\n", err: "b\n" }
         std.test.assert_eq("late", Commands.run(Order { seconds: .Some(1), ..slow.clone() }).code, 124)
         let thread = match move std.sys.Thread.spawn(runner.share(), { move own => close_soon(own) }) {
             .Ok(thread) => move thread
@@ -131,7 +131,7 @@ test "when the server stops, programs that only read are cut off, and others are
         std.test.assert_eq("cut off", Commands.run(slow).code, 143)
         assert steady_ms() - began < 3_000
         std.sys.Thread.join(move thread)
-        std.test.assert_eq("no more", Commands.run(Order { words: ["echo"], is_only_reading: true }).code, 143)
+        std.test.assert_eq("no more", Commands.run(Order { words: ["echo"], may_be_cut_off: true }).code, 143)
         std.test.assert_eq("others", Commands.run(order(["echo", "a"])).out, "a\n")
     }
 }

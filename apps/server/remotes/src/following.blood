@@ -2,7 +2,7 @@
 namespace corvi_remotes
 
 /// What a Corvi tells of itself. The rest, such as what it hears from others, is not passed on.
-const PASSED_ON: [str; 10] = ["changes", "windows", "notify", "update", "power", "feedback", "projects", "questions", "insights", "event-log"]
+const PASSED_ON: [str; 11] = ["changes", "windows", "notify", "update", "power", "feedback", "projects", "questions", "insights", "event-log", "voice"]
 const FIRST_REST_MS: u64 = 500
 const LONGEST_REST_MS: u64 = 30_000
 

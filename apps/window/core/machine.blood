@@ -114,6 +114,30 @@ pub fn phones_told(p: corvi_api.Phones) -> str {
     }
 }
 
+pub fn is_voice_going(v: corvi_api.VoiceState) -> bool { if v.setup is .Some(it) { it.state == "building" || it.state == "downloading" } else { false } }
+
+pub fn has_voice_failed(v: corvi_api.VoiceState) -> bool { if v.setup is .Some(it) { it.state == "failed" } else { false } }
+
+/// What a model is called where one is chosen.
+pub fn voice_model_told(one: corvi_api.VoiceModel) -> str { "${one.label} (${one.name}, ${(one.bytes + 500_000) / 1_000_000} MB)" }
+
+/// Whether this computer listens, and with what.
+pub fn voice_told(v: corvi_api.VoiceState) -> str {
+    if !v.ready { return "Not set up yet" }
+    if v.model.is_empty() { "Ready" } else { "Ready, with the model ${v.model}" }
+}
+
+/// How setting it up goes, or why it cannot be done; empty when there is nothing to say.
+pub fn voice_setup_told(v: corvi_api.VoiceState) -> str {
+    let .Some(it) = v.setup else { return if v.obstacle.is_empty() { "" } else { "It cannot be set up from here: ${v.obstacle}." } }
+    match it.state {
+        "building" => "Step 1 of 2: building the program that listens. The first time takes some minutes."
+        "downloading" => "Step 2 of 2: downloading the model ${it.model}${if it.percent is .Some(percent) { ", $percent%" } else { "" }}."
+        "failed" => "It was not set up: ${if it.reason.is_empty() { "it failed" } else { it.reason }}"
+        _ => ""
+    }
+}
+
 /// The program that runs the terminals, when another checkout or another build of Corvi started it.
 @derive(Eq, Show)
 pub struct HostAge {

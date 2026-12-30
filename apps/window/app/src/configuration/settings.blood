@@ -3,11 +3,12 @@
 namespace corvi_desktop
 
 /// The pages of Settings, under the group each is in. Those of the integrations come after them.
-const SECTIONS: [(str, str); 14] = [
+const SECTIONS: [(str, str); 15] = [
     ("Workspace", "Contexts"), ("Workspace", "Locations"), ("Workspace", "Worktrees"), ("Workspace", "Ideation")
     ("Workspace", "Environment"), ("Workspace", "Harness profile defaults"), ("Workspace", "Harnesses")
     ("Appearance & Behavior", "Appearance"), ("Appearance & Behavior", "Window"), ("Appearance & Behavior", "Notifications")
     ("Extensions", "Enabled extensions"), ("Remote", "Remote access"), ("Remote", "Devices"), ("Remote", "This computer")
+    ("Remote", "Voice")
 ]
 
 const CONTEXTS: u64 = 0
@@ -20,6 +21,7 @@ const EXTENSIONS: u64 = 10
 const REMOTE: u64 = 11
 const DEVICES: u64 = 12
 const THIS_COMPUTER: u64 = 13
+const VOICE: u64 = 14
 /// The first integration's page; the others follow in their order.
 const EXTENSION_PAGES: u64 = 100
 
@@ -48,6 +50,9 @@ pub struct Preferences {
     devices: Option<Vec<corvi_api.Device>> = Option.None
     code: Option<corvi_api.PairingCode> = Option.None
     tailscale: Option<corvi_api.TailscaleStatus> = Option.None
+    voice: Option<corvi_api.VoiceState> = Option.None
+    /// The speech model that was picked; empty for the one that is there.
+    voice_model: str = ""
     is_busy: bool = false
     /// The workspaces of the server that was paired with.
     remotes: Vec<corvi_api.RemoteRef> = []
@@ -80,10 +85,12 @@ pub enum SettingDeed {
     Revoke(str)
     Publish(bool)
     Pair
+    PickVoice(str)
+    SetUpVoice
 }
 
 @derive(Eq, Show)
-pub enum SettingErrand { View, Saved, Choices { of: str }, Harnesses { of: str }, Devices, Code, Revoked, Tailscale, Paired }
+pub enum SettingErrand { View, Saved, Choices { of: str }, Harnesses { of: str }, Devices, Code, Revoked, Tailscale, Paired, Voice, VoiceBegun }
 
 fn Preferences.file(f: Preferences) -> str { corvi_core.json_at(f.view, ["file"]) ?? "{}" }
 
@@ -208,6 +215,19 @@ fn Preferences.variables(f: Preferences) -> Vec<(str, str)> {
     out
 }
 
+/// The model that the page is about: the one that is being set up, also when somebody else began that, else the picked one,
+/// the one that failed, the one that is there, or the first that is offered.
+fn Preferences.voice_wanted(f: Preferences) -> Option<corvi_api.VoiceModel> {
+    let .Some(it) = f.voice else { return .None }
+    let names: Vec<str> = [f.voice_model.clone(), it.model.clone()]
+    if it.setup is .Some(setup) {
+        if corvi_core.is_voice_going(it) { names.insert(0, setup.model.clone()) ?? return .None }
+        else if corvi_core.has_voice_failed(it) { names.insert(1, setup.model.clone()) ?? return .None }
+    }
+    for name in names { for one in it.models { if one.name == name { return .Some(one.clone()) } } }
+    if it.models.is_empty() { .None } else { .Some(it.models[0].clone()) }
+}
+
 /// The variables a workspace gets from what is said for all, but for those it says itself.
 fn Preferences.other_variables(f: Preferences) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
@@ -301,7 +321,7 @@ fn Model.arrive_settings(mut m: Model) {
     m.prefs.code = .None
     if !m.prefs.is_dirty() {
         m.prefs.problem = ""
-        for path in ["/settings", "/devices", "/tailscale"] { m.forget(path) }
+        for path in ["/settings", "/devices", "/tailscale", "/voice"] { m.forget(path) }
     }
     m.lay_template()
 }
@@ -314,6 +334,7 @@ fn Model.follow_settings(mut m: Model, page: u64) {
         HARNESS_LIST => m.want("/harnesses$query", .Settings, .Setting(.Harnesses { of: of.clone() }))
         REMOTE => m.want("/tailscale", .Settings, .Setting(.Tailscale))
         DEVICES => m.want("/devices", .Settings, .Setting(.Devices))
+        VOICE => m.want("/voice", .Voice, .Setting(.Voice))
         _ => {}
     }
 }
@@ -511,6 +532,12 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
             let url = corvi_core.json_text(m.prefs.draft, ["workspaces", "$at", "remote", "url"]) ?? ""
             m.ask_setting("POST", "/workspaces/pair-remote", std.json.encode(corvi_api.PairRemote { url, code: m.text(.PairingCode).trim(), name: m.text(.DeviceName).trim() }), .Paired)
         }
+        .PickVoice(name) => m.prefs.voice_model = name.clone()
+        .SetUpVoice => if m.prefs.voice_wanted() is .Some(one) && !m.prefs.is_busy {
+            m.prefs.is_busy = true
+            m.prefs.problem = ""
+            m.ask_setting("POST", "/voice/setup", std.json.encode(corvi_api.VoiceSetupRequest { model: one.name }), .VoiceBegun)
+        }
     }
 }
 
@@ -580,6 +607,16 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
             m.prefs.put(["workspaces", "$at", "remote", "token"], std.json.encode(it.token))
             m.prefs.remotes = move it.workspaces
             m.write(.PairingCode, "")
+        }
+        .Voice | .VoiceBegun => {
+            if errand is .VoiceBegun { m.prefs.is_busy = false }
+            if is_good && (try std.json.decode<corvi_api.VoiceState>(body)) is .Ok(it) {
+                // Why it was refused before is over once it goes on, whoever began it.
+                if corvi_core.is_voice_going(it) { m.prefs.problem = "" }
+                m.prefs.voice = .Some(move it)
+            }
+            // One reading that was lost is no news: the next one says it.
+            if errand is .VoiceBegun || !is_good && status != 0 { m.prefs.problem = trouble }
         }
     }
 }

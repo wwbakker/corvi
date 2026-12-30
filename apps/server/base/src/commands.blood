@@ -15,9 +15,9 @@ pub struct Order {
     /// Whether it may go on after this: a program that opens a window for the user. It is only looked at for a moment, to
     /// see whether it fails, and what it says is not kept.
     may_stay: bool = false
-    /// Whether it only reads, and may be cut off when the server stops. For what can take long, as it asks another computer
-    /// or goes over a whole disk. Who asked is told that it failed.
-    is_only_reading: bool = false
+    /// Whether it is cut off when the server stops. For what can take long and leaves nothing half done: it only reads, or
+    /// puts what it makes in place whole. Who asked is told that it failed.
+    may_be_cut_off: bool = false
 }
 
 /// How a program ended. One that could not be started ended with 127, as a shell says, and one that took too long
@@ -64,7 +64,7 @@ pub fn Runner.share(runner: Runner) -> Runner {
     Runner { gate: runner.gate.share(), environment: runner.environment.clone(), seconds: runner.seconds, is_closing: runner.is_closing.share() }
 }
 
-/// The server stops: programs that only read are cut off, and no more of them start.
+/// The server stops: programs that may be cut off are, and no more of them start.
 pub fn Runner.close(runner: Runner) { runner.is_closing.with { it => it.store(true, .Release) } }
 
 pub fn Runner.release(move runner: Runner) {
@@ -128,9 +128,9 @@ fn Runner.run_now(runner: Runner, order: Order) -> Ran needs { std.sys.Process }
     if order.may_stay { return leave_running(order.words[0], command) }
     let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true, detached: true }
     let ended = try {
-        if order.is_only_reading && runner.is_cut_off() { return cut_off(order) }
+        if order.may_be_cut_off && runner.is_cut_off() { return cut_off(order) }
         let child = std.sys.spawn_io(command, options)?
-        while order.is_only_reading {
+        while order.may_be_cut_off {
             // What it says meanwhile is kept. One that takes too long is told by the end.
             if (try child.wait_within(LOOK_AGAIN_NS)) is .Ok(.None) {
                 if !runner.is_cut_off() { continue }
@@ -150,7 +150,7 @@ fn Runner.run_now(runner: Runner, order: Order) -> Ran needs { std.sys.Process }
     }
 }
 
-/// How often a program that only reads is asked whether it may go on.
+/// How often it is looked whether a program that may be cut off has to be.
 const LOOK_AGAIN_NS: u64 = 100_000_000
 
 fn Runner.is_cut_off(runner: Runner) -> bool { runner.is_closing.with { it => it.load(.Acquire) } }

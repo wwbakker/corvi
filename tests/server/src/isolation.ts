@@ -54,8 +54,7 @@ export const environment = (root: string, extra: Record<string, string> = {}): R
   const env = serverEnv(root, {
     HOME: join(root, "home"),
     PATH: [join(root, "bin"), withHarnessStandIns(root, programsOf(root))].join(delimiter),
-    // Also when whoever runs the suite has them set: the speech program and the Android app are there.
-    XDG_DATA_HOME: join(root, "data"),
+    // Also when whoever runs the suite has it set.
     XDG_CONFIG_HOME: join(root, "home", ".config"),
     // It is not the installed app, and a command that is found in another way has no system to talk to.
     CORVI_APP_KIND: "",

@@ -73,7 +73,7 @@ fn only_reads(words: [str]) -> bool {
 fn Hub.run_now(hub: Hub, words: [str]) -> corvi_base.Ran needs { corvi_base.Commands } {
     let all: Vec<str> = ["gh"]
     for word in words { all.push(word.clone()) }
-    corvi_base.Commands.run(corvi_base.Order { words: all, folder: hub.folder.clone(), is_only_reading: only_reads(words) })
+    corvi_base.Commands.run(corvi_base.Order { words: all, folder: hub.folder.clone(), may_be_cut_off: only_reads(words) })
 }
 
 /// What `gh` answered, also when it failed. Only a limit is a refusal, and being cut off, which is no answer.

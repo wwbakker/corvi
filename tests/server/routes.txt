@@ -178,6 +178,8 @@ POST /api/terminals/host/restart
 POST /api/terminals/host/stop
 POST /api/terminals/status
 GET /api/titles
+GET /api/voice
+POST /api/voice/setup
 GET /api/voice/socket
 GET /api/wizard
 GET /api/workflow-pointers

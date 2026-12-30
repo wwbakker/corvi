@@ -74,20 +74,22 @@ fn Booth.leave(booth: Booth, number: u64) {
 pub shareable service Voice {
     /// Takes the sound over a WebSocket, and says the words over it while they are spoken.
     fn listen(mut visit: corvi_web.Visit) -> corvi_web.Reply;
+    /// What there is to listen with. How it is being set up, and why it cannot be, is known to who does that.
+    fn standing(setup: Option<corvi_api.VoiceSetup>, obstacle: str) -> corvi_api.VoiceState;
+    /// The model to set up: the wanted one, and without one that which is there, or the usual one.
+    fn model_for(wanted: str) -> str fails { corvi_base.Refusal };
 }
 
-/// `bun run voice:setup` puts the program and its model in `folder`.
 pub layer InBooth(booth: Booth, places: corvi_base.Places): Voice needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
     fn listen(mut visit: corvi_web.Visit) -> corvi_web.Reply {
-        let program = "${places.data}/voice/whisper-stream"
-        let model = "${places.data}/voice/model.bin"
-        if (try corvi_base.stat_of(program)) is .Err(_) || (try corvi_base.stat_of(model)) is .Err(_) {
+        if !is_ready(places) {
             // Before it opens, so that nobody talks to a computer that cannot listen.
-            return .Answer { answer: corvi_base.conflict("Voice is not set up on your computer yet: run “bun run voice:setup” in Corvi's folder there.").answer() }
+            let refusal = corvi_api.Refusal { error: "Voice is not set up on your computer yet. Do that in Corvi there, under Settings → Remote → Voice.", reason: corvi_api.VOICE_NOT_SET_UP }
+            return .Answer { answer: corvi_base.answer_json(409, refusal) }
         }
         if visit.upgrade() is .Err(answer) { return .Answer { answer } }
         let parts = std.sync.Shared.new(std.sync.Channel.unbounded<Part>())
-        let recording = Recording { program, model, env: corvi_base.environment_for_programs(places.environment), parts: parts.share(), post: visit.postbox() }
+        let recording = Recording { program: path_in(places, PROGRAM), model: path_in(places, MODEL), env: corvi_base.environment_for_programs(places.environment), parts: parts.share(), post: visit.postbox() }
         let number = booth.enter(visit.postbox(), move recording)
         pass_sound(mut visit, parts)
         booth.leave(number)
@@ -95,6 +97,14 @@ pub layer InBooth(booth: Booth, places: corvi_base.Places): Voice needs { std.sy
         std.sync.Shared.release_with(move parts) { move all => std.sync.Channel.release(move all) }
         .Done
     }
+
+    fn standing(setup: Option<corvi_api.VoiceSetup>, obstacle: str) -> corvi_api.VoiceState {
+        corvi_api.VoiceState {
+            ready: is_ready(places), model: model_there(places), obstacle: obstacle.clone(), models: models(), setup: if setup is .Some(it) { .Some(with_percent(places, it)) } else { .None }
+        }
+    }
+
+    fn model_for(wanted: str) -> str fails { corvi_base.Refusal } { choice(wanted, model_there(places))? }
 }
 
 fn end_with(mut visit: corvi_web.Visit, message: str) {

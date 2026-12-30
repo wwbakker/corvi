@@ -127,7 +127,7 @@ fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
         corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Errands
         corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers, corvi_configuration.Pins, corvi_devices.Devices, SecondPort, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_feedback.Starts
         corvi_harnesses.Trust, corvi_insights.Looks, corvi_orchestrator.Memories, corvi_power.Power, corvi_projects.Couriers, corvi_projects.Desk, corvi_questions.Bells, corvi_remotes.Remotes, corvi_settings.Settings, corvi_subagents.Talks, corvi_terminals.Outfitter, corvi_terminals.Terminals
-        corvi_trackers.azure.Finders, corvi_updates.Updates, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
+        corvi_trackers.azure.Finders, corvi_updates.Updates, corvi_voice.Voice, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     if found.id >= REMOTES { return answer_remote(found, ask)? }
     if found.id >= LEFTOVERS { return answer_leftovers(found)? }

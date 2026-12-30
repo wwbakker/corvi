@@ -196,6 +196,8 @@
     "POST /api/terminals/host/stop": "HostStatus",
     "POST /api/terminals/status": "Done",
     "GET /api/titles": { "*": "string" },
+    "GET /api/voice": "VoiceState",
+    "POST /api/voice/setup": "VoiceState",
     "GET /api/wizard": "Wizard",
     "GET /api/workflow-pointers": "FlowPointers",
     "GET /api/workspaces": "Workspaces",
@@ -271,6 +273,7 @@
     "POST /api/projects/:id/terminal/windows": "WindowAction",
     "PUT /api/settings": "unknown",
     "POST /api/terminals/status": "TerminalStatus",
+    "POST /api/voice/setup": "VoiceSetupRequest",
     "POST /api/workspaces/pair-remote": "PairRemote"
   },
   "types": {
@@ -633,7 +636,8 @@
         "projects",
         "questions",
         "insights",
-        "event-log"
+        "event-log",
+        "voice"
       ]
     },
     "ExtensionSetting": {
@@ -1801,7 +1805,27 @@
     "TreeListing": { "entries": ["TreeEntry"] },
     "WorktreeTrial": { "path": "string" },
     "Url": { "url": "string" },
-    "VoiceMessage": { "|": [{ "text": "string", "done": "boolean" }, { "error": "string" }] },
+    "VoiceMessage": {
+      "|": [
+        { "text": "string", "done": "boolean" },
+        { "error": "string", "reason?": "string" }
+      ]
+    },
+    "VoiceModel": { "name": "string", "label": "string", "bytes": "number" },
+    "VoiceSetup": {
+      "model": "string",
+      "state": { "=": ["building", "downloading", "done", "failed"] },
+      "percent?": "number",
+      "reason?": "string"
+    },
+    "VoiceSetupRequest": { "model?": "string" },
+    "VoiceState": {
+      "ready": "boolean",
+      "model?": "string",
+      "obstacle?": "string",
+      "models": ["VoiceModel"],
+      "setup": { "|": ["VoiceSetup", "null"] }
+    },
     "Card": {
       "integration": "string",
       "title": "string",

@@ -163,16 +163,16 @@ on it at once, unless you turn that off.
 
 **Voice.** Tap **mic** below a terminal, or **Speak** at a text field, and talk: the words appear as you
 speak. **Done** puts the text at the cursor; in a terminal you press Enter yourself. Your computer turns the
-speech into text, and nothing is sent anywhere else. Set that up once, in Corvi's folder on the computer:
+speech into text, and nothing is sent anywhere else.
 
-```sh
-bun run voice:setup
-```
+Set that up once. The first time you tap **mic**, the app offers **Set it up**, with a model for English. On the computer,
+**Settings → Remote → Voice** does the same and lets you choose the model: a larger one makes fewer mistakes and is slower,
+and one for every language hears which language you speak. The computer builds a small program, for which it needs CMake and
+Clang, and downloads the model. That takes some minutes and goes on when you close the app or the page. Quitting Corvi
+cuts it off: start it again afterwards.
 
-It builds a small program, for which it needs CMake and Clang, and downloads a
-speech model for English. `--model <name>` takes another of
-[Whisper's models](https://huggingface.co/ggerganov/whisper.cpp): a larger one makes fewer mistakes and is
-slower, and one without `.en` in its name, such as `small`, understands other languages.
+`bun run voice:setup`, in Corvi's folder on the computer, does it from a terminal. `--model <name>` takes any of
+[Whisper's models](https://huggingface.co/ggerganov/whisper.cpp), and `--model <file>.bin` one that you have.
 
 If another Corvi shows this machine's workspace as **Unavailable**, the reason it prints names the
 step that went wrong — nothing published, nothing listening behind it, asleep, or a token refused.

@@ -115,6 +115,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "settings-jira", msgs: [.Go(.Settings { page: 101 })] }
         Scene { name: "settings-remote", msgs: [.Go(.Settings { page: 11 })] }
         Scene { name: "settings-devices", msgs: [.Go(.Settings { page: 12 })] }
+        Scene { name: "settings-voice", msgs: [.Go(.Settings { page: 14 })] }
         Scene { name: "unsaved", msgs: [.Go(.Settings { page: 1 }), .Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }), .Go(.Changes)] }
         Scene { name: "new-project", msgs: [.Go(.Places(.File)), .Show(.NewProject)] }
         Scene { name: "import-project", msgs: [.Go(.Places(.File)), .Show(.ImportProject)] }

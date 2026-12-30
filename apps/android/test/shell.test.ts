@@ -41,4 +41,7 @@ test("a recording is sent as the server takes it", () => {
   const recorder = java("Recorder");
   expect(recorder).toContain('"stop"');
   expect(recorder).toContain("SAMPLES_PER_SECOND = 16_000");
+  // What it passes on of a refusal, as the app reads it.
+  const read = [...recorder.matchAll(/refusal\.\w+\("(\w+)"/g)].map(([, name]) => name);
+  expect(read.toSorted()).toEqual(keysOf("Refusal").toSorted());
 });

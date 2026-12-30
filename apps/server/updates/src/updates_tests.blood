@@ -38,3 +38,10 @@ test "a restart is asked for by what finished well since the start" {
     assert !finished("1970-01-01T00:00:02.000Z", "no luck")
     assert !finished("", "")
 }
+
+test "of what the setup of speech said, the end tells what went wrong" {
+    std.test.assert_eq("its own", voice_trouble("a.c:1: warning\nerror: 3\nvoice:setup: cmake --build /x failed\n"), "cmake --build /x failed")
+    std.test.assert_eq("another's", voice_trouble("bun: not found"), "bun: not found")
+    std.test.assert_eq("nothing", voice_trouble(" \n"), "it stopped without a word")
+    std.test.assert_eq("a lot", voice_trouble("é".repeat(400)).len() < MOST_SAID + 5, true)
+}

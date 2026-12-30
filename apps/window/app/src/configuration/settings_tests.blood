@@ -242,3 +242,70 @@ test "a no to the built-in files goes with the workspace that it was said of" {
     m.update(.Setting(.Save))
     assert m.prefs.filling.is_empty()
 }
+
+/// What the server says of voice, with how setting it up goes.
+priv fn voice_as(ready: bool, model: str, setup: str) -> str {
+    "{\"ready\":$ready,\"model\":\"$model\",\"models\":[{\"name\":\"base.en\",\"label\":\"English\",\"bytes\":147964211},{\"name\":\"small\",\"label\":\"Every language\",\"bytes\":487601967}],\"setup\":$setup}"
+}
+
+test "voice is set up with the model that is picked, and followed until it is ready" {
+    let m = on_settings(VOICE)
+    let _ = m.sent()
+    m.follow()
+    assert m.sent().contains("GET /voice")
+    m.setting_heard(.Voice, 200, voice_as(false, "", "null"))
+    let .Some(first) = m.prefs.voice_wanted() else { assert false }
+    assert first.name == "base.en" && m.page_rhythms().is_empty()
+    m.update(.Setting(.PickVoice("small")))
+    m.update(.Setting(.SetUpVoice))
+    m.update(.Setting(.SetUpVoice))
+    assert m.sent().trim() == "POST /voice/setup {\"model\":\"small\"}"
+    m.setting_heard(.VoiceBegun, 202, voice_as(false, "", "{\"model\":\"small\",\"state\":\"building\"}"))
+    assert !m.prefs.is_busy && m.page_rhythms() == [(.Voice, 1_000_000_000)]
+    m.setting_heard(.Voice, 200, voice_as(false, "", "{\"model\":\"small\",\"state\":\"downloading\",\"percent\":40}"))
+    let .Some(now) = m.prefs.voice else { assert false }
+    std.test.assert_eq("told", corvi_core.voice_setup_told(now), "Step 2 of 2: downloading the model small, 40%.")
+    m.setting_heard(.Voice, 200, voice_as(true, "small", "{\"model\":\"small\",\"state\":\"done\"}"))
+    let .Some(after) = m.prefs.voice else { assert false }
+    assert corvi_core.voice_told(after) == "Ready, with the model small" && corvi_core.voice_setup_told(after).is_empty() && m.page_rhythms().is_empty()
+}
+
+test "a setup of voice that is refused or fails says why" {
+    let m = on_settings(VOICE)
+    m.setting_heard(.Voice, 200, voice_as(false, "", "{\"model\":\"base.en\",\"state\":\"failed\",\"reason\":\"cmake is not here\"}"))
+    let .Some(failed) = m.prefs.voice else { assert false }
+    assert corvi_core.has_voice_failed(failed) && corvi_core.voice_setup_told(failed) == "It was not set up: cmake is not here"
+    m.update(.Setting(.SetUpVoice))
+    m.setting_heard(.VoiceBegun, 409, "{\"error\":\"Something is built.\"}")
+    assert m.prefs.problem == "Something is built." && !m.prefs.is_busy
+    m.setting_heard(.Voice, 200, voice_as(false, "", "{\"model\":\"small\",\"state\":\"building\"}"))
+    assert m.prefs.problem.is_empty()
+    // While the server is away nothing is known, and nothing is wrong with voice.
+    m.prefs.problem = ""
+    m.setting_heard(.Voice, 0, "")
+    assert m.prefs.problem.is_empty() && m.prefs.voice is .Some(_)
+}
+
+test "a computer that cannot set voice up offers no button for it" {
+    let d = Desk.opened([.Go(.Settings { page: VOICE })])
+    let place = place_of("body/page/behind/sheet/content/settings/inside/model/both/do")
+    assert d.w.rect_of(place) is .Some(_)
+    d.m.prefs.voice = .Some(corvi_api.VoiceState { ready: false, obstacle: "bun must be on PATH", models: sample_voice().models, setup: .None })
+    d.m.wishes = []
+    d.show()
+    let _ = d.click("body/page/behind/sheet/content/settings/inside/model/both/do")
+    assert !d.m.prefs.is_busy && corvi_core.voice_setup_told(d.m.prefs.voice ?? sample_voice()) == "It cannot be set up from here: bun must be on PATH."
+}
+
+test "the page is about the model that is set up, whoever began that" {
+    let m = on_settings(VOICE)
+    for (picked, ready, setup, wanted) in [
+        ("", "base.en", "{\"model\":\"small\",\"state\":\"downloading\"}", "small"), ("base.en", "", "{\"model\":\"small\",\"state\":\"building\"}", "small")
+        ("", "", "{\"model\":\"small\",\"state\":\"failed\"}", "small"), ("base.en", "", "{\"model\":\"small\",\"state\":\"failed\"}", "base.en")
+        ("", "small", "null", "small"), ("", "mine.bin", "null", "base.en")
+    ] {
+        m.prefs.voice_model = picked.clone()
+        m.setting_heard(.Voice, 200, voice_as(!ready.is_empty(), ready, setup))
+        std.test.assert_eq("$picked $ready $setup", if m.prefs.voice_wanted() is .Some(one) { one.name.clone() } else { "" }, wanted)
+    }
+}

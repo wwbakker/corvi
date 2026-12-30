@@ -55,6 +55,8 @@ export const serverEnv = (
   ...isolatedEnv(tmp),
   CORVI_CACHE: join(tmp, "cache.json"),
   CORVI_PORT: "0",
+  // Voice, once it is set up, and the Android app that a phone is offered.
+  XDG_DATA_HOME: join(tmp, "data"),
   ZDOTDIR: join(tmp, "zdotdir"),
   ...extra,
 });
