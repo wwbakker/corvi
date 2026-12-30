@@ -42,6 +42,7 @@ priv fn event(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             if !m.events[at].detail.is_empty() { say(mut v, "detail", m.events[at].detail, 12.0, ui.FACE_REGULAR, p.muted) }
         }
         if m.project_at(m.events[at].workspace, m.events[at].project) is .Some(project) { say(mut v, "project", shortened(m.project_name(project), 28), 12.5, ui.FACE_REGULAR, p.faint) }
-        say(mut v, "change", corvi_core.plain(m.events[at].change), 12.5, ui.FACE_REGULAR, p.muted)
+        // An id made of a title is long, and what happened needs the room.
+        v.row("change", ui.Box { w: .Hug, max_w: 240.0, h: .Hug }) { mut v => say(mut v, "text", corvi_core.plain(m.events[at].change), 12.5, ui.FACE_REGULAR, p.muted) }
     }
 }

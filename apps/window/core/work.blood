@@ -2,26 +2,22 @@
 /// Keys not named here are skipped.
 namespace corvi_core
 
-/// The groups events are shown in, by what their kinds start with.
+/// The groups events are shown in, in the order of their kinds.
 pub struct EventGroup { name: str, kinds: Vec<str> }
 
 pub fn event_groups() -> Vec<EventGroup> {
-    [
-        EventGroup { name: "Agents", kinds: ["agent.working", "agent.input", "agent.done"] }
-        EventGroup { name: "Subagents", kinds: ["subagent.created", "subagent.replied"] }
-        EventGroup { name: "Terminals", kinds: ["terminal.opened", "terminal.ended", "script.ended"] }
-        EventGroup { name: "Changes", kinds: ["change.created", "change.phase", "change.completed", "change.cancelled", "change.reopened"] }
-        EventGroup { name: "Workflow", kinds: ["workflow.step", "workflow.halted"] }
-        EventGroup { name: "Questions", kinds: ["question.asked", "question.answered"] }
-        EventGroup { name: "Feedback", kinds: ["feedback.created", "feedback.converted"] }
-        EventGroup { name: "Schedules", kinds: ["schedule.approval", "schedule.started", "schedule.skipped", "schedule.failed"] }
-        EventGroup { name: "Corvi", kinds: ["server.started", "migration.failed"] }
-    ]
+    let groups: Vec<EventGroup> = []
+    for (kind, name, _, _) in corvi_api.EVENT_KINDS {
+        let at: u64 = 0
+        while at < groups.len() && groups[at].name != name { at += 1 }
+        if at < groups.len() { groups[at].kinds.push(kind.clone()) } else { groups.push(EventGroup { name: name.clone(), kinds: [kind.clone()] }) }
+    }
+    groups
 }
 
 /// The name of the group a kind is in.
 pub fn group_of(kind: str) -> str {
-    for group in event_groups() { for one in group.kinds { if one == kind { return group.name.clone() } } }
+    for (one, name, _, _) in corvi_api.EVENT_KINDS { if one == kind { return name.clone() } }
     ""
 }
 

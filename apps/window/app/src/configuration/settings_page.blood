@@ -356,15 +356,15 @@ priv fn notifications_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     for group in corvi_core.event_groups() {
         v.col("group-${group.name}", ui.Box { gap: 8.0 }) { mut v =>
             say(mut v, "name", group.name, 13.0, ui.FACE_SEMIBOLD, p.text)
-            for kind in corvi_core.EVENT_KINDS {
-                if !group.kinds.contains(kind.id) { continue }
-                let fallback = kind.level.clone()
-                if m.prefs.scope is .Some(_) && words_in(m.prefs.inherited(["notifications", kind.id.clone()])) is .Some(level) && corvi_core.level_name(level) is .Some(_) { fallback = level }
+            for (kind, of, label, level) in corvi_api.EVENT_KINDS {
+                if of != group.name { continue }
+                let fallback = level.clone()
+                if m.prefs.scope is .Some(_) && words_in(m.prefs.inherited(["notifications", kind.clone()])) is .Some(wider) && corvi_core.level_name(wider) is .Some(_) { fallback = wider }
                 let options: Vec<(str, str)> = [("", "${if m.prefs.scope is .None { "Default" } else { "Global's" }} (${in_sentence(corvi_core.level_name(fallback) ?? "")})")]
                 for (id, name) in corvi_core.LEVELS { options.push((id.clone(), name.clone())) }
-                v.row(kind.id, ui.Box { gap: 12.0, align: .Start }) { mut v =>
-                    v.row("label", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v => say(mut v, "text", kind.label, 13.0, ui.FACE_REGULAR, p.text) }
-                    chooser(m, p, kind.id, options.clone(), words_in(m.prefs.own(["notifications", kind.id.clone()])) ?? "", m.prefs.path(["notifications", kind.id.clone()]), mut v)
+                v.row(kind, ui.Box { gap: 12.0, align: .Start }) { mut v =>
+                    v.row("label", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v => say(mut v, "text", label, 13.0, ui.FACE_REGULAR, p.text) }
+                    chooser(m, p, kind, options.clone(), words_in(m.prefs.own(["notifications", kind.clone()])) ?? "", m.prefs.path(["notifications", kind.clone()]), mut v)
                 }
             }
         }

@@ -5,10 +5,9 @@ const MOST_EVENTS: i64 = 500
 
 /// Every kind of event that there is.
 fn kinds() -> Vec<str> {
-    [
-        "agent.working", "agent.input", "agent.done", "subagent.created", "subagent.replied", "terminal.opened", "terminal.ended", "script.ended", "change.created", "change.phase", "change.completed", "change.cancelled"
-        "change.reopened", "workflow.step", "workflow.halted", "question.asked", "question.answered", "feedback.created", "feedback.converted", "schedule.approval", "schedule.started", "schedule.skipped", "schedule.failed", "server.started", "migration.failed"
-    ]
+    let all: Vec<str> = []
+    for (kind, _, _, _) in corvi_api.EVENT_KINDS { all.push(kind.clone()) }
+    all
 }
 
 fn event_operations() -> Vec<Operation> {
