@@ -18,72 +18,47 @@ priv fn Desk.fly_to(mut d: Desk, ms: u64) {
     d.show()
 }
 
-test "the raven starts large at the right, gets smaller all the time, and ends as the icon" {
-    let (window, nest) = (ui.Size { w: 1280.0, h: 840.0 }, Area { x: 14.0, y: 13.0, w: 26.0, h: 26.0 })
-    let first = raven_at(0.0, window, nest)
-    assert first.size > 700.0 && first.at.x > 900.0 && first.at.y > 420.0
-    let before = first
-    for step in 1..101u64 {
-        let it = raven_at(step.to_f32() * 10.0, window, nest)
-        assert it.size <= before.size && it.at.x <= before.at.x
-        before = it
+priv const WINDOW: ui.Size = ui.Size { w: 1400.0, h: 900.0 }
+priv const NEST: Area = Area { x: 14.0, y: 13.0, w: 26.0, h: 26.0 }
+
+test "the raven is at each moment of the flight as it is written down" {
+    for one in FLIGHT {
+        let it = raven_at(one[0] * 10.0, WINDOW, NEST)
+        assert (it.at.x - one[1]).abs() < 1.0 && (it.at.y - one[2]).abs() < 1.0 && (it.size - one[3]).abs() < 0.5
+        assert (it.lean * 180.0 / std.f32.PI - one[4]).abs() < 0.01 && (it.wing - one[5]).abs() < 0.001 && (it.legs - one[6]).abs() < 0.001
     }
-    let last = raven_at(1000.0, window, nest)
-    assert (last.size - 26.0).abs() < 0.01 && (last.at.x - 27.0).abs() < 0.01 && (last.at.y - 26.0).abs() < 0.01
-    assert last.lean.abs() < 0.001 && (last.wing - 1.0).abs() < 0.001 && (last.legs - 1.0).abs() < 0.001
 }
 
-test "the raven beats its wings, turns upright, glides to its icon ever slower, and folds its wings there" {
-    let (window, nest) = (ui.Size { w: 1280.0, h: 840.0 }, Area { x: 14.0, y: 13.0, w: 26.0, h: 26.0 })
-    let (highest, lowest, turns) = (1.0f32, -1.0f32, 0u64)
-    let (before, went_down) = (raven_at(0.0, window, nest).wing, false)
-    for step in 1..75u64 {
-        let it = raven_at(step.to_f32() * 10.0, window, nest)
-        assert it.lean == LEAN && it.legs == 0.0
-        let goes_down = it.wing > before
-        if goes_down != went_down { turns += 1 }
-        went_down = goes_down
-        before = it.wing
-        highest = highest.min(it.wing)
-        lowest = lowest.max(it.wing)
-    }
-    // Twice down and up again.
-    std.test.assert_eq("turns", turns, 4)
-    assert highest < RAISED + 0.05 && lowest > 0.95
-    // The last beat ends where the landing holds the wing.
-    assert (raven_at(749.0, window, nest).wing - HELD).abs() < 0.01
-    let step_before = raven_at(740.0, window, nest).at.x - raven_at(750.0, window, nest).at.x
-    for ms in [760.0f32, 780.0, 800.0, 850.0, 900.0, 940.0] {
-        let (from, to) = (raven_at(ms - 10.0, window, nest), raven_at(ms, window, nest))
-        assert to.wing == HELD
-        // It turns at once, at the start of the landing.
-        if ms <= 800.0 { assert to.lean > from.lean && to.legs > from.legs } else { assert to.lean == 0.0 && to.legs == 1.0 }
-        assert from.at.x - to.at.x < step_before && from.at.x > to.at.x
-        step_before = from.at.x - to.at.x
-    }
-    let (there, stands) = (raven_at(950.0, window, nest), raven_at(1000.0, window, nest))
-    assert there.at == stands.at && there.size == stands.size && there.lean == 0.0 && stands.lean == 0.0
-    assert there.wing == HELD && stands.wing == 1.0
-}
-
-/// Where its beak is, about. That is what is seen to move: its middle also moves when it only gets smaller.
-priv fn beak_at(ms: f32, window: ui.Size, nest: Area) -> f32 {
-    let it = raven_at(ms, window, nest)
-    it.at.x - it.size * 0.45
-}
-
-test "the raven crosses the window from the right, fast at first and ever slower" {
-    let nest = Area { x: 14.0, y: 13.0, w: 26.0, h: 26.0 }
-    for window in [ui.Size { w: 1280.0, h: 840.0 }, ui.Size { w: 2560.0, h: 1000.0 }, ui.Size { w: 700.0, h: 1100.0 }] {
-        assert beak_at(0.0, window, nest) < window.w && beak_at(0.0, window, nest) > window.w * 0.7
-        let before = std.f32.MAX
-        for step in 1..70u64 {
-            let ms = step.to_f32() * 10.0
-            let moved = beak_at(ms - 10.0, window, nest) - beak_at(ms, window, nest)
-            std.test.assert_eq("$step", moved > 0.0 && moved < before * 1.01, true)
-            before = moved
+test "between two moments the raven never goes past one, and nothing jumps" {
+    for part in 1..7u64 {
+        let most = (moment(0, part) - moment(LAST, part)).abs().max(1.0)
+        let before = smoothly(part, 0.0)
+        for step in 1..1001u64 {
+            let time = step.to_f32() / 10.0
+            let now = smoothly(part, time)
+            let at = 0u64
+            while at < LAST - 1 && time > FLIGHT[at + 1][0] { at += 1 }
+            let (one, other) = (moment(at, part), moment(at + 1, part))
+            let slack = most * 0.0001
+            assert now >= one.min(other) - slack && now <= one.max(other) + slack
+            assert (now - before).abs() < most * 0.04
+            before = now
         }
-        assert before < (beak_at(0.0, window, nest) - beak_at(10.0, window, nest)) / 4.0
+    }
+}
+
+test "the raven comes closer to its icon all the time in every window, and ends as the icon" {
+    for window in [WINDOW, ui.Size { w: 2560.0, h: 1000.0 }, ui.Size { w: 700.0, h: 1100.0 }] {
+        let before = raven_at(0.0, window, NEST)
+        // Its beak is in the window, and most of it is not.
+        assert before.at.x > window.w && before.at.x - before.size * 0.45 < window.w
+        for step in 1..101u64 {
+            let it = raven_at(step.to_f32() * 10.0, window, NEST)
+            assert it.size <= before.size + 0.001 && it.at.x <= before.at.x + 0.001 && it.at.y <= before.at.y + 0.001
+            before = it
+        }
+        assert (before.size - 26.0).abs() < 0.01 && (before.at.x - 27.0).abs() < 0.01 && (before.at.y - 26.0).abs() < 0.01
+        assert before.lean == 0.0 && before.wing == 1.0 && before.legs == 1.0
     }
 }
 
