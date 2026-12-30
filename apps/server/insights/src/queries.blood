@@ -196,6 +196,7 @@ pub fn run_query(workspace: str, project: str, id: str) needs { corvi_base.News,
 struct Ended { state: str, problem: str = "", points: Vec<corvi_api.InsightPoint> = [] }
 
 /// Runs the script on the records. A program gets no input from Corvi, so a shell gives it the file.
+/// One that writes too much is told so (`XFSZ` is ignored): the signal would leave a crash for the system to report.
 fn run_on(bench: str, query: corvi_configuration.Query, lens: Lens, folder: str) -> Ended needs { Looking } fails { std.sys.IoError } {
     corvi_base.make_private_folder(bench)?
     let lines = std.bytes.Bytes.new()
@@ -206,7 +207,7 @@ fn run_on(bench: str, query: corvi_configuration.Query, lens: Lens, folder: str)
     corvi_base.write_with("$bench/records", lines.view_of(), 0o600)?
     let words = program_of_script(query.body)
     corvi_base.write_private("$bench/script", query.body.trim_start())?
-    let all: Vec<str> = ["sh", "-c", "ulimit -f $MOST_BLOCKS; bench=\"$$1\"; shift; exec \"$$@\" \"$$bench/script\" < \"$$bench/records\" > \"$$bench/results\" 2> \"$$bench/errors\"", "query", bench.clone()]
+    let all: Vec<str> = ["sh", "-c", "trap '' XFSZ; ulimit -f $MOST_BLOCKS; bench=\"$$1\"; shift; exec \"$$@\" \"$$bench/script\" < \"$$bench/records\" > \"$$bench/results\" 2> \"$$bench/errors\"", "query", bench.clone()]
     all.append_cloned(words)
     let ran = provide { corvi_base.InEnvironment(corvi_settings.Settings.now().workspace(lens.workspace).scope.env.clone()) } {
         corvi_base.Commands.run(corvi_base.Order { words: all, folder: folder.clone(), seconds: .Some(RUN_SECONDS), is_only_reading: true })

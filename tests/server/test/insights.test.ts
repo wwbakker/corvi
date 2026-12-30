@@ -641,7 +641,11 @@ test("a query script draws a graph once the user approved it, and says why when 
   expect(state[named("prose")]).toMatchObject({ state: "wrong", problem: expect.stringContaining("Line 3") });
   expect(state[named("silent")]).toMatchObject({ state: "empty" });
   // Its output has an end, whatever it prints.
-  expect(state[named("endless")]?.state).toMatch(/failed|wrong/);
+  // It is told that it may not write more. Killed for it, it would be a crash (153) that the system reports.
+  expect(state[named("endless")]).toMatchObject({
+    state: "failed",
+    problem: expect.stringContaining("ended with code 1."),
+  });
   expect(state[named("crowded")]).toMatchObject({
     state: "wrong",
     problem: expect.stringContaining("8 series"),
