@@ -10,10 +10,10 @@ const LONGEST_OPENING_MS: u64 = 10_000
 const FLIGHT_MS: f32 = 1000.0
 /// The raven beats its wings, then glides to its icon while it slows down and turns upright, and there it folds its wings.
 const BEATING_MS: (f32, f32) = (0.0, 700.0)
-const LANDING_MS: (f32, f32) = (700.0, 900.0)
-const FOLDING_MS: (f32, f32) = (900.0, 1000.0)
+const LANDING_MS: (f32, f32) = (700.0, 950.0)
+const FOLDING_MS: (f32, f32) = (950.0, 1000.0)
 /// From when until when each part comes into sight.
-const RAVEN_MS: (f32, f32) = (0.0, 60.0)
+const RAVEN_MS: (f32, f32) = (0.0, 40.0)
 const COLUMN_MS: (f32, f32) = (700.0, 900.0)
 const PAGE_MS: (f32, f32) = (780.0, 980.0)
 
@@ -64,16 +64,20 @@ fn icon_or_nest(m: Model, mut v: ui.View<Msg>, key: str, size: f32) {
 
 /// The raven on its way from the bottom right of the window to its nest.
 fn raven_at(ms: f32, window: ui.Size, nest: Area) -> Raven {
-    let way = way_at(ms)
+    let near = window.w.min(window.h) * CLOSE_BY
+    // What is large seems slow. So its speed is counted in its own size: that is highest at the start, and goes down to nothing.
+    let left = 1.0 - passed(ms, (BEATING_MS.0, LANDING_MS.1))
+    let size = near * (nest.w / near).pow(1.0 - left.pow(SLOWING))
+    // It moves as it gets smaller, as what flies away does.
+    let way = (near - size) / (near - nest.w)
     let landed = smooth(passed(ms, LANDING_MS))
-    let near = window.w.min(window.h) * 0.95
-    let from = Spot { x: window.w * 0.78, y: window.h * 0.75 }
+    let from = Spot { x: window.w, y: window.h * 0.85 }
     let to = Spot { x: nest.x + nest.w / 2.0, y: nest.y + nest.h / 2.0 }
     // It comes up to its nest from a little below, and so stays in the window while it lands.
     let dip = (std.f32.PI * way).sin() * window.h * 0.06
     Raven {
         at: Spot { x: from.x + (to.x - from.x) * way, y: from.y + (to.y - from.y) * way + dip }
-        size: near + (nest.w - near) * way
+        size
         lean: LEAN * (1.0 - landed)
         wing: wing_at(ms)
         legs: landed
@@ -88,14 +92,9 @@ priv fn wing_at(ms: f32) -> f32 {
     top + (1.0 - top) * (1.0 - (beat * 2.0 * std.f32.PI).cos()) / 2.0
 }
 
-/// Which part of its way is behind it: at one speed, and in the landing evenly slower until it stops.
-priv fn way_at(ms: f32) -> f32 {
-    let (beating, landing) = (BEATING_MS.1 - BEATING_MS.0, LANDING_MS.1 - LANDING_MS.0)
-    let left = 1.0 - passed(ms, LANDING_MS)
-    // While it slows down evenly it comes half as far as at full speed.
-    (passed(ms, BEATING_MS) * beating + (1.0 - left * left) * landing / 2.0) / (beating + landing / 2.0)
-}
-
+/// How large it is at the start, as a part of the window: too close to be all in it. And how much it slows down: at 1 not at all.
+priv const CLOSE_BY: f32 = 1.6
+priv const SLOWING: f32 = 1.2
 /// How far it is turned while it flies, in radians: its body lies along its way. How often it beats its wing, how far that
 /// is raised in a beat, and where the landing holds it: in the middle between raised and down.
 priv const LEAN: f32 = -0.65
