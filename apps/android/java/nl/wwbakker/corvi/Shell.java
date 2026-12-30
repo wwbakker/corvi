@@ -334,7 +334,7 @@ final class Shell implements TerminalInput.Receiver {
     /** Open what a tapped notification is about; empty for one about no change or project. */
     void open(String about) {
         // The app leaves what is on screen, and tells what comes in its place.
-        if (!Notice.isUnder(about, viewing)) viewing = "";
+        if (!about.equals(viewing)) viewing = "";
         if (view == null) toOpen = about;
         else tell(OPENED, about);
     }
