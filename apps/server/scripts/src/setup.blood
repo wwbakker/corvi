@@ -35,9 +35,9 @@ pub fn set_up(stage: Stage, made: [str]) -> Vec<corvi_api.Provision> needs { Ter
 @derive(Copy, Eq, Show)
 pub enum SetupState { Running, Done, Failed { code: u64 }, Stopped }
 
-/// How such a script is getting on, or how it ended.
+/// How such a script is getting on, or how it ended. `key` is what it is run again by.
 @derive(Eq, Show)
-pub struct SetupRun { label: str, window: str, state: SetupState }
+pub struct SetupRun { key: str, label: str, window: str, state: SetupState }
 
 fn state_of(session: corvi_terminals.Session) -> SetupState {
     let end = session.end ?? return .Running
@@ -56,7 +56,7 @@ fn runs_in(sessions: [corvi_terminals.Session], change: str) -> Vec<SetupRun> {
             if session.created_at >= last[at].1.created_at { last[at] = (key, session.clone()) }
         } else { last.push((key, session.clone())) }
     }
-    last.map { it => SetupRun { label: it.1.fact(SETUP) ?? it.0.clone(), window: it.1.window(), state: state_of(it.1) } }
+    last.map { it => SetupRun { key: it.0.clone(), label: it.1.fact(SETUP) ?? it.0.clone(), window: it.1.window(), state: state_of(it.1) } }
 }
 
 pub fn setup_runs(change: str) -> Vec<SetupRun> needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } { runs_in(corvi_terminals.Terminals.sessions()?, change) }

@@ -293,12 +293,13 @@ test "a terminal is told what the workflow says, also when that is nothing" {
 
 test "the step says which checkouts are not ready" {
     let runs = [
-        corvi_scripts.SetupRun { label: "Install", window: "w-1", state: .Running }, corvi_scripts.SetupRun { label: "Build", window: "w-2", state: .Failed { code: 3 } }
-        corvi_scripts.SetupRun { label: "Fetch", window: "w-3", state: .Stopped }, corvi_scripts.SetupRun { label: "Copy", window: "w-4", state: .Done }
+        corvi_scripts.SetupRun { key: "workspace:install", label: "Install", window: "w-1", state: .Running }, corvi_scripts.SetupRun { key: "repository:api:build", label: "Build", window: "w-2", state: .Failed { code: 3 } }
+        corvi_scripts.SetupRun { key: "workspace:fetch", label: "Fetch", window: "w-3", state: .Stopped }, corvi_scripts.SetupRun { key: "workspace:copy", label: "Copy", window: "w-4", state: .Done }
     ]
     let text = step_guide(start(FEATURE), facts(), runs)
     assert text.contains("\n\nThe change's new worktrees are still being set up:\n  \"Install\" is running in window w-1\nDo not run")
-    assert text.contains("did not succeed:\n  \"Build\" failed with exit code 3 (window w-2)\n  \"Fetch\" was stopped\n`corvi terminal screen")
+    assert text.contains("did not succeed:\n  \"Build\" (repository:api:build) failed with exit code 3 (window w-2)\n  \"Fetch\" (workspace:fetch) was stopped\n`corvi terminal screen")
+    for advice in ["`corvi script run <key>`", "even if the worktree was set up by hand", "does not wait for the script", "or it fails again,\nset the worktree up yourself", "in the note of each `workflow done`"] { assert text.contains(advice) }
     assert !text.contains("Copy") && !text.contains("w-3")
     assert !step_guide(start(FEATURE), facts(), [runs[3].clone()]).contains("worktree")
 }

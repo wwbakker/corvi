@@ -345,7 +345,9 @@ test("an agent waits for the scripts that set the change up, unless it is told t
 
   const waiting = await make("WF-20");
   expect(await waits(waiting)).toBe(true);
-  expect((await api.get(`${waiting}/workflow/guide?part=step`)).body.text).toContain("Install");
+  expect((await api.get(`${waiting}/workflow/guide?part=step`)).body.text).toContain(
+    '"Install" is running in window',
+  );
   expect(await agents("WF-20")).toEqual([]);
   await writeFile(join(corvi.root(), "changes", "WF-20", "go"), "");
   await waitFor("the agent", async () => (await agents("WF-20")).length === 1);
@@ -365,6 +367,27 @@ test("an agent waits for the scripts that set the change up, unless it is told t
   // With none waiting there is nothing to do, and that is no failure.
   expect((await api.post(`${never}/workflow/agent`, { waiting: "drop" })).status).toBe(200);
   expect((await api.post(`${never}/workflow/agent`, { waiting: "maybe" })).status).toBe(400);
+}, 60_000);
+
+test("a step says that setting up failed until the script it names has ended well", async () => {
+  await corvi.write(
+    "workspaces/alpha/install.script.md",
+    "---\nlabel: Install\ntarget: new\nonCreate: true\n---\ntest -e fixed\n",
+  );
+  const source = await repository(corvi.root(), "setup-again");
+  const path = await change("WF-23", {
+    checkouts: [{ path: source, location: "new", branch: { kind: "change" } }],
+    workflow: "feature",
+  });
+  const step = async (): Promise<string> => (await api.get(`${path}/workflow/guide?part=step`)).body.text;
+  await waitFor("the failure", async () => (await step()).includes("did not succeed"));
+  const key = /"Install" \((.+)\) failed with exit code 1/.exec(await step())?.[1];
+  await writeFile(join(corvi.root(), "changes", "WF-23", "fixed"), "");
+  // What was put right by hand is not known to Corvi.
+  expect(await step()).toContain("did not succeed");
+  expect((await api.post(`${path}/scripts`, { key })).status).toBe(200);
+  await waitFor("the run that ends well", async () => !(await step()).includes('"Install"'));
+  expect(await step()).not.toContain("new worktrees");
 }, 60_000);
 
 /** As somebody writes it who knows what each step is for. */
