@@ -3,9 +3,7 @@ namespace corvi_changes
 
 const RECENT: u64 = 8
 
-fn entry_of(path: str, is_repository: bool) -> std.json.Value {
-    corvi_base.object_of([("path", corvi_base.text_value(path)), ("name", corvi_base.text_value(last_part(path))), ("isRepo", corvi_base.flag_value(is_repository))])
-}
+fn entry_of(path: str, is_repo: bool) -> corvi_api.Directory { corvi_api.Directory { path: path.clone(), name: last_part(path), is_repo } }
 
 fn is_there(path: str) -> bool needs { std.sys.Fs } { (try corvi_base.stat_of(path)) is .Ok(_) }
 
@@ -14,7 +12,7 @@ fn folder_named(path: str) -> str needs { corvi_settings.Settings } fails { corv
 }
 
 /// The folders in a folder, and which of them are repositories. Without a path, where the workspace keeps its repositories.
-pub fn browse(workspace: str, path: Option<str>, with_hidden: bool) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn browse(workspace: str, path: Option<str>, with_hidden: bool) -> corvi_api.Directories needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let folder = match path {
         .Some(asked) => folder_named(asked)?
         .None => corvi_settings.Settings.now().workspace(workspace).scope.repositories.clone()
@@ -24,7 +22,7 @@ pub fn browse(workspace: str, path: Option<str>, with_hidden: bool) -> std.json.
         .Err(error) => fail corvi_base.wrong("could not read $folder: ${corvi_base.io_failure(error)}")
     }
     names.sort_by_key({ it => std.text.ascii_lower_str(it) })
-    let all: Vec<std.json.Value> = []
+    let all: Vec<corvi_api.Directory> = []
     for name in names {
         if name.starts_with(".") && !with_hidden { continue }
         let path = if folder == "/" { "/$name" } else { "$folder/$name" }
@@ -32,7 +30,7 @@ pub fn browse(workspace: str, path: Option<str>, with_hidden: bool) -> std.json.
         let found = corvi_base.stat_of(path) ?? continue
         if found.kind == .Dir { all.push(entry_of(path, is_there("$path/.git"))) }
     }
-    corvi_base.object_of([("path", corvi_base.text_value(folder)), ("entries", corvi_base.list_of(all))])
+    corvi_api.Directories { path: folder, entries: all }
 }
 
 /// When something was last done to a change.
@@ -44,12 +42,12 @@ fn last_activity(change: Change) -> str {
 
 /// The repositories of the latest changes, as far as they are still there: of those in this project, or in the whole
 /// workspace when none is named or its changes have none.
-pub fn recent_repositories(workspace: str, project: str) -> std.json.Value needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } {
+pub fn recent_repositories(workspace: str, project: str) -> corvi_api.Directories needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } {
     let config = corvi_settings.Settings.now()
     let id = config.workspace(workspace).id
     let changes = Changes.all().filter({ it => config.workspace(it.workspace).id == id })
     let own = latest_repositories(changes.filter({ it => !project.is_empty() && it.project == project }))
-    corvi_base.object_of([("entries", corvi_base.list_of(if own.is_empty() { latest_repositories(changes) } else { own }))])
+    corvi_api.Directories { entries: if own.is_empty() { latest_repositories(changes) } else { own } }
 }
 
 /// The repositories of these changes, each once, that of the latest change first.
@@ -62,17 +60,17 @@ fn used_repositories(changes: Vec<Change>) -> Vec<str> {
     paths
 }
 
-priv fn latest_repositories(changes: Vec<Change>) -> Vec<std.json.Value> needs { Changes, corvi_base.Commands, std.sys.Fs } {
-    let all: Vec<std.json.Value> = []
+priv fn latest_repositories(changes: Vec<Change>) -> Vec<corvi_api.Directory> needs { Changes, corvi_base.Commands, std.sys.Fs } {
+    let all: Vec<corvi_api.Directory> = []
     for path in used_repositories(changes) {
         if all.len() == RECENT { break }
-        if is_there("$path/.git") { all.push(corvi_base.with_field(entry_of(path, true), IDENTITY, corvi_base.text_value(repository_id(path)))) }
+        if is_there("$path/.git") { all.push(corvi_api.Directory { repository: repository_id(path), ..entry_of(path, true) }) }
     }
     all
 }
 
 /// The branches that the remotes have now, the default first and then the latest.
-pub fn remote_branches(path: str) -> std.json.Value needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn remote_branches(path: str) -> corvi_api.BranchList needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let folder = folder_named(path)?
     if !is_there(folder) { fail corvi_base.wrong("not a repository: $folder") }
     // Without the remote, what is known of it has to do.
@@ -82,7 +80,5 @@ pub fn remote_branches(path: str) -> std.json.Value needs { corvi_base.Commands,
     for name in corvi_git.lines_of(corvi_git.run(folder, ["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/remotes"]).out) {
         if name.contains("/") && !name.ends_with("/HEAD") && first != .Some(name.clone()) { names.push(name.clone()) }
     }
-    let all: Vec<(str, std.json.Value)> = [("branches", corvi_base.texts_value(names))]
-    if first is .Some(name) { all.push(("default", corvi_base.text_value(name))) }
-    corvi_base.object_of(all)
+    corvi_api.BranchList { branches: names, default: first ?? "" }
 }

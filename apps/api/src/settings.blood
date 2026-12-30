@@ -1,0 +1,78 @@
+/// Settings of extensions, paired devices, and Tailscale.
+namespace corvi_api
+
+/// A setting of an extension, as the settings page shows it.
+@derive(std.Json, Eq, Show)
+pub struct ExtensionSetting {
+    key: str
+    label: str
+    @std.Json(omit_empty) placeholder: str = ""
+    /// Never shown once it is set.
+    @std.Json(omit_empty) secret: Option<bool> = .None
+    @std.Json(omit_empty) hint: str = ""
+    /// Several values, in their order.
+    @std.Json(omit_empty) list: Option<bool> = .None
+    /// The variable that decides it instead, when it is set.
+    @std.Json(omit_empty) env: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Extension { name: str, title: str, settings: Vec<ExtensionSetting> = [] }
+
+/// A device that may reach this server from outside.
+@derive(std.Json, Eq, Show)
+pub struct Device {
+    id: str
+    name: str
+    @std.Json(rename: "createdAt") created_at: str
+    @std.Json(rename: "lastSeenAt", omit_empty) seen_at: str = ""
+    @std.Json(rename: "revokedAt", omit_empty) revoked_at: str = ""
+}
+
+@derive(std.Json, Eq, Show) pub struct Devices { devices: Vec<Device> }
+
+/// What a device sends to be let in, with the code that is shown on the computer.
+@derive(std.Json, Eq, Show) pub struct PairDevice { code: str, @std.Json(omit_empty) name: str = "" }
+
+/// A device that was let in or out. The token is said once, and only to who can keep it.
+@derive(std.Json, Eq, Show) pub struct PairedDevice { device: Device, @std.Json(omit_empty) token: str = "" }
+
+/// Who asks: a program on the server's computer, or a device.
+@derive(std.Json, Eq, Show) pub struct DeviceSession { authenticated: bool, local: bool, @std.Json(omit_empty) device: Option<Device> = .None }
+
+/// The port that devices reach the server at.
+@derive(std.Json, Eq, Show)
+pub struct AccessStatus {
+    enabled: bool
+    listening: bool
+    @std.Json(omit_empty) port: Option<u64> = .None
+    @std.Json(omit_empty) url: str = ""
+    @std.Json(omit_empty) error: str = ""
+}
+
+/// The settings: what the file says, with what this Corvi does not know, and what counts.
+@derive(std.Json, Eq, Show)
+pub struct SettingsView {
+    path: str
+    file: std.json.Value
+    effective: std.json.Value
+    @std.Json(rename: "remoteAccessStatus") access: AccessStatus
+    /// The variables that decide a setting instead of the file, by its key, and by extension.
+    overridden: Map<str, str>
+    @std.Json(rename: "overriddenExtensions") overridden_extensions: Map<str, Map<str, str>>
+    @std.Json(rename: "toolingDefault") tooling: Vec<str>
+    extensions: Vec<Extension>
+}
+
+@derive(std.Json, Eq, Show) pub struct PairingCode { code: str, @std.Json(rename: "expiresAt") expires_at: str }
+
+@derive(std.Json, Eq, Show)
+pub struct TailscaleStatus {
+    available: bool
+    running: bool
+    @std.Json(rename: "dnsName", omit_empty) name: str = ""
+    @std.Json(rename: "publishedUrl", omit_empty) url: str = ""
+    @std.Json(omit_empty) error: str = ""
+    /// "mixed" when port 443 also serves something else, "conflict" when it only does that.
+    @std.Json(omit_empty) blocked: str = ""
+}

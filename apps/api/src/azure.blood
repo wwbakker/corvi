@@ -73,3 +73,10 @@ pub struct Buildable {
 
 @derive(std.Json, Eq, Show)
 pub struct PipelineBranches { @std.Json(omit_empty) default: str = "", branches: Vec<str> = [], @std.Json(omit_empty) error: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct DeployRequest { version: str, environment: str, target: DeployTarget, @std.Json(omit_empty) branch: str = "" }
+
+/// The run that a deployment became.
+@derive(std.Json, Eq, Show)
+pub struct DeployRun { @std.Json(rename: "runId") run: u64, @std.Json(omit_empty) url: str = "" }

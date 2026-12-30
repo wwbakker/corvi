@@ -17,7 +17,7 @@ pub shareable service SecondPort {
     /// does nothing when they say the same as last time.
     fn apply(is_again: bool);
     fn status() -> PortStatus;
-    fn tailscale(wish: Wish) -> corvi_tailscale.Status fails { corvi_base.Refusal };
+    fn tailscale(wish: Wish) -> corvi_api.TailscaleStatus fails { corvi_base.Refusal };
 }
 
 @derive(Copy, Eq, Show)
@@ -122,9 +122,9 @@ pub layer Second(outside: Outside, basket: Basket): SecondPort needs { corvi_bas
 
     fn status() -> PortStatus { outside.at() }
 
-    fn tailscale(wish: Wish) -> corvi_tailscale.Status fails { corvi_base.Refusal } {
+    fn tailscale(wish: Wish) -> corvi_api.TailscaleStatus fails { corvi_base.Refusal } {
         let places = corvi_settings.Settings.places()
-        let done: Result<corvi_tailscale.Status, corvi_base.Refusal> = outside.asking.with_mutex { mut _asking =>
+        let done: Result<corvi_api.TailscaleStatus, corvi_base.Refusal> = outside.asking.with_mutex { mut _asking =>
             let port = corvi_tailscale.Port { listening: outside.at().port, wanted: corvi_settings.Settings.now().remote_access.port }
             try {
                 match wish {
@@ -140,14 +140,10 @@ pub layer Second(outside: Outside, basket: Basket): SecondPort needs { corvi_bas
 
 fn PortStatus.url(status: PortStatus) -> str { if status.port is .Some(port) { "http://127.0.0.1:$port/" } else { "" } }
 
-fn PortStatus.view(status: PortStatus) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [("enabled", corvi_base.flag_value(status.is_wanted)), ("listening", corvi_base.flag_value(status.port.is_some()))]
-    if status.port is .Some(port) {
-        all.push(("port", std.json.Value.from_u64(port.to_u64())))
-        all.push(("url", corvi_base.text_value(status.url())))
+fn PortStatus.view(status: PortStatus) -> corvi_api.AccessStatus {
+    corvi_api.AccessStatus {
+        enabled: status.is_wanted, listening: status.port.is_some(), port: if status.port is .Some(port) { .Some(port.to_u64()) } else { .None }, url: status.url(), error: status.error.clone()
     }
-    if !status.error.is_empty() { all.push(("error", corvi_base.text_value(status.error))) }
-    corvi_base.object_of(all)
 }
 
 /// Attends to the port, whichever it is, until there are no more orders. Who came in through the one before leaves

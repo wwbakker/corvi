@@ -8,13 +8,10 @@ const DONE: str = "done"
 const FAILED: str = "failed"
 
 @derive(std.Json, Eq, Show)
-struct Step { id: str, label: str, state: str, @std.Json(omit_empty) detail: str = "" }
-
-@derive(std.Json, Eq, Show)
 struct Journal {
     @std.Json(rename: "startedAt") started_at: str
     @std.Json(rename: "finishedAt", omit_empty) finished_at: str = ""
-    steps: Vec<Step>
+    steps: Vec<corvi_api.OperationStep>
     /// Why it stopped before its end.
     @std.Json(omit_empty) error: str = ""
     /// The checkout that was chosen to install from; empty for an update.
@@ -24,11 +21,11 @@ struct Journal {
 
 const ANDROID: str = "android"
 
-fn step(id: str, label: str) -> Step { Step { id: id.clone(), label: label.clone(), state: WAITING } }
+fn step(id: str, label: str) -> corvi_api.OperationStep { corvi_api.OperationStep { id: id.clone(), label: label.clone(), state: WAITING } }
 
 /// The steps from a checkout that is as it should be to an app that runs what is in it. What Corvi works without comes last.
-fn steps_of(is_update: bool, has_extensions: bool, has_android: bool) -> Vec<Step> {
-    let all: Vec<Step> = []
+fn steps_of(is_update: bool, has_extensions: bool, has_android: bool) -> Vec<corvi_api.OperationStep> {
+    let all: Vec<corvi_api.OperationStep> = []
     if is_update { all.push(step("pull", "pull the latest code")) }
     all.push(step("install", "install dependencies"))
     all.push(step("reinstall", "rebuild and reinstall the app"))

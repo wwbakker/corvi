@@ -17,7 +17,7 @@ priv fn told(ids: [str], windows: str) -> corvi_core.Server {
 }
 
 priv fn window(id: str, more: str) -> str {
-    "{\"id\":\"$id\",\"label\":\"L $id\",\"attention\":false,\"active\":false,\"panes\":[\"$id\"],\"activePane\":\"$id\"$more}"
+    "{\"id\":\"$id\",\"label\":\"L $id\",\"attention\":false,\"index\":0,\"detail\":\"\",\"active\":false,\"panes\":[\"$id\"],\"activePane\":\"$id\"$more}"
 }
 
 test "changes are shown with what their agents do, also those that ended" {

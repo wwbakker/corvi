@@ -17,6 +17,7 @@ import { blood, buildProgram, prepare, WORKSPACE } from "./program.ts";
 const CORE = fileURLToPath(new URL("../../window/core", import.meta.url));
 const OWN = [
   "api",
+  "api/phone",
   ...[
     "base",
     "calls",
@@ -53,7 +54,7 @@ const OWN = [
     "web",
   ].map((name) => `server/${name}`),
 ];
-/** Those with tests that need nothing but Blood. */
+/** The packages of the server with tests that need nothing but Blood. */
 const TESTED = [
   "base",
   "calls",
@@ -91,9 +92,9 @@ const test = async (): Promise<void> => {
   await prepare();
   for (const verb of ["check", "lint"])
     for (const name of [...OWN, relative(WORKSPACE, CORE)]) await blood([verb, name], false);
-  await blood(["test", ...TESTED], false);
+  await blood(["test", "api", ...TESTED], false);
   // As the programs run, with every use of memory watched. What a seed drives runs only in Blood's own way.
-  await blood(["test", ...TESTED, "--asan", "--skip-tag", "seeded"], false);
+  await blood(["test", "api", ...TESTED, "--asan", "--skip-tag", "seeded"], false);
   // Without whisper.cpp, which only `bun run voice:setup` builds: these tests are about what surrounds it.
   await blood(["test", "server/speech", "--engine", "vm"], false);
 };

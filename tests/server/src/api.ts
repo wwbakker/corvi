@@ -44,7 +44,7 @@ const hold = (method: string, path: string, sent: unknown, status: number, text:
     const wrong = shape === undefined ? ["has no shape"] : misfits(value, shape, what);
     if (wrong.length > 0) throw new Error(`${method} ${pathname}, apps/api/shapes.json: ${wrong.join(", ")}`);
   };
-  if (status >= 300) return body === undefined ? undefined : check("the refusal", body, "Refusal");
+  if (status >= 300) return body === undefined ? undefined : check("the refusal", body, "Refused");
   if (body !== undefined) check("the answer", body, shapeAt("answers", method, pathname));
   const request = typeof sent === "string" ? parsed(sent) : sent;
   if (request !== undefined && !(request instanceof Uint8Array))

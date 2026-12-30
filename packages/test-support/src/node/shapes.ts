@@ -25,7 +25,7 @@ export const shapes = JSON.parse(
 const PLAIN = new Set(["string", "number", "boolean", "null", "unknown"]);
 
 /** What can be there: a shape that is a name or one of several, as the shapes that it stands for. */
-export const kindsOf = (shape: Shape): readonly Shape[] => {
+const kindsOf = (shape: Shape): readonly Shape[] => {
   if (typeof shape === "string") {
     if (PLAIN.has(shape)) return [shape];
     const named = shapes.types[shape];
@@ -37,7 +37,7 @@ export const kindsOf = (shape: Shape): readonly Shape[] => {
 };
 
 /** The shape at a key of an object, and whether the key can be missing. */
-export const memberOf = (
+const memberOf = (
   shape: Shape,
   key: string,
 ): { readonly shape: Shape; readonly canMiss: boolean } | undefined => {

@@ -200,7 +200,7 @@ fn Model.move_tab(mut m: Model, from: u64, to: u64) {
     while row[first] != own[0] { first += 1 }
     let last = first + own.len() - 1
     let goal = if to < first { first } else if to > last { last } else { to }
-    if from != goal { m.act(owner, corvi_core.WindowAction { action: "move", from: .Some(from - first), to: .Some(goal - first) }) }
+    if from != goal { m.act(owner, corvi_api.WindowAction { action: "move", from: .Some(from - first), to: .Some(goal - first) }) }
 }
 
 /// A tab of the row. The place where the one that is dragged would go has an outline.

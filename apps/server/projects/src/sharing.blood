@@ -30,10 +30,9 @@ pub shareable service Couriers {
 bundle Reaching = { Desk, corvi_base.Commands, corvi_changes.Changes, corvi_changes.Errands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs }
 
 /// How it stands with the remote, for a client; none without one.
-fn remote_of(folder: str) -> Option<std.json.Value> needs { Desk, corvi_base.Commands } {
+fn remote_of(folder: str) -> Option<corvi_api.ProjectRemote> needs { Desk, corvi_base.Commands } {
     let address = corvi_git.origin_of(folder)?
     let is_shared = corvi_git.is_shared(folder)
-    let all: Vec<(str, std.json.Value)> = [("url", corvi_base.text_value(address.url)), ("shared", corvi_base.flag_value(is_shared))]
     let ahead: u64 = 0
     let behind: u64 = 0
     if is_shared && corvi_git.branch(folder) is .Some(branch) {
@@ -43,12 +42,9 @@ fn remote_of(folder: str) -> Option<std.json.Value> needs { Desk, corvi_base.Com
         ahead = found.0
         behind = found.1
     }
-    all.push(("ahead", std.json.Value.from_u64(ahead)))
-    all.push(("behind", std.json.Value.from_u64(behind)))
     let known = Desk.sharing(folder)
-    if is_shared && known.level > 0 { all.push(("checked", corvi_base.text_value(corvi_base.time_text(std.time.Timestamp { ns: known.level.to_i64() * 1_000_000 })))) }
-    if is_shared && !known.problem.is_empty() { all.push(("problem", corvi_base.text_value(known.problem))) }
-    .Some(corvi_base.object_of(all))
+    let checked = if is_shared && known.level > 0 { corvi_base.time_text(std.time.Timestamp { ns: known.level.to_i64() * 1_000_000 }) } else { "" }
+    .Some(corvi_api.ProjectRemote { url: address.url.clone(), shared: is_shared, ahead, behind, checked, problem: if is_shared { known.problem.clone() } else { "" } })
 }
 
 /// Takes in what is new on the remote, and pushes what is new here. Answers whether files changed here. The remote can take long

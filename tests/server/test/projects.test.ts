@@ -127,6 +127,16 @@ test("the projects of all workspaces are listed together, and made in one", asyn
   expect((await api.get("/api/projects/web-shop?workspace=*")).status).toBe(404);
 });
 
+test("a change goes into a project, and out of it with null", async () => {
+  const made = await api.post("/api/projects", { title: "Holds a change" });
+  await api.post("/api/changes", { id: "IN-OUT", state: "Ideation" });
+  const edit = async (body: object): Promise<unknown> =>
+    (await api.patch("/api/changes/IN-OUT", body)).body.project;
+  expect(await edit({ project: made.body.id })).toBe(made.body.id);
+  expect(await edit({ title: "Still in it" })).toBe(made.body.id);
+  expect(await edit({ project: null })).toBeFalsy();
+});
+
 type Repository = { id: string; url: string; path?: string; problem?: string };
 
 test("a repository is picked by its folder, kept by its address, and found again by that", async () => {

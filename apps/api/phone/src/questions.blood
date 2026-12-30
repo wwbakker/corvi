@@ -1,0 +1,76 @@
+/// What the agents of a change ask the user, and what they are told of the answers.
+namespace corvi_api
+
+@derive(std.Json, Eq, Show)
+pub struct QuestionOption {
+    label: str
+    /// What choosing it means, and what it costs.
+    description: str
+    /// The agent goes on with this one until the user says otherwise.
+    @std.Json(omit_empty) recommended: Option<bool> = .None
+}
+
+/// The terminal of the agent that asked. One that is used again has another `incarnation`.
+@derive(std.Json, Eq, Show)
+pub struct Asker { @std.Json(rename: "sessionId") session: str, incarnation: u64 }
+
+/// The answer that a question got.
+@derive(std.Json, Eq, Show)
+pub struct GivenAnswer {
+    /// "option" for one of the options, which `label` names, or "text" for the user's own words.
+    kind: str
+    @std.Json(omit_empty) label: str = ""
+    @std.Json(omit_empty) text: str = ""
+    at: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Question {
+    /// Its number in the change, from 1. None is used twice.
+    id: u64
+    question: str
+    header: str
+    options: Vec<QuestionOption>
+    /// The agent stopped for the answer.
+    @std.Json(omit_empty) wait: Option<bool> = .None
+    /// "open", "answered" or "withdrawn".
+    state: str
+    @std.Json(omit_empty) answer: Option<GivenAnswer> = .None
+    @std.Json(omit_empty) asker: Option<Asker> = .None
+    @std.Json(rename: "createdAt") created_at: str
+    @std.Json(rename: "updatedAt") updated_at: str
+}
+
+/// The user's answer to one question.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "kind")
+pub enum AnswerInput {
+    @std.Json(rename: "option") Choice { id: u64, label: str }
+    @std.Json(rename: "text") Words { id: u64, text: str }
+}
+
+/// Answers that are given together: all are taken, or none.
+@derive(std.Json, Eq, Show)
+pub struct AnswersRequest { answers: Vec<AnswerInput> }
+
+/// An agent's window of a change, and what its tab says.
+@derive(std.Json, Eq, Show)
+pub struct AgentWindow { id: str, label: str }
+
+@derive(std.Json, Eq, Show)
+pub struct AskingChange {
+    id: str
+    title: str
+    /// "corvi" when its agents ask here, "harness" when they ask in their terminal, or "no-workflow".
+    mode: str
+    questions: Vec<Question>
+    /// The agents' windows that were opened before this setting, and go by the one before it.
+    @std.Json(rename: "staleWindows", omit_empty) stale: Vec<AgentWindow> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct QuestionsOverview {
+    changes: Vec<AskingChange>
+    /// How many wait for the user.
+    open: u64 = 0
+}

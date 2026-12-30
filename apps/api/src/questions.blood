@@ -8,47 +8,6 @@ pub const MOST_OPTIONS: u64 = 4
 /// How long the short label of a question can be.
 pub const LONGEST_HEADER: u64 = 12
 
-@derive(std.Json, Eq, Show)
-pub struct QuestionOption {
-    label: str
-    /// What choosing it means, and what it costs.
-    description: str
-    /// The agent goes on with this one until the user says otherwise.
-    @std.Json(omit_empty) recommended: Option<bool> = .None
-}
-
-/// The terminal of the agent that asked. One that is used again has another `incarnation`.
-@derive(std.Json, Eq, Show)
-pub struct Asker { @std.Json(rename: "sessionId") session: str, incarnation: u64 }
-
-@derive(std.Json, Eq, Show)
-@std.Json(rename_all: "lowercase")
-pub enum QuestionState { Open, Answered, Withdrawn }
-
-/// One of the options, or the user's own words.
-@derive(std.Json, Eq, Show)
-@std.Json(tag: "kind")
-pub enum GivenAnswer {
-    @std.Json(rename: "option") Choice { label: str, at: str }
-    @std.Json(rename: "text") Words { text: str, at: str }
-}
-
-@derive(std.Json, Eq, Show)
-pub struct Question {
-    /// Its number in the change, from 1. None is used twice.
-    id: u64
-    question: str
-    header: str
-    options: Vec<QuestionOption>
-    /// The agent stopped for the answer.
-    @std.Json(omit_empty) wait: Option<bool> = .None
-    state: QuestionState
-    @std.Json(omit_empty) answer: Option<GivenAnswer> = .None
-    @std.Json(omit_empty) asker: Option<Asker> = .None
-    @std.Json(rename: "createdAt") created_at: str
-    @std.Json(rename: "updatedAt") updated_at: str
-}
-
 /// A question as an agent asks it. Exactly one option is recommended.
 @derive(std.Json, Eq, Show)
 pub struct NewQuestion { question: str, header: str, options: Vec<QuestionOption>, @std.Json(omit_empty) wait: Option<bool> = .None }
@@ -56,14 +15,27 @@ pub struct NewQuestion { question: str, header: str, options: Vec<QuestionOption
 @derive(std.Json, Eq, Show)
 pub struct NewQuestions { questions: Vec<NewQuestion>, @std.Json(omit_empty) session: Option<Asker> = .None }
 
-/// The user's answer to one question.
+/// What a change's questions are once answers were sent.
 @derive(std.Json, Eq, Show)
-@std.Json(tag: "kind")
-pub enum AnswerInput {
-    @std.Json(rename: "option") Choice { id: u64, label: str }
-    @std.Json(rename: "text") Words { id: u64, text: str }
+pub struct ChangeQuestions {
+    questions: Vec<Question>
+    /// How many answers its agents did not read yet.
+    unread: u64 = 0
 }
 
-/// Answers that are given together: all are taken, or none.
 @derive(std.Json, Eq, Show)
-pub struct AnswerInputs { answers: Vec<AnswerInput> }
+pub struct QuestionsAsked { questions: Vec<Question> }
+
+/// News for the agent that asked: the question as it is now.
+@derive(std.Json, Eq, Show)
+pub struct InboxItem { id: u64, kind: str, question: Question, @std.Json(rename: "createdAt") created_at: str }
+
+@derive(std.Json, Eq, Show)
+pub struct InboxRead { items: Vec<InboxItem> }
+
+@derive(std.Json, Eq, Show)
+pub struct InboxUnread { unread: u64 }
+
+/// What is typed to an agent about its inbox: `status` is "notice" with a text, or "none".
+@derive(std.Json, Eq, Show)
+pub struct InboxNext { status: str, @std.Json(omit_empty) text: str = "" }

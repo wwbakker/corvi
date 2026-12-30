@@ -144,15 +144,12 @@ bundle Reading = { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, 
 
 struct Session { harness: str, id: str, folder: str, place: str, title: str, updated_at: str }
 
-fn Session.view(session: Session) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [("harness", corvi_base.text_value(session.harness)), ("sessionId", corvi_base.text_value(session.id)), ("cwd", corvi_base.text_value(session.folder)), ("where", corvi_base.text_value(session.place))]
-    put_text(mut all, "title", session.title)
-    put_text(mut all, "updatedAt", session.updated_at)
-    corvi_base.object_of(all)
+fn Session.view(session: Session) -> corvi_api.HarnessSession {
+    corvi_api.HarnessSession { harness: session.harness.clone(), id: session.id.clone(), cwd: session.folder.clone(), where_: session.place.clone(), title: session.title.clone(), updated_at: session.updated_at.clone() }
 }
 
 /// The sessions in a folder that an agent can go on with, the last one first. Not those of what `left_out` names in it.
-pub fn sessions_in(folder: str, left_out: [str]) -> Vec<std.json.Value> needs { Reading } {
+pub fn sessions_in(folder: str, left_out: [str]) -> Vec<corvi_api.HarnessSession> needs { Reading } {
     let places = corvi_settings.Settings.places()
     let ground = Ground.of(folder)
     let all: Vec<Session> = []
@@ -164,7 +161,7 @@ pub fn sessions_in(folder: str, left_out: [str]) -> Vec<std.json.Value> needs { 
             if talk.first.is_empty() { continue }
             let changed = (try corvi_base.stat_of(kept.path)).ok() ?? continue
             all.push(Session {
-                harness: harness.clone(), id: talk.session.clone(), folder: kept.folder.clone(), place: kept.place.clone(), title: corvi_base.text_field(talk.summary(), "title") ?? ""
+                harness: harness.clone(), id: talk.session.clone(), folder: kept.folder.clone(), place: kept.place.clone(), title: talk.summary().title
                 updated_at: corvi_base.time_text(changed.modified)
             })
         }
@@ -178,7 +175,7 @@ pub fn sessions_in(folder: str, left_out: [str]) -> Vec<std.json.Value> needs { 
     all.retain({ it => !left_out.any { name => is_within(name, it.place) } })
     all.sort_by_key { it => it.updated_at.clone() }
     all.reverse()
-    let views: Vec<std.json.Value> = []
+    let views: Vec<corvi_api.HarnessSession> = []
     let seen: Vec<str> = []
     for one in all {
         // The same one, seen through two folders of a harness.
@@ -238,25 +235,25 @@ fn read_copy(folder: str, id: str) -> Option<Talk> needs { std.sys.Fs } {
 
 /// Every copy with when it started. Only one is in memory at a time: they can be hundreds of megabytes, which the server
 /// would keep until it stops, if it did not give it back afterwards.
-fn copies_in(folder: str, id: str, mut all: Vec<(str, std.json.Value)>) needs { std.sys.Fs } {
+fn copies_in(folder: str, id: str, mut all: Vec<corvi_api.TranscriptSummary>) needs { std.sys.Fs } {
     for entry in std.sys.Fs.list(if id.is_empty() { "$folder/$COPIES" } else { "$folder/$COPIES/$id" }) ?? [] {
         let one = if id.is_empty() { entry.name.clone() } else { "$id/${entry.name}" }
-        if entry.kind == .Dir { copies_in(folder, one, mut all) } else if read_copy(folder, one) is .Some(talk) { all.push((talk.started_at.clone(), talk.summary())) }
+        if entry.kind == .Dir { copies_in(folder, one, mut all) } else if read_copy(folder, one) is .Some(talk) { all.push(talk.summary()) }
     }
 }
 
 /// The copies that a change has, the last one first.
-pub fn copies_of(folder: str) -> std.json.Value needs { std.sys.Fs } {
-    let all: Vec<(str, std.json.Value)> = []
+pub fn copies_of(folder: str) -> Vec<corvi_api.TranscriptSummary> needs { std.sys.Fs } {
+    let all: Vec<corvi_api.TranscriptSummary> = []
     copies_in(folder, "", mut all)
     std.mem.trim_heap()
-    all.sort_by_key { it => it.0.clone() }
+    all.sort_by_key { it => it.started_at.clone() }
     all.reverse()
-    corvi_base.list_of(all.map { it => it.1.clone() })
+    all
 }
 
-pub fn copy_of(folder: str, id: str) -> std.json.Value needs { std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn copy_of(folder: str, id: str) -> corvi_api.Transcript needs { std.sys.Fs } fails { corvi_base.Refusal } {
     let talk = read_copy(folder, id) ?? fail corvi_base.missing("no transcript $id")
     std.mem.trim_heap()
-    corvi_base.object_of([("summary", talk.summary()), ("entries", corvi_base.list_of(talk.entries))])
+    corvi_api.Transcript { summary: talk.summary(), entries: talk.entries.clone() }
 }

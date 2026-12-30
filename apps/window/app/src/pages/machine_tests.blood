@@ -40,19 +40,19 @@ test "the Android app is put on the phone that is picked, and followed until it 
     let two = "{\"available\":true,\"phones\":[{\"serial\":\"a\",\"name\":\"Pixel\",\"allowed\":true},{\"serial\":\"b\",\"name\":\"Pixel\",\"allowed\":true},{\"serial\":\"c\",\"name\":\"Old\",\"allowed\":false}],\"install\":"
     m.machine_heard(.Phones, 200, "${two}null}")
     let .Some(found) = m.machine.phones else { assert false }
-    std.test.assert_eq("names", corvi_core.phone_names(found.that(true)), ["Pixel (a)", "Pixel (b)"])
+    std.test.assert_eq("names", corvi_core.phone_names(corvi_core.phones_that(found, true)), ["Pixel (a)", "Pixel (b)"])
     m.picks[Choice.Phone.slot()] = 1
     m.update(.Machine(.InstallOnPhone))
     m.update(.Machine(.InstallOnPhone))
     assert m.sent().trim() == "POST /android-app/install {\"serial\":\"b\"}"
     m.machine_heard(.SentToPhone, 202, "{\"serial\":\"b\",\"state\":\"building\"}")
     let .Some(now) = m.machine.phones else { assert false }
-    assert now.is_installing() && now.told() == "Building the app…"
+    assert corvi_core.is_phone_installing(now) && corvi_core.phones_told(now) == "Building the app…"
     assert m.page_rhythms() == [(.Phones, 1_000_000_000)]
     // The first one was pulled out meanwhile: the picked one stays picked.
     m.machine_heard(.Phones, 200, "{\"available\":true,\"phones\":[{\"serial\":\"b\",\"name\":\"Pixel\",\"allowed\":true}],\"install\":{\"serial\":\"b\",\"state\":\"failed\",\"reason\":\"no room\"}}")
     let .Some(after) = m.machine.phones else { assert false }
-    assert m.picked(.Phone) == 0 && after.told() == "Not installed: no room" && !after.is_installing()
+    assert m.picked(.Phone) == 0 && corvi_core.phones_told(after) == "Not installed: no room" && !corvi_core.is_phone_installing(after)
     m.update(.Machine(.InstallOnPhone))
     m.machine_heard(.SentToPhone, 409, "{\"error\":\"It is not connected any more.\"}")
     assert m.machine.phone_problem == "It is not connected any more." && !m.machine.is_sending
@@ -74,10 +74,10 @@ test "a worktree is tried beside this Corvi, and followed until its window opens
     assert !m.machine.is_trying && m.page_rhythms() == [(.Update, 1_000_000_000)]
     let .Some(now) = m.machine.update else { assert false }
     // It is no update of this one.
-    assert now.is_trying() && !now.is_running() && now.title() == "Corvi is up to date"
+    assert corvi_core.is_update_trying(now) && !corvi_core.is_update_running(now) && corvi_core.update_title(now) == "Corvi is up to date"
     m.machine_heard(.Update, 200, with_worktree(",\"trial\":{\"path\":\"/w\",\"state\":\"failed\",\"reason\":\"no luck\"}"))
     let .Some(after) = m.machine.update else { assert false }
-    std.test.assert_eq("told", after.trial_told(), "b cannot be tried: no luck")
+    std.test.assert_eq("told", corvi_core.update_trial_told(after), "b cannot be tried: no luck")
     m.machine_heard(.Tried, 409, "{\"error\":\"Something is built.\"}")
     assert m.machine.update_problem == "Something is built." && !m.machine.is_trying
 }
@@ -100,7 +100,7 @@ test "a window for trying something says so" {
 test "a computer that cannot build the Android app does not offer it" {
     let d = Desk.opened([.Machine(.ShowUpdate)])
     assert d.w.rect_of(place_of("dialog/middle/panel/phone")) is .Some(_)
-    d.m.machine.phones = .Some(corvi_core.Phones { available: false, phones: [], install: .None })
+    d.m.machine.phones = .Some(corvi_api.Phones { available: false, phones: [], install: .None })
     d.show()
     assert d.w.rect_of(place_of("dialog/middle/panel/phone")) is .None
 }

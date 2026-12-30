@@ -92,8 +92,8 @@ fn named(all: [Found], name: str, noun: str, phase: Option<corvi_changes.Phase>)
 }
 
 /// The scripts or the prompts that there are now for a change or a project.
-pub fn offers(subject: Subject, kind: corvi_configuration.Kind) -> Vec<corvi_api.Offer> needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+pub fn offers(subject: Subject, kind: corvi_configuration.Kind) -> Vec<corvi_api.Runnable> needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
     offered(read_kind(subject.folders(), kind), subject.phase()).map { it =>
-        corvi_api.Offer { key: it.file.key(), label: it.label.clone(), target: it.target.clone(), source: it.file.source.word(), source_label: it.file.origin_name() }
+        corvi_api.Runnable { key: it.file.key(), label: it.label.clone(), target: it.target.clone(), source: it.file.source.word(), source_label: it.file.origin_name() }
     }
 }

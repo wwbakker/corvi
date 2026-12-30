@@ -1,0 +1,19 @@
+/// The issues that a change can be about, and where they stand.
+namespace corvi_api
+
+/// A question that the form of a new change asks for an extension: "issue" is asked first, "repos" once the
+/// repositories are chosen.
+@derive(std.Json, Eq, Show)
+pub struct WizardStep { id: str, title: str, phase: str, extension: str }
+
+@derive(std.Json, Eq, Show)
+pub struct WorkflowChoice { key: str, id: str, label: str }
+
+/// What the form of a new idea starts from.
+@derive(std.Json, Eq, Show)
+pub struct Wizard {
+    steps: Vec<WizardStep> = []
+    @std.Json(rename: "planTemplate") plan: str = ""
+    @std.Json(omit_empty) workflows: Vec<WorkflowChoice> = []
+    @std.Json(rename: "defaultWorkflow", omit_empty) default_workflow: str = ""
+}

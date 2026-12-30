@@ -4,81 +4,17 @@ namespace corvi_core
 pub const JIRA: str = "jira"
 pub const GITHUB_ISSUES: str = "github-issues"
 
-@derive(std.Json, Eq, Show)
-pub struct Ticket {
-    key: str
-    summary: str
-    @std.Json(omit_empty) assignee: str
-    @std.Json(omit_empty) status: str
-    /// Empty for one in no sprint: the backlog.
-    @std.Json(omit_empty) sprint: str
-}
-
-/// A Jira board, or why there is none.
-@derive(std.Json, Eq, Show)
-pub struct Board {
-    issues: Vec<Ticket> = []
-    /// The open sprints, in Jira's own order.
-    sprints: Vec<str> = []
-    @std.Json(rename: "baseUrl", omit_empty) base_url: str = ""
-    @std.Json(omit_empty) error: str = ""
-}
-
-@derive(std.Json, Eq, Show)
-pub struct HubIssue {
-    number: u64
-    title: str
-    @std.Json(omit_empty) url: str
-    assignees: Vec<str>
-    labels: Vec<str>
-}
-
-/// The open issues of a repository; without a name it has no remote on GitHub.
-@derive(std.Json, Eq, Show)
-pub struct HubListing { @std.Json(omit_empty) repository: str = "", issues: Vec<HubIssue> = [] }
-
-@derive(std.Json, Eq, Show)
-pub struct HubMade { repository: str, issue: HubIssue }
-
-@derive(std.Json, Eq, Show)
-pub struct TicketLink { key: str }
-
-@derive(std.Json, Eq, Show)
-pub struct HubLink { repo: str, number: u64 }
-
-/// What a change is linked to, as its record has it.
-@derive(std.Json, Eq, Show)
-pub struct Links {
-    @std.Json(omit_empty) jira: Option<TicketLink> = Option.None
-    @std.Json(rename: "github-issues", omit_empty) hub: Option<HubLink> = Option.None
-}
-
-@derive(std.Json, Eq, Show)
-pub struct NewTicket { summary: str, description: str, @std.Json(omit_empty) workspace: str }
-
-@derive(std.Json, Eq, Show)
-pub struct NewHubIssue { repo: str, title: str, description: str }
-
-/// A question the form of a new idea asks for an integration: in which issue tracker the change has its issue.
-@derive(std.Json, Eq, Show)
-pub struct IdeaStep {
-    title: str
-    /// "issue" for what comes first, "repos" for what looks in the repositories that were picked.
-    @std.Json(omit_empty) phase: str
-    extension: str
-}
-
 /// The sprint a filter names, "(backlog)" for what is in none.
 pub const BACKLOG: str = "(backlog)"
 
 /// What a board shows of itself, a sprint after the other and the backlog last. Empty filters let everything pass.
-pub fn Board.shown(b: Board, text: str, assignee: str, sprint: str) -> Vec<(str, Vec<Ticket>)> {
+pub fn board_shown(b: corvi_api.JiraBoard, text: str, assignee: str, sprint: str) -> Vec<(str, Vec<corvi_api.JiraIssue>)> {
     let needle = text.trim().lower()
     let names = b.sprints.clone()
     names.push("")
-    let out: Vec<(str, Vec<Ticket>)> = []
+    let out: Vec<(str, Vec<corvi_api.JiraIssue>)> = []
     for name in names {
-        let own: Vec<Ticket> = []
+        let own: Vec<corvi_api.JiraIssue> = []
         for one in b.issues {
             if one.sprint != name { continue }
             if !needle.is_empty() && !"${one.key} ${one.summary}".lower().contains(needle) { continue }
@@ -94,7 +30,7 @@ pub fn Board.shown(b: Board, text: str, assignee: str, sprint: str) -> Vec<(str,
 }
 
 /// Whose issues are on the board, in the order the board has them in.
-pub fn Board.assignees(b: Board) -> Vec<str> {
+pub fn board_assignees(b: corvi_api.JiraBoard) -> Vec<str> {
     let out: Vec<str> = []
     for one in b.issues { if !one.assignee.is_empty() && !out.contains(one.assignee) { out.push(one.assignee.clone()) } }
     out.sort_by({ a, b => assignee_order(a, b) })
@@ -107,7 +43,7 @@ priv fn assignee_order(a: str, b: str) -> std.Ordering {
     b.lower().cmp(a.lower())
 }
 
-priv fn ticket_order(a: Ticket, b: Ticket) -> std.Ordering {
+priv fn ticket_order(a: corvi_api.JiraIssue, b: corvi_api.JiraIssue) -> std.Ordering {
     let who = assignee_order(a.assignee, b.assignee)
     if !(who is .Equal) { return who }
     let how = a.status.lower().cmp(b.status.lower())

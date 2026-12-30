@@ -45,11 +45,11 @@ pub layer Linked: corvi_changes.Trackers
 fn has_ticket(change: corvi_changes.Change) -> bool needs { corvi_settings.Settings } { has(change, "jira") && corvi_trackers.jira.ticket_of(change).is_some() }
 
 /// Gives the user the ticket of a change that was just made, and answers how that went, next to its checkouts.
-pub fn assign(change: corvi_changes.Change) -> Vec<std.json.Value> needs { corvi_calls.Calls, corvi_settings.Settings } {
+pub fn assign(change: corvi_changes.Change) -> Vec<corvi_api.Provision> needs { corvi_calls.Calls, corvi_settings.Settings } {
     if !has_ticket(change) { return [] }
     match (try corvi_trackers.jira.assign(change)) {
-        .Ok(detail) => [corvi_base.with_field(corvi_changes.result_value("jira", ""), "detail", corvi_base.text_value(detail))]
-        .Err(refusal) => [corvi_changes.result_value("jira", refusal.message())]
+        .Ok(detail) => [corvi_api.Provision { integration: "jira", ok: true, detail }]
+        .Err(refusal) => [corvi_changes.result_of("jira", refusal.message())]
     }
 }
 
@@ -123,9 +123,9 @@ pub fn description(change: corvi_changes.Change) -> str
 }
 
 /// What the trackers say of a change in a list, and the state of the worst of it.
-pub fn summary(change: corvi_changes.Change) -> (Vec<corvi_api.Fact>, str)
+pub fn summary(change: corvi_changes.Change) -> (Vec<corvi_api.SummaryFact>, str)
     needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
-    let facts: Vec<corvi_api.Fact> = []
+    let facts: Vec<corvi_api.SummaryFact> = []
     let states: Vec<str> = []
     if has(change, "github") {
         let unresolved: u64 = 0
@@ -137,14 +137,14 @@ pub fn summary(change: corvi_changes.Change) -> (Vec<corvi_api.Fact>, str)
             states.push(one.checks.clone())
         }
         // With a limit the number of comments is an old one.
-        if !limit.is_empty() { facts.push(corvi_api.Fact { id: "rate-limit", label: limit, state: "warn" }) } else if unresolved > 0 {
-            facts.push(corvi_api.Fact { id: "unresolved", label: counted(unresolved, "unresolved comment"), state: "warn" })
+        if !limit.is_empty() { facts.push(corvi_api.SummaryFact { id: "rate-limit", label: limit, state: "warn" }) } else if unresolved > 0 {
+            facts.push(corvi_api.SummaryFact { id: "unresolved", label: counted(unresolved, "unresolved comment"), state: "warn" })
         }
     }
     if has(change, "azure-devops") {
         if corvi_trackers.azure.running(change) is .Some(running) {
             let state = if running > 0 { "pending" } else { "none" }
-            facts.push(corvi_api.Fact { id: "pipelines", label: if running > 0 { "${counted(running, "pipeline")} active" } else { "pipelines idle" }, state: state.clone() })
+            facts.push(corvi_api.SummaryFact { id: "pipelines", label: if running > 0 { "${counted(running, "pipeline")} active" } else { "pipelines idle" }, state: state.clone() })
             states.push(state)
         }
     }

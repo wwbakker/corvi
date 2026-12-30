@@ -9,86 +9,82 @@ fn set_number(places: corvi_base.Places, name: str) -> Option<u64> { (try std.nu
 /// Tests are less patient.
 fn patience(places: corvi_base.Places) -> Patience { Patience { waiting_ms: set_number(places, "CORVI_REPLY_OVERDUE_MS") ?? WAITING_MS, silent_ms: set_number(places, "CORVI_REPLY_SILENT_MS") ?? SILENT_MS } }
 
-fn status_value(status: corvi_terminals.Status) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [("status", corvi_base.text_value(if status.is_working { "working" } else { "waiting" }))]
-    put_text(mut all, "at", status.at)
-    put_text(mut all, "message", status.message)
-    put_flag(mut all, "blocked", status.is_blocked)
-    corvi_base.object_of(all)
-}
-
-fn end_value(end: corvi_terminals.End) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = []
-    put_text(mut all, "at", end.at)
-    if end.code is .Some(code) { all.push(("exitCode", std.json.Value.from_u64(code))) }
-    put_number(mut all, "signal", end.signal)
-    corvi_base.object_of(all)
+fn status_view(status: corvi_terminals.Status) -> corvi_api.AgentStatus {
+    corvi_api.AgentStatus { status: if status.is_working { "working" } else { "waiting" }, at: status.at.clone(), message: status.message.clone(), blocked: some_flag(status.is_blocked) }
 }
 
 /// How it stands, which is a part of every answer about it.
-fn Subagent.standing(subagent: Subagent, sight: Sight) -> Vec<(str, std.json.Value)> {
+fn Subagent.standing(subagent: Subagent, sight: Sight) -> corvi_api.SubagentStanding {
     let state = subagent.state(sight)
-    let all: Vec<(str, std.json.Value)> = [
-        ("presence", corvi_base.text_value(match sight.presence { .Here => "attached", .Gone => "detached", .Unknown => "unknown" })), ("activity", corvi_base.text_value(if state.is_working { "working" } else { "idle" }))
-        ("interrupted", corvi_base.flag_value(state.is_interrupted)), ("awaitingReply", corvi_base.flag_value(state.is_answered))
-    ]
-    put_text(mut all, "failed", state.failed)
-    if sight.status() is .Some(status) { all.push(("pane", status_value(status))) }
-    if state.is_interrupted && sight.pane is .Some(pane) { if pane.end is .Some(end) { all.push(("windowEnded", end_value(end))) } }
-    all
+    let ended: Option<corvi_api.TerminalEnd> = .None
+    if state.is_interrupted && sight.pane is .Some(pane) {
+        if pane.end is .Some(end) { ended = .Some(corvi_api.TerminalEnd { at: end.at.clone(), code: end.code, signal: some_number(end.signal) }) }
+    }
+    corvi_api.SubagentStanding {
+        id: subagent.id.clone(), presence: match sight.presence { .Here => "attached", .Gone => "detached", .Unknown => "unknown" }, activity: if state.is_working { "working" } else { "idle" }
+        interrupted: state.is_interrupted, awaits: state.is_answered, failed: state.failed.clone(), pane: if sight.status() is .Some(status) { .Some(status_view(status)) } else { .None }, ended
+    }
 }
 
 /// A reply that should have been here, with what is wrong with the extension that brings it.
-fn Subagent.late(subagent: Subagent, sight: Sight) -> Option<(u64, Vec<(str, std.json.Value)>)> needs { corvi_settings.Settings, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+fn Subagent.late(subagent: Subagent, sight: Sight) -> Option<corvi_api.ReplyOverdue> needs { corvi_settings.Settings, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let overdue = subagent.overdue(sight, corvi_base.clock_ms(), Talks.since(), patience(corvi_settings.Settings.places())) ?? return .None
-    let all: Vec<(str, std.json.Value)> = [("turn", std.json.Value.from_u64(overdue.turn)), (overdue.kind.clone(), corvi_base.text_value(overdue.since))]
-    put_flag(mut all, "blocked", overdue.is_blocked)
-    if overdue.kind == "silentSince" { put_text(mut all, "cause", corvi_harnesses.extension_problem(subagent.harness)) }
-    .Some((overdue.turn, all))
+    let late = corvi_api.ReplyOverdue { turn: overdue.turn, blocked: some_flag(overdue.is_blocked) }
+    match overdue.kind {
+        "waitingSince" => { late.waiting_since = overdue.since.clone() }
+        "silentSince" => {
+            late.silent_since = overdue.since.clone()
+            late.cause = corvi_harnesses.extension_problem(subagent.harness)
+        }
+        _ => { late.quiet_since = overdue.since.clone() }
+    }
+    .Some(late)
 }
 
 /// `scene` is for one that takes the harness profile that is usual when it starts; none when no such one is shown.
-fn Subagent.view(subagent: Subagent, sight: Sight, scene: Option<corvi_harnesses.Scene>) -> std.json.Value needs { corvi_settings.Settings, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let all = subagent.head()
+fn Subagent.view(subagent: Subagent, sight: Sight, scene: Option<corvi_harnesses.Scene>) -> corvi_api.Subagent needs { corvi_settings.Settings, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let standing = subagent.standing(sight)
+    let view = corvi_api.Subagent {
+        id: subagent.id.clone(), change: subagent.change.clone(), label: subagent.label.clone(), profile: subagent.profile.clone(), harness: subagent.harness.clone(), model: subagent.model.clone()
+        effort: subagent.effort.clone(), pinned: subagent.harness_profile.clone(), pinned_by: subagent.chosen_by.clone(), created_by: subagent.created_by.clone(), created_at: subagent.created_at.clone()
+        presence: standing.presence, activity: standing.activity, interrupted: standing.interrupted, awaits: standing.awaits, failed: standing.failed, pane: standing.pane, ended: standing.ended
+        overdue: subagent.late(sight), log: subagent.log.clone(), messages: subagent.messages.map { it => it.view() }
+    }
     if subagent.harness_profile.is_empty() && scene is .Some(scene) {
         match (try subagent.decide(scene)) {
             .Ok(decision) => {
-                put_text(mut all, "currentHarnessProfileKey", decision.fit.key)
-                put_text(mut all, "currentHarnessProfileFrom", decision.from)
+                view.current = decision.fit.key.clone()
+                view.current_from = decision.from.clone()
             }
-            .Err(unresolved) => put_text(mut all, "currentHarnessProfileProblem", unresolved.message)
+            .Err(unresolved) => { view.current_problem = unresolved.message }
         }
     }
-    all.append_cloned(subagent.standing(sight))
-    if subagent.late(sight) is .Some((_, late)) { all.push(("replyOverdue", corvi_base.object_of(late))) }
     if sight.presence == .Here && sight.pane is .Some(pane) {
-        put_text(mut all, "paneId", pane.id)
-        put_text(mut all, "windowId", pane.window)
-        if pane.index is .Some(index) { all.push(("windowIndex", std.json.Value.from_u64(index))) }
+        view.terminal = pane.id.clone()
+        view.window = pane.window.clone()
+        view.window_index = pane.index
     }
-    all.push(("log", corvi_base.list_of(subagent.log.map { it => it.value() })))
-    all.push(("messages", corvi_base.list_of(subagent.messages.map { it => it.value() })))
-    corvi_base.object_of(all)
+    view
 }
 
 bundle Viewing = { corvi_settings.Settings, corvi_terminals.Terminals, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process }
 
-fn Party.view_all(party: Party, all: [Subagent]) -> Vec<std.json.Value> needs { Viewing, corvi_changes.Projects } {
+fn Party.view_all(party: Party, all: [Subagent]) -> Vec<corvi_api.Subagent> needs { Viewing, corvi_changes.Projects } {
     let sights = party.sights()
     // It takes reading all profiles.
     let scene: Option<corvi_harnesses.Scene> = if all.any({ it => it.harness_profile.is_empty() }) { .Some(party.scene()) } else { .None }
-    let views: Vec<std.json.Value> = []
+    let views: Vec<corvi_api.Subagent> = []
     for one in all { views.push(one.view(sights.of(one.id), scene)) }
     views
 }
 
 /// All subagents of a change; none of a finished one, whose subagents are over.
-pub fn list(party: Party) -> std.json.Value needs { Viewing, corvi_changes.Projects } {
+pub fn list(party: Party) -> corvi_api.Subagents needs { Viewing, corvi_changes.Projects } {
     let all = if party.change.is_finished() { [] } else { all_in(party.change.folder, false) ?? [] }
-    corvi_base.object_of([("instances", corvi_base.list_of(party.view_all(all)))])
+    corvi_api.Subagents { instances: party.view_all(all) }
 }
 
-pub fn show(party: Party, id: str) -> std.json.Value needs { Viewing, corvi_changes.Projects } fails { corvi_base.Refusal } {
+pub fn show(party: Party, id: str) -> corvi_api.Subagent needs { Viewing, corvi_changes.Projects } fails { corvi_base.Refusal } {
     let one = must_find(party.change.folder, id)?
     party.view_all([one])[0].clone()
 }

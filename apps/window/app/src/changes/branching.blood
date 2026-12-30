@@ -25,9 +25,9 @@ fn Model.branch_deed(mut m: Model, move deed: BranchDeed) {
     match move deed {
         .Kind { at, kind } => if at < m.repos[hand].len() {
             let name = if kind == "existing" { m.usual_branch(m.repos[hand][at].path) } else { "" }
-            m.repos[hand][at].branch = corvi_core.Branch { kind, name }
+            m.repos[hand][at].branch = corvi_api.CheckoutBranch { kind, name }
         }
-        .Name { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].branch = corvi_core.Branch { kind: "existing", name } }
+        .Name { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].branch = corvi_api.CheckoutBranch { kind: "existing", name } }
         .Base { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].base = move name }
         .Target { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].target = move name }
     }
@@ -44,7 +44,7 @@ fn Model.place_repository(mut m: Model, at: u64, place: u64) {
     if at >= m.repos[hand].len() { return }
     m.repos[hand][at].location = if place == 2 { "original" } else { "new" }
     m.repos[hand][at].kind = if place == 1 { "clone" } else { "" }
-    if place != 2 && m.repos[hand][at].branch.kind == "current" { m.repos[hand][at].branch = corvi_core.Branch {} }
+    if place != 2 && m.repos[hand][at].branch.kind == "current" { m.repos[hand][at].branch = corvi_api.CheckoutBranch {} }
 }
 
 /// A repository that was picked, with what is asked of it.
@@ -119,14 +119,14 @@ priv fn asked_one(m: Model, p: Palette, ask: ListAsk, mut v: ui.View<Msg>) {
 // --- Looking for one
 
 fn Model.is_picked(m: Model, path: str) -> bool {
-    if m.dialog is .None && m.open_project() is .Some(at) { return m.projects[at].repositories.any({ it => it.is_in(path, "") }) }
+    if m.dialog is .None && m.open_project() is .Some(at) { return m.projects[at].repositories.any({ it => corvi_core.is_repository_in(it, path, "") }) }
     for one in m.repos[m.hand()] { if one.path == path { return true } }
     false
 }
 
 /// How the open project names the repository in a folder.
 fn Model.address_in_project(m: Model, path: str) -> str {
-    if m.open_project() is .Some(at) { for one in m.projects[at].repositories { if one.is_in(path, "") { return one.url.clone() } } }
+    if m.open_project() is .Some(at) { for one in m.projects[at].repositories { if corvi_core.is_repository_in(one, path, "") { return one.url.clone() } } }
     path.clone()
 }
 

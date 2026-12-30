@@ -28,14 +28,10 @@ fn longest_wait() -> u64 needs { corvi_settings.Settings } {
     if asked == 0 { WAIT_MS } else { asked }
 }
 
-/// A text that may be left out.
-fn text_or(body: std.json.Value, key: str, otherwise: str) -> str fails { corvi_base.Refusal } { if corvi_base.field(body, key).is_some() { needed(body, key)? } else { otherwise.clone() } }
-
 /// Who asks: the agent of the change, or the user.
-fn asker_in(body: std.json.Value) -> str fails { corvi_base.Refusal } {
-    let from = text_or(body, "from", "orchestrator")?
+fn asker_of(from: str) -> str fails { corvi_base.Refusal } {
     if from != "orchestrator" && from != "user" { fail corvi_base.wrong("\"from\" is orchestrator or user") }
-    from
+    from.clone()
 }
 
 /// A number in an address; none when it is not there.
@@ -60,8 +56,8 @@ fn answer_subagent(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
         SUBAGENT_PROFILES => corvi_base.answer_json(200, corvi_subagents.offers(party))
         LIST_SUBAGENTS => corvi_base.answer_json(200, corvi_subagents.list(party))
         CREATE_SUBAGENT => {
-            let body = corvi_base.object_body(ask)?
-            let made = corvi_subagents.create(party, corvi_subagents.Wish { profile: needed(body, "profile")?, prompt: text_or(body, "prompt", "")?, from: asker_in(body)?, key })?
+            let sent = corvi_base.read_body<corvi_api.SubagentCreateRequest>(ask)?
+            let made = corvi_subagents.create(party, corvi_subagents.Wish { from: asker_of(sent.from)?, profile: sent.profile, prompt: sent.prompt, key })?
             corvi_base.answer_json(201, corvi_subagents.show(party, made)?)
         }
         SHOW_SUBAGENT => corvi_base.answer_json(200, corvi_subagents.show(party, id)?)
@@ -77,25 +73,22 @@ fn answer_subagent(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
             let rows = rows_asked(ask)?
             let _ = corvi_subagents.must_find(party.change.folder, id)?
             let pane = corvi_subagents.last_pane(party, id)? ?? fail corvi_base.missing("no terminal of subagent $id: it was never opened, or the terminal host no longer has it")
-            corvi_base.answer_json(200, value_of(corvi_terminals.Terminals.screen(party.place, .Pane { id: pane }, rows)?))
+            corvi_base.answer_json(200, corvi_terminals.Terminals.screen(party.place, .Pane { id: pane }, rows)?)
         }
         MESSAGE_SUBAGENT => {
-            let body = corvi_base.object_body(ask)?
-            corvi_base.answer_json(201, corvi_subagents.send(party, id, needed(body, "text")?, asker_in(body)?, key)?.value())
+            let sent = corvi_base.read_body<corvi_api.SubagentSend>(ask)?
+            corvi_base.answer_json(201, corvi_subagents.send(party, id, sent.text, asker_of(sent.from)?, key)?.view())
         }
         SUBAGENT_RESULT => {
             let turn = number_asked(ask, "turn", 1, NO_TURN)?
-            corvi_base.answer_json(200, if corvi_subagents.result(party.change.folder, id, turn)? is .Some(message) { message.value() } else { .Null })
+            let result: Option<corvi_api.SubagentMessage> = if corvi_subagents.result(party.change.folder, id, turn)? is .Some(message) { .Some(message.view()) } else { .None }
+            corvi_base.answer_json(200, result)
         }
         _ => {
-            let body = corvi_base.object_body(ask)?
-            let answer = corvi_subagents.Answer { text: needed(body, "text")?, key, pane: text_or(body, "pane", "")? }
-            if corvi_base.field(body, "inReplyTo").is_some() {
-                answer.replies_to = corvi_subagents.number_in(body, "inReplyTo")
-                if answer.replies_to == 0 { fail corvi_base.wrong("\"inReplyTo\" has to be the number of a message") }
-            }
-            if corvi_base.field(body, "failed").is_some() { answer.failed = .Some(needed(body, "failed")?) }
-            corvi_base.answer_json(201, corvi_subagents.settle(party, id, answer)?.value())
+            let sent = corvi_base.read_body<corvi_api.SubagentTurnRequest>(ask)?
+            if sent.replies_to == .Some(0) { fail corvi_base.wrong("\"inReplyTo\" has to be the number of a message") }
+            let answer = corvi_subagents.Answer { text: sent.text, key, pane: sent.pane, replies_to: sent.replies_to ?? 0, failed: sent.failed }
+            corvi_base.answer_json(201, corvi_subagents.settle(party, id, answer)?.view())
         }
     }
 }
@@ -110,11 +103,11 @@ fn attend_subagents(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi
         let longest = longest_wait()
         if found.id == NEXT_MESSAGE {
             let after = (try std.num.parse_u64(visit.ask.query_value("after") ?? "")).ok()
-            match corvi_subagents.next(mut visit, party, found.place("subagent") ?? "", after, corvi_web.now_ms() + longest)? {
-                .Given { message } => good([("status", corvi_base.text_value("message")), ("message", message.value())])
-                .Busy => good([("status", corvi_base.text_value("interrupted"))])
-                .Nothing => good([("status", corvi_base.text_value("none"))])
-            }
+            corvi_base.answer_json(200, match corvi_subagents.next(mut visit, party, found.place("subagent") ?? "", after, corvi_web.now_ms() + longest)? {
+                .Given { message } => corvi_api.SubagentNext { status: "message", message: .Some(message.view()) }
+                .Busy => corvi_api.SubagentNext { status: "interrupted" }
+                .Nothing => corvi_api.SubagentNext { status: "none" }
+            })
         } else {
             let ids = visit.ask.query_values("id").filter { it => !it.is_empty() }
             let is_all = visit.ask.query_value("all") == .Some("1")

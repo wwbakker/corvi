@@ -31,30 +31,15 @@ pub fn Project.facts(project: Project) -> corvi_changes.ProjectFacts {
     }
 }
 
-fn repository_view(it: corvi_changes.Located) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [("id", corvi_base.text_value(it.id)), ("url", corvi_base.text_value(it.url))]
-    if !it.path.is_empty() { all.push(("path", corvi_base.text_value(it.path))) }
-    if !it.problem.is_empty() { all.push(("problem", corvi_base.text_value(it.problem))) }
-    corvi_base.object_of(all)
-}
-
-pub fn Project.fields(project: Project) -> Vec<(str, std.json.Value)> needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
-    let repositories: Vec<std.json.Value> = []
-    let texts: Vec<str> = []
-    for one in project.repositories {
-        let it = corvi_changes.locate(project.workspace, one)
-        texts.push(if it.path.is_empty() { it.url.clone() } else { it.path.clone() })
-        repositories.push(repository_view(it))
-    }
-    let all: Vec<(str, std.json.Value)> = [
-        ("id", corvi_base.text_value(project.id)), ("workspace", corvi_base.text_value(project.workspace)), ("path", corvi_base.text_value(project.folder))
-        ("title", corvi_base.text_value(project.title)), 
+pub fn Project.view(project: Project) -> corvi_api.ProjectRecord needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+    let repositories = project.repositories.map { it => corvi_changes.locate(project.workspace, it) }
+    corvi_api.ProjectRecord {
+        id: project.id.clone(), workspace: project.workspace.clone(), path: project.folder.clone(), title: project.title.clone()
         // The folder of each, or else its address: a client of before a project named them by address reads these.
-        ("repositories", corvi_base.texts_value(texts)), ("repositoryInfo", corvi_base.list_of(repositories))
-        ("archived", corvi_base.flag_value(project.is_archived)), ("revision", corvi_base.text_value(project.revision))
-    ]
-    if !project.problem.is_empty() { all.push(("problem", corvi_base.text_value(project.problem))) }
-    all
+        repository_names: repositories.map { it => if it.path.is_empty() { it.url.clone() } else { it.path.clone() } }
+        repository_info: repositories.map { it => corvi_api.ProjectRepository { id: it.id.clone(), url: it.url.clone(), path: it.path.clone(), problem: it.problem.clone() } }
+        archived: project.is_archived, revision: project.revision.clone(), problem: project.problem.clone()
+    }
 }
 
 /// The folder of a workspace's projects.
@@ -185,21 +170,19 @@ pub fn must_be_open(workspace: str, id: str) -> Project needs { corvi_settings.S
     project
 }
 
-fn checked_title(body: std.json.Value) -> str fails { corvi_base.Refusal } {
-    let title = (corvi_base.text_field(body, "title") ?? fail corvi_base.wrong("\"title\" is missing, or is no text")).trim()
+fn checked_title(sent: str) -> str fails { corvi_base.Refusal } {
+    let title = sent.trim()
     if title.is_empty() { fail corvi_base.wrong("a project needs a title") }
-    title
+    title.clone()
 }
 
 /// The addresses of the repositories that were sent, each by its address or by a folder of it. What the record has already
 /// may stay.
-fn checked_repositories(body: std.json.Value, now: [str]) -> Vec<str>
+fn checked_repositories(sent: [str], now: [str]) -> Vec<str>
     needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
-    let sent = corvi_base.field(body, "repositories") ?? return []
-    if corvi_base.texts_in(sent).len() != corvi_base.items_in(sent).len() || !(sent is .List { .. }) { fail corvi_base.wrong("\"repositories\" has to be a list of addresses or folders") }
     let all: Vec<str> = []
     let ids: Vec<str> = []
-    for one in corvi_base.texts_in(sent) {
+    for one in sent {
         let text = one.trim().clone()
         if text.is_empty() { continue }
         let is_kept = now.any({ it => it == text })
@@ -217,11 +200,11 @@ fn save(folder: str, text: str) needs { std.sys.Fs } fails { corvi_base.Refusal 
 }
 
 /// Makes the folder with its record. The id comes from the title, and one that is taken is refused.
-pub fn create(workspace: str, body: std.json.Value) -> Project
+pub fn create(workspace: str, sent: corvi_api.ProjectCreate) -> Project
     needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
-    let title = checked_title(body)?
-    let repositories = checked_repositories(body, [])?
-    let about = (corvi_base.text_field(body, "about") ?? "").trim()
+    let title = checked_title(sent.title)?
+    let repositories = checked_repositories(sent.repositories, [])?
+    let about = sent.about.trim()
     let id = corvi_changes.slug(title, 60)
     if id.is_empty() { fail corvi_base.wrong("the title needs a letter or a digit: it names the folder") }
     let folder = folder_of(workspace, id)?
@@ -242,24 +225,21 @@ pub fn create(workspace: str, body: std.json.Value) -> Project
 
 /// Sets the fields that were sent, in the file as it is written. Refused when that is no longer the version that was
 /// read before, and when it does not read.
-pub fn edit(workspace: str, id: str, body: std.json.Value) -> Project
+pub fn edit(workspace: str, id: str, sent: corvi_api.ProjectUpdate) -> Project
     needs { Desk, corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let folder = folder_of(workspace, id)?
     let fields: Vec<(str, Option<std.json.Value>)> = []
-    if corvi_base.field(body, "title").is_some() { fields.push(("title", .Some(corvi_base.text_value(checked_title(body)?)))) }
-    if corvi_base.field(body, "repositories").is_some() {
-        fields.push(("repositories", .Some(corvi_base.texts_value(checked_repositories(body, must_find(workspace, id)?.repositories)?))))
-    }
-    if corvi_base.flag_field(body, "archived") is .Some(is_archived) {
+    if sent.title is .Some(title) { fields.push(("title", .Some(corvi_base.text_value(checked_title(title)?)))) }
+    if sent.repositories is .Some(all) { fields.push(("repositories", .Some(corvi_base.texts_value(checked_repositories(all, must_find(workspace, id)?.repositories)?)))) }
+    if sent.archived is .Some(is_archived) {
         let value: Option<std.json.Value> = if is_archived { .Some(corvi_base.flag_value(true)) } else { .None }
         fields.push(("archived", value))
     }
-    let expected = corvi_base.text_field(body, "revision") ?? fail corvi_base.wrong("\"revision\" is missing, or is no text")
     Desk.in_turn({ =>
         try {
             let text = record_text(folder)? ?? fail no_project(id)
             let before = project_in(workspace, id, folder, text)
-            if before.revision != expected { fail corvi_base.conflict("$RECORD changed since you opened it: read it again, then make the edit") }
+            if before.revision != sent.revision { fail corvi_base.conflict("$RECORD changed since you opened it: read it again, then make the edit") }
             let next: Option<str> = if corvi_configuration.fields_of(text).is_some() { .Some(text.clone()) } else { .None }
             for (name, value) in fields { if next is .Some(it) { next = corvi_configuration.with_front(it, name, value) } }
             let written = next ?? fail corvi_base.wrong("${if before.problem.is_empty() { "$RECORD does not read as YAML" } else { before.problem.clone() }}. Correct the file first.")

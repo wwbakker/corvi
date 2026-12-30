@@ -43,18 +43,21 @@ fn answer_orchestrator(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.
     } fails { corvi_base.Refusal } {
     let workspace = workspace_asked(ask)?
     match found.id {
-        ORCHESTRATORS => corvi_base.answer_json(200, value_of(corvi_orchestrator.overview(workspace)?))
-        ORCHESTRATOR_STATUS => corvi_base.answer_json(200, value_of(corvi_orchestrator.status(workspace, project_asked(ask)?)?))
+        ORCHESTRATORS => corvi_base.answer_json(200, corvi_orchestrator.overview(workspace)?)
+        ORCHESTRATOR_STATUS => corvi_base.answer_json(200, corvi_orchestrator.status(workspace, project_asked(ask)?)?)
         START_ENTRY => {
             let project = project_asked(ask)?
-            corvi_base.answer_json(201, value_of(corvi_orchestrator.start(workspace, project, needed(corvi_base.object_body(ask)?, "entry")?)?))
+            corvi_base.answer_json(201, corvi_orchestrator.start(workspace, project, corvi_base.read_body<corvi_api.EntryStart>(ask)?.entry)?)
         }
         START_PICKUP => {
             let project = corvi_projects.must_be_open(workspace, project_asked(ask)?)?
-            corvi_base.answer_json(201, value_of(corvi_api.OrchestratorPickup { window: corvi_orchestrator.start_pickup(project)? }))
+            corvi_base.answer_json(201, corvi_api.OrchestratorPickup { window: corvi_orchestrator.start_pickup(project)? })
         }
-        ORCHESTRATOR_SETTINGS => corvi_base.answer_json(200, value_of(corvi_orchestrator.settings(workspace)))
-        _ => corvi_base.answer_json(200, value_of(corvi_orchestrator.edit_settings(workspace, corvi_base.object_body(ask)?)?))
+        ORCHESTRATOR_SETTINGS => corvi_base.answer_json(200, corvi_orchestrator.settings(workspace))
+        _ => {
+            let (sent, body) = corvi_base.read_edit<corvi_api.OrchestratorSettingsPatch>(ask, ["maxActive", "maxOpen", "cooldownSeconds"])?
+            corvi_base.answer_json(200, corvi_orchestrator.edit_settings(workspace, sent, body)?)
+        }
     }
 }
 
@@ -66,7 +69,7 @@ fn attend_orchestrator(mut visit: corvi_web.Visit) -> corvi_web.Reply
     let answer: Result<corvi_web.Answer, corvi_base.Refusal> = try {
         let (workspace, project) = (workspace_asked(visit.ask)?, project_asked(visit.ask)?)
         let since = (visit.ask.query_value("since") ?? "").trim()
-        corvi_base.answer_json(200, value_of(corvi_orchestrator.await_change(mut visit, workspace, project, since)?))
+        corvi_base.answer_json(200, corvi_orchestrator.await_change(mut visit, workspace, project, since)?)
     }
     .Answer { answer: match answer { .Ok(it) => it, .Err(refusal) => refusal.answer() } }
 }
@@ -77,19 +80,19 @@ fn answer_schedule(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
         corvi_projects.Couriers, corvi_projects.Desk, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     if found.id == SCHEDULE_TIMES {
-        return good([("next", corvi_base.texts_value(corvi_schedules.next_times(ask.query_value("cron") ?? "", TIMES_SHOWN)?))])
+        return corvi_base.answer_json(200, corvi_api.ScheduleTimes { next: corvi_schedules.next_times(ask.query_value("cron") ?? "", TIMES_SHOWN)? })
     }
     let workspace = workspace_asked(ask)?
     let (id, schedule) = (found.place("id") ?? "", found.place("schedule") ?? "")
-    if found.id == LIST_SCHEDULES { return corvi_base.answer_json(200, value_of(corvi_schedules.list(corvi_projects.must_find(workspace, id)?))) }
+    if found.id == LIST_SCHEDULES { return corvi_base.answer_json(200, corvi_schedules.list(corvi_projects.must_find(workspace, id)?)) }
     let project = corvi_projects.must_be_open(workspace, id)?
     let (status, view): (u16, corvi_api.Schedule) = match found.id {
-        CREATE_SCHEDULE => (201, corvi_schedules.create(project, corvi_base.object_body(ask)?)?)
-        EDIT_SCHEDULE => (200, corvi_schedules.edit(project, schedule, corvi_base.object_body(ask)?)?)
-        APPROVE_SCHEDULE => (200, corvi_schedules.approve(project, schedule, corvi_base.object_body(ask)?)?)
+        CREATE_SCHEDULE => (201, corvi_schedules.create(project, corvi_base.read_body<corvi_api.ScheduleCreate>(ask)?)?)
+        EDIT_SCHEDULE => (200, corvi_schedules.edit(project, schedule, corvi_base.read_body<corvi_api.ScheduleUpdate>(ask)?)?)
+        APPROVE_SCHEDULE => (200, corvi_schedules.approve(project, schedule, corvi_base.read_body<corvi_api.ScheduleApproval>(ask)?.revision)?)
         _ => (200, corvi_schedules.run_asked(project, schedule)?)
     }
     if found.id == CREATE_SCHEDULE || found.id == EDIT_SCHEDULE { keep_saved(project.workspace, project.id, view.id) }
     if found.id != RUN_SCHEDULE { corvi_base.News.announce("projects") }
-    corvi_base.answer_json(status, value_of(view))
+    corvi_base.answer_json(status, view)
 }

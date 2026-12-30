@@ -1,85 +1,18 @@
 /// What Azure DevOps has deployed where.
 namespace corvi_core
 
-/// What an environment holds, or is getting.
-@derive(std.Json, Eq, Show)
-pub struct Deployed {
-    environment: str
-    @std.Json(omit_empty) version: str
-    @std.Json(omit_empty) at: str
-    /// "ok", "pending" while it deploys, "error" when the last one failed.
-    state: str
-    detail: str
-    @std.Json(omit_empty) url: str
-    @std.Json(rename: "expectedMs", omit_empty) expected_ms: Option<f64>
-}
-
-@derive(std.Json, Eq, Show)
-pub struct Pipeline { id: u64, name: str }
-
-@derive(std.Json, Eq, Show)
-pub struct AzureService { name: str, pipeline: Pipeline, @std.Json(omit_empty) build: Option<Pipeline> }
-
 /// These deploy to the first environment on every merge, by themselves.
-pub fn AzureService.deploys_itself(s: AzureService) -> bool { s.name.ends_with("-app") }
+pub fn service_deploys_itself(s: corvi_api.AzureService) -> bool { s.name.ends_with("-app") }
 /// Whether there is a newest build of the default branch to ask for.
-pub fn AzureService.has_main(s: AzureService) -> bool { s.build is .Some(_) && !s.deploys_itself() }
+pub fn service_has_main(s: corvi_api.AzureService) -> bool { s.build is .Some(_) && !service_deploys_itself(s) }
 
-@derive(std.Json, Eq, Show)
-pub struct AzureTarget { organization: str, project: str }
-
-@derive(std.Json, Eq, Show)
-pub struct AzureServices {
-    services: Vec<AzureService>
-    /// In the order they are deployed to.
-    environments: Vec<str>
-    @std.Json(omit_empty) target: Option<AzureTarget>
-    @std.Json(omit_empty) error: str
-}
-
-/// Where a service deploys to. The server refuses when its own answer is another by then.
-@derive(std.Json, Eq, Show)
-pub struct DeployTarget { organization: str, project: str, @std.Json(rename: "pipelineId") pipeline: u64 }
-
-pub fn AzureServices.target_of(s: AzureServices, service: str) -> Option<DeployTarget> {
+pub fn deploy_target_of(s: corvi_api.AzureServices, service: str) -> Option<corvi_api.DeployTarget> {
     let .Some(target) = s.target else { return .None }
     for one in s.services {
-        if one.name == service { return .Some(DeployTarget { organization: target.organization.clone(), project: target.project.clone(), pipeline: one.pipeline.id }) }
+        if one.name == service { return .Some(corvi_api.DeployTarget { organization: target.organization.clone(), project: target.project.clone(), pipeline: one.pipeline.id }) }
     }
     .None
 }
-
-@derive(std.Json, Eq, Show)
-pub struct Deployments { environments: Vec<Deployed> }
-
-@derive(std.Json, Eq, Show)
-pub struct KnownBuild { @std.Json(rename: "runId") run: u64, version: str }
-
-@derive(std.Json, Eq, Show)
-pub struct MainBuild { @std.Json(rename: "runId") run: u64, version: str, branch: str, @std.Json(rename: "finishedAt", omit_empty) finished_at: str }
-
-@derive(std.Json, Eq, Show)
-pub struct MainBuilds { @std.Json(omit_empty) newest: Option<MainBuild>, known: Vec<KnownBuild> }
-
-/// A build that can be deployed, or that will be once it is done.
-@derive(std.Json, Eq, Show)
-pub struct Buildable {
-    @std.Json(rename: "runId") run: u64
-    @std.Json(rename: "buildNumber") number: str
-    @std.Json(omit_empty) version: str
-    branch: str
-    @std.Json(rename: "finishedAt", omit_empty) finished_at: str
-    @std.Json(rename: "deployedTo") deployed_to: Vec<str>
-    @std.Json(omit_empty) running: Option<bool>
-    @std.Json(rename: "startedAt", omit_empty) started_at: str
-    @std.Json(rename: "expectedMs", omit_empty) expected_ms: Option<f64>
-}
-
-@derive(std.Json, Eq, Show)
-pub struct PipelineBranches { @std.Json(omit_empty) default: str, branches: Vec<str>, @std.Json(omit_empty) error: str }
-
-@derive(std.Json, Eq, Show)
-pub struct DeployRequest { version: str, environment: str, target: DeployTarget, @std.Json(omit_empty) branch: str }
 
 @derive(Copy, Eq, Show) pub enum Standing { Behind, Current, Ahead, Unknown, Nothing }
 
@@ -108,7 +41,7 @@ priv fn dated(version: str) -> Option<(u8, u64, u64)> {
 
 /// Where an environment stands beside the newest build of the default branch. A guess is worse than nothing: what
 /// cannot be ordered is unknown.
-pub fn standing(version: str, main: MainBuilds) -> Standing {
+pub fn standing(version: str, main: corvi_api.MainBuilds) -> Standing {
     let .Some(newest) = main.newest else { return .Nothing }
     if version.is_empty() { return .Nothing }
     if version == newest.version { return .Current }
@@ -127,10 +60,10 @@ pub fn standing(version: str, main: MainBuilds) -> Standing {
 }
 
 /// The promotion a row asks for: the version of an environment that the next one has not got.
-pub fn promotion(columns: [str], held: [Deployed]) -> Option<(str, str)> {
+pub fn promotion(columns: [str], held: [corvi_api.Deployed]) -> Option<(str, str)> {
     for i in 1..columns.len() {
-        let before: Option<Deployed> = .None
-        let here: Option<Deployed> = .None
+        let before: Option<corvi_api.Deployed> = .None
+        let here: Option<corvi_api.Deployed> = .None
         for one in held {
             if one.environment == columns[i - 1] { before = .Some(one.clone()) }
             if one.environment == columns[i] { here = .Some(one.clone()) }
@@ -141,7 +74,7 @@ pub fn promotion(columns: [str], held: [Deployed]) -> Option<(str, str)> {
 }
 
 /// Which environments a version is on, for sure.
-pub fn settled_on(version: str, held: [Deployed]) -> Vec<str> {
+pub fn settled_on(version: str, held: [corvi_api.Deployed]) -> Vec<str> {
     let out: Vec<str> = []
     for one in held { if one.state == "ok" && one.version == version { out.push(one.environment.clone()) } }
     out

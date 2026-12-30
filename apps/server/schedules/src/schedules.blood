@@ -50,8 +50,8 @@ fn settle(project: corvi_projects.Project, file: File, was_approved: bool) needs
 }
 
 /// Approves the text that the user just wrote, when they said so with it.
-fn approve_with(project: corvi_projects.Project, file: File, asked: std.json.Value) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
-    if corvi_base.flag_field(asked, "approve") == .Some(true) { corvi_scripts.approve(project.facts(), file.id(), file.file.text)? }
+fn approve_with(project: corvi_projects.Project, file: File, is_read: bool) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    if is_read { corvi_scripts.approve(project.facts(), file.id(), file.file.text)? }
 }
 
 /// The file with this text, when it is right and still runs by itself.
@@ -62,16 +62,18 @@ fn checked(file: corvi_configuration.ConfigFile, text: str) -> File fails { corv
 }
 
 /// Makes the file of a prompt or a script that this computer runs, with a name from its title.
-pub fn create(project: corvi_projects.Project, draft: std.json.Value) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
-    check_edit(draft)?
-    for name in ["title", "cron", "text"] { if corvi_base.text_field(draft, name).is_none() { fail corvi_base.wrong("\"$name\" is missing") } }
-    let kind = corvi_base.text_field(draft, "kind") ?? "prompt"
+pub fn create(project: corvi_projects.Project, draft: corvi_api.ScheduleCreate) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let kind = if draft.kind.is_empty() { "prompt" } else { draft.kind }
     if kind != "prompt" && kind != "script" { fail corvi_base.wrong("\"kind\" has to be prompt or script") }
-    let id = corvi_changes.slug(corvi_base.text_field(draft, "title") ?? "", 60)
+    let id = corvi_changes.slug(draft.title, 60)
     if id.is_empty() { fail corvi_base.wrong("the title needs a letter or a digit: it names the file") }
     let name = "$id.$kind.md"
-    let runner = corvi_base.text_field(draft, "cronRunner") ?? corvi_settings.Settings.now().machine
-    let text = with_edits("", corvi_base.with_field(corvi_base.without_field(draft, "enabled"), "cronRunner", corvi_base.text_value(runner)))?
+    let runner = if draft.runner is .Some(name) { name.clone() } else { corvi_settings.Settings.now().machine.clone() }
+    let fields = corvi_api.ScheduleUpdate {
+        revision: "", title: .Some(draft.title.clone()), cron: .Some(draft.cron.clone()), runner: .Some(runner), text: .Some(draft.text.clone())
+        waits: .Some(draft.waits)
+    }
+    let text = with_edits("", fields)?
     // Nobody looks at it while it runs.
     if kind == "script" { for (field, value) in [("target", "new"), ("notify", "on-failure")] { text = corvi_configuration.with_front(text, field, .Some(corvi_base.text_value(value))) ?? text } }
     let path = "${project.folder}/$name"
@@ -88,40 +90,38 @@ pub fn create(project: corvi_projects.Project, draft: std.json.Value) -> corvi_a
         fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}")
     }
     shelf_of(project.workspace, project.id).forget(name)
-    approve_with(project, file, draft)?
+    approve_with(project, file, draft.approve)?
     settle(project, file, false)
     view(project, file)
 }
 
 /// The file, when it is still the version that somebody means.
-fn must_be(project: corvi_projects.Project, id: str, asked: std.json.Value, what: str) -> File needs { std.sys.Fs } fails { corvi_base.Refusal } {
-    let revision = corvi_base.text_field(asked, "revision") ?? fail corvi_base.wrong("\"revision\" is missing: it says which version $what is for")
+fn must_be(project: corvi_projects.Project, id: str, revision: str) -> File needs { std.sys.Fs } fails { corvi_base.Refusal } {
     let file = must_find(project, id)?
     if file.revision() != revision { fail corvi_base.conflict("$id changed since you opened it: read it again first") }
     file
 }
 
 /// Edits the file, when it is still the version that the edit was made for. Another text needs another approval.
-pub fn edit(project: corvi_projects.Project, id: str, edit: std.json.Value) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
-    check_edit(edit)?
+pub fn edit(project: corvi_projects.Project, id: str, edit: corvi_api.ScheduleUpdate) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
     let path = must_find(project, id)?.file.path
     corvi_changes.wait_for(path)
     defer corvi_changes.Changes.done_with(path)
-    let before = must_be(project, id, edit, "the edit")?
+    let before = must_be(project, id, edit.revision)?
     let next = with_edits(before.file.text, edit)?
     let file = checked(before.file, next)?
     // A link to it stays one.
     let at = std.sys.Fs.resolve(path) ?? path.clone()
     if (try corvi_base.write_with(at, next, 0o644)) is .Err(error) { fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}") }
     let was_approved = is_approved(project, before)
-    approve_with(project, file, edit)?
+    approve_with(project, file, edit.approve ?? false)?
     settle(project, file, was_approved)
     view(project, file)
 }
 
 /// The user read this version, and lets it run by itself here.
-pub fn approve(project: corvi_projects.Project, id: str, asked: std.json.Value) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
-    let file = must_be(project, id, asked, "the approval")?
+pub fn approve(project: corvi_projects.Project, id: str, revision: str) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let file = must_be(project, id, revision)?
     if !file.problem.is_empty() { fail corvi_base.wrong(file.problem) }
     let was_approved = is_approved(project, file)
     corvi_scripts.approve(project.facts(), file.id(), file.file.text)?

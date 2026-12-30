@@ -33,11 +33,11 @@ test "a prompt or a script is here when it has a cron, sets up checkouts, or was
 
 test "an edit leaves what is not Corvi's, and takes out what goes without saying" {
     let text = "---\nlabel: Daily\nmine: 1 # keep\ncron: \"0 9 * * *\"\nwaitForSlot: true\nenabled: false\n---\nLook around.\n"
-    let edit = std.json.Value.parse("{\"title\":\"Every day\",\"waitForSlot\":false,\"enabled\":true,\"text\":\"Look again.\"}")?
+    let edit = corvi_base.read_sent<corvi_api.ScheduleUpdate>("{\"revision\":\"r\",\"title\":\"Every day\",\"waitForSlot\":false,\"enabled\":true,\"text\":\"Look again.\"}", [])?
     let next = with_edits(text, edit)?
     std.test.assert_eq("kept", (next.contains("mine: 1"), next.contains("label: Every day"), next.contains("Look again.")), (true, true, true))
     std.test.assert_eq("gone", (next.contains("waitForSlot"), next.contains("enabled"), next.contains("Look around")), (false, false, false))
-    std.test.assert_eq("another kind", why(try check_edit(std.json.Value.parse("{\"enabled\":\"yes\"}")?)), "\"enabled\" has to be true or false")
+    assert with_edits(text, corvi_api.ScheduleUpdate { revision: "r" })? == text
 }
 
 test "the last run that started an agent stays, however many were skipped since" {

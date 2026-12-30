@@ -16,7 +16,7 @@ fn Recording.release(move recording: Recording) {
     corvi_web.Postbox.release(move post)
 }
 
-fn failure(message: str) -> str { corvi_base.object_of([("error", corvi_base.text_value(message))]).encode() }
+fn failure(message: str) -> str { std.json.encode(corvi_api.VoiceMessage { error: message.clone() }) }
 
 /// The last thing a program said was wrong.
 fn last_line(text: str) -> str {
@@ -30,7 +30,7 @@ fn message_in(line: str) -> Option<(str, bool)> {
     let value = std.json.Value.parse(line) ?? return .None
     let text = corvi_base.text_field(value, "text") ?? return .None
     let is_done = corvi_base.flag_field(value, "done") ?? return .None
-    .Some((corvi_base.object_of([("text", corvi_base.text_value(text)), ("done", corvi_base.flag_value(is_done))]).encode(), is_done))
+    .Some((std.json.encode(corvi_api.VoiceMessage { text: .Some(text), done: .Some(is_done) }), is_done))
 }
 
 fn Recording.tell(recording: Recording, text: str) { let _ = recording.post.send(.Text { text: text.clone() }) }

@@ -44,7 +44,7 @@ enum DiskWish {
     Menu(u64)
 }
 
-struct DiskFolder { path: str, inside: Vec<corvi_core.Directory> }
+struct DiskFolder { path: str, inside: Vec<corvi_api.Directory> }
 
 pub struct Disk {
     destination: Option<Destination> = Option.None
@@ -92,7 +92,7 @@ priv fn Disk.ask(d: Disk, path: str, mut asks: Vec<WindowAsk>) {
 fn Disk.heard(mut d: Disk, path: str, round: u64, status: u64, body: str, mut asks: Vec<WindowAsk>) {
     if round != d.round || d.destination is .None { return }
     let is_start = d.starting == .Some(path.clone())
-    let read = try std.json.decode<corvi_core.Directories>(body)
+    let read = try std.json.decode<corvi_api.Directories>(body)
     if status < 200 || status >= 300 || read is .Err(_) {
         let why = corvi_core.refusal_of(status, body)
         d.open.retain({ one => one != path || one == d.top })

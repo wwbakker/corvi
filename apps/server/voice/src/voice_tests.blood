@@ -3,5 +3,6 @@ namespace corvi_voice
 test "only what the program says of the words is passed on" {
     assert message_in("{\"text\":\"a\",\"done\":false,\"more\":1}") == .Some(("{\"text\":\"a\",\"done\":false}", false))
     assert message_in("{\"text\":\"\",\"done\":true}") == .Some(("{\"text\":\"\",\"done\":true}", true))
+    assert failure("no \"sound\"") == "{\"error\":\"no \\\"sound\\\"\"}"
     for line in ["", "loading", "{\"text\":\"a\"}", "{\"text\":1,\"done\":true}"] { std.test.assert_eq(line, message_in(line).is_some(), false) }
 }

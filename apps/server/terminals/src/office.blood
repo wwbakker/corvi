@@ -77,45 +77,26 @@ pub enum Act {
 
 pub enum Target { Active, Window { id: str }, Pane { id: str } }
 
-fn index_in(body: std.json.Value, key: str) -> u64 fails { corvi_base.Refusal } {
-    if corvi_base.field(body, key).is_none() { return 0 }
-    // A place that is not there: such a move changes nothing.
-    count_in(body, key) ?? if corvi_base.field(body, key) is .Some(.Number { .. }) { std.u64.MAX } else { fail corvi_base.wrong("$key has to be a number") }
-}
+fn needed(text: str, action: str, what: str) -> str fails { corvi_base.Refusal } { if text.is_empty() { fail corvi_base.wrong("$action needs a $what") } else { text.clone() } }
 
-fn text_in(body: std.json.Value, key: str) -> Option<str> fails { corvi_base.Refusal } {
-    match corvi_base.field(body, key) {
-        .None => .None
-        .Some(.Str { value }) => .Some(value.clone())
-        .Some(_) => fail corvi_base.wrong("$key has to be text")
-    }
-}
-
-pub fn read_act(body: std.json.Value) -> Act fails { corvi_base.Refusal } {
-    let action = text_in(body, "action")? ?? fail corvi_base.wrong("an action is needed")
-    let window = text_in(body, "window")?
-    let pane = text_in(body, "pane")?
-    let title = text_in(body, "title")?
-    let direction = text_in(body, "direction")? ?? "right"
-    if direction != "right" && direction != "down" { fail corvi_base.wrong("direction has to be right or down") }
+pub fn read_act(sent: corvi_api.WindowAction) -> Act fails { corvi_base.Refusal } {
+    let action = sent.action
+    if !["", "right", "down"].any({ it => it == sent.direction }) { fail corvi_base.wrong("direction has to be right or down") }
     match action {
-        "new" => return .New { folder: text_in(body, "directory")? ?? "current" }
-        "move" => return .Move { from: index_in(body, "from")?, to: index_in(body, "to")? }
-        "select" | "rename" | "split" | "close" | "close-pane" | "focus-pane" => {}
-        _ => fail corvi_base.wrong("unknown window action: $action")
-    }
-    let window = window ?? fail corvi_base.wrong("$action needs a window id")
-    match action {
-        "select" => .Select { window }
+        "new" => .New { folder: if sent.directory.is_empty() { "current" } else { sent.directory.clone() } }
+        "move" => .Move { from: sent.from ?? 0, to: sent.to ?? 0 }
+        "select" => .Select { window: needed(sent.window, action, "window id")? }
         "rename" => {
-            let title = title ?? fail corvi_base.wrong("rename needs a title: send one, or an empty string to clear the name")
+            let window = needed(sent.window, action, "window id")?
+            let title = sent.title ?? fail corvi_base.wrong("rename needs a title: send one, or an empty string to clear the name")
             if title.char_count() > corvi_api.LONGEST_WINDOW_TITLE { fail corvi_base.wrong("title is longer than ${corvi_api.LONGEST_WINDOW_TITLE} characters") }
             .Rename { window, title: title.trim().clone() }
         }
-        "split" => .Split { window }
-        "close" => .Close { window }
-        "close-pane" => .ClosePane { window, pane: pane ?? fail corvi_base.wrong("close-pane needs a pane") }
-        _ => .FocusPane { window, pane: pane ?? fail corvi_base.wrong("focus-pane needs a pane") }
+        "split" => .Split { window: needed(sent.window, action, "window id")? }
+        "close" => .Close { window: needed(sent.window, action, "window id")? }
+        "close-pane" => .ClosePane { window: needed(sent.window, action, "window id")?, pane: needed(sent.pane, action, "pane")? }
+        "focus-pane" => .FocusPane { window: needed(sent.window, action, "window id")?, pane: needed(sent.pane, action, "pane")? }
+        _ => fail corvi_base.wrong("unknown window action: $action")
     }
 }
 

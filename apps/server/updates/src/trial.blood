@@ -1,10 +1,6 @@
 /// Trying the Corvi of another checkout: in a window and with a server of its own, beside the one that is installed.
 namespace corvi_updates
 
-/// How the last one went, since the server started. Once its window opens it goes its own way: closing that ends it.
-@derive(std.Json, Eq, Show)
-pub struct Trial { path: str, state: str, @std.Json(omit_empty) reason: str = "" }
-
 const BUILDING: str = "building"
 /// The script of a checkout that does it. One from before there was such a script cannot be tried.
 const TRY_SCRIPT: str = "app:try"

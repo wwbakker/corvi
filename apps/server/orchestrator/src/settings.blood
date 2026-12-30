@@ -1,8 +1,6 @@
 /// The settings of the orchestrators of a workspace, which are among those of the workspace itself.
 namespace corvi_orchestrator
 
-const KEYS: [(str, str); 3] = [("maxActive", "orchestratorMaxActive"), ("maxOpen", "orchestratorMaxOpen"), ("cooldownSeconds", "orchestratorCooldownSeconds")]
-
 pub fn settings(id: str) -> corvi_api.OrchestratorSettings needs { corvi_settings.Settings } {
     let workspace = corvi_settings.Settings.now().workspace(id)
     let own = workspace.own()
@@ -23,17 +21,14 @@ fn number_in(own: std.json.Value, key: str) -> Option<u64> {
     value.as_u64()
 }
 
-/// Sets what `patch` names. Null takes one back.
-pub fn edit_settings(id: str, patch: std.json.Value) -> corvi_api.OrchestratorSettings needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
-    for (name, _) in KEYS {
-        let value = corvi_base.field(patch, name) ?? continue
-        if !(value is .Null || value is .Number { .. }) { fail corvi_base.wrong("\"$name\" has to be a number, or null for no value of its own") }
-    }
+/// Sets what `sent` names. Null takes one back: `body` is what `sent` was read from.
+pub fn edit_settings(id: str, sent: corvi_api.OrchestratorSettingsPatch, body: std.json.Value) -> corvi_api.OrchestratorSettings needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
     corvi_settings.edit_workspace(id, { own =>
         let next = own.clone()
-        for (name, key) in KEYS {
-            let value = corvi_base.field(patch, name) ?? continue
-            next = if value is .Null { corvi_base.without_field(next, key) } else { corvi_base.with_field(next, key, value) }
+        for (name, key, number) in [
+            ("maxActive", "orchestratorMaxActive", sent.most_active), ("maxOpen", "orchestratorMaxOpen", sent.most_open), ("cooldownSeconds", "orchestratorCooldownSeconds", sent.cooldown)
+        ] {
+            if number is .Some(.Some(number)) { next = corvi_base.with_field(next, key, std.json.Value.from_u64(number)) } else if corvi_base.is_null(body, name) { next = corvi_base.without_field(next, key) }
         }
         next
     })?

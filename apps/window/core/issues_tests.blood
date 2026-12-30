@@ -1,34 +1,34 @@
 namespace corvi_core
 
-priv fn ticket(key: str, assignee: str, status: str, sprint: str) -> Ticket {
-    Ticket { key: key.clone(), summary: "About $key", assignee: assignee.clone(), status: status.clone(), sprint: sprint.clone() }
+priv fn ticket(key: str, assignee: str, status: str, sprint: str) -> corvi_api.JiraIssue {
+    corvi_api.JiraIssue { key: key.clone(), summary: "About $key", assignee: assignee.clone(), status: status.clone(), sprint: sprint.clone() }
 }
 
 test "a board goes by sprint with the backlog last, and by who has what in it" {
-    let board = Board {
+    let board = corvi_api.JiraBoard {
         sprints: ["Sprint 2", "Sprint 3"]
         issues: [
             ticket("P-101", "Ada", "Done", "Sprint 2"), ticket("P-12", "Ada", "Done", "Sprint 2"), ticket("P-7", "", "Doing", "Sprint 2")
             ticket("P-8", "Zoë", "To do", "Sprint 2"), ticket("P-9", "Ada", "Doing", "Sprint 2"), ticket("P-1", "", "To do", "")
         ]
     }
-    let all = board.shown("", "", "")
+    let all = board_shown(board, "", "", "")
     let keys: Vec<str> = []
     for one in all[0].1 { keys.push(one.key.clone()) }
     assert std.text.join(keys, " ") == "P-8 P-9 P-12 P-101 P-7"
     assert all.len() == 2 && all[1].0 == "" && all[1].1[0].key == "P-1"
-    assert board.assignees() == ["Zoë", "Ada"]
+    assert board_assignees(board) == ["Zoë", "Ada"]
 }
 
 test "a board's filters go together" {
-    let board = Board { sprints: ["S"], issues: [ticket("P-1", "Ada", "Doing", "S"), ticket("P-2", "Ada", "Doing", ""), ticket("P-3", "Zoë", "Doing", "")] }
-    assert board.shown("about p-", "Ada", BACKLOG)[0].1.len() == 1
-    assert board.shown("", "", "S").len() == 1
-    assert board.shown("P-3", "Ada", "").is_empty()
+    let board = corvi_api.JiraBoard { sprints: ["S"], issues: [ticket("P-1", "Ada", "Doing", "S"), ticket("P-2", "Ada", "Doing", ""), ticket("P-3", "Zoë", "Doing", "")] }
+    assert board_shown(board, "about p-", "Ada", BACKLOG)[0].1.len() == 1
+    assert board_shown(board, "", "", "S").len() == 1
+    assert board_shown(board, "P-3", "Ada", "").is_empty()
 }
 
 test "a board that could not be read says why" {
-    let it = std.json.decode<Board>("{\"issues\":[],\"sprints\":[],\"error\":\"no server\"}") ?? Board {}
+    let it = std.json.decode<corvi_api.JiraBoard>("{\"issues\":[],\"sprints\":[],\"error\":\"no server\"}") ?? corvi_api.JiraBoard {}
     assert it.error == "no server"
 }
 
@@ -46,5 +46,5 @@ test "a heading takes the place of the first one" {
 }
 
 test "a link is written under the name of its integration" {
-    assert std.json.encode(Links { hub: .Some(HubLink { repo: "/r/web", number: 4 }) }) == "{\"github-issues\":{\"repo\":\"/r/web\",\"number\":4}}"
+    assert std.json.encode(corvi_api.ChangeLinks { hub: .Some(corvi_api.GithubLink { repo: "/r/web", number: 4 }) }) == "{\"github-issues\":{\"repo\":\"/r/web\",\"number\":4}}"
 }

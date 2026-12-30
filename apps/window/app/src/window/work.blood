@@ -30,7 +30,7 @@ pub struct Change {
     /// The folders of its checkouts.
     checkouts: Vec<str> = []
     /// How its repositories take part, as the server has it.
-    specs: Vec<corvi_core.CheckoutSpec> = []
+    specs: Vec<corvi_api.CheckoutSpec> = []
     created: str
     /// When it ended.
     finished: str = ""
@@ -41,14 +41,14 @@ pub struct Change {
     shell_profile: str = ""
     subagent_profile: str = ""
     /// The issues it is about.
-    links: corvi_core.Links = corvi_core.Links {}
+    links: corvi_api.ChangeLinks = corvi_api.ChangeLinks {}
 }
 
 @derive(Eq, Show)
 pub struct Project {
     id: str
     title: str
-    repositories: Vec<corvi_core.ProjectRepository> = []
+    repositories: Vec<corvi_api.ProjectRepository> = []
     /// Its workspace's id, and its folder.
     workspace: str = ""
     path: str = ""
@@ -80,7 +80,7 @@ pub struct Terminal {
     pane: str = ""
     panes: Vec<str> = []
     cwd: str = ""
-    sessions: Vec<corvi_core.OpenSession> = []
+    sessions: Vec<corvi_api.OpenAgentSession> = []
 }
 
 @derive(Eq, Show)
@@ -120,4 +120,6 @@ pub struct Event { time: str, day: str, source: str, text: str, detail: str = ""
 const PHASES: [Phase; 4] = [.Ideation, .Implementation, .Verification, .Blocked]
 const FEEDBACK_KINDS: [str; 4] = ["All kinds", "idea", "issue", "improvement"]
 const ENTRY_KINDS: [str; 3] = ["idea", "improvement", "issue"]
+/// The same, as a new entry is sent.
+const NEW_ENTRY_KINDS: [corvi_api.FeedbackKind; 3] = [.Idea, .Improvement, .Issue]
 const FEEDBACK_SOURCES: [str; 3] = ["All sources", "user", "agent"]

@@ -24,7 +24,7 @@ test "what the made-up work cannot do is said" {
 test "a path is read back as it was written" {
     let m = Model.opened()
     let .Some(s) = std.mem.take(mut m.sample) else { assert false; return }
-    let (status, body) = s.answer(corvi_core.Request.read("/files/read?${folder_of("PROJ-131", "/repositories/example-web").query()}&file=scripts%2Fscreens%2Fcapture.ts"))
+    let (status, body) = s.answer(corvi_core.Request.read("/files/read?${corvi_core.root_query(folder_of("PROJ-131", "/repositories/example-web"))}&file=scripts%2Fscreens%2Fcapture.ts"))
     assert status == 200 && body.contains("export const capture")
 }
 

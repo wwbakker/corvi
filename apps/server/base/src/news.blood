@@ -14,7 +14,8 @@ pub shareable service News {
     fn announce(name: str);
     /// The same, with what is to be known of it.
     fn tell(name: str, data: str);
-    /// Tells the windows and the phones that listen; they decide whether they show it.
+    /// Tells the windows, which decide whether they show it, and the phones that listen unless somebody is at Corvi: that is
+    /// asked here, since who gets it a moment later can find that they left.
     fn notify(notice: corvi_api.Notice);
     /// Everyone who follows the changes.
     fn follow(move post: corvi_web.Postbox);
@@ -55,6 +56,10 @@ pub fn steady_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_
 /// An event as it goes over the stream.
 pub fn event_text(name: str, data: str) -> str { "event: $name\ndata: $data\n\n" }
 
+fn is_used(desk: std.sync.Shared<std.sync.Mutex<Option<Use>>>, now: u64) -> bool {
+    desk.with_mutex { mut last => if last is .Some(use) { !use.has_left && now < use.at + AWAY_MS } else { false } }
+}
+
 pub layer Telling(room: Newsroom): News needs { std.sys.Clock } {
     fn announce(name: str) { let _ = room.everyone.tell(.Text { text: event_text(name, "") }) }
 
@@ -63,7 +68,7 @@ pub layer Telling(room: Newsroom): News needs { std.sys.Clock } {
     fn notify(notice: corvi_api.Notice) {
         let text = std.json.encode(notice)
         let _ = room.everyone.tell(.Text { text: event_text("notify", text) })
-        let _ = room.listeners.tell(.Text { text })
+        if !is_used(room.desk, clock_ms()) { let _ = room.listeners.tell(.Text { text }) }
     }
 
     fn follow(move post: corvi_web.Postbox) { room.everyone.join(move post) }
@@ -89,10 +94,7 @@ pub layer Telling(room: Newsroom): News needs { std.sys.Clock } {
 
     fn last_use() -> u64 { room.desk.with_mutex { mut last => if last is .Some(use) { use.at } else { 0 } } }
 
-    fn is_at_desk() -> bool {
-        let now = clock_ms()
-        room.desk.with_mutex { mut last => if last is .Some(use) { !use.has_left && now < use.at + AWAY_MS } else { false } }
-    }
+    fn is_at_desk() -> bool { is_used(room.desk, clock_ms()) }
 }
 
 /// What an answer says that goes on as long as the client stays.

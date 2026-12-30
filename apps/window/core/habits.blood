@@ -124,29 +124,10 @@ pub fn interface_file(family: str, base: str) -> str {
 
 // --- Notices
 
-/// Something to tell you, as the server decided it.
-@derive(std.Json, Eq, Show)
-pub struct Notice {
-    @std.Json(omit_empty) kind: str
-    /// `toast` stays in the window; the desktop is quiet then.
-    @std.Json(omit_empty) level: str
-    @std.Json(omit_empty) change: str
-    @std.Json(omit_empty) workspace: str
-    @std.Json(omit_empty) project: str
-    @std.Json(omit_empty) window: str
-    label: str
-    @std.Json(omit_empty) note: str
-    /// `done` or `input`, for a window that wants you.
-    @std.Json(omit_empty) reason: str
-    /// The window closed with what ran in it.
-    @std.Json(omit_empty) closed: Option<bool>
-    sound: bool
-}
-
-pub fn notice_in(data: str) -> Option<Notice> { if (try std.json.decode<Notice>(data)) is .Ok(it) { .Some(move it) } else { .None } }
+pub fn notice_in(data: str) -> Option<corvi_api.Notice> { if (try std.json.decode<corvi_api.Notice>(data)) is .Ok(it) { .Some(move it) } else { .None } }
 
 /// What it says under its title.
-pub fn Notice.body(n: Notice) -> str {
+pub fn notice_body(n: corvi_api.Notice) -> str {
     let note = n.note.trim()
     // An event that is not about a window has its own sentence.
     if !(n.kind == "" || n.kind == "agent.input" || n.kind == "agent.done" || n.kind == "script.ended") { return note }
@@ -158,12 +139,12 @@ pub fn Notice.body(n: Notice) -> str {
 }
 
 /// The window a click opens, which is none when it closed.
-pub fn Notice.opens(n: Notice) -> str { if n.closed ?? false { "" } else { n.window.clone() } }
+pub fn notice_opens(n: corvi_api.Notice) -> str { if n.closed ?? false { "" } else { n.window.clone() } }
 
 /// A later notice of the same takes its place on the desktop.
-pub fn Notice.key(n: Notice) -> str { "${n.change}/${n.workspace}/${n.project}/${if n.window.is_empty() { n.kind.clone() } else { n.window.clone() }}" }
+pub fn notice_key(n: corvi_api.Notice) -> str { "${n.change}/${n.workspace}/${n.project}/${if n.window.is_empty() { n.kind.clone() } else { n.window.clone() }}" }
 
-pub fn Notice.is_quiet(n: Notice) -> bool { n.level == "toast" }
+pub fn is_quiet_notice(n: corvi_api.Notice) -> bool { n.level == "toast" }
 
 /// The desktop's own sound for it: an agent that needs you asks for you; one that is done only says so.
-pub fn Notice.sound_event(n: Notice) -> str { if n.reason == "done" { "complete" } else { "message-new-instant" } }
+pub fn notice_sound_event(n: corvi_api.Notice) -> str { if n.reason == "done" { "complete" } else { "message-new-instant" } }

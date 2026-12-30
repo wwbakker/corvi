@@ -24,12 +24,9 @@ fn edit(change: corvi_changes.Change, edit: |Sheet| -> Result<Sheet, corvi_base.
     corvi_changes.Changes.edit_file(change.id, FILE, { text => try { edit(sheet_in(change.id, text)?)?.text() } })?
 }
 
-/// The questions of a change, and how many answers its agent did not read yet.
-pub struct Standing { questions: std.json.Value, unread: u64 }
+fn Sheet.standing(sheet: Sheet) -> corvi_api.ChangeQuestions { corvi_api.ChangeQuestions { questions: sheet.questions.map { it => it.question.clone() }, unread: sheet.unread() } }
 
-fn Sheet.standing(sheet: Sheet) -> Standing { Standing { questions: sheet.questions_value(), unread: sheet.unread() } }
-
-pub fn standing(change: corvi_changes.Change) -> Standing needs { std.sys.Fs } fails { corvi_base.Refusal } { sheet_of(change)?.standing() }
+pub fn standing(change: corvi_changes.Change) -> corvi_api.ChangeQuestions needs { std.sys.Fs } fails { corvi_base.Refusal } { sheet_of(change)?.standing() }
 
 fn counted(count: u64) -> str { "$count question${if count == 1 { "" } else { "s" }}" }
 
@@ -39,25 +36,22 @@ fn write_down(change: corvi_changes.Change, kind: str, title: str, detail: str) 
 }
 
 /// Asks the user something, and answers the questions as they are kept.
-pub fn ask(change: corvi_changes.Change, asks: [corvi_api.NewQuestion], asker: Option<corvi_api.Asker>) -> std.json.Value
+pub fn ask(change: corvi_changes.Change, asks: [corvi_api.NewQuestion], asker: Option<corvi_api.Asker>) -> corvi_api.QuestionsAsked
     needs { corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
-    let asked: Vec<std.json.Value> = []
-    let headers: Vec<str> = []
+    let asked: Vec<corvi_api.Question> = []
     edit(change, { sheet => try {
         let next = sheet.clone()
         next.ask(asks, asker, corvi_base.now_text())?
-        for i in sheet.questions.len()..next.questions.len() {
-            asked.push(next.questions[i].record.clone())
-            headers.push(next.questions[i].question.header.clone())
-        }
+        for i in sheet.questions.len()..next.questions.len() { asked.push(next.questions[i].question.clone()) }
         next
     } })?
+    let headers: Vec<str> = asked.map { it => it.header.clone() }
     write_down(change, "question.asked", "${counted(asked.len())} asked", std.text.join(headers, ", "))
-    corvi_base.list_of(asked)
+    corvi_api.QuestionsAsked { questions: asked }
 }
 
 /// Takes the user's answers. When one of them is news, whoever asked is to be told with `tell_askers`.
-pub fn answer(change: corvi_changes.Change, answers: [corvi_api.AnswerInput]) -> Standing
+pub fn answer(change: corvi_changes.Change, answers: [corvi_api.AnswerInput]) -> corvi_api.ChangeQuestions
     needs { corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let news: u64 = 0
     let after = Sheet {}
@@ -71,19 +65,19 @@ pub fn answer(change: corvi_changes.Change, answers: [corvi_api.AnswerInput]) ->
     after.standing()
 }
 
-pub fn withdraw(change: corvi_changes.Change, id: u64) -> std.json.Value needs { corvi_changes.Changes, std.sys.Clock } fails { corvi_base.Refusal } {
-    let withdrawn: std.json.Value = .Null
+pub fn withdraw(change: corvi_changes.Change, id: u64) -> corvi_api.Question needs { corvi_changes.Changes, std.sys.Clock } fails { corvi_base.Refusal } {
+    let withdrawn: Option<corvi_api.Question> = .None
     edit(change, { sheet => try {
         let next = sheet.clone()
-        withdrawn = next.withdraw(id, corvi_base.now_text())?
+        withdrawn = .Some(next.withdraw(id, corvi_base.now_text())?)
         next
     } })?
-    withdrawn
+    withdrawn ?? fail no_question(id)
 }
 
 /// What the agent did not read yet, which it does now.
-pub fn read_inbox(change: corvi_changes.Change) -> Vec<std.json.Value> needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
-    let items: Vec<std.json.Value> = []
+pub fn read_inbox(change: corvi_changes.Change) -> Vec<corvi_api.InboxItem> needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let items: Vec<corvi_api.InboxItem> = []
     // Agents ask often, and then nothing has to be written.
     if sheet_of(change)?.unread() == 0 { return items }
     edit(change, { sheet =>

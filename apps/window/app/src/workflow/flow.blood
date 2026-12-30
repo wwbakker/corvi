@@ -51,8 +51,8 @@ fn workflow_view(m: Model, p: Palette, at: u64, flow: corvi_core.Flow, mut v: ui
         let state = if is_done { "finished" } else if !is_on { "off · at $here" } else if flow.status == "waiting" { "waits for you before $here" } else { "$here · running" }
         pill(mut v, "state", state, if !is_on || is_done { p.faint } else if flow.status == "waiting" { p.warn } else { p.ok })
         if flow.template.is_empty() { push(mut v) } else { clipped(mut v, "from", "from ${flow.template}", 11.5, ui.FACE_REGULAR, p.faint) }
-        if flow.status == "waiting" && is_on && !is_over { button(mut v, p, "continue", "Continue", .Primary, .Operate(corvi_core.FlowOperation { op: "proceed" })) }
-        if !is_over && !is_done { check(mut v, p, "on", "On", is_on, Msg.Operate(corvi_core.FlowOperation { op: "active", on: .Some(!is_on) })) }
+        if flow.status == "waiting" && is_on && !is_over { button(mut v, p, "continue", "Continue", .Primary, .Operate(corvi_api.FlowOperation { op: "proceed" })) }
+        if !is_over && !is_done { check(mut v, p, "on", "On", is_on, Msg.Operate(corvi_api.FlowOperation { op: "active", on: .Some(!is_on) })) }
         icon_button(mut v, p, "save", .Save, "Save as a template", p.muted, false, .Bench(.Ask(.Save { step: "", steps: [] })))
         if !is_over { icon_button(mut v, p, "detach", .Trash, "Detach the workflow", p.muted, false, .Bench(.Ask(.Cut(.All)))) }
     }

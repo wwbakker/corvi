@@ -4,7 +4,7 @@ namespace corvi_core
 /// What makes something that was read old, so that it is read again.
 @derive(Copy, Eq, Hash, Show)
 pub enum Topic {
-    // The server says so, by these names: `test/contracts.test.ts` compares them with the ones that it sends.
+    // The server says so, by these names: `test/api.test.ts` compares them with the ones that it sends.
     Changes
     Windows
     Update

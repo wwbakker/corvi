@@ -44,8 +44,8 @@ pub linear struct Outside {
 const PICTURE: str = "picture"
 
 /// What to run for a notification, with the desktop's number of the one it takes the place of.
-fn notify_command(n: corvi_core.Notice, wher: str, replaces: str) -> Vec<str> {
-    let body = n.body()
+fn notify_command(n: corvi_api.Notice, wher: str, replaces: str) -> Vec<str> {
+    let body = corvi_core.notice_body(n)
     let command: Vec<str> = ["notify-send", "--app-name=$APP_NAME", "--icon=corvi", "--print-id", "--action=$OPENED=Open"]
     if !replaces.is_empty() { command.push("--replace-id=$replaces") }
     // What follows are words, also when one starts with a dash.
@@ -141,22 +141,22 @@ fn Outside.look_at_clipboard(mut o: Outside, is_text: bool) needs { std.sys.Proc
     if !is_text && (try ui.desktop.clipboard_read_png()) is .Ok(.Some(picture)) { o.picture = .Some(move picture) } else { o.is_bare = true }
 }
 
-fn Outside.notify(mut o: Outside, n: corvi_core.Notice, wher: str, now_ns: u64) needs { std.sys.Process, ui.desktop.Host } {
+fn Outside.notify(mut o: Outside, n: corvi_api.Notice, wher: str, now_ns: u64) needs { std.sys.Process, ui.desktop.Host } {
     if std.os.macos() {
         let note = ui.desktop.Notification {
-            title: if n.label.is_empty() { APP_NAME } else { n.label.clone() }, body: n.body()
-            subtitle: if wher.is_empty() { .None } else { .Some(wher.clone()) }, identifier: .Some(n.key())
+            title: if n.label.is_empty() { APP_NAME } else { n.label.clone() }, body: corvi_core.notice_body(n)
+            subtitle: if wher.is_empty() { .None } else { .Some(wher.clone()) }, identifier: .Some(corvi_core.notice_key(n))
         }
         if (try ui.desktop.notify(note)) is .Ok(_) {
-            o.shown.retain({ one => one.key != n.key() })
-            o.shown.push(Shown { key: n.key(), number: "", until_ns: now_ns + ASKED_FOR_NS })
+            o.shown.retain({ one => one.key != corvi_core.notice_key(n) })
+            o.shown.push(Shown { key: corvi_core.notice_key(n), number: "", until_ns: now_ns + ASKED_FOR_NS })
         }
         return
     }
     let replaces = ""
-    for one in o.shown { if one.key == n.key() { replaces = one.number.clone() } }
-    let _ = o.run(notify_command(n, wher, replaces), n.key())
-    if n.sound { let _ = o.run(sound_command(n.sound_event()), "") }
+    for one in o.shown { if one.key == corvi_core.notice_key(n) { replaces = one.number.clone() } }
+    let _ = o.run(notify_command(n, wher, replaces), corvi_core.notice_key(n))
+    if n.sound { let _ = o.run(sound_command(corvi_core.notice_sound_event(n)), "") }
 }
 
 /// Whether a notification is on the desktop that can still be clicked.

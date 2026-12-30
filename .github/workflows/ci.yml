@@ -63,8 +63,7 @@ jobs:
 
   android:
     # The Android app's Blood code (apps/android): the types of all of it, and the tests of its rules.
-    # The APK is not built here: that needs the Android SDK, and the app has no release yet. Its
-    # samples of the API are held to `apps/api/shapes.json` by `test`.
+    # The APK is not built here: that needs the Android SDK, and the app has no release yet.
     runs-on: ubuntu-latest
     # A minute or two, mostly fetching Blood's packages.
     timeout-minutes: 10
@@ -78,14 +77,14 @@ jobs:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
-          key: blood-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'apps/android/package.lock') }}
+          key: blood-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'apps/package.lock') }}
       # It needs no `bun install`: main.ts imports nothing but Node's own modules.
-      - run: bun ../../packages/blood/src/node/main.ts pkg fetch
-        working-directory: apps/android
-      - run: bun ../../../packages/blood/src/node/main.ts check
-        working-directory: apps/android/app
-      - run: bun ../../../packages/blood/src/node/main.ts test
-        working-directory: apps/android/core
+      - run: bun ../packages/blood/src/node/main.ts pkg fetch
+        working-directory: apps
+      - run: bun ../packages/blood/src/node/main.ts check android/app
+        working-directory: apps
+      - run: bun ../packages/blood/src/node/main.ts test android/core
+        working-directory: apps
 
   voice:
     # The program that turns speech into text, which nothing else here builds: set up as the manual says,

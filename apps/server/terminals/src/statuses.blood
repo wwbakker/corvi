@@ -15,38 +15,18 @@ struct Heard {
 /// What an agent reports, through `corvi status`.
 pub struct Report { session: str, incarnation: u64, status: Option<Status>, conversation: str = "" }
 
-const REPORTED: str = "a status needs sessionId, incarnation, and status: working, waiting or clear"
+fn up_to(text: str, key: str, most: u64) -> str fails { corvi_base.Refusal } { if text.char_count() > most { fail corvi_base.wrong("$key is longer than $most characters") } else { text.clone() } }
 
-fn text_up_to(body: std.json.Value, key: str, most: u64) -> str fails { corvi_base.Refusal } {
-    match corvi_base.field(body, key) {
-        .None => ""
-        .Some(.Str { value }) => {
-            if value.char_count() > most { fail corvi_base.wrong("$key is longer than $most characters") }
-            value.clone()
-        }
-        .Some(_) => fail corvi_base.wrong("$key has to be text")
-    }
-}
-
-pub fn read_report(body: std.json.Value) -> Report fails { corvi_base.Refusal } {
-    let kind = corvi_base.text_field(body, "status") ?? ""
-    if kind != "working" && kind != "waiting" && kind != "clear" { fail corvi_base.wrong(REPORTED) }
-    let reason = text_up_to(body, "reason", 10)?
-    if reason != "" && reason != "done" && reason != "input" { fail corvi_base.wrong("reason has to be done or input") }
-    let is_blocked = match corvi_base.field(body, "blocked") {
-        .None => false
-        .Some(.Bool { value }) => value
-        .Some(_) => fail corvi_base.wrong("blocked has to be true or false")
-    }
+pub fn read_report(sent: corvi_api.TerminalStatus) -> Report fails { corvi_base.Refusal } {
+    let kind = sent.status
+    if kind != "working" && kind != "waiting" && kind != "clear" { fail corvi_base.wrong("status has to be working, waiting or clear") }
+    if !["", "done", "input"].any({ it => it == sent.reason }) { fail corvi_base.wrong("reason has to be done or input") }
     let is_waiting = kind == "waiting"
     let status = Status {
-        is_working: kind == "working", reason: if is_waiting { reason } else { "" }, name: text_up_to(body, "name", 120)?, session_name: text_up_to(body, "sessionName", 120)?
-        message: text_up_to(body, "message", 400)?, is_blocked: is_waiting && is_blocked
+        is_working: kind == "working", reason: if is_waiting { sent.reason.clone() } else { "" }, name: up_to(sent.name, "name", 120)?, session_name: up_to(sent.session_name, "sessionName", 120)?
+        message: up_to(sent.message, "message", 400)?, is_blocked: is_waiting && (sent.blocked ?? false)
     }
-    Report {
-        session: corvi_base.text_field(body, "sessionId") ?? fail corvi_base.wrong(REPORTED), incarnation: count_in(body, "incarnation") ?? fail corvi_base.wrong(REPORTED)
-        status: if kind == "clear" { .None } else { .Some(status) }, conversation: text_up_to(body, "agentSession", 200)?
-    }
+    Report { session: sent.session.clone(), incarnation: sent.incarnation, status: if kind == "clear" { .None } else { .Some(status) }, conversation: up_to(sent.conversation, "agentSession", 200)? }
 }
 
 fn is_believed(status: Status, now_ms: u64, for_ms: u64) -> bool {

@@ -1,15 +1,19 @@
 /** What the app is built from, and the id that names it. */
 import { createHash } from "node:crypto";
 
-/** Files of this package that do not end up in the app. */
+/** What the app is made of, in `apps`: its own package, the part of the API that it uses, and what says how Blood builds
+ * them. The rest of the API is left out, so that phones are not offered an update for it. */
+export const PARTS = ["android", "api/phone", "workspace.blood", "package.lock"] as const;
+
+/** Files of those that do not end up in the app. */
 const isLeftOut = (path: string): boolean =>
-  path.startsWith("test/") ||
+  /^[^/]+\/test\//.test(path) ||
   path.endsWith("_tests.blood") ||
   path.endsWith(".md") ||
-  path === "package.json" ||
-  path === ".gitignore";
+  path === "android/package.json" ||
+  path === "android/.gitignore";
 
-/** The files the app is made of, from all that git knows here, in an order that is always the same. */
+/** The files the app is made of, from all that git knows of `PARTS`, in an order that is always the same. */
 export const inputsOf = (paths: readonly string[]): readonly string[] =>
   [...new Set(paths)].filter((path) => !isLeftOut(path)).toSorted();
 

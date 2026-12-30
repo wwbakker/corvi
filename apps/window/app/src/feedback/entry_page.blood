@@ -66,7 +66,7 @@ priv fn entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
     say(mut v, "count", if all == 0 { "No feedback yet." } else if shown == 0 { "No such feedback." } else { "$shown of $all" }, 12.0, ui.FACE_REGULAR, p.muted)
 }
 
-priv fn entry_row(m: Model, p: Palette, at: u64, one: corvi_core.FeedbackEntry, mut v: ui.View<Msg>) {
+priv fn entry_row(m: Model, p: Palette, at: u64, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
     v.row_ix(at, ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center }) { mut v =>
         v.on_click(.OpenEntry(one.id.clone()))
         v.describe(0, one.description)
@@ -89,7 +89,7 @@ priv fn part_line(m: Model, p: Palette, part: EntryPart, key: str, hint: str, mu
 }
 
 /// One entry: what it says, what was said about it, and what becomes of it.
-priv fn entry_page(m: Model, p: Palette, one: corvi_core.FeedbackEntry, mut v: ui.View<Msg>) {
+priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
     let quiet: Tone = if m.triage.is_busy { .Off } else { .Plain }
     let is_change = !one.converted_to.is_empty()
     let is_merged = !one.merged_into.is_empty()
@@ -101,7 +101,7 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_core.FeedbackEntry, mut v: u
         icon_button(mut v, p, "back", .Back, "All feedback", p.muted, false, .OpenEntry(""))
         clipped(mut v, "id", "${corvi_core.plain(one.id)} · ${one.source} · ${m.shelf.zone.moment(one.created_at)}", 12.5, ui.FACE_REGULAR, p.muted)
         push(mut v)
-        if one.can_merge() { button(mut v, p, "merge", "Merge into this…", quiet, .Triage(.AskMerge)) }
+        if corvi_core.can_merge_entry(one) { button(mut v, p, "merge", "Merge into this…", quiet, .Triage(.AskMerge)) }
         if is_change {
             if m.place_of(one.converted_to) is .Some(at) { button(mut v, p, "open", "Open change ${corvi_core.plain(one.converted_to)}", .Primary, .Go(.Change { at, view: .Plan })) }
             else { say(mut v, "became", "Became the change ${corvi_core.plain(one.converted_to)}", 12.5, ui.FACE_REGULAR, p.muted) }
@@ -161,7 +161,7 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_core.FeedbackEntry, mut v: u
     v.row("keep", ui.Box { gap: 8.0 }) { mut v => button(mut v, p, "save", "Save changes", if m.unsaved_parts().is_empty() || m.triage.is_busy { .Off } else { .Primary }, .Triage(.Save)) }
 }
 
-priv fn pickup_part(m: Model, p: Palette, one: corvi_core.FeedbackEntry, mut v: ui.View<Msg>) {
+priv fn pickup_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
     let is_change = !one.converted_to.is_empty()
     let now = m.typed_part(.Pickup)
     v.col("pickup", ui.Box { gap: 6.0 }) { mut v =>
@@ -182,7 +182,7 @@ priv fn pickup_part(m: Model, p: Palette, one: corvi_core.FeedbackEntry, mut v: 
 }
 
 /// The workflows an entry can be picked up with, by their keys. One that is no longer there stays to be seen.
-priv fn workflow_options(workflows: [corvi_core.WorkflowChoice], now: str) -> Vec<(str, str)> {
+priv fn workflow_options(workflows: [corvi_api.WorkflowChoice], now: str) -> Vec<(str, str)> {
     let options: Vec<(str, str)> = []
     if now.is_empty() { options.push(("", "Choose a workflow…")) }
     for it in workflows { options.push((it.key.clone(), it.label.clone())) }
@@ -190,7 +190,7 @@ priv fn workflow_options(workflows: [corvi_core.WorkflowChoice], now: str) -> Ve
     options
 }
 
-priv fn comments_part(m: Model, p: Palette, one: corvi_core.FeedbackEntry, mut v: ui.View<Msg>) {
+priv fn comments_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
     heading(mut v, "comments-title", "COMMENTS (${one.comments.len()})", p.muted)
     for i in 0..one.comments.len() {
         let it = one.comments[i].clone()
@@ -211,7 +211,7 @@ priv fn comments_part(m: Model, p: Palette, one: corvi_core.FeedbackEntry, mut v
     v.row("post", ui.Box {}) { mut v => button(mut v, p, "add", "Comment", if m.words(ENTRY_COMMENT).trim().is_empty() || m.triage.is_busy { .Off } else { .Plain }, .CommentEntry) }
 }
 
-priv fn pictures_part(m: Model, p: Palette, one: corvi_core.FeedbackEntry, mut v: ui.View<Msg>) {
+priv fn pictures_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
     let all: Vec<(str, str)> = []
     for name in one.images { all.push((picture_path(one, name), name.clone())) }
     picture_rows(m, p, all, mut v)
@@ -325,8 +325,8 @@ fn Model.mergeable(m: Model) -> Vec<u64> {
     let search = m.text(.MergeSearch).trim()
     for i in 0..m.shelf.entries.len() {
         let one = m.shelf.entries[i].clone()
-        if one.id == m.entry || !one.can_merge() { continue }
-        if if search.is_empty() { one.status == "open" } else { one.says(search) } { out.push(i) }
+        if one.id == m.entry || !corvi_core.can_merge_entry(one) { continue }
+        if if search.is_empty() { one.status == "open" } else { corvi_core.entry_says(one, search) } { out.push(i) }
     }
     out
 }

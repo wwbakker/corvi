@@ -47,10 +47,10 @@ struct Habitual {
     /// How its terminal and its view shared the page then, by `split_key`.
     splits: Map<str, Split> = Map.new()
     /// What the server wants you to know, and what of it is for the desktop.
-    called: Option<corvi_core.Notice> = Option.None
-    calls: Vec<corvi_core.Notice> = []
+    called: Option<corvi_api.Notice> = Option.None
+    calls: Vec<corvi_api.Notice> = []
     /// Those that are on the desktop, to open when one is clicked.
-    on_desktop: Vec<corvi_core.Notice> = []
+    on_desktop: Vec<corvi_api.Notice> = []
     is_focused: bool = false
     /// How large the window is.
     window: Room = Room {}
@@ -209,8 +209,8 @@ fn Model.split_kept(m: Model, to: Screen) -> Option<Split> {
 // --- Notices
 
 /// Whether you look at the window that calls: its terminal is on screen, and the keyboard is here.
-priv fn Model.is_looked_at(m: Model, n: corvi_core.Notice) -> bool {
-    if !m.habits.is_focused || n.opens().is_empty() || m.terminal >= m.terminals.len() { return false }
+priv fn Model.is_looked_at(m: Model, n: corvi_api.Notice) -> bool {
+    if !m.habits.is_focused || corvi_core.notice_opens(n).is_empty() || m.terminal >= m.terminals.len() { return false }
     let own = m.strip()
     own.contains(m.terminal) && m.terminals[m.terminal].window == n.window && !(m.split_of(own.view_of()) is .ViewOnly)
 }
@@ -222,10 +222,10 @@ fn Model.call(mut m: Model, source: str, data: str) {
     it.workspace = corvi_core.marked(source, it.workspace)
     it.window = corvi_core.marked(source, it.window)
     if m.is_looked_at(it) { return }
-    if !it.is_quiet() {
+    if !corvi_core.is_quiet_notice(it) {
         m.habits.calls.push(it.clone())
-        let key = it.key()
-        m.habits.on_desktop.retain({ one => one.key() != key })
+        let key = corvi_core.notice_key(it)
+        m.habits.on_desktop.retain({ one => corvi_core.notice_key(one) != key })
         m.habits.on_desktop.push(it.clone())
         // The desktop keeps no more of them either.
         if m.habits.on_desktop.len() > 20 { let _ = m.habits.on_desktop.remove(0) ?? return }
@@ -236,21 +236,21 @@ fn Model.call(mut m: Model, source: str, data: str) {
 /// A notification on the desktop was clicked.
 fn Model.answer_call(mut m: Model, key: str) {
     m.flight = .None
-    for one in m.habits.on_desktop.clone() { if one.key() == key { m.show_called(one) } }
-    if m.habits.called is .Some(it) && it.key() == key { m.habits.called = .None }
+    for one in m.habits.on_desktop.clone() { if corvi_core.notice_key(one) == key { m.show_called(one) } }
+    if m.habits.called is .Some(it) && corvi_core.notice_key(it) == key { m.habits.called = .None }
 }
 
 /// The change or project a notice is about.
-fn Model.called_from(m: Model, n: corvi_core.Notice) -> str {
+fn Model.called_from(m: Model, n: corvi_api.Notice) -> str {
     if !n.change.is_empty() { return if m.place_of(n.change) is .Some(at) { m.changes[at].title.clone() } else { corvi_core.plain(n.change) } }
     if n.project.is_empty() { return "" }
     if m.project_at(n.workspace, n.project) is .Some(at) { m.projects[at].title.clone() } else { n.project.clone() }
 }
 
-priv fn Model.show_called(mut m: Model, n: corvi_core.Notice) {
+priv fn Model.show_called(mut m: Model, n: corvi_api.Notice) {
     m.update(.CloseMenu)
     m.dialog = .None
-    let window = n.opens()
+    let window = corvi_core.notice_opens(n)
     for t in m.terminals { if !window.is_empty() && t.window == window {
         m.update(.OpenTerminal(window))
         return
@@ -262,13 +262,13 @@ priv fn Model.show_called(mut m: Model, n: corvi_core.Notice) {
 }
 
 /// What the server called about, in the corner until you open it or put it away.
-fn called_notice(m: Model, p: Palette, n: corvi_core.Notice, mut v: ui.View<Msg>) {
+fn called_notice(m: Model, p: Palette, n: corvi_api.Notice, mut v: ui.View<Msg>) {
     toast(p, "called", mut v) { mut v =>
         v.col("words", ui.Box { w: .Hug, gap: 3.0, max_w: 420.0 }) { mut v =>
             v.on_click(.Habit(.OpenCalled))
             v.describe(0, n.label)
             say(mut v, "title", n.label, 13.0, ui.FACE_SEMIBOLD, p.text)
-            let body = n.body()
+            let body = corvi_core.notice_body(n)
             if !body.is_empty() { say(mut v, "body", shortened(body, 90), 13.0, ui.FACE_REGULAR, p.text) }
             let from = m.called_from(n)
             if !from.is_empty() { say(mut v, "from", from, 12.0, ui.FACE_REGULAR, p.muted) }

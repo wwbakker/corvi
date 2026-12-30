@@ -137,7 +137,7 @@ pub struct FlowFile {
     is_on: bool
 }
 
-pub fn flow_files(files: [ConfigFile]) -> Vec<FlowFile> {
+pub fn flow_files(files: [corvi_api.ConfigFile]) -> Vec<FlowFile> {
     let out: Vec<FlowFile> = []
     for one in files {
         if one.kind != "step" && one.kind != "workflow" { continue }

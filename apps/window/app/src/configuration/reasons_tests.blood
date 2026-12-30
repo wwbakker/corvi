@@ -1,7 +1,7 @@
 /// The tree of reasons beside a principle or a decision.
 namespace corvi_desktop
 
-priv fn file_text(text: str) -> str { std.json.encode(corvi_core.FileContent { tag: "Text", text: text.clone(), revision: "r1", bytes: text.len() }) }
+priv fn file_text(text: str) -> str { std.json.encode(corvi_api.FileContent { tag: "Text", text: text.clone(), revision: "r1", bytes: text.len() }) }
 
 const SIMPLE: str = "---\nsummary: Less.\n---\n"
 const FILES_TEXT: str = "---\nsummary: Plain files.\nfrom:\n  - id: simple\n    because: Easy to read.\n---\nNo database.\n"
@@ -13,11 +13,11 @@ priv fn on_decision() -> (Model, str) {
     m.config = Config {}
     m.update(.Go(.Places(.File)))
     m.follow()
-    let index = corvi_core.ConfigIndex { files: [
-        corvi_core.ConfigFile { path: "principles/simple.principle.md", kind: "principle", id: "principles/simple", key: "workspace:principles/simple", text: .Some(SIMPLE) }
-        corvi_core.ConfigFile { path: "principles/decisions/files.decision.md", kind: "decision", id: "principles/decisions/files", key: "workspace:principles/decisions/files", text: .Some(FILES_TEXT) }
+    let index = corvi_api.ConfigIndex { files: [
+        corvi_api.ConfigFile { path: "principles/simple.principle.md", kind: "principle", id: "principles/simple", key: "workspace:principles/simple", text: .Some(SIMPLE) }
+        corvi_api.ConfigFile { path: "principles/decisions/files.decision.md", kind: "decision", id: "principles/decisions/files", key: "workspace:principles/decisions/files", text: .Some(FILES_TEXT) }
     ] }
-    m.config_heard(.Index { of: corvi_core.FileRoot { tag: "workspace", workspace: "w" }.query() }, 200, std.json.encode(index))
+    m.config_heard(.Index { of: corvi_core.root_query(corvi_api.FileRoot { tag: "workspace", workspace: "w" }) }, 200, std.json.encode(index))
     m.update(.Files(.Focus(.File { path: "Work/principles/decisions/files.decision.md" })))
     let name = m.cabinet.browses[0].shown()
     m.granted(.Opened { name: name.clone(), root: m.cabinet.browses[0].mounts[0].root.clone(), file: "principles/decisions/files.decision.md", is_read_only: false }, 200, file_text(FILES_TEXT))

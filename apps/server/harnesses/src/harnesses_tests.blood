@@ -119,7 +119,7 @@ test "trusting a folder keeps the rest, and forgets what is gone" {
     std.test.assert_eq("nothing to do", with_trust(after, ["/a"], []).is_none(), true)
 }
 
-fn tags(talk: Talk) -> Vec<str> { talk.entries.map { it => "${corvi_base.text_field(it, "_tag") ?? ""} ${corvi_base.text_field(it, "text") ?? corvi_base.text_field(it, "output") ?? corvi_base.text_field(it, "name") ?? ""}" } }
+fn tags(talk: Talk) -> Vec<str> { talk.entries.map { it => "${it.kind} ${if !it.text.is_empty() { it.text } else if !it.output.is_empty() { it.output } else { it.name }}" } }
 
 test "a session of pi reads as a conversation" {
     let talk = read_pi(std.text.join([
@@ -131,8 +131,8 @@ test "a session of pi reads as a conversation" {
     ], "\n"), "pi/alpha/s.jsonl", "alpha")
     std.test.assert_eq("entries", tags(talk), ["Message First line\nsecond", "Thinking Hm", "ToolCall read", "Message Done", "ToolResult a\n[image]"])
     std.test.assert_eq("head", (talk.session.clone(), talk.folder.clone(), talk.started_at.clone()), ("s-1", "/c/alpha", "2026-01-01T00:00:00.000Z"))
-    std.test.assert_eq("title", corvi_base.text_field(talk.summary(), "title"), .Some("First line"))
-    std.test.assert_eq("a time as a number", corvi_base.text_field(talk.entries[0], "at"), .Some("2026-01-01T00:00:00.000Z"))
+    std.test.assert_eq("title", talk.summary().title, "First line")
+    std.test.assert_eq("a time as a number", talk.entries[0].at, "2026-01-01T00:00:00.000Z")
 }
 
 test "a session of claude is without its bookkeeping and the talk of its subagents" {
@@ -146,14 +146,14 @@ test "a session of claude is without its bookkeeping and the talk of its subagen
         "{\"type\":\"ai-title\",\"aiTitle\":\"A name\"}"
     ], "\n"), "claude/c.jsonl", "")
     std.test.assert_eq("entries", tags(talk), ["Message Go", "ToolCall Bash", "ToolResult out"])
-    std.test.assert_eq("the tool by its call", corvi_base.text_field(talk.entries[2], "name"), .Some("Bash"))
+    std.test.assert_eq("the tool by its call", talk.entries[2].name, "Bash")
     std.test.assert_eq("head", (talk.session.clone(), talk.folder.clone(), talk.title.clone()), ("c-1", "/c", "A name"))
 }
 
 test "an export of opencode reads as a conversation" {
     let talk = read_opencode("{\"info\":{\"id\":\"ses_1\",\"title\":\"T\",\"directory\":\"/c\",\"time\":{\"created\":0}},\"messages\":[{\"type\":\"user\",\"text\":\"Go\"},{\"role\":\"assistant\",\"content\":[{\"type\":\"tool\",\"tool\":\"bash\",\"state\":{\"input\":{},\"output\":\"out\",\"status\":\"error\"}},{\"type\":\"new\"}]}]}", "opencode/ses_1.json", "")
-    std.test.assert_eq("entries", talk.entries.map({ it => corvi_base.text_field(it, "_tag") ?? "" }), ["Message", "ToolCall", "ToolResult", "Note"])
-    std.test.assert_eq("error", corvi_base.flag_field(talk.entries[2], "error"), .Some(true))
+    std.test.assert_eq("entries", talk.entries.map({ it => it.kind.clone() }), ["Message", "ToolCall", "ToolResult", "Note"])
+    std.test.assert_eq("error", talk.entries[2].error, .Some(true))
 }
 
 test "a harness names the folder of a session after where it ran" {

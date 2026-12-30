@@ -50,15 +50,10 @@ pub struct Assessment {
     path: str
 }
 
-pub fn Assessment.value(it: Assessment) -> std.json.Value {
-    let lost: Vec<std.json.Value> = []
-    for (path, reason) in it.lost {
-        if lost.len() < NAMED { lost.push(corvi_base.object_of([("path", corvi_base.text_value(path)), ("reason", corvi_base.text_value(reason))])) }
-    }
-    corvi_base.object_of([
-        ("file", corvi_base.text_value(it.file)), ("kind", corvi_base.text_value(if it.is_folder { "folder" } else { "file" })), ("files", std.json.Value.from_u64(it.files))
-        ("lost", corvi_base.list_of(lost)), ("lostCount", std.json.Value.from_u64(it.lost.len())), ("revision", corvi_base.text_value(it.revision))
-    ])
+pub fn Assessment.view(it: Assessment) -> corvi_api.Deletion {
+    let lost: Vec<corvi_api.LostPath> = []
+    for (path, reason) in it.lost { if lost.len() < NAMED { lost.push(corvi_api.LostPath { path: path.clone(), reason: reason.clone() }) } }
+    corvi_api.Deletion { file: it.file.clone(), kind: if it.is_folder { "folder" } else { "file" }, files: it.files, lost, lost_count: it.lost.len(), revision: it.revision.clone() }
 }
 
 pub fn assess(root: Root, file: str) -> Assessment needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {

@@ -29,27 +29,22 @@ fn offered_in(known: corvi_configuration.Known, phase: corvi_changes.Phase) -> V
 }
 
 /// What can be made in the change now, and which files cannot be used.
-pub fn offers(party: Party) -> std.json.Value needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+pub fn offers(party: Party) -> corvi_api.SubagentProfiles needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
     let known = party.scene().known
-    let all: Vec<std.json.Value> = []
+    let all: Vec<corvi_api.SubagentProfile> = []
     for at in offered_in(known, party.change.phase) {
         let file = known.files[at]
         let profile = known.profile(at) ?? continue
-        let fields: Vec<(str, std.json.Value)> = [("key", corvi_base.text_value(file.key())), ("id", corvi_base.text_value(file.id)), ("source", corvi_base.text_value(file.source.word()))]
-        put_text(mut fields, "sourceLabel", file.origin_label)
-        fields.push(("label", corvi_base.text_value(profile.label)))
-        put_text(mut fields, "harness", profile.fields.harness)
-        put_text(mut fields, "model", profile.fields.model)
-        put_text(mut fields, "effort", profile.fields.effort)
-        fields.push(("body", corvi_base.text_value(profile.body)))
-        all.push(corvi_base.object_of(fields))
+        all.push(corvi_api.SubagentProfile {
+            key: file.key(), id: file.id.clone(), source: file.source.word(), source_label: file.origin_label.clone(), label: profile.label.clone(), harness: profile.fields.harness.clone()
+            model: profile.fields.model.clone(), effort: profile.fields.effort.clone(), body: profile.body.clone()
+        })
     }
-    let skipped: Vec<std.json.Value> = []
+    let skipped: Vec<corvi_api.Skipped> = []
     for at in 0..known.files.len() {
-        if known.files[at].kind != .Subagent || known.counts(at) { continue }
-        skipped.push(corvi_base.object_of([("key", corvi_base.text_value(known.files[at].key())), ("reasons", corvi_base.texts_value(known.said[at].problems))]))
+        if known.files[at].kind == .Subagent && !known.counts(at) { skipped.push(corvi_api.Skipped { key: known.files[at].key(), reasons: known.said[at].problems.clone() }) }
     }
-    corvi_base.object_of([("profiles", corvi_base.list_of(all)), ("skipped", corvi_base.list_of(skipped))])
+    corvi_api.SubagentProfiles { profiles: all, skipped }
 }
 
 /// The profile that a new subagent is made from, by its key, its path or its name.

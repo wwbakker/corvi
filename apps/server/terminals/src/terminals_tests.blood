@@ -166,17 +166,21 @@ test "a report that is not right is refused" {
     for text in [
         "{}", "{\"sessionId\":\"a\",\"status\":\"working\"}", "{\"sessionId\":\"a\",\"incarnation\":1}", "{\"sessionId\":\"a\",\"incarnation\":1,\"status\":\"dancing\"}"
         "{\"sessionId\":\"a\",\"incarnation\":1,\"status\":\"waiting\",\"reason\":\"bored\"}", "{\"sessionId\":\"a\",\"incarnation\":1,\"status\":\"waiting\",\"name\":7}"
-    ] { assert (try read_report(std.json.Value.parse(text)?)) is .Err(_) }
-    let read = read_report(std.json.Value.parse("{\"sessionId\":\"a\",\"incarnation\":2,\"status\":\"working\",\"reason\":\"done\",\"blocked\":true,\"agentSession\":\"s\"}")?)?
+    ] {
+        let read: Result<Report, corvi_base.Refusal> = try { read_report(corvi_base.read_sent<corvi_api.TerminalStatus>(text, [])?)? }
+        assert read is .Err(_)
+    }
+    let read = read_report(corvi_base.read_sent<corvi_api.TerminalStatus>("{\"sessionId\":\"a\",\"incarnation\":2,\"status\":\"working\",\"reason\":\"done\",\"blocked\":true,\"agentSession\":\"s\"}", [])?)?
     // Only one that waits has a reason.
     assert read.status == .Some(Status { is_working: true }) && read.conversation == "s" && read.incarnation == 2
 }
 
 test "an action needs what it is about" {
-    for text in ["{}", "{\"action\":\"dance\"}", "{\"action\":\"select\"}", "{\"action\":\"rename\",\"window\":\"a\"}", "{\"action\":\"split\",\"window\":\"a\",\"direction\":\"up\"}", "{\"action\":\"move\",\"from\":\"1\"}"] {
-        assert (try read_act(std.json.Value.parse(text)?)) is .Err(_)
+    for text in ["{}", "{\"action\":\"dance\"}", "{\"action\":\"select\"}", "{\"action\":\"rename\",\"window\":\"a\"}", "{\"action\":\"split\",\"window\":\"a\",\"direction\":\"up\"}", "{\"action\":\"move\",\"from\":\"1\"}", "{\"action\":\"move\",\"from\":-1,\"to\":0}"] {
+        let read: Result<Act, corvi_base.Refusal> = try { read_act(corvi_base.read_sent<corvi_api.WindowAction>(text, [])?)? }
+        assert read is .Err(_)
     }
-    assert read_act(std.json.Value.parse("{\"action\":\"move\",\"from\":-1,\"to\":0}")?)? is .Move { from: std.u64.MAX, to: 0 }
+    assert read_act(corvi_base.read_sent<corvi_api.WindowAction>("{\"action\":\"move\",\"from\":2,\"to\":0}", [])?)? is .Move { from: 2, to: 0 }
 }
 
 test "what is drawn again shows the same, with its history and its modes" {

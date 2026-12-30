@@ -1,0 +1,173 @@
+/// Files, and what git says of them.
+namespace corvi_api
+
+/// Which folder a request is about. `tag` is "change", "checkout", "project", "workspace" or "builtin".
+@derive(std.Json, Eq, Show)
+pub struct FileRoot {
+    @std.Json(rename: "_tag") tag: str
+    @std.Json(omit_empty) change: str = ""
+    @std.Json(omit_empty) repo: str = ""
+    @std.Json(omit_empty) workspace: str = ""
+    @std.Json(omit_empty) project: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct TreeEntry { name: str, path: str, kind: str }
+
+@derive(std.Json, Eq, Show)
+pub struct TreeListing { entries: Vec<TreeEntry> }
+
+@derive(std.Json, Eq, Show)
+pub struct FileList { files: Vec<str>, truncated: bool }
+
+/// A file as it is shown: `tag` is "Text", "Image", "Binary" or "TooLarge".
+@derive(std.Json, Eq, Show)
+pub struct FileContent {
+    @std.Json(rename: "_tag") tag: str
+    @std.Json(omit_empty) text: str = ""
+    @std.Json(omit_empty) revision: str = ""
+    @std.Json(omit_empty) mime: str = ""
+    @std.Json(omit_empty) base64: str = ""
+    bytes: u64
+    @std.Json(omit_empty) limit: Option<u64> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FileSave {
+    root: FileRoot
+    file: str
+    text: str
+    /// As in `PlanEdit`.
+    @std.Json(rename: "baseRevision", omit_empty) base: Option<str> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FileCreate { root: FileRoot, file: str, kind: str = "file", @std.Json(omit_empty) content: str = "" }
+
+/// A move or a copy; `git` moves as `git mv` does.
+@derive(std.Json, Eq, Show)
+pub struct FileMove {
+    root: FileRoot
+    from: str
+    to: str
+    @std.Json(rename: "toRoot", omit_empty) to_root: Option<FileRoot> = .None
+    @std.Json(omit_empty) git: Option<bool> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FilePlaced { file: str, @std.Json(omit_empty) ignored: Option<bool> = .None }
+
+@derive(std.Json, Eq, Show)
+pub struct LostPath { path: str, reason: str }
+
+/// What deleting something would lose, and the name of that state.
+@derive(std.Json, Eq, Show)
+pub struct Deletion {
+    file: str
+    kind: str
+    files: u64
+    lost: Vec<LostPath>
+    @std.Json(rename: "lostCount") lost_count: u64
+    revision: str
+}
+
+/// A file that is not as it was committed; `index` and `worktree` are git's letters.
+@derive(std.Json, Eq, Show)
+pub struct FileChange {
+    path: str
+    /// The letters of git: what is staged, and what is not.
+    index: str
+    worktree: str
+    staged: bool
+    unstaged: bool
+    untracked: bool
+    @std.Json(omit_empty) from: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct LocalStatus {
+    repo: str
+    name: str
+    /// Its folder; empty when there is none.
+    @std.Json(omit_empty) worktree: str = ""
+    files: Vec<FileChange>
+    unpushed: u64
+    tracked: bool
+    @std.Json(omit_empty) error: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct CommitRequest { message: str, files: Map<str, Vec<str>> }
+
+/// What came of committing or pushing one repository.
+@derive(std.Json, Eq, Show)
+pub struct CommitResult { repo: str, name: str, ok: bool, @std.Json(omit_empty) hash: str = "", @std.Json(omit_empty) error: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct PushRequest { @std.Json(omit_empty) repos: Option<Vec<str>> = .None }
+
+/// A file that was changed, with its size on disk.
+@derive(std.Json, Eq, Show)
+pub struct ChangedFile { path: str, change: str, bytes: u64 }
+
+/// Work of a checkout that was put aside with the change.
+@derive(std.Json, Eq, Show)
+pub struct Shelf {
+    /// Its folder under the change's shelves: the repository and a name of its own.
+    id: str
+    repository: str
+    name: str
+    /// "manual", or "cancel" for what cancelling put aside and reopening takes back.
+    reason: str
+    @std.Json(rename: "createdAt") created_at: str
+    @std.Json(omit_empty) branch: str = ""
+    base: str
+    files: Vec<ChangedFile>
+    @std.Json(rename: "patchBytes") patch_bytes: u64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ShelveRequest { repository: str, @std.Json(omit_empty) name: str = "", @std.Json(rename: "allowLarge", omit_empty) allow_large: Option<bool> = .None }
+
+/// `tag` is "Shelved", "Clean", "TooLarge", "Changed" or "Conflicted".
+@derive(std.Json, Eq, Show)
+pub struct ShelveResult {
+    @std.Json(rename: "_tag") tag: str
+    @std.Json(omit_empty) shelf: Option<Shelf> = .None
+    @std.Json(rename: "patchBytes", omit_empty) patch_bytes: Option<u64> = .None
+    @std.Json(rename: "limitBytes", omit_empty) limit: Option<u64> = .None
+    @std.Json(omit_empty) largest: Vec<ChangedFile> = []
+    @std.Json(omit_empty) files: Vec<str> = []
+    @std.Json(omit_empty) reason: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ApplyShelfRequest { shelf: str }
+
+/// `tag` is "Applied", "Conflicts", "NotClean" or "Rejected".
+@derive(std.Json, Eq, Show)
+pub struct ApplyShelfResult {
+    @std.Json(rename: "_tag") tag: str
+    @std.Json(omit_empty) files: Vec<str> = []
+    @std.Json(omit_empty) reason: str = ""
+}
+
+/// Whether a checkout still has the `actions` folder from before scripts and prompts were separate.
+@derive(std.Json, Eq, Show)
+pub struct ActionsFolder { present: bool }
+
+@derive(std.Json, Eq, Show)
+pub struct ActionsSplitBody { root: FileRoot }
+
+@derive(std.Json, Eq, Show)
+pub struct ActionMoved { from: str, to: str }
+
+@derive(std.Json, Eq, Show)
+pub struct ActionLeft { path: str, why: str }
+
+@derive(std.Json, Eq, Show)
+pub struct ActionsSplit { moved: Vec<ActionMoved>, left: Vec<ActionLeft> }
+
+/// What keeping a text answers.
+@derive(std.Json, Eq, Show)
+pub struct FileSaved { revision: str }

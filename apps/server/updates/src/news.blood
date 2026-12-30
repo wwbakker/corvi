@@ -1,25 +1,19 @@
 /// What is new for the app, and whether it can take it.
 namespace corvi_updates
 
-@derive(std.Json, Eq, Show)
-struct Commit { sha: str, subject: str, @std.Json(omit_empty) url: str = "" }
-
-@derive(std.Json, Eq, Show)
-struct Worktree { path: str, @std.Json(omit_empty) branch: str, @std.Json(omit_empty) head: str, main: bool, current: bool }
-
 /// What there is to know, whether anything runs or not.
 @derive(Eq, Show)
 struct Outlook {
     /// Why the app cannot renew itself at all; empty when it can.
     reason: str = ""
     behind: u64 = 0
-    commits: Vec<Commit> = []
+    commits: Vec<corvi_api.IncomingCommit> = []
     compare_url: str = ""
     /// Why it cannot take what is new as things are now.
     refusal: str = ""
     /// The newest commit there is.
     tip: str = ""
-    worktrees: Vec<Worktree> = []
+    worktrees: Vec<corvi_api.AppWorktree> = []
     linked: Vec<str> = []
 }
 
@@ -41,11 +35,11 @@ fn App.obstacle(app: App, places: corvi_base.Places) -> str needs { std.sys.Fs }
     ""
 }
 
-fn App.worktrees(app: App) -> Vec<Worktree> needs { corvi_base.Commands, std.sys.Fs } {
-    let all: Vec<Worktree> = []
+fn App.worktrees(app: App) -> Vec<corvi_api.AppWorktree> needs { corvi_base.Commands, std.sys.Fs } {
+    let all: Vec<corvi_api.AppWorktree> = []
     for one in corvi_git.worktrees(app.root) ?? [] {
         if one.is_bare || one.is_prunable { continue }
-        all.push(Worktree { path: one.path.clone(), branch: one.branch.clone(), head: one.head.clone(), main: one.is_main, current: app.runs_from(one.path) })
+        all.push(corvi_api.AppWorktree { path: one.path.clone(), branch: one.branch.clone(), head: one.head.clone(), main: one.is_main, current: app.runs_from(one.path) })
     }
     all
 }
@@ -86,7 +80,7 @@ fn App.look_at_branch(app: App, is_fresh: bool, mut outlook: Outlook) needs { co
     for line in corvi_git.lines_of(corvi_git.must(app.root, ["log", "--format=%H%x1f%s", "HEAD..@{upstream}"])?) {
         let at = line.find("\x1f") ?? continue
         let sha = line[0..at].clone()
-        outlook.commits.push(Commit { url: if page is .Some(page) { "$page/commit/$sha" } else { "" }, sha, subject: line[at + 1..line.len()].clone() })
+        outlook.commits.push(corvi_api.IncomingCommit { url: if page is .Some(page) { "$page/commit/$sha" } else { "" }, sha, subject: line[at + 1..line.len()].clone() })
     }
     if outlook.commits.len() > 0 { outlook.tip = outlook.commits[0].sha.clone() }
     if page is .Some(page) { outlook.compare_url = "$page/compare/${corvi_git.head(app.root) ?? ""}...${outlook.tip}" }
@@ -95,43 +89,14 @@ fn App.look_at_branch(app: App, is_fresh: bool, mut outlook: Outlook) needs { co
     } else { "" }
 }
 
-@derive(std.Json, Eq, Show)
-struct Progress {
-    @std.Json(rename: "startedAt") started_at: str
-    @std.Json(rename: "finishedAt", omit_empty) finished_at: str
-    steps: Vec<Step>
-    @std.Json(omit_empty) error: str
-}
-
-/// All of it, as clients read it.
-@derive(std.Json, Eq, Show)
-pub struct Status {
-    eligible: bool
-    @std.Json(omit_empty) reason: str
-    @std.Json(rename: "checkedAt", omit_empty) checked_at: str
-    behind: u64
-    commits: Vec<Commit>
-    @std.Json(rename: "compareUrl", omit_empty) compare_url: str
-    @std.Json(omit_empty) refusal: str
-    progress: Option<Progress>
-    /// An update has finished, and what runs is still what was there before it.
-    @std.Json(rename: "restartPending") restart_pending: bool
-    @std.Json(omit_empty) worktrees: Option<Vec<Worktree>>
-    @std.Json(rename: "installedExtensions", omit_empty) linked: Option<Vec<str>>
-    @std.Json(rename: "installingWorktree", omit_empty) installing_worktree: str = ""
-    @std.Json(rename: "installingExtensions", omit_empty) installing_extensions: Option<bool> = .None
-    @std.Json(omit_empty) trial: Option<Trial> = .None
-}
-
-fn status_of(app: App, outlook: Outlook, journal: Option<Journal>, checked_at: str) -> Status {
-    let has_worktrees = !outlook.worktrees.is_empty()
-    let status = Status {
+fn status_of(app: App, outlook: Outlook, journal: Option<Journal>, checked_at: str) -> corvi_api.UpdateStatus {
+    let status = corvi_api.UpdateStatus {
         eligible: outlook.reason.is_empty(), reason: outlook.reason.clone(), checked_at: checked_at.clone(), behind: outlook.behind, commits: outlook.commits.clone()
         compare_url: outlook.compare_url.clone(), refusal: outlook.refusal.clone(), progress: .None, restart_pending: false
-        worktrees: if has_worktrees { .Some(outlook.worktrees.clone()) } else { .None }, linked: if has_worktrees { .Some(outlook.linked.clone()) } else { .None }
+        worktrees: outlook.worktrees.clone(), linked: outlook.linked.clone()
     }
     if journal is .Some(journal) {
-        status.progress = .Some(Progress {
+        status.progress = .Some(corvi_api.Progress {
             started_at: journal.started_at.clone(), finished_at: journal.finished_at.clone(), steps: journal.steps.clone(), error: journal.error.clone()
         })
         status.restart_pending = !journal.is_unfinished() && moment_of(journal.finished_at) >= app.started

@@ -1,7 +1,7 @@
 /// What happens to a subagent, as rules on what is known of it. Each answers how it is afterwards.
 namespace corvi_subagents
 
-fn Subagent.note(mut subagent: Subagent, kind: str, at: str, note: str) { subagent.log.push(Logged { kind: kind.clone(), at: at.clone(), note: note.clone() }) }
+fn Subagent.note(mut subagent: Subagent, kind: str, at: str, note: str) { subagent.log.push(corvi_api.SubagentLogged { kind: kind.clone(), at: at.clone(), note: note.clone() }) }
 
 fn Subagent.next_number(subagent: Subagent) -> u64 {
     let last: u64 = 0

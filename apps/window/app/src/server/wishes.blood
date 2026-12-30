@@ -57,11 +57,11 @@ pub enum Then {
     IdeaProfiles
     /// Files: a folder of a tree, a file, what git says, patches, shelves, and what came of doing something to them.
     Listing { tree: str, dir: str }
-    Opened { name: str, root: corvi_core.FileRoot, file: str, is_read_only: bool }
+    Opened { name: str, root: corvi_api.FileRoot, file: str, is_read_only: bool }
     Local { change: str, repo: str }
     Patch { path: str }
     Shelves { change: str }
-    AllFiles { of: corvi_core.FileRoot }
+    AllFiles { of: corvi_api.FileRoot }
     Placed { from: str, kind: Placing }
     Assessed { path: str }
     Removed { path: str }
@@ -91,7 +91,7 @@ pub enum Then {
 
 /// The plan of a change as the server has it.
 @derive(Eq, Show)
-pub struct Plan { change: str, doc: corvi_core.PlanDoc }
+pub struct Plan { change: str, doc: corvi_api.PlanDoc }
 
 /// Where the server has something of a change or a project.
 fn Model.owner_path(m: Model, owner: Owner, under: str, query: str) -> str {
@@ -116,7 +116,7 @@ fn Model.windows_key(m: Model, owner: Owner) -> str {
     match owner { .Change(at) => m.changes[at].id.clone(), .Project(at) => "project/${m.projects[at].workspace}/${m.projects[at].id}" }
 }
 
-fn Model.act(mut m: Model, owner: Owner, action: corvi_core.WindowAction) {
+fn Model.act(mut m: Model, owner: Owner, action: corvi_api.WindowAction) {
     let path = m.owner_path(owner, "terminal/windows", "")
     m.wishes.push(Wish {
         request: corvi_core.Request { method: "POST", path, body: std.json.encode(action) }, then: .Windows { whose: m.windows_key(owner) }
@@ -136,7 +136,7 @@ fn Model.close_window(mut m: Model, at: u64) {
 fn Model.end_window(mut m: Model, window: str) {
     m.dialog = .None
     for t in m.terminals.clone() {
-        if t.window == window { m.act(t.owner, corvi_core.WindowAction { action: "close", window: window.clone() }) }
+        if t.window == window { m.act(t.owner, corvi_api.WindowAction { action: "close", window: window.clone() }) }
     }
 }
 
@@ -144,7 +144,7 @@ fn Model.end_window(mut m: Model, window: str) {
 fn Model.select_window(mut m: Model, at: u64) {
     if at >= m.terminals.len() { return }
     let window = m.terminals[at].window.clone()
-    m.act(m.terminals[at].owner, corvi_core.WindowAction { action: "select", window })
+    m.act(m.terminals[at].owner, corvi_api.WindowAction { action: "select", window })
 }
 
 /// Give a terminal the name that was typed; none gives it back its own.
@@ -153,12 +153,12 @@ fn Model.rename_window(mut m: Model) {
     let title = m.text(.TerminalName).trim()
     m.settle()
     for t in m.terminals.clone() {
-        if t.window == window { m.act(t.owner, corvi_core.WindowAction { action: "rename", window: window.clone(), title: .Some(title.clone()) }) }
+        if t.window == window { m.act(t.owner, corvi_api.WindowAction { action: "rename", window: window.clone(), title: .Some(title.clone()) }) }
     }
 }
 
 fn Model.set_phase(mut m: Model, at: u64, phase: Phase) {
-    let body = std.json.encode(corvi_core.ChangePatch { state: phase.name() })
+    let body = std.json.encode(corvi_api.ChangePatch { state: .Some(phase.name()) })
     m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: "/changes/${corvi_core.escaped(m.changes[at].id)}", body }, then: .Told })
 }
 
@@ -174,7 +174,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         // Another project was picked since.
         .Profiles { whose } | .Sessions { whose } => if whose == m.opening.asked { m.offered(then, is_good, body) }
         .Plan { change } => {
-            let Ok(doc) = try std.json.decode<corvi_core.PlanDoc>(body) else {
+            let Ok(doc) = try std.json.decode<corvi_api.PlanDoc>(body) else {
                 if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
                 return
             }
@@ -193,11 +193,11 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
             }
         }
         .Ran { label, is_script } => {
-            if is_good && (try std.json.decode<corvi_core.RunResult>(body)) is .Ok(it) { m.notice = it.told(label, is_script) }
+            if is_good && (try std.json.decode<corvi_api.RunResult>(body)) is .Ok(it) { m.notice = corvi_core.run_told(it, label, is_script) }
             else { m.notice = corvi_core.refusal_of(status, body) }
         }
         .Description => {
-            if is_good && (try std.json.decode<corvi_core.Text>(body)) is .Ok(it) {
+            if is_good && (try std.json.decode<corvi_api.Text>(body)) is .Ok(it) {
                 m.copied = .Some(it.text.clone())
                 m.notice = "The PR description is copied."
             } else { m.notice = corvi_core.refusal_of(status, body) }

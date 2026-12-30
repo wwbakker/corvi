@@ -40,9 +40,9 @@ priv fn Model.places(m: Model) -> Vec<Mount> {
         let id = m.workspace_id(i)
         let name = folder_name(m.workspaces[i], id, names)
         names.push(name.clone())
-        out.push(Mount { root: corvi_core.FileRoot { tag: "workspace", workspace: id }, name })
+        out.push(Mount { root: corvi_api.FileRoot { tag: "workspace", workspace: id }, name })
     }
-    out.push(Mount { root: corvi_core.FileRoot { tag: "builtin" }, name: BUILTIN, is_fixed: true })
+    out.push(Mount { root: corvi_api.FileRoot { tag: "builtin" }, name: BUILTIN, is_fixed: true })
     for one in archived { out.push(one.clone()) }
     out
 }
@@ -96,29 +96,29 @@ fn Model.follow_config(mut m: Model) {
     m.follow_resolved(b)
 }
 
-priv fn index_path(root: corvi_core.FileRoot) -> str { "/config/index?${root.query()}&textOf=principle,decision,step,workflow" }
+priv fn index_path(root: corvi_api.FileRoot) -> str { "/config/index?${corvi_core.root_query(root)}&textOf=principle,decision,step,workflow" }
 
 /// Have what the server says of the files of a place, and the texts of those that name each other.
-fn Model.follow_index(mut m: Model, root: corvi_core.FileRoot) { m.want(index_path(root), .Files, .Config(.Index { of: root.query() })) }
+fn Model.follow_index(mut m: Model, root: corvi_api.FileRoot) { m.want(index_path(root), .Files, .Config(.Index { of: corvi_core.root_query(root) })) }
 
 /// The indexes that hold what a file in a place of a tree sees, its own place last: its workspace, and in a change also the
 /// change's project and its checkout. What Corvi ships sees only itself, and nothing else sees that.
 fn Model.seen_from(m: Model, b: u64, i: u64) -> Vec<str> {
     let own = m.cabinet.browses[b].mounts[i].clone()
     let out: Vec<str> = []
-    for root in m.roots_over(own.root) { out.push(root.query()) }
-    out.push(own.root.query())
+    for root in m.roots_over(own.root) { out.push(corvi_core.root_query(root)) }
+    out.push(corvi_core.root_query(own.root))
     out
 }
 
 /// The places whose configuration a checkout or a project sees besides its own, the least specific first.
-fn Model.roots_over(m: Model, root: corvi_core.FileRoot) -> Vec<corvi_core.FileRoot> {
-    if root.tag == "project" { return [corvi_core.FileRoot { tag: "workspace", workspace: root.workspace.clone() }] }
-    let out: Vec<corvi_core.FileRoot> = []
+fn Model.roots_over(m: Model, root: corvi_api.FileRoot) -> Vec<corvi_api.FileRoot> {
+    if root.tag == "project" { return [corvi_api.FileRoot { tag: "workspace", workspace: root.workspace.clone() }] }
+    let out: Vec<corvi_api.FileRoot> = []
     for one in m.changes {
         if one.id != root.change || one.workspace >= m.workspace_ids.len() { continue }
         let workspace = m.workspace_ids[one.workspace].clone()
-        out.push(corvi_core.FileRoot { tag: "workspace", workspace: workspace.clone() })
+        out.push(corvi_api.FileRoot { tag: "workspace", workspace: workspace.clone() })
         if m.project_at(workspace, one.project) is .Some(at) { out.push(project_root(m.projects[at])) }
         break
     }
@@ -152,7 +152,7 @@ fn Model.path_seen(m: Model, b: u64, i: u64, source: str, origin: str, file: str
 }
 
 /// Go to a file of Projects & Workspaces, by the place it is in.
-fn Model.open_place(mut m: Model, root: corvi_core.FileRoot, file: str) {
+fn Model.open_place(mut m: Model, root: corvi_api.FileRoot, file: str) {
     let b = m.have_config_tree()
     for one in m.cabinet.browses[b].mounts.clone() {
         if one.root != root { continue }
@@ -181,7 +181,7 @@ fn Model.follow_resolved(mut m: Model, b: u64) {
 }
 
 /// What the server said of a file of the tree of the configuration.
-fn Model.config_entry(m: Model, b: u64, path: str) -> Option<corvi_core.ConfigFile> {
+fn Model.config_entry(m: Model, b: u64, path: str) -> Option<corvi_api.ConfigFile> {
     let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return .None }
     let seen = m.seen_from(b, i)
     let .Some(index) = m.config.indexes.get_view(seen[seen.len() - 1]) else { return .None }
@@ -189,7 +189,7 @@ fn Model.config_entry(m: Model, b: u64, path: str) -> Option<corvi_core.ConfigFi
     .None
 }
 
-fn Model.skill_entry(m: Model, b: u64, path: str) -> Option<corvi_core.Skill> {
+fn Model.skill_entry(m: Model, b: u64, path: str) -> Option<corvi_api.Skill> {
     let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return .None }
     let seen = m.seen_from(b, i)
     let .Some(index) = m.config.indexes.get_view(seen[seen.len() - 1]) else { return .None }
@@ -205,7 +205,7 @@ fn Model.tree_rows(m: Model, b: u64) -> Vec<TreeRow> {
     let has_group = false
     for mount in m.cabinet.browses[b].mounts {
         let found: Vec<str> = []
-        if m.config.indexes.get_view(mount.root.query()) is .Some(index) {
+        if m.config.indexes.get_view(corvi_core.root_query(mount.root)) is .Some(index) {
             for one in index.files { if "${one.path} ${one.label}".lower().contains(typed) { found.push(one.path.clone()) } }
             for one in index.skills { if one.path.lower().contains(typed) { found.push(joined(one.path, "SKILL.md")) } }
         }

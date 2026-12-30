@@ -32,17 +32,14 @@ fn Scene.subagent_key(scene: Scene) -> str needs { corvi_settings.Settings, std.
 }
 
 /// What is chosen here, and what counts where nothing is.
-pub fn Scene.selection(scene: Scene) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } {
+pub fn Scene.selection(scene: Scene) -> corvi_api.ProfileSelection needs { corvi_settings.Settings, std.sys.Fs } {
     let usual = scene.usual()
-    let scope = scene.workspace.scope
-    let all: Vec<(str, std.json.Value)> = []
-    if !scene.user_profile.is_empty() { all.push(("userHarnessProfile", corvi_base.text_value(scene.user_profile))) }
-    if !scene.subagent_profile.is_empty() { all.push(("subagentHarnessProfile", corvi_base.text_value(scene.subagent_profile))) }
-    for (name, key) in [("user", scope.user_profile.clone()), ("subagent", scope.subagent_profile.clone())] {
-        all.push(("${name}Default", if key.is_empty() { corvi_base.text_value(usual.key) } else { corvi_base.text_value(key) }))
-        if key.is_empty() && !usual.note.is_empty() { all.push(("${name}DefaultNote", corvi_base.text_value(usual.note))) }
+    let (user, subagent) = (scene.workspace.scope.user_profile.clone(), scene.workspace.scope.subagent_profile.clone())
+    corvi_api.ProfileSelection {
+        user_profile: scene.user_profile.clone(), subagent_profile: scene.subagent_profile.clone()
+        user_note: if user.is_empty() { usual.note.clone() } else { "" }, subagent_note: if subagent.is_empty() { usual.note.clone() } else { "" }
+        user_default: if user.is_empty() { usual.key.clone() } else { user }, subagent_default: if subagent.is_empty() { usual.key.clone() } else { subagent }
     }
-    corvi_base.object_of(all)
 }
 
 /// What a subagent keeps of the choice that was made when it was created.
@@ -90,11 +87,11 @@ pub fn Scene.decide(scene: Scene, profile: Option<u64>, pin: Pin) -> Decision ne
 }
 
 /// All harnesses, and what each can do here. Without a workspace, what counts for all of them.
-pub fn catalogue_view(workspace: str) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } {
+pub fn catalogue_view(workspace: str) -> corvi_api.Harnesses needs { corvi_settings.Settings, std.sys.Fs } {
     let config = corvi_settings.Settings.now()
     let disabled = if workspace.is_empty() { config.scope.disabled_harnesses.clone() } else { config.workspace(workspace).scope.disabled_harnesses }
     let (first, note) = default_harness(workspace)
-    let all: Vec<std.json.Value> = []
+    let all: Vec<corvi_api.Harness> = []
     for one in corvi_configuration.harnesses() {
         let efforts = match one.efforts {
             .None => corvi_base.text_value("none")
@@ -102,18 +99,11 @@ pub fn catalogue_view(workspace: str) -> std.json.Value needs { corvi_settings.S
             .These => corvi_base.texts_value(corvi_configuration.EFFORTS)
         }
         let path = corvi_base.program_path(corvi_settings.Settings.places(), one.program)
-        let fields: Vec<(str, std.json.Value)> = [
-            ("id", corvi_base.text_value(one.id)), ("label", corvi_base.text_value(one.label)), ("program", corvi_base.text_value(one.program)), ("profile", corvi_base.text_value(corvi_configuration.harness_key(one.id)))
-            ("default", corvi_base.flag_value(one.id == first.id)), ("efforts", efforts), ("resumes", corvi_base.flag_value(can_resume(one.id)))
-            ("skills", corvi_base.text_value(if !one.has_skills { "none" } else if one.can_hide_skills { "corvi" } else { "corvi-keeps-own" }))
-            ("installed", corvi_base.flag_value(path.is_some())), ("enabled", corvi_base.flag_value(!disabled.contains(one.id)))
-        ]
-        if path is .Some(it) { fields.push(("programPath", corvi_base.text_value(it))) }
-        let problem = corvi_configuration.harness_problem(one, workspace)
-        if !problem.is_empty() { fields.push(("unavailable", corvi_base.text_value(problem))) }
-        all.push(corvi_base.object_of(fields))
+        all.push(corvi_api.Harness {
+            id: one.id.clone(), label: one.label.clone(), program: one.program.clone(), profile: corvi_configuration.harness_key(one.id), default: one.id == first.id, efforts, resumes: can_resume(one.id)
+            skills: if !one.has_skills { "none" } else if one.can_hide_skills { "corvi" } else { "corvi-keeps-own" }, installed: path.is_some(), path: path ?? "", enabled: !disabled.contains(one.id)
+            unavailable: corvi_configuration.harness_problem(one, workspace)
+        })
     }
-    let answer: Vec<(str, std.json.Value)> = [("harnesses", corvi_base.list_of(all))]
-    if !note.is_empty() { answer.push(("defaultNote", corvi_base.text_value(note))) }
-    corvi_base.object_of(answer)
+    corvi_api.Harnesses { harnesses: all, note }
 }

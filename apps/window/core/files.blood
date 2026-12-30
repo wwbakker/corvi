@@ -1,19 +1,9 @@
 /// Files on the server: in a change's folder, a checkout, a project, a workspace's configuration or what Corvi ships;
-/// and what git says of a checkout. Keys not named here are skipped.
+/// and what git says of a checkout.
 namespace corvi_core
 
-/// Which folder a request is about. `tag` is "change", "checkout", "project", "workspace" or "builtin".
-@derive(std.Json, Eq, Show)
-pub struct FileRoot {
-    @std.Json(rename: "_tag") tag: str
-    @std.Json(omit_empty) change: str = ""
-    @std.Json(omit_empty) repo: str = ""
-    @std.Json(omit_empty) workspace: str = ""
-    @std.Json(omit_empty) project: str = ""
-}
-
 /// The root as a request names it, before what else it asks.
-pub fn FileRoot.query(r: FileRoot) -> str {
+pub fn root_query(r: corvi_api.FileRoot) -> str {
     let out = "root=${r.tag}"
     for (key, value) in [("change", r.change.clone()), ("repo", r.repo.clone()), ("workspace", r.workspace.clone()), ("project", r.project.clone())] {
         if !value.is_empty() { out.push("&$key=${escaped(value)}") }
@@ -22,147 +12,17 @@ pub fn FileRoot.query(r: FileRoot) -> str {
 }
 
 /// What writing in a root says about the workspace it runs as.
-pub fn FileRoot.within(r: FileRoot) -> str { if r.workspace.is_empty() { "" } else { "?workspace=${escaped(r.workspace)}" } }
-
-@derive(std.Json, Eq, Show)
-pub struct TreeEntry { name: str, path: str, kind: str }
-
-@derive(std.Json, Eq, Show)
-pub struct TreeListing { entries: Vec<TreeEntry> }
-
-@derive(std.Json, Eq, Show)
-pub struct FileList { files: Vec<str>, truncated: bool }
-
-/// A file as it is shown: `tag` is "Text", "Image", "Binary" or "TooLarge".
-@derive(std.Json, Eq, Show)
-pub struct FileContent {
-    @std.Json(rename: "_tag") tag: str
-    @std.Json(omit_empty) text: str = ""
-    @std.Json(omit_empty) revision: str = ""
-    @std.Json(omit_empty) mime: str = ""
-    @std.Json(omit_empty) base64: str = ""
-    bytes: u64
-    limit: Option<u64> = Option.None
-}
-
-@derive(std.Json, Eq, Show)
-pub struct FileSave {
-    root: FileRoot
-    file: str
-    text: str
-    @std.Json(rename: "baseRevision", omit_empty) base: str = ""
-}
-
-@derive(std.Json, Eq, Show)
-pub struct FileCreate { root: FileRoot, file: str, kind: str, @std.Json(omit_empty) content: str = "" }
-
-/// A move or a copy; `git` moves as `git mv` does.
-@derive(std.Json, Eq, Show)
-pub struct FileMove {
-    root: FileRoot
-    from: str
-    to: str
-    @std.Json(rename: "toRoot", omit_empty) to_root: Option<FileRoot> = Option.None
-    @std.Json(omit_empty) git: Option<bool> = Option.None
-}
-
-@derive(std.Json, Eq, Show)
-pub struct FilePlaced { file: str, ignored: Option<bool> = Option.None }
-
-@derive(std.Json, Eq, Show)
-pub struct LostPath { path: str, reason: str }
-
-/// What deleting something would lose, and the name of that state.
-@derive(std.Json, Eq, Show)
-pub struct Deletion {
-    file: str
-    kind: str
-    files: u64
-    lost: Vec<LostPath>
-    @std.Json(rename: "lostCount") lost_count: u64
-    revision: str
-}
-
-/// A file that is not as it was committed; `index` and `worktree` are git's letters.
-@derive(std.Json, Eq, Show)
-pub struct FileChange {
-    path: str
-    index: str
-    worktree: str
-    staged: bool
-    unstaged: bool
-    untracked: bool
-    @std.Json(omit_empty) from: str = ""
-}
-
-@derive(std.Json, Eq, Show)
-pub struct LocalStatus {
-    repo: str
-    name: str
-    files: Vec<FileChange>
-    unpushed: u64
-    tracked: bool
-    @std.Json(omit_empty) error: str = ""
-}
+pub fn root_within(r: corvi_api.FileRoot) -> str { if r.workspace.is_empty() { "" } else { "?workspace=${escaped(r.workspace)}" } }
 
 /// It is another string when what is shown of the repository has to be read again.
-pub fn LocalStatus.fingerprint(s: LocalStatus) -> str {
+pub fn local_fingerprint(s: corvi_api.LocalStatus) -> str {
     let out = ""
     for f in s.files { out.push("${f.path}${f.index}${f.worktree}|") }
     out
 }
 
-@derive(std.Json, Eq, Show)
-pub struct CommitRequest { message: str, files: Map<str, Vec<str>> }
-
-/// What came of committing or pushing one repository.
-@derive(std.Json, Eq, Show)
-pub struct CommitResult { repo: str, name: str, ok: bool, @std.Json(omit_empty) hash: str = "", @std.Json(omit_empty) error: str = "" }
-
-@derive(std.Json, Eq, Show)
-pub struct PushRequest { repos: Vec<str> }
-
-@derive(std.Json, Eq, Show)
-pub struct ShelvedFile { path: str, change: str, bytes: u64 }
-
-/// Work that was put aside.
-@derive(std.Json, Eq, Show)
-pub struct Shelved {
-    id: str
-    repository: str
-    name: str
-    reason: str
-    files: Vec<ShelvedFile>
-    @std.Json(rename: "patchBytes") patch_bytes: u64
-}
-
-@derive(std.Json, Eq, Show)
-pub struct ShelveRequest { repository: str, @std.Json(omit_empty) name: str = "", @std.Json(rename: "allowLarge", omit_empty) allow_large: Option<bool> = Option.None }
-
-/// `tag` is "Shelved", "Clean", "TooLarge", "Changed" or "Conflicted".
-@derive(std.Json, Eq, Show)
-pub struct ShelveResult {
-    @std.Json(rename: "_tag") tag: str
-    shelf: Option<Shelved> = Option.None
-    @std.Json(rename: "patchBytes") patch_bytes: Option<u64> = Option.None
-    @std.Json(omit_empty) largest: Vec<ShelvedFile> = []
-    @std.Json(omit_empty) files: Vec<str> = []
-    @std.Json(omit_empty) reason: str = ""
-}
-
-@derive(std.Json, Eq, Show)
-pub struct ShelfRequest { shelf: str }
-
-/// `tag` is "Applied", "Conflicts", "NotClean" or "Rejected".
-@derive(std.Json, Eq, Show)
-pub struct ApplyResult {
-    @std.Json(rename: "_tag") tag: str
-    @std.Json(omit_empty) files: Vec<str> = []
-    @std.Json(omit_empty) reason: str = ""
-}
-
 /// What putting work back did, in a sentence.
-pub fn ApplyResult.told(r: ApplyResult, shelf: Shelved) -> str {
+pub fn shelf_applied_told(r: corvi_api.ApplyShelfResult, shelf: corvi_api.Shelf) -> str {
     let files = std.text.join(r.files, ", ")
     match r.tag {
         "Applied" => "${shelf.repository}: “${shelf.name}” is back."
@@ -278,21 +138,7 @@ pub fn rank_paths(query: str, paths: [str], limit: u64) -> Vec<str> {
     out
 }
 
-/// Whether a checkout still has the `actions` folder from before scripts and prompts were separate.
-@derive(std.Json, Eq, Show)
-pub struct ActionsFolder { present: bool }
-
-@derive(std.Json, Eq, Show)
-pub struct ActionsSplitBody { root: FileRoot }
-
-@derive(std.Json, Eq, Show)
-pub struct ActionMoved { from: str, to: str }
-@derive(std.Json, Eq, Show)
-pub struct ActionLeft { path: str, why: str }
-@derive(std.Json, Eq, Show)
-pub struct ActionsSplit { moved: Vec<ActionMoved>, left: Vec<ActionLeft> }
-
-pub fn ActionsSplit.told(s: ActionsSplit) -> str {
+pub fn actions_split_told(s: corvi_api.ActionsSplit) -> str {
     let n = s.moved.len()
     let out = if n == 0 { "Nothing was moved." } else if n == 1 { "Moved 1 file into scripts/ and prompts/." } else { "Moved $n files into scripts/ and prompts/." }
     if s.left.len() == 0 { return out }

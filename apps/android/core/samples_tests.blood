@@ -1,6 +1,5 @@
-/// What the server and the app say to each other, in the server's words. `test/samples.test.ts`
-/// holds each of these to `apps/api/shapes.json`, so a sample cannot drift from the API, and
-/// the tests here read them with the app's own types.
+/// What the server and the app say to each other, in the server's words, which the tests here read as the types that
+/// the server writes them with.
 namespace corvi
 
 const CHANGES: str = """
@@ -12,14 +11,14 @@ const CHANGES: str = """
 """
 
 const TERMINALS: str = """
-{"new":[{"index":0,"id":"w1","label":"claude","detail":"","icon":"agent","state":"ok","attention":false,"active":true,"activity":false,"panes":["p1"],"activePane":"p1"},
-        {"index":1,"id":"w2","label":"claude","detail":"","icon":"agent","state":"idle","attention":true,"attentionReason":"input","active":false,"activity":false,"panes":["p2"],"activePane":"p2"},
-        {"index":2,"id":"w3","label":"zsh","detail":"","icon":"terminal","state":"ok","attention":false,"active":false,"activity":false,"panes":["p3"],"activePane":"p3"}]}
+{"new":[{"index":0,"id":"w1","label":"claude","detail":"","icon":"agent","state":"ok","busy":true,"agent":true,"working":true,"attention":false,"active":true,"activity":false,"panes":["p1"],"activePane":"p1"},
+        {"index":1,"id":"w2","label":"claude","detail":"","icon":"agent","state":"idle","busy":true,"agent":true,"working":false,"attention":true,"attentionReason":"input","active":false,"activity":false,"panes":["p2"],"activePane":"p2"},
+        {"index":2,"id":"w3","label":"zsh","detail":"","icon":"terminal","state":"ok","busy":true,"agent":false,"working":false,"attention":false,"active":false,"activity":false,"panes":["p3"],"activePane":"p3"}]}
 """
 
 /// The windows of a project are listed under its own key.
 const PROJECT_TERMINALS: str = """
-{"new":[],"project/client/shop":[{"index":0,"id":"w9","label":"Claude","detail":"","icon":"agent","state":"idle","attention":true,"attentionReason":"input","active":true,"activity":false,"panes":["p9"],"activePane":"p9"}]}
+{"new":[],"project/client/shop":[{"index":0,"id":"w9","label":"Claude","detail":"","icon":"agent","state":"idle","busy":false,"agent":true,"working":false,"attention":true,"attentionReason":"input","active":true,"activity":false,"panes":["p9"],"activePane":"p9"}]}
 """
 
 /// What the app sends to open a terminal in a project, and what comes back: all of the project's.
@@ -28,8 +27,8 @@ const NEW_TERMINAL: str = """
 """
 
 const TERMINAL_MADE: str = """
-[{"index":0,"id":"w9","label":"Claude","detail":"","icon":"agent","state":"idle","attention":true,"attentionReason":"input","active":false,"activity":false,"panes":["p9"],"activePane":"p9"},
- {"index":1,"id":"w10","label":"zsh","detail":"","icon":"terminal","state":"idle","attention":false,"active":true,"activity":false,"panes":["p10"],"activePane":"p10"}]
+[{"index":0,"id":"w9","label":"Claude","detail":"","icon":"agent","state":"idle","busy":false,"agent":true,"working":false,"attention":true,"attentionReason":"input","active":false,"activity":false,"panes":["p9"],"activePane":"p9"},
+ {"index":1,"id":"w10","label":"zsh","detail":"","icon":"terminal","state":"idle","busy":false,"agent":false,"working":false,"attention":false,"active":true,"activity":false,"panes":["p10"],"activePane":"p10"}]
 """
 
 const PROJECTS: str = """
@@ -44,11 +43,11 @@ const QUESTIONS: str = """
 
 /// What the app sends for `QUESTIONS`, with a choice and with the user's own words.
 const ANSWER_CHOICE: str = """
-{"answers":[{"id":2,"kind":"option","label":"SQLite"}]}
+{"answers":[{"kind":"option","id":2,"label":"SQLite"}]}
 """
 
 const ANSWER_WORDS: str = """
-{"answers":[{"id":2,"kind":"text","text":"a \\"file\\""}]}
+{"answers":[{"kind":"text","id":2,"text":"a \\"file\\""}]}
 """
 
 const WORKSPACES: str = """
@@ -65,7 +64,7 @@ const WORKFLOWS: str = """
 
 /// What the app sends to make a change.
 const NEW_CHANGE: str = """
-{"title":"Faster login","plan":"# Faster login\\n\\nIt takes \\"ages\\".\\n","state":"Ideation","workspace":"client","checkouts":[{"path":"/code/api","location":"new","branch":{"kind":"change"}}],"workflow":"workspace:fix","startAgent":true}
+{"title":"Faster login","checkouts":[{"path":"/code/api","location":"new","branch":{"kind":"change"}}],"workspace":"client","state":"Ideation","plan":"# Faster login\\n\\nIt takes \\"ages\\".\\n","workflow":"workspace:fix","startAgent":true}
 """
 
 const CREATED: str = """

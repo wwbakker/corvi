@@ -17,13 +17,10 @@ fn image_type(path: str) -> Option<str> {
     .None
 }
 
-@derive(Eq, Show, std.Json)
-pub struct Listed { name: str, path: str, kind: str }
-
-fn listed(prefix: str, name: str, is_folder: bool) -> Listed { Listed { name: name.clone(), path: "$prefix$name", kind: if is_folder { "directory" } else { "file" } } }
+fn listed(prefix: str, name: str, is_folder: bool) -> corvi_api.TreeEntry { corvi_api.TreeEntry { name: name.clone(), path: "$prefix$name", kind: if is_folder { "directory" } else { "file" } } }
 
 /// Folders first, each by name as people sort them.
-fn in_order(all: Vec<Listed>) -> Vec<Listed> {
+fn in_order(all: Vec<corvi_api.TreeEntry>) -> Vec<corvi_api.TreeEntry> {
     let sorted = all.clone()
     sorted.sort_by_key({ it => "${if it.kind == "file" { "1" } else { "0" }}${it.name.lower()}\0${it.name}" })
     sorted
@@ -32,10 +29,10 @@ fn in_order(all: Vec<Listed>) -> Vec<Listed> {
 fn prefix_of(folder: str) -> str { if folder.is_empty() { "" } else { "$folder/" } }
 
 /// What is directly in a folder, of all files that git names under it.
-fn level_of(files: [str], folder: str) -> Vec<Listed> {
+fn level_of(files: [str], folder: str) -> Vec<corvi_api.TreeEntry> {
     let prefix = prefix_of(folder)
     let names: std.Set<str> = std.Set.new()
-    let all: Vec<Listed> = []
+    let all: Vec<corvi_api.TreeEntry> = []
     for file in files {
         if !file.starts_with(prefix) { continue }
         let rest = file[prefix.len()..file.len()].clone()
@@ -49,8 +46,8 @@ fn level_of(files: [str], folder: str) -> Vec<Listed> {
 }
 
 /// What is directly in a folder on disk, with where each leads. What leads out of the place is left out.
-fn level_on_disk(place: Place, path: str, folder: str) -> Vec<(Listed, str)> needs { std.sys.Fs } fails { corvi_base.Refusal } {
-    let found: Vec<(Listed, str)> = []
+fn level_on_disk(place: Place, path: str, folder: str) -> Vec<(corvi_api.TreeEntry, str)> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let found: Vec<(corvi_api.TreeEntry, str)> = []
     for entry in on_disk(if folder.is_empty() { "the folder" } else { folder.clone() }, try std.sys.Fs.list(path))? {
         if entry.name == ".git" { continue }
         let to = leads_to("$path/${entry.name}") ?? continue
@@ -62,7 +59,7 @@ fn level_on_disk(place: Place, path: str, folder: str) -> Vec<(Listed, str)> nee
 }
 
 /// What is in one folder.
-pub fn list(root: Root, folder: str) -> Vec<Listed> needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn list(root: Root, folder: str) -> Vec<corvi_api.TreeEntry> needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_of(root)?
     let folder = relative(folder)?
     if place.root == .Shipped {
@@ -72,7 +69,7 @@ pub fn list(root: Root, folder: str) -> Vec<Listed> needs { corvi_base.Commands,
     if place.is_git { return level_of(corvi_git.files_under(place.folder, folder)?, folder) }
     // A workspace has no folder before its first file.
     if folder.is_empty() && place.root is .Workspace { .. } && !(std.sys.Fs.exists(place.folder) ?? false) { return [] }
-    let all: Vec<Listed> = []
+    let all: Vec<corvi_api.TreeEntry> = []
     for (one, _) in level_on_disk(place, place.find(folder)?.path, folder)? { all.push(one.clone()) }
     in_order(all)
 }
@@ -117,16 +114,13 @@ pub enum Content {
     TooLarge { bytes: u64, limit: u64 }
 }
 
-pub fn Content.value(content: Content) -> std.json.Value {
-    let bytes = match content { .Text { bytes, .. } | .Image { bytes, .. } | .Binary { bytes } | .TooLarge { bytes, .. } => bytes }
-    let more: Vec<(str, std.json.Value)> = match content {
-        .Text { text, revision, .. } => [("_tag", corvi_base.text_value("Text")), ("text", corvi_base.text_value(text)), ("revision", corvi_base.text_value(revision))]
-        .Image { kind, data, .. } => [("_tag", corvi_base.text_value("Image")), ("mime", corvi_base.text_value(kind)), ("base64", corvi_base.text_value(data))]
-        .Binary { .. } => [("_tag", corvi_base.text_value("Binary"))]
-        .TooLarge { limit, .. } => [("_tag", corvi_base.text_value("TooLarge")), ("limit", std.json.Value.from_u64(limit))]
+pub fn Content.view(content: Content) -> corvi_api.FileContent {
+    match content {
+        .Text { text, revision, bytes } => corvi_api.FileContent { tag: "Text", text: text.clone(), revision: revision.clone(), bytes }
+        .Image { kind, data, bytes } => corvi_api.FileContent { tag: "Image", mime: kind.clone(), base64: data.clone(), bytes }
+        .Binary { bytes } => corvi_api.FileContent { tag: "Binary", bytes }
+        .TooLarge { bytes, limit } => corvi_api.FileContent { tag: "TooLarge", bytes, limit: .Some(limit) }
     }
-    more.push(("bytes", std.json.Value.from_u64(bytes)))
-    corvi_base.object_of(more)
 }
 
 /// The text of a file; none when it is no text.

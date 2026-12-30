@@ -1,6 +1,7 @@
 /// What the Corvi app knows and decides: the API it reads, its state, and the wire to the Java shell.
-/// It depends on nothing, so `blood test` runs it on any machine.
+/// It depends on the shapes of the API alone, so `blood test` runs it on any machine.
 Package {
     name: "corvi"
     entry: "corvi"
+    deps: [Dep { name: "corvi_phone_api", source: .Path { path: "../../api/phone" } }]
 }

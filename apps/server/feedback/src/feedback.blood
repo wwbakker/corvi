@@ -14,7 +14,7 @@ pub fn create(draft: Draft, images: [str]) -> Entry needs { Entries, corvi_event
             }
         }
     }
-    let who = if entry.it.source == .User { "you" } else if entry.it.metadata.agent.is_empty() { "an agent" } else { entry.it.metadata.agent.clone() }
+    let who = if entry.it.source == "user" { "you" } else if entry.it.metadata.agent.is_empty() { "an agent" } else { entry.it.metadata.agent.clone() }
     corvi_event_log.EventLog.record(corvi_event_log.Happening {
         kind: "feedback.created", title: "Feedback from $who", detail: entry.it.description.clone(), workspace: draft.workspace.clone(), change: entry.it.metadata.change.clone()
     })
@@ -28,10 +28,10 @@ fn must_be_file(path: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
 }
 
 /// Changes what `body` names. With a note, which says why, the entry has to get a status too.
-pub fn edit(workspace: str, id: str, body: std.json.Value, note: Option<Remark>) -> Entry needs { Entries } fails { corvi_base.Refusal } {
-    let note = note ?? return Entries.edit(workspace, id, { entry => try edited(entry, body) })?
-    let word = corvi_base.text_field(body, "status") ?? fail corvi_base.wrong("a note needs the status it explains")
-    Entries.remark(workspace, id, note, .Some(word_of<corvi_api.FeedbackStatus>("status", word)?), { entry => try edited(entry, body) })?
+pub fn edit(workspace: str, id: str, sent: corvi_api.FeedbackPatch, body: std.json.Value, note: Option<Remark>) -> Entry needs { Entries } fails { corvi_base.Refusal } {
+    let note = note ?? return Entries.edit(workspace, id, { entry => try edited(entry, sent, body) })?
+    let word = sent.status ?? fail corvi_base.wrong("a note needs the status it explains")
+    Entries.remark(workspace, id, note, .Some(word_of<corvi_api.FeedbackStatus>("status", word)?), { entry => try edited(entry, sent, body) })?
 }
 
 pub fn comment(workspace: str, id: str, remark: Remark) -> Entry needs { Entries } fails { corvi_base.Refusal } { Entries.remark(workspace, id, remark, .None, { entry => .Ok(entry.record.clone()) })? }

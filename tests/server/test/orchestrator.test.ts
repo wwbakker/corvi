@@ -220,6 +220,7 @@ test("settings are the workspace's own over the defaults, and null takes one bac
   expect(back.body.effective).toMatchObject({ maxActive: 3, cooldownSeconds: 60 });
   const before = await written();
   expect(before).not.toHaveProperty("orchestratorMaxActive");
+  expect(before).not.toHaveProperty("orchestratorCooldownSeconds");
   for (const wrong of [{ maxActive: 0 }, { maxActive: 1.5 }, { cooldownSeconds: -1 }, { maxOpen: "many" }])
     expect({ wrong, status: (await settings(wrong)).status }).toEqual({ wrong, status: 400 });
   expect(await written()).toEqual(before);

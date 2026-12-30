@@ -304,12 +304,13 @@ test "the step says which checkouts are not ready" {
 }
 
 test "an operation of a client is read with every field in its place" {
-    let ok = read_operation(std.json.Value.parse("{\"op\":\"done\",\"outcome\":\"good\"}") ?? .Null)?
+    let ok = read_operation(corvi_base.read_sent<corvi_api.FlowOperation>("{\"op\":\"done\",\"outcome\":\"good\"}", [])?)?
     assert ok == .Done { outcome: "good", note: "" }
     for (text, why) in [
-        ("{}", "\"op\" is missing"), ("{\"op\":\"fly\"}", "unknown workflow operation: fly"), ("{\"op\":\"halt\",\"step\":\"a\"}", "\"on\" has to be true or false"), ("{\"op\":\"done\",\"note\":3}", "\"note\" has to be text")
+        ("{}", "\"op\" is missing"), ("{\"op\":\"fly\"}", "unknown workflow operation: fly"), ("{\"op\":\"halt\",\"step\":\"a\"}", "\"on\" is missing"), ("{\"op\":\"done\",\"note\":3}", "\"note\" has to be text")
     ] {
-        let said = match (try read_operation(std.json.Value.parse(text) ?? .Null)) { .Ok(_) => "", .Err(refusal) => refusal.message() }
+        let read: Result<Operation, corvi_base.Refusal> = try { read_operation(corvi_base.read_sent<corvi_api.FlowOperation>(text, [])?)? }
+        let said = match read { .Ok(_) => "", .Err(refusal) => refusal.message() }
         std.test.assert_eq(text, said, why)
     }
 }

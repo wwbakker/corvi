@@ -1,81 +1,63 @@
 /// The extensions of Corvi and the settings each has. A workspace says which of them it uses.
 namespace corvi_settings
 
-/// A setting of an extension, as the settings page shows it.
-@derive(std.Json, Eq, Show)
-pub struct ExtensionSetting {
-    key: str
-    label: str
-    @std.Json(omit_empty) placeholder: str = ""
-    /// Never shown once it is set.
-    @std.Json(omit_empty) secret: Option<bool> = .None
-    @std.Json(omit_empty) hint: str = ""
-    /// Several values, in their order.
-    @std.Json(omit_empty) list: Option<bool> = .None
-    /// The variable that decides it instead, when it is set.
-    @std.Json(omit_empty) env: str = ""
-}
-
-@derive(std.Json, Eq, Show)
-pub struct Extension { name: str, title: str, settings: Vec<ExtensionSetting> = [] }
-
-pub fn extensions() -> Vec<Extension> {
+pub fn extensions() -> Vec<corvi_api.Extension> {
     [
-        Extension { name: "agents", title: "Coding agents" }
-        Extension { name: "git", title: "Local changes" }
-        Extension { name: "github", title: "GitHub" }
-        Extension { name: "jira", title: "Jira", settings: jira_settings() }
-        Extension { name: "github-issues", title: "GitHub issues" }
-        Extension { name: "azure-devops", title: "Azure DevOps", settings: azure_settings() }
-        Extension { name: "leftovers", title: "Leftovers" }
-        Extension { name: "review", title: "Files" }
-        Extension { name: "notes", title: "Notes" }
+        corvi_api.Extension { name: "agents", title: "Coding agents" }
+        corvi_api.Extension { name: "git", title: "Local changes" }
+        corvi_api.Extension { name: "github", title: "GitHub" }
+        corvi_api.Extension { name: "jira", title: "Jira", settings: jira_settings() }
+        corvi_api.Extension { name: "github-issues", title: "GitHub issues" }
+        corvi_api.Extension { name: "azure-devops", title: "Azure DevOps", settings: azure_settings() }
+        corvi_api.Extension { name: "leftovers", title: "Leftovers" }
+        corvi_api.Extension { name: "review", title: "Files" }
+        corvi_api.Extension { name: "notes", title: "Notes" }
     ]
 }
 
-fn jira_settings() -> Vec<ExtensionSetting> {
+fn jira_settings() -> Vec<corvi_api.ExtensionSetting> {
     [
-        ExtensionSetting { key: "server", label: "Server", placeholder: "https://example.atlassian.net", hint: "Which Jira: the site's own address." }
-        ExtensionSetting {
+        corvi_api.ExtensionSetting { key: "server", label: "Server", placeholder: "https://example.atlassian.net", hint: "Which Jira: the site's own address." }
+        corvi_api.ExtensionSetting {
             key: "email", label: "Account email", placeholder: "you@example.com"
             hint: "The Atlassian account the token belongs to — the username half of basic auth."
         }
-        ExtensionSetting {
+        corvi_api.ExtensionSetting {
             key: "project", label: "Project", placeholder: "PROJ"
             hint: "The project key. Issues are created in it, and its board is found from it."
         }
-        ExtensionSetting {
+        corvi_api.ExtensionSetting {
             key: "board", label: "Board", placeholder: "found from the project"
             hint: "The board the issue table comes from, by id — only needed when Corvi cannot pick one, and the error then says why."
         }
-        ExtensionSetting {
+        corvi_api.ExtensionSetting {
             key: "token", label: "API token", placeholder: "ATATT…", secret: .Some(true)
             hint: "Stored in a file for secrets on this computer and used instead of the environment's token. Leave the mask to keep it, clear the field to fall back to the variable below."
         }
-        ExtensionSetting {
+        corvi_api.ExtensionSetting {
             key: "tokenEnv", label: "Token variable", placeholder: "JIRA_API_TOKEN"
             hint: "Which environment variable holds this site's token, when none is stored here. Naming one here is how a second client keeps its own token."
         }
-        ExtensionSetting { key: "assignee", label: "Assign new issues to", placeholder: "whoever the token belongs to", env: "CORVI_JIRA_ASSIGNEE" }
-        ExtensionSetting { key: "startTransition", label: "Transition on starting a change", placeholder: "In Progress", env: "CORVI_JIRA_START_TRANSITION" }
-        ExtensionSetting { key: "doneTransition", label: "Transition on completing one", placeholder: "Done", env: "CORVI_JIRA_DONE_TRANSITION" }
+        corvi_api.ExtensionSetting { key: "assignee", label: "Assign new issues to", placeholder: "whoever the token belongs to", env: "CORVI_JIRA_ASSIGNEE" }
+        corvi_api.ExtensionSetting { key: "startTransition", label: "Transition on starting a change", placeholder: "In Progress", env: "CORVI_JIRA_START_TRANSITION" }
+        corvi_api.ExtensionSetting { key: "doneTransition", label: "Transition on completing one", placeholder: "Done", env: "CORVI_JIRA_DONE_TRANSITION" }
     ]
 }
 
-fn azure_settings() -> Vec<ExtensionSetting> {
+fn azure_settings() -> Vec<corvi_api.ExtensionSetting> {
     [
-        ExtensionSetting { key: "organization", label: "Organisation", placeholder: "whatever az devops configure holds", env: "CORVI_AZURE_ORG" }
-        ExtensionSetting { key: "project", label: "Project", placeholder: "whatever az devops configure holds", env: "CORVI_AZURE_PROJECT" }
-        ExtensionSetting {
+        corvi_api.ExtensionSetting { key: "organization", label: "Organisation", placeholder: "whatever az devops configure holds", env: "CORVI_AZURE_ORG" }
+        corvi_api.ExtensionSetting { key: "project", label: "Project", placeholder: "whatever az devops configure holds", env: "CORVI_AZURE_PROJECT" }
+        corvi_api.ExtensionSetting {
             key: "pipeline", label: "How a build pipeline is named, and its deploy twin", list: .Some(true)
             hint: "Two names in order: build-example-api deploys through deploy-example-api."
         }
-        ExtensionSetting {
+        corvi_api.ExtensionSetting {
             key: "versionParameter", label: "Version parameter"
             hint: "Learnt per pipeline when this name does not fit: a pipeline with one other parameter is telling you which it is."
         }
-        ExtensionSetting { key: "environmentParameter", label: "Environment parameter" }
-        ExtensionSetting {
+        corvi_api.ExtensionSetting { key: "environmentParameter", label: "Environment parameter" }
+        corvi_api.ExtensionSetting {
             key: "environments", label: "Environments", list: .Some(true), env: "CORVI_AZURE_ENVIRONMENTS"
             hint: "In the order they are deployed to, which is the order the page shows them and the order promotion follows."
         }

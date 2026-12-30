@@ -7,7 +7,7 @@ fn written(text: str) -> Msg { .Pad { name: "idea", input: .Text(text.clone()), 
 test "a plan is kept when typing rests, on what it was made from" {
     let m = Model.empty()
     m.now_ns = 1
-    m.plan_read("a", corvi_core.PlanDoc { text: "# A", revision: "r1" })
+    m.plan_read("a", corvi_api.PlanDoc { text: "# A", revision: "r1" })
     let name = plan_name("a")
     m.update(.Pad { name: name.clone(), input: .Key { key: .End, mods: PLAIN }, room: Room {} })
     m.update(.Pad { name: name.clone(), input: .Text("b"), room: Room {} })
@@ -30,17 +30,17 @@ test "a plan is kept when typing rests, on what it was made from" {
 test "a plan that changed on disk is taken over, unless you typed: then you say which stays" {
     let m = Model.empty()
     let name = plan_name("a")
-    m.plan_read("a", corvi_core.PlanDoc { text: "one", revision: "r1" })
-    m.plan_read("a", corvi_core.PlanDoc { text: "two", revision: "r2" })
+    m.plan_read("a", corvi_api.PlanDoc { text: "one", revision: "r1" })
+    m.plan_read("a", corvi_api.PlanDoc { text: "two", revision: "r2" })
     assert m.words(name) == "two"
     m.update(.Pad { name: name.clone(), input: .Text("my "), room: Room {} })
-    m.plan_read("a", corvi_core.PlanDoc { text: "three", revision: "r3" })
+    m.plan_read("a", corvi_api.PlanDoc { text: "three", revision: "r3" })
     assert m.words(name) == "my two" && m.next_keep() is .None
     m.update(.SettlePaper { name: name.clone(), is_mine: true })
     assert m.sent() == "PUT /changes/a/plan {\"text\":\"my two\"}\n"
     m.kept(plan_name("a"), 200, "{\"text\":\"my two\",\"revision\":\"r4\"}")
     m.update(.Pad { name: name.clone(), input: .Text("x"), room: Room {} })
-    m.plan_read("a", corvi_core.PlanDoc { text: "four", revision: "r5" })
+    m.plan_read("a", corvi_api.PlanDoc { text: "four", revision: "r5" })
     m.update(.SettlePaper { name: name.clone(), is_mine: false })
     assert m.words(name) == "four"
 }
