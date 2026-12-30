@@ -73,8 +73,8 @@ jobs:
       - if: ${{ !cancelled() }}
         run: |
           bun apps/window/src/build.ts
-          apps/window/out/corvi-window --screen changes --headless-render "$RUNNER_TEMP/changes.png" --frames 3
-          test -s "$RUNNER_TEMP/changes.png"
+          apps/window/out/corvi-window --screen project --headless-render "$RUNNER_TEMP/project.png" --frames 3
+          test -s "$RUNNER_TEMP/project.png"
       - if: ${{ !cancelled() }}
         run: bun ../../../packages/blood/src/node/main.ts test ../tray ../terminal src/terminal --skip-tag bus,server
         working-directory: apps/window/app
