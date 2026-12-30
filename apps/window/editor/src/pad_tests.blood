@@ -58,6 +58,21 @@ test "copying and cutting give what is selected, and pasting takes its place" {
     assert p.press_key(.Char { ch: 's' }, CTRL) == .Save
 }
 
+test "the keys of a terminal copy and paste too" {
+    let p = Pad.of("a", "", "one two")
+    let both = ui.Mods { ctrl: true, shift: true }
+    assert p.press_key(.Insert, CTRL) == .Nothing
+    let _ = p.press_key(.Right, both)
+    for (key, mods) in [(ui.KeyIn.Insert, CTRL), (ui.KeyIn.Char { ch: 'c' }, both)] { assert p.press_key(key, mods) == .Copy("one") }
+    for (key, mods) in [(ui.KeyIn.Insert, SHIFT), (ui.KeyIn.Char { ch: 'v' }, both)] { assert p.press_key(key, mods) == .Paste }
+    assert p.text == "one two" && p.selection() == (0, 3)
+    assert p.press_key(.Char { ch: 'x' }, both) == .Copy("one") && p.text == " two"
+    if !std.os.macos() {
+        assert is_for_pad(.Insert, CTRL) && is_for_pad(.Insert, SHIFT)
+        assert !is_for_pad(.Insert, PLAIN) && !is_for_pad(.Insert, both)
+    }
+}
+
 test "a long line takes more rows, is broken after a space, and its places are found again" {
     let p = Pad.of("a", "", "aaaa bbbb cccc dddd\nxxxxxxxxxxxxxxx\n\u{4F60}\u{597D}")
     // Room for ten letters.

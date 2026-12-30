@@ -122,6 +122,12 @@ On the other pages:
 | **Events** | `A` the filters, `S` the events, `D` older ones |
 | **Settings** | `A` **Save**, `S` the filter and the pages, `D` the scope, `F` the settings |
 
+### Text you edit
+
+`Ctrl+C`, `Ctrl+X` and `Ctrl+V` copy, cut and paste (`Cmd` on macOS). On Linux the keys of a terminal do too: `Ctrl+Shift+C`,
+`Ctrl+Shift+X` and `Ctrl+Shift+V`, and `Ctrl+Insert` and `Shift+Insert`. So `Super+C` and `Super+V` of Omarchy work whether or not
+its configuration has Corvi as a terminal.
+
 ### Trees
 
 The files of a change, the tree of **Projects & Workspaces**, and the [directories you pick repositories from](#picking-repositories),

@@ -33,11 +33,6 @@ fn Desk.take(mut d: Desk, name: str) -> bool {
     false
 }
 
-fn answer(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    on(mut m, move msg, mut cmds)
-    move cmds
-}
-
 fn Desk.send(mut d: Desk, ev: ui.Input) {
     d.w.input_with(mut d.m, ev, draw, answer)
     d.show()

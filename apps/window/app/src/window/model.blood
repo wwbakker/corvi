@@ -192,6 +192,8 @@ pub enum Msg {
     Quit
     Back
     Forward
+    /// Copy, cut or paste in the field of one line that has the keyboard.
+    FieldClip(FieldClip)
     /// Open this menu, or close it when it is the open one.
     Toggle(Choice)
     Pick { choice: Choice, option: u64 }
@@ -458,6 +460,8 @@ pub struct Model {
     /// Terminals whose tab is gone, for the loop to let go of their pictures.
     gone: Vec<Console> = []
     copied: Option<str> = Option.None
+    /// What a field of one line is to do with the clipboard, which the loop has.
+    field_clip: Option<FieldClip> = Option.None
     wants_paste: bool = false
     /// There is no text on the clipboard, but there may be a picture. Or there is, and `unsure` is it.
     wants_picture: bool = false
@@ -671,6 +675,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.past.push(m.screen)
             m.arrive(to)
         }
+        .FieldClip(clip) => m.field_clip = .Some(clip)
         .Toggle(choice) => {
             m.notice = ""
             m.hang(m.hung_choice(choice))
