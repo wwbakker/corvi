@@ -48,7 +48,8 @@ pub shareable service Desk {
     fn keep_since(before: Watched, after: Watched);
     /// One edit of a record at a time.
     fn in_turn(work: || -> Result<Project, corvi_base.Refusal>) -> Project fails { corvi_base.Refusal };
-    /// One commit or step forward at a time: two in one repository would refuse each other. Answers what `work` does.
+    /// One commit, step forward or new repository at a time: two in one repository would refuse each other. That is why this
+    /// lock, unlike others, is held while git runs. Answers what `work` does.
     fn alone(work: || -> str) -> str;
     fn sharing(folder: str) -> Sharing;
     /// Nobody else changes it between the look and the change. Answers how it was.
@@ -167,6 +168,15 @@ fn commit_now(folder: str, path: str, message: str) -> str needs { corvi_base.Co
     }
 }
 
+/// Makes the project's folder a repository when it is none, and not while somebody else makes it one or commits there.
+/// Never within `Desk.alone`: that would wait for itself.
+pub fn ensure_history(folder: str) needs { Desk, corvi_base.Commands } fails { corvi_base.Refusal } {
+    // Almost always, and then a commit in another project keeps nobody waiting.
+    if corvi_git.is_top(folder) { return }
+    let problem = Desk.alone({ => if (try corvi_git.ensure_repository(folder)) is .Err(refusal) { refusal.message() } else { "" } })
+    if !problem.is_empty() { fail corvi_base.wrong(problem) }
+}
+
 /// Commits what a new project starts with.
 pub fn begin_history(project: Project) needs { Desk, corvi_base.Commands, std.sys.Fs } {
     Desk.keep(Watched { folder: project.folder.clone(), problem: commit(project.folder, "Create ${project.title}") })
@@ -191,7 +201,7 @@ pub fn keep_last(project: Project) needs { Couriers, Desk, corvi_base.Commands, 
 fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Commands, std.sys.Fs } {
     let before = Desk.watched(folder)
     let found: Result<Vec<corvi_api.ChangedFile>, corvi_base.Refusal> = try {
-        corvi_git.ensure_repository(folder)?
+        ensure_history(folder)?
         corvi_git.uncommitted(folder)?
     }
     let after = before.clone()
@@ -228,7 +238,7 @@ pub fn look_at_all() needs { Desk, corvi_base.Commands, corvi_base.News, corvi_s
 /// How the files stand now, for a client.
 pub fn history_of(project: Project) -> corvi_api.ProjectHistory needs { Desk, corvi_base.Commands, std.sys.Fs } {
     let count: Result<u64, corvi_base.Refusal> = try {
-        corvi_git.ensure_repository(project.folder)?
+        ensure_history(project.folder)?
         corvi_git.uncommitted(project.folder)?.len()
     }
     let latest: Option<corvi_api.ProjectCommit> = if corvi_git.latest(project.folder) is .Some(it) { .Some(corvi_api.ProjectCommit { hash: it.hash, subject: it.subject, at: it.at }) } else { .None }

@@ -59,7 +59,7 @@ fn level_on_disk(place: Place, path: str, folder: str) -> Vec<(corvi_api.TreeEnt
 }
 
 /// What is in one folder.
-pub fn list(root: Root, folder: str) -> Vec<corvi_api.TreeEntry> needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn list(root: Root, folder: str) -> Vec<corvi_api.TreeEntry> needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_of(root)?
     let folder = relative(folder)?
     if place.root == .Shipped {
@@ -97,7 +97,7 @@ fn files_on_disk(place: Place, most: u64) -> Vec<str> needs { std.sys.Fs } {
 }
 
 /// Every file of a place, and whether there are more than that.
-pub fn list_all(root: Root) -> (Vec<str>, bool) needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn list_all(root: Root) -> (Vec<str>, bool) needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_of(root)?
     let files = if place.root == .Shipped { shipped_names() } else if place.is_git { corvi_git.files_under(place.folder, "")? } else { files_on_disk(place, MOST_FILES) }
     files.sort_by_key({ it => it.lower() })
@@ -134,7 +134,7 @@ fn content_of(data: [u8]) -> Content {
     if text_in(data) is .Some(text) { .Text { revision: corvi_changes.revision_of(text), text, bytes } } else { .Binary { bytes } }
 }
 
-pub fn read(root: Root, file: str) -> Content needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn read(root: Root, file: str) -> Content needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_of(root)?
     let name = relative(file)?
     if place.root == .Shipped {
@@ -154,7 +154,7 @@ pub fn read(root: Root, file: str) -> Content needs { corvi_base.Commands, corvi
 /// Writes over a file that is there and is text. With `expected`, only when that is the version that was read.
 /// Answers the new version.
 pub fn save(root: Root, file: str, text: str, expected: Option<str>) -> str
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_to_write(root)?
     let name = relative(file)?
     let spot = place.find(name)?

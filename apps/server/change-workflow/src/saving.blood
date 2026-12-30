@@ -112,7 +112,7 @@ fn template_of(flow: corvi_core.Flow, known: corvi_configuration.Known, folder: 
 fn relative_in(folder: corvi_configuration.Folder, spot: Spot) -> str { "${folder.prefix}${spot.relative}" }
 
 /// Saves it, and answers its key with the library as it is then.
-pub fn save_as(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> corvi_api.FlowSaved needs { corvi_base.Commands, Desk, corvi_changes.Projects } fails { corvi_base.Refusal } {
+pub fn save_as(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> corvi_api.FlowSaved needs { corvi_base.Commands, Desk, corvi_changes.Projects, corvi_projects.Desk } fails { corvi_base.Refusal } {
     check_scope(save)?
     let can_overwrite = save.overwrite ?? false
     let flow = existing(corvi_changes.read_file(change, FILE))?

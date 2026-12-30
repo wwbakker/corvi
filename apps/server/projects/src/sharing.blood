@@ -156,7 +156,7 @@ fn ask_after(project: Project, every: u64) needs { Couriers, Desk, corvi_base.Co
 pub fn use_remote(project: Project, url: str) needs { Reaching } fails { corvi_base.Refusal } {
     let address = corvi_git.read_address(url) ?? fail corvi_base.wrong("\"$url\" is not the address of a repository")
     let folder = project.folder.clone()
-    corvi_git.ensure_repository(folder)?
+    ensure_history(folder)?
     let branch = corvi_git.branch(folder) ?? fail corvi_base.wrong("no branch is checked out in $folder")
     if corvi_git.head(folder).is_none() { fail corvi_base.wrong("nothing of ${project.title} is committed yet, so there is nothing to share") }
     if Desk.change_sharing(folder, { it => if it.is_running { it.clone() } else { Sharing { is_running: true, is_linking: true, ..it.clone() } } }).is_running { fail corvi_base.conflict("Corvi is asking the remote of ${project.title} for news: try again in a moment") }

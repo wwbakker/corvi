@@ -1,10 +1,15 @@
 /// A repository that Corvi keeps for a folder of its own, as a way back from whatever is written there.
 namespace corvi_git
 
-/// Makes the folder a repository when it is none, so that git never answers for one around it.
+/// Whether the folder is the top of a checkout of its own, whatever links lead to it.
+pub fn is_top(folder: str) -> bool needs { corvi_base.Commands } {
+    line(folder, ["rev-parse", "--show-cdup"]).is_none() && run(folder, ["rev-parse", "--show-toplevel"]).is_ok()
+}
+
+/// Makes the folder a repository when it is none, so that git never answers for one around it. One at a time in a folder:
+/// of two that begin at once, git can refuse one.
 pub fn ensure_repository(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
-    // The top of its own checkout, whatever links lead to it.
-    if line(folder, ["rev-parse", "--show-cdup"]).is_none() && run(folder, ["rev-parse", "--show-toplevel"]).is_ok() { return }
+    if is_top(folder) { return }
     // Without git's sample hooks: of two that begin at once, one would fail on a hook that the other just copied.
     let _ = must(folder, ["init", "--quiet", "--template="])?
 }
