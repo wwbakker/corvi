@@ -80,7 +80,7 @@ class Pointer {
       let heard = Buffer.alloc(0);
       let name: number | undefined;
       socket.once("error", fail);
-      socket.on("data", (data) => {
+      socket.on("data", (data: Buffer) => {
         heard = Buffer.concat([heard, data]);
         while (heard.length >= 8 && heard.length >= heard.readUInt16LE(6)) {
           const size = heard.readUInt16LE(6);

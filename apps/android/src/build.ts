@@ -29,7 +29,7 @@ import { bloodRefusal, runBlood } from "@corvi/blood/node/blood";
 import { idOf, inputsOf, PARTS } from "./inputs.ts";
 import { phonesOf, refusalOf } from "./phones.ts";
 
-const SDK = { platform: "android-35", buildTools: "35.0.0", ndk: "27.0.12077973" } as const;
+const SDK = { platform: "android-37.2", buildTools: "37.0.0", ndk: "30.0.16248370" } as const;
 /** The lowest Android the app runs on; `AndroidManifest.xml` says the same. */
 const MIN_API = "28";
 
@@ -57,19 +57,20 @@ const FONT = {
   ],
 } as const;
 
-/** OkHttp and what it needs, from Maven Central. */
+/** OkHttp and what it needs, from Maven Central. It has to be the OkHttp for Android: the one for Java compiles too, but
+ * does not ask Android whether traffic without TLS is allowed, and so ignores `res/xml/network.xml`. */
 const JARS = [
   {
-    path: "com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar",
-    sha256: "b1050081b14bb7a3a7e55a4d3ef01b5dcfabc453b4573a4fc019767191d5f4e0",
+    path: "com/squareup/okhttp3/okhttp-android/5.5.1/okhttp-android-5.5.1.aar",
+    sha256: "ce00fd7751cf7e4f28ba73a0287b3cc0c62b8b83f038e428592eeef189513ee1",
   },
   {
-    path: "com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar",
-    sha256: "67543f0736fc422ae927ed0e504b98bc5e269fda0d3500579337cb713da28412",
+    path: "com/squareup/okio/okio-jvm/3.19.0/okio-jvm-3.19.0.jar",
+    sha256: "66035b05da4b8f6b60840bd0abaedc2b317ffa456d89312bec3382b1501adbda",
   },
   {
-    path: "org/jetbrains/kotlin/kotlin-stdlib/1.9.10/kotlin-stdlib-1.9.10.jar",
-    sha256: "55e989c512b80907799f854309f3bc7782c5b3d13932442d0379d5c472711504",
+    path: "org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.jar",
+    sha256: "6163cdd7e635d01bf9f0329f9b4e7f67bb46454497c235e82d129fee470183a7",
   },
 ] as const;
 
@@ -98,6 +99,7 @@ const environment: Record<string, string | undefined> = { ...process.env };
 const checkTools = (): void => {
   for (const [tool, from] of [
     ["javac", "a JDK"],
+    ["jar", "a JDK"],
     ["keytool", "a JDK"],
     ["zip", "zip"],
   ] as const)
@@ -158,7 +160,7 @@ const placeHost = async (): Promise<string> => {
   await blood(["pkg", "fetch"], workspace);
   const [ui, android] = await Promise.all([lockedPackage("ui"), lockedPackage("ui.android")]);
   const [hostDirectory, macDirectory] = [join(nativePackage, "android"), join(nativePackage, "mac")];
-  const headers = ["ui_host_abi.h", "ui_host_abi_gen.h", "ui_clips.h", "ui_icons.h"];
+  const headers = ["ui_host_abi.h", "ui_host_abi_gen.h", "ui_clips.h", "ui_icons.h", "ui_ime.h"];
   // Removed rather than overwritten: the cache's files are read-only, and so are their copies.
   for (const placed of [hostDirectory, macDirectory, ...headers.map((name) => join(nativePackage, name))])
     await rm(placed, { recursive: true, force: true });
@@ -200,8 +202,22 @@ const download = async (url: string): Promise<Uint8Array> => {
   return new Uint8Array(await response.arrayBuffer());
 };
 
+/** The classes in a library for Android. What else is in it is left out: OkHttp has a list there that only cookies need,
+ * and a provider that finds that list. */
+const classesOf = async (library: string): Promise<string> => {
+  const directory = join(out, "libraries", basename(library, ".aar"));
+  await mkdir(directory, { recursive: true });
+  await run(["jar", "--extract", "--file", library, "classes.jar"], directory);
+  return join(directory, "classes.jar");
+};
+
 const fetchJars = (): Promise<readonly string[]> =>
-  Promise.all(JARS.map(({ path, sha256 }) => pinned(`https://repo1.maven.org/maven2/${path}`, sha256)));
+  Promise.all(
+    JARS.map(async ({ path, sha256 }) => {
+      const file = await pinned(`https://repo1.maven.org/maven2/${path}`, sha256);
+      return file.endsWith(".aar") ? classesOf(file) : file;
+    }),
+  );
 
 /** Put the terminal's font and its licence among the app's assets. */
 const placeFont = async (): Promise<void> => {
@@ -222,6 +238,19 @@ const filesUnder = async (directory: string, extension: string): Promise<readonl
 /** What is built: its id is its version's name, where the installed app reads it. */
 type Build = { readonly id: string; readonly debug: boolean };
 
+/** The manifest of this build. Since Android 17 an app has to ask for what is on the network it is in, and only a debug
+ * build goes there: to the computer that runs the emulator. Of a VPN only the phone's own addresses count as that network, and
+ * Tailscale gives it one alone, so what is reached through it needs no permission. */
+const manifestOf = async (debug: boolean): Promise<string> => {
+  const manifest = join(root, "AndroidManifest.xml");
+  if (!debug) return manifest;
+  const extended = join(out, "AndroidManifest.xml");
+  const permission = '<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />';
+  const text = await readFile(manifest, "utf8");
+  await writeFile(extended, text.replace("</manifest>", `  ${permission}\n</manifest>`));
+  return extended;
+};
+
 /** Compile the resources and link them with the manifest into `out/base.apk` and `R.java`. */
 const linkResources = async ({ id, debug }: Build): Promise<void> => {
   const compiled = join(out, "res");
@@ -233,7 +262,7 @@ const linkResources = async ({ id, debug }: Build): Promise<void> => {
     buildTool("aapt2"),
     "link",
     ...["-I", androidJar],
-    ...["--manifest", join(root, "AndroidManifest.xml")],
+    ...["--manifest", await manifestOf(debug)],
     ...["--java", join(out, "gen")],
     // One code for every build: Android refuses a lower one, and an older branch must install too.
     ...["--version-code", "1", "--version-name", id],
@@ -324,7 +353,7 @@ const readId = async (debug: boolean): Promise<string> => {
 };
 
 const build = async (made: Build): Promise<string> => {
-  for (const stale of ["apk", "classes", "gen", "res"])
+  for (const stale of ["AndroidManifest.xml", "apk", "classes", "gen", "libraries", "res"])
     await rm(join(out, stale), { recursive: true, force: true });
   await mkdir(join(out, "classes"), { recursive: true });
   const bloodJava = await placeHost();

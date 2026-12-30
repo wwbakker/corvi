@@ -6,9 +6,9 @@ from:
   - id: simplicity
     because: "The library finds the letter under the pointer, the word around it and the count of the clicks, so its rules are the only ones, and its field stays as it is."
 context: >
-  The field of Blood 0.0.26 puts its cursor where it is pressed, and does nothing with a second click or while the pointer
+  The field of Blood 0.0.28 puts its cursor where it is pressed, and does nothing with a second click or while the pointer
   then moves.
-reviewed: 2026-12-29
+reviewed: 2026-12-30
 ---
 
 It is `Model.sweep_field` in `apps/window/app/src/window/pointer.blood`, for every field at once. It calls functions of Blood

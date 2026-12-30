@@ -31,6 +31,8 @@ priv fn bring_in_sight(mut scene: ui.Scene<Msg>, keys: ui.Id, at: u64, now_ns: u
     let list = keys.child("scroll")
     let Some(sight) = scene.rect_of(list) else { return false }
     let Some(range) = scene.scroll_range_for(list.bits) else { return false }
+    // A key takes over from a wheel whose step still glides.
+    let _ = scene.eph.cancel_wheel_ease(list, now_ns)
     let top = at.to_f32() * TREE_ROW - scene.scroll_of(list)
     // With the edge on both sides of it.
     let by = if top < 0.0 { top } else if top + TREE_ROW + 2.0 * TREE_EDGE > sight.h { top + TREE_ROW + 2.0 * TREE_EDGE - sight.h } else { 0.0 }

@@ -195,6 +195,8 @@ fn Model.find_hung(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     if it.is_moved {
         it.is_moved = false
         if it.at is .Some(at) && scene.rect_of(hung_list()) is .Some(list) {
+            // A key takes over from a wheel whose step still glides.
+            let _ = scene.eph.cancel_wheel_ease(hung_list(), m.now_ns)
             let top = hung_top(it.menu.items, at) - scene.scroll_of(hung_list())
             let by = if top < 0.0 { top } else if top + HUNG_ROW > list.h { top + HUNG_ROW - list.h } else { 0.0 }
             let most = (hung_top(it.menu.items, it.menu.items.len()) - list.h).max(0.0)

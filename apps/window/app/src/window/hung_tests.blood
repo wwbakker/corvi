@@ -74,3 +74,18 @@ test "a list that is longer than the window scrolls to what the keys are at" {
     d.m.update(.HungKey(.Enter))
     assert d.m.notice == "99"
 }
+
+test "a key takes over from the wheel in a long list" {
+    let names: Vec<HungItem> = []
+    for i in 0..100 { names.push(item("Branch $i", .Tell("$i"))) }
+    let d = Desk.opened([.Hang(Hung { key: "long", from: .Pointer { x: 100.0, y: 100.0 }, items: names })])
+    assert d.glides_past(hung_list(), HUNG_ROW * 5.0)
+    let .Some(it) = std.mem.take(mut d.m.hung) else { assert false; return }
+    it.at = .Some(2)
+    d.m.hung = .Some(move it)
+    d.m.update(.HungKey(.Down))
+    d.show()
+    d.pause()
+    let (.Some(list), .Some(row)) = (d.w.rect_of(hung_list()), d.w.rect_of(hung_item(3))) else { assert false; return }
+    assert (row.y - list.y).abs() < HUNG_ROW / 2.0
+}

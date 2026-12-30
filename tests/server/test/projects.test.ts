@@ -1,6 +1,10 @@
 /** Projects: folders whose PROJECT.md is the record, with a history Corvi keeps. */
 import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { budget, waitFor } from "@corvi/test-support/wait";
+import { standIn } from "../src/programs.ts";
 import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
@@ -55,6 +59,19 @@ test("what was edited in its folder is counted until the history has it", async 
   await git(path, "add", "--all");
   await git(path, "commit", "--quiet", "-m", "By hand");
   expect(await history()).toMatchObject({ uncommitted: 0, latest: { subject: "By hand" } });
+});
+
+test("several who ask for a new folder at once do not get in each other's way", async () => {
+  for (let made = 1; made <= 20; made++) {
+    await corvi.write(`projects/alpha/at-once-${made}/PROJECT.md`, "---\ntitle: At once\n---\n");
+    const asked = Array.from({ length: 4 }, () => api.get(`/api/projects/at-once-${made}`));
+    // Whoever comes first gives it its history. A failure of git would be told here.
+    for (const { body } of await Promise.all(asked)) {
+      expect(body.history.problem ?? "").toBe("");
+      expect(body.history.uncommitted).toBe(1);
+    }
+    await rm(join(corvi.root(), "projects", "alpha", `at-once-${made}`), { recursive: true });
+  }
 });
 
 test("a taken name, a title that names no folder and a relative repository are refused", async () => {
@@ -193,4 +210,37 @@ test("a folder in an older record stays, and is said to be none", async () => {
     "/srv/gone",
     "https://github.com/acme/new",
   ]);
+});
+
+test("a look at the files leaves the reason that a commit gives meanwhile", async () => {
+  const projects = join(corvi.root(), "projects", "alpha");
+  const [first, held, looked] = ["first", "held", "looked"].map((name) => join(corvi.root(), name));
+  // Git refuses every commit in the first project. Who asks first what changed in it takes `first` away, and gets no answer
+  // while `held` is there. The second project is looked at after it.
+  await standIn(
+    corvi.root(),
+    "git",
+    `case "$PWD $*" in
+"${projects}/refused "*" commit "*) echo "no commits today" >&2; exit 1 ;;
+"${projects}/refused "*" status "*) if rm "${first}" 2>/dev/null; then while [ -e "${held}" ]; do sleep 0.02; done; fi ;;
+"${projects}/refused-next "*" status "*) touch "${looked}" ;;
+esac
+exec "${Bun.which("git")}" "$@"`,
+  );
+  await api.post("/api/projects", { title: "Refused next" });
+  const made = (await api.post("/api/projects", { title: "Refused" })).body;
+  const refused = { uncommitted: 1, problem: "no commits today" };
+  expect(made.history).toMatchObject(refused);
+
+  // The server looks at all projects as it starts, and not again within a minute.
+  await rm(looked!, { force: true });
+  await Bun.write(held!, "");
+  await Bun.write(first!, "");
+  await corvi.restart();
+  await waitFor("the look", async () => !existsSync(first!), budget(10_000));
+  const edit = { revision: made.revision, title: "Refused again" };
+  expect((await api.patch("/api/projects/refused", edit)).body.history).toMatchObject(refused);
+  await rm(held!);
+  await waitFor("the end of the look", async () => existsSync(looked!), budget(10_000));
+  expect((await api.get("/api/projects/refused")).body.history).toMatchObject(refused);
 });

@@ -13,22 +13,22 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 /** The one version. Each `package.blood` and `workspace.blood` names it as its toolchain too, which their
- * tests hold them to: a newer Blood may change the language, so moving is a change of its own. */
-export const BLOOD_VERSION = "0.0.26";
+ * tests hold them to, so that all of Corvi moves to a newer Blood together. */
+export const BLOOD_VERSION = "0.0.28";
 
 /** What `SHA256SUMS.txt` of that release says, by system and processor. */
 const RELEASES: Readonly<Record<string, { readonly target: string; readonly sha256: string }>> = {
   "linux-x64": {
     target: "linux-x86_64",
-    sha256: "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6",
+    sha256: "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b",
   },
   "linux-arm64": {
     target: "linux-arm64",
-    sha256: "5dfb7513c951b806aa32caf6c2bfedefd07e509571634624f5f27062ad219870",
+    sha256: "657610f36a2c0b04148a651f2f1308f58ef304e11f2991a4b7e0ad2207db1bce",
   },
   "darwin-arm64": {
     target: "macos-arm64",
-    sha256: "d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028",
+    sha256: "67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1",
   },
 };
 

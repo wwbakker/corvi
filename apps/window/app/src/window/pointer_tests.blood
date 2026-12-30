@@ -69,6 +69,44 @@ test "what the pointer is over that scrolls has a bar, which drags it" {
     assert !(d.m.bar is .Some(it) && it.of == of)
 }
 
+/// Turn the wheel down over a place, and stop the clock when what is there has come further than this and still glides.
+fn Desk.glides_past(mut d: Desk, of: ui.Id, y: f32) -> bool {
+    let .Some(r) = d.w.rect_of(of) else { return false }
+    let at = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    d.send(.Move { x: at.0, y: at.1 })
+    d.send(.Wheel { x: at.0, y: at.1, dy: 1000.0, notch: true })
+    for _ in 0..60 {
+        d.send(.Tick { now_ns: d.w.now_ns + 8_000_000 })
+        let now = d.w.eph.scroll_at(of, d.w.now_ns).x
+        if now > y { return now < d.w.scroll_of(of) }
+    }
+    false
+}
+
+test "the scrollbar goes along while the wheel glides to its end" {
+    let d = Desk.opened([.Go(.Settings { page: 9 })])
+    let of = place_of("body/page/behind/sheet/content/settings")
+    assert d.glides_past(of, 10.0)
+    let .Some(it) = d.m.bar else { assert false; return }
+    assert it.top == d.w.eph.scroll_at(of, d.w.now_ns).x
+    d.pause()
+    assert d.m.bar is .Some(end) && end.top > it.top && end.top == d.w.scroll_of(of)
+}
+
+test "a scrollbar that is taken while the wheel glides stays where it was taken" {
+    let d = Desk.opened([.Go(.Settings { page: 9 })])
+    let of = place_of("body/page/behind/sheet/content/settings")
+    assert d.glides_past(of, 10.0)
+    let .Some(it) = d.m.bar else { assert false; return }
+    let (tall, start) = thumb_of(it.area.h, it.most, it.top)
+    let (x, y) = (it.area.right() - 4.0, it.area.y + start + tall / 2.0)
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    let taken = d.w.eph.scroll_at(of, d.w.now_ns).x
+    d.pause()
+    assert d.w.eph.scroll_at(of, d.w.now_ns).x == taken && taken < it.most
+}
+
 priv fn Desk.rest_on(mut d: Desk, key: str) {
     let .Some(at) = d.w.rect_of(place_of("body/column/bottom/$key")) else { return }
     d.send(.Move { x: at.x + 5.0, y: at.y + 5.0 })
@@ -290,7 +328,7 @@ priv fn Desk.click_in(mut d: Desk, id: ui.Id, x: f32, times: u64) {
 }
 
 /// Long enough for a click to be the first of its row.
-priv fn Desk.pause(mut d: Desk) { d.send(.Tick { now_ns: d.w.now_ns + 1_000_000_000 }) }
+fn Desk.pause(mut d: Desk) { d.send(.Tick { now_ns: d.w.now_ns + 1_000_000_000 }) }
 
 /// Where in a field the cursor comes to stand at this letter, seen from the left: the right half of the letter before it.
 priv fn Desk.place_in(mut d: Desk, id: ui.Id, letter: u32) -> f32 {
