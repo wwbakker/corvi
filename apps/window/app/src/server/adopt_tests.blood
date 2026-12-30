@@ -37,8 +37,9 @@ test "the open change and its terminal stay open when others come and go" {
     m.adopt(told(["new", "a", "b"], "{\"a\":[${window("w0", "")}],\"b\":[${window("w2", "")}]}"))
     assert m.screen == .Change { at: 2, view: .Workflow }
     assert m.terminals[m.terminal].window == "w2" && m.terminals[m.terminal].serial == serial
+    // It was in no project: what is left of where you were is its workspace.
     m.adopt(told(["a"], "{}"))
-    assert m.screen is .Changes
+    assert m.screen == .Workspace { at: 0, view: .Projects }
 }
 
 priv fn at_work() -> Model {

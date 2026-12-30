@@ -1,15 +1,6 @@
 /// What is asked of a workflow, and the files that one is made of. `corvi_core` has the workflow itself, with its rules.
 namespace corvi_api
 
-/// Where a change is in its workflow.
-@derive(std.Json, Eq, Show)
-pub struct FlowPointer {
-    step: str
-    label: str
-    /// "running", "waiting" or "finished".
-    status: str
-}
-
 /// Something you do to a workflow. `op` says what, and with it which of the others count: `done`, `proceed`, `jump`, `halt`,
 /// `active`, or an edit (`add`, `remove`, `connect`, `disconnect`, `instructions`), which agents and scripts ask for.
 @derive(std.Json, Eq, Show)

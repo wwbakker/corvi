@@ -13,6 +13,8 @@ pub struct Workspace {
     /// What applies in it.
     scope: Scope
     remote: Option<Remote>
+    /// The ids of its projects that are closed.
+    closed: Vec<str>
     /// As clients read it, but for its secrets.
     priv said: std.json.Value
 }
@@ -59,6 +61,17 @@ pub fn Config.workspace(config: Config, id: str) -> Workspace {
     config.workspaces[0].clone()
 }
 
+/// Whether a project of this workspace is closed. One of a workspace that is gone is not.
+pub fn Config.is_closed(config: Config, workspace: str, project: str) -> bool { config.workspaces.any({ it => it.id == workspace && it.closed.contains(project) }) }
+
+/// The field of a workspace with its closed projects. Beside its settings: no other workspace has part in it.
+const CLOSED: str = "closedProjects"
+
+fn closed_in(workspace: std.json.Value) -> Vec<str> { corvi_base.texts_in(corvi_base.field(workspace, CLOSED) ?? .Null) }
+
+/// The workspace that every installation has while the file names none.
+fn usual_workspace() -> std.json.Value { corvi_base.object_of([("id", corvi_base.text_value("default")), ("name", corvi_base.text_value("Default workspace"))]) }
+
 /// A word: letters, digits, `_`, `.` and `-`.
 pub fn is_word(text: str) -> bool {
     for i in 0..text.len() {
@@ -93,7 +106,7 @@ fn workspace_in(value: std.json.Value, scope: Scope, places: corvi_base.Places) 
         }
         said = corvi_base.with_field(said, "settings", own)
     }
-    .Some(Workspace { id, name, scope: scope.with(places, own), remote, said })
+    .Some(Workspace { id, name, scope: scope.with(places, own), remote, closed: closed_in(value), said })
 }
 
 fn devices_in(file: std.json.Value) -> Vec<Device> {
@@ -140,8 +153,8 @@ pub fn read_config(file: std.json.Value, places: corvi_base.Places) -> Config {
     let workspaces: Vec<Workspace> = []
     for one in corvi_base.items_field(file, "workspaces") { if workspace_in(one, scope, places) is .Some(it) { workspaces.push(it) } }
     if workspaces.is_empty() {
-        let said = corvi_base.object_of([("id", corvi_base.text_value("default")), ("name", corvi_base.text_value("Default workspace"))])
-        workspaces.push(Workspace { id: "default", name: "Default workspace", scope: scope.clone(), remote: .None, said })
+        let said = usual_workspace()
+        workspaces.push(Workspace { id: "default", name: "Default workspace", scope: scope.clone(), remote: .None, closed: [], said })
     }
     Config {
         scope, workspaces, devices: devices_in(file)

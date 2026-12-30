@@ -51,25 +51,126 @@ test "a change elsewhere is worked on through its own server" {
     assert out.contains("PATCH /remote/acme/api/changes/a {\"state\":\"Verification\"}\n") && out.contains("POST /remote/acme/api/changes/a/terminal/windows {\"action\":\"select\",\"window\":\"w1\"}\n")
 }
 
-test "a page is about the server of the workspace that is picked" {
+priv fn Model.event_titles(m: Model) -> str { std.text.join(m.events.map({ one => one.text.clone() }), " ") }
+
+priv fn told_at(at: str, more: str) -> str { "{\"id\":\"$at\",\"at\":\"2026-01-0${at}T00:00:00.000Z\",\"kind\":\"server.started\",\"title\":\"$at\"$more}" }
+
+test "the events of every server are in one list, and never with a part of the time missing" {
     let m = both()
     m.go(.Events)
     m.follow()
-    assert m.goes_out().contains("GET /api/event-log?limit=200 ")
-    let path = "/event-log?limit=200"
-    let of_here = "{\"events\":[{\"id\":\"1\",\"at\":\"2026-01-01T00:00:00.000Z\",\"kind\":\"server.started\",\"title\":\"Here\"}]}"
-    m.granted(.Events { path: path.clone(), is_more: false }, 200, of_here)
-    assert m.shelf.events.len() == 1
-    m.update(.Pick { choice: .Workspace, option: 2 })
+    let asked = m.goes_out()
+    assert asked.contains("GET /api/event-log?limit=200 ") && asked.contains("GET /remote/acme/api/event-log?limit=200 ")
+    // Here there is more before the fifth, and there everything was read.
+    m.granted(.Events { path: m.events_path(m.hearing), is_more: false }, 200, "{\"events\":[${told_at("8", "")},${told_at("5", "")}],\"older\":\"p5\"}")
+    m.hearing = "acme"
+    m.granted(.Events { path: m.events_path(m.hearing), is_more: false }, 200, "{\"events\":[${told_at("7", ",\"change\":\"a\"")},${told_at("2", "")}]}")
+    m.unshelve()
+    std.test.assert_eq("as far as both are known", m.event_titles(), "8 7 5")
+    assert m.events[1].change == m.changes[1].id && m.has_older_events()
+    // What only a server that is away has more of, hides nothing and is not offered.
+    m.shelf.older.insert("acme", "p7")
+    m.shelf.older.insert("", "")
+    m.unshelve()
+    std.test.assert_eq("both have more", m.event_titles(), "8 7 5 2")
+    m.sources[0].is_there = false
+    m.unshelve()
+    assert m.event_titles() == "8 7 5 2" && !m.has_older_events()
+    m.sources[0].is_there = true
+    m.shelf.older.insert("acme", "")
+    m.shelf.older.insert("", "p5")
+    m.more_events()
+    assert m.goes_out() == "GET /api/event-log?limit=200&before=p5 \n"
+    m.hearing = ""
+    m.granted(.Events { path: m.events_path(m.hearing), is_more: true }, 200, "{\"events\":[${told_at("3", "")}]}")
+    m.unshelve()
+    std.test.assert_eq("all", m.event_titles(), "8 7 5 3 2")
+    assert !m.has_older_events()
+    // Another workspace of that server has the same events, and does not know the change.
+    m.sources.push(Source { id: "also", ..m.sources[0].clone() })
     m.follow()
-    assert m.goes_out().contains("GET /remote/acme/api/event-log?limit=200 ") && m.shelf.events.is_empty()
-    // An answer of the page before comes too late.
-    m.granted(.Events { path: path.clone(), is_more: false }, 200, of_here)
-    assert m.shelf.events.is_empty()
-    // Back again: what is there now is asked, not what was read then.
-    m.update(.Pick { choice: .Workspace, option: 0 })
+    let _ = m.goes_out()
+    m.hearing = "also"
+    m.granted(.Events { path: m.events_path(m.hearing), is_more: false }, 200, "{\"events\":[${told_at("7", ",\"change\":\"a\"")},${told_at("2", "")}]}")
+    m.hearing = ""
+    m.unshelve()
+    std.test.assert_eq("each once", m.event_titles(), "8 7 5 3 2")
+    assert m.events[1].change == m.changes[1].id
+    // What was asked with another filter comes too late, whether it is the newest or what is before them.
+    for is_more in [false, true] { m.granted(.Events { path: "/event-log?limit=200&kind=change.created", is_more }, 200, "{\"events\":[${told_at("9", "")}]}") }
+    m.unshelve()
+    std.test.assert_eq("too late", m.event_titles(), "8 7 5 3 2")
+    // What was read stays while its server does not answer, and nothing is asked there.
+    for one in mut m.sources { one.is_there = false }
+    m.unshelve()
+    std.test.assert_eq("still there", m.event_titles(), "8 7 5 3 2")
+    // Of those only what is asked for now.
+    let groups = corvi_core.event_groups()
+    for i in 0..groups.len() { if !groups[i].kinds.contains("server.started") {
+        m.pick(.EventSource, i + 1)
+        break
+    } }
+    m.shelf.events.remove("")
+    m.unshelve()
+    std.test.assert_eq("another group", m.event_titles(), "")
+    m.pick(.EventSource, 0)
+    m.shelf.asked = []
     m.follow()
-    assert m.goes_out().contains("GET /api/event-log?limit=200 ")
+    assert !m.goes_out().contains("/remote/")
+}
+
+/// A project of another server that is being closed with its terminals, and what an answer about that is for.
+priv fn closing_there() -> (Model, Paperwork) {
+    let m = both()
+    let record = "{\"id\":\"shop\",\"workspace\":\"main\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"archived\":false,\"revision\":\"r1\"}"
+    m.hearing = "acme"
+    m.office_heard(.Listed { workspace: m.workspace_ids[1].clone() }, 200, "{\"projects\":[$record]}")
+    m.hearing = ""
+    m.changes[1].project = "shop"
+    let _ = m.goes_out()
+    m.update(.Project(.AskClose(0)))
+    assert m.dialog == .Some(.CloseProject)
+    m.update(.Project(.EndAndClose))
+    let key = m.windows_key(.Project(0))
+    (m, .Edited { key, edit: .Close { can_end: true }, is_again: false })
+}
+
+/// What a Corvi says that does not end terminals itself.
+priv const OLDER_REFUSES: str = "{\"error\":\"a terminal is open in this project: close what is open, then archive it\"}"
+
+test "closing a project of another server ends from here what an older one leaves, and nothing before that agreed" {
+    let ends = "POST /remote/acme/api/changes/a/terminal/windows {\"action\":\"close\",\"window\":\"w1\"}\n"
+    let reads = "GET /remote/acme/api/projects/shop?workspace=main "
+    let (m, done) = closing_there()
+    let out = m.goes_out()
+    assert out.contains(reads) && !out.contains(ends)
+    m.granted(.Office(done), 200, "{}")
+    assert m.goes_out().contains(ends) && m.office.closing.is_empty()
+    // A newer one ended it itself, and refuses.
+    m.granted(.Office(.Ended), 400, "{\"error\":\"the project is closed\"}")
+    assert m.notice.is_empty()
+    // Refused for another reason, everything stays.
+    for status in [400u64, 409] {
+        let (other, asked) = closing_there()
+        let _ = other.goes_out()
+        other.granted(.Office(asked), status, "{\"error\":\"no\"}")
+        assert !other.goes_out().contains(ends) && other.notice == "no" && other.office.closing.is_empty()
+    }
+    // Another project that is closed meanwhile has nothing to do with it.
+    let (busy, late) = closing_there()
+    let _ = busy.goes_out()
+    busy.office.closing = "other/one"
+    busy.granted(.Office(late), 200, "{}")
+    assert busy.goes_out().contains(ends) && busy.office.closing == "other/one"
+    // An older one wants the terminals of the project itself gone first, and is asked once more.
+    let (older, first) = closing_there()
+    let _ = older.goes_out()
+    older.granted(.Office(first), 409, OLDER_REFUSES)
+    let again = older.goes_out()
+    assert again.contains(ends) && again.contains(reads) && !older.office.closing.is_empty() && older.notice.is_empty()
+    let key = older.windows_key(.Project(0))
+    older.granted(.Office(.Edited { key, edit: .Close { can_end: true }, is_again: true }), 409, OLDER_REFUSES)
+    assert !older.goes_out().contains(ends) && older.notice.starts_with("a terminal is open") && older.office.closing.is_empty()
 }
 
 /// What a server answers about a change `a`, with one question in it.
@@ -77,7 +178,7 @@ priv fn asks(state: str) -> str {
     "{\"changes\":[{\"id\":\"a\",\"title\":\"A\",\"mode\":\"corvi\",\"stale\":[],\"questions\":[{\"id\":1,\"question\":\"Which?\",\"header\":\"Way\",\"options\":[{\"label\":\"A\",\"description\":\"a\"}],\"state\":\"$state\",\"createdAt\":\"x\",\"updatedAt\":\"x\"}]}]}"
 }
 
-test "the questions of every server are known, whichever workspace is picked" {
+test "the questions of every server are known" {
     let m = both()
     m.follow()
     let asked = m.goes_out()
@@ -91,19 +192,8 @@ test "the questions of every server are known, whichever workspace is picked" {
     m.granted(.Questions, 200, asks("answered"))
     m.unshelve()
     assert m.waiting().questions == 1
-    // What is picked is about the page. The row in the tray leads to all of it.
-    m.update(.Pick { choice: .Workspace, option: 2 })
-    m.follow()
-    assert !m.goes_out().contains("/questions") && m.open_questions() == 0 && m.waiting().questions == 1
     m.update(.Machine(.ShowWaiting))
     assert m.screen is .Questions && m.open_questions() == 1 && m.asked.card == .Some("a")
-    // Another workspace has a card of its own.
-    m.granted(.Questions, 200, asks("open"))
-    m.hearing = ""
-    m.granted(.Questions, 200, asks("answered"))
-    m.unshelve()
-    m.update(.Pick { choice: .Workspace, option: 2 })
-    assert m.asked.card == .Some(m.changes[1].id.clone())
 }
 
 test "a new idea is made where its workspace lives" {
@@ -172,18 +262,15 @@ test "a window that another server names is found among the terminals here" {
     assert (m.office.schedules.get_view("p") ?? return std.test.fail_msg("no schedules")).schedules[0].runs[0].window == m.terminals[0].window
 }
 
-test "events are filtered by the changes of the server that is asked" {
+test "with a change picked only its own server is asked for events" {
     let m = both()
     m.go(.Events)
     m.follow()
     let _ = m.goes_out()
-    assert m.event_changes() == [0]
-    m.update(.Pick { choice: .EventChange, option: 1 })
+    assert m.event_changes() == [0, 1]
+    m.update(.Pick { choice: .EventChange, option: 2 })
     m.follow()
-    assert m.goes_out().contains("/event-log?limit=200&change=a")
-    // Another server has other changes, so the pick does not go along.
-    m.update(.Pick { choice: .Workspace, option: 2 })
-    assert m.event_changes() == [1] && m.picked(.EventChange) == 0
+    assert m.goes_out() == "GET /remote/acme/api/event-log?limit=200&change=a \n"
 }
 
 test "a file of the configuration is looked for in the workspace of the change you are at" {
@@ -191,5 +278,5 @@ test "a file of the configuration is looked for in the workspace of the change y
     m.shelf.flow_workspace = "elsewhere"
     m.go(.Change { at: 0, view: .Files })
     m.open_config("workspace:steps/x")
-    assert m.config.awaited_in == m.workspace_ids[m.changes[0].workspace] && m.config.awaited_in != "elsewhere"
+    assert m.screen == .Workspace { at: m.changes[0].workspace, view: .Files } && m.workspace_ids[m.changes[0].workspace] != "elsewhere"
 }

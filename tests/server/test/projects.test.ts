@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { Answer } from "../src/api.ts";
 import { budget, waitFor } from "@corvi/test-support/wait";
 import { standIn } from "../src/programs.ts";
 import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
@@ -88,15 +89,50 @@ test("an edit changes its field and leaves the rest of the file as written", asy
     '---\n# mine\ntitle: "By hand" # said so\nowner: me\nrepositories:\n  - https://github.com/acme/a\n---\n\nText: here.\n';
   await Bun.write(file, text);
   const { revision } = (await api.get("/api/projects/by-hand")).body;
-  const edited = await api.patch("/api/projects/by-hand", { revision, archived: true });
+  const edited = await api.patch("/api/projects/by-hand", { revision, title: "By me" });
   expect(edited.status).toBe(200);
-  expect(edited.body.archived).toBe(true);
+  expect(edited.body.title).toBe("By me");
   const after = await Bun.file(file).text();
-  for (const line of text.split("\n")) expect(after).toContain(line);
-  // Taking it out of the archive takes the field out again.
-  const back = await api.patch("/api/projects/by-hand", { revision: edited.body.revision, archived: false });
-  expect(back.status).toBe(200);
-  expect(await Bun.file(file).text()).toBe(text);
+  for (const line of text.split("\n").filter((line) => !line.startsWith("title:")))
+    expect(after).toContain(line);
+  // What it says goes for the version that was read.
+  expect((await api.patch("/api/projects/by-hand", { title: "By nobody" })).status).toBe(409);
+});
+
+test("a project says its own defaults, and gives them back to its workspace, in the file as it was written", async () => {
+  const { workspace } = (await api.get("/api/projects/web-shop")).body;
+  const before =
+    "---\ntitle: Chooses # ours\nowner: me\nharnessProfileDefaults:\n  # not yet\n  later: 1\n---\n\nWhy: it does.\n";
+  const file = await corvi.write(`projects/${workspace}/chooses/PROJECT.md`, before);
+  const edit = async (body: object): Promise<Answer> => {
+    const { revision } = (await api.get("/api/projects/chooses")).body;
+    return api.patch("/api/projects/chooses", { revision, ...body });
+  };
+  expect((await api.get("/api/projects/chooses")).body).not.toHaveProperty("defaultWorkflow");
+
+  const set = await edit({
+    defaultWorkflow: "project:flow",
+    harnessProfileDefaults: { user: "workspace:mine" },
+  });
+  expect(set.body).toMatchObject({
+    defaultWorkflow: "project:flow",
+    harnessProfileDefaults: { user: "workspace:mine" },
+  });
+  const other = await edit({ harnessProfileDefaults: { user: "workspace:other", subagents: "harness:pi" } });
+  expect(other.body.harnessProfileDefaults).toEqual({ user: "workspace:other", subagents: "harness:pi" });
+  // What an edit does not name stays as it is.
+  expect(other.body.defaultWorkflow).toBe("project:flow");
+  for (const line of before.split("\n")) expect(await Bun.file(file).text()).toContain(line);
+
+  expect((await edit({ harnessProfileDefaults: { user: null } })).status).toBe(200);
+  // Each by itself, as a client sends them.
+  const without = await edit({ defaultWorkflow: null });
+  expect(without.status).toBe(200);
+  expect(without.body).not.toHaveProperty("defaultWorkflow");
+  const last = await edit({ harnessProfileDefaults: { subagents: null } });
+  expect(last.status).toBe(200);
+  expect(last.body).not.toHaveProperty("harnessProfileDefaults");
+  expect(await Bun.file(file).text()).toBe(before);
 });
 
 test("an edit made against an older version is refused", async () => {

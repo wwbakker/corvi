@@ -4,6 +4,9 @@ namespace corvi_desktop
 /// Where a page with a tree of files draws it.
 const FILES_PLACE: str = "body/page/work/behind/sheet/panes/view/files"
 
+/// Where a view of a project or a workspace without a tree is drawn.
+const SHOWN_PLACE: str = "body/page/work/behind/sheet/panes/view/shown"
+
 /// What takes the keys of the page's tree of files.
 fn Model.tree_keys(m: Model) -> ui.Id { under("${FILES_PLACE}/side/tree") }
 

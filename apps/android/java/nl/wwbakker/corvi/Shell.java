@@ -52,13 +52,13 @@ import okio.ByteString;
 final class Shell implements TerminalInput.Receiver {
     /** The other events are `TerminalLink`'s, `Dictation`'s and `Updater`'s. */
     private static final int PAIRED = 1, UNPAIRED = 2, ONLINE = 3, OFFLINE = 4, NEWS = 5, ANSWERED = 6, PAIR_FAILED = 7,
-        TYPED = 12, KEY = 13, PASTED = 14, NOTICES = 15, OPENED = 16, INSTALLED = 19, REMEMBERED = 24;
+        TYPED = 12, KEY = 13, PASTED = 14, NOTICES = 15, OPENED = 16, INSTALLED = 19, REMEMBERED = 24, FOLDED = 25;
     private static final int PAIR = 1, READ = 2, FORGET = 3, ATTACH = 4, DETACH = 5, SEND_FRAME = 6, SEND_INPUT = 7, KEYBOARD = 8,
         COPY = 9, PASTE = 10, POST = 11, CONSUMED = 12, VIEWING = 13, SET_NOTICES = 14, DICTATE = 15, STOP_DICTATING = 16,
-        CANCEL_DICTATING = 17, DOWNLOAD_UPDATE = 18, INSTALL_UPDATE = 19, DROP_UPDATE = 20, REMEMBER = 21;
+        CANCEL_DICTATING = 17, DOWNLOAD_UPDATE = 18, INSTALL_UPDATE = 19, DROP_UPDATE = 20, REMEMBER = 21, KEEP_FOLDED = 22;
 
-    /** The project a new terminal is for, by its key. */
-    private static final String PROJECT = "project";
+    /** The project that was used last, by its key, and what is folded in the tree. */
+    private static final String PROJECT = "project", TREE_FOLDED = "folded";
 
     private static final MediaType JSON = MediaType.get("application/json");
     private static final long[] RETRY_MS = {500, 1000, 2000, 5000, 10_000};
@@ -141,8 +141,11 @@ final class Shell implements TerminalInput.Receiver {
         tell(INSTALLED, Updater.installedId(context));
         if (pairing == null) tell(UNPAIRED, "");
         else tell(PAIRED, pairing.address);
-        // Before what a notification opens, which chooses a project too.
-        if (pairing != null) tell(REMEMBERED, remembered().getString(PROJECT, ""));
+        // Before what a notification opens, which uses a project too.
+        if (pairing != null) {
+            tell(REMEMBERED, remembered().getString(PROJECT, ""));
+            tell(FOLDED, remembered().getString(TREE_FOLDED, ""));
+        }
         updater.tellAgain();
         tellNotices();
         if (toOpen != null) tell(OPENED, toOpen);
@@ -150,7 +153,11 @@ final class Shell implements TerminalInput.Receiver {
         restart();
     }
 
-    /** What the app chose and wants to find again, of the server it is paired with. */
+    private void remember(String name, byte[] data) {
+        remembered().edit().putString(name, new String(data, StandardCharsets.UTF_8)).apply();
+    }
+
+    /** What the app wants to find again, of the server it is paired with. */
     private SharedPreferences remembered() {
         return context.getSharedPreferences("remembered", Context.MODE_PRIVATE);
     }
@@ -207,7 +214,8 @@ final class Shell implements TerminalInput.Receiver {
             if (pairing != null) updater.download(pairing, new String(data, StandardCharsets.UTF_8));
         } else if (command == INSTALL_UPDATE) updater.install(visible ? activity : null);
         else if (command == DROP_UPDATE) updater.cancel();
-        else if (command == REMEMBER) remembered().edit().putString(PROJECT, new String(data, StandardCharsets.UTF_8)).apply();
+        else if (command == REMEMBER) remember(PROJECT, data);
+        else if (command == KEEP_FOLDED) remember(TREE_FOLDED, data);
     }
 
     private void tell(int event, String text) {
@@ -326,7 +334,7 @@ final class Shell implements TerminalInput.Receiver {
     /** Open what a tapped notification is about; empty for one about no change or project. */
     void open(String about) {
         // The app leaves what is on screen, and tells what comes in its place.
-        if (!Notice.isUnder(about, viewing)) viewing = "";
+        if (!about.equals(viewing)) viewing = "";
         if (view == null) toOpen = about;
         else tell(OPENED, about);
     }
@@ -338,7 +346,7 @@ final class Shell implements TerminalInput.Receiver {
 
     /** What the user is looking at needs no notification. */
     boolean isShowing(String about) {
-        return visible && Notice.isUnder(about, viewing);
+        return visible && !about.isEmpty() && about.equals(viewing);
     }
 
     boolean isVisible() {

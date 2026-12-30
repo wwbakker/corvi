@@ -1,0 +1,64 @@
+/// The settings of a project: the few that it can say in the place of its workspace, and the files that say how its work is done.
+namespace corvi_desktop
+
+/// They are kept in its `PROJECT.md`, each as soon as it is chosen.
+fn project_settings(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let one = m.projects[at].clone()
+    let level = Level.Project { workspace: m.prefs.place_of(one.workspace) }
+    v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("settings", ui.Box { gap: 16.0, style: v.style(card_style(p)) }) { mut v =>
+            prose(mut v, "about", "Kept in $PROJECT_FILE, so they go along when the project is shared. What it does not say is what ${m.workspace_name(one.workspace)} says.", 12.5, p.muted)
+            let known = wizard_key(one.workspace, one.id)
+            let wizard = m.shelf.wizards.get(known) ?? corvi_api.Wizard {}
+            let workflows: Vec<(str, str)> = [("", usual_told(m, level, ["defaultWorkflow"], "none"))]
+            let now = one.workflow.clone()
+            for flow in wizard.workflows {
+                if flow.id == now { now = flow.key.clone() }
+                workflows.push((flow.key.clone(), flow.label.clone()))
+            }
+            if !workflows.any({ it => it.0 == now }) { workflows.push((now.clone(), choice_told(now, m.shelf.wizards.get_view(known).is_some()))) }
+            chosen_row(m, p, at, level, .Workflow, now, workflows, mut v)
+            let own = one.profiles.clone() ?? corvi_api.ProjectProfiles {}
+            for (what, now) in [(ProjectDefault.User, own.user.clone()), (.Subagents, own.subagents.clone())] {
+                chosen_row(m, p, at, level, what, now, m.profile_options(m.project_key(at), now, usual_told(m, level, what.path().view_of(), "the default harness")), mut v)
+            }
+            rule(mut v, "files", p)
+            files_listed(m, p, m.places_on(m.screen).view_of(), FILE_KINDS, mut v)
+        }
+    }
+}
+
+/// Where a choice is among the settings, which is also where it is in the record.
+fn ProjectDefault.path(what: ProjectDefault) -> Vec<str> { match what { .Workflow => ["defaultWorkflow"], .User => ["harnessProfileDefaults", "user"], .Subagents => ["harnessProfileDefaults", "subagents"] } }
+
+priv fn chosen_row(m: Model, p: Palette, at: u64, level: Level, what: ProjectDefault, now: str, options: Vec<(str, str)>, mut v: ui.View<Msg>) {
+    let (key, label, help) = match what {
+        .Workflow => ("workflow", "Default workflow", "What a new change in this project starts on.")
+        .User => ("user", "Shell panes", "What a new terminal's shell gets, and what a change's own choice starts from.")
+        .Subagents => ("subagents", "New subagents", "What a new subagent starts when its profile names none.")
+    }
+    let path = what.path()
+    let above = m.prefs.above(level, path.view_of())
+    let from = m.prefs.origin(level, path.view_of(), !now.is_empty())
+    setting_row(mut v, p, key, label, help, { mut v => origin_line(mut v, p, from, above, .Project(.Choose { at, what, value: "" })) }) { mut v =>
+        chooser(m, p, "project $key", options.clone(), now, mut v) { value => .Project(.Choose { at, what, value: value.clone() }) }
+    }
+}
+
+/// What applies when the project says nothing. What another server says of its workspace is not known here.
+fn usual_told(m: Model, level: Level, key: [str], none: str) -> str {
+    let above = m.prefs.above(level, key)
+    let whose = if above is .Usual { "default" } else { above.named() }
+    let name: Option<str> = if level is .Project { workspace: .Some(at) } { m.prefs.said_in(at, key) } else { .None }
+    let told = ""
+    for c: u32 in whose.chars() { if told.is_empty() { told = std.text.from_scalar(c).upper() } else { told.push_scalar(c) } }
+    if name is .Some(it) { "$told (${if it.is_empty() { none.clone() } else { it.clone() }})" } else { told }
+}
+
+/// Have what can be chosen.
+fn Model.follow_project_settings(mut m: Model, at: u64) {
+    let one = m.projects[at].clone()
+    m.want_wizard(one.workspace, one.id)
+    let path = "/harness-profiles?workspace=${corvi_core.escaped(one.workspace)}&project=${corvi_core.escaped(one.id)}"
+    m.want(path, .Settings, .Setting(.Choices { of: m.project_key(at) }))
+}

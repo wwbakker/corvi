@@ -70,7 +70,7 @@ fn all_questions(asked: str) -> corvi_api.QuestionsOverview needs { corvi_change
     let sessions = corvi_terminals.Terminals.sessions() ?? []
     let all: Vec<corvi_api.AskingChange> = []
     let open: u64 = 0
-    for change in corvi_changes.Changes.all() {
+    for change in shown_changes() {
         if change.is_finished() || asked != "*" && config.workspace(change.workspace).id != config.workspace(asked).id { continue }
         // One file that does not read should not hide the questions of the others.
         let questions = if (try corvi_questions.standing(change)) is .Ok(it) { it.questions } else { [] }

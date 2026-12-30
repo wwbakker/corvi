@@ -71,7 +71,7 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
         corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     match found.id {
-        CHANGES => return corvi_base.answer_json(200, corvi_changes.Changes.all().map { it => it.view() })
+        CHANGES => return corvi_base.answer_json(200, shown_changes().map { it => it.view() })
         IDENTITY => return corvi_base.answer_json(200, corvi_api.Identity { changes: corvi_changes.Changes.all().map { it => it.id.clone() } })
         BROWSE => return corvi_base.answer_json(200, corvi_changes.browse(ask.query_value("workspace") ?? "", ask.query_value("path"), ask.query_value("hidden") == .Some("1"))?)
         RECENT => return corvi_base.answer_json(200, corvi_changes.recent_repositories(ask.query_value("workspace") ?? "", ask.query_value("project") ?? ""))
@@ -199,6 +199,7 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
             }
         }
         _ => {
+            must_run(change)?
             let reopened = corvi_changes.reopen(change)?
             corvi_base.News.announce("changes")
             corvi_base.answer_json(200, corvi_api.ChangeReopened {

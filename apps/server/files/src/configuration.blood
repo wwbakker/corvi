@@ -25,7 +25,7 @@ pub fn copy_builtins(root: Root, file: Option<str>) -> Vec<str>
     let refused = corvi_base.wrong("built-in files are copied into a workspace or a project")
     if !(root is .Workspace { .. } || root is .Project { .. }) { fail refused }
     let realm = realm_of(root)? ?? fail refused
-    // An archived project is not written in, and a workspace's folder may still have to be made.
+    // A closed project is not written in, and a workspace's folder may still have to be made.
     let _ = place_to_fill(root)?
     let folder = realm.parts[0]
     if file is .Some(name) {

@@ -1,18 +1,22 @@
-/// Settings: the config file as a draft that is saved when you say so, for all workspaces or for one; and what is
+/// Settings: the config file as a draft that is saved when you say so, for all of Corvi or for one workspace; and what is
 /// done at once beside it, such as pairing a phone.
 namespace corvi_desktop
 
 /// The pages of Settings, under the group each is in. Those of the integrations come after them.
-const SECTIONS: [(str, str); 15] = [
+const SECTIONS: [(str, str); 16] = [
     ("Workspace", "Contexts"), ("Workspace", "Locations"), ("Workspace", "Worktrees"), ("Workspace", "Ideation")
     ("Workspace", "Environment"), ("Workspace", "Harness profile defaults"), ("Workspace", "Harnesses")
     ("Appearance & Behavior", "Appearance"), ("Appearance & Behavior", "Window"), ("Appearance & Behavior", "Notifications")
     ("Extensions", "Enabled extensions"), ("Remote", "Remote access"), ("Remote", "Devices"), ("Remote", "This computer")
-    ("Remote", "Voice")
+    ("Remote", "Voice"), ("Files", "Workflows, prompts and profiles")
 ]
+
+/// Those that a workspace has for itself, on its own page.
+const OF_WORKSPACE: [u64; 10] = [LOCATIONS, 2, IDEATION, 4, HARNESS_DEFAULTS, HARNESS_LIST, 8, NOTIFICATIONS, EXTENSIONS, OWN_FILES]
 
 const CONTEXTS: u64 = 0
 const LOCATIONS: u64 = 1
+const IDEATION: u64 = 3
 const HARNESS_DEFAULTS: u64 = 5
 const HARNESS_LIST: u64 = 6
 const APPEARANCE: u64 = 7
@@ -22,6 +26,7 @@ const REMOTE: u64 = 11
 const DEVICES: u64 = 12
 const THIS_COMPUTER: u64 = 13
 const VOICE: u64 = 14
+const OWN_FILES: u64 = 15
 /// The first integration's page; the others follow in their order.
 const EXTENSION_PAGES: u64 = 100
 
@@ -35,8 +40,10 @@ pub struct Preferences {
     problem: str = ""
     is_saving: bool = false
     has_saved: bool = false
-    /// The workspace whose settings are shown, by its place in the draft; none for all of them.
+    /// The workspace whose settings are shown, by its place in the draft; none for Corvi's own.
     scope: Option<u64> = Option.None
+    /// What is open in the settings of a workspace.
+    page: u64 = LOCATIONS
     /// The port as it is typed, while it is no port.
     port: Option<str> = Option.None
     /// The new workspaces that start without what Corvi ships, by their places in the draft.
@@ -45,12 +52,11 @@ pub struct Preferences {
     filling: Vec<(str, str)> = []
     /// What was to be done when the draft held it up.
     leaving: Option<Msg> = Option.None
-    choices: Vec<corvi_api.Profile> = []
-    choices_of: str = ""
-    harnesses: Option<corvi_api.Harnesses> = Option.None
-    harnesses_of: str = ""
-    /// Why there is nothing newer of them.
-    harnesses_problem: str = ""
+    /// What can be chosen in a workspace, by its id, and in a project, by its key. Corvi's own is under no name.
+    choices: Map<str, Vec<corvi_api.Profile>> = Map.new()
+    harnesses: Map<str, corvi_api.Harnesses> = Map.new()
+    /// Why there is nothing newer of them, by the same names.
+    harnesses_problems: Map<str, str> = Map.new()
     devices: Option<Vec<corvi_api.Device>> = Option.None
     code: Option<corvi_api.PairingCode> = Option.None
     tailscale: Option<corvi_api.TailscaleStatus> = Option.None
@@ -65,6 +71,8 @@ pub struct Preferences {
 @derive(Eq, Show)
 pub enum SettingDeed {
     Scope(Option<u64>)
+    /// Another page of a workspace's settings.
+    Page(u64)
     /// Write JSON at a path of the file, or drop what is there.
     Put { path: Vec<str>, value: str }
     Drop(Vec<str>)
@@ -131,15 +139,6 @@ fn Preferences.saved_scope(f: Preferences) -> str {
     ""
 }
 
-/// The harness profiles to pick from in the workspace on screen; none until they are read, rather than those of another one.
-fn Preferences.choices_here(f: Preferences) -> Vec<corvi_api.Profile> { if f.choices_of == f.saved_scope() { f.choices.clone() } else { [] } }
-
-/// Its harnesses, once they are read.
-fn Preferences.harnesses_here(f: Preferences) -> Option<corvi_api.Harnesses> { if f.harnesses_of == f.saved_scope() { f.harnesses.clone() } else { .None } }
-
-/// Why those are not there, or are old.
-fn Preferences.harnesses_trouble(f: Preferences) -> str { if f.harnesses_of == f.saved_scope() { f.harnesses_problem.clone() } else { "" } }
-
 /// Whether this server has files for a workspace already. The one that every installation has need not be in the file, and one
 /// that another server has is of no use here.
 priv fn Preferences.has_files_of(f: Preferences, id: str) -> bool {
@@ -193,6 +192,76 @@ fn Preferences.inherited(f: Preferences, key: [str]) -> Option<str> {
 fn Preferences.lock(f: Preferences, key: [str]) -> Option<str> {
     if key.len() == 3 { return corvi_core.json_text(f.view, ["overriddenExtensions", key[1].clone(), key[2].clone()]) }
     corvi_core.json_text(f.view, ["overridden", key[0].clone()])
+}
+
+// --- Where a value is from
+
+/// Whose setting it is. What one does not say is what the ones above it say.
+@derive(Eq, Show)
+enum Level { Corvi, Workspace(u64), Project { workspace: Option<u64> } }
+
+@derive(Eq, Show)
+enum Origin {
+    Here
+    Workspace(str)
+    Corvi
+    /// Nobody says it.
+    Usual
+    /// A variable of the environment, which goes before the file.
+    Variable(str)
+}
+
+fn Origin.told(o: Origin) -> str {
+    match o { .Here => "set here", .Workspace(name) => "from $name", .Corvi => "from Corvi", .Usual => "Corvi's default", .Variable(name) => "set by $name" }
+}
+
+/// What a level that says nothing goes by.
+fn Origin.named(o: Origin) -> str {
+    match o { .Workspace(name) => "$name's", .Corvi => "Corvi's", .Here | .Usual | .Variable(_) => "the default" }
+}
+
+fn Preferences.level(f: Preferences) -> Level { if f.scope is .Some(at) { .Workspace(at) } else { .Corvi } }
+
+/// Who says it for a level that does not say it itself.
+fn Preferences.above(f: Preferences, level: Level, key: [str]) -> Origin {
+    if level is .Project { workspace: .Some(at) } {
+        let own: Vec<str> = ["workspaces", "$at", "settings"]
+        for part in key { own.push(part.clone()) }
+        // What another server says is not known here, whether it is of the workspace or of all of that one.
+        if corvi_core.json_at(f.draft, ["workspaces", "$at", "remote"]) is .Some(_) || corvi_core.json_at(f.draft, own.view_of()) is .Some(_) {
+            let names = f.scopes()
+            return .Workspace(if at < names.len() { names[at].clone() } else { "the workspace" })
+        }
+    }
+    if !(level is .Corvi) && corvi_core.json_at(f.draft, key) is .Some(_) { .Corvi } else { .Usual }
+}
+
+/// Where the value of a setting is from. `says` is whether the level says it itself.
+fn Preferences.origin(f: Preferences, level: Level, key: [str], says: bool) -> Origin {
+    if !(level is .Project { .. }) && f.lock(key) is .Some(name) { return .Variable(name) }
+    if says { .Here } else { f.above(level, key) }
+}
+
+/// What applies in the workspace at a place of the draft; none when another server says that.
+fn Preferences.said_in(f: Preferences, at: u64, key: [str]) -> Option<str> {
+    if corvi_core.json_at(f.view, ["effective"]) is .None || corvi_core.json_at(f.draft, ["workspaces", "$at", "remote"]) is .Some(_) { return .None }
+    let own: Vec<str> = ["workspaces", "$at", "settings"]
+    let all: Vec<str> = ["effective"]
+    for part in key {
+        own.push(part.clone())
+        all.push(part.clone())
+    }
+    .Some(words_in(corvi_core.json_at(f.draft, own.view_of())) ?? words_in(corvi_core.json_at(f.draft, key)) ?? words_in(corvi_core.json_at(f.view, all.view_of())) ?? "")
+}
+
+/// The place in the draft of a workspace. With none in the file there is the one that every installation has. That of another
+/// server goes by the name it has here, which is its server's too.
+fn Preferences.place_of(f: Preferences, workspace: str) -> Option<u64> {
+    let all = f.contexts()
+    let source = corvi_core.source_of(workspace)
+    let id = if source.is_empty() { workspace.clone() } else { source }
+    for i in 0..all.len() { if all[i].0 == id { return .Some(i) } }
+    if all.is_empty() && workspace == "default" { .Some(0) } else { .None }
 }
 
 fn words_in(raw: Option<str>) -> Option<str> { if raw is .Some(it) { corvi_core.json_text(it, []) } else { .None } }
@@ -328,6 +397,46 @@ fn Model.template_typed(mut m: Model) {
     if (m.prefs.own(["planTemplate"]) ?? "\"\"") != text { m.prefs.put(m.prefs.path(["planTemplate"]).view_of(), text) }
 }
 
+/// Whose settings a page has: a workspace's id, and nothing for Corvi's own.
+fn Model.level_of(m: Model, s: Screen) -> Option<str> {
+    match s {
+        .Settings { .. } => .Some("")
+        .Workspace { at, view: .Settings } => if at < m.workspace_ids.len() { .Some(m.workspace_ids[at].clone()) } else { .None }
+        _ => .None
+    }
+}
+
+/// What the settings on screen have, each by its place in `SECTIONS`, or by that of its integration.
+fn Model.settings_pages(m: Model) -> Vec<u64> {
+    let is_own = m.screen is .Settings { .. }
+    if !is_own && m.prefs.is_remote() { return [IDEATION, OWN_FILES] }
+    let out: Vec<u64> = []
+    for i in 0..SECTIONS.len() {
+        if !is_own && !OF_WORKSPACE.any({ one => one == i }) { continue }
+        out.push(i)
+        if i != EXTENSIONS { continue }
+        for one in m.prefs.pages() { if is_own || m.prefs.extensions_in(m.prefs.scope).contains(m.prefs.extensions[one].name) { out.push(EXTENSION_PAGES + one) } }
+    }
+    out
+}
+
+/// The one of them that is open.
+fn Model.open_settings(m: Model) -> Option<u64> {
+    if m.screen is .Settings { page } { return .Some(page) }
+    if m.level_of(m.screen) is .None { return .None }
+    let all = m.settings_pages()
+    .Some(if all.contains(m.prefs.page) { m.prefs.page } else { all[0] })
+}
+
+/// Has the settings on screen be of their level.
+fn Model.aim_settings(mut m: Model) {
+    // Which one the page with all workspaces is about is picked there.
+    if m.screen is .Settings { page: CONTEXTS } { return }
+    let id = m.level_of(m.screen) ?? ""
+    let scope: Option<u64> = if id.is_empty() { .None } else { m.prefs.place_of(id) }
+    if scope != m.prefs.scope { m.setting_deed(.Scope(scope)) }
+}
+
 /// Settings were opened: what is not being edited is read again.
 fn Model.arrive_settings(mut m: Model) {
     m.prefs.has_saved = false
@@ -352,26 +461,43 @@ fn Model.follow_settings(mut m: Model, page: u64) {
     }
 }
 
-/// Work that closing the window would lose, in words; empty when there is none. A file keeps its edits on every page.
+/// Work that closing the window would lose, in words; empty when there is none. Files and settings keep their edits on every page.
 fn Model.unsaved(m: Model) -> str {
-    if m.leaves_settings() { return "Unsaved settings" }
+    if m.is_about_settings() { return "Unsaved settings" }
     let edited = m.unkept()
     if edited.is_empty() { return "" }
     if edited.len() > 1 { return "Unsaved changes to ${edited.len()} files" }
     if m.papers[edited[0]].keep is .File { file, .. } { "Unsaved changes to ${last_part(file)}" } else { "" }
 }
 
-priv fn Model.leaves_settings(m: Model) -> bool { m.screen is .Settings { .. } && m.prefs.is_dirty() }
+/// Whether the question about unsaved work is about the settings: on their pages, and elsewhere when all of Corvi closes or
+/// when no file has edits. After an answer about them the same question comes for the files.
+priv fn Model.is_about_settings(m: Model) -> bool {
+    let closes = m.prefs.leaving is .Some(.CloseWindow | .Quit | .Machine(.BeginAgain | .Exit))
+    m.prefs.is_dirty() && (m.level_of(m.screen) is .Some(_) || closes || m.unkept().is_empty())
+}
 
-/// Whether going there leaves the page with the unsaved work.
-priv fn Model.is_away(m: Model, to: Screen) -> bool {
-    if m.screen is .Places(_) { !(to is .Places(_)) } else { m.leaves_settings() && !(to is .Settings { .. }) }
+priv fn Model.leaves_settings(m: Model) -> bool { m.level_of(m.screen) is .Some(_) && m.prefs.is_dirty() }
+
+/// Whether going there leaves the page with the unsaved work. A file of a workspace is on the pages of all its projects.
+fn Model.is_away(m: Model, to: Screen) -> bool {
+    if m.leaves_settings() && m.level_of(to) != m.level_of(m.screen) { return true }
+    let here = m.places_on(m.screen)
+    let there = m.places_on(to)
+    for i in m.unkept() { if m.papers[i].keep is .File { root, .. } && here.contains(root) && !there.contains(root) { return true } }
+    false
 }
 
 /// Whether this leads to a terminal on another page than the unsaved work.
 priv fn Model.is_away_at(m: Model, window: str) -> bool {
-    for t in m.terminals { if t.window == window { return if t.owner is .Project(_) { m.is_away(.Places(.File)) } else { m.is_away(.Changes) } } }
+    for t in m.terminals { if t.window == window { return m.is_away(match t.owner { .Project(at) => .Project { at, view: m.project_view_kept(at) }, .Change(at) => .Change { at, view: .Plan } }) } }
     false
+}
+
+/// Whether what the server called about is on another page.
+priv fn Model.is_away_from(m: Model, n: corvi_api.Notice) -> bool {
+    if !n.change.is_empty() { return m.is_away(.Archive) }
+    if m.project_at(n.workspace, n.project) is .Some(at) { m.is_away(.Project { at, view: .Overview }) } else { false }
 }
 
 /// Whether this would leave unsaved work: then a dialog asks first.
@@ -385,11 +511,15 @@ fn Model.is_held(mut m: Model, msg: Msg) -> bool {
         .CloseWindow => !m.stays
         .Quit | .Machine(.BeginAgain | .Exit) => true
         .NewIdeaHere | .NewIdeaIn(_) => m.is_away(.NewIdea)
-        .Project(.ShowChange(_)) => m.is_away(.Changes)
+        .Project(.AskClose(at)) => m.open_project() == .Some(at) && m.is_away(.Archive)
+        .Project(.ShowChange(_)) => m.is_away(.Archive)
+        .Insight(.OpenRun(id)) => m.change_of_run(id) is .Some(_) && m.is_away(.Archive)
+        .Config(.Open { root, .. }) => if m.page_of(root) is .Some(to) { m.is_away(to) } else { false }
+        .Config(.New(_)) => if m.open_workspace() is .Some(at) { m.is_away(.Workspace { at, view: .Files }) } else { false }
         // The terminal of an agent is asked about when it is opened.
         .Machine(.ShowWaiting) => m.waiting().questions > 0 && m.is_away(.Questions)
         .OpenTerminal(window) => m.is_away_at(window)
-        .Habit(.OpenCalled) => if m.habits.called is .Some(it) { if it.change.is_empty() { m.is_away(.Places(.File)) } else { m.is_away(.Changes) } } else { false }
+        .Habit(.OpenCalled) => if m.habits.called is .Some(it) { m.is_away_from(it) } else { false }
         _ => false
     }
     if !leaves { return false }
@@ -408,6 +538,7 @@ priv fn Model.ask_setting(mut m: Model, method: str, path: str, move body: str, 
 /// The settings are not saved, and you stay: the page says why, and the dialog asks no more.
 priv fn Model.refuse_save(mut m: Model, why: str) {
     m.prefs.problem = why.clone()
+    if m.level_of(m.screen) is .None { m.notice = why.clone() }
     if m.dialog == .Some(.Unsaved) { m.dialog = .None }
     m.stay()
 }
@@ -444,6 +575,7 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
             m.prefs.remotes = []
             m.lay_template()
         }
+        .Page(page) => m.prefs.page = page
         .Put { path, value } => {
             m.prefs.put(path.view_of(), value)
         }
@@ -514,9 +646,9 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
             m.prefs.put_remote_access(corvi_core.json_flag(m.prefs.draft, ["remoteAccess", "enabled"]) ?? false, port)
         }
         .Save => m.save_settings()
-        .SaveAndLeave => if m.leaves_settings() { m.save_settings() } else { m.save_and_leave() }
+        .SaveAndLeave => if m.is_about_settings() { m.save_settings() } else { m.save_and_leave() }
         .DiscardAndLeave => {
-            if !m.leaves_settings() { return m.discard_and_leave() }
+            if !m.is_about_settings() { return m.discard_and_leave() }
             m.prefs.take_file()
             m.leave_now()
         }
@@ -576,6 +708,7 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
     match errand {
         .View => {
             if is_good { m.prefs.take_view(body, m.prefs.file()) } else { m.prefs.problem = trouble }
+            m.aim_settings()
             m.lay_template()
         }
         .Saved => {
@@ -586,20 +719,16 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
             m.prefs.take_view(body, m.prefs.sent)
             m.prefs.has_saved = true
             if m.prefs.scope is .Some(at) && at >= m.prefs.scopes().len() { m.prefs.scope = .None }
+            m.aim_settings()
             if !m.prefs.is_dirty() { m.lay_template() }
             // Other pages are about what was just saved.
             for topic in [corvi_core.Topic.Settings, .Changes, .Projects] { m.outdate(topic) }
             m.leave_now()
         }
-        .Choices { of } => if is_good && (try std.json.decode<corvi_api.Profiles>(body)) is .Ok(it) {
-            m.prefs.choices = move it.all
-            m.prefs.choices_of = of.clone()
-        }
+        .Choices { of } => if is_good && (try std.json.decode<corvi_api.Profiles>(body)) is .Ok(it) { m.prefs.choices.insert(of.clone(), move it.all) }
         .Harnesses { of } => {
-            if m.prefs.harnesses_of != of { m.prefs.harnesses = .None }
-            m.prefs.harnesses_of = of.clone()
-            m.prefs.harnesses_problem = trouble
-            if is_good && (try std.json.decode<corvi_api.Harnesses>(body)) is .Ok(it) { m.prefs.harnesses = .Some(move it) }
+            m.prefs.harnesses_problems.insert(of.clone(), trouble)
+            if is_good && (try std.json.decode<corvi_api.Harnesses>(body)) is .Ok(it) { m.prefs.harnesses.insert(of.clone(), move it) }
         }
         .Devices => if is_good && (try std.json.decode<corvi_api.Devices>(body)) is .Ok(it) { m.prefs.devices = .Some(move it.devices) } else { m.prefs.problem = trouble }
         .Code => {

@@ -1,0 +1,338 @@
+{
+  "workspaces": {
+    "platform": "linux",
+    "workspaces": [
+      { "id": "personal", "name": "Personal" },
+      { "id": "work", "name": "Work" }
+    ]
+  },
+  "projects": {
+    "projects": [
+      {
+        "id": "zebra",
+        "workspace": "personal",
+        "path": "/p/zebra",
+        "title": "Zebra",
+        "repositories": [],
+        "archived": false,
+        "approvals": 0,
+        "revision": "1"
+      },
+      {
+        "id": "notes",
+        "workspace": "personal",
+        "path": "/p/notes",
+        "title": "a notebook",
+        "repositories": [],
+        "archived": false,
+        "approvals": 2,
+        "revision": "1"
+      },
+      {
+        "id": "old",
+        "workspace": "personal",
+        "path": "/p/old",
+        "title": "Old",
+        "repositories": [],
+        "archived": true,
+        "revision": "1"
+      },
+      {
+        "id": "notes",
+        "workspace": "work",
+        "path": "/w/notes",
+        "title": "Notes of work",
+        "repositories": [],
+        "archived": false,
+        "revision": "1"
+      }
+    ]
+  },
+  "changes": [
+    {
+      "id": "late",
+      "createdAt": "2026-12-20T10:00:00.000Z",
+      "title": "Late",
+      "state": "Implementation",
+      "branch": "late",
+      "workspace": "personal",
+      "project": "zebra"
+    },
+    {
+      "id": "second",
+      "createdAt": "2026-12-01T10:00:50.000Z",
+      "title": "Second of a minute",
+      "state": "Verification",
+      "branch": "second",
+      "workspace": "personal",
+      "project": "zebra"
+    },
+    {
+      "id": "first",
+      "createdAt": "2026-12-01T10:00:10.000Z",
+      "title": "First of a minute",
+      "state": "Blocked",
+      "branch": "first",
+      "workspace": "personal",
+      "project": "zebra"
+    },
+    {
+      "id": "idea",
+      "createdAt": "2026-12-05T10:00:00.000Z",
+      "title": "An idea",
+      "state": "Ideation",
+      "branch": "idea",
+      "workspace": "personal",
+      "project": "notes"
+    },
+    {
+      "id": "over",
+      "createdAt": "2026-12-02T10:00:00.000Z",
+      "title": "Over",
+      "state": "Completed",
+      "completedAt": "2026-12-03T10:00:00.000Z",
+      "branch": "over",
+      "workspace": "personal",
+      "project": "zebra"
+    },
+    {
+      "id": "put-away",
+      "createdAt": "2026-12-02T10:00:00.000Z",
+      "title": "Of a closed project",
+      "state": "Implementation",
+      "branch": "put-away",
+      "workspace": "personal",
+      "project": "old"
+    },
+    {
+      "id": "astray",
+      "createdAt": "2026-12-04T10:00:00.000Z",
+      "title": "Of a project that is gone",
+      "state": "Implementation",
+      "branch": "astray",
+      "workspace": "personal",
+      "project": "gone"
+    },
+    { "id": "untitled", "createdAt": "2026-12-03T10:00:00.000Z", "branch": "untitled" },
+    {
+      "id": "elsewhere",
+      "createdAt": "2026-12-06T10:00:00.000Z",
+      "title": "With the same project id",
+      "state": "Implementation",
+      "branch": "elsewhere",
+      "workspace": "work",
+      "project": "notes"
+    }
+  ],
+  "terminals": {
+    "late": [
+      {
+        "id": "w1",
+        "index": 0,
+        "label": "Claude",
+        "detail": "",
+        "icon": "agent",
+        "state": "idle",
+        "busy": false,
+        "agent": true,
+        "working": false,
+        "attention": true,
+        "attentionReason": "input",
+        "active": true,
+        "activity": false,
+        "panes": ["p1"],
+        "activePane": "p1"
+      },
+      {
+        "id": "w2",
+        "index": 1,
+        "label": "Claude",
+        "detail": "",
+        "icon": "agent",
+        "state": "idle",
+        "busy": false,
+        "agent": true,
+        "working": false,
+        "attention": true,
+        "attentionReason": "input",
+        "active": false,
+        "activity": false,
+        "panes": ["p2"],
+        "activePane": "p2"
+      }
+    ],
+    "second": [
+      {
+        "id": "w3",
+        "index": 0,
+        "label": "Claude",
+        "detail": "",
+        "icon": "agent",
+        "state": "idle",
+        "busy": false,
+        "agent": true,
+        "working": false,
+        "attention": true,
+        "attentionReason": "done",
+        "active": true,
+        "activity": false,
+        "panes": ["p3"],
+        "activePane": "p3"
+      }
+    ],
+    "put-away": [
+      {
+        "id": "w4",
+        "index": 0,
+        "label": "Claude",
+        "detail": "",
+        "icon": "agent",
+        "state": "idle",
+        "busy": false,
+        "agent": true,
+        "working": false,
+        "attention": true,
+        "attentionReason": "input",
+        "active": true,
+        "activity": false,
+        "panes": ["p4"],
+        "activePane": "p4"
+      }
+    ],
+    "project/personal/zebra": [
+      {
+        "id": "w5",
+        "index": 0,
+        "label": "Claude",
+        "detail": "",
+        "icon": "agent",
+        "state": "idle",
+        "busy": false,
+        "agent": true,
+        "working": false,
+        "attention": true,
+        "attentionReason": "input",
+        "active": true,
+        "activity": false,
+        "panes": ["p5"],
+        "activePane": "p5"
+      },
+      {
+        "id": "w6",
+        "index": 1,
+        "label": "zsh",
+        "detail": "",
+        "icon": "terminal",
+        "state": "ok",
+        "busy": true,
+        "agent": false,
+        "working": false,
+        "attention": false,
+        "active": false,
+        "activity": false,
+        "panes": ["p6"],
+        "activePane": "p6"
+      }
+    ]
+  },
+  "questions": {
+    "open": 3,
+    "changes": [
+      {
+        "id": "late",
+        "title": "Late",
+        "mode": "corvi",
+        "stale": [],
+        "questions": [
+          {
+            "id": 1,
+            "state": "open",
+            "question": "Which?",
+            "header": "Way",
+            "options": [{ "label": "A", "description": "a" }],
+            "createdAt": "2026-12-20",
+            "updatedAt": "2026-12-20"
+          },
+          {
+            "id": 2,
+            "state": "answered",
+            "question": "Which?",
+            "header": "Way",
+            "options": [{ "label": "A", "description": "a" }],
+            "createdAt": "2026-12-20",
+            "updatedAt": "2026-12-20",
+            "answer": { "kind": "option", "label": "A", "at": "2026-12-20" }
+          }
+        ]
+      },
+      {
+        "id": "put-away",
+        "title": "Of a closed project",
+        "mode": "corvi",
+        "stale": [],
+        "questions": [
+          {
+            "id": 1,
+            "state": "open",
+            "question": "Which?",
+            "header": "Way",
+            "options": [{ "label": "A", "description": "a" }],
+            "createdAt": "2026-12-20",
+            "updatedAt": "2026-12-20"
+          }
+        ]
+      },
+      {
+        "id": "untitled",
+        "title": "untitled",
+        "mode": "corvi",
+        "stale": [],
+        "questions": [
+          {
+            "id": 1,
+            "state": "open",
+            "question": "Which?",
+            "header": "Way",
+            "options": [{ "label": "A", "description": "a" }],
+            "createdAt": "2026-12-20",
+            "updatedAt": "2026-12-20"
+          }
+        ]
+      }
+    ]
+  },
+  "pointers": {
+    "late": { "step": "plan", "label": "Plan", "status": "waiting", "yours": false },
+    "second": { "step": "look", "label": "Look at it", "status": "running", "yours": true },
+    "first": { "step": "build", "label": "Build", "status": "running", "yours": false },
+    "elsewhere": { "step": "last", "label": "Last", "status": "finished", "yours": false }
+  },
+  "unfolded": [
+    "Personal",
+    "- a notebook, 2 stopped",
+    "-- An idea",
+    "- Zebra, 1 stopped",
+    "-- Second of a minute, 1 stopped",
+    "-- First of a minute",
+    "-- Late, 1 stopped, 1 asked",
+    "- no project",
+    "-- untitled, 1 asked",
+    "-- Of a project that is gone",
+    "- 1 closed",
+    "Work",
+    "- Notes of work",
+    "-- With the same project id"
+  ],
+  "foldedProjects": [
+    "Personal",
+    "- a notebook, 2 stopped",
+    "- Zebra, 3 stopped, 1 asked",
+    "- no project",
+    "-- untitled, 1 asked",
+    "-- Of a project that is gone",
+    "- 1 closed",
+    "Work",
+    "- Notes of work"
+  ],
+  "foldedWorkspaces": ["Personal, 5 stopped, 2 asked", "Work"]
+}

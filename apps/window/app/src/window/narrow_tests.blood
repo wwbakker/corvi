@@ -16,7 +16,7 @@ test "in a narrow window the column is a drawer, and the page keeps its width" {
     assert d.click("body/rail/open")
     assert d.m.drawer
     std.test.assert_eq("the page beside the drawer", d.page_width(), 654.0)
-    assert d.click("$LISTED/events")
+    assert d.click("$PAGES/events")
     assert d.m.screen == .Events && !d.m.drawer
     d.m.update(.Drawer(true))
     d.show()
@@ -103,4 +103,14 @@ test "in a narrow window the raven is under the buttons of macOS, and the title 
     assert d.click("body/rail/open")
     d.show()
     assert d.m.drawer && d.left_of("body/column/brand/drawer") >= 82.0
+}
+
+test "the files of a project have the page to themselves beside a terminal when it is narrow" {
+    let d = Desk.narrow([.Go(.Project { at: 2, view: .Files })])
+    d.m.terminals.push(Terminal { owner: .Project(2), name: "Shell", agent: false })
+    d.show()
+    let own = d.m.terminals_of(.Project(2))
+    assert own.len() > 0 && d.m.split_of(own.view_of()) is .ViewOnly && d.w.rect_of(panes_area().child("terminal")) is .None
+    let (Some(page), Some(files)) = (d.w.rect_of(under("body/page")), d.w.rect_of(d.m.shown_area())) else { assert false; return }
+    assert files.x >= page.x && files.x + files.w <= page.x + page.w
 }

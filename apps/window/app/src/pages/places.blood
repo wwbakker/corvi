@@ -1,0 +1,182 @@
+/// The page of a project and the page of a workspace: what is over them, the strip of their views, and what a workspace has
+/// besides its files.
+namespace corvi_desktop
+
+const PROJECT_VIEWS: [(ProjectView, Icon, str); 7] = [
+    (ProjectView.Overview, Icon.Plan, "Overview"), (.Changes, .Changes, "Changes"), (.Files, .Review, "Files"), (.Schedules, .Clock, "Schedules"), (.Feedback, .Feedback, "Feedback"), (.Insights, .Insights, "Insights"), (.Settings, .Gear, "Settings")
+]
+const WORKSPACE_VIEWS: [(WorkspaceView, Icon, str); 6] = [(WorkspaceView.Projects, Icon.Projects, "Projects"), (.Workflows, .Workflow, "Workflows"), (.Prompts, .Questions, "Prompts"), (.Profiles, .Harness, "Profiles"), (.Files, .Review, "Files"), (.Settings, .Gear, "Settings")]
+
+// --- A project
+
+priv fn Model.project_strip(m: Model, at: u64, view: ProjectView, split: Split) -> Vec<(str, Icon, bool, Msg)> {
+    let has_terminal = m.strip().len() > 0
+    let tabs: Vec<(str, Icon, bool, Msg)> = []
+    for (one, icon, name) in PROJECT_VIEWS {
+        let on = one == view && !(split is .TerminalOnly)
+        tabs.push((name.clone(), icon, on, strip_msg(on, one == view, has_terminal, .Go(.Project { at, view: one }))))
+    }
+    tabs
+}
+
+fn project_screen(m: Model, p: Palette, at: u64, view: ProjectView, mut v: ui.View<Msg>) {
+    let own = m.strip()
+    let split = m.split_of(own.view_of())
+    let title = ""
+    for (one, _, name) in PROJECT_VIEWS { if one == view { title = name.clone() } }
+    let is_overview = view is .Overview
+    let page = WorkPage {
+        split, has_tabs: true, can_open: true, own: move own, title
+        is_page: if is_overview { .Some(m.has(.PlanAsPage)) } else { .None }, saves: if is_overview { about_name(m.projects[at]) } else { "" }, tabs: m.project_strip(at, view, split)
+    }
+    work_page(m, p, page, mut v, { mut v => project_header(m, p, at, mut v) }) { mut v => if view is .Files { config_files_view(m, p, mut v) } else { v.col("shown", ui.Box { w: .Fill, h: .Fill }) { mut v => project_view(m, p, at, view, mut v) } } }
+    save_keys(m, mut v)
+}
+
+priv fn project_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    v.row("header", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, pad: m.bar_sides(20.0) }) { mut v =>
+        clipped(mut v, "title", m.projects[at].title, 15.5, ui.FACE_SEMIBOLD, p.nav_text)
+        for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == m.projects[at].workspace { button(mut v, p, "workspace", m.workspace_name(m.workspace_ids[i]), .Plain, .Go(.Workspace { at: i, view: .Projects })) } }
+        menu(m, mut v, p, .Actions, "Actions", p.line, .Hug, m.options_of(.Actions).view_of(), .None)
+    }
+}
+
+/// Save what is edited on the page.
+priv fn save_keys(m: Model, mut v: ui.View<Msg>) {
+    if m.dialog is .Some(_) || m.edited_here() is .None { return }
+    v.key(.Char { ch: 's' }, ui.Mods { ctrl: true }, .Config(.Save))
+    v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .Config(.Save))
+}
+
+// --- A workspace
+
+fn workspace_screen(m: Model, p: Palette, at: u64, view: WorkspaceView, mut v: ui.View<Msg>) {
+    let title = ""
+    let tabs: Vec<(str, Icon, bool, Msg)> = []
+    for (one, icon, name) in WORKSPACE_VIEWS {
+        if one == view { title = name.clone() }
+        tabs.push((name.clone(), icon, one == view, .Go(.Workspace { at, view: one })))
+    }
+    let page = WorkPage { split: .ViewOnly, has_tabs: false, can_open: false, own: [], title, is_page: .None, tabs: move tabs }
+    work_page(m, p, page, mut v, { mut v =>
+        v.row("header", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, pad: m.bar_sides(20.0) }) { mut v =>
+            clipped(mut v, "title", m.workspaces[at], 15.5, ui.FACE_SEMIBOLD, p.nav_text)
+            if view is .Settings { settings_save(m, p, mut v) }
+        }
+    }) { mut v =>
+        if view is .Files { return config_files_view(m, p, mut v) }
+        if m.open_settings() is .Some(page) { return settings_body(m, p, page, ui.Insets.all(2.0), mut v) }
+        v.col("shown", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("inside", ui.Box { gap: 16.0, pad: ui.Insets.all(2.0) }) { mut v =>
+                    match view {
+                        .Projects => workspace_projects(m, p, at, mut v)
+                        .Workflows => files_listed(m, p, [workspace_root(m.workspace_ids[at])], [("workflow", "Workflows"), ("step", "Steps")], mut v)
+                        .Prompts => files_listed(m, p, [workspace_root(m.workspace_ids[at])], [("prompt", "Prompts"), ("script", "Scripts")], mut v)
+                        .Profiles => files_listed(m, p, [workspace_root(m.workspace_ids[at])], [("harness", "Harness profiles"), ("subagent", "Subagent profiles")], mut v)
+                        .Files | .Settings => {}
+                    }
+                }
+            }
+        }
+    }
+    save_keys(m, mut v)
+}
+
+/// A row of a list on these pages.
+fn listed_style(p: Palette) -> ui.Style { ui.Style { bg: .Some(p.raise), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.line), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0) } }
+
+priv fn workspace_projects(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    v.row("does", ui.Box { gap: 8.0 }) { mut v =>
+        button(mut v, p, "new", "New project", .Primary, .Show(.NewProject))
+        button(mut v, p, "import", "Import…", .Plain, .Show(.ImportProject))
+        button(mut v, p, "change", "New change", .Plain, .NewIdeaHere)
+    }
+    let (open, closed) = (m.projects_in(m.workspace_ids[at]), m.closed_in(m.workspace_ids[at]))
+    if open.is_empty() { prose(mut v, "none", "No open projects. A project has the repositories, the changes and the terminals of one piece of work together.", 13.0, p.muted) }
+    let has_closed = !closed.is_empty()
+    for (key, title, all) in [("open", "Projects", open), ("closed", "Closed", closed)] {
+        if all.is_empty() { continue }
+        v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+            say(mut v, "title", title, 12.0, ui.FACE_REGULAR, p.muted)
+            for i in all { v.row_ix(i, ui.Box { gap: 8.0, align: .Center }) { mut v => project_row(m, p, i, mut v) } }
+        }
+    }
+    if has_closed { prose(mut v, "about", "Nothing of a closed project is lost. It and its changes are out of the column, and nothing runs in it until you open it.", 12.5, p.muted) }
+}
+
+priv fn project_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let one = m.projects[at].clone()
+    let is_busy = m.office.closing == m.project_key(at)
+    let face = if one.is_closed { ui.Style { hover_bg: .Some(p.raise), ..listed_style(p) } } else { listed_style(p) }
+    v.row("row", ui.Box { h: .Fixed(36.0), gap: 10.0, align: .Center, style: v.style(face) }) { mut v =>
+        if !one.is_closed {
+            v.on_click(.Go(.Project { at, view: m.project_view_kept(at) }))
+            v.describe(0, one.title)
+        }
+        glyph(mut v, "icon", .Projects, 13.0, p.muted)
+        say(mut v, "title", one.title, 13.0, ui.FACE_SEMIBOLD, if one.is_closed { p.muted } else { p.text })
+        let names = one.repositories.map { it => corvi_core.repository_name(it) }
+        clipped(mut v, "repositories", std.text.join(names, ", "), 12.0, ui.FACE_REGULAR, p.muted)
+        let (mark, color) = m.project_mark(at, p)
+        if !mark.is_empty() { pill(mut v, "mark", mark, color) }
+        let open = if one.is_closed { 0 } else { m.open_in(at) }
+        if open > 0 { say(mut v, "changes", count_of(open, "open change"), 12.0, ui.FACE_REGULAR, p.muted) }
+    }
+    if one.is_closed { button(mut v, p, "open", if is_busy { "Opening…" } else { "Open" }, if is_busy { .Off } else { .Plain }, .Project(.OpenProject(at))) }
+    else { button(mut v, p, "close", if is_busy { "Closing…" } else { "Close" }, if is_busy { .Off } else { .Quiet }, .Project(.AskClose(at))) }
+}
+
+/// The kinds of files that say how the work is done.
+const FILE_KINDS: [(str, str); 6] = [("workflow", "Workflows"), ("step", "Steps"), ("prompt", "Prompts"), ("script", "Scripts"), ("harness", "Harness profiles"), ("subagent", "Subagent profiles")]
+
+/// The files of these kinds of a workspace, or of a project and then of its workspace. A new one is of the first place.
+fn files_listed(m: Model, p: Palette, roots: [corvi_api.FileRoot], kinds: [(str, str)], mut v: ui.View<Msg>) {
+    let is_project = roots[0].tag == "project"
+    let known: Vec<(corvi_api.FileRoot, corvi_api.ConfigIndex)> = []
+    for i in 0..roots.len() {
+        let of = corvi_core.root_query(roots[i])
+        if m.config.indexes.get_view(of) is .Some(index) {
+            for n in 0..index.problems.len() { prose(mut v, "unread$i-$n", "Not all of its files were read: ${index.problems[n]}", 13.0, p.warn) }
+            known.push((roots[i].clone(), index.to_owned()))
+            continue
+        }
+        let why = if m.answers(corvi_core.source_of(roots[i].workspace)) { "" } else { "${m.workspace_name(roots[i].workspace)} is unavailable." }
+        for (unread, told) in m.config.unread { if unread == of { why = told.clone() } }
+        if why.is_empty() { say(mut v, "none$i", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) } else { prose(mut v, "unread$i", "Its files were not read: $why", 13.0, p.warn) }
+    }
+    if known.is_empty() { return }
+    let whose = m.workspace_name(roots[0].workspace)
+    let about = if is_project { "Those of $whose are for all of its projects. One with the same name here is used instead." } else { "They are for every project of $whose. A project can have its own beside these, in its Files." }
+    prose(mut v, "about", about, 13.0, p.muted)
+    for (kind, title) in kinds {
+        v.col(kind, ui.Box { gap: 4.0 }) { mut v =>
+            v.row("head", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                say(mut v, "title", title, 13.0, ui.FACE_SEMIBOLD, p.text)
+                push(mut v)
+                button(mut v, p, "new", "New…", .Quiet, .Config(.New(kind.clone())))
+            }
+            let n: u64 = 0
+            for (root, index) in known { for one in index.files { if one.kind == kind {
+                let from = if !is_project { "" } else if root.tag == "project" { Origin.Here.told() } else { Origin.Workspace(whose.clone()).told() }
+                v.row_ix(n, ui.Box {}) { mut v => file_listed(m, p, root, one, from, mut v) }
+                n += 1
+            } } }
+            if n == 0 { say(mut v, "none", "None yet.", 12.5, ui.FACE_REGULAR, p.muted) }
+        }
+    }
+}
+
+priv fn file_listed(m: Model, p: Palette, root: corvi_api.FileRoot, one: corvi_api.ConfigFile, from: str, mut v: ui.View<Msg>) {
+    let (mark, color, is_faint) = if !from.is_empty() && m.is_replaced(root, one) { ("project's is used", p.muted, true) } else { m.file_mark(root, one, p) }
+    v.row("row", ui.Box { h: .Fixed(32.0), gap: 10.0, align: .Center, style: v.style(listed_style(p)) }) { mut v =>
+        v.on_click(.Config(.Open { root: root.clone(), path: one.path.clone() }))
+        let name = if one.label.is_empty() { last_part(one.id) } else { one.label.clone() }
+        v.describe(0, name)
+        glyph(mut v, "icon", kind_icon(one.kind), 13.0, p.muted)
+        say(mut v, "name", name, 13.0, ui.FACE_REGULAR, if is_faint { p.faint } else { p.text })
+        clipped(mut v, "path", one.path, 11.5, ui.FACE_MONO, p.faint)
+        if !mark.is_empty() { say(mut v, "mark", mark, 11.0, ui.FACE_MONO, color) }
+        if !from.is_empty() { say(mut v, "from", from, 11.5, ui.FACE_REGULAR, p.faint) }
+    }
+}

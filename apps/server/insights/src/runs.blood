@@ -188,7 +188,7 @@ pub fn look_at_runs() needs { LookingAtRuns } fails { std.sys.IoError } {
     for workspace in corvi_settings.Settings.now().workspaces {
         if workspace.remote.is_some() { continue }
         for project in corvi_projects.all_in(workspace.id) {
-            if project.is_archived { continue }
+            if project.is_closed { continue }
             for repository in repositories_of(project) {
                 if seen.contains(repository) { continue }
                 let actions = corvi_trackers.github.actions_of(workspace.id, repository) ?? continue

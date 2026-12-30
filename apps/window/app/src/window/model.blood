@@ -2,31 +2,28 @@
 namespace corvi_desktop
 
 @derive(Copy, Eq, Show) pub enum ChangeView { Plan, Workflow, Dashboard, Files, Transcripts }
-@derive(Copy, Eq, Show) pub enum ProjectView { Overview, Schedules, Orchestrator, Insights }
+/// The views of the page of a project, and of the page of a workspace.
+@derive(Copy, Eq, Show) pub enum ProjectView { Overview, Changes, Files, Schedules, Feedback, Insights, Settings }
+@derive(Copy, Eq, Show) pub enum WorkspaceView { Projects, Workflows, Prompts, Profiles, Files, Settings }
 
-/// What is beside the tree on Projects & Workspaces: the file that is picked in it, or a project.
-@derive(Copy, Eq, Show) pub enum Place { File, Project { at: u64, view: ProjectView } }
-
-/// Whose work is on screen in the column and on the pages. By ids, for the lists change while it is picked.
-@derive(Eq, Show) pub enum Scope { All, Workspace(str), Project { workspace: str, id: str } }
-
-/// Everything the column and the tabs lead to. A change and a project are their place in the model's lists.
+/// Everything the column and the tabs lead to. A change, a project and a workspace are their place in the model's lists.
 @derive(Copy, Eq, Show)
 pub enum Screen {
-    Changes
+    /// The changes that ended.
+    Archive
     NewIdea
     Change { at: u64, view: ChangeView }
-    Places(Place)
+    Project { at: u64, view: ProjectView }
+    Workspace { at: u64, view: WorkspaceView }
     AzureDevops
     Leftovers
-    Feedback { orchestrator: bool }
+    Feedback
     Questions
     Events
     Settings { page: u64 }
 }
 
-
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, ArchiveProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
 /// How a change's page is divided over its terminals and the open view.
 @derive(Copy, Eq, Show) pub enum Split { Both, TerminalOnly, ViewOnly }
@@ -34,7 +31,7 @@ pub enum Screen {
 /// Every menu and select. `Choice.slot` is its place in `Model.picks`.
 @derive(Copy, Eq, Show)
 pub enum Choice {
-    Workspace
+    AzureWorkspace
     Step
     Phase
     Actions
@@ -51,7 +48,6 @@ pub enum Choice {
     IdeaWorkflow
     EntryKind
     EntryChange
-    TerminalProject
     TerminalKind
     TerminalPlace
     TerminalSession
@@ -76,10 +72,10 @@ const CHOICES: u64 = 34
 
 fn Choice.slot(c: Choice) -> u64 {
     match c {
-        .Workspace => 0, .Step => 1, .Phase => 2, .Actions => 3
+        .AzureWorkspace => 0, .Step => 1, .Phase => 2, .Actions => 3
         .EventSource => 4, .EventChange => 5, .FeedbackKind => 6, .FeedbackSource => 7
         .IdeaWorkspace => 8, .IdeaProject => 9, .IdeaHarness => 10, .IdeaSubagents => 11, .IdeaWorkflow => 12
-        .EntryKind => 13, .EntryChange => 14, .TerminalKind => 15, .TerminalPlace => 16, .TerminalProject => 17, .EventProject => 27
+        .EntryKind => 13, .EntryChange => 14, .TerminalKind => 15, .TerminalPlace => 16, .EventProject => 27
         .PipelineBranch => 18, .Worktree => 19, .Phone => 20, .TerminalSession => 21, .FlowTemplate => 22
         .ProjectWorkspace => 23, .ChangeProject => 24, .ScheduleRepeat => 25, .ScheduleWeekday => 26, .ShellProfile => 28, .SubagentProfile => 29, .NewKind => 31, .FeedbackTag => 32, .ScheduleKind => 33
     }
@@ -233,7 +229,7 @@ pub enum Msg {
     CreateIdea
     /// Leave the new idea, and what was written for it.
     DiscardIdea
-    /// Start an idea in what is picked in the column.
+    /// Start an idea in the project of what is open.
     NewIdeaHere
     /// Start an idea that belongs to this project.
     NewIdeaIn(u64)
@@ -318,7 +314,9 @@ pub enum Msg {
 }
 
 pub struct Model {
-    screen: Screen = Screen.Changes
+    screen: Screen = Screen.Archive
+    /// Nothing was opened yet: the project that was used last is, once the projects are read.
+    is_arriving: bool = false
     /// What is tried in this window, when it is there for that: a branch. Such a window says so.
     trying: str = ""
     past: Vec<Screen> = []
@@ -343,7 +341,6 @@ pub struct Model {
     notice: str = ""
     /// What an agent could not start without, while the notice says so.
     lacking: Option<Lacking> = Option.None
-    scope: Scope = Scope.All
     picks: Vec<u64> = []
     texts: Vec<str> = []
     flags: Vec<bool> = []
@@ -495,8 +492,7 @@ pub fn Model.empty() -> Model {
 pub fn Model.picked(m: Model, c: Choice) -> u64 {
     match c {
         // What these are about is held by its id.
-        .Workspace => m.scope_option()
-        .TerminalProject => m.terminal_project_option()
+        .AzureWorkspace => m.azure_option()
         _ => m.picks[c.slot()]
     }
 }
@@ -509,16 +505,17 @@ pub fn Model.open_change(m: Model) -> Option<u64> {
 }
 
 pub fn Model.open_project(m: Model) -> Option<u64> {
-    if m.screen is .Places(.Project { at, .. }) && at < m.projects.len() { .Some(at) } else { .None }
+    if m.screen is .Project { at, .. } && at < m.projects.len() { .Some(at) } else { .None }
 }
 
-/// Whose the page is as far as terminals go: the open change, or the project whose terminal is in front, which is the one used
-/// last while there is none.
+pub fn Model.open_workspace(m: Model) -> Option<u64> {
+    if m.screen is .Workspace { at, .. } && at < m.workspace_ids.len() { .Some(at) } else { .None }
+}
+
+/// Whose the page is as far as terminals go: a change or a project.
 pub fn Model.open_owner(m: Model) -> Option<Owner> {
     if m.open_change() is .Some(at) { return .Some(.Change(at)) }
-    if !(m.screen is .Places(_)) { return .None }
-    if m.terminal < m.terminals.len() && m.terminals[m.terminal].owner is .Project(at) { return .Some(.Project(at)) }
-    if m.last_project() is .Some(at) { .Some(.Project(at)) } else { .None }
+    if m.open_project() is .Some(at) { .Some(.Project(at)) } else { .None }
 }
 
 /// The terminals of a change or a project, by their places in `terminals`.
@@ -530,7 +527,7 @@ pub fn Model.terminals_of(m: Model, owner: Owner) -> Vec<u64> {
 
 pub fn Model.open_questions(m: Model) -> u64 {
     let open: u64 = 0
-    for q in m.questions { if q.is_open() && m.shows_change(q.change) { open += 1 } }
+    for q in m.questions { if q.is_open() { open += 1 } }
     open
 }
 
@@ -544,7 +541,7 @@ priv fn Screen.is_files(s: Screen) -> bool { s is .Change { view: .Files, .. } }
 priv fn Screen.shares_terminals(s: Screen, with: Screen) -> bool {
     match s {
         .Change { at, .. } => with is .Change { at: other, .. } && other == at
-        .Places(_) => with is .Places(_)
+        .Project { at, .. } => with is .Project { at: other, .. } && other == at
         _ => false
     }
 }
@@ -558,10 +555,29 @@ fn Model.go(mut m: Model, to: Screen) {
     m.arrive(to)
 }
 
+/// The page itself, or the projects of its workspace when it is of a project that was closed.
+fn Model.open_page(m: Model, to: Screen) -> Screen {
+    if to is .Project { at, .. } && at < m.projects.len() && m.projects[at].is_closed { return m.projects_page(m.projects[at].workspace) }
+    to
+}
+
+fn Model.projects_page(m: Model, workspace: str) -> Screen {
+    for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == workspace { return .Workspace { at: i, view: .Projects } } }
+    .Archive
+}
+
+/// Where you are when nothing else is on screen: at the project that was used last, or where one is made.
+fn Model.home(m: Model) -> Screen {
+    if m.last_project() is .Some(at) { return .Project { at, view: m.project_view_kept(at) } }
+    if m.workspace_ids.is_empty() { .Archive } else { m.projects_page(m.workspace_ids[0]) }
+}
+
 priv fn Model.arrive(mut m: Model, to: Screen) {
+    let to = m.open_page(to)
+    m.is_arriving = false
     let is_same = m.screen.shares_terminals(to)
     let was_files = m.screen.is_files()
-    let was_settings = m.screen is .Settings { .. }
+    let was_level = m.level_of(m.screen)
     m.keep_split()
     let kept = m.split_kept(to)
     let front = m.front_of(to)
@@ -570,11 +586,12 @@ priv fn Model.arrive(mut m: Model, to: Screen) {
     m.keep_view()
     // What is on this page is only of use when it is of now.
     if to is .AzureDevops { m.azure_deed(.Refresh) }
-    if to is .Settings { .. } && !was_settings { m.arrive_settings() }
+    m.aim_settings()
+    if m.level_of(to) is .Some(_) && m.level_of(to) != was_level { m.arrive_settings() }
     if to is .NewIdea { m.lay_out("idea", "markdown", "") }
     if to is .Questions { m.settle_card() }
     // Another page brings its own terminal to the front.
-    if to is .Change { .. } | .Places(_) && !is_same {
+    if to is .Change { .. } | .Project { .. } && !is_same {
         if front is .Some(at) { m.terminal = at }
         m.split = .Both
     }
@@ -611,22 +628,17 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
         }
         .Phase => if at is .Some(i) { m.set_phase(i, PHASES[option]) }
         .Actions => m.carry(option)
-        // Another server has other changes to filter the events by.
-        .Workspace => {
-            let source = m.page_source()
-            m.pick_scope(option)
-            if m.page_source() != source { for one in [Choice.EventChange, .EventProject] { m.picks[one.slot()] = 0 } }
-            if m.screen is .Questions { m.settle_card() }
-        }
-        .TerminalProject => m.pick_terminal_project(option)
+        .AzureWorkspace => m.pick_azure(option)
         // The projects are those of the workspace.
         .IdeaWorkspace => {
             m.picks[choice.slot()] = option
             m.picks[Choice.IdeaProject.slot()] = 0
+            m.office.idea_waits = ""
             m.recall_start()
         }
         .IdeaProject => {
             m.picks[choice.slot()] = option
+            m.office.idea_waits = ""
             if m.dialog is .Some(.IdeaProject) { m.dialog = .None }
         }
         .ScheduleRepeat => {
@@ -712,8 +724,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
                 m.office.problem = ""
                 m.office.is_busy = false
                 // It starts in the workspace that is worked in.
-                let workspace = m.page_workspace()
-                if workspace.is_empty() && m.last_project() is .Some(at) { workspace = m.projects[at].workspace.clone() }
+                let workspace = m.workspace_here()
                 for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == workspace { m.picks[Choice.ProjectWorkspace.slot()] = i } }
             }
         }
@@ -747,7 +758,6 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Arrange(split) => m.split = split
         .Terminal(at) => {
             m.terminal = at
-            if at < m.terminals.len() && m.terminals[at].owner is .Project(project) { m.use_project(project) }
             m.show_terminal()
             m.select_window(at)
         }
@@ -769,8 +779,9 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .EndTerminal => m.end_window(m.ending.clone())
         .CreateIdea => m.post_idea()
         .DiscardIdea => {
+            let project = m.project_at(m.idea_workspace(), m.idea_project())
             m.clear_idea()
-            m.go(.Changes)
+            m.go(if project is .Some(at) { .Project { at, view: m.project_view_kept(at) } } else { m.home() })
         }
         .NewIdeaHere => {
             m.settle()
@@ -870,6 +881,7 @@ pub fn Model.idea_name(m: Model) -> str {
 fn Model.clear_idea(mut m: Model) {
     m.repos[0] = []
     m.idea_issues = []
+    m.office.idea_waits = ""
     // The form reads its template again.
     m.shelf.wizard = corvi_api.Wizard {}
     m.shelf.asked.retain({ one => !one.path.starts_with("/wizard") })
@@ -885,7 +897,7 @@ priv fn Model.open_event(mut m: Model, at: u64) {
     let event = m.events[at].clone()
     let .Some(change) = m.place_of(event.change) else {
         // Without a change it is about a project, and what is said of schedules is where they are.
-        if m.project_at(event.workspace, event.project) is .Some(project) { m.go(.Places(.Project { at: project, view: if event.kind.starts_with("schedule.") { .Schedules } else { .Overview } })) }
+        if m.project_at(event.workspace, event.project) is .Some(project) { m.go(.Project { at: project, view: if event.kind.starts_with("schedule.") { .Schedules } else { .Overview } }) }
         m.open_terminal(event.window)
         return
     }
@@ -900,7 +912,7 @@ priv fn Model.open_terminal(mut m: Model, window: str) {
         if m.terminals[i].window != window { continue }
         match m.terminals[i].owner {
             .Change(at) => if m.open_change() != .Some(at) { m.go(.Change { at, view: m.view_kept(at) }) }
-            .Project(_) => if !(m.screen is .Places(_)) { m.go(.Places(m.place_kept())) }
+            .Project(at) => if m.open_project() != .Some(at) { m.go(.Project { at, view: m.project_view_kept(at) }) }
         }
         m.update(.Terminal(i))
         return

@@ -47,16 +47,13 @@ test "two pages that ask the same for something else both get their answer, and 
 }
 
 /// Every place there is one of. A new one goes here too: the compiler asks for it only in `two_of`.
-const SINGLES: [Single; 19] = [
-    .Events, .Entries, .Templates, .Cards, .Checkouts, .Progress, .Recent, .IdeaProfiles, .Shelves, .Insights, .Runs, .Sessions, .Session, .Subagents, .Choices
-    .Harnesses, .Resolved, .Pages, .Leftovers
+const SINGLES: [Single; 13] = [
+    .Templates, .Cards, .Checkouts, .Progress, .Recent, .IdeaProfiles, .Shelves, .Insights, .Runs, .Sessions, .Session, .Subagents, .Resolved
 ]
 
 /// Two answers that take each other's place.
 priv fn two_of(what: Single) -> (Then, Then) {
     match what {
-        .Events => (.Events { path: "/1", is_more: false }, .Events { path: "/2", is_more: false })
-        .Entries => (.Entries { path: "/1" }, .Entries { path: "/2" })
         .Templates => (.Templates { change: "a" }, .Templates { change: "b" })
         .Cards => (.Cards { change: "a" }, .Cards { change: "b" })
         .Checkouts => (.Checkouts { change: "a" }, .Checkouts { change: "b" })
@@ -69,11 +66,7 @@ priv fn two_of(what: Single) -> (Then, Then) {
         .Sessions => (.Talks(.List { change: "a" }), .Talks(.List { change: "b" }))
         .Session => (.Talks(.One { change: "a", id: "1" }), .Talks(.One { change: "a", id: "2" }))
         .Subagents => (.Talks(.Subagents { change: "a" }), .Talks(.Subagents { change: "b" }))
-        .Choices => (.Setting(.Choices { of: "" }), .Setting(.Choices { of: "a" }))
-        .Harnesses => (.Setting(.Harnesses { of: "" }), .Setting(.Harnesses { of: "a" }))
         .Resolved => (.Config(.Resolved { change: "a" }), .Config(.Resolved { change: "b" }))
-        .Pages => (.Machine(.Pages { path: "/1" }), .Machine(.Pages { path: "/2" }))
-        .Leftovers => (.Machine(.Leftovers { path: "/1" }), .Machine(.Leftovers { path: "/2" }))
     }
 }
 
@@ -118,7 +111,7 @@ test "a page asks once, and again after the news it goes by" {
     let m = real()
     m.update(.Go(.Questions))
     m.follow()
-    assert m.sent() == "GET /workflow-pointers \nGET /questions?workspace=* \nGET /projects?workspace=default \nGET /pages \nGET /power \nGET /app/update \nGET /terminals/host \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
+    assert m.sent() == "GET /workflow-pointers \nGET /questions?workspace=* \nGET /projects?workspace=default \nGET /pages?workspace=default \nGET /power \nGET /app/update \nGET /terminals/host \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
     m.follow()
     assert m.sent() == ""
     m.outdate(.Questions)
@@ -126,7 +119,7 @@ test "a page asks once, and again after the news it goes by" {
     assert m.sent() == "GET /questions?workspace=* \n"
     m.outdate_all("")
     m.follow()
-    assert m.sent() == "GET /workflow-pointers \nGET /questions?workspace=* \nGET /projects?workspace=default \nGET /pages \nGET /power \nGET /app/update \nGET /terminals/host \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
+    assert m.sent() == "GET /workflow-pointers \nGET /questions?workspace=* \nGET /projects?workspace=default \nGET /pages?workspace=default \nGET /power \nGET /app/update \nGET /terminals/host \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
 }
 
 test "questions show what is recommended or was answered, those that wait for you first" {
@@ -170,7 +163,7 @@ test "events are asked for by group and change, page by page, and lead to their 
     m.update(.MoreEvents)
     assert m.sent() == "GET /event-log?limit=200&before=t%201 \n"
     m.reads(.Events { path: "/event-log?limit=200", is_more: true }, "{\"events\":[{\"id\":\"0\",\"at\":\"2026-12-27T10:00:00.000Z\",\"kind\":\"server.started\",\"title\":\"Corvi started\"}]}")
-    assert m.events.len() == 2 && m.shelf.older == ""
+    assert m.events.len() == 2 && !m.has_older_events()
     m.update(.Pick { choice: .EventSource, option: 9 })
     m.update(.Pick { choice: .EventChange, option: 1 })
     m.follow()

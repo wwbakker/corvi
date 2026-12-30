@@ -27,7 +27,7 @@ fn events_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
             }
             if m.events.is_empty() { say(mut v, "none", "No such events.", 13.0, ui.FACE_REGULAR, p.muted) }
         }
-        if !m.shelf.older.is_empty() { button(mut v, p, "older", "Older events", .Plain, .MoreEvents) }
+        if m.has_older_events() { button(mut v, p, "older", "Older events", .Plain, .MoreEvents) }
     }
 }
 

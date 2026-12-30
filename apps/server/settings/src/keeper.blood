@@ -132,26 +132,42 @@ pub fn save(next: std.json.Value) needs { Settings } fails { corvi_base.Refusal 
 
 /// Changes what a workspace says itself. One that the file does not list yet is written into it, once it says something.
 pub fn edit_workspace(id: str, change: |std.json.Value| -> std.json.Value) needs { Settings } fails { corvi_base.Refusal } {
+    let places = Settings.places()
+    edit_entry(id, { one => try with_own(one, change, places) })?
+}
+
+/// Closes a project of a workspace, or opens it. One that is so already stays.
+pub fn set_closed(workspace: str, project: str, is_closed: bool) needs { Settings } fails { corvi_base.Refusal } {
+    // Nothing is written then, so a file that does not read is not in the way of a new project.
+    if Settings.now().is_closed(workspace, project) == is_closed { return }
+    edit_entry(workspace, { one => .Ok(with_project(one, project, is_closed)) })?
+}
+
+/// The file with a project of this workspace closed.
+pub fn with_closed_project(file: std.json.Value, workspace: Workspace, project: str) -> std.json.Value { with_entry(file, workspace, { one => .Ok(with_project(one, project, true)) }) ?? file.clone() }
+
+/// Changes the entry of a workspace in the file.
+fn edit_entry(id: str, change: |std.json.Value| -> Result<std.json.Value, corvi_base.Refusal>) needs { Settings } fails { corvi_base.Refusal } {
     let workspace = Settings.now().workspace(id)
     if workspace.remote.is_some() { fail corvi_base.wrong("the workspace ${workspace.id} is hosted on another server: its settings are there") }
-    let places = Settings.places()
-    Settings.edit({ stored =>
-        let all: Vec<std.json.Value> = []
-        let is_listed = false
-        for one in corvi_base.items_field(stored, "workspaces") {
-            if (corvi_base.text_field(one, "id") ?? "") != workspace.id {
-                all.push(one.clone())
-                continue
-            }
-            is_listed = true
-            match (try with_own(one, change, places)) { .Ok(it) => all.push(it), .Err(refusal) => return .Err(refusal) }
-        }
-        if !is_listed {
-            let one = corvi_base.object_of([("id", corvi_base.text_value(workspace.id)), ("name", corvi_base.text_value(workspace.name))])
-            match (try with_own(one, change, places)) { .Ok(it) => { if it == one { return .Ok(stored.clone()) } else { all.push(it) } }, .Err(refusal) => return .Err(refusal) }
-        }
-        .Ok(corvi_base.with_field(stored, "workspaces", corvi_base.list_of(all)))
-    })?
+    Settings.edit({ stored => try with_entry(stored, workspace, change) })?
+}
+
+fn with_entry(file: std.json.Value, workspace: Workspace, change: |std.json.Value| -> Result<std.json.Value, corvi_base.Refusal>) -> std.json.Value fails { corvi_base.Refusal } {
+    let all: Vec<std.json.Value> = []
+    let is_listed = false
+    for one in corvi_base.items_field(file, "workspaces") {
+        let is_it = (corvi_base.text_field(one, "id") ?? "") == workspace.id
+        if is_it { is_listed = true }
+        all.push(if is_it { change(one)? } else { one.clone() })
+    }
+    if !is_listed {
+        let one = corvi_base.object_of([("id", corvi_base.text_value(workspace.id)), ("name", corvi_base.text_value(workspace.name))])
+        let next = change(one)?
+        if next == one { return file.clone() }
+        all.push(next)
+    }
+    corvi_base.with_field(file, "workspaces", corvi_base.list_of(all))
 }
 
 fn with_own(workspace: std.json.Value, change: |std.json.Value| -> std.json.Value, places: corvi_base.Places) -> std.json.Value fails { corvi_base.Refusal } {

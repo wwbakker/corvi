@@ -154,12 +154,12 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if !hung.is_empty() && msg is .CloseMenu | .CloseDialog | .Hang(_) | .Toggle(_) { cmds.focus(m.hung_was) }
     let asked = m.asks_to_paste()
     // Typing goes into the terminal that is on the page you go to.
-    let is_going = msg is .Go(.Change { .. } | .Places(_)) | .Arrange(_)
+    let is_going = msg is .Go(.Change { .. } | .Project { .. }) | .Arrange(_)
     // And into the one that came to the front.
     if m.runs() && msg is .Terminal(_) | .OpenTerminal(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear) | .Find(.Close) { cmds.focus(m.pane_area()) }
     if msg is .Go(.NewIdea) | .NewIdeaIn(_) | .NewIdeaHere { cmds.focus(idea_field()) }
     if msg is .AskName(_) { cmds.focus(dialog_field("name")) }
-    if msg is .Files(.AskNew { .. }) | .Files(.AskRename(_)) | .Files(.GoTo) | .Files(.AskShelve(_)) { cmds.focus(dialog_field("name")) }
+    if msg is .Config(.New(_)) | .Files(.AskNew { .. }) | .Files(.AskRename(_)) | .Files(.GoTo) | .Files(.AskShelve(_)) { cmds.focus(dialog_field("name")) }
     if msg is .Files(.AskCommit) { cmds.focus(paper_area(["dialog", "middle", "panel", "message"]).child("pad")) }
     // The dialog for a new terminal leads to that, unless it cannot start what is chosen.
     let is_starting = msg is .StartTerminal | .Opening(.StartSession(_) | .Start(_))
@@ -179,7 +179,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let is_to_agent = msg is .Machine(.ShowWaiting) && m.waiting().questions == 0 && m.waiting().agents > 0
     // A row that was clicked may go away; the tree it is in stays.
     let is_in_files = msg is .Files(.Into | .Unfold(_) | .Pick { .. } | .Focus(.File { .. }))
-    let is_at_places = msg is .Go(.Places(_))
+    let is_at_files = msg is .Go(.Project { view: .Files, .. } | .Workspace { view: .Files, .. })
     let is_on_disk = msg is .Disk(.Into | .Press(_) | .Twice(_) | .Take(_) | .Go(_))
     // A button of the bar gives the keyboard back to its field.
     let finds = msg is .Press(.OpenFind) | .Pointed(.Find) | .Find(.Go { .. } | .Case)
@@ -191,7 +191,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         cmds.focus(m.pane_area())
     }
     if (is_going || is_to_agent && m.dialog is .None) && m.runs() && m.shows_terminal() { cmds.focus(m.pane_area()) }
-    if is_in_files || (is_at_places && !m.shows_terminal()) { cmds.focus(m.tree_keys()) }
+    if is_in_files || (is_at_files && !m.shows_terminal()) { cmds.focus(m.tree_keys()) }
     if is_on_disk || (!was_browsing && m.is_browsing()) { cmds.focus(m.disk_keys()) }
     if finds && m.finds() { cmds.focus(m.find_field()) }
     if m.hung is .Some(it) && it.menu.key != hung {

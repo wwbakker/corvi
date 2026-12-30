@@ -19,7 +19,7 @@ reviewed: 2026-12-29
 | The event log tells what was not told yet, at each ping and new connection; an id that the client gives back says what was | A phone loses its connection all the time, and an event can reach the log seconds after it happened. Nothing is kept per device. |
 | Notices are held back while a page is used, until two minutes after | A page in sight is not proof of a user: they may have walked off with it open. |
 | A tap opens the page of the change or project, not the terminal | Opening a terminal takes it from the computer and gives it the phone's size, which a user who only looks did not ask for. |
-| A tap on several notices at once opens the list of changes and keeps them | A notice goes when the user saw what it is about, or put it away. Android's own group takes all of them away unread. |
+| A tap on several notices at once opens the tree of projects and keeps them | A notice goes when the user saw what it is about, or put it away. Android's own group takes all of them away unread. |
 
 If the app moves to a store, or battery use is a problem, look again at a push service that carries only
 "something happened", with the phone reading the rest from the server.

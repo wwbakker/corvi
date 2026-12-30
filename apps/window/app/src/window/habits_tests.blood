@@ -26,14 +26,28 @@ test "a file with odd values still gives a window that can be used" {
     assert m.look is .Dusk && m.terminal_pt == 32 && m.habits.interface_size == 80 && m.habits.column_w == 420.0 && m.habits.share == 20.0 && m.habits.opening_ms == 10000
 }
 
-test "the workspace of the last time is picked once it is known" {
+test "the window opens at the project that was used last, once that is known" {
     let m = Model.empty()
-    m.recall(corvi_core.Habits { workspace: "home", ..corvi_core.Habits.nothing() })
-    assert m.picked(.Workspace) == 0 && m.habits_now().workspace == "home"
-    m.workspace_ids = ["work", "home"]
-    assert m.picked(.Workspace) == 2 && m.habits_now().workspace == "home"
-    m.update(.Pick { choice: .Workspace, option: 0 })
-    assert m.picked(.Workspace) == 0 && m.habits_now().workspace.is_empty()
+    m.recall(corvi_core.Habits { last_project: "oss/web", ..corvi_core.Habits.nothing() })
+    m.adopt(server(""))
+    assert m.screen is .Archive
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("api", "Api", "")},${record_of("web", "Web", "")}]}")
+    assert m.open_project() is .Some(at) && m.projects[at].id == "web"
+    // One that is gone: the first there is, but not before every workspace was read.
+    let other = Model.empty()
+    other.recall(corvi_core.Habits { last_project: "oss/gone", ..corvi_core.Habits.nothing() })
+    other.adopt(server(""))
+    other.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("api", "Api", "")}]}")
+    assert other.screen is .Archive
+    other.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
+    assert other.screen == .Project { at: 0, view: .Overview }
+    // Where you went meanwhile you stay.
+    let gone = Model.empty()
+    gone.recall(corvi_core.Habits { last_project: "oss/web", ..corvi_core.Habits.nothing() })
+    gone.adopt(server(""))
+    gone.update(.Go(.Events))
+    gone.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")}]}")
+    assert gone.screen is .Events
 }
 
 test "whether an idea starts an agent is remembered for its workspace" {
@@ -49,9 +63,9 @@ test "whether an idea starts an agent is remembered for its workspace" {
 test "a change comes back on the view it had" {
     let m = Model.opened()
     m.update(.Go(.Change { at: 1, view: .Dashboard }))
-    m.update(.Go(.Changes))
+    m.update(.Go(.Archive))
     assert m.view_kept(1) is .Dashboard && m.view_kept(0) is .Plan
-    m.update(.Go(.Places(.Project { at: 0, view: .Schedules })))
+    m.update(.Go(.Project { at: 0, view: .Schedules }))
     assert m.project_view_kept(0) is .Schedules
 }
 
@@ -59,7 +73,7 @@ test "a view that was put away stays away when its change comes back" {
     let m = Model.opened()
     m.update(.Go(.Change { at: 2, view: .Dashboard }))
     m.update(.Arrange(.TerminalOnly))
-    m.update(.Go(.Changes))
+    m.update(.Go(.Archive))
     m.update(.Go(.Change { at: 2, view: m.view_kept(2) }))
     assert m.split is .TerminalOnly
     // Another change is as that one was, and Back is a way to come back too.
@@ -68,16 +82,16 @@ test "a view that was put away stays away when its change comes back" {
     m.update(.Back)
     assert m.screen == .Change { at: 2, view: .Dashboard } && m.split is .TerminalOnly
     // What is asked for by name shows itself.
-    m.update(.Go(.Changes))
+    m.update(.Go(.Archive))
     m.update(.Go(.Change { at: 2, view: .Plan }))
     assert m.split is .Both
     // A view that had the page to itself has it again.
     m.update(.Arrange(.ViewOnly))
-    m.update(.Go(.Places(.Project { at: 0, view: .Schedules })))
+    m.update(.Go(.Project { at: 0, view: .Schedules }))
     m.update(.Arrange(.TerminalOnly))
     m.update(.Go(.Change { at: 2, view: .Plan }))
     assert m.split is .ViewOnly
-    m.update(.Go(.Places(.Project { at: 0, view: .Schedules })))
+    m.update(.Go(.Project { at: 0, view: .Schedules }))
     assert m.split is .TerminalOnly
 }
 
@@ -90,7 +104,7 @@ priv fn with_window() -> Model {
     m.changes[0].id = "capture-walk"
     m.terminals[0].owner = .Change(0)
     m.terminals[0].window = "w1"
-    m.update(.Go(.Changes))
+    m.update(.Go(.Archive))
     m
 }
 
@@ -150,7 +164,7 @@ test "Ctrl with plus and minus sizes the terminal you type in, or else the inter
     assert d.m.terminal_pt == 15 && d.m.habits.interface_size == 100 && d.sent().is_empty()
     d.send(.Key { key: .Char { ch: '0' }, mods: ui.Mods { cmd: true } })
     assert d.m.terminal_pt == 13
-    let out = Desk.opened([.Go(.Changes)])
+    let out = Desk.opened([.Go(.Archive)])
     out.send(.Key { key: .Char { ch: '-' }, mods: ui.Mods { cmd: true } })
     out.send(.Key { key: .Char { ch: '-' }, mods: ui.Mods { ctrl: true } })
     assert out.m.habits.interface_size == 80 && out.m.terminal_pt == 13
@@ -159,7 +173,7 @@ test "Ctrl with plus and minus sizes the terminal you type in, or else the inter
 }
 
 test "an edge goes as far as it is dragged" {
-    let d = Desk.opened([.Go(.Changes)])
+    let d = Desk.opened([.Go(.Archive)])
     let .Some(at) = d.w.rect_of(place_of("body/column-edge")) else {
         assert false
         return

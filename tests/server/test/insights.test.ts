@@ -732,13 +732,12 @@ test("a workspace without the queries that Corvi ships is offered them", async (
   expect((await insights()).offered).toEqual([]);
   for (const file of files) await rm(join(corvi.root(), "workspaces", "default", file));
   expect((await insights()).offered.map(({ file }) => file).sort()).toEqual(files);
-  const archive = async (archived: boolean): Promise<void> => {
-    const { revision } = (await api.get(`/api/projects/${id}`)).body as { revision: string };
-    expect((await api.patch(`/api/projects/${id}`, { revision, archived })).status).toBe(200);
+  const close = async (archived: boolean): Promise<void> => {
+    expect((await api.patch(`/api/projects/${id}`, { archived })).status).toBe(200);
   };
-  await archive(true);
+  await close(true);
   expect((await insights()).offered).toEqual([]);
-  await archive(false);
+  await close(false);
 
   // One of the project's own is as good.
   await corvi.write(

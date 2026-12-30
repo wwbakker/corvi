@@ -116,7 +116,7 @@ pub fn place_of(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.
             let found = corvi_projects.must_find(workspace, project)?
             let folder = real(found.folder)
             let is_git = (try corvi_git.ensure_repository(folder)) is .Ok(_)
-            Place { root: root.clone(), folder, read_only: if found.is_archived { "this project is archived: its files are read-only" } else { "" }, is_git }
+            Place { root: root.clone(), folder, read_only: if found.is_closed { "this project is closed: its files are read-only" } else { "" }, is_git }
         }
         .Workspace { workspace } => {
             must_be_here(workspace)?

@@ -47,12 +47,22 @@ pub struct ProjectRecord {
     /// A folder or an address of each, which is all that an older Corvi answers.
     @std.Json(rename: "repositories") repository_names: Vec<str> = []
     @std.Json(rename: "repositoryInfo", omit_empty) repository_info: Vec<ProjectRepository> = []
-    archived: bool
+    /// Closed: put away in its workspace, with its changes.
+    @std.Json(rename: "archived") is_closed: bool
+    /// What it chooses in the place of its workspace; empty for nothing.
+    @std.Json(rename: "defaultWorkflow", omit_empty) workflow: str = ""
+    @std.Json(rename: "harnessProfileDefaults", omit_empty) profiles: Option<ProjectProfiles> = .None
+    /// How many of its schedules wait for the user's approval; none when not all of its files did read, or from an older Corvi.
+    @std.Json(omit_empty) approvals: Option<u64> = .None
     revision: str
     @std.Json(omit_empty) problem: str = ""
     /// Only when one project was asked for.
     @std.Json(omit_empty) history: Option<ProjectHistory> = .None
 }
+
+/// The harness profiles of a project: for its shells, and for the subagents in it.
+@derive(std.Json, Eq, Show)
+pub struct ProjectProfiles { @std.Json(omit_empty) user: str = "", @std.Json(omit_empty) subagents: str = "" }
 
 @derive(std.Json)
 pub struct ProjectList { projects: Vec<ProjectRecord> }

@@ -1177,6 +1177,9 @@
       "repositories": ["string"],
       "repositoryInfo?": ["ProjectRepository"],
       "archived": "boolean",
+      "defaultWorkflow?": "string",
+      "harnessProfileDefaults?": "ProjectProfiles",
+      "approvals?": "number",
       "revision": "string",
       "problem?": "string"
     },
@@ -1190,6 +1193,9 @@
       "repositories": ["string"],
       "repositoryInfo?": ["ProjectRepository"],
       "archived": "boolean",
+      "defaultWorkflow?": "string",
+      "harnessProfileDefaults?": "ProjectProfiles",
+      "approvals?": "number",
       "revision": "string",
       "problem?": "string",
       "history": "ProjectHistory"
@@ -1216,11 +1222,19 @@
     },
     "ProjectList": { "projects": ["ProjectRecord"] },
     "ProjectRepository": { "id": "string", "url": "string", "path?": "string", "problem?": "string" },
+    "ProjectProfiles": { "user?": "string", "subagents?": "string" },
+    "ProjectProfilesUpdate": {
+      "user?": { "|": ["string", "null"] },
+      "subagents?": { "|": ["string", "null"] }
+    },
     "ProjectUpdate": {
-      "revision": "string",
+      "revision?": "string",
       "title?": "string",
       "repositories?": ["string"],
-      "archived?": "boolean"
+      "defaultWorkflow?": { "|": ["string", "null"] },
+      "harnessProfileDefaults?": "ProjectProfilesUpdate",
+      "archived?": "boolean",
+      "endTerminals?": "boolean"
     },
     "PromptSummary": {
       "key": "string",
@@ -1906,7 +1920,8 @@
     "FlowPointer": {
       "step": "string",
       "label": "string",
-      "status": { "=": ["running", "waiting", "finished"] }
+      "status": { "=": ["running", "waiting", "finished"] },
+      "yours?": "boolean"
     },
     "FlowPointers": { "*": "FlowPointer" },
     "Position": { "x": "number", "y": "number" },

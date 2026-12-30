@@ -25,7 +25,7 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                     .ImportProject => import_project(m, p, mut v)
                     .ImportedProject => imported_project(m, p, mut v)
                     .ShareProject => share_project(m, p, mut v)
-                    .ArchiveProject => archive_project(m, p, mut v)
+                    .CloseProject => close_project_dialog(m, p, mut v)
                     .ChangeProject => change_project(m, p, mut v)
                     .IdeaProject => idea_project_dialog(m, p, mut v)
                     .ChangeProfiles => change_profiles(m, p, mut v)
@@ -157,13 +157,12 @@ priv fn share_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     actions(m, mut v, p, if m.office.is_busy { "Asking it…" } else { "Share project" }, if m.text(.ProjectAddress).trim().is_empty() || m.office.is_busy { .Off } else { .Primary }, .Project(.Share))
 }
 
-priv fn archive_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let Some(at) = m.open_project() else { return }
-    title(mut v, p, "Archive ${m.projects[at].title}?")
-    prose(mut v, "help", "Its files and their history stay, to read. No terminal opens in it, its feedback is not picked up and its schedules do not run, until you take it out of the archive.", 13.0, p.muted)
-    let open = m.open_in(at)
-    if open > 0 { prose(mut v, "open", if open == 1 { "1 of its changes is still open. Archiving leaves it as it is." } else { "$open of its changes are still open. Archiving leaves them as they are." }, 13.0, p.text) }
-    actions(m, mut v, p, "Archive", .Primary, .Project(.Edit(.Archive(true))))
+priv fn close_project_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let Some(at) = m.project_keyed(m.office.asked_to_close) else { return }
+    let ends = m.ends_with(at).len()
+    title(mut v, p, "End ${count_of(ends, "terminal")} and close?")
+    prose(mut v, "help", "What runs in ${m.projects[at].title} and in its changes ends. Their files and histories stay, and are back when you open the project again.", 13.0, p.muted)
+    actions(m, mut v, p, "End and close", .Accent, .Project(.EndAndClose))
 }
 
 priv fn change_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
@@ -174,11 +173,11 @@ priv fn change_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let own = m.projects_in(m.workspace_id(m.changes[at].workspace))
     let names: Vec<str> = ["No project"]
     for one in own { names.push(m.projects[one].title.clone()) }
-    // The one it is in may be archived or gone: it stays the choice until another is made.
+    // The one it is in may be closed or gone: it stays the choice until another is made.
     let is_listed = m.changes[at].project.is_empty()
     for one in own { if m.projects[one].id == m.changes[at].project { is_listed = true } }
     if !is_listed { names.push(if m.project_of(at) is .Some(it) { m.projects[it].title.clone() } else { m.changes[at].project.clone() }) }
-    labelled(mut v, p, "project", "Project", if own.is_empty() { "This workspace has no projects: make one under Projects & Workspaces." } else { "" }) { mut v => select(m, mut v, p, .ChangeProject, .Fill, names.view_of()) }
+    labelled(mut v, p, "project", "Project", if own.is_empty() { "This workspace has no projects: make one on the page of the workspace." } else { "" }) { mut v => select(m, mut v, p, .ChangeProject, .Fill, names.view_of()) }
     actions(m, mut v, p, if m.office.is_busy { "Moving…" } else { "OK" }, if m.office.is_busy { .Off } else { .Primary }, .Project(.Move))
 }
 

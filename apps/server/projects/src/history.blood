@@ -179,6 +179,14 @@ pub fn keep_saved(project: Project, path: str) needs { Desk, corvi_base.Commands
     if !problem.is_empty() { Desk.keep(Watched { problem, ..Desk.watched(project.folder) }) }
 }
 
+/// Commits all that is there, and has it go out, before nobody looks at it any more. What cannot be committed waits until
+/// the project is opened.
+pub fn keep_last(project: Project) needs { Couriers, Desk, corvi_base.Commands, std.sys.Fs } {
+    let problem = commit(project.folder, "")
+    if problem.is_empty() { Couriers.send(project.workspace, project.id) }
+    Desk.keep(Watched { folder: project.folder.clone(), problem })
+}
+
 /// Looks at one project's files, and answers whether there is something new to show.
 fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Commands, std.sys.Fs } {
     let before = Desk.watched(folder)
@@ -206,13 +214,13 @@ fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Co
     after != before
 }
 
-/// Looks at every project that this server has, which also finds what was edited outside Corvi.
+/// Looks at every open project that this server has, which also finds what was edited outside Corvi.
 pub fn look_at_all() needs { Desk, corvi_base.Commands, corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     let has_news = false
     let pace = pace_in(corvi_settings.Settings.places())
     for workspace in corvi_settings.Settings.now().workspaces {
         if workspace.remote.is_some() { continue }
-        for project in all_in(workspace.id) { if look_at(project.folder, corvi_base.clock_ms(), pace) { has_news = true } }
+        for project in all_in(workspace.id) { if !project.is_closed && look_at(project.folder, corvi_base.clock_ms(), pace) { has_news = true } }
     }
     if has_news { corvi_base.News.announce("projects") }
 }

@@ -16,6 +16,15 @@ fn Desk.settle_caps(mut d: Desk) {
     }
 }
 
+/// With the keyboard in the files of a workspace, where its number leads when those were open before.
+fn Desk.at_files() -> Desk {
+    let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Go(.Archive)])
+    d.lead_with("q1")
+    d.stroke(.Escape)
+    assert !d.m.leader.is_on && d.w.focused() == d.m.tree_keys()
+    d
+}
+
 /// Press a key, and let the window look at what came of it.
 fn Desk.stroke(mut d: Desk, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
     d.send(.Key { key, mods })
@@ -44,7 +53,7 @@ priv fn led_scenes() -> Vec<Vec<Msg>> {
     let all: Vec<Vec<Msg>> = [
         [.Go(.NewIdea), .Flip(.IdeaRepositories)]
         // A view that is put away takes its keys along.
-        [.Go(.Change { at: 2, view: .Files }), .Arrange(.TerminalOnly)], [.Go(.Places(.Project { at: 0, view: .Overview })), .Show(.NewTerminal), .StartTerminal, .Arrange(.TerminalOnly)]
+        [.Go(.Change { at: 2, view: .Files }), .Arrange(.TerminalOnly)], [.Go(.Project { at: 0, view: .Overview }), .Show(.NewTerminal), .StartTerminal, .Arrange(.TerminalOnly)]
     ]
     for scene in scenes() {
         let d = Desk.opened(scene.msgs)
@@ -111,7 +120,7 @@ priv fn keys_and_clicks(part: u64) needs { std.test.Asserts } {
 }
 
 test "Back and Forward have their keys on them, and no key lies on an icon that is all its button is" {
-    let d = Desk.opened([.Go(.Places(.File)), .Go(.Change { at: 2, view: .Files })])
+    let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Go(.Change { at: 2, view: .Files })])
     d.lead_with("")
     let found: Vec<str> = []
     for one in d.m.caps() {
@@ -125,17 +134,18 @@ test "Back and Forward have their keys on them, and no key lies on an icon that 
     for key in ["Z", "X", "C", "V", "N", "M"] { assert found.contains(key) }
     d.lead_with("")
     d.lead_with("n")
-    assert d.m.screen == .Places(.File)
+    assert d.m.screen == .Workspace { at: 0, view: .Files }
 }
 
 test "a number picks from a group, and the arrows do" {
-    let d = Desk.opened([.Go(.Changes)])
-    d.lead_with("t2")
-    let listed = d.m.listed()
+    let d = Desk.opened([.Go(.Archive)])
+    d.lead_with("w2")
+    let listed: Vec<u64> = []
+    for row in d.m.tree() { if row is .Change(at) { listed.push(at) } }
     assert d.m.screen == (Screen.Change { at: listed[1], view: .Plan })
     // Another change can be looked at right away.
     assert d.m.leader.is_on && d.m.leader.group.is_empty()
-    d.keys("t")
+    d.keys("w")
     d.stroke(.Up)
     d.stroke(.Down)
     d.stroke(.Enter)
@@ -165,7 +175,7 @@ test "Escape puts away one layer at a time, and what is not a key does nothing" 
     assert d.m.menu_open() == .Some(.Actions)
     d.send(.Key { key: .Escape, mods: ui.Mods {} })
     assert d.m.hung is .None && d.m.leader.is_on
-    d.send(.Commit { text: "t" })
+    d.send(.Commit { text: "w" })
     d.send(.Commit { text: "~" })
     d.send(.Key { key: .Tab, mods: ui.Mods {} })
     assert d.m.leader.is_on
@@ -176,17 +186,17 @@ test "Escape puts away one layer at a time, and what is not a key does nothing" 
 }
 
 test "the mode ends when the pointer is pressed, and when something else opens" {
-    let d = Desk.opened([.Go(.Changes)])
+    let d = Desk.opened([.Go(.Archive)])
     d.lead_with("")
-    assert d.click("$LIST/events")
+    assert d.click("$PAGES/events")
     assert d.m.screen is .Events && !d.m.leader.is_on
     d.lead_with("x")
     assert d.m.dialog == .Some(.NewFeedback) && !d.m.leader.is_on
 }
 
 test "it starts from a text that is typed in, which has the keyboard again after it" {
-    let d = Desk.opened([.Go(.Changes)])
-    assert d.click("$LIST/work/new")
+    let d = Desk.opened([.Go(.Archive)])
+    assert d.click_on(under("$LIST/tree/project").index(0).child("new"))
     d.send(.Commit { text: "# One" })
     d.lead_with("")
     assert d.m.leader.is_on
@@ -215,8 +225,8 @@ test "along each row of the keyboard the keys go as the controls are read" {
     for msgs in led_scenes() {
         let d = Desk.opened(msgs)
         d.lead_with("")
-        // What is around every view of a change or a project comes before what is in it.
-        let rows: Vec<str> = if d.m.open_owner() is .Some(_) { ["QWERTYUIOP", "ASDFG", "HJKL", "ZXCVBNM"] } else { ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"] }
+        // What is around every view of a change, a project or a workspace comes before what is in it.
+        let rows: Vec<str> = if d.m.screen is .Change { .. } | .Project { .. } | .Workspace { .. } { ["QWERTYUIOP", "ASDFG", "HJKL", "ZXCVBNM"] } else { ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"] }
         for row in rows {
             let last: Option<(str, Area)> = .None
             for c in std.text.chars(row) {
@@ -234,7 +244,8 @@ test "along each row of the keyboard the keys go as the controls are read" {
                         }
                     }
                     let .Some(own) = area else { continue }
-                    if last is .Some((name, it)) && is_read_before(own, it) { wrong.push("${d.m.screen} $key is before $name") }
+                    // The four groups of the tree are through each other, so none of them comes first.
+                    if last is .Some((name, it)) && !("QWER".contains(name) && "QWER".contains(key)) && is_read_before(own, it) { wrong.push("${d.m.screen} $key is before $name") }
                     last = .Some((key.clone(), own))
                     count += 1
                 }
@@ -254,12 +265,12 @@ test "a number types in a field, opens a menu, and goes to a tree" {
     assert d.m.text(.IdeaId) == "MINE-1" && !d.m.leader.is_on
     d.lead_with("l1")
     assert d.m.menu_open() == .Some(.IdeaHarness) && d.m.leader.is_on
-    let c = Desk.opened([.Go(.Places(.File)), .Go(.Places(.File))])
-    c.lead_with("g7")
+    let c = Desk.at_files()
+    c.lead_with("h7")
     c.send(.Key { key: .Home })
     let b = c.m.browse() ?? 0
     assert c.m.cabinet.browses[b].cursor == c.m.tree_rows(b)[0].path
-    c.lead_with("g8")
+    c.lead_with("h6")
     c.send(.Commit { text: "sharpen" })
     assert c.m.text(.FileFilter) == "sharpen"
 }
@@ -302,30 +313,26 @@ test "every control has a key, also in a dialog, and every one of a page has a p
 test "the keys stay on where nothing is typed in, and go where something is" {
     let d = Desk.opened([.Go(.Change { at: 1, view: .Dashboard })])
     d.lead_with("")
-    for (key, screen) in [("w", Screen.Changes), ("i", .Feedback { orchestrator: false }), ("o", .Questions), ("p", .Events), ("z", .Settings { page: APPEARANCE })] {
+    for (key, screen) in [("t", Screen.Archive), ("i", .Feedback), ("o", .Questions), ("p", .Events), ("z", .Settings { page: APPEARANCE })] {
         d.keys(key)
         assert d.m.screen == screen && d.m.leader.is_on
     }
     // A view of a change without a terminal, on the way from the list.
-    d.keys("t")
+    d.keys("w")
     let place: u64 = 0
-    for i in 0..d.m.listed().len() { if d.m.listed()[i] == 1 { place = i } }
+    let items = d.m.numbered() ?? []
+    for i in 0..items.len() { if items[i].deed == .Pass(.Go(.Change { at: 1, view: d.m.view_kept(1) })) { place = i } }
     d.keys("${place + 1}g1")
     assert d.m.screen == (Screen.Change { at: 1, view: .Plan }) && d.m.leader.is_on
     d.keys("j")
     assert !d.m.leader.is_on && d.w.focused() == under("body/page/work/behind/sheet/panes/view/text/paper/pad")
-    // The tree of the projects, where the arrows work at once, and a new idea's plan.
-    d.lead_with("q")
-    assert !d.m.leader.is_on && d.w.focused() == d.m.tree_keys()
-    d.lead_with("e")
+    // A new idea's plan.
+    d.lead_with("e1")
     assert !d.m.leader.is_on && d.w.focused() == idea_field()
 }
 
 test "a look before the next page is drawn does not end the mode" {
-    let d = Desk.opened([])
-    // The tree of the projects has the keyboard.
-    d.lead_with("q")
-    assert !d.m.leader.is_on
+    let d = Desk.at_files()
     d.lead_with("")
     let cmds: ui.Cmds<Msg> = ui.Cmds.new()
     on(mut d.m, .Leader(.Typed("o")), mut cmds)
@@ -338,7 +345,7 @@ test "a look before the next page is drawn does not end the mode" {
 }
 
 test "what you typed in has the keyboard again when it is still there, and else what is on the page now" {
-    let d = Desk.opened([.Go(.Places(.File)), .Go(.NewIdea), .Pick { choice: .IdeaWorkflow, option: 1 }])
+    let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Go(.NewIdea), .Pick { choice: .IdeaWorkflow, option: 1 }])
     assert d.click("body/page/behind/sheet/form/plan/paper/pad")
     let was = d.m.has(.StartAgent)
     d.lead_with("l")
@@ -349,7 +356,7 @@ test "what you typed in has the keyboard again when it is still there, and else 
     assert d.m.idea_name() == "One"
     // Back is pressed several times, so the keys stay; Escape then leaves you in the tree of that page.
     d.lead_with("n")
-    assert d.m.screen == .Places(.File) && d.m.leader.is_on
+    assert d.m.screen == .Workspace { at: 0, view: .Files } && d.m.leader.is_on
     d.stroke(.Escape)
     assert d.w.focused() == d.m.tree_keys()
 }
@@ -358,11 +365,11 @@ test "a key that is typed before the controls were looked up waits for them" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
     d.settle_caps()
     d.send(.Key { key: .Space, mods: ui.Mods { cmd: true } })
-    for key in ["w", "s"] { d.send(.Commit { text: key.clone() }) }
+    for key in ["t", "s"] { d.send(.Commit { text: key.clone() }) }
     assert d.m.screen == (Screen.Change { at: 2, view: .Plan })
     d.settle_caps()
     // The second one is for the page that the first one went to.
-    assert d.m.screen == .Changes && d.m.leader.group == "S"
+    assert d.m.screen == .Archive && d.m.leader.group == "S"
 }
 
 test "the arrows go through a long group and bring it in sight, and the numbers go with them" {
@@ -389,7 +396,7 @@ test "the arrows go through a long group and bring it in sight, and the numbers 
 }
 
 test "a dialog is used with its numbers" {
-    let d = Desk.opened([.Go(.Changes)])
+    let d = Desk.opened([.Go(.Archive)])
     d.lead_with("c")
     assert d.m.dialog == .Some(.Power) && !d.m.leader.is_on && d.m.machine.power_problem.is_empty()
     d.lead_with("2")
@@ -397,7 +404,7 @@ test "a dialog is used with its numbers" {
     // The made-up Corvi says at once that it does not do this.
     assert !d.m.machine.power_problem.is_empty()
     d.keys("1")
-    assert d.m.dialog is .None && d.m.screen == .Changes
+    assert d.m.dialog is .None && d.m.screen == .Archive
 }
 
 test "the tab of a terminal has its menu under Shift+F10" {
@@ -426,7 +433,7 @@ test "the menu of the only terminal opens too, as does that of the one in front"
 }
 
 test "what waited is drawn, also when no control moved" {
-    let d = Desk.opened([.Go(.Changes)])
+    let d = Desk.opened([.Go(.Archive)])
     d.lead_with("")
     assert !d.m.find_caps(d.w)
     d.m.leader.held.push(.Typed("s"))
@@ -434,9 +441,9 @@ test "what waited is drawn, also when no control moved" {
 }
 
 test "the numbers of a dialog stay on when it was opened from where you type" {
-    for key in ["e", "q"] {
-        let d = Desk.opened([.Go(.Changes)])
-        d.lead_with(key)
+    for key in ["e1", ""] {
+        let d = if key.is_empty() { Desk.at_files() } else { Desk.opened([.Go(.Archive)]) }
+        if !key.is_empty() { d.lead_with(key) }
         assert !d.m.leader.is_on && d.w.focused() != ui.Id.none()
         d.lead_with("c")
         assert d.m.dialog == .Some(.Power) && !d.m.leader.is_on

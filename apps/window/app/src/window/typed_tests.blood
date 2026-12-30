@@ -2,7 +2,7 @@
 namespace corvi_desktop
 
 priv fn Desk.typing(keys: str) -> Desk {
-    let d = Desk.opened([.Go(.Changes)])
+    let d = Desk.opened([.Go(.Archive)])
     for one in keys.split(" ") { d.lead_with(one) }
     assert !d.m.leader.is_on && !d.w.focused().is_none()
     d
@@ -15,9 +15,9 @@ priv fn Desk.with_power(mut d: Desk) {
 }
 
 test "what you typed in has the keyboard again after a dialog, however that is closed" {
-    // The text of a new idea, a field of one line, the tree of the projects, the text of a plan, and a field of a workflow.
-    for keys in ["e", "e k1", "q", "t3j", "t3g2l1"] {
-        let d = Desk.typing(keys)
+    // The text of a new idea, a field of one line, a tree of files, the text of a plan, and a field of a workflow.
+    for keys in ["e1", "e1 k1", "", "w3j", "w3g2l1"] {
+        let d = if keys.is_empty() { Desk.at_files() } else { Desk.typing(keys) }
         let typed = d.w.focused()
         for way in 0u64..4 {
             d.with_power()
@@ -38,21 +38,21 @@ test "what you typed in has the keyboard again after a dialog, however that is c
 }
 
 test "a dialog over a page where you typed in nothing leaves it so, and one that leads on gives the keyboard to that" {
-    let d = Desk.opened([.Go(.Changes)])
+    let d = Desk.opened([.Go(.Archive)])
     d.settle_caps()
     d.with_power()
     d.stroke(.Escape)
     assert d.w.focused().is_none()
-    let away = Desk.typing("e")
+    let away = Desk.typing("e1")
     away.with_power()
-    away.w.input_with(mut away.m, .Key { key: .Escape }, draw) { mut m, move _msg, move cmds => answer(mut m, .Go(.Places(.File)), move cmds) }
+    away.w.input_with(mut away.m, .Key { key: .Escape }, draw) { mut m, move _msg, move cmds => answer(mut m, .Go(.Workspace { at: 0, view: .Files }), move cmds) }
     away.show()
     away.settle_caps()
     assert away.m.dialog is .None && away.w.focused() == away.m.tree_keys()
 }
 
 test "the keys stay up after a dialog when you typed in nothing before it" {
-    let d = Desk.opened([.Go(.Changes)])
+    let d = Desk.opened([.Go(.Archive)])
     d.lead_with("c")
     d.lead_with("1")
     assert d.m.dialog is .None && d.m.leader.is_on
@@ -60,7 +60,7 @@ test "the keys stay up after a dialog when you typed in nothing before it" {
 
 /// The plan of a change is typed in, and there is a server that has its terminals.
 priv fn Desk.typing_beside_shells() -> Desk {
-    let d = Desk.typing("t3j")
+    let d = Desk.typing("w3j")
     d.m.sample = .None
     for i in 0..d.m.terminals.len() {
         d.m.terminals[i].window = "w$i"

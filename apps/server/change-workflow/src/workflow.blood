@@ -24,7 +24,8 @@ pub fn view(change: corvi_changes.Change) -> corvi_core.FlowAnswer needs { Start
 pub fn pointer(change: corvi_changes.Change) -> Option<corvi_api.FlowPointer> needs { std.sys.Fs } {
     let flow = flow_of(change) ?? return .None
     if !flow.active { return .None }
-    .Some(corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone() })
+    let is_yours = flow.status != "finished" && flow.steps.any({ it => it.id == flow.current && it.kind == "user" })
+    .Some(corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone(), is_yours: .Some(is_yours) })
 }
 
 /// Why a workflow is not written: by its rules, or by something else.

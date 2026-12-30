@@ -63,6 +63,9 @@ const OLD: Record<string, unknown> = {
 /** A schedule in another encoding: `é` is one byte. */
 const LATIN = new Uint8Array(Buffer.from("---\ntitle: Caf\u00e9\ncron: 0 9 * * 1\n---\nx\n", "latin1"));
 
+/** A project of when its own file said that it was put away. */
+const ARCHIVED = "---\ntitle: Old # done\narchived: true\n---\nWas.\n";
+
 const corvi = suite("suite-migrations", {
   config: {
     harnessDefaults: { user: "builtin:claude" },
@@ -124,6 +127,8 @@ const corvi = suite("suite-migrations", {
       `${shopOf}/braces.schedule.md`,
       "---\ntitle: Braces\ncron: 0 9 * * 1\n---\nKeep {title} as it is.\n",
     );
+    await Bun.write(`${root}/projects/home/old/PROJECT.md`, ARCHIVED);
+    await Bun.write(`${root}/projects/home/undone/PROJECT.md`, "---\ntitle: Undone\narchived: false\n---\n");
     await Bun.write(`${root}/changes/OLD-1/notes.md`, "remember\n");
     const shop = await repositoryWithRemote(root, "shop");
     const bare = await repository(root, "bare");
@@ -153,6 +158,7 @@ const FILES = [
   "changes/OLD-1/subagents/r-1/session.json",
   "workspaces-data/home/schedules/shop/deps.prompt.md.json",
   "projects/home/store/PROJECT.md",
+  "projects/home/old/PROJECT.md",
 ];
 
 test("a server serves what an earlier one left in today's shape", async () => {
@@ -277,6 +283,18 @@ test("a project names its repositories by their address, and one without any sta
   expect(told).toContain("/srv/gone is not a repository");
 });
 
+test("an archived project is closed in its workspace, and its file stays as it was", async () => {
+  const config = await corvi.json("config.json");
+  expect(config.workspaces.map((one: { closedProjects?: string[] }) => one.closedProjects)).toEqual([
+    ["old"],
+    undefined,
+    undefined,
+  ]);
+  expect(await corvi.file("projects/home/old/PROJECT.md")).toBe(ARCHIVED);
+  const { projects } = (await api.get("/api/projects?workspace=home")).body;
+  expect(projects.filter((one: { archived: boolean }) => one.archived)).toMatchObject([{ id: "old" }]);
+});
+
 test("each conversion is written down, so that a second start changes nothing", async () => {
   const config = await corvi.json("config.json");
   expect(config.ownKey).toEqual({ kept: true });
@@ -294,6 +312,7 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-29-without-standing-agent",
     "2026-12-29-project-repositories",
     "2026-12-29-schedules-into-prompts",
+    "2026-12-30-closed-projects",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   const converted = await read();

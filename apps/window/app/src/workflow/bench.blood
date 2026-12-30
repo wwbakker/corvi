@@ -1,5 +1,5 @@
-/// Workflows being edited: the one of a change, which is saved as you go, and a template, which is a file of the
-/// Projects & Workspaces page and saved when you say so. The drawing says what it wants (`BenchSays`); here that is read, kept
+/// Workflows being edited: the one of a change, which is saved as you go, and a template, which is a file
+/// of a project or a workspace, and saved when you say so. The drawing says what it wants (`BenchSays`); here that is read, kept
 /// and asked.
 namespace corvi_desktop
 
@@ -416,10 +416,7 @@ fn Model.ask_bench(mut m: Model, ask: BenchAsk) {
 /// The files of the workspace that a change's save would replace.
 priv fn Model.follow_places(mut m: Model) {
     if m.bench.is_template { return }
-    let b = m.have_config_tree()
-    for one in m.cabinet.browses[b].mounts.clone() {
-        if one.root.tag == "workspace" && one.root.workspace == m.shelf.flow_workspace { m.follow_index(one.root) }
-    }
+    if !m.shelf.flow_workspace.is_empty() { m.follow_index(workspace_root(m.shelf.flow_workspace)) }
 }
 
 /// What a save can replace: the id and the name of each file of its kind in the place it goes to. None while that is not
@@ -558,17 +555,20 @@ priv fn Model.open_flow_file(mut m: Model, kind: str, reference: str) {
     else { m.open_config(m.shelf.nameable[found[0]].clone()) }
 }
 
-/// Go to a file of Projects & Workspaces by its key, once that page knows where it is.
+/// Go to a file of the open change's project or workspace by its key, once it is known where that is.
 fn Model.open_config(mut m: Model, key: str) {
     if key.starts_with("repository:") {
         m.bench.refusal = "It is in the repository's own configuration: open it in this change's Files."
         return
     }
-    m.config.awaited = key.clone()
-    m.config.awaited_project = if key.starts_with("project:") && m.open_change() is .Some(at) { m.changes[at].project.clone() } else { "" }
     // The library can still be that of a change you were at before.
-    m.config.awaited_in = if m.open_change() is .Some(at) && m.changes[at].workspace < m.workspace_ids.len() { m.workspace_ids[m.changes[at].workspace].clone() } else { m.shelf.flow_workspace.clone() }
-    m.go(.Places(.File))
+    let workspace = if m.open_change() is .Some(at) { m.workspace_id(m.changes[at].workspace) } else { m.shelf.flow_workspace.clone() }
+    let project = if key.starts_with("project:") && m.open_change() is .Some(at) { m.changes[at].project.clone() } else { "" }
+    let root = if project.is_empty() { workspace_root(workspace) } else { corvi_api.FileRoot { tag: "project", workspace, project } }
+    let Some(to) = m.page_of(root) else { return }
+    m.config.awaited = key.clone()
+    m.config.awaited_in = corvi_core.root_query(root)
+    m.go(to)
     m.flags[Flag.AsForm.slot()] = true
     m.flags[Flag.FlowAsText.slot()] = false
     m.open_awaited()
@@ -576,10 +576,15 @@ fn Model.open_config(mut m: Model, key: str) {
 
 /// Open the file that was asked for, when its place is known by now.
 fn Model.open_awaited(mut m: Model) {
-    if m.config.awaited.is_empty() || !(m.screen is .Places(_)) { return }
-    let b = m.have_config_tree()
+    if m.config.awaited.is_empty() { return }
+    // You went elsewhere before it was found.
+    if !m.places_on(m.screen).any({ one => corvi_core.root_query(one) == m.config.awaited_in }) {
+        m.config.awaited = ""
+        return
+    }
+    let Some(b) = m.have_config_tree() else { return }
     for mount in m.cabinet.browses[b].mounts.clone() {
-        if mount.root.tag != "builtin" && (mount.root.workspace != m.config.awaited_in || mount.root.project != m.config.awaited_project) { continue }
+        if corvi_core.root_query(mount.root) != m.config.awaited_in { continue }
         let .Some(index) = m.config.indexes.get_view(corvi_core.root_query(mount.root)) else { continue }
         for one in index.files {
             if one.key != m.config.awaited { continue }

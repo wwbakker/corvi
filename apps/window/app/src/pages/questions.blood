@@ -192,7 +192,7 @@ fn questions_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     titled(m, mut v, p, "Questions", { mut _v => {} }) { mut v =>
         prose(mut v, "help", "What the agents of your changes asked. Each is already working on its recommendation: confirm it, or answer otherwise and the agent redoes what your answer changes.", 13.0, p.muted)
         let changes = m.asking_changes()
-        if changes.is_empty() { say(mut v, "none", if !m.asked.read_from.contains(m.page_source()) { "Reading…" } else { "No active changes in this workspace." }, 13.0, ui.FACE_REGULAR, p.muted) }
+        if changes.is_empty() { say(mut v, "none", if m.asked.read_from.is_empty() { "Reading…" } else { "No active changes." }, 13.0, ui.FACE_REGULAR, p.muted) }
         for one in changes { asking_card(m, p, one, mut v) }
     }
 }
@@ -212,6 +212,7 @@ priv fn asking_card(m: Model, p: Palette, one: corvi_api.AskingChange, mut v: ui
                 clipped(mut v, "title", one.title, 14.0, ui.FACE_SEMIBOLD, p.text)
                 pill(mut v, "count", "$open open · $all total", if open > 0 { p.warn } else { p.muted })
             }
+            if m.project_of(at) is .Some(project) { say(mut v, "project", shortened(m.project_name(project), 28), 12.5, ui.FACE_REGULAR, p.muted) }
             button(mut v, p, "open", "Open change", .Quiet, .Go(.Change { at, view: .Plan }))
         }
         if !is_open { return }

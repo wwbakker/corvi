@@ -155,8 +155,8 @@ test "the tree is where its keys are looked for, wherever repositories are picke
     let look = Msg.Disk(.Open { destination: .Repository, from: "", workspace: "default" })
     let places: Vec<Vec<Msg>> = [
         [.Go(.NewIdea), .Flip(.IdeaRepositories)], [.Go(.Change { at: 2, view: .Dashboard }), .AskRepositories]
-        [.Go(.Places(.File)), .Show(.NewProject), look.clone()], [.Go(.Changes), .Show(.NewFeedback), look.clone()]
-        [.Go(.Places(.Project { at: 1, view: .Overview })), look.clone()], [.Go(.Feedback { orchestrator: false }), .OpenEntry("halted-row"), look.clone()]
+        [.Go(.Workspace { at: 0, view: .Files }), .Show(.NewProject), look.clone()], [.Go(.Archive), .Show(.NewFeedback), look.clone()]
+        [.Go(.Project { at: 1, view: .Overview }), look.clone()], [.Go(.Feedback), .OpenEntry("halted-row"), look.clone()]
         [.Go(.Settings { page: LOCATIONS }), .Disk(.Open { destination: .Setting(["archiveRoot"]), from: "", workspace: "" })]
     ]
     for msgs in places {
@@ -167,7 +167,7 @@ test "the tree is where its keys are looked for, wherever repositories are picke
 
 test "leaving a page or a dialog puts its browser away" {
     let d = on_repositories()
-    d.m.update(.Go(.Changes))
+    d.m.update(.Go(.Archive))
     assert !d.m.is_browsing()
     d.m.update(.Go(.Change { at: 2, view: .Dashboard }))
     d.m.update(.AskRepositories)
@@ -224,9 +224,9 @@ test "typing goes to a name, and the same letter to the next one with it" {
 }
 
 test "the cursor of a long tree stays in sight" {
-    let d = Desk.opened([.Go(.Places(.File)), .Files(.Unfold(BUILTIN)), .Files(.Unfold("Default workspace/prompts")), .Files(.Unfold("Default workspace/principles")), .Files(.Unfold("Default workspace/skills"))])
+    let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Files(.Unfold(BUILTIN)), .Files(.Unfold("Default workspace/prompts")), .Files(.Unfold("Default workspace/principles")), .Files(.Unfold("Default workspace/skills"))])
     d.send(.Resize { width: 1280.0, height: 480.0 })
-    d.lead_with("g9")
+    d.lead_with("h7")
     d.press([.End])
     let b = d.m.browse() ?? 0
     let rows = d.m.tree_rows(b)
@@ -247,11 +247,8 @@ test "the cursor of a long tree stays in sight" {
 }
 
 test "a file of the configuration is found, opened and renamed without the pointer" {
-    let d = Desk.opened([.Go(.Changes)])
-    d.lead_with("q")
-    // The tree has the keyboard when the page opens.
-    // The projects come first there.
-    d.press([.Home, .Down, .Down, .Down, .Down])
+    let d = Desk.at_files()
+    d.press([.Home])
     d.send(.Commit { text: "prompts" })
     d.press([.Right, .Down, .Enter])
     let b = d.m.browse() ?? 0

@@ -5,7 +5,19 @@ pub const PROJECT_FILE: str = "PROJECT.md"
 
 /// An edit of a project's record.
 @derive(Eq, Show)
-pub enum ProjectEdit { Archive(bool), Add(str), AddAll(Vec<str>), Drop(str) }
+pub enum ProjectEdit {
+    Close { can_end: bool }
+    Open
+    Add(str)
+    AddAll(Vec<str>)
+    Drop(str)
+    /// What it chooses for itself; empty for what its workspace says.
+    Choose { what: ProjectDefault, value: str }
+}
+
+/// What a project can say in the place of its workspace.
+@derive(Copy, Eq, Show)
+pub enum ProjectDefault { Workflow, User, Subagents }
 
 /// What an answer about projects is for. A key is the server's name of a project's windows.
 @derive(Eq, Show)
@@ -16,6 +28,8 @@ pub enum Paperwork {
     /// It is read right before it is edited, for the edit to be made on what is there; once more when that was too late.
     Read { key: str, edit: ProjectEdit, is_again: bool }
     Edited { key: str, edit: ProjectEdit, is_again: bool }
+    /// A terminal of a project that closes was ended from here. A server that did so itself refuses it, and that is as well.
+    Ended
     Schedules { key: str }
     Switched
     ScheduleKept
@@ -38,7 +52,10 @@ pub enum Paperwork {
 /// What a click or a key does with projects.
 @derive(Eq, Show)
 pub enum ProjectDeed {
-    AskArchive
+    /// Close a project, or ask first when that ends terminals. Then `EndAndClose` is the yes.
+    AskClose(u64)
+    EndAndClose
+    OpenProject(u64)
     Edit(ProjectEdit)
     /// The repository that was typed.
     TakeRepository
@@ -66,6 +83,7 @@ pub enum ProjectDeed {
     LeaveRemote
     CheckRemote
     KeepSettings
+    Choose { at: u64, what: ProjectDefault, value: str }
     /// Another project for the open change.
     Move
 }
@@ -92,6 +110,12 @@ pub struct Office {
     starting: str = ""
     /// The repository that is being cloned, by its address.
     cloning: str = ""
+    /// The project that is being closed or opened, or asked about, by its `project_key`.
+    closing: str = ""
+    /// The one that you are asked about, since closing it ends terminals.
+    asked_to_close: str = ""
+    /// The project of the new idea, by its key, while it is closed.
+    idea_waits: str = ""
     /// What came with the project that was imported last.
     imported: Option<corvi_api.ProjectImported> = .None
     /// Counts the dialogs that ask a remote, which can take long: an answer is for the dialog that asked, and no later one.
@@ -127,18 +151,25 @@ fn Model.open_in(m: Model, project: u64) -> u64 {
     n
 }
 
-/// The projects of a workspace that are not archived.
+/// The projects of a workspace that are open.
 fn Model.projects_in(m: Model, workspace: str) -> Vec<u64> {
     let out: Vec<u64> = []
-    for i in 0..m.projects.len() { if m.projects[i].workspace == workspace && !m.projects[i].is_archived { out.push(i) } }
+    for i in 0..m.projects.len() { if m.projects[i].workspace == workspace && !m.projects[i].is_closed { out.push(i) } }
     out
 }
 
-/// The workspaces whose work is on screen, by their ids.
-fn Model.shown_workspaces(m: Model) -> Vec<str> {
-    let picked = m.page_workspace()
-    if !picked.is_empty() { return [picked] }
-    if m.workspace_ids.is_empty() { [""] } else { m.workspace_ids.clone() }
+fn Model.closed_in(m: Model, workspace: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..m.projects.len() { if m.projects[i].workspace == workspace && m.projects[i].is_closed { out.push(i) } }
+    out
+}
+
+/// The terminals that end when a project is closed: its own and those of its changes, by their places.
+fn Model.ends_with(m: Model, project: u64) -> Vec<u64> {
+    let out = m.terminals_of(.Project(project))
+    for change in m.changes_in(project) { if !m.changes[change].phase.is_over() { out.append_move(m.terminals_of(.Change(change))) } }
+    out.retain({ at => !m.terminals[at].window.is_empty() })
+    out
 }
 
 fn Model.workspace_name(m: Model, id: str) -> str {
@@ -252,13 +283,35 @@ fn Model.pick_project(mut m: Model, id: str) {
     for i in 0..own.len() { if m.projects[own[i]].id == id { m.picks[Choice.IdeaProject.slot()] = i + 1 } }
 }
 
+/// The idea stays in its project after the lists were read again. One that was closed meanwhile waits until it is open.
+fn Model.keep_idea_project(mut m: Model, id: str) {
+    let workspace = m.idea_workspace()
+    if !id.is_empty() { m.office.idea_waits = "$workspace/$id" }
+    m.picks[Choice.IdeaProject.slot()] = 0
+    let own = m.projects_in(workspace)
+    for i in 0..own.len() { if m.project_key(own[i]) == m.office.idea_waits { m.picks[Choice.IdeaProject.slot()] = i + 1 } }
+    if m.picked(.IdeaProject) > 0 { m.office.idea_waits = "" }
+}
+
+/// The repositories that an idea in this project starts with.
+priv fn idea_specs(one: Project) -> Vec<corvi_api.CheckoutSpec> {
+    let out: Vec<corvi_api.CheckoutSpec> = []
+    for it in one.repositories { if !it.path.is_empty() { out.push(corvi_api.CheckoutSpec { path: it.path.clone() }) } }
+    out
+}
+
+/// Whether the idea has only the repositories that its project gave it, and no choice of yours.
+fn Model.has_given_repositories(m: Model) -> bool {
+    m.repos[0].is_empty() || m.project_at(m.idea_workspace(), m.idea_project()) is .Some(at) && m.repos[0] == idea_specs(m.projects[at])
+}
+
 /// Start an idea in this project. A draft that was begun keeps its repositories. One that is not on the computer is left out.
 fn Model.idea_in(mut m: Model, project: u64) {
     if project >= m.projects.len() { return }
     let one = m.projects[project].clone()
+    if m.has_given_repositories() { m.repos[0] = idea_specs(one) }
     for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == one.workspace { m.picks[Choice.IdeaWorkspace.slot()] = i } }
     m.pick_project(one.id)
-    if m.repos[0].is_empty() { for it in one.repositories { if !it.path.is_empty() { m.repos[0].push(corvi_api.CheckoutSpec { path: it.path.clone() }) } } }
     m.go(.NewIdea)
 }
 
@@ -291,13 +344,14 @@ fn Model.follow_office(mut m: Model) {
         m.want(path, .Never, .Office(.Times { path: path.clone() }))
     }
     match m.screen {
-        .Feedback { orchestrator: true } => for id in m.shown_workspaces() {
+        .Workspace { at, view: .Settings } => if at < m.workspace_ids.len() {
+            let id = m.workspace_ids[at].clone()
             let of = "?workspace=${corvi_core.escaped(id)}"
             m.want("/orchestrator/overview$of", .Orchestrators, .Office(.Overview { workspace: id.clone() }))
-            m.want("/orchestrator/settings$of", .Never, .Office(.Settings { workspace: id.clone() }))
+            m.want("/orchestrator/settings$of", .Never, .Office(.Settings { workspace: id }))
         }
-        .Places(place) => {
-            if place is .Project { at, view } && at < m.projects.len() { m.follow_project(at, view) }
+        .Project { at, view } => {
+            if at < m.projects.len() { m.follow_project(at, view) }
             m.follow_schedule_file()
         }
         _ => {}
@@ -313,11 +367,12 @@ priv fn Model.follow_project(mut m: Model, at: u64, view: ProjectView) {
     match view {
         .Overview => {
             let root = project_root(one)
-            m.want("/files/read?${corvi_core.root_query(root)}&file=$PROJECT_FILE", .Projects, .Opened { name: about_name(one), root: root.clone(), file: PROJECT_FILE, is_read_only: one.is_archived })
+            m.want("/files/read?${corvi_core.root_query(root)}&file=$PROJECT_FILE", .Projects, .Opened { name: about_name(one), root: root.clone(), file: PROJECT_FILE, is_read_only: false })
         }
         .Schedules => m.want("$of/schedules?$whose", .Projects, .Office(.Schedules { key }))
         .Insights => m.follow_insights(at)
-        .Orchestrator => m.want(orchestrator_path("status", one), .Orchestrators, .Office(.Status { key }))
+        .Changes | .Files | .Settings => {}
+        .Feedback => m.want(orchestrator_path("status", one), .Orchestrators, .Office(.Status { key }))
     }
 }
 
@@ -331,9 +386,19 @@ fn Model.project_deed(mut m: Model, deed: ProjectDeed) {
             m.notice = "That terminal is closed."
         }
         .ShowChange(id) => if m.place_of(id) is .Some(at) { m.go(.Change { at, view: .Plan }) } else { m.notice = "That change is no longer here." }
-        .AskArchive => {
+        .AskClose(at) => {
+            if at >= m.projects.len() { return }
             m.settle()
-            m.dialog = .Some(.ArchiveProject)
+            m.office.asked_to_close = m.project_key(at)
+            if m.ends_with(at).is_empty() { m.close_asked(false) } else { m.dialog = .Some(.CloseProject) }
+        }
+        .EndAndClose => {
+            m.settle()
+            m.close_asked(true)
+        }
+        .OpenProject(at) => if at < m.projects.len() {
+            m.office.closing = m.project_key(at)
+            m.edit_project(m.windows_key(.Project(at)), .Open, false)
         }
         .AskSchedule(id) => m.ask_schedule(id)
         .AskShare => {
@@ -347,22 +412,47 @@ fn Model.project_deed(mut m: Model, deed: ProjectDeed) {
             m.dialog = .Some(.ShareProject)
         }
         .OpenShell => {
-            let Some(at) = m.open_project() else { return }
+            if m.open_project() is .None { return }
             m.settle()
             m.dialog = .Some(.NewTerminal)
             m.begin_terminal()
             m.opening.kind = .Shell
-            m.opening.project = m.project_key(at)
             m.offer()
         }
         _ => m.do_paperwork(deed)
     }
 }
 
+/// Close the project that was asked about. What was typed in its record is kept first.
+priv fn Model.close_asked(mut m: Model, can_end: bool) {
+    let Some(at) = m.project_keyed(m.office.asked_to_close) else { return }
+    m.office.closing = m.project_key(at)
+    m.keep_record(at)
+    m.edit_project(m.windows_key(.Project(at)), .Close { can_end }, false)
+}
+
+/// Ends the terminals of a project on another server from here. An older Corvi there does not do that by itself: it refuses to
+/// close while the project has any of its own, and leaves those of its changes.
+priv fn Model.end_from_here(mut m: Model, at: u64) {
+    for one in m.ends_with(at) {
+        let body = std.json.encode(corvi_api.WindowAction { action: "close", window: m.terminals[one].window.clone() })
+        m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: m.owner_path(m.terminals[one].owner, "terminal/windows", ""), body }, then: .Office(.Ended) })
+    }
+}
+
+priv fn Model.keep_record(mut m: Model, at: u64) {
+    if m.paper(about_name(m.projects[at])) is .Some(paper) && !m.papers[paper].is_kept() { m.keep_paper(paper, m.papers[paper].disk.clone()) }
+}
+
 priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
     match deed {
         .Move => return m.move_change()
         .KeepSettings => return m.keep_settings()
+        .Choose { at, what, value } => if at < m.projects.len() {
+            m.notice = ""
+            m.keep_record(at)
+            m.edit_project(m.windows_key(.Project(at)), .Choose { what, value: value.clone() }, false)
+        }
         .Import => return m.import_project()
         _ => {}
     }
@@ -373,7 +463,7 @@ priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
         .Edit(edit) => {
             m.settle()
             // What was typed in the record is kept first: the edit is of the same file.
-            if m.paper(about_name(one)) is .Some(paper) && !m.papers[paper].is_kept() { m.keep_paper(paper, m.papers[paper].disk.clone()) }
+            m.keep_record(at)
             m.edit_project(key, edit, false)
         }
         .TakeRepository => {
@@ -483,13 +573,13 @@ priv fn Model.show_new_project(mut m: Model, it: corvi_api.ProjectRecord) {
     for one in m.projects {
         if one.workspace == it.workspace && one.id != it.id {
             known.push(corvi_api.ProjectRecord {
-                id: one.id.clone(), workspace: one.workspace.clone(), path: one.path.clone(), title: one.title.clone(), repository_info: one.repositories.clone(), archived: one.is_archived, revision: "", problem: one.problem.clone()
+                id: one.id.clone(), workspace: one.workspace.clone(), path: one.path.clone(), title: one.title.clone(), repository_info: one.repositories.clone(), is_closed: one.is_closed, approvals: one.approvals, revision: "", problem: one.problem.clone()
             })
         }
     }
     known.push(it.clone())
     m.adopt_projects(it.workspace, known.view_of())
-    if m.project_at(it.workspace, it.id) is .Some(at) { m.go(.Places(.Project { at, view: .Overview })) }
+    if m.project_at(it.workspace, it.id) is .Some(at) { m.go(.Project { at, view: .Overview }) }
 }
 
 priv fn Model.move_change(mut m: Model) {
@@ -497,7 +587,7 @@ priv fn Model.move_change(mut m: Model) {
     let own = m.projects_in(m.workspace_id(m.changes[at].workspace))
     let n = m.picked(.ChangeProject)
     let project: Option<str> = if n > 0 && n <= own.len() { .Some(m.projects[own[n - 1]].id.clone()) } else { .None }
-    // One that it cannot be moved to again, such as an archived one, stays when nothing else was picked.
+    // One that it cannot be moved to again, such as a closed one, stays when nothing else was picked.
     if n > own.len() || (project ?? "") == m.changes[at].project {
         m.settle()
         return
@@ -544,7 +634,7 @@ fn Model.runs_prompts_only(m: Model, at: u64) -> bool { if m.office.schedules.ge
 
 /// The project of the open file, and the path there, when it is a prompt or a script that can run by itself.
 priv fn Model.schedule_file(m: Model) -> Option<(u64, str)> {
-    if !(m.screen is .Places(.File)) { return .None }
+    if !(m.screen is .Project { view: .Files, .. }) { return .None }
     let b = m.browse()?
     let path = m.open_path()
     let (i, file) = m.cabinet.browses[b].spot(path)?
@@ -552,7 +642,7 @@ priv fn Model.schedule_file(m: Model) -> Option<(u64, str)> {
     let kind = m.cabinet.browses[b].config_kind(path)
     if root.tag != "project" || (kind != "prompt" && kind != "script") { return .None }
     let at = m.project_at(root.workspace, root.project)?
-    if m.projects[at].is_archived { .None } else { .Some((at, file)) }
+    if m.projects[at].is_closed { .None } else { .Some((at, file)) }
 }
 
 /// Know what is approved of the project whose file is open.
@@ -700,9 +790,8 @@ fn own_number(settings: corvi_api.OrchestratorSettings, key: str) -> str {
 
 /// Send the numbers that were typed and differ from what is set.
 priv fn Model.keep_settings(mut m: Model) {
-    let shown = m.shown_workspaces()
-    if shown.len() != 1 { return }
-    let workspace = shown[0].clone()
+    let Some(at) = m.open_workspace() else { return }
+    let workspace = m.workspace_id(at)
     let settings = if m.office.settings.get_view(workspace) is .Some(it) { it.to_owned() } else { return }
     for (field, key, least) in ORCHESTRATOR_NUMBERS {
         if m.text(field).trim() == own_number(settings, key) { continue }
@@ -727,8 +816,7 @@ priv fn Model.set_orchestrator(mut m: Model, workspace: str, sent: corvi_api.Orc
 
 /// Show in the fields what the workspace has set.
 priv fn Model.show_settings(mut m: Model, workspace: str) {
-    let shown = m.shown_workspaces()
-    if shown.len() != 1 || shown[0] != workspace { return }
+    if !(m.open_workspace() is .Some(at) && m.workspace_ids[at] == workspace) { return }
     let settings = if m.office.settings.get_view(workspace) is .Some(it) { it.to_owned() } else { return }
     for (field, key, _) in ORCHESTRATOR_NUMBERS { m.write(field, own_number(settings, key)) }
 }
@@ -785,6 +873,7 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
         .One { key } => if is_good && (try std.json.decode<corvi_api.ProjectRecord>(body)) is .Ok(it) && it.history is .Some(history) { m.office.histories.insert(key.clone(), history.clone()) }
         .Read { key, edit, is_again } => {
             let Ok(it) = try std.json.decode<corvi_api.ProjectRecord>(body) else {
+                m.office.closing = ""
                 m.notice = corvi_core.refusal_of(status, body)
                 return
             }
@@ -794,7 +883,19 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             let all: Vec<str> = []
             for one in there { all.push(one.url.clone()) }
             match edit {
-                .Archive(on) => update.archived = .Some(on)
+                .Close { can_end } => {
+                    update.is_closed = .Some(true)
+                    if can_end { update.can_end = .Some(true) }
+                }
+                .Open => update.is_closed = .Some(false)
+                .Choose { what, value } => {
+                    let chosen: Option<Option<str>> = .Some(if value.is_empty() { .None } else { .Some(value.clone()) })
+                    match what {
+                        .Workflow => update.workflow = chosen
+                        .User => update.profiles = .Some(corvi_api.ProjectProfilesUpdate { user: chosen })
+                        .Subagents => update.profiles = .Some(corvi_api.ProjectProfilesUpdate { subagents: chosen })
+                    }
+                }
                 .Add(path) => if there.any({ one => corvi_core.is_repository_in(one, path, "") }) { return } else {
                     all.push(path.clone())
                     update.repositories = .Some(move all)
@@ -814,10 +915,19 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
         }
         .Edited { key, edit, is_again } => {
             // Its text was kept between the two: once more, on the file as that left it.
-            if status == 409 && !is_again { return m.edit_project(key, edit, true) }
+            if status == 409 && !is_again && !(edit is .Close { .. } | .Open) { return m.edit_project(key, edit, true) }
+            let whose = key.strip_prefix("project/") ?? key.clone()
+            if edit is .Close { can_end: true } && m.project_keyed(whose) is .Some(at) && !corvi_core.source_of(m.projects[at].workspace).is_empty() {
+                // Only an older one says this, and it can refuse for other reasons too.
+                let is_older = status == 409 && !is_again && corvi_core.refusal_of(status, body).ends_with("then archive it")
+                if is_good || is_older { m.end_from_here(at) }
+                if is_older { return m.edit_project(key, edit, true) }
+            }
+            if edit is .Close { .. } | .Open { if m.office.closing == whose { m.office.closing = "" } }
             if !is_good { m.notice = corvi_core.refusal_of(status, body) }
             m.outdate(.Projects)
         }
+        .Ended => {}
         .Schedules { key } => if is_good && (try std.json.decode<corvi_api.ScheduleList>(body)) is .Ok(it) {
             for s in mut it.schedules { for r in mut s.runs {
                 r.window = m.known_as(r.window)

@@ -6,6 +6,8 @@ priv fn with_machine() -> Model {
     m.machine = Machine {}
     m.azure = Azure {}
     m.workspace_ids = ["home", "oss"]
+    m.workspaces = ["Home", "Open"]
+    for id in m.workspace_ids.clone() { m.granted(.Machine(.Pages { workspace: id.clone() }), 200, "{\"pages\":[{\"id\":\"azure-devops\",\"title\":\"A\",\"extension\":\"azure-devops\"},{\"id\":\"leftovers\",\"title\":\"L\",\"extension\":\"leftovers\"}]}") }
     m
 }
 
@@ -22,8 +24,8 @@ const TWO_SERVICES: str = "{\"services\":[{\"name\":\"api\",\"pipeline\":{\"id\"
 
 priv fn on_azure() -> Model {
     let m = with_machine()
-    m.update(.Pick { choice: .Workspace, option: 2 })
     m.update(.Go(.AzureDevops))
+    m.update(.Pick { choice: .AzureWorkspace, option: 1 })
     assert m.asked_of("azure") == ["GET /ext/azure-devops/services?workspace=oss&refresh=1"]
     m.granted(.Azure(.List { workspace: "oss" }), 200, TWO_SERVICES)
     m
@@ -45,7 +47,7 @@ test "the services are read a few at a time, each for where it was listed" {
     for one in m.shelf.asked { if one.path.contains("api/deployments?workspace=oss&organization") { found = .Some(one.topic) } }
     assert found == .Some(.AzureWatch)
     // Another workspace has another table, and a late answer is not put in it.
-    m.update(.Pick { choice: .Workspace, option: 1 })
+    m.update(.Pick { choice: .AzureWorkspace, option: 0 })
     m.follow()
     m.granted(.Azure(.Held { workspace: "oss", service: "api" }), 200, "{\"environments\":[]}")
     assert m.azure.listing is .None && !m.azure.rows.contains("api")
@@ -53,8 +55,8 @@ test "the services are read a few at a time, each for where it was listed" {
 
 test "the services of a workspace that is picked again are read again" {
     let m = on_azure()
-    for (option, id) in [(1u64, "home"), (2, "oss")] {
-        m.update(.Pick { choice: .Workspace, option })
+    for (option, id) in [(0u64, "home"), (1, "oss")] {
+        m.update(.Pick { choice: .AzureWorkspace, option })
         assert m.asked_of("azure") == ["GET /ext/azure-devops/services?workspace=$id&refresh=1"]
         assert m.azure.listing is .None
         m.granted(.Azure(.List { workspace: id.clone() }), 200, TWO_SERVICES)
@@ -99,35 +101,23 @@ test "a deploy goes where the version was proved before it" {
 test "what a change left behind is deleted after a question that names its git" {
     let m = with_machine()
     m.update(.Go(.Leftovers))
-    assert m.asked_of("leftovers") == ["GET /ext/leftovers/list"]
-    m.granted(.Machine(.Leftovers { path: m.in_workspace("/ext/leftovers/list", "") }), 200, "[{\"name\":\"old one\",\"path\":\"/c/old one\",\"kilobytes\":2200,\"entries\":[{\"name\":\"web\",\"directory\":true,\"git\":\"worktree\"}]}]")
+    assert m.asked_of("leftovers") == ["GET /ext/leftovers/list?workspace=home"]
+    m.granted(.Machine(.Leftovers), 200, "[{\"name\":\"old one\",\"path\":\"/c/old one\",\"kilobytes\":2200,\"entries\":[{\"name\":\"web\",\"directory\":true,\"git\":\"worktree\"}]}]")
     m.update(.Machine(.AskDelete("old one")))
     let .Some(one) = m.leftover_asked() else { assert false }
     assert corvi_core.leftover_size(one) == "2 MB" && corvi_core.leftover_warning(one).starts_with("web is a git worktree.")
     m.update(.Machine(.Delete))
-    assert m.asked_of("DELETE") == ["DELETE /ext/leftovers/list/old%20one"]
-    m.granted(.Machine(.Deleted { list: "/ext/leftovers/list" }), 409, "{\"error\":\"it is a change again\"}")
+    assert m.asked_of("DELETE") == ["DELETE /ext/leftovers/list/old%20one?workspace=home"]
+    m.granted(.Machine(.Deleted), 409, "{\"error\":\"it is a change again\"}")
     assert m.machine.leftover_problem == "it is a change again" && m.machine.deleting.is_empty()
-    // What is left in another workspace is not shown, or taken, as if it were here.
-    let elsewhere: Then = .Machine(.Leftovers { path: "/ext/leftovers/list?workspace=oss" })
-    m.want("/ext/leftovers/list?workspace=oss", .Changes, elsewhere.clone())
-    assert m.machine.leftovers is .None
-    m.granted(elsewhere, 200, "[]")
-    m.granted(.Machine(.Deleted { list: "/ext/leftovers/list" }), 200, "[{\"name\":\"another\",\"path\":\"/c/another\",\"kilobytes\":1,\"entries\":[]}]")
-    assert m.machine.leftovers is .Some(list) && list.is_empty()
-    // That it was refused is told all the same, and not as a problem of this one.
-    m.granted(.Machine(.Deleted { list: "/ext/leftovers/list" }), 409, "{\"error\":\"it is busy\"}")
-    assert m.notice == "it is busy" && m.machine.leftover_problem.is_empty()
-    m.machine.leftover_problem = "of this one"
-    m.want("/ext/leftovers/list", .Changes, .Machine(.Leftovers { path: "/ext/leftovers/list" }))
-    assert m.machine.leftover_problem.is_empty()
 }
 
 test "the column lists the pages that are there and have something" {
     let m = with_machine()
+    m.machine = Machine {}
     assert !m.has_page("leftovers")
-    m.granted(.Machine(.Pages { path: m.in_workspace("/pages", "") }), 200, "{\"pages\":[{\"id\":\"azure-devops\",\"title\":\"A\",\"extension\":\"azure-devops\"},{\"id\":\"leftovers\",\"title\":\"L\",\"extension\":\"leftovers\",\"empty\":true}]}")
-    assert m.has_page("azure-devops") && !m.has_page("leftovers")
+    m.granted(.Machine(.Pages { workspace: "oss" }), 200, "{\"pages\":[{\"id\":\"azure-devops\",\"title\":\"A\",\"extension\":\"azure-devops\"},{\"id\":\"leftovers\",\"title\":\"L\",\"extension\":\"leftovers\",\"empty\":true}]}")
+    assert m.has_page("azure-devops") && !m.has_page("leftovers") && m.azure_workspaces() == ["oss"]
 }
 
 test "the computer powers down once armed, and says what it waits for" {

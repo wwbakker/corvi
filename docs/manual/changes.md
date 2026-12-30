@@ -10,7 +10,7 @@ configured archive.
 
 **New** opens the wizard: the plan on the left, and on the right two tabs, **Idea** and **Repositories**, beside which the
 plan stays in view. The plan starts from the
-`planTemplate` setting ([configuration](configuration.md#settings-and-scopes)), with the keyboard on its
+`planTemplate` setting ([configuration](configuration.md#settings-and-levels)), with the keyboard on its
 heading. The change's name is the plan's first `#` heading, and the id and branch follow it until you
 edit either by hand.
 
@@ -28,7 +28,7 @@ On **Idea**:
 `/`. A click or `Enter` on a repository adds it, and again takes it out. Above it are suggestions to tick: the chosen
 project's own repositories that are on this computer, then the ones its changes used last, or the workspace's changes while those used none. **Show hidden directories** lists dot-directories too.
 
-Leaving the wizard keeps one draft, at the top of the list of changes; **Discard** or closing Corvi drops it. Nothing exists on the server until **Create idea** (`Ctrl+Enter`).
+Leaving the wizard keeps one draft, in the column, in the project it is for; **Discard** or closing Corvi drops it. Nothing exists on the server until **Create idea** (`Ctrl+Enter`).
 
 Creating an idea writes its record and `PLAN.md`, and opens the change on its plan. The selected
 repositories get their checkouts straight away — the worktree and the change's branch exist from
@@ -339,7 +339,8 @@ offered in the change, before the workspace's ([places](configuration.md#the-con
 
 Choose the project in the wizard, or later with **Project…** in the **Actions** menu, which also takes the
 change out. A terminal that is already open keeps
-what it was told. A project that is archived or gone leaves its changes as they are.
+what it was told. A project that is gone leaves its changes as they are, and one that is
+[closed](interface.md#open-and-close-a-project) takes them out of sight until it is opened.
 
 ## The change record
 

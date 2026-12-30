@@ -112,8 +112,9 @@ test("what others pushed is taken in when nothing is new here", async () => {
   const { id, path, other } = await shared("Followed");
   await commitElsewhere(other, "theirs.md", "Theirs.\n");
   await git(other, "push", "--quiet");
-  await until("their file", () => Promise.resolve(existsSync(join(path, "theirs.md"))));
-  expect((await subjects(path))[0]).toBe("Elsewhere: theirs.md");
+  // Git writes the files before it moves the branch.
+  await until("their commit", async () => (await subjects(path))[0] === "Elsewhere: theirs.md");
+  expect(existsSync(join(path, "theirs.md"))).toBe(true);
   await until("an end to it", () => isLevel(id));
 });
 

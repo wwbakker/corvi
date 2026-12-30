@@ -134,7 +134,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
             for one in sample_events() { if (kinds.is_empty() || kinds.contains(one.kind)) && (change.is_empty() || one.change == change) && (q.get("project").is_empty() || (one.project == q.get("project") && one.workspace == q.get("workspace"))) { events.push(one.clone()) } }
             .Some(std.json.encode(corvi_api.EventLogPage { events: move events, older: "" }))
         }
-        "feedback" => .Some(std.json.encode(corvi_api.FeedbackList { entries: s.entries.clone() }))
+        "feedback" => .Some(std.json.encode(corvi_api.FeedbackList { entries: s.entries.filter({ it => it.metadata.workspace == q.get("workspace") }) }))
         "pages" => .Some(std.json.encode(corvi_api.ExtensionPages { pages: [
             corvi_api.ExtensionPage { id: "azure-devops", extension: "azure-devops", title: "Azure DevOps", empty: .None }, corvi_api.ExtensionPage { id: "leftovers", extension: "leftovers", title: "Leftovers", empty: .None }
         ] }))
@@ -259,7 +259,12 @@ priv fn Sample.read_files(s: Sample, q: Query) -> Option<str> {
 priv fn Sample.read_projects(s: Sample, q: Query) -> Option<str> {
     if q.part(1).is_empty() {
         let own: Vec<corvi_api.ProjectRecord> = []
-        for one in s.projects { if one.workspace == q.get("workspace") { own.push(one.clone()) } }
+        for one in s.projects {
+            if one.workspace != q.get("workspace") { continue }
+            let one = one.clone()
+            if one.id == "the-interface" { one.approvals = .Some(s.schedules.filter({ it => !it.approved }).len()) }
+            own.push(move one)
+        }
         return .Some(std.json.encode(corvi_api.ProjectList { projects: move own }))
     }
     match q.part(2) {
@@ -305,6 +310,7 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
                 "terminal/windows" => s.act(whose, body)
                 "harness-window" => s.start_agent(whose, body)
                 "remote" | "remote/check" => s.change_remote(method, q, body)
+                "" => if method == "PATCH" { s.change_project(q, body) } else { .None }
                 _ => if method == "PATCH" && q.part(2) == "schedules" { s.keep_schedule(q.part(3), body) } else { .None }
             }
         }
@@ -383,7 +389,7 @@ priv fn Sample.import_project(mut s: Sample, workspace: str, body: str) -> Optio
     let it = (try std.json.decode<corvi_api.ProjectClone>(body)).ok() ?? return .None
     let id = corvi_core.repository_name(corvi_api.ProjectRepository { url: it.url.clone() })
     let history = corvi_api.ProjectHistory { latest: .Some(corvi_api.ProjectCommit { hash: "91c2d07", subject: "Update PROJECT.md", at: "2026-11-20T08:00:00Z" }), remote: .Some(corvi_api.ProjectRemote { url: it.url.clone(), ..sample_remote(id) }) }
-    let project = corvi_api.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: "Their shop", repository_info: [], archived: false, revision: "1", history: .Some(history) }
+    let project = corvi_api.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: "Their shop", repository_info: [], is_closed: false, revision: "1", history: .Some(history) }
     s.files.push(MadeFile { root: folder_of_project(project), path: PROJECT_FILE, text: sample_record(project) })
     s.projects.push(project.clone())
     .Some(std.json.encode(corvi_api.ProjectImported { project, scripts: ["scripts/deploy.script.md", "nightly.script.md"], profiles: ["careful.harness.md"], schedules: ["nightly.script.md"] }))
@@ -401,10 +407,29 @@ priv fn Sample.change_remote(mut s: Sample, method: str, q: Query, body: str) ->
     .None
 }
 
+/// The files of a project are not on any disk here, so no more of its record is changed than what the window shows of it.
+priv fn Sample.change_project(mut s: Sample, q: Query, body: str) -> Option<str> {
+    let sent = (try std.json.decode<corvi_api.ProjectUpdate>(body)).ok()?
+    let members = corvi_core.json_members(body)
+    for one in mut s.projects {
+        if one.id != q.part(1) || one.workspace != q.get("workspace") { continue }
+        if sent.is_closed is .Some(is_closed) { one.is_closed = is_closed }
+        if members.any({ it => it.0 == "defaultWorkflow" }) { one.workflow = corvi_core.json_text(body, ["defaultWorkflow"]) ?? "" }
+        let own = one.profiles.clone() ?? corvi_api.ProjectProfiles {}
+        for (whose, _) in corvi_core.json_members(corvi_core.json_at(body, ["harnessProfileDefaults"]) ?? "{}") {
+            let name = corvi_core.json_text(body, ["harnessProfileDefaults", whose.clone()]) ?? ""
+            if whose == "user" { own.user = name.clone() } else { own.subagents = name.clone() }
+        }
+        one.profiles = .Some(own)
+        return .Some(std.json.encode(one))
+    }
+    .None
+}
+
 priv fn Sample.make_project(mut s: Sample, workspace: str, body: str) -> Option<str> {
     let it = (try std.json.decode<corvi_api.ProjectCreate>(body)).ok() ?? return .None
     let id = corvi_core.slug(it.title)
-    let one = corvi_api.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: it.title.clone(), repository_info: it.repositories.map({ one => sample_repository(last_part(one), true) }), archived: false, revision: "1" }
+    let one = corvi_api.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: it.title.clone(), repository_info: it.repositories.map({ one => sample_repository(last_part(one), true) }), is_closed: false, revision: "1" }
     s.files.push(MadeFile { root: folder_of_project(one), path: PROJECT_FILE, text: sample_record(one) })
     s.projects.push(one.clone())
     .Some(std.json.encode(one))

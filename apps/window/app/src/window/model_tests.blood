@@ -8,22 +8,47 @@ priv fn after(msgs: [Msg]) -> Model {
 
 test "every screen is one message away" {
     for scene in scenes() {
-        let to: Screen = .Changes
-        for msg in scene.msgs { if msg is .Go(screen) { to = screen } else if to is .Places(_) && msg is .Files(.Focus(_)) { to = .Places(.File) } }
+        let to: Screen = .Archive
+        for msg in scene.msgs { if msg is .Go(screen) { to = screen } else if to is .Project { at, .. } && msg is .Files(.Focus(_)) { to = .Project { at, view: .Files } } }
         // What was imported is shown.
-        if scene.msgs.any({ msg => msg == .Project(.Import) }) { to = .Places(.Project { at: 2, view: .Overview }) }
+        if scene.msgs.any({ msg => msg == .Project(.Import) }) { to = .Project { at: 2, view: .Overview } }
         // Unsaved edits hold it up, and ask.
         assert after(scene.msgs).screen == to || after(scene.msgs).dialog == .Some(.Unsaved)
     }
 }
 
+/// The tests of the window start in its own folder, and others in `apps`.
+priv fn ci_folder() -> str needs { std.sys.Fs } {
+    let path = "../.github/workflows"
+    for _ in 0..2 { if !(std.sys.Fs.exists(path) ?? false) { path = "../$path" } }
+    path
+}
+
+test "every screen that CI draws is there" {
+    let count: u64 = 0
+    let gone: Vec<str> = []
+    provide { std.sys.Host } {
+        let folder = ci_folder()
+        for file in std.sys.Fs.list(folder) ?? [] {
+            let words = (std.sys.Fs.read_text("$folder/${file.name}") ?? "").replace("\n", " ").split(" ")
+            for i in 1..words.len() {
+                if words[i - 1] != "--screen" { continue }
+                count += 1
+                if !scenes().any({ scene => scene.name == words[i] }) { gone.push("${file.name}: ${words[i]}") }
+            }
+        }
+    }
+    if !gone.is_empty() { std.test.fail_msg("screens that are gone: ${std.text.join(gone, ", ")}") }
+    assert count > 0
+}
+
 test "back and forward walk the screens that were open" {
-    let m = after([.Go(.Places(.File)), .Go(.Settings { page: 0 }), .Back])
-    assert m.screen == .Places(.File)
+    let m = after([.Go(.Workspace { at: 0, view: .Files }), .Go(.Settings { page: 0 }), .Back])
+    assert m.screen == .Workspace { at: 0, view: .Files }
     m.update(.Back)
-    assert m.screen == .Changes
+    assert m.screen == .Archive
     m.update(.Back)
-    assert m.screen == .Changes
+    assert m.screen == .Archive
     m.update(.Forward)
     m.update(.Forward)
     assert m.screen == .Settings { page: 0 }
@@ -34,12 +59,12 @@ test "back and forward walk the screens that were open" {
 }
 
 test "going to the screen that is open leaves nothing to go back to" {
-    let m = after([.Go(.Changes)])
+    let m = after([.Go(.Archive)])
     assert m.past.is_empty()
 }
 
 test "going somewhere closes what was open over the page" {
-    let m = after([.Toggle(.Workspace), .Go(.Events)])
+    let m = after([.Toggle(.IdeaWorkspace), .Go(.Events)])
     assert m.hung is .None
     m.update(.Show(.Power))
     m.update(.Go(.Questions))
@@ -47,8 +72,8 @@ test "going somewhere closes what was open over the page" {
 }
 
 test "a menu opens, closes, and gives way to another" {
-    let m = after([.Toggle(.Workspace)])
-    assert m.menu_open() == .Some(.Workspace)
+    let m = after([.Toggle(.IdeaWorkspace)])
+    assert m.menu_open() == .Some(.IdeaWorkspace)
     m.update(.Toggle(.Phase))
     assert m.menu_open() == .Some(.Phase)
     m.update(.Toggle(.Phase))
@@ -63,30 +88,45 @@ test "escape closes a dialog's menu before the dialog" {
     assert m.dialog is .None
 }
 
-test "the workspace picked decides which work is shown" {
+test "a new change starts in the project of what is open" {
     let m = Model.opened()
-    // Everything that is not finished is in one list, the oldest first.
-    let all = m.listed()
-    assert all.len() == 6 && all.map({ at => m.changes[at].id.clone() })[0] == "PROJ-119"
-    for at in all { assert !m.changes[at].phase.is_over() }
-    for i in 1..all.len() { assert m.changes[all[i - 1]].created <= m.changes[all[i]].created }
-    m.update(.Pick { choice: .Workspace, option: 2 })
-    assert m.scope == (Scope.Workspace("open-source")) && m.listed().len() == 2
-    for at in m.listed() { assert m.changes[at].workspace == 1 }
-    // After the workspaces come the projects.
-    let options = m.options_of(.Workspace)
-    let web = 0
-    for i in 0..options.len() { if options[i] == "The interface (Default workspace)" { web = i } }
-    assert web > 2
-    m.update(.Pick { choice: .Workspace, option: web })
-    assert m.scope == (Scope.Project { workspace: "default", id: "the-interface" }) && m.page_workspace() == "default"
-    assert m.listed().len() == 2 && m.picked(.Workspace) == web
-    for at in m.listed() { assert m.changes[at].project == "the-interface" }
-    // An idea starts in what is picked.
+    // Nothing was used yet, so it is the first there is.
     m.update(.NewIdeaHere)
-    assert m.screen == .NewIdea && m.idea_project() == "the-interface" && m.idea_workspace() == "default"
-    m.update(.Pick { choice: .Workspace, option: 0 })
-    assert m.scope is .All && m.listed().len() == 6
+    assert m.screen == .NewIdea && m.idea_workspace() == m.workspace_ids[0]
+    let (web, tests) = (m.project_at("default", "the-interface") ?? 99, m.project_at("open-source", "tidy-tests") ?? 99)
+    m.update(.Go(.Project { at: tests, view: .Schedules }))
+    m.update(.NewIdeaHere)
+    assert m.idea_workspace() == "open-source" && m.idea_project() == "tidy-tests"
+    // That of the change you are in.
+    let change: u64 = 0
+    while m.project_of(change) != .Some(web) { change += 1 }
+    m.update(.Go(.Change { at: change, view: .Plan }))
+    m.update(.NewIdeaHere)
+    assert m.idea_workspace() == "default" && m.idea_project() == "the-interface"
+    // Elsewhere it is the one that was used last, also when you were in a change of it.
+    m.update(.Go(.Events))
+    m.update(.NewIdeaHere)
+    assert m.idea_project() == "the-interface" && m.repos[0].map({ one => one.path.clone() }) == m.projects[web].repositories.map({ one => one.path.clone() })
+    // On the page of another workspace it is one of that.
+    m.update(.Go(.Workspace { at: 1, view: .Prompts }))
+    m.update(.NewIdeaHere)
+    assert m.idea_workspace() == "open-source" && m.idea_project() == "tidy-tests"
+    m.update(.Go(.Workspace { at: 0, view: .Prompts }))
+    m.update(.NewIdeaHere)
+    assert m.idea_project() == "the-interface"
+    // One that was begun stays where it is.
+    m.update(.Type { field: .IdeaTitle, text: "Search" })
+    m.update(.Go(.Project { at: tests, view: .Overview }))
+    m.update(.NewIdeaHere)
+    assert m.screen == .NewIdea && m.idea_project() == "the-interface" && m.idea_name() == "Search"
+}
+
+test "a new change in a workspace without projects is in none" {
+    let m = Model.opened()
+    m.projects.retain({ one => one.workspace != "open-source" })
+    m.update(.Go(.Workspace { at: 1, view: .Projects }))
+    m.update(.NewIdeaHere)
+    assert m.idea_workspace() == "open-source" && m.idea_project() == ""
 }
 
 test "a step picked on a change brings its phase along" {
@@ -142,8 +182,8 @@ test "an idea without a name is not created" {
 
 test "a new project opens, and new feedback leads the list" {
     let m = after([.Type { field: .ProjectTitle, text: "Search" }, .CreateProject])
-    assert m.screen == .Places(.Project { at: 1, view: .Overview }) && m.projects[1].title == "Search"
-    m.update(.Go(.Feedback { orchestrator: false }))
+    assert m.screen == .Project { at: 1, view: .Overview } && m.projects[1].title == "Search"
+    m.update(.Go(.Feedback))
     m.update(.Pick { choice: .EntryKind, option: 2 })
     m.update(.Triage(.TakeUp(false)))
     m.update(.Type { field: .EntryTitle, text: "It blinks" })
@@ -164,7 +204,7 @@ test "answers count as open until they are sent" {
 }
 
 test "the feedback list follows its filters" {
-    let m = after([.Go(.Feedback { orchestrator: false }), .Type { field: .FeedbackSearch, text: "BRANCH" }])
+    let m = after([.Go(.Feedback), .Type { field: .FeedbackSearch, text: "BRANCH" }])
     let shown: u64 = 0
     for e in m.shelf.entries { if m.shows_entry(e) { shown += 1 } }
     assert shown == 1
@@ -198,8 +238,7 @@ test "discarding an idea leaves nothing of it, and going elsewhere keeps it" {
     let m = after([.Go(.NewIdea), written("# Search\n"), .Pick { choice: .IdeaWorkflow, option: 1 }, .Go(.Events), .Go(.NewIdea)])
     assert m.idea_name() == "Search"
     m.update(.DiscardIdea)
-    assert m.screen == .Changes
-    assert m.idea_plan() == ""
+    assert m.screen == m.home() && m.idea_plan() == ""
     assert m.picked(.IdeaWorkflow) == 0
 }
 

@@ -96,6 +96,13 @@ fn Model.insights_of(m: Model, at: u64) -> Option<corvi_api.Insights> { if m.ins
 /// The runs of the unfolded row, once they are read.
 fn Model.runs_shown(m: Model, at: u64) -> Option<corvi_api.InsightRuns> { if m.insights.runs_of == m.runs_path(at) { m.insights.runs.clone() } else { .None } }
 
+/// The change that a run on screen leads to. One of no change that is here has a page on the web, or none.
+fn Model.change_of_run(m: Model, id: str) -> Option<u64> {
+    let runs = m.runs_shown(m.open_project()?)?
+    for run in runs.runs { if run.id == id && !run.change.is_empty() { return m.place_of(run.change) } }
+    .None
+}
+
 /// The rows of a ranking that are shown, and how many there are.
 fn Model.ranks_shown(m: Model, all: corvi_api.Insights, kind: str) -> (Vec<corvi_api.InsightRank>, u64) {
     let own: Vec<corvi_api.InsightRank> = []
@@ -135,8 +142,8 @@ fn Model.insight_deed(mut m: Model, deed: InsightDeed) {
             m.insights.problem = ""
             m.insights.runs_problem = ""
         }
-        .ShowFile { is_shared, path } => m.open_place(if is_shared { corvi_api.FileRoot { tag: "workspace", workspace: one.workspace.clone() } } else { project_root(one) }, path)
-        .Add(file) => m.copy_builtin(corvi_api.FileRoot { tag: "workspace", workspace: one.workspace.clone() }, file, .QueryCopied)
+        .ShowFile { is_shared, path } => m.open_place(if is_shared { workspace_root(one.workspace) } else { project_root(one) }, path)
+        .Add(file) => m.copy_builtin(workspace_root(one.workspace), file, .QueryCopied)
         .Approve { id, revision } => {
             let request = corvi_core.Request { method: "POST", path: "${insights_path(one, "/queries/${corvi_core.escaped(id)}/approve")}?${whose(one)}", body: std.json.encode(corvi_api.InsightApproval { revision: revision.clone() }) }
             m.wishes.push(Wish { request: move request, then: .Insights(.Approved) })
@@ -149,7 +156,7 @@ priv fn turn(mut all: Vec<str>, name: str) { if all.contains(name) { all.retain(
 
 /// What there is to see of a run: what its agent said, else its change, else its page on GitHub.
 priv fn Model.open_run(mut m: Model, run: corvi_api.InsightRun) {
-    if !run.change.is_empty() && m.place_of(run.change) is .Some(at) {
+    if m.change_of_run(run.id) is .Some(at) {
         let has_talk = !run.transcript.is_empty()
         m.go(.Change { at, view: if has_talk { .Transcripts } else { m.view_kept(at) } })
         if has_talk {

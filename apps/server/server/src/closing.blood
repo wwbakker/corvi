@@ -1,0 +1,76 @@
+/// Closing a project and opening it. Closed, it is out of Corvi: neither it nor its changes are shown, and nothing of them runs.
+/// All of it stays on disk, and is there again when the project is opened.
+namespace corvi_server
+
+/// Whether a change is of a project that is closed.
+fn is_put_away(config: corvi_settings.Config, change: corvi_changes.Change) -> bool { !change.project.is_empty() && config.is_closed(config.workspace(change.workspace).id, change.project) }
+
+/// The changes that a client sees. What has to know of every change there is, such as a rename, asks for all of them itself.
+fn shown_changes() -> Vec<corvi_changes.Change> needs { corvi_changes.Changes, corvi_settings.Settings } {
+    let config = corvi_settings.Settings.now()
+    corvi_changes.Changes.all().filter { it => !is_put_away(config, it) }
+}
+
+/// Refuses what would run in a change of a closed project.
+fn must_run(change: corvi_changes.Change) needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+    if is_put_away(corvi_settings.Settings.now(), change) { fail corvi_base.wrong("the project ${change.project} of this change is closed: open it first") }
+}
+
+bundle Closing = {
+    corvi_base.Commands, corvi_base.News, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Errands, corvi_projects.Couriers, corvi_projects.Desk, corvi_settings.Settings, corvi_terminals.Terminals
+    std.sys.Clock, std.sys.Fs
+}
+
+/// Where the terminals of a project are: its own, and those of its unfinished changes.
+fn places_in(project: corvi_projects.Project) -> Vec<corvi_terminals.Place> needs { corvi_changes.Changes, corvi_settings.Settings } {
+    let config = corvi_settings.Settings.now()
+    let all: Vec<corvi_terminals.Place> = [place_of_project(project.workspace, project.id)]
+    for change in corvi_changes.Changes.all() {
+        if !change.is_finished() && change.project == project.id && config.workspace(change.workspace).id == project.workspace { all.push(place_of_change(change)) }
+    }
+    all
+}
+
+/// Refuses to close a project while terminals are open in it, unless they may be ended.
+fn may_close(project: corvi_projects.Project, can_end: bool) needs { corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals } fails { corvi_base.Refusal } {
+    if can_end || project.is_closed { return }
+    let count: u64 = 0
+    for place in places_in(project) { count += corvi_terminals.Terminals.windows(place)?.len() }
+    if count > 0 { fail corvi_base.conflict("${if count == 1 { "a terminal is" } else { "$count terminals are" }} open in this project and its changes: close what is open first") }
+}
+
+/// Closes a project, and ends its terminals when the client says so. It is closed first, so that nothing new starts meanwhile,
+/// and opened again when something could not be ended. For one that is closed it ends what is left: the server can have
+/// stopped halfway.
+fn close_project(project: corvi_projects.Project, can_end: bool) needs { Closing } fails { corvi_base.Refusal } {
+    may_close(project, can_end)?
+    if project.is_closed && !can_end { return }
+    corvi_settings.set_closed(project.workspace, project.id, true)?
+    let places = places_in(project)
+    let ended: Result<(), corvi_base.Refusal> = try {
+        for place in places {
+            // An agent that waits to begin has no terminal yet.
+            if place.owner is .Change { id } { corvi_change_workflow.Starts.drop(id) }
+            corvi_terminals.Terminals.stop(place.owner)?
+        }
+    }
+    if ended is .Err(refusal) {
+        if project.is_closed { fail refusal }
+        corvi_settings.set_closed(project.workspace, project.id, false)?
+        fail corvi_base.broken("${project.title} stays open, because not all of its terminals could be ended: ${refusal.message()}")
+    }
+    if !project.is_closed { corvi_projects.keep_last(project) }
+    tell_all()
+}
+
+fn open_project(project: corvi_projects.Project) needs { Closing } fails { corvi_base.Refusal } {
+    if !project.is_closed { return }
+    corvi_settings.set_closed(project.workspace, project.id, false)?
+    // It can have been changed on another computer meanwhile, and what agents read may have changed here.
+    corvi_projects.Couriers.send(project.workspace, project.id)
+    corvi_changes.Errands.make_harnesses_again()
+    tell_all()
+}
+
+/// What a client shows of all these is another now.
+fn tell_all() needs { corvi_base.News } { for what in ["projects", "changes", "questions", "feedback", "windows"] { corvi_base.News.announce(what) } }

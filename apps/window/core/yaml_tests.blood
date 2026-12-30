@@ -118,3 +118,15 @@ test "a list is written by the items that change" {
     }
     std.test.assert_eq("at the edge", yaml_put_items("all:\n- a\n- b # two\n", "all", ["\"a\"", "\"b\""], ["\"b\"", "\"c\""]) ?? "no", "all:\n- b # two\n- c\n")
 }
+
+test "a field under another one is set and dropped, with the remarks of the others where they were" {
+    let file = "---\ntitle: A\nkeeps:\n    # why\n    one: 1 # so\n\n# at the left\n    # and this\n    two: b\n# last\nend: x\n---\n\nText\n"
+    for (under, value, now) in [
+        ("two", Option<str>.None, file.replace("    two: b\n", ""))
+        ("one", .None, file.replace("    one: 1 # so\n", ""))
+        ("two", .Some("\"c: d\""), file.replace("two: b", "two: \"c: d\""))
+        ("three", .Some("\"c\""), file.replace("    two: b\n", "    two: b\n    three: c\n"))
+    ] { std.test.assert_eq(under, front_put_under(file, "keeps", under, value) ?? "no", now) }
+    // On one line there is no remark to keep, so whoever asks writes all of it anew.
+    assert front_put_under("---\nkeeps: { one: 1, two: b }\n---\n", "keeps", "two", .None) is .None && front_put_under(file, "other", "two", .None) is .None
+}

@@ -8,7 +8,7 @@ from:
 context: >
   Agents write these files while nobody watches, and there is no review before a commit as there is in a
   change. The same project can be worked on from several computers.
-reviewed: 2026-12-29
+reviewed: 2026-12-30
 ---
 
 | Decision | Reason and boundary |
@@ -19,5 +19,6 @@ reviewed: 2026-12-29
 | Taken in by a fast-forward, and never merged | Two sides with commits need somebody who understands both. Until that is done nothing is pushed or taken in, and the page says why. |
 | What comes in runs nothing by itself | Whoever can push there is not the user of this computer: a schedule waits for an approval of its contents, here. |
 | No commit during a merge or a rebase, nor with a new file over 50 MB | Someone is at work there, or the history would keep the file for good. The page says why. |
+| A closed project rests: one last commit as it closes, then none until it is opened | Nothing of it runs, so nothing is committed or shared behind your back. |
 
 The loop is `apps/server/projects/src/history.blood`, and the remote is in `apps/server/projects/src/sharing.blood`.

@@ -12,7 +12,7 @@ const EXIT_ROW: i32 = 7
 const WAITING_ROW: i32 = 8
 const SECOND_LINE_ROW: i32 = 9
 
-/// What waits for you in all of the work, whatever is picked in the column.
+/// What waits for you in all of the work.
 struct Waiting {
     questions: u64 = 0
     agents: u64 = 0
@@ -25,7 +25,7 @@ fn Model.waiting(m: Model) -> Waiting {
     for q in m.questions { if q.is_open() { all.questions += 1 } }
     for t in m.terminals {
         if !t.agent || !(t.agent_state is .Waiting) || t.window.is_empty() { continue }
-        if t.owner is .Change(at) && m.changes[at].phase.is_over() { continue }
+        if t.owner is .Change(at) && (m.changes[at].phase.is_over() || !m.shows_change(at)) { continue }
         if all.agents == 0 { all.window = t.window.clone() }
         all.agents += 1
     }
@@ -40,7 +40,7 @@ fn Waiting.told(it: Waiting) -> str {
     "${std.text.join(all, " and ")} ${if it.questions + it.agents == 1 { "waits" } else { "wait" }} for you"
 }
 
-/// Go to what the first row tells of. A question can be outside of what is picked: then all of the work is.
+/// Go to what the first row tells of.
 fn Model.show_waiting(mut m: Model) {
     let waiting = m.waiting()
     // It may have been answered while the menu was open.
@@ -50,11 +50,6 @@ fn Model.show_waiting(mut m: Model) {
         m.settle()
         m.update(.OpenTerminal(waiting.window))
         return
-    }
-    if m.questions.any({ q => q.is_open() && !m.shows_change(q.change) }) {
-        m.update(.Pick { choice: .Workspace, option: 0 })
-        // The card that opens is decided anew.
-        m.asked.card = .None
     }
     m.go(.Questions)
     m.settle_card()

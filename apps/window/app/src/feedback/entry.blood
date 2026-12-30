@@ -12,8 +12,6 @@ pub fn Model.shows_entry(m: Model, e: corvi_api.FeedbackEntry) -> bool {
     let source = m.picked(.FeedbackSource)
     if source != 0 && e.source != FEEDBACK_SOURCES[source] { return false }
     if !m.triage.tag.is_empty() && !e.tags.contains(m.triage.tag) { return false }
-    // Of a project are the entries it can pick up: those with repositories, and all of them its own.
-    if m.scoped_project() is .Some(at) && (e.metadata.repositories.is_empty() || e.metadata.repositories.any({ one => !m.projects[at].repositories.any({ it => corvi_core.is_repository_in(it, one.path, one.repository) }) })) { return false }
     corvi_core.entry_says(e, m.text(.FeedbackSearch))
 }
 
@@ -36,15 +34,26 @@ fn Model.is_uncovered(m: Model, e: corvi_api.FeedbackEntry) -> bool {
     if m.office.overviews.get_view(e.metadata.workspace) is .Some(it) { it.uncovered.contains(corvi_core.plain(e.id)) } else { false }
 }
 
-/// The entries of the page's workspace, which without one is the server's first.
-priv fn Model.entries_path(m: Model) -> str {
-    let workspace = m.page_workspace()
-    if workspace.is_empty() { "/feedback" } else { "/feedback?workspace=${corvi_core.escaped(workspace)}" }
+/// The open projects that can pick an entry up: they have all of its repositories.
+fn Model.entry_projects(m: Model, e: corvi_api.FeedbackEntry) -> Vec<u64> {
+    if e.metadata.repositories.is_empty() { return [] }
+    let out = m.projects_in(e.metadata.workspace)
+    out.retain({ at => !e.metadata.repositories.any({ one => !m.projects[at].repositories.any({ it => corvi_core.is_repository_in(it, one.path, one.repository) }) }) })
+    out
+}
+
+/// Whose an entry is, where the list has those of everything: its projects, or its workspace when there are several of those.
+fn Model.entry_owner(m: Model, e: corvi_api.FeedbackEntry) -> str {
+    let names = m.entry_projects(e).map { at => m.project_name(at) }
+    if !names.is_empty() { return std.text.join(names, ", ") }
+    if m.workspace_ids.len() > 1 { m.workspace_name(e.metadata.workspace) } else { "" }
 }
 
 fn Model.follow_feedback(mut m: Model) {
-    m.want(m.entries_path(), .Feedback, .Entries { path: m.entries_path() })
-    for id in m.shown_workspaces() { m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() })) }
+    for id in m.workspace_ids.clone() {
+        m.want("/feedback?workspace=${corvi_core.escaped(id)}", .Feedback, .Entries { workspace: id.clone() })
+        m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() }))
+    }
     let Some(one) = m.open_entry() else { return }
     m.want_wizard(one.metadata.workspace, "")
     for name in one.images {
@@ -238,7 +247,7 @@ fn Model.remember_convert(mut m: Model) { if m.open_entry() is .Some(one) { m.ha
 
 // --- A new one
 
-/// The changes it can be about: those of the workspace on screen.
+/// The changes it can be about.
 fn Model.entry_changes(m: Model) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..m.changes.len() { if m.shows_change(i) || m.open_change() == .Some(i) { out.push(i) } }
@@ -260,15 +269,13 @@ fn Model.pick_entry_change(mut m: Model, option: u64) {
     m.picks[Choice.EntryChange.slot()] = option
 }
 
-/// The workspace a new entry goes to: the one it is in already, else that of its change, else the page's, which without
-/// one is the first.
+/// The workspace a new entry goes to: the one it is in already, else that of its change, else that of what is open.
 fn Model.new_entry_workspace(m: Model) -> str {
     if !m.triage.made_in.is_empty() { return m.triage.made_in.clone() }
     let all = m.entry_changes()
     let change = m.picked(.EntryChange)
     if change > 0 && change <= all.len() { return m.workspace_id(m.changes[all[change - 1]].workspace) }
-    let page = m.page_workspace()
-    if page.is_empty() && !m.workspace_ids.is_empty() { m.workspace_ids[0].clone() } else { page }
+    m.workspace_here()
 }
 
 /// The workflow a new entry is picked up with: what you picked, else that of the last time, else the usual one of its
@@ -323,7 +330,7 @@ fn Model.save_entry(mut m: Model) {
     m.triage.is_busy = true
     m.triage.problem = ""
     // Its change says which workspace it is of.
-    let path = if about.is_empty() { m.entries_path() } else { corvi_core.asked_of(corvi_core.source_of(about), "/feedback") }
+    let path = if about.is_empty() { "/feedback?workspace=${corvi_core.escaped(m.workspace_here())}" } else { corvi_core.asked_of(corvi_core.source_of(about), "/feedback") }
     m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path, body: std.json.encode(entry) }, then: .EntryMade { is_picture: false } })
 }
 

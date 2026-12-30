@@ -37,8 +37,8 @@ test "the form offers this server's workspaces, and the first one's repositories
     let m = form_open()
     assert m.screen is .NewChange
     assert offered(mut m, .Workspaces, WORKSPACES) == [
-        Command.ReadForm { part: .Repositories, number: 2, workspace: "client" }
-        Command.ReadForm { part: .Workflows, number: 2, workspace: "client" }
+        Command.ReadForm { part: .Repositories, number: 2, workspace: "client", project: "" }
+        Command.ReadForm { part: .Workflows, number: 2, workspace: "client", project: "" }
     ]
     assert m.form.workspaces.len() == 2 && !m.form.is_ready()
     let _ = offered(mut m, .Repositories, REPOSITORIES)
@@ -139,7 +139,7 @@ test "a form left while its change is made does not pull the user back" {
     let _ = pressed(mut m, .Back)
     let out: Vec<Command> = []
     receive(mut m, .ChangeMade(201, CREATED), mut out)
-    assert (m.screen is .Changes) && m.form.title.is_empty()
+    assert (m.screen is .Tree) && m.form.title.is_empty()
 }
 
 test "what was typed is there when the form is opened again, and what is offered is read again" {
@@ -147,7 +147,7 @@ test "what was typed is there when the form is opened again, and what is offered
     m.form.title = "Half"
     let _ = pressed(mut m, .ToggleRepository("/code/api"))
     let _ = pressed(mut m, .Back)
-    assert m.screen is .Changes
+    assert m.screen is .Tree
     assert pressed(mut m, .NewChange).len() == 1
     let _ = offered(mut m, .Workspaces, WORKSPACES)
     let _ = offered(mut m, .Repositories, REPOSITORIES)
@@ -163,10 +163,65 @@ test "a form that lost the connection reads what it offers when it is back" {
     assert m.form.problem.is_empty() && (out[out.len() - 1] is .ReadForm { part: .Workspaces, .. })
 }
 
+/// The form over `PROJECTS`, opened by this.
+priv fn form_from(msg: Msg) -> Model {
+    let m = ready()
+    let _ = does(mut m, msg)
+    let _ = offered(mut m, .Workspaces, WORKSPACES)
+    m
+}
+
+test "the form begins in the project that was used last, and with a plus in that one" {
+    let used = form_from(.NewChange)
+    assert used.form.workspace == "own" && used.form.project == "shop"
+    let m = form_from(.NewChangeIn(SHOP))
+    assert m.form.workspace == "client" && m.form.project == "shop" && m.form.number > 0
+    assert encode(.ReadForm { part: .Workflows, number: 1, workspace: "client", project: "shop" }).1.view_of()[4..].to_vec() == std.bytes.of_str("/api/wizard?workspace=client&project=shop")
+    // Its clone is chosen and offered, whatever was used lately.
+    assert m.form.chosen == ["/code/shop"]
+    let _ = offered(mut m, .Repositories, "{\"entries\":[{\"path\":\"/code/api\",\"name\":\"api\",\"isRepo\":true},{\"path\":\"/code/shop\",\"name\":\"shop\",\"isRepo\":true}]}")
+    assert m.form.repositories.map({ one => one.name.clone() }) == ["shop", "api"] && m.form.chosen == ["/code/shop"]
+    let _ = offered(mut m, .Workflows, WORKFLOWS)
+    m.form.title = "One"
+    assert pressed(mut m, .MakeChange)[0] is .MakeChange(body) && body.contains("\"project\":\"shop\"")
+    // No project is a choice too, and takes back what the project gave.
+    let other = form_from(.NewChangeIn(SHOP))
+    assert pressed(mut other, .ChooseProject("")).len() == 2 && other.form.chosen.is_empty() && other.form.project.is_empty()
+    assert pressed(mut other, .ChooseProject("shop")).len() == 2 && other.form.chosen == ["/code/shop"]
+}
+
+test "what was typed and picked goes along to another project" {
+    let m = form_from(.NewChangeIn(SHOP))
+    let _ = offered(mut m, .Repositories, REPOSITORIES)
+    m.form.title = "Half"
+    let _ = pressed(mut m, .ToggleRepository("/code/api"))
+    let _ = pressed(mut m, .ChooseProject(""))
+    assert m.form.title == "Half" && m.form.chosen == ["/code/shop", "/code/api"]
+    let _ = pressed(mut m, .Back)
+    // A form that was begun stays where it is, unless a project is asked for.
+    let _ = pressed(mut m, .NewChange)
+    assert m.form.project.is_empty() && m.form.title == "Half"
+    let _ = pressed(mut m, .Back)
+    let _ = pressed(mut m, .NewChangeIn(OWN_SHOP))
+    assert m.form.workspace == "own" && m.form.title == "Half" && m.form.chosen.is_empty()
+}
+
+test "Back leads from the form to the page it was opened on" {
+    let m = ready()
+    let _ = does(mut m, .OpenProject(SHOP))
+    let _ = does(mut m, .NewChangeIn(SHOP))
+    let _ = does(mut m, .Back)
+    assert (m.screen is .Project) && m.open == Option.Some(SHOP)
+    let _ = does(mut m, .Back)
+    let _ = does(mut m, .NewChange)
+    let _ = does(mut m, .Back)
+    assert m.screen is .Tree
+}
+
 test "the form's questions and the new change cross to the shell and back" {
-    let (read, asked) = encode(.ReadForm { part: .Repositories, number: 3, workspace: "a b" })
+    let (read, asked) = encode(.ReadForm { part: .Repositories, number: 3, workspace: "a b", project: "c&d" })
     assert read == 2 && std.bytes.load_u32_le(asked.view_of(), 0) == 3 * 256 + 6
-    assert std.text.from_utf8_lossy(asked.view_of()[4..asked.len()]) == "/api/repos/recent?workspace=a%20b"
+    assert std.text.from_utf8_lossy(asked.view_of()[4..asked.len()]) == "/api/repos/recent?workspace=a%20b&project=c%26d"
     let data = std.bytes.Bytes.new()
     data.push_u32_le(3 * 256 + 6)
     data.push_u32_le(200)

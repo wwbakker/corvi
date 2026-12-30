@@ -18,10 +18,10 @@ pub enum Then {
     Kept { name: str }
     Questions
     Answers { change: str }
-    /// Of the events with this address, the newest or those before them.
+    /// Of the events of a server with this address, the newest or those before them.
     Events { path: str, is_more: bool }
-    /// The feedback with this address, and one entry of it that was written.
-    Entries { path: str }
+    /// The feedback of a workspace, and one entry of it that was written.
+    Entries { workspace: str }
     Entry
     EntrySaved
     EntryMade { is_picture: bool }
@@ -91,16 +91,14 @@ pub enum Then {
     Told
 }
 
-/// What the window has only one of, whatever it is about: the events with one filter, the cards of one change.
+/// What the window has only one of, whatever it is about: the templates of one change, the cards of one change.
 @derive(Copy, Eq, Hash, Show)
-pub enum Single { Events, Entries, Templates, Cards, Checkouts, Progress, Recent, IdeaProfiles, Shelves, Insights, Runs, Sessions, Session, Subagents, Choices, Harnesses, Resolved, Pages, Leftovers }
+pub enum Single { Templates, Cards, Checkouts, Progress, Recent, IdeaProfiles, Shelves, Insights, Runs, Sessions, Session, Subagents, Resolved }
 
 /// Which of those an answer becomes; none when it is kept by what it is about, or added to what is there. Such a `Then` says what it is
 /// about, so that two of them can be told apart.
 fn Then.single(then: Then) -> Option<Single> {
     match then {
-        .Events { is_more: false, .. } => .Some(.Events)
-        .Entries { .. } => .Some(.Entries)
         .Templates { .. } => .Some(.Templates)
         .Cards { .. } => .Some(.Cards)
         .Checkouts { .. } => .Some(.Checkouts)
@@ -113,11 +111,7 @@ fn Then.single(then: Then) -> Option<Single> {
         .Talks(.List { .. }) => .Some(.Sessions)
         .Talks(.One { .. }) => .Some(.Session)
         .Talks(.Subagents { .. }) => .Some(.Subagents)
-        .Setting(.Choices { .. }) => .Some(.Choices)
-        .Setting(.Harnesses { .. }) => .Some(.Harnesses)
         .Config(.Resolved { .. }) => .Some(.Resolved)
-        .Machine(.Pages { .. }) => .Some(.Pages)
-        .Machine(.Leftovers { .. }) => .Some(.Leftovers)
         _ => .None
     }
 }

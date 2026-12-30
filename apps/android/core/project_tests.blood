@@ -1,4 +1,4 @@
-/// Projects: their terminals on one screen, new ones, and the notifications about them.
+/// The page of a project: its terminals, a new one, and the notifications about it.
 namespace corvi
 
 const SHOP: Owner = .Project { workspace: "client", id: "shop" }
@@ -6,7 +6,7 @@ const SHOP: Owner = .Project { workspace: "client", id: "shop" }
 const ONE: str = "{\"id\":\"w1\",\"index\":1,\"label\":\"zsh\",\"detail\":\"\",\"panes\":[],\"state\":\"ok\",\"attention\":false,\"active\":true,\"activePane\":\"p1\"}"
 
 /// A model that has read everything.
-priv fn ready() -> Model {
+fn ready() -> Model {
     let m = Model {}
     let _ = hears(mut m, .Paired("https://box.ts.net"))
     let _ = hears(mut m, .Online)
@@ -14,83 +14,51 @@ priv fn ready() -> Model {
     let _ = hears(mut m, .Answered(.Terminals, 200, PROJECT_TERMINALS))
     let _ = hears(mut m, .Answered(.Questions, 200, QUESTIONS))
     let _ = hears(mut m, .Answered(.Projects, 200, PROJECTS))
+    let _ = hears(mut m, .Answered(.Workspaces, 200, WORKSPACES))
+    let _ = hears(mut m, .Answered(.Pointers, 200, "{}"))
     m
-}
-
-/// The groups as the screen lists them: the title, its detail and the terminals.
-priv fn listed(m: Model) -> str {
-    let out = ""
-    for g in m.project_groups() {
-        if !out.is_empty() { out.push(" ") }
-        out.push("${g.title}|${g.detail}|")
-        for i in 0..g.windows.len() { out.push(if i == 0 { g.windows[i].id.clone() } else { ",${g.windows[i].id}" }) }
-    }
-    out
 }
 
 const OWN_SHOP: Owner = .Project { workspace: "own", id: "shop" }
 const PUT_AWAY: Owner = .Project { workspace: "client", id: "done" }
 
-test "the terminals of all projects are grouped by project, in the order of the projects" {
+test "the page of a project is its own, and Back leads to the tree" {
     let m = ready()
-    let _ = does(mut m, .OpenProjects)
-    assert (m.screen is .Projects) && m.can_go_back() && m.viewing() == "project/"
-    assert listed(m) == "Web shop|client|w9"
-    // Of the change there are none here; an archived project shows what still runs in it.
-    let _ = hears(mut m, .Answered(.Terminals, 200, "{\"new\":[$ONE],\"project/own/shop\":[$ONE],\"project/client/done\":[$ONE],\"project/client/shop\":[$ONE]}"))
-    assert listed(m) == "Web shop|client|w1 Done|client · archived|w1 shop|own|w1"
-    let groups = m.project_groups()
-    assert groups[2].has_problem && !groups[0].has_problem
-    assert m.projects_activity() == Activity { working: 3 }
-    let _ = hears(mut m, .Answered(.Terminals, 200, "{}"))
-    assert listed(m).is_empty() && m.projects_activity() == Activity {}
+    let _ = does(mut m, .OpenProject(SHOP))
+    assert (m.screen is .Project) && m.can_go_back() && m.viewing() == "project/client/shop"
+    assert m.shown_project() is .Some(p) && p.title == "Web shop" && m.workspace_name(p.workspace) == "Client"
+    let _ = does(mut m, .Back)
+    assert (m.screen is .Tree) && m.viewing().is_empty() && !m.can_go_back()
 }
 
-test "projects of one workspace are not told apart by it" {
+test "the project that was used last is remembered, and one that is closed or gone never is" {
     let m = ready()
-    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"client\",\"title\":\"Shop\",\"path\":\"/p\",\"archived\":false,\"revision\":\"a\"}]}"))
-    assert listed(m) == "Shop||w9"
-    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[]}"))
-    assert listed(m).is_empty() && m.chosen_project() is .None
-    assert does(mut m, .NewTerminal).is_empty()
-}
-
-test "a new terminal is for the project chosen last, which is remembered" {
-    let m = ready()
-    let _ = does(mut m, .OpenProjects)
-    assert m.live_projects().map({ it => project_owner(it) }) == [SHOP, OWN_SHOP]
-    assert m.chosen_project() == Option.Some(SHOP)
-    let _ = does(mut m, .PickProject)
-    assert m.picking_project
-    assert does(mut m, .ChooseProject(OWN_SHOP)) == [Command.Remember(OWN_SHOP)]
-    assert !m.picking_project && m.chosen_project() == Option.Some(OWN_SHOP)
-    // Choosing it again tells the phone nothing new.
-    assert does(mut m, .ChooseProject(OWN_SHOP)).is_empty()
-    let (number, payload) = encode(.Remember(OWN_SHOP))
-    assert number == 21 && event_of(24, payload.view_of()) == Option.Some(Event.Remembered(.Some(OWN_SHOP)))
+    assert m.last_project() == Option.Some(OWN_SHOP)
+    assert does(mut m, .OpenProject(SHOP)) == [Command.Remember(SHOP)] && m.last_project() == Option.Some(SHOP)
+    // Once more tells the phone nothing new.
+    assert does(mut m, .OpenProject(SHOP)).is_empty()
+    let (number, payload) = encode(.Remember(SHOP))
+    assert number == 21 && event_of(24, payload.view_of()) == Option.Some(Event.Remembered(.Some(SHOP)))
     assert event_of(24, []) == Option.Some(Event.Remembered(.None))
-}
-
-test "the remembered project counts as long as it takes a terminal" {
-    let m = ready()
-    let _ = hears(mut m, .Remembered(.Some(OWN_SHOP)))
-    assert m.chosen_project() == Option.Some(OWN_SHOP)
-    for gone in [PUT_AWAY, Owner.Project { workspace: "client", id: "never" }] {
-        let _ = hears(mut m, .Remembered(.Some(gone.clone())))
-        assert m.chosen_project() == Option.Some(SHOP)
+    for away in [PUT_AWAY, Owner.Project { workspace: "client", id: "never" }] {
+        assert does(mut m, .OpenProject(away.clone())).is_empty() && m.last_project() == Option.Some(SHOP)
+        let _ = hears(mut m, .Remembered(.Some(away.clone())))
+        assert m.last_project() == Option.Some(OWN_SHOP)
+        let _ = hears(mut m, .Remembered(.Some(SHOP)))
     }
-    let _ = hears(mut m, .Remembered(.None))
-    assert m.chosen_project() == Option.Some(SHOP)
+    // A change in a project is a use of it.
+    let _ = hears(mut m, .Answered(.Changes, 200, "[{\"id\":\"in\",\"createdAt\":\"2026-12-01\",\"branch\":\"in\",\"workspace\":\"own\",\"project\":\"shop\"}]"))
+    assert does(mut m, .OpenChange("in")) == [Command.Remember(OWN_SHOP)]
 }
 
 test "a new terminal opens as soon as the server made it" {
     let m = ready()
-    let _ = does(mut m, .OpenProjects)
+    let _ = does(mut m, .OpenProject(SHOP))
     let asked = does(mut m, .NewTerminal)
-    assert asked == [Command.Remember(SHOP), Command.MakeTerminal(SHOP)]
+    assert asked == [Command.MakeTerminal(SHOP)]
     // Another tap opens no second one.
     assert does(mut m, .NewTerminal).is_empty()
-    let (_, request) = encode(asked[1])
+    let (_, request) = encode(asked[0])
     let path_len = std.bytes.load_u32_le(request.view_of(), 8).to_u64()
     assert std.text.from_utf8_lossy(request.view_of()[12..12 + path_len]) == "/api/projects/shop/terminal/windows?workspace=client"
     assert std.text.from_utf8_lossy(request.view_of()[12 + path_len..request.len()]) == NEW_TERMINAL.trim()
@@ -102,35 +70,36 @@ test "a new terminal opens as soon as the server made it" {
     assert hears(mut m, move made) == [Command.Read(.Terminals)]
     assert (m.screen is .Terminal) && m.terminal.owner == SHOP && m.terminal.session == "p10" && m.viewing() == "project/client/shop"
     let _ = does(mut m, .Back)
-    assert (m.screen is .Projects) && listed(m) == "Web shop|client|w9,w10"
+    assert (m.screen is .Project) && (m.windows.get(SHOP.key()) ?? []).len() == 2
 }
 
 test "a new terminal does not take the user back from where they went" {
     let m = ready()
-    let _ = does(mut m, .OpenProjects)
+    let _ = does(mut m, .OpenProject(SHOP))
     let _ = does(mut m, .NewTerminal)
     let _ = does(mut m, .Back)
+    let _ = does(mut m, .OpenProject(OWN_SHOP))
     let _ = hears(mut m, .TerminalMade(200, TERMINAL_MADE))
-    assert (m.screen is .Changes) && m.making is .None
+    assert (m.screen is .Project) && m.open == Option.Some(OWN_SHOP) && m.making is .None && m.making_problem.is_empty()
     // An answer nobody waits for changes nothing.
     assert hears(mut m, .TerminalMade(200, TERMINAL_MADE)).is_empty()
 }
 
 test "why no terminal was opened stays until the user goes on" {
     let m = ready()
-    let _ = does(mut m, .OpenProjects)
+    let _ = does(mut m, .OpenProject(SHOP))
     for (status, body, said) in [(409u32, "{\"error\":\"no room\"}", "Corvi did not open a terminal: no room"), (0u32, "", "No answer came."), (200u32, "[", "Update the app.")] {
         let _ = does(mut m, .NewTerminal)
         let _ = hears(mut m, .TerminalMade(status, body.clone()))
-        assert (m.screen is .Projects) && m.making is .None && m.making_problem.contains(said)
+        assert (m.screen is .Project) && m.making is .None && m.making_problem.contains(said)
     }
-    let _ = does(mut m, .ChooseProject(OWN_SHOP))
+    let _ = does(mut m, .OpenProject(OWN_SHOP))
     assert m.making_problem.is_empty()
 }
 
-test "news of projects reads them again, over all workspaces" {
+test "news of projects reads them again, over all workspaces, and what those are" {
     let m = ready()
-    assert hears(mut m, .News("projects")) == [Command.Read(.Projects)]
+    assert hears(mut m, .News("projects")) == [Command.Read(.Projects), Command.Read(.Workspaces)]
     let (_, payload) = encode(.Read(.Projects))
     let tag = std.bytes.load_u32_le(payload.view_of(), 0)
     assert std.text.from_utf8_lossy(payload.view_of()[4..payload.len()]) == "/api/projects?workspace=*"
@@ -141,9 +110,9 @@ test "news of projects reads them again, over all workspaces" {
     assert event_of(6, answer.view_of()) == Option.Some(Event.Answered(.Projects, 200, "{}"))
 }
 
-test "a project's terminal is reached under its workspace, and Back leaves it for the terminals" {
+test "a project's terminal is reached under its workspace, and Back leaves it for the project" {
     let m = ready()
-    let _ = does(mut m, .OpenProjects)
+    let _ = does(mut m, .OpenProject(SHOP))
     let _ = does(mut m, .OpenTerminal { owner: SHOP, session: "p9" })
     let out: Vec<Command> = []
     m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
@@ -152,77 +121,54 @@ test "a project's terminal is reached under its workspace, and Back leaves it fo
     assert std.text.from_utf8_lossy(target.view_of()[8..target.len()]) == "/api/projects/client/shop/terminal/socket?session=p9&cols=50&rows=30"
     assert m.viewing() == "project/client/shop" && m.open_change().is_empty()
     assert does(mut m, .Back) == [Command.Detach]
-    assert (m.screen is .Projects) && m.viewing() == "project/"
-    let _ = does(mut m, .Back)
-    assert (m.screen is .Changes) && m.viewing().is_empty()
+    assert (m.screen is .Project) && m.viewing() == "project/client/shop"
 }
 
-test "a notification opens the terminals at its project, also before the list was read" {
+test "a notification opens the page of its project, also before the list was read" {
     let m = Model {}
     let _ = hears(mut m, .Paired("https://box.ts.net"))
     let _ = hears(mut m, .Remembered(.Some(OWN_SHOP)))
     assert hears(mut m, .Opened(.Some(SHOP))).is_empty()
-    assert (m.screen is .Projects) && m.viewing() == "project/"
+    assert (m.screen is .Project) && m.viewing() == "project/client/shop"
     // Unknown as long as the list is, whatever is known of changes, and gone once it was read.
     let _ = hears(mut m, .Online)
     let _ = hears(mut m, .Answered(.Changes, 200, "[]"))
-    assert !m.is_project_gone()
-    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[]}"))
-    assert m.is_project_gone() && listed(m).is_empty()
-    // The project the user chose is not forgotten for one that is gone.
-    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[{\"id\":\"a\",\"workspace\":\"own\",\"title\":\"A\",\"path\":\"/p\",\"archived\":false,\"revision\":\"a\"},{\"id\":\"shop\",\"workspace\":\"own\",\"title\":\"Shop\",\"path\":\"/p\",\"archived\":false,\"revision\":\"a\"}]}"))
-    assert m.chosen_project() == Option.Some(OWN_SHOP)
-}
-
-test "the project of a notification is remembered once a terminal is made in it" {
-    let m = ready()
-    let _ = hears(mut m, .Remembered(.Some(SHOP)))
-    let _ = hears(mut m, .Opened(.Some(OWN_SHOP)))
-    assert m.chosen_project() == Option.Some(OWN_SHOP)
-    assert does(mut m, .NewTerminal) == [Command.Remember(OWN_SHOP), Command.MakeTerminal(OWN_SHOP)]
-    let _ = hears(mut m, .Opened(.Some(PUT_AWAY)))
-    assert m.chosen_project() == Option.Some(OWN_SHOP)
-    // Whoever chooses, or comes back later, is not held to it.
-    let _ = hears(mut m, .Opened(.Some(SHOP)))
-    let _ = does(mut m, .ChooseProject(OWN_SHOP))
-    assert m.chosen_project() == Option.Some(OWN_SHOP)
-}
-
-test "a choice of projects is only open where there is one, and not left open" {
-    let m = ready()
-    let _ = does(mut m, .OpenProjects)
-    let _ = does(mut m, .PickProject)
-    let _ = hears(mut m, .Opened(owner_of("new")))
-    let _ = does(mut m, .Back)
-    let _ = does(mut m, .OpenProjects)
-    assert !m.picking_project
+    assert m.shown_project() is .None && !m.is_settled()
     let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"own\",\"title\":\"Shop\",\"path\":\"/p\",\"archived\":false,\"revision\":\"a\"}]}"))
-    let _ = does(mut m, .PickProject)
-    assert !m.picking_project
+    assert m.shown_project() is .None && m.is_settled() && does(mut m, .NewTerminal).is_empty()
+    // The project that was used is not forgotten for one that is gone.
+    assert m.last_project() == Option.Some(OWN_SHOP)
 }
 
-test "the project of a notification comes first, also without a terminal, until the screen is left" {
+test "a notification of a project that was closed since opens its page, where nothing begins" {
     let m = ready()
-    let _ = hears(mut m, .Opened(.Some(OWN_SHOP)))
-    assert listed(m) == "shop|own| Web shop|client|w9" && m.chosen_project() == Option.Some(OWN_SHOP)
-    // A look at a terminal keeps the order.
-    let _ = does(mut m, .OpenTerminal { owner: SHOP, session: "p9" })
-    let _ = does(mut m, .Back)
-    assert listed(m) == "shop|own| Web shop|client|w9"
-    let _ = does(mut m, .Back)
-    let _ = does(mut m, .OpenProjects)
-    assert listed(m) == "Web shop|client|w9"
+    assert hears(mut m, .Opened(.Some(PUT_AWAY))).is_empty()
+    assert (m.screen is .Project) && m.shown_project() is .Some(p) && p.is_closed && m.is_settled()
+    assert does(mut m, .NewTerminal).is_empty() && m.making is .None && m.last_project() == Option.Some(OWN_SHOP)
+    // It is no row of the tree, and closing the one on screen leaves its page there.
+    assert !m.tree().contains(.Project(PUT_AWAY)) && m.tree().contains(.Closed { workspace: "client", count: 1 })
+    let _ = hears(mut m, .Opened(.Some(SHOP)))
+    let _ = hears(mut m, .Answered(.Projects, 200, PROJECTS.replace("\"archived\":false,\"revision\":\"a1\"", "\"archived\":true,\"revision\":\"a1\"")))
+    assert (m.screen is .Project) && m.shown_project() is .Some(now) && now.is_closed && does(mut m, .NewTerminal).is_empty()
+}
+
+test "a notification of a change whose project was closed since says that it is not running" {
+    let m = ready()
+    let _ = hears(mut m, .Opened(owner_of("put-away")))
+    assert (m.screen is .Change) && m.find_change("put-away") is .None && m.is_settled()
 }
 
 test "a notification leaves a terminal for the page of what it is about" {
     let m = ready()
-    let _ = does(mut m, .OpenProjects)
+    let _ = does(mut m, .OpenProject(SHOP))
     let _ = does(mut m, .OpenTerminal { owner: SHOP, session: "p9" })
     assert hears(mut m, .Opened(.Some(SHOP))) == [Command.Detach]
-    assert m.screen is .Projects
-    assert hears(mut m, .Opened(.Some(SHOP))).is_empty() && (m.screen is .Projects)
+    assert m.screen is .Project
+    assert hears(mut m, .Opened(.Some(SHOP))).is_empty() && (m.screen is .Project)
     let _ = hears(mut m, .Opened(owner_of("new")))
     assert (m.screen is .Change) && m.viewing() == "new"
+    let _ = hears(mut m, .Opened(.None))
+    assert m.screen is .Tree
 }
 
 test "a key goes to what it names and back" {
@@ -236,6 +182,7 @@ test "nothing of the projects is left when the phone leaves the server" {
     let m = ready()
     let _ = hears(mut m, .Opened(.Some(SHOP)))
     let _ = does(mut m, .NewTerminal)
+    let _ = does(mut m, .Fold("own"))
     let _ = hears(mut m, .Unpaired(""))
-    assert m.projects.is_empty() && !m.has_projects && m.viewing().is_empty() && m.project is .None && m.making is .None
+    assert m.projects.is_empty() && !m.has_tree() && m.folded.is_empty() && m.viewing().is_empty() && m.project is .None && m.making is .None
 }

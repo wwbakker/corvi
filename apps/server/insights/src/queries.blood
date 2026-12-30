@@ -163,7 +163,7 @@ fn graphs_of(project: corvi_projects.Project, lens: Lens) -> Graphs needs { corv
     }
     views.sort_by_key({ it => "${it.label.lower()}\0${it.id}" })
     // What was not read can be the very file.
-    let offered = if gap.is_empty() && !project.is_archived { offered_beside(all) } else { [] }
+    let offered = if gap.is_empty() && !project.is_closed { offered_beside(all) } else { [] }
     Graphs { queries: views, offered, gap }
 }
 

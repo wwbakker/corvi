@@ -1,12 +1,6 @@
 /// The tree of configuration files: the folders it has, what the server says of the files in them, and how a row is marked.
 namespace corvi_desktop
 
-/// The key of the tree of Projects & Workspaces.
-const PLACES_TREE: str = "configuration"
-
-/// The folder in that tree with the projects that are archived.
-const ARCHIVED: str = "Archived"
-
 /// How a place is called while places change names. No folder has it, since a slash is in none.
 priv const BETWEEN: str = "/"
 
@@ -25,53 +19,81 @@ fn folder_name(name: str, id: str, taken: Vec<str>) -> str {
     named
 }
 
-/// Every place of the tree, as they are there: the projects, the workspaces, what Corvi ships, and then what is archived.
-priv fn Model.places(m: Model) -> Vec<Mount> {
-    let names: Vec<str> = [BUILTIN, ARCHIVED]
-    let archived: Vec<Mount> = []
-    let out: Vec<Mount> = []
-    for i in 0..m.projects.len() {
-        let name = folder_name(m.project_label(i), m.projects[i].id, names)
-        names.push(name.clone())
-        let root = project_root(m.projects[i])
-        if m.projects[i].is_archived { archived.push(Mount { root, name: "$ARCHIVED/$name", is_fixed: true }) } else { out.push(Mount { root, name }) }
+fn workspace_root(id: str) -> corvi_api.FileRoot { corvi_api.FileRoot { tag: "workspace", workspace: id.clone() } }
+
+/// The place a page has the files of: a project or a workspace.
+fn Model.place_of_page(m: Model, s: Screen) -> Option<corvi_api.FileRoot> {
+    match s {
+        .Project { at, .. } => if at < m.projects.len() { .Some(project_root(m.projects[at])) } else { .None }
+        .Workspace { at, .. } => if at < m.workspace_ids.len() { .Some(workspace_root(m.workspace_ids[at])) } else { .None }
+        _ => .None
     }
-    for i in 0..m.workspaces.len() {
-        let id = m.workspace_id(i)
-        let name = folder_name(m.workspaces[i], id, names)
-        names.push(name.clone())
-        out.push(Mount { root: corvi_api.FileRoot { tag: "workspace", workspace: id }, name })
-    }
-    out.push(Mount { root: corvi_api.FileRoot { tag: "builtin" }, name: BUILTIN, is_fixed: true })
-    for one in archived { out.push(one.clone()) }
-    out
 }
 
-/// Have the tree of every project and every configuration file, with the places there are now.
-fn Model.have_config_tree(mut m: Model) -> u64 {
-    let mounts = m.places()
-    let first = ""
-    for one in mounts { if first.is_empty() && one.root.tag == "workspace" { first = one.name.clone() } }
+/// The places whose files are on a page: a project's own and its workspace's, or a workspace's and what Corvi ships.
+fn Model.places_on(m: Model, s: Screen) -> Vec<corvi_api.FileRoot> {
+    let Some(own) = m.place_of_page(s) else { return [] }
+    if own.tag == "project" { [own.clone(), workspace_root(own.workspace)] } else { [own, corvi_api.FileRoot { tag: "builtin" }] }
+}
+
+/// The places of the tree of a page, and after those every other one, to copy files to.
+priv fn Model.places(m: Model, s: Screen) -> Vec<Mount> {
+    let shown = m.places_on(s)
+    let is_own: Vec<Mount> = []
+    let aside: Vec<Mount> = []
+    let names: Vec<str> = [BUILTIN]
+    for root in shown {
+        if root.tag == "builtin" {
+            is_own.push(Mount { root: root.clone(), name: BUILTIN, is_fixed: true })
+            continue
+        }
+        let project = m.project_at(root.workspace, root.project)
+        let name = if root.tag == "project" && project is .Some(at) { folder_name(m.projects[at].title, root.project, names) } else { folder_name(m.workspace_name(root.workspace), root.workspace, names) }
+        names.push(name.clone())
+        is_own.push(Mount { root: root.clone(), name })
+    }
+    for at in m.open_projects() {
+        let root = project_root(m.projects[at])
+        if shown.contains(root) { continue }
+        let name = folder_name(m.project_label(at), root.project, names)
+        names.push(name.clone())
+        aside.push(Mount { root, name, is_aside: true })
+    }
+    for id in m.workspace_ids {
+        let root = workspace_root(id)
+        if shown.contains(root) { continue }
+        let name = folder_name(m.workspace_name(id), id, names)
+        names.push(name.clone())
+        aside.push(Mount { root, name, is_aside: true })
+    }
+    is_own.append_move(move aside)
+    is_own
+}
+
+/// Have the tree of the project or the workspace on screen, with the places there are now.
+fn Model.have_config_tree(mut m: Model) -> Option<u64> {
+    let own = m.place_of_page(m.screen)?
+    let key = corvi_core.root_query(own)
+    let mounts = m.places(m.screen)
     for i in 0..m.cabinet.browses.len() {
-        if m.cabinet.browses[i].key != PLACES_TREE { continue }
+        if m.cabinet.browses[i].key != key { continue }
         // What is on its way to a place knows it by its number.
-        if m.cabinet.work.is_busy { return i }
-        let was = m.cabinet.browses[i].mounts.clone()
-        // The workspaces came after the page.
-        if !was.any({ one => one.root.tag == "workspace" }) && !first.is_empty() { m.cabinet.browses[i].open.push(first.clone()) }
+        if m.cabinet.work.is_busy { return .Some(i) }
         let others: Vec<(str, str)> = []
-        for old in was { for one in mounts { if one.root == old.root && one.name != old.name { others.push((old.name.clone(), one.name.clone())) } } }
+        for old in m.cabinet.browses[i].mounts { for one in mounts { if one.root == old.root && one.name != old.name { others.push((old.name.clone(), one.name.clone())) } } }
         // One may get the name that another had: first none has any of them.
         for n in 0..others.len() { m.rename_place(i, others[n].0, "$BETWEEN$n") }
         for n in 0..others.len() { m.rename_place(i, "$BETWEEN$n", others[n].1) }
         m.cabinet.browses[i].mounts = move mounts
-        return i
+        return .Some(i)
     }
-    m.cabinet.browses.push(Browse { key: PLACES_TREE, mounts: move mounts, is_tree: true, open: if first.is_empty() { [] } else { [first] } })
-    m.cabinet.browses.len() - 1
+    let open: Vec<str> = []
+    for one in mounts { if !one.is_aside && one.root.tag != "builtin" { open.push(one.name.clone()) } }
+    m.cabinet.browses.push(Browse { key, mounts: move mounts, is_tree: true, open: move open })
+    .Some(m.cabinet.browses.len() - 1)
 }
 
-/// A place is called something else, or is archived: what is open in it stays so.
+/// A place is called something else: what is open in it stays so.
 priv fn Model.rename_place(mut m: Model, b: u64, from: str, to: str) {
     m.pick_none()
     m.cabinet.browses[b].rename_mount(from, to)
@@ -80,21 +102,16 @@ priv fn Model.rename_place(mut m: Model, b: u64, from: str, to: str) {
 }
 
 fn Model.follow_config(mut m: Model) {
-    let b = m.have_config_tree()
-    let open = m.cabinet.browses[b].focused()
-    let is_filtered = !m.text(.FileFilter).trim().is_empty()
-    for one in m.cabinet.browses[b].mounts.clone() {
-        // There can be many projects: those that are looked in. What is archived has nothing that is used.
-        if one.root.tag == "project" {
-            let is_awaited = one.root.project == m.config.awaited_project && one.root.workspace == m.config.awaited_in
-            if one.is_fixed || !(is_filtered || is_awaited || m.cabinet.browses[b].is_open(one.name) || is_within(open, one.name)) { continue }
-        }
-        m.follow_index(one.root)
-    }
+    let Some(b) = m.have_config_tree() else { return }
+    for root in m.places_on(m.screen) { m.follow_index(root) }
     m.want("/harnesses", .Settings, .Setting(.Harnesses { of: "" }))
+    if !m.screen.has_files() { return }
     m.follow_tree(b)
     m.follow_resolved(b)
 }
+
+/// Whether it has a tree of files with one of them beside it.
+fn Screen.has_files(s: Screen) -> bool { s is .Change { view: .Files, .. } | .Project { view: .Files, .. } | .Workspace { view: .Files, .. } }
 
 priv fn index_path(root: corvi_api.FileRoot) -> str { "/config/index?${corvi_core.root_query(root)}&textOf=principle,decision,step,workflow" }
 
@@ -151,15 +168,25 @@ fn Model.path_seen(m: Model, b: u64, i: u64, source: str, origin: str, file: str
     ""
 }
 
-/// Go to a file of Projects & Workspaces, by the place it is in.
-fn Model.open_place(mut m: Model, root: corvi_api.FileRoot, file: str) {
-    let b = m.have_config_tree()
-    for one in m.cabinet.browses[b].mounts.clone() {
-        if one.root != root { continue }
-        m.go(.Places(.File))
-        m.file_deed(.Focus(.File { path: joined(one.name, file) }))
-        return
+/// The page with the files of a place: the one you are at when it has them, or else the place's own.
+fn Model.page_of(m: Model, root: corvi_api.FileRoot) -> Option<Screen> {
+    if m.places_on(m.screen).contains(root) {
+        if m.open_project() is .Some(at) { return .Some(.Project { at, view: .Files }) }
+        if m.open_workspace() is .Some(at) { return .Some(.Workspace { at, view: .Files }) }
     }
+    if root.tag == "project" { return if m.project_at(root.workspace, root.project) is .Some(at) { .Some(.Project { at, view: .Files }) } else { .None } }
+    // What Corvi ships is with every workspace.
+    let own = if root.tag == "builtin" && m.open_project() is .Some(at) { m.projects[at].workspace.clone() } else { root.workspace.clone() }
+    for i in 0..m.workspace_ids.len() { if own.is_empty() || m.workspace_ids[i] == own { return .Some(.Workspace { at: i, view: .Files }) } }
+    .None
+}
+
+/// Go to a file of a project, of a workspace or of what Corvi ships.
+fn Model.open_place(mut m: Model, root: corvi_api.FileRoot, file: str) {
+    let Some(to) = m.page_of(root) else { return }
+    m.go(to)
+    let Some(b) = m.have_config_tree() else { return }
+    if m.cabinet.browses[b].mount_of(root) is .Some(i) { m.file_deed(.Focus(.File { path: joined(m.cabinet.browses[b].mounts[i].name, file) })) }
 }
 
 /// The change an open harness profile is resolved for: its own, the one that is picked, or the first that is going on.
@@ -197,13 +224,14 @@ fn Model.skill_entry(m: Model, b: u64, path: str) -> Option<corvi_api.Skill> {
     .None
 }
 
-/// The rows of a tree. On Projects & Workspaces a filter finds every configuration file, of folders that were not opened too.
+/// The rows of a tree. In that of a project or a workspace a filter finds every configuration file, of folders that were not
+/// opened too.
 fn Model.tree_rows(m: Model, b: u64) -> Vec<TreeRow> {
     let typed = m.text(.FileFilter).trim().lower()
-    if typed.is_empty() || m.cabinet.browses[b].key != PLACES_TREE || m.config.indexes.is_empty() { return m.cabinet.browses[b].rows(typed) }
+    if typed.is_empty() || !m.cabinet.browses[b].is_config() || m.config.indexes.is_empty() { return m.cabinet.browses[b].rows(typed) }
     let out: Vec<TreeRow> = []
-    let has_group = false
     for mount in m.cabinet.browses[b].mounts {
+        if mount.is_aside { continue }
         let found: Vec<str> = []
         if m.config.indexes.get_view(corvi_core.root_query(mount.root)) is .Some(index) {
             for one in index.files { if "${one.path} ${one.label}".lower().contains(typed) { found.push(one.path.clone()) } }
@@ -211,50 +239,77 @@ fn Model.tree_rows(m: Model, b: u64) -> Vec<TreeRow> {
         }
         // Of its other files those that were read.
         for file in m.cabinet.browses[b].loaded_in(mount.name) { if last_part(file).lower().contains(typed) && !found.contains(file) { found.push(file.clone()) } }
-        let group = parent_of(mount.name)
-        let name = last_part(mount.name)
-        if found.is_empty() && !name.lower().contains(typed) { continue }
-        if !group.is_empty() && !has_group {
-            has_group = true
-            out.push(TreeRow { path: group.clone(), name: group.clone(), depth: 0, is_folder: true, is_open: true, is_mount: true })
-        }
-        let depth: u64 = if group.is_empty() { 0 } else { 1 }
-        out.push(TreeRow { path: mount.name.clone(), name, depth, is_folder: true, is_open: !found.is_empty(), is_mount: true })
+        if found.is_empty() && !mount.name.lower().contains(typed) { continue }
+        out.push(TreeRow { path: mount.name.clone(), name: mount.name.clone(), depth: 0, is_folder: true, is_open: !found.is_empty(), is_mount: true })
         found.sort()
-        for one in found { out.push(TreeRow { path: joined(mount.name, one), name: if one.ends_with("SKILL.md") { one.clone() } else { last_part(one) }, depth: depth + 1, is_folder: false, is_open: false, is_mount: false }) }
+        for one in found { out.push(TreeRow { path: joined(mount.name, one), name: if one.ends_with("SKILL.md") { one.clone() } else { last_part(one) }, depth: 1, is_folder: false, is_open: false, is_mount: false }) }
     }
     out
 }
 
-/// The project a row of the tree is, by its place.
-fn Model.project_row(m: Model, b: u64, path: str) -> Option<u64> {
+/// The kinds of which a file takes the place of the one at the same path in a less specific place.
+priv const HIDING_KINDS: [str; 7] = ["script", "prompt", "step", "workflow", "harness", "subagent", "query"]
+
+/// The file of the project that is used in the place of this one of its workspace, by its path in the tree.
+fn Model.hidden_by(m: Model, b: u64, path: str) -> Option<str> {
     let (i, file) = m.cabinet.browses[b].spot(path)?
-    let root = m.cabinet.browses[b].mounts[i].root.clone()
-    if !file.is_empty() || root.tag != "project" { return .None }
-    m.project_at(root.workspace, root.project)
+    if m.cabinet.browses[b].mounts[i].root.tag != "workspace" || !HIDING_KINDS.any({ one => one == corvi_core.kind_of(file) }) { return .None }
+    for one in m.cabinet.browses[b].mounts {
+        if one.is_aside || one.root.tag != "project" { continue }
+        let index = m.config.indexes.get_view(corvi_core.root_query(one.root))?
+        for own in index.files { if own.path == file { return .Some(joined(one.name, file)) } }
+    }
+    .None
 }
 
-/// How the row of a project is marked: what its agents do, or that its record does not read.
-priv fn Model.project_mark(m: Model, at: u64, p: Palette) -> (str, ui.Color, bool) {
+/// Whether the project on screen has a file that is used in the place of this one of its workspace.
+fn Model.is_replaced(m: Model, root: corvi_api.FileRoot, file: corvi_api.ConfigFile) -> bool {
+    let Some(at) = m.open_project() else { return false }
+    if root.tag != "workspace" || !HIDING_KINDS.any({ one => one == file.kind }) { return false }
+    let Some(index) = m.config.indexes.get_view(corvi_core.root_query(project_root(m.projects[at]))) else { return false }
+    index.files.any({ own => own.path == file.path })
+}
+
+/// Whether the project has a skill of the same name as this one of its workspace, which its agents get instead.
+priv fn Model.is_skill_hidden(m: Model, b: u64, path: str, name: str) -> bool {
+    let Some((i, _)) = m.cabinet.browses[b].spot(path) else { return false }
+    if m.cabinet.browses[b].mounts[i].root.tag != "workspace" { return false }
+    for one in m.cabinet.browses[b].mounts {
+        if one.is_aside || one.root.tag != "project" { continue }
+        if m.config.indexes.get_view(corvi_core.root_query(one.root)) is .Some(index) { return index.skills.any({ it => it.name == name }) }
+    }
+    false
+}
+
+/// What the agents of a project do together, or that its record does not read, with the color of that.
+fn Model.project_mark(m: Model, at: u64, p: Palette) -> (str, ui.Color) {
     let is_working = false
     for i in m.terminals_of(.Project(at)) {
         if !m.terminals[i].agent { continue }
-        if m.terminals[i].agent_state is .Waiting { return ("waiting", p.warn, false) }
+        if m.terminals[i].agent_state is .Waiting { return ("waiting", p.warn) }
         if m.terminals[i].agent_state is .Working { is_working = true }
     }
-    if !m.projects[at].problem.is_empty() { return ("problem", p.error, false) }
-    (if is_working { "working" } else { "" }, p.ok, m.projects[at].is_archived)
+    if !m.projects[at].problem.is_empty() { return ("problem", p.error) }
+    (if is_working { "working" } else { "" }, p.ok)
 }
 
-/// How the row of a configuration file is marked: what is wrong with it, or that it is a copy of a built-in.
+/// How the row of a configuration file is marked: what is wrong with it, that it is not the one that is used, or that it is a
+/// copy of a built-in.
 fn Model.config_mark(m: Model, b: u64, row: TreeRow, p: Palette) -> (str, ui.Color, bool) {
-    if m.project_row(b, row.path) is .Some(at) { return m.project_mark(at, p) }
     if m.is_unkept(m.cabinet.browses[b].name_of(row.path)) { return ("unsaved", p.warn, false) }
     if row.is_folder {
         let .Some(skill) = m.skill_entry(b, row.path) else { return ("", p.text, false) }
-        return if skill.problems.len() > 0 { ("${skill.problems.len()}", p.error, false) } else if skill.warnings.len() > 0 { ("${skill.warnings.len()}", p.warn, true) } else { ("", p.text, false) }
+        return if skill.problems.len() > 0 { ("${skill.problems.len()}", p.error, false) } else if m.is_skill_hidden(b, row.path, skill.name) { ("project's is used", p.muted, true) } else if skill.warnings.len() > 0 { ("${skill.warnings.len()}", p.warn, true) } else { ("", p.text, false) }
     }
     let .Some(one) = m.config_entry(b, row.path) else { return ("", p.text, false) }
+    if m.hidden_by(b, row.path) is .Some(_) && one.problems.is_empty() { return ("project's is used", p.muted, true) }
+    let .Some((i, _)) = m.cabinet.browses[b].spot(row.path) else { return ("", p.text, false) }
+    m.file_mark(m.cabinet.browses[b].mounts[i].root, one, p)
+}
+
+/// How a configuration file is marked wherever it is listed.
+fn Model.file_mark(m: Model, root: corvi_api.FileRoot, one: corvi_api.ConfigFile, p: Palette) -> (str, ui.Color, bool) {
+    if m.is_unkept(file_name(root, one.path)) { return ("unsaved", p.warn, false) }
     let is_faint = one.enabled == .Some(false)
     if one.problems.len() > 0 { return ("${one.problems.len()}", p.error, is_faint) }
     if one.warnings.len() > 0 { return ("${one.warnings.len()}", p.warn, is_faint) }

@@ -400,6 +400,16 @@ test("a project is a place for configuration, between its changes' repositories 
   // A move in the workspace takes the projects along that use it.
   expect((await move("shared.harness.md", "common.harness.md", true)).body.rewritten).toBe(1);
   expect(await Bun.file(record).text()).toContain("subagents: workspace:common\n");
+
+  // Closing it puts its change out of sight, and not out of what is written again.
+  expect((await api.patch("/api/projects/shop", { archived: true })).status).toBe(200);
+  expect((await api.get("/api/changes")).body.map(({ id }: { id: string }) => id)).not.toContain("IN-SHOP");
+  const again = await api.patch("/api/changes/IN-SHOP", { userHarnessProfile: "workspace:common" });
+  expect(again.status).toBe(200);
+  expect((await move("common.harness.md", "last.harness.md", true)).body.rewritten).toBe(2);
+  expect(await Bun.file(record).text()).toContain("subagents: workspace:last\n");
+  expect((await corvi.json("changes", "IN-SHOP", "change.json")).userHarnessProfile).toBe("workspace:last");
+  expect((await api.patch("/api/projects/shop", { archived: false })).status).toBe(200);
 });
 
 test("what Corvi ships and the user's own skills can be copied into a project", async () => {

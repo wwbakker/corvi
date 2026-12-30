@@ -27,12 +27,13 @@ priv fn Model.serial_of(mut m: Model, window: str) -> u64 {
 }
 
 /// What is on screen, by names that outlast the lists it is in.
-priv struct Held { screen: str, past: Vec<str>, future: Vec<str>, front: str, was_active: Vec<str>, project: str, picked: Vec<str> }
+priv struct Held { screen: str, workspace: str, owner: str, past: Vec<str>, future: Vec<str>, front: str, was_active: Vec<str>, project: str, picked: Vec<str> }
 
 priv fn Model.called(m: Model, s: Screen) -> str {
     match s {
         .Change { at, .. } => if at < m.changes.len() { m.windows_key(.Change(at)) } else { "" }
-        .Places(.Project { at, .. }) => if at < m.projects.len() { m.windows_key(.Project(at)) } else { "" }
+        .Project { at, .. } => if at < m.projects.len() { m.windows_key(.Project(at)) } else { "" }
+        .Workspace { at, .. } => if at < m.workspace_ids.len() { m.workspace_ids[at].clone() } else { "" }
         _ => ""
     }
 }
@@ -65,7 +66,7 @@ priv fn Model.pick_again(mut m: Model, choice: Choice, name: str) {
 
 priv fn Model.hold(m: Model) -> Held {
     let held = Held {
-        screen: m.called(m.screen), past: [], future: [], front: if m.terminal < m.terminals.len() { m.terminals[m.terminal].window.clone() } else { "" }
+        screen: m.called(m.screen), workspace: if m.open_owner() is .Some(_) { m.workspace_here() } else { "" }, owner: if m.open_change() is .Some(at) && m.project_of(at) is .Some(project) { m.project_key(project) } else { "" }, past: [], future: [], front: if m.terminal < m.terminals.len() { m.terminals[m.terminal].window.clone() } else { "" }
         was_active: [], project: m.idea_project(), picked: []
     }
     for one in PICKED_BY_NAME { held.picked.push(m.name_picked(one)) }
@@ -82,18 +83,35 @@ priv fn Model.refind(m: Model, s: Screen, name: str) -> Option<Screen> {
             for i in 0..m.changes.len() { if m.changes[i].id == name { return .Some(.Change { at: i, view }) } }
             .None
         }
-        .Places(.Project { view, .. }) => {
-            for i in 0..m.projects.len() { if m.windows_key(.Project(i)) == name { return .Some(.Places(.Project { at: i, view })) } }
+        .Project { view, .. } => {
+            for i in 0..m.projects.len() { if m.windows_key(.Project(i)) == name { return .Some(.Project { at: i, view }) } }
+            .None
+        }
+        .Workspace { view, .. } => {
+            for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == name { return .Some(.Workspace { at: i, view }) } }
             .None
         }
         _ => .Some(s)
     }
 }
 
+/// Where you are once what was on screen is gone: of a change, at its project, and else in the workspace.
+priv fn Model.instead(m: Model, held: Held) -> Screen {
+    if m.project_keyed(held.owner) is .Some(at) { return .Project { at, view: m.project_view_kept(at) } }
+    if m.workspace_ids.contains(held.workspace) { m.projects_page(held.workspace) } else { m.home() }
+}
+
 priv fn Model.refind_all(m: Model, screens: [Screen], names: [str]) -> Vec<Screen> {
     let out: Vec<Screen> = []
     for i in 0..screens.len() { if m.refind(screens[i], names[i]) is .Some(it) { out.push(it) } }
     out
+}
+
+/// Whether it is known what was used last: its project is there, or the projects of every workspace that answers were read.
+priv fn Model.can_arrive(m: Model) -> bool {
+    if m.workspace_ids.is_empty() { return false }
+    if m.project_keyed(m.habits.project) is .Some(_) { return true }
+    !m.workspace_ids.any({ id => m.answers(corvi_core.source_of(id)) && !m.office.read.contains(id) })
 }
 
 priv fn Model.terminals_from(mut m: Model, owner: Owner, mut out: Vec<Terminal>) {
@@ -122,22 +140,19 @@ priv fn Model.resume(mut m: Model, move held: Held) {
     }
     m.past = m.refind_all(m.past.view_of(), held.past.view_of())
     m.future = m.refind_all(m.future.view_of(), held.future.view_of())
-    m.screen = m.refind(m.screen, held.screen) ?? (if m.screen is .Places(_) { Screen.Places(.File) } else { Screen.Changes })
-    m.pick_project(held.project)
+    m.screen = m.open_page(m.refind(m.screen, held.screen) ?? m.instead(held))
+    if m.is_arriving && m.can_arrive() {
+        m.is_arriving = false
+        m.screen = m.home()
+        m.keep_view()
+    }
+    m.keep_idea_project(held.project)
     for i in 0..held.picked.len() { m.pick_again(PICKED_BY_NAME[i], held.picked[i]) }
-    // The one that was in front, when it is still there; else one of its project.
-    if m.screen is .Places(_) { m.habits.front = held.front.clone() }
     let own = m.strip()
     // Another window comes to the front when the one that was there has closed.
     if !(is_there && own.contains(m.terminal)) && m.front_of(m.screen) is .Some(at) { m.terminal = at }
-    // What came to the front on the server does here too: a new terminal, or one picked in another window. In another project
-    // than you are at it is no reason to go there.
-    let here = m.open_owner()
-    let last: Option<Owner> = if m.last_project() is .Some(at) { .Some(.Project(at)) } else { .None }
-    for one in own {
-        let owner = m.terminals[one].owner
-        if m.terminals[one].active && !held.was_active.contains(m.terminals[one].window) && (here == .Some(owner) || last == .Some(owner)) { m.terminal = one }
-    }
+    // What came to the front on the server does here too: a new terminal, or one picked in another window.
+    for one in own { if m.terminals[one].active && !held.was_active.contains(m.terminals[one].window) { m.terminal = one } }
 }
 
 fn Model.adopt(mut m: Model, server: corvi_core.Server) {
@@ -173,6 +188,7 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     // Those of a workspace that was removed went with it.
     let kept = m.workspace_ids.clone()
     m.projects.retain({ one => kept.contains(one.workspace) })
+    m.shelf.entries.retain({ one => kept.contains(one.metadata.workspace) })
     m.resume(move held)
     m.unshelve()
     if !m.awaited.is_empty() && m.place_of(m.awaited) is .Some(at) {
@@ -191,11 +207,12 @@ fn Model.adopt_projects(mut m: Model, workspace: str, records: [corvi_api.Projec
     for one in records {
         projects.push(Project {
             id: one.id.clone(), title: one.title.clone(), repositories: corvi_core.known_repositories(one), workspace: workspace.clone(), path: one.path.clone()
-            is_archived: one.archived, problem: one.problem.clone()
+            workflow: one.workflow.clone(), profiles: one.profiles.clone(), is_closed: one.is_closed, approvals: one.approvals, problem: one.problem.clone()
         })
     }
     projects.sort_by({ a, b => a.title.lower().cmp(b.title.lower()) })
     m.projects = move projects
+    m.forget_folded(workspace)
     m.resume(move held)
     m.sweep()
 }

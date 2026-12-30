@@ -17,7 +17,7 @@ fn Model.is_crowded(m: Model) -> bool {
     let whole = m.habits.window.w
     if whole <= 0.0 { return false }
     // The tree is beside the file, and both are the view.
-    let tree = if m.screen is .Places(_) && !m.has(.HideList) { m.side_w } else { 0.0 }
+    let tree = if m.screen is .Project { view: .Files, .. } && !m.has(.HideList) { m.side_w } else { 0.0 }
     whole - (if m.is_narrow() { RAIL } else { m.habits.column_w + 6.0 }) - 112.0 - tree < 600.0
 }
 

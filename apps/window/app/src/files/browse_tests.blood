@@ -222,6 +222,10 @@ priv fn with_typing(file: str, text: str) -> (Model, str) {
 test "what was typed goes along with a file that moves, and is kept there" {
     let (m, name) = with_typing("web/src/a.ts", "old")
     assert m.is_keeping() && m.words(name) == "new old"
+    m.update(.Files(.AskRename("web/src")))
+    m.update(.Type { field: .FileName, text: "lib" })
+    m.update(.Files(.Name))
+    let _ = m.sent()
     m.granted(.Placed { from: "web/src", kind: .Moved { mount: 0 } }, 200, "{\"file\":\"lib\"}")
     assert m.paper(name) is .None && m.words(m.cabinet.browses[0].shown()) == "new old"
     m.keep_what_is_due()
@@ -263,5 +267,5 @@ test "a decision in a checkout stands among the reasons of its checkout and its 
     assert m.config_entry(0, "web/docs/principles/files.decision.md") is .Some(_)
     assert m.config.grounds.len() == 2 && m.own_ground() is .Some(_)
     m.update(.Reason(.Open("workspace:principles/simple")))
-    assert m.screen == .Places(.File) && m.open_path() == "Work/principles/simple.principle.md"
+    assert m.screen == .Workspace { at: 0, view: .Files } && m.open_path() == "Work/principles/simple.principle.md"
 }

@@ -3,7 +3,7 @@
 namespace corvi
 
 @derive(Copy, Eq, Show, Hash)
-pub enum Resource { Changes, Terminals, Questions, Projects }
+pub enum Resource { Changes, Terminals, Questions, Projects, Workspaces, Pointers }
 
 /// One thing read from the server. `stale` remembers news that arrived while a read was under way:
 /// that read may have been answered before the news, so it is read once more.
@@ -17,11 +17,11 @@ pub struct Reading {
 pub enum Screen {
     Starting
     Pair
-    /// The first one: the changes, and the way to the terminals of the projects.
-    Changes
+    /// The first one: the workspaces with their projects, and the changes of each.
+    Tree
     Change
-    /// The terminals of all projects.
-    Projects
+    /// A project with its terminals.
+    Project
     Terminal
     NewChange
 }
@@ -111,9 +111,11 @@ pub enum Event {
     Notices(Notices)
     /// The user tapped a notification about this; none when it was about the app or nothing the app knows.
     Opened(Option<Owner>)
-    /// The project that was chosen before the app was closed.
+    /// The project that was used before the app was closed.
     Remembered(Option<Owner>)
-    /// What came of opening a terminal in this project: an HTTP status (0: no word came back) and its body.
+    /// What was folded in the tree then.
+    Folded(Vec<str>)
+    /// What came of opening a terminal in a project: an HTTP status (0: no word came back) and its body.
     TerminalMade(u32, str)
     /// An answer for the form of a new change, by the number its question had.
     FormAnswered(FormPart, u32, u32, str)
@@ -154,11 +156,12 @@ pub enum Command {
     SendAnswers { change: str, body: str }
     /// Open a terminal in a project.
     MakeTerminal(Owner)
-    /// Keep the chosen project for when the app is opened again.
+    /// Keep the project that was used, and what is folded in the tree, for when the app is opened again.
     Remember(Owner)
+    KeepFolded(Vec<str>)
     /// Turn notifications on, asking Android for what they need, or off.
     SetNotices(bool)
-    ReadForm { part: FormPart, number: u32, workspace: str }
+    ReadForm { part: FormPart, number: u32, workspace: str, project: str }
     /// Make a change, as the JSON the server takes.
     MakeChange(str)
     Dictate(u32)
@@ -182,12 +185,11 @@ pub enum Msg {
     KeepConnected
     Back
     OpenChange(str)
-    OpenProjects
+    OpenProject(Owner)
+    /// Fold a workspace, by its id, or a project, by its key; or unfold it.
+    Fold(str)
     OpenTerminal { owner: Owner, session: str }
-    /// Show the projects to choose from for a new terminal, or put them away.
-    PickProject
-    ChooseProject(Owner)
-    /// Open a terminal in the chosen project.
+    /// Open a terminal in the project on screen.
     NewTerminal
     /// Take the terminal back from the page that has it.
     TakeOver
@@ -199,7 +201,11 @@ pub enum Msg {
     TurnNotices(bool)
     /// Open the form of a new change, with what was typed in it before.
     NewChange
+    /// The same, for a change in this project.
+    NewChangeIn(Owner)
     ChooseWorkspace(str)
+    /// By its id; empty for none.
+    ChooseProject(str)
     /// Choose a repository by its path, or leave it out again.
     ToggleRepository(str)
     /// By its key; empty for none.
@@ -230,25 +236,27 @@ pub struct Model {
     /// Why the server cannot be reached, or an answer that could not be used.
     problem: str = ""
     loaded: bool = false
+    /// Those that are not finished, as the server has them.
     changes: Vec<corvi_api.Change> = []
-    /// All of them, by workspace.
+    /// Of all workspaces, by their titles.
     projects: Vec<corvi_api.ProjectRecord> = []
     has_projects: bool = false
+    /// This server's own: those of another are read there.
+    workspaces: Vec<corvi_api.Workspace> = []
+    has_workspaces: bool = false
+    /// Where each change is in its workflow.
+    pointers: Map<str, corvi_api.FlowPointer> = Map.new()
+    /// The workspaces and projects of which the tree shows no more than their own row, by id and key.
+    folded: Vec<str> = []
     /// The terminals, by the key of their owner.
     windows: Map<str, Vec<corvi_api.Window>> = Map.new()
     /// The questions still to be answered, by change.
     questions: Map<str, Vec<corvi_api.Question>> = Map.new()
-    reading_changes: Reading = Reading {}
-    reading_terminals: Reading = Reading {}
-    reading_questions: Reading = Reading {}
-    reading_projects: Reading = Reading {}
-    /// The change whose screen is open, or the project that a notification opened the terminals at.
+    readings: Map<Resource, Reading> = Map.new()
+    /// The change or the project whose page is open.
     open: Option<Owner> = .None
-    /// The project that a new terminal is for, as last chosen. It may be gone since; see `chosen_project`.
+    /// The project that was used last. It may be gone since; see `last_project`.
     project: Option<Owner> = .None
-    /// The project a notification led to: a new terminal is likely for that one, until the user chooses.
-    suggested: Option<Owner> = .None
-    picking_project: bool = false
     /// The project that a terminal is being opened in.
     making: Option<Owner> = .None
     /// Why no terminal was opened.
@@ -266,6 +274,8 @@ pub struct Model {
     grid: Option<Grid> = .None
     notices: Notices = .Unknown
     form: NewChange = NewChange {}
+    /// Where Back leads from the form.
+    before_form: Screen = .Tree
     /// The change made last, while its page is open.
     setup: Setup = Setup {}
     voice: Voice = Voice {}
@@ -315,32 +325,9 @@ pub fn is_finished(c: corvi_api.Change) -> bool {
 
 pub fn change_name(c: corvi_api.Change) -> str { if c.title.is_empty() { c.id.clone() } else { c.title.clone() } }
 
-/// A phase this app does not know yet sorts last rather than failing.
-priv fn phase_rank(phase: str) -> u64 {
-    match phase {
-        "Ideation" => 0
-        "Implementation" => 1
-        "Verification" => 2
-        "Blocked" => 3
-        _ => 4
-    }
-}
-
-/// The unfinished changes in the order the desktop lists them:
-/// by phase, then newest first.
-pub fn running(move all: Vec<corvi_api.Change>) -> Vec<corvi_api.Change> {
-    let live: Vec<corvi_api.Change> = []
-    for c in move all { if !is_finished(c) { live.push(move c) } }
-    live.sort_by() { a, b =>
-        let by_phase = phase_rank(phase_of(a)).cmp(phase_rank(phase_of(b)))
-        if by_phase is .Equal { b.created_at.cmp(a.created_at) } else { by_phase }
-    }
-    live
-}
-
 /// Whether Back does something in the app, rather than leaving it.
 pub fn Model.can_go_back(m: Model) -> bool {
-    (m.screen is .Change) || (m.screen is .Projects) || (m.screen is .Terminal) || (m.screen is .NewChange) || m.confirming_disconnect
+    (m.screen is .Change) || (m.screen is .Project) || (m.screen is .Terminal) || (m.screen is .NewChange) || m.confirming_disconnect
 }
 
 /// The address as a base URL: `https://` unless it names a scheme, without a trailing slash.
@@ -353,23 +340,9 @@ pub fn base_url(text: str) -> Option<str> {
     if url.ends_with(":") { .None } else { .Some(url) }
 }
 
-pub fn Model.reading(m: Model, r: Resource) -> Reading {
-    match r {
-        .Changes => m.reading_changes
-        .Terminals => m.reading_terminals
-        .Questions => m.reading_questions
-        .Projects => m.reading_projects
-    }
-}
+pub fn Model.reading(m: Model, r: Resource) -> Reading { m.readings.get(r) ?? Reading {} }
 
-pub fn Model.set_reading(mut m: Model, r: Resource, reading: Reading) {
-    match r {
-        .Changes => { m.reading_changes = reading }
-        .Terminals => { m.reading_terminals = reading }
-        .Questions => { m.reading_questions = reading }
-        .Projects => { m.reading_projects = reading }
-    }
-}
+pub fn Model.set_reading(mut m: Model, r: Resource, reading: Reading) { m.readings.insert(r, reading) }
 
 pub fn Model.read(mut m: Model, r: Resource, mut out: Vec<Command>) {
     if m.reading(r).in_flight {
@@ -385,6 +358,8 @@ pub fn Model.read_all(mut m: Model, mut out: Vec<Command>) {
     m.read(.Terminals, mut out)
     m.read(.Questions, mut out)
     m.read(.Projects, mut out)
+    m.read(.Workspaces, mut out)
+    m.read(.Pointers, mut out)
 }
 
 /// The id of the open change; empty when none is.
@@ -465,17 +440,16 @@ pub fn Model.leave_server(mut m: Model) {
     m.changes = []
     m.projects = []
     m.has_projects = false
+    m.workspaces = []
+    m.has_workspaces = false
+    m.pointers = Map.new()
+    m.folded = []
     m.windows = Map.new()
     m.questions = Map.new()
-    m.reading_changes = Reading {}
-    m.reading_terminals = Reading {}
-    m.reading_questions = Reading {}
-    m.reading_projects = Reading {}
+    m.readings = Map.new()
     m.confirming_disconnect = false
     m.open = .None
     m.project = .None
-    m.suggested = .None
-    m.picking_project = false
     m.making = .None
     m.making_problem = ""
     m.forget_drafts()
@@ -489,8 +463,7 @@ pub fn Model.leave_server(mut m: Model) {
 pub fn Model.store(mut m: Model, r: Resource, body: str) fails { std.json.Bad } {
     match r {
         .Changes => {
-            let all = std.json.decode<Vec<corvi_api.Change>>(body)?
-            m.changes = running(move all)
+            m.changes = std.json.decode<Vec<corvi_api.Change>>(body)?.filter { c => !is_finished(c) }
             m.loaded = true
         }
         .Terminals => { m.windows = std.json.decode<Map<str, Vec<corvi_api.Window>>>(body)? }
@@ -505,9 +478,18 @@ pub fn Model.store(mut m: Model, r: Resource, body: str) fails { std.json.Bad } 
             m.questions = move by_change
         }
         .Projects => {
-            m.projects = std.json.decode<corvi_api.ProjectList>(body)?.projects
+            let all = std.json.decode<corvi_api.ProjectList>(body)?.projects
+            all.sort_by({ a, b => a.title.lower().cmp(b.title.lower()) })
+            m.projects = move all
             m.has_projects = true
+            m.forget_folded()
         }
+        .Workspaces => {
+            m.workspaces = std.json.decode<corvi_api.Workspaces>(body)?.workspaces.filter { w => w.remote is .None }
+            m.has_workspaces = true
+            m.forget_folded()
+        }
+        .Pointers => { m.pointers = std.json.decode<Map<str, corvi_api.FlowPointer>>(body)? }
     }
 }
 
@@ -532,29 +514,33 @@ pub fn Model.name_of(m: Model, owner: Owner) -> str {
 /// Whether the list that has what is open is the server's as it is now: what is not in it is really gone.
 pub fn Model.is_settled(m: Model) -> bool {
     let (was_read, reading) = match m.open {
-        .Some(.Change { .. }) => (m.loaded, m.reading_changes)
-        _ => (m.has_projects, m.reading_projects)
+        .Some(.Change { .. }) => (m.loaded, m.reading(.Changes))
+        _ => (m.has_projects, m.reading(.Projects))
     }
     was_read && m.online && !reading.in_flight
 }
 
-/// The key of what the user is looking at, which needs no notification; empty when it is none. One that ends with a slash
-/// stands for all whose keys begin with it.
+/// The key of what the user is looking at, which needs no notification; empty when it is none.
 pub fn Model.viewing(m: Model) -> str {
     match m.screen {
         .Terminal => m.terminal.owner.key()
-        .Change => if m.open is .Some(owner) { owner.key() } else { "" }
-        .Projects => ALL_PROJECTS
+        .Change | .Project => if m.open is .Some(owner) { owner.key() } else { "" }
         _ => ""
     }
 }
 
-fn Owner.screen(owner: Owner) -> Screen { match owner { .Change { .. } => .Change, .Project { .. } => .Projects } }
+fn Owner.screen(owner: Owner) -> Screen { match owner { .Change { .. } => .Change, .Project { .. } => .Project } }
 
-fn Model.show(mut m: Model, owner: Owner) {
+/// Open the page of a change or a project.
+fn Model.show(mut m: Model, owner: Owner, mut out: Vec<Command>) {
     m.open = .Some(owner.clone())
     m.forget_drafts()
+    m.making_problem = ""
     m.screen = owner.screen()
+    match owner {
+        .Project { .. } => m.use_project(owner, mut out)
+        .Change { id } => if m.find_change(id) is .Some(c) && m.project_of(c) is .Some(p) { m.use_project(project_owner(p), mut out) }
+    }
 }
 
 priv fn Model.leave_terminal(mut m: Model, mut out: Vec<Command>) {
@@ -569,17 +555,15 @@ fn Model.open_terminal(mut m: Model, owner: Owner, session: str) {
     m.screen = .Terminal
 }
 
-/// Go where a notification leads: to the change, or the project among the terminals, and not to its terminal,
+/// Go where a notification leads: to the page of the change or the project, and not to its terminal,
 /// which would take that from the computer.
 priv fn Model.open_from_notice(mut m: Model, about: Option<Owner>, mut out: Vec<Command>) {
     if (m.screen is .Pair) || (m.screen is .Starting) { return }
     // What was picked for its questions stays.
     if about is .Some(owner) && about == m.open && m.screen == owner.screen() { return }
     m.leave_terminal(mut out)
-    let .Some(owner) = about else { m.screen = .Changes; return }
-    m.show(owner)
-    m.picking_project = false
-    m.suggested = if owner is .Project { .. } { .Some(owner.clone()) } else { Option<Owner>.None }
+    let .Some(owner) = about else { m.screen = .Tree; return }
+    m.show(owner, mut out)
 }
 
 /// Attach the open terminal once the grid it is shown in is known.
@@ -648,10 +632,10 @@ priv fn Model.socket_event(mut m: Model, socket: u32, event: SocketEvent, mut ou
     }
 }
 
-/// Whether nothing is lost when Android stops the app now to replace it: the user looks at the list of
-/// changes, where nothing is recorded, and left no half of a new change. Out of sight the app is offline.
+/// Whether nothing is lost when Android stops the app now to replace it: the user looks at the
+/// tree, where nothing is recorded, and left no half of a new change. Out of sight the app is offline.
 pub fn Model.is_idle(m: Model) -> bool {
-    m.online && (m.screen is .Changes) && !m.form.is_begun()
+    m.online && (m.screen is .Tree) && !m.form.is_begun()
 }
 
 /// A recording ends when the place its text goes to is left, whatever left it.
@@ -678,7 +662,7 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
             m.pairing = false
             m.pair_problem = ""
             m.code_entry = ""
-            m.screen = .Changes
+            m.screen = .Tree
         }
         .Unpaired(reason) => {
             m.leave_server()
@@ -708,6 +692,7 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
         .Notices(state) => m.notices = state
         .Opened(about) => m.open_from_notice(about, mut out)
         .Remembered(project) => m.project = move project
+        .Folded(keys) => m.folded = move keys
         .TerminalMade(status, body) => m.terminal_made(status, body, mut out)
         .FormAnswered(part, number, status, body) => m.form.answered(part, number, status, body, mut out)
         .ChangeMade(status, body) => m.change_made(status, body, mut out)
@@ -726,10 +711,16 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
         .UpdateFailed(reason) => m.update.failed(reason)
         .Socket(socket, socket_event) => m.socket_event(socket, socket_event, mut out)
         .News(name) => {
-            if name == "changes" { m.read(.Changes, mut out) }
+            if name == "changes" {
+                m.read(.Changes, mut out)
+                m.read(.Pointers, mut out)
+            }
             if name == "windows" { m.read(.Terminals, mut out) }
             if name == "questions" { m.read(.Questions, mut out) }
-            if name == "projects" { m.read(.Projects, mut out) }
+            if name == "projects" {
+                m.read(.Projects, mut out)
+                m.read(.Workspaces, mut out)
+            }
             if name == "voice" { m.voice.look(mut out) }
         }
         .Answered(resource, status, body) => {
@@ -769,17 +760,10 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
         .Disconnect => m.confirming_disconnect = true
         .KeepConnected => m.confirming_disconnect = false
         .ConfirmDisconnect => out.push(.Forget)
-        .OpenChange(id) => m.show(.Change { id: id.clone() })
-        .OpenProjects => {
-            m.open = .None
-            m.suggested = .None
-            m.picking_project = false
-            m.making_problem = ""
-            m.screen = .Projects
-        }
+        .OpenChange(id) => m.show(.Change { id: id.clone() }, mut out)
+        .OpenProject(owner) => m.show(owner, mut out)
+        .Fold(key) => m.fold(key, mut out)
         .OpenTerminal { owner, session } => m.open_terminal(owner, session)
-        .PickProject => m.picking_project = !m.picking_project && m.live_projects().len() > 1
-        .ChooseProject(project) => m.choose_project(project, mut out)
         .NewTerminal => m.make_terminal(mut out)
         .TakeOver => m.attach(0, mut out)
         .Pick(id, label) => {
@@ -803,11 +787,10 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
             out.push(.SendAnswers { change: m.open_change(), body: std.json.encode(corvi_api.AnswersRequest { answers }) })
         }
         .TurnNotices(on) => out.push(.SetNotices(on))
-        .NewChange => {
-            m.screen = .NewChange
-            m.form.load(mut out)
-        }
-        .ChooseWorkspace(id) => m.form.choose_workspace(id, mut out)
+        .NewChange => m.begin_change(.None, mut out)
+        .NewChangeIn(project) => m.begin_change(.Some(project.clone()), mut out)
+        .ChooseWorkspace(id) => m.form.choose(id, .None, mut out)
+        .ChooseProject(id) => m.form.choose(m.form.workspace.clone(), m.find_project(m.form.workspace, id), mut out)
         .ToggleRepository(path) => m.form.toggle(path)
         .ChooseWorkflow(key) => m.form.workflow = key.clone()
         .ToggleAgent => m.form.starts_agent = !m.form.starts_agent
@@ -826,13 +809,10 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
             }
             .Change => {
                 m.setup = Setup {}
-                m.screen = .Changes
+                m.screen = .Tree
             }
-            .Projects => {
-                m.picking_project = false
-                m.screen = .Changes
-            }
-            .NewChange => m.screen = .Changes
+            .Project => m.screen = .Tree
+            .NewChange => m.screen = m.before_form
             _ => m.confirming_disconnect = false
         }
     }

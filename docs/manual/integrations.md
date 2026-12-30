@@ -1,7 +1,7 @@
 # Integrations and included features
 
 Available features depend on the scope's `extensions` list. See
-[configuration](configuration.md#settings-and-scopes).
+[configuration](configuration.md#settings-and-levels).
 
 Features are answered where the work lives. A change's tab or card is read from the server that
 owns the change; a workspace-scoped page (Azure DevOps, Leftovers) from the server that hosts the

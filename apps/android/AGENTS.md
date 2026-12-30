@@ -6,7 +6,7 @@ The Corvi app for Android: a client of a Corvi server's external listener, reach
 It pairs as a device, like a browser on another machine does.
 
 - `core`: the app's rules, in Blood: its state and how it changes
-  (`model.blood`, with what has terminals in `owner.blood`, the terminals of all projects in `project_terminals.blood`, the new-change form in `new_change.blood`, dictation and having the computer set it up in `voice.blood` and its own update in
+  (`model.blood`, with what has terminals in `owner.blood`, the tree of projects and changes in `tree.blood`, the new-change form in `new_change.blood`, dictation and having the computer set it up in `voice.blood` and its own update in
   `update.blood`), and the
   wire to the Java shell (`shell.blood`), with what a terminal's socket and pairing say (`wire.blood`). It depends only on
   the types of the API, so its tests run on any machine.
@@ -73,6 +73,8 @@ The emulator hears speech through its gRPC call `injectAudio`; start it with `-g
   one connection that carries nothing but notices, and only while Android lets them be shown.
 - `NoticeService` keeps the id of the last message, and only after it showed what the message holds: the
   next connection gives it back, and the server tells the rest. The server pings every minute, so silence means a lost connection.
+- The tree follows the rules of the window's column (`../window/app/src/window/branches.blood`). `../api/tree.json` has answers of a
+  server and the tree that both make of them, and a test of each reads it: change them together.
 - A notice about the change or project on screen is not shown, and opening one takes its notices away. The
   model says which one that is (`VIEWING`). When the app comes back in sight, that waits for `onResume`: only then has
   Android told of a tapped notification, which leads away from what was on screen.

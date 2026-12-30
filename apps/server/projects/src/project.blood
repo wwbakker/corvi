@@ -16,7 +16,8 @@ pub struct Project {
     workflow: str = ""
     user_profile: str = ""
     subagent_profile: str = ""
-    is_archived: bool
+    /// Put away: neither it nor its changes are shown, and nothing of it runs. Its workspace says so.
+    is_closed: bool
     /// Which version of the file this is.
     revision: str
     /// What is wrong with the file; empty for nothing.
@@ -33,12 +34,14 @@ pub fn Project.facts(project: Project) -> corvi_changes.ProjectFacts {
 
 pub fn Project.view(project: Project) -> corvi_api.ProjectRecord needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
     let repositories = project.repositories.map { it => corvi_changes.locate(project.workspace, it) }
+    let profiles = corvi_api.ProjectProfiles { user: project.user_profile.clone(), subagents: project.subagent_profile.clone() }
     corvi_api.ProjectRecord {
         id: project.id.clone(), workspace: project.workspace.clone(), path: project.folder.clone(), title: project.title.clone()
         // The folder of each, or else its address: a client of before a project named them by address reads these.
         repository_names: repositories.map { it => if it.path.is_empty() { it.url.clone() } else { it.path.clone() } }
         repository_info: repositories.map { it => corvi_api.ProjectRepository { id: it.id.clone(), url: it.url.clone(), path: it.path.clone(), problem: it.problem.clone() } }
-        archived: project.is_archived, revision: project.revision.clone(), problem: project.problem.clone()
+        is_closed: project.is_closed, revision: project.revision.clone(), problem: project.problem.clone()
+        workflow: project.workflow.clone(), profiles: if profiles == (corvi_api.ProjectProfiles {}) { .None } else { .Some(profiles) }
     }
 }
 
@@ -78,9 +81,8 @@ fn repositories_problem(all: [str]) -> str {
 /// Why fields are no record; empty when they are one.
 fn problem_of(fields: std.json.Value) -> str {
     if corvi_base.text_field(fields, "title").is_none() { return "title: required, a text" }
-    if corvi_base.field(fields, "archived") is .Some(it) { if !(it is .Bool { .. }) { return "archived: true or false" } }
     if corvi_base.field(fields, "defaultWorkflow") is .Some(it) { if !it.is_str() { return "defaultWorkflow: a text" } }
-    if corvi_base.field(fields, "harnessProfileDefaults") is .Some(it) {
+    if corvi_base.field(fields, PROFILES) is .Some(it) {
         if !it.is_object() { return "harnessProfileDefaults: user and subagents, each a harness profile" }
         for (name, value) in corvi_base.fields_of(it) { if (name == "user" || name == "subagents") && !value.is_str() { return "harnessProfileDefaults.$name: a text" } }
     }
@@ -92,7 +94,7 @@ fn problem_of(fields: std.json.Value) -> str {
 /// The project that a `PROJECT.md` describes.
 fn project_in(workspace: str, id: str, folder: str, text: str) -> Project needs { corvi_settings.Settings } {
     let project = Project {
-        id: id.clone(), workspace: workspace.clone(), folder: folder.clone(), title: id.clone(), repositories: [], is_archived: false
+        id: id.clone(), workspace: workspace.clone(), folder: folder.clone(), title: id.clone(), repositories: [], is_closed: corvi_settings.Settings.now().is_closed(workspace, id)
         revision: corvi_changes.revision_of(text)
     }
     let Some(fields) = corvi_configuration.fields_of(text) else {
@@ -106,9 +108,8 @@ fn project_in(workspace: str, id: str, folder: str, text: str) -> Project needs 
     }
     let title = (corvi_base.text_field(fields, "title") ?? "").trim()
     if !title.is_empty() { project.title = title }
-    project.is_archived = corvi_base.flag_field(fields, "archived") ?? false
     project.workflow = (corvi_base.text_field(fields, "defaultWorkflow") ?? "").trim().clone()
-    let profiles = corvi_base.field(fields, "harnessProfileDefaults") ?? .Null
+    let profiles = corvi_base.field(fields, PROFILES) ?? .Null
     project.user_profile = (corvi_base.text_field(profiles, "user") ?? "").trim().clone()
     project.subagent_profile = (corvi_base.text_field(profiles, "subagents") ?? "").trim().clone()
     project.repositories = repositories_in(fields)
@@ -136,7 +137,7 @@ fn record_text(folder: str) -> Option<str> needs { std.sys.Fs } fails { corvi_ba
     }
 }
 
-/// Every project of a workspace by title, those in the archive too.
+/// Every project of a workspace by title, the closed ones too.
 pub fn all_in(workspace: str) -> Vec<Project> needs { corvi_settings.Settings, std.sys.Fs } {
     let all: Vec<Project> = []
     if !corvi_base.is_path_segment(workspace) { return all }
@@ -163,10 +164,10 @@ pub fn must_find(workspace: str, id: str) -> Project needs { corvi_settings.Sett
     project_in(workspace, id, folder, text)
 }
 
-/// The same for something new in it: one in the archive is put away.
+/// The same for something new in it, which a closed one does not get.
 pub fn must_be_open(workspace: str, id: str) -> Project needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let project = must_find(workspace, id)?
-    if project.is_archived { fail corvi_base.wrong("the project ${project.title} is archived: take it out of the archive first") }
+    if project.is_closed { fail corvi_base.wrong("the project ${project.title} is closed: open it first") }
     project
 }
 
@@ -195,6 +196,20 @@ fn checked_repositories(sent: [str], now: [str]) -> Vec<str>
     all
 }
 
+const PROFILES: str = "harnessProfileDefaults"
+
+/// The record with one of its harness profiles, or without it when `name` is empty. What else is said beside it stays.
+fn with_profile(text: str, whose: str, name: str) -> Option<str> {
+    let now = corvi_base.fields_of(corvi_base.field(corvi_configuration.fields_of(text)?, PROFILES) ?? corvi_base.object_of([]))
+    if name.is_empty() && !now.any({ it => it.0 == whose }) { return .Some(text.clone()) }
+    now.retain({ it => it.0 != whose })
+    if !name.is_empty() { now.push((whose.clone(), corvi_base.text_value(name))) }
+    if now.is_empty() { return corvi_configuration.with_front(text, PROFILES, .None) }
+    let written: Option<str> = if name.is_empty() { .None } else { .Some(corvi_base.text_value(name).encode()) }
+    if corvi_core.front_put_under(text, PROFILES, whose, written) is .Some(next) { return .Some(next) }
+    corvi_configuration.with_front(text, PROFILES, .Some(corvi_base.object_of(now)))
+}
+
 fn save(folder: str, text: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
     if (try corvi_base.write_with("$folder/$RECORD", text, 0o644)) is .Err(error) { fail corvi_base.broken("could not write $folder/$RECORD: ${corvi_base.io_failure(error)}") }
 }
@@ -220,20 +235,24 @@ pub fn create(workspace: str, sent: corvi_api.ProjectCreate) -> Project
         fail corvi_base.broken("could not make $folder: ${corvi_base.io_failure(error)}")
     }
     save(folder, text)?
+    // A folder that was deleted can have left its name there.
+    corvi_settings.set_closed(workspace, id, false)?
     project_in(workspace, id, folder, text)
 }
 
 /// Sets the fields that were sent, in the file as it is written. Refused when that is no longer the version that was
-/// read before, and when it does not read.
-pub fn edit(workspace: str, id: str, sent: corvi_api.ProjectUpdate) -> Project
+/// read before, and when it does not read. `body` is what `sent` was read from.
+pub fn edit(workspace: str, id: str, sent: corvi_api.ProjectUpdate, body: std.json.Value) -> Project
     needs { Desk, corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let folder = folder_of(workspace, id)?
     let fields: Vec<(str, Option<std.json.Value>)> = []
     if sent.title is .Some(title) { fields.push(("title", .Some(corvi_base.text_value(checked_title(title)?)))) }
     if sent.repositories is .Some(all) { fields.push(("repositories", .Some(corvi_base.texts_value(checked_repositories(all, must_find(workspace, id)?.repositories)?)))) }
-    if sent.archived is .Some(is_archived) {
-        let value: Option<std.json.Value> = if is_archived { .Some(corvi_base.flag_value(true)) } else { .None }
-        fields.push(("archived", value))
+    if corvi_base.cleared(sent.workflow, body, "defaultWorkflow") is .Some(name) { fields.push(("defaultWorkflow", if name.is_empty() { .None } else { .Some(corvi_base.text_value(name)) })) }
+    let profiles: Vec<(str, str)> = []
+    if sent.profiles is .Some(all) {
+        let said = corvi_base.field(body, PROFILES) ?? .Null
+        for (whose, one) in [("user", all.user.clone()), ("subagents", all.subagents.clone())] { if corvi_base.cleared(one, said, whose) is .Some(name) { profiles.push((whose.clone(), name)) } }
     }
     Desk.in_turn({ =>
         try {
@@ -242,6 +261,7 @@ pub fn edit(workspace: str, id: str, sent: corvi_api.ProjectUpdate) -> Project
             if before.revision != sent.revision { fail corvi_base.conflict("$RECORD changed since you opened it: read it again, then make the edit") }
             let next: Option<str> = if corvi_configuration.fields_of(text).is_some() { .Some(text.clone()) } else { .None }
             for (name, value) in fields { if next is .Some(it) { next = corvi_configuration.with_front(it, name, value) } }
+            for (whose, name) in profiles { if next is .Some(it) { next = with_profile(it, whose, name) } }
             let written = next ?? fail corvi_base.wrong("${if before.problem.is_empty() { "$RECORD does not read as YAML" } else { before.problem.clone() }}. Correct the file first.")
             if written != text { save(folder, written)? }
             project_in(workspace, id, folder, written)
@@ -253,7 +273,7 @@ pub fn edit(workspace: str, id: str, sent: corvi_api.ProjectUpdate) -> Project
 pub layer Known: corvi_changes.Projects needs { corvi_settings.Settings, std.sys.Fs } {
     fn check(workspace: str, project: str) fails { corvi_base.Refusal } { let _ = must_be_open(workspace, project)? }
 
-    fn of(workspace: str) -> Vec<corvi_changes.ProjectFacts> { all_in(workspace).filter { it => !it.is_archived }.map { it => it.facts() } }
+    fn of(workspace: str) -> Vec<corvi_changes.ProjectFacts> { all_in(workspace).map { it => it.facts() } }
 
     fn find(workspace: str, project: str) -> Option<corvi_changes.ProjectFacts> {
         if (try must_find(workspace, project)) is .Ok(it) { .Some(it.facts()) } else { .None }

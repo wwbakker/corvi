@@ -1,0 +1,222 @@
+/// The tree in the column: what is in it, what is folded, and what waits.
+namespace corvi_desktop
+
+/// The tree as text, each row as far in as it is drawn.
+priv fn Model.tree_told(m: Model) -> str {
+    let out = ""
+    for row in m.tree() {
+        out.push(match row {
+            .Workspace(i) => "${m.workspaces[i]}: "
+            .Project(at) => "[${m.projects[at].id}] "
+            .Loose(_) => "[none] "
+            .Draft => "draft "
+            .Change(at) => "${m.changes[at].id} "
+            .Closed(i) => "+${m.closed_in(m.workspace_ids[i]).len()} "
+        })
+    }
+    out.trim()
+}
+
+/// Two projects and one that is closed in the first workspace, none in the second, and nothing that waits.
+priv fn with_tree() -> Model {
+    let m = Model.opened()
+    m.sample = .None
+    m.questions = []
+    m.terminals = []
+    m.projects = []
+    for (id, is_closed) in [("a", false), ("b", false), ("old", true)] { m.projects.push(Project { workspace: "default", id: id.clone(), title: id.upper(), is_closed }) }
+    m.changes.truncate(5)
+    for i in 0..5 {
+        let one = ["one", "two", "three", "four", "gone"][i].clone()
+        m.changes[i] = Change { id: one.clone(), title: one.clone(), created: "$i", project: ["b", "a", "b", "", "old"][i].clone(), workspace: if i == 3 { 1 } else { 0 }, ..m.changes[i].clone() }
+        m.changes[i].phase = .Implementation
+        m.changes[i].agent = .None
+        m.changes[i].is_yours = false
+    }
+    m
+}
+
+test "each project has its own changes under it, and what is in none or closed is told apart" {
+    let m = with_tree()
+    std.test.assert_eq("tree", m.tree_told(), "Default workspace: [a] two [b] one three +1 Open source: [none] four")
+    m.changes[0].phase = .Completed
+    std.test.assert_eq("one ended", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source: [none] four")
+    m.idea_in(0)
+    std.test.assert_eq("a new idea", m.tree_told(), "Default workspace: [a] draft two [b] three +1 Open source: [none] four")
+    m.update(.Pick { choice: .IdeaWorkspace, option: 1 })
+    std.test.assert_eq("in no project", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source: [none] draft four")
+}
+
+test "what is folded stays so, for a project by its workspace and for one that is gone no longer" {
+    let m = with_tree()
+    m.update(.Habit(.FoldInTree("default/b")))
+    std.test.assert_eq("a project", m.tree_told(), "Default workspace: [a] two [b] +1 Open source: [none] four")
+    m.update(.Habit(.FoldInTree("open-source")))
+    std.test.assert_eq("a workspace", m.tree_told(), "Default workspace: [a] two [b] +1 Open source:")
+    let again = with_tree()
+    again.recall(corvi_core.habits_in(std.json.encode(m.habits_now())))
+    std.test.assert_eq("the next time", again.tree_told(), m.tree_told())
+    m.update(.Habit(.FoldInTree("default/b")))
+    std.test.assert_eq("unfolded", m.tree_told(), "Default workspace: [a] two [b] one three +1 Open source:")
+    m.update(.Habit(.FoldInTree("default/a")))
+    m.projects.retain({ one => one.id != "a" })
+    m.forget_folded("default")
+    assert m.habits.folded == ["open-source"]
+}
+
+test "what waits is counted at the change, and at the project or the workspace when that is folded" {
+    let m = with_tree()
+    for (change, id) in [(0u64, 1u64), (0, 2), (3, 1)] { m.questions.push(Question { change, id, header: "H", text: "Which?", options: [] }) }
+    m.changes[0].agent = .Waiting
+    // Its agent and its step both wait: that is one thing for you to do.
+    m.changes[0].is_yours = true
+    m.changes[2].is_yours = true
+    m.projects[1].approvals = .Some(2)
+    assert m.waits_of_project(1, false) == Waits { stopped: 2 } && m.waits_of_project(1, true) == Waits { stopped: 4, questions: 2 }
+    assert m.waits_of_project(0, true) == Waits {} && m.waits_of_workspace(0) == Waits { stopped: 4, questions: 2 }
+    assert m.waits_of_workspace(1) == Waits { questions: 1 }
+    let d = Desk.opened([])
+    d.m = move m
+    d.show()
+    let row = under("body/column/list/inside/tree/project").index(1).child("row")
+    let change = under("body/column/list/inside/tree/change").index(0)
+    assert d.w.rect_of(row.child("stopped")) is .Some(_) && d.w.rect_of(row.child("questions")) is .None && d.w.rect_of(change.child("row").child("questions")) is .Some(_)
+    assert d.click_on(under("body/column/list/inside/tree/project").index(1).child("arrow"))
+    assert d.w.rect_of(row.child("questions")) is .Some(_) && d.w.rect_of(change) is .None
+}
+
+test "a project that is closed is nowhere, and nothing leads to its page" {
+    let m = with_tree()
+    m.update(.Go(.Project { at: 2, view: .Files }))
+    assert m.screen == .Workspace { at: 0, view: .Projects } && !m.listed().contains(4)
+    m.update(.Go(.Project { at: 1, view: .Files }))
+    m.projects[1].is_closed = true
+    m.update(.Go(.Events))
+    m.update(.Back)
+    assert m.screen == .Workspace { at: 0, view: .Projects } && m.listed() == [1, 3]
+    // Nor does it start there the next time.
+    assert m.home() == .Project { at: 0, view: .Overview }
+}
+
+test "closing a project asks first when that ends terminals" {
+    let m = with_tree()
+    m.terminals = [Terminal { owner: .Project(1), window: "w1", name: "Shell", agent: false }, Terminal { owner: .Change(2), window: "w2", name: "Claude", agent: true }, Terminal { owner: .Change(1), window: "w3", name: "Another", agent: false }]
+    assert m.ends_with(1) == [0, 1]
+    m.update(.Project(.AskClose(1)))
+    assert m.dialog == .Some(.CloseProject) && m.wishes.is_empty()
+    // Who thinks better of it can ask again.
+    m.update(.CloseDialog)
+    assert m.office.closing.is_empty() && m.wishes.is_empty()
+    m.update(.Project(.AskClose(1)))
+    m.update(.Project(.EndAndClose))
+    assert m.dialog is .None && m.sent() == "GET /projects/b?workspace=default \n"
+    let record = "{\"id\":\"b\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"B\",\"repositories\":[],\"archived\":false,\"revision\":\"r1\"}"
+    m.granted(.Office(.Read { key: "project/default/b", edit: .Close { can_end: true }, is_again: false }), 200, record)
+    assert m.sent() == "PATCH /projects/b?workspace=default {\"revision\":\"r1\",\"archived\":true,\"endTerminals\":true}\n"
+    // Without terminals there is nothing to ask.
+    m.terminals = []
+    m.update(.Project(.AskClose(0)))
+    assert m.dialog is .None && m.sent() == "GET /projects/a?workspace=default \n"
+    m.update(.Project(.OpenProject(2)))
+    m.granted(.Office(.Read { key: "project/default/old", edit: .Open, is_again: false }), 200, record)
+    assert m.sent().ends_with("{\"revision\":\"r1\",\"archived\":false}\n")
+}
+
+test "a step that only you can finish is marked, also when its workflow is not halted" {
+    let m = with_tree()
+    let p = m.palette()
+    assert m.changes[0].step_color(p, p.ok) == p.ok
+    m.changes[0].is_yours = true
+    assert m.changes[0].step_color(p, p.ok) == p.warn
+}
+
+/// The projects `a` and `b` as the server lists them, one of them closed.
+priv fn listed_with(closed: str) -> str {
+    let out: Vec<str> = []
+    for id in ["a", "b"] { out.push("{\"id\":\"$id\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"$id\",\"repositories\":[],\"archived\":${id == closed},\"revision\":\"r\"}") }
+    "{\"projects\":[${std.text.join(out, ",")}]}"
+}
+
+test "an idea keeps its project while that is closed, unless you pick another" {
+    let m = with_tree()
+    m.update(.Go(.NewIdea))
+    m.update(.Pick { choice: .IdeaProject, option: 2 })
+    assert m.idea_project() == "b"
+    m.office_heard(.Listed { workspace: "default" }, 200, listed_with("b"))
+    assert m.idea_project().is_empty()
+    m.office_heard(.Listed { workspace: "default" }, 200, listed_with(""))
+    assert m.idea_project() == "b"
+    m.office_heard(.Listed { workspace: "default" }, 200, listed_with("b"))
+    m.update(.Pick { choice: .IdeaProject, option: 0 })
+    m.office_heard(.Listed { workspace: "default" }, 200, listed_with(""))
+    assert m.idea_project().is_empty()
+}
+
+test "a narrow window has the tree and its ends in it" {
+    let d = Desk.opened([])
+    d.send(.Resize { width: 760.0, height: 500.0 })
+    let .Some(column) = d.w.rect_of(under("body/column")) else { assert false; return }
+    let .Some(plus) = d.w.rect_of(under("body/column/list/inside/tree/project").index(0).child("new")) else { assert false; return }
+    assert plus.x + plus.w <= column.x + column.w
+}
+
+/// Answers of a server and the tree that both apps make of them: `apps/api/tree.json`.
+@derive(std.Json)
+priv struct TreeSample {
+    workspaces: std.json.Value
+    projects: std.json.Value
+    changes: std.json.Value
+    terminals: std.json.Value
+    questions: std.json.Value
+    pointers: std.json.Value
+    unfolded: Vec<str>
+    @std.Json(rename: "foldedProjects") folded_projects: Vec<str>
+    @std.Json(rename: "foldedWorkspaces") folded_workspaces: Vec<str>
+}
+
+/// The tests of the window start in its own folder, and others in `apps`.
+priv fn tree_sample() -> TreeSample needs { std.sys.Fs } fails { std.Malformed, std.sys.IoError, std.json.Bad } {
+    let path = "api/tree.json"
+    for _i in 0..2 { if !(std.sys.Fs.exists(path)?) { path = "../$path" } }
+    std.json.decode<TreeSample>(std.sys.Fs.read_text(path)?)?
+}
+
+priv fn row_told(name: str, waits: Waits) -> str {
+    "$name${if waits.stopped > 0 { ", ${waits.stopped} stopped" } else { "" }}${if waits.questions > 0 { ", ${waits.questions} asked" } else { "" }}"
+}
+
+priv fn Model.rows_told(m: Model) -> Vec<str> {
+    m.tree().map { row =>
+        match row {
+            .Workspace(i) => row_told(m.workspaces[i], if m.is_folded(m.workspace_ids[i]) { m.waits_of_workspace(i) } else { Waits {} })
+            .Project(at) => "- ${row_told(m.projects[at].title, m.waits_of_project(at, m.is_folded(m.project_key(at))))}"
+            .Loose(_) => "- no project"
+            .Draft => "- draft"
+            .Change(at) => "-- ${row_told(m.changes[at].title, m.waits_of_change(at))}"
+            .Closed(i) => "- ${m.closed_in(m.workspace_ids[i]).len()} closed"
+        }
+    }
+}
+
+test "the window and the phone make the same tree of what a server says" {
+    provide { std.sys.Host } {
+        let sample = tree_sample()?
+        let server = corvi_core.Server {}
+        let out: Vec<corvi_core.Command> = []
+        server.answered(.Workspaces, "", 200, sample.workspaces.encode(), mut out)
+        server.answered(.Changes, "", 200, sample.changes.encode(), mut out)
+        server.answered(.Terminals, "", 200, sample.terminals.encode(), mut out)
+        let m = Model.empty()
+        m.adopt(server)
+        let projects = std.json.decode<corvi_api.ProjectList>(sample.projects.encode())?.projects
+        for id in m.workspace_ids.clone() { m.adopt_projects(id, projects.filter({ one => one.workspace == id }).view_of()) }
+        m.granted(.Questions, 200, sample.questions.encode())
+        m.granted(.Pointers, 200, sample.pointers.encode())
+        m.unshelve()
+        std.test.assert_eq("unfolded", m.rows_told(), sample.unfolded)
+        for i in 0..m.projects.len() { m.fold_in_tree(m.project_key(i)) }
+        std.test.assert_eq("folded projects", m.rows_told(), sample.folded_projects)
+        for id in m.workspace_ids.clone() { m.fold_in_tree(id) }
+        std.test.assert_eq("folded workspaces", m.rows_told(), sample.folded_workspaces)
+    }
+}

@@ -40,6 +40,15 @@ pub fn list(project: corvi_projects.Project) -> corvi_api.ScheduleList needs { A
     corvi_api.ScheduleList { machine: corvi_settings.Settings.now().machine, problem: found.gap.clone(), schedules: found.files.map { it => view(project, it) } }
 }
 
+/// How many of them wait for the user's approval; none when not all of its files did read.
+pub fn approvals(project: corvi_projects.Project) -> Option<u64> needs { corvi_settings.Settings, std.sys.Fs } {
+    let Found { files, gap } = files_of(project)
+    if !gap.is_empty() { return .None }
+    let count: u64 = 0
+    for file in files { if file.does is .Some(does) { if is_wanted(project, does) && !is_approved(project, file) { count += 1 } } }
+    .Some(count)
+}
+
 /// Its times count from now on, and not from the next look, which can be after the first of them. That does it again when this
 /// fails. What was not approved until now has none to make up for, also when no look saw that it was not.
 fn settle(project: corvi_projects.Project, file: File, was_approved: bool) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
@@ -135,7 +144,7 @@ pub fn run_asked(project: corvi_projects.Project, id: str) -> corvi_api.Schedule
     let does = file.does ?? fail corvi_base.wrong(file.problem)
     if does.timer().cron.is_empty() { fail corvi_base.wrong("\"${does.title()}\" sets up new checkouts, and runs when there are any") }
     // An agent can ask too, and it is not for an agent to say what runs here.
-    if !is_approved(project, file) { fail corvi_base.wrong("\"${does.title()}\" needs the user's approval first, on the Schedules tab of ${project.title}") }
+    if !is_approved(project, file) { fail corvi_base.wrong("\"${does.title()}\" needs the user's approval first, in Schedules on the page of ${project.title}") }
     let run = run(project, file, does, std.time.wall_ns(), true)?
     if run.outcome == "skipped" { fail corvi_base.conflict(run.detail) }
     view(project, must_find(project, file.id())?)

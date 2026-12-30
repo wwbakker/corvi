@@ -100,8 +100,11 @@ pub fn read_act(sent: corvi_api.WindowAction) -> Act fails { corvi_base.Refusal 
     }
 }
 
-/// What the harnesses have to say about terminals.
+/// What the rest of Corvi has to say about terminals.
 pub shareable service Outfitter {
+    /// Refuses a terminal where nothing may run now. It is asked while no other terminal starts or ends, so whoever makes such a
+    /// place and then ends what is there leaves nothing behind.
+    fn check(owner: Owner) fails { corvi_base.Refusal };
     /// The harness profile that the user's own shells get, and the variables of it.
     fn of_shell(place: Place) -> (str, Vec<(str, str)>);
     /// The environment as it is for programs of agents.
@@ -143,6 +146,7 @@ fn Office.environment(office: Office, place: Place, more: [(str, str)]) -> Vec<(
 
 /// Starts a terminal as a pane of `window`, and follows what it prints.
 fn Office.start(office: Office, place: Place, window: str, pane: str, opening: Opening) -> u64 needs { Trade } fails { corvi_base.Refusal } {
+    Outfitter.check(place.owner)?
     let facts: Vec<(str, str)> = [("change", place.owner.key()), ("workspace", place.workspace.clone()), ("window", window.clone()), ("pane", pane.clone())]
     if !opening.harness.is_empty() { facts.push(("harness", opening.harness.clone())) }
     let env: Vec<(str, str)> = []

@@ -14,13 +14,17 @@ pub struct NewChange {
     /// This server's own workspaces.
     workspaces: Vec<corvi_api.Workspace> = []
     workspace: str = ""
-    /// The repositories used lately in the workspace, and the paths of the chosen ones.
+    /// The id of the project it is in; empty for none.
+    project: str = ""
+    /// The repositories of that project which are on the server's computer.
+    given: Vec<corvi_api.Directory> = []
+    /// Those, and the ones used lately in the project or the workspace; and the paths of the chosen ones.
     repositories: Vec<corvi_api.Directory> = []
     chosen: Vec<str> = []
     workflows: Vec<corvi_api.WorkflowChoice> = []
     /// The chosen workflow's key; empty for none.
     workflow: str = ""
-    /// Whether the repositories and the workflows are the chosen workspace's.
+    /// Whether the repositories and the workflows are those of the chosen workspace and project.
     has_repositories: bool = false
     has_workflows: bool = false
     starts_agent: bool = true
@@ -50,25 +54,62 @@ fn NewChange.load(mut f: NewChange, mut out: Vec<Command>) {
     f.has_repositories = false
     f.has_workflows = false
     f.number += 1
-    out.push(.ReadForm { part: .Workspaces, number: f.number, workspace: "" })
+    out.push(.ReadForm { part: .Workspaces, number: f.number, workspace: "", project: "" })
 }
 
 priv fn NewChange.load_workspace(mut f: NewChange, mut out: Vec<Command>) {
     f.has_repositories = false
     f.has_workflows = false
     f.number += 1
-    out.push(.ReadForm { part: .Repositories, number: f.number, workspace: f.workspace.clone() })
-    out.push(.ReadForm { part: .Workflows, number: f.number, workspace: f.workspace.clone() })
+    for part in [FormPart.Repositories, .Workflows] { out.push(.ReadForm { part, number: f.number, workspace: f.workspace.clone(), project: f.project.clone() }) }
 }
 
-fn NewChange.choose_workspace(mut f: NewChange, id: str, mut out: Vec<Command>) {
-    if f.workspace == id { return }
-    f.workspace = id.clone()
+/// The clones of a project's repositories. An older Corvi names only their folders.
+priv fn clones_of(p: corvi_api.ProjectRecord) -> Vec<corvi_api.Directory> {
+    let paths: Vec<str> = []
+    for one in p.repository_info { if !one.path.is_empty() { paths.push(one.path.clone()) } }
+    if p.repository_info.is_empty() { for one in p.repository_names { if one.starts_with("/") { paths.push(one.clone()) } } }
+    paths.map { path =>
+        let parts = path.split("/")
+        corvi_api.Directory { path: path.clone(), name: parts[parts.len() - 1].clone(), is_repo: true }
+    }
+}
+
+/// Whether it has only the repositories that its project gave it, and no choice of yours.
+priv fn NewChange.has_given(f: NewChange) -> bool { f.chosen.is_empty() || f.chosen == f.given.map { one => one.path.clone() } }
+
+/// Put it in this workspace and project. Repositories that you chose yourself stay, unless the workspace is another one.
+priv fn NewChange.place(mut f: NewChange, workspace: str, project: Option<corvi_api.ProjectRecord>) {
+    let id = if project is .Some(p) { p.id.clone() } else { "" }
+    let is_there = f.workspace == workspace
+    if is_there && f.project == id { return }
+    let has_given = f.has_given() || !is_there
+    f.workspace = workspace.clone()
+    f.project = move id
+    f.given = if project is .Some(p) { clones_of(p) } else { [] }
+    if has_given { f.chosen = f.given.map { one => one.path.clone() } }
     f.repositories = []
-    f.chosen = []
     f.workflows = []
     f.workflow = ""
+}
+
+/// The same, and read what is offered there.
+fn NewChange.choose(mut f: NewChange, workspace: str, project: Option<corvi_api.ProjectRecord>, mut out: Vec<Command>) {
+    let id = if project is .Some(p) { p.id.clone() } else { "" }
+    if f.workspace == workspace && f.project == id { return }
+    f.place(workspace, project)
     f.load_workspace(mut out)
+}
+
+/// Open the form for a change in this project, or else in the one that was used last. What was typed in it is kept, and
+/// then only a project that is asked for takes its place.
+fn Model.begin_change(mut m: Model, project: Option<Owner>, mut out: Vec<Command>) {
+    let is_free = !m.form.is_begun() && m.form.has_given()
+    let wanted = if project is .Some(_) { project.clone() } else if is_free { m.last_project() } else { Option<Owner>.None }
+    if wanted is .Some(.Project { workspace, id }) { m.form.place(workspace, m.find_project(workspace, id)) }
+    m.before_form = if m.screen is .Project { .Project } else { .Tree }
+    m.screen = .NewChange
+    m.form.load(mut out)
 }
 
 fn NewChange.toggle(mut f: NewChange, path: str) {
@@ -99,11 +140,12 @@ priv fn NewChange.store(mut f: NewChange, part: FormPart, body: str, mut out: Ve
             for w in f.workspaces { if w.id == f.workspace { f.load_workspace(mut out); return } }
             let first = if f.workspaces.is_empty() { "" } else { f.workspaces[0].id.clone() }
             f.workspace = ""
-            if first.is_empty() { f.load_workspace(mut out) } else { f.choose_workspace(first, mut out) }
+            f.place(first, .None)
+            f.load_workspace(mut out)
         }
         .Repositories => {
-            let known: Vec<corvi_api.Directory> = []
-            for r in std.json.decode<corvi_api.Directories>(body)?.entries { if r.is_repo { known.push(r.clone()) } }
+            let known = f.given.clone()
+            for r in std.json.decode<corvi_api.Directories>(body)?.entries { if r.is_repo && !known.any({ one => one.path == r.path }) { known.push(r.clone()) } }
             f.repositories = move known
             let kept: Vec<str> = []
             for r in f.repositories { if f.has_chosen(r.path) { kept.push(r.path.clone()) } }
@@ -122,7 +164,7 @@ priv fn NewChange.store(mut f: NewChange, part: FormPart, body: str, mut out: Ve
     }
 }
 
-/// The workspace's default, which its settings name by key or by id, as the desktop reads it.
+/// The default of the project or the workspace, which they name by key or by id, as the desktop reads it.
 priv fn preselected(a: corvi_api.Wizard) -> str {
     let named = a.default_workflow.clone()
     if named.is_empty() { return "" }
@@ -139,7 +181,7 @@ priv fn NewChange.request(f: NewChange) -> corvi_api.NewChange {
     for path in f.chosen { checkouts.push(corvi_api.CheckoutSpec { path: path.clone(), location: "new", branch: corvi_api.CheckoutBranch { kind: "change" } }) }
     corvi_api.NewChange {
         title: title.clone(), plan: if words.is_empty() { "# $title\n" } else { "# $title\n\n$words\n" }
-        state: "Ideation", workspace: f.workspace.clone(), checkouts, workflow: .Some(f.workflow.clone())
+        state: "Ideation", workspace: f.workspace.clone(), project: f.project.clone(), checkouts, workflow: .Some(f.workflow.clone())
         start_agent: if f.starts_agent && !f.workflow.is_empty() { .Some(true) } else { .None }
     }
 }
@@ -176,5 +218,5 @@ fn Model.change_made(mut m: Model, status: u32, body: str, mut out: Vec<Command>
     let was_shown = m.screen is .NewChange
     m.form = NewChange { number: m.form.number }
     if m.find_change(made.change.id) is .None { m.changes.push(made.change.clone()) }
-    if was_shown { m.show(.Change { id: made.change.id.clone() }) }
+    if was_shown { m.show(.Change { id: made.change.id.clone() }, mut out) }
 }

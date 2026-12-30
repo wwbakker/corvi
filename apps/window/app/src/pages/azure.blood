@@ -29,6 +29,8 @@ pub struct Deploying {
 pub struct Azure {
     listing: Option<corvi_api.AzureServices> = Option.None
     problem: str = ""
+    /// The one that was picked, and the one that was read.
+    picked: str = ""
     workspace: str = ""
     rows: Map<str, AzureRow> = Map.new()
     /// Reads that are out.
@@ -57,6 +59,28 @@ pub enum AzureErrand {
     Started { service: str, told: str }
 }
 
+/// The workspaces that use it.
+fn Model.azure_workspaces(m: Model) -> Vec<str> { m.workspaces_with("azure-devops") }
+
+/// The one on the page: what was picked, or else where you work, or the first.
+fn Model.azure_workspace(m: Model) -> str {
+    let all = m.azure_workspaces()
+    for one in [m.azure.picked.clone(), m.workspace_here()] { if all.contains(one) { return one.clone() } }
+    if all.is_empty() { "" } else { all[0].clone() }
+}
+
+fn Model.azure_option(m: Model) -> u64 {
+    let (all, now) = (m.azure_workspaces(), m.azure_workspace())
+    for i in 0..all.len() { if all[i] == now { return i } }
+    0
+}
+
+fn Model.pick_azure(mut m: Model, option: u64) {
+    let all = m.azure_workspaces()
+    if option < all.len() { m.azure.picked = all[option].clone() }
+    m.azure_deed(.Refresh)
+}
+
 /// A read the page can wait for: not when there are enough out.
 priv fn Model.want_azure(mut m: Model, path: str, topic: corvi_core.Topic, errand: AzureErrand) {
     if m.azure.out >= AZURE_READS { return }
@@ -74,26 +98,26 @@ priv fn Model.read_azure_again(mut m: Model) { for topic in [corvi_core.Topic.Az
 
 /// The first read of everything is of Azure DevOps itself; those after it are of what the server keeps.
 fn Model.follow_azure(mut m: Model) {
-    let workspace = m.page_workspace()
+    let workspace = m.azure_workspace()
     if m.azure.workspace != workspace {
         // Not by `Single`: an answer that is left out would stay counted in `out`.
-        m.azure = Azure { workspace: workspace.clone(), out: m.azure.out }
+        m.azure = Azure { picked: m.azure.picked.clone(), workspace: workspace.clone(), out: m.azure.out }
         m.read_azure_again()
     }
-    m.want_azure(m.in_workspace(AZURE, "refresh=1"), .AzureNow, .List { workspace: workspace.clone() })
+    m.want_azure(in_workspace(m.azure_workspace(), AZURE, "refresh=1"), .AzureNow, .List { workspace: workspace.clone() })
     let .Some(listing) = m.azure.listing else { return }
-    m.want_azure(m.in_workspace(AZURE, ""), .Azure, .List { workspace: workspace.clone() })
+    m.want_azure(in_workspace(m.azure_workspace(), AZURE, ""), .Azure, .List { workspace: workspace.clone() })
     for is_main in [false, true] {
         for one in listing.services {
             if is_main && !corvi_core.service_has_main(one) { continue }
             let of = "$AZURE/${corvi_core.escaped(one.name)}/${if is_main { "main-build" } else { "deployments" }}"
             let errand: AzureErrand = if is_main { .Main { workspace: workspace.clone(), service: one.name.clone() } } else { .Held { workspace: workspace.clone(), service: one.name.clone() } }
             let target = target_query(corvi_core.deploy_target_of(listing, one.name))
-            m.want_azure(m.in_workspace(of, "refresh=1$target"), .AzureNow, errand.clone())
+            m.want_azure(in_workspace(m.azure_workspace(), of, "refresh=1$target"), .AzureNow, errand.clone())
             let row = m.azure.rows.get(one.name) ?? AzureRow {}
             // A deploy that runs is what you look at.
             let topic: corvi_core.Topic = if !is_main && row.is_deploying() { .AzureWatch } else { .Azure }
-            if (if is_main { row.main is .Some(_) } else { row.held is .Some(_) }) { m.want_azure(m.in_workspace(of, if target.is_empty() { "" } else { target[1..target.len()].clone() }), topic, errand) }
+            if (if is_main { row.main is .Some(_) } else { row.held is .Some(_) }) { m.want_azure(in_workspace(m.azure_workspace(), of, if target.is_empty() { "" } else { target[1..target.len()].clone() }), topic, errand) }
         }
     }
 }
@@ -107,7 +131,7 @@ priv fn AzureRow.is_deploying(r: AzureRow) -> bool {
 fn Model.follow_deploy(mut m: Model) {
     let of = "$AZURE/${corvi_core.escaped(m.azure.deploying.service)}"
     let service = m.azure.deploying.service.clone()
-    m.want(m.in_workspace("$of/versions", "refresh=1${target_query(m.azure.deploying.target)}"), .AzureBuilds, .Azure(.Versions { service }))
+    m.want(in_workspace(m.azure_workspace(), "$of/versions", "refresh=1${target_query(m.azure.deploying.target)}"), .AzureBuilds, .Azure(.Versions { service }))
 }
 
 fn Deploying.has_running(d: Deploying) -> bool {
@@ -162,7 +186,7 @@ fn Model.azure_deed(mut m: Model, deed: AzureDeed) {
         .Branches => {
             m.azure.deploying.is_listing = true
             let target = target_query(m.azure.deploying.target)
-            let path = m.in_workspace("$AZURE/${corvi_core.escaped(m.azure.deploying.service)}/pipeline-branches", if target.is_empty() { "" } else { target[1..target.len()].clone() })
+            let path = in_workspace(m.azure_workspace(), "$AZURE/${corvi_core.escaped(m.azure.deploying.service)}/pipeline-branches", if target.is_empty() { "" } else { target[1..target.len()].clone() })
             m.wishes.push(Wish { request: corvi_core.Request.read(path), then: .Azure(.Branches { service: m.azure.deploying.service.clone() }) })
         }
         .Start => {
@@ -176,7 +200,7 @@ fn Model.azure_deed(mut m: Model, deed: AzureDeed) {
             let branch = m.deploy_branch()
             let told = "Deploying $version to $environment${if branch.is_empty() { "" } else { " from $branch" }}."
             let body = std.json.encode(corvi_api.DeployRequest { version, environment, target, branch })
-            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: m.in_workspace("$AZURE/${corvi_core.escaped(service)}/deploy", ""), body }, then: .Azure(.Started { service, told }) })
+            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: in_workspace(m.azure_workspace(), "$AZURE/${corvi_core.escaped(service)}/deploy", ""), body }, then: .Azure(.Started { service, told }) })
         }
     }
 }
@@ -249,7 +273,11 @@ fn Model.azure_heard(mut m: Model, errand: AzureErrand, status: u64, body: str) 
 // --- On screen
 
 fn azure_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    titled(m, mut v, p, "Azure DevOps", { mut v => icon_button(mut v, p, "refresh", .Refresh, "Refresh", if m.azure.out > 0 { p.warn } else { p.nav_muted }, false, .Azure(.Refresh)) }) { mut v =>
+    titled(m, mut v, p, "Azure DevOps", { mut v =>
+        let names = m.azure_workspaces().map { it => m.workspace_name(it) }
+        if names.len() > 1 { select(m, mut v, p, .AzureWorkspace, .Hug, names.view_of()) }
+        icon_button(mut v, p, "refresh", .Refresh, "Refresh", if m.azure.out > 0 { p.warn } else { p.nav_muted }, false, .Azure(.Refresh))
+    }) { mut v =>
         if !m.azure.problem.is_empty() { prose(mut v, "problem", m.azure.problem, 13.0, p.error) }
         let .Some(listing) = m.azure.listing else {
             if m.azure.problem.is_empty() { say(mut v, "reading", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }

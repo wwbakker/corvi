@@ -268,7 +268,7 @@ test "a notification about no change opens the list, and one about the open chan
     let _ = hears(mut m, .Opened(owner_of("new")))
     assert (m.answers() ?? [])[0] is .Choice { label: "Postgres", .. }
     let _ = hears(mut m, .Opened(.None))
-    assert (m.screen is .Changes) && m.viewing().is_empty()
+    assert (m.screen is .Tree) && m.viewing().is_empty()
 }
 
 test "notifications are the shell's to turn on: it knows what Android allows" {

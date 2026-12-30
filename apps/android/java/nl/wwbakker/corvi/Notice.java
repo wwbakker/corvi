@@ -83,11 +83,6 @@ final class Notice {
         return about + "\n" + (!window.isEmpty() ? window : kind.startsWith(OF_SCHEDULE) ? kind + "\n" + label : kind);
     }
 
-    /** Whether it falls under what is on screen: a key, or what the keys of several begin with, which ends with a slash. */
-    static boolean isUnder(String about, String onScreen) {
-        return onScreen.endsWith("/") ? about.startsWith(onScreen) : !onScreen.isEmpty() && about.equals(onScreen);
-    }
-
     void show(Context context) {
         Intent open = new Intent(context, MainActivity.class).putExtra(ABOUT, about)
             // Intents that differ only in what they carry are one to Android.
@@ -145,7 +140,7 @@ final class Notice {
         for (StatusBarNotification shown : manager.getActiveNotifications()) {
             String tag = shown.getTag();
             int end = tag == null ? -1 : tag.indexOf('\n');
-            if (end >= 0 && isUnder(tag.substring(0, end), about) && !tag.startsWith(OF_SCHEDULE, end + 1))
+            if (end >= 0 && tag.substring(0, end).equals(about) && !tag.startsWith(OF_SCHEDULE, end + 1))
                 manager.cancel(tag, shown.getId());
         }
         clearSummariesSoon(context);

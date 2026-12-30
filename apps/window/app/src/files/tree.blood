@@ -12,9 +12,10 @@ pub enum Focus {
     Shelf { id: str }
 }
 
-/// A root in the tree: the folder with this name, or with none the tree's own top.
+/// A root in the tree: the folder with this name, or with none the tree's own top. One that is aside has no rows: files are
+/// copied to it, and it is on a page of its own.
 @derive(Eq, Show)
-pub struct Mount { root: corvi_api.FileRoot, name: str = "", is_fixed: bool = false }
+pub struct Mount { root: corvi_api.FileRoot, name: str = "", is_fixed: bool = false, is_aside: bool = false }
 
 pub struct Folder { path: str, entries: Vec<corvi_api.TreeEntry> }
 
@@ -152,6 +153,9 @@ fn passing(move out: Vec<TreeRow>, filter: str) -> Vec<TreeRow> {
 /// The change it is the tree of.
 fn Browse.change(b: Browse) -> Option<str> { if b.key.starts_with("change ") { .Some(b.key["change ".len()..b.key.len()].clone()) } else { .None } }
 
+/// Whether it is of a project or a workspace, whose files are configuration.
+fn Browse.is_config(b: Browse) -> bool { b.change() is .None }
+
 // --- Paths
 
 /// The folder a path is in; empty at the top.
@@ -241,18 +245,11 @@ fn Browse.loaded_in(b: Browse, mount: str) -> Vec<str> {
 /// The rows as they are, with only those that pass the filter and the folders they are in.
 fn Browse.rows(b: Browse, filter: str) -> Vec<TreeRow> {
     let out: Vec<TreeRow> = []
-    let last = ""
     for one in b.mounts {
-        if one.name.is_empty() { continue }
-        // Some are together in a folder that is none on the disk.
-        let group = parent_of(one.name)
-        if !group.is_empty() && group != last { out.push(TreeRow { path: group.clone(), name: group.clone(), depth: 0, is_folder: true, is_open: b.is_open(group), is_mount: true }) }
-        last = group.clone()
-        if !group.is_empty() && !b.is_open(group) { continue }
-        let depth: u64 = if group.is_empty() { 0 } else { 1 }
+        if one.name.is_empty() || one.is_aside { continue }
         let is_open = b.is_open(one.name)
-        out.push(TreeRow { path: one.name.clone(), name: last_part(one.name), depth, is_folder: true, is_open, is_mount: true })
-        if is_open { b.add_rows(one.name, depth + 1, mut out) }
+        out.push(TreeRow { path: one.name.clone(), name: one.name.clone(), depth: 0, is_folder: true, is_open, is_mount: true })
+        if is_open { b.add_rows(one.name, 1, mut out) }
     }
     b.add_rows("", 0, mut out)
     passing(move out, filter)

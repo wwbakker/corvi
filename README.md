@@ -10,7 +10,7 @@ read live from the vendors' own CLIs — and, for Jira, from its REST API — so
 of their data. The one secret it can hold is a Jira token you choose to type into the settings
 page: kept in a file apart from your settings, masked in the interface, and readable only by you.
 
-![The Corvi dashboard](docs/images/home.png)
+![A project in Corvi](docs/images/home.png)
 
 A change begins as an **idea** — a title, a plan, and a conversation with an agent — and becomes
 work when you start it: Corvi cuts a branch and worktree per repository and moves the ticket. Its

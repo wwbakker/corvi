@@ -111,8 +111,8 @@ access as you, so revoke a lost device promptly.
 
 ### On an Android phone
 
-The Android app shows the changes in progress and the terminals of your [projects](interface.md#projects), lets you use
-and open those, answers agents' questions, makes new changes, and notifies you when an agent needs you. It is not
+The Android app shows your workspaces with their open [projects](interface.md#projects) and the changes in progress, lets you use
+and open their terminals, answers agents' questions, makes new changes, and notifies you when an agent needs you. It is not
 in a store: your computer builds it from Corvi's source. That needs a JDK, `zip` and the Android SDK with its NDK. `bun apps/android/src/build.ts --check`, in Corvi's folder, names what is missing.
 
 **The first install** goes over USB. Turn on USB debugging in the phone's developer options, connect it, and
@@ -129,7 +129,7 @@ the desktop and gives it the phone's size, and either side can take it back. Tap
 keyboard, drag to scroll, and pinch to change the text size.
 
 **Updates.** Once a device is paired, updating Corvi builds the Android app too. After Corvi restarts, the
-phone notifies you of the new version and shows it above the list of changes: tap **Update**. The first time,
+phone notifies you of the new version and shows it above the list of projects: tap **Update**. The first time,
 Android asks you to allow installs from Corvi, and to confirm the update; later it mostly asks nothing. The
 app closes while Android replaces it, and a notification brings you back. You stay paired. When the app
 cannot be built, the rest of Corvi is updated all the same, and the phone keeps the version it has.
@@ -148,17 +148,17 @@ over Tailscale, so both must be on; what you missed while the phone had no conne
 back. Android shows a silent "Connected to Corvi" as long as the app waits for them; you can hide that one
 in Android's settings for the app, under Notifications. Settings → Notifications on the computer says
 [what notifies](terminals.md#attention-notifications), and the phone follows it. A tap opens the change
-it is about, or the terminals at its project, with the terminal one tap further, so that it stays on the
-computer until you open it. Android shows several as one group: a tap on that opens the list of changes,
+it is about, or the page of its project, with the terminal one tap further, so that it stays on the
+computer until you open it. Android shows several as one group: a tap on that opens the list of projects,
 and they all stay until you open or dismiss them. The phone stays silent while you use Corvi on the
-computer, and starts two minutes after you last did. Turn them off for this phone below the list of changes.
+computer, and starts two minutes after you last did. Turn them off for this phone below the list of projects.
 
-**Project terminals.** Below the changes, the terminals of all projects are on one screen, grouped by project. **New
-terminal** opens one in the project named above it; tap the project to choose another, which the phone remembers. A
-notification about a project opens this screen with that project first. A prompt or script that needs your approval before
-it [runs by itself](interface.md#schedules) is approved on a computer: the phone only tells you.
+**Projects.** The first screen is the tree of the window: each workspace, its projects, and under those their changes. The arrow folds a
+workspace or a project, which the phone remembers, and what is folded says how much waits for you in it. A tap on a project opens
+its page, with its terminals and **New terminal**. Closing a project and opening it again is done on a computer, and so is
+approving a prompt or script that [runs by itself](interface.md#schedules): the phone only tells you.
 
-**New change.** Give it a title, say what should change, and choose the repositories and a workflow. The
+**New change.** **+** on a project starts one there, and **New change** one in the project you used last. Give it a title, say what should change, and choose another project if you want, the repositories and a workflow. The
 list holds the repositories you used lately; add another on the computer. With a workflow, an agent starts
 on it at once, unless you turn that off.
 
