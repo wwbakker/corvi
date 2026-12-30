@@ -403,6 +403,24 @@ priv fn Model.project_caps(m: Model, at: u64, view: ProjectView, place: str, mut
             for i in 0..all.len() { if all[i].problem.is_empty() && !all[i].cron.is_empty() { items.push(pressing(under("$place/scroll/schedules").index(i).child("schedule").child("top").child("edit"), .Project(.AskSchedule(all[i].id.clone())))) } }
             slots.push(numbers(.Start, false, move items))
         }
+        .Insights => {
+            let inside = "$place/scroll/insights"
+            for (days, name) in PERIODS { items.push(pressing(under("$inside/does/period/$name"), .Insight(.Period(days)))) }
+            slots.push(numbers(.Start, false, move items))
+            let Some(all) = m.insights_of(at) else { return }
+            for kind in ["command", "ci-job"] {
+                let rows: Vec<CapItem> = []
+                let (shown, _) = m.ranks_shown(all, kind)
+                for i in 0..shown.len() { rows.push(pressing(under("$inside/$kind").index(i).child("row"), .Insight(.Rank { kind: shown[i].kind.clone(), name: shown[i].name.clone() }))) }
+                slots.push(numbers(.Start, false, move rows))
+            }
+            let asking: Vec<CapItem> = []
+            for i in 0..all.queries.len() {
+                let one = all.queries[i].clone()
+                if one.state == "approval" { asking.push(pressing(under("$inside/query").index(i).child("card").child("approval").child("approve"), .Insight(.Approve { id: one.id.clone(), revision: one.revision.clone() }))) }
+            }
+            slots.push(numbers(.Start, false, move asking))
+        }
         .Orchestrator => {
             let key = m.windows_key(.Project(at))
             let inside = "$place/scroll/orchestrator"

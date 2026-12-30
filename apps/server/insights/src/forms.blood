@@ -1,0 +1,300 @@
+/// What is kept of a command: the names in it that make it comparable with another run of the same, for any project.
+///
+/// A command can have secrets in it, anywhere. So this keeps what it knows to be a name, and everything else becomes `…`:
+/// never the other way around.
+namespace corvi_insights
+
+const REST: str = "…"
+/// How deep a shell in a shell is followed.
+const DEEPEST: u64 = 4
+const LONGEST_NAME: u64 = 40
+
+/// What the shell does itself, or what says or remembers something. It takes no time that anybody asks about.
+const ASIDE: [str; 36] = [
+    "cd", "pushd", "popd", "export", "unset", "set", "shopt", "source", ".", "alias", "echo", "printf", "true", "false", ":", "test", "[", "[[", "read", "wait", "exit", "return", "trap", "local"
+    "declare", "readonly", "pwd", "type", "hash", "umask", "shift", "break", "continue", "eval", "sleep", "seq"
+]
+
+/// What only looks at files or moves them, or at the output of another. Beside something else it does not count.
+const LOOKS: [str; 44] = [
+    "tail", "head", "grep", "egrep", "fgrep", "rg", "sed", "awk", "cut", "sort", "uniq", "wc", "tee", "cat", "less", "more", "tr", "column", "jq", "xargs", "nl", "fold", "ls", "date", "which", "basename", "dirname", "realpath"
+    "mkdir", "rmdir", "rm", "cp", "mv", "ln", "touch", "chmod", "find", "fd", "stat", "file", "diff", "cmp", "kill", "ps"
+]
+/// The same of git.
+const GIT_LOOKS: [str; 14] = ["status", "diff", "log", "show", "add", "branch", "rev-parse", "grep", "blame", "ls-files", "remote", "config", "merge-base", "reset"]
+
+/// What the shell reads before a command in the same part.
+const BEFORE: [str; 9] = ["if", "then", "else", "elif", "while", "until", "do", "!", "{"]
+/// Parts that begin with these start nothing.
+const NOTHING: [str; 9] = ["for", "select", "case", "function", "fi", "done", "esac", "}", "in"]
+
+/// Programs that start another: those of their options that take a word, and those that do not. After any other option it is
+/// not known which word is the program.
+const WRAPPERS: [(str, str, str); 14] = [
+    ("command", "", "-p -v -V"), ("builtin", "", ""), ("exec", "-a", "-c -l"), ("nohup", "", ""), ("setsid", "", "-c -f -w --ctty --fork --wait"), ("stdbuf", "-i -o -e --input --output --error", "")
+    ("time", "-f -o --format --output", "-p -a -v -q --portability --append --verbose --quiet"), ("nice", "-n --adjustment", ""), ("ionice", "-c -n --class --classdata", "-t --ignore"), ("doas", "-u -a -C", "-n -s -L")
+    ("sudo", "-u -g -C -D -h -p -r -R -t -T -U --user --group --close-from --chdir --host --prompt --role --chroot --type --command-timeout --other-user"
+        "-A -b -B -E -H -i -k -K -n -P -s -S --askpass --background --bell --preserve-env --set-home --login --reset-timestamp --remove-timestamp --non-interactive --preserve-groups --shell --stdin")
+    ("env", "-u -C -S --unset --chdir --split-string", "- -i -v -0 --ignore-environment --debug --null"), ("timeout", "-s -k --signal --kill-after", "-f -p -v --foreground --preserve-status --verbose")
+    ("xvfb-run", "-s -n -e -f -p -w --server-args --server-num --error-file --auth-file --xauth-protocol --wait", "-a -d -l --auto-servernum --auto-display --listen-tcp")
+]
+const SHELLS: [str; 5] = ["bash", "sh", "zsh", "dash", "fish"]
+
+/// Programs whose first word is a file, a place or a text, and not something they can do.
+const TAKES_ANYTHING: [str; 58] = [
+    "ls", "rm", "cp", "mv", "ln", "mkdir", "rmdir", "touch", "chmod", "chown", "ssh", "scp", "sftp", "rsync", "curl", "wget", "psql", "mysql", "sqlite3", "mongosh", "redis-cli", "find", "fd", "rg", "grep", "egrep", "fgrep", "sed"
+    "awk", "jq", "python", "python3", "node", "ruby", "perl", "bash", "sh", "zsh", "dash", "fish", "vim", "nvim", "code", "open", "xdg-open", "kill", "pkill", "killall", "pgrep", "which", "du", "stat", "diff", "tar", "sshpass", "cat"
+    "echo", "su"
+]
+
+/// Programs that run scripts by the names that a project gave them.
+const RUNNERS: [str; 14] = ["bun", "npm", "pnpm", "yarn", "deno", "just", "make", "mise", "task", "nx", "turbo", "gradle", "gradlew", "poetry"]
+
+/// How many words say what is done, where that is not one: for a program, after this first word or after any.
+const DEPTHS: [(str, str, u64); 24] = [
+    ("bun", "run", 2), ("bun", "x", 2), ("npm", "run", 2), ("npm", "exec", 2), ("pnpm", "run", 2), ("pnpm", "exec", 2), ("yarn", "run", 2), ("deno", "task", 2), ("uv", "run", 2), ("poetry", "run", 2), ("mise", "run", 2), ("just", "", 1)
+    ("gh", "", 2), ("glab", "", 2), ("az", "", 2), ("aws", "", 2), ("gcloud", "", 3), ("docker", "compose", 2), ("docker", "buildx", 2), ("podman", "compose", 2), ("corvi", "", 2), ("blood", "pkg", 2), ("git", "worktree", 2), ("git", "stash", 2)
+]
+
+/// Options that say where or how a program works, before the word that says what it does. With `true` a word follows.
+const SETTINGS: [(str, str, bool); 19] = [
+    ("git", "-C", true), ("git", "-c", true), ("git", "--no-pager", false), ("git", "--git-dir", true), ("git", "--work-tree", true), ("make", "-C", true), ("npm", "--prefix", true), ("npm", "--silent", false), ("npm", "-s", false)
+    ("pnpm", "-C", true), ("pnpm", "--dir", true), ("pnpm", "--filter", true), ("yarn", "--cwd", true), ("bun", "--cwd", true), ("bun", "--silent", false), ("gh", "-R", true), ("gh", "--repo", true), ("docker", "--context", true)
+    ("kubectl", "-n", true)
+]
+
+/// The commands of a line that count.
+@derive(Eq, Show)
+struct Form {
+    commands: Vec<str> = []
+    /// One of them is in a loop, so how often it ran is not known.
+    is_looped: bool = false
+}
+
+@derive(Copy, Eq, Show)
+enum Weight { Aside, Look, Counts }
+
+struct Step { name: str, weight: Weight, is_looped: bool }
+
+fn is_letter(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// `NAME=…` before a command.
+fn is_assignment(word: Word) -> bool {
+    let text = word.text
+    if text.is_empty() || !(is_letter(text.byte(0)) || text.byte(0) == '_') { return false }
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        // After a quote it is a letter of a name.
+        if i >= word.plain { return false }
+        if c == '=' || (c == '+' && i + 1 < text.len() && text.byte(i + 1) == '=') { return true }
+        if !(is_letter(c) || is_digit(c) || c == '_' || c == '[' || c == ']') { return false }
+    }
+    false
+}
+
+/// The name of a program without its folder; `…` for one that the shell fills in.
+fn program_of(word: Word) -> str {
+    let name = corvi_changes.last_part(word.text)
+    if name.is_empty() || name.len() > LONGEST_NAME || word.text.contains("$") { return REST.clone() }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !(is_letter(c) || is_digit(c) || c == '.' || c == '_' || c == '-' || c == '+' || c == '[' || c == ':') { return REST.clone() }
+    }
+    name
+}
+
+/// Whether a word can say what a program does: `test`, `run`, `test:e2e`. A digit is only taken after a `:` and of a program
+/// that runs scripts by their names, since names and passwords have them.
+fn is_deed(program: str, word: Word) -> bool {
+    let text = word.text
+    if !word.is_plain || text.is_empty() || text.len() > LONGEST_NAME || text.byte(0) < 'a' || text.byte(0) > 'z' { return false }
+    let has_colon = false
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == ':' { has_colon = true; continue }
+        if !((c >= 'a' && c <= 'z') || c == '-' || c == '_' || (has_colon && is_digit(c) && RUNNERS.any({ it => it == program }))) { return false }
+    }
+    true
+}
+
+/// An option without what it is given; none when it does not look like the name of one.
+fn option_of(word: Word) -> Option<str> {
+    let text = word.text
+    if text.starts_with("--") {
+        let end = text.find("=") ?? text.len()
+        // Quotes are around what an option is given, and not around its name.
+        if end > word.plain { return .None }
+        if end < 3 || end > LONGEST_NAME || !is_letter(text.byte(2)) { return .None }
+        for i in 2..end { if !(is_letter(text.byte(i)) || is_digit(text.byte(i)) || text.byte(i) == '-') { return .None } }
+        return .Some(if end == text.len() { text.clone() } else { "${text[0..end]}=$REST" })
+    }
+    if text.len() < 2 || !is_letter(text.byte(1)) { return .None }
+    // What stands against the letter can be other letters, or what it is given.
+    .Some(if text.len() == 2 { text.clone() } else { "${text[0..2]}$REST" })
+}
+
+fn depth_of(program: str, first: str) -> u64 {
+    for one in TAKES_ANYTHING { if one == program { return 0 } }
+    for one in ASIDE { if one == program { return 0 } }
+    for one in LOOKS { if one == program { return 0 } }
+    for (name, word, depth) in DEPTHS { if name == program && (word.is_empty() || word == first) { return depth } }
+    1
+}
+
+/// Passes over the settings of a program: how many words those are.
+fn settings_at(program: str, words: [Word], from: u64) -> u64 {
+    let at = from
+    while at < words.len() {
+        let count: u64 = 0
+        for (name, option, takes_word) in SETTINGS {
+            if name != program { continue }
+            if words[at].text == option { count = if takes_word { 2 } else { 1 } } else if words[at].text.starts_with("$option=") { count = 1 }
+        }
+        if count == 0 { break }
+        at += count
+    }
+    std.num.min(at, words.len())
+}
+
+/// The names in one command.
+fn name_of(words: [Word]) -> str {
+    let program = program_of(words[0])
+    let said: Vec<str> = [program.clone()]
+    let at = settings_at(program, words, 1)
+    // What Python runs of its own has its name behind this.
+    if program.starts_with("python") && at + 1 < words.len() && words[at].text == "-m" && is_deed(program, words[at + 1]) {
+        said.push("-m ${words[at + 1].text}")
+        at += 2
+    }
+    let depth = if at < words.len() { depth_of(program, words[at].text) } else { 0 }
+    while depth > 0 && at < words.len() && is_deed(program, words[at]) {
+        said.push(words[at].text.clone())
+        at += 1
+        depth -= 1
+    }
+    let options: Vec<str> = []
+    let has_rest = false
+    let is_over = false
+    for i in at..words.len() {
+        if words[i].text == "--" { is_over = true; continue }
+        if !is_over && words[i].text.starts_with("-") {
+            if option_of(words[i]) is .Some(option) {
+                if !options.contains(option) { options.push(option) }
+                continue
+            }
+        }
+        has_rest = true
+    }
+    options.sort()
+    said.append_cloned(options)
+    if has_rest { said.push(REST.clone()) }
+    std.text.join(said, " ")
+}
+
+/// How many words an option of a wrapper is, or none when that is not known.
+fn words_of_option(wrapper: str, text: str, taking: Vec<str>, alone: Vec<str>) -> Option<u64> {
+    if taking.contains(text) { return .Some(2) }
+    if alone.contains(text) { return .Some(1) }
+    if text.starts_with("--") {
+        let end = text.find("=") ?? return .None
+        return if taking.contains(text[0..end].clone()) || alone.contains(text[0..end].clone()) { .Some(1) } else { .None }
+    }
+    if text == "-" { return .None }
+    // `-oL`, `-n5`, and `-5` of `nice`.
+    for i in 1..text.len() {
+        let c = text.byte(i)
+        if is_digit(c) && wrapper == "nice" { continue }
+        if !is_letter(c) { return .None }
+        let one = "-${text[i..i + 1]}"
+        if taking.contains(one) { return .Some(if i + 1 == text.len() { 2 } else { 1 }) }
+        if !alone.contains(one) { return .None }
+    }
+    .Some(1)
+}
+
+/// Past the options of a program that starts another, and what `env` sets and `timeout` waits; none when it has an option
+/// that is not known.
+fn past_wrapper(wrapper: str, taking: str, alone: str, words: [Word], from: u64) -> Option<u64> {
+    let with_word = taking.split(" ")
+    let without = alone.split(" ")
+    let at = from
+    while at < words.len() {
+        let text = words[at].text
+        if wrapper == "env" && is_assignment(words[at]) { at += 1; continue }
+        if text == "--" { at += 1; break }
+        if !text.starts_with("-") { break }
+        at += words_of_option(wrapper, text, with_word, without) ?? return .None
+    }
+    if wrapper == "timeout" { at += 1 }
+    .Some(std.num.min(at, words.len()))
+}
+
+/// The text that a shell is given to run, when it is.
+fn text_for_shell(words: [Word]) -> Option<str> {
+    for i in 1..words.len() {
+        let text = words[i].text
+        if !text.starts_with("-") || text == "--" { return .None }
+        if !text.starts_with("--") && text.ends_with("c") { return if i + 1 < words.len() { .Some(words[i + 1].text.clone()) } else { .None } }
+    }
+    .None
+}
+
+fn weight_of(program: str, name: str) -> Weight {
+    for one in ASIDE { if one == program { return .Aside } }
+    for one in LOOKS { if one == program { return .Look } }
+    if program == "git" { for one in GIT_LOOKS { if name == "git $one" || name.starts_with("git $one ") { return .Look } } }
+    .Counts
+}
+
+fn steps_of(part: Part, depth: u64) -> Vec<Step> fails { Unclosed } {
+    let words = part.words.view_of()
+    let from: u64 = 0
+    loop {
+        while from < words.len() && (is_assignment(words[from]) || (words[from].is_plain && BEFORE.any({ it => it == words[from].text }))) { from += 1 }
+        if from == words.len() || (words[from].is_plain && NOTHING.any({ it => it == words[from].text })) { return steps_in(part.inner, part.is_in_loop, depth)? }
+        let program = program_of(words[from])
+        let next = from
+        for (name, taking, alone) in WRAPPERS { if name == program { next = past_wrapper(name, taking, alone, words, from + 1) ?? from } }
+        // By itself it is what runs.
+        if next == from || next == words.len() { break }
+        from = next
+    }
+    let rest = words[from..words.len()]
+    let program = program_of(rest[0])
+    if SHELLS.any({ it => it == program }) { if text_for_shell(rest) is .Some(text) { return steps_in([text], part.is_in_loop, depth)? } }
+    let name = name_of(rest)
+    let weight = weight_of(program, name)
+    // `echo "$(bun run test)"` is about the test.
+    if weight == .Aside && !part.inner.is_empty() { return steps_in(part.inner, part.is_in_loop, depth)? }
+    [Step { name, weight, is_looped: part.is_in_loop }]
+}
+
+fn steps_in(texts: [str], is_looped: bool, depth: u64) -> Vec<Step> fails { Unclosed } {
+    let all: Vec<Step> = []
+    if depth == 0 { return all }
+    for text in texts {
+        for part in parts_of(text)? {
+            for step in steps_of(part, depth - 1)? { all.push(Step { name: step.name.clone(), weight: step.weight, is_looped: step.is_looped || is_looped }) }
+        }
+    }
+    all
+}
+
+/// The commands of a line that count, or none when it cannot be told where they end.
+fn form_of(text: str) -> Option<Form> {
+    let steps = (try steps_in([text.clone()], false, DEEPEST)).ok() ?? return .None
+    for weight in [Weight.Counts, .Look, .Aside] {
+        let form = Form {}
+        for step in steps {
+            if step.weight != weight { continue }
+            // How often it looked says nothing.
+            if weight != .Counts && form.commands.contains(step.name) { continue }
+            form.commands.push(step.name.clone())
+            if step.is_looped { form.is_looped = true }
+        }
+        if !form.commands.is_empty() { return .Some(form) }
+    }
+    .Some(Form {})
+}

@@ -1,0 +1,152 @@
+/// What Corvi measured: a record of each thing that took time, in `<kind>/<day>.jsonl`, the days as they are in UTC. A file
+/// is only added to, so any tool can read along, and a script of the user gets the same lines.
+namespace corvi_insights
+
+const COMMAND: str = "command"
+const CI_RUN: str = "ci-run"
+const CI_JOB: str = "ci-job"
+const KINDS: [str; 3] = [COMMAND, CI_RUN, CI_JOB]
+/// Days that are kept: a month can be compared with the same one a year before.
+const KEPT_DAYS: i64 = 400
+const DAY_NS: i64 = 86_400_000_000_000
+
+/// Where a record comes from: a call in the session of an agent, or a page of the CI.
+@derive(std.Json, Eq, Show)
+struct Source {
+    @std.Json(omit_empty) agent: str = ""
+    @std.Json(omit_empty) session: str = ""
+    @std.Json(omit_empty) call: str = ""
+    @std.Json(omit_empty) url: str = ""
+}
+
+/// A step of a job of the CI.
+@derive(std.Json, Eq, Show)
+struct Stage {
+    name: str
+    @std.Json(omit_empty) duration: Option<f64> = .None
+    @std.Json(omit_empty) outcome: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+struct Record {
+    /// The same whenever its source is read again.
+    id: str
+    kind: str
+    /// When it began.
+    at: str
+    /// In seconds. Left out when it is not known: it is never 0 for that.
+    @std.Json(omit_empty) duration: Option<f64> = .None
+    /// "ok", "failed" or "stopped", or nothing when that is not known.
+    @std.Json(omit_empty) outcome: str = ""
+    @std.Json(omit_empty) workspace: str = ""
+    @std.Json(omit_empty) project: str = ""
+    @std.Json(omit_empty) change: str = ""
+    @std.Json(omit_empty) repository: str = ""
+    source: Source = Source {}
+    /// Of a command: the names of what ran, none when the line could not be read.
+    @std.Json(omit_empty) commands: Option<Vec<str>> = .None
+    /// One of them ran in a loop, so nobody knows how often.
+    @std.Json(rename: "loop", omit_empty) is_looped: Option<bool> = .None
+    @std.Json(rename: "background", omit_empty) is_background: Option<bool> = .None
+    /// It was not written down when it began, so that somebody had to allow it first can be in the duration.
+    @std.Json(rename: "mayIncludeWaiting", omit_empty) may_include_waiting: Option<bool> = .None
+    /// Of the CI.
+    @std.Json(omit_empty) workflow: str = ""
+    @std.Json(omit_empty) job: str = ""
+    @std.Json(omit_empty) event: str = ""
+    @std.Json(omit_empty) branch: str = ""
+    @std.Json(omit_empty) attempt: Option<u64> = .None
+    /// Seconds that a job waited for a machine.
+    @std.Json(omit_empty) queued: Option<f64> = .None
+    @std.Json(omit_empty) steps: Option<Vec<Stage>> = .None
+}
+
+fn day_of(at: std.time.Timestamp) -> str { std.time.format_date(std.time.utc(at).date) }
+
+fn days_before(now: std.time.Timestamp, days: i64) -> std.time.Timestamp { std.time.Timestamp { ns: now.ns - days * DAY_NS } }
+
+/// The day in UTC of a time as it is written; none when it is no time.
+fn day_in(at: str) -> Option<str> { .Some(day_of((try std.time.parse_rfc3339(at)).ok() ?? return .None)) }
+
+/// The day a file is of; none for any other file.
+fn day_of_file(name: str) -> Option<str> {
+    if name.len() != 16 || !name.ends_with(".jsonl") || !name.is_char_boundary(10) { return .None }
+    let day = name[0..10]
+    if (try std.time.parse_date(day)) is .Ok(_) { .Some(day.clone()) } else { .None }
+}
+
+/// The days of a kind that have a file, the oldest first.
+fn days_in(folder: str, kind: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<str> = []
+    for name in corvi_base.names_in("$folder/$kind")? { if day_of_file(name) is .Some(day) { all.push(day) } }
+    all.sort()
+    all
+}
+
+/// The records of a day. A line that does not read is passed over, since it was cut off or is of a newer Corvi, and so is
+/// one that is of another day or was seen before.
+fn read_day(folder: str, kind: str, day: str, mut seen: std.Set<str>, mut all: Vec<Record>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for line in (corvi_base.read_if_there("$folder/$kind/$day.jsonl")? ?? "").split("\n") {
+        if line.is_empty() { continue }
+        let record = (try std.json.decode<Record>(line)).ok() ?? continue
+        if record.kind == kind && day_in(record.at) == .Some(day.clone()) && seen.insert(record.id.clone()) { all.push(record) }
+    }
+}
+
+/// The records of a kind that began on this day or later, the oldest day first.
+fn records_since(folder: str, kind: str, day: str) -> Vec<Record> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<Record> = []
+    let seen: std.Set<str> = std.Set.new()
+    for one in days_in(folder, kind)? { if one >= day { read_day(folder, kind, one, mut seen, mut all)? } }
+    all
+}
+
+/// Adds the records that are not there yet, and answers how many those were. One that would be forgotten at once is left out.
+fn add_records(folder: str, records: [Record], now: std.time.Timestamp) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let oldest = day_of(days_before(now, KEPT_DAYS))
+    let places: Vec<(str, str)> = []
+    let by_place: std.Map<str, Vec<u64>> = std.Map.new()
+    for i in 0..records.len() {
+        let day = day_in(records[i].at) ?? continue
+        if day < oldest { continue }
+        let key = "${records[i].kind}/$day"
+        let there = by_place.get(key) ?? []
+        if there.is_empty() { places.push((records[i].kind.clone(), day)) }
+        there.push(i)
+        by_place.insert(key, there)
+    }
+    let count: u64 = 0
+    for (kind, day) in places {
+        corvi_base.make_private_folder("$folder/$kind")?
+        let seen: std.Set<str> = std.Set.new()
+        let known: Vec<Record> = []
+        read_day(folder, kind, day, mut seen, mut known)?
+        let path = "$folder/$kind/$day.jsonl"
+        let lines = if is_cut_off(path)? { "\n" } else { "" }
+        for i in by_place.get("$kind/$day") ?? [] {
+            if !seen.insert(records[i].id.clone()) { continue }
+            lines.push(std.json.encode(records[i]))
+            lines.push("\n")
+            count += 1
+        }
+        if lines.len() > 1 { corvi_base.append_private(path, lines)? }
+    }
+    count
+}
+
+/// Whether the last line of a file has no end, so that what is added would become a part of it.
+fn is_cut_off(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let text = corvi_base.read_if_there(path)? ?? ""
+    !text.is_empty() && !text.ends_with("\n")
+}
+
+/// Removes the days that are older than is kept.
+fn forget_old(folder: str, now: std.time.Timestamp) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let oldest = day_of(days_before(now, KEPT_DAYS))
+    for kind in KINDS {
+        for day in days_in(folder, kind)? {
+            if day >= oldest { break }
+            if (try std.sys.Fs.remove("$folder/$kind/$day.jsonl")) is .Err(error) { if error.kind != .NotFound { fail error } }
+        }
+    }
+}

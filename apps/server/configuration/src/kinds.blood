@@ -2,12 +2,13 @@
 namespace corvi_configuration
 
 @derive(Copy, Eq, Show)
-pub enum Kind { Script, Prompt, Harness, Subagent, Step, Workflow, Principle, Decision }
+pub enum Kind { Script, Prompt, Query, Harness, Subagent, Step, Workflow, Principle, Decision }
 
 /// A kind, how files name it, how their names end, and what people call it.
-pub const KINDS: [(Kind, str, str, str); 8] = [
+pub const KINDS: [(Kind, str, str, str); 9] = [
     (.Script, "script", ".script.md", "script")
     (.Prompt, "prompt", ".prompt.md", "prompt")
+    (.Query, "query", ".query.md", "query")
     (.Harness, "harness", ".harness.md", "harness profile")
     (.Subagent, "subagent", ".subagent.md", "subagent profile")
     (.Step, "step", ".step.md", "workflow step")

@@ -349,3 +349,45 @@ test "Escape closes a dialog, also one that was opened with a button and has no 
     d.send(.Key { key: .Escape })
     assert d.m.dialog is .None
 }
+
+test "the insights of a project are read with clicks and keys" {
+    let d = Desk.opened([.Go(.Places(.Project { at: 1, view: .Overview }))])
+    // Tall enough for all of the page: what is scrolled away cannot be clicked.
+    d.send(.Resize { width: 1280.0, height: 4000.0 })
+    let shown = "body/page/work/behind/sheet/panes/view/files/shown"
+    assert d.click("$shown/tabs/Insights/open")
+    assert d.m.screen == .Places(.Project { at: 1, view: .Insights })
+    let insights = "$shown/scroll/insights"
+    assert d.click("$insights/does/period/90 days")
+    assert d.m.insights.days == 90
+
+    // A row unfolds what was run; its graph is read with the pointer, and from there with the keys.
+    let row = place_of("$insights/command").index(0)
+    assert d.click_on(row.child("row"))
+    assert d.m.insights.picked == .Some(("command", "bun run test"))
+    let plot = row.child("detail").child("chart").child("plot")
+    assert d.click_on(plot)
+    let Some((chart, at)) = d.m.insights.pointed else { assert false; return }
+    assert chart == "runs" && at > 1
+    d.send(.Key { key: .Left })
+    d.send(.Key { key: .Left })
+    assert d.m.insights.pointed == .Some(("runs", at - 2))
+    d.send(.Key { key: .Right })
+    assert d.m.insights.pointed == .Some(("runs", at - 1))
+    d.send(.Key { key: .Home })
+    d.send(.Key { key: .Left })
+    assert d.m.insights.pointed == .Some(("runs", 0))
+    d.send(.Key { key: .End })
+    let last = d.m.insights.pointed.clone()
+    d.send(.Key { key: .Right })
+    assert last is .Some((_, it)) && it > at && d.m.insights.pointed == last
+
+    assert d.click_on(row.child("detail").child("graph-head").child("table"))
+    assert d.w.rect_of(plot) is .None && d.w.rect_of(row.child("detail").child("table")) is .Some(_)
+
+    let approve = place_of("$insights/query").index(0).child("card").child("approval").child("approve")
+    // Without a server that answers, what was asked is still there to see.
+    d.m.sample = .None
+    assert d.click_on(approve)
+    assert d.m.sent().contains("/insights/queries/workspace%3Aci-duration.query.md/approve")
+}

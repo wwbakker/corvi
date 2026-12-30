@@ -1,0 +1,172 @@
+/// The page with the insights of a project: what took the most time, and the graphs of its scripts.
+namespace corvi_desktop
+
+fn insights_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    // The pictures are drawn before the page was measured.
+    let w = (if m.shown_room.w > 0.0 { m.shown_room.w } else { 700.0 }) - 30.0
+    let found = m.insights_of(at)
+    v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("insights", ui.Box { gap: 14.0 }) { mut v =>
+        v.row("does", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            let names: Vec<str> = []
+            let on: u64 = 0
+            for i in 0..PERIODS.len() {
+                names.push(PERIODS[i].1.clone())
+                if PERIODS[i].0 == m.insights.days { on = i }
+            }
+            segments(mut v, p, "period", names.view_of(), on) { i => Msg.Insight(.Period(PERIODS[i].0)) }
+            if found is .Some(it) { clipped(mut v, "read", when_read(m, it), 12.0, ui.FACE_REGULAR, p.muted) }
+        }
+        let .Some(it) = found else {
+            say(mut v, "none", "Reading…", 13.0, ui.FACE_REGULAR, p.muted)
+            return
+        }
+        if !it.problem.is_empty() { prose(mut v, "problem", "There can be more: ${it.problem}", 13.0, p.warn) }
+        for i in 0..it.repositories.len() { if !it.repositories[i].problem.is_empty() { v.row_at("ci-problem", i, ui.Box {}) { mut v => prose(mut v, "text", "The CI of ${it.repositories[i].repository}: ${it.repositories[i].problem}", 12.5, p.warn) } } }
+        ranking(m, p, at, it, "command", "Commands that agents ran", w, mut v)
+        if !it.repositories.is_empty() { ranking(m, p, at, it, "ci-job", "Jobs of the CI", w, mut v) }
+        for i in 0..it.queries.len() { v.row_at("query", i, ui.Box {}) { mut v => query_card(m, p, it.queries[i], w, mut v) } }
+        if it.queries.is_empty() { prose(mut v, "no-queries", "Graphs of your own are scripts: a file whose name ends in .query.md, in this project or its workspace, that reads these records and prints a line for each point. Two are ready to copy, from Built-in in the tree beside this: ci-duration and time-per-command.", 12.5, p.muted) }
+    } }
+}
+
+/// How new what is on the page is.
+priv fn when_read(m: Model, it: corvi_api.Insights) -> str {
+    let said: Vec<str> = [if it.commands_read_at.is_empty() { "Commands were not read yet" } else { "Commands read ${corvi_core.age(it.commands_read_at, m.shelf.now)}" }]
+    let oldest = ""
+    let is_waited_for = false
+    for one in it.repositories {
+        if one.looked_at.is_empty() { is_waited_for = true } else if oldest.is_empty() || one.looked_at < oldest { oldest = one.looked_at.clone() }
+    }
+    if is_waited_for { said.push("reading the CI") } else if !oldest.is_empty() { said.push("the CI ${corvi_core.age(oldest, m.shelf.now)}") }
+    std.text.join(said, " · ")
+}
+
+/// What is not in the ranking of the commands, and why.
+priv fn left_out(it: corvi_api.Insights) -> str {
+    if it.commands == 0 { return "Agents ran no commands in this project's repositories in this period." }
+    let said: Vec<str> = ["${corvi_core.number_told(it.commands.to_f64())} lines ran"]
+    if it.not_counted > 0 { said.push("${corvi_core.number_told(it.not_counted.to_f64())} did not end by themselves, and are not counted") }
+    if it.not_read > 0 { said.push("${corvi_core.number_told(it.not_read.to_f64())} could not be taken apart") }
+    std.text.join(said, " · ")
+}
+
+priv fn ranking(m: Model, p: Palette, at: u64, all: corvi_api.Insights, kind: str, title: str, w: f32, mut v: ui.View<Msg>) {
+    let (shown, count) = m.ranks_shown(all, kind)
+    let is_wide = w >= 560.0
+    card(mut v, p, kind) { mut v =>
+        v.row("head", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets { left: 6.0, top: 0.0, right: 6.0, bottom: 0.0, specified: true } }) { mut v =>
+            clipped(mut v, "title", title, 14.0, ui.FACE_SEMIBOLD, p.text)
+            if shown.is_empty() { return }
+            if is_wide { for name in ["Runs", "Failed", "Median", "Slowest"] { figure(mut v, name, name, ui.FACE_REGULAR, p.muted) } }
+            figure(mut v, "Total", "Total", ui.FACE_REGULAR, p.muted)
+        }
+        if shown.is_empty() { prose(mut v, "none", if kind == "command" { left_out(all) } else { "No job ran in this period." }, 12.5, p.muted) }
+        for i in 0..shown.len() {
+            let one = shown[i].clone()
+            let is_open = m.insights.picked == .Some((one.kind.clone(), one.name.clone()))
+            v.col_ix(i, ui.Box { gap: 8.0 }) { mut v =>
+                let st = v.style(ui.Style { bg: .Some(if is_open { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if is_open { p.selection } else { p.hover }), radius: 6.0 })
+                v.col("row", ui.Box { gap: 3.0, style: st, pad: ui.Insets { left: 6.0, top: 0.0, right: 6.0, bottom: 4.0, specified: true } }) { mut v =>
+                    v.on_click(.Insight(.Rank { kind: one.kind.clone(), name: one.name.clone() }))
+                    v.describe(if is_open { ui.EXPANDED } else { 0 }, "${one.name}: ${corvi_core.seconds_told(one.total)} in ${one.runs} runs, median ${corvi_core.seconds_told(one.median)}, slowest ${corvi_core.seconds_told(one.slowest)}, ${one.failed} failed")
+                    v.row("numbers", ui.Box { h: .Fixed(24.0), gap: 12.0, align: .Center }) { mut v =>
+                        clipped(mut v, "name", corvi_core.plainly(one.name), 12.5, ui.FACE_MONO, p.text)
+                        if is_wide {
+                            figure(mut v, "runs", corvi_core.number_told(one.runs.to_f64()), ui.FACE_REGULAR, p.text)
+                            figure(mut v, "failed", if one.failed == 0 { "–" } else { corvi_core.number_told(one.failed.to_f64()) }, ui.FACE_REGULAR, if one.failed == 0 { p.faint } else { p.text })
+                            figure(mut v, "median", corvi_core.seconds_told(one.median), ui.FACE_REGULAR, p.text)
+                            figure(mut v, "slowest", corvi_core.seconds_told(one.slowest), ui.FACE_REGULAR, p.text)
+                        }
+                        figure(mut v, "total", corvi_core.seconds_told(one.total), ui.FACE_SEMIBOLD, p.text)
+                    }
+                    let part = if shown[0].total > 0.0 { (one.total / shown[0].total).to_f32() } else { 0.0 }
+                    let bar = v.style(ui.Style { bg: .Some(series_color(0)), radius: 1.5 })
+                    v.rect("bar", ui.Box { w: .Fixed(((w - 12.0) * part).max(2.0)), h: .Fixed(3.0), style: bar })
+                }
+                if is_open { runs_view(m, p, at, one, w, mut v) }
+            }
+        }
+        if count > TOP_RANKS { v.row("more", ui.Box {}) { mut v => button(mut v, p, "all", if m.insights.whole.contains(kind) { "Show the top $TOP_RANKS" } else { "Show all $count" }, .Quiet, .Insight(.Whole(kind.clone()))) } }
+        if kind == "command" && !shown.is_empty() { v.row("left", ui.Box { pad: ui.Insets.xy(6.0, 0.0) }) { mut v => prose(mut v, "left-out", "${left_out(all)}. What ran together with something else is one row, with + in its name.", 12.0, p.muted) } }
+    }
+}
+
+/// How the unfolded row went from day to day, and its runs.
+priv fn runs_view(m: Model, p: Palette, at: u64, rank: corvi_api.InsightRank, w: f32, mut v: ui.View<Msg>) {
+    let .Some(it) = m.runs_shown(at) else {
+        say(mut v, "reading", "Reading…", 12.5, ui.FACE_REGULAR, p.muted)
+        return
+    }
+    let points: Vec<corvi_api.InsightPoint> = []
+    for day in it.days {
+        for (name, value) in [("median", day.median), ("slowest", day.slowest)] {
+            let point = corvi_api.InsightPoint { x: day.day.clone(), value: .Some(value), series: name.clone() }
+            point.more.insert("runs", "${day.runs}")
+            points.push(point)
+        }
+    }
+    v.col("detail", ui.Box { gap: 8.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 10.0, specified: true } }) { mut v =>
+        if !points.is_empty() {
+            graph_head(m, p, "runs", "Median and slowest of each day", mut v)
+            if m.insights.tables.contains("runs") { numbers_table(p, points.view_of(), "seconds", mut v) } else { chart(m, p, "runs", rank.name, points.view_of(), "line", "seconds", "median", w, mut v) }
+        }
+        v.col("runs", ui.Box {}) { mut v => for i in 0..it.runs.len() { v.row_ix(i, ui.Box {}) { mut v => run_row(m, p, it.runs[i], w, mut v) } } }
+        if !it.older.is_empty() { v.row("more", ui.Box {}) { mut v => button(mut v, p, "older", if m.insights.is_reading { "Reading…" } else { "Older runs" }, if m.insights.is_reading { .Off } else { .Plain }, .Insight(.Older)) } }
+    }
+}
+
+/// What is over a graph: its name, and the button that makes it a table.
+priv fn graph_head(m: Model, p: Palette, key: str, title: str, mut v: ui.View<Msg>) {
+    v.row("graph-head", ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center }) { mut v =>
+        clipped(mut v, "title", title, 12.5, ui.FACE_REGULAR, p.muted)
+        button(mut v, p, "table", if m.insights.tables.contains(key) { "As a graph" } else { "As a table" }, .Quiet, .Insight(.Table(key.clone())))
+    }
+}
+
+priv fn run_row(m: Model, p: Palette, run: corvi_api.InsightRun, w: f32, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 6.0, pad: ui.Insets.xy(6.0, 0.0) })
+    let where_ = if !run.title.is_empty() { run.title.clone() } else if !run.branch.is_empty() { run.branch.clone() } else if !run.url.is_empty() { "on GitHub" } else { "in the project" }
+    let marks: Vec<str> = []
+    if !run.agent.is_empty() { marks.push(run.agent.clone()) }
+    if run.is_background == .Some(true) { marks.push("in the background") }
+    if run.is_looped == .Some(true) { marks.push("in a loop") }
+    if run.may_include_waiting == .Some(true) { marks.push("may include waiting for your approval") }
+    let (outcome, color) = match run.outcome { "ok" => ("ok", p.ok), "failed" => ("failed", p.error), "stopped" => ("stopped", p.warn), _ => ("not known", p.faint) }
+    v.row("open", ui.Box { h: .Fixed(26.0), gap: 12.0, align: .Center, style: st }) { mut v =>
+        if !run.change.is_empty() || !run.url.is_empty() { v.on_click(.Insight(.OpenRun(run.id.clone()))) }
+        let took = if run.duration is .Some(it) { corvi_core.seconds_told(it) } else { "–" }
+        v.describe(0, "${m.shelf.zone.moment(run.at)}, $took, $outcome, $where_")
+        v.row("at", ui.Box { w: .Fixed(130.0) }) { mut v => clipped(mut v, "text", m.shelf.zone.moment(run.at), 12.0, ui.FACE_REGULAR, p.muted) }
+        figure(mut v, "took", took, ui.FACE_SEMIBOLD, p.text)
+        v.row("outcome", ui.Box { w: .Fixed(84.0) }) { mut v => status(mut v, p, "is", outcome, color) }
+        clipped(mut v, "where", where_, 12.5, ui.FACE_REGULAR, p.text)
+        if !marks.is_empty() && w >= 640.0 { say(mut v, "marks", std.text.join(marks, " · "), 11.5, ui.FACE_REGULAR, p.muted) }
+    }
+}
+
+/// The graph of a script, or why there is none.
+priv fn query_card(m: Model, p: Palette, it: corvi_api.InsightQuery, w: f32, mut v: ui.View<Msg>) {
+    let told = corvi_core.query_standing(it)
+    card(mut v, p, "card") { mut v =>
+        v.row("head", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+            clipped(mut v, "title", it.label, 14.0, ui.FACE_SEMIBOLD, p.text)
+            if it.state == "approval" { say(mut v, "asks", "Needs approval", 12.5, ui.FACE_SEMIBOLD, p.warn) }
+            if told.is_empty() && it.show != "table" { button(mut v, p, "table", if m.insights.tables.contains(it.id) { "As a graph" } else { "As a table" }, .Quiet, .Insight(.Table(it.id.clone()))) }
+            button(mut v, p, "file", "Open the file", .Quiet, .Insight(.ShowFile { is_shared: it.source == "workspace", path: it.path.clone() }))
+        }
+        if told.is_empty() {
+            if it.show == "table" || m.insights.tables.contains(it.id) { numbers_table(p, it.points.view_of(), it.unit, mut v) }
+            else { chart(m, p, it.id, it.label, it.points.view_of(), it.show, it.unit, it.label, w, mut v) }
+        } else {
+            let color = match it.state { "failed" | "slow" | "wrong" => p.error, "needs" => p.warn, _ => p.muted }
+            prose(mut v, "told", if it.state == "wrong" && it.input.is_empty() { "This file is no query: $told. Correct it." } else { told }, 12.5, color)
+        }
+        if it.state == "approval" {
+            text_to_approve(p, it.approved_content, it.content, mut v)
+            v.row("approval", ui.Box {}) { mut v => button(mut v, p, "approve", "Approve", .Primary, .Insight(.Approve { id: it.id.clone(), revision: it.revision.clone() })) }
+        }
+        let whose = if it.source == "workspace" { "of the workspace, for all its projects" } else { "of this project" }
+        let of = if it.input.is_empty() { "" } else { " · the last ${it.days} days" }
+        clipped(mut v, "whose", "${it.path} · $whose$of${if it.ran_at.is_empty() { "" } else { " · ran ${corvi_core.age(it.ran_at, m.shelf.now)}" }}", 11.5, ui.FACE_REGULAR, p.faint)
+    }
+}

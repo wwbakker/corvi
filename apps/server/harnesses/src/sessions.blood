@@ -257,3 +257,15 @@ pub fn copy_of(folder: str, id: str) -> corvi_api.Transcript needs { std.sys.Fs 
     std.mem.trim_heap()
     corvi_api.Transcript { summary: talk.summary(), entries: talk.entries.clone() }
 }
+
+/// The copy that a change has of a session, by its id; empty when it has none.
+pub fn copy_of_session(folder: str, harness: str, session: str) -> str needs { std.sys.Fs } {
+    if session.is_empty() || !corvi_base.is_path_segment(harness) { return "" }
+    let ahead: Vec<str> = [harness.clone()]
+    while (try ahead.pop()) is .Ok(inside) {
+        for entry in std.sys.Fs.list("$folder/$COPIES/$inside") ?? [] {
+            if entry.kind == .Dir { ahead.push("$inside/${entry.name}") } else if entry.name.ends_with("$session.jsonl") { return "$inside/${entry.name}" }
+        }
+    }
+    ""
+}

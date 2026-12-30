@@ -1,0 +1,24 @@
+---
+summary: "What Corvi measures is a record in a plain file for each kind and day, made by extractors that are part of Corvi."
+from:
+  - id: plain-files-on-disk
+    because: "Any program can read a line of JSON, so a question that Corvi did not think of needs no change to Corvi."
+  - id: event-log
+    because: "The same form has proved itself there. It is apart from it, because a trend needs longer than an event is kept."
+context: >
+  Agents clean up their own sessions after a while, and the history of a CI costs requests of an hour's limit. What
+  is not written down in time cannot be asked later.
+reviewed: 2026-12-30
+---
+
+| Decision | Reason and boundary |
+| --- | --- |
+| Extractors read what is there already: sessions of agents, and the CI by `gh` | Nothing has to be wrapped or reported, and the past is there on the first day. |
+| An `id` made of its source keeps a record from being there twice | A look can be cut off anywhere and be done again, and two servers can share the folder. |
+| Of a command only its name is kept | A command can have any secret in it. What is not kept cannot leak, and a name is enough to compare. |
+| What is not known is left out, and counted on the page | A guess, such as 0 seconds, would be in every median. |
+| A record names what it ran in, and a project finds it by its repositories too | Most work is older than the project it belongs to. |
+| Records are kept for 400 days | A month can be compared with the same one a year before. |
+
+A new kind of record is an extractor in Corvi. A user's own extractor would be a program that runs by itself for a long time, and
+nobody has asked for one.

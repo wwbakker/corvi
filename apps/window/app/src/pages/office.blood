@@ -317,6 +317,7 @@ priv fn Model.follow_project(mut m: Model, at: u64, view: ProjectView) {
             m.want("/files/read?${corvi_core.root_query(root)}&file=$PROJECT_FILE", .Projects, .Opened { name: about_name(one), root: root.clone(), file: PROJECT_FILE, is_read_only: one.is_archived })
         }
         .Schedules => m.want("$of/schedules?$whose", .Projects, .Office(.Schedules { key }))
+        .Insights => m.follow_insights(at)
         .Orchestrator => m.want(orchestrator_path("status", one), .Orchestrators, .Office(.Status { key }))
     }
 }

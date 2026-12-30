@@ -1,0 +1,69 @@
+/// The insights of a made-up project.
+namespace corvi_desktop
+
+/// Days before the one on which everything here happens.
+priv fn sample_day(before: u64) -> str {
+    let Ok(now) = try std.time.parse_rfc3339(SAMPLE_NOW) else { return "" }
+    std.time.format_civil(std.time.at_offset(std.time.Timestamp { ns: now.ns - before.to_i64() * 86_400_000_000_000 }, 0), "%Y-%m-%d")
+}
+
+/// Some up and down, the same each time.
+priv fn wave(at: u64, least: f64, most: f64) -> f64 { least + (most - least) * ((at * 37 + at * at * 11) % 17).to_f64() / 16.0 }
+
+priv fn rank(kind: str, name: str, runs: u64, failed: u64, median: f64, slowest: f64) -> corvi_api.InsightRank {
+    corvi_api.InsightRank { kind: kind.clone(), name: name.clone(), runs, failed, total: runs.to_f64() * median * 1.2, median, slowest }
+}
+
+priv fn sample_query(name: str, label: str, input: str, days: u64, state: str) -> corvi_api.InsightQuery {
+    corvi_api.InsightQuery {
+        id: "workspace:$name.query.md", label: label.clone(), source: "workspace", path: "$name.query.md", input: input.clone(), days, show: "line", unit: "seconds", state: state.clone()
+        content: "---\nlabel: $label\ninput: $input\nsince: ${days}d\nneeds: [jq]\n---\njq -c '{x: .at[:10], value: .duration}'\n", revision: "1", ran_at: if state == "approval" { "" } else { SAMPLE_NOW }
+    }
+}
+
+/// The first project is busy; in the others less was done.
+fn sample_insights(project: str, days: u64) -> corvi_api.Insights {
+    let commands = sample_query("time-per-command", "How long commands take", "command", 30, "ready")
+    for (name, least, most) in [("bun run lint", 18.0f64, 31.0f64), ("bun run test", 95.0, 190.0), ("cargo build", 140.0, 260.0)] {
+        // There is no work on every day.
+        for i in 0..30 {
+            if i % 7 == 3 { continue }
+            let point = corvi_api.InsightPoint { x: sample_day(29 - i), value: .Some(wave(i + most.to_u64(), least, most)), series: name.clone() }
+            point.more.insert("runs", "${1 + i % 9}")
+            commands.points.push(point)
+        }
+    }
+    let failing = corvi_api.InsightQuery { id: "project:failures.query.md", source: "project", path: "failures.query.md", show: "bar", unit: "count", ..sample_query("failures", "Failed runs of the CI", "ci-run", 14, "ready") }
+    for i in 0..14 { failing.points.push(corvi_api.InsightPoint { x: sample_day(13 - i), value: .Some((i * 5 % 4).to_f64()) }) }
+    let broken = corvi_api.InsightQuery { id: "project:per-agent.query.md", source: "project", path: "per-agent.query.md", problem: "It ended with code 5.\njq: error: syntax error, unexpected INVALID_CHARACTER", ..sample_query("per-agent", "Time per agent", "command", 30, "failed") }
+    if project != "the-interface" {
+        return corvi_api.Insights { days, commands_read_at: SAMPLE_NOW, commands: 48, repositories: [], ranks: [rank("command", "cargo build", 48, 5, 182.0, 725.0)], queries: [commands, failing, broken] }
+    }
+    corvi_api.Insights {
+        days, commands_read_at: SAMPLE_NOW, commands: 4_182, not_read: 3, not_counted: 61
+        repositories: [corvi_api.InsightRepository { repository: "github.com/example/example-web", looked_at: SAMPLE_NOW }]
+        ranks: [
+            rank("command", "bun run test", 214, 38, 121.0, 611.0), rank("command", "bun run test:window", 61, 9, 164.0, 402.0), rank("command", "cargo build", 48, 5, 182.0, 725.0)
+            rank("command", "bun install + bun run typecheck", 73, 11, 44.0, 98.0), rank("command", "bun run lint", 129, 21, 22.0, 41.0), rank("command", "curl", 88, 2, 1.4, 30.0)
+            rank("ci-job", "ci.yml / test", 92, 14, 412.0, 903.0), rank("ci-job", "ci.yml / window (macos)", 90, 6, 388.0, 640.0), rank("ci-job", "release.yml / publish", 4, 1, 205.0, 260.0)
+        ]
+        queries: [sample_query("ci-duration", "How long the CI takes", "ci-run", 90, "approval"), commands, failing, broken]
+    }
+}
+
+fn sample_runs(kind: str) -> corvi_api.InsightRuns {
+    let days: Vec<corvi_api.InsightDay> = []
+    for i in 0..30 { if i % 7 != 3 { days.push(corvi_api.InsightDay { day: sample_day(29 - i), runs: 1 + i % 9, median: wave(i, 92.0, 171.0), slowest: wave(i, 180.0, 611.0) }) } }
+    if kind == "ci-job" {
+        return corvi_api.InsightRuns { days, runs: [
+            corvi_api.InsightRun { id: "1", at: "${sample_day(0)}T08:12:00Z", duration: .Some(431.0), outcome: "ok", branch: "main", url: "https://github.com/example/example-web/actions/runs/1/job/1" }
+            corvi_api.InsightRun { id: "2", at: "${sample_day(1)}T15:40:00Z", duration: .Some(903.0), outcome: "failed", branch: "faster-search", url: "https://github.com/example/example-web/actions/runs/2/job/1" }
+        ] }
+    }
+    corvi_api.InsightRuns { days, older: "more", runs: [
+        corvi_api.InsightRun { id: "1", at: "${sample_day(0)}T08:12:00Z", duration: .Some(118.4), outcome: "ok", agent: "claude", change: "PROJ-131", title: "Search every change" }
+        corvi_api.InsightRun { id: "2", at: "${sample_day(0)}T07:55:00Z", duration: .Some(611.0), outcome: "failed", agent: "claude", change: "PROJ-131", title: "Search every change", may_include_waiting: .Some(true) }
+        corvi_api.InsightRun { id: "3", at: "${sample_day(1)}T16:03:00Z", duration: .Some(4.2), outcome: "failed", agent: "pi", is_background: .Some(true) }
+        corvi_api.InsightRun { id: "4", at: "${sample_day(1)}T15:20:00Z", outcome: "", agent: "claude" }
+    ] }
+}

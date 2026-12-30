@@ -1,0 +1,136 @@
+/// The runs of GitHub Actions in a repository, with their jobs: when each began and how it ended.
+namespace corvi_trackers.github
+
+/// What GitHub gives at most at once.
+const A_PAGE: u64 = 100
+
+/// A step of a job. What was skipped is left out everywhere here: it took no time.
+pub struct CiStep { name: str, began: str, ended: str, outcome: str }
+
+pub struct CiJob { id: str, name: str, url: str, created_at: str, began: str, ended: str, outcome: str, steps: Vec<CiStep> }
+
+/// One attempt at a run. A run that was run again has several.
+pub struct CiRun {
+    id: str
+    attempt: u64
+    /// The path of its file, since the name differs from one run to the next for what GitHub runs itself.
+    workflow: str
+    event: str
+    branch: str
+    url: str
+    created_at: str
+    began: str
+    ended: str
+    /// "ok", "failed", "stopped" or "skipped"; empty while it goes on.
+    outcome: str
+}
+
+/// What is asked about runs, for who has the token of this workspace.
+pub struct Actions { workspace: str, host: str, name: str }
+
+/// Where to ask for the runs of a repository, by its id; none for one that is not on GitHub.
+pub fn actions_of(workspace: str, repository: str) -> Option<Actions> needs { corvi_settings.Settings } {
+    let slash = repository.find("/") ?? return .None
+    let host = repository[0..slash].clone()
+    // A company can have a GitHub of its own, which `gh` is told of like this.
+    let is_known = host == "github.com" || corvi_trackers.environment_of(workspace).any({ it => it.0 == "GH_HOST" && it.1 == host })
+    if is_known { .Some(Actions { workspace: workspace.clone(), host, name: repository[slash + 1..repository.len()].clone() }) } else { .None }
+}
+
+bundle Asking = { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock }
+
+fn Actions.ask(actions: Actions, path: str) -> std.json.Value needs { Asking } fails { corvi_base.Refusal } {
+    provide { corvi_base.InEnvironment(corvi_trackers.environment_of(actions.workspace)) } {
+        corvi_trackers.read_json(Hub { workspace: actions.workspace.clone() }.must(["api", "--hostname", actions.host.clone(), path.clone()])?)
+    }
+}
+
+fn Actions.path(actions: Actions, rest: str) -> str { "repos/${actions.name}/actions/runs$rest" }
+
+/// How many requests this hour has left, and how many it has. This is asked for free.
+pub fn Actions.requests_left(actions: Actions) -> (u64, u64) needs { Asking } fails { corvi_base.Refusal } {
+    let said = actions.ask("rate_limit")?
+    (corvi_trackers.number_at(said, ["resources", "core", "remaining"]) ?? 0, corvi_trackers.number_at(said, ["resources", "core", "limit"]) ?? 0)
+}
+
+/// A page of the runs, the newest first, and whether there is another. The first page is 1. A list with a filter would end
+/// after a thousand.
+pub fn Actions.runs(actions: Actions, page: u64) -> (Vec<CiRun>, bool) needs { Asking } fails { corvi_base.Refusal } {
+    let items = corvi_base.items_field(actions.ask(actions.path("?per_page=$A_PAGE&page=$page"))?, "workflow_runs")
+    let runs: Vec<CiRun> = []
+    for item in items { if run_in(item) is .Some(run) { runs.push(run) } }
+    (runs, items.len() == A_PAGE)
+}
+
+/// An earlier attempt at a run.
+pub fn Actions.attempt(actions: Actions, run: str, attempt: u64) -> Option<CiRun> needs { Asking } fails { corvi_base.Refusal } {
+    run_in(actions.ask(actions.path("/$run/attempts/$attempt"))?)
+}
+
+/// The jobs of an attempt that ran and are over.
+pub fn Actions.jobs(actions: Actions, run: CiRun) -> Vec<CiJob> needs { Asking } fails { corvi_base.Refusal } {
+    let all: Vec<CiJob> = []
+    let page: u64 = 1
+    loop {
+        let items = corvi_base.items_field(actions.ask(actions.path("/${run.id}/attempts/${run.attempt}/jobs?per_page=$A_PAGE&page=$page"))?, "jobs")
+        for item in items { if job_in(item) is .Some(job) { all.push(job) } }
+        if items.len() < A_PAGE { return all }
+        page += 1
+    }
+}
+
+/// How something ended, in the words of the records.
+fn outcome_of(item: std.json.Value) -> str {
+    if corvi_trackers.text_at(item, ["status"]) != "completed" { return "" }
+    match corvi_trackers.text_at(item, ["conclusion"]) {
+        "success" | "neutral" => "ok"
+        "skipped" => "skipped"
+        "cancelled" | "stale" => "stopped"
+        _ => "failed"
+    }
+}
+
+fn run_in(item: std.json.Value) -> Option<CiRun> {
+    let id = corvi_trackers.number_at(item, ["id"]) ?? return .None
+    let created_at = corvi_trackers.text_at(item, ["created_at"])
+    let began = corvi_trackers.text_at(item, ["run_started_at"])
+    .Some(CiRun {
+        id: "$id", attempt: corvi_trackers.number_at(item, ["run_attempt"]) ?? 1, workflow: workflow_in(corvi_trackers.text_at(item, ["path"])), event: corvi_trackers.text_at(item, ["event"])
+        branch: corvi_trackers.text_at(item, ["head_branch"]), url: corvi_trackers.text_at(item, ["html_url"]), began: if began.is_empty() { created_at.clone() } else { began }, created_at
+        ended: corvi_trackers.text_at(item, ["updated_at"]), outcome: outcome_of(item)
+    })
+}
+
+/// The file of a workflow by its name, without where all of them are and which version it was.
+fn workflow_in(path: str) -> str {
+    let path = path[0..path.find("@") ?? path.len()]
+    let start = ".github/workflows/"
+    if path.starts_with(start) { path[start.len()..path.len()].clone() } else { path.clone() }
+}
+
+fn job_in(item: std.json.Value) -> Option<CiJob> {
+    let id = corvi_trackers.number_at(item, ["id"]) ?? return .None
+    let outcome = outcome_of(item)
+    if outcome.is_empty() || outcome == "skipped" { return .None }
+    let steps: Vec<CiStep> = []
+    for step in corvi_base.items_field(item, "steps") {
+        let outcome = outcome_of(step)
+        if outcome.is_empty() || outcome == "skipped" { continue }
+        steps.push(CiStep { name: without_versions(corvi_trackers.text_at(step, ["name"])), began: corvi_trackers.text_at(step, ["started_at"]), ended: corvi_trackers.text_at(step, ["completed_at"]), outcome })
+    }
+    .Some(CiJob {
+        id: "$id", name: corvi_trackers.text_at(item, ["name"]), url: corvi_trackers.text_at(item, ["html_url"]), created_at: corvi_trackers.text_at(item, ["created_at"])
+        began: corvi_trackers.text_at(item, ["started_at"]), ended: corvi_trackers.text_at(item, ["completed_at"]), outcome, steps
+    })
+}
+
+/// The name of a step without the versions of the actions in it: `Run actions/checkout@v4`. With them it would be another
+/// step after each update.
+fn without_versions(name: str) -> str {
+    let words: Vec<str> = []
+    for word in name.split(" ") {
+        let at = word.find("@") ?? word.len()
+        words.push(if word[0..at].contains("/") { word[0..at].clone() } else { word.clone() })
+    }
+    std.text.join(words, " ")
+}

@@ -30,7 +30,7 @@ fn Model.places_strip(m: Model, split: Split) -> Vec<(str, Icon, bool, Msg)> {
 /// How a change does that holds a slot, by the server's word for it.
 priv fn agent_color(status: str, p: Palette) -> ui.Color { match status { "working" => p.ok, "waiting" => p.warn, _ => p.muted } }
 
-const PROJECT_VIEWS: [(ProjectView, str); 3] = [(ProjectView.Overview, "Overview"), (.Schedules, "Schedules"), (.Orchestrator, "Orchestrator")]
+const PROJECT_VIEWS: [(ProjectView, str); 4] = [(ProjectView.Overview, "Overview"), (.Schedules, "Schedules"), (.Orchestrator, "Orchestrator"), (.Insights, "Insights")]
 
 /// A project beside the tree, with its tabs over it.
 fn project_view(m: Model, p: Palette, at: u64, view: ProjectView, mut v: ui.View<Msg>) {
@@ -52,6 +52,7 @@ fn project_view(m: Model, p: Palette, at: u64, view: ProjectView, mut v: ui.View
     match view {
         .Overview => overview(m, p, at, is_wide, mut v)
         .Schedules => schedules(m, p, at, mut v)
+        .Insights => insights_view(m, p, at, mut v)
         .Orchestrator => v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("orchestrator", ui.Box { gap: 12.0, style: v.style(card_style(p)) }) { mut v => orchestrator(m, p, at, mut v) } }
     }
 }
@@ -234,12 +235,18 @@ priv fn schedule_row(m: Model, p: Palette, s: corvi_api.Schedule, machine: str, 
 
 /// The whole file, with what changed since it was approved last, and the button that approves this version of it.
 priv fn to_approve(m: Model, p: Palette, s: corvi_api.Schedule, mut v: ui.View<Msg>) {
-    let is_known = !s.approved_content.is_empty()
-    let told = if is_known { "It changed since you approved it. A line with − is gone, and one with + is new." } else { "This is the whole file. Approve it when all of it may run by itself, as you, on this computer." }
+    let told = if !s.approved_content.is_empty() { "It changed since you approved it. A line with − is gone, and one with + is new." } else { "This is the whole file. Approve it when all of it may run by itself, as you, on this computer." }
     prose(mut v, "told", told, 12.5, p.muted)
+    text_to_approve(p, s.approved_content, s.content, mut v)
+    v.row("approval", ui.Box {}) { mut v => button(mut v, p, "approve", "Approve", .Primary, .Project(.Approve { id: s.id.clone(), revision: s.revision.clone() })) }
+}
+
+/// All of a file that asks for approval, beside the text that was approved before, when there is one.
+fn text_to_approve(p: Palette, before: str, content: str, mut v: ui.View<Msg>) {
+    let is_known = !before.is_empty()
     let st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 9.0), ..well_style(p) })
     v.col("content", ui.Box { style: st }) { mut v =>
-        let lines = corvi_core.compare_lines(if is_known { s.approved_content.clone() } else { s.content.clone() }, s.content)
+        let lines = corvi_core.compare_lines(if is_known { before.clone() } else { content.clone() }, content)
         for i in 0..lines.len() {
             let (side, line) = lines[i].clone()
             if i + 1 == lines.len() && line.is_empty() { continue }
@@ -252,7 +259,6 @@ priv fn to_approve(m: Model, p: Palette, s: corvi_api.Schedule, mut v: ui.View<M
             }
         }
     }
-    v.row("approval", ui.Box {}) { mut v => button(mut v, p, "approve", "Approve", .Primary, .Project(.Approve { id: s.id.clone(), revision: s.revision.clone() })) }
 }
 
 fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {

@@ -2,8 +2,8 @@
 namespace corvi_core
 
 /// A kind of file: its name in the API, the end of its files' names, and what it is called.
-pub const FILE_KINDS: [(str, str, str); 8] = [
-    ("script", ".script.md", "script"), ("prompt", ".prompt.md", "prompt"), ("harness", ".harness.md", "harness profile")
+pub const FILE_KINDS: [(str, str, str); 9] = [
+    ("script", ".script.md", "script"), ("prompt", ".prompt.md", "prompt"), ("query", ".query.md", "query script"), ("harness", ".harness.md", "harness profile")
     ("subagent", ".subagent.md", "subagent profile"), ("step", ".step.md", "workflow step"), ("workflow", ".workflow.yaml", "workflow template")
     ("principle", ".principle.md", "design principle"), ("decision", ".decision.md", "design decision")
 ]
@@ -25,6 +25,9 @@ pub fn kind_label(kind: str) -> str {
     for (one, _, label) in FILE_KINDS { if one == kind { return label.clone() } }
     kind.clone()
 }
+
+/// Whether what is under the fields is a program, and no text to read.
+pub fn is_code(kind: str) -> bool { kind == "script" || kind == "query" }
 
 /// The path without the end that says its kind: what others name the file by.
 pub fn identity_of(path: str) -> str {
@@ -75,6 +78,7 @@ pub fn starter(kind: str, name: str) -> str {
     match kind {
         "script" => "---\nlabel: $name\ntarget: new\nnotify: on-failure\n---\necho \"$name\"\n"
         "prompt" => "---\nlabel: $name\ntarget: active\n---\nWhat to tell the agent.\n"
+        "query" => "---\nlabel: $name\ninput: command\nsince: 30d\nshow: line\nunit: seconds\nneeds: [jq]\n---\n# Each line that comes in is a record, and each line that goes out is a point of the graph.\njq -c '{x: .at[:10], value: .duration}'\n"
         "step" => "---\nlabel: $name\nkind: agent\n---\nWhat to do in this step, and when it is done.\n"
         "workflow" => "label: $name\nsteps: []\nedges: []\n"
         "principle" => "---\nsummary: What this principle values, in one sentence.\n---\n"

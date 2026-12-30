@@ -1,0 +1,122 @@
+/// Insights: what the work of a project takes, from the records that Corvi keeps.
+namespace corvi_api
+
+/// A command or a job of the CI, with how long its runs took together, in the middle and at most. In seconds, over the runs
+/// that came to an end by themselves.
+@derive(std.Json, Eq, Show)
+pub struct InsightRank {
+    /// "command" or "ci-job".
+    kind: str
+    /// What ran together is one name, with " + " in it.
+    name: str
+    runs: u64
+    failed: u64
+    total: f64
+    median: f64
+    slowest: f64
+}
+
+/// What a script said about one place on the graph.
+@derive(std.Json, Eq, Show)
+pub struct InsightPoint {
+    /// A day, a time or a name.
+    x: str
+    /// None is a gap.
+    value: Option<f64>
+    @std.Json(omit_empty) series: str = ""
+    /// What else it said, by name.
+    @std.Json(omit_empty) more: std.Map<str, str> = std.Map.new()
+}
+
+/// A script that makes a graph of records, and what it made.
+@derive(std.Json, Eq, Show)
+pub struct InsightQuery {
+    id: str
+    label: str
+    /// "workspace" or "project": whose file it is.
+    source: str
+    /// Its path there.
+    path: str
+    /// The kind of record that it reads, of so many days.
+    input: str
+    days: u64
+    /// "line", "bar" or "table".
+    show: str
+    /// "seconds", "count" or "percent".
+    unit: str
+    /// "ready", or why there is no graph: "running", "approval", "needs" for a program that is not here, "failed", "slow",
+    /// "wrong" for what is no result, or "empty".
+    state: str
+    /// What to say with that state.
+    @std.Json(omit_empty) problem: str = ""
+    /// The file, which is what an approval is for, and the text that was approved before.
+    content: str
+    @std.Json(rename: "approvedContent", omit_empty) approved_content: str = ""
+    revision: str
+    @std.Json(rename: "ranAt", omit_empty) ran_at: str = ""
+    @std.Json(omit_empty) points: Vec<InsightPoint> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct InsightApproval { revision: str }
+
+/// A repository whose CI is followed.
+@derive(std.Json, Eq, Show)
+pub struct InsightRepository {
+    repository: str
+    @std.Json(rename: "lookedAt", omit_empty) looked_at: str = ""
+    /// Why not all of its runs are here.
+    @std.Json(omit_empty) problem: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Insights {
+    /// The period that the ranks are of.
+    days: u64
+    @std.Json(rename: "commandsReadAt", omit_empty) commands_read_at: str = ""
+    /// The lines that agents ran in it, how many of those could not be read, and how many did not come to an end by themselves.
+    commands: u64
+    @std.Json(rename: "notRead") not_read: u64 = 0
+    @std.Json(rename: "notCounted") not_counted: u64 = 0
+    repositories: Vec<InsightRepository>
+    /// What took the most time together first.
+    ranks: Vec<InsightRank>
+    queries: Vec<InsightQuery>
+    /// What could not be read, so that this may not be all.
+    @std.Json(omit_empty) problem: str = ""
+}
+
+/// The runs of a day.
+@derive(std.Json, Eq, Show)
+pub struct InsightDay { day: str, runs: u64, median: f64, slowest: f64 }
+
+@derive(std.Json, Eq, Show)
+pub struct InsightRun {
+    id: str
+    at: str
+    @std.Json(omit_empty) duration: Option<f64> = .None
+    /// "ok", "failed" or "stopped"; empty when that is not known.
+    @std.Json(omit_empty) outcome: str = ""
+    @std.Json(rename: "background", omit_empty) is_background: Option<bool> = .None
+    /// Somebody may have had to allow it first, within the duration.
+    @std.Json(rename: "mayIncludeWaiting", omit_empty) may_include_waiting: Option<bool> = .None
+    /// It ran in a loop, so nobody knows how often.
+    @std.Json(rename: "loop", omit_empty) is_looped: Option<bool> = .None
+    @std.Json(omit_empty) agent: str = ""
+    @std.Json(omit_empty) change: str = ""
+    @std.Json(omit_empty) title: str = ""
+    @std.Json(rename: "finished", omit_empty) is_finished: Option<bool> = .None
+    /// The copy of its session, when the change has one.
+    @std.Json(omit_empty) transcript: str = ""
+    @std.Json(omit_empty) branch: str = ""
+    @std.Json(omit_empty) url: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct InsightRuns {
+    days: Vec<InsightDay>
+    /// The newest first.
+    runs: Vec<InsightRun>
+    /// What to ask for as `before` to get those before these; empty when there are none.
+    @std.Json(omit_empty) older: str = ""
+}

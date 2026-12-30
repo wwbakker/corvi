@@ -1,0 +1,470 @@
+/// Splitting a line for a shell into the programs that it starts. It only has to know where words and parts end: nothing is
+/// filled in, and nothing runs.
+namespace corvi_insights
+
+/// A word without its quotes. One that is not plain had quotes, or something that the shell fills in.
+@derive(Eq, Show)
+struct Word {
+    text: str = ""
+    is_plain: bool = true
+    /// How much of it comes before the first quote.
+    plain: u64 = 0
+}
+
+/// A program with its words, or what the shell does itself.
+@derive(Eq, Show)
+struct Part {
+    words: Vec<Word> = []
+    /// What stands in `$(…)` and the like in it, which the shell runs first.
+    inner: Vec<str> = []
+    /// It is between `do` and `done`.
+    is_in_loop: bool = false
+}
+
+/// What a here-document ends with.
+@derive(Eq, Show)
+struct Document {
+    end: str
+    /// Tabs may stand before it: `<<-`.
+    has_tabs: bool
+}
+
+/// Something has no end, or one that is not understood here. Where the parts are is then a guess, and a guess can take a
+/// secret for a program.
+@derive(Eq, Show)
+struct Unclosed {}
+
+struct Reader {
+    text: str
+    at: u64 = 0
+    parts: Vec<Part> = []
+    part: Part = Part {}
+    word: Word = Word {}
+    has_word: bool = false
+    /// The next word is where something is written to or read from.
+    is_place: bool = false
+    /// The here-documents that begin after this line.
+    documents: Vec<Document> = []
+    loops: u64 = 0
+    cases: u64 = 0
+    /// Where `case` is among the words of the part, until the `in` that belongs to it.
+    case_at: Option<u64> = .None
+    /// What stands here is what a case is compared with, up to its `)`.
+    is_pattern: bool = false
+    is_in_test: bool = false
+}
+
+fn Reader.byte(reader: Reader, ahead: u64) -> u8 { if reader.at + ahead < reader.text.len() { reader.text.byte(reader.at + ahead) } else { 0 } }
+
+fn Reader.has(reader: Reader, text: str) -> bool { reader.at + text.len() <= reader.text.len() && std.bytes.of_str(reader.text).view_of()[reader.at..reader.at + text.len()] == std.bytes.of_str(text).view_of() }
+
+/// Adds what is between two places, which are never inside a character: they are beside an ASCII sign.
+fn Reader.take(mut reader: Reader, from: u64, to: u64, is_plain: bool) {
+    reader.word.text.push(reader.text[from..to])
+    reader.has_word = true
+    if !is_plain { reader.word.is_plain = false }
+    if reader.word.is_plain { reader.word.plain = reader.word.text.len() }
+}
+
+/// Whether a command, or a word such as `case`, can still begin after the words of this part.
+fn Reader.is_at_start(reader: Reader) -> bool {
+    let words = reader.part.words.view_of()
+    for i in 0..words.len() {
+        if !words[i].is_plain { return false }
+        let is_time = words[i].text == "time" || (words[i].text == "-p" && i > 0 && words[i - 1].text == "time")
+        if !is_time && !BEFORE.any({ it => it == words[i].text }) { return false }
+    }
+    true
+}
+
+fn Reader.end_word(mut reader: Reader) {
+    if !reader.has_word { return }
+    let word = std.mem.replace(mut reader.word, Word {})
+    reader.has_word = false
+    if reader.is_place {
+        reader.is_place = false
+        return
+    }
+    if reader.is_pattern {
+        if word.is_plain && word.text == "esac" && reader.part.words.is_empty() {
+            reader.cases = reader.cases.saturating_sub(1)
+            reader.is_pattern = false
+        }
+    } else if reader.case_at is .Some(at) {
+        // What comes between them is what is compared, also when that is called `in`.
+        if word.is_plain && word.text == "in" && reader.part.words.len() == at + 2 {
+            reader.is_pattern = true
+            reader.case_at = .None
+        }
+    } else if word.is_plain && reader.is_at_start() {
+        match word.text {
+            "do" => reader.loops += 1
+            "done" => reader.loops = reader.loops.saturating_sub(1)
+            "case" => {
+                reader.cases += 1
+                reader.case_at = .Some(reader.part.words.len())
+            }
+            "esac" => reader.cases = reader.cases.saturating_sub(1)
+            "[[" => reader.is_in_test = true
+            _ => {}
+        }
+    } else if word.is_plain && word.text == "]]" { reader.is_in_test = false }
+    reader.part.words.push(word)
+}
+
+fn Reader.end_part(mut reader: Reader) {
+    reader.end_word()
+    reader.is_place = false
+    let part = std.mem.replace(mut reader.part, Part {})
+    if part.words.is_empty() && part.inner.is_empty() { return }
+    part.is_in_loop = reader.loops > 0
+    reader.parts.push(part)
+}
+
+/// Where a quoted text ends that begins at `at`: the place of the closing quote.
+fn end_of_quote(text: str, at: u64) -> u64 fails { Unclosed } {
+    let quote = text.byte(at)
+    let here = at + 1
+    while here < text.len() {
+        let c = text.byte(here)
+        if c == quote { return here }
+        if quote == '"' && c == '\\' { here += 2; continue }
+        if quote == '"' {
+            let next: u8 = if here + 1 < text.len() { text.byte(here + 1) } else { 0 }
+            // These have quotes of their own.
+            if c == '$' && next == '(' { here = end_of_group(text, here + 1)? + 1; continue }
+            if c == '$' && next == '{' { here = end_of_filling(text, here + 1)? + 1; continue }
+            if c == '`' { here = end_of_quote(text, here)? + 1; continue }
+        }
+        // What a backslash is before there depends on the quotes around it.
+        if quote == '`' && c == '\\' { fail Unclosed {} }
+        here += 1
+    }
+    fail Unclosed {}
+}
+
+/// Where `${…}` ends, with its bracket at `at`. What has quotes, commands or brackets of its own in it is not read: which of
+/// them counts depends on what is around it.
+fn end_of_filling(text: str, at: u64) -> u64 fails { Unclosed } {
+    let here = at + 1
+    while here < text.len() {
+        let c = text.byte(here)
+        if c == '}' { return here }
+        if c == '\\' { here += 2; continue }
+        if c == '{' || (c != ' ' && c != '\t' && c != '$' && ends_plain(c)) { fail Unclosed {} }
+        here += 1
+    }
+    fail Unclosed {}
+}
+
+/// Where `$'…'` ends, with its first quote at `at`. A backslash can be before a quote there.
+fn end_of_escaped(text: str, at: u64) -> u64 fails { Unclosed } {
+    let here = at + 1
+    while here < text.len() {
+        if text.byte(here) == '\'' { return here }
+        here += if text.byte(here) == '\\' { 2 } else { 1 }
+    }
+    fail Unclosed {}
+}
+
+/// Whether the word `case` begins here.
+fn is_case(text: str, at: u64) -> bool {
+    at + 4 < text.len() && text.byte(at) == 'c' && text.byte(at + 1) == 'a' && text.byte(at + 2) == 's' && text.byte(at + 3) == 'e' && is_blank(text.byte(at + 4)) && at > 0 && begins_word(text.byte(at - 1))
+}
+
+fn begins_word(before: u8) -> bool { is_blank(before) || before == ';' || before == '(' || before == '&' || before == '|' }
+
+/// Where a group ends that begins at `at` with a round bracket: the place of the closing one.
+fn end_of_group(text: str, at: u64) -> u64 fails { Unclosed } {
+    let depth: u64 = 0
+    let here = at
+    let documents: Vec<Document> = []
+    while here < text.len() {
+        let c = text.byte(here)
+        if c == '\\' { here += 2; continue }
+        // What is written into a program there is no part of the line, whatever quotes and brackets it has.
+        if c == '\n' && !documents.is_empty() {
+            here = after_documents(text, here + 1, documents)?
+            documents.clear()
+            continue
+        }
+        if c == '<' && here + 1 < text.len() && text.byte(here + 1) == '<' {
+            let (document, after) = document_at(text, here)?
+            if document is .Some(it) { documents.push(it) }
+            here = after
+            continue
+        }
+        if c == '#' && begins_word(text.byte(here - 1)) { here = text.find_from("\n", here) ?? text.len(); continue }
+        // Its patterns close brackets that were never opened.
+        if is_case(text, here) { fail Unclosed {} }
+        if c == '$' && here + 1 < text.len() && text.byte(here + 1) == '\'' { here = end_of_escaped(text, here + 1)? + 1; continue }
+        if c == '$' && here + 1 < text.len() && text.byte(here + 1) == '{' { here = end_of_filling(text, here + 1)? + 1; continue }
+        if c == '\'' || c == '"' || c == '`' { here = end_of_quote(text, here)? + 1; continue }
+        if c == '(' { depth += 1 }
+        if c == ')' {
+            depth -= 1
+            if depth == 0 { return here }
+        }
+        here += 1
+    }
+    fail Unclosed {}
+}
+
+fn is_blank(c: u8) -> bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+/// The here-document that is announced at `at`, and where its announcement ends. There is none for `<<<`.
+fn document_at(text: str, at: u64) -> (Option<Document>, u64) fails { Unclosed } {
+    let here = at + 2
+    if here < text.len() && text.byte(here) == '<' { return (.None, here + 1) }
+    let has_tabs = here < text.len() && text.byte(here) == '-'
+    if has_tabs { here += 1 }
+    while here < text.len() && (text.byte(here) == ' ' || text.byte(here) == '\t') { here += 1 }
+    let end = ""
+    let is_quoted = false
+    while here < text.len() {
+        let c = text.byte(here)
+        if c == '\'' || c == '"' {
+            let close = end_of_quote(text, here)?
+            end.push(text[here + 1..close])
+            is_quoted = true
+            here = close + 1
+            continue
+        }
+        if c == '\\' {
+            let from = here + 1
+            here = from + 1
+            while here < text.len() && !text.is_char_boundary(here) { here += 1 }
+            if here > text.len() { fail Unclosed {} }
+            end.push(text[from..here])
+            is_quoted = true
+            continue
+        }
+        // The shell takes these as they are written, up to where they close.
+        if c == '$' || c == '`' { fail Unclosed {} }
+        if ends_plain(c) { break }
+        let to = here + 1
+        while to < text.len() && !ends_plain(text.byte(to)) { to += 1 }
+        end.push(text[here..to])
+        here = to
+    }
+    if end.is_empty() && !is_quoted { fail Unclosed {} }
+    (.Some(Document { end, has_tabs }), here)
+}
+
+/// Where the here-documents end that begin at `at`.
+fn after_documents(text: str, at: u64, documents: [Document]) -> u64 fails { Unclosed } {
+    let here = at
+    for one in documents {
+        let is_over = false
+        while !is_over {
+            if here >= text.len() { fail Unclosed {} }
+            let newline = text.find_from("\n", here) ?? text.len()
+            let from = here
+            if one.has_tabs { while from < newline && text.byte(from) == '\t' { from += 1 } }
+            let to = if newline > from && text.byte(newline - 1) == '\r' { newline - 1 } else { newline }
+            is_over = text[from..to] == one.end
+            here = std.num.min(newline + 1, text.len())
+        }
+    }
+    here
+}
+
+/// Passes over the here-documents that were announced on the line that ended.
+fn Reader.pass_documents(mut reader: Reader) fails { Unclosed } {
+    if reader.documents.is_empty() { return }
+    reader.at = after_documents(reader.text, reader.at, reader.documents)?
+    reader.documents.clear()
+}
+
+/// What the shell runs first and puts in the word.
+fn Reader.take_inner(mut reader: Reader, from: u64, to: u64) {
+    reader.part.inner.push(reader.text[from..to].clone())
+    reader.has_word = true
+    reader.word.is_plain = false
+}
+
+/// `$` and what belongs to it.
+fn Reader.take_dollar(mut reader: Reader) fails { Unclosed } {
+    let next = reader.byte(1)
+    if next == '(' || next == '{' {
+        let end = if next == '(' { end_of_group(reader.text, reader.at + 1)? } else { end_of_filling(reader.text, reader.at + 1)? }
+        if next == '(' && reader.byte(2) != '(' { reader.take_inner(reader.at + 2, end) } else { reader.take(reader.at, end + 1, false) }
+        reader.at = end + 1
+        return
+    }
+    let from = reader.at
+    // Of `$'…'` only the sign is kept: what its escapes stand for is not known here, and could be a quote.
+    reader.at = if next == '\'' { end_of_escaped(reader.text, reader.at + 1)? + 1 } else { reader.at + 1 }
+    reader.take(from, from + 1, false)
+}
+
+fn Reader.take_double(mut reader: Reader) fails { Unclosed } {
+    let end = end_of_quote(reader.text, reader.at)?
+    let here = reader.at + 1
+    let from = here
+    while here < end {
+        let c = reader.text.byte(here)
+        let next = reader.text.byte(here + 1)
+        if c == '\\' {
+            // Before these it is not a sign of the text, and another shell that gets the text does not see it.
+            if next == '"' || next == '\\' || next == '$' || next == '`' || next == '\n' {
+                reader.take(from, here, false)
+                from = if next == '\n' { here + 2 } else { here + 1 }
+            }
+            here += 2
+            continue
+        }
+        // What it runs counts, also between quotes.
+        if c == '$' && next == '(' {
+            let close = end_of_group(reader.text, here + 1)?
+            if reader.text.byte(here + 2) != '(' { reader.part.inner.push(reader.text[here + 2..close].clone()) }
+            here = close + 1
+            continue
+        }
+        if c == '$' && next == '{' { here = end_of_filling(reader.text, here + 1)? + 1; continue }
+        if c == '`' {
+            let close = end_of_quote(reader.text, here)?
+            reader.part.inner.push(reader.text[here + 1..close].clone())
+            here = close + 1
+            continue
+        }
+        here += 1
+    }
+    reader.take(from, end, false)
+    reader.at = end + 1
+}
+
+fn Reader.take_redirection(mut reader: Reader) fails { Unclosed } {
+    // The number of a stream stands against the sign.
+    if reader.has_word && reader.word.is_plain && reader.word.text.len() == 1 && reader.word.text.byte(0) >= '0' && reader.word.text.byte(0) <= '9' {
+        reader.word = Word {}
+        reader.has_word = false
+    }
+    reader.end_word()
+    if reader.byte(1) == '(' {
+        let end = end_of_group(reader.text, reader.at + 1)?
+        reader.take_inner(reader.at + 2, end)
+        reader.at = end + 1
+        return
+    }
+    if reader.has("<<<") {
+        reader.at += 3
+        reader.is_place = true
+        return
+    }
+    if reader.has("<<") {
+        let (document, after) = document_at(reader.text, reader.at)?
+        if document is .Some(it) { reader.documents.push(it) }
+        reader.at = after
+        return
+    }
+    while reader.byte(0) == '<' || reader.byte(0) == '>' || reader.byte(0) == '&' || reader.byte(0) == '|' { reader.at += 1 }
+    reader.is_place = true
+}
+
+/// The parts of a line, in their order.
+fn parts_of(text: str) -> Vec<Part> fails { Unclosed } {
+    let reader = Reader { text: text.clone() }
+    while reader.at < text.len() {
+        let c = reader.byte(0)
+        match c {
+            ' ' | '\t' | '\r' => {
+                reader.end_word()
+                reader.at += 1
+            }
+            '\\' => {
+                if reader.byte(1) == '\n' { reader.at += 2; continue }
+                let from = std.num.min(reader.at + 1, text.len())
+                let to = from
+                if to < text.len() { to += 1 }
+                while to < text.len() && !text.is_char_boundary(to) { to += 1 }
+                reader.take(from, to, false)
+                reader.at = to
+            }
+            '\'' => {
+                let end = end_of_quote(text, reader.at)?
+                reader.take(reader.at + 1, end, false)
+                reader.at = end + 1
+            }
+            '"' => reader.take_double()?
+            '`' => {
+                let end = end_of_quote(text, reader.at)?
+                reader.take_inner(reader.at + 1, end)
+                reader.at = end + 1
+            }
+            '$' => reader.take_dollar()?
+            '#' if !reader.has_word => reader.at = text.find_from("\n", reader.at) ?? text.len()
+            '<' | '>' => if reader.is_in_test && reader.byte(1) != '(' { reader.at += 1 } else { reader.take_redirection()? }
+            '&' if reader.byte(1) == '>' => {
+                reader.end_word()
+                reader.at += 1
+                reader.take_redirection()?
+            }
+            '\n' => {
+                reader.end_word()
+                if !reader.is_in_test && !reader.is_pattern && reader.case_at is .None { reader.end_part() }
+                reader.at += 1
+                reader.pass_documents()?
+            }
+            ';' | '&' | '|' => {
+                reader.end_word()
+                if !reader.is_in_test && !reader.is_pattern { reader.end_part() }
+                if reader.cases > 0 && (reader.has(";;") || reader.has(";&")) { reader.is_pattern = true }
+                reader.at += 1
+            }
+            '(' => {
+                if reader.is_in_test || reader.is_pattern { reader.at += 1; continue }
+                // The words of a list belong to its name.
+                if reader.has_word && reader.word.text.ends_with("=") {
+                    reader.word.is_plain = false
+                    reader.at = end_of_group(text, reader.at)? + 1
+                    continue
+                }
+                // A function gets a name here, and runs later or never.
+                let next = reader.at + 1
+                while next < text.len() && (text.byte(next) == ' ' || text.byte(next) == '\t') { next += 1 }
+                if (reader.has_word || !reader.part.words.is_empty()) && next < text.len() && text.byte(next) == ')' {
+                    reader.word = Word {}
+                    reader.has_word = false
+                    reader.part = Part {}
+                    reader.at = next + 1
+                    continue
+                }
+                // Something is only calculated between two of them.
+                if !reader.has_word && reader.byte(1) == '(' {
+                    let end = end_of_group(text, reader.at)?
+                    if text.byte(end - 1) == ')' {
+                        reader.at = end + 1
+                        continue
+                    }
+                }
+                // Elsewhere it belongs to a pattern for names of files, or to no shell.
+                if reader.has_word || !reader.is_at_start() { fail Unclosed {} }
+                reader.part.words.clear()
+                reader.end_part()
+                reader.at += 1
+            }
+            ')' => {
+                if reader.is_in_test { reader.at += 1; continue }
+                if reader.is_pattern {
+                    reader.end_word()
+                    reader.part = Part {}
+                    reader.is_pattern = false
+                } else { reader.end_part() }
+                reader.at += 1
+            }
+            _ => {
+                let to = reader.at + 1
+                while to < text.len() && !ends_plain(text.byte(to)) { to += 1 }
+                reader.take(reader.at, to, true)
+                reader.at = to
+            }
+        }
+    }
+    reader.end_part()
+    reader.parts
+}
+
+fn ends_plain(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\\' || c == '\'' || c == '"' || c == '`' || c == '$' || c == '<' || c == '>' || c == '&' || c == ';' || c == '|' || c == '(' || c == ')'
+}

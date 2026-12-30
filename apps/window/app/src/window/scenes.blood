@@ -88,6 +88,9 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "project-schedules", msgs: [.Go(.Places(.Project { at: 1, view: .Schedules }))] }
         Scene { name: "schedule", msgs: [.Go(.Places(.Project { at: 1, view: .Schedules })), .Project(.AskSchedule("update-dependencies.prompt.md"))] }
         Scene { name: "project-orchestrator", msgs: [.Go(.Places(.Project { at: 1, view: .Orchestrator }))] }
+        Scene { name: "project-insights", msgs: [.Go(.Places(.Project { at: 1, view: .Insights }))] }
+        Scene { name: "project-insights-runs", msgs: [.Go(.Places(.Project { at: 1, view: .Insights })), .Insight(.Rank { kind: "command", name: "bun run test" }), .Insight(.Point { chart: "runs", at: .Some(14) })] }
+        Scene { name: "project-insights-graph", msgs: [.Go(.Places(.Project { at: 2, view: .Insights })), .Insight(.Point { chart: "workspace:time-per-command.query.md", at: .Some(20) })] }
         Scene { name: "feedback", msgs: [.Go(.Feedback { orchestrator: false })] }
         Scene { name: "feedback-entry", msgs: [.Go(.Feedback { orchestrator: false }), .OpenEntry("halted-row")] }
         Scene { name: "feedback-merge", msgs: [.Go(.Feedback { orchestrator: false }), .OpenEntry("diff-plus"), .Triage(.AskMerge), .Triage(.PickMerge("halted-row"))] }

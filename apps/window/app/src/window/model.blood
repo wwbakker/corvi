@@ -2,7 +2,7 @@
 namespace corvi_desktop
 
 @derive(Copy, Eq, Show) pub enum ChangeView { Plan, Workflow, Dashboard, Files, Transcripts }
-@derive(Copy, Eq, Show) pub enum ProjectView { Overview, Schedules, Orchestrator }
+@derive(Copy, Eq, Show) pub enum ProjectView { Overview, Schedules, Orchestrator, Insights }
 
 /// What is beside the tree on Projects & Workspaces: the file that is picked in it, or a project.
 @derive(Copy, Eq, Show) pub enum Place { File, Project { at: u64, view: ProjectView } }
@@ -235,6 +235,7 @@ pub enum Msg {
     NewIdeaIn(u64)
     CreateProject
     Project(ProjectDeed)
+    Insight(InsightDeed)
     Talks(TalkDeed)
     Machine(MachineDeed)
     Azure(AzureDeed)
@@ -374,6 +375,7 @@ pub struct Model {
     /// The server's terminal windows, by whose they are.
     windows: Map<str, Vec<corvi_api.Window>> = Map.new()
     office: Office = Office {}
+    insights: Insights = Insights {}
     talks: Talks = Talks {}
     machine: Machine = Machine {}
     azure: Azure = Azure {}
@@ -753,6 +755,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         }
         .CreateProject => m.post_project()
         .Project(deed) => m.project_deed(deed)
+        .Insight(deed) => m.insight_deed(deed)
         .Talks(deed) => m.talk_deed(deed)
         .Machine(deed) => m.machine_deed(deed)
         .Azure(deed) => m.azure_deed(deed)

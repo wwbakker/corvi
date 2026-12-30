@@ -160,3 +160,21 @@ test "all of a project's folder counts, but for the repositories that were clone
         std.test.assert_eq("a workspace has always had them", names_in(.Workspace, root), ["linked/no.prompt.md", "notes/deep.principle.md", "shop/no.prompt.md", "top.prompt.md"])
     }
 }
+
+test "a query says which records it reads and how its results are shown" {
+    let query = read_query("---\nlabel: Slow\ninput: ci-run\nsince: 90d\nshow: bar\nunit: count\nneeds: [jq]\n---\njq .\n").ok() ?? return
+    assert query.label == "Slow" && query.input == "ci-run" && query.days == 90 && query.show == "bar" && query.unit == "count" && query.needs == ["jq"] && query.is_on
+    std.test.assert_eq("its script", query.body.trim(), "jq .")
+    let plain = read_query("---\nlabel: Plain\ninput: command\n---\ncat\n").ok() ?? return
+    assert plain.days == 30 && plain.show == "line" && plain.unit == "seconds" && plain.needs.is_empty()
+    for (fields, reason) in [
+        ("input: command", "label"), ("label: a", "input: required"), ("label: a\ninput: events", "input: must be"), ("label: a\ninput: command\nsince: 1000d", "since"), ("label: a\ninput: command\nsince: 0d", "since")
+        ("label: a\ninput: command\nsince: 4w", "since"), ("label: a\ninput: command\nneeds: jq", "needs"), ("label: a\ninput: command\nneeds: [/usr/bin/jq]", "needs"), ("label: a\ninput: command\nshow: pie", "show")
+    ] {
+        match read_query("---\n$fields\n---\ncat\n") {
+            .Ok(_) => std.test.assert_eq(fields, "read", "refused")
+            .Err(reasons) => assert reasons.any({ it => it.starts_with(reason) })
+        }
+    }
+    assert read_query("---\nlabel: a\ninput: command\n---\n") is .Err(_)
+}

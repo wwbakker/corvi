@@ -223,7 +223,12 @@ pub fn plain(text: str) -> str {
 
 /// Where a program would be started from: the first with its name on PATH that may run.
 pub fn program_path(places: Places, name: str) -> Option<str> needs { std.sys.Fs } {
-    for folder in (places.variable("PATH") ?? "").split(":") {
+    program_in(places.variable("PATH") ?? "", name)
+}
+
+/// The same in the folders of this `PATH`.
+pub fn program_in(path: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    for folder in path.split(":") {
         if folder.is_empty() { continue }
         let path = "$folder/$name"
         if (try stat_of(path)) is .Ok(it) { if it.kind == .File && it.mode & 0o111 != 0 { return .Some(path) } }

@@ -1,0 +1,284 @@
+/// The query scripts of a project: `<name>.query.md` in its folder or in that of its workspace. One gets the records of the
+/// project as lines on its input and prints a line for each point of a graph. It runs only when the user approved its text,
+/// and again only when that, the records or the day changed.
+namespace corvi_insights
+
+/// The folder of the approvals of a workspace's own files, beside those of its projects. No project's name begins with a dot.
+const OF_WORKSPACE: str = ".workspace"
+const RUN_SECONDS: u64 = 30
+/// How often it runs at most while records come in.
+const AGAIN_MS: u64 = 60_000
+/// What it may write to a file, in the 512 bytes that `ulimit` counts in; some shells count twice as much.
+const MOST_BLOCKS: u64 = 16_384
+const MOST_POINTS: u64 = 5_000
+const MOST_SERIES: u64 = 8
+/// A graph cannot tell larger numbers apart, and neither can what they are kept in.
+const LARGEST: f64 = 1_000_000_000_000_000.0
+const LAST_LINES: u64 = 6
+const LONGEST_COMPLAINT: u64 = 1_500
+
+/// A file as it was read, and whose approvals count for it.
+struct Asked { file: corvi_configuration.ConfigFile, facts: corvi_changes.ProjectFacts, read: Result<corvi_configuration.Query, Vec<str>> }
+
+fn Asked.id(asked: Asked) -> str { "${asked.file.source.word()}:${asked.file.relative}" }
+
+/// How a run ended.
+@derive(std.Json, Eq, Show)
+struct Outcome {
+    /// What it ran on: the text, the records and the day.
+    key: str = ""
+    /// The text it ran.
+    revision: str = ""
+    at: str = ""
+    state: str = ""
+    @std.Json(omit_empty) problem: str = ""
+    points: Vec<corvi_api.InsightPoint> = []
+}
+
+fn asked_in(folder: corvi_configuration.Folder, facts: corvi_changes.ProjectFacts, mut all: Vec<Asked>) -> str needs { std.sys.Fs } {
+    let there = corvi_configuration.read_folder(folder)
+    for file in there.files { if file.kind == .Query { all.push(Asked { read: corvi_configuration.read_query(file.text), file: file.clone(), facts: facts.clone() }) } }
+    there.gap.clone()
+}
+
+/// All queries that count for a project, and what could not be read: there can be more in that.
+fn all_asked(project: corvi_projects.Project) -> (Vec<Asked>, str) needs { corvi_settings.Settings, std.sys.Fs } {
+    let all: Vec<Asked> = []
+    let facts = project.facts()
+    let gap = asked_in(corvi_configuration.folder_of_project(facts), facts, mut all)
+    let shared = corvi_changes.ProjectFacts { id: OF_WORKSPACE.clone(), ..facts.clone() }
+    let theirs: Vec<Asked> = []
+    let other = asked_in(corvi_configuration.folder_of(corvi_settings.Settings.now().workspace(project.workspace)), shared, mut theirs)
+    // As with every kind of file, one of the project hides that of the workspace with the same path.
+    let count = all.len()
+    for one in theirs {
+        let is_hidden = false
+        for i in 0..count { if all[i].file.relative == one.file.relative { is_hidden = true } }
+        if !is_hidden { all.push(one.clone()) }
+    }
+    (all, if gap.is_empty() { other } else { gap })
+}
+
+fn must_be_asked(project: corvi_projects.Project, id: str) -> Asked needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let (all, gap) = all_asked(project)
+    for one in all { if one.id() == id { return one.clone() } }
+    fail if gap.is_empty() { corvi_base.missing("no query $id") } else { corvi_base.broken("the query $id was not found, and not everything was read: $gap") }
+}
+
+/// The folder in the cache with what one was given and what it said.
+fn bench_of(project: corvi_projects.Project, asked: Asked) -> str needs { corvi_settings.Settings } {
+    "${corvi_settings.Settings.places().cache}/insights/${project.workspace}/${project.id}/${corvi_scripts.file_name_of(asked.id())}"
+}
+
+fn read_outcome(bench: str) -> Outcome needs { std.sys.Fs } { (try std.json.decode<Outcome>((corvi_base.read_if_there("$bench/outcome.json") ?? .None) ?? "")).ok() ?? Outcome {} }
+
+/// What a run would be on now. The files of the records say by their size whether something was added.
+fn key_of(asked: Asked, query: corvi_configuration.Query, lens: Lens) -> str needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    let folder = folder_of(corvi_settings.Settings.places())
+    let now = std.time.Timestamp { ns: std.time.wall_ns() }
+    let from = day_of(days_before(now, query.days.to_i64()))
+    let parts: Vec<str> = [asked.file.text.clone(), day_of(now), std.text.join(lens.repositories, " ")]
+    for day in days_in(folder, query.input) ?? [] {
+        if day < from { continue }
+        parts.push("$day ${if (try corvi_base.stat_of("$folder/${query.input}/$day.jsonl")) is .Ok(it) { it.len } else { 0 }}")
+    }
+    corvi_changes.revision_of(std.text.join(parts, "\n"))
+}
+
+/// The programs that a query needs and this computer does not have, as it looks from the workspace.
+fn missing_of(query: corvi_configuration.Query, workspace: str) -> Vec<str> needs { corvi_settings.Settings, std.sys.Fs } {
+    let path = corvi_settings.Settings.places().variable("PATH") ?? ""
+    for (name, value) in corvi_settings.Settings.now().workspace(workspace).scope.env { if name == "PATH" { path = value.clone() } }
+    let all: Vec<str> = []
+    for name in query.needs { if corvi_base.program_in(path, name) is .None { all.push(name.clone()) } }
+    all
+}
+
+fn millis_since(at: str) -> u64 needs { std.sys.Clock } { ((seconds_between(at, corvi_base.now_text()) ?? 1_000_000.0) * 1000.0).to_u64() }
+
+/// A query as the page shows it. One that has to run is asked for, and shows meanwhile what it said before.
+fn query_view(project: corvi_projects.Project, asked: Asked, lens: Lens) -> corvi_api.InsightQuery needs { corvi_changes.Changes, corvi_settings.Settings, Looks, std.sys.Clock, std.sys.Fs } {
+    let file = asked.file
+    let revision = corvi_changes.revision_of(file.text)
+    let view = corvi_api.InsightQuery {
+        id: asked.id(), label: file.id.clone(), source: file.source.word(), path: file.relative.clone(), input: "", days: 0, show: "table", unit: "count", state: "wrong", content: file.text.clone(), revision: revision.clone()
+    }
+    let query = match asked.read {
+        .Ok(it) => it.clone()
+        .Err(reasons) => {
+            view.problem = std.text.join(reasons, "; ")
+            return view
+        }
+    }
+    view.label = query.label.clone()
+    view.input = query.input.clone()
+    view.days = query.days
+    view.show = query.show.clone()
+    view.unit = query.unit.clone()
+    if !corvi_scripts.is_approved(asked.facts, file.relative, file.text) {
+        view.state = "approval"
+        view.approved_content = corvi_scripts.approved_text(asked.facts, file.relative)
+        return view
+    }
+    let missing = missing_of(query, project.workspace)
+    if !missing.is_empty() {
+        view.state = "needs"
+        view.problem = std.text.join(missing, ", ")
+        return view
+    }
+    let outcome = read_outcome(bench_of(project, asked))
+    let is_known = outcome.revision == revision
+    if outcome.key != key_of(asked, query, lens) && !(is_known && millis_since(outcome.at) < AGAIN_MS) { Looks.at_query(project.workspace, project.id, asked.id()) }
+    if !is_known {
+        view.state = "running"
+        return view
+    }
+    view.state = outcome.state
+    view.problem = outcome.problem
+    view.ran_at = outcome.at
+    view.points = outcome.points
+    view
+}
+
+/// The queries of a project by their labels, and what could not be read.
+fn queries_of(project: corvi_projects.Project, lens: Lens) -> (Vec<corvi_api.InsightQuery>, str) needs { corvi_changes.Changes, corvi_settings.Settings, Looks, std.sys.Clock, std.sys.Fs } {
+    let (all, gap) = all_asked(project)
+    let views: Vec<corvi_api.InsightQuery> = []
+    for asked in all {
+        if asked.read is .Ok(query) && !query.is_on { continue }
+        views.push(query_view(project, asked, lens))
+    }
+    views.sort_by_key({ it => "${it.label.lower()}\0${it.id}" })
+    (views, gap)
+}
+
+/// The user read this version of a query, and lets it run by itself.
+pub fn approve_query(project: corvi_projects.Project, id: str, revision: str) -> corvi_api.InsightQuery needs { Showing } fails { corvi_base.Refusal } {
+    let asked = must_be_asked(project, id)?
+    if corvi_changes.revision_of(asked.file.text) != revision { fail corvi_base.conflict("$id changed since you opened it: read it again first") }
+    corvi_scripts.approve(asked.facts, asked.file.relative, asked.file.text)?
+    query_view(project, asked, lens_of(project))
+}
+
+fn running(workspace: str, project: str, id: str) -> str { "insights: the query $workspace/$project/$id" }
+
+/// Whether nobody asked yet for the next run of a query; who hears so has it done.
+pub fn wants_query(workspace: str, project: str, id: str) -> bool needs { corvi_changes.Changes } { corvi_changes.Changes.begin(running(workspace, project, id)) }
+
+/// Runs a query, when it is still approved, and tells the page.
+pub fn run_query(workspace: str, project: str, id: str) needs { corvi_base.News, Looking } fails { corvi_base.Refusal } {
+    defer corvi_changes.Changes.done_with(running(workspace, project, id))
+    let project = corvi_projects.must_find(workspace, project)?
+    // The text that is approved is the one that runs: it is read once.
+    let asked = must_be_asked(project, id)?
+    let query = match asked.read { .Ok(it) => it.clone(), .Err(_) => return }
+    if !corvi_scripts.is_approved(asked.facts, asked.file.relative, asked.file.text) { return }
+    let lens = lens_of(project)
+    let bench = bench_of(project, asked)
+    let outcome = Outcome { key: key_of(asked, query, lens), revision: corvi_changes.revision_of(asked.file.text), at: corvi_base.now_text() }
+    match (try run_on(bench, query, lens, project.folder)) {
+        .Ok(ended) => {
+            outcome.state = ended.state
+            outcome.problem = ended.problem
+            outcome.points = ended.points
+        }
+        .Err(error) => {
+            outcome.state = "failed"
+            outcome.problem = "Corvi could not run it: ${corvi_base.io_failure(error)}"
+        }
+    }
+    if (try corvi_base.write_private("$bench/outcome.json", std.json.encode(outcome))) is .Err(error) { fail corvi_base.broken("could not keep what a query said: ${corvi_base.io_failure(error)}") }
+    corvi_base.News.announce("insights")
+}
+
+/// What a query said, or why that is no graph.
+@derive(Eq, Show)
+struct Ended { state: str, problem: str = "", points: Vec<corvi_api.InsightPoint> = [] }
+
+/// Runs the script on the records. A program gets no input from Corvi, so a shell gives it the file.
+fn run_on(bench: str, query: corvi_configuration.Query, lens: Lens, folder: str) -> Ended needs { Looking } fails { std.sys.IoError } {
+    corvi_base.make_private_folder(bench)?
+    let lines = std.bytes.Bytes.new()
+    for record in records_for(folder_of(corvi_settings.Settings.places()), query.input, lens, from_days(query.days))? {
+        lines.push_str(std.json.encode(record))
+        lines.push_str("\n")
+    }
+    corvi_base.write_with("$bench/records", lines.view_of(), 0o600)?
+    let words = program_of_script(query.body)
+    corvi_base.write_private("$bench/script", query.body.trim_start())?
+    let all: Vec<str> = ["sh", "-c", "ulimit -f $MOST_BLOCKS; bench=\"$$1\"; shift; exec \"$$@\" \"$$bench/script\" < \"$$bench/records\" > \"$$bench/results\" 2> \"$$bench/errors\"", "query", bench.clone()]
+    all.append_cloned(words)
+    let ran = provide { corvi_base.InEnvironment(corvi_settings.Settings.now().workspace(lens.workspace).scope.env.clone()) } {
+        corvi_base.Commands.run(corvi_base.Order { words: all, folder: folder.clone(), seconds: .Some(RUN_SECONDS), is_only_reading: true })
+    }
+    if ran.code == 124 { return Ended { state: "slow", problem: "It took longer than $RUN_SECONDS seconds, and was stopped." } }
+    if !ran.is_ok() {
+        let said = last_lines(corvi_base.read_if_there("$bench/errors")? ?? "")
+        return Ended { state: "failed", problem: "It ended with code ${ran.code}.${if said.is_empty() { "" } else { "\n$said" }}" }
+    }
+    points_in(corvi_base.read_if_there("$bench/results")? ?? "", query.show)
+}
+
+/// What runs a script: the program in its first line, and otherwise the shell.
+fn program_of_script(body: str) -> Vec<str> {
+    let first = body.trim_start().split("\n")[0].trim().clone()
+    if !first.starts_with("#!") { return ["sh"] }
+    let words: Vec<str> = []
+    let named = first[2..first.len()].clone()
+    let parts = named.replace("\t", " ").split(" ")
+    for i in 0..parts.len() { if !parts[i].is_empty() { words.push(parts[i].clone()) } }
+    if words.is_empty() { words.push("sh") }
+    words
+}
+
+fn last_lines(text: str) -> str {
+    let lines = corvi_base.plain(text).trim().split("\n")
+    let from = lines.len().saturating_sub(LAST_LINES)
+    let said = std.text.join(std.slice.to_vec(lines.view_of()[from..lines.len()]), "\n")
+    let start = said.len().saturating_sub(LONGEST_COMPLAINT)
+    while start < said.len() && !said.is_char_boundary(start) { start += 1 }
+    said[start..said.len()].clone()
+}
+
+fn wrong_result(line: u64, why: str) -> Ended { Ended { state: "wrong", problem: "Line $line is no result: $why" } }
+
+/// Reads what a query printed. More than a graph can show is said, and not cut off: half of a graph is another one.
+fn points_in(text: str, show: str) -> Ended {
+    let points: Vec<corvi_api.InsightPoint> = []
+    let series: Vec<str> = []
+    let line: u64 = 0
+    for raw in text.split("\n") {
+        line += 1
+        if raw.trim().is_empty() { continue }
+        let value = (try std.json.Value.parse(raw)).ok() ?? return wrong_result(line, "it is not JSON.")
+        if !value.is_object() { return wrong_result(line, "it has to be an object with \"x\" and \"value\".") }
+        let point = corvi_api.InsightPoint { x: "", value: .None }
+        let has_value = false
+        for (key, one) in corvi_base.fields_of(value) {
+            match key {
+                "x" => point.x = shown(one)
+                "value" => {
+                    has_value = true
+                    if one.is_null() { continue }
+                    let number = one.as_f64() ?? return wrong_result(line, "\"value\" has to be a number or null.")
+                    if !number.is_finite() || number.abs() > LARGEST { return wrong_result(line, "\"value\" is too large.") }
+                    point.value = .Some(number)
+                }
+                "series" => point.series = shown(one)
+                _ => point.more.insert(key.clone(), shown(one))
+            }
+        }
+        if point.x.is_empty() { return wrong_result(line, "\"x\" is missing: a day, a time or a name.") }
+        if !has_value { return wrong_result(line, "\"value\" is missing: a number, or null for a gap.") }
+        if points.len() == MOST_POINTS { return Ended { state: "wrong", problem: "It printed more than $MOST_POINTS results. Have it put days or names together." } }
+        if show != "table" && !series.contains(point.series) {
+            if series.len() == MOST_SERIES { return Ended { state: "wrong", problem: "It printed more than $MOST_SERIES series, which nobody can tell apart in a graph. Have it leave out the smallest, or show a table." } }
+            series.push(point.series.clone())
+        }
+        points.push(point)
+    }
+    if points.is_empty() { Ended { state: "empty" } } else { Ended { state: "ready", points } }
+}
+
+/// A value as people read it.
+fn shown(value: std.json.Value) -> str { if value is .Str { value } { value.clone() } else if value.is_null() { "" } else { value.encode() } }
