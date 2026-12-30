@@ -8,7 +8,7 @@ pub enum Branch {
     /// By its id.
     Workspace(str)
     Project(Owner)
-    /// Over the changes of this workspace that are in no project.
+    /// The changes of this workspace that are in no project, together.
     Loose(str)
     Change(str)
     /// How many projects of a workspace are closed.
@@ -60,6 +60,9 @@ priv fn minute(time: str) -> str { if time.len() > TO_THE_MINUTE { time[0..TO_TH
 /// The projects of a workspace that are open.
 pub fn Model.projects_in(m: Model, workspace: str) -> Vec<corvi_api.ProjectRecord> { m.projects.filter { p => p.workspace == workspace && !p.is_closed } }
 
+/// By what the changes in no project are folded.
+pub fn loose_key(workspace: str) -> str { "loose/$workspace" }
+
 pub fn Model.is_folded(m: Model, key: str) -> bool { m.folded.contains(key) }
 
 /// The rows from the top, without those in what is folded.
@@ -76,9 +79,8 @@ pub fn Model.tree(m: Model) -> Vec<Branch> {
             if is_folded { continue }
             for c in all { if m.is_in(c, owner) { out.push(.Change(c.id.clone())) } }
         }
-        let loose = m.loose_in(all.view_of(), w.id)
-        if !loose.is_empty() { out.push(.Loose(w.id.clone())) }
-        for c in loose { out.push(.Change(c.id.clone())) }
+        out.push(.Loose(w.id.clone()))
+        if !m.is_folded(loose_key(w.id)) { for c in m.loose_in(all.view_of(), w.id) { out.push(.Change(c.id.clone())) } }
         let count: u64 = 0
         for p in m.projects { if p.workspace == w.id && p.is_closed { count += 1 } }
         if count > 0 { out.push(.Closed { workspace: w.id.clone(), count }) }
@@ -95,7 +97,7 @@ priv fn Model.loose_in(m: Model, all: [corvi_api.Change], workspace: str) -> Vec
     out
 }
 
-/// Fold a workspace, by its id, or a project, by its key; or unfold it.
+/// Fold a workspace, by its id, or a project or what is in none, by its key; or unfold it.
 fn Model.fold(mut m: Model, key: str, mut out: Vec<Command>) {
     if m.is_folded(key) { m.folded.retain({ one => one != key }) } else { m.folded.push(key.clone()) }
     out.push(.KeepFolded(m.folded.clone()))
@@ -105,7 +107,7 @@ fn Model.fold(mut m: Model, key: str, mut out: Vec<Command>) {
 fn Model.forget_folded(mut m: Model) {
     if !m.has_projects || !m.has_workspaces { return }
     let kept: Vec<str> = []
-    for w in m.workspaces { kept.push(w.id.clone()) }
+    for w in m.workspaces { for key in [w.id.clone(), loose_key(w.id)] { kept.push(key.clone()) } }
     for p in m.projects { kept.push(project_owner(p).key()) }
     m.folded.retain({ one => kept.contains(one) })
 }
@@ -140,11 +142,17 @@ pub fn Model.waits_of_project(m: Model, owner: Owner, is_folded: bool) -> Waits 
     all
 }
 
+/// What waits in the changes of no project. While they are unfolded they say it themselves.
+pub fn Model.waits_of_loose(m: Model, workspace: str, is_folded: bool) -> Waits {
+    let all = Waits {}
+    if is_folded { for c in m.loose_in(m.listed().view_of(), workspace) { all = all.with(m.waits_of_change(c.id)) } }
+    all
+}
+
 /// All that waits in a workspace, which it says while it is folded.
 pub fn Model.waits_of_workspace(m: Model, workspace: str) -> Waits {
-    let all = Waits {}
+    let all = m.waits_of_loose(workspace, true)
     for p in m.projects_in(workspace) { all = all.with(m.waits_of_project(project_owner(p), true)) }
-    for c in m.loose_in(m.listed().view_of(), workspace) { all = all.with(m.waits_of_change(c.id)) }
     all
 }
 

@@ -7,7 +7,7 @@ namespace corvi_desktop
 enum Branch {
     Workspace(u64)
     Project(u64)
-    /// Over the changes of this workspace that are in no project.
+    /// The changes of this workspace that are in no project, together.
     Loose(u64)
     /// The idea that is being written.
     Draft
@@ -42,6 +42,9 @@ fn Model.listed(m: Model) -> Vec<u64> {
 /// Of these the ones in no project that is known, in a workspace.
 priv fn Model.loose_in(m: Model, all: Vec<u64>, workspace: u64) -> Vec<u64> { all.filter { at => m.changes[at].workspace == workspace && m.project_of(at) is .None } }
 
+/// By what the changes in no project are folded. A project's key has its id after the same, which is never empty.
+fn loose_key(workspace: str) -> str { "$workspace/" }
+
 fn Model.is_folded(m: Model, key: str) -> bool { m.habits.folded.contains(key) }
 
 /// The rows from the top, without those in what is folded.
@@ -59,22 +62,22 @@ fn Model.tree(m: Model) -> Vec<Branch> {
             if has_draft && drafted == .Some(project) { out.push(.Draft) }
             for at in all { if m.project_of(at) == .Some(project) { out.push(.Change(at)) } }
         }
-        let loose = m.loose_in(all, i)
-        let is_drafted = has_draft && drafted is .None && m.idea_workspace() == m.workspace_ids[i]
-        if is_drafted || !loose.is_empty() { out.push(.Loose(i)) }
-        if is_drafted { out.push(.Draft) }
-        for at in loose { out.push(.Change(at)) }
+        out.push(.Loose(i))
+        if !m.is_folded(loose_key(m.workspace_ids[i])) {
+            if has_draft && drafted is .None && m.idea_workspace() == m.workspace_ids[i] { out.push(.Draft) }
+            for at in m.loose_in(all, i) { out.push(.Change(at)) }
+        }
         if !m.closed_in(m.workspace_ids[i]).is_empty() { out.push(.Closed(i)) }
     }
     out
 }
 
-/// Fold a workspace or a project, or unfold it.
+/// Fold a workspace, a project or what is in no project, or unfold it.
 fn Model.fold_in_tree(mut m: Model, key: str) { if m.is_folded(key) { m.habits.folded.retain({ one => one != key }) } else { m.habits.folded.push(key.clone()) } }
 
 /// The projects of a workspace were read: one that is gone is not folded any more.
 fn Model.forget_folded(mut m: Model, workspace: str) {
-    let kept: Vec<str> = [workspace.clone()]
+    let kept: Vec<str> = [loose_key(workspace)]
     for i in 0..m.projects.len() { if m.projects[i].workspace == workspace { kept.push(m.project_key(i)) } }
     m.habits.folded.retain({ one => !one.starts_with("$workspace/") || kept.contains(one) })
 }
@@ -96,11 +99,17 @@ fn Model.waits_of_project(m: Model, at: u64, is_folded: bool) -> Waits {
     all
 }
 
+/// What waits in the changes of no project. While they are unfolded they say it themselves.
+fn Model.waits_of_loose(m: Model, workspace: u64, is_folded: bool) -> Waits {
+    let all = Waits {}
+    if is_folded { for change in m.loose_in(m.listed(), workspace) { all = all.with(m.waits_of_change(change)) } }
+    all
+}
+
 /// All that waits in a workspace, which it says while it is folded.
 fn Model.waits_of_workspace(m: Model, at: u64) -> Waits {
-    let all = Waits {}
+    let all = m.waits_of_loose(at, true)
     for project in m.projects_in(m.workspace_ids[at]) { all = all.with(m.waits_of_project(project, true)) }
-    for change in m.loose_in(m.listed(), at) { all = all.with(m.waits_of_change(change)) }
     all
 }
 
@@ -112,7 +121,7 @@ fn tree(m: Model, p: Palette, mut v: ui.View<Msg>) {
             match row {
                 .Workspace(i) => workspace_branch(m, p, i, mut v)
                 .Project(at) => project_branch(m, p, at, mut v)
-                .Loose(i) => v.row_at("loose", i, ui.Box { h: .Fixed(26.0), align: .Center, pad: indent(INWARD + ARROW + 7.0) }) { mut v => say(mut v, "name", "No project", 12.5, ui.FACE_REGULAR, p.nav_faint) }
+                .Loose(i) => loose_branch(m, p, i, mut v)
                 .Draft => draft(m, p, mut v)
                 .Change(at) => change_row(m, p, at, mut v)
                 .Closed(i) => closed_row(m, p, i, mut v)
@@ -121,11 +130,8 @@ fn tree(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-/// How far a project is in from its workspace, and how wide the arrow before both is.
-priv const INWARD: f32 = 10.0
+/// How wide the arrow is before a workspace, a project and what is in no project.
 priv const ARROW: f32 = 20.0
-
-priv fn indent(left: f32) -> ui.Insets { ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }
 
 /// The arrow that folds what is under a row.
 priv fn arrow(p: Palette, name: str, key: str, is_folded: bool, mut v: ui.View<Msg>) {
@@ -134,6 +140,25 @@ priv fn arrow(p: Palette, name: str, key: str, is_folded: bool, mut v: ui.View<M
         v.on_click(.Habit(.FoldInTree(key.clone())))
         v.describe(if is_folded { 0 } else { ui.EXPANDED }, "${if is_folded { "Unfold" } else { "Fold" }} $name")
         glyph(mut v, "alone", if is_folded { .ChevronRight } else { .ChevronDown }, 10.0, p.nav_muted)
+    }
+}
+
+/// The button that begins a change in what the row is of.
+priv fn new_button(p: Palette, whose: str, move msg: Msg, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(tint(p.ok, 0.2)), hover_bg: .Some(tint(p.ok, 0.35)), border_w: 1.0, border: .Some(tint(p.ok, 0.7)), radius: 6.0 })
+    v.row("new", ui.Box { w: .Fixed(26.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0, "New change in $whose")
+        glyph(mut v, "alone", .Plus, 12.0, p.nav_text)
+    }
+}
+
+/// An agent or a terminal that runs there, how it does by its color; a click opens it.
+priv fn terminal_icon(m: Model, p: Palette, at: u64, state: Agent, mut v: ui.View<Msg>) {
+    v.row("agent", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        v.on_click(.OpenTerminal(m.terminals[at].window.clone()))
+        v.describe(0, "Open ${m.terminals[at].name}")
+        glyph(mut v, "alone", if m.terminals[at].agent { .Agent } else { .Terminal }, 11.0, if m.terminals[at].agent { state.color(p) } else if m.terminals[at].busy { p.ok } else { p.nav_faint })
     }
 }
 
@@ -158,7 +183,9 @@ priv fn workspace_branch(m: Model, p: Palette, i: u64, mut v: ui.View<Msg>) {
     let is_folded = m.is_folded(m.workspace_ids[i])
     let is_inside = m.open_project() is .Some(at) && m.projects[at].workspace == m.workspace_ids[i] || m.open_change() is .Some(change) && m.changes[change].workspace == i
     let on = m.open_workspace() == .Some(i) || is_folded && is_inside
-    v.row_at("workspace", i, ui.Box { gap: 0.0, align: .Center }) { mut v =>
+    // Nothing in the tree is further in than another, so space says where a workspace begins.
+    let above: f32 = if i == 0 { 0.0 } else { 10.0 }
+    v.row_at("workspace", i, ui.Box { gap: 0.0, align: .Center, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
         arrow(p, m.workspaces[i], m.workspace_ids[i], is_folded, mut v)
         v.row("row", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(7.0, 0.0), ..row_style(p, on) }) }) { mut v =>
             v.on_click(.Go(.Workspace { at: i, view: m.workspace_view_kept(i) }))
@@ -175,21 +202,38 @@ priv fn project_branch(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let is_folded = m.is_folded(m.project_key(at))
     let is_inside = m.open_change() is .Some(change) && m.project_of(change) == .Some(at)
     let on = m.open_project() == .Some(at) || is_folded && is_inside
-    v.row_at("project", at, ui.Box { gap: 0.0, align: .Center, pad: indent(INWARD) }) { mut v =>
+    v.row_at("project", at, ui.Box { gap: 0.0, align: .Center }) { mut v =>
         arrow(p, title, m.project_key(at), is_folded, mut v)
         v.row("row", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(7.0, 0.0), ..row_style(p, on) }) }) { mut v =>
             v.on_click(.Go(.Project { at, view: m.project_view_kept(at) }))
             v.describe(if on { ui.SELECTED } else { 0 }, title)
             clipped(mut v, "name", title, 13.0, ui.FACE_REGULAR, p.nav_text)
+            if m.busiest(.Project(at)) is .Some(one) { terminal_icon(m, p, one, m.terminals[one].agent_state, mut v) }
             waits_shown(p, m.waits_of_project(at, is_folded), mut v)
         }
-        icon_button(mut v, p, "new", .Plus, "New change in $title", p.nav_muted, false, .NewIdeaIn(at))
+        v.spacer("before-new", .Fixed(5.0), .Fixed(1.0))
+        new_button(p, title, .NewIdeaIn(at), mut v)
+    }
+}
+
+/// The changes in no project fold like those of one, but there is no page of them to go to.
+priv fn loose_branch(m: Model, p: Palette, i: u64, mut v: ui.View<Msg>) {
+    let key = loose_key(m.workspace_ids[i])
+    let is_folded = m.is_folded(key)
+    v.row_at("loose", i, ui.Box { gap: 0.0, align: .Center }) { mut v =>
+        arrow(p, "No project", key, is_folded, mut v)
+        v.row("row", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(7.0, 0.0) }) { mut v =>
+            clipped(mut v, "name", "No project", 13.0, ui.FACE_REGULAR, p.nav_text)
+            waits_shown(p, m.waits_of_loose(i, is_folded), mut v)
+        }
+        v.spacer("before-new", .Fixed(5.0), .Fixed(1.0))
+        new_button(p, "no project", .NewIdeaLoose(i), mut v)
     }
 }
 
 priv fn closed_row(m: Model, p: Palette, i: u64, mut v: ui.View<Msg>) {
     let words = count_of(m.closed_in(m.workspace_ids[i]).len(), "closed project")
-    v.row_at("closed", i, ui.Box { pad: indent(INWARD + ARROW) }) { mut v =>
+    v.row_at("closed", i, ui.Box {}) { mut v =>
         v.row("row", ui.Box { h: .Fixed(26.0), align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(7.0, 0.0), ..row_style(p, false) }) }) { mut v =>
             v.on_click(.Go(.Workspace { at: i, view: .Projects }))
             v.describe(0, words)
@@ -202,7 +246,7 @@ priv fn closed_row(m: Model, p: Palette, i: u64, mut v: ui.View<Msg>) {
 priv fn draft(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let on = m.screen is .NewIdea
     let name = if m.idea_name().is_empty() { "New idea" } else { m.idea_name() }
-    v.row("draft", ui.Box { pad: indent(INWARD + ARROW) }) { mut v =>
+    v.row("draft", ui.Box {}) { mut v =>
         let st = v.style(ui.Style { pad: ui.Insets.xy(7.0, 6.0), ..row_style(p, on) })
         v.row("row", ui.Box { h: .Fixed(30.0), gap: 9.0, align: .Center, style: st }) { mut v =>
             v.on_click(.Go(.NewIdea))
@@ -217,7 +261,7 @@ priv fn draft(m: Model, p: Palette, mut v: ui.View<Msg>) {
 priv fn change_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let on = m.open_change() == .Some(at)
     let st = v.style(ui.Style { pad: ui.Insets.xy(7.0, 6.0), ..row_style(p, on) })
-    v.row_at("change", at, ui.Box { pad: indent(INWARD + ARROW) }) { mut v => v.row("row", ui.Box { h: .Fixed(47.0), gap: 9.0, align: .Center, style: st }) { mut v =>
+    v.row_at("change", at, ui.Box {}) { mut v => v.row("row", ui.Box { h: .Fixed(47.0), gap: 9.0, align: .Center, style: st }) { mut v =>
         v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
         v.describe(if on { ui.SELECTED } else { 0 }, m.changes[at].title)
         let bar = v.style(ui.Style { bg: .Some(m.changes[at].phase.color(p)), radius: 1.5 })
@@ -225,13 +269,7 @@ priv fn change_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
             clipped(mut v, "title", m.changes[at].title, 12.5, ui.FACE_REGULAR, p.nav_text)
             v.row("state", ui.Box { h: .Hug, gap: 7.0, align: .Center }) { mut v =>
-                if m.busiest(at) is .Some(one) {
-                    v.row("agent", ui.Box { w: .Hug, h: .Hug }) { mut v =>
-                        v.on_click(.OpenTerminal(m.terminals[one].window.clone()))
-                        v.describe(0, "Open ${m.terminals[one].name}")
-                        glyph(mut v, "alone", if m.terminals[one].agent { .Agent } else { .Terminal }, 11.0, if m.terminals[one].agent { m.changes[at].agent.color(p) } else if m.terminals[one].busy { p.ok } else { p.nav_faint })
-                    }
-                } else if !(m.changes[at].agent is .None) { glyph(mut v, "agent", .Agent, 11.0, m.changes[at].agent.color(p)) }
+                if m.busiest(.Change(at)) is .Some(one) { terminal_icon(m, p, one, m.changes[at].agent, mut v) } else if !(m.changes[at].agent is .None) { glyph(mut v, "agent", .Agent, 11.0, m.changes[at].agent.color(p)) }
                 glyph(mut v, "builds", .Ci, 9.0, m.changes[at].pipelines.color(p))
                 let step = m.changes[at].step_name.clone()
                 if step.is_empty() { return }

@@ -3,16 +3,16 @@
 namespace corvi_desktop
 
 /// The pages of Settings, under the group each is in. Those of the integrations come after them.
-const SECTIONS: [(str, str); 16] = [
+const SECTIONS: [(str, str); 15] = [
     ("Workspace", "Contexts"), ("Workspace", "Locations"), ("Workspace", "Worktrees"), ("Workspace", "Ideation")
     ("Workspace", "Environment"), ("Workspace", "Harness profile defaults"), ("Workspace", "Harnesses")
     ("Appearance & Behavior", "Appearance"), ("Appearance & Behavior", "Window"), ("Appearance & Behavior", "Notifications")
     ("Extensions", "Enabled extensions"), ("Remote", "Remote access"), ("Remote", "Devices"), ("Remote", "This computer")
-    ("Remote", "Voice"), ("Files", "Workflows, prompts and profiles")
+    ("Remote", "Voice")
 ]
 
 /// Those that a workspace has for itself, on its own page.
-const OF_WORKSPACE: [u64; 10] = [LOCATIONS, 2, IDEATION, 4, HARNESS_DEFAULTS, HARNESS_LIST, 8, NOTIFICATIONS, EXTENSIONS, OWN_FILES]
+const OF_WORKSPACE: [u64; 9] = [LOCATIONS, 2, IDEATION, 4, HARNESS_DEFAULTS, HARNESS_LIST, 8, NOTIFICATIONS, EXTENSIONS]
 
 const CONTEXTS: u64 = 0
 const LOCATIONS: u64 = 1
@@ -26,7 +26,6 @@ const REMOTE: u64 = 11
 const DEVICES: u64 = 12
 const THIS_COMPUTER: u64 = 13
 const VOICE: u64 = 14
-const OWN_FILES: u64 = 15
 /// The first integration's page; the others follow in their order.
 const EXTENSION_PAGES: u64 = 100
 
@@ -409,7 +408,7 @@ fn Model.level_of(m: Model, s: Screen) -> Option<str> {
 /// What the settings on screen have, each by its place in `SECTIONS`, or by that of its integration.
 fn Model.settings_pages(m: Model) -> Vec<u64> {
     let is_own = m.screen is .Settings { .. }
-    if !is_own && m.prefs.is_remote() { return [IDEATION, OWN_FILES] }
+    if !is_own && m.prefs.is_remote() { return [IDEATION] }
     let out: Vec<u64> = []
     for i in 0..SECTIONS.len() {
         if !is_own && !OF_WORKSPACE.any({ one => one == i }) { continue }
@@ -510,12 +509,11 @@ fn Model.is_held(mut m: Model, msg: Msg) -> bool {
         // One that is only put away keeps its edits.
         .CloseWindow => !m.stays
         .Quit | .Machine(.BeginAgain | .Exit) => true
-        .NewIdeaHere | .NewIdeaIn(_) => m.is_away(.NewIdea)
+        .NewIdeaHere | .NewIdeaIn(_) | .NewIdeaLoose(_) => m.is_away(.NewIdea)
         .Project(.AskClose(at)) => m.open_project() == .Some(at) && m.is_away(.Archive)
         .Project(.ShowChange(_)) => m.is_away(.Archive)
         .Insight(.OpenRun(id)) => m.change_of_run(id) is .Some(_) && m.is_away(.Archive)
         .Config(.Open { root, .. }) => if m.page_of(root) is .Some(to) { m.is_away(to) } else { false }
-        .Config(.New(_)) => if m.open_workspace() is .Some(at) { m.is_away(.Workspace { at, view: .Files }) } else { false }
         // The terminal of an agent is asked about when it is opened.
         .Machine(.ShowWaiting) => m.waiting().questions > 0 && m.is_away(.Questions)
         .OpenTerminal(window) => m.is_away_at(window)

@@ -10,30 +10,19 @@ fn Model.open_projects(m: Model) -> Vec<u64> {
     out
 }
 
-/// The project of what is open, or else the one that was used last. None while a workspace without any is open.
-fn Model.project_here(m: Model) -> Option<u64> {
-    if m.open_project() is .Some(at) { return .Some(at) }
-    if m.open_change() is .Some(change) && m.project_of(change) is .Some(at) { return .Some(at) }
-    let last = m.last_project()
-    let Some(i) = m.open_workspace() else { return last }
-    if last is .Some(at) && m.projects[at].workspace == m.workspace_ids[i] { return last }
-    let own = m.projects_in(m.workspace_ids[i])
-    if own.is_empty() { .None } else { .Some(own[0]) }
-}
-
 /// The workspace of what is open, or else that of the project that was used last, or the first.
 fn Model.workspace_here(m: Model) -> str {
     if m.open_workspace() is .Some(i) { return m.workspace_id(i) }
     if m.open_change() is .Some(at) { return m.workspace_id(m.changes[at].workspace) }
-    if m.project_here() is .Some(at) { m.projects[at].workspace.clone() } else { m.workspace_id(0) }
+    let project = if m.open_project() is .Some(at) { Option<u64>.Some(at) } else { m.last_project() }
+    if project is .Some(at) { m.projects[at].workspace.clone() } else { m.workspace_id(0) }
 }
 
-/// Start an idea in the project of what is open. One that was begun stays where it is.
+/// Start an idea in the project that was used last. One that was begun stays where it is.
 fn Model.begin_idea(mut m: Model) {
     if m.idea_name().is_empty() && m.idea_plan().trim().is_empty() && m.idea_issues.is_empty() && m.has_given_repositories() {
-        if m.project_here() is .Some(at) { return m.idea_in(at) }
-        let workspace = m.workspace_here()
-        for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == workspace { m.pick(.IdeaWorkspace, i) } }
+        if m.last_project() is .Some(at) { return m.idea_in(at) }
+        m.pick(.IdeaWorkspace, 0)
     }
     m.go(.NewIdea)
 }

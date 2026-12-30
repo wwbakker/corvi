@@ -195,7 +195,7 @@ test "the column shows how the builds of a change do, and opens the window that 
     m.unshelve()
     assert m.changes[0].pipelines == .Busy
     m.update(.Go(.Archive))
-    assert m.busiest(0) == .Some(0)
+    assert m.busiest(.Change(0)) == .Some(0)
     m.update(.OpenTerminal("w1"))
     assert m.open_change() == .Some(0) && m.terminal == 0
 }

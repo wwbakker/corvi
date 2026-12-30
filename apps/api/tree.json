@@ -321,18 +321,18 @@
     "- 1 closed",
     "Work",
     "- Notes of work",
-    "-- With the same project id"
+    "-- With the same project id",
+    "- no project"
   ],
   "foldedProjects": [
     "Personal",
     "- a notebook, 2 stopped",
     "- Zebra, 3 stopped, 1 asked",
-    "- no project",
-    "-- untitled, 1 asked",
-    "-- Of a project that is gone",
+    "- no project, 1 asked",
     "- 1 closed",
     "Work",
-    "- Notes of work"
+    "- Notes of work",
+    "- no project"
   ],
   "foldedWorkspaces": ["Personal, 5 stopped, 2 asked", "Work"]
 }

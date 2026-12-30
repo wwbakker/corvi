@@ -88,45 +88,36 @@ test "escape closes a dialog's menu before the dialog" {
     assert m.dialog is .None
 }
 
-test "a new change starts in the project of what is open" {
+test "New change on Change archive starts in the project that was used last" {
     let m = Model.opened()
     // Nothing was used yet, so it is the first there is.
+    m.update(.Go(.Archive))
     m.update(.NewIdeaHere)
     assert m.screen == .NewIdea && m.idea_workspace() == m.workspace_ids[0]
     let (web, tests) = (m.project_at("default", "the-interface") ?? 99, m.project_at("open-source", "tidy-tests") ?? 99)
-    m.update(.Go(.Project { at: tests, view: .Schedules }))
+    for to in [Screen.Project { at: tests, view: .Schedules }, .Archive] { m.update(.Go(to)) }
     m.update(.NewIdeaHere)
     assert m.idea_workspace() == "open-source" && m.idea_project() == "tidy-tests"
-    // That of the change you are in.
+    // Being in a change of it is using it too.
     let change: u64 = 0
     while m.project_of(change) != .Some(web) { change += 1 }
-    m.update(.Go(.Change { at: change, view: .Plan }))
+    for to in [Screen.Change { at: change, view: .Plan }, .Archive] { m.update(.Go(to)) }
     m.update(.NewIdeaHere)
     assert m.idea_workspace() == "default" && m.idea_project() == "the-interface"
-    // Elsewhere it is the one that was used last, also when you were in a change of it.
-    m.update(.Go(.Events))
-    m.update(.NewIdeaHere)
-    assert m.idea_project() == "the-interface" && m.repos[0].map({ one => one.path.clone() }) == m.projects[web].repositories.map({ one => one.path.clone() })
-    // On the page of another workspace it is one of that.
-    m.update(.Go(.Workspace { at: 1, view: .Prompts }))
-    m.update(.NewIdeaHere)
-    assert m.idea_workspace() == "open-source" && m.idea_project() == "tidy-tests"
-    m.update(.Go(.Workspace { at: 0, view: .Prompts }))
-    m.update(.NewIdeaHere)
-    assert m.idea_project() == "the-interface"
+    assert m.repos[0].map({ one => one.path.clone() }) == m.projects[web].repositories.map({ one => one.path.clone() })
     // One that was begun stays where it is.
     m.update(.Type { field: .IdeaTitle, text: "Search" })
-    m.update(.Go(.Project { at: tests, view: .Overview }))
+    for to in [Screen.Project { at: tests, view: .Overview }, .Archive] { m.update(.Go(to)) }
     m.update(.NewIdeaHere)
     assert m.screen == .NewIdea && m.idea_project() == "the-interface" && m.idea_name() == "Search"
 }
 
-test "a new change in a workspace without projects is in none" {
+test "a new change is in no project while there is none" {
     let m = Model.opened()
-    m.projects.retain({ one => one.workspace != "open-source" })
-    m.update(.Go(.Workspace { at: 1, view: .Projects }))
+    m.projects = []
+    m.update(.Go(.Archive))
     m.update(.NewIdeaHere)
-    assert m.idea_workspace() == "open-source" && m.idea_project() == ""
+    assert m.screen == .NewIdea && m.idea_workspace() == m.workspace_ids[0] && m.idea_project().is_empty()
 }
 
 test "a step picked on a change brings its phase along" {

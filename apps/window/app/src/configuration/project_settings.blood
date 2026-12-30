@@ -23,7 +23,7 @@ fn project_settings(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
                 chosen_row(m, p, at, level, what, now, m.profile_options(m.project_key(at), now, usual_told(m, level, what.path().view_of(), "the default harness")), mut v)
             }
             rule(mut v, "files", p)
-            files_listed(m, p, m.places_on(m.screen).view_of(), FILE_KINDS, mut v)
+            files_listed(m, p, m.places_on(m.screen).view_of(), mut v)
         }
     }
 }
@@ -61,4 +61,56 @@ fn Model.follow_project_settings(mut m: Model, at: u64) {
     m.want_wizard(one.workspace, one.id)
     let path = "/harness-profiles?workspace=${corvi_core.escaped(one.workspace)}&project=${corvi_core.escaped(one.id)}"
     m.want(path, .Settings, .Setting(.Choices { of: m.project_key(at) }))
+}
+
+/// The kinds of files that say how the work is done.
+priv const FILE_KINDS: [(str, str); 6] = [("workflow", "Workflows"), ("step", "Steps"), ("prompt", "Prompts"), ("script", "Scripts"), ("harness", "Harness profiles"), ("subagent", "Subagent profiles")]
+
+/// The files of these kinds that count in the project: its own, and then those of its workspace. A new one is the project's.
+priv fn files_listed(m: Model, p: Palette, roots: [corvi_api.FileRoot], mut v: ui.View<Msg>) {
+    let known: Vec<(corvi_api.FileRoot, corvi_api.ConfigIndex)> = []
+    for i in 0..roots.len() {
+        let of = corvi_core.root_query(roots[i])
+        if m.config.indexes.get_view(of) is .Some(index) {
+            for n in 0..index.problems.len() { prose(mut v, "unread$i-$n", "Not all of its files were read: ${index.problems[n]}", 13.0, p.warn) }
+            known.push((roots[i].clone(), index.to_owned()))
+            continue
+        }
+        let why = if m.answers(corvi_core.source_of(roots[i].workspace)) { "" } else { "${m.workspace_name(roots[i].workspace)} is unavailable." }
+        for (unread, told) in m.config.unread { if unread == of { why = told.clone() } }
+        if why.is_empty() { say(mut v, "none$i", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) } else { prose(mut v, "unread$i", "Its files were not read: $why", 13.0, p.warn) }
+    }
+    if known.is_empty() { return }
+    let whose = m.workspace_name(roots[0].workspace)
+    prose(mut v, "about", "Those of $whose are for all of its projects. One with the same name here is used instead.", 13.0, p.muted)
+    for (kind, title) in FILE_KINDS {
+        v.col(kind, ui.Box { gap: 4.0 }) { mut v =>
+            v.row("head", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                say(mut v, "title", title, 13.0, ui.FACE_SEMIBOLD, p.text)
+                push(mut v)
+                button(mut v, p, "new", "New…", .Quiet, .Config(.New(kind.clone())))
+            }
+            let n: u64 = 0
+            for (root, index) in known { for one in index.files { if one.kind == kind {
+                let from = if root.tag == "project" { Origin.Here.told() } else { Origin.Workspace(whose.clone()).told() }
+                v.row_ix(n, ui.Box {}) { mut v => file_listed(m, p, root, one, from, mut v) }
+                n += 1
+            } } }
+            if n == 0 { say(mut v, "none", "None yet.", 12.5, ui.FACE_REGULAR, p.muted) }
+        }
+    }
+}
+
+priv fn file_listed(m: Model, p: Palette, root: corvi_api.FileRoot, one: corvi_api.ConfigFile, from: str, mut v: ui.View<Msg>) {
+    let (mark, color, is_faint) = if m.is_replaced(root, one) { ("project's is used", p.muted, true) } else { m.file_mark(root, one, p) }
+    v.row("row", ui.Box { h: .Fixed(32.0), gap: 10.0, align: .Center, style: v.style(listed_style(p)) }) { mut v =>
+        v.on_click(.Config(.Open { root: root.clone(), path: one.path.clone() }))
+        let name = if one.label.is_empty() { last_part(one.id) } else { one.label.clone() }
+        v.describe(0, name)
+        glyph(mut v, "icon", kind_icon(one.kind), 13.0, p.muted)
+        say(mut v, "name", name, 13.0, ui.FACE_REGULAR, if is_faint { p.faint } else { p.text })
+        clipped(mut v, "path", one.path, 11.5, ui.FACE_MONO, p.faint)
+        if !mark.is_empty() { say(mut v, "mark", mark, 11.0, ui.FACE_MONO, color) }
+        say(mut v, "from", from, 11.5, ui.FACE_REGULAR, p.faint)
+    }
 }

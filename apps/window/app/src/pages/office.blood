@@ -315,6 +315,15 @@ fn Model.idea_in(mut m: Model, project: u64) {
     m.go(.NewIdea)
 }
 
+/// Start an idea in this workspace and in no project. A draft that was begun keeps what you chose for it.
+fn Model.loose_idea_in(mut m: Model, workspace: u64) {
+    if workspace >= m.workspace_ids.len() { return }
+    if m.has_given_repositories() { m.repos[0] = [] }
+    if m.idea_workspace() != m.workspace_ids[workspace] { m.pick(.IdeaWorkspace, workspace) }
+    m.pick(.IdeaProject, 0)
+    m.go(.NewIdea)
+}
+
 fn project_root(one: Project) -> corvi_api.FileRoot { corvi_api.FileRoot { tag: "project", workspace: one.workspace.clone(), project: one.id.clone() } }
 
 /// The paper of a project's record.

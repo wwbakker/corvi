@@ -82,13 +82,9 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "azure-devops", msgs: [.Go(.AzureDevops)] }
         Scene { name: "leftovers", msgs: [.Go(.Leftovers), .Machine(.Unfold("example-api-2f4c"))] }
         Scene { name: "workspace", msgs: [.Go(.Workspace { at: 0, view: .Projects })] }
-        Scene { name: "workspace-workflows", msgs: [.Go(.Workspace { at: 0, view: .Workflows })] }
-        Scene { name: "workspace-prompts", msgs: [.Go(.Workspace { at: 0, view: .Prompts })] }
-        Scene { name: "workspace-profiles", msgs: [.Go(.Workspace { at: 0, view: .Profiles })] }
         Scene { name: "workspace-settings", msgs: [.Go(.Workspace { at: 0, view: .Settings })] }
         Scene { name: "workspace-settings-ideation", msgs: [.Go(.Workspace { at: 1, view: .Settings }), .Setting(.Page(IDEATION))] }
         Scene { name: "workspace-settings-notifications", msgs: [.Go(.Workspace { at: 1, view: .Settings }), .Setting(.Page(NOTIFICATIONS))] }
-        Scene { name: "workspace-settings-files", msgs: [.Go(.Workspace { at: 0, view: .Settings }), .Setting(.Page(OWN_FILES))] }
         Scene { name: "project-settings", msgs: [.Go(.Project { at: 1, view: .Settings })] }
         Scene { name: "project", msgs: [.Go(.Project { at: 1, view: .Overview })] }
         Scene { name: "project-close", msgs: [.Go(.Project { at: 1, view: .Overview }), .Project(.AskClose(1))] }
@@ -126,7 +122,6 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "settings-remote", msgs: [.Go(.Settings { page: 11 })] }
         Scene { name: "settings-devices", msgs: [.Go(.Settings { page: 12 })] }
         Scene { name: "settings-voice", msgs: [.Go(.Settings { page: 14 })] }
-        Scene { name: "settings-files", msgs: [.Go(.Settings { page: OWN_FILES })] }
         Scene { name: "unsaved", msgs: [.Go(.Settings { page: 1 }), .Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }), .Go(.Archive)] }
         Scene { name: "new-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.NewProject)] }
         Scene { name: "import-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.ImportProject)] }

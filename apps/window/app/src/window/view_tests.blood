@@ -148,10 +148,11 @@ test "every view of a project and a workspace opens from the strip" {
         let is_drawn = if view is .Settings { d.is_there("body/page/work/behind/sheet/panes/view/content/settings/inside/changesRoot") } else { d.w.rect_of(d.m.shown_area()) is .Some(_) }
         assert d.m.screen == .Workspace { at: 0, view } && is_drawn
     }
-    // A file of a list is opened among all of them.
-    assert d.click("body/page/work/views/Prompts")
-    assert d.click_on(place_of("body/page/work/behind/sheet/panes/view/shown/scroll/inside/prompt").index(0).child("row"))
-    assert d.m.screen == .Workspace { at: 0, view: .Files } && d.m.open_path().ends_with(".prompt.md")
+    // A file of the list in a project's settings is opened among all of them.
+    d.m.update(.Go(.Project { at: 1, view: .Settings }))
+    d.send(.Resize { width: 1280.0, height: 2400.0 })
+    assert d.click_on(place_of("body/page/work/behind/sheet/panes/view/shown/scroll/settings/prompt").index(0).child("row"))
+    assert d.m.screen == .Project { at: 1, view: .Files } && d.m.open_path().ends_with(".prompt.md")
 }
 
 test "the changes that ended have their phases and their dates under each other" {
