@@ -60,6 +60,12 @@ test "the keys of the leader mode bring the drawer" {
     assert !d.m.leader.is_on && !d.m.drawer
 }
 
+test "a key that opens a dialog puts the drawer away" {
+    let d = Desk.narrow([.Go(.Events)])
+    d.lead_with("c")
+    assert d.m.dialog == .Some(.Power) && !d.m.leader.is_on && !d.m.drawer
+}
+
 test "tabs that do not fit are made smaller, the widest first" {
     let widths: Vec<f32> = [200.0, 80.0, 200.0]
     fit_tabs(mut widths, 600.0)

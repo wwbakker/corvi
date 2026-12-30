@@ -5,6 +5,8 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
     let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(shade(rgb(0x000000), 0.5)) })
     v.stack("dialog", ui.Box { w: .Fill, h: .Fill, style: scrim }) { mut v =>
         v.key(.Escape, ui.Mods {}, .CloseDialog)
+        // The keys of the window do not come through a dialog.
+        leader_key(mut v)
         v.rect("beside", ui.Box { w: .Fill, h: .Fill })
         v.on_click(.CloseDialog)
         v.decorative()

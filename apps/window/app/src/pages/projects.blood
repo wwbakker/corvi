@@ -32,10 +32,13 @@ priv fn agent_color(status: str, p: Palette) -> ui.Color { match status { "worki
 
 const PROJECT_VIEWS: [(ProjectView, str); 3] = [(ProjectView.Overview, "Overview"), (.Schedules, "Schedules"), (.Orchestrator, "Orchestrator")]
 
+/// Whether what is known of a project has room beside its record.
+fn Model.is_shown_wide(m: Model) -> bool { m.shown_room.w >= 760.0 }
+
 /// A project beside the tree, with its tabs over it.
 fn project_view(m: Model, p: Palette, at: u64, view: ProjectView, mut v: ui.View<Msg>) {
     let one = m.projects[at].clone()
-    let is_wide = m.shown_room.w >= 760.0
+    let is_wide = m.is_shown_wide()
     // The buttons would leave nothing of the name.
     let is_tight = view is .Overview && m.shown_room.w < 440.0
     if is_tight { v.row("name", ui.Box { h: .Fixed(20.0), align: .Center }) { mut v => clipped(mut v, "title", m.project_label(at), 14.0, ui.FACE_SEMIBOLD, p.text) } }
@@ -349,21 +352,6 @@ priv fn orchestrated(p: Palette, key: str, at: u64, id: str, title: str, state: 
         clipped(mut v, "title", title, 13.0, ui.FACE_REGULAR, p.text)
         say(mut v, "id", corvi_core.plain(id), 11.5, ui.FACE_MONO, p.faint)
     }
-}
-
-/// The rows of the list below, and what a click on each does.
-fn Model.orchestrators_shown(m: Model) -> Vec<(ui.Id, Msg)> {
-    let rows: Vec<(ui.Id, Msg)> = []
-    let shown = m.shown_workspaces()
-    for i in 0..shown.len() {
-        let Some(it) = m.office.overviews.get_view(shown[i]) else { continue }
-        for j in 0..it.projects.len() {
-            let Some(at) = m.project_at(shown[i], it.projects[j].project) else { continue }
-            if !m.shows_project(at) { continue }
-            rows.push((under("body/page/behind/sheet/scroll/content/workspace").index(i).index(j), .Go(.Places(.Project { at, view: .Orchestrator }))))
-        }
-    }
-    rows
 }
 
 /// Every project's orchestrator, and the caps they share.

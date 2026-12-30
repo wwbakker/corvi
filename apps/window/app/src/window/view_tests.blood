@@ -270,7 +270,7 @@ test "the new idea has its repositories on a tab of their own, and its plan besi
     assert d.is_there("$form/plan") && d.is_there("$inside/project") && d.is_there("$inside/title") && !d.is_there("$inside/repositories")
     assert d.click("$form/side/tabs/Repositories/open")
     assert d.is_there("$form/plan") && !d.is_there("$inside/project") && d.is_there("$inside/repositories")
-    assert d.click("$inside/repositories/${suggestion_at(0)}")
+    assert d.click("$inside/repositories/recent/row-0/recent-0")
     assert d.m.repos[0].len() == 1 && d.is_there("$form/side/tabs/Repositories · 1/open")
     assert d.click("$form/side/tabs/Idea/open")
     // One click picks a project.

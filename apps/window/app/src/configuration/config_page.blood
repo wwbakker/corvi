@@ -50,28 +50,6 @@ fn Model.shows_text(m: Model, b: u64) -> bool {
     if kind == "workflow" { m.has(.FlowAsText) } else { !m.has(.AsForm) && (kind == "script" || !m.has(.PlanAsPage)) }
 }
 
-/// The same buttons for the leader mode, as far as they do something now. `head` is what they are in.
-fn Model.config_buttons(m: Model, b: u64, head: str) -> Vec<(ui.Id, Msg)> {
-    let out: Vec<(ui.Id, Msg)> = []
-    let .File { path } = m.cabinet.browses[b].focus else { return out }
-    let kind = m.cabinet.browses[b].config_kind(path)
-    let name = m.cabinet.browses[b].shown()
-    if m.paper(name) is .None { return out }
-    if kind.is_empty() { return out }
-    if m.config.trail.len() > 0 { out.push((under("$head/back"), .Config(.Return))) }
-    if m.config.compared == path {
-        for one in ["Unified", "Side by side"] { out.push((under("$head/layout/$one"), .Flip(.CompareBeside))) }
-        out.push((under("$head/edit"), .Config(.Compare(path.clone()))))
-    } else {
-        let modes: Vec<str> = if kind == "workflow" { ["Graph", "Text"] } else if kind == "script" { ["Form", "Text"] } else { ["Form", "Text", "View"] }
-        for i in 0..modes.len() { out.push((under("$head/mode/${modes[i]}"), .Config(.Mode(i)))) }
-        if kind != "workflow" { out.push((under("$head/docs"), .Flip(.HideDocs))) }
-    }
-    for one in m.save_buttons(head) { out.push(one.clone()) }
-    if m.config.compared != path && path.starts_with("$BUILTIN/") && m.cabinet.browses[b].key == PLACES_TREE { out.push((under("$head/copy"), .Config(.AskCopy { path: path.clone(), from: .Control(under("$head/copy")) }))) }
-    out
-}
-
 priv fn save_tools(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
     if m.paper(name) is .Some(at) && m.papers[at].is_by_hand {
         let can_save = !m.papers[at].is_kept() && m.papers[at].sending is .None
@@ -80,17 +58,6 @@ priv fn save_tools(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
         button(mut v, p, "save", if m.papers[at].sending is .Some(_) { "Saving…" } else { "Save" }, if approves { .Plain } else if can_save { .Primary } else { .Off }, .Config(.Save))
         if approves { button(mut v, p, "approve", "Save and approve", .Primary, .Config(.SaveAndApprove)) }
     }
-}
-
-/// These buttons for the leader mode, as far as they do something now.
-fn Model.save_buttons(m: Model, head: str) -> Vec<(ui.Id, Msg)> {
-    let out: Vec<(ui.Id, Msg)> = []
-    let Some(at) = m.edited_here() else { return out }
-    if m.papers[at].sending is .Some(_) { return out }
-    out.push((under("$head/revert"), .Config(.Revert)))
-    out.push((under("$head/save"), .Config(.Save)))
-    if m.approves_file() { out.push((under("$head/approve"), .Config(.SaveAndApprove))) }
-    out
 }
 
 /// What is to know about the file, under its name.

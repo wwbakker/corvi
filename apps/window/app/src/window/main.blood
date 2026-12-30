@@ -151,8 +151,10 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let hung = if m.hung is .Some(it) { it.menu.key.clone() } else { "" }
     if !hung.is_empty() && msg is .CloseMenu | .CloseDialog | .Hang(_) | .Toggle(_) { cmds.focus(m.hung_was) }
     let asked = m.asks_to_paste()
-    // Typing goes into the terminal that came to the front.
-    if m.runs() && msg is .Terminal(_) | .StartTerminal | .Opening(.StartSession(_)) | .Go(.Change { .. } | .Places(_)) | .OpenTerminal(_) | .Arrange(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear) | .Find(.Close) { cmds.focus(m.pane_area()) }
+    // Typing goes into the terminal that is on the page you go to.
+    let is_going = msg is .Go(.Change { .. } | .Places(_)) | .Arrange(_)
+    // And into the one that came to the front.
+    if m.runs() && msg is .Terminal(_) | .StartTerminal | .Opening(.StartSession(_)) | .OpenTerminal(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear) | .Find(.Close) { cmds.focus(m.pane_area()) }
     if msg is .Go(.NewIdea) | .NewIdeaIn(_) | .NewIdeaHere { cmds.focus(idea_field()) }
     if msg is .AskName(_) { cmds.focus(dialog_field("name")) }
     if msg is .Files(.AskNew { .. }) | .Files(.AskRename(_)) | .Files(.GoTo) | .Files(.AskShelve(_)) { cmds.focus(dialog_field("name")) }
@@ -176,7 +178,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     // A button of the bar gives the keyboard back to its field.
     let finds = msg is .Press(.OpenFind) | .Pointed(.Find) | .Find(.Go { .. } | .Case)
     m.update(move msg)
-    if is_in_files || (is_at_places && (m.strip().is_empty() || m.split_of(m.strip().view_of()) is .ViewOnly)) { cmds.focus(m.tree_keys()) }
+    if is_going && m.runs() && m.shows_terminal() { cmds.focus(m.pane_area()) }
+    if is_in_files || (is_at_places && !m.shows_terminal()) { cmds.focus(m.tree_keys()) }
     if is_on_disk || (!was_browsing && m.is_browsing()) { cmds.focus(m.disk_keys()) }
     if finds && m.finds() { cmds.focus(m.find_field()) }
     if m.hung is .Some(it) && it.menu.key != hung {
