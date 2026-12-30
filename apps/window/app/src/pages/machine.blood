@@ -69,9 +69,11 @@ pub enum MachineDeed {
 }
 
 @derive(Eq, Show)
-pub enum Errand { Pages, Leftovers, Deleted, Power, Armed, Update, Updating, Tried, Checked, Phones, SentToPhone, Host, HostRestarted, HostStopped }
+pub enum Errand { Pages { path: str }, Leftovers { path: str }, Deleted { list: str }, Power, Armed, Update, Updating, Tried, Checked, Phones, SentToPhone, Host, HostRestarted, HostStopped }
 
 const PHONES: str = "/android-app/phones"
+
+priv const LEFTOVERS: str = "/ext/leftovers/list"
 
 /// A question about the picked workspace.
 fn Model.in_workspace(m: Model, path: str, more: str) -> str {
@@ -81,13 +83,17 @@ fn Model.in_workspace(m: Model, path: str, more: str) -> str {
 }
 
 fn Model.follow_machine(mut m: Model) {
-    m.want(m.in_workspace("/pages", ""), .Changes, .Machine(.Pages))
+    let pages = m.in_workspace("/pages", "")
+    m.want(pages, .Changes, .Machine(.Pages { path: pages.clone() }))
     m.want("/power", .Power, .Machine(.Power))
     m.want("/app/update", .Update, .Machine(.Update))
     m.want("/terminals/host", .Windows, .Machine(.Host))
     // Nothing tells when one is plugged in: they are looked for as the dialog opens, and when you ask.
     if m.dialog == .Some(.Update) { m.want(PHONES, .Phones, .Machine(.Phones)) }
-    if m.screen is .Leftovers { m.want(m.in_workspace("/ext/leftovers/list", ""), .Changes, .Machine(.Leftovers)) }
+    if m.screen is .Leftovers {
+        let path = m.in_workspace(LEFTOVERS, "")
+        m.want(path, .Changes, .Machine(.Leftovers { path: path.clone() }))
+    }
 }
 
 /// Whether the column lists this page of an integration.
@@ -119,8 +125,8 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
             m.dialog = .None
             m.machine.deleting = m.machine.leaving.clone()
             m.machine.leftover_problem = ""
-            let path = m.in_workspace("/ext/leftovers/list/${corvi_core.escaped(m.machine.deleting)}", "")
-            m.wishes.push(Wish { request: corvi_core.Request { method: "DELETE", path }, then: .Machine(.Deleted) })
+            let path = m.in_workspace("$LEFTOVERS/${corvi_core.escaped(m.machine.deleting)}", "")
+            m.wishes.push(Wish { request: corvi_core.Request { method: "DELETE", path }, then: .Machine(.Deleted { list: m.in_workspace(LEFTOVERS, "") }) })
         }
         .Arm(on) => {
             m.machine.is_arming = true
@@ -225,13 +231,18 @@ priv fn Model.see_update(mut m: Model) { if m.machine.update is .Some(it) { m.ma
 
 fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
-    let trouble = if is_good || status == 0 && errand is .Pages | .Leftovers | .Power | .Update | .Phones { "" } else { corvi_core.refusal_of(status, body) }
+    let trouble = if is_good || status == 0 && errand is .Pages { .. } | .Leftovers { .. } | .Power | .Update | .Phones { "" } else { corvi_core.refusal_of(status, body) }
     match errand {
-        .Pages => if is_good && (try std.json.decode<corvi_api.ExtensionPages>(body)) is .Ok(it) { m.machine.pages = .Some(move it.pages) }
-        .Leftovers | .Deleted => {
-            if errand is .Deleted {
+        .Pages { .. } => if is_good && (try std.json.decode<corvi_api.ExtensionPages>(body)) is .Ok(it) { m.machine.pages = .Some(move it.pages) }
+        .Leftovers { .. } | .Deleted { .. } => {
+            if errand is .Deleted { list } {
                 m.machine.deleting = ""
-                m.forget(m.in_workspace("/pages", ""))
+                m.clear(.Pages)
+                // Those of another workspace are on screen since.
+                if m.is_late(.Machine(.Leftovers { path: list.clone() })) {
+                    if !is_good { m.notice = trouble }
+                    return
+                }
             }
             if is_good && (try std.json.decode<Vec<corvi_api.Leftover>>(body)) is .Ok(it) { m.machine.leftovers = .Some(move it) }
             m.machine.leftover_problem = trouble

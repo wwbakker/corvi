@@ -56,14 +56,15 @@ test "a page is about the server of the workspace that is picked" {
     m.go(.Events)
     m.follow()
     assert m.goes_out().contains("GET /api/event-log?limit=200 ")
+    let path = "/event-log?limit=200"
     let of_here = "{\"events\":[{\"id\":\"1\",\"at\":\"2026-01-01T00:00:00.000Z\",\"kind\":\"server.started\",\"title\":\"Here\"}]}"
-    m.granted(.Events { is_more: false }, 200, of_here)
+    m.granted(.Events { path: path.clone(), is_more: false }, 200, of_here)
     assert m.shelf.events.len() == 1
     m.update(.Pick { choice: .Workspace, option: 2 })
     m.follow()
     assert m.goes_out().contains("GET /remote/acme/api/event-log?limit=200 ") && m.shelf.events.is_empty()
     // An answer of the page before comes too late.
-    m.granted(.Events { is_more: false }, 200, of_here)
+    m.granted(.Events { path: path.clone(), is_more: false }, 200, of_here)
     assert m.shelf.events.is_empty()
     // Back again: what is there now is asked, not what was read then.
     m.update(.Pick { choice: .Workspace, option: 0 })

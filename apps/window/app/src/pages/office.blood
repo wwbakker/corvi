@@ -280,7 +280,6 @@ fn Model.want_recent(mut m: Model, workspace: str, project: str) {
     if m.shelf.recent_of != path {
         m.shelf.recent_of = path.clone()
         m.shelf.recent = []
-        m.forget(path)
     }
     m.want(path, .Changes, .Recent { path: path.clone() })
 }

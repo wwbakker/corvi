@@ -18,9 +18,10 @@ pub enum Then {
     Kept { name: str }
     Questions
     Answers { change: str }
-    Events { is_more: bool }
-    /// The feedback, and one entry of it that was written.
-    Entries
+    /// Of the events with this address, the newest or those before them.
+    Events { path: str, is_more: bool }
+    /// The feedback with this address, and one entry of it that was written.
+    Entries { path: str }
     Entry
     EntrySaved
     EntryMade { is_picture: bool }
@@ -34,7 +35,7 @@ pub enum Then {
     /// Where every change is in its workflow, one change's workflow, and what a change without one can start with.
     Pointers
     Flow { change: str }
-    Templates
+    Templates { change: str }
     /// What the menu of a change or a project runs, by whose it is, and what came of it.
     Scripts { whose: str }
     Prompts { whose: str }
@@ -54,7 +55,7 @@ pub enum Then {
     /// What a new idea in a workspace starts from, and the workflows there are.
     Wizard { workspace: str, project: str }
     Recent { path: str }
-    IdeaProfiles
+    IdeaProfiles { path: str }
     /// Files: a folder of a tree, a file, what git says, patches, shelves, and what came of doing something to them.
     Listing { tree: str, dir: str }
     Opened { name: str, root: corvi_api.FileRoot, file: str, is_read_only: bool }
@@ -88,6 +89,37 @@ pub enum Then {
     Attached { serial: u64 }
     /// The news tells what it changed.
     Told
+}
+
+/// What the window has only one of, whatever it is about: the events with one filter, the cards of one change.
+@derive(Copy, Eq, Hash, Show)
+pub enum Single { Events, Entries, Templates, Cards, Checkouts, Progress, Recent, IdeaProfiles, Shelves, Insights, Runs, Sessions, Session, Subagents, Choices, Harnesses, Resolved, Pages, Leftovers }
+
+/// Which of those an answer becomes; none when it is kept by what it is about, or added to what is there. Such a `Then` says what it is
+/// about, so that two of them can be told apart.
+fn Then.single(then: Then) -> Option<Single> {
+    match then {
+        .Events { is_more: false, .. } => .Some(.Events)
+        .Entries { .. } => .Some(.Entries)
+        .Templates { .. } => .Some(.Templates)
+        .Cards { .. } => .Some(.Cards)
+        .Checkouts { .. } => .Some(.Checkouts)
+        .Progress { .. } => .Some(.Progress)
+        .Recent { .. } => .Some(.Recent)
+        .IdeaProfiles { .. } => .Some(.IdeaProfiles)
+        .Shelves { .. } => .Some(.Shelves)
+        .Insights(.All { .. }) => .Some(.Insights)
+        .Insights(.Runs { before, .. }) => if before.is_empty() { .Some(.Runs) } else { .None }
+        .Talks(.List { .. }) => .Some(.Sessions)
+        .Talks(.One { .. }) => .Some(.Session)
+        .Talks(.Subagents { .. }) => .Some(.Subagents)
+        .Setting(.Choices { .. }) => .Some(.Choices)
+        .Setting(.Harnesses { .. }) => .Some(.Harnesses)
+        .Config(.Resolved { .. }) => .Some(.Resolved)
+        .Machine(.Pages { .. }) => .Some(.Pages)
+        .Machine(.Leftovers { .. }) => .Some(.Leftovers)
+        _ => .None
+    }
 }
 
 /// The plan of a change as the server has it.
@@ -165,6 +197,7 @@ fn Model.set_phase(mut m: Model, at: u64, phase: Phase) {
 
 /// The answer to a wish. `status` is 0 when none came.
 fn Model.granted(mut m: Model, then: Then, status: u64, body: str) {
+    if m.is_late(then) { return }
     m.take_in(then, status, body)
     m.lay_form()
 }
@@ -207,8 +240,8 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Provisioned { is_new } => m.provisioned(is_new, status, body)
         // What a click on a row did is told; what was only read again fails quietly.
         .Card { .. } | .CardRows { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
-        .Questions | .Events { .. } | .Entries | .Pointers | .Templates | .Scripts { .. } | .Prompts { .. } | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
-        | .Summary { .. } | .Wizard { .. } | .Recent { .. } | .IdeaProfiles | .Branches { .. } => if is_good { m.shelve(then, body) }
+        .Questions | .Events { .. } | .Entries { .. } | .Pointers | .Templates { .. } | .Scripts { .. } | .Prompts { .. } | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
+        | .Summary { .. } | .Wizard { .. } | .Recent { .. } | .IdeaProfiles { .. } | .Branches { .. } => if is_good { m.shelve(then, body) }
         .Listing { .. } | .Opened { .. } | .Local { .. } | .Patch { .. } | .Shelves { .. } | .AllFiles { .. } | .Placed { .. } | .Assessed { .. } | .Removed { .. } | .Committed | .Pushed
         | .ShelvedAway | .ShelfBack { .. } | .ShelfGone { .. } => m.filed(then, status, body)
         .Office(paperwork) => m.office_heard(paperwork, status, body)

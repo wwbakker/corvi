@@ -195,7 +195,7 @@ fn Git.heard(mut g: Git, then: Then, status: u64, body: str, mut out: Vec<Window
             if before != corvi_core.local_fingerprint(local) { out.push(.Outdate(.Files)) }
             g.locals.insert("$change $repo", move local)
         }
-        .Shelves { change } => if is_good && change == g.shelves_of && (try std.json.decode<Vec<corvi_api.Shelf>>(body)) is .Ok(it) { g.shelves = move it }
+        .Shelves { .. } => if is_good && (try std.json.decode<Vec<corvi_api.Shelf>>(body)) is .Ok(it) { g.shelves = move it }
         .Patch { path } => {
             // A file that went between the status and its patch has none.
             if is_good && (try std.json.decode<corvi_api.Text>(body)) is .Ok(it) { g.patches.insert(path.clone(), it.text.clone()) }

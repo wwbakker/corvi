@@ -8,9 +8,10 @@ const TOP_RANKS: u64 = 10
 
 @derive(Eq, Show)
 pub enum Insight {
-    /// Of a project, by the server's name of its windows.
-    All { key: str }
-    Runs { path: str, is_more: bool }
+    /// Of a project, by the server's name of its windows, and the address that asked for it.
+    All { key: str, path: str }
+    /// Of a row, from the newest on, or those that come before this one.
+    Runs { path: str, before: str }
     Approved
 }
 
@@ -23,6 +24,8 @@ pub enum InsightDeed {
     Whole(str)
     Older
     OpenRun(str)
+    /// Read again what could not be read.
+    Again
     /// The place on a graph that is read, by the pointer or by the keys; none when that left.
     Point { chart: str, at: Option<u64> }
     /// A graph as a table, or as a graph again.
@@ -39,10 +42,13 @@ pub struct Insights {
     days: u64 = 30
     /// By project. What was read stays on the page while it is read again.
     found: Map<str, corvi_api.Insights> = Map.new()
-    /// The row that is unfolded, and its runs with the address that asked for them.
+    /// Why the page could not be read the last time.
+    problem: str = ""
+    /// The row that is unfolded, and its runs once they are read, with the address that they were asked for at last.
     picked: Option<(str, str)> = .None
     runs: Option<corvi_api.InsightRuns> = .None
     runs_of: str = ""
+    runs_problem: str = ""
     is_reading: bool = false
     whole: Vec<str> = []
     pointed: Option<(str, u64)> = .None
@@ -59,11 +65,30 @@ priv fn Model.runs_path(m: Model, at: u64) -> str {
     "${insights_path(m.projects[at], "/runs")}?days=${m.insights.days}&kind=$kind&name=${corvi_core.escaped(name)}&${whose(m.projects[at])}"
 }
 
+/// The address of the page that was asked for last.
+priv fn Model.insights_asked(m: Model) -> str { if m.last_asked(.Insights) is .Some(.Insights(.All { path, .. })) { path.clone() } else { "" } }
+
+priv fn Model.insights_page(m: Model, at: u64) -> str { "${insights_path(m.projects[at], "")}?days=${m.insights.days}&${whose(m.projects[at])}" }
+
+/// Why there is nothing newer of what is picked now. What was picked before can have had a problem of its own, and the window
+/// draws once before the next is asked for.
+fn Model.insights_problem(m: Model, at: u64) -> str { if m.insights_asked() == m.insights_page(at) { m.insights.problem.clone() } else { "" } }
+
+/// The same for the runs of the unfolded row.
+fn Model.runs_problem(m: Model, at: u64) -> str { if m.insights.runs_of == m.runs_path(at) { m.insights.runs_problem.clone() } else { "" } }
+
 fn Model.follow_insights(mut m: Model, at: u64) {
-    let one = m.projects[at].clone()
-    m.want("${insights_path(one, "")}?days=${m.insights.days}&${whose(one)}", .Insights, .Insights(.All { key: m.windows_key(.Project(at)) }))
+    let path = m.insights_page(at)
+    if m.insights_asked() != path { m.insights.problem = "" }
+    m.want(path, .Insights, .Insights(.All { key: m.windows_key(.Project(at)), path: path.clone() }))
     let runs = m.runs_path(at)
-    if !runs.is_empty() { m.want(runs, .Insights, .Insights(.Runs { path: runs.clone(), is_more: false })) }
+    if runs.is_empty() { return }
+    if m.insights.runs_of != runs {
+        m.insights.runs_of = runs.clone()
+        m.insights.runs = .None
+        m.insights.runs_problem = ""
+    }
+    m.want(runs, .Insights, .Insights(.Runs { path: runs.clone(), before: "" }))
 }
 
 fn Model.insights_of(m: Model, at: u64) -> Option<corvi_api.Insights> { if m.insights.found.get_view(m.windows_key(.Project(at))) is .Some(it) { .Some(it.to_owned()) } else { .None } }
@@ -98,11 +123,17 @@ fn Model.insight_deed(mut m: Model, deed: InsightDeed) {
             if runs.older.is_empty() || m.insights.is_reading { return }
             m.insights.is_reading = true
             let path = m.runs_path(at)
-            m.wishes.push(Wish { request: corvi_core.Request.read("$path&before=${corvi_core.escaped(runs.older)}"), then: .Insights(.Runs { path, is_more: true }) })
+            m.wishes.push(Wish { request: corvi_core.Request.read("$path&before=${corvi_core.escaped(runs.older)}"), then: .Insights(.Runs { path, before: runs.older.clone() }) })
         }
         .OpenRun(id) => {
             let Some(runs) = m.runs_shown(at) else { return }
             for run in runs.runs { if run.id == id { return m.open_run(run) } }
+        }
+        .Again => {
+            if !m.insights.problem.is_empty() { m.forget(m.insights_asked()) }
+            if !m.insights.runs_problem.is_empty() { m.forget(m.insights.runs_of.clone()) }
+            m.insights.problem = ""
+            m.insights.runs_problem = ""
         }
         .ShowFile { is_shared, path } => m.open_place(if is_shared { corvi_api.FileRoot { tag: "workspace", workspace: one.workspace.clone() } } else { project_root(one) }, path)
         .Add(file) => m.copy_builtin(corvi_api.FileRoot { tag: "workspace", workspace: one.workspace.clone() }, file, .QueryCopied)
@@ -122,7 +153,7 @@ priv fn Model.open_run(mut m: Model, run: corvi_api.InsightRun) {
         let has_talk = !run.transcript.is_empty()
         m.go(.Change { at, view: if has_talk { .Transcripts } else { m.view_kept(at) } })
         if has_talk {
-            if m.talks.change != run.change { m.talks = Talks { change: run.change.clone() } }
+            m.turn_talks_to(run.change)
             m.open_talk(run.transcript)
         }
     } else if !run.url.is_empty() { m.update(.OpenUrl(run.url.clone())) }
@@ -132,29 +163,42 @@ priv fn Model.open_run(mut m: Model, run: corvi_api.InsightRun) {
 fn Model.insight_heard(mut m: Model, what: Insight, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     match what {
-        .All { key } => if is_good && (try std.json.decode<corvi_api.Insights>(body)) is .Ok(it) {
-            // One that was asked for with another period can come later.
-            if it.days == m.insights.days { m.insights.found.insert(key.clone(), move it) }
-        } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
-        .Runs { path, is_more } => {
+        .All { key, .. } => {
+            if is_good && (try std.json.decode<corvi_api.Insights>(body)) is .Ok(it) {
+                m.insights.found.insert(key.clone(), move it)
+                m.insights.problem = ""
+            } else { m.insights.problem = why_unread(status, body) }
+        }
+        .Runs { path, before } => {
+            let is_more = !before.is_empty()
             if is_more { m.insights.is_reading = false }
-            if !is_good {
-                if is_more { m.notice = corvi_core.refusal_of(status, body) }
-                return
-            }
-            let Ok(it) = try std.json.decode<corvi_api.InsightRuns>(body) else { return }
-            for run in mut it.runs { run.change = m.known_as(run.change) }
-            if m.insights.runs_of == path && m.insights.runs is .Some(old) {
-                it = if is_more { with_older(old, it) } else { with_older(it, old) }
-            } else if is_more { return }
-            m.insights.runs = .Some(move it)
-            m.insights.runs_of = path.clone()
+            if is_more && !is_good { m.notice = corvi_core.refusal_of(status, body) }
+            // Those of a row that was unfolded before can come later too.
+            if path != m.insights.runs_of { return }
+            if is_good && (try std.json.decode<corvi_api.InsightRuns>(body)) is .Ok(it) {
+                for run in mut it.runs { run.change = m.known_as(run.change) }
+                if m.insights.runs is .Some(old) {
+                    // The list can have begun anew since: then others come between.
+                    if is_more && old.older != before { return }
+                    it = if is_more { with_older(old, it) } else { with_older(it, old) }
+                } else if is_more { return }
+                m.insights.runs = .Some(move it)
+                m.insights.runs_problem = ""
+            } else if !is_more { m.insights.runs_problem = why_unread(status, body) }
         }
         .Approved => {
             if !is_good { m.notice = corvi_core.refusal_of(status, body) }
             m.outdate(.Insights)
         }
     }
+}
+
+/// Why there is nothing to show of an answer.
+priv fn why_unread(status: u64, body: str) -> str {
+    if status == 0 { return "Corvi did not answer." }
+    if status >= 200 && status < 300 { return "Corvi answered in a way that this window does not know." }
+    let why = corvi_core.refusal_of(status, body)
+    if why.ends_with(".") { why } else { "$why." }
 }
 
 /// The newer runs with those of the older that come after them. Pages that were read stay when the first is read again.
