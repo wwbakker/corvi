@@ -270,7 +270,7 @@ test "the new idea has its repositories on a tab of their own, and its plan besi
     assert d.is_there("$form/plan") && d.is_there("$inside/project") && d.is_there("$inside/title") && !d.is_there("$inside/repositories")
     assert d.click("$form/side/tabs/Repositories/open")
     assert d.is_there("$form/plan") && !d.is_there("$inside/project") && d.is_there("$inside/repositories")
-    assert d.click("$inside/repositories/${suggestion_at(0)}")
+    assert d.click("$inside/repositories/recent/row-0/recent-0")
     assert d.m.repos[0].len() == 1 && d.is_there("$form/side/tabs/Repositories · 1/open")
     assert d.click("$form/side/tabs/Idea/open")
     // One click picks a project.
@@ -361,6 +361,10 @@ test "the insights of a project are read with clicks and keys" {
     assert d.click("$insights/does/period/90 days")
     assert d.m.insights.days == 90
 
+    d.lead_with("J1")
+    assert d.m.insights.days == 7
+    d.send(.Key { key: .Space, mods: ui.Mods { cmd: true } })
+
     // A row unfolds what was run; its graph is read with the pointer, and from there with the keys.
     let row = place_of("$insights/command").index(0)
     assert d.click_on(row.child("row"))
@@ -385,7 +389,7 @@ test "the insights of a project are read with clicks and keys" {
     assert d.click_on(row.child("detail").child("graph-head").child("table"))
     assert d.w.rect_of(plot) is .None && d.w.rect_of(row.child("detail").child("table")) is .Some(_)
 
-    let approve = place_of("$insights/query").index(0).child("card").child("approval").child("approve")
+    let approve = place_of("$insights/graphs").index(0).child("card").child("approval").child("approve")
     // Without a server that answers, what was asked is still there to see.
     d.m.sample = .None
     assert d.click_on(approve)

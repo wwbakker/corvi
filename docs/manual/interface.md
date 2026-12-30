@@ -45,39 +45,60 @@ last known data ([unavailable workspaces](configuration.md#remote-workspaces-tha
 
 ## Keyboard
 
-Press `Ctrl+Space` and every control you can reach grows a keycap: the column's entries along
-`Q W E R T Y U I O P`, the current view's controls along `A S D F G H J K L`, and the column's bottom
-row on `Z X C V B`. Press one and it does what the control does. The keys follow where controls are,
-so a control that is not there takes no key.
+Press `Ctrl+Space` and every control on screen can be reached with a key: the column's entries along
+`Q W E R T Y U I O P`, the page's controls along `A S D F G H J K L`, and the column's bottom row on `Z X C V B N M`. Press
+one and it does what the control does. A key with a frame around several controls numbers them.
+
+**The keys stay up while there is nothing to type in**, so you can go on to the next page or control. They go when the
+keyboard is in something of its own: a terminal, a text field, a tree or a dialog. A terminal or field you were typing in
+gets the keyboard back after a key, if it is still on the page. Picking a change with `T` always leaves the keys up, because the
+next key is often a view or a terminal of it. `Escape` puts away one layer at a time, and `Ctrl+Space` leaves the mode outright.
 
 - In the column `Q` is **Projects & Workspaces**, `W` **Changes**, `E` the **+** for a new change, `R` the menu of what is
-  shown and `T` a change from the list. A group with several items is numbered `1`–`9` and
-  `0`; the arrows and `Enter` work too. Picking a change leaves the keys up, so the next key is the
-  view or terminal you were on your way to. Opening a terminal or a menu item ends the mode.
-- The keys of a page are dealt out in the order you read it: `A` is at the top, and the next key is on the next
-  control. What is not there now leaves its key unused, so the others stay where they are. Where a page has more
-  controls than keys, those that belong together share one, and are numbered.
-- On a change's page:
+  shown and `T` a change from the list. `N` and `M` are Back and Forward, the last two of the bottom row; `B` is the
+  restart icon of the terminal host, when it is there.
+- In a group, `1`–`9` and `0` pick one. The arrows go through all of it, `Enter` picks, and `PageDown` and `PageUp` go to the
+  next and the previous ten, which then have the numbers. What is out of sight is scrolled to.
+- The keys of a page are dealt out in the order you read it: `A` is at the top, and the next key is on the next part of the
+  page. A part that is not there now leaves its key unused, so the others stay where they are. `;` is for what lies
+  over the page, such as a notice with a button, and for anything no other key has.
+- A dialog takes the keyboard when it opens: `Enter`, `Escape` and `Tab` work at once. `Ctrl+Space` numbers its controls. When it
+  closes, what you were typing in has the keyboard again.
 
-  | Key | What it does |
-  | --- | --- |
-  | `A`, then a number | A menu at the top right: the workflow step, the state, and **Actions** |
-  | `S` | **+**, a new terminal |
-  | `D` | A terminal of the change, by number |
-  | `F` | **Maximize** or **Restore** the open view |
-  | `G`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, then any others |
-  | `H`, then a number | In **Files**: the list, with its tabs, buttons, filter and tree |
-  | `J` | In **Files**: the file beside it |
+On a change's page:
 
-- On **Projects & Workspaces** `A`, `S`, `D` and `F` are the same: `A` opens **Actions** at once, and `D` has the terminals of
-  all projects. `G` is the tree with what is over it, by number, `H` the tabs of the project or the buttons of the file, and
-  `J` onwards what is under those.
-- On a new idea, `A` creates it, `S` discards it, `D` is the plan and `F` picks **Idea** or **Repositories**. On
-  **Idea**, `G` to `L` go down the form. On **Repositories**, `G` is those used lately, `H` what is over the tree, `J` the
-  tree, and `K` and `L` are for what you picked.
-- `N` and `M` are Back and Forward, the last two of the bottom row; `B` is the restart icon of the terminal host, when it is
-  there. `Escape` puts away one layer at a time; `Ctrl+Space` leaves the
-  mode outright. The mode does not open while a dialog is open: a dialog has its own keys.
+| Key | What it does |
+| --- | --- |
+| `A`, then a number | The top right: the change's project if it has one, the workflow step, the state, and **Actions** |
+| `S` | **+**, a new terminal |
+| `D` | A terminal of the change, by number; `Shift+F10` opens the menu of the one in front, or of the one you went to with the arrows |
+| `F` | **Maximize** or **Restore** the open view |
+| `G`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, then any others |
+| `H` onwards | What is in the view, below |
+| `;` | The terminal itself, to type in it; `Escape` does that too when you just came to the change |
+
+| View | Its keys |
+| --- | --- |
+| **Plan** | `H` **Edit** or **View**, `J` the text |
+| **Workflow** | `H` the buttons over it, `J` the drawing and its zoom, `K` the steps catalogue, `L` the properties |
+| **Dashboard** | `H` the notes, `J` the cards |
+| **Files** | `H` the list, with its tabs, buttons, filter and tree; `J` the buttons over the file, `K` the file |
+| **Transcripts** | `H` the sessions, `J` the conversation |
+
+On the other pages:
+
+| Page | Its keys |
+| --- | --- |
+| **Changes** | `A` **New**, `S` the changes, `D` the finished ones |
+| **Projects & Workspaces** | `A`, `S`, `D` and `F` as on a change, with the terminals of all projects under `D`. `G` the tree with what is over it, `H` the tabs of the project or the buttons of the file, and `J` onwards what is under those. On **Insights**, `J` the period, `K` the rankings, `L` the graphs |
+| New idea | `A` creates it, `S` discards it, `D` the plan, `F` **Idea** or **Repositories**. On **Idea**, `G` to `L` go down the form. On **Repositories**, `G` those used lately, `H` what is over the tree, `J` the tree, `K` and `L` what you picked |
+| **Azure DevOps** | `A` the button at the top, `S` the services |
+| **Leftovers** | `A` the list |
+| **Feedback** | `A` **New feedback**, `S` the tabs, `D` the filters, `F` the entries. On **Orchestrator**, `D` is all that is under the tabs |
+| An entry of feedback | `A` and `S` as above, `D` its buttons, `F` its state and kind, `G` its fields, `H` the comments, `J` the pictures, `K` the repositories, `L` the rest |
+| **Questions** | `A` the changes, `S` the questions of the open one, `D` what is beside them |
+| **Events** | `A` the filters, `S` the events, `D` older ones |
+| **Settings** | `A` **Save**, `S` the filter and the pages, `D` the scope, `F` the settings |
 
 ### Trees
 

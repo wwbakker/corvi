@@ -66,6 +66,8 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "change-files-folder", msgs: files_with([.Files(.Side(true))]) }
         Scene { name: "change-files-chosen", msgs: files_with([.Files(.Side(true)), .Files(.Key { key: .Down, mods: ui.Mods {} }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } })]) }
         Scene { name: "change-find", msgs: [change(.Plan), .Arrange(.ViewOnly), .Hunt(.Open(plan_name("PROJ-131"))), .Type { field: .FindText, text: "the" }] }
+        // What agents said is kept once a change ended.
+        Scene { name: "change-transcripts", msgs: [.Go(.Change { at: 6, view: .Transcripts })] }
         Scene { name: "change-terminal", msgs: [change(.Plan), .Arrange(.TerminalOnly)] }
         Scene { name: "change-step-menu", msgs: [change(.Plan), .Toggle(.Step)] }
         Scene { name: "change-actions-menu", msgs: [change(.Plan), .Toggle(.Actions)] }

@@ -333,6 +333,7 @@ pub struct Model {
     push: Option<(ui.Id, f32)> = Option.None
     /// What had the keyboard before it opened.
     hung_was: ui.Id = ui.Id.none()
+    typed: Typed = Typed {}
     dialog: Option<Dialog> = Option.None
     split: Split = Split.Both
     notice: str = ""

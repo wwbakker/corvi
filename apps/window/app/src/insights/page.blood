@@ -24,7 +24,7 @@ fn insights_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         for i in 0..it.repositories.len() { if !it.repositories[i].problem.is_empty() { v.row_at("ci-problem", i, ui.Box {}) { mut v => prose(mut v, "text", "The CI of ${it.repositories[i].repository}: ${it.repositories[i].problem}", 12.5, p.warn) } } }
         ranking(m, p, at, it, "command", "Commands that agents ran", w, mut v)
         if !it.repositories.is_empty() { ranking(m, p, at, it, "ci-job", "Jobs of the CI", w, mut v) }
-        for i in 0..it.queries.len() { v.row_at("query", i, ui.Box {}) { mut v => query_card(m, p, it.queries[i], w, mut v) } }
+        v.col("graphs", ui.Box { gap: 14.0 }) { mut v => for i in 0..it.queries.len() { v.row_ix(i, ui.Box {}) { mut v => query_card(m, p, it.queries[i], w, mut v) } } }
         if it.queries.is_empty() { prose(mut v, "no-queries", "Graphs of your own are scripts: a file whose name ends in .query.md, in this project or its workspace, that reads these records and prints a line for each point. Two are ready to copy, from Built-in in the tree beside this: ci-duration and time-per-command.", 12.5, p.muted) }
     } }
 }

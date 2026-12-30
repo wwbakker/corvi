@@ -239,12 +239,16 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
 
 /// What a right click on a tab offers.
 priv fn hung_tab(e: ui.InputEvent, at: u64, place: u64, count: u64) -> ui.Reply<Msg> {
-    if !(e.kind is .Down { button: .Right, .. }) { return .Pass }
+    if e.kind is .Down { button: .Right, .. } { .Send(.Hang(tab_menu(at, place, count, at_pointer(e)))) } else { .Pass }
+}
+
+/// What can be done with a terminal, from its tab.
+fn tab_menu(at: u64, place: u64, count: u64, from: HungFrom) -> Hung {
     let items: Vec<HungItem> = [item("Rename…", .AskName(at))]
     if place > 0 { items.push(item("Move left", .MoveTab { from: place, to: place - 1 })) }
     if place + 1 < count { items.push(item("Move right", .MoveTab { from: place, to: place + 1 })) }
     items.push(item("Close", .CloseTerminal(at)))
-    .Send(.Hang(Hung { key: "tab $at", from: at_pointer(e), items }))
+    Hung { key: "tab $at", from, items }
 }
 
 fn terminal_pane(m: Model, p: Palette, has_view: bool, mut v: ui.View<Msg>) {

@@ -449,9 +449,6 @@ const SUGGESTED: u64 = 8
 const SUGGESTED_ROW: u64 = 4
 priv const FIRST_NUMBER: u32 = '1'
 
-/// Where the button of a suggestion is, from where they are picked.
-fn suggestion_at(i: u64) -> str { "recent/row-${i / SUGGESTED_ROW}/recent-$i" }
-
 /// The repositories used lately, on a button each: Alt with its number takes one too.
 priv fn suggestions(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let all = m.suggested()

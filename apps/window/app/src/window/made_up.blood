@@ -40,6 +40,7 @@ pub fn run_made_up(title: str, move m: Model) -> Ended needs { ui.WindowHost, Bu
         let has_changed = s.look(mut slot)
         if has_changed { slot.session.invalidate() }
         r.restore_slot(at, move slot)
+        if s.m.is_look_due() { let _ = r.send(mut s, ui.app.MAIN, .Leader(.Looked), { mut s, move msg, mut cmds => on(mut s.m, move msg, mut cmds) }) }
         if s.is_unsettled || has_changed {
             s.is_unsettled = false
             r.wake_now()
