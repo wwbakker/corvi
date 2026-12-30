@@ -123,7 +123,11 @@ fn idea_field() -> ui.Id {
 }
 
 pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    if !m.is_only_pointing(msg) { m.drop_tip() }
+    if !m.is_only_pointing(msg) {
+        m.drop_tip()
+        // The window's loop sends that one by itself.
+        if !(msg is .TypeHere) { m.flight = .None }
+    }
     if msg is .Leader(deed) {
         led(mut m, deed, mut cmds)
         return

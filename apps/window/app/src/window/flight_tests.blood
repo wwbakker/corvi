@@ -1,0 +1,284 @@
+/// How Corvi opens, by the clock of the test.
+namespace corvi_desktop
+
+/// The window at this many milliseconds after its first frame.
+priv fn Desk.opening(ms: u64) -> Desk {
+    let d = Desk.opened([])
+    d.m.now_ns = 5_000_000_000
+    d.m.flight = .Some(Flight {})
+    d.show()
+    let _ = d.m.fly(d.w)
+    d.fly_to(ms)
+    d
+}
+
+priv fn Desk.fly_to(mut d: Desk, ms: u64) {
+    d.m.now_ns = 5_000_000_000 + ms * 1_000_000
+    let _ = d.m.fly(d.w)
+    d.show()
+}
+
+priv const WINDOW: ui.Size = ui.Size { w: 1400.0, h: 900.0 }
+priv const NEST: Area = Area { x: 14.0, y: 13.0, w: 26.0, h: 26.0 }
+
+test "the raven is at each moment of the flight as it is written down" {
+    for one in FLIGHT {
+        let it = raven_at(one[0] * 10.0, WINDOW, NEST)
+        assert (it.at.x - one[1]).abs() < 1.0 && (it.at.y - one[2]).abs() < 1.0 && (it.size - one[3]).abs() < 0.5
+        assert (it.lean * 180.0 / std.f32.PI - one[4]).abs() < 0.01 && (it.wing - one[5]).abs() < 0.001 && (it.legs - one[6]).abs() < 0.001
+    }
+}
+
+test "between two moments the raven never goes past one, and nothing jumps" {
+    for part in 1..7u64 {
+        let most = (moment(0, part) - moment(LAST, part)).abs().max(1.0)
+        let before = smoothly(part, 0.0)
+        for step in 1..1001u64 {
+            let time = step.to_f32() / 10.0
+            let now = smoothly(part, time)
+            let at = 0u64
+            while at < LAST - 1 && time > FLIGHT[at + 1][0] { at += 1 }
+            let (one, other) = (moment(at, part), moment(at + 1, part))
+            let slack = most * 0.0001
+            assert now >= one.min(other) - slack && now <= one.max(other) + slack
+            assert (now - before).abs() < most * 0.04
+            before = now
+        }
+    }
+}
+
+test "the raven comes closer to its icon all the time in every window, and ends as the icon" {
+    for window in [WINDOW, ui.Size { w: 2560.0, h: 1000.0 }, ui.Size { w: 700.0, h: 1100.0 }] {
+        let before = raven_at(0.0, window, NEST)
+        // Its beak is in the window, and most of it is not.
+        assert before.at.x > window.w && before.at.x - before.size * 0.45 < window.w
+        for step in 1..101u64 {
+            let it = raven_at(step.to_f32() * 10.0, window, NEST)
+            assert it.size <= before.size + 0.001 && it.at.x <= before.at.x + 0.001 && it.at.y <= before.at.y + 0.001
+            before = it
+        }
+        assert (before.size - 26.0).abs() < 0.01 && (before.at.x - 27.0).abs() < 0.01 && (before.at.y - 26.0).abs() < 0.01
+        assert before.lean == 0.0 && before.wing == 1.0 && before.legs == 1.0
+    }
+}
+
+/// How visible a node is by itself.
+priv fn Desk.opacity_of(d: Desk, path: str) -> f32 {
+    let decl = d.w.slab.v.decl
+    if decl.find(under(path)) is .Some(node) { decl.styles[decl.style[node.to_u64()].to_u64()].opacity } else { 1.0 }
+}
+
+test "the raven is there from the start, and in sight at once" {
+    let d = Desk.opening(20)
+    assert d.opacity_of("flight/sky") > 0.0
+    d.fly_to(60)
+    std.test.assert_eq("soon", d.opacity_of("flight/sky"), 1.0)
+}
+
+/// The top of the triangles that are drawn there, and how many there are.
+priv fn Desk.top_of(d: Desk, path: str) -> (f32, u64) {
+    let (top, count) = (d.w.slab.v.vp().h, 0u64)
+    let .Some(node) = d.w.slab.v.decl.find(under(path)) else { return (top, count) }
+    for one in d.w.slab.v.decl.tris {
+        if one.node != node { continue }
+        count += 1
+        for corner in [one.tri.a, one.tri.b, one.tri.c] { top = top.min(std.simd.f32x2.lane(corner, 1)) }
+    }
+    (top, count)
+}
+
+test "the raven is under the top of the window from its first beat on" {
+    for (w, h) in [(1280.0f32, 840.0f32), (2560.0, 1000.0), (700.0, 840.0), (900.0, 1400.0)] {
+        let d = Desk.opened([])
+        d.w = ui.Scene.open<Msg>(4096, w, h)
+        d.m.habits.window = Room { w, h }
+        d.m.now_ns = 5_000_000_000
+        d.m.flight = .Some(Flight {})
+        d.show()
+        let _ = d.m.fly(d.w)
+        for ms in [250u64, 300, 350, 400, 500, 600, 700, 750, 800, 850, 900, 950] {
+            d.fly_to(ms)
+            let (highest, drawn) = d.top_of("flight/sky/raven")
+            std.test.assert_eq("$w by $h at $ms", (highest >= 0.0, drawn), (true, 60))
+        }
+    }
+}
+
+test "the scrollbar waits for the page" {
+    let d = Desk.opened([.Go(.Settings { page: APPEARANCE })])
+    d.m.bar = .Some(Bar { of: under("body"), area: Area { x: 0.0, y: 0.0, w: 300.0, h: 300.0 }, most: 100.0, top: 0.0 })
+    d.w.invalidate()
+    let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
+    assert d.w.rect_of(under("bar")) is .Some(_)
+    d.m.flight = .Some(Flight {})
+    d.w.invalidate()
+    let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
+    assert d.w.rect_of(under("bar")) is .None
+}
+
+test "the column comes in when the raven is nearly there, and the page after it" {
+    let d = Desk.opening(0)
+    std.test.assert_eq("at first", (d.m.column_shown(), d.m.page_shown()), (0.0, 0.0))
+    d.fly_to(850)
+    assert d.m.column_shown() > d.m.page_shown() && d.m.page_shown() > 0.0
+    d.fly_to(990)
+    std.test.assert_eq("at last", (d.m.column_shown(), d.m.page_shown()), (1.0, 1.0))
+    assert d.m.flight is .Some(_)
+    d.fly_to(1000)
+    assert d.m.flight is .None && !d.m.fly(d.w)
+}
+
+test "the raven lands where the icon will be, also in a narrow window and beside the buttons of macOS" {
+    for (wide, buttons, path) in [(1280.0f32, 0.0f32, "body/column/brand/raven"), (1280.0, 70.0, "body/column/brand/raven"), (700.0, 0.0, "body/rail/open/alone")] {
+        let d = Desk.opened([])
+        d.m.habits.window = Room { w: wide, h: 840.0 }
+        d.m.habits.buttons = Room { w: buttons, h: if buttons > 0.0 { 24.0 } else { 0.0 } }
+        d.m.flight = .Some(Flight {})
+        d.show()
+        let _ = d.m.fly(d.w)
+        let .Some(Flight { nest: .Some(nest), .. }) = d.m.flight else { assert false; return }
+        d.m.flight = .None
+        d.show()
+        if d.w.rect_of(under(path)) is .Some(icon) { std.test.assert_eq(path, nest, Area { x: icon.x, y: icon.y, w: icon.w, h: icon.h }) } else { assert false }
+    }
+}
+
+test "every page waits for the raven" {
+    for scene in scenes() {
+        let d = Desk.opened(scene.msgs)
+        d.m.flight = .Some(Flight {})
+        d.show()
+        std.test.assert_eq(scene.name, d.opacity_of("body/page"), 0.0)
+    }
+}
+
+test "nothing moves when the parts have come in" {
+    let d = Desk.opening(300)
+    let places = ["body/column", "body/column/list/inside/changes", "body/page", "body/page/behind/sheet/scroll/content"]
+    let during: Vec<Option<ui.Rect>> = []
+    for path in places { during.push(d.w.rect_of(under(path))) }
+    d.fly_to(1000)
+    for i in 0..places.len() { assert during[i] is .Some(_) && d.w.rect_of(under(places[i])) == during[i] }
+}
+
+test "a click ends the flight and opens nothing" {
+    let d = Desk.opening(300)
+    let .Some(row) = d.w.rect_of(under("$LIST/events")) else { assert false; return }
+    d.click_at(row.x + 20.0, row.y + 10.0)
+    assert d.m.flight is .None && d.m.screen is .Changes
+    d.click_at(row.x + 20.0, row.y + 10.0)
+    assert d.m.screen is .Events
+}
+
+test "a notice is over the flight, and is put away at the first click" {
+    let d = Desk.opening(300)
+    d.m.notice = "The server cannot be started."
+    d.show()
+    assert d.click("notice/toast/close") && d.m.notice.is_empty()
+}
+
+test "a notification on the desktop that is clicked ends the flight" {
+    let d = Desk.opening(300)
+    d.m.answer_call("")
+    assert d.m.flight is .None
+}
+
+test "Escape ends the flight" {
+    let d = Desk.opening(300)
+    d.send(.Key { key: .Escape })
+    assert d.m.flight is .None && d.m.screen is .Changes
+}
+
+/// Whether a screen reader hears this as the value of something.
+priv fn Desk.is_said(d: Desk, value: str) -> bool {
+    let decl = d.w.slab.v.decl
+    decl.marks.any({ it => it.value_len.to_u64() == value.len() && std.text.from_utf8_lossy(decl.bytes[it.value_at.to_u64()..(it.value_at + it.value_len).to_u64()]) == value })
+}
+
+const OPENING_ROW: str = "body/page/behind/sheet/content/settings/inside/opening/row"
+
+test "the slider in the settings is how long the flight takes, and at 0 there is none" {
+    let d = Desk.opened([.Go(.Settings { page: APPEARANCE })])
+    let .Some(track) = d.w.rect_of(under("$OPENING_ROW/length")) else { assert false; return }
+    let y = track.y + track.h / 2.0
+    d.send(.Move { x: track.x + 32.0, y })
+    d.send(.Down { x: track.x + 32.0, y })
+    d.send(.Move { x: track.x + track.w + 90.0, y: y + 40.0 })
+    std.test.assert_eq("past its end", d.m.habits.opening_ms, 10_000)
+    d.send(.Move { x: track.x + track.w / 2.0, y })
+    d.send(.Up { x: track.x + track.w / 2.0, y })
+    std.test.assert_eq("halfway", d.m.habits.opening_ms, 5000)
+    assert d.is_said("5 s")
+    for (key, ms) in [(ui.KeyIn.Right, 5500u64), (.End, 10_000), (.Left, 9500), (.Home, 0)] {
+        d.send(.Key { key })
+        std.test.assert_eq("${key}", d.m.habits.opening_ms, ms)
+    }
+    assert d.m.habits_now().opening_ms == .Some(0) && d.is_said("Off")
+    d.m.take_off()
+    let _ = d.click("$OPENING_ROW/play")
+    assert d.m.flight is .None
+}
+
+test "Play shows the flight at once, over the page" {
+    let d = Desk.opened([.Go(.Settings { page: APPEARANCE })])
+    assert d.click("$OPENING_ROW/play") && d.m.flight is .Some(_)
+    d.send(.Key { key: .Escape })
+    assert d.m.flight is .None && d.m.screen is .Settings { .. }
+}
+
+test "a longer flight is the same one, slower" {
+    let usual = Desk.opening(400)
+    let long = Desk.opening(0)
+    long.m.habits.opening_ms = 10_000
+    long.fly_to(4000)
+    let (.Some(a), .Some(b)) = (usual.m.flight, long.m.flight) else { assert false; return }
+    assert (a.ms - b.ms).abs() < 0.01 && a.nest == b.nest
+    long.fly_to(9990)
+    assert long.m.flight is .Some(_)
+    long.fly_to(10_000)
+    assert long.m.flight is .None
+}
+
+test "a key ends the flight and does what it does" {
+    let d = Desk.opening(300)
+    d.send(.Key { key: .Space, mods: ui.Mods { cmd: true } })
+    assert d.m.flight is .None && d.m.leader.is_on
+}
+
+test "what the server says does not end the flight" {
+    let d = Desk.opening(300)
+    let cmds = ui.Cmds.new<Msg>()
+    for msg in [Msg.Listen, .Wake, .TypeHere] { on(mut d.m, msg.clone(), mut cmds) }
+    assert d.m.flight is .Some(_)
+}
+
+test "what the server answers during the flight is there when the page comes in" {
+    let d = Desk.opened([])
+    d.m = Model.empty()
+    d.m.now_ns = 5_000_000_000
+    d.m.take_off()
+    d.fly_to(0)
+    let first = under("$LIST/rows").index(2)
+    assert d.w.rect_of(first) is .None
+    d.fly_to(400)
+    d.m.adopt(Sample.made_up().server)
+    d.fly_to(850)
+    assert d.m.flight is .Some(_) && d.m.page_shown() > 0.0 && d.w.rect_of(first) is .Some(_)
+}
+
+/// How many triangles are drawn there. The raven is sixty.
+priv fn Desk.triangles(d: Desk, path: str) -> u64 {
+    let .Some(node) = d.w.slab.v.decl.find(under(path)) else { return 0 }
+    let count: u64 = 0
+    for one in d.w.slab.v.decl.tris { if one.node == node { count += 1 } }
+    count
+}
+
+test "there is one raven at a time: the one that flies, and then the icon" {
+    let d = Desk.opening(300)
+    std.test.assert_eq("on its way", (d.triangles("flight/sky/raven"), d.triangles("body/column/brand/raven")), (60, 0))
+    d.fly_to(990)
+    std.test.assert_eq("landed", (d.triangles("flight/sky/raven"), d.triangles("body/column/brand/raven")), (60, 0))
+    d.fly_to(1000)
+    std.test.assert_eq("done", (d.triangles("flight/sky/raven"), d.triangles("body/column/brand/raven")), (0, 60))
+}

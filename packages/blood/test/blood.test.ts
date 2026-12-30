@@ -63,6 +63,16 @@ test("a build that needs a sandbox runs the compiler inside it", async () => {
   expect(out).toEndWith(`${INSTALLED} ${BLOOD_VERSION} build\n`);
 });
 
+test("a quiet run says only that Blood has its caches off", async () => {
+  const module = JSON.stringify(new URL("../src/node/blood.ts", import.meta.url).href);
+  const off = "blood: cannot verify Clang; compiler caches disabled";
+  const script = `const { runBlood } = await import(${module});
+    const say = (text) => ["sh", "-c", 'echo "$1" >&2; echo "$1" >&2; exec "$2"', "sh", text];
+    await runBlood(["build"], { cwd: "/", quiet: true, inside: say("warning: another thing") });
+    await runBlood(["build"], { cwd: "/", quiet: true, inside: say(${JSON.stringify(off)}) });`;
+  expect(await blood([INSTALLED], ["-e", script])).toMatchObject({ code: 0, out: "", err: `${off}\n` });
+});
+
 test("a download that is not the pinned file is refused and not kept", async () => {
   // An installed Blood of another version is not used.
   const { code, err, cached } = await blood([".blood/toolchains/v0.0.1/blood"]);

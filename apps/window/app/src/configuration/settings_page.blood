@@ -10,7 +10,7 @@ priv fn Model.section(m: Model, page: u64) -> (str, str) {
 
 fn settings_screen(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
     let can_save = m.prefs.is_dirty() && !m.prefs.is_saving
-    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    page_box(m, mut v) { mut v =>
         title_bar(m, mut v, p, "Settings") { mut v =>
             if m.prefs.has_saved && !m.prefs.is_dirty() { say(mut v, "saved", "saved", 12.5, ui.FACE_REGULAR, p.nav_muted) }
             button(mut v, p, "save", if m.prefs.is_saving || m.config.is_leaving { "Saving…" } else { "Save" }, if can_save { .Primary } else { .Off }, .Setting(.Save))
@@ -554,8 +554,23 @@ fn appearance(m: Model, p: Palette, mut v: ui.View<Msg>) {
     size_row(mut v, p, "size", "Terminal text size", "${m.terminal_pt} px", m.terminal_pt == corvi_core.TERMINAL_TEXT, .Terminal(.Smaller), .Terminal(.Larger), .Terminal(.Normal))
     let key = if std.os.macos() { "Command" } else { "Ctrl" }
     prose(mut v, "keys", "$key with + and − changes the terminal's text while you type in one, and the interface elsewhere. $key with 0 makes it 100% again.", 12.5, p.muted)
+    opening_row(m, p, mut v)
     if std.os.macos() { return }
     labelled(mut v, p, "font", "Monospace font", "For the terminals, code and patches. It applies the next time the window opens.") { mut v => entry(m, mut v, p, .MonoFont, "entry", "Monospace font", "the system's", .Fixed(34.0)) }
+}
+
+/// How long the raven flies in.
+priv fn opening_row(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let ms = m.habits.opening_ms
+    labelled(mut v, p, "opening", "Opening animation", "How long the raven flies in when Corvi opens, up to 10 seconds. At 0 there is none. A click or Escape ends it.") { mut v =>
+        v.row("row", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            let now = if ms == 0 { "Off" } else { "${ms / 1000}${if ms % 1000 == 0 { "" } else { ".${ms % 1000 / 100}" }} s" }
+            let seconds = ui.kit.SliderSpec { max: LONGEST_OPENING_MS.to_f32() / 1000.0, step: 0.5, width: 240.0 }
+            slider(mut v, p, "length", "Opening animation", ms.to_f32() / 1000.0, now, seconds) { to => .Habit(.Opening((to * 1000.0).round().to_u64())) }
+            v.row("now", ui.Box { w: .Fixed(38.0) }) { mut v => say(mut v, "text", now, 13.0, ui.FACE_REGULAR, p.text) }
+            button(mut v, p, "play", "Play", if ms == 0 { .Off } else { .Plain }, .Habit(.PlayOpening))
+        }
+    }
 }
 
 priv fn size_row(mut v: ui.View<Msg>, p: Palette, key: str, name: str, now: str, is_normal: bool, smaller: HabitDeed, larger: HabitDeed, normal: HabitDeed) {

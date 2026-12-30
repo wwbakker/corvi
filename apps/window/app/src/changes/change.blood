@@ -14,7 +14,7 @@ fn strip_msg(is_on: bool, is_open: bool, has_terminal: bool, move to: Msg) -> Ms
 fn work_page(m: Model, p: Palette, page: WorkPage, mut v: ui.View<Msg>, head: |mut ui.View<Msg>| -> (), view: |mut ui.View<Msg>| -> ()) {
     let st = v.style(ui.Style { bg: .Some(p.nav) })
     let split = page.split
-    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    page_box(m, mut v) { mut v =>
         v.col("head", ui.Box { style: st }) { mut v =>
             head(mut v)
             if page.has_tabs { terminal_tabs(m, p, page.own.view_of(), split, page.can_open, mut v) }

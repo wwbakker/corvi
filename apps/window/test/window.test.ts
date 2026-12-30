@@ -54,6 +54,29 @@ test("the sandbox puts the copy of wgpu-native where Blood looks for it, and lea
   expect(command).toEndWith(" --");
 });
 
+test("the Clang for a library beside the program adds to a link alone, and answers Blood's questions as Clang does", async () => {
+  const folder = await testTempDir("clang");
+  try {
+    writeFileSync(join(folder, "clang"), '#!/bin/sh\necho "$*"\n', { mode: 0o755 });
+    const asked = (...args: readonly string[]): string =>
+      spawnSync(at("../src/beside-clang"), [...args], {
+        encoding: "utf8",
+        env: { PATH: `${folder}:${process.env.PATH}` },
+      }).stdout.trimEnd();
+    expect(asked("@objects.rsp", "-o", "window")).toBe("-Wl,-rpath,$ORIGIN @objects.rsp -o window");
+    for (const other of [
+      "--version",
+      "-v --target=x",
+      "-### -v -o /dev/null",
+      "-E -MD a.c",
+      "-c -O3 a.c -o a.o",
+    ])
+      expect(asked(...other.split(" "))).toBe(other);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 test("a wgpu-native that is not the pinned file is refused and not kept, and one that is there is used", async () => {
   const cache = await testTempDir("wgpu");
   using _said = captureErrors();

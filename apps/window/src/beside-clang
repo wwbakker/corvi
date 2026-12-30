@@ -1,4 +1,9 @@
 #!/bin/sh
 # Clang for a program that finds a library beside itself: a package of Blood cannot ask for that by itself yet. Blood knows a
 # Clang by the end of its name.
+# Only a link gets the flag. With it `clang -v` links too, and fails: Blood then turns its caches off, and compiles all of the
+# window every time.
+case " $* " in
+*" -c "* | *" -E "* | *" -v "* | *" --version "*) exec clang "$@" ;;
+esac
 exec clang -Wl,-rpath,'$ORIGIN' "$@"

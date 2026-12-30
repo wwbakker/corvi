@@ -12,11 +12,15 @@ pub enum HabitDeed {
     Drag { edge: Edge, by: f32, is_start: bool }
     OpenCalled
     DropCalled
+    /// How long the raven flies in when Corvi opens, in milliseconds; and see it now.
+    Opening(u64)
+    PlayOpening
 }
 
 /// What is remembered that is not simply a value of the model.
 struct Habitual {
     interface_size: u64 = 100
+    opening_ms: u64 = OPENING_MS
     column_w: f32 = 224.0
     /// Which part of the page a terminal has beside a view, and how wide the page is.
     share: f32 = 50.0
@@ -75,6 +79,8 @@ fn Model.habit_deed(mut m: Model, deed: HabitDeed) {
             m.show_called(it)
         }
         .DropCalled => m.habits.called = .None
+        .Opening(ms) => m.habits.opening_ms = within_whole(ms, 0, LONGEST_OPENING_MS)
+        .PlayOpening => m.take_off()
     }
 }
 
@@ -107,7 +113,7 @@ fn Model.habits_now(m: Model) -> corvi_core.Habits {
         list: if m.side_w == LIST_W { .None } else { .Some(m.side_w.round().to_u64()) }
         terminal_share: if m.habits.share == fresh.share { .None } else { .Some(m.habits.share.round().to_u64()) }
         catalogue: if m.habits.catalogue == fresh.catalogue { .None } else { .Some(m.habits.catalogue.round().to_u64()) }
-        list_hidden: when_so(m.has(.HideList)), docs_hidden: when_so(m.has(.HideDocs)), compare_beside: when_so(m.has(.CompareBeside)), as_page: when_so(m.has(.PlanAsPage)), update_seen: m.machine.update_seen.clone()
+        list_hidden: when_so(m.has(.HideList)), docs_hidden: when_so(m.has(.HideDocs)), compare_beside: when_so(m.has(.CompareBeside)), as_page: when_so(m.has(.PlanAsPage)), opening_ms: if m.habits.opening_ms == OPENING_MS { .None } else { .Some(m.habits.opening_ms) }, update_seen: m.machine.update_seen.clone()
         workspace: match m.scope { .All => "", .Workspace(id) => id.clone(), .Project { workspace, .. } => workspace.clone() }
         project: if m.scope is .Project { id, .. } { id.clone() } else { "" }, last_project: m.habits.project.clone()
         start_agent: if m.habits.start_agent.len() == 0 { .None } else { .Some(m.habits.start_agent.clone()) }
@@ -123,6 +129,7 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
     if look_named(h.theme) is .Some(look) { m.update(.Wear(look)) }
     m.terminal_pt = within_whole(h.terminal_text ?? corvi_core.TERMINAL_TEXT, 8, 32)
     m.habits.interface_size = corvi_core.interface_of(h.interface_size ?? 100, most_interface())
+    m.habit_deed(.Opening(h.opening_ms ?? OPENING_MS))
     m.write(.MonoFont, corvi_core.family_of(h.mono_font))
     if h.column is .Some(w) { m.widen(.Column, w.to_f32()) }
     if h.list is .Some(w) { m.widen(.List, w.to_f32()) }
@@ -228,6 +235,7 @@ fn Model.call(mut m: Model, source: str, data: str) {
 
 /// A notification on the desktop was clicked.
 fn Model.answer_call(mut m: Model, key: str) {
+    m.flight = .None
     for one in m.habits.on_desktop.clone() { if corvi_core.notice_key(one) == key { m.show_called(one) } }
     if m.habits.called is .Some(it) && corvi_core.notice_key(it) == key { m.habits.called = .None }
 }

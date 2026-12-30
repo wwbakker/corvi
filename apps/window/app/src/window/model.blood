@@ -297,6 +297,8 @@ pub enum Msg {
     /// What a button that would do work says instead.
     Tell(str)
     CloseNotice
+    /// End how Corvi opens, as every message that a person sends does: a click before all of it can be seen is nothing more.
+    Land
     /// Something typed or pointed at the terminal in front, when it runs.
     Press(ui.terminal.PaneInput)
     /// The wheel, with what is left of a line it did not finish.
@@ -420,6 +422,8 @@ pub struct Model {
     reading: Reading = Reading {}
     asked: AskedPage = AskedPage {}
     opening: Opening = Opening {}
+    /// Corvi is opening, and this is how far it is.
+    flight: Option<Flight> = Option.None
     profiles: corvi_api.Profiles = corvi_api.Profiles {}
     sessions: Vec<corvi_api.HarnessSession> = []
     leader: Leader = Leader {}
@@ -813,7 +817,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Press(input) => m.press(input)
         .Scroll { input, left } => m.scroll(input, left)
         // The window's loop does what these are about.
-        .Listen | .Wake | .TypeHere => {}
+        .Listen | .Wake | .TypeHere | .Land => {}
     }
     m.lay_form()
 }

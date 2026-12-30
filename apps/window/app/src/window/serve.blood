@@ -142,6 +142,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     defer outside.close()
     let keeper = Keeper.at(memory)
     m.recall(keeper.kept)
+    m.take_off()
     m.can_restart = served.is_own
     // About what it will be, as it is only known once the window was drawn.
     if std.os.macos() { m.habits.buttons = Room { w: 70.0, h: 24.0 } }

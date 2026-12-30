@@ -14,7 +14,9 @@
  * window's environment) and `close` (closes the window). The desktop is 1400 by 900 points.
  * There is a keyboard only while a key is pressed: between keys the window is not in front, and a text cursor does not blink.
  * `run (wtype -s 9000 -k Shift_L >/dev/null 2>&1 &)` keeps one for nine seconds.
- * After every step it rests a moment, since the window answers when it is drawn; `now` before a step leaves that out.
+ * After every step it rests a moment, since the window answers when it is drawn; `now` before a step leaves that out. Before the
+ * first step it rests two seconds, for what the window reads from the server; `now` before that one shows how Corvi opens.
+ * A click only ends that, and presses nothing.
  *
  * The tests in `app/` press the same controls without a window, and are quicker. This is for what only a real one has:
  * what has the keyboard, what is under the pointer while the rows move, and how it looks.
@@ -287,7 +289,7 @@ const main = async (args: readonly string[]): Promise<void> => {
       120_000,
     );
     // What it shows first is read from the server.
-    await rest(2000);
+    if (!steps[0]?.startsWith("now ")) await rest(2000);
     for (const step of steps) {
       const isAtOnce = step.startsWith("now ");
       const deed = isAtOnce ? step.slice(4) : step;

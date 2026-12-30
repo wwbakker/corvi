@@ -10,16 +10,19 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
         v.row("body", ui.Box { w: m.body_width(), h: .Fill, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
             if m.is_narrow() && !m.drawer { rail(m, p, mut v) } else {
                 column(m, p, mut v)
-                column_edge(p, mut v)
+                column_edge(m, p, mut v)
             }
             page(m, p, mut v)
         }
         if m.is_narrow() && m.drawer { beside_drawer(m, mut v) }
+        flight_over(m, mut v)
+        // What Corvi has to tell can be read, and pressed, during the flight too.
         lost_banner(m, p, mut v)
         if m.dialog is .Some(dialog) { dialog_over(m, p, dialog, mut v) }
         if !m.notice.is_empty() { notice(m, p, mut v) } else if m.reach is .Away { away(p, mut v) } else if m.habits.called is .Some(call) { called_notice(m, p, call, mut v) } else { update_notice(m, p, mut v) }
         hung_menu(m, p, mut v)
-        if m.bar is .Some(it) { bar_over(p, it, mut v) }
+        // It is not in the page, so it would not come in with it.
+        if m.bar is .Some(it) && m.flight is .None { bar_over(p, it, mut v) }
         if m.leader.is_on && m.dialog is .None { leader_over(m, p, mut v) }
         tip_over(m, p, mut v)
     }
@@ -75,18 +78,18 @@ fn toast(p: Palette, key: str, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> 
 }
 
 /// The edge of the column, to drag.
-priv fn column_edge(p: Palette, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { bg: .Some(p.nav) })
+priv fn column_edge(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(p.nav), opacity: m.column_shown() })
     v.stack("column-edge", ui.Box { w: .Fixed(6.0), h: .Fill, style: st }) { mut v => edge_to_drag(mut v, .Column, "Resize the column") }
 }
 
 priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { bg: .Some(p.nav), pad: ui.Insets.xy(10.0, 0.0) })
+    let st = v.style(ui.Style { bg: .Some(p.nav), opacity: m.column_shown(), pad: ui.Insets.xy(10.0, 0.0) })
     v.col("column", ui.Box { w: .Fixed(m.habits.column_w), h: .Fill, style: st }) { mut v =>
         let brand = v.style(ui.Style { pad: ui.Insets { left: m.past_buttons(10.0, 4.0), top: 0.0, right: 4.0, bottom: 0.0, specified: true } })
         v.row("brand", ui.Box { h: .Fixed(52.0), gap: 10.0, align: .Center, style: brand }) { mut v =>
             if m.is_narrow() { icon_button(mut v, p, "drawer", .Back, "Close the menu", p.nav_muted, false, .Drawer(false)) }
-            raven(mut v, "raven", 26.0)
+            icon_or_nest(m, mut v, "raven", 26.0)
             say(mut v, "name", "Corvi", 15.0, ui.FACE_SEMIBOLD, p.nav_text)
             if !m.trying.is_empty() { clipped(mut v, "trying", "trying ${m.trying}", 12.0, ui.FACE_REGULAR, p.warn) }
         }
@@ -230,9 +233,15 @@ priv fn page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
+/// What every page is in.
+fn page_box(m: Model, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { opacity: m.page_shown() })
+    v.col("page", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v => body(mut v) }
+}
+
 /// A page with a title, its buttons, and a scrolling body.
 fn titled(m: Model, mut v: ui.View<Msg>, p: Palette, title: str, buttons: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
-    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    page_box(m, mut v) { mut v =>
         title_bar(m, mut v, p, title) { mut v => buttons(mut v) }
         sheet(mut v, p) { mut v =>
             v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>

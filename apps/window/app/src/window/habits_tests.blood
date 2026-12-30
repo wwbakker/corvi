@@ -11,18 +11,19 @@ test "the window is again as it was left" {
     m.widen(.Terminal, 35.0)
     m.widen(.List, 310.0)
     m.update(.Flip(.HideList))
+    m.update(.Habit(.Opening(2500)))
     m.update(.Type { field: .MonoFont, text: "Iosevka" })
     let kept = m.habits_now()
     let next = Model.opened()
     next.recall(corvi_core.habits_in(std.json.encode(kept)))
     std.test.assert_eq("again", next.habits_now(), kept)
-    assert next.look is .Raven && next.terminal_pt == 14 && next.habits.interface_size == 110 && next.habits.column_w == 300.0 && next.has(.HideList)
+    assert next.look is .Raven && next.terminal_pt == 14 && next.habits.interface_size == 110 && next.habits.column_w == 300.0 && next.has(.HideList) && next.habits.opening_ms == 2500
 }
 
 test "a file with odd values still gives a window that can be used" {
     let m = Model.opened()
-    m.recall(corvi_core.habits_in("{\"theme\":\"pink\",\"terminal_text\":900,\"interface_size\":1,\"column\":9000,\"terminal_share\":0}"))
-    assert m.look is .Dusk && m.terminal_pt == 32 && m.habits.interface_size == 80 && m.habits.column_w == 420.0 && m.habits.share == 20.0
+    m.recall(corvi_core.habits_in("{\"theme\":\"pink\",\"terminal_text\":900,\"interface_size\":1,\"column\":9000,\"terminal_share\":0,\"opening_ms\":60000}"))
+    assert m.look is .Dusk && m.terminal_pt == 32 && m.habits.interface_size == 80 && m.habits.column_w == 420.0 && m.habits.share == 20.0 && m.habits.opening_ms == 10000
 }
 
 test "the workspace of the last time is picked once it is known" {
