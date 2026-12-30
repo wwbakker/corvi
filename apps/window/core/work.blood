@@ -10,7 +10,7 @@ pub fn event_groups() -> Vec<EventGroup> {
         EventGroup { name: "Agents", kinds: ["agent.working", "agent.input", "agent.done"] }
         EventGroup { name: "Subagents", kinds: ["subagent.created", "subagent.replied"] }
         EventGroup { name: "Terminals", kinds: ["terminal.opened", "terminal.ended", "script.ended"] }
-        EventGroup { name: "Changes", kinds: ["change.created", "change.phase", "change.completed", "change.cancelled", "change.reopened"] }
+        EventGroup { name: "Changes", kinds: ["change.created", "change.phase", "change.completed", "change.cancelled", "change.reopened", "removal.failed"] }
         EventGroup { name: "Workflow", kinds: ["workflow.step", "workflow.halted"] }
         EventGroup { name: "Questions", kinds: ["question.asked", "question.answered"] }
         EventGroup { name: "Feedback", kinds: ["feedback.created", "feedback.converted"] }

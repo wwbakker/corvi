@@ -150,7 +150,7 @@ pub fn complete(seen: Change, can_force: bool) -> Ended
 }
 
 fn finish_work(change: Change, found: Assessment, mut notes: Vec<str>) -> Change
-    needs { Changes, Journal, Sessions, Trackers, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { Changes, Journal, Sessions, Trackers, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     for one in Sessions.let_go(change.folder)? { notes.push(one.clone()) }
     let steps = Trackers.steps(change)
     note("check", "check every repository is ready", .Done, "")?
@@ -174,7 +174,7 @@ fn finish_work(change: Change, found: Assessment, mut notes: Vec<str>) -> Change
 const TRANSCRIPTS: str = "keep the agent transcripts"
 const ARCHIVE: str = "archive the change"
 
-fn remove_all(change: Change, accepted: [Reason]) needs { Sessions, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+fn remove_all(change: Change, accepted: [Reason]) needs { Sessions, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     for checkout in change.checkouts {
         if !checkout.is_new { continue }
         let now = losses(change, checkout, false)? ?? continue
@@ -222,7 +222,7 @@ pub fn cancel(seen: Change, can_force: bool) -> Ended
 }
 
 fn cancel_work(change: Change, accepted: [Reason], mut notes: Vec<str>, mut loose: Vec<str>) -> Change
-    needs { Changes, Journal, Sessions, Trackers, corvi_base.Commands, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { Changes, Journal, Sessions, Trackers, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     note("loose", "collect the loose ends", .Running, "")?
     match (try Trackers.loose_ends(change)) {
         .Ok(found) => { for one in found { loose.push(one.clone()) } }
@@ -262,7 +262,7 @@ fn shelve_to_cancel(change: Change, name: str) -> bool needs { corvi_base.Comman
 }
 
 /// Whether the change's branch stayed.
-fn remove_cancelled(change: Change, checkout: Checkout, accepted: [Reason], mut notes: Vec<str>) -> bool needs { Sessions, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+fn remove_cancelled(change: Change, checkout: Checkout, accepted: [Reason], mut notes: Vec<str>) -> bool needs { Sessions, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let now = losses(change, checkout, false)? ?? []
     if !was_accepted(now, accepted) { fail corvi_base.conflict("the checkout changed meanwhile: ${told(now, false)}") }
     for one in remove(change, checkout)? { notes.push(one.clone()) }

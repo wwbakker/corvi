@@ -94,7 +94,7 @@ pub const LEVELS: [(str, str); 4] = [
 
 pub struct EventKind { id: str, label: str, level: str }
 
-pub const EVENT_KINDS: [EventKind; 25] = [
+pub const EVENT_KINDS: [EventKind; 26] = [
     EventKind { id: "agent.working", label: "Agent starts working", level: "off" }
     EventKind { id: "agent.input", label: "Agent needs your input", level: "sound" }
     EventKind { id: "agent.done", label: "Agent is done", level: "sound" }
@@ -108,6 +108,7 @@ pub const EVENT_KINDS: [EventKind; 25] = [
     EventKind { id: "change.completed", label: "Change completed", level: "off" }
     EventKind { id: "change.cancelled", label: "Change cancelled", level: "off" }
     EventKind { id: "change.reopened", label: "Change reopened", level: "off" }
+    EventKind { id: "removal.failed", label: "Checkout could not be removed", level: "off" }
     EventKind { id: "workflow.step", label: "Workflow moved to a step", level: "off" }
     EventKind { id: "workflow.halted", label: "Workflow halted", level: "off" }
     EventKind { id: "question.asked", label: "Agent asked a question", level: "sound" }

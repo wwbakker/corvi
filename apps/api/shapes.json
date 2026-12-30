@@ -601,6 +601,7 @@
         "change.completed",
         "change.cancelled",
         "change.reopened",
+        "removal.failed",
         "workflow.step",
         "workflow.halted",
         "question.asked",
