@@ -1,8 +1,9 @@
-# The tests on macOS, where much is another program: the terminal host's poller, libcurl, AppKit and Metal.
+# What is specific to macOS, where much is another program: the terminal host's poller, libcurl, AppKit and Metal, looking up
+# processes, and a file system that takes `A` and `a` for one name. All else is tested on Linux alone (ci.yml).
 #
 # Apart from CI, since a macOS runner can take very long to come, and GitHub cancels a job that got none in 15 minutes: a
-# pull request waits for one only when it changes what is specific to macOS. Everything else is tested here once it is on
-# main. For another branch: `gh workflow run macOS --ref <branch>`.
+# pull request waits for one only when it changes what is specific to macOS. For another branch:
+# `gh workflow run macOS --ref <branch>`.
 name: macOS
 
 on:
@@ -40,7 +41,7 @@ concurrency:
 jobs:
   test-macos:
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       # One file at a time in one process: a worker that does not end would hold up the whole run.
       CORVI_TEST_SERIAL: "1"
@@ -50,15 +51,33 @@ jobs:
         with:
           bun-version-file: .tool-versions
       - run: bun install --frozen-lockfile
-      # The compiler, what it built before, and whisper.cpp's smallest model.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The compiler, what it built before, and whisper.cpp's smallest model. A new one each day, saved by main alone, as in
+      # ci.yml.
+      - id: today
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
             ~/voice-model.bin
-          key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}
-      - run: bun run test
+          key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-${{ steps.today.outputs.date }}
+          restore-keys: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-
+      # Terminals, processes, files and the installer.
+      - run: bun run test packages/terminal-host tests/server/test/hooks tests/server/test/files apps/desktop
+      # The system's libcurl.
+      - if: ${{ !cancelled() }}
+        run: bun run test apps/server/test/trials -t libcurl
+      # The window as macOS builds it, a picture of it that Metal draws, the menu bar, and the keys of a terminal.
+      - if: ${{ !cancelled() }}
+        run: |
+          bun apps/window/src/build.ts
+          apps/window/out/corvi-window --screen changes --headless-render "$RUNNER_TEMP/changes.png" --frames 3
+          test -s "$RUNNER_TEMP/changes.png"
+      - if: ${{ !cancelled() }}
+        run: bun ../../../packages/blood/src/node/main.ts test ../tray ../terminal src/terminal --skip-tag bus,server
+        working-directory: apps/window/app
       # As `voice` in ci.yml. In this job, so that there is one runner to wait for, and also when a test failed.
       - if: ${{ !cancelled() }}
         run: |
@@ -66,3 +85,13 @@ jobs:
             https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
           bun run voice:setup --model ~/voice-model.bin
           bun apps/server/src/speech-check.ts ~/voice-model.bin
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: bun packages/blood/src/node/main.ts cache prune --max-gb 3
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+            ~/voice-model.bin
+          key: ${{ steps.cache.outputs.cache-primary-key }}

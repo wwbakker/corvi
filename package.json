@@ -22,7 +22,7 @@
     "test": "bun scripts/test-run.ts",
     "test:offload": "bun scripts/test-offload.ts",
     "test:host": "bun packages/terminal-host/src/node/build.ts --test",
-    "test:window": "bun apps/window/src/build.ts --test",
+    "test:window": "bun apps/window/src/build.ts --check && bun apps/window/src/build.ts --test",
     "test:clean": "bun scripts/clean-test.ts",
     "ci:watch": "bun scripts/ci-watch.ts",
     "flakes": "bun scripts/ci-flakes.ts",

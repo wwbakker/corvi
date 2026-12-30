@@ -10,7 +10,7 @@
  *   bun run app:try --build                  # only build what it needs
  *   bun apps/window/src/build.ts              # only build it, in apps/window/out
  *   bun apps/window/src/build.ts --check      # its types and lints instead, which need no Clang
- *   bun apps/window/src/build.ts --test       # those, and its tests, some of them against a real server
+ *   bun apps/window/src/build.ts --test       # its tests, some of them against a real server
  *   bun apps/window/src/build.ts --shots <dir> [--look <theme>]
  *                                                    # a picture of every screen, without a window
  *
@@ -49,7 +49,7 @@ const ON_A_BUS = [
 
 const test = async (): Promise<void> => {
   requireClang();
-  await check();
+  await fetchPackages();
   const unbuilt = hostUnbuilt();
   const hasBus = Bun.which("dbus-run-session") !== null;
   // macOS has no such tray.

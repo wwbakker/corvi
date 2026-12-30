@@ -34,32 +34,71 @@ jobs:
       - run: bun run references
       - run: bun run principles --check
 
-  test:
+  test-part:
     # Everything: the server, the command line, the window, the terminal host, the plugins of the agents and the scripts.
+    # In parts beside each other: compiling Blood fills a runner. `rest` is all that the others are not, so that each
+    # test file is in one, to which `tests/scripts/test/test-run.test.ts` holds them.
+    name: test (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # One file at a time in one process: a worker that does not end would hold up the whole run.
-      CORVI_TEST_SERIAL: "1"
+    # Also for a worker that does not end, which holds up its run.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # `libraries` is what libcurl and the window are built with (docs/manual/install.md). Without those of the window
+        # its tests skip.
+        include:
+          - part: window
+            files: apps/window
+            libraries: >-
+              libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev
+              libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev dbus-daemon libcurl4-openssl-dev fonts-dejavu-core
+          - part: server-code
+            files: apps/server/test/trials
+            libraries: libcurl4-openssl-dev
+          - part: rest
+            files: --not=apps/window --not=apps/server/test/trials
+            libraries: libcurl4-openssl-dev
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      # What libcurl and the window are built with (docs/manual/install.md). Without those of the window its tests skip.
-      - run: >-
-          sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends
-          libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev
-          libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev dbus-daemon libcurl4-openssl-dev fonts-dejavu-core
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ${{ matrix.libraries }}
       - run: bun install --frozen-lockfile
-      # The compiler, and what it built before. Without it Blood's interface library is compiled too.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The compiler, and what it built before. GitHub never replaces a cache, so there is a new one for each day that main
+      # changes: with an old one, all that changed since is compiled in every run. Only main saves, since what a pull
+      # request saves is for itself alone and pushes out the others.
+      - id: today
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
-          key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}
-      - run: bun run test
+          key: test-${{ matrix.part }}-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-${{ steps.today.outputs.date }}
+          restore-keys: test-${{ matrix.part }}-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-
+      - run: bun run test ${{ matrix.files }}
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: bun packages/blood/src/node/main.ts cache prune --max-gb 2
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  test:
+    # What the ruleset of main asks for: green only when every part is. Without `always()` it is skipped when a part
+    # fails, and GitHub takes a skipped check for a green one.
+    needs: test-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.test-part.result }}" = success
 
   android:
     # The Android app (apps/android): the types of all its Blood code, the tests of its rules, and the APK, which also needs

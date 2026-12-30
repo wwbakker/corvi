@@ -58,6 +58,8 @@ interface RawRun {
 
 const TEST_LINE = /\(pass\) (.+?)(?: \(attempt (\d+)\))? \[[\d.]+m?s\]$/;
 const FAILED_LINE = /\(fail\) (.+?)(?: \(attempt (\d+)\))? \[[\d.]+m?s\]$/;
+/** What `gh run view --log` puts before a line. The log of one job, which `ci-watch.ts` reads, does not have it. */
+const JOB_LINE = /^([^\t]+)\t[^\t]+\t\uFEFF?\d{4}-\d\d-\d\dT/;
 const FILE_LINE = /((?:[\w.@-]+\/)*[\w.@-]+\.test\.ts):$/;
 
 /** The `(pass)`/`(fail)` results in one run's log. A result is deduped by file, name, outcome and
@@ -65,10 +67,18 @@ const FILE_LINE = /((?:[\w.@-]+\/)*[\w.@-]+\.test\.ts):$/;
 export const parseTestLog = (log: string): readonly LogEvent[] => {
   const events = new Map<string, LogEvent>();
   let file = "";
-  // The run ends with a summary that repeats every final failure, after the last file's group.
+  // The tests end with a summary that repeats every final failure, after the last file's group.
   // Its lines carry that file's name, which would attribute each failure to the wrong file.
   let inSummary = false;
+  // The log of a run has its jobs one after the other, each line with its job's name first.
+  let job = "";
   for (const line of log.split("\n")) {
+    const itsJob = JOB_LINE.exec(line)?.[1] ?? job;
+    if (itsJob !== job) {
+      job = itsJob;
+      file = "";
+      inSummary = false;
+    }
     if (/\d+ tests? failed:$/.test(line)) {
       inSummary = true;
       continue;

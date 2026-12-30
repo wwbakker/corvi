@@ -45,6 +45,36 @@ test("a pass on attempt 2 is a retried flake, not a failure", () => {
   ]);
 });
 
+test("each job of a run has its own summary, and the failures of all of them count", () => {
+  const events = parseTestLog(
+    logOf(
+      "test (window)\tbun run test\t2026-12-30T12:00:00.0000000Z ##[group]apps/window/test/window.test.ts:",
+      "test (window)\tbun run test\t2026-12-30T12:00:01.0000000Z (fail) the first [12.00ms]",
+      "test (window)\tbun run test\t2026-12-30T12:00:02.0000000Z 1 tests failed:",
+      "test (window)\tbun run test\t2026-12-30T12:00:02.0000000Z (fail) the first [12.00ms]",
+      "test (rest)\tbun run test\t2026-12-30T12:00:00.0000000Z ##[group]tests/server/test/base.test.ts:",
+      "test (rest)\tbun run test\t2026-12-30T12:00:01.0000000Z (fail) the second [12.00ms]",
+      "test (rest)\tbun run test\t2026-12-30T12:00:02.0000000Z 1 tests failed:",
+      "test (rest)\tbun run test\t2026-12-30T12:00:02.0000000Z (fail) the second [12.00ms]",
+    ),
+  );
+  expect(events.map(({ file, name }) => [file, name])).toEqual([
+    ["apps/window/test/window.test.ts", "the first"],
+    ["tests/server/test/base.test.ts", "the second"],
+  ]);
+});
+
+test("a tab in what a test prints is not another job", () => {
+  const events = parseTestLog(
+    logOf(
+      "2026-12-30T12:00:00.0000000Z ##[group]tests/server/test/base.test.ts:",
+      "2026-12-30T12:00:01.0000000Z a\tb",
+      "2026-12-30T12:00:02.0000000Z (fail) the second [12.00ms]",
+    ),
+  );
+  expect(events.map(({ file }) => file)).toEqual(["tests/server/test/base.test.ts"]);
+});
+
 test("a test that failed every attempt is a final failure", () => {
   const events = parseTestLog(
     logOf(
