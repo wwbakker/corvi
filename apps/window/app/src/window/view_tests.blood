@@ -397,3 +397,26 @@ test "the insights of a project are read with clicks and keys" {
     assert other.click_on(place_of("$insights/graphs/offered").index(0).child("add"))
     assert other.m.sent().contains("POST /config/builtins?workspace=default {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"default\"},\"file\":\"ci-duration.query.md\"}")
 }
+
+test "insights that could not be read are read again with a click or a key" {
+    let d = Desk.opened([.Go(.Places(.Project { at: 1, view: .Insights })), .Insight(.Rank { kind: "command", name: "bun run test" })])
+    d.send(.Resize { width: 1280.0, height: 4000.0 })
+    let insights = "body/page/work/behind/sheet/panes/view/files/shown/scroll/insights"
+    let again = place_of("$insights/unread/does/again")
+    let again_runs = place_of("$insights/command").index(0).child("unread").child("does").child("again")
+    assert d.w.rect_of(again) is .None && d.w.rect_of(again_runs) is .None
+    d.m.insights.problem = "too late"
+    d.show()
+    assert d.click_on(again)
+    assert d.m.insights.problem.is_empty() && d.w.rect_of(again) is .None
+    d.m.insights.runs_problem = "too late"
+    d.m.insights.runs = .None
+    d.show()
+    assert d.click_on(again_runs)
+    assert d.m.insights.runs_problem.is_empty() && d.m.insights.runs is .Some(_)
+    // After the four periods.
+    d.m.insights.problem = "too late"
+    d.show()
+    d.lead_with("J5")
+    assert d.m.insights.problem.is_empty()
+}

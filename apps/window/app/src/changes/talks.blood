@@ -44,8 +44,16 @@ pub enum Talk {
     Called(AgentCall)
 }
 
+/// Only the sessions of one change are kept. Those of another one are read again, also when they were read before.
+fn Model.turn_talks_to(mut m: Model, id: str) {
+    if m.talks.change == id { return }
+    m.talks = Talks { change: id.clone(), subagents: std.mem.take(mut m.talks.subagents), subagents_of: m.talks.subagents_of.clone() }
+    // The list, and each session.
+    m.shelf.asked.retain({ one => !one.path.starts_with("${change_path(id)}/transcript") })
+}
+
 fn Model.follow_transcripts(mut m: Model, id: str) {
-    if m.talks.change != id { m.talks = Talks { change: id.clone(), subagents: std.mem.take(mut m.talks.subagents), subagents_of: m.talks.subagents_of.clone() } }
+    m.turn_talks_to(id)
     m.want("${change_path(id)}/transcripts", .Changes, .Talks(.List { change: id.clone() }))
     if m.talks.open.is_empty() { return }
     let open = m.talks.open.clone()

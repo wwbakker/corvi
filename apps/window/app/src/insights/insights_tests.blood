@@ -20,7 +20,7 @@ priv fn on_make() -> (Model, str) {
     m.update(.Go(.Places(.Project { at: 0, view: .Insights })))
     m.follow()
     assert_asked(mut m, "GET /projects/web/insights?days=30&workspace=oss")
-    m.insight_heard(.All { key: m.windows_key(.Project(0)) }, 200, insights_said(30, rank_said("make")))
+    m.page_heard(30, 200, insights_said(30, rank_said("make")))
     m.update(.Insight(.Rank { kind: "command", name: "make" }))
     m.follow()
     let path = "/projects/web/insights/runs?days=30&kind=command&name=make&workspace=oss"
@@ -37,6 +37,12 @@ priv fn insight_server() -> corvi_core.Server {
     s
 }
 
+/// Where the page of Web is asked for.
+priv fn page_path(days: u64) -> str { "/projects/web/insights?days=$days&workspace=oss" }
+
+/// Answers the page of Web, as it was asked for with this period.
+priv fn Model.page_heard(mut m: Model, days: u64, status: u64, body: str) { m.insight_heard(.All { key: m.windows_key(.Project(0)), path: page_path(days) }, status, body) }
+
 priv fn assert_asked(mut m: Model, what: str) { assert m.sent().contains(what) }
 
 test "what was read stays on the page while another period is read, and only that one is taken" {
@@ -44,23 +50,22 @@ test "what was read stays on the page while another period is read, and only tha
     m.update(.Insight(.Period(90)))
     m.follow()
     assert_asked(mut m, "GET /projects/web/insights?days=90&workspace=oss")
-    let key = m.windows_key(.Project(0))
     assert m.insights_of(0) is .Some(it) && it.days == 30
-    m.insight_heard(.All { key: key.clone() }, 200, insights_said(30, ""))
+    m.page_heard(30, 200, insights_said(30, ""))
     assert m.insights_of(0) is .Some(it) && it.ranks.len() == 1
-    m.insight_heard(.All { key }, 200, insights_said(90, ""))
+    m.page_heard(90, 200, insights_said(90, ""))
     assert m.insights_of(0) is .Some(it) && it.days == 90 && it.ranks.is_empty()
 }
 
 test "older runs come under those that are there, and stay when the first are read again" {
     let (m, path) = on_make()
-    m.insight_heard(.Runs { path: path.clone(), is_more: false }, 200, runs_said("${run_said("4", "2026-12-04", "")},${run_said("3", "2026-12-03", "")}", "2026-12-03 3"))
+    m.insight_heard(.Runs { path: path.clone(), before: "" }, 200, runs_said("${run_said("4", "2026-12-04", "")},${run_said("3", "2026-12-03", "")}", "2026-12-03 3"))
     m.update(.Insight(.Older))
     m.update(.Insight(.Older))
     let sent = m.sent()
     assert sent.contains("&before=2026-12-03%203") && sent.split("before=").len() == 2
-    m.insight_heard(.Runs { path: path.clone(), is_more: true }, 200, runs_said(run_said("2", "2026-12-02", ""), ""))
-    m.insight_heard(.Runs { path: path.clone(), is_more: false }, 200, runs_said("${run_said("5", "2026-12-05", "")},${run_said("4", "2026-12-04", "")}", "2026-12-04 4"))
+    m.insight_heard(.Runs { path: path.clone(), before: "2026-12-03 3" }, 200, runs_said(run_said("2", "2026-12-02", ""), ""))
+    m.insight_heard(.Runs { path: path.clone(), before: "" }, 200, runs_said("${run_said("5", "2026-12-05", "")},${run_said("4", "2026-12-04", "")}", "2026-12-04 4"))
     let Some(runs) = m.runs_shown(0) else { return }
     let ids: Vec<str> = []
     for run in runs.runs { ids.push(run.id.clone()) }
@@ -74,7 +79,7 @@ test "older runs come under those that are there, and stay when the first are re
 test "a run opens what its agent said, else its change, else its page on GitHub" {
     for (more, place) in [(",\"change\":\"a\",\"transcript\":\"claude/x.jsonl\"", "talk"), (",\"change\":\"a\"", "change"), (",\"url\":\"https://github.com/x\"", "web"), (",\"change\":\"gone\"", "nowhere")] {
         let (m, path) = on_make()
-        m.insight_heard(.Runs { path, is_more: false }, 200, runs_said(run_said("1", "2026-12-01", more), ""))
+        m.insight_heard(.Runs { path, before: "" }, 200, runs_said(run_said("1", "2026-12-01", more), ""))
         m.update(.Insight(.OpenRun("1")))
         match place {
             "talk" => assert m.screen == .Change { at: 0, view: .Transcripts } && m.talks.open == "claude/x.jsonl"
@@ -82,6 +87,19 @@ test "a run opens what its agent said, else its change, else its page on GitHub"
             "web" => assert m.opens == ["https://github.com/x"]
             _ => assert m.screen is .Places(_) && !m.notice.is_empty()
         }
+    }
+}
+
+test "what an agent said is read again when its change was left for another one" {
+    let (m, path) = on_make()
+    m.insight_heard(.Runs { path, before: "" }, 200, runs_said(run_said("1", "2026-12-01", ",\"change\":\"a\",\"transcript\":\"claude/x.jsonl\""), ""))
+    let insights = m.screen
+    for _ in 0..2 {
+        m.go(insights)
+        m.update(.Insight(.OpenRun("1")))
+        m.follow()
+        assert_asked(mut m, "GET /changes/a/transcript?id=claude%2Fx.jsonl")
+        m.turn_talks_to("b")
     }
 }
 
@@ -103,4 +121,92 @@ test "names are at the ends of lines that end apart, and in a legend otherwise" 
     assert ends_of(corvi_core.plot_of(points, "count", false)) is .Some(ends) && ends.len() == 2 && ends[0] > ends[1]
     points.push(corvi_api.InsightPoint { x: "2026-12-03", value: .Some(8.9), series: "a" })
     assert ends_of(corvi_core.plot_of(points, "count", false)) is .None
+}
+
+test "a period that is picked again is read again, since only the last one is kept" {
+    let (m, _) = on_make()
+    m.update(.Insight(.Period(7)))
+    m.follow()
+    m.page_heard(7, 200, insights_said(7, ""))
+    let _ = m.sent()
+    m.update(.Insight(.Period(30)))
+    m.follow()
+    assert_asked(mut m, "GET /projects/web/insights?days=30&workspace=oss")
+    m.page_heard(30, 200, insights_said(30, rank_said("make")))
+    assert m.insights_of(0) is .Some(it) && it.days == 30
+}
+
+test "a row that is unfolded again shows its runs, also when those of another come late" {
+    let (m, path) = on_make()
+    m.insight_heard(.Runs { path: path.clone(), before: "" }, 200, runs_said(run_said("1", "2026-12-01", ""), ""))
+    m.update(.Insight(.Rank { kind: "command", name: "other" }))
+    m.follow()
+    let _ = m.sent()
+    m.update(.Insight(.Rank { kind: "command", name: "make" }))
+    m.follow()
+    // Until its own are there, it has none, and not those of another.
+    assert m.runs_shown(0) is .None
+    assert_asked(mut m, "GET $path")
+    m.insight_heard(.Runs { path: path.clone(), before: "" }, 200, runs_said(run_said("1", "2026-12-01", ""), ""))
+    m.insight_heard(.Runs { path: path.replace("name=make", "name=other"), before: "" }, 200, runs_said(run_said("2", "2026-12-02", ""), ""))
+    assert m.runs_shown(0) is .Some(it) && it.runs[0].id == "1"
+}
+
+test "what could not be read says why, is not asked for without end, and is read when it is tried again" {
+    for (status, body, why) in [(504u64, "{\"error\":\"too late\"}", "too late"), (0, "", "did not answer"), (200, "[", "does not know")] {
+        let (m, path) = on_make()
+        m.update(.Insight(.Period(90)))
+        let path = path.replace("days=30", "days=90")
+        m.follow()
+        let _ = m.sent()
+        // Of the period that was left.
+        m.page_heard(30, status, body)
+        assert m.insights.problem.is_empty()
+        m.page_heard(90, status, body)
+        m.insight_heard(.Runs { path: path.clone(), before: "" }, status, body)
+        assert m.insights.problem.contains(why) && m.insights.runs_problem.contains(why)
+        m.follow()
+        assert m.sent().is_empty()
+        m.update(.Insight(.Again))
+        assert m.insights.problem.is_empty() && m.insights.runs_problem.is_empty()
+        m.follow()
+        let sent = m.sent()
+        assert sent.contains("GET ${page_path(90)}") && sent.contains("GET $path")
+        m.page_heard(90, status, body)
+        m.page_heard(90, 200, insights_said(90, ""))
+        assert m.insights.problem.is_empty()
+    }
+}
+
+test "what is picked does not show the problem of what was picked before, also before it is asked for" {
+    let (m, path) = on_make()
+    m.page_heard(30, 504, "{\"error\":\"too late\"}")
+    m.insight_heard(.Runs { path, before: "" }, 504, "{\"error\":\"too late\"}")
+    assert m.insights_problem(0) == "too late." && m.runs_problem(0) == "too late."
+    m.update(.Insight(.Rank { kind: "command", name: "other" }))
+    assert m.insights_problem(0) == "too late." && m.runs_problem(0).is_empty()
+    m.update(.Insight(.Rank { kind: "command", name: "make" }))
+    m.update(.Insight(.Period(7)))
+    assert m.insights_problem(0).is_empty() && m.runs_problem(0).is_empty()
+    m.update(.Insight(.Period(30)))
+    m.projects.push(Project { id: "api", title: "API", workspace: "oss" })
+    assert m.insights_problem(1).is_empty() && m.runs_problem(1).is_empty()
+}
+
+test "older runs that come after the list began anew are left out, since others come between" {
+    let (m, path) = on_make()
+    let first = runs_said("${run_said("4", "2026-12-04", "")},${run_said("3", "2026-12-03", "")}", "2026-12-03 3")
+    m.insight_heard(.Runs { path: path.clone(), before: "" }, 200, first)
+    m.insight_heard(.Runs { path: path.clone(), before: "2026-12-03 3" }, 200, runs_said(run_said("2", "2026-12-02", ""), "2026-12-02 2"))
+    m.update(.Insight(.Older))
+    m.update(.Insight(.Rank { kind: "command", name: "other" }))
+    m.follow()
+    m.update(.Insight(.Rank { kind: "command", name: "make" }))
+    m.follow()
+    let _ = m.sent()
+    m.insight_heard(.Runs { path: path.clone(), before: "" }, 200, first)
+    m.insight_heard(.Runs { path, before: "2026-12-02 2" }, 200, runs_said(run_said("1", "2026-12-01", ""), ""))
+    assert m.runs_shown(0) is .Some(it) && it.runs.len() == 2 && it.older == "2026-12-03 3"
+    m.update(.Insight(.Older))
+    assert_asked(mut m, "before=2026-12-03%203")
 }
