@@ -1,7 +1,7 @@
 /** Finding repositories for a change, and changing which ones it has. */
 import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, realpath, symlink } from "node:fs/promises";
+import { mkdir, realpath, rename, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
@@ -110,4 +110,40 @@ test("a repository can also be used where it is, or as a clone that stands by it
     join(at("one"), ".git"),
   );
   expect(await git(at("one"), "branch", "--show-current")).toBe("RP-2");
+});
+
+test("a checkout that cannot be removed is in the event log, with its repository and the reason", async () => {
+  const locked = await repository(corvi.root(), "locked");
+  const orphan = await repository(corvi.root(), "orphan");
+  const checkouts = [own(one), own(locked), { ...own(orphan), kind: "clone" }];
+  expect((await api.post("/api/changes", { id: "RP-3", checkouts })).status).toBe(201);
+  const at = (name: string): string => join(corvi.root(), "changes", "RP-3", name);
+  // As git does itself for one on a disk that is not always there.
+  await git(locked, "worktree", "lock", at("locked"));
+  await rename(orphan, `${orphan}-moved`);
+
+  const left = await api.post("/api/changes/RP-3/repos", { checkouts: [], force: true });
+  expect(left.status).toBe(200);
+  expect(["one", "locked", "orphan"].map((name) => existsSync(at(name)))).toEqual([false, true, true]);
+  const told: { ok: boolean; error?: string }[] = left.body.provision;
+  expect(told.filter(({ ok }) => !ok).map(({ error }) => error)).toEqual([
+    expect.stringContaining("locked was left behind: "),
+    expect.stringContaining("orphan was left behind: "),
+  ]);
+  // The change does not have them any more, so this is all that is left to read of it.
+  expect((await api.get("/api/changes/RP-3")).body.checkouts ?? []).toEqual([]);
+  const { events } = (await api.get("/api/event-log?kind=removal.failed")).body;
+  expect(events).toHaveLength(2);
+  for (const [event, name, reason] of [
+    [events[1], "locked", "locked working tree"],
+    [events[0], "orphan", "is gone"],
+  ]) {
+    expect(event).toMatchObject({
+      change: "RP-3",
+      workspace: expect.any(String),
+      title: `The checkout of ${name} could not be removed`,
+    });
+    expect(event.detail).toStartWith(`${at(name)}: `);
+    expect(event.detail).toContain(reason);
+  }
 });

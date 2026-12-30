@@ -300,15 +300,20 @@ fn is_no_checkout(place: str) -> bool needs { std.sys.Fs } {
 }
 
 /// Takes a checkout away, and answers what is worth telling. The branch that Corvi made goes with it once it landed.
-fn remove(change: Change, checkout: Checkout) -> Vec<str> needs { Sessions, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+/// One that could not be taken away is in the event log too: who finds it later did not get the answer.
+fn remove(change: Change, checkout: Checkout) -> Vec<str> needs { Sessions, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = change.place_of(checkout)
     if !checkout.is_new || present(change, checkout).is_none() {
         unlink(change, checkout)
         return []
     }
-    let notes: Vec<str> = Sessions.let_go(place)?.map { it => "${checkout.name()}: $it" }
-    if checkout.is_clone { corvi_git.remove_clone(place)? } else { corvi_git.remove_worktree(checkout.path, place)? }
-    notes
+    let removed: Result<Vec<str>, corvi_base.Refusal> = try {
+        let notes: Vec<str> = Sessions.let_go(place)?.map { it => "${checkout.name()}: $it" }
+        if checkout.is_clone { corvi_git.remove_clone(place)? } else { corvi_git.remove_worktree(checkout.path, place)? }
+        notes
+    }
+    if removed is .Err(refusal) { tell(change, "removal.failed", "The checkout of ${checkout.name()} could not be removed", "$place: ${refusal.message()}") }
+    removed?
 }
 
 /// Whether the change's branch stays in a repository after its checkout went, because it has work of its own.
@@ -334,7 +339,7 @@ pub enum Chosen {
 
 /// Gives a change other checkouts. Those that are no longer wanted, or in another way, go first.
 pub fn set_checkouts(change: Change, wanted: [Checkout], can_force: bool) -> Chosen
-    needs { Changes, Sessions, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    needs { Changes, Sessions, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     let going: Vec<Checkout> = []
     for one in change.checkouts { if !std.slice.to_vec(wanted).any({ it => it.is_same(one) }) { going.push(one.clone()) } }
     let coming: Vec<str> = []

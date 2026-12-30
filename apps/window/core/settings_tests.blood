@@ -21,10 +21,10 @@ test "an edit leaves the rest of the text as it was" {
 test "every kind of event is in a group, with a level that is known" {
     let count: u64 = 0
     for group in event_groups() { count += group.kinds.len() }
-    assert count == EVENT_KINDS.len()
-    for one in EVENT_KINDS {
-        assert !group_of(one.id).is_empty()
-        assert level_name(one.level) is .Some(_)
+    assert count == corvi_api.EVENT_KINDS.len()
+    for (kind, _, _, level) in corvi_api.EVENT_KINDS {
+        assert !group_of(kind).is_empty()
+        assert level_name(level) is .Some(_)
     }
 }
 

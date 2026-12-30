@@ -84,9 +84,9 @@ pub fn create(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> Change
 }
 
 /// Writes something that happened to a change into the log.
-fn tell(change: Change, kind: str, title: str) needs { corvi_event_log.EventLog, corvi_settings.Settings } {
+fn tell(change: Change, kind: str, title: str, detail: str = "") needs { corvi_event_log.EventLog, corvi_settings.Settings } {
     let workspace = corvi_settings.Settings.now().workspace(change.workspace).id
-    corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: kind.clone(), title: title.clone(), change: change.id.clone(), workspace })
+    corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: kind.clone(), title: title.clone(), detail: detail.clone(), change: change.id.clone(), workspace })
 }
 
 /// What an edit did.

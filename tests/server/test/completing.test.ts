@@ -54,6 +54,9 @@ const stateOf = ({ steps }: Progress, id: string): string | undefined =>
   steps.find((step) => step.id === id)?.state;
 const there = (id: string): boolean[] =>
   ["shop", "site", "docs"].map((name) => existsSync(inChange(id, name)));
+/** What the event log has of checkouts that could not be removed. */
+const notRemoved = async (id: string): Promise<{ title: string; detail: string }[]> =>
+  (await api.get(`/api/event-log?kind=removal.failed&change=${id}`)).body.events;
 const branches = (source: string): Promise<string> => git(source, "branch", "--format=%(refname:short)");
 
 test("work that is not committed stops it, forced or not, and nothing is touched", async () => {
@@ -175,6 +178,10 @@ test("a worktree that cannot be removed leaves the change open, with what is lef
   expect(stateOf(stopped, "worktrees")).toBe("failed");
   expect(stateOf(stopped, "archive")).toBe("waiting");
   expect((await api.get("/api/changes/CP-3")).body.state).toBe("Implementation");
+  const [event, ...others] = await notRemoved("CP-3");
+  expect(others).toEqual([]);
+  expect(event).toMatchObject({ title: "The checkout of site could not be removed" });
+  expect(event!.detail).toBe(`${inChange("CP-3", "site")}: ${failed.body.error}`);
   // Read from the change's folder: it says the same after a restart.
   await corvi.restart();
   expect(await progress("CP-3")).toEqual(stopped);
@@ -192,4 +199,17 @@ test("a repository that is used where it is stays as it is, also with work in it
   expect(done.status).toBe(200);
   expect(await readFile(join(own, "README.md"), "utf8")).toBe("not committed\n");
   expect(await git(own, "branch", "--show-current")).toBe("CP-4");
+});
+
+test("a worktree that cancelling cannot remove is in the event log", async () => {
+  await changeWith(api, "CP-5", worktree(shop), worktree(site));
+  await git(site, "worktree", "lock", inChange("CP-5", "site"));
+  const failed = await api.post("/api/changes/CP-5/cancel", { force: true });
+  expect(failed.status).toBe(500);
+  expect((await notRemoved("CP-5")).map(({ title }) => title)).toEqual([
+    "The checkout of site could not be removed",
+  ]);
+  await git(site, "worktree", "unlock", inChange("CP-5", "site"));
+  expect((await api.post("/api/changes/CP-5/cancel", { force: true })).status).toBe(200);
+  expect(await notRemoved("CP-5")).toHaveLength(1);
 });
