@@ -112,14 +112,6 @@ priv fn git_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
     }
 }
 
-/// The buttons over it that do something now, by their keys.
-fn Model.git_buttons(m: Model, b: u64) -> Vec<(str, Msg)> {
-    let out: Vec<(str, Msg)> = []
-    if m.cabinet.git.locals_in(m.cabinet.browses[b]).any({ one => one.files.len() > 0 }) { out.push(("commit", .Files(.AskCommit))) }
-    if m.cabinet.git.unpushed(m.cabinet.browses[b]) > 0 && !m.cabinet.git.is_busy { out.push(("push-commits", .Files(.Push))) }
-    out
-}
-
 priv fn local_at(locals: [corvi_api.LocalStatus], repo: str) -> Option<u64> {
     for i in 0..locals.len() { if locals[i].repo == repo { return .Some(i) } }
     .None

@@ -1,0 +1,173 @@
+/// What the leader mode can press, looked up in what was drawn: a page says where its parts are, and each control that is
+/// drawn there gets a number, so one that is new on a page has its key by itself.
+namespace corvi_desktop
+
+/// The controls that were found for a key.
+struct FoundPart { key: str, items: Vec<CapItem> }
+
+/// The part that a dialog is. It has no key: its controls are numbered at once.
+const DIALOG_PART: str = "dialog"
+
+fn Leader.items_of(l: Leader, key: str) -> Vec<CapItem> {
+    for one in l.found { if one.key == key { return one.items.clone() } }
+    []
+}
+
+/// Whether the node hears keys by itself, such as a text, a tree or a terminal.
+fn hears_keys(d: ui.engine.Decl, at: u64) -> bool {
+    for one in d.marks { if one.node.to_u64() == at && (one.input_mask & ui.InputMask.of(.Key).bits()) != 0u16 { return true } }
+    false
+}
+
+/// Whether the arrows change what it says, as on a slider.
+priv fn turns_with_arrows(d: ui.engine.Decl, id: ui.Id) -> bool { d.keys.any({ one => one.owner == id && one.key is .Left }) }
+
+priv fn is_off(d: ui.engine.Decl, at: u64) -> bool {
+    for one in d.marks { if one.node.to_u64() == at && (one.flags & ui.DISABLED) != 0u8 { return true } }
+    false
+}
+
+/// A field of one line is a button without a message.
+fn is_field(d: ui.engine.Decl, at: u64) -> bool { d.kind[at] is .Button && d.msg[at] is .None }
+
+priv fn has_field(d: ui.engine.Decl, at: u64) -> bool {
+    for i in at + 1..d.end[at].to_u64() { if is_field(d, i) { return true } }
+    false
+}
+
+/// What a click on the node sends.
+priv fn click_of_node(scene: ui.Scene<Msg>, at: u64) -> Option<Msg> {
+    let msg = scene.slab.v.decl.msg[at]?.to_u64()
+    let block = scene.routing.displayed.block?
+    if block < scene.bindings.len() && msg < scene.bindings[block].msgs.len() { .Some(scene.bindings[block].msgs[msg].clone()) } else { .None }
+}
+
+/// Add the controls that are drawn in a place, as they are read. What is in a control belongs to that, and what hears keys
+/// by itself is one thing to type in.
+priv fn find_in(scene: ui.Scene<Msg>, place: ui.Id, taken: Vec<ui.Id>, mut items: Vec<CapItem>) {
+    let .Some(from) = scene.slab.v.decl.find(place) else { return }
+    let at = from.to_u64()
+    let end = scene.slab.v.decl.end[at].to_u64()
+    while at < end {
+        let id = scene.slab.v.decl.id[at]
+        let found: Option<CapItem> = .None
+        if is_field(scene.slab.v.decl, at) || turns_with_arrows(scene.slab.v.decl, id) { found = .Some(typing_in(id)) }
+        else if click_of_node(scene, at) is .Some(msg) {
+            // One that is off does nothing, nor does the ground of a dialog, which has the controls on it.
+            let is_idle = msg is .CloseMenu && !(scene.slab.v.decl.kind[at] is .Button && !is_off(scene.slab.v.decl, at))
+            if !is_idle { found = .Some(pressing(id, msg.clone())) }
+        }
+        else if hears_keys(scene.slab.v.decl, at) && !has_field(scene.slab.v.decl, at) { found = .Some(typing_in(id)) }
+        let .Some(item) = found else {
+            at += 1
+            continue
+        }
+        if !taken.contains(id) && !items.any({ one => one.id == id }) { items.push(item.clone()) }
+        at = scene.slab.v.decl.end[at].to_u64()
+    }
+}
+
+priv fn Model.find_parts(m: Model, scene: ui.Scene<Msg>) -> Vec<FoundPart> {
+    let found: Vec<FoundPart> = []
+    if m.dialog is .Some(_) {
+        let items: Vec<CapItem> = []
+        find_in(scene, under("dialog/middle/panel"), [], mut items)
+        found.push(FoundPart { key: DIALOG_PART, items })
+        return found
+    }
+    let taken: Vec<ui.Id> = []
+    let parts = m.parts()
+    // The parts with controls that are named have those, whatever comes before them.
+    for one in parts { if one.deed is .Number(items) { for item in items { taken.push(item.id) } } else if !(one.deed is .Part(_)) { taken.push(one.id) } }
+    for one in parts {
+        let .Part(places) = one.deed else { continue }
+        let items: Vec<CapItem> = []
+        for place in places { find_in(scene, place, taken, mut items) }
+        for item in items { taken.push(item.id) }
+        found.push(FoundPart { key: one.key.clone(), items })
+    }
+    found
+}
+
+/// The part of a node that is in sight, through everything that scrolls it.
+priv fn seen_of(scene: ui.Scene<Msg>, id: ui.Id) -> Option<Area> {
+    let r = scene.rect_of(id)?
+    let area = Area { x: r.x, y: r.y, w: r.w, h: r.h }
+    let at = scene.slab.v.decl.parent[scene.slab.v.decl.find(id)?.to_u64()]
+    while at != ui.NO_NODE {
+        let ix = at.to_u64()
+        if scene.slab.v.decl.kind[ix] is .Scroll && scene.rect_of(scene.slab.v.decl.id[ix]) is .Some(sight) {
+            let (top, bottom) = (area.y.max(sight.y), (area.y + area.h).min(sight.y + sight.h))
+            if bottom - top < CAP / 2.0 { return .None }
+            area = Area { y: top, h: bottom - top, ..area }
+        }
+        at = scene.slab.v.decl.parent[ix]
+    }
+    .Some(area)
+}
+
+/// How far what scrolls a node has to go to have it in sight.
+priv fn way_to(scene: ui.Scene<Msg>, id: ui.Id) -> Option<(ui.Id, f32)> {
+    let own = scene.rect_of(id)?
+    let at = scene.slab.v.decl.parent[scene.slab.v.decl.find(id)?.to_u64()]
+    while at != ui.NO_NODE {
+        let ix = at.to_u64()
+        if scene.slab.v.decl.kind[ix] is .Scroll {
+            let list = scene.slab.v.decl.id[ix]
+            let sight = scene.rect_of(list)?
+            // With some of what is around it.
+            let (above, below) = (own.y - CAP - sight.y, own.y + own.h + CAP - sight.y - sight.h)
+            if above < 0.0 { return .Some((list, above)) }
+            if below > 0.0 { return .Some((list, below.min(above))) }
+        }
+        at = scene.slab.v.decl.parent[ix]
+    }
+    .None
+}
+
+/// Look up the controls with a key, and where they are on screen. True when that is another place than before.
+fn Model.find_caps(mut m: Model, scene: ui.Scene<Msg>) -> bool {
+    m.find_typed(scene)
+    if !m.leader.is_on {
+        if m.typed.is_due {
+            if m.typed.at.is_none() { m.typed.at = m.typed_here(scene) }
+            m.typed.is_due = !m.typed.at.is_none()
+        }
+        m.leader.was = scene.focused()
+        m.leader.is_typed_in = is_typed_in(scene, m.leader.was)
+        m.leader.found = []
+        if m.leader.boxes.is_empty() { return m.typed.is_due }
+        m.leader.boxes = []
+        return true
+    }
+    // The loop also comes by before what a key did is drawn.
+    if scene.rect_of(ui.key("window").child("leader").child(drawn_mark(m.leader.turn))) is .None { return false }
+    if std.mem.take(mut m.typed.is_due) && !m.typed.at.is_none() {
+        m.leader.was = m.typed.at
+        m.leader.is_typed_in = true
+    }
+    let is_there = m.leader.is_typed_in && scene.rect_of(m.leader.was) is .Some(_)
+    m.leader.goes_back = m.leader.goes_back && is_there
+    if m.leader.is_past && !is_there {
+        m.leader.was = m.typed_here(scene)
+        // You did not type there yet, so only leaving the mode gives it the keyboard.
+        m.leader.is_typed_in = false
+    }
+    m.leader.found = m.find_parts(scene)
+    m.leader.is_found = true
+    let ids: Vec<ui.Id> = [under("body/column/list")]
+    let numbered = m.numbered()
+    if numbered is .Some(items) { for item in items { ids.push(item.id) } }
+    else { for one in m.caps() { if one.deed is .Number(items) { for item in items { ids.push(item.id) } } else { ids.push(one.id) } } }
+    if std.mem.take(mut m.leader.is_moved) && numbered is .Some(items) && m.leader.at is .Some(at) && at < items.len() && way_to(scene, items[at].id) is .Some(way) { m.push = .Some(way) }
+    let boxes: Vec<CapBox> = []
+    for id in ids { if seen_of(scene, id) is .Some(area) { boxes.push(CapBox { id, area }) } }
+    let is_same = m.push is .None && boxes.len() == m.leader.boxes.len()
+    if is_same { for i in 0..boxes.len() { if boxes[i].id != m.leader.boxes[i].id || boxes[i].area != m.leader.boxes[i].area { is_same = false } } }
+    m.leader.boxes = move boxes
+    // What waited changes what is drawn, also where every control stays in its place.
+    !is_same || m.is_look_due()
+}
+
+/// Whether something waited for the controls to be looked up.
+fn Model.is_look_due(m: Model) -> bool { if m.leader.is_on { m.leader.is_found && (m.leader.goes_back || !m.leader.held.is_empty()) } else { m.typed.is_due } }

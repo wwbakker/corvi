@@ -1,0 +1,100 @@
+/// What had the keyboard before a dialog has it again after it.
+namespace corvi_desktop
+
+priv fn Desk.typing(keys: str) -> Desk {
+    let d = Desk.opened([.Go(.Changes)])
+    for one in keys.split(" ") { d.lead_with(one) }
+    assert !d.m.leader.is_on && !d.w.focused().is_none()
+    d
+}
+
+priv fn Desk.with_power(mut d: Desk) {
+    assert d.click("$FOOT/power")
+    d.settle_caps()
+    assert d.m.dialog == .Some(.Power) && d.w.focused().is_none()
+}
+
+test "what you typed in has the keyboard again after a dialog, however that is closed" {
+    // The text of a new idea, a field of one line, the tree of the projects, the text of a plan, and a field of a workflow.
+    for keys in ["e", "e k1", "q", "t3j", "t3g2l1"] {
+        let d = Desk.typing(keys)
+        let typed = d.w.focused()
+        for way in 0u64..4 {
+            d.with_power()
+            match way {
+                0 => d.stroke(.Escape)
+                1 => assert d.click("dialog/middle/panel/actions/close")
+                2 => d.click_at(3.0, 3.0)
+                // As when the server answers: no message closes it.
+                _ => {
+                    d.m.dialog = .None
+                    d.show()
+                }
+            }
+            d.settle_caps()
+            assert d.m.dialog is .None && d.w.focused() == typed
+        }
+    }
+}
+
+test "a dialog over a page where you typed in nothing leaves it so, and one that leads on gives the keyboard to that" {
+    let d = Desk.opened([.Go(.Changes)])
+    d.settle_caps()
+    d.with_power()
+    d.stroke(.Escape)
+    assert d.w.focused().is_none()
+    let away = Desk.typing("e")
+    away.with_power()
+    away.w.input_with(mut away.m, .Key { key: .Escape }, draw) { mut m, move _msg, move cmds => answer(mut m, .Go(.Places(.File)), move cmds) }
+    away.show()
+    away.settle_caps()
+    assert away.m.dialog is .None && away.w.focused() == away.m.tree_keys()
+}
+
+test "the keys stay up after a dialog when you typed in nothing before it" {
+    let d = Desk.opened([.Go(.Changes)])
+    d.lead_with("c")
+    d.lead_with("1")
+    assert d.m.dialog is .None && d.m.leader.is_on
+}
+
+/// The plan of a change is typed in, and there is a server that has its terminals.
+priv fn Desk.typing_beside_shells() -> Desk {
+    let d = Desk.typing("t3j")
+    d.m.sample = .None
+    for i in 0..d.m.terminals.len() {
+        d.m.terminals[i].window = "w$i"
+        d.m.terminals[i].pane = "p$i"
+    }
+    d.room()
+    d
+}
+
+test "a new terminal has the keyboard, however it is started, and not what you typed in before" {
+    for key in [ui.Input.Commit { text: "1" }, .Key { key: .Enter }] {
+        let d = Desk.typing_beside_shells()
+        d.lead_with("s")
+        assert d.m.dialog == .Some(.NewTerminal) && d.w.focused() == new_choices()
+        d.send(key.clone())
+        d.settle_caps()
+        assert d.m.dialog is .None && d.w.focused() == d.m.pane_area()
+        // Also after the next dialog, when nothing was typed in between.
+        d.with_power()
+        d.stroke(.Escape)
+        d.settle_caps()
+        assert d.w.focused() == d.m.pane_area()
+    }
+}
+
+test "what is typed while the first terminal is on its way does not go into the plan" {
+    let d = Desk.typing_beside_shells()
+    d.m.terminals = []
+    d.show()
+    d.settle_caps()
+    let plan = d.w.focused()
+    assert !plan.is_none()
+    d.lead_with("s")
+    d.send(.Commit { text: "1" })
+    d.settle_caps()
+    assert d.m.dialog is .None && d.w.focused() != plan
+}

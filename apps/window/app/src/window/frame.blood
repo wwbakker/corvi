@@ -23,17 +23,18 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
         hung_menu(m, p, mut v)
         // It is not in the page, so it would not come in with it.
         if m.bar is .Some(it) && m.flight is .None { bar_over(p, it, mut v) }
-        if m.leader.is_on && m.dialog is .None { leader_over(m, p, mut v) }
+        if m.leader.is_on { leader_over(m, p, mut v) }
         tip_over(m, p, mut v)
     }
-    // Blood calls Ctrl `cmd` on Linux.
-    v.key(.Space, ui.Mods { ctrl: true }, .Leader(.Toggle))
-    v.key(.Space, ui.Mods { cmd: true }, .Leader(.Toggle))
+    leader_key(mut v)
     size_keys(mut v)
     if m.reads_or_writes() { for mods in [ui.Mods { cmd: true }, ui.Mods { ctrl: true }] { v.key(.Char { ch: 'e' }, mods, .Read(.Turn)) } }
     v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Back)
     v.key(.Char { ch: ']' }, ui.Mods { cmd: true }, .Forward)
 }
+
+/// The key of the leader mode. Blood calls Ctrl `cmd` on Linux.
+fn leader_key(mut v: ui.View<Msg>) { for mods in [ui.Mods { ctrl: true }, ui.Mods { cmd: true }] { v.key(.Space, mods, .Leader(.Toggle)) } }
 
 /// The keys for the size of the whole interface. A terminal takes them for its own text before they get here.
 priv fn size_keys(mut v: ui.View<Msg>) {
