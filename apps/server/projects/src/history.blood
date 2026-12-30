@@ -44,6 +44,8 @@ fn Watched.after(watched: Watched, looks: str, now: u64) -> Watched {
 pub shareable service Desk {
     fn watched(folder: str) -> Watched;
     fn keep(watched: Watched);
+    /// Keeps `after`, which was found out from `before`, unless something else was kept meanwhile: that is newer.
+    fn keep_since(before: Watched, after: Watched);
     /// One edit of a record at a time.
     fn in_turn(work: || -> Result<Project, corvi_base.Refusal>) -> Project fails { corvi_base.Refusal };
     /// One commit or step forward at a time: two in one repository would refuse each other. Answers what `work` does.
@@ -72,18 +74,12 @@ pub fn Drawer.release(move drawer: Drawer) {
 
 pub layer Watching(drawer: Drawer): Desk {
     fn watched(folder: str) -> Watched {
-        drawer.held.with_mutex { mut held =>
-            for one in held { if one.folder == folder { return one.clone() } }
-            Watched { folder: folder.clone() }
-        }
+        drawer.held.with_mutex { mut held => watched_in(held, folder) }
     }
 
-    fn keep(watched: Watched) {
-        drawer.held.with_mutex { mut held =>
-            held = held.filter { it => it.folder != watched.folder }
-            if !watched.looks.is_empty() || !watched.problem.is_empty() { held.push(watched.clone()) }
-        }
-    }
+    fn keep(watched: Watched) { drawer.held.with_mutex { mut held => put(mut held, watched) } }
+
+    fn keep_since(before: Watched, after: Watched) { drawer.held.with_mutex { mut held => if watched_in(held, before.folder) == before { put(mut held, after) } } }
 
     fn in_turn(work: || -> Result<Project, corvi_base.Refusal>) -> Project fails { corvi_base.Refusal } {
         drawer.writing.with_mutex { mut count =>
@@ -115,6 +111,16 @@ pub layer Watching(drawer: Drawer): Desk {
             before
         }
     }
+}
+
+fn watched_in(held: [Watched], folder: str) -> Watched {
+    for one in held { if one.folder == folder { return one.clone() } }
+    Watched { folder: folder.clone() }
+}
+
+fn put(mut held: Vec<Watched>, watched: Watched) {
+    held = held.filter { it => it.folder != watched.folder }
+    if !watched.looks.is_empty() || !watched.problem.is_empty() { held.push(watched.clone()) }
 }
 
 /// The files as one text that differs when one of them does. By size and time: this runs every minute.
@@ -195,7 +201,8 @@ fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Co
         }
         .Err(refusal) => after.problem = refusal.message()
     }
-    Desk.keep(after)
+    // A commit that was refused meanwhile has said why.
+    Desk.keep_since(before, after)
     after != before
 }
 

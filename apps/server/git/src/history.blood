@@ -5,7 +5,8 @@ namespace corvi_git
 pub fn ensure_repository(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     // The top of its own checkout, whatever links lead to it.
     if line(folder, ["rev-parse", "--show-cdup"]).is_none() && run(folder, ["rev-parse", "--show-toplevel"]).is_ok() { return }
-    let _ = must(folder, ["init", "--quiet"])?
+    // Without git's sample hooks: of two that begin at once, one would fail on a hook that the other just copied.
+    let _ = must(folder, ["init", "--quiet", "--template="])?
 }
 
 @derive(Eq, Show)
