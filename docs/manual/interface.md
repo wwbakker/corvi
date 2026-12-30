@@ -49,7 +49,10 @@ Corvi has an icon in the tray of a Linux desktop, and in the menu bar of macOS. 
 your notifications and what you did not save yet go on. A click on the icon brings the window back (on macOS
 it opens the menu), and so does starting Corvi again, a click on a notification, or on macOS a click in the Dock. Where there is no tray to show the icon, closing the window closes Corvi.
 
-The menu has:
+While a [question](#questions) or an agent waits for you, in any workspace, the icon has a yellow dot. The first row of the menu says how
+many there are, and leads to them.
+
+The menu also has:
 
 - **Open**, which brings the window back or to the foreground. For a window that is only behind others it is there on macOS, Hyprland and
   Sway: other desktops do not let Corvi do that.
@@ -57,7 +60,7 @@ The menu has:
   there are any.
 - **Server → Restart**, for Corvi's own server. Terminals and agents go on.
 - **Exit**, which ends Corvi. When terminals are active, you choose between leaving them running and ending them first. `Cmd+Q` on macOS
-  leaves them running.
+  does the same, and so macOS asks too when it shuts down.
 
 Windows that are open together share one icon. The one that has it stays in the tray when you close it, and is the one that Exit
 closes; closing another only closes that.

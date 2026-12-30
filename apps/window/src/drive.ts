@@ -27,6 +27,9 @@
  * installed in to try it, whose window starts its own server: `HOME=<folder> bun run app:install`, and then
  * `--home <folder>` here. It needs `sway`, `wtype`, `grim` and `wl-copy`. With `dbus-daemon` the desktop has a bus of its own, on
  * which `run gdbus call --session …` finds the window's icon in the tray; without, it has none. Never yours.
+ *
+ * `--bar` runs a bar there too (`bar.qml`, with `quickshell`), which draws the icon in the tray and its menu. Only then does Corvi stay when
+ * the window is closed, and only with `--home`, as the window has to have a server of its own.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -39,6 +42,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const WIDTH = 1400;
 const HEIGHT = 900;
 const BUILD = fileURLToPath(new URL("build.ts", import.meta.url));
+const BAR = fileURLToPath(new URL("bar.qml", import.meta.url));
 const MANAGER = "zwlr_virtual_pointer_manager_v1";
 const LEFT = 0x110;
 const RIGHT = 0x111;
@@ -234,8 +238,12 @@ const installedIn = (
   ];
 };
 
-const main = async (args: readonly string[]): Promise<void> => {
+const main = async (given: readonly string[]): Promise<void> => {
   if (process.platform !== "linux") throw new Error("the desktop that nobody sees is sway's, so Linux only");
+  const hasBar = given.includes("--bar");
+  if (hasBar && Bun.which("quickshell") === null) throw new Error("--bar needs quickshell");
+  if (hasBar && Bun.which("dbus-daemon") === null) throw new Error("--bar needs dbus-daemon");
+  const args = given.filter((flag) => flag !== "--bar");
   const home = args[0] === "--home" ? args[1] : undefined;
   if (home === undefined && !["--server", "--drawn", "--try"].some((flag) => args.includes(flag)))
     throw new Error("name what to try it on: --try, --drawn, --server <url>, or --home <folder>");
@@ -264,6 +272,7 @@ const main = async (args: readonly string[]): Promise<void> => {
   };
   let bus: ChildProcess | undefined;
   let desktop: ChildProcess | undefined;
+  let bar: ChildProcess | undefined;
   let app: ChildProcess | undefined;
   let pointer: Pointer | undefined;
   try {
@@ -288,6 +297,9 @@ const main = async (args: readonly string[]): Promise<void> => {
     const outside = { ...env, WAYLAND_DISPLAY: "wayland-1", SWAYSOCK: join(directory, socket ?? "") };
     const [program, words, inside] =
       home === undefined ? (["bun", [BUILD, ...asked], outside] as const) : installedIn(home, outside);
+    // The icons are those that were installed in that home.
+    const icons = home === undefined ? {} : { XDG_DATA_HOME: join(resolve(home), ".local/share") };
+    if (hasBar) bar = spawn("quickshell", ["-p", BAR], { env: { ...outside, ...icons }, stdio: "ignore" });
     pointer = await Pointer.on(join(directory, "wayland-1"));
     app = spawn(program, words, { env: inside, stdio: ["ignore", "inherit", "inherit"] });
     const opening = app;
@@ -314,6 +326,7 @@ const main = async (args: readonly string[]): Promise<void> => {
   } finally {
     pointer?.close();
     await ended(app);
+    await ended(bar);
     await ended(desktop);
     await ended(bus);
     await rm(directory, { recursive: true, force: true });

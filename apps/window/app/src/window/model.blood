@@ -524,7 +524,7 @@ pub fn Model.terminals_of(m: Model, owner: Owner) -> Vec<u64> {
 
 pub fn Model.open_questions(m: Model) -> u64 {
     let open: u64 = 0
-    for q in m.questions { if !q.sent && !q.withdrawn && m.shows_change(q.change) { open += 1 } }
+    for q in m.questions { if q.is_open() && m.shows_change(q.change) { open += 1 } }
     open
 }
 
@@ -607,6 +607,7 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
             let source = m.page_source()
             m.pick_scope(option)
             if m.page_source() != source { for one in [Choice.EventChange, .EventProject] { m.picks[one.slot()] = 0 } }
+            if m.screen is .Questions { m.settle_card() }
         }
         .TerminalProject => m.pick_terminal_project(option)
         // The projects are those of the workspace.
@@ -708,7 +709,11 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         }
         // Escape closes the menu a dialog has open before the dialog.
         .CloseWindow => m.put_away()
-        .Quit => m.wants_close = true
+        .Quit => {
+            m.machine_deed(.Exit)
+            // It has to be seen to ask: macOS also quits a window that is away, or behind others.
+            if !m.wants_close { m.wants_front = true }
+        }
         .CloseDialog => if m.hung is .Some(_) { m.let_down() } else {
             if m.dialog == .Some(.Unsaved) { m.stay() }
             m.dialog = .None

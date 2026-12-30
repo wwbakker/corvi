@@ -14,6 +14,23 @@ static int ends[2] = {-1, -1};
 static NSStatusItem *item = nil;
 static NSMenu *building = nil;
 
+/* The program's own icon, with a dot when something waits for the user. */
+static NSImage *picture(BOOL waits) {
+    NSImage *own = [NSImage imageNamed:NSImageNameApplicationIcon];
+    NSImage *made = [NSImage imageWithSize:NSMakeSize(18, 18)
+                                   flipped:NO
+                            drawingHandler:^BOOL(NSRect room) {
+                                [own drawInRect:room];
+                                if (waits) {
+                                    [[NSColor colorWithSRGBRed:1.0 green:0.81 blue:0.35 alpha:1.0] setFill];
+                                    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(11, 11, 7, 7)] fill];
+                                }
+                                return YES;
+                            }];
+    if (waits) made.accessibilityDescription = @"Something waits for you";
+    return made;
+}
+
 static void tell(int32_t number) {
     if (ends[1] >= 0 && write(ends[1], &number, sizeof number) < 0) { /* Nobody listens, or not fast enough. */ }
 }
@@ -83,10 +100,7 @@ int32_t corvi_tray_open(void) {
     }
     @autoreleasepool {
         target = [[CorviTrayTarget alloc] init];
-        NSImage *image = [[NSImage imageNamed:NSImageNameApplicationIcon] copy];
-        image.size = NSMakeSize(18, 18);
-        item.button.image = image;
-        [image release];
+        item.button.image = picture(NO);
         /* Blood's library hears that the Dock was clicked, but does not tell. */
         [[NSAppleEventManager sharedAppleEventManager] setEventHandler:target
                                                            andSelector:@selector(reopen:withReply:)
@@ -137,8 +151,9 @@ void corvi_tray_row(int32_t number, int32_t under, int32_t is_enabled, int32_t i
     }
 }
 
-void corvi_tray_show(const uint8_t *title, uint64_t length) {
+void corvi_tray_show(const uint8_t *title, uint64_t length, int32_t waits) {
     @autoreleasepool {
+        item.button.image = picture(waits != 0);
         item.button.toolTip = words(title, length);
         item.menu = building;
         [building release];
@@ -159,6 +174,13 @@ void corvi_tray_press(int32_t number) {
         if (row != nil) [row.menu performActionForItemAtIndex:[row.menu indexOfItem:row]];
     }
 }
+
+/* For a test: whether the icon has the dot. */
+int32_t corvi_tray_waits(void) {
+    @autoreleasepool {
+        return item.button.image.accessibilityDescription.length > 0;
+    }
+}
 #else
 int32_t corvi_tray_open(void) { return -1; }
 void corvi_tray_close(void) {}
@@ -166,7 +188,8 @@ void corvi_tray_begin(void) {}
 void corvi_tray_row(int32_t number, int32_t under, int32_t is_enabled, int32_t is_line, const uint8_t *label, uint64_t length) {
     (void)number, (void)under, (void)is_enabled, (void)is_line, (void)label, (void)length;
 }
-void corvi_tray_show(const uint8_t *title, uint64_t length) { (void)title, (void)length; }
+void corvi_tray_show(const uint8_t *title, uint64_t length, int32_t waits) { (void)title, (void)length, (void)waits; }
 int32_t corvi_tray_heard(void) { return 0; }
 void corvi_tray_press(int32_t number) { (void)number; }
+int32_t corvi_tray_waits(void) { return 0; }
 #endif

@@ -98,3 +98,18 @@ test "what is typed while the first terminal is on its way does not go into the 
     d.settle_caps()
     assert d.m.dialog is .None && d.w.focused() != plan
 }
+
+test "the agent that the tray leads to has the keyboard, also when its page was there already" {
+    let d = Desk.typing_beside_shells()
+    d.settle_caps()
+    let plan = d.w.focused()
+    let own = d.m.terminal
+    for i in 0..d.m.terminals.len() { d.m.terminals[i].agent_state = if i == own { .Waiting } else { .Working } }
+    d.m.terminals[own].agent = true
+    for i in 0..d.m.questions.len() { d.m.questions[i].sent = true }
+    let cmds = ui.Cmds.new<Msg>()
+    on(mut d.m, .Machine(.ShowWaiting), mut cmds)
+    let at: Option<ui.Id> = .None
+    cmds.drain({ move effect => if effect is .Focus(key) { at = .Some(key) } })
+    assert d.m.waiting().agents == 1 && plan != d.m.pane_area() && at == .Some(d.m.pane_area())
+}

@@ -176,6 +176,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let had_bench = m.dialog == .Some(.Bench)
     // Coming to a page is not for its repositories alone.
     let was_browsing = m.is_browsing() || msg is .Go(_) | .NewIdeaIn(_) | .NewIdeaHere | .Back | .Forward
+    let is_to_agent = msg is .Machine(.ShowWaiting) && m.waiting().questions == 0 && m.waiting().agents > 0
     // A row that was clicked may go away; the tree it is in stays.
     let is_in_files = msg is .Files(.Into | .Unfold(_) | .Pick { .. } | .Focus(.File { .. }))
     let is_at_places = msg is .Go(.Places(_))
@@ -189,7 +190,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         m.typed.at = m.pane_area()
         cmds.focus(m.pane_area())
     }
-    if is_going && m.runs() && m.shows_terminal() { cmds.focus(m.pane_area()) }
+    if (is_going || is_to_agent && m.dialog is .None) && m.runs() && m.shows_terminal() { cmds.focus(m.pane_area()) }
     if is_in_files || (is_at_places && !m.shows_terminal()) { cmds.focus(m.tree_keys()) }
     if is_on_disk || (!was_browsing && m.is_browsing()) { cmds.focus(m.disk_keys()) }
     if finds && m.finds() { cmds.focus(m.find_field()) }

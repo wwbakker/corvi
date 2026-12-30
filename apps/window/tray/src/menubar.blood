@@ -6,18 +6,18 @@ pub extern service MenuBarSys {
     fn close() = "corvi_tray_close";
     fn begin() = "corvi_tray_begin";
     fn row(id: i32, under: i32, is_enabled: i32, is_line: i32, label: [u8]) = "corvi_tray_row";
-    fn show(title: [u8]) = "corvi_tray_show";
+    fn show(title: [u8], wants_you: i32) = "corvi_tray_show";
     fn heard() -> i32 = "corvi_tray_heard";
 }
 
 /// A program has one.
-pub linear struct MenuBar {
+linear struct MenuBar {
     face: Face
     fd: i32
 }
 
 /// Nothing where there is no such bar.
-pub fn MenuBar.open(move face: Face) -> Option<MenuBar> needs { MenuBarSys } {
+fn MenuBar.open(move face: Face) -> Option<MenuBar> needs { MenuBarSys } {
     let fd = MenuBarSys.open()
     if fd < 0 { return .None }
     let bar = MenuBar { face: move face, fd }
@@ -25,23 +25,23 @@ pub fn MenuBar.open(move face: Face) -> Option<MenuBar> needs { MenuBarSys } {
     .Some(move bar)
 }
 
-pub fn MenuBar.close(move bar: MenuBar) needs { MenuBarSys } {
+fn MenuBar.close(move bar: MenuBar) needs { MenuBarSys } {
     let MenuBar { .. } = move bar
     MenuBarSys.close()
 }
 
 /// What to wait for.
-pub fn MenuBar.handle(bar: MenuBar) -> i32 { bar.fd }
+fn MenuBar.handle(bar: MenuBar) -> i32 { bar.fd }
 
 /// Show this from now on.
-pub fn MenuBar.show(mut bar: MenuBar, face: Face) needs { MenuBarSys } {
-    let is_same = bar.face.rows == face.rows && bar.face.title == face.title
+fn MenuBar.show(mut bar: MenuBar, face: Face) needs { MenuBarSys } {
+    let is_same = bar.face.rows == face.rows && bar.face.title == face.title && bar.face.wants_you == face.wants_you
     bar.face = face.clone()
     if !is_same { bar.draw() }
 }
 
 /// What the user did. A click on the icon opens the menu, which macOS does by itself.
-pub fn MenuBar.turn(bar: MenuBar) -> Vec<Heard> needs { MenuBarSys } {
+fn MenuBar.turn(bar: MenuBar) -> Vec<Heard> needs { MenuBarSys } {
     let all: Vec<Heard> = []
     loop {
         match MenuBarSys.heard() {
@@ -55,7 +55,7 @@ pub fn MenuBar.turn(bar: MenuBar) -> Vec<Heard> needs { MenuBarSys } {
 priv fn MenuBar.draw(bar: MenuBar) needs { MenuBarSys } {
     MenuBarSys.begin()
     add_rows(bar.face.rows, 0)
-    MenuBarSys.show(std.bytes.of_str(bar.face.title))
+    MenuBarSys.show(std.bytes.of_str(bar.face.title), if bar.face.wants_you { 1 } else { 0 })
 }
 
 priv fn add_rows(rows: Vec<Row>, under: i32) needs { MenuBarSys } {

@@ -9,9 +9,70 @@ const SERVER_ROW: i32 = 4
 const RESTART_SERVER_ROW: i32 = 5
 const LINE_ROW: i32 = 6
 const EXIT_ROW: i32 = 7
+const WAITING_ROW: i32 = 8
+const SECOND_LINE_ROW: i32 = 9
+
+/// What waits for you in all of the work, whatever is picked in the column.
+struct Waiting {
+    questions: u64 = 0
+    agents: u64 = 0
+    /// The window of the first of those agents.
+    window: str = ""
+}
+
+fn Model.waiting(m: Model) -> Waiting {
+    let all = Waiting {}
+    for q in m.questions { if q.is_open() { all.questions += 1 } }
+    for t in m.terminals {
+        if !t.agent || !(t.agent_state is .Waiting) || t.window.is_empty() { continue }
+        if t.owner is .Change(at) && m.changes[at].phase.is_over() { continue }
+        if all.agents == 0 { all.window = t.window.clone() }
+        all.agents += 1
+    }
+    all
+}
+
+/// Such as "2 questions and 1 agent wait for you"; empty when nothing does.
+fn Waiting.told(it: Waiting) -> str {
+    let all: Vec<str> = []
+    for (count, name) in [(it.questions, "question"), (it.agents, "agent")] { if count > 0 { all.push("$count $name${if count == 1 { "" } else { "s" }}") } }
+    if all.is_empty() { return "" }
+    "${std.text.join(all, " and ")} ${if it.questions + it.agents == 1 { "waits" } else { "wait" }} for you"
+}
+
+/// Go to what the first row tells of. A question can be outside of what is picked: then all of the work is.
+fn Model.show_waiting(mut m: Model) {
+    let waiting = m.waiting()
+    // It may have been answered while the menu was open.
+    if waiting.questions == 0 {
+        if waiting.agents == 0 { return }
+        // Its page can be there already, under a dialog.
+        m.settle()
+        m.update(.OpenTerminal(waiting.window))
+        return
+    }
+    if m.questions.any({ q => q.is_open() && !m.shows_change(q.change) }) {
+        m.update(.Pick { choice: .Workspace, option: 0 })
+        // The card that opens is decided anew.
+        m.asked.card = .None
+    }
+    m.go(.Questions)
+    m.settle_card()
+}
+
+fn Model.tray_face(m: Model, title: str) -> corvi_tray.Face {
+    let rows = m.tray_rows()
+    let wants_you = rows.any({ row => row.id == WAITING_ROW })
+    corvi_tray.Face { title: title.clone(), icon: "corvi", rows, is_away: m.is_away, wants_you }
+}
 
 fn Model.tray_rows(m: Model) -> Vec<corvi_tray.Row> {
     let rows: Vec<corvi_tray.Row> = []
+    let waiting = m.waiting().told()
+    if !waiting.is_empty() {
+        rows.push(corvi_tray.Row { id: WAITING_ROW, label: waiting })
+        rows.push(corvi_tray.Row { id: SECOND_LINE_ROW, is_line: true })
+    }
     if m.can_come_forward || m.is_away { rows.push(corvi_tray.Row { id: OPEN_ROW, label: "Open" }) }
     rows.push(if m.machine.load is .Some(load) {
         corvi_tray.Row { id: HOST_ROW, label: "Terminal host (${corvi_core.terminals_told(load.live)} active)", under: [corvi_tray.Row { id: RESTART_HOST_ROW, label: "Restart" }] }
@@ -25,6 +86,7 @@ fn Model.tray_rows(m: Model) -> Vec<corvi_tray.Row> {
 /// What a row does to the window; nothing for one that only brings it to the foreground.
 fn deed_of(heard: corvi_tray.Heard) -> Option<Msg> {
     match heard {
+        .Pressed(WAITING_ROW) => .Some(.Machine(.ShowWaiting))
         .Pressed(RESTART_HOST_ROW) => .Some(.Machine(.RenewHost))
         .Pressed(RESTART_SERVER_ROW) => .Some(.Machine(.RestartServer))
         .Pressed(EXIT_ROW) => .Some(.Machine(.Exit))
@@ -65,66 +127,6 @@ fn is_brought_back(places: corvi_base.Places) -> bool needs { std.os.Libc, std.s
     false
 }
 
-/// The icon, while there is one.
-linear struct TrayIcon {
-    /// The address of the desktop's bus; empty when there is none.
-    address: str
-    title: str
-    tray: Vec<corvi_tray.Tray> = []
-    bar: Vec<corvi_tray.MenuBar> = []
-    /// It was asked for. A bus that is not there or that ended is not tried again.
-    was_opened: bool = false
-}
-
-fn TrayIcon.on(places: corvi_base.Places, title: str) -> TrayIcon {
-    TrayIcon { address: if std.os.macos() { "" } else { places.variable("DBUS_SESSION_BUS_ADDRESS") ?? "" }, title: title.clone() }
-}
-
-/// Another window has the icon.
-fn TrayIcon.leave(mut icon: TrayIcon) needs { corvi_tray.MenuBarSys, std.sys.Net } {
-    icon.drop()
-    icon.was_opened = false
-}
-
-/// Show the menu as it is now, and answer what was pressed. True in `has_more` when there may be more.
-fn TrayIcon.turn(mut icon: TrayIcon, m: Model, mut has_more: bool) -> Vec<corvi_tray.Heard> needs { corvi_tray.MenuBarSys, std.os.Libc, std.sys.Net, std.sys.Process } {
-    let face = corvi_tray.Face { title: icon.title.clone(), icon: "corvi", rows: m.tray_rows(), is_away: m.is_away }
-    if !icon.was_opened {
-        icon.was_opened = true
-        if move corvi_tray.Tray.open(icon.address, std.sys.Process.pid(), face.clone()) is .Some(tray) { icon.tray.push(move tray) }
-        if move corvi_tray.MenuBar.open(face.clone()) is .Some(bar) { icon.bar.push(move bar) }
-    }
-    if !icon.bar.is_empty() {
-        icon.bar[0].show(face)
-        return icon.bar[0].turn()
-    }
-    if icon.tray.is_empty() { return [] }
-    icon.tray[0].show(face)
-    let heard = icon.tray[0].turn(mut has_more)
-    if icon.tray[0].is_over() { icon.drop() }
-    heard
-}
-
-/// Whether the icon can be seen now, as far as is known.
-fn TrayIcon.is_shown(icon: TrayIcon) -> bool { !icon.bar.is_empty() || !icon.tray.is_empty() && icon.tray[0].is_shown() }
-
-/// There is no icon, and none will come. A bar that is only restarted gets it again.
-fn TrayIcon.is_gone(icon: TrayIcon) -> bool { icon.bar.is_empty() && icon.tray.is_empty() }
-
-fn TrayIcon.handles(icon: TrayIcon) -> Vec<i32> {
-    let all: Vec<i32> = []
-    for bar in icon.bar { all.push(bar.handle()) }
-    for tray in icon.tray { all.push(tray.handle()) }
-    all
-}
-
-priv fn TrayIcon.drop(mut icon: TrayIcon) needs { corvi_tray.MenuBarSys, std.sys.Net } {
-    std.mem.take(mut icon.tray).drain_with({ move tray => tray.close() })
-    std.mem.take(mut icon.bar).drain_with({ move bar => bar.close() })
-}
-
-fn TrayIcon.close(move icon: TrayIcon) needs { corvi_tray.MenuBarSys, std.sys.Net } {
-    let TrayIcon { tray, bar, .. } = move icon
-    bar.drain_with({ move bar => bar.close() })
-    tray.drain_with({ move tray => tray.close() })
+fn tray_icon(places: corvi_base.Places) -> corvi_tray.Icon needs { std.sys.Process } {
+    corvi_tray.Icon.at(if std.os.macos() { "" } else { places.variable("DBUS_SESSION_BUS_ADDRESS") ?? "" }, std.sys.Process.pid())
 }

@@ -16,6 +16,7 @@ reviewed: 2026-12-30
 | A window that is closed is hidden, only while a bar really shows the icon | Without one there would be a Corvi that nobody can see or end. A window whose icon is gone for good comes back by itself. |
 | Starting Corvi again brings back a window that is away | Whoever starts it wants the window they had. When another version was installed meanwhile, it begins again as that. A second window can still be opened beside one that is on screen. |
 | One icon for the windows that share a server | It belongs to the window that started the server, since only that one can restart it. |
-| Exit asks when terminals are active, with both answers | Leaving them running is the first answer. Only here can the [terminal host](terminal-host.decision.md) be ended with Corvi. |
+| Exit asks when terminals are active, with both answers, and so does Cmd+Q | Leaving them running is the first answer. Only here can the [terminal host](terminal-host.decision.md) be ended with Corvi. |
 | A row that cannot work is not there | A Wayland window cannot bring itself forward. Where no helper of the desktop does it, Open is there only for a window that is away. |
+| The icon has a dot while a question or an agent waits, in any workspace | Without a window there is nothing else that keeps saying it: a notification goes away. What is picked in the column is about the pages, and not about Corvi as a whole. |
 | On macOS the icon is a status item of AppKit | It needs a file in Objective-C, `menubar.m`. What is pressed comes through a pipe, so that the window's loop waits for it as for a connection. |

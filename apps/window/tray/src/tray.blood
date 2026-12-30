@@ -18,8 +18,10 @@ pub struct Row {
 @derive(Eq, Show)
 pub struct Face {
     title: str
-    /// The name of the icon in the desktop's theme.
+    /// The name of the icon in the desktop's theme. There is another one with `-waiting` after it.
     icon: str
+    /// Something waits for the user, which the icon shows.
+    wants_you: bool = false
     rows: Vec<Row>
     /// The window is not on screen: starting the program again brings it back.
     is_away: bool = false
@@ -34,7 +36,7 @@ pub enum Heard {
     Recalled
 }
 
-pub linear struct Tray {
+linear struct Tray {
     bus: Bus
     face: Face
     /// How the bar finds it: it has to be another name for each program, and for each icon in one.
@@ -58,7 +60,7 @@ const OURS: str = "corvi.Window"
 priv fn name_of(process: u32) -> str { "$ITEM-$process-1" }
 
 /// Nothing when there is no bus at this address. A desktop without a tray shows nothing, until it gets one.
-pub fn Tray.open(address: str, process: u32, move face: Face) -> Option<Tray> needs { std.os.Libc, std.sys.Net } {
+fn Tray.open(address: str, process: u32, move face: Face) -> Option<Tray> needs { std.os.Libc, std.sys.Net } {
     let tray = match move Bus.open(address) {
         .Some(bus) => Tray { bus: move bus, face: move face, name: name_of(process) }
         .None => return .None
@@ -71,19 +73,19 @@ pub fn Tray.open(address: str, process: u32, move face: Face) -> Option<Tray> ne
     .Some(move tray)
 }
 
-pub fn Tray.close(move tray: Tray) needs { std.sys.Net } {
+fn Tray.close(move tray: Tray) needs { std.sys.Net } {
     let Tray { bus, .. } = move tray
     bus.close()
 }
 
 /// The connection to wait for.
-pub fn Tray.handle(tray: Tray) -> i32 { std.os.Fd.borrow(tray.bus.fd).raw_fd() }
+fn Tray.handle(tray: Tray) -> i32 { std.os.Fd.borrow(tray.bus.fd).raw_fd() }
 
 /// The bus is gone, and the icon with it.
-pub fn Tray.is_over(tray: Tray) -> bool { tray.bus.is_over }
+fn Tray.is_over(tray: Tray) -> bool { tray.bus.is_over }
 
 /// Whether a bar has the icon now.
-pub fn Tray.is_shown(tray: Tray) -> bool { tray.is_shown && !tray.bus.is_over }
+fn Tray.is_shown(tray: Tray) -> bool { tray.is_shown && !tray.bus.is_over }
 
 priv fn Tray.register(mut tray: Tray) {
     tray.asked = tray.bus.send(Message {
@@ -92,12 +94,14 @@ priv fn Tray.register(mut tray: Tray) {
 }
 
 /// Show this from now on.
-pub fn Tray.show(mut tray: Tray, face: Face) needs { std.sys.Net } {
+fn Tray.show(mut tray: Tray, face: Face) needs { std.sys.Net } {
     if tray.face == face { return }
     let has_rows = tray.face.rows != face.rows
     let has_title = tray.face.title != face.title
+    let has_status = tray.face.wants_you != face.wants_you
     tray.face = face.clone()
     if has_title { tray.tell(ITEM_PATH, ITEM, "NewTitle", []) }
+    if has_status { tray.tell(ITEM_PATH, ITEM, "NewStatus", [text(status_of(face))]) }
     if has_rows {
         tray.revision = if tray.revision == std.u32.MAX { 1 } else { tray.revision + 1 }
         tray.tell(MENU_PATH, MENU, "LayoutUpdated", [.Count(tray.revision), .Int(0)])
@@ -110,7 +114,7 @@ priv fn Tray.tell(mut tray: Tray, path: str, interface: str, member: str, move b
 }
 
 /// Answer the bar, and tell what the user did. True in `has_more` when there may be more.
-pub fn Tray.turn(mut tray: Tray, mut has_more: bool) -> Vec<Heard> needs { std.sys.Net } {
+fn Tray.turn(mut tray: Tray, mut has_more: bool) -> Vec<Heard> needs { std.sys.Net } {
     let heard: Vec<Heard> = []
     for message in tray.bus.turn(mut has_more) {
         if message.kind == .Signal && message.from == BUS && message.member == "NameOwnerChanged" {
@@ -183,13 +187,15 @@ fn answer_to(call: Message, face: Face, revision: u32, mut heard: Vec<Heard>) ->
     refusal("UnknownMethod", "there is no ${call.member} with these arguments")
 }
 
+priv fn status_of(face: Face) -> str { if face.wants_you { "NeedsAttention" } else { "Active" } }
+
 priv fn item_facts(face: Face) -> Vec<(str, Value)> {
     // Pictures by width, height and points; the icon has a name instead.
     let none = Value.Items { of: "(iiay)", all: [] }
     [
-        ("Category", text("ApplicationStatus")), ("Id", text("corvi")), ("Title", text(face.title)), ("Status", text("Active")), ("WindowId", .Int(0))
+        ("Category", text("ApplicationStatus")), ("Id", text("corvi")), ("Title", text(face.title)), ("Status", text(status_of(face))), ("WindowId", .Int(0))
         ("IconName", text(face.icon)), ("IconPixmap", none.clone()), ("IconThemePath", text("")), ("OverlayIconName", text("")), ("OverlayIconPixmap", none.clone())
-        ("AttentionIconName", text("")), ("AttentionIconPixmap", none.clone()), ("AttentionMovieName", text(""))
+        ("AttentionIconName", text("${face.icon}-waiting")), ("AttentionIconPixmap", none.clone()), ("AttentionMovieName", text(""))
         ("ToolTip", .Group([text(""), none.clone(), text(face.title), text("")])), ("ItemIsMenu", .Flag(false)), ("Menu", .Path(MENU_PATH))
     ]
 }

@@ -44,7 +44,7 @@ test "every row of the menu has a number of its own" {
             seen.push(one.id)
         }
     }
-    assert seen.len() == 7
+    assert seen.len() == 9
 }
 
 test "Open and a click on the icon only bring the window to the foreground" {
@@ -129,6 +129,78 @@ test "closing the window puts it away while there is an icon, and else ends Corv
     assert m.wants_close
 }
 
+test "quitting asks about terminals as Exit does, also when the window is away" {
+    let m = Model.empty()
+    m.stays = true
+    m.machine_heard(.Host, 200, host_with(3, 0))
+    m.update(.Quit)
+    // It can be behind other windows.
+    assert m.dialog == .Some(.Exit) && !m.wants_close && m.wants_front
+    m.wants_front = false
+    m.update(.CloseWindow)
+    assert m.is_away && m.dialog is .None
+    m.update(.Quit)
+    assert m.dialog == .Some(.Exit) && !m.wants_close && m.wants_front
+    m.update(.Machine(.ExitAndLeave))
+    assert m.wants_close
+    let quiet = Model.empty()
+    quiet.machine_heard(.Host, 200, host_with(0, 0))
+    quiet.is_away = true
+    quiet.update(.Quit)
+    assert quiet.wants_close && !quiet.wants_front
+}
+
+/// A window without anything that waits.
+priv fn at_rest() -> Model {
+    let m = Model.opened()
+    for i in 0..m.questions.len() { m.questions[i].sent = true }
+    for i in 0..m.terminals.len() { m.terminals[i].agent_state = .Working }
+    // It would put back what it says itself.
+    m.sample = .None
+    m
+}
+
+test "the icon and the first row say what waits for you, and lead there" {
+    let m = at_rest()
+    assert !m.tray_face("Corvi").wants_you && !menu_told(m.tray_rows()).contains("for you")
+    // It was answered while the menu was open.
+    let before = m.screen
+    assert m.press_row(WAITING_ROW) && m.screen == before
+    // An agent alone: its terminal.
+    let at: u64 = 0
+    while !m.terminals[at].agent { at += 1 }
+    m.terminals[at].agent_state = .Waiting
+    assert m.tray_face("Corvi").wants_you && menu_told(m.tray_rows()).starts_with("1 agent waits for you | - | ")
+    assert m.press_row(WAITING_ROW) && m.terminal == at
+    // Also when its page is there already, under a dialog.
+    m.dialog = .Some(.Power)
+    assert m.press_row(WAITING_ROW) && m.terminal == at && m.dialog is .None
+    // With a question: the page of those.
+    m.questions[0].sent = false
+    m.questions[0].withdrawn = false
+    assert menu_told(m.tray_rows()).starts_with("1 question and 1 agent wait for you | - | ")
+    assert m.press_row(WAITING_ROW) && m.screen is .Questions
+    m.terminals[at].agent_state = .Idle
+    assert menu_told(m.tray_rows()).starts_with("1 question waits for you | ")
+    // A shell does not wait for anybody.
+    m.questions[0].sent = true
+    m.terminals[at].agent = false
+    m.terminals[at].agent_state = .Waiting
+    assert !m.tray_face("Corvi").wants_you
+}
+
+test "what waits outside of what is picked counts, and is shown" {
+    let m = at_rest()
+    m.questions[0].sent = false
+    m.questions[0].withdrawn = false
+    let own = m.workspace_id(m.changes[m.questions[0].change].workspace)
+    let option: u64 = 0
+    for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] != own { option = i + 1 } }
+    m.pick_scope(option)
+    assert option > 0 && m.open_questions() == 0 && m.tray_face("Corvi").wants_you
+    assert m.press_row(WAITING_ROW) && m.screen is .Questions && m.open_questions() == 1
+}
+
 test "a window that is put away keeps its edits without asking, and quitting asks" {
     let m = Model.opened()
     m.stays = true
@@ -201,4 +273,32 @@ test "a desktop that can bring a window forward is asked to, by the process" {
     let command = raise_command(desktop_with("HYPRLAND_INSTANCE_SIGNATURE"), 42)
     assert command[0] == "sh" && command[command.len() - 1] == "42"
     assert command[2] == "hyprctl dispatch \"hl.dsp.focus({ window = 'pid:$$1' })\" | grep -qx ok || hyprctl dispatch focuswindow \"pid:$$1\""
+}
+
+test "a change that is finished waits for nobody" {
+    let m = at_rest()
+    let at: u64 = 0
+    while !m.terminals[at].agent || !(m.terminals[at].owner is .Change(_)) { at += 1 }
+    m.terminals[at].agent_state = .Waiting
+    m.questions = []
+    m.unshelve()
+    let before = m.waiting()
+    assert before.agents == 1 && before.questions > 0
+    for i in 0..m.changes.len() { m.changes[i].phase = .Completed }
+    m.unshelve()
+    assert m.waiting().agents == 0 && m.waiting().questions == 0 && m.asking_changes().is_empty()
+}
+
+test "unsaved work is asked about before the row leads to a question elsewhere" {
+    let m = at_rest()
+    m.questions[0].sent = false
+    m.questions[0].withdrawn = false
+    let own = m.workspace_id(m.changes[m.questions[0].change].workspace)
+    for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] != own { m.pick_scope(i + 1) } }
+    m.update(.Go(.Settings { page: 1 }))
+    m.update(.Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }))
+    assert !m.unsaved().is_empty()
+    assert m.press_row(WAITING_ROW) && m.dialog == .Some(.Unsaved)
+    m.update(.Setting(.DiscardAndLeave))
+    assert m.screen is .Questions && m.open_questions() == 1
 }

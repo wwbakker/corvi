@@ -95,6 +95,35 @@ priv fn Session.renew(mut s: Session, calls: Calls, mut served: Served) needs { 
     if s.next_ns is .Some(at) && now >= at { s.next_ns = if served.start_next() { .None } else { .Some(now + LOOK_AGAIN_MS * 1_000_000) } }
 }
 
+/// Show the icon as things are now, and do what was chosen there. True when the window is there and has to be raised by Blood's library,
+/// which only macOS lets it do.
+priv fn Session.tend_icon(mut s: Session, mut r: ui.app.Runner<ui.app.Main, Msg>, mut icon: corvi_tray.Icon, mut outside: Outside, served: Served, title: str, mut has_more: bool) -> bool
+    needs { ui.WindowHost, corvi_tray.MenuBarSys, std.os.Libc, std.sys.Net, std.sys.Process } {
+    // One icon for all windows that share a server. A window to try something out has one too.
+    let has_icon = served.is_own || !s.live.m.trying.is_empty()
+    if !has_icon { icon.leave() }
+    let all_heard: Vec<corvi_tray.Heard> = if has_icon { icon.turn(s.live.m.tray_face(title), mut has_more) } else { [] }
+    for heard in all_heard {
+        if deed_of(heard) is .Some(msg) { let _ = r.send(mut s, ui.app.MAIN, msg, { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
+        // Another version was installed meanwhile, and Corvi was started to have that.
+        let is_old = heard is .Recalled && served.beside.window != (std.sys.Process.self_path() ?? "")
+        if is_old && s.live.m.unsaved().is_empty() { s.live.m.wants_restart = true } else if s.live.m.comes_forward(heard) { s.live.m.wants_front = true }
+        s.live.is_unsettled = true
+    }
+    // A window that others look after, or that nobody could bring back, is closed as any other.
+    s.live.m.stays = served.is_own && icon.is_shown()
+    if s.live.m.is_away && icon.is_gone() { s.live.m.wants_front = true }
+    if !std.mem.take(mut s.live.m.wants_front) { return false }
+    if s.live.m.is_away {
+        // The desktop puts a window that appears in front.
+        s.live.m.is_away = false
+        s.live.is_unsettled = true
+        return false
+    }
+    outside.raise(served.places)
+    std.os.macos()
+}
+
 /// Send what was typed in the last moment, and wait for the server to have it, though not for long.
 fn Session.finish(mut s: Session, mut calls: Calls, mut feeds: Feeds) needs { std.sys.Net, std.sys.Clock, std.sys.Random } {
     s.live.m.hasten()
@@ -160,7 +189,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     defer feeds.close()
     let outside = Outside { before: plainly(served.places) }
     defer outside.close()
-    let icon = TrayIcon.on(served.places, title)
+    let icon = tray_icon(served.places)
     defer icon.close()
     m.can_come_forward = std.os.macos() || !raise_command(served.places, std.sys.Process.pid()).is_empty()
     let keeper = Keeper.at(memory)
@@ -186,7 +215,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             // Without these it closes, and ends, at once.
             let is_unsaved = !s.live.m.unsaved().is_empty()
             if s.live.m.stays || is_unsaved { shell.on_close(.CloseWindow) }
-            if is_unsaved { shell.on_quit(.Quit) }
+            if is_unsaved || s.live.m.live_terminals() > 0 { shell.on_quit(.Quit) }
             for fd in s.handles { shell.fd(fd, .Listen) }
             if s.live.m.next_tick() is .Some(deadline) { shell.at("terminal", deadline, .Wake) }
             if s.live.m.blink.next(s.live.m.now_ns) is .Some(deadline) { shell.at("cursor", deadline, .Wake) }
@@ -299,31 +328,11 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         s.ask_ns = if outside.is_waiting(s.live.m.now_ns) { .Some(s.live.m.now_ns + ASK_NS) } else { .None }
         keeper.turn(s.live.m.habits_now(), s.live.m.now_ns)
         s.keep_ns = keeper.due_ns
-        // One icon for all windows that share a server. A window to try something out has one too.
-        let has_icon = served.is_own || !s.live.m.trying.is_empty()
-        if !has_icon { icon.leave() }
-        let all_heard: Vec<corvi_tray.Heard> = if has_icon { icon.turn(s.live.m, mut has_more) } else { [] }
-        for heard in all_heard {
-            if deed_of(heard) is .Some(msg) { let _ = r.send(mut s, ui.app.MAIN, msg, { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
-            // Another version was installed meanwhile, and Corvi was started to have that.
-            let is_old = heard is .Recalled && served.beside.window != (std.sys.Process.self_path() ?? "")
-            if is_old && s.live.m.unsaved().is_empty() { s.live.m.wants_restart = true } else if s.live.m.comes_forward(heard) { s.live.m.wants_front = true }
-            s.live.is_unsettled = true
-        }
-        // A window that others look after, or that nobody could bring back, is closed as any other.
-        s.live.m.stays = served.is_own && icon.is_shown()
-        if s.live.m.is_away && icon.is_gone() { s.live.m.wants_front = true }
-        let is_raised = std.mem.take(mut s.live.m.wants_front)
-        let was_away = s.live.m.is_away
-        if is_raised && was_away {
-            // The desktop puts a window that appears in front.
-            s.live.m.is_away = false
-            s.live.is_unsettled = true
-        } else if is_raised { outside.raise(served.places) }
+        let is_raised = s.tend_icon(mut r, mut icon, mut outside, served, title, mut has_more)
         if s.live.is_unsettled { r.wake_now() }
         let Some(at) = r.find_slot(ui.app.MAIN) else { continue }
         let Some(slot) = r.take_slot(at) else { continue }
-        if is_raised && std.os.macos() && !was_away { slot.sh.set_visible(true) }
+        if is_raised { slot.sh.set_visible(true) }
         let has_changed = s.live.look(mut slot)
         s.live.m.refresh()
         if has_changed || said.len() > 0 || s.live.m.take_stale() { slot.session.invalidate() }

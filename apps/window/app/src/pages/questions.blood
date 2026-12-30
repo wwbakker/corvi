@@ -9,7 +9,8 @@ struct AskedPage {
     card: Option<str> = Option.None
     is_plan: bool = false
     is_sending: bool = false
-    is_read: bool = false
+    /// The servers that said what is asked there; empty is this computer's own.
+    read_from: Vec<str> = []
     problem: str = ""
 }
 
@@ -36,7 +37,7 @@ fn Model.asking_changes(m: Model) -> Vec<corvi_api.AskingChange> {
     for rank in 0..3 {
         for one in all {
             let .Some(at) = m.place_of(one.id) else { continue }
-            if !m.shows_change(at) { continue }
+            if !m.shows_change(at) || m.changes[at].phase.is_over() { continue }
             let (open, asked) = m.asked_of_change(one.id)
             let own: u64 = if open > 0 { 0 } else if asked > 0 { 1 } else { 2 }
             if own == rank { out.push(one.clone()) }
@@ -51,7 +52,7 @@ fn Model.asked_of_change(m: Model, id: str) -> (u64, u64) {
     for q in m.questions {
         if m.changes[q.change].id != id { continue }
         all += 1
-        if !q.sent && !q.withdrawn { open += 1 }
+        if q.is_open() { open += 1 }
     }
     (open, all)
 }
@@ -191,7 +192,7 @@ fn questions_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     titled(m, mut v, p, "Questions", { mut _v => {} }) { mut v =>
         prose(mut v, "help", "What the agents of your changes asked. Each is already working on its recommendation: confirm it, or answer otherwise and the agent redoes what your answer changes.", 13.0, p.muted)
         let changes = m.asking_changes()
-        if changes.is_empty() { say(mut v, "none", if !m.asked.is_read { "Reading…" } else { "No active changes in this workspace." }, 13.0, ui.FACE_REGULAR, p.muted) }
+        if changes.is_empty() { say(mut v, "none", if !m.asked.read_from.contains(m.page_source()) { "Reading…" } else { "No active changes in this workspace." }, 13.0, ui.FACE_REGULAR, p.muted) }
         for one in changes { asking_card(m, p, one, mut v) }
     }
 }

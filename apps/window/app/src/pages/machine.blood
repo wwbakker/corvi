@@ -58,6 +58,8 @@ pub enum MachineDeed {
     RenewHost
     RestartHost
     RestartServer
+    /// Go to what waits for you: the questions, and else the terminal of an agent.
+    ShowWaiting
     /// Close Corvi, or ask first when terminals are active. The other two are the answers: leave those running, or end them.
     Exit
     ExitAndLeave
@@ -179,6 +181,7 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
             m.machine.host_problem = ""
             m.dialog = .Some(.Exit)
         }
+        .ShowWaiting => m.show_waiting()
         .ExitAndLeave => m.wants_close = true
         .ExitAndEnd => if !m.machine.is_stopping {
             m.machine.is_stopping = true

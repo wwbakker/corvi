@@ -162,6 +162,20 @@ test "a bar gets the icon, reads its menu, presses a row, and gets it again when
             tray.show(less)
             assert heard_by(mut bar, mut tray, mut heard, "LayoutUpdated", 0) is .Some(_)
             tray.show(some_face())
+            // So is that something waits, and that nothing does any more.
+            let _ = bar.ask("AddMatch", [text("type='signal',interface='$ITEM'")])
+            let listens = bar.ask("GetId", [])
+            assert heard_by(mut bar, mut tray, mut heard, "", listens) is .Some(_)
+            for (wants_you, status) in [(true, "NeedsAttention"), (false, "Active")] {
+                let face = some_face()
+                face.wants_you = wants_you
+                tray.show(face)
+                let .Some(news) = heard_by(mut bar, mut tray, mut heard, "NewStatus", 0) else { assert false; return }
+                assert news.body == [text(status)]
+                let asked = bar.send(Message { kind: .Call, path: ITEM_PATH, interface: FACTS, member: "Get", to: tray.name.clone(), body: [text(ITEM), text("Status")] })
+                let .Some(told) = heard_by(mut bar, mut tray, mut heard, "", asked) else { assert false; return }
+                assert told.body == [any(text(status))]
+            }
         }
         assert !tray.is_over()
         // The program is started again: first while its window is there, and then while that is away.
@@ -186,6 +200,7 @@ test "a bar gets the icon, reads its menu, presses a row, and gets it again when
 /// Presses a row as the mouse does.
 extern service Mouse {
     fn press(id: i32) = "corvi_tray_press";
+    fn waits() -> i32 = "corvi_tray_waits";
 }
 
 test "a row of the menu bar is pressed, and one that is off is not" {
@@ -209,6 +224,29 @@ test "a row of the menu bar is pressed, and one that is off is not" {
         bar.show(less)
         Mouse.press(6)
         Mouse.press(9)
-        assert bar.turn() == [.Pressed(9)]
+        assert bar.turn() == [.Pressed(9)] && Mouse.waits() == 0
+        less.wants_you = true
+        bar.show(less)
+        assert Mouse.waits() == 1
+        less.wants_you = false
+        bar.show(less)
+        assert Mouse.waits() == 0
+    }
+}
+
+@tag("bus")
+test "an icon comes with the first turn, goes, and can come again" {
+    provide { std.sys.Host, MenuBarSys, std.os.Libc } {
+        let .Some(address) = std.sys.Env.var("BLOOD_CORVI_BUS") else { assert false; return }
+        let has_more = false
+        let icon = Icon.at(address, 4243)
+        defer icon.close()
+        assert icon.is_gone() && icon.handles().is_empty()
+        for _ in 0..2 {
+            let _ = icon.turn(some_face(), mut has_more)
+            assert !icon.is_gone() && icon.handles().len() == 1
+            icon.leave()
+            assert icon.is_gone() && !icon.is_shown() && icon.handles().is_empty()
+        }
     }
 }
