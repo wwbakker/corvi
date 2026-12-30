@@ -1,0 +1,120 @@
+/// Copying and pasting in the texts you edit.
+namespace corvi_desktop
+
+test "what is pasted into a text is drawn at once, and an empty clipboard changes nothing" {
+    let m = Model.opened()
+    m.lay_out("plan", "markdown", "")
+    assert m.paste_into("plan", "two") && m.words("plan") == "two"
+    assert !m.paste_into("plan", "") && m.words("plan") == "two" && !m.triage.wants_picture
+}
+
+test "in feedback a paste is drawn too, unless it may be a picture, which is looked for" {
+    let m = Model.opened()
+    m.lay_out(NEW_DETAILS, "markdown", "")
+    if !std.os.macos() { assert m.paste_into(NEW_DETAILS, "two") && m.words(NEW_DETAILS) == "two" && !m.triage.wants_picture }
+    let before = m.words(NEW_DETAILS)
+    for text in ["", "/usr/bin"] {
+        m.triage.wants_picture = false
+        assert !m.paste_into(NEW_DETAILS, text) && m.words(NEW_DETAILS) == before
+        assert m.triage.wants_picture && m.triage.unsure == text && m.triage.unsure_on == NEW_DETAILS
+    }
+}
+
+/// Press a key, and do with the field what the window's loop does.
+priv fn Desk.clip(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    d.send(.Key { key, mods })
+    let has_changed = d.m.clip_field(mut d.w)
+    d.show()
+    has_changed
+}
+
+test "the keys of a terminal copy, cut and paste in a field of one line, on a page and in a dialog" {
+    if std.os.macos() { return }
+    let both = ui.Mods { cmd: true, shift: true }
+    let all: ui.Input = .Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } }
+    let places = [
+        (Msg.Go(.Feedback { orchestrator: false }), Field.FeedbackSearch, place_of("body/page/behind/sheet/scroll/content/filters/search/field"))
+        (Msg.Show(.NewFeedback), Field.EntryTitle, dialog_field("description"))
+    ]
+    for (open, field, id) in places {
+        let d = Desk.opened([open.clone(), .Type { field, text: "one" }])
+        let Some(r) = d.w.rect_of(id) else { assert false; return }
+        d.click_at(r.x + 5.0, r.y + r.h / 2.0)
+        for (copy, copy_mods, paste, paste_mods) in [
+            (ui.KeyIn.Char { ch: 'c' }, both, ui.KeyIn.Char { ch: 'v' }, both)
+            (ui.KeyIn.Insert, ui.Mods { cmd: true }, ui.KeyIn.Insert, ui.Mods { shift: true })
+        ] {
+            d.w.clipboard = ""
+            d.send(all)
+            assert d.clip(copy, copy_mods)
+            std.test.assert_eq("copied", d.w.clipboard, d.m.text(field))
+            let twice = "${d.m.text(field)}${d.m.text(field)}"
+            d.send(.Key { key: .End })
+            assert d.clip(paste, paste_mods)
+            std.test.assert_eq("pasted", d.m.text(field), twice)
+        }
+        d.send(all)
+        assert d.clip(.Char { ch: 'x' }, both)
+        std.test.assert_eq("cut", d.m.text(field), "")
+    }
+}
+
+test "with nothing to type in, those keys paste a picture in feedback, and do nothing on another page" {
+    if std.os.macos() { return }
+    for (key, mods) in [(ui.KeyIn.Char { ch: 'v' }, ui.Mods { cmd: true, shift: true }), (ui.KeyIn.Insert, ui.Mods { shift: true })] {
+        for (open, has_pictures) in [(Msg.Show(.NewFeedback), true), (Msg.Go(.Changes), false)] {
+            let d = Desk.opened([open.clone()])
+            assert d.w.focused().is_none()
+            let _ = d.clip(key, mods)
+            assert d.m.triage.wants_picture == has_pictures && d.m.field_clip is .None
+        }
+    }
+}
+
+test "a text that got the keyboard after one of those keys does not get the key" {
+    let d = Desk.opened([.Show(.NewFeedback)])
+    let Some(r) = d.w.rect_of(d.m.pads_on_screen()[0].1.child("pad")) else { assert false; return }
+    d.click_at(r.x + 20.0, r.y + 15.0)
+    for clip in [FieldClip.Copy, FieldClip.Cut, FieldClip.Paste] {
+        d.m.field_clip = .Some(clip)
+        assert !d.m.clip_field(mut d.w)
+        assert d.m.field_clip is .None && d.m.pastes_into.is_empty() && !d.m.triage.wants_picture
+    }
+}
+
+test "those keys leave the leader's keys up, and the opening as it is" {
+    if std.os.macos() { return }
+    let both = ui.Mods { cmd: true, shift: true }
+    let d = Desk.opened([.Go(.Feedback { orchestrator: false })])
+    d.lead_with("")
+    assert d.m.leader.is_on
+    for (key, mods) in [(ui.KeyIn.Char { ch: 'c' }, both), (ui.KeyIn.Char { ch: 'v' }, both), (ui.KeyIn.Insert, ui.Mods { cmd: true })] {
+        d.send(.Key { key, mods })
+        assert d.m.leader.is_on && d.m.field_clip is .None && d.w.focused() == leader_layer()
+    }
+    d.m.leader.is_on = false
+    d.m.flight = .Some(Flight {})
+    d.show()
+    d.send(.Key { key: .Insert, mods: ui.Mods { cmd: true } })
+    assert d.m.flight is .Some(_) && d.m.field_clip is .None
+}
+
+test "a text of more lines in a dialog keeps those keys to itself" {
+    if std.os.macos() { return }
+    let both = ui.Mods { cmd: true, shift: true }
+    let d = Desk.opened([.Show(.NewFeedback)])
+    let _ = d.m.paste_into(NEW_DETAILS, "two")
+    d.show()
+    let Some(r) = d.w.rect_of(d.m.pads_on_screen()[0].1.child("pad")) else { assert false; return }
+    d.click_at(r.x + 20.0, r.y + 15.0)
+    d.send(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } })
+    for (copy, copy_mods, paste, paste_mods) in [
+        (ui.KeyIn.Char { ch: 'c' }, both, ui.KeyIn.Char { ch: 'v' }, both)
+        (ui.KeyIn.Insert, ui.Mods { cmd: true }, ui.KeyIn.Insert, ui.Mods { shift: true })
+    ] {
+        d.send(.Key { key: copy, mods: copy_mods })
+        assert std.mem.take(mut d.m.copied) == .Some("two")
+        d.send(.Key { key: paste, mods: paste_mods })
+        assert std.mem.take(mut d.m.pastes_into) == NEW_DETAILS && d.m.field_clip is .None
+    }
+}

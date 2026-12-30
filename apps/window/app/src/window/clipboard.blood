@@ -1,0 +1,69 @@
+/// The clipboard and the texts you edit: what is pasted into a pad, and the keys of a terminal in a field of one line.
+namespace corvi_desktop
+
+/// What the keys that copy and paste in a terminal do in a field.
+@derive(Copy, Eq, Show)
+pub enum FieldClip { Copy, Cut, Paste }
+
+/// The keys that copy and paste in a terminal, for a field of one line: on Linux Blood's field knows only Ctrl+C, X and V. A
+/// terminal or a pad that has the keyboard takes them before they get here. While the leader's keys show or Corvi opens no field
+/// has the keyboard, and a key that does nothing ends neither.
+fn clip_keys(m: Model, mut v: ui.View<Msg>) {
+    if std.os.macos() || m.leader.is_on || m.flight is .Some(_) { return }
+    // Blood calls Ctrl `cmd` on Linux.
+    let held = ui.Mods { cmd: true, shift: true }
+    v.key(.Char { ch: 'c' }, held, .FieldClip(.Copy))
+    v.key(.Char { ch: 'x' }, held, .FieldClip(.Cut))
+    v.key(.Char { ch: 'v' }, held, .FieldClip(.Paste))
+    v.key(.Insert, ui.Mods { cmd: true }, .FieldClip(.Copy))
+    v.key(.Insert, ui.Mods { shift: true }, .FieldClip(.Paste))
+}
+
+/// The letter that does this in Blood's field, with Ctrl.
+priv fn letter_of(clip: FieldClip) -> u32 {
+    match clip {
+        .Copy => 'c'
+        .Cut => 'x'
+        .Paste => 'v'
+    }
+}
+
+/// Give the field that has the keyboard the key that Blood knows for what was asked, or the page when nothing you type in has it:
+/// in feedback that pastes a picture. True when it has to be drawn again.
+fn Model.clip_field(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
+    let Some(clip) = std.mem.take(mut m.field_clip) else { return false }
+    let of = scene.focused()
+    let is_field = scene.field_route(of) is .Some(route) && route.kind is .SingleLine
+    // The keyboard went to a terminal after the key: Ctrl+C would end what runs there.
+    if !is_field && is_typed_in(scene, of) { return false }
+    scene.input_with(mut m, .Key { key: .Char { ch: letter_of(clip) }, mods: ui.Mods { cmd: true } }, draw, answer)
+    true
+}
+
+/// The same, over the clipboard of the desktop, which Blood reads and fills before its field gets the key.
+fn Model.clip_field_on(mut m: Model, mut scene: ui.Scene<Msg>, host: u64) -> bool needs { ui.WindowHost } {
+    let Some(clip) = m.field_clip else { return false }
+    let key = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: ui.engine.mac_mod_bits(ui.Mods { cmd: true }), a: letter_of(clip).to_i32(), b: 0, t_ns: m.now_ns }
+    ui.engine.sync_field_clipboard_in(mut scene, host, key)
+    m.clip_field(mut scene)
+}
+
+/// `on`, as a scene wants it that is given a key outside the window's loop.
+fn answer(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    on(mut m, move msg, mut cmds)
+    move cmds
+}
+
+/// Paste the clipboard's text into the pad that asked for it. In feedback it may stand for a picture, which is looked for first.
+/// True when the window has to be drawn again: what is on screen was drawn before this.
+fn Model.paste_into(mut m: Model, name: str, text: str) -> bool {
+    if (name == ENTRY_DETAILS || name == ENTRY_COMMENT || name == NEW_DETAILS) && (text.is_empty() || may_be_files(text, std.os.macos())) {
+        m.triage.unsure = text.clone()
+        m.triage.unsure_on = name.clone()
+        m.triage.wants_picture = true
+        return false
+    }
+    if text.is_empty() { return false }
+    m.write_on(name, .Paste(text.clone()), Room {})
+    true
+}
