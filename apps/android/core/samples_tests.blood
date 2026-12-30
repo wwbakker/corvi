@@ -83,6 +83,10 @@ const VOICE_DONE: str = """
 {"text":"Fix the login.","done":true}
 """
 
+const VOICE_MISSING: str = """
+{"error":"Voice is not set up on your computer yet.","reason":"voice-not-set-up"}
+"""
+
 const VOICE_ERROR: str = """
 {"error":"Another recording was started."}
 """

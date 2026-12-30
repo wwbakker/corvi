@@ -8,7 +8,7 @@ struct Built { id: str, sha256: str, size: u64, root: str, @std.Json(rename: "bu
 /// Whether this computer has what it takes to build the app of that checkout.
 fn can_build_android(checkout: str) -> bool needs { corvi_base.Commands, std.sys.Fs } {
     if (try corvi_base.stat_of("$checkout/$ANDROID_SCRIPT")) is .Err(_) { return false }
-    corvi_base.Commands.run(corvi_base.Order { words: android_command(["--check"]), folder: checkout.clone(), is_only_reading: true }).is_ok()
+    corvi_base.Commands.run(corvi_base.Order { words: android_command(["--check"]), folder: checkout.clone(), may_be_cut_off: true }).is_ok()
 }
 
 /// Whether to build it along: when there is a device that it could be for.
@@ -38,6 +38,6 @@ fn App.offer(app: App) -> Option<corvi_api.AndroidApp> needs { std.sys.Fs } {
 
 /// The phones on the cables of this computer.
 fn App.phones(app: App) -> Vec<corvi_api.ConnectedPhone> needs { corvi_base.Commands } {
-    let ran = corvi_base.Commands.run(corvi_base.Order { words: android_command(["--phones"]), folder: app.root.clone(), is_only_reading: true })
+    let ran = corvi_base.Commands.run(corvi_base.Order { words: android_command(["--phones"]), folder: app.root.clone(), may_be_cut_off: true })
     (try std.json.decode<Vec<corvi_api.ConnectedPhone>>(ran.out)).ok() ?? []
 }

@@ -112,6 +112,7 @@ bun run sandbox:server --root ~/corvi-trial
 - `agy` uses your own `~/.gemini` with its login and settings, in a sandbox too: it finds the keyring over the session bus,
   also with an empty `HOME`. A test that runs the installed agy gives it an `XDG_RUNTIME_DIR` of its own and a bus address that
   leads nowhere.
+- opencode finds no login of yours either: that is in `XDG_DATA_HOME`, which is `<root>/data` there.
 - opencode does not make the folder of its database (`OPENCODE_DB`), and ends at once without it.
 
 Without a login, test what Corvi does with a stand-in on the PATH, and what the agent does by itself outside Corvi. Say in

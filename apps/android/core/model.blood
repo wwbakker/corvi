@@ -123,6 +123,10 @@ pub enum Event {
     VoiceStarted(u32)
     /// What the server or the shell says of the recording of this number, as a `VoiceMessage`.
     VoiceSaid(u32, str)
+    /// What the computer has to listen with: an HTTP status (0: no word came back) and its body.
+    VoiceStands(u32, str)
+    /// The same, of the question to set it up.
+    VoiceSetupAsked(u32, str)
     /// The id of this app.
     Installed(str)
     /// The app the server has: an HTTP status (0: no word came back) and its body.
@@ -160,6 +164,8 @@ pub enum Command {
     Dictate(u32)
     StopDictating
     CancelDictating
+    ReadVoice
+    SetUpVoice
     ReadOffer
     /// Fetch the offered app, as its JSON.
     DownloadUpdate(str)
@@ -204,6 +210,8 @@ pub enum Msg {
     StopDictating
     /// Stop without a text, or put away why there is none.
     CancelDictating
+    /// Have the computer get what it needs to listen.
+    SetUpVoice
     Update
     InstallUpdate
 }
@@ -688,6 +696,7 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
             m.problem = ""
             m.read_all(mut out)
             out.push(.ReadOffer)
+            m.voice.look(mut out)
             if m.terminal.link is .Lost { m.attach(0, mut out) }
             if (m.screen is .NewChange) && !m.form.is_ready() { m.form.load(mut out) }
         }
@@ -703,7 +712,9 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
         .FormAnswered(part, number, status, body) => m.form.answered(part, number, status, body, mut out)
         .ChangeMade(status, body) => m.change_made(status, body, mut out)
         .VoiceStarted(number) => m.voice.started(number)
-        .VoiceSaid(number, body) => m.voice.said(number, body)
+        .VoiceSaid(number, body) => m.voice.said(number, body, mut out)
+        .VoiceStands(status, body) => m.voice.stands(status, body, mut out)
+        .VoiceSetupAsked(status, body) => m.voice.setup_asked(status, body, mut out)
         .Installed(id) => m.update.installed = move id
         .Offered(status, body) => m.update.offered(status, body, mut out)
         .UpdateProgress(percent, id) => m.update.reached(.Downloading(percent), move id)
@@ -719,6 +730,7 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
             if name == "windows" { m.read(.Terminals, mut out) }
             if name == "questions" { m.read(.Questions, mut out) }
             if name == "projects" { m.read(.Projects, mut out) }
+            if name == "voice" { m.voice.look(mut out) }
         }
         .Answered(resource, status, body) => {
             let stale = m.reading(resource).stale
@@ -803,6 +815,7 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
         .Dictate(target) => m.voice.start(target, mut out)
         .StopDictating => m.voice.stop(mut out)
         .CancelDictating => m.voice.cancel(mut out)
+        .SetUpVoice => m.voice.set_up(mut out)
         .Update => m.update.start(mut out)
         .InstallUpdate => m.update.install(mut out)
         .Back => match m.screen {

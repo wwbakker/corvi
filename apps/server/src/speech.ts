@@ -99,9 +99,11 @@ const buildWhisper = async (): Promise<void> => {
 
 /** Build the program at `path`. Failing says what is missing. */
 export const buildSpeech = async (path: string): Promise<void> => {
-  for (const tool of ["git", "cmake", "clang", "clang++"])
-    if (spawnSync(tool, ["--version"], { stdio: "ignore" }).status !== 0)
-      throw new Refusal(`${tool} is needed to build it, and is not installed`);
+  const missing = ["git", "cmake", "clang", "clang++"].filter(
+    (tool) => spawnSync(tool, ["--version"], { stdio: "ignore" }).status !== 0,
+  );
+  if (missing.length > 0)
+    throw new Refusal(`building it needs what is not installed on this computer: ${missing.join(", ")}`);
   await mkdir(OUT, { recursive: true });
   await buildWhisper();
   await runBlood(["pkg", "fetch"], { cwd: HERE, quiet: true });

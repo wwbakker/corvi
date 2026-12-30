@@ -88,6 +88,116 @@ test "what went wrong is said until it is put away or tried again" {
     assert m.voice.phase is .Failed
 }
 
+/// What the computer says of voice, with how setting it up goes.
+priv fn standing(ready: bool, setup: str, more: str) -> str {
+    "{\"ready\":$ready,$more\"models\":[{\"name\":\"base.en\",\"label\":\"English\",\"bytes\":147964211}],\"setup\":$setup}"
+}
+
+priv fn setup_as(state: str) -> str { "{\"model\":\"base.en\",\"state\":\"$state\"}" }
+
+/// A model whose computer turned out to have nothing to listen with.
+priv fn refused_voice() -> Model {
+    let m = at_terminal()
+    let _ = does(mut m, .Dictate(.Terminal))
+    assert hears(mut m, .VoiceSaid(1, VOICE_MISSING)) == [Command.ReadVoice]
+    assert (m.voice.phase is .Failed) && !m.voice.can_set_up() && m.voice.told() == "Voice is not set up on your computer yet."
+    m
+}
+
+test "a computer without voice is set up from here, and then listened to" {
+    let m = refused_voice()
+    let _ = hears(mut m, .VoiceStands(200, standing(false, "null", "")))
+    assert m.voice.can_set_up() && m.voice.told().contains("English, 148 MB")
+    let other = refused_voice()
+    let _ = hears(mut other, .VoiceStands(200, "{\"ready\":false,\"model\":\"small\",\"models\":[{\"name\":\"base.en\",\"label\":\"English\",\"bytes\":147964211},{\"name\":\"small\",\"label\":\"Every language\",\"bytes\":487601967}],\"setup\":null}"))
+    assert other.voice.told().contains("(Every language, 488 MB)")
+    assert does(mut m, .SetUpVoice) == [Command.SetUpVoice]
+    assert does(mut m, .SetUpVoice).is_empty()
+    assert hears(mut m, .VoiceSetupAsked(202, standing(false, setup_as("building"), ""))) == [Command.ReadVoice]
+    let _ = hears(mut m, .VoiceStands(200, standing(false, setup_as("building"), "")))
+    assert m.voice.is_setting_up() && !m.voice.can_set_up() && m.voice.told().starts_with("Step 1 of 2")
+    // Two pieces of news while one answer is on its way are one more question.
+    assert hears(mut m, .News("voice")) == [Command.ReadVoice]
+    assert hears(mut m, .News("voice")).is_empty()
+    assert hears(mut m, .VoiceStands(200, standing(false, setup_as("building"), ""))) == [Command.ReadVoice]
+    assert hears(mut m, .VoiceStands(200, standing(false, setup_as("downloading"), ""))).is_empty()
+    assert m.voice.told().starts_with("Step 2 of 2")
+    let _ = hears(mut m, .News("voice"))
+    let _ = hears(mut m, .VoiceStands(200, standing(true, setup_as("done"), "")))
+    assert m.voice.is_ready() && !m.voice.is_setting_up() && m.voice.told() == "Voice is ready."
+    assert does(mut m, .Dictate(.Terminal)) == [Command.Dictate(2)]
+    assert !m.voice.is_missing && hears(mut m, .News("voice")).is_empty()
+}
+
+test "a setup that fails, is refused or gets lost says so, and can be asked for again" {
+    let m = refused_voice()
+    let _ = hears(mut m, .VoiceStands(200, standing(false, "null", "")))
+    let answers: Vec<(u32, str, str)> = [
+        (0, "", "That did not reach your computer. Try it again."), (409, "{\"error\":\"Something is built.\"}", "Voice is not being set up: Something is built.")
+        (202, standing(false, "{\"model\":\"base.en\",\"state\":\"failed\",\"reason\":\"cmake is missing\"}", ""), "Voice was not set up: cmake is missing")
+    ]
+    for (status, body, told) in answers {
+        assert does(mut m, .SetUpVoice) == [Command.SetUpVoice]
+        let _ = hears(mut m, .VoiceSetupAsked(status, body.clone()))
+        std.test.assert_eq("told", m.voice.told(), told)
+        assert m.voice.can_set_up() && !m.voice.is_asking
+    }
+}
+
+test "how the setup stands takes the place of a question that failed before it" {
+    let m = refused_voice()
+    let _ = hears(mut m, .VoiceStands(200, standing(false, "null", "")))
+    let _ = does(mut m, .SetUpVoice)
+    // The question did arrive, and its answer did not.
+    let _ = hears(mut m, .VoiceSetupAsked(0, ""))
+    assert hears(mut m, .News("voice")) == [Command.ReadVoice]
+    let _ = hears(mut m, .VoiceStands(200, standing(false, setup_as("building"), "")))
+    assert m.voice.is_setting_up() && m.voice.told().starts_with("Step 1 of 2")
+}
+
+test "a setup asked for in a terminal is followed again after the phone was put away" {
+    let m = refused_voice()
+    let _ = hears(mut m, .VoiceStands(200, standing(false, setup_as("building"), "")))
+    let _ = hears(mut m, .Socket(1, .Closed { missing: false }))
+    let _ = hears(mut m, .Offline(""))
+    assert m.voice.is_setting_up()
+    assert hears(mut m, .Online).contains(Command.ReadVoice)
+    let _ = hears(mut m, .VoiceStands(200, standing(true, setup_as("done"), "")))
+    assert m.voice.is_ready()
+    // A recording does not outlast that, and a terminal that ended has no use for voice.
+    let speaking = listening()
+    let _ = hears(mut speaking, .Offline(""))
+    let gone = hears(mut speaking, .Socket(1, .Closed { missing: false }))
+    assert gone.contains(Command.CancelDictating) && !speaking.voice.is_active()
+    let ended = refused_voice()
+    let _ = hears(mut ended, .Socket(1, .Ended))
+    assert !ended.voice.is_missing
+}
+
+test "a computer that cannot set voice up says why, and offers nothing" {
+    let m = refused_voice()
+    let _ = hears(mut m, .VoiceStands(200, standing(false, "null", "\"obstacle\":\"bun must be on PATH\",")))
+    assert !m.voice.can_set_up() && m.voice.told().contains("bun must be on PATH")
+    assert does(mut m, .SetUpVoice).is_empty()
+}
+
+test "how the setup stands is read again when the computer is back, and never for another problem" {
+    // For a new change, which stays open while the connection is gone.
+    let m = at_terminal()
+    let _ = does(mut m, .NewChange)
+    let _ = does(mut m, .Dictate(.NewTitle))
+    let _ = hears(mut m, .VoiceSaid(1, VOICE_MISSING))
+    let _ = hears(mut m, .Offline(""))
+    let _ = hears(mut m, .VoiceStands(0, ""))
+    assert hears(mut m, .Online).contains(Command.ReadVoice)
+    // A Corvi from before there was a reason, and any other trouble.
+    let older = listening()
+    assert hears(mut older, .VoiceSaid(1, VOICE_ERROR)).is_empty() && !older.voice.is_missing
+    assert hears(mut older, .News("voice")).is_empty() && !hears(mut older, .Online).contains(Command.ReadVoice)
+    // Putting it away does not stop the computer, and is the end of it here.
+    assert does(mut m, .CancelDictating).is_empty() && hears(mut m, .News("voice")).is_empty()
+}
+
 test "leaving where the text would go cancels, whatever leaves it" {
     let back = listening()
     assert does(mut back, .Back) == [Command.Detach, Command.CancelDictating]
@@ -128,6 +238,12 @@ test "a recording crosses to the shell and back" {
     assert event_of(17, [7, 0, 0, 0]) == Option.Some(Event.VoiceStarted(7))
     assert event_of(18, [7, 0, 0, 0, 123, 125]) == Option.Some(Event.VoiceSaid(7, "{}"))
     assert event_of(18, [7]) is .None
+    let (read, path) = encode(.ReadVoice)
+    assert read == 2 && std.text.from_utf8_lossy(path.view_of()).ends_with("/api/voice")
+    let (sent, asked) = encode(.SetUpVoice)
+    assert sent == 11 && std.text.from_utf8_lossy(asked.view_of()).ends_with("/api/voice/setup{}")
+    assert event_of(6, [12, 0, 0, 0, 200, 0, 0, 0, 123, 125]) == Option.Some(Event.VoiceStands(200, "{}"))
+    assert event_of(6, [13, 0, 0, 0, 0, 0, 0, 0]) == Option.Some(Event.VoiceSetupAsked(0, ""))
 }
 
 test "a notification opens its change, also before the list was read" {

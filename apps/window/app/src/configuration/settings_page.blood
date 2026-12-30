@@ -78,12 +78,13 @@ priv fn settings_page(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
         if m.prefs.problem.is_empty() { say(mut v, "reading", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) } else { prose(mut v, "problem", m.prefs.problem, 13.0, p.error) }
         return
     }
-    if page != DEVICES { prose(mut v, "intro", "Written to ${corvi_core.json_text(m.prefs.view, ["path"]) ?? ""}, which you can also edit by hand. Saving takes effect at once.", 12.5, p.muted) }
+    if page != DEVICES && page != VOICE { prose(mut v, "intro", "Written to ${corvi_core.json_text(m.prefs.view, ["path"]) ?? ""}, which you can also edit by hand. Saving takes effect at once.", 12.5, p.muted) }
     if !m.prefs.problem.is_empty() { prose(mut v, "problem", m.prefs.problem, 13.0, p.error) }
     // What belongs to this computer has no scope.
     if page == REMOTE { return remote_access(m, p, mut v) }
     if page == DEVICES { return devices_page(m, p, mut v) }
     if page == THIS_COMPUTER { return this_computer(m, p, mut v) }
+    if page == VOICE { return voice_page(m, p, mut v) }
     let extension: Option<corvi_api.Extension> = if page >= EXTENSION_PAGES && page - EXTENSION_PAGES < m.prefs.extensions.len() { .Some(m.prefs.extensions[page - EXTENSION_PAGES].clone()) } else { .None }
     scope_bar(m, p, page, extension, mut v)
     let why = m.no_fields(page, extension)
@@ -471,6 +472,35 @@ priv fn remote_access(m: Model, p: Palette, mut v: ui.View<Msg>) {
         if !it.error.is_empty() { prose(mut v, "error", it.error, 13.0, if it.blocked.is_empty() { p.muted } else { p.error }) }
         if it.blocked == "mixed" { prose(mut v, "mixed", "Another program publishes on this address too, so Corvi leaves it alone. Take it away with: tailscale serve --https=443 off. Then publish again.", 13.0, p.muted) }
     }
+}
+
+/// Speech for the Android app: whether this computer listens, and setting that up, which goes on without this page.
+priv fn voice_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    prose(mut v, "help", "In the Android app you can speak instead of type. This computer turns it into text, and nothing is sent anywhere else.", 13.0, p.muted)
+    let .Some(it) = m.prefs.voice else { return say(mut v, "reading", "Looking…", 13.0, ui.FACE_REGULAR, p.muted) }
+    status(mut v, p, "standing", corvi_core.voice_told(it), if it.ready { p.ok } else { p.faint })
+    let .Some(wanted) = m.prefs.voice_wanted() else { return }
+    let is_going = corvi_core.is_voice_going(it) || m.prefs.is_busy
+    let can_begin = !is_going && it.obstacle.is_empty()
+    labelled(mut v, p, "model", "Speech model", "A larger one makes fewer mistakes and is slower. One for every language hears by itself which is spoken.") { mut v =>
+        v.row("both", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            let names: Vec<str> = []
+            let on: u64 = 0
+            for i in 0..it.models.len() {
+                names.push(corvi_core.voice_model_told(it.models[i]))
+                if it.models[i].name == wanted.name { on = i }
+            }
+            v.col("chooser", ui.Box { w: .Fixed(400.0) }) { mut v =>
+                if can_begin { hung_select(m, mut v, p, "voice model", names.view_of(), .Some(on), p.line, false, names[on]) { at => Msg.Setting(.PickVoice(it.models[at].name.clone())) } }
+                else { fixed_box(mut v, p, "fixed", names[on]) }
+            }
+            let label = if is_going { "Setting up…" } else if !it.ready { "Set up" } else if wanted.name == it.model { "Set up again" } else { "Use this model" }
+            button(mut v, p, "do", label, if !can_begin { .Off } else if it.ready && wanted.name == it.model { .Plain } else { .Primary }, .Setting(.SetUpVoice))
+        }
+    }
+    let told = corvi_core.voice_setup_told(it)
+    if !told.is_empty() { prose(mut v, "told", told, 13.0, if corvi_core.has_voice_failed(it) { p.error } else { p.muted }) }
+    if !it.ready && !is_going { prose(mut v, "needs", "Setting it up builds a small program on this computer, which needs CMake and Clang, and downloads the model.", 12.5, p.muted) }
 }
 
 priv fn devices_page(m: Model, p: Palette, mut v: ui.View<Msg>) {

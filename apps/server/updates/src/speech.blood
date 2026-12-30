@@ -1,0 +1,84 @@
+/// Setting up speech to text: a program that is built from this checkout, and a model that is downloaded. Nothing of it is
+/// written down: what is in its place at the end is what there is.
+namespace corvi_updates
+
+const VOICE_SCRIPT: str = "scripts/voice-setup.ts"
+/// The news about it.
+const VOICE: str = "voice"
+const DOWNLOADING: str = "downloading"
+/// A slow computer compiles for long, and a slow line takes long for a model. One that hangs still has to end.
+const VOICE_SECONDS: u64 = 3_600
+/// How the script begins what it says of itself.
+const SCRIPT_SAYS: str = "voice:setup: "
+
+fn is_going_on(setup: corvi_api.VoiceSetup) -> bool { setup.state == BUILDING || setup.state == DOWNLOADING }
+
+/// Why this server cannot do it; empty when it can.
+fn App.voice_obstacle(app: App, places: corvi_base.Places) -> str needs { std.sys.Fs } {
+    if (try corvi_base.stat_of("${app.root}/$VOICE_SCRIPT")) is .Err(_) { return "Corvi does not run from its checkout" }
+    if corvi_base.program_path(places, "bun").is_none() { return "bun must be on PATH" }
+    ""
+}
+
+/// What a request to set it up comes to.
+enum Opening { Begun, Joined, OtherModel { model: str }, Busy }
+
+fn Workshop.open_voice(shop: Workshop, places: corvi_base.Places, model: str, is_named: bool) -> bool needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let obstacle = shop.app.voice_obstacle(places)
+    if !obstacle.is_empty() { fail corvi_base.wrong("voice cannot be set up from here: $obstacle") }
+    let opening: Opening = shop.bench.with_mutex { mut bench =>
+        let now = bench.voice.clone()
+        if now is .Some(now) && is_going_on(now) {
+            if is_named && now.model != model { .OtherModel { model: now.model.clone() } } else { .Joined }
+        } else if bench.is_busy { .Busy } else {
+            bench.is_busy = true
+            bench.voice = .Some(corvi_api.VoiceSetup { model: model.clone(), state: BUILDING })
+            .Begun
+        }
+    }
+    match opening {
+        .Begun => {
+            shop.begin(.SetUpVoice { model: model.clone() })
+            true
+        }
+        .Joined => false
+        .OtherModel { model } => fail corvi_base.conflict("voice is already being set up, with the model $model")
+        .Busy => fail corvi_base.conflict(BUSY)
+    }
+}
+
+fn Workshop.voice(shop: Workshop) -> Option<corvi_api.VoiceSetup> { shop.bench.with_mutex { mut bench => bench.voice.clone() } }
+
+/// The program first: that fails at once when a tool is missing, and not after a long download.
+fn Workshop.set_up_voice(shop: Workshop, model: str) needs { corvi_base.Commands, corvi_base.News } {
+    let done: Result<(), Failed> = try {
+        shop.app.run_voice_script("program", model)?
+        shop.bench.with_mutex { mut bench => bench.voice = .Some(corvi_api.VoiceSetup { model: model.clone(), state: DOWNLOADING }) }
+        corvi_base.News.announce(VOICE)
+        shop.app.run_voice_script("model", model)?
+    }
+    shop.bench.with_mutex { mut bench =>
+        bench.voice = .Some(match done {
+            .Ok(_) => corvi_api.VoiceSetup { model: model.clone(), state: DONE }
+            .Err(failed) => corvi_api.VoiceSetup { model: model.clone(), state: FAILED, reason: failed.why.clone() }
+        })
+        bench.is_busy = false
+    }
+    corvi_base.News.announce(VOICE)
+}
+
+/// Does one half of it. It puts whole files in place, so it can end with the server.
+fn App.run_voice_script(app: App, half: str, model: str) needs { corvi_base.Commands } fails { Failed } {
+    let ran = corvi_base.Commands.run(corvi_base.Order {
+        words: ["bun", VOICE_SCRIPT, "--only", half.clone(), "--model", model.clone()], folder: app.root.clone(), seconds: .Some(VOICE_SECONDS), may_be_cut_off: true
+    })
+    if !ran.is_ok() { fail Failed { why: voice_trouble(ran.complaint()) } }
+}
+
+/// The script says at the end what went wrong, after all that a compiler had to say.
+fn voice_trouble(said: str) -> str {
+    let last = ""
+    for line in said.split("\n") { if !line.trim().is_empty() { last = line.trim().clone() } }
+    if last.starts_with(SCRIPT_SAYS) { last = last[SCRIPT_SAYS.len()..last.len()].clone() }
+    if last.is_empty() { "it stopped without a word" } else if last.len() > MOST_SAID { "${last[0..last.floor_char_boundary(MOST_SAID)]}…" } else { last }
+}

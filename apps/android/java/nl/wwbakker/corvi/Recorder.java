@@ -114,16 +114,18 @@ final class Recorder extends WebSocketListener {
     @Override public void onFailure(WebSocket failed, Throwable failure, Response response) {
         recording = false;
         if (response != null && response.code() == 401) listener.refused();
-        else listener.said(problem(reasonOf(response)));
+        else listener.said(problemOf(response));
     }
 
-    private static String reasonOf(Response response) {
-        if (response == null) return "The connection to your computer was lost.";
-        if (response.code() == 404) return "This Corvi is too old to listen. Update it on your computer.";
+    /** The word that a refusal can have for the app goes along: it may know what to do about it. */
+    private static String problemOf(Response response) {
+        if (response == null) return problem("The connection to your computer was lost.");
+        if (response.code() == 404) return problem("This Corvi is too old to listen. Update it on your computer.");
         try {
-            return new JSONObject(response.body().string()).getString("error");
+            JSONObject refusal = new JSONObject(response.body().string());
+            return new JSONObject().put("error", refusal.getString("error")).put("reason", refusal.optString("reason")).toString();
         } catch (IOException | JSONException unreadable) {
-            return "Corvi answered with an error (" + response.code() + ").";
+            return problem("Corvi answered with an error (" + response.code() + ").");
         }
     }
 }

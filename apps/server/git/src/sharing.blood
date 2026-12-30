@@ -14,7 +14,7 @@ fn run_unasked(folder: str, args: [str], seconds: u64) -> corvi_base.Ran needs {
     for arg in args { words.push(arg.clone()) }
     let env: Vec<(str, str)> = []
     for one in UNASKED { env.push(one.clone()) }
-    corvi_base.Commands.run(corvi_base.Order { words, folder: folder.clone(), env, seconds: .Some(seconds), is_only_reading: true })
+    corvi_base.Commands.run(corvi_base.Order { words, folder: folder.clone(), env, seconds: .Some(seconds), may_be_cut_off: true })
 }
 
 /// What git said, or fails with why not.

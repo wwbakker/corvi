@@ -166,6 +166,8 @@ choose the scope you edit. Some sections differ from the rest:
   settings.
 - **Remote access** turns on the external listener and publishes it with Tailscale; **Devices** creates
   pairing codes, lists paired devices and revokes them. See [remote access](install.md#remote-access).
+- **Voice** sets this computer up to turn what you say to the Android app into text, at once and with no **Save**. See
+  [Voice](install.md#on-an-android-phone).
 - **Workspace → Contexts** adds, renames and removes workspaces. Ticking **Hosted on another server**
   drops that workspace's local settings and shows its **Remote address**, **Remote workspace** and
   **Device token**, and a **Pair** control that fills the token. Changing the address or the remote

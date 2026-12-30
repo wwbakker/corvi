@@ -16,6 +16,14 @@ fn sample_devices() -> corvi_api.Devices {
 
 fn sample_tailscale() -> corvi_api.TailscaleStatus { corvi_api.TailscaleStatus { available: true, running: true, url: "", error: "", blocked: "" } }
 
+/// While its model is downloaded.
+fn sample_voice() -> corvi_api.VoiceState {
+    corvi_api.VoiceState {
+        ready: false, setup: .Some(corvi_api.VoiceSetup { model: "small.en", state: "downloading", percent: .Some(40) })
+        models: [corvi_api.VoiceModel { name: "base.en", label: "English", bytes: 147_964_211 }, corvi_api.VoiceModel { name: "small.en", label: "English, fewer mistakes, slower", bytes: 487_614_201 }]
+    }
+}
+
 /// What an agent can be started with.
 fn sample_profiles() -> Vec<corvi_api.Profile> {
     let out: Vec<corvi_api.Profile> = []

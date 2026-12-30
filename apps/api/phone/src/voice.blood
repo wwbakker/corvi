@@ -8,4 +8,42 @@ pub struct VoiceMessage {
     @std.Json(omit_empty) text: Option<str> = .None
     @std.Json(omit_empty) done: Option<bool> = .None
     @std.Json(omit_empty) error: str = ""
+    /// The word of a refusal, for the app to act on. The server says it before a recording begins, and never during one.
+    @std.Json(omit_empty) reason: str = ""
+}
+
+/// The `reason` of a refusal to listen when the computer has nothing yet to listen with.
+pub const VOICE_NOT_SET_UP: str = "voice-not-set-up"
+
+/// A speech model that can be asked for by its name.
+@derive(std.Json, Eq, Show)
+pub struct VoiceModel { name: str, label: str, bytes: u64 }
+
+/// How the last setup goes or went, since the server started.
+@derive(std.Json, Eq, Show)
+pub struct VoiceSetup {
+    model: str
+    /// "building", "downloading", "done" or "failed".
+    state: str
+    /// How much of the model is here, while it is downloaded.
+    @std.Json(omit_empty) percent: Option<u64> = .None
+    @std.Json(omit_empty) reason: str = ""
+}
+
+/// Whether the computer can turn speech into text, and what it takes to get there.
+@derive(std.Json, Eq, Show)
+pub struct VoiceState {
+    ready: bool
+    /// The model that is there; empty when that is not known.
+    @std.Json(omit_empty) model: str = ""
+    /// Why it cannot be set up from here; empty when it can.
+    @std.Json(omit_empty) obstacle: str = ""
+    models: Vec<VoiceModel>
+    setup: Option<VoiceSetup>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct VoiceSetupRequest {
+    /// Empty for the one that is there, and else the usual one.
+    @std.Json(omit_empty) model: str = ""
 }

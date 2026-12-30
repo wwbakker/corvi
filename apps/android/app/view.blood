@@ -349,13 +349,15 @@ priv fn voice_bar(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
     }
     let box_style = v.style(ui.Style { bg: .Some(rgb(CARD_PRESSED)), pad: ui.Insets.xy(14.0, 12.0) })
     v.col("voice", ui.Box { w: .Fill, gap: 10.0, style: box_style }) { mut v =>
-        if failed { v.text("problem", m.voice.problem, v.style(space.type_of(15.0, ui.FACE_REGULAR, WARN))) }
+        if failed { v.text("problem", m.voice.told(), v.style(space.type_of(15.0, ui.FACE_REGULAR, if m.voice.is_ready() { OK } else if m.voice.is_setting_up() { TEXT } else { WARN }))) }
         else { v.text("state", state, v.style(space.type_of(13.0, ui.FACE_SEMIBOLD, if m.voice.phase is .Listening { OK } else { MUTED }))) }
         if !failed && !m.voice.words.is_empty() { v.text("words", latest(m.voice.words), v.style(space.type_of(16.0, ui.FACE_REGULAR, TEXT))) }
         v.row("answers", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
             action(mut v, space, "cancel", if failed { "Close" } else { "Cancel" }, false, .CancelDictating)
             if m.voice.phase is .Listening { action(mut v, space, "done", "Done", true, .StopDictating) }
-            if failed { action(mut v, space, "again", "Try again", true, .Dictate(m.voice.target)) }
+            if !failed || m.voice.is_setting_up() { return }
+            if m.voice.can_set_up() { action(mut v, space, "set-up", if m.voice.is_asking { "Asking…" } else { "Set it up" }, true, .SetUpVoice) }
+            else { action(mut v, space, "again", if m.voice.is_ready() { "Speak" } else { "Try again" }, true, .Dictate(m.voice.target)) }
         }
     }
 }

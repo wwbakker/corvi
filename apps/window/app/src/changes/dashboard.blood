@@ -52,6 +52,8 @@ fn Model.page_rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
     if m.machine.update is .Some(it) && (corvi_core.is_update_running(it) || corvi_core.is_update_trying(it)) { return [(.Update, second)] }
     if m.dialog == .Some(.Update) && m.machine.phones is .Some(it) && corvi_core.is_phone_installing(it) { return [(.Phones, second)] }
     match m.screen {
+        // The server tells of each step, and not of what came in meanwhile.
+        .Settings { page: VOICE } => if m.prefs.voice is .Some(it) && corvi_core.is_voice_going(it) { [(.Voice, second)] } else { [] }
         .AzureDevops => [(.AzureWatch, 10 * second), (.Azure, 60 * second)]
         .Change { view: .Dashboard, .. } => if m.at_work.len() > 0 { [(.Soon, second), (.Slow, 15 * second)] } else { [(.Slow, 15 * second), (.Soon, 15 * second)] }
         .Places(.Project { view: .Orchestrator, .. }) | .Feedback { orchestrator: true } => [(.Orchestrators, 5 * second)]

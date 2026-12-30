@@ -66,7 +66,9 @@ one program.
 - `remotes/`: other Corvis: what a client asks of one through this one (`relay`, and `bridge` for WebSockets), and whether
   each can be reached, by following its events (`following`).
 - `power/`: powering off once no agent works. `updates/`: the installed app that renews itself, and the Android app;
-  `app.blood` has all of their paths and commands. `voice/`: speech for clients, by the program of `speech/`.
+  `app.blood` has all of their paths and commands. What builds in the checkout goes through its `Workshop`, one at a time, so
+  that setting voice up is there too (`speech.blood`). `voice/`: speech for clients, by the program of `speech/`, and which
+  models there are.
 - `../api` (`corvi_api`): the types of the API, which the server writes its answers with and its clients read them with. It
   does nothing. `../api/phone` (`corvi_phone_api`) has the ones that the phone app uses too, in the same namespace: a package that
   uses one names it as well.
@@ -77,7 +79,7 @@ one program.
   (`Connection`); over it goes Blood's own HTTP (`Live`, with `http.HttpStream.open_tls`) or `http.WsClient`.
 - `web/` (`corvi_web`): HTTP and WebSockets, knowing nothing of Corvi. A `Door` gives each connection a thread
   (`receive`), so what answers may wait; a `Postbox` is how another thread sends to a connection or ends it.
-- `speech/`: `whisper-stream`, which `bun run voice:setup` builds (`src/speech.ts`) and `voice/` starts.
+- `speech/`: `whisper-stream`, which `scripts/voice-setup.ts` builds (`src/speech.ts`), for a user or for `updates/`, and `voice/` starts.
   `dictation.blood` is all of it that needs no whisper.cpp.
 
 The Blood workspace is `apps/workspace.blood`, with the packages of the window, the phone app and the API: only packages of one workspace share code.

@@ -1,0 +1,54 @@
+/// What there is to listen with, and the models that can be asked for. `scripts/voice-setup.ts` puts it there, and the names
+/// of the files are its own too.
+namespace corvi_voice
+
+const PROGRAM: str = "whisper-stream"
+const MODEL: str = "model.bin"
+/// The one to have when nobody chose: it hears English, and is quick on most computers.
+const USUAL_MODEL: str = "base.en"
+const DOWNLOADING: str = "downloading"
+
+/// The models of whisper.cpp that a computer can listen with while somebody speaks, with the sizes of their files.
+fn models() -> Vec<corvi_api.VoiceModel> {
+    [
+        corvi_api.VoiceModel { name: USUAL_MODEL, label: "English", bytes: 147_964_211 }
+        corvi_api.VoiceModel { name: "small.en", label: "English, fewer mistakes, slower", bytes: 487_614_201 }
+        corvi_api.VoiceModel { name: "base", label: "Every language", bytes: 147_951_465 }
+        corvi_api.VoiceModel { name: "small", label: "Every language, fewer mistakes, slower", bytes: 487_601_967 }
+    ]
+}
+
+fn path_in(places: corvi_base.Places, file: str) -> str { "${places.data}/voice/$file" }
+
+fn is_ready(places: corvi_base.Places) -> bool needs { std.sys.Fs } {
+    (try corvi_base.stat_of(path_in(places, PROGRAM))) is .Ok(_) && (try corvi_base.stat_of(path_in(places, MODEL))) is .Ok(_)
+}
+
+/// The model that is there; empty when nothing says which it is.
+fn model_there(places: corvi_base.Places) -> str needs { std.sys.Fs } {
+    if (try corvi_base.stat_of(path_in(places, MODEL))) is .Err(_) { return "" }
+    let text = (corvi_base.read_if_there(path_in(places, "setup.json")) ?? .None) ?? return ""
+    corvi_base.text_field(std.json.Value.parse(text) ?? .Null, "model") ?? ""
+}
+
+/// The model to set up for who asked for this one, or for none in particular.
+fn choice(wanted: str, there: str) -> str fails { corvi_base.Refusal } {
+    let all = models()
+    if wanted.is_empty() { return if all.any({ it => it.name == there }) { there.clone() } else { USUAL_MODEL } }
+    // It becomes an argument of a program, and a part of an address.
+    if !all.any({ it => it.name == wanted }) { fail corvi_base.wrong("there is no speech model \"$wanted\" to choose") }
+    wanted.clone()
+}
+
+/// How much of a model is here, in percent. All of it is only here once it was put in place.
+fn percent_of(model: str, have: u64) -> Option<u64> {
+    for one in models() { if one.name == model { return .Some(std.num.min(have, one.bytes) * 99 / one.bytes) } }
+    .None
+}
+
+/// How a setup goes, with how much of the model it has by now.
+fn with_percent(places: corvi_base.Places, setup: corvi_api.VoiceSetup) -> corvi_api.VoiceSetup needs { std.sys.Fs } {
+    let told = setup.clone()
+    if setup.state == DOWNLOADING { told.percent = percent_of(setup.model, if (try corvi_base.stat_of(path_in(places, "$MODEL.part"))) is .Ok(it) { it.len } else { 0 }) }
+    told
+}

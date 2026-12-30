@@ -3,7 +3,7 @@ namespace corvi_updates
 const HOURS: u64 = 3_600_000_000_000
 /// How often it is looked whether there is something new.
 const LOOK_NS: u64 = 2 * HOURS
-const BUSY: str = "Corvi is already building an update, an install or a trial"
+const BUSY: str = "Corvi is already building an update, an install, a trial or voice"
 
 /// What takes minutes, and is done while nobody waits for it.
 enum Work {
@@ -11,6 +11,7 @@ enum Work {
     Renew { checkout: str, journal: Journal, linked: Vec<str> }
     InstallOnPhone { serial: str }
     TryOut { checkout: str }
+    SetUpVoice { model: str }
 }
 
 struct Bench {
@@ -21,6 +22,7 @@ struct Bench {
     checked_at: str = ""
     phone: Option<corvi_api.PhoneInstall> = .None
     trial: Option<corvi_api.AppTrial> = .None
+    voice: Option<corvi_api.VoiceSetup> = .None
 }
 
 /// What the threads of the server share.
@@ -89,6 +91,7 @@ pub fn Workshop.attend(shop: Workshop) needs { corvi_base.Commands, corvi_base.N
             .Ok(.Renew { checkout, journal, linked }) => shop.renew(checkout, journal, linked)
             .Ok(.InstallOnPhone { serial }) => shop.install_on_phone(serial)
             .Ok(.TryOut { checkout }) => shop.try_out(checkout)
+            .Ok(.SetUpVoice { model }) => shop.set_up_voice(model)
             .Err(.Closed) => return
             .Err(_) => { if shop.app.is_installed { let _ = shop.check(places) } }
         }
@@ -178,6 +181,10 @@ pub shareable service Updates {
     fn phones() -> corvi_api.Phones;
     /// Begins to put the Android app on a connected phone.
     fn install_on_phone(serial: str) -> corvi_api.PhoneInstall fails { corvi_base.Refusal };
+    /// How setting up speech goes or went, and why it cannot be done here; empty when it can.
+    fn voice() -> (Option<corvi_api.VoiceSetup>, str);
+    /// Begins to set up speech. False when that goes on already: who named no model of their own gets that one.
+    fn set_up_voice(model: str, is_named: bool) -> bool fails { corvi_base.Refusal };
 }
 
 pub layer InWorkshop(shop: Workshop): Updates needs { corvi_base.Commands, corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
@@ -233,6 +240,14 @@ pub layer InWorkshop(shop: Workshop): Updates needs { corvi_base.Commands, corvi
         shop.bench.with_mutex { mut bench => bench.phone = .Some(begun.clone()) }
         shop.begin(.InstallOnPhone { serial: begun.serial.clone() })
         begun
+    }
+
+    fn voice() -> (Option<corvi_api.VoiceSetup>, str) { (shop.voice(), shop.app.voice_obstacle(corvi_settings.Settings.places())) }
+
+    fn set_up_voice(model: str, is_named: bool) -> bool fails { corvi_base.Refusal } {
+        let has_begun = shop.open_voice(corvi_settings.Settings.places(), model, is_named)?
+        if has_begun { corvi_base.News.announce(VOICE) }
+        has_begun
     }
 }
 

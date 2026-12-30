@@ -6,7 +6,7 @@ The Corvi app for Android: a client of a Corvi server's external listener, reach
 It pairs as a device, like a browser on another machine does.
 
 - `core`: the app's rules, in Blood: its state and how it changes
-  (`model.blood`, with what has terminals in `owner.blood`, the terminals of all projects in `project_terminals.blood`, the new-change form in `new_change.blood`, dictation in `voice.blood` and its own update in
+  (`model.blood`, with what has terminals in `owner.blood`, the terminals of all projects in `project_terminals.blood`, the new-change form in `new_change.blood`, dictation and having the computer set it up in `voice.blood` and its own update in
   `update.blood`), and the
   wire to the Java shell (`shell.blood`), with what a terminal's socket and pairing say (`wire.blood`). It depends only on
   the types of the API, so its tests run on any machine.
@@ -47,8 +47,9 @@ code. To check notifications there:
 - `adb shell dumpsys notification --noredact` prints what is shown.
 - The server holds notices back while a window is used, so look with none open.
 
-To check an update there, give the build and the sandbox an `XDG_DATA_HOME` of their own. Install one build,
-change a source file, build with `--debug --offer $XDG_DATA_HOME/corvi/android`, and start the sandbox after that.
+A sandbox has its data in its own root, so what you set up there, such as voice, is not in the Corvi you use. To check an
+update there, build with that folder too: `XDG_DATA_HOME=<root>/data`. Install one build, change a source file, build with
+`--debug --offer <root>/data/corvi/android`, and start the sandbox with `--root <root>` after that.
 
 The emulator hears speech through its gRPC call `injectAudio`; start it with `-grpc <port>
 -grpc-use-token`, since without the token anyone on the network can control it.

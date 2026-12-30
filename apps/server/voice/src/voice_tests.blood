@@ -6,3 +6,17 @@ test "only what the program says of the words is passed on" {
     assert failure("no \"sound\"") == "{\"error\":\"no \\\"sound\\\"\"}"
     for line in ["", "loading", "{\"text\":\"a\"}", "{\"text\":1,\"done\":true}"] { std.test.assert_eq(line, message_in(line).is_some(), false) }
 }
+
+test "only a model of the list is set up, and without one that which is there" {
+    std.test.assert_eq("nothing there", choice("", "")?, USUAL_MODEL)
+    std.test.assert_eq("one there", choice("", "small")?, "small")
+    std.test.assert_eq("one by hand", choice("", "mine.bin")?, USUAL_MODEL)
+    std.test.assert_eq("chosen", choice("base", "small")?, "base")
+    for wrong in ["large", "/etc/model.bin", "--only", "base.en "] { std.test.assert_eq(wrong, (try choice(wrong, "")) is .Err(.Wrong { .. }), true) }
+}
+
+test "a model is not wholly here before it is in place" {
+    assert percent_of("base.en", 0) == .Some(0) && percent_of("base.en", 73_982_106) == .Some(49)
+    assert percent_of("base.en", 147_964_211) == .Some(99) && percent_of("base.en", 999_999_999_999) == .Some(99)
+    assert percent_of("mine.bin", 5) is .None
+}

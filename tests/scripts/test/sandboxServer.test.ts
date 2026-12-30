@@ -107,6 +107,27 @@ test("a sandbox does not power this computer off", async () => {
   }
 }, 120_000);
 
+test("what a sandbox sets up is its own, and not that of the Corvi you use", async () => {
+  const mine = await testTempDir("own-data-");
+  const { sandbox, root, url } = await startSandbox(["--empty"], { XDG_DATA_HOME: mine });
+  try {
+    const isReady = async (): Promise<unknown> =>
+      ((await (await fetch(`${url}/api/voice`)).json()) as { ready: unknown }).ready;
+    for (const [data, ready] of [
+      [mine, false],
+      [join(root, "data"), true],
+    ] as const) {
+      for (const file of ["whisper-stream", "model.bin"])
+        await Bun.write(join(data, "corvi/voice", file), "");
+      expect(await isReady()).toBe(ready);
+    }
+  } finally {
+    await stopSandbox(root);
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+  }
+}, 120_000);
+
 test("Ctrl+C still ends a sandbox as an interruption, and cleans up", async () => {
   const { sandbox, root } = await startSandbox(["--empty"]);
   const [recordedPid] = (await Bun.file(join(root, "sandbox.pid")).text()).split("\n");

@@ -225,7 +225,7 @@ fn run_on(bench: str, query: corvi_configuration.Query, lens: Lens, folder: str)
     let all: Vec<str> = ["sh", "-c", "trap '' XFSZ; ulimit -f $MOST_BLOCKS; bench=\"$$1\"; shift; exec \"$$@\" \"$$bench/script\" < \"$$bench/records\" > \"$$bench/results\" 2> \"$$bench/errors\"", "query", bench.clone()]
     all.append_cloned(words)
     let ran = provide { corvi_base.InEnvironment(corvi_settings.Settings.now().workspace(lens.workspace).scope.env.clone()) } {
-        corvi_base.Commands.run(corvi_base.Order { words: all, folder: folder.clone(), seconds: .Some(RUN_SECONDS), is_only_reading: true })
+        corvi_base.Commands.run(corvi_base.Order { words: all, folder: folder.clone(), seconds: .Some(RUN_SECONDS), may_be_cut_off: true })
     }
     if ran.code == 124 { return Ended { state: "slow", problem: "It took longer than $RUN_SECONDS seconds, and was stopped." } }
     if !ran.is_ok() {

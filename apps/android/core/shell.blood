@@ -60,6 +60,8 @@ priv const CHANGE_MADE_TAG: u32 = 8
 priv const OFFER_TAG: u32 = 9
 priv const PROJECTS_TAG: u32 = 10
 priv const TERMINAL_MADE_TAG: u32 = 11
+priv const VOICE_TAG: u32 = 12
+priv const VOICE_SETUP_TAG: u32 = 13
 /// How long an answer may take, in seconds. Making a change also makes its worktrees.
 priv const ANSWER_SECONDS: u32 = 20
 priv const MAKING_SECONDS: u32 = 120
@@ -104,6 +106,8 @@ priv fn answered_of(data: [u8]) -> Option<Event> {
         CHANGE_MADE_TAG => return .Some(.ChangeMade(status, body))
         OFFER_TAG => return .Some(.Offered(status, body))
         TERMINAL_MADE_TAG => return .Some(.TerminalMade(status, body))
+        VOICE_TAG => return .Some(.VoiceStands(status, body))
+        VOICE_SETUP_TAG => return .Some(.VoiceSetupAsked(status, body))
         _ => {}
     }
     .Some(.Answered(resource_of(tag)?, status, body))
@@ -249,6 +253,12 @@ pub fn encode(command: Command) -> (u32, std.bytes.Bytes) {
         }
         .StopDictating => (STOP_DICTATING, out)
         .CancelDictating => (CANCEL_DICTATING, out)
+        .ReadVoice => {
+            out.push_u32_le(VOICE_TAG)
+            out.push_str("/api/voice")
+            (READ, out)
+        }
+        .SetUpVoice => post(VOICE_SETUP_TAG, ANSWER_SECONDS, "/api/voice/setup", std.json.encode(corvi_api.VoiceSetupRequest {}))
         .ReadOffer => {
             out.push_u32_le(OFFER_TAG)
             out.push_str("/api/android-app")

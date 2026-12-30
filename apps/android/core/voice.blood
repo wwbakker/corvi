@@ -35,6 +35,15 @@ pub struct Voice {
     problem: str = ""
     /// A finished text that was not put in its place yet.
     heard: Option<str> = .None
+    /// The computer has nothing to listen with, which is why it went wrong.
+    is_missing: bool = false
+    /// What the computer says about that; none until it was read.
+    standing: Option<corvi_api.VoiceState> = .None
+    reading: Reading = Reading {}
+    /// The question to set it up is on its way.
+    is_asking: bool = false
+    /// Why that question came to nothing.
+    asking_problem: str = ""
 }
 
 /// Whether a recording is on, or its text still to come.
@@ -71,26 +80,114 @@ fn Voice.cancel(mut v: Voice, mut out: Vec<Command>) {
     v = Voice { number: v.number }
 }
 
-fn Voice.said(mut v: Voice, number: u32, body: str) {
+fn Voice.said(mut v: Voice, number: u32, body: str, mut out: Vec<Command>) {
     if number != v.number || !v.is_active() { return }
     let message = try { std.json.decode<corvi_api.VoiceMessage>(body)? } catch {
         std.json.Bad { .. } => { v.fail("This Corvi answers in a way the app does not know. Update the app."); return }
     }
-    if !message.error.is_empty() { v.fail(message.error); return }
+    if !message.error.is_empty() {
+        v.fail(message.error)
+        v.is_missing = message.reason == corvi_api.VOICE_NOT_SET_UP
+        v.look(mut out)
+        return
+    }
     if !(message.done ?? false) { v.words = message.text.clone() ?? ""; return }
     let text = message.text ?? ""
     if text.is_empty() { v.fail("Nothing was heard."); return }
     v = Voice { number: v.number, target: v.target, heard: .Some(text) }
 }
 
+/// Read how the computer stands, as long as the user looks at that.
+fn Voice.look(mut v: Voice, mut out: Vec<Command>) {
+    if !v.is_missing { return }
+    if v.reading.in_flight { v.reading.stale = true; return }
+    v.reading = Reading { in_flight: true }
+    out.push(.ReadVoice)
+}
+
+/// Its answer. One that never came is asked for again once the computer is back.
+fn Voice.stands(mut v: Voice, status: u32, body: str, mut out: Vec<Command>) {
+    let is_old = v.reading.stale
+    v.reading = Reading {}
+    if !v.is_missing { return }
+    if status == 200 { v.take_standing(body) }
+    if is_old && status != 0 { v.look(mut out) }
+}
+
+priv fn Voice.take_standing(mut v: Voice, body: str) {
+    let Ok(standing) = try std.json.decode<corvi_api.VoiceState>(body) else { return }
+    v.standing = .Some(move standing)
+    // What came of an earlier question is old by now.
+    v.asking_problem = ""
+}
+
+fn Voice.set_up(mut v: Voice, mut out: Vec<Command>) {
+    if !v.can_set_up() || v.is_asking { return }
+    v.is_asking = true
+    v.asking_problem = ""
+    out.push(.SetUpVoice)
+}
+
+/// What came of the question. Asking again is safe: the computer does it once.
+fn Voice.setup_asked(mut v: Voice, status: u32, body: str, mut out: Vec<Command>) {
+    if !v.is_asking { return }
+    v.is_asking = false
+    if status >= 200 && status < 300 {
+        v.take_standing(body)
+        // The news of a next step may have been faster than this answer.
+        v.look(mut out)
+        return
+    }
+    v.asking_problem = if status == 0 { "That did not reach your computer. Try it again." } else { refusal(body, "Voice is not being set up") }
+}
+
+/// Whether the computer is busy with it, by itself: it goes on when the app is closed.
+pub fn Voice.is_setting_up(v: Voice) -> bool {
+    if !v.is_missing { return false }
+    let .Some(it) = v.standing else { return false }
+    let .Some(setup) = it.setup else { return false }
+    setup.state == "building" || setup.state == "downloading"
+}
+
+/// Whether there is something to listen with by now.
+pub fn Voice.is_ready(v: Voice) -> bool { v.is_missing && !v.is_setting_up() && v.standing is .Some(it) && it.ready }
+
+/// Whether the user can have the computer set it up from here.
+pub fn Voice.can_set_up(v: Voice) -> bool { v.is_missing && !v.is_setting_up() && v.standing is .Some(it) && !it.ready && it.obstacle.is_empty() }
+
+/// What there is to say when no recording is on.
+pub fn Voice.told(v: Voice) -> str {
+    let .Some(it) = v.standing else { return v.problem.clone() }
+    if v.is_ready() { return "Voice is ready." }
+    if !v.asking_problem.is_empty() { return v.asking_problem.clone() }
+    if it.setup is .Some(setup) {
+        match setup.state {
+            "building" => return "Step 1 of 2: your computer builds the program that listens. The first time takes some minutes."
+            "downloading" => return "Step 2 of 2: your computer downloads the speech model."
+            "failed" => return "Voice was not set up: ${if setup.reason.is_empty() { "it failed." } else { setup.reason.clone() }}"
+            _ => {}
+        }
+    }
+    if !it.obstacle.is_empty() { return "Voice is not set up on your computer, and cannot be from here: ${it.obstacle}." }
+    if it.models.is_empty() { return "Voice is not set up on your computer yet." }
+    // The one that is there already stays the one, as the computer has it.
+    let at: u64 = 0
+    for i in 0..it.models.len() { if it.models[i].name == it.model { at = i } }
+    "Voice is not set up on your computer yet. It can do that now: it builds a small program and downloads a speech model (${it.models[at].label}, ${(it.models[at].bytes + 500_000) / 1_000_000} MB). Settings on the computer has other models."
+}
+
 /// Whether the place the text goes to is still there. It must not land in another one.
 fn Model.has_voice_target(m: Model) -> bool {
     match m.voice.target {
-        .Terminal => (m.screen is .Terminal) && ((m.terminal.link is .Live) || m.is_joining())
+        .Terminal => (m.screen is .Terminal) && ((m.terminal.link is .Live) || m.is_joining() || m.voice.is_missing && m.is_apart())
         .Own(question) => (m.screen is .Change) && m.writing == question && m.sending.is_empty()
         .NewTitle | .NewPlan => (m.screen is .NewChange) && !m.form.sending
     }
 }
+
+/// Whether the terminal comes back by itself, however long that takes. Nothing is said into it meanwhile, but setting voice up
+/// takes minutes, in which the phone is put away.
+priv fn Model.is_apart(m: Model) -> bool { (m.terminal.link is .Connecting) || (m.terminal.link is .Lost) }
 
 /// The finished text and where it goes, once.
 pub fn Model.take_heard(mut m: Model) -> Option<(VoiceTarget, str)> {
