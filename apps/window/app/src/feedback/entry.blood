@@ -43,7 +43,7 @@ priv fn Model.entries_path(m: Model) -> str {
 }
 
 fn Model.follow_feedback(mut m: Model) {
-    m.want_shown(m.entries_path(), .Feedback, .Entries)
+    m.want(m.entries_path(), .Feedback, .Entries { path: m.entries_path() })
     for id in m.shown_workspaces() { m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() })) }
     let Some(one) = m.open_entry() else { return }
     m.want_wizard(one.metadata.workspace, "")

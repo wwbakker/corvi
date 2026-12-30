@@ -21,7 +21,8 @@ fn Model.follow_dashboard(mut m: Model, at: u64) {
         m.shelf.cards = []
         m.shelf.checkouts = []
         m.shelf.progress = .None
-        m.shelf.asked.retain({ one => !one.path.starts_with("$of/c") })
+        // What the cards say is kept, but may be of long ago.
+        m.shelf.asked.retain({ one => !one.path.starts_with("$of/cards/") })
     }
     m.want("/ext/notes/changes/${corvi_core.escaped(id)}/notes", .Never, .Notes { change: id.clone() })
     m.follow_subagents(id)

@@ -66,7 +66,7 @@ priv fn Model.runs_path(m: Model, at: u64) -> str {
 }
 
 /// The address of the page that was asked for last.
-priv fn Model.insights_asked(m: Model) -> str { m.shelf.shown.get(.Insights) ?? "" }
+priv fn Model.insights_asked(m: Model) -> str { if m.last_asked(.Insights) is .Some(.Insights(.All { path, .. })) { path.clone() } else { "" } }
 
 priv fn Model.insights_page(m: Model, at: u64) -> str { "${insights_path(m.projects[at], "")}?days=${m.insights.days}&${whose(m.projects[at])}" }
 
@@ -77,18 +77,16 @@ fn Model.insights_problem(m: Model, at: u64) -> str { if m.insights_asked() == m
 /// The same for the runs of the unfolded row.
 fn Model.runs_problem(m: Model, at: u64) -> str { if m.insights.runs_of == m.runs_path(at) { m.insights.runs_problem.clone() } else { "" } }
 
-/// Only one period of a project is kept, and the runs of one row: another one is read again, also when it was read before.
 fn Model.follow_insights(mut m: Model, at: u64) {
     let path = m.insights_page(at)
     if m.insights_asked() != path { m.insights.problem = "" }
-    m.want_shown(path, .Insights, .Insights(.All { key: m.windows_key(.Project(at)), path: path.clone() }))
+    m.want(path, .Insights, .Insights(.All { key: m.windows_key(.Project(at)), path: path.clone() }))
     let runs = m.runs_path(at)
     if runs.is_empty() { return }
     if m.insights.runs_of != runs {
         m.insights.runs_of = runs.clone()
         m.insights.runs = .None
         m.insights.runs_problem = ""
-        m.forget(runs)
     }
     m.want(runs, .Insights, .Insights(.Runs { path: runs.clone(), before: "" }))
 }
@@ -165,9 +163,7 @@ priv fn Model.open_run(mut m: Model, run: corvi_api.InsightRun) {
 fn Model.insight_heard(mut m: Model, what: Insight, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     match what {
-        .All { key, path } => {
-            // One that was asked for before, with another period, can come later.
-            if path != m.insights_asked() { return }
+        .All { key, .. } => {
             if is_good && (try std.json.decode<corvi_api.Insights>(body)) is .Ok(it) {
                 m.insights.found.insert(key.clone(), move it)
                 m.insights.problem = ""

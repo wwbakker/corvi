@@ -316,10 +316,7 @@ fn Model.look_up_wizard(mut m: Model) {
     for one in m.repos[0] { asked.push("repository=${corvi_core.escaped(one.path)}") }
     for one in m.repos[0] { if one.location == "new" { asked.push("trackedRepository=${corvi_core.escaped(one.path)}") } }
     let path = "/harness-profiles${if asked.is_empty() { "" } else { "?" }}${std.text.join(asked, "&")}"
-    // Going back to repositories that were there before asks again: only the last list is kept.
-    if m.shelf.profiles_of != path { m.forget(path) }
-    m.shelf.profiles_of = path.clone()
-    m.want(path, .Changes, .IdeaProfiles)
+    m.want(path, .Changes, .IdeaProfiles { path: path.clone() })
 }
 
 /// The profiles that can be picked now: what was picked stays when it is still among them.

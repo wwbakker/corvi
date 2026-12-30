@@ -70,10 +70,16 @@ priv fn target_query(target: Option<corvi_api.DeployTarget>) -> str {
     "&organization=${corvi_core.escaped(t.organization)}&project=${corvi_core.escaped(t.project)}&pipelineId=${t.pipeline}"
 }
 
+priv fn Model.read_azure_again(mut m: Model) { for topic in [corvi_core.Topic.AzureNow, .Azure, .AzureWatch] { m.outdate(topic) } }
+
 /// The first read of everything is of Azure DevOps itself; those after it are of what the server keeps.
 fn Model.follow_azure(mut m: Model) {
     let workspace = m.page_workspace()
-    if m.azure.workspace != workspace { m.azure = Azure { workspace: workspace.clone(), out: m.azure.out } }
+    if m.azure.workspace != workspace {
+        // Not by `Single`: an answer that is left out would stay counted in `out`.
+        m.azure = Azure { workspace: workspace.clone(), out: m.azure.out }
+        m.read_azure_again()
+    }
     m.want_azure(m.in_workspace(AZURE, "refresh=1"), .AzureNow, .List { workspace: workspace.clone() })
     let .Some(listing) = m.azure.listing else { return }
     m.want_azure(m.in_workspace(AZURE, ""), .Azure, .List { workspace: workspace.clone() })
@@ -134,7 +140,7 @@ fn Deploying.hurdle(d: Deploying) -> str {
 
 fn Model.azure_deed(mut m: Model, deed: AzureDeed) {
     match deed {
-        .Refresh => for topic in [corvi_core.Topic.AzureNow, .Azure, .AzureWatch] { m.outdate(topic) }
+        .Refresh => m.read_azure_again()
         .Ask { service, version, environment } => {
             let .Some(listing) = m.azure.listing else { return }
             m.settle()

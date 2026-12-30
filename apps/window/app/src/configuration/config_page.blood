@@ -171,7 +171,7 @@ priv fn field_control(m: Model, p: Palette, spec: corvi_core.FieldSpec, fields: 
         return
     }
     let harnesses: Vec<str> = []
-    if name == "harness" && m.prefs.harnesses is .Some(all) { for one in all.harnesses { harnesses.push(one.id.clone()) } }
+    if name == "harness" && m.prefs.harnesses_of.is_empty() && m.prefs.harnesses is .Some(all) { for one in all.harnesses { harnesses.push(one.id.clone()) } }
     match spec.kind {
         "toggle" => {
             let usual = if spec.follows.is_empty() { spec.fallback == "true" } else { corvi_core.json_at(fields, [spec.follows.clone()]) == .Some("true") }

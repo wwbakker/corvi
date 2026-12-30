@@ -44,12 +44,12 @@ pub enum Talk {
     Called(AgentCall)
 }
 
-/// Only the sessions of one change are kept. Those of another one are read again, also when they were read before.
+/// Only the sessions of one change are kept.
 fn Model.turn_talks_to(mut m: Model, id: str) {
     if m.talks.change == id { return }
     m.talks = Talks { change: id.clone(), subagents: std.mem.take(mut m.talks.subagents), subagents_of: m.talks.subagents_of.clone() }
-    // The list, and each session.
-    m.shelf.asked.retain({ one => !one.path.starts_with("${change_path(id)}/transcript") })
+    m.clear(.Sessions)
+    m.clear(.Session)
 }
 
 fn Model.follow_transcripts(mut m: Model, id: str) {
@@ -65,7 +65,7 @@ fn Model.follow_subagents(mut m: Model, id: str) { m.want("${change_path(id)}/su
 fn Model.open_talk(mut m: Model, id: str) {
     if m.talks.open == id { return }
     // It is read again when it is opened again: only the open one is kept.
-    m.forget("${change_path(m.talks.change)}/transcript?id=${corvi_core.escaped(m.talks.open)}")
+    m.clear(.Session)
     m.talks.open = id.clone()
     m.talks.entries = []
     m.talks.is_read = false

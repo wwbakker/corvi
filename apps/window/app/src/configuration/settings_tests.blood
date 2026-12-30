@@ -309,3 +309,43 @@ test "the page is about the model that is set up, whoever began that" {
         std.test.assert_eq("$picked $ready $setup", if m.prefs.voice_wanted() is .Some(one) { one.name.clone() } else { "" }, wanted)
     }
 }
+
+test "the harnesses and their defaults are those of the workspace on screen, also when it is picked again" {
+    for (page, what) in [(HARNESS_DEFAULTS, "/harness-profiles"), (HARNESS_LIST, "/harnesses")] {
+        let m = Model.empty()
+        m.prefs = Preferences {}
+        m.update(.Go(.Settings { page }))
+        m.setting_heard(.View, 200, VIEW)
+        for id in ["", "a", ""] {
+            m.update(.Setting(.Scope(if id.is_empty() { Option<u64>.None } else { .Some(0) })))
+            assert m.prefs.saved_scope() == id
+            assert m.prefs.choices_here().is_empty() && m.prefs.harnesses_here() is .None
+            m.follow()
+            assert m.sent().contains("GET $what${if id.is_empty() { "" } else { "?workspace=a" }} ")
+            if page == HARNESS_LIST {
+                m.granted(.Setting(.Harnesses { of: id.clone() }), 200, std.json.encode(corvi_api.Harnesses { note: "of $id", harnesses: [] }))
+                assert m.prefs.harnesses_here() is .Some(all) && all.note == "of $id"
+            } else {
+                let said = corvi_api.Profiles { all: [corvi_api.Profile { key: "harness:x", label: "x", harness: "x", problem: "" }], selection: corvi_api.ProfileSelection { user_default: "harness:x" } }
+                m.granted(.Setting(.Choices { of: id.clone() }), 200, std.json.encode(said))
+                assert m.prefs.choices_here().len() == 1
+            }
+        }
+    }
+}
+
+test "why the harnesses of a workspace are not there is not said of another one" {
+    let m = Model.empty()
+    m.prefs = Preferences {}
+    m.update(.Go(.Settings { page: HARNESS_LIST }))
+    m.setting_heard(.View, 200, VIEW)
+    m.update(.Setting(.Scope(.Some(0))))
+    m.follow()
+    m.granted(.Setting(.Harnesses { of: "a" }), 500, "{\"error\":\"no reason\"}")
+    assert m.prefs.harnesses_trouble() == "no reason" && m.prefs.problem.is_empty()
+    m.update(.Setting(.Scope(.None)))
+    assert m.prefs.harnesses_trouble().is_empty()
+    m.follow()
+    m.granted(.Setting(.Harnesses { of: "" }), 200, std.json.encode(corvi_api.Harnesses { note: "", harnesses: [] }))
+    assert m.prefs.harnesses_trouble().is_empty() && m.prefs.harnesses_here() is .Some(_)
+}

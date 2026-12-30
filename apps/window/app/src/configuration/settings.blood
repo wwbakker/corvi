@@ -46,7 +46,11 @@ pub struct Preferences {
     /// What was to be done when the draft held it up.
     leaving: Option<Msg> = Option.None
     choices: Vec<corvi_api.Profile> = []
+    choices_of: str = ""
     harnesses: Option<corvi_api.Harnesses> = Option.None
+    harnesses_of: str = ""
+    /// Why there is nothing newer of them.
+    harnesses_problem: str = ""
     devices: Option<Vec<corvi_api.Device>> = Option.None
     code: Option<corvi_api.PairingCode> = Option.None
     tailscale: Option<corvi_api.TailscaleStatus> = Option.None
@@ -126,6 +130,15 @@ fn Preferences.saved_scope(f: Preferences) -> str {
     for (_, one) in corvi_core.json_members(known) { if corvi_core.json_text(one, ["id"]) == .Some(id.clone()) { return id } }
     ""
 }
+
+/// The harness profiles to pick from in the workspace on screen; none until they are read, rather than those of another one.
+fn Preferences.choices_here(f: Preferences) -> Vec<corvi_api.Profile> { if f.choices_of == f.saved_scope() { f.choices.clone() } else { [] } }
+
+/// Its harnesses, once they are read.
+fn Preferences.harnesses_here(f: Preferences) -> Option<corvi_api.Harnesses> { if f.harnesses_of == f.saved_scope() { f.harnesses.clone() } else { .None } }
+
+/// Why those are not there, or are old.
+fn Preferences.harnesses_trouble(f: Preferences) -> str { if f.harnesses_of == f.saved_scope() { f.harnesses_problem.clone() } else { "" } }
 
 /// Whether this server has files for a workspace already. The one that every installation has need not be in the file, and one
 /// that another server has is of no use here.
@@ -578,8 +591,16 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
             for topic in [corvi_core.Topic.Settings, .Changes, .Projects] { m.outdate(topic) }
             m.leave_now()
         }
-        .Choices { of } => if is_good && of == m.prefs.saved_scope() && (try std.json.decode<corvi_api.Profiles>(body)) is .Ok(it) { m.prefs.choices = move it.all }
-        .Harnesses { of } => if is_good && of == m.prefs.saved_scope() && (try std.json.decode<corvi_api.Harnesses>(body)) is .Ok(it) { m.prefs.harnesses = .Some(move it) } else { m.prefs.problem = trouble }
+        .Choices { of } => if is_good && (try std.json.decode<corvi_api.Profiles>(body)) is .Ok(it) {
+            m.prefs.choices = move it.all
+            m.prefs.choices_of = of.clone()
+        }
+        .Harnesses { of } => {
+            if m.prefs.harnesses_of != of { m.prefs.harnesses = .None }
+            m.prefs.harnesses_of = of.clone()
+            m.prefs.harnesses_problem = trouble
+            if is_good && (try std.json.decode<corvi_api.Harnesses>(body)) is .Ok(it) { m.prefs.harnesses = .Some(move it) }
+        }
         .Devices => if is_good && (try std.json.decode<corvi_api.Devices>(body)) is .Ok(it) { m.prefs.devices = .Some(move it.devices) } else { m.prefs.problem = trouble }
         .Code => {
             m.prefs.is_busy = false

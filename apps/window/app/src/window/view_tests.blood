@@ -73,6 +73,16 @@ test "every screen, menu and dialog draws in every theme" {
     }
 }
 
+test "nothing on a screen takes the place of something else on it, which would be asked for without end" {
+    for scene in scenes() {
+        let d = Desk.opened(scene.msgs)
+        for _ in 0..2 { d.m.follow() }
+        let _ = d.m.sent()
+        d.m.follow()
+        std.test.assert_eq(scene.name, d.m.sent(), "")
+    }
+}
+
 test "the smallest and the widest window draw" {
     for (w, h) in [(1.0f32, 1.0f32), (320.0, 240.0), (3840.0, 2160.0)] {
         for scene in scenes() {

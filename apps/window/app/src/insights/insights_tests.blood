@@ -41,7 +41,7 @@ priv fn insight_server() -> corvi_core.Server {
 priv fn page_path(days: u64) -> str { "/projects/web/insights?days=$days&workspace=oss" }
 
 /// Answers the page of Web, as it was asked for with this period.
-priv fn Model.page_heard(mut m: Model, days: u64, status: u64, body: str) { m.insight_heard(.All { key: m.windows_key(.Project(0)), path: page_path(days) }, status, body) }
+priv fn Model.page_heard(mut m: Model, days: u64, status: u64, body: str) { m.granted(.Insights(.All { key: m.windows_key(.Project(0)), path: page_path(days) }), status, body) }
 
 priv fn assert_asked(mut m: Model, what: str) { assert m.sent().contains(what) }
 

@@ -87,22 +87,25 @@ fn Model.look_for(mut m: Model, source: str) {
     m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "/remotes/${corvi_core.escaped(source)}/availability/retry" }, then: .Told })
 }
 
-/// Ask for what one page shows at a time. When it is about something else than before, that is asked for again.
-fn Model.want_shown(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then) {
-    let before = m.shelf.shown.get(topic) ?? ""
-    if before != path {
-        m.shelf.shown.insert(topic, path.clone())
-        m.forget(path)
-        if corvi_core.source_in(before) != corvi_core.source_in(path) {
-            match then {
-                .Events { .. } => m.shelf.events = []
-                .Entries => m.shelf.entries = []
-                _ => {}
-            }
+/// Something else is shown from here on. What does not say what it is of is not left on screen as if it were of this; the events
+/// and the feedback stay while it is only the filter that changes.
+fn Model.leave(mut m: Model, last: Then, next: Then) {
+    match next {
+        .Templates { .. } => m.shelf.templates = []
+        .Machine(.Leftovers { .. }) => {
+            m.machine.leftovers = .None
+            m.machine.leftover_problem = ""
+        }
+        .Events { path, .. } => if last is .Events { path: old, .. } && corvi_core.source_in(old) != corvi_core.source_in(path) {
+            m.shelf.events = []
             m.unshelve()
         }
+        .Entries { path } => if last is .Entries { path: old } && corvi_core.source_in(old) != corvi_core.source_in(path) {
+            m.shelf.entries = []
+            m.unshelve()
+        }
+        _ => {}
     }
-    m.want(path, topic, move then)
 }
 
 /// The servers that answer now: this computer's own first.
@@ -111,6 +114,3 @@ fn Model.answering(m: Model) -> Vec<str> {
     for one in m.sources { if one.is_there { out.push(one.id.clone()) } }
     out
 }
-
-/// Whether the answer that comes in is still what its page is about.
-fn Model.is_shown(m: Model, topic: corvi_core.Topic) -> bool { corvi_core.source_in(m.shelf.shown.get(topic) ?? "") == m.hearing }
