@@ -44,7 +44,8 @@ takes a permission, which only this build has and which it does not ask for:
 code. To check notifications there:
 
 - `adb shell dumpsys deviceidle force-idle` (after `dumpsys battery unplug`) puts the phone to sleep.
-- `adb shell dumpsys notification --noredact` prints what is shown.
+- `adb shell dumpsys notification --noredact` prints what is shown. No `tag=summary` may stay there without a notice of its
+  channel: tap, swipe away and open the last one, and let a window's next notice be silent after one that sounds.
 - The server holds notices back while a window is used, so look with none open.
 
 A sandbox has its data in its own root, so what you set up there, such as voice, is not in the Corvi you use. To check an
@@ -73,7 +74,11 @@ The emulator hears speech through its gRPC call `injectAudio`; start it with `-g
 - `NoticeService` keeps the id of the last message, and only after it showed what the message holds: the
   next connection gives it back, and the server tells the rest. The server pings every minute, so silence means a lost connection.
 - A notice about the change or project on screen is not shown, and opening one takes its notices away. The
-  model says which one that is (`VIEWING`).
+  model says which one that is (`VIEWING`). When the app comes back in sight, that waits for `onResume`: only then has
+  Android told of a tapped notification, which leads away from what was on screen.
+- Notices are in a group for each channel, with a summary of our own that is never `setAutoCancel`: Android takes all of a
+  group away with its summary, as it does with the one it makes itself. For the same reason an empty group's summary goes
+  only once nothing was shown for two seconds: Android lists a new notice late.
 - What a notice is about crosses to Java and back as its key in the server's list of terminals: a change's id, or
   `project/<workspace>/<id>`. `Notice` makes it and `core/owner.blood` reads it.
 - A recording ends when its target leaves the screen or the app is put away. Its events carry a number, as
