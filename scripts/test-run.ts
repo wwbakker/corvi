@@ -3,15 +3,16 @@
  *
  *   bun run test                           # everything
  *   bun run test tests/server feedback     # the test files whose path has one of these in it
+ *   bun run test --not=apps/window         # all but the files whose path has this in it
  *   bun run test tests/server -t pairing   # what else is said goes to `bun test`
  *   bun run test feedback --repeat=20      # again and again, until it fails
  *
  * It gives a run a name and folders of its own, builds what the tests start (the terminal host, and `corvi` when a
- * file under `tests/` runs), calls `bun test`, and ends whatever is left. The name (`CORVI_TEST_RUN`) is in
+ * file that needs it runs), calls `bun test`, and ends whatever is left. The name (`CORVI_TEST_RUN`) is in
  * everything that a run starts and makes, so that `scripts/clean-test.ts` ends that and nothing else, also while
  * another run is going on.
  *
- * The files run beside each other. With `CORVI_TEST_SERIAL=1`, as in CI, they run one by one in one process, where a
+ * The files run beside each other. With `CORVI_TEST_SERIAL=1`, as in CI on macOS, they run one by one in one process, where a
  * worker that does not end cannot hold up the run. Each file has its own globals and modules either way.
  *
  * The last line is the result (`scripts/test-run.ts: passed`, or `FAILED (exit 1)`). It is also in `.test-run-result`,
@@ -41,6 +42,8 @@ const WITH_VALUE: ReadonlySet<string> = new Set([
 export type Asked = {
   /** Parts of the paths of the files to run; none for all of them. */
   readonly names: readonly string[];
+  /** Parts of the paths of the files to leave out. */
+  readonly not: readonly string[];
   /** What goes to `bun test`. */
   readonly flags: readonly string[];
   readonly repeat: number;
@@ -49,6 +52,7 @@ export type Asked = {
 /** What was asked for, or why it cannot be done. */
 export const askedOf = (args: readonly string[]): Asked | string => {
   const names: string[] = [];
+  const not: string[] = [];
   const flags: string[] = [];
   let repeat = 1;
   for (let index = 0; index < args.length; index++) {
@@ -56,21 +60,35 @@ export const askedOf = (args: readonly string[]): Asked | string => {
     if (arg.startsWith("--repeat")) {
       repeat = Number(/^--repeat=(\d+)$/.exec(arg)?.[1] ?? 0);
       if (repeat === 0) return "--repeat=<n> takes a whole number above zero";
+    } else if (arg.startsWith("--not")) {
+      const left = /^--not=(?:\.\/)?(.+)$/.exec(arg)?.[1];
+      if (left === undefined) return "--not=<text> takes a part of a path";
+      not.push(left);
     } else if (!arg.startsWith("-")) names.push(arg.replace(/^\.\//, ""));
     else {
       flags.push(arg);
       if (WITH_VALUE.has(arg) && index + 1 < args.length) flags.push(args[++index]!);
     }
   }
-  return { names, flags, repeat };
+  return { names, not, flags, repeat };
 };
 
 /** The files to run, or the name that no file has: a name that is misspelled must not look like tests that passed. */
-export const chosenOf = (files: readonly string[], names: readonly string[]): readonly string[] | string => {
-  const unknown = names.find((name) => !files.some((file) => file.includes(name)));
+export const chosenOf = (
+  files: readonly string[],
+  { names, not }: Pick<Asked, "names" | "not">,
+): readonly string[] | string => {
+  const unknown = [...names, ...not].find((name) => !files.some((file) => file.includes(name)));
   if (unknown !== undefined) return `no test file has "${unknown}" in its path`;
-  return names.length === 0 ? files : files.filter((file) => names.some((name) => file.includes(name)));
+  const isIn = (file: string, parts: readonly string[]): boolean => parts.some((part) => file.includes(part));
+  const chosen = files.filter((file) => (names.length === 0 || isIn(file, names)) && !isIn(file, not));
+  return chosen.length === 0 ? "no test file is left to run" : chosen;
 };
+
+/** Whether a test file starts `corvi`: the window's own tests do, on a sandbox. It is built before the tests, whose time
+ * limits have no room for that. */
+export const startsServer = (file: string): boolean =>
+  file.startsWith("tests/") || file === "apps/window/test/window.test.ts";
 
 /** Longer than the longest wait inside a test (30 s), which then says itself what it waited for. */
 const TIMEOUT_MS = 45_000;
@@ -127,7 +145,7 @@ const main = async (): Promise<number> => {
     return refused.code;
   }
   const asked = askedOf(process.argv.slice(2));
-  const files = typeof asked === "string" ? asked : chosenOf(testFiles("."), asked.names);
+  const files = typeof asked === "string" ? asked : chosenOf(testFiles("."), asked);
   if (typeof asked === "string" || typeof files === "string") {
     say(typeof files === "string" ? files : String(asked));
     return 2;
@@ -181,7 +199,7 @@ const main = async (): Promise<number> => {
   note("running");
   if (!isAnothers) say(`run ${name}, ${files.length} files, its result in ${RESULT}`);
   // At once when nothing changed. The server's build includes that of the terminal host.
-  const isWithServer = files.some((file) => file.startsWith("tests/")) && !process.env.CORVI_SUITE_PROGRAM;
+  const isWithServer = files.some(startsServer) && !process.env.CORVI_SUITE_PROGRAM;
   const build = isWithServer ? "build:corvi" : "build:host";
   const built = await run(["bun", "run", build]);
   if (built !== 0) {

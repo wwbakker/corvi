@@ -10,6 +10,7 @@ bun run references         # what guides and comments point at is there
 bun run principles --check
 bun run test               # everything
 bun run test tests/server feedback   # only the files whose path has one of these in it
+bun run test --not=apps/window       # all but the files whose path has this in it
 bun run test tests/server/test/devices -t "a revoked device" --repeat=10
 ```
 
@@ -141,7 +142,8 @@ the last runs of CI. `bun run ci:watch` waits for the CI of this commit, or of a
 - Building needs Clang, and on Linux the files to build with libcurl and the window's libraries
   ([installing](../manual/install.md)). The tests of the terminal host also need Clang's AddressSanitizer (`libclang-rt-dev` on
   Debian and Ubuntu).
-- CI runs everything on Linux. On macOS it does so [after the merge](../principles/decisions/macos-after-the-merge.decision.md),
+- CI runs everything on Linux, [in parts](../principles/decisions/ci-tests-in-parts.decision.md) that are named in
+  `.github/workflows/ci.yml`; its job `test` is green when all of them are. On macOS it does so [after the merge](../principles/decisions/macos-after-the-merge.decision.md),
   and in a pull request only when that changes what is specific to macOS (the paths in `.github/workflows/macos.yml`). Much is
   another program there: AppKit and Metal, libcurl, the poller, looking up processes, and a file system that takes `A` and `a`
   for one name. `gh workflow run macOS --ref <branch>` runs it for a branch before the merge.

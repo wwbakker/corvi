@@ -93,11 +93,10 @@ const TESTED = [
 
 const test = async (): Promise<void> => {
   await prepare();
-  for (const verb of ["check", "lint"])
-    for (const name of [...OWN, relative(WORKSPACE, CORE)]) await blood([verb, name], false);
-  await blood(["test", "api", ...TESTED], false);
+  for (const verb of ["check", "lint"]) await blood([verb, ...OWN, relative(WORKSPACE, CORE)], false);
   // As the programs run, with every use of memory watched. What a seed drives runs only in Blood's own way.
   await blood(["test", "api", ...TESTED, "--asan", "--skip-tag", "seeded"], false);
+  await blood(["test", "api", ...TESTED, "--tag", "seeded"], false);
   // Without whisper.cpp, which only `bun run voice:setup` builds: these tests are about what surrounds it.
   await blood(["test", "server/speech", "--engine", "vm"], false);
 };

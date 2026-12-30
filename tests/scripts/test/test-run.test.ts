@@ -4,7 +4,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { testTempDir } from "@corvi/test-support/temp";
 import { waitFor } from "@corvi/test-support/wait";
-import { askedOf, chosenOf, commandOf, countsOf, testFiles } from "../../../scripts/test-run.ts";
+import {
+  askedOf,
+  chosenOf,
+  commandOf,
+  countsOf,
+  startsServer,
+  testFiles,
+} from "../../../scripts/test-run.ts";
 
 const REPO = join(import.meta.dir, "../../..");
 const SCRIPT = join(REPO, "scripts/test-run.ts");
@@ -12,18 +19,30 @@ const SCRIPT = join(REPO, "scripts/test-run.ts");
 test("a name chooses files, and the rest goes to bun test", () => {
   expect(askedOf(["./tests/server", "-t", "pairing", "feedback", "--bail"])).toEqual({
     names: ["tests/server", "feedback"],
+    not: [],
     flags: ["-t", "pairing", "--bail"],
     repeat: 1,
   });
   expect(askedOf(["--repeat=5"])).toMatchObject({ names: [], flags: [], repeat: 5 });
-  for (const wrong of ["--repeat", "--repeat=0", "--repeat=x"]) expect(askedOf([wrong])).toBeString();
+  expect(askedOf(["--not=./apps/window", "--not=b"])).toMatchObject({
+    names: [],
+    not: ["apps/window", "b"],
+    flags: [],
+  });
+  for (const wrong of ["--repeat", "--repeat=0", "--repeat=x", "--not", "--not="])
+    expect(askedOf([wrong])).toBeString();
 });
 
 test("a name that no file has is refused", () => {
   const files = ["apps/one/test/a.test.ts", "tests/server/test/b.test.ts"];
-  expect(chosenOf(files, [])).toEqual(files);
-  expect(chosenOf(files, ["tests/server"])).toEqual(["tests/server/test/b.test.ts"]);
-  expect(chosenOf(files, ["tests/server", "tests/sever"])).toContain('"tests/sever"');
+  const chosen = (names: readonly string[], not: readonly string[] = []): readonly string[] | string =>
+    chosenOf(files, { names, not });
+  expect(chosen([])).toEqual(files);
+  expect(chosen(["tests/server"])).toEqual(["tests/server/test/b.test.ts"]);
+  expect(chosen(["tests/server", "tests/sever"])).toContain('"tests/sever"');
+  expect(chosen([], ["tests/server"])).toEqual(["apps/one/test/a.test.ts"]);
+  expect(chosen([], ["tests/sever"])).toContain('"tests/sever"');
+  expect(chosen(["tests/server"], ["b.test"])).toBe("no test file is left to run");
 });
 
 test("every test of the repository is found, and none of a dependency", () => {
@@ -31,6 +50,29 @@ test("every test of the repository is found, and none of a dependency", () => {
   expect(files).toContain("tests/scripts/test/test-run.test.ts");
   expect(files.some((file) => file.startsWith("tests/server/"))).toBe(true);
   expect(files.filter((file) => file.includes("node_modules"))).toEqual([]);
+});
+
+test("what starts corvi has it built beforehand", () => {
+  const files = testFiles(REPO).filter(startsServer);
+  expect(files).toContain("apps/window/test/window.test.ts");
+  expect(files).toContain("tests/server/test/base.test.ts");
+  expect(files).not.toContain("packages/blood/test/blood.test.ts");
+});
+
+test("each test file is in one of the parts that CI runs", () => {
+  const { jobs } = Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8")) as {
+    readonly jobs: {
+      readonly "test-part": {
+        readonly strategy: { readonly matrix: { readonly include: readonly { readonly files: string }[] } };
+      };
+    };
+  };
+  const files = testFiles(REPO);
+  const parts = jobs["test-part"].strategy.matrix.include.flatMap((part) => {
+    const asked = askedOf(part.files.trim().split(/\s+/));
+    return typeof asked === "string" ? asked : chosenOf(files, asked);
+  });
+  expect([...parts].sort()).toEqual([...files]);
 });
 
 test("files run beside each other, or one by one where that is asked for", () => {

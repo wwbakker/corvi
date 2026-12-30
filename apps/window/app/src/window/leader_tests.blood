@@ -73,17 +73,21 @@ test "every key is on a control that is there" {
     std.test.assert_eq("keys on nothing", all, "")
 }
 
-// Every key opens its scene twice, so the scenes are in two parts that run beside each other.
+// Every key opens its scene twice, so the scenes are in four parts that run beside each other.
 test "a key does what a click on its control does" { keys_and_clicks(0) }
 
-test "a key does what a click on its control does, in the other half of the scenes" { keys_and_clicks(1) }
+test "a key does what a click on its control does, in the second part of the scenes" { keys_and_clicks(1) }
 
-priv fn keys_and_clicks(half: u64) needs { std.test.Asserts } {
+test "a key does what a click on its control does, in the third part of the scenes" { keys_and_clicks(2) }
+
+test "a key does what a click on its control does, in the fourth part of the scenes" { keys_and_clicks(3) }
+
+priv fn keys_and_clicks(part: u64) needs { std.test.Asserts } {
     let count: u64 = 0
     let wrong: Vec<str> = []
     let all_scenes = led_scenes()
     for i in 0..all_scenes.len() {
-        if i % 2 != half { continue }
+        if i % 4 != part { continue }
         let msgs = all_scenes[i].clone()
         let before = Desk.opened(msgs)
         before.lead_with("")

@@ -47,14 +47,19 @@ jobs:
         with:
           bun-version-file: .tool-versions
       - run: bun install --frozen-lockfile
-      # The compiler, what it built before, and whisper.cpp's smallest model.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The compiler, what it built before, and whisper.cpp's smallest model. A new one each day, saved by main alone, as in
+      # ci.yml.
+      - id: today
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
             ~/voice-model.bin
-          key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}
+          key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-${{ steps.today.outputs.date }}
+          restore-keys: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-
       - run: bun run test
       # As `voice` in ci.yml. In this job, so that there is one runner to wait for, and also when a test failed.
       - if: ${{ !cancelled() }}
@@ -63,3 +68,13 @@ jobs:
             https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
           bun run voice:setup --model ~/voice-model.bin
           bun apps/server/src/speech-check.ts ~/voice-model.bin
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: bun packages/blood/src/node/main.ts cache prune --max-gb 3
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+            ~/voice-model.bin
+          key: ${{ steps.cache.outputs.cache-primary-key }}

@@ -55,6 +55,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [unsaved-changes](decisions/unsaved-changes.decision.md) — Leaving a page or closing the window with unsaved edits asks Save and leave, Discard and leave, or Stay; there is no auto-save. (also: local-reasoning)
 - **[innovation](innovation.principle.md)** — Corvi exists partly to explore what software development becomes, so trying new ideas and making sweeping changes must stay easy.
   - [android-app-in-blood](decisions/android-app-in-blood.decision.md) — The Android app is written in Blood, with a small Java shell for what Android gives only to Java, and is a paired device like any other. (also: simplicity)
+  - [ci-tests-in-parts](decisions/ci-tests-in-parts.decision.md) — CI runs the tests in parts beside each other, each with a cache of its own that main renews once a day; the last part is all that the others are not. (also: simplicity)
   - [macos-after-the-merge](decisions/macos-after-the-merge.decision.md) — The tests run on macOS after a merge, and before it only for a change to what is specific to macOS. (also: simplicity)
   - [migrations-not-shims](decisions/migrations-not-shims.decision.md) — Migrations, not shims. (also: simplicity)
     - [migrations-in-one-list](decisions/migrations-in-one-list.decision.md) — What an earlier Corvi left on a machine is converted once, at server start, by an ordered list of migrations; the config file records which are done. (also: plain-files-on-disk)
