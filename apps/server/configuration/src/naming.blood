@@ -220,11 +220,8 @@ fn Plan.of(plan: Plan, file: ConfigFile) -> Option<Moved> {
 @derive(Eq, Show)
 pub struct Rewrite { found: Found, value: str }
 
-pub fn Rewrite.view(rewrite: Rewrite) -> std.json.Value {
-    corvi_base.object_of([
-        ("holder", corvi_base.text_value(rewrite.found.holder.word())), ("where", corvi_base.text_value(rewrite.found.place))
-        ("value", corvi_base.text_value(rewrite.found.value)), ("rewritten", corvi_base.text_value(rewrite.value))
-    ])
+pub fn Rewrite.view(rewrite: Rewrite) -> corvi_api.ConfigReference {
+    corvi_api.ConfigReference { holder: rewrite.found.holder.word(), place: rewrite.found.place.clone(), value: rewrite.found.value.clone(), rewritten: rewrite.value.clone() }
 }
 
 /// The references that a move changes; or with `is_leaving` all that name what goes, as they are.

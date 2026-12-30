@@ -52,19 +52,20 @@ fn answer_feedback(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
         IMAGE => return answer_picture(workspace, id, found.place("name") ?? "")?
         CONVERT_ENTRY => return convert_entry(workspace, id, ask)?
         EDIT_ENTRY => {
-            let body = corvi_base.object_body(ask)?
-            let note: Option<corvi_feedback.Remark> = if corvi_base.field(body, "note") is .Some(it) { .Some(remark_in(it.encode())?) } else { .None }
-            corvi_base.answer_json(200, corvi_feedback.edit(workspace, id, body, note)?.view())
+            let (sent, body) = corvi_base.read_edit<corvi_api.FeedbackPatch>(ask, ["details", "pickup"])?
+            let note: Option<corvi_feedback.Remark> = if sent.note is .Some(it) { .Some(remark_of(it)) } else { .None }
+            corvi_base.answer_json(200, corvi_feedback.edit(workspace, id, sent, body, note)?.view())
         }
         DELETE_ENTRY => {
             corvi_feedback.Entries.delete(workspace, id)?
-            good([("deleted", corvi_base.text_value(id))])
+            corvi_base.answer_json(200, corvi_api.FeedbackDeleted { deleted: id })
         }
         MERGE_ENTRIES => {
-            let sources = body_as<corvi_api.FeedbackMerge>(ask)?.sources
-            good([("entry", corvi_feedback.Entries.merge(workspace, id, sources)?.view()), ("merged", corvi_base.texts_value(sources))])
+            let sources = corvi_base.read_body<corvi_api.FeedbackMerge>(ask)?.sources
+            let entry = corvi_feedback.Entries.merge(workspace, id, sources)?.view()
+            corvi_base.answer_json(200, corvi_api.FeedbackMerged { entry, merged: sources })
         }
-        ADD_COMMENT => corvi_base.answer_json(201, corvi_feedback.comment(workspace, id, remark_in(ask.text() ?? "")?)?.view())
+        ADD_COMMENT => corvi_base.answer_json(201, corvi_feedback.comment(workspace, id, remark_of(corvi_base.read_body<corvi_api.NewComment>(ask)?))?.view())
         REMOVE_COMMENT => corvi_base.answer_json(200, corvi_feedback.remove_comment(workspace, id, found.place("comment") ?? "")?.view())
         ADD_IMAGE => {
             if ask.body.is_empty() { fail corvi_base.wrong("an image needs a body") }
@@ -91,17 +92,15 @@ fn author_of(asker: Option<corvi_api.Asker>) -> corvi_feedback.Author needs { co
     author
 }
 
-fn remark_in(text: str) -> corvi_feedback.Remark needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } {
-    let sent = match (try std.json.decode<corvi_api.NewComment>(text)) {
-        .Ok(it) => it
-        .Err(bad) => fail corvi_base.wrong(bad.format())
-    }
-    corvi_feedback.Remark { text: sent.text, source: sent.source, agent: author_of(sent.session).agent }
+fn remark_of(sent: corvi_api.NewComment) -> corvi_feedback.Remark needs { corvi_terminals.Terminals } {
+    corvi_feedback.Remark { text: sent.text.clone(), source: sent.source, agent: author_of(sent.session).agent }
 }
 
 fn create_entry(ask: corvi_web.Ask) -> corvi_feedback.Entry
     needs { corvi_changes.Changes, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
-    let sent = body_as<corvi_api.NewFeedback>(ask)?
+    let sent = corvi_base.read_body<corvi_api.NewFeedback>(ask)?
+    // The type fills in what a repository lacks; one that is sent has to say it.
+    for one in corvi_base.items_field(corvi_base.object_body(ask)?, "repositories") { let _ = corvi_changes.read_checkout(one)? }
     let named = if sent.change.trim().is_empty() { asked_word(ask, "change") } else { sent.change.trim().clone() }
     let draft = corvi_feedback.Draft {
         workspace: asked_word(ask, "workspace"), description: sent.description, source: sent.source, kind: sent.kind, details: sent.details, tags: sent.tags, change: named.clone(), author: author_of(sent.session)
@@ -119,15 +118,15 @@ fn create_entry(ask: corvi_web.Ask) -> corvi_feedback.Entry
 /// The entries of a workspace, or those of them with all that is asked for.
 fn list_entries(workspace: str, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_feedback.Entries, std.sys.Fs } fails { corvi_base.Refusal } {
     let (status, kind, source, tag, text) = (asked_word(ask, "status"), asked_word(ask, "kind"), asked_word(ask, "source"), asked_word(ask, "tag"), asked_word(ask, "q"))
-    let status: Option<corvi_api.FeedbackStatus> = if status.is_empty() { .None } else { .Some(corvi_feedback.word_of<corvi_api.FeedbackStatus>("status", status)?) }
-    let kind: Option<corvi_api.FeedbackKind> = if kind.is_empty() { .None } else { .Some(corvi_feedback.word_of<corvi_api.FeedbackKind>("kind", kind)?) }
-    let source: Option<corvi_api.FeedbackSource> = if source.is_empty() { .None } else { .Some(corvi_feedback.word_of<corvi_api.FeedbackSource>("source", source)?) }
-    let all: Vec<std.json.Value> = []
+    if !status.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackStatus>("status", status)? }
+    if !kind.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackKind>("kind", kind)? }
+    if !source.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackSource>("source", source)? }
+    let all: Vec<corvi_api.FeedbackEntry> = []
     for entry in corvi_feedback.Entries.all(workspace)? {
-        let is_wanted = (status ?? entry.it.status) == entry.it.status && (kind ?? entry.it.kind) == entry.it.kind && (source ?? entry.it.source) == entry.it.source
+        let is_wanted = (status.is_empty() || status == entry.it.status) && (kind.is_empty() || kind == entry.it.kind) && (source.is_empty() || source == entry.it.source)
         if is_wanted && (tag.is_empty() || entry.it.tags.contains(tag)) && (text.is_empty() || entry.says(text)) { all.push(entry.view()) }
     }
-    good([("entries", corvi_base.list_of(all))])
+    corvi_base.answer_json(200, corvi_api.FeedbackList { entries: all })
 }
 
 /// A picture is anyone's file. So it is shown as what its name says, and nothing in it runs.
@@ -144,23 +143,20 @@ fn convert_entry(workspace: str, id: str, ask: corvi_web.Ask) -> corvi_web.Answe
         corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_feedback.Starts, corvi_settings.Settings
         std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
-    let starts_agent = if ask.body.is_empty() { false } else { body_as<corvi_api.FeedbackConversion>(ask)?.starts_agent }
+    let starts_agent = if ask.body.is_empty() { false } else { corvi_base.read_body<corvi_api.FeedbackConversion>(ask)?.starts_agent }
     let env = corvi_settings.Settings.now().workspace(workspace).scope.env.clone()
     provide { corvi_base.InEnvironment(env) } {
         let made = corvi_feedback.convert(workspace, id, .User)?
-        let said = [("entry", made.entry.view()), ("changeId", corvi_base.text_value(made.change.id))]
-        let said = std.slice.to_vec(said)
-        if made.problem is .Some(why) { said.push(("workflowProblem", corvi_base.text_value(why))) }
+        let said = corvi_api.FeedbackConverted { entry: made.entry.view(), change: made.change.id.clone(), workflow_problem: made.problem ?? "" }
         if starts_agent {
             let problem = corvi_feedback.Starts.start_agent(made.change)
-            said.push(("agentStarted", corvi_base.flag_value(problem.is_none())))
+            said.agent_started = .Some(problem.is_none())
             if problem is .Some(why) {
-                said.push(("agentProblem", corvi_base.text_value(why)))
-                let lacks = corvi_change_workflow.lacks_prompt(made.change)
-                if !lacks.is_empty() { said.push(("agentLacks", corvi_base.text_value(lacks))) }
+                said.agent_problem = why
+                said.agent_lacks = corvi_change_workflow.lacks_prompt(made.change)
             }
         }
-        corvi_base.answer_json(201, corvi_base.object_of(said))
+        corvi_base.answer_json(201, said)
     }
 }
 

@@ -1,18 +1,20 @@
-/// Corvi's window and its server, in one workspace because packages can only share code within one.
+/// All of Corvi's Blood code but the terminal host, in one workspace because packages can only share code within one.
 ///
 /// - `window`: `core` has what the window knows and decides, `look` is what every screen is made of, `editor`
 ///   edits a text, `workflow` draws a workflow, `terminal` runs a terminal, and `app` draws the screens and carries it out.
 /// - `server`: a package for each subject, and `server/server`, the program that they are in (`server/AGENTS.md`).
-/// - `api`: the shapes that they share.
+/// - `android`: the phone app: `core` has its rules, `app` the screens and the library that Android loads.
+/// - `api`: the shapes that all of them share; `api/phone` has those that the phone app uses too.
 Workspace {
     toolchain: "0.0.26"
     members: [
-        "api",
+        "api", "api/phone",
+        "android/core", "android/app",
         "window/core", "window/look", "window/editor", "window/workflow", "window/terminal", "window/app",
         "server/base", "server/calls", "server/change-workflow", "server/changes", "server/command-line", "server/configuration", "server/devices", "server/event-log", "server/feedback", "server/files", "server/git", "server/harnesses", "server/hooks", "server/migrations", "server/orchestrator", "server/power", "server/projects", "server/questions", "server/remotes", "server/schedules", "server/scripts", "server/server", "server/settings", "server/speech", "server/subagents", "server/tailscale", "server/terminals", "server/tls", "server/trackers", "server/trials", "server/updates", "server/voice", "server/web",
     ]
-    // What the terminal pane brings along; the phone app runs on the same. It can start programs and reach the
-    // network by itself, which this app does not use: the terminal host has the ptys.
+    // What the terminal pane brings along, in the window and the phone app. It can start programs and reach the
+    // network by itself, which neither uses: the terminal host has the ptys.
     grants: [
         Grant { via: ["ui.terminal", "pty"], allow_ffi: true }
         Grant { via: ["http", "tls"], caps: [.Fs] }

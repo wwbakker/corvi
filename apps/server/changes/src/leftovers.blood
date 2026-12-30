@@ -52,21 +52,18 @@ fn kilobytes_of(folder: str) -> u64 needs { corvi_base.Commands } {
 }
 
 /// All that is left over, the largest first.
-pub fn leftovers_view() -> std.json.Value needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } {
+pub fn leftovers_view() -> Vec<corvi_api.Leftover> needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } {
     let sized: Vec<(u64, Leftover)> = find_leftovers().map { it => (kilobytes_of(it.path), it.clone()) }
     sized.sort_by_key({ it => std.u64.MAX - it.0 })
-    let all: Vec<std.json.Value> = []
+    let all: Vec<corvi_api.Leftover> = []
     for (size, one) in sized {
-        let inside: Vec<std.json.Value> = []
-        for (name, is_folder) in entries_of(one.path) {
-            let fields: Vec<(str, std.json.Value)> = [("name", corvi_base.text_value(name)), ("directory", corvi_base.flag_value(is_folder))]
-            let kind = if is_folder { git_kind("${one.path}/$name") } else { "" }
-            if !kind.is_empty() { fields.push(("git", corvi_base.text_value(kind))) }
-            inside.push(corvi_base.object_of(fields))
+        let entries: Vec<corvi_api.LeftoverEntry> = []
+        for (name, directory) in entries_of(one.path) {
+            entries.push(corvi_api.LeftoverEntry { name: name.clone(), directory, git: if directory { git_kind("${one.path}/$name") } else { "" } })
         }
-        all.push(corvi_base.object_of([("name", corvi_base.text_value(one.name)), ("path", corvi_base.text_value(one.path)), ("kilobytes", std.json.Value.from_u64(size)), ("entries", corvi_base.list_of(inside))]))
+        all.push(corvi_api.Leftover { name: one.name.clone(), path: one.path.clone(), kilobytes: size, entries })
     }
-    corvi_base.list_of(all)
+    all
 }
 
 /// The repository that a worktree is of, from the line that git leaves in it.

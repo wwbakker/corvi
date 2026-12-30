@@ -4,32 +4,27 @@ namespace corvi_change_workflow
 bundle Desk = { corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs }
 
 /// A workflow for clients, with what they need to change it.
-fn text_view(text: str, is_waiting: bool) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [("text", corvi_base.text_value(text)), ("revision", corvi_base.text_value(corvi_changes.revision_of(text)))]
+fn text_view(text: str, is_waiting: bool) -> corvi_core.FlowAnswer {
+    let view = corvi_core.FlowAnswer { workflow: .None, text: text.clone(), revision: corvi_changes.revision_of(text), waits: if is_waiting { .Some(true) } else { .None } }
     match read_text(text) {
-        .Nothing => all.push(("workflow", .Null))
+        .Nothing => {}
         .AFlow { flow } => {
-            all.push(("workflow", flow_value(flow)))
-            let warnings = check(flow).warnings
-            if !warnings.is_empty() { all.push(("warnings", corvi_base.texts_value(warnings))) }
+            view.warnings = check(flow).warnings
+            view.workflow = .Some(flow)
         }
-        .Unreadable { reasons } => all.append_cloned([("workflow", std.json.Value.Null), ("problems", corvi_base.texts_value(reasons))])
+        .Unreadable { reasons } => { view.problems = reasons }
     }
-    if is_waiting { all.push(("agentWaits", corvi_base.flag_value(true))) }
-    corvi_base.object_of(all)
+    view
 }
 
-/// Clients count on instructions, also when there are none.
-fn flow_value(flow: corvi_core.Flow) -> std.json.Value { corvi_base.with_field(std.json.Value.parse(std.json.encode(flow)) ?? .Null, "instructions", corvi_base.text_value(flow.instructions)) }
-
 /// The workflow of a change as clients see it.
-pub fn view(change: corvi_changes.Change) -> std.json.Value needs { Starts, std.sys.Fs } { text_view(corvi_changes.read_file(change, FILE), Starts.is_waiting(change.id)) }
+pub fn view(change: corvi_changes.Change) -> corvi_core.FlowAnswer needs { Starts, std.sys.Fs } { text_view(corvi_changes.read_file(change, FILE), Starts.is_waiting(change.id)) }
 
 /// Where a change is in its workflow; none when it has none that somebody follows.
-pub fn pointer(change: corvi_changes.Change) -> Option<std.json.Value> needs { std.sys.Fs } {
+pub fn pointer(change: corvi_changes.Change) -> Option<corvi_api.FlowPointer> needs { std.sys.Fs } {
     let flow = flow_of(change) ?? return .None
     if !flow.active { return .None }
-    .Some(corvi_base.object_of([("step", corvi_base.text_value(flow.current)), ("label", corvi_base.text_value(flow.name_of(flow.current))), ("status", corvi_base.text_value(flow.status))]))
+    .Some(corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone() })
 }
 
 /// Why a workflow is not written: by its rules, or by something else.
@@ -179,7 +174,7 @@ pub fn detach(change: corvi_changes.Change) needs { corvi_base.News, corvi_chang
 }
 
 /// What an agent reads: the "overview" of its workflow, or the "step" that it is at.
-pub fn guide(change: corvi_changes.Change, part: str) -> std.json.Value needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } {
+pub fn guide(change: corvi_changes.Change, part: str) -> corvi_core.FlowGuide needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } {
     let read = read_of(change)
     let text = match read {
         .Nothing => NO_WORKFLOW
@@ -190,7 +185,7 @@ pub fn guide(change: corvi_changes.Change, part: str) -> std.json.Value needs { 
             if part == "overview" { overview(flow, facts) } else { step_guide(flow, facts, corvi_scripts.setup_runs(change.id) ?? []) }
         }
     }
-    corvi_base.object_of([("text", corvi_base.text_value(text)), ("workflow", if read is .AFlow { flow } { flow_value(flow) } else { .Null })])
+    corvi_core.FlowGuide { text, workflow: if read is .AFlow { flow } { .Some(flow) } else { .None } }
 }
 
 /// Where a terminal keeps how questions were asked when it was opened, for when that is another way later.

@@ -118,7 +118,7 @@ pub layer Watching(drawer: Drawer): Desk {
 }
 
 /// The files as one text that differs when one of them does. By size and time: this runs every minute.
-fn looks_of(folder: str, files: [corvi_git.ChangedFile]) -> str needs { std.sys.Fs } {
+fn looks_of(folder: str, files: [corvi_api.ChangedFile]) -> str needs { std.sys.Fs } {
     let all: Vec<str> = []
     for file in files {
         let path = "$folder/${file.path}"
@@ -128,7 +128,7 @@ fn looks_of(folder: str, files: [corvi_git.ChangedFile]) -> str needs { std.sys.
 }
 
 /// The message of a commit: the file, or how many and which.
-fn message_for(files: [corvi_git.ChangedFile]) -> str {
+fn message_for(files: [corvi_api.ChangedFile]) -> str {
     if files.len() == 1 { return "Update ${files[0].path}" }
     let lines: Vec<str> = ["Update ${files.len()} files", ""]
     for file in files { if lines.len() < NAMED + 2 { lines.push(file.path.clone()) } }
@@ -176,7 +176,7 @@ pub fn keep_saved(project: Project, path: str) needs { Desk, corvi_base.Commands
 /// Looks at one project's files, and answers whether there is something new to show.
 fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Commands, std.sys.Fs } {
     let before = Desk.watched(folder)
-    let found: Result<Vec<corvi_git.ChangedFile>, corvi_base.Refusal> = try {
+    let found: Result<Vec<corvi_api.ChangedFile>, corvi_base.Refusal> = try {
         corvi_git.ensure_repository(folder)?
         corvi_git.uncommitted(folder)?
     }
@@ -211,21 +211,15 @@ pub fn look_at_all() needs { Desk, corvi_base.Commands, corvi_base.News, corvi_s
 }
 
 /// How the files stand now, for a client.
-pub fn history_of(project: Project) -> std.json.Value needs { Desk, corvi_base.Commands, std.sys.Fs } {
-    let all: Vec<(str, std.json.Value)> = []
+pub fn history_of(project: Project) -> corvi_api.ProjectHistory needs { Desk, corvi_base.Commands, std.sys.Fs } {
     let count: Result<u64, corvi_base.Refusal> = try {
         corvi_git.ensure_repository(project.folder)?
         corvi_git.uncommitted(project.folder)?.len()
     }
-    if corvi_git.latest(project.folder) is .Some(it) {
-        all.push(("latest", corvi_base.object_of([("hash", corvi_base.text_value(it.hash)), ("subject", corvi_base.text_value(it.subject)), ("at", corvi_base.text_value(it.at))])))
+    let latest: Option<corvi_api.ProjectCommit> = if corvi_git.latest(project.folder) is .Some(it) { .Some(corvi_api.ProjectCommit { hash: it.hash, subject: it.subject, at: it.at }) } else { .None }
+    let remote = remote_of(project.folder)
+    match count {
+        .Ok(files) => corvi_api.ProjectHistory { latest, remote, uncommitted: files, problem: if files == 0 { "" } else { Desk.watched(project.folder).problem.clone() } }
+        .Err(refusal) => corvi_api.ProjectHistory { latest, remote, problem: refusal.message() }
     }
-    all.push(("uncommitted", std.json.Value.from_u64(if count is .Ok(it) { it } else { 0 })))
-    let problem = match count {
-        .Ok(files) => if files == 0 { "" } else { Desk.watched(project.folder).problem.clone() }
-        .Err(refusal) => refusal.message()
-    }
-    if !problem.is_empty() { all.push(("problem", corvi_base.text_value(problem))) }
-    if remote_of(project.folder) is .Some(remote) { all.push(("remote", remote)) }
-    corvi_base.object_of(all)
 }

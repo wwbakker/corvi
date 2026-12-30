@@ -23,7 +23,7 @@ pub struct Draft {
     details: str = ""
     tags: Vec<str> = []
     change: str = ""
-    repositories: Vec<std.json.Value> = []
+    repositories: Vec<corvi_api.CheckoutSpec> = []
     author: Author = Author {}
 }
 
@@ -32,7 +32,14 @@ fn read_entry(record: std.json.Value) -> Entry fails { corvi_base.Refusal } {
         .Ok(it) => it
         .Err(bad) => fail corvi_base.wrong(bad.format())
     }
-    for one in it.metadata.repositories { let _ = corvi_changes.read_checkout(one)? }
+    let _ = word_of<corvi_api.FeedbackKind>("kind", it.kind)?
+    let _ = word_of<corvi_api.FeedbackStatus>("status", it.status)?
+    let _ = word_of<corvi_api.FeedbackSource>("source", it.source)?
+    for one in it.comments {
+        let _ = word_of<corvi_api.FeedbackSource>("source", one.source)?
+        if !one.status.is_empty() { let _ = word_of<corvi_api.FeedbackStatus>("status", one.status)? }
+    }
+    for one in repositories_in(record) { let _ = corvi_changes.read_checkout(one)? }
     Entry { it, record: record.clone() }
 }
 
@@ -44,7 +51,17 @@ pub fn word_of<T: std.Json>(what: str, word: str) -> T fails { corvi_base.Refusa
     }
 }
 
+/// The word that a value of an enumeration is written as.
+pub fn word_in<T: std.Json>(it: T) -> str { if value_of(it) is .Str { value } { value } else { "" } }
+
+/// The repositories of a record, with what this Corvi does not know of them.
+fn repositories_in(record: std.json.Value) -> Vec<std.json.Value> { corvi_base.items_field(corvi_base.field(record, "metadata") ?? .Null, "repositories") }
+
 fn value_of<T: std.Json>(it: T) -> std.json.Value { std.json.Value.parse(std.json.encode(it)) ?? .Null }
+
+/// The status of an entry that nothing was done with yet, and of one that is dealt with.
+pub const OPEN: str = "open"
+pub const DONE: str = "done"
 
 /// Ids begin with the time, so that files sort by it, and end with four characters by chance.
 const ID_LENGTH: u64 = 20
@@ -105,44 +122,41 @@ fn clean_repositories(values: [std.json.Value]) -> Vec<std.json.Value> fails { c
 }
 
 /// An entry for who asks for it. It says of each repository which one it is, so that nobody compares folders.
-pub fn Entry.view(entry: Entry) -> std.json.Value needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
-    if entry.it.metadata.repositories.is_empty() { return entry.record.clone() }
-    let origin = corvi_base.field(entry.record, "metadata") ?? .Null
-    corvi_base.with_field(entry.record, "metadata", corvi_base.with_field(origin, "repositories", corvi_base.list_of(identified(entry.it.metadata.repositories))))
+pub fn Entry.view(entry: Entry) -> corvi_api.FeedbackEntry needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let view = entry.it.clone()
+    view.metadata.repositories = identified(view.metadata.repositories)
+    view
 }
 
 /// These repositories of an entry, each with what tells it from others.
-pub fn identified(repositories: [std.json.Value]) -> Vec<std.json.Value> needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
-    let all: Vec<std.json.Value> = []
-    for one in repositories { all.push(corvi_base.with_field(one, corvi_changes.IDENTITY, corvi_base.text_value(corvi_changes.repository_id(path_of(one))))) }
+pub fn identified(repositories: [corvi_api.CheckoutSpec]) -> Vec<corvi_api.CheckoutSpec> needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let all: Vec<corvi_api.CheckoutSpec> = []
+    for one in repositories { all.push(corvi_api.CheckoutSpec { repository: corvi_changes.repository_id(one.path), ..one.clone() }) }
     all
 }
 
 /// What a change that is made of an entry does with a repository of the change the entry was written in: the same one,
 /// from and to the same branches. The checkout and its branch are new, or two changes would share them.
-pub fn repository_from(checkout: corvi_changes.Checkout) -> std.json.Value {
-    let fields = [
-        ("path", corvi_base.text_value(checkout.path)), ("location", corvi_base.text_value("new")), ("branch", corvi_base.object_of([("kind", corvi_base.text_value("change"))]))
-    ]
-    let all = std.slice.to_vec(fields)
-    if !checkout.base.is_empty() { all.push(("base", corvi_base.text_value(checkout.base))) }
-    if !checkout.target.is_empty() { all.push(("target", corvi_base.text_value(checkout.target))) }
-    corvi_base.object_of(all)
-}
+pub fn repository_from(checkout: corvi_changes.Checkout) -> corvi_api.CheckoutSpec { corvi_api.CheckoutSpec { path: checkout.path.clone(), base: checkout.base.clone(), target: checkout.target.clone() } }
 
 fn record_of(draft: Draft, machine: str, id: str, now: str) -> std.json.Value fails { corvi_base.Refusal } {
     let description = draft.description.trim().clone()
     if description.is_empty() { fail corvi_base.wrong("feedback needs a description") }
-    value_of(corvi_api.FeedbackEntry {
+    let record = value_of(corvi_api.FeedbackEntry {
         // An agent tells what went wrong. A person has an idea more often.
-        id: id.clone(), kind: draft.kind ?? (if draft.source == .Agent { corvi_api.FeedbackKind.Issue } else { corvi_api.FeedbackKind.Idea }), status: .Open, source: draft.source
+        id: id.clone(), kind: word_in(draft.kind ?? (if draft.source == .Agent { corvi_api.FeedbackKind.Issue } else { corvi_api.FeedbackKind.Idea })), status: OPEN, source: word_in(draft.source)
         description, details: draft.details.trim().clone(), tags: clean_tags(draft.tags), images: []
         metadata: corvi_api.FeedbackOrigin {
-            workspace: draft.workspace.clone(), machine: machine.clone(), change: draft.change.clone(), repositories: clean_repositories(draft.repositories)?
+            workspace: draft.workspace.clone(), machine: machine.clone(), change: draft.change.clone(), repositories: []
             harness: draft.author.harness.clone(), agent: draft.author.agent.clone(), session: draft.author.session.clone()
         }
         created_at: now.clone(), updated_at: now.clone()
     })
+    with_repositories(record, clean_repositories(draft.repositories.map { it => value_of(it) })?)
+}
+
+fn with_repositories(record: std.json.Value, repositories: [std.json.Value]) -> std.json.Value {
+    corvi_base.with_field(record, "metadata", corvi_base.with_field(corvi_base.field(record, "metadata") ?? .Null, "repositories", corvi_base.list_of(repositories)))
 }
 
 /// What somebody says about an entry. With a status, it says why the entry got that.
@@ -152,7 +166,7 @@ fn with_remark(entry: Entry, record: std.json.Value, remark: Remark, status: Opt
     let text = remark.text.trim().clone()
     if text.is_empty() { fail corvi_base.wrong(if status.is_some() { "a note needs text" } else { "a comment needs text" }) }
     let all = corvi_base.items_field(entry.record, "comments")
-    all.push(value_of(corvi_api.FeedbackComment { id: id.clone(), source: remark.source, agent: remark.agent.trim().clone(), text, status, created_at: now.clone() }))
+    all.push(value_of(corvi_api.FeedbackComment { id: id.clone(), source: word_in(remark.source), agent: remark.agent.trim().clone(), text, status: if status is .Some(it) { word_in(it) } else { "" }, created_at: now.clone() }))
     corvi_base.with_field(record, "comments", corvi_base.list_of(all))
 }
 
@@ -163,50 +177,32 @@ fn without_comment(entry: Entry, id: str) -> std.json.Value fails { corvi_base.R
     corvi_base.with_field(entry.record, "comments", corvi_base.list_of(left))
 }
 
-/// The text that is sent under `key`: none when it is not, and `""` when it is to be taken out.
-fn sent_text(body: std.json.Value, key: str) -> Option<str> fails { corvi_base.Refusal } {
-    match corvi_base.field(body, key) {
-        .None => .None
-        .Some(.Null) => .Some("")
-        .Some(.Str { value }) => .Some(value.trim().clone())
-        .Some(_) => fail corvi_base.wrong("\"$key\" has to be text")
-    }
-}
-
 fn with_text(record: std.json.Value, key: str, text: str) -> std.json.Value {
     if text.is_empty() { corvi_base.without_field(record, key) } else { corvi_base.with_field(record, key, corvi_base.text_value(text)) }
 }
 
-/// A list that is sent under `key`; none when it is not.
-fn sent_items(body: std.json.Value, key: str) -> Option<Vec<std.json.Value>> fails { corvi_base.Refusal } {
-    match corvi_base.field(body, key) {
-        .None => .None
-        .Some(.List { items }) => .Some(corvi_base.items_in(.List { items }))
-        .Some(_) => fail corvi_base.wrong("\"$key\" has to be a list")
-    }
-}
-
 /// The record with what a client sent. What it does not name stays, and the workspace always does: the entry is kept there.
-fn edited(entry: Entry, body: std.json.Value) -> std.json.Value fails { corvi_base.Refusal } {
+/// `body` is what `sent` was read from, for what it takes out with null and for the repositories, which are kept as they were
+/// sent.
+fn edited(entry: Entry, sent: corvi_api.FeedbackPatch, body: std.json.Value) -> std.json.Value fails { corvi_base.Refusal } {
     let record = entry.record.clone()
-    if sent_text(body, "description")? is .Some(text) {
-        if text.is_empty() { fail corvi_base.wrong("feedback needs a description") }
-        record = with_text(record, "description", text)
+    if sent.description is .Some(text) {
+        if text.trim().is_empty() { fail corvi_base.wrong("feedback needs a description") }
+        record = with_text(record, "description", text.trim())
     }
-    if sent_text(body, "kind")? is .Some(word) { record = corvi_base.with_field(record, "kind", value_of(word_of<corvi_api.FeedbackKind>("kind", word)?)) }
-    if sent_text(body, "status")? is .Some(word) { record = corvi_base.with_field(record, "status", value_of(word_of<corvi_api.FeedbackStatus>("status", word)?)) }
-    if sent_text(body, "details")? is .Some(text) { record = with_text(record, "details", text) }
-    if sent_items(body, "tags")? is .Some(tags) {
-        let texts: Vec<str> = []
-        for tag in tags { if tag is .Str { value } { texts.push(value.clone()) } else { fail corvi_base.wrong("a tag has to be text") } }
-        record = corvi_base.with_field(record, "tags", corvi_base.texts_value(clean_tags(texts)))
+    if sent.kind is .Some(word) { record = corvi_base.with_field(record, "kind", value_of(word_of<corvi_api.FeedbackKind>("kind", word.trim())?)) }
+    if sent.status is .Some(word) { record = corvi_base.with_field(record, "status", value_of(word_of<corvi_api.FeedbackStatus>("status", word.trim())?)) }
+    if corvi_base.cleared(sent.details, body, "details") is .Some(text) { record = with_text(record, "details", text) }
+    if sent.tags is .Some(tags) { record = corvi_base.with_field(record, "tags", corvi_base.texts_value(clean_tags(tags))) }
+    if sent.metadata is .Some(about) {
+        let origin = corvi_base.field(record, "metadata") ?? .Null
+        let said = corvi_base.field(body, "metadata") ?? .Null
+        if about.repositories.is_some() { origin = corvi_base.with_field(origin, "repositories", corvi_base.list_of(clean_repositories(corvi_base.items_field(said, "repositories"))?)) }
+        for (key, text) in [
+            ("machine", about.machine.clone()), ("changeId", about.change.clone()), ("harness", about.harness.clone()), ("agent", about.agent.clone()), ("sessionName", about.session.clone())
+        ] { if corvi_base.cleared(text, said, key) is .Some(text) { origin = with_text(origin, key, text) } }
+        record = corvi_base.with_field(record, "metadata", origin)
     }
-    let origin = corvi_base.field(record, "metadata") ?? .Null
-    let sent = corvi_base.field(body, "metadata") ?? corvi_base.object_of([])
-    if !sent.is_object() { fail corvi_base.wrong("\"metadata\" has to be an object") }
-    if sent_items(sent, "repositories")? is .Some(values) { origin = corvi_base.with_field(origin, "repositories", corvi_base.list_of(clean_repositories(values)?)) }
-    for key in ["machine", "changeId", "harness", "agent", "sessionName"] { if sent_text(sent, key)? is .Some(text) { origin = with_text(origin, key, text) } }
-    record = corvi_base.with_field(record, "metadata", origin)
     with_pickup(entry, record, corvi_base.field(body, "pickup"))?
 }
 
@@ -226,7 +222,7 @@ fn with_pickup(entry: Entry, record: std.json.Value, sent: Option<std.json.Value
     let mark = sent ?? corvi_base.field(record, "pickup") ?? return record.clone()
     let workflow = (corvi_base.text_field(mark, "workflow") ?? "").trim().clone()
     if workflow.is_empty() { fail corvi_base.wrong("automated pickup needs a workflow") }
-    if corvi_base.items_field(corvi_base.field(record, "metadata") ?? .Null, "repositories").is_empty() { fail corvi_base.wrong("automated pickup needs a repository") }
+    if repositories_in(record).is_empty() { fail corvi_base.wrong("automated pickup needs a repository") }
     corvi_base.with_field(record, "pickup", corvi_base.with_field(mark, "workflow", corvi_base.text_value(workflow)))
 }
 
@@ -247,13 +243,13 @@ fn merged_section(entry: Entry) -> str {
 fn merged(target: Entry, sources: [Entry], images: [str]) -> std.json.Value fails { corvi_base.Refusal } {
     let details: Vec<str> = if target.it.details.is_empty() { [] } else { [target.it.details.clone()] }
     let tags = target.it.tags.clone()
-    let repositories = target.it.metadata.repositories.clone()
+    let repositories = repositories_in(target.record)
     let comments = corvi_base.items_field(target.record, "comments")
     let pickup = corvi_base.field(target.record, "pickup")
     for source in sources {
         details.push(merged_section(source))
         tags.append_cloned(source.it.tags)
-        for one in source.it.metadata.repositories { if !repositories.any({ it => path_of(it) == path_of(one) }) { repositories.push(one.clone()) } }
+        for one in repositories_in(source.record) { if !repositories.any({ it => path_of(it) == path_of(one) }) { repositories.push(one.clone()) } }
         // A status that came with one was that of the source.
         for one in corvi_base.items_field(source.record, "comments") { comments.push(corvi_base.without_field(one, "status")) }
         if pickup.is_none() { pickup = corvi_base.field(source.record, "pickup") }
@@ -264,6 +260,6 @@ fn merged(target: Entry, sources: [Entry], images: [str]) -> std.json.Value fail
     record = corvi_base.with_field(record, "tags", corvi_base.texts_value(clean_tags(tags)))
     record = corvi_base.with_field(record, "images", corvi_base.texts_value(images))
     record = corvi_base.with_field(record, "comments", corvi_base.list_of(comments))
-    record = corvi_base.with_field(record, "metadata", corvi_base.with_field(corvi_base.field(record, "metadata") ?? .Null, "repositories", corvi_base.list_of(repositories)))
+    record = with_repositories(record, repositories)
     if pickup is .Some(mark) { corvi_base.with_field(record, "pickup", mark) } else { record }
 }

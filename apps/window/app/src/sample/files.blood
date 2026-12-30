@@ -1,7 +1,7 @@
 /// The made-up files: the configuration, the folders of the changes and the projects, and what git says of a checkout.
 namespace corvi_desktop
 
-struct MadeFile { root: corvi_core.FileRoot, path: str, text: str }
+struct MadeFile { root: corvi_api.FileRoot, path: str, text: str }
 
 /// A file of the configuration: the name of its place and its path in it, and what it says.
 priv struct ConfigText { path: str, text: str }
@@ -121,7 +121,7 @@ const CHANGED: [Changed; 3] = [
 ]
 
 /// The folder of a change, or of one of its checkouts.
-fn folder_of(change: str, repo: str) -> corvi_core.FileRoot { corvi_core.FileRoot { tag: if repo.is_empty() { "change" } else { "checkout" }, change: change.clone(), repo: repo.clone() } }
+fn folder_of(change: str, repo: str) -> corvi_api.FileRoot { corvi_api.FileRoot { tag: if repo.is_empty() { "change" } else { "checkout" }, change: change.clone(), repo: repo.clone() } }
 
 priv fn plain_line(coded: str) -> str {
     let out = ""
@@ -146,14 +146,14 @@ priv fn text_now(one: Changed) -> str {
     out
 }
 
-fn sample_status(repo: str) -> corvi_core.LocalStatus {
-    let files: Vec<corvi_core.FileChange> = []
-    for one in CHANGED { files.push(corvi_core.FileChange { path: one.path.clone(), index: ".", worktree: one.mark.clone(), staged: false, unstaged: true, untracked: false }) }
-    corvi_core.LocalStatus { repo: repo.clone(), name: last_part(repo), files: move files, unpushed: 2, tracked: true }
+fn sample_status(repo: str) -> corvi_api.LocalStatus {
+    let files: Vec<corvi_api.FileChange> = []
+    for one in CHANGED { files.push(corvi_api.FileChange { path: one.path.clone(), index: ".", worktree: one.mark.clone(), staged: false, unstaged: true, untracked: false }) }
+    corvi_api.LocalStatus { repo: repo.clone(), name: last_part(repo), files: move files, unpushed: 2, tracked: true }
 }
 
 /// The files a change has from the start.
-fn files_of(change: corvi_core.Change, plan: str) -> Vec<MadeFile> {
+fn files_of(change: corvi_api.Change, plan: str) -> Vec<MadeFile> {
     let root = folder_of(change.id, "")
     let out: Vec<MadeFile> = []
     out.push(MadeFile { root: root.clone(), path: "change.json", text: "{ \"id\": \"${change.id}\" }\n" })
@@ -168,41 +168,41 @@ fn sample_configuration() -> Vec<MadeFile> {
     let out: Vec<MadeFile> = []
     for one in CONFIGURATION {
         let is_ours = one.path.starts_with("$BUILTIN/")
-        let root = if is_ours { corvi_core.FileRoot { tag: "builtin" } } else { corvi_core.FileRoot { tag: "workspace", workspace: "default" } }
+        let root = if is_ours { corvi_api.FileRoot { tag: "builtin" } } else { corvi_api.FileRoot { tag: "workspace", workspace: "default" } }
         let from = if is_ours { BUILTIN.len() + 1 } else { "Default workspace/".len() }
         out.push(MadeFile { root, path: one.path[from..one.path.len()].clone(), text: "${one.text}\n" })
     }
     // The workspace has a copy of each that it has no file of its own for.
     for one in out.clone() {
         if one.root.tag != "builtin" || out.any({ it => it.root.tag == "workspace" && last_part(it.path) == last_part(one.path) }) { continue }
-        out.push(MadeFile { root: corvi_core.FileRoot { tag: "workspace", workspace: "default" }, path: last_part(one.path), text: one.text.clone() })
+        out.push(MadeFile { root: corvi_api.FileRoot { tag: "workspace", workspace: "default" }, path: last_part(one.path), text: one.text.clone() })
     }
     out
 }
 
 /// What the server says of the configuration in a place.
-fn index_of(files: [MadeFile], root: corvi_core.FileRoot) -> corvi_core.ConfigIndex {
-    let out = corvi_core.ConfigIndex { files: [] }
+fn index_of(files: [MadeFile], root: corvi_api.FileRoot) -> corvi_api.ConfigIndex {
+    let out = corvi_api.ConfigIndex { files: [] }
     for one in files {
         if one.root != root { continue }
         let kind = corvi_core.kind_of(one.path)
         if kind.is_empty() { continue }
         let id = corvi_core.identity_of(one.path)
         let dir = parent_of(one.path)
-        if kind == "skill" { out.skills.push(corvi_core.Skill { path: dir.clone(), id: dir.clone(), name: last_part(dir), key: "${root.tag}:$dir" }) }
+        if kind == "skill" { out.skills.push(corvi_api.Skill { path: dir.clone(), id: dir.clone(), name: last_part(dir), key: "${root.tag}:$dir" }) }
         else {
-            let builtin: Option<corvi_core.Original> = Option.None
-            if root.tag == "workspace" { for other in files { if other.root.tag == "builtin" && other.path == last_part(one.path) { builtin = .Some(corvi_core.Original { key: "builtin:${corvi_core.identity_of(other.path)}", same: other.text == one.text }) } } }
-            out.files.push(corvi_core.ConfigFile { path: one.path.clone(), kind, id: id.clone(), key: "${root.tag}:$id", builtin, text: .Some(one.text.clone()) })
+            let builtin: Option<corvi_api.Original> = Option.None
+            if root.tag == "workspace" { for other in files { if other.root.tag == "builtin" && other.path == last_part(one.path) { builtin = .Some(corvi_api.Original { key: "builtin:${corvi_core.identity_of(other.path)}", same: other.text == one.text }) } } }
+            out.files.push(corvi_api.ConfigFile { path: one.path.clone(), kind, id: id.clone(), key: "${root.tag}:$id", builtin, text: .Some(one.text.clone()) })
         }
     }
     out
 }
 
 /// What is in a folder, folders first.
-fn listing_of(files: [MadeFile], root: corvi_core.FileRoot, dir: str) -> corvi_core.TreeListing {
-    let folders: Vec<corvi_core.TreeEntry> = []
-    let own: Vec<corvi_core.TreeEntry> = []
+fn listing_of(files: [MadeFile], root: corvi_api.FileRoot, dir: str) -> corvi_api.TreeListing {
+    let folders: Vec<corvi_api.TreeEntry> = []
+    let own: Vec<corvi_api.TreeEntry> = []
     let from = if dir.is_empty() { 0 } else { dir.len() + 1 }
     for one in files {
         if one.root != root || !(dir.is_empty() || one.path.starts_with("$dir/")) { continue }
@@ -210,9 +210,9 @@ fn listing_of(files: [MadeFile], root: corvi_core.FileRoot, dir: str) -> corvi_c
         let name = rest[0..rest.find("/") ?? rest.len()].clone()
         if name.is_empty() { continue }
         let path = joined(dir, name)
-        if path == one.path { own.push(corvi_core.TreeEntry { name, path, kind: "file" }) }
-        else if !folders.any({ f => f.path == path }) { folders.push(corvi_core.TreeEntry { name, path, kind: "directory" }) }
+        if path == one.path { own.push(corvi_api.TreeEntry { name, path, kind: "file" }) }
+        else if !folders.any({ f => f.path == path }) { folders.push(corvi_api.TreeEntry { name, path, kind: "directory" }) }
     }
     for one in own { folders.push(one.clone()) }
-    corvi_core.TreeListing { entries: move folders }
+    corvi_api.TreeListing { entries: move folders }
 }

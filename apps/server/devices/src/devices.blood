@@ -63,15 +63,9 @@ fn Visitor.release(move visitor: Visitor) {
 
 /// The code and the name in the body of a request to pair.
 fn wanted(ask: corvi_web.Ask) -> (str, str) fails { corvi_base.Refusal } {
-    let body = corvi_base.object_body(ask)?
-    let code = corvi_base.text_field(body, "code") ?? fail corvi_base.wrong("code has to be a text")
+    let corvi_api.PairDevice { code, name } = corvi_base.read_body<corvi_api.PairDevice>(ask)?
     if code.len() < 4 || code.len() > 64 { fail corvi_base.wrong("that is no pairing code") }
-    let name = match corvi_base.field(body, "name") {
-        .None => ""
-        .Some(.Str { value }) => value.trim().clone()
-        .Some(_) => fail corvi_base.wrong("name has to be a text")
-    }
-    (code.trim().upper(), if name.is_empty() { "Unnamed device" } else { name })
+    (code.trim().upper(), if name.trim().is_empty() { "Unnamed device" } else { name.trim().clone() })
 }
 
 /// Takes the code out, so that it is good for one device whoever comes at the same time.
@@ -204,6 +198,6 @@ fn leave_book(keeper: Doorkeeper, number: u64) {
 }
 
 /// A device as clients may see it.
-pub fn view_of(device: corvi_settings.Device) -> std.json.Value {
-    corvi_base.without_field(std.json.Value.parse(std.json.encode(device)) ?? .Null, "tokenHash")
+pub fn view_of(device: corvi_settings.Device) -> corvi_api.Device {
+    corvi_api.Device { id: device.id.clone(), name: device.name.clone(), created_at: device.created_at.clone(), seen_at: device.last_seen_at.clone() ?? "", revoked_at: device.revoked_at.clone() ?? "" }
 }

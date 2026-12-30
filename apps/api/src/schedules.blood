@@ -23,9 +23,9 @@ pub struct Schedule {
     /// The path of its file in the folder of the project.
     id: str
     /// The same, for a client of before a schedule was a prompt or a script.
-    file: str
-    /// "prompt" or "script".
-    kind: str
+    file: str = ""
+    /// "prompt" or "script". An older Corvi has prompts only, answers no file and asks for no approval.
+    kind: str = "prompt"
     title: str
     /// Five fields: minute, hour, day of the month, month and day of the week. Empty for a script that only sets up new
     /// checkouts, which is here because it needs an approval too.
@@ -39,10 +39,10 @@ pub struct Schedule {
     /// What the agent is asked, or the command.
     text: str
     /// The whole file, which is what an approval is for, and what tells it from another version.
-    content: str
+    content: str = ""
     revision: str
     /// Whether the user approved this version on the computer that answers.
-    approved: bool
+    approved: bool = true
     /// The whole file as it was approved last, when that is another version.
     @std.Json(rename: "approvedContent", omit_empty) approved_content: str = ""
     /// Why it does not run.
@@ -57,9 +57,44 @@ pub struct Schedule {
 /// What runs by itself in a project.
 @derive(std.Json, Eq, Show)
 pub struct ScheduleList {
-    /// What files call the computer that answers.
-    machine: str
+    /// What files call the computer that answers. An older Corvi does not say it.
+    machine: str = ""
     /// What could not be read: there can be more schedules in that.
     @std.Json(omit_empty) problem: str = ""
-    schedules: Vec<Schedule>
+    schedules: Vec<Schedule> = []
 }
+
+@derive(std.Json, Eq, Show)
+pub struct ScheduleCreate {
+    /// "script", or "prompt", which it is when this is not said.
+    @std.Json(omit_empty) kind: str = ""
+    title: str
+    cron: str
+    text: str
+    /// The computer that runs it: the one that is asked when this is not said.
+    @std.Json(rename: "cronRunner", omit_empty) runner: Option<str> = .None
+    @std.Json(rename: "waitForSlot") waits: bool = false
+    /// The user wrote it here, so they have read it.
+    approve: bool = false
+}
+
+/// What is edited of a schedule, on the version that `revision` names. What is left out stays.
+@derive(std.Json, Eq, Show)
+pub struct ScheduleUpdate {
+    revision: str
+    @std.Json(omit_empty) title: Option<str> = .None
+    @std.Json(omit_empty) cron: Option<str> = .None
+    @std.Json(rename: "cronRunner", omit_empty) runner: Option<str> = .None
+    @std.Json(omit_empty) text: Option<str> = .None
+    @std.Json(rename: "waitForSlot", omit_empty) waits: Option<bool> = .None
+    @std.Json(omit_empty) enabled: Option<bool> = .None
+    /// The user read all of the version that this makes.
+    @std.Json(omit_empty) approve: Option<bool> = .None
+}
+
+/// The version that the user read and approves.
+@derive(std.Json, Eq, Show)
+pub struct ScheduleApproval { revision: str }
+
+@derive(std.Json)
+pub struct ScheduleTimes { next: Vec<str> }

@@ -1,0 +1,14 @@
+/// The computer and the installed app: updates, phones, power, and what is left over.
+namespace corvi_api
+
+/// The app the server's computer built for its phones.
+@derive(std.Json, Eq, Show)
+pub struct AndroidApp {
+    /// What it was built from. An app knows its own: another one is an update, also when it is older.
+    id: str
+    sha256: str
+    size: u64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct AndroidAppOffer { offer: Option<AndroidApp> }

@@ -3,7 +3,7 @@ namespace corvi_api
 
 /// A script or a prompt that a change offers.
 @derive(std.Json, Eq, Show)
-pub struct Offer {
+pub struct Runnable {
     key: str
     label: str
     /// "active", "agent" or "new".
@@ -25,3 +25,6 @@ pub struct RunResult {
     started: bool
     window: RunWindow
 }
+
+@derive(std.Json, Eq, Show)
+pub struct RunRequest { key: str, @std.Json(omit_empty) window: str = "" }

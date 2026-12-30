@@ -1,7 +1,7 @@
 /**
  * Runs the pinned Blood where it is called, installed or not:
  *
- *   cd apps/android/core && bun ../../../packages/blood/src/node/main.ts test
+ *   cd apps && bun ../packages/blood/src/node/main.ts test android/core
  */
 import { Refusal, runBlood } from "./blood.ts";
 

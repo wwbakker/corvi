@@ -26,48 +26,37 @@ pub enum Operation {
     Instructions { step: str, text: str }
 }
 
-fn text_of(body: std.json.Value, key: str) -> str fails { corvi_base.Refusal } {
-    match corvi_base.field(body, key) ?? .Null {
-        .Null => ""
-        .Str { value } => value.clone()
-        _ => fail corvi_base.wrong("\"$key\" has to be text")
-    }
-}
+/// A text that has to be there.
+fn said(text: str, key: str) -> str fails { corvi_base.Refusal } { if text.is_empty() { fail corvi_base.wrong("\"$key\" is missing") } else { text.clone() } }
 
-fn needed_text(body: std.json.Value, key: str) -> str fails { corvi_base.Refusal } {
-    if corvi_base.field(body, key).is_none() { fail corvi_base.wrong("\"$key\" is missing") }
-    text_of(body, key)?
-}
+fn is_on(sent: corvi_api.FlowOperation) -> bool fails { corvi_base.Refusal } { sent.on ?? fail corvi_base.wrong("\"on\" is missing") }
 
-fn needed_flag(body: std.json.Value, key: str) -> bool fails { corvi_base.Refusal } { corvi_base.flag_field(body, key) ?? fail corvi_base.wrong("\"$key\" has to be true or false") }
-
-pub fn read_operation(body: std.json.Value) -> Operation fails { corvi_base.Refusal } {
-    match needed_text(body, "op")? {
-        "done" => .Done { outcome: text_of(body, "outcome")?, note: text_of(body, "note")? }
+pub fn read_operation(sent: corvi_api.FlowOperation) -> Operation fails { corvi_base.Refusal } {
+    let corvi_api.FlowOperation { step, outcome, note, template, after, from, to, .. } = sent
+    match sent.op {
+        "done" => .Done { outcome: outcome.clone(), note: note.clone() }
         "proceed" => .Proceed
-        "jump" => .Jump { step: needed_text(body, "step")? }
-        "halt" => .Halt { step: needed_text(body, "step")?, is_on: needed_flag(body, "on")? }
-        "active" => .Active { is_on: needed_flag(body, "on")? }
-        "add" => .Add { template: needed_text(body, "template")?, after: text_of(body, "after")? }
-        "remove" => .Remove { step: needed_text(body, "step")? }
-        "connect" => .Connect { from: needed_text(body, "from")?, to: text_of(body, "to")?, outcome: text_of(body, "outcome")? }
-        "disconnect" => .Disconnect { from: needed_text(body, "from")?, to: text_of(body, "to")?, outcome: text_of(body, "outcome")? }
-        "instructions" => .Instructions { step: text_of(body, "step")?, text: needed_text(body, "text")? }
-        _ => fail corvi_base.wrong("unknown workflow operation: ${needed_text(body, "op")?}")
+        "jump" => .Jump { step: said(step, "step")? }
+        "halt" => .Halt { step: said(step, "step")?, is_on: is_on(sent)? }
+        "active" => .Active { is_on: is_on(sent)? }
+        "add" => .Add { template: said(template, "template")?, after: after.clone() }
+        "remove" => .Remove { step: said(step, "step")? }
+        "connect" => .Connect { from: said(from, "from")?, to: to.clone(), outcome: outcome.clone() }
+        "disconnect" => .Disconnect { from: said(from, "from")?, to: to.clone(), outcome: outcome.clone() }
+        "instructions" => .Instructions { step: step.clone(), text: sent.text.clone() ?? fail corvi_base.wrong("\"text\" is missing") }
+        _ => fail corvi_base.wrong("unknown workflow operation: ${sent.op}")
     }
+}
+
+/// Who asks, as a client says it.
+pub fn read_actor(by: str) -> str fails { corvi_base.Refusal } {
+    if by != "agent" && by != "user" { fail corvi_base.wrong("\"by\" is agent or user") }
+    by.clone()
 }
 
 /// Who does something, "agent" or "user", and when.
 @derive(Eq, Show)
 struct Actor { by: str, at: str }
-
-/// Who asks, as a client says it.
-pub fn read_actor(body: std.json.Value, usual: str) -> str fails { corvi_base.Refusal } {
-    let by = text_of(body, "by")?
-    if by.is_empty() && !usual.is_empty() { return usual.clone() }
-    if by != "agent" && by != "user" { fail corvi_base.wrong("\"by\" is agent or user") }
-    by
-}
 
 /// One way that a step can end: its outcome when that has a name, and its edge by its place. Without an edge it leads
 /// nowhere yet.

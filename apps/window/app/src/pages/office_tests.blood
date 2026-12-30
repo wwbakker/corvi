@@ -14,7 +14,7 @@ priv fn server_with(windows: str, others: str) -> corvi_core.Server {
 }
 
 priv fn window_of(id: str, is_active: bool) -> str {
-    "{\"id\":\"$id\",\"label\":\"L $id\",\"attention\":false,\"active\":$is_active,\"panes\":[\"$id\"],\"activePane\":\"$id\"}"
+    "{\"id\":\"$id\",\"label\":\"L $id\",\"attention\":false,\"index\":0,\"detail\":\"\",\"icon\":\"terminal\",\"state\":\"idle\",\"busy\":false,\"agent\":false,\"working\":false,\"activity\":false,\"active\":$is_active,\"panes\":[\"$id\"],\"activePane\":\"$id\"}"
 }
 
 priv fn record_of(id: str, title: str, more: str) -> str {
@@ -167,9 +167,9 @@ priv fn on_nightly() -> (Model, str) {
     m.update(.Files(.Focus(.File { path })))
     m.follow()
     assert m.sent().contains("GET /projects/web/schedules?workspace=oss")
-    m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, std.json.encode(corvi_core.ScheduleList { machine: "desk", schedules: [] }))
+    m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, std.json.encode(corvi_api.ScheduleList { machine: "desk", schedules: [] }))
     let name = m.cabinet.browses[b].shown()
-    m.granted(.Opened { name: name.clone(), root, file: "nightly.prompt.md", is_read_only: false }, 200, std.json.encode(corvi_core.FileContent { tag: "Text", text: NIGHTLY, revision: "r1", bytes: NIGHTLY.len() }))
+    m.granted(.Opened { name: name.clone(), root, file: "nightly.prompt.md", is_read_only: false }, 200, std.json.encode(corvi_api.FileContent { tag: "Text", text: NIGHTLY, revision: "r1", bytes: NIGHTLY.len() }))
     (m, name)
 }
 
@@ -204,8 +204,8 @@ test "a prompt that runs by itself is saved, and approved only when that is aske
     // Of the version you approved a form is enough, but not of one that is on the disk since, nor when it hides something.
     m.update(.Config(.Mode(0)))
     for (revision, is_enough) in [("r4", true), ("r5", false)] {
-        let one = corvi_core.Schedule { id: "nightly.prompt.md", kind: "prompt", title: "Nightly", enabled: true, text: "", content: "", revision: revision.clone(), approved: true, runs: [] }
-        m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, std.json.encode(corvi_core.ScheduleList { machine: "desk", schedules: [one] }))
+        let one = corvi_api.Schedule { id: "nightly.prompt.md", kind: "prompt", title: "Nightly", enabled: true, text: "", content: "", revision: revision.clone(), approved: true, runs: [] }
+        m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, std.json.encode(corvi_api.ScheduleList { machine: "desk", schedules: [one] }))
         assert m.approves_file() == is_enough
         m.update(.Config(.Field { name: "label", value: .Some("\"\u{200B}Late\"") }))
         assert !m.approves_file()
@@ -535,14 +535,14 @@ test "the terminal to merge in is of the project that is open" {
 
 test "how a remote stands is told in words" {
     let now = std.time.parse_rfc3339("2026-11-20T10:00:00Z")?
-    let one = corvi_core.ProjectRemote { url: "u", shared: true, ahead: 0, behind: 0 }
-    assert one.told(now) == "Checking…" && !one.is_parted()
+    let one = corvi_api.ProjectRemote { url: "u", shared: true, ahead: 0, behind: 0 }
+    assert corvi_core.remote_told(one, now) == "Checking…" && !corvi_core.is_parted(one)
     one.checked = "2026-11-20T09:58:00Z"
-    assert one.told(now) == "Up to date · last in touch 2 minutes ago"
+    assert corvi_core.remote_told(one, now) == "Up to date · last in touch 2 minutes ago"
     one.ahead = 1
-    assert one.told(now) == "1 commit to push · last in touch 2 minutes ago"
+    assert corvi_core.remote_told(one, now) == "1 commit to push · last in touch 2 minutes ago"
     one.behind = 2
-    assert one.told(now) == "1 commit to push · 2 commits to take in · last in touch 2 minutes ago" && one.is_parted()
+    assert corvi_core.remote_told(one, now) == "1 commit to push · 2 commits to take in · last in touch 2 minutes ago" && corvi_core.is_parted(one)
 }
 
 /// What the server offers for a new change when there is only this workflow.

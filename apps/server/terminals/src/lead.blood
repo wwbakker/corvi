@@ -273,19 +273,18 @@ fn Lead.kill(lead: Lead, id: str) needs { Wire, corvi_base.Commands } fails { co
 
 /// Who the host is that runs, and how that is another one than this server would start. Such a one is kept, because all
 /// terminals end with it: the user decides when.
-pub fn Lead.identity(lead: Lead) -> Option<(std.json.Value, Vec<std.json.Value>)> needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+pub fn Lead.identity(lead: Lead) -> Option<(corvi_api.HostIdentity, Vec<corvi_api.HostMismatch>)> needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
     let answer = lead.ask(false, "host.info", [])? ?? return .None
     let owner = corvi_base.field(answer, "owner") ?? .Null
-    let theirs: Vec<(str, std.json.Value)> = []
-    let stale: Vec<std.json.Value> = []
+    let stale: Vec<corvi_api.HostMismatch> = []
     for (key, kind, ours) in [
         ("checkout", "checkout", corvi_base.text_value(lead.checkout)), ("buildId", "build", corvi_base.text_value(lead.build_id())), ("protocol", "protocol", std.json.Value.from_u64(PROTOCOL))
     ] {
         let value = corvi_base.field(owner, key) ?? .Null
-        theirs.push((key.clone(), value.clone()))
-        if value != ours { stale.push(corvi_base.object_of([("kind", corvi_base.text_value(kind)), ("theirs", value.clone()), ("ours", ours.clone())])) }
+        if value != ours { stale.push(corvi_api.HostMismatch { kind: kind.clone(), theirs: value, ours: ours.clone() }) }
     }
-    .Some((corvi_base.object_of(theirs), stale))
+    let theirs = corvi_api.HostIdentity { checkout: text_of(owner, "checkout"), build: text_of(owner, "buildId"), protocol: (corvi_base.field(owner, "protocol") ?? .Null).as_u64() ?? 0 }
+    .Some((theirs, stale))
 }
 
 /// Ends the host, with every terminal in it, and starts another. Only the user asks for this.

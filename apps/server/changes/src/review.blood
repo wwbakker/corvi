@@ -10,39 +10,30 @@ fn checkout_folder(change: Change, path: str) -> Option<str> needs { corvi_base.
 
 fn is_letter(letter: str) -> bool { letter != "." && letter != "?" }
 
-fn entry_value(entry: corvi_git.Entry) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [
-        ("path", corvi_base.text_value(entry.path)), ("index", corvi_base.text_value(entry.staged)), ("worktree", corvi_base.text_value(entry.unstaged))
-        ("staged", corvi_base.flag_value(is_letter(entry.staged))), ("unstaged", corvi_base.flag_value(is_letter(entry.unstaged)))
-        ("untracked", corvi_base.flag_value(entry.kind == .Untracked))
-    ]
-    if !entry.from.is_empty() { all.push(("from", corvi_base.text_value(entry.from))) }
-    corvi_base.object_of(all)
+fn entry_view(entry: corvi_git.Entry) -> corvi_api.FileChange {
+    corvi_api.FileChange {
+        path: entry.path.clone(), index: entry.staged.clone(), worktree: entry.unstaged.clone(), staged: is_letter(entry.staged), unstaged: is_letter(entry.unstaged)
+        untracked: entry.kind == .Untracked, from: entry.from.clone()
+    }
 }
 
 /// The files of a checkout that git sees a difference in, and how many commits only this computer has.
-pub fn local_view(change: Change, path: str) -> std.json.Value needs { corvi_base.Commands, std.sys.Fs } {
-    let all: Vec<(str, std.json.Value)> = [("repo", corvi_base.text_value(path)), ("name", corvi_base.text_value(last_part(path)))]
+pub fn local_view(change: Change, path: str) -> corvi_api.LocalStatus needs { corvi_base.Commands, std.sys.Fs } {
     let folder = checkout_folder(change, path) ?? ""
-    if !folder.is_empty() { all.push(("worktree", corvi_base.text_value(folder))) }
-    let read: Result<corvi_git.Status, corvi_base.Refusal> = if folder.is_empty() { .Err(corvi_base.wrong("no worktree")) } else { try corvi_git.status_of_files(folder) }
-    let files: Vec<std.json.Value> = []
-    let unpushed: u64 = 0
-    let is_tracked = false
-    let error = ""
-    match read {
-        .Ok(status) => {
-            for entry in status.entries { files.push(entry_value(entry)) }
-            is_tracked = !status.upstream.is_empty()
-            unpushed = if is_tracked { status.ahead ?? 0 } else { since_base(change, path, folder) }
-        }
-        .Err(refusal) => error = refusal.message()
+    let local = corvi_api.LocalStatus { repo: path.clone(), name: last_part(path), worktree: folder.clone(), files: [], unpushed: 0, tracked: false }
+    if folder.is_empty() {
+        local.error = "no worktree"
+        return local
     }
-    all.push(("files", corvi_base.list_of(files)))
-    all.push(("unpushed", std.json.Value.from_u64(unpushed)))
-    all.push(("tracked", corvi_base.flag_value(is_tracked)))
-    if !error.is_empty() { all.push(("error", corvi_base.text_value(error))) }
-    corvi_base.object_of(all)
+    match (try corvi_git.status_of_files(folder)) {
+        .Ok(status) => {
+            local.files = status.entries.map { it => entry_view(it) }
+            local.tracked = !status.upstream.is_empty()
+            local.unpushed = if local.tracked { status.ahead ?? 0 } else { since_base(change, path, folder) }
+        }
+        .Err(refusal) => { local.error = refusal.message() }
+    }
+    local
 }
 
 /// The commits since the branch left the one it began at.
@@ -59,48 +50,40 @@ pub fn local_diff(change: Change, path: str, file: str, is_staged: bool, is_untr
 }
 
 /// How it went in one repository, with what git answered, or with why not.
-fn outcome_value(path: str, outcome: Result<str, corvi_base.Refusal>) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [("repo", corvi_base.text_value(path)), ("name", corvi_base.text_value(last_part(path)))]
+fn outcome_view(path: str, outcome: Result<str, corvi_base.Refusal>) -> corvi_api.CommitResult {
     match outcome {
-        .Ok(hash) => {
-            all.push(("ok", corvi_base.flag_value(true)))
-            all.push(("hash", corvi_base.text_value(hash)))
-        }
-        .Err(refusal) => {
-            all.push(("ok", corvi_base.flag_value(false)))
-            all.push(("error", corvi_base.text_value(refusal.message())))
-        }
+        .Ok(hash) => corvi_api.CommitResult { repo: path.clone(), name: last_part(path), ok: true, hash: hash.clone() }
+        .Err(refusal) => corvi_api.CommitResult { repo: path.clone(), name: last_part(path), ok: false, error: refusal.message() }
     }
-    corvi_base.object_of(all)
 }
 
 /// Commits the files that were chosen in each repository. One that cannot does not stop the others.
-pub fn commit_chosen(change: Change, message: str, chosen: [(str, Vec<str>)]) -> std.json.Value needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn commit_chosen(change: Change, message: str, chosen: [(str, Vec<str>)]) -> Vec<corvi_api.CommitResult> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let said = message.trim().clone()
     if said.is_empty() { fail corvi_base.wrong("a commit needs a message") }
-    let all: Vec<std.json.Value> = []
+    let all: Vec<corvi_api.CommitResult> = []
     for (path, files) in chosen {
         if files.is_empty() { continue }
         let outcome: Result<str, corvi_base.Refusal> = try {
             let folder = checkout_folder(change, path) ?? fail corvi_base.wrong("no worktree")
             corvi_git.commit(folder, said, files)? ?? ""
         }
-        all.push(outcome_value(path, outcome))
+        all.push(outcome_view(path, outcome))
     }
     if all.is_empty() { fail corvi_base.wrong("select at least one file to commit") }
-    corvi_base.list_of(all)
+    all
 }
 
 /// Pushes the branch of each checkout: the one it is on, or the change's own when it is on none.
-pub fn push_chosen(change: Change, paths: [str]) -> std.json.Value needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn push_chosen(change: Change, paths: [str]) -> Vec<corvi_api.CommitResult> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     if paths.is_empty() { fail corvi_base.wrong("nothing to push") }
-    let all: Vec<std.json.Value> = []
+    let all: Vec<corvi_api.CommitResult> = []
     for path in paths {
         let outcome: Result<str, corvi_base.Refusal> = try {
             let folder = checkout_folder(change, path) ?? fail corvi_base.wrong("no worktree")
             if corvi_git.branch(folder) is .Some(name) { corvi_git.push(folder, name)? } else { corvi_git.push(folder, change.branch)? }
         }
-        all.push(outcome_value(path, outcome))
+        all.push(outcome_view(path, outcome))
     }
-    corvi_base.list_of(all)
+    all
 }

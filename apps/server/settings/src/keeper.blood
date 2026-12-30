@@ -162,12 +162,18 @@ fn with_own(workspace: std.json.Value, change: |std.json.Value| -> std.json.Valu
 }
 
 /// Each workspace as clients may see it.
-pub fn workspaces_view() -> std.json.Value needs { Settings } {
-    corvi_base.list_of(Settings.now().workspaces.map { one => masked_workspace(one.said) })
+pub fn workspaces_view() -> Vec<corvi_api.Workspace> needs { Settings } {
+    Settings.now().workspaces.map { one =>
+        let said = masked_workspace(one.said)
+        corvi_api.Workspace {
+            id: one.id.clone(), name: one.name.clone(), settings: corvi_base.field(said, "settings")
+            remote: (try std.json.decode<corvi_api.RemoteWorkspace>((corvi_base.field(said, "remote") ?? .Null).encode())).ok()
+        }
+    }
 }
 
 /// The settings page: the file, what is in effect, and what the environment decides. `status` is how the second port is.
-pub fn settings_view(status: std.json.Value) -> std.json.Value needs { Settings, std.sys.Fs } {
+pub fn settings_view(status: corvi_api.AccessStatus) -> corvi_api.SettingsView needs { Settings, std.sys.Fs } {
     let places = Settings.places()
     let config = Settings.now()
     let file = joined(read_file(places.config) ?? corvi_base.object_of([]), read_secrets(places.secrets) ?? corvi_base.object_of([]))
@@ -177,19 +183,18 @@ pub fn settings_view(status: std.json.Value) -> std.json.Value needs { Settings,
     effective.push(("devices", devices_view(config.devices)))
     effective.push((MACHINE, corvi_base.text_value(config.machine)))
     effective.push(("remoteAccess", access_value(config.remote_access)))
-    effective.push(("workspaces", workspaces_view()))
-    let overridden: Vec<(str, str)> = []
-    for (key, name) in VARIABLES { if places.variable(name).is_some() { overridden.push((key.clone(), name.clone())) } }
-    let of_extensions: Vec<(str, std.json.Value)> = []
+    effective.push(("workspaces", std.json.Value.parse(std.json.encode(workspaces_view())) ?? .Null))
+    let overridden: std.Map<str, str> = std.Map.new()
+    for (key, name) in VARIABLES { if places.variable(name).is_some() { overridden.insert(key.clone(), name.clone()) } }
+    let of_extensions: std.Map<str, std.Map<str, str>> = std.Map.new()
     for one in extensions() {
-        let found: Vec<(str, str)> = []
-        for setting in one.settings { if !setting.env.is_empty() && places.variable(setting.env).is_some() { found.push((setting.key.clone(), setting.env.clone())) } }
-        if !found.is_empty() { of_extensions.push((one.name.clone(), pairs_value(found))) }
+        let found: std.Map<str, str> = std.Map.new()
+        for setting in one.settings { if !setting.env.is_empty() && places.variable(setting.env).is_some() { found.insert(setting.key.clone(), setting.env.clone()) } }
+        if !found.is_empty() { of_extensions.insert(one.name.clone(), found) }
     }
-    corvi_base.object_of([
-        ("path", corvi_base.text_value(places.config)), ("file", masked(file))
-        ("effective", with_secrets(corvi_base.object_of(effective), { _, _, _ => .Some(corvi_base.text_value(MASK)) }))
-        ("remoteAccessStatus", status.clone()), ("overridden", pairs_value(overridden)), ("overriddenExtensions", corvi_base.object_of(of_extensions))
-        ("toolingDefault", corvi_base.texts_value(TOOLING)), ("extensions", std.json.Value.parse(std.json.encode(extensions())) ?? .Null)
-    ])
+    corvi_api.SettingsView {
+        path: places.config.clone(), file: masked(file)
+        effective: with_secrets(corvi_base.object_of(effective), { _, _, _ => .Some(corvi_base.text_value(MASK)) })
+        access: status.clone(), overridden, overridden_extensions: of_extensions, tooling: std.slice.to_vec(TOOLING), extensions: extensions()
+    }
 }

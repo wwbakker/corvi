@@ -11,7 +11,8 @@ one program.
   them into `configuration/src/shipped.blood`, by their file names alone. They are only there to be read and copied into a
   workspace: nothing resolves to one ([why](../../docs/principles/decisions/built-ins-are-copied-in.decision.md)).
 - `base/` (`corvi_base`): what every subject uses: the folders (`Places`), files, the log, JSON of any shape, why
-  something is refused (`Refusal`, a status of HTTP each) and what clients are told by themselves (`News`).
+  something is refused (`Refusal`, a status of HTTP each), the body of a request as a type of `corvi_api` (`read_body`, and
+  `read_edit` where `null` takes something out) and what clients are told by themselves (`News`).
 - `settings/`: the config file, what is in effect for a workspace (`Scope`), and the rules of a save. Everything that
   changes the file does it through `Settings.edit`, one after another. Its secrets are in `secrets.json`, which only the
   keeper knows of: `edit` gives the two as one, and `read_file` of the config file has none
@@ -60,7 +61,9 @@ one program.
   each can be reached, by following its events (`following`).
 - `power/`: powering off once no agent works. `updates/`: the installed app that renews itself, and the Android app;
   `app.blood` has all of their paths and commands. `voice/`: speech for clients, by the program of `speech/`.
-- `../api` (`corvi_api`): the shapes that the server and its clients share.
+- `../api` (`corvi_api`): the types of the API, which the server writes its answers with and its clients read them with. It
+  does nothing. `../api/phone` (`corvi_phone_api`) has the ones that the phone app uses too, in the same namespace: a package that
+  uses one names it as well.
 - `trials/`: small programs that prove what the server stands on, for a new version of Blood or another system: `fields`
   (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and
   WebSockets of many at once).
@@ -71,7 +74,7 @@ one program.
 - `speech/`: `whisper-stream`, which `bun run voice:setup` builds (`src/speech.ts`) and `voice/` starts.
   `dictation.blood` is all of it that needs no whisper.cpp.
 
-The Blood workspace is `apps/workspace.blood`, with the window's packages: only packages of one workspace share code.
+The Blood workspace is `apps/workspace.blood`, with the packages of the window, the phone app and the API: only packages of one workspace share code.
 
 ## Invariants
 

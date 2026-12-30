@@ -80,7 +80,6 @@ test "each refusal has its status" {
     for (refusal, status) in [(missing("x"), 404u16), (wrong("x"), 400), (conflict("x"), 409), (broken("x"), 500), (Refusal.TooOften { message: "x", wait: 3 }, 429)] {
         assert refusal.answer().status == status
     }
-    std.test.assert_eq("insist", std.text.from_utf8_lossy(Refusal.Conflict { message: "x", needs_force: true }.answer().body), "{\"error\":\"x\",\"needsForce\":true}")
 }
 
 fn order(words: [str]) -> Order { Order { words: std.slice.to_vec(words) } }
@@ -184,5 +183,75 @@ test "the servers of a state folder are the ones that run" {
         assert servers_in(places) == [(4000, own), (4100, own)]
         std.sys.Fs.write("${places.state}/corvi-app-4200.json", std.bytes.of_str("{\"port\":4200,\"pid\":0,\"window\":7}"))?
         assert keeper_of(places, 4100) == own && keeper_of(places, 4200) == 7 && keeper_of(places, 2) == 0 && keeper_of(places, 5) == 0
+    }
+}
+
+fn refused(text: str) -> str {
+    let read: Result<corvi_api.ScheduleUpdate, Refusal> = try { read_body<corvi_api.ScheduleUpdate>(corvi_web.Ask { method: "PATCH", path: "/", body: std.slice.to_vec(std.bytes.of_str(text)) })? }
+    match read { .Ok(_) => "", .Err(refusal) => refusal.message() }
+}
+
+priv fn said<T>(answer: Result<T, Refusal>) -> str { match answer { .Err(.Wrong { message }) => message.clone(), _ => "" } }
+
+test "a body that is wrong is refused in words for who sent it" {
+    for (text, why) in [
+        ("{}", "\"revision\" is missing"), ("{\"revision\":3}", "\"revision\" has to be text"), ("{\"revision\":null}", "\"revision\" has to be text")
+        ("{\"revision\":\"r\",\"enabled\":\"yes\"}", "\"enabled\" has to be true or false"), ("{\"revision\":\"r\",\"revision\":\"s\"}", "\"revision\" is there twice")
+        ("[]", "the body has to be a JSON object"), ("3", "the body has to be a JSON object"), ("{\"revision\":\"r\",\"later\":[1]}", "")
+    ] { std.test.assert_eq(text, refused(text), why) }
+    for text in ["", "{", "{no"] { std.test.assert_eq(text, refused(text), "the body is no JSON") }
+    std.test.assert_eq("null", refused("{\"revision\":\"r\",\"title\":null}"), "\"title\" is null: leave it out instead")
+    // One that is not known here is of a newer client.
+    std.test.assert_eq("not known", refused("{\"revision\":\"r\",\"title\":\"null\",\"later\":null} "), "")
+    for (text, why) in [("{\"kind\":[]}", "\"kind\" has to be text"), ("{\"details\":[]}", "\"details\" has to be text"), ("{\"metadata\":3}", "\"metadata\" has to be an object"), ("{\"tags\":[3]}", "what is in \"tags\" has to be text")] {
+        let patch: Result<corvi_api.FeedbackPatch, Refusal> = try { read_sent<corvi_api.FeedbackPatch>(text, [])? }
+        std.test.assert_eq(text, said(patch), why)
+    }
+    let word: Result<corvi_api.NewComment, Refusal> = try { read_sent<corvi_api.NewComment>("{\"text\":\"t\",\"source\":\"robot\"}", [])? }
+    assert word == .Err(wrong("\"source\" has a value that is not known"))
+    for (text, why) in [("{\"files\":[]}", "\"files\" has to be an object"), ("{\"files\":{\"/a\":\"x\"}}", "what is in \"files\" has to be a list"), ("{\"files\":{\"/a\":[3]}}", "what is in \"files\" has to be text")] {
+        let commit: Result<corvi_api.CommitRequest, Refusal> = try { read_sent<corvi_api.CommitRequest>(text, [])? }
+        std.test.assert_eq(text, said(commit), why)
+    }
+    for (text, why) in [("{\"answers\":[{\"id\":1,\"kind\":\"other\"}]}", "\"kind\" has a value that is not known"), ("{\"answers\":[3]}", "what is in \"answers\" has to be an object")] {
+        let answers: Result<corvi_api.AnswersRequest, Refusal> = try { read_sent<corvi_api.AnswersRequest>(text, [])? }
+        std.test.assert_eq(text, said(answers), why)
+    }
+    let nulls = "\"revision\":\"r\""
+    for i in 0..33 { nulls = "$nulls,\"later$i\":null" }
+    std.test.assert_eq("many nulls", refused("{$nulls}"), "more than 32 fields are null: leave them out instead")
+    let number: Result<corvi_api.GithubLink, Refusal> = try { read_sent<corvi_api.GithubLink>("{\"repo\":\"r\",\"number\":-1}", [])? }
+    assert number == .Err(wrong("\"number\" has to be a number"))
+    let list: Result<corvi_api.PowerTargets, Refusal> = try { read_sent<corvi_api.PowerTargets>("{\"targets\":\"a\"}", [])? }
+    assert list == .Err(wrong("\"targets\" has to be a list"))
+}
+
+test "null takes a text out, and a field that is left out does not" {
+    for (text, said) in [("{\"title\":\"t\"}", Option<str>.None), ("{\"title\":\"t\",\"project\":null}", .Some("")), ("{\"title\":\"t\",\"project\":\" shop \"}", .Some("shop"))] {
+        assert cleared(read_sent<corvi_api.ChangePatch>(text, ["project"])?.project, std.json.Value.parse(text)?, "project") == said
+    }
+}
+
+test "a phone is told what happens while nobody is at Corvi, whatever they do right after it" {
+    provide { std.sys.Host } {
+        let room = Newsroom.new()
+        defer Newsroom.release(move room)
+        let phone = corvi_web.Lookout.open()?
+        defer corvi_web.Lookout.close(move phone)
+        provide { Telling(room) } {
+            let post = phone.postbox()
+            defer corvi_web.Postbox.release(move post)
+            News.follow_notices(phone.postbox())
+            News.use_desk(corvi_api.DeskReport { page: "a", using: true })
+            News.notify(corvi_api.Notice { kind: "change.created", label: "seen", sound: false })
+            // Leaving makes no news of what they saw.
+            News.use_desk(corvi_api.DeskReport { page: "a", using: false })
+            assert post.waiting() == 0
+            News.notify(corvi_api.Notice { kind: "change.created", label: "missed", sound: false })
+            let told = post.waiting()
+            // And sitting down does not take back what was told.
+            News.use_desk(corvi_api.DeskReport { page: "a", using: true })
+            assert told > 0 && post.waiting() == told
+        }
     }
 }

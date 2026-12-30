@@ -82,7 +82,7 @@ priv fn record(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
 priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let one = m.projects[at].clone()
     if !one.problem.is_empty() { prose(mut v, "problem", "PROJECT.md could not be read as the project's record: ${one.problem}", 13.0, p.error) }
-    if m.config.indexes.get_view(project_root(one).query()) is .Some(index) { for i in 0..index.problems.len() { prose(mut v, "unread$i", "Not all of its files were read: ${index.problems[i]}", 13.0, p.warn) } }
+    if m.config.indexes.get_view(corvi_core.root_query(project_root(one))) is .Some(index) { for i in 0..index.problems.len() { prose(mut v, "unread$i", "Not all of its files were read: ${index.problems[i]}", 13.0, p.warn) } }
     // What is wrong between two computers is not left for the end.
     let remote = m.remote_of(at)
     let is_first = if remote is .Some(it) { !it.problem.is_empty() } else { false }
@@ -97,23 +97,23 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             let it = one.repositories[i].clone()
             let is_here = !it.path.is_empty()
             v.row_at("one", i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
-                say(mut v, "name", it.name(), 13.0, ui.FACE_SEMIBOLD, p.text)
+                say(mut v, "name", corvi_core.repository_name(it), 13.0, ui.FACE_SEMIBOLD, p.text)
                 clipped(mut v, "path", if is_here { it.path.clone() } else { it.url.clone() }, 11.5, ui.FACE_REGULAR, p.faint)
                 if one.is_archived { return }
                 if !is_here && it.problem.is_empty() {
                     let is_busy = m.office.cloning == it.url
                     button(mut v, p, "clone", if is_busy { "Cloning…" } else { "Clone" }, if m.office.cloning.is_empty() { .Plain } else { .Off }, .Project(.Clone(it.url.clone())))
                 }
-                icon_button(mut v, p, "drop", .Close, "Take ${it.name()} out", p.muted, false, .Project(.Edit(.Drop(it.url.clone()))))
+                icon_button(mut v, p, "drop", .Close, "Take ${corvi_core.repository_name(it)} out", p.muted, false, .Project(.Edit(.Drop(it.url.clone()))))
             }
-            if !it.problem.is_empty() { v.row_at("problem", i, ui.Box {}) { mut v => prose(mut v, "text", "${it.name()} is ${it.problem}. Take it out, and add it again.", 11.5, p.warn) } }
+            if !it.problem.is_empty() { v.row_at("problem", i, ui.Box {}) { mut v => prose(mut v, "text", "${corvi_core.repository_name(it)} is ${it.problem}. Take it out, and add it again.", 11.5, p.warn) } }
             else if !is_here { v.row_at("absent", i, ui.Box {}) { mut v => say(mut v, "text", "Not on this computer", 11.5, ui.FACE_REGULAR, p.warn) } }
         }
         if one.is_archived { return }
         let offered: u64 = 0
         for i in 0..m.shelf.recent.len() {
             let recent = m.shelf.recent[i].clone()
-            if !recent.is_repo || one.repositories.any({ it => it.is_in(recent.path, recent.repository) }) || offered == 4 { continue }
+            if !recent.is_repo || one.repositories.any({ it => corvi_core.is_repository_in(it, recent.path, recent.repository) }) || offered == 4 { continue }
             offered += 1
             check(mut v, p, "recent-$i", "${recent.name}  ·  ${recent.path}", false, .Project(.Edit(.Add(recent.path.clone()))))
         }
@@ -134,14 +134,14 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         }
     }
     if m.office.histories.get_view(m.windows_key(.Project(at))) is .Some(history) {
-        prose(mut v, "history", history.told(m.shelf.now), 12.0, p.muted)
+        prose(mut v, "history", corvi_core.history_told(history, m.shelf.now), 12.0, p.muted)
         if !history.problem.is_empty() { prose(mut v, "uncommitted", "Not committed: ${history.problem}", 12.0, p.error) }
         if !is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, remote, one.is_archived, mut v) } }
     }
 }
 
 /// Where the project is shared, whether it is the same there, and what is wrong.
-priv fn remote_facts(m: Model, p: Palette, remote: Option<corvi_core.ProjectRemote>, is_archived: bool, mut v: ui.View<Msg>) {
+priv fn remote_facts(m: Model, p: Palette, remote: Option<corvi_api.ProjectRemote>, is_archived: bool, mut v: ui.View<Msg>) {
     say(mut v, "title", "Shared through git", 12.0, ui.FACE_REGULAR, p.muted)
     let is_used = if remote is .Some(it) { it.shared } else { false }
     let .Some(it) = remote else {
@@ -155,10 +155,10 @@ priv fn remote_facts(m: Model, p: Palette, remote: Option<corvi_core.ProjectRemo
         if !is_archived { v.row("does", ui.Box {}) { mut v => button(mut v, p, "share", "Share…", .Plain, .Project(.AskShare)) } }
         return
     }
-    prose(mut v, "told", it.told(m.shelf.now), 12.0, if it.is_parted() { p.warn } else { p.muted })
-    if !it.problem.is_empty() { prose(mut v, "problem", if it.is_parted() { it.problem.clone() } else { "Not in touch: ${it.problem}" }, 12.0, p.error) }
+    prose(mut v, "told", corvi_core.remote_told(it, m.shelf.now), 12.0, if corvi_core.is_parted(it) { p.warn } else { p.muted })
+    if !it.problem.is_empty() { prose(mut v, "problem", if corvi_core.is_parted(it) { it.problem.clone() } else { "Not in touch: ${it.problem}" }, 12.0, p.error) }
     v.row("does", ui.Box { gap: 8.0 }) { mut v =>
-        if it.is_parted() && !is_archived { button(mut v, p, "terminal", "Open terminal", .Primary, .Project(.OpenShell)) }
+        if corvi_core.is_parted(it) && !is_archived { button(mut v, p, "terminal", "Open terminal", .Primary, .Project(.OpenShell)) }
         button(mut v, p, "check", if it.problem.is_empty() { "Check now" } else { "Try again" }, .Plain, .Project(.CheckRemote))
         button(mut v, p, "leave", "Stop sharing", .Quiet, .Project(.LeaveRemote))
     }
@@ -181,9 +181,9 @@ priv fn schedules(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
 }
 
 /// When it runs, and what keeps it from that.
-priv fn when_told(m: Model, s: corvi_core.Schedule, machine: str, is_archived: bool) -> str {
+priv fn when_told(m: Model, s: corvi_api.Schedule, machine: str, is_archived: bool) -> str {
     let when = if s.cron.is_empty() { "When a change of this project gets a checkout" } else { corvi_core.timing_of(s.cron).told() }
-    let standing = s.standing(machine)
+    let standing = corvi_core.standing_of(s, machine)
     let next = if is_archived { "does not run in an archived project" } else {
         match standing {
             .Ready | .Broken => if !s.waiting.is_empty() { "due, waits for a free slot" } else if !s.next.is_empty() { "next ${m.shelf.zone.moment(s.next)}" } else { "" }
@@ -194,14 +194,14 @@ priv fn when_told(m: Model, s: corvi_core.Schedule, machine: str, is_archived: b
         }
     }
     // One that sets up checkouts too does that on every computer.
-    let away = if standing is .Elsewhere | .Nowhere || !s.is_elsewhere(machine) || is_archived { "" } else if s.runner.is_empty() { "at no computer's times: it names none" } else { "at the times of ${s.runner}, and not of this computer" }
+    let away = if standing is .Elsewhere | .Nowhere || !corvi_core.is_elsewhere(s, machine) || is_archived { "" } else if s.runner.is_empty() { "at no computer's times: it names none" } else { "at the times of ${s.runner}, and not of this computer" }
     let said: Vec<str> = [when]
     for one in [next, away] { if !one.is_empty() { said.push(one.clone()) } }
     std.text.join(said, " · ")
 }
 
-priv fn schedule_row(m: Model, p: Palette, s: corvi_core.Schedule, machine: str, is_archived: bool, mut v: ui.View<Msg>) {
-    let standing = s.standing(machine)
+priv fn schedule_row(m: Model, p: Palette, s: corvi_api.Schedule, machine: str, is_archived: bool, mut v: ui.View<Msg>) {
+    let standing = corvi_core.standing_of(s, machine)
     let is_shown = !is_archived && !(standing is .Broken) && (standing is .Unapproved || m.office.reading == s.id)
     card(mut v, p, "schedule") { mut v =>
         v.row("top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -233,7 +233,7 @@ priv fn schedule_row(m: Model, p: Palette, s: corvi_core.Schedule, machine: str,
 }
 
 /// The whole file, with what changed since it was approved last, and the button that approves this version of it.
-priv fn to_approve(m: Model, p: Palette, s: corvi_core.Schedule, mut v: ui.View<Msg>) {
+priv fn to_approve(m: Model, p: Palette, s: corvi_api.Schedule, mut v: ui.View<Msg>) {
     let is_known = !s.approved_content.is_empty()
     let told = if is_known { "It changed since you approved it. A line with − is gone, and one with + is new." } else { "This is the whole file. Approve it when all of it may run by itself, as you, on this computer." }
     prose(mut v, "told", told, 12.5, p.muted)
@@ -291,11 +291,11 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     check(mut v, p, "waits", "Wait while the workspace has its maximum of changes working", m.has(.ScheduleWaits), .Flip(.ScheduleWaits))
     if edited is .Some(one) && m.open_project() is .Some(at) {
         let machine = m.machine_of(at)
-        if one.is_elsewhere(machine) {
+        if corvi_core.is_elsewhere(one, machine) {
             check(mut v, p, "here", if one.runner.is_empty() { "Run it on this computer, $machine" } else { "Run it on this computer, $machine, and no longer on ${one.runner}" }, m.has(.ScheduleHere), .Flip(.ScheduleHere))
         }
     }
-    if edited is .Some(one) && !one.approved && m.open_project() is .Some(at) && (m.has(.ScheduleHere) || !one.is_elsewhere(m.machine_of(at))) {
+    if edited is .Some(one) && !one.approved && m.open_project() is .Some(at) && (m.has(.ScheduleHere) || !corvi_core.is_elsewhere(one, m.machine_of(at))) {
         prose(mut v, "after", "The list asks you to approve the whole file once it is saved.", 12.5, p.muted)
     }
     // Enter is a new line in the text, so the button alone keeps it.
@@ -315,15 +315,22 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 priv fn orchestrator(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let key = m.windows_key(.Project(at))
     let is_archived = m.projects[at].is_archived
-    let most: Option<u64> = if m.office.statuses.get_view(key) is .Some(it) { .Some(it.max_active) } else { .None }
+    let most: Option<u64> = if m.office.statuses.get_view(key) is .Some(it) { .Some(it.most_active) } else { .None }
     v.row("state", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-        if m.office.statuses.get_view(key) is .Some(it) { clipped(mut v, "slots", corvi_core.slots_told(it.active, it.max_active, it.open, it.max_open, it.queue.len()), 13.0, ui.FACE_REGULAR, p.text) } else { clipped(mut v, "slots", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
+        if m.office.statuses.get_view(key) is .Some(it) { clipped(mut v, "slots", corvi_core.slots_told(it.active, it.most_active, it.open, it.most_open, it.queue.len()), 13.0, ui.FACE_REGULAR, p.text) } else { clipped(mut v, "slots", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
         button(mut v, p, "start", if m.office.is_busy { "Starting…" } else { "Start" }, if m.office.is_busy || is_archived { .Off } else { .Accent }, .Project(.StartAgent))
     }
     trouble_with_it(m, p, mut v)
     if m.office.statuses.get_view(key) is .Some(it) {
-        for i in 0..it.changes.len() { orchestrated(p, "own", i, it.changes[i], false, mut v) }
-        for i in 0..it.others.len() { orchestrated(p, "other", i, it.others[i], true, mut v) }
+        for i in 0..it.changes.len() {
+            let one = it.changes[i].clone()
+            orchestrated(p, "own", i, one.id, one.title, one.state, !one.cooling_until.is_empty(), false, mut v)
+        }
+        for i in 0..it.others.len() {
+            let one = it.others[i].clone()
+            // It is only said of one that works.
+            orchestrated(p, "other", i, one.id, one.title, "working", !one.cooling_until.is_empty(), true, mut v)
+        }
     }
     let help = if is_archived { "The project is archived: take it out of the archive to pick up its feedback." } else {
         "Mark feedback entries about this project's repositories for automated pickup, then press Start, or ask an agent of this project that runs already. An agent opens as one of its terminals and turns the entries into changes of this project, each on its workflow with an agent of its own. Close the terminal to stop it: the changes it started go on. It keeps at most ${if most is .Some(n) { "$n" } else { "a few" }} working at a time in the workspace."
@@ -332,15 +339,15 @@ priv fn orchestrator(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
 }
 
 /// A change that holds a slot, or waits for you.
-priv fn orchestrated(p: Palette, key: str, at: u64, one: corvi_core.Orchestrated, is_yours: bool, mut v: ui.View<Msg>) {
+priv fn orchestrated(p: Palette, key: str, at: u64, id: str, title: str, state: str, is_cooling: bool, is_yours: bool, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { bg: .Some(p.raise), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.line), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0) })
     v.row_at(key, at, ui.Box { h: .Fixed(34.0), gap: 8.0, align: .Center, style: st }) { mut v =>
-        v.on_click(.Project(.ShowChange(one.id.clone())))
-        v.describe(0, one.title)
-        pill(mut v, "state", if one.cooling_until.is_empty() { one.state.clone() } else { "cooling down" }, agent_color(one.state, p))
+        v.on_click(.Project(.ShowChange(id.clone())))
+        v.describe(0, title)
+        pill(mut v, "state", if is_cooling { "cooling down" } else { state.clone() }, agent_color(state, p))
         if is_yours { pill(mut v, "yours", "yours", p.muted) }
-        clipped(mut v, "title", one.title, 13.0, ui.FACE_REGULAR, p.text)
-        say(mut v, "id", corvi_core.plain(one.id), 11.5, ui.FACE_MONO, p.faint)
+        clipped(mut v, "title", title, 13.0, ui.FACE_REGULAR, p.text)
+        say(mut v, "id", corvi_core.plain(id), 11.5, ui.FACE_MONO, p.faint)
     }
 }
 
@@ -371,7 +378,7 @@ fn orchestrators(m: Model, p: Palette, mut v: ui.View<Msg>) {
         for one in it.projects { queued += one.queued }
         v.col_at("workspace", i, ui.Box { gap: 8.0 }) { mut v =>
             if shown.len() > 1 { say(mut v, "name", m.workspace_name(shown[i]), 14.0, ui.FACE_SEMIBOLD, p.text) }
-            say(mut v, "slots", corvi_core.slots_told(it.active, it.max_active, it.open, it.max_open, queued), 13.0, ui.FACE_REGULAR, p.text)
+            say(mut v, "slots", corvi_core.slots_told(it.active, it.most_active, it.open, it.most_open, queued), 13.0, ui.FACE_REGULAR, p.text)
             if shown.len() == 1 { orchestrator_settings(m, p, shown[0], mut v) }
             if it.projects.len() == 0 { prose(mut v, "none", "This workspace has no projects yet: make one under Projects & Workspaces, with the repositories whose feedback an orchestrator should pick up.", 13.0, p.muted) }
             for j in 0..it.projects.len() {
@@ -399,7 +406,7 @@ priv fn orchestrator_settings(m: Model, p: Palette, workspace: str, mut v: ui.Vi
     let is_typed = false
     v.row("settings", ui.Box { gap: 12.0 }) { mut v =>
         for (field, key, name) in [(Field.OrchestratorActive, "maxActive", "Working at once"), (.OrchestratorOpen, "maxOpen", "Open at most"), (.OrchestratorCooldown, "cooldownSeconds", "Cooldown (s)")] {
-            let set = match key { "maxActive" => it.effective.max_active, "maxOpen" => it.effective.max_open, _ => it.effective.cooldown }
+            let set = match key { "maxActive" => it.effective.most_active, "maxOpen" => it.effective.most_open, _ => it.effective.cooldown }
             if m.text(field).trim() != own_number(it, key) { is_typed = true }
             labelled(mut v, p, key, name, "") { mut v => entry(m, mut v, p, field, "entry", name, if set is .Some(n) { "$n" } else { "no limit" }, .Fixed(34.0)) }
         }

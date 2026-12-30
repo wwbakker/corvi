@@ -1,0 +1,22 @@
+/// Projects.
+namespace corvi_api
+
+@derive(std.Json, Eq, Show)
+pub struct ProjectCreate { title: str, repositories: Vec<str> = [], @std.Json(omit_empty) about: str = "" }
+
+/// An edit of the record, on the version that `revision` names. What is left out stays.
+@derive(std.Json, Eq, Show)
+pub struct ProjectUpdate {
+    revision: str
+    @std.Json(omit_empty) title: Option<str> = .None
+    @std.Json(omit_empty) repositories: Option<Vec<str>> = .None
+    @std.Json(omit_empty) archived: Option<bool> = .None
+}
+
+/// The address to clone a repository from, to share a project through, or to import one from.
+@derive(std.Json, Eq, Show)
+pub struct ProjectClone { url: str }
+
+/// A project that was cloned, and what came with it that can tell this computer what to do.
+@derive(std.Json, Eq, Show)
+pub struct ProjectImported { project: ProjectRecord, scripts: Vec<str>, profiles: Vec<str>, schedules: Vec<str> }

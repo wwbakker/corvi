@@ -19,8 +19,8 @@ struct Bench {
     /// The newest commit that clients were told of.
     told: str = ""
     checked_at: str = ""
-    phone: Option<PhoneInstall> = .None
-    trial: Option<Trial> = .None
+    phone: Option<corvi_api.PhoneInstall> = .None
+    trial: Option<corvi_api.AppTrial> = .None
 }
 
 /// What the threads of the server share.
@@ -51,23 +51,23 @@ fn Workshop.let_go(shop: Workshop) { shop.bench.with_mutex { mut bench => bench.
 
 fn Workshop.checked_at(shop: Workshop) -> str { shop.bench.with_mutex { mut bench => bench.checked_at.clone() } }
 
-fn Workshop.phone(shop: Workshop) -> Option<PhoneInstall> { shop.bench.with_mutex { mut bench => bench.phone.clone() } }
+fn Workshop.phone(shop: Workshop) -> Option<corvi_api.PhoneInstall> { shop.bench.with_mutex { mut bench => bench.phone.clone() } }
 
 /// With what is only known here.
-fn Workshop.told(shop: Workshop, status: Status) -> Status {
+fn Workshop.told(shop: Workshop, status: corvi_api.UpdateStatus) -> corvi_api.UpdateStatus {
     let told = status.clone()
     told.trial = shop.bench.with_mutex { mut bench => bench.trial.clone() }
     told
 }
 
-fn Workshop.status(shop: Workshop, places: corvi_base.Places) -> Status needs { corvi_base.Commands, std.sys.Fs } {
+fn Workshop.status(shop: Workshop, places: corvi_base.Places) -> corvi_api.UpdateStatus needs { corvi_base.Commands, std.sys.Fs } {
     shop.told(status_of(shop.app, shop.app.look(places, false), read_journal(shop.app.journal), shop.checked_at()))
 }
 
 fn Workshop.begin(shop: Workshop, work: Work) { shop.work.with { all => { let _ = all.send(work.clone()) } } }
 
 /// Asks the remote what is new, and tells clients once of each time there is.
-fn Workshop.check(shop: Workshop, places: corvi_base.Places) -> Status needs { corvi_base.Commands, corvi_base.News, std.sys.Clock, std.sys.Fs } {
+fn Workshop.check(shop: Workshop, places: corvi_base.Places) -> corvi_api.UpdateStatus needs { corvi_base.Commands, corvi_base.News, std.sys.Clock, std.sys.Fs } {
     let outlook = shop.app.look(places, true)
     let now = corvi_base.now_text()
     let is_news = shop.bench.with_mutex { mut bench =>
@@ -138,13 +138,13 @@ fn Workshop.install_on_phone(shop: Workshop, serial: str) needs { corvi_base.Com
     let app = shop.app.clone()
     let done: Result<(), Failed> = try {
         app.build_android(app.root)?
-        shop.bench.with_mutex { mut bench => bench.phone = .Some(PhoneInstall { serial: serial.clone(), state: "installing" }) }
+        shop.bench.with_mutex { mut bench => bench.phone = .Some(corvi_api.PhoneInstall { serial: serial.clone(), state: "installing" }) }
         let _ = build(app.root, android_command(["--install", "--built", app.package_path(), "--serial", serial.clone()]), [])?
     }
     shop.bench.with_mutex { mut bench =>
         bench.phone = .Some(match done {
-            .Ok(_) => PhoneInstall { serial: serial.clone(), state: DONE }
-            .Err(failed) => PhoneInstall { serial: serial.clone(), state: FAILED, reason: failed.why.clone() }
+            .Ok(_) => corvi_api.PhoneInstall { serial: serial.clone(), state: DONE }
+            .Err(failed) => corvi_api.PhoneInstall { serial: serial.clone(), state: FAILED, reason: failed.why.clone() }
         })
         bench.is_busy = false
     }
@@ -154,8 +154,8 @@ fn Workshop.try_out(shop: Workshop, checkout: str) needs { corvi_base.Commands }
     let done = try try_out(checkout)
     shop.bench.with_mutex { mut bench =>
         bench.trial = .Some(match done {
-            .Ok(_) => Trial { path: checkout.clone(), state: DONE }
-            .Err(failed) => Trial { path: checkout.clone(), state: FAILED, reason: failed.why.clone() }
+            .Ok(_) => corvi_api.AppTrial { path: checkout.clone(), state: DONE }
+            .Err(failed) => corvi_api.AppTrial { path: checkout.clone(), state: FAILED, reason: failed.why.clone() }
         })
         bench.is_busy = false
     }
@@ -163,47 +163,47 @@ fn Workshop.try_out(shop: Workshop, checkout: str) needs { corvi_base.Commands }
 
 pub shareable service Updates {
     /// What is known without asking anybody.
-    fn status() -> Status;
+    fn status() -> corvi_api.UpdateStatus;
     /// The same after asking the remote.
-    fn check() -> Status;
+    fn check() -> corvi_api.UpdateStatus;
     /// Begins an update, or goes on with one that stopped. False when there is nothing to do.
-    fn update() -> (bool, Status) fails { corvi_base.Refusal };
-    /// Begins to install the app from another checkout of its repository, which the body names.
-    fn install(body: std.json.Value) -> Status fails { corvi_base.Refusal };
-    /// Begins to open the Corvi of a checkout beside this one, with nothing of the user's in it. The body names the checkout.
-    fn try_out(body: std.json.Value) -> Status fails { corvi_base.Refusal };
+    fn update() -> (bool, corvi_api.UpdateStatus) fails { corvi_base.Refusal };
+    /// Begins to install the app from another checkout of its repository.
+    fn install(wanted: corvi_api.WorktreeInstall) -> corvi_api.UpdateStatus fails { corvi_base.Refusal };
+    /// Begins to open the Corvi of a checkout beside this one, with nothing of the user's in it.
+    fn try_out(path: str) -> corvi_api.UpdateStatus fails { corvi_base.Refusal };
     /// The Android app for phones that use this server.
-    fn offer() -> Option<Offer>;
+    fn offer() -> Option<corvi_api.AndroidApp>;
     fn android_app() -> Vec<u8> fails { corvi_base.Refusal };
-    fn phones() -> Phones;
-    /// Begins to put the Android app on a connected phone, which the body names.
-    fn install_on_phone(body: std.json.Value) -> PhoneInstall fails { corvi_base.Refusal };
+    fn phones() -> corvi_api.Phones;
+    /// Begins to put the Android app on a connected phone.
+    fn install_on_phone(serial: str) -> corvi_api.PhoneInstall fails { corvi_base.Refusal };
 }
 
 pub layer InWorkshop(shop: Workshop): Updates needs { corvi_base.Commands, corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
-    fn status() -> Status { shop.status(corvi_settings.Settings.places()) }
+    fn status() -> corvi_api.UpdateStatus { shop.status(corvi_settings.Settings.places()) }
 
-    fn check() -> Status { shop.told(shop.check(corvi_settings.Settings.places())) }
+    fn check() -> corvi_api.UpdateStatus { shop.told(shop.check(corvi_settings.Settings.places())) }
 
-    fn update() -> (bool, Status) fails { corvi_base.Refusal } {
+    fn update() -> (bool, corvi_api.UpdateStatus) fails { corvi_base.Refusal } {
         shop.take()?
-        let opened: Result<(bool, Status), corvi_base.Refusal> = try { shop.open_update(corvi_settings.Settings.places())? }
+        let opened: Result<(bool, corvi_api.UpdateStatus), corvi_base.Refusal> = try { shop.open_update(corvi_settings.Settings.places())? }
         let has_begun = if opened is .Ok(opened) { opened.0 } else { false }
         if !has_begun { shop.let_go() }
         let (_, status) = opened?
         (has_begun, shop.told(status))
     }
 
-    fn install(body: std.json.Value) -> Status fails { corvi_base.Refusal } {
-        let path = checkout_in(body)?
+    fn install(wanted: corvi_api.WorktreeInstall) -> corvi_api.UpdateStatus fails { corvi_base.Refusal } {
+        let path = whole_path(wanted.path)?
         shop.take()?
-        let opened: Result<Status, corvi_base.Refusal> = try { shop.open_install(corvi_settings.Settings.places(), path, corvi_base.flag_field(body, "extensions") ?? false)? }
+        let opened: Result<corvi_api.UpdateStatus, corvi_base.Refusal> = try { shop.open_install(corvi_settings.Settings.places(), path, wanted.extensions)? }
         if opened is .Err(_) { shop.let_go() }
         shop.told(opened?)
     }
 
-    fn try_out(body: std.json.Value) -> Status fails { corvi_base.Refusal } {
-        let path = checkout_in(body)?
+    fn try_out(path: str) -> corvi_api.UpdateStatus fails { corvi_base.Refusal } {
+        let path = whole_path(path)?
         shop.take()?
         let opened: Result<(), corvi_base.Refusal> = try { shop.open_trial(corvi_settings.Settings.places(), path)? }
         if opened is .Err(_) { shop.let_go() }
@@ -211,7 +211,7 @@ pub layer InWorkshop(shop: Workshop): Updates needs { corvi_base.Commands, corvi
         shop.status(corvi_settings.Settings.places())
     }
 
-    fn offer() -> Option<Offer> { shop.app.offer() }
+    fn offer() -> Option<corvi_api.AndroidApp> { shop.app.offer() }
 
     fn android_app() -> Vec<u8> fails { corvi_base.Refusal } {
         let none = corvi_base.missing("there is no Android app for this version of Corvi")
@@ -219,29 +219,27 @@ pub layer InWorkshop(shop: Workshop): Updates needs { corvi_base.Commands, corvi
         std.sys.Fs.read(shop.app.package_path()) ?? fail none
     }
 
-    fn phones() -> Phones {
+    fn phones() -> corvi_api.Phones {
         let can_build = shop.app.is_installed && can_build_android(shop.app.root)
-        Phones { available: can_build, phones: if can_build { shop.app.phones() } else { [] }, install: shop.phone() }
+        corvi_api.Phones { available: can_build, phones: if can_build { shop.app.phones() } else { [] }, install: shop.phone() }
     }
 
-    fn install_on_phone(body: std.json.Value) -> PhoneInstall fails { corvi_base.Refusal } {
-        let serial = corvi_base.text_field(body, "serial") ?? fail corvi_base.wrong("serial has to be a text")
+    fn install_on_phone(serial: str) -> corvi_api.PhoneInstall fails { corvi_base.Refusal } {
         shop.take()?
         let checked: Result<(), corvi_base.Refusal> = try { shop.app.check_phone(serial)? }
         if checked is .Err(_) { shop.let_go() }
         checked?
-        let begun = PhoneInstall { serial, state: "building" }
+        let begun = corvi_api.PhoneInstall { serial: serial.clone(), state: "building" }
         shop.bench.with_mutex { mut bench => bench.phone = .Some(begun.clone()) }
         shop.begin(.InstallOnPhone { serial: begun.serial.clone() })
         begun
     }
 }
 
-/// The checkout that a request names.
-fn checkout_in(body: std.json.Value) -> str fails { corvi_base.Refusal } {
-    let path = corvi_base.text_field(body, "path") ?? ""
+/// The path of a checkout that a request names.
+fn whole_path(path: str) -> str fails { corvi_base.Refusal } {
     if !path.starts_with("/") { fail corvi_base.wrong("path has to be the whole path of a checkout") }
-    path
+    path.clone()
 }
 
 /// The worktree of the app's repository that is at `path`, as git names it. Nothing else is ever built.
@@ -256,7 +254,7 @@ fn App.worktree_at(app: App, places: corvi_base.Places, path: str) -> str needs 
 fn Workshop.open_trial(shop: Workshop, places: corvi_base.Places, path: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let checkout = shop.app.worktree_at(places, path)?
     if !can_be_tried(checkout) { fail corvi_base.wrong("that worktree is from before a Corvi could be tried: it has no $TRY_SCRIPT script") }
-    shop.bench.with_mutex { mut bench => bench.trial = .Some(Trial { path: checkout.clone(), state: BUILDING }) }
+    shop.bench.with_mutex { mut bench => bench.trial = .Some(corvi_api.AppTrial { path: checkout.clone(), state: BUILDING }) }
     shop.begin(.TryOut { checkout: checkout.clone() })
 }
 
@@ -270,7 +268,7 @@ fn App.check_phone(app: App, serial: str) needs { corvi_base.Commands, std.sys.F
     fail corvi_base.wrong("the phone is not connected")
 }
 
-fn Workshop.open_update(shop: Workshop, places: corvi_base.Places) -> (bool, Status)
+fn Workshop.open_update(shop: Workshop, places: corvi_base.Places) -> (bool, corvi_api.UpdateStatus)
     needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let app = shop.app.clone()
     let outlook = app.look(places, true)
@@ -289,7 +287,7 @@ fn Workshop.open_update(shop: Workshop, places: corvi_base.Places) -> (bool, Sta
     (true, status_of(app, outlook, .Some(journal), now))
 }
 
-fn Workshop.open_install(shop: Workshop, places: corvi_base.Places, path: str, with_extensions: bool) -> Status
+fn Workshop.open_install(shop: Workshop, places: corvi_base.Places, path: str, with_extensions: bool) -> corvi_api.UpdateStatus
     needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let app = shop.app.clone()
     let chosen = app.worktree_at(places, path)?

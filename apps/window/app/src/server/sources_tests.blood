@@ -15,7 +15,7 @@ priv fn two_servers() -> corvi_core.Server {
     s.answered(.Availability, "", 200, acme(true, 1), mut out)
     s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"Here\",\"state\":\"Implementation\",\"createdAt\":\"x\",\"workspace\":\"default\"}]", mut out)
     s.answered(.Changes, "acme", 200, "[{\"id\":\"a\",\"title\":\"There\",\"state\":\"Implementation\",\"createdAt\":\"x\",\"workspace\":\"main\"}]", mut out)
-    s.answered(.Terminals, "acme", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"}]}", mut out)
+    s.answered(.Terminals, "acme", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"index\":0,\"detail\":\"\",\"icon\":\"terminal\",\"state\":\"idle\",\"busy\":false,\"agent\":false,\"working\":false,\"activity\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"}]}", mut out)
     s
 }
 

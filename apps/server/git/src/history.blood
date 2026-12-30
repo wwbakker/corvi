@@ -20,4 +20,4 @@ pub fn latest(folder: str) -> Option<Commit> needs { corvi_base.Commands } {
 }
 
 /// Every file that differs from the last commit.
-pub fn uncommitted(folder: str) -> Vec<ChangedFile> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } { changed_files(folder)? }
+pub fn uncommitted(folder: str) -> Vec<corvi_api.ChangedFile> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } { changed_files(folder)? }

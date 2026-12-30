@@ -11,65 +11,45 @@ pub shareable service Agents {
 
 pub shareable service Power {
     /// How it stands with this computer, for clients.
-    fn view() -> std.json.Value fails { corvi_base.Refusal };
-    /// Arms or disarms the computers that the body names: `""` is this one, and the others are remote workspaces. Each has
+    fn view() -> corvi_api.PowerState fails { corvi_base.Refusal };
+    /// Arms or disarms the computers of `targets`: `""` is this one, and the others are remote workspaces. Each has
     /// a result of its own.
-    fn turn(is_armed: bool, body: std.json.Value) -> std.json.Value fails { corvi_base.Refusal };
+    fn turn(is_armed: bool, targets: [str]) -> corvi_api.PowerResults fails { corvi_base.Refusal };
 }
 
 pub layer AtHand(switch: Switch): Power needs { Agents, corvi_base.News, corvi_calls.Calls, corvi_settings.Settings, std.tasks.Tasks } {
-    fn view() -> std.json.Value fails { corvi_base.Refusal } {
-        let agents = Agents.all()?.map { it => corvi_base.object_of([("label", corvi_base.text_value(it.label)), ("working", corvi_base.flag_value(it.is_working))]) }
+    fn view() -> corvi_api.PowerState fails { corvi_base.Refusal } {
+        let agents = Agents.all()?.map { it => corvi_api.PowerAgent { label: it.label.clone(), working: it.is_working } }
         let stand = switch.at()
         let phase = match stand.phase {
             .Disarmed => "disarmed"
             .Armed => "armed"
             .CountingDown { .. } => "counting-down"
         }
-        let said: Vec<(str, std.json.Value)> = [("phase", corvi_base.text_value(phase)), ("agents", corvi_base.list_of(agents))]
-        if stand.phase is .CountingDown { until } {
-            said.push(("deadline", corvi_base.text_value(corvi_base.time_text(std.time.Timestamp { ns: until.to_i64() * 1_000_000 }))))
-        }
-        if !stand.error.is_empty() { said.push(("error", corvi_base.text_value(stand.error))) }
-        corvi_base.object_of(said)
+        let deadline = if stand.phase is .CountingDown { until } { corvi_base.time_text(std.time.Timestamp { ns: until.to_i64() * 1_000_000 }) } else { "" }
+        corvi_api.PowerState { phase, deadline, error: stand.error.clone(), agents }
     }
 
-    fn turn(is_armed: bool, body: std.json.Value) -> std.json.Value fails { corvi_base.Refusal } {
-        let targets = targets_of(body)?
+    fn turn(is_armed: bool, targets: [str]) -> corvi_api.PowerResults fails { corvi_base.Refusal } {
         if targets.any({ it => it.is_empty() }) { switch.turn_to(if is_armed { .Armed } else { .Disarmed }) }
         let others: Vec<str> = []
         for target in targets { if !target.is_empty() && !others.any({ it => it == target }) { others.push(target.clone()) } }
         let workspaces = corvi_settings.Settings.now().workspaces
         // At the same time: one that does not answer should not keep the rest waiting.
         let told = std.tasks.par_map_dynamic(others, 1) { it => turn_other(workspaces, it, is_armed) }
-        let results = targets.map { target =>
+        let results = std.slice.to_vec(targets).map { target =>
             if target.is_empty() { return result("", if is_armed { "armed" } else { "disarmed" }, "") }
-            for one in told { if corvi_base.text_field(one, "source") == .Some(target.clone()) { return one.clone() } }
+            for one in told { if one.source == target { return one.clone() } }
             result(target, "refused", "it was not asked")
         }
-        corvi_base.object_of([("results", corvi_base.list_of(results))])
+        corvi_api.PowerResults { results }
     }
 }
 
-fn targets_of(body: std.json.Value) -> Vec<str> fails { corvi_base.Refusal } {
-    let targets = corvi_base.field(body, "targets") ?? .Null
-    if !(targets is .List { .. }) { fail corvi_base.wrong("targets has to be a list of workspaces") }
-    let all: Vec<str> = []
-    for item in corvi_base.items_in(targets) {
-        let .Str { value } = item else { fail corvi_base.wrong("targets has to be a list of workspaces") }
-        all.push(value.clone())
-    }
-    all
-}
-
-fn result(source: str, status: str, detail: str) -> std.json.Value {
-    let said: Vec<(str, std.json.Value)> = [("source", corvi_base.text_value(source)), ("status", corvi_base.text_value(status))]
-    if !detail.is_empty() { said.push(("detail", corvi_base.text_value(detail))) }
-    corvi_base.object_of(said)
-}
+fn result(source: str, status: str, detail: str) -> corvi_api.PowerResult { corvi_api.PowerResult { source: source.clone(), status: status.clone(), detail: detail.clone() } }
 
 /// Asks the Corvi of a remote workspace to arm or disarm its own computer.
-fn turn_other(workspaces: [corvi_settings.Workspace], source: str, is_armed: bool) -> std.json.Value needs { corvi_calls.Calls } {
+fn turn_other(workspaces: [corvi_settings.Workspace], source: str, is_armed: bool) -> corvi_api.PowerResult needs { corvi_calls.Calls } {
     let found: Option<corvi_settings.Remote> = .None
     for workspace in workspaces { if workspace.id == source { found = workspace.remote.clone() } }
     let .Some(remote) = found else { return result(source, "unsupported", "no such remote workspace") }

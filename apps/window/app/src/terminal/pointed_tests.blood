@@ -88,7 +88,7 @@ test "Ctrl+F finds in the terminal" {
 test "the keys of the bar that finds are the shell's side only" {
     let d = Desk.finding("one two one")
     d.send(.Commit { text: "one" })
-    d.m.plan_read(d.m.changes[2].id, corvi_core.PlanDoc { text: "one plan", revision: "r1" })
+    d.m.plan_read(d.m.changes[2].id, corvi_api.PlanDoc { text: "one plan", revision: "r1" })
     d.m.update(.Arrange(.Both))
     d.room()
     let name = plan_name(d.m.changes[2].id)

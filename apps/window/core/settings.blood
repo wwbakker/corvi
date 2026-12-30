@@ -87,20 +87,6 @@ pub fn json_put(text: str, path: [str], value: Option<str>) -> str {
     json_list(items)
 }
 
-/// One setting an integration declares.
-@derive(std.Json, Eq, Show)
-pub struct ExtensionSetting {
-    key: str
-    label: str
-    @std.Json(omit_empty) placeholder: str
-    @std.Json(omit_empty) hint: str
-    @std.Json(rename: "list", omit_empty) is_list: Option<bool>
-    @std.Json(rename: "secret", omit_empty) is_secret: Option<bool>
-}
-
-@derive(std.Json, Eq, Show)
-pub struct Extension { name: str, title: str, settings: Vec<ExtensionSetting> }
-
 /// How an event tells you, and what it does until a setting says otherwise.
 pub const LEVELS: [(str, str); 4] = [
     ("off", "Off"), ("toast", "Message inside Corvi"), ("silent", "Desktop notification, no sound"), ("sound", "Desktop notification with sound")
@@ -142,57 +128,11 @@ pub fn level_name(level: str) -> Option<str> {
     .None
 }
 
-/// A program a pane can run, and whether it can here.
-@derive(std.Json, Eq, Show)
-pub struct Harness {
-    id: str
-    label: str
-    program: str
-    default: bool
-    skills: str
-    installed: bool
-    @std.Json(rename: "programPath", omit_empty) path: str
-}
-
-@derive(std.Json, Eq, Show)
-pub struct Harnesses { harnesses: Vec<Harness>, @std.Json(rename: "defaultNote", omit_empty) note: str }
-
-pub fn Harness.told(h: Harness) -> str {
+pub fn harness_told(h: corvi_api.Harness) -> str {
     let where = if h.installed { "${h.program} at ${if h.path.is_empty() { "?" } else { h.path.clone() }}" } else { "Not installed: ${h.program} is not on the PATH Corvi's panes get." }
     where.push(match h.skills { "none" => " Gets no Corvi skills.", "corvi-keeps-own" => " Gets Corvi's skills; its own stay on whatever a profile says.", _ => "" })
     where
 }
-
-/// A device that may reach this server from outside.
-@derive(std.Json, Eq, Show)
-pub struct Device {
-    id: str
-    name: str
-    @std.Json(rename: "createdAt") created_at: str
-    @std.Json(rename: "lastSeenAt", omit_empty) seen_at: str
-    @std.Json(rename: "revokedAt", omit_empty) revoked_at: str
-}
-
-@derive(std.Json, Eq, Show) pub struct Devices { devices: Vec<Device> }
-
-@derive(std.Json, Eq, Show) pub struct PairingCode { code: str, @std.Json(rename: "expiresAt") expires_at: str }
-
-@derive(std.Json, Eq, Show)
-pub struct Tailscale {
-    available: bool
-    running: bool
-    @std.Json(rename: "publishedUrl", omit_empty) url: str
-    @std.Json(omit_empty) error: str
-    /// "mixed" when Corvi shares the port with another program, "conflict" when another has it.
-    @std.Json(omit_empty) blocked: str
-}
-
-/// Pairing with another server, to have a workspace of it here.
-@derive(std.Json, Eq, Show) pub struct PairRequest { url: str, code: str, @std.Json(omit_empty) name: str }
-
-@derive(std.Json, Eq, Show) pub struct RemoteRef { id: str, name: str }
-
-@derive(std.Json, Eq, Show) pub struct Paired { token: str, workspaces: Vec<RemoteRef> }
 
 /// What a request for a directory's directories is: where it is, else where a workspace starts.
 pub fn directories_path(path: str, workspace: str, is_hidden: bool) -> str {

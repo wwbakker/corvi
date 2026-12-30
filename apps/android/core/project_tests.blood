@@ -3,7 +3,7 @@ namespace corvi
 
 const SHOP: Owner = .Project { workspace: "client", id: "shop" }
 
-const ONE: str = "{\"id\":\"w1\",\"label\":\"zsh\",\"state\":\"ok\",\"attention\":false,\"active\":true,\"activePane\":\"p1\"}"
+const ONE: str = "{\"id\":\"w1\",\"index\":1,\"label\":\"zsh\",\"detail\":\"\",\"panes\":[],\"state\":\"ok\",\"attention\":false,\"active\":true,\"activePane\":\"p1\"}"
 
 /// A model that has read everything.
 priv fn ready() -> Model {
@@ -48,7 +48,7 @@ test "the terminals of all projects are grouped by project, in the order of the 
 
 test "projects of one workspace are not told apart by it" {
     let m = ready()
-    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"client\",\"title\":\"Shop\",\"archived\":false}]}"))
+    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"client\",\"title\":\"Shop\",\"path\":\"/p\",\"archived\":false,\"revision\":\"a\"}]}"))
     assert listed(m) == "Shop||w9"
     let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[]}"))
     assert listed(m).is_empty() && m.chosen_project() is .None
@@ -58,7 +58,7 @@ test "projects of one workspace are not told apart by it" {
 test "a new terminal is for the project chosen last, which is remembered" {
     let m = ready()
     let _ = does(mut m, .OpenProjects)
-    assert m.live_projects().map({ it => it.owner() }) == [SHOP, OWN_SHOP]
+    assert m.live_projects().map({ it => project_owner(it) }) == [SHOP, OWN_SHOP]
     assert m.chosen_project() == Option.Some(SHOP)
     let _ = does(mut m, .PickProject)
     assert m.picking_project
@@ -170,7 +170,7 @@ test "a notification opens the terminals at its project, also before the list wa
     let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[]}"))
     assert m.is_project_gone() && listed(m).is_empty()
     // The project the user chose is not forgotten for one that is gone.
-    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[{\"id\":\"a\",\"workspace\":\"own\",\"title\":\"A\",\"archived\":false},{\"id\":\"shop\",\"workspace\":\"own\",\"title\":\"Shop\",\"archived\":false}]}"))
+    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[{\"id\":\"a\",\"workspace\":\"own\",\"title\":\"A\",\"path\":\"/p\",\"archived\":false,\"revision\":\"a\"},{\"id\":\"shop\",\"workspace\":\"own\",\"title\":\"Shop\",\"path\":\"/p\",\"archived\":false,\"revision\":\"a\"}]}"))
     assert m.chosen_project() == Option.Some(OWN_SHOP)
 }
 
@@ -196,7 +196,7 @@ test "a choice of projects is only open where there is one, and not left open" {
     let _ = does(mut m, .Back)
     let _ = does(mut m, .OpenProjects)
     assert !m.picking_project
-    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"own\",\"title\":\"Shop\",\"archived\":false}]}"))
+    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"own\",\"title\":\"Shop\",\"path\":\"/p\",\"archived\":false,\"revision\":\"a\"}]}"))
     let _ = does(mut m, .PickProject)
     assert !m.picking_project
 }

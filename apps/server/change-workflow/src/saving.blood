@@ -1,31 +1,14 @@
 /// Saving the workflow of a change as a template, or one of its steps as a workflow step, for others to use.
 namespace corvi_change_workflow
 
-/// What is to be saved, and where.
-@derive(Eq, Show)
-pub struct SaveAs {
-    /// "workspace" or "repository", with which one that is. No workspace is the change's own.
-    scope: str
-    workspace: str
-    repository: str
-    /// What the file is called.
-    id: str
-    /// One step, or the whole workflow when it is empty.
-    step: str
-    can_overwrite: bool
-}
-
-pub fn read_save(body: std.json.Value) -> SaveAs fails { corvi_base.Refusal } {
-    let scope = needed_text(body, "scope")?
-    if scope != "workspace" && scope != "repository" { fail corvi_base.wrong("\"scope\" is workspace or repository") }
-    let can_overwrite = if corvi_base.field(body, "overwrite").is_some() { needed_flag(body, "overwrite")? } else { false }
-    SaveAs { scope, workspace: text_of(body, "workspace")?, repository: text_of(body, "repository")?, id: needed_text(body, "id")?, step: text_of(body, "step")?, can_overwrite }
+fn check_scope(save: corvi_api.FlowSaveAs) fails { corvi_base.Refusal } {
+    if save.scope != "workspace" && save.scope != "repository" { fail corvi_base.wrong("\"scope\" is workspace or repository") }
 }
 
 /// The folder that a file is saved in.
 struct Shelf { root: corvi_files.Root, folder: corvi_configuration.Folder }
 
-fn shelf_of(change: corvi_changes.Change, save: SaveAs) -> Shelf needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+fn shelf_of(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> Shelf needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
     if save.scope == "repository" {
         let checkout = change.checkout_named(save.repository) ?? fail corvi_base.wrong("no such repository in this change: ${save.repository}")
         return Shelf { root: .Checkout { change: change.id.clone(), repository: checkout.path.clone() }, folder: corvi_configuration.checkout_folders(checkout.name(), change.place_of(checkout))[0].clone() }
@@ -129,7 +112,9 @@ fn template_of(flow: corvi_core.Flow, known: corvi_configuration.Known, folder: 
 fn relative_in(folder: corvi_configuration.Folder, spot: Spot) -> str { "${folder.prefix}${spot.relative}" }
 
 /// Saves it, and answers its key with the library as it is then.
-pub fn save_as(change: corvi_changes.Change, save: SaveAs) -> std.json.Value needs { corvi_base.Commands, Desk, corvi_changes.Projects } fails { corvi_base.Refusal } {
+pub fn save_as(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> corvi_api.FlowSaved needs { corvi_base.Commands, Desk, corvi_changes.Projects } fails { corvi_base.Refusal } {
+    check_scope(save)?
+    let can_overwrite = save.overwrite ?? false
     let flow = existing(corvi_changes.read_file(change, FILE))?
     let shelf = shelf_of(change, save)?
     let kind = if save.step.is_empty() { corvi_configuration.Kind.Workflow } else { corvi_configuration.Kind.Step }
@@ -137,23 +122,23 @@ pub fn save_as(change: corvi_changes.Change, save: SaveAs) -> std.json.Value nee
     if !gap.is_empty() && !is_large { fail corvi_base.broken("whether \"${save.id}\" is there already is not known: $gap") }
     let spot = spot_in(files, shelf.folder, kind, save.id)?
     // The reading does not reach the end of a very large folder.
-    if !spot.is_there && !save.can_overwrite && (try std.sys.Fs.lstat("${shelf.folder.path}/${spot.relative}")) is .Ok(_) { fail corvi_base.conflict("${spot.relative} already exists there: overwrite it, or pick another id") }
+    if !spot.is_there && !can_overwrite && (try std.sys.Fs.lstat("${shelf.folder.path}/${spot.relative}")) is .Ok(_) { fail corvi_base.conflict("${spot.relative} already exists there: overwrite it, or pick another id") }
     if save.step.is_empty() {
         // The same id again is the same template. A name alone can turn out to be of another.
-        if spot.is_there && !save.can_overwrite && spot.id != without_slashes(corvi_configuration.without_source(save.id)) {
+        if spot.is_there && !can_overwrite && spot.id != without_slashes(corvi_configuration.without_source(save.id)) {
             fail corvi_base.conflict("\"${save.id}\" names the workflow template ${spot.id}: save with overwrite to replace it, or name another")
         }
         let template = template_of(flow, library_of(change), shelf.folder, workspace_of(change).id, spot, save.id)
         corvi_files.write(shelf.root, relative_in(shelf.folder, spot), template.template_text())?
     } else {
         let step = step_at(flow, save.step) ?? fail corvi_base.wrong("no step \"${save.step}\"")
-        if spot.is_there && !save.can_overwrite { fail corvi_base.conflict("a workflow step \"${save.id}\" already exists there: every template that points to it would change — overwrite it, or pick another id") }
+        if spot.is_there && !can_overwrite { fail corvi_base.conflict("a workflow step \"${save.id}\" already exists there: every template that points to it would change — overwrite it, or pick another id") }
         corvi_files.write(shelf.root, relative_in(shelf.folder, spot), step.file_text())?
     }
     let known = library_of(change)
     if !save.step.is_empty() && !change.is_finished() { remember_file(change, save.step, shortest_name(known, spot))? }
     corvi_base.News.announce("changes")
-    corvi_base.object_of([("key", corvi_base.text_value(spot.key)), ("library", library_value(known, workspace_of(change).id))])
+    corvi_api.FlowSaved { key: spot.key.clone(), library: library_in(known, workspace_of(change).id) }
 }
 
 /// How a change names a step file: by its name, unless that is another's too.

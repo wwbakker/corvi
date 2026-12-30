@@ -222,14 +222,14 @@ pub struct Model {
     /// Why the server cannot be reached, or an answer that could not be used.
     problem: str = ""
     loaded: bool = false
-    changes: Vec<Change> = []
+    changes: Vec<corvi_api.Change> = []
     /// All of them, by workspace.
-    projects: Vec<Project> = []
+    projects: Vec<corvi_api.ProjectRecord> = []
     has_projects: bool = false
     /// The terminals, by the key of their owner.
-    windows: Map<str, Vec<Window>> = Map.new()
+    windows: Map<str, Vec<corvi_api.Window>> = Map.new()
     /// The questions still to be answered, by change.
-    questions: Map<str, Vec<Question>> = Map.new()
+    questions: Map<str, Vec<corvi_api.Question>> = Map.new()
     reading_changes: Reading = Reading {}
     reading_terminals: Reading = Reading {}
     reading_questions: Reading = Reading {}
@@ -275,13 +275,13 @@ pub struct Activity {
     questions: u64 = 0
 }
 
-pub fn activity_of(windows: [Window], questions: u64) -> Activity {
+pub fn activity_of(windows: [corvi_api.Window], questions: u64) -> Activity {
     let agents = false
     for w in windows { if w.icon == "agent" { agents = true } }
     let a = Activity { agents, questions }
     for w in windows {
         if agents && w.icon != "agent" { continue }
-        if w.attention && w.attention_reason == "input" { a.needs_input += 1 }
+        if w.attention && w.reason == "input" { a.needs_input += 1 }
         else if w.state == "ok" { a.working += 1 }
         else if w.attention { a.done += 1 }
     }
@@ -297,15 +297,15 @@ pub fn Model.activity(m: Model, owner: Owner) -> Activity {
     }
 }
 
-pub fn Change.phase(c: Change) -> str { if c.state.is_empty() { "Implementation" } else { c.state.clone() } }
+pub fn phase_of(c: corvi_api.Change) -> str { if c.state.is_empty() { "Implementation" } else { c.state.clone() } }
 
-pub fn Change.is_idea(c: Change) -> bool { c.phase() == "Ideation" }
+pub fn is_idea(c: corvi_api.Change) -> bool { phase_of(c) == "Ideation" }
 
-pub fn Change.is_finished(c: Change) -> bool {
-    !c.completed_at.is_empty() || c.phase() == "Completed" || c.phase() == "Cancelled"
+pub fn is_finished(c: corvi_api.Change) -> bool {
+    !c.completed_at.is_empty() || phase_of(c) == "Completed" || phase_of(c) == "Cancelled"
 }
 
-pub fn Change.name(c: Change) -> str { if c.title.is_empty() { c.id.clone() } else { c.title.clone() } }
+pub fn change_name(c: corvi_api.Change) -> str { if c.title.is_empty() { c.id.clone() } else { c.title.clone() } }
 
 /// A phase this app does not know yet sorts last rather than failing.
 priv fn phase_rank(phase: str) -> u64 {
@@ -320,11 +320,11 @@ priv fn phase_rank(phase: str) -> u64 {
 
 /// The unfinished changes in the order the desktop lists them:
 /// by phase, then newest first.
-pub fn running(move all: Vec<Change>) -> Vec<Change> {
-    let live: Vec<Change> = []
-    for c in move all { if !c.is_finished() { live.push(move c) } }
+pub fn running(move all: Vec<corvi_api.Change>) -> Vec<corvi_api.Change> {
+    let live: Vec<corvi_api.Change> = []
+    for c in move all { if !is_finished(c) { live.push(move c) } }
     live.sort_by() { a, b =>
-        let by_phase = phase_rank(a.phase()).cmp(phase_rank(b.phase()))
+        let by_phase = phase_rank(phase_of(a)).cmp(phase_rank(phase_of(b)))
         if by_phase is .Equal { b.created_at.cmp(a.created_at) } else { by_phase }
     }
     live
@@ -388,31 +388,31 @@ priv fn Model.forget_drafts(mut m: Model) {
     m.answer_problem = ""
 }
 
-pub fn Model.open_questions(m: Model, change: str) -> Vec<Question> {
+pub fn Model.open_questions(m: Model, change: str) -> Vec<corvi_api.Question> {
     m.questions.lookup(change) ?? []
 }
 
-pub fn Choice.is_recommended(c: Choice) -> bool { c.recommended ?? false }
+pub fn is_recommended(c: corvi_api.QuestionOption) -> bool { c.recommended ?? false }
 
 /// What a question shows as chosen.
-pub fn Model.draft_of(m: Model, q: Question) -> Draft {
+pub fn Model.draft_of(m: Model, q: corvi_api.Question) -> Draft {
     if m.drafts.lookup(q.id) is .Some(draft) { return draft.clone() }
-    for c in q.choices { if c.is_recommended() { return .Picked(c.label.clone()) } }
+    for c in q.options { if is_recommended(c) { return .Picked(c.label.clone()) } }
     .Picked("")
 }
 
 /// The answers a send would send. As on the desktop all of a change's open questions go together,
 /// an untouched one confirming its recommendation, so that the agent is told once; `None` while an
 /// own answer is still empty.
-pub fn Model.answers(m: Model) -> Option<Vec<AnswerInput>> {
-    let answers: Vec<AnswerInput> = []
+pub fn Model.answers(m: Model) -> Option<Vec<corvi_api.AnswerInput>> {
+    let answers: Vec<corvi_api.AnswerInput> = []
     for q in m.open_questions(m.open_change()) {
         match m.draft_of(q) {
-            .Picked(label) => answers.push(AnswerInput { id: q.id, kind: "option", label, text: "" })
+            .Picked(label) => answers.push(.Choice { id: q.id, label })
             .Own(text) => {
                 let words = text.trim()
                 if words.is_empty() { return .None }
-                answers.push(AnswerInput { id: q.id, kind: "text", label: "", text: words.clone() })
+                answers.push(.Words { id: q.id, text: words.clone() })
             }
         }
     }
@@ -445,7 +445,7 @@ priv fn Model.answers_sent(mut m: Model, status: u32, body: str, mut out: Vec<Co
 
 /// What did not happen, with the server's reason when it gave one.
 fn refusal(body: str, what: str) -> str {
-    let answer = try { std.json.decode<Refusal>(body)? } catch { std.json.Bad { .. } => return "$what." }
+    let answer = try { std.json.decode<corvi_api.Refusal>(body)? } catch { std.json.Bad { .. } => return "$what." }
     "$what: ${answer.error}"
 }
 
@@ -481,34 +481,34 @@ pub fn Model.leave_server(mut m: Model) {
 pub fn Model.store(mut m: Model, r: Resource, body: str) fails { std.json.Bad } {
     match r {
         .Changes => {
-            let all = std.json.decode<Vec<Change>>(body)?
+            let all = std.json.decode<Vec<corvi_api.Change>>(body)?
             m.changes = running(move all)
             m.loaded = true
         }
-        .Terminals => { m.windows = std.json.decode<Map<str, Vec<Window>>>(body)? }
+        .Terminals => { m.windows = std.json.decode<Map<str, Vec<corvi_api.Window>>>(body)? }
         .Questions => {
-            let overview = std.json.decode<QuestionsOverview>(body)?
-            let by_change = Map.new<str, Vec<Question>>()
+            let overview = std.json.decode<corvi_api.QuestionsOverview>(body)?
+            let by_change = Map.new<str, Vec<corvi_api.Question>>()
             for c in overview.changes {
-                let open: Vec<Question> = []
+                let open: Vec<corvi_api.Question> = []
                 for q in c.questions { if q.state == "open" { open.push(q.clone()) } }
                 by_change.insert(c.id.clone(), move open)
             }
             m.questions = move by_change
         }
         .Projects => {
-            m.projects = std.json.decode<ProjectsAnswer>(body)?.projects
+            m.projects = std.json.decode<corvi_api.ProjectList>(body)?.projects
             m.has_projects = true
         }
     }
 }
 
-pub fn Model.find_change(m: Model, id: str) -> Option<Change> {
+pub fn Model.find_change(m: Model, id: str) -> Option<corvi_api.Change> {
     for c in m.changes { if c.id == id { return .Some(c.clone()) } }
     .None
 }
 
-pub fn Model.find_project(m: Model, workspace: str, id: str) -> Option<Project> {
+pub fn Model.find_project(m: Model, workspace: str, id: str) -> Option<corvi_api.ProjectRecord> {
     for p in m.projects { if p.workspace == workspace && p.id == id { return .Some(p.clone()) } }
     .None
 }
@@ -516,7 +516,7 @@ pub fn Model.find_project(m: Model, workspace: str, id: str) -> Option<Project> 
 /// What the user calls it, or its id as long as that is not known.
 pub fn Model.name_of(m: Model, owner: Owner) -> str {
     match owner {
-        .Change { id } => if m.find_change(id) is .Some(c) { c.name() } else { id.clone() }
+        .Change { id } => if m.find_change(id) is .Some(c) { change_name(c) } else { id.clone() }
         .Project { workspace, id } => if m.find_project(workspace, id) is .Some(p) { p.title.clone() } else { id.clone() }
     }
 }
@@ -788,7 +788,7 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
             if answers.is_empty() { return }
             m.answer_problem = ""
             m.sending = m.open_change()
-            out.push(.SendAnswers { change: m.open_change(), body: std.json.encode(AnswersRequest { answers }) })
+            out.push(.SendAnswers { change: m.open_change(), body: std.json.encode(corvi_api.AnswersRequest { answers }) })
         }
         .TurnNotices(on) => out.push(.SetNotices(on))
         .NewChange => {

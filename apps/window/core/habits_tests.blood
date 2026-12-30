@@ -25,16 +25,16 @@ test "a font's name is kept without what would end it" {
     assert !fonts_file("", "/etc/fonts/fonts.conf").contains("match")
 }
 
-priv fn said(data: str) -> Notice {
-    notice_in(data) ?? Notice { kind: "", level: "", change: "", workspace: "", project: "", window: "", label: "", note: "", reason: "", closed: .None, sound: false }
+priv fn said(data: str) -> corvi_api.Notice {
+    notice_in(data) ?? corvi_api.Notice { kind: "", level: "", change: "", workspace: "", project: "", window: "", label: "", note: "", reason: "", closed: .None, sound: false }
 }
 
 test "a notice says why a window wants you" {
     let asks = said("{\"kind\":\"agent.input\",\"level\":\"sound\",\"change\":\"a\",\"window\":\"w1\",\"label\":\"Claude\",\"note\":\"Which one?\",\"reason\":\"input\",\"sound\":true}")
-    assert asks.body() == "Needs your input: Which one?" && asks.opens() == "w1" && !asks.is_quiet() && asks.sound_event() == "message-new-instant"
+    assert notice_body(asks) == "Needs your input: Which one?" && notice_opens(asks) == "w1" && !is_quiet_notice(asks) && notice_sound_event(asks) == "message-new-instant"
     let done = said("{\"label\":\"Tests\",\"window\":\"w2\",\"closed\":true,\"reason\":\"done\",\"sound\":false}")
-    assert done.body() == "done" && done.opens().is_empty() && done.key() != asks.key()
+    assert notice_body(done) == "done" && notice_opens(done).is_empty() && notice_key(done) != notice_key(asks)
     let run = said("{\"kind\":\"schedule.failed\",\"level\":\"toast\",\"label\":\"A schedule did not run\",\"note\":\"No profile.\",\"sound\":false}")
-    assert run.body() == "No profile." && run.is_quiet()
+    assert notice_body(run) == "No profile." && is_quiet_notice(run)
     assert notice_in("nonsense") is .None
 }

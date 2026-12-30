@@ -129,7 +129,7 @@ pub fn run_card(change: Change, action: str, path: str) -> bool
         if made.checked_out.is_empty() {
             // One in place that has work in it says so itself.
             if !checkout.is_new { return false }
-            fail corvi_base.wrong(corvi_base.text_field(made.results[0], "error") ?? "the checkout could not be made")
+            fail corvi_base.wrong(made.results[0].error)
         }
         return !was_there
     }

@@ -29,7 +29,7 @@ fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, as
     } fails { corvi_base.Refusal } {
     if id == CARDS {
         let scope = corvi_settings.Settings.now().workspace(change.workspace).scope
-        return corvi_web.Answer.json(200, std.json.encode(cards().filter({ it => scope.has_extension(it.name) })))
+        return corvi_base.answer_json(200, cards().filter({ it => scope.has_extension(it.name) }))
     }
     let name = found.place("card") ?? ""
     let card = cards().filter({ it => it.name == name })
@@ -38,8 +38,7 @@ fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, as
     if id == CARD_ITEMS { path = asked(ask, "path")? }
     if id == CARD_ACTION {
         if change.is_finished() { fail corvi_base.conflict("${change.id} is finished") }
-        let body = corvi_base.object_body(ask)?
-        if corvi_base.field(body, "arg").is_some() { path = needed(body, "arg")? }
+        path = corvi_base.read_body<corvi_api.CardAct>(ask)?.arg
         act(card[0], change, found.place("action") ?? "", path)?
     }
     if card[0].per_repo && path.is_empty() { return whole(corvi_api.Card { integration: name, title: card[0].title.clone(), state: "error", summary: "${card[0].title} reports per repository" }) }
@@ -52,10 +51,10 @@ fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, as
         .Ok(items) => items
         .Err(refusal) => [corvi_api.CardItem { label: corvi_changes.last_part(path), detail: refusal.message(), state: "error" }]
     }
-    corvi_web.Answer.json(200, std.json.encode(corvi_api.CardItems { items: if change.is_finished() { corvi_api.read_only(items) } else { items } }))
+    corvi_base.answer_json(200, corvi_api.CardItems { items: if change.is_finished() { corvi_api.read_only(items) } else { items } })
 }
 
-fn whole(card: corvi_api.Card) -> corvi_web.Answer { corvi_web.Answer.json(200, std.json.encode(card)) }
+fn whole(card: corvi_api.Card) -> corvi_web.Answer { corvi_base.answer_json(200, card) }
 
 fn checkout_at(change: corvi_changes.Change, path: str) -> corvi_changes.Checkout fails { corvi_base.Refusal } {
     change.checkout(path) ?? fail corvi_base.wrong("$path is no repository of ${change.id}")

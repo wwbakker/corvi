@@ -1,0 +1,154 @@
+/// Changes: what one is, how it is made and ends, and what is run in it.
+namespace corvi_api
+
+@derive(std.Json, Eq, Show)
+pub struct JiraLink { key: str }
+
+@derive(std.Json, Eq, Show)
+pub struct GithubLink { repo: str, number: u64 }
+
+/// What a change is linked to, as its record has it.
+@derive(std.Json, Eq, Show)
+pub struct ChangeLinks {
+    @std.Json(omit_empty) jira: Option<JiraLink> = .None
+    @std.Json(rename: "github-issues", omit_empty) hub: Option<GithubLink> = .None
+}
+
+/// Which branch a checkout is on: "change" for the change's own, "current" for where the repository is, or "existing".
+@derive(std.Json, Eq, Show)
+pub struct CheckoutBranch { kind: str = "change", @std.Json(omit_empty) name: str = "" }
+
+/// A repository of a change, and how it takes part. The server's own keys that are not here come from its defaults.
+@derive(std.Json, Eq, Show)
+pub struct CheckoutSpec {
+    path: str
+    /// "new" for a checkout of the change's own, "original" for the repository itself.
+    location: str = "new"
+    /// "worktree" when empty, or "clone".
+    @std.Json(omit_empty) kind: str = ""
+    branch: CheckoutBranch = CheckoutBranch {}
+    @std.Json(omit_empty) base: str = ""
+    @std.Json(omit_empty) target: str = ""
+    /// Which repository it is, by the server's word: the same for every clone of it.
+    @std.Json(omit_empty) repository: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct NewChange {
+    /// Made of the title when it is not said.
+    @std.Json(omit_empty) id: Option<str> = .None
+    @std.Json(omit_empty) title: str = ""
+    @std.Json(omit_empty) branch: str = ""
+    checkouts: Vec<CheckoutSpec> = []
+    @std.Json(omit_empty) workspace: str = ""
+    @std.Json(omit_empty) project: str = ""
+    /// "Ideation" or "Implementation", which it is when this is not said.
+    @std.Json(omit_empty) state: str = ""
+    @std.Json(rename: "userHarnessProfile", omit_empty) user_harness: str = ""
+    @std.Json(rename: "subagentHarnessProfile", omit_empty) subagent_harness: str = ""
+    plan: str = ""
+    /// The empty string is none, and the workspace's usual one when it is not said.
+    @std.Json(omit_empty) workflow: Option<str> = .None
+    @std.Json(rename: "startAgent", omit_empty) start_agent: Option<bool> = .None
+    /// The terminal of the agent that makes it.
+    @std.Json(omit_empty) session: str = ""
+    /// What its extensions know of it, by their names: usually its `ChangeLinks`. A server keeps it as it is.
+    @std.Json(omit_empty) extensions: Option<std.json.Value> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Provision {
+    integration: str
+    ok: bool
+    @std.Json(omit_empty) error: str = ""
+    @std.Json(omit_empty) detail: str = ""
+    /// The built-in file that the workspace would have to have for it.
+    @std.Json(omit_empty) lacks: str = ""
+}
+
+/// A change that was made or whose repositories were edited, and what did not work of it.
+@derive(std.Json, Eq, Show)
+pub struct Provisioned {
+    change: Change
+    provision: Vec<Provision>
+    refresh: Vec<Refreshed> = []
+    /// The folder of the change, once it is made.
+    @std.Json(rename: "changeDir", omit_empty) folder: str = ""
+    @std.Json(omit_empty) notes: Vec<str> = []
+}
+
+/// What became of getting a checkout up to date.
+@derive(std.Json, Eq, Show)
+pub struct Refreshed {
+    @std.Json(rename: "repositoryId") repository: str
+    @std.Json(rename: "directoryName") name: str
+    /// "advanced", "current", "left-alone", "fetch-failed" or "none".
+    state: str
+    @std.Json(omit_empty) detail: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Directory { path: str, name: str, @std.Json(rename: "isRepo") is_repo: bool, @std.Json(omit_empty) repository: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct Directories { @std.Json(omit_empty) path: str = "", entries: Vec<Directory> }
+
+@derive(std.Json, Eq, Show)
+pub struct Workspace {
+    id: str
+    name: str
+    /// What it sets for itself.
+    @std.Json(omit_empty) settings: Option<std.json.Value> = .None
+    /// Where it lives, when another computer's Corvi has it.
+    @std.Json(omit_empty) remote: Option<RemoteWorkspace> = .None
+}
+
+/// The Corvi of another computer that has a workspace.
+@derive(std.Json, Eq, Show)
+pub struct RemoteWorkspace {
+    url: str
+    /// Its id there.
+    workspace: str
+    /// Whether there is one, and not which.
+    @std.Json(omit_empty) token: str = ""
+}
+
+@derive(std.Json)
+pub struct Workspaces {
+    workspaces: Vec<Workspace>
+    /// Of the server's computer: "mac", "linux" or "other".
+    platform: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Change {
+    id: str
+    @std.Json(omit_empty) title: str = ""
+    @std.Json(omit_empty) state: str = ""
+    branch: str = ""
+    @std.Json(omit_empty) workspace: str = ""
+    @std.Json(omit_empty) project: str = ""
+    @std.Json(rename: "createdAt") created_at: str
+    @std.Json(rename: "completedAt", omit_empty) completed_at: str = ""
+    /// The harness profiles of its new terminals, when it does not follow the default.
+    @std.Json(rename: "userHarnessProfile", omit_empty) shell_profile: str = ""
+    @std.Json(rename: "subagentHarnessProfile", omit_empty) subagent_profile: str = ""
+    @std.Json(omit_empty) checkouts: Vec<CheckoutSpec> = []
+    @std.Json(omit_empty) extensions: Option<ChangeLinks> = .None
+    /// The user gave it its title, so its issue does not any more.
+    @std.Json(rename: "titleEdited", omit_empty) title_edited: Option<bool> = .None
+    /// The phase it was in when it was cancelled.
+    @std.Json(rename: "cancelledFrom", omit_empty) cancelled_from: str = ""
+    @std.Json(rename: "startedAt", omit_empty) started_at: str = ""
+    /// Another one after each edit.
+    @std.Json(omit_empty) revision: Option<u64> = .None
+    @std.Json(rename: "formatVersion", omit_empty) format_version: Option<u64> = .None
+}
+
+/// Why the server refused.
+@derive(std.Json)
+pub struct Refusal {
+    error: str
+    /// A word for programs that act on it.
+    @std.Json(omit_empty) reason: str = ""
+}

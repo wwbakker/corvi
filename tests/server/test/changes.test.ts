@@ -109,6 +109,22 @@ test("a record someone else wrote keeps the fields Corvi does not know", async (
   });
 });
 
+test("what an extension knows of a new change is kept in any shape, and null is no value", async () => {
+  const extensions = { jira: "A-1", "github-issues": { repo: "/a", number: "7" }, mine: [1] };
+  const made = await api.post("/api/changes", { id: "CH-ANY", state: "Ideation", extensions });
+  expect(made.status).toBe(201);
+  expect((await corvi.json("changes", "CH-ANY", "change.json")).extensions).toEqual(extensions);
+  const plan = "/api/changes/CH-ANY/plan";
+  const before = (await api.get(plan)).body;
+  for (const [send, sent] of [
+    [() => api.post("/api/changes", { id: "", title: "Some title", state: "Ideation" }), "no id"],
+    [() => api.put(plan, { text: "Over it", baseRevision: null }), "no revision"],
+    [() => api.patch("/api/changes/CH-ANY", { title: null }), "no title"],
+  ] as const)
+    expect({ sent, status: (await send()).status }).toEqual({ sent, status: 400 });
+  expect((await api.get(plan)).body).toEqual(before);
+});
+
 test("cancelling keeps the branch and what was not committed, and reopening brings it back", async () => {
   const worktree = join(corvi.root(), "changes", "CH-2", "alpha");
   await Bun.write(join(worktree, "new.txt"), "not committed\n");

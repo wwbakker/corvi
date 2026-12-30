@@ -1,0 +1,45 @@
+/// Other Corvis: whether they can be reached, and what they tell.
+namespace corvi_api
+
+/// Pairing with another server, to have a workspace of it here.
+@derive(std.Json, Eq, Show) pub struct PairRemote { url: str, code: str, @std.Json(omit_empty) name: str = "" }
+
+@derive(std.Json, Eq, Show) pub struct RemoteRef { id: str, name: str }
+
+@derive(std.Json, Eq, Show) pub struct PairedRemote { device: Option<Device> = .None, token: str, workspaces: Vec<RemoteRef> }
+
+@derive(std.Json, Eq, Show)
+pub struct RemoteReason {
+    /// "notFound", "refused", "unanswered", "unreachable", "authentication", "configuration" or "stalled".
+    @std.Json(rename: "_tag") tag: str = ""
+    message: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct RemoteStatus {
+    /// "checking", "available" or "unavailable".
+    @std.Json(rename: "_tag") tag: str
+    @std.Json(omit_empty) reason: Option<RemoteReason> = .None
+}
+
+/// Whether one of them answers now, as this computer's server sees it.
+@derive(std.Json, Eq, Show)
+pub struct RemoteAvailability {
+    source: str
+    status: RemoteStatus
+    /// Another one when the workspace lives somewhere else than before.
+    generation: str
+    revision: u64 = 0
+}
+
+@derive(std.Json, Eq, Show)
+pub struct RemoteAvailabilities {
+    /// This run of the server, and how many times it told.
+    instance: str
+    revision: u64
+    availability: Vec<RemoteAvailability>
+}
+
+/// News of another server, as this computer's passes it on.
+@derive(std.Json, Eq, Show)
+pub struct RemoteEvent { source: str, event: str, data: str = "" }

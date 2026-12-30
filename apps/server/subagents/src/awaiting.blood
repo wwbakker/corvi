@@ -25,13 +25,10 @@ fn Party.look(party: Party, ids: [str]) -> Look needs { corvi_terminals.Terminal
     Look { all, sights }
 }
 
-fn Outcome.value(outcome: Outcome, id: str) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [("id", corvi_base.text_value(id)), ("status", corvi_base.text_value(outcome.status))]
-    put_text(mut all, "reason", outcome.reason)
-    put_number(mut all, "turn", outcome.turn)
-    put_number(mut all, "reply", outcome.reply)
-    put_text(mut all, "failed", outcome.failed)
-    corvi_base.object_of(all)
+fn Outcome.view(outcome: Outcome, id: str) -> corvi_api.SubagentOutcome {
+    corvi_api.SubagentOutcome {
+        id: id.clone(), status: outcome.status.clone(), reason: outcome.reason.clone(), turn: some_number(outcome.turn), reply: some_number(outcome.reply), failed: outcome.failed.clone()
+    }
 }
 
 /// The one that matters most to who waits.
@@ -53,35 +50,30 @@ fn Look.outcomes(look: Look, wanted: Wanted, ids: [str]) -> Option<Vec<(str, Out
     if done.is_empty() || done.len() < ids.len() { .None } else { .Some(done) }
 }
 
-fn Subagent.brief(subagent: Subagent, sight: Sight) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [("id", corvi_base.text_value(subagent.id))]
-    all.append_cloned(subagent.standing(sight))
+fn Subagent.brief(subagent: Subagent, sight: Sight) -> corvi_api.SubagentStanding {
+    let brief = subagent.standing(sight)
     let turn = subagent.last_asked()
-    put_number(mut all, "turn", turn)
-    if subagent.message(turn) is .Some(message) { put_text(mut all, "turnAt", message.at) }
-    corvi_base.object_of(all)
+    brief.turn = some_number(turn)
+    if subagent.message(turn) is .Some(message) { brief.turn_at = message.at.clone() }
+    brief
 }
 
-fn Look.answer(look: Look, outcomes: Option<Vec<(str, Outcome)>>, turn: u64) -> std.json.Value needs { corvi_settings.Settings, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let briefs: Vec<std.json.Value> = []
-    for one in look.all { briefs.push(one.brief(look.sights.of(one.id))) }
+fn Look.answer(look: Look, outcomes: Option<Vec<(str, Outcome)>>, turn: u64) -> corvi_api.SubagentsAwaited needs { corvi_settings.Settings, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let done: Vec<(str, Outcome)> = if outcomes is .Some(it) { it.clone() } else { [] }
-    let all: Vec<(str, std.json.Value)> = [("status", corvi_base.text_value(if outcomes.is_some() { worst(done) } else { "timeout" })), ("outcomes", corvi_base.list_of(done.map { it => it.1.value(it.0) }))]
-    if outcomes.is_none() {
+    let answer = corvi_api.SubagentsAwaited { status: if outcomes.is_some() { worst(done) } else { "timeout" }, outcomes: done.map { it => it.1.view(it.0) } }
+    for one in look.all {
+        answer.subagents.push(one.brief(look.sights.of(one.id)))
         // Those whose turn looks done without a reply are for who waits to look at.
-        let late: Vec<std.json.Value> = []
-        for one in look.all {
-            let (of, fields) = one.late(look.sights.of(one.id)) ?? continue
-            if turn == 0 || turn == of { late.push(corvi_base.with_field(corvi_base.object_of(fields), "id", corvi_base.text_value(one.id))) }
-        }
-        if !late.is_empty() { all.push(("overdue", corvi_base.list_of(late))) }
+        if outcomes.is_some() { continue }
+        let late = one.late(look.sights.of(one.id)) ?? continue
+        late.id = one.id.clone()
+        if turn == 0 || turn == late.turn { answer.overdue.push(late) }
     }
-    all.push(("subagents", corvi_base.list_of(briefs)))
-    corvi_base.object_of(all)
+    answer
 }
 
 /// Waits until one of them is done, or all, but not after `until`. The answer says how each of them is then.
-pub fn await_done(mut visit: corvi_web.Visit, party: Party, wanted: Wanted, until: u64) -> std.json.Value needs { Viewing, std.sys.Net, std.sys.Poll } fails { corvi_base.Refusal } {
+pub fn await_done(mut visit: corvi_web.Visit, party: Party, wanted: Wanted, until: u64) -> corvi_api.SubagentsAwaited needs { Viewing, std.sys.Net, std.sys.Poll } fails { corvi_base.Refusal } {
     let known = all_in(party.change.folder, false)?
     let ids: Vec<str> = if wanted.ids.is_empty() { known.map { it => it.id.clone() } } else { wanted.ids.clone() }
     for id in ids {

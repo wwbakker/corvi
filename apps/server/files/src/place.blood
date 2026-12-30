@@ -5,12 +5,8 @@ namespace corvi_files
 @derive(Eq, Show)
 pub struct Placed { file: str, is_ignored: bool = false }
 
-pub fn Placed.value(placed: Placed) -> std.json.Value {
-    let all: Vec<(str, std.json.Value)> = [("file", corvi_base.text_value(placed.file))]
-    // The list will not show it.
-    if placed.is_ignored { all.push(("ignored", corvi_base.flag_value(true))) }
-    corvi_base.object_of(all)
-}
+/// `ignored` is said because the list will not show it.
+pub fn Placed.view(placed: Placed) -> corvi_api.FilePlaced { corvi_api.FilePlaced { file: placed.file.clone(), ignored: if placed.is_ignored { .Some(true) } else { .None } } }
 
 fn Place.placed(place: Place, file: str, inside: str) -> Placed needs { corvi_base.Commands } {
     Placed { file: file.clone(), is_ignored: place.is_git && (corvi_git.is_ignored(place.folder, inside) ?? false) }

@@ -43,9 +43,9 @@ fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Ans
     } fails { corvi_base.Refusal } {
     match found.id {
         TERMINALS => {
-            let all: Vec<(str, std.json.Value)> = []
-            for (key, windows) in corvi_terminals.Terminals.everything(places_of_changes())? { all.push((key.clone(), value_of(windows))) }
-            corvi_base.answer_json(200, corvi_base.object_of(all))
+            let all: std.Map<str, Vec<corvi_api.Window>> = std.Map.new()
+            for (key, windows) in corvi_terminals.Terminals.everything(places_of_changes())? { all.insert(key.clone(), windows.clone()) }
+            corvi_base.answer_json(200, all)
         }
         TERMINAL_HOST => corvi_base.answer_json(200, corvi_terminals.Terminals.host()?)
         RESTART_HOST => {
@@ -53,11 +53,11 @@ fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Ans
             corvi_base.answer_json(200, corvi_terminals.Terminals.host()?)
         }
         TERMINAL_STATUS => {
-            let report = corvi_terminals.read_report(corvi_base.object_body(ask)?)?
+            let report = corvi_terminals.read_report(corvi_base.read_body<corvi_api.TerminalStatus>(ask)?)?
             corvi_terminals.Terminals.report(report)?
             // What was answered while it worked can be told now.
             if report.status is .Some(status) { if !status.is_working { corvi_questions.Bells.ring(report.session) } }
-            good([("ok", corvi_base.flag_value(true))])
+            corvi_base.answer_json(200, corvi_api.Done {})
         }
         _ => {
             if found.id >= CHANGE_TERMINAL + OF_PROJECT {
@@ -91,14 +91,14 @@ fn answer_owner(id: u32, place: corvi_terminals.Place, ask: corvi_web.Ask) -> co
                 .Change { id } => "changes/${in_path(id)}"
                 .Project { workspace, id } => "projects/${in_path(workspace)}/${in_path(id)}"
             }
-            good([("url", corvi_base.text_value("/api/$path/terminal/socket"))])
+            corvi_base.answer_json(200, corvi_api.Url { url: "/api/$path/terminal/socket" })
         }
-        CHANGE_WINDOWS => corvi_base.answer_json(200, value_of(corvi_terminals.Terminals.windows(place)?))
-        CHANGE_WINDOW_ACT => corvi_base.answer_json(200, value_of(corvi_terminals.Terminals.act(place, corvi_terminals.read_act(corvi_base.object_body(ask)?)?)?))
-        CHANGE_SCREEN => corvi_base.answer_json(200, value_of(corvi_terminals.Terminals.screen(place, terminal_asked(ask)?, rows_asked(ask)?)?))
+        CHANGE_WINDOWS => corvi_base.answer_json(200, corvi_terminals.Terminals.windows(place)?)
+        CHANGE_WINDOW_ACT => corvi_base.answer_json(200, corvi_terminals.Terminals.act(place, corvi_terminals.read_act(corvi_base.read_body<corvi_api.WindowAction>(ask)?)?)?)
+        CHANGE_SCREEN => corvi_base.answer_json(200, corvi_terminals.Terminals.screen(place, terminal_asked(ask)?, rows_asked(ask)?)?)
         _ => {
             let is_ignored = place.owner is .Project { .. }
-            good([("path", corvi_base.text_value(corvi_terminals.keep_attachment(place.folder, ask.query_value("name") ?? "", ask.body, is_ignored)?))])
+            corvi_base.answer_json(200, corvi_api.Attachment { path: corvi_terminals.keep_attachment(place.folder, ask.query_value("name") ?? "", ask.body, is_ignored)? })
         }
     }
 }

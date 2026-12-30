@@ -26,7 +26,7 @@ const PLAIN_ORIGIN: str = ",\"metadata\":{\"workspace\":\"default\",\"repositori
 
 test "a new entry goes with its change's repositories, and its pictures follow it" {
     let m = at_feedback("")
-    m.changes[0].specs = [corvi_core.CheckoutSpec { path: "/r/web", location: "original", branch: corvi_core.Branch { kind: "current" }, base: "origin/next" }]
+    m.changes[0].specs = [corvi_api.CheckoutSpec { path: "/r/web", location: "original", branch: corvi_api.CheckoutBranch { kind: "current" }, base: "origin/next" }]
     m.update(.Go(.Change { at: 0, view: .Plan }))
     m.update(.Show(.NewFeedback))
     // The change on screen is not picked by itself.
@@ -46,7 +46,7 @@ test "a new entry goes with its change's repositories, and its pictures follow i
     assert m.triage.enclosed.len() == 2 && m.triage.enclosed[1].name != "a.png"
     m.update(.Triage(.DropPicture(m.triage.enclosed[1].name.clone())))
     m.update(.AddFeedback)
-    std.test.assert_eq("made", m.sent(), "POST /feedback {\"description\":\"Slow\",\"kind\":\"issue\",\"source\":\"user\",\"details\":\"It blinks\",\"tags\":[\"ui\",\"list\"],\"change\":\"a\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"origin/next\"}]}\n")
+    std.test.assert_eq("made", m.sent(), "POST /feedback {\"description\":\"Slow\",\"source\":\"user\",\"kind\":\"issue\",\"details\":\"It blinks\",\"tags\":[\"ui\",\"list\"],\"change\":\"a\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"origin/next\"}]}\n")
     // Refused, it stays to be sent again.
     m.granted(.EntryMade { is_picture: false }, 400, "{\"error\":\"no such change\"}")
     assert m.dialog == .Some(.NewFeedback) && m.triage.problem == "no such change"
@@ -71,7 +71,7 @@ const USUAL_FEATURE: str = ",\"defaultWorkflow\":\"feature\""
 /// The dialog of a new entry that is about a repository, with the workflows read.
 priv fn at_new_entry(workflows: str) -> Model {
     let m = at_feedback("")
-    m.changes[0].specs = [corvi_core.CheckoutSpec { path: "/r/web" }]
+    m.changes[0].specs = [corvi_api.CheckoutSpec { path: "/r/web" }]
     m.update(.Show(.NewFeedback))
     m.granted(.Wizard { workspace: "default", project: "" }, 200, workflows)
     m.update(.Type { field: .EntryTitle, text: "Slow" })
@@ -280,10 +280,10 @@ test "an entry is commented, marked, merged, turned into a change and deleted" {
     m.update(.Flip(.ConvertAgent))
     m.update(.ConvertEntry)
     std.test.assert_eq("convert", m.sent(), "POST /feedback/e1/convert?workspace=default {\"startAgent\":true}\n")
-    m.granted(.Converted, 201, "{\"entry\":{},\"changeId\":\"b\",\"agentProblem\":\"no harness\"}")
+    m.granted(.Converted, 201, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"changeId\":\"b\",\"agentProblem\":\"no harness\"}")
     m.adopt(lists())
     assert m.screen is .Feedback { .. } && m.triage.problem.contains("its agent did not start: no harness")
-    m.granted(.Converted, 201, "{\"entry\":{},\"changeId\":\"b\"}")
+    m.granted(.Converted, 201, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"changeId\":\"b\"}")
     m.adopt(lists())
     assert m.open_change() == .Some(1)
     m.update(.Go(.Feedback { orchestrator: false }))
@@ -295,7 +295,7 @@ test "an entry is commented, marked, merged, turned into a change and deleted" {
 test "an entry that nobody picks up can have its repositories put in a project" {
     let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}},{\"path\":\"/r/api\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}"))
     m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
-    m.granted(.Office(.Overview { workspace: "default" }), 200, "{\"workspace\":\"default\",\"maxActive\":1,\"active\":0,\"open\":0,\"projects\":[],\"uncovered\":[\"e1\"]}")
+    m.granted(.Office(.Overview { workspace: "default" }), 200, "{\"workspace\":\"default\",\"maxActive\":1,\"active\":0,\"open\":0,\"freeSlots\":1,\"projects\":[],\"uncovered\":[\"e1\"]}")
     m.update(.OpenEntry("e1"))
     assert m.is_uncovered(m.shelf.entries[0])
     m.update(.Triage(.AskCover))

@@ -4,8 +4,8 @@ const NOW: u64 = 1_000_000
 
 fn entry(id: str, change: str, repositories: Vec<str>) -> corvi_api.FeedbackEntry {
     corvi_api.FeedbackEntry {
-        id: id.clone(), kind: .Idea, status: if change.is_empty() { .Open } else { .Done }, source: .User, description: "About $id", tags: [], images: [], converted_to: change.clone(), pickup: .Some(corvi_api.FeedbackPickup { workflow: "feature" })
-        metadata: corvi_api.FeedbackOrigin { workspace: "alpha", repositories: repositories.map { it => corvi_base.object_of([("path", corvi_base.text_value(it))]) } }, created_at: "2026-01-02T03:04:05.000Z", updated_at: "2026-01-02T03:04:05.000Z"
+        id: id.clone(), kind: "idea", status: if change.is_empty() { corvi_feedback.OPEN } else { corvi_feedback.DONE }, source: "user", description: "About $id", tags: [], images: [], converted_to: change.clone(), pickup: .Some(corvi_api.FeedbackPickup { workflow: "feature" })
+        metadata: corvi_api.FeedbackOrigin { workspace: "alpha", repositories: repositories.map { it => corvi_api.CheckoutSpec { path: it.clone() } } }, created_at: "2026-01-02T03:04:05.000Z", updated_at: "2026-01-02T03:04:05.000Z"
     }
 }
 
@@ -69,7 +69,7 @@ test "a change that begins to cool down is no news, and one that stops is" {
     std.test.assert_eq("news", reading(entries, [sight("A", "shop", false)]).status(shop(), 0).revision == working.revision, false)
 }
 
-fn one(path: str, id: str) -> std.json.Value { corvi_base.object_of([("path", corvi_base.text_value(path)), (corvi_changes.IDENTITY, corvi_base.text_value(id))]) }
+fn one(path: str, id: str) -> corvi_api.CheckoutSpec { corvi_api.CheckoutSpec { path: path.clone(), repository: id.clone() } }
 
 test "a repository is the same one wherever it was cloned" {
     let project = shop()

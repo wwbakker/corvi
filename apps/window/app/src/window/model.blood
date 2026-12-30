@@ -252,7 +252,7 @@ pub enum Msg {
     MoreEvents
     /// Something done to the workflow that is drawn.
     Bench(BenchDeed)
-    Operate(corvi_core.FlowOperation)
+    Operate(corvi_api.FlowOperation)
     AttachFlow
     RenameChange
     /// Say yes to a reason, or take it back.
@@ -370,7 +370,7 @@ pub struct Model {
     /// A message is being carried out.
     is_told: bool = false
     /// The server's terminal windows, by whose they are.
-    windows: Map<str, Vec<corvi_core.Window>> = Map.new()
+    windows: Map<str, Vec<corvi_api.Window>> = Map.new()
     office: Office = Office {}
     talks: Talks = Talks {}
     machine: Machine = Machine {}
@@ -392,7 +392,7 @@ pub struct Model {
     at_work: Vec<str> = []
     asking: Asking = Asking {}
     /// The repositories picked for the new idea, in the dialog of a change, for the open feedback entry, and for a new one.
-    repos: Vec<Vec<corvi_core.CheckoutSpec>> = [[], [], [], []]
+    repos: Vec<Vec<corvi_api.CheckoutSpec>> = [[], [], [], []]
     /// The issues the new idea is about, one of a tracker; and the dialog they are picked in.
     idea_issues: Vec<Linked> = []
     tracking: Tracking = Tracking {}
@@ -420,8 +420,8 @@ pub struct Model {
     reading: Reading = Reading {}
     asked: AskedPage = AskedPage {}
     opening: Opening = Opening {}
-    profiles: corvi_core.Profiles = corvi_core.Profiles {}
-    sessions: Vec<corvi_core.AgentSession> = []
+    profiles: corvi_api.Profiles = corvi_api.Profiles {}
+    sessions: Vec<corvi_api.HarnessSession> = []
     leader: Leader = Leader {}
     tip: Tip = Tip {}
     habits: Habitual = Habitual {}
@@ -837,7 +837,7 @@ fn Model.clear_idea(mut m: Model) {
     m.repos[0] = []
     m.idea_issues = []
     // The form reads its template again.
-    m.shelf.wizard = corvi_core.Wizard {}
+    m.shelf.wizard = corvi_api.Wizard {}
     m.shelf.asked.retain({ one => !one.path.starts_with("/wizard") })
     for f in [Field.IdeaTitle, .IdeaId, .IdeaBranch] { m.write(f, "") }
     for c in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] { m.picks[c.slot()] = 0 }

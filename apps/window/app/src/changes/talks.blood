@@ -9,16 +9,16 @@ const GO_ON: str = "The machine was interrupted mid-task. Continue. If you were 
 pub struct Talks {
     /// The change these are of.
     change: str = ""
-    list: Option<Vec<corvi_core.TranscriptSummary>> = Option.None
+    list: Option<Vec<corvi_api.TranscriptSummary>> = Option.None
     /// The session that is open, by its id.
     open: str = ""
-    entries: Vec<corvi_core.TranscriptEntry> = []
+    entries: Vec<corvi_api.TranscriptEntry> = []
     is_read: bool = false
     page: u64 = 0
     /// The steps that are unfolded, by their place.
     unfolded: Vec<u64> = []
     problem: str = ""
-    subagents: Vec<corvi_core.Subagent> = []
+    subagents: Vec<corvi_api.Subagent> = []
     subagents_of: str = ""
     /// The subagent something is asked of now.
     acting: str = ""
@@ -79,14 +79,14 @@ fn Model.talk_deed(mut m: Model, deed: TalkDeed) {
             let request = match call {
                 .Open => corvi_core.Request { method: "POST", path: "$of/open" }
                 .Close => corvi_core.Request { method: "POST", path: "$of/close" }
-                .GoOn => corvi_core.Request { method: "POST", path: "$of/messages", body: std.json.encode(corvi_core.SubagentSend { text: GO_ON, from: "orchestrator" }) }
+                .GoOn => corvi_core.Request { method: "POST", path: "$of/messages", body: std.json.encode(corvi_api.SubagentSend { text: GO_ON, from: "orchestrator" }) }
             }
             m.wishes.push(Wish { request: move request, then: .Talks(.Called(call)) })
         }
         .KeepProfiles => {
             m.dialog = .None
             let .Some(at) = m.open_change() else { return }
-            let body = std.json.encode(corvi_core.ProfileChoice { shells: m.profile_of(.ShellProfile), subagents: m.profile_of(.SubagentProfile) })
+            let body = std.json.encode(corvi_api.ChangePatch { shells: .Some(m.profile_of(.ShellProfile)), subagents: .Some(m.profile_of(.SubagentProfile)) })
             m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: change_path(m.changes[at].id), body }, then: .Told })
         }
     }
@@ -110,18 +110,18 @@ fn Model.talk_heard(mut m: Model, talk: Talk, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     match talk {
         .List { change } => if change == m.talks.change {
-            if is_good && (try std.json.decode<Vec<corvi_core.TranscriptSummary>>(body)) is .Ok(it) {
+            if is_good && (try std.json.decode<Vec<corvi_api.TranscriptSummary>>(body)) is .Ok(it) {
                 if m.talks.open.is_empty() && it.len() > 0 { m.talks.open = it[0].id.clone() }
                 m.talks.list = .Some(move it)
             } else if status != 0 { m.talks.problem = corvi_core.refusal_of(status, body) }
         }
         .One { change, id } => if change == m.talks.change && id == m.talks.open {
-            if is_good && (try std.json.decode<corvi_core.Transcript>(body)) is .Ok(it) {
+            if is_good && (try std.json.decode<corvi_api.Transcript>(body)) is .Ok(it) {
                 m.talks.entries = move it.entries
                 m.talks.is_read = true
             } else if status != 0 { m.talks.problem = corvi_core.refusal_of(status, body) }
         }
-        .Subagents { change } => if is_good && (try std.json.decode<corvi_core.Subagents>(body)) is .Ok(it) {
+        .Subagents { change } => if is_good && (try std.json.decode<corvi_api.Subagents>(body)) is .Ok(it) {
             m.talks.subagents = move it.instances
             m.talks.subagents_of = change.clone()
         }
@@ -158,14 +158,14 @@ fn transcripts_view(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn session_row(m: Model, p: Palette, at: u64, one: corvi_core.TranscriptSummary, mut v: ui.View<Msg>) {
+priv fn session_row(m: Model, p: Palette, at: u64, one: corvi_api.TranscriptSummary, mut v: ui.View<Msg>) {
     let on = one.id == m.talks.open
     let st = v.style(ui.Style { bg: .Some(if on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if on { p.selection } else { p.hover }), radius: 5.0, pad: ui.Insets.xy(9.0, 6.0) })
     v.col_ix(at, ui.Box { gap: 2.0, style: st }) { mut v =>
         v.on_click(.Talks(.Open(one.id.clone())))
-        v.describe(if on { ui.SELECTED } else { 0 }, one.name())
-        clipped(mut v, "name", one.name(), 13.0, ui.FACE_REGULAR, p.text)
-        clipped(mut v, "whose", "${one.whose()} · ${one.harness}", 11.5, ui.FACE_REGULAR, p.muted)
+        v.describe(if on { ui.SELECTED } else { 0 }, corvi_core.transcript_name(one))
+        clipped(mut v, "name", corvi_core.transcript_name(one), 13.0, ui.FACE_REGULAR, p.text)
+        clipped(mut v, "whose", "${corvi_core.transcript_whose(one)} · ${one.harness}", 11.5, ui.FACE_REGULAR, p.muted)
         clipped(mut v, "size", "${if one.started_at.is_empty() { "" } else { "${m.shelf.zone.minute(one.started_at)} · " }}${one.entries} entries", 11.5, ui.FACE_REGULAR, p.muted)
     }
 }
@@ -192,8 +192,8 @@ priv fn conversation(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn talk_step(m: Model, p: Palette, at: u64, one: corvi_core.TranscriptEntry, mut v: ui.View<Msg>) {
-    let head = one.head()
+priv fn talk_step(m: Model, p: Palette, at: u64, one: corvi_api.TranscriptEntry, mut v: ui.View<Msg>) {
+    let head = corvi_core.entry_head(one)
     if head.is_empty() {
         if one.kind == "Note" {
             v.row_ix(at, ui.Box {}) { mut v => prose(mut v, "text", one.text, 12.5, p.muted) }
@@ -222,7 +222,7 @@ priv fn talk_step(m: Model, p: Palette, at: u64, one: corvi_core.TranscriptEntry
             let st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 9.0), ..well_style(p) })
             v.col("body", ui.Box { style: st }) { mut v =>
                 let mono = v.style(ink(12.5, ui.FACE_MONO, p.text))
-                v.text_box("text", one.body(), .Fill, .Hug, mono)
+                v.text_box("text", corvi_core.entry_body(one), .Fill, .Hug, mono)
             }
         }
     }
@@ -238,7 +238,7 @@ fn subagents_card(m: Model, p: Palette, change: str, mut v: ui.View<Msg>) {
             v.row_ix(i, ui.Box { min_h: 30.0, gap: 9.0, align: .Center }) { mut v =>
                 dot(mut v, "dot", if one.interrupted || !one.failed.is_empty() { p.error } else if one.awaits { p.warn } else if one.activity == "working" { p.ok } else { p.faint })
                 say(mut v, "label", one.label, 13.0, ui.FACE_SEMIBOLD, p.text)
-                clipped(mut v, "detail", "${one.presence} · ${one.activity} · ${one.runs_in()}", 12.0, ui.FACE_REGULAR, p.muted)
+                clipped(mut v, "detail", "${one.presence} · ${one.activity} · ${corvi_core.subagent_runs_in(one)}", 12.0, ui.FACE_REGULAR, p.muted)
                 if one.interrupted { pill(mut v, "interrupted", "interrupted", p.warn) }
                 if !one.failed.is_empty() { pill(mut v, "failed", "failed", p.warn) }
                 if one.awaits { pill(mut v, "awaits", "awaiting reply", p.warn) }
@@ -262,7 +262,7 @@ fn change_profiles(m: Model, p: Palette, mut v: ui.View<Msg>) {
         (.SubagentProfile, "subagents", "New subagents", chosen.subagent_default.clone(), chosen.subagent_note.clone())
     ] {
         let names: Vec<str> = ["Default ($fallback)"]
-        for one in m.profiles.all { names.push(one.told()) }
+        for one in m.profiles.all { names.push(corvi_core.profile_told(one)) }
         labelled(mut v, p, key, label, if note.is_empty() { "" } else { "$note." }) { mut v => select(m, mut v, p, choice, .Fill, names.view_of()) }
     }
     actions(m, mut v, p, "OK", if m.profiles.all.len() == 0 { .Off } else { .Primary }, .Talks(.KeepProfiles))

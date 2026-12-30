@@ -35,16 +35,11 @@ pub struct GithubIssue {
 
 /// The open issues of a repository. Without a name it is not one of GitHub's.
 @derive(std.Json, Eq, Show)
-pub struct GithubIssues { @std.Json(omit_empty) repository: str = "", issues: Vec<GithubIssue> = [] }
+pub struct GithubIssues { @std.Json(omit_empty) repository: str = "", issues: Vec<GithubIssue> = [], @std.Json(omit_empty) error: str = "" }
 
 /// A line about a change, for lists.
 @derive(std.Json, Eq, Show)
-pub struct Fact { id: str, label: str, state: str }
-
-/// A question that the form of a new change asks for an extension: "issue" is asked first, "repos" once the
-/// repositories are chosen.
-@derive(std.Json, Eq, Show)
-pub struct WizardStep { id: str, title: str, phase: str, extension: str }
+pub struct SummaryFact { id: str, label: str, @std.Json(omit_empty) state: str = "" }
 
 /// A page that an extension has.
 @derive(std.Json, Eq, Show)
@@ -56,3 +51,15 @@ pub struct ExtensionPage {
     @std.Json(omit_empty)
     empty: Option<bool> = .None
 }
+
+@derive(std.Json, Eq, Show)
+pub struct GithubIssueMade { repository: str, issue: GithubIssue }
+
+@derive(std.Json, Eq, Show)
+pub struct NewJiraIssue { summary: str, description: str = "", @std.Json(omit_empty) workspace: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct NewGithubIssue { repo: str, title: str, description: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct ExtensionPages { pages: Vec<ExtensionPage> }

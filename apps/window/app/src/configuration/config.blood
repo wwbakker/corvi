@@ -7,7 +7,7 @@ pub const BUILTIN: str = "Built-in"
 
 pub struct Config {
     /// What the server said of the files of a place, by how that is asked for.
-    indexes: Map<str, corvi_core.ConfigIndex> = Map.new()
+    indexes: Map<str, corvi_api.ConfigIndex> = Map.new()
     /// The files the open one was opened from, the last one to go back to first.
     trail: Vec<str> = []
     /// The checkouts that still have an `actions` folder, by what is asked of them.
@@ -20,7 +20,7 @@ pub struct Config {
     moves: Moves = Moves {}
     /// Skills that can be copied into a folder, and which are picked.
     into: str = ""
-    skills: Option<Vec<corvi_core.ImportableSkill>> = Option.None
+    skills: Option<Vec<corvi_api.ImportableSkill>> = Option.None
     ticked: Vec<str> = []
     /// Every edit is on its way to the disk, and then the page is left.
     is_leaving: bool = false
@@ -32,7 +32,7 @@ pub struct Config {
     folded: Vec<str> = []
     reason_at: str = ""
     /// What the harness profiles come to in a change, and the change that is picked for it.
-    resolved: Vec<corvi_core.ResolvedProfile> = []
+    resolved: Vec<corvi_api.Profile> = []
     resolved_of: str = ""
     resolved_for: str = ""
     /// The new file is a decision that follows from this one: how it is named, and what it is called.
@@ -57,7 +57,7 @@ pub enum ConfigDeed {
     SaveAndApprove
     Revert
     Turn { path: str, on: bool }
-    CopyTo { path: str, to: corvi_core.FileRoot }
+    CopyTo { path: str, to: corvi_api.FileRoot }
     /// Ask where to: the menu with every place.
     AskCopy { path: str, from: HungFrom }
     Compare(str)
@@ -101,7 +101,7 @@ pub enum ConfigErrand {
     Importable
     Imported { mount: u64 }
     /// A file that Corvi ships was copied in: from the tree, for an agent that wants it, or with the others for a new workspace.
-    BuiltinCopied { file: str, to: corvi_core.FileRoot }
+    BuiltinCopied { file: str, to: corvi_api.FileRoot }
     LackingCopied { file: str }
     BuiltinsCopied { name: str }
 }
@@ -137,7 +137,7 @@ priv fn Model.split_actions(mut m: Model, b: u64, mount: u64) {
     if m.cabinet.work.is_busy || mount >= m.cabinet.browses[b].mounts.len() { return }
     m.cabinet.work.is_busy = true
     let root = m.cabinet.browses[b].mounts[mount].root.clone()
-    m.ask_config("POST", "/config/actions-folder${root.within()}", std.json.encode(corvi_core.ActionsSplitBody { root: root.clone() }), .Split)
+    m.ask_config("POST", "/config/actions-folder${corvi_core.root_within(root)}", std.json.encode(corvi_api.ActionsSplitBody { root: root.clone() }), .Split)
 }
 
 fn Model.ask_config(mut m: Model, method: str, path: str, move body: str, errand: ConfigErrand) {
@@ -199,7 +199,7 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
                 return
             }
             let .Some(one) = m.config_entry(b, path) else { return }
-            let file = one.original() ?? return
+            let file = corvi_core.original_of(one) ?? return
             if open != path { m.file_deed(.Focus(.File { path: path.clone() })) }
             m.config.compared = path.clone()
             m.config.shipped = .None
@@ -228,7 +228,7 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             m.config.into = dir.clone()
             m.config.skills = .None
             m.config.ticked = []
-            m.ask_config("GET", "/config/skills/importable?${m.cabinet.browses[b].mounts[i].root.query()}", "", .Importable)
+            m.ask_config("GET", "/config/skills/importable?${corvi_core.root_query(m.cabinet.browses[b].mounts[i].root)}", "", .Importable)
         }
         .Tick(key) => if m.config.ticked.contains(key) { m.config.ticked.retain({ one => one != key }) } else { m.config.ticked.push(key.clone()) }
         .Import => {
@@ -238,18 +238,18 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             m.cabinet.work.is_busy = true
             m.cabinet.work.problem = ""
             let root = m.cabinet.browses[b].mounts[i].root.clone()
-            m.ask_config("POST", "/config/skills/import${root.within()}", std.json.encode(corvi_core.SkillImport { root: root.clone(), into, skills: move picked }), .Imported { mount: i })
+            m.ask_config("POST", "/config/skills/import${corvi_core.root_within(root)}", std.json.encode(corvi_api.SkillImport { root: root.clone(), into, skills: move picked }), .Imported { mount: i })
         }
     }
 }
 
 /// Copy a file that Corvi ships into a workspace. The workspace's own server does it, with the files of that one.
-priv fn Model.copy_builtin(mut m: Model, root: corvi_core.FileRoot, file: str, errand: ConfigErrand) {
-    m.ask_config("POST", "/config/builtins${root.within()}", std.json.encode(corvi_core.BuiltinsCopy { root: root.clone(), file: file.clone() }), errand)
+priv fn Model.copy_builtin(mut m: Model, root: corvi_api.FileRoot, file: str, errand: ConfigErrand) {
+    m.ask_config("POST", "/config/builtins${corvi_core.root_within(root)}", std.json.encode(corvi_api.BuiltinsCopy { root: root.clone(), file: corvi_core.some_text(file) }), errand)
 }
 
 /// Copy all of them into a new workspace.
-fn Model.copy_builtins(mut m: Model, workspace: str, name: str) { m.copy_builtin(corvi_core.FileRoot { tag: "workspace", workspace: workspace.clone() }, "", .BuiltinsCopied { name: name.clone() }) }
+fn Model.copy_builtins(mut m: Model, workspace: str, name: str) { m.copy_builtin(corvi_api.FileRoot { tag: "workspace", workspace: workspace.clone() }, "", .BuiltinsCopied { name: name.clone() }) }
 
 /// Say that an agent did not start for want of a file that Corvi ships. The notice offers to copy it in.
 fn Model.miss_builtin(mut m: Model, said: str, workspace: str, file: str) {
@@ -260,7 +260,7 @@ fn Model.miss_builtin(mut m: Model, said: str, workspace: str, file: str) {
 priv fn Model.copy_lacking(mut m: Model) {
     let it = std.mem.replace(mut m.lacking, .None) ?? return
     m.notice = ""
-    m.copy_builtin(corvi_core.FileRoot { tag: "workspace", workspace: it.workspace.clone() }, it.file, .LackingCopied { file: it.file.clone() })
+    m.copy_builtin(corvi_api.FileRoot { tag: "workspace", workspace: it.workspace.clone() }, it.file, .LackingCopied { file: it.file.clone() })
 }
 
 /// What can be copied in, while the notice on screen is the one about it.
@@ -268,7 +268,7 @@ fn Model.can_copy_in(m: Model) -> bool { if m.lacking is .Some(it) { it.said == 
 
 priv fn Model.read_config(mut m: Model, b: u64, path: str, errand: ConfigErrand) {
     let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
-    m.ask_config("GET", "/files/read?${m.cabinet.browses[b].mounts[i].root.query()}&file=${corvi_core.escaped(file)}", "", errand)
+    m.ask_config("GET", "/files/read?${corvi_core.root_query(m.cabinet.browses[b].mounts[i].root)}&file=${corvi_core.escaped(file)}", "", errand)
 }
 
 /// The text of a file that is turned on or off.
@@ -277,16 +277,16 @@ priv fn turned(path: str, text: str, on: bool) -> Option<str> {
     if corvi_core.kind_of(path) == "workflow" { corvi_core.yaml_put(text, "enabled", value, true) } else { corvi_core.front_put(text, "enabled", value) }
 }
 
-fn skill_key(one: corvi_core.ImportableSkill) -> str { "${one.folder}\n${one.name}" }
+fn skill_key(one: corvi_api.ImportableSkill) -> str { "${one.folder}\n${one.name}" }
 
-fn Model.picked_skills(m: Model) -> Vec<corvi_core.SkillPick> {
-    let out: Vec<corvi_core.SkillPick> = []
-    if m.config.skills is .Some(all) { for one in all { if m.config.ticked.contains(skill_key(one)) { out.push(corvi_core.SkillPick { folder: one.folder.clone(), name: one.name.clone() }) } } }
+fn Model.picked_skills(m: Model) -> Vec<corvi_api.SkillPick> {
+    let out: Vec<corvi_api.SkillPick> = []
+    if m.config.skills is .Some(all) { for one in all { if m.config.ticked.contains(skill_key(one)) { out.push(corvi_api.SkillPick { folder: one.folder.clone(), name: one.name.clone() }) } } }
     out
 }
 
 /// A name two of the picked skills have: they cannot go in one folder.
-fn clash_in(picked: [corvi_core.SkillPick]) -> str {
+fn clash_in(picked: [corvi_api.SkillPick]) -> str {
     for i in 0..picked.len() { for j in i + 1..picked.len() { if picked[i].name == picked[j].name { return picked[i].name.clone() } } }
     ""
 }
@@ -337,7 +337,7 @@ priv fn Model.leave_moves(mut m: Model) {
 priv fn Model.stepped(mut m: Model, step: Progress) {
     match step {
         .Going => {}
-        .Landed { from, mount, to, is_move } => m.placed(from, if is_move { .Moved { mount } } else { .Copied { mount } }, 200, std.json.encode(corvi_core.FilePlaced { file: to.clone() }))
+        .Landed { from, mount, to, is_move } => m.placed(from, if is_move { .Moved { mount } } else { .Copied { mount } }, 200, std.json.encode(corvi_api.FilePlaced { file: to.clone() }))
         .Stopped(why) => {
             m.cabinet.work.is_busy = false
             m.outdate(.Files)
@@ -353,7 +353,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
     let b = m.browse()
     match errand {
         .Index { of } => {
-            if is_good && (try std.json.decode<corvi_core.ConfigIndex>(body)) is .Ok(it) {
+            if is_good && (try std.json.decode<corvi_api.ConfigIndex>(body)) is .Ok(it) {
                 // Once, and not again at every reading.
                 let known: Vec<str> = if m.config.indexes.get_view(of) is .Some(before) { before.problems.clone() } else { [] }
                 for one in it.problems { if !known.contains(one) { m.notice = "Not all configuration was read: $one" } }
@@ -363,14 +363,14 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             }
             else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
         }
-        .Resolved { change } => if is_good && (try std.json.decode<corvi_core.ResolvedProfiles>(body)) is .Ok(it) {
+        .Resolved { change } => if is_good && (try std.json.decode<corvi_api.ProfileList>(body)) is .Ok(it) {
             m.config.resolved = move it.all
             m.config.resolved_of = change.clone()
         }
         .References => {
             let .Some(at) = m.moving_in() else { return m.leave_moves() }
             if m.config.moves.moving is .None { return }
-            let Ok(it) = try std.json.decode<corvi_core.References>(body) else {
+            let Ok(it) = try std.json.decode<corvi_api.ConfigReferences>(body) else {
                 m.config.moves.moving = .None
                 m.cabinet.work.is_busy = false
                 let why = corvi_core.refusal_of(status, body)
@@ -387,7 +387,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             // A skill is called what its folder is called.
             let was_skill = b is .Some(at) && m.skill_entry(at, from) is .Some(_)
             m.placed(from, .Moved { mount }, status, body)
-            let Ok(it) = try std.json.decode<corvi_core.ConfigMoved>(body) else { return }
+            let Ok(it) = try std.json.decode<corvi_api.ConfigMoved>(body) else { return }
             if it.rewritten > 0 { m.notice = if it.rewritten == 1 { "1 reference is rewritten." } else { "${it.rewritten} references are rewritten." } }
             if !was_skill || last_part(from) == last_part(it.file) { return }
             let .Some(at) = b else { return }
@@ -400,7 +400,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.outdate(.Files)
             m.notice = if is_good { said.clone() } else { corvi_core.refusal_of(status, body) }
         }
-        .HasActions { key } => if is_good && (try std.json.decode<corvi_core.ActionsFolder>(body)) is .Ok(it) {
+        .HasActions { key } => if is_good && (try std.json.decode<corvi_api.ActionsFolder>(body)) is .Ok(it) {
             m.config.old_actions.retain({ one => one != key })
             if it.present { m.config.old_actions.push(key.clone()) }
         }
@@ -408,10 +408,10 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.cabinet.work.is_busy = false
             m.outdate(.Files)
             m.outdate(.Local)
-            m.notice = if (try std.json.decode<corvi_core.ActionsSplit>(body)) is .Ok(it) { it.told() } else { "The move did not happen: ${corvi_core.refusal_of(status, body)}" }
+            m.notice = if (try std.json.decode<corvi_api.ActionsSplit>(body)) is .Ok(it) { corvi_core.actions_split_told(it) } else { "The move did not happen: ${corvi_core.refusal_of(status, body)}" }
         }
         .Shipped { of } => if m.config.compared == of {
-            if is_good && (try std.json.decode<corvi_core.FileContent>(body)) is .Ok(it) { m.config.shipped = .Some(it.text.clone()) }
+            if is_good && (try std.json.decode<corvi_api.FileContent>(body)) is .Ok(it) { m.config.shipped = .Some(it.text.clone()) }
             else {
                 m.config.compared = ""
                 m.notice = corvi_core.refusal_of(status, body)
@@ -425,7 +425,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.stepped(step)
         }
         .Importable => {
-            if is_good && (try std.json.decode<corvi_core.ImportableSkills>(body)) is .Ok(it) { m.config.skills = .Some(move it.skills) }
+            if is_good && (try std.json.decode<corvi_api.ImportableSkills>(body)) is .Ok(it) { m.config.skills = .Some(move it.skills) }
             else { m.cabinet.work.problem = corvi_core.refusal_of(status, body) }
         }
         .BuiltinCopied { file, to } => {
@@ -437,7 +437,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
                 m.outdate(.Local)
                 return
             }
-            m.placed("$BUILTIN/$file", .Copied { mount }, if is_good { 200 } else { status }, if is_good { std.json.encode(corvi_core.FilePlaced { file: file.clone() }) } else { body.clone() })
+            m.placed("$BUILTIN/$file", .Copied { mount }, if is_good { 200 } else { status }, if is_good { std.json.encode(corvi_api.FilePlaced { file: file.clone() }) } else { body.clone() })
         }
         .LackingCopied { file } => {
             m.outdate(.Files)
@@ -451,7 +451,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         }
         .Imported { mount } => {
             m.cabinet.work.is_busy = false
-            let Ok(it) = try std.json.decode<corvi_core.SkillsImported>(body) else {
+            let Ok(it) = try std.json.decode<corvi_api.SkillsImported>(body) else {
                 m.cabinet.work.problem = corvi_core.refusal_of(status, body)
                 return
             }
@@ -465,11 +465,11 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
     }
 }
 
-priv fn read_text(body: str) -> str { if (try std.json.decode<corvi_core.FileContent>(body)) is .Ok(it) { it.text.clone() } else { "" } }
+priv fn read_text(body: str) -> str { if (try std.json.decode<corvi_api.FileContent>(body)) is .Ok(it) { it.text.clone() } else { "" } }
 
 /// Write a file that was read just now, with something in it changed.
 priv fn Model.write_config(mut m: Model, path: str, status: u64, body: str, text: Option<str>, said: str) {
-    let Ok(content) = try std.json.decode<corvi_core.FileContent>(body) else {
+    let Ok(content) = try std.json.decode<corvi_api.FileContent>(body) else {
         m.notice = corvi_core.refusal_of(status, body)
         return
     }
@@ -480,8 +480,8 @@ priv fn Model.write_config(mut m: Model, path: str, status: u64, body: str, text
     let .Some(b) = m.browse() else { return }
     let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
     let root = m.cabinet.browses[b].mounts[i].root.clone()
-    let save = std.json.encode(corvi_core.FileSave { root: root.clone(), file, text: next.clone(), base: content.revision.clone() })
-    m.ask_config("PUT", "/files/save${root.within()}", save, .Written { said: said.clone() })
+    let save = std.json.encode(corvi_api.FileSave { root: root.clone(), file, text: next.clone(), base: corvi_core.some_text(content.revision) })
+    m.ask_config("PUT", "/files/save${corvi_core.root_within(root)}", save, .Written { said: said.clone() })
 }
 
 // --- Saving, and leaving

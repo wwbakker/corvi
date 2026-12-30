@@ -12,14 +12,14 @@ pub struct Group {
     /// What more the user should know of it: its workspace, where titles alone do not tell the projects apart.
     detail: str
     has_problem: bool = false
-    windows: Vec<Window> = []
+    windows: Vec<corvi_api.Window> = []
 }
 
-pub fn Project.owner(p: Project) -> Owner { .Project { workspace: p.workspace.clone(), id: p.id.clone() } }
+pub fn project_owner(p: corvi_api.ProjectRecord) -> Owner { .Project { workspace: p.workspace.clone(), id: p.id.clone() } }
 
 /// Those a terminal can be opened in.
-pub fn Model.live_projects(m: Model) -> Vec<Project> {
-    let live: Vec<Project> = []
+pub fn Model.live_projects(m: Model) -> Vec<corvi_api.ProjectRecord> {
+    let live: Vec<corvi_api.ProjectRecord> = []
     for p in m.projects { if !p.archived { live.push(p.clone()) } }
     live
 }
@@ -47,7 +47,7 @@ pub fn Model.project_groups(m: Model) -> Vec<Group> {
     let first = m.open_project()
     if first is .Some(owner) { groups.push(m.group_of(owner)) }
     for p in m.projects {
-        let owner = p.owner()
+        let owner = project_owner(p)
         if first == Option.Some(owner.clone()) { continue }
         let group = m.group_of(owner)
         if !group.windows.is_empty() { groups.push(move group) }
@@ -70,7 +70,7 @@ pub fn Model.is_project_gone(m: Model) -> bool { (m.open is .Some(.Project { .. 
 pub fn Model.projects_activity(m: Model) -> Activity {
     let sum = Activity {}
     for p in m.projects {
-        let one = m.activity(p.owner())
+        let one = m.activity(project_owner(p))
         sum.agents = sum.agents || one.agents
         sum.needs_input += one.needs_input
         sum.working += one.working
@@ -83,9 +83,9 @@ pub fn Model.projects_activity(m: Model) -> Activity {
 /// archived.
 pub fn Model.chosen_project(m: Model) -> Option<Owner> {
     let live = m.live_projects()
-    for p in live { if m.suggested == Option.Some(p.owner()) { return m.suggested.clone() } }
-    for p in live { if m.project == Option.Some(p.owner()) { return m.project.clone() } }
-    if live.is_empty() { .None } else { .Some(live[0].owner()) }
+    for p in live { if m.suggested == Option.Some(project_owner(p)) { return m.suggested.clone() } }
+    for p in live { if m.project == Option.Some(project_owner(p)) { return m.project.clone() } }
+    if live.is_empty() { .None } else { .Some(project_owner(live[0])) }
 }
 
 fn Model.choose_project(mut m: Model, project: Owner, mut out: Vec<Command>) {
@@ -116,7 +116,7 @@ fn Model.terminal_made(mut m: Model, status: u32, body: str, mut out: Vec<Comman
         return
     }
     if status < 200 || status >= 300 { m.making_problem = refusal(body, "Corvi did not open a terminal"); return }
-    let windows = try { std.json.decode<Vec<Window>>(body)? } catch {
+    let windows = try { std.json.decode<Vec<corvi_api.Window>>(body)? } catch {
         std.json.Bad { .. } => { m.making_problem = "This Corvi answers in a way the app does not know. Update the app."; return }
     }
     m.windows.insert(project.key(), windows.clone())

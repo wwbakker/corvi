@@ -26,7 +26,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
 
 import { bloodRefusal, runBlood } from "@corvi/blood/node/blood";
-import { idOf, inputsOf } from "./inputs.ts";
+import { idOf, inputsOf, PARTS } from "./inputs.ts";
 import { phonesOf, refusalOf } from "./phones.ts";
 
 const SDK = { platform: "android-35", buildTools: "35.0.0", ndk: "27.0.12077973" } as const;
@@ -74,6 +74,8 @@ const JARS = [
 ] as const;
 
 const root = resolve(import.meta.dir, "..");
+/** The Blood workspace, with the package that has the shapes of the API. */
+const workspace = resolve(root, "..");
 const out = join(root, "out");
 const nativePackage = join(root, "app");
 
@@ -141,7 +143,7 @@ const blood = (args: readonly string[], cwd: string): Promise<void> =>
 
 /** Where Blood keeps the exact contents `package.lock` pins for one of its packages. */
 const lockedPackage = async (name: string): Promise<string> => {
-  const lock = await readFile(join(root, "package.lock"), "utf8");
+  const lock = await readFile(join(workspace, "package.lock"), "utf8");
   const entry = lock.split("LockedDep {").find((text) => text.includes(`name: "${name}"`));
   const hash = entry === undefined ? undefined : /hash: "blake3:([0-9a-f]+)"/.exec(entry)?.[1];
   if (hash === undefined) throw new Error(`package.lock pins no ${name}`);
@@ -153,7 +155,7 @@ const lockedPackage = async (name: string): Promise<string> => {
 
 /** Put Blood's Android host next to the app's own C, where the includes in it expect it. */
 const placeHost = async (): Promise<string> => {
-  await blood(["pkg", "fetch"], root);
+  await blood(["pkg", "fetch"], workspace);
   const [ui, android] = await Promise.all([lockedPackage("ui"), lockedPackage("ui.android")]);
   const [hostDirectory, macDirectory] = [join(nativePackage, "android"), join(nativePackage, "mac")];
   const headers = ["ui_host_abi.h", "ui_host_abi_gen.h", "ui_clips.h", "ui_icons.h"];
@@ -305,12 +307,17 @@ const install = async (apk: string, serial: string | undefined): Promise<void> =
 };
 
 const readId = async (debug: boolean): Promise<string> => {
-  const known = await run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."]);
+  const known = await run(
+    ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...PARTS],
+    workspace,
+  );
   // A file that was deleted and not committed yet is still listed.
-  const paths = inputsOf(known.split("\0").filter((name) => name !== "" && existsSync(join(root, name))));
+  const paths = inputsOf(
+    known.split("\0").filter((name) => name !== "" && existsSync(join(workspace, name))),
+  );
   return idOf(
     await Promise.all(
-      paths.map(async (name) => ({ path: name, contents: await readFile(join(root, name)) })),
+      paths.map(async (name) => ({ path: name, contents: await readFile(join(workspace, name)) })),
     ),
     debug,
   );

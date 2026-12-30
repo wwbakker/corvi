@@ -95,25 +95,21 @@ pub fn push(folder: str, branch: str) -> str needs { corvi_base.Commands } fails
 /// Whatever the user configured about diffs, a patch has to read back as it was.
 const PATCH: [str; 8] = ["--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/"]
 
-/// A file that was changed, with its size on disk.
-@derive(Eq, Show, std.Json)
-pub struct ChangedFile { path: str, change: str, bytes: u64 }
-
 @derive(Eq, Show)
 pub enum Captured {
     Clean
     /// Files with a conflict cannot be put aside.
     Conflicted { files: Vec<str> }
     /// `branch` is empty when none is checked out.
-    Work { base: str, branch: str, files: Vec<ChangedFile>, bytes: u64 }
+    Work { base: str, branch: str, files: Vec<corvi_api.ChangedFile>, bytes: u64 }
 }
 
-fn changed_files(folder: str) -> Vec<ChangedFile> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
-    let all: Vec<ChangedFile> = []
+fn changed_files(folder: str) -> Vec<corvi_api.ChangedFile> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let all: Vec<corvi_api.ChangedFile> = []
     for entry in status_of_files(folder)?.entries {
         let change = entry.change()
         let bytes: u64 = if change == "deleted" { 0 } else if (try std.sys.Fs.lstat("$folder/${entry.path}")) is .Ok(it) { it.len } else { 0 }
-        all.push(ChangedFile { path: entry.path.clone(), change, bytes })
+        all.push(corvi_api.ChangedFile { path: entry.path.clone(), change, bytes })
     }
     all
 }
@@ -149,7 +145,7 @@ pub fn capture(folder: str, patch: str) -> Captured needs { corvi_base.Commands,
 }
 
 /// Takes captured work out of the checkout; refuses, with why, when it does not have exactly that work any more.
-pub fn discard(folder: str, patch: str, files: [ChangedFile]) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn discard(folder: str, patch: str, files: [corvi_api.ChangedFile]) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let now = changed_files(folder)?
     let more: Vec<str> = []
     for file in now {

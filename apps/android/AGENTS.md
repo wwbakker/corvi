@@ -5,11 +5,11 @@
 The Corvi app for Android: a client of a Corvi server's external listener, reached over Tailscale.
 It pairs as a device, like a browser on another machine does.
 
-- `core`: the app's rules, in Blood: the API it reads (`wire.blood`), its state and how it changes
+- `core`: the app's rules, in Blood: its state and how it changes
   (`model.blood`, with what has terminals in `owner.blood`, the terminals of all projects in `project_terminals.blood`, the new-change form in `new_change.blood`, dictation in `voice.blood` and its own update in
   `update.blood`), and the
-  wire to the Java shell (`shell.blood`). It depends on nothing, so its tests
-  run on any machine.
+  wire to the Java shell (`shell.blood`), with what a terminal's socket and pairing say (`wire.blood`). It depends only on
+  the types of the API, so its tests run on any machine.
 - `app`: the screens (`view.blood`), the text fields (`fields.blood`), the terminal on screen
   (`console.blood`, over Blood's own terminal pane), the app behind one view (`live.blood`) and the library
   Android loads (`main.blood`, `shell.c`).
@@ -23,16 +23,17 @@ It pairs as a device, like a browser on another machine does.
 
 ## Does not own
 
-The API: the server has it, and the app reads the parts it names in `wire.blood`.
-`core/samples_tests.blood` holds samples of it, which the Blood tests read and `test/samples.test.ts`
-holds to `apps/api/shapes.json`. A new part of the API gets a sample.
+The API. Its types are in `../api/phone` (`corvi_phone_api`), which has only those that the app uses, and shares the
+namespace `corvi_api` with the rest in `../api`. To use another one, move it to `../api/phone`: that package is part of the
+app's version, and the rest of the API is not. `test/shell.test.ts` holds what goes without these types, such as what the
+Java code reads, to `apps/api/shapes.json`.
 
 ## Entrypoints
 
 `bun apps/android/src/build.ts --install` builds the APK, puts it on the connected device and opens
-it; the head of the file lists the other flags. The build gets its compiler from `@corvi/blood`. `blood test` in `core` tests the rules; `blood check` in `app` checks the
-screens. Without that Blood installed, or when a newer one refuses the checkout, write
-`bun ../../../packages/blood/src/node/main.ts` for `blood`.
+it; the head of the file lists the other flags. The build gets its compiler from `@corvi/blood`. From `apps`, `blood test android/core` tests the
+rules and `blood check android/app` checks the screens. Without that Blood installed, or when a newer one refuses the checkout,
+write `bun ../packages/blood/src/node/main.ts` for `blood`.
 Every checkout signs with one key, `$XDG_DATA_HOME/corvi/android/debug.keystore` (`~/.local/share` by
 default): Android refuses an update signed with another.
 
@@ -57,7 +58,7 @@ The emulator hears speech through its gRPC call `injectAudio`; start it with `-g
 - `core/model.blood` does no I/O. It answers an event with commands, and the shell carries them out.
 - The numbers in `core/shell.blood` and those in `Shell`, `TerminalLink`, `Dictation` and `Updater` are one
   protocol: change both together.
-- The app's version name is a hash of its sources (`src/inputs.ts`), and the version code never changes. Another
+- The app's version name is a hash of its sources (`src/inputs.ts`), with `../api/phone` and the workspace and lock file of `apps`, and the version code never changes. Another
   name than the server offers means an update, also to an older one. A source file that is left out of the hash changes the
   app without an update.
 - An update is installed only when every byte is what the server promised, and only when the user asks.

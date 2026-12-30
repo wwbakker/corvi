@@ -36,46 +36,36 @@ fn keys_of(known: corvi_configuration.Known, all: [u64]) -> str {
 }
 
 /// Its key, its id, what it is called and where it comes from.
-fn summary(known: corvi_configuration.Known, at: u64) -> Vec<(str, std.json.Value)> {
-    let file = known.files[at].clone()
-    let all: Vec<(str, std.json.Value)> = [
-        ("key", corvi_base.text_value(file.key())), ("id", corvi_base.text_value(file.id)), ("label", corvi_base.text_value(known.said[at].label)), ("source", corvi_base.text_value(file.source.word()))
-    ]
-    if !file.origin_name().is_empty() { all.push(("sourceLabel", corvi_base.text_value(file.origin_name()))) }
-    all
+fn summary(known: corvi_configuration.Known, at: u64) -> corvi_api.FlowTemplate {
+    let file = known.files[at]
+    corvi_api.FlowTemplate { key: file.key(), id: file.id.clone(), label: known.said[at].label.clone(), source: file.source.word(), source_label: file.origin_name() }
 }
 
-fn library_value(known: corvi_configuration.Known, workspace: str) -> std.json.Value {
-    let templates: Vec<std.json.Value> = []
-    for at in offered_templates(known) { templates.push(corvi_base.object_of(summary(known, at))) }
-    let steps: Vec<std.json.Value> = []
+fn library_in(known: corvi_configuration.Known, workspace: str) -> corvi_api.FlowLibrary {
+    let steps: Vec<corvi_api.FlowTool> = []
     for at in offered_steps(known) {
         let step = step_in(known, at)
-        let all = summary(known, at)
-        all.append_cloned([("kind", corvi_base.text_value(step.kind)), ("halt", corvi_base.flag_value(step.halt)), ("instructions", corvi_base.text_value(step.instructions))])
-        if !step.phase.is_empty() { all.push(("phase", corvi_base.text_value(step.phase))) }
-        if !step.outcomes.is_empty() { all.push(("outcomes", corvi_base.texts_value(step.outcomes))) }
-        steps.push(corvi_base.object_of(all))
+        let it = summary(known, at)
+        steps.push(corvi_api.FlowTool {
+            key: it.key, id: it.id, label: it.label, kind: step.kind, halt: step.halt, phase: step.phase, outcomes: step.outcomes, instructions: step.instructions
+            source: it.source, source_label: it.source_label
+        })
     }
     let nameable: Vec<str> = []
     for at in 0..known.files.len() { if known.files[at].kind == .Workflow && known.counts(at) { nameable.push(known.files[at].key()) } }
-    corvi_base.object_of([("templates", corvi_base.list_of(templates)), ("steps", corvi_base.list_of(steps)), ("nameable", corvi_base.texts_value(nameable)), ("workspace", corvi_base.text_value(workspace))])
+    corvi_api.FlowLibrary { templates: offered_templates(known).map { it => summary(known, it) }, steps, nameable, workspace: workspace.clone() }
 }
 
 fn workspace_of(change: corvi_changes.Change) -> corvi_settings.Workspace needs { corvi_settings.Settings } { corvi_settings.Settings.now().workspace(change.workspace).clone() }
 
 /// What a change can attach, and the steps that it can add.
-pub fn library(change: corvi_changes.Change) -> std.json.Value needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } { library_value(library_of(change), workspace_of(change).id) }
+pub fn library(change: corvi_changes.Change) -> corvi_api.FlowLibrary needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } { library_in(library_of(change), workspace_of(change).id) }
 
 /// What a new change of a workspace, and maybe of a project in it, can start with. Its checkouts are not there yet, so they
 /// add nothing.
-pub fn templates_for(workspace: corvi_settings.Workspace, project: Option<corvi_changes.ProjectFacts>) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } {
+pub fn templates_for(workspace: corvi_settings.Workspace, project: Option<corvi_changes.ProjectFacts>) -> Vec<corvi_api.WorkflowChoice> needs { corvi_settings.Settings, std.sys.Fs } {
     let known = corvi_configuration.know_workflows(corvi_configuration.project_folders(workspace, project))
-    let all: Vec<std.json.Value> = []
-    for at in offered_templates(known) {
-        all.push(corvi_base.object_of([("key", corvi_base.text_value(known.files[at].key())), ("id", corvi_base.text_value(known.files[at].id)), ("label", corvi_base.text_value(known.said[at].label))]))
-    }
-    corvi_base.list_of(all)
+    offered_templates(known).map { at => corvi_api.WorkflowChoice { key: known.files[at].key(), id: known.files[at].id.clone(), label: known.said[at].label.clone() } }
 }
 
 /// The key of the template that a new change starts with: what its project chose, or else its workspace. When that names none

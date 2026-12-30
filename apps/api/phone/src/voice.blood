@@ -1,0 +1,11 @@
+/// Speech that becomes text.
+namespace corvi_api
+
+/// What comes of a recording: words so far, the text (`done`), or why there is none.
+@derive(std.Json, Eq, Show)
+pub struct VoiceMessage {
+    /// Empty when nothing was heard.
+    @std.Json(omit_empty) text: Option<str> = .None
+    @std.Json(omit_empty) done: Option<bool> = .None
+    @std.Json(omit_empty) error: str = ""
+}

@@ -84,7 +84,7 @@ priv fn settings_page(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
     if page == REMOTE { return remote_access(m, p, mut v) }
     if page == DEVICES { return devices_page(m, p, mut v) }
     if page == THIS_COMPUTER { return this_computer(m, p, mut v) }
-    let extension: Option<corvi_core.Extension> = if page >= EXTENSION_PAGES && page - EXTENSION_PAGES < m.prefs.extensions.len() { .Some(m.prefs.extensions[page - EXTENSION_PAGES].clone()) } else { .None }
+    let extension: Option<corvi_api.Extension> = if page >= EXTENSION_PAGES && page - EXTENSION_PAGES < m.prefs.extensions.len() { .Some(m.prefs.extensions[page - EXTENSION_PAGES].clone()) } else { .None }
     scope_bar(m, p, page, extension, mut v)
     let why = m.no_fields(page, extension)
     if !why.is_empty() { return prose(mut v, "why", why, 13.0, p.muted) }
@@ -114,7 +114,7 @@ priv fn settings_page(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
 }
 
 /// The scopes to pick from: everything, then the workspaces; for an integration those that run it.
-priv fn scope_bar(m: Model, p: Palette, page: u64, extension: Option<corvi_core.Extension>, mut v: ui.View<Msg>) {
+priv fn scope_bar(m: Model, p: Palette, page: u64, extension: Option<corvi_api.Extension>, mut v: ui.View<Msg>) {
     let names = m.prefs.scopes()
     v.row("scopes", ui.Box { gap: 4.0, align: .Center }) { mut v =>
         if page != CONTEXTS { tab(mut v, p, "Global", m.prefs.scope is .None, .Setting(.Scope(.None))) }
@@ -127,7 +127,7 @@ priv fn scope_bar(m: Model, p: Palette, page: u64, extension: Option<corvi_core.
 }
 
 /// Why the scope on screen has no fields here; empty when it has.
-priv fn Model.no_fields(m: Model, page: u64, extension: Option<corvi_core.Extension>) -> str {
+priv fn Model.no_fields(m: Model, page: u64, extension: Option<corvi_api.Extension>) -> str {
     let names = m.prefs.scopes()
     let name = if m.prefs.scope is .Some(at) && at < names.len() { names[at].clone() } else { "this workspace" }
     if page == CONTEXTS { return if m.prefs.scope is .None { "A context is a workspace: a client, or your own projects. Pick one above, or add one." } else { "" } }
@@ -304,7 +304,7 @@ priv fn harness_defaults(m: Model, p: Palette, mut v: ui.View<Msg>) {
         let is_there = now.is_empty()
         for one in corvi_core.offered(m.prefs.choices.view_of(), [now.clone()]) {
             if one.key == now { is_there = true }
-            options.push((one.key.clone(), "${one.told()} (${source_of(one.key)})"))
+            options.push((one.key.clone(), "${corvi_core.profile_told(one)} (${source_of(one.key)})"))
         }
         if !is_there { options.push((now.clone(), "$now (not available in this scope)")) }
         labelled(mut v, p, kind, label, help) { mut v => chooser(m, p, kind, options.clone(), now, m.prefs.path(key), mut v) }
@@ -322,7 +322,7 @@ priv fn harness_list(m: Model, p: Palette, mut v: ui.View<Msg>) {
     for one in all.harnesses {
         v.col(one.id, ui.Box { gap: 2.0 }) { mut v =>
             check(mut v, p, "on", "${one.label}${if one.default { " (default)" } else { "" }}", !off.contains(one.id), .Setting(.Harness { id: one.id.clone(), on: off.contains(one.id) }))
-            prose(mut v, "about", one.told(), 11.5, p.muted)
+            prose(mut v, "about", corvi_core.harness_told(one), 11.5, p.muted)
         }
     }
     give_back(m, p, ["disabledHarnesses"], mut v)
@@ -371,10 +371,10 @@ priv fn notifications_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn extension_page(m: Model, p: Palette, one: corvi_core.Extension, mut v: ui.View<Msg>) {
+priv fn extension_page(m: Model, p: Palette, one: corvi_api.Extension, mut v: ui.View<Msg>) {
     for field in one.settings {
         let key = ["extensionSettings", one.name.clone(), field.key.clone()]
-        if field.is_list ?? false { list_field(m, p, key, field.label, field.hint, field.placeholder, mut v) } else { setting_field(m, p, key, field.label, field.hint, field.placeholder, mut v) }
+        if field.list ?? false { list_field(m, p, key, field.label, field.hint, field.placeholder, mut v) } else { setting_field(m, p, key, field.label, field.hint, field.placeholder, mut v) }
     }
 }
 

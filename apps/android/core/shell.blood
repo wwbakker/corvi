@@ -235,7 +235,7 @@ pub fn encode(command: Command) -> (u32, std.bytes.Bytes) {
             (SEND_FRAME, out)
         }
         .SendAnswers { change, body } => post(ANSWERS_TAG, ANSWER_SECONDS, "/api/changes/${url_encoded(change)}/questions/answers", body)
-        .MakeTerminal(owner) => post(TERMINAL_MADE_TAG, ANSWER_SECONDS, owner.windows_path(), std.json.encode(WindowAction { action: "new" }))
+        .MakeTerminal(owner) => post(TERMINAL_MADE_TAG, ANSWER_SECONDS, owner.windows_path(), std.json.encode(corvi_api.WindowAction { action: "new" }))
         .Remember(project) => {
             out.push_str(project.key())
             (REMEMBER, out)

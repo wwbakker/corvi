@@ -165,6 +165,12 @@ test("a change selects a profile by its key, and can be asked for one by name", 
   });
   expect(chosen.status).toBe(200);
   expect((await read()).body.selection.userHarnessProfile).toBe("workspace:harnesses/review");
+  // Null takes it back, and what is not named stays.
+  const other = { subagentHarnessProfile: "workspace:harnesses/review", userHarnessProfile: null };
+  expect((await api.patch("/api/changes/SELECT", other)).body.userHarnessProfile).toBeFalsy();
+  const { selection } = (await read()).body;
+  expect(selection.userHarnessProfile).toBeUndefined();
+  expect(selection.subagentHarnessProfile).toBe("workspace:harnesses/review");
   const one = await read("?reference=review&views=0");
   expect(keys(one.body.harnessProfiles)).toEqual(["workspace:harnesses/review"]);
   const { view } = (await read("?reference=harness:pi")).body.harnessProfiles[0];

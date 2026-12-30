@@ -32,21 +32,21 @@ const DISK: [MadeFolder; 21] = [
 ]
 
 /// What the server says is in a folder; none when there is no such folder.
-fn directories_of(path: str, is_hidden: bool) -> Option<corvi_core.Directories> {
+fn directories_of(path: str, is_hidden: bool) -> Option<corvi_api.Directories> {
     let at = if path.is_empty() || path == "~" { REPOSITORIES.clone() } else if path.len() > 1 && path.ends_with("/") { path[0..path.len() - 1].clone() } else { path.clone() }
     if at != "/" && !DISK.any({ one => one.path == at }) { return .None }
     let parent = if at == "/" { "" } else { at.clone() }
-    let entries: Vec<corvi_core.Directory> = []
+    let entries: Vec<corvi_api.Directory> = []
     for one in DISK {
         if parent_of(one.path) != parent || (last_part(one.path).starts_with(".") && !is_hidden) { continue }
-        entries.push(corvi_core.Directory { path: one.path.clone(), name: last_part(one.path), is_repo: one.is_repo })
+        entries.push(corvi_api.Directory { path: one.path.clone(), name: last_part(one.path), is_repo: one.is_repo })
     }
-    .Some(corvi_core.Directories { path: at, entries: move entries })
+    .Some(corvi_api.Directories { path: at, entries: move entries })
 }
 
 /// The repositories that were used lately.
-fn sample_recent() -> corvi_core.Directories {
-    let entries: Vec<corvi_core.Directory> = []
-    for name in ["example-web", "example-api", "example-worker"] { entries.push(corvi_core.Directory { path: "$REPOSITORIES/$name", name: name.clone(), is_repo: true, repository: "github.com/example/$name" }) }
-    corvi_core.Directories { path: "", entries: move entries }
+fn sample_recent() -> corvi_api.Directories {
+    let entries: Vec<corvi_api.Directory> = []
+    for name in ["example-web", "example-api", "example-worker"] { entries.push(corvi_api.Directory { path: "$REPOSITORIES/$name", name: name.clone(), is_repo: true, repository: "github.com/example/$name" }) }
+    corvi_api.Directories { path: "", entries: move entries }
 }

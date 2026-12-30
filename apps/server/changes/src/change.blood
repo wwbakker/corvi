@@ -117,6 +117,33 @@ pub fn Change.extension(change: Change, name: str) -> std.json.Value {
     corvi_base.field(corvi_base.field(change.record, "extensions") ?? .Null, name) ?? .Null
 }
 
+fn Checkout.view(checkout: Checkout) -> corvi_api.CheckoutSpec {
+    let (kind, name) = match checkout.branch { .Own => ("change", ""), .Current => ("current", ""), .Existing { name } => ("existing", name.clone()) }
+    corvi_api.CheckoutSpec {
+        path: checkout.path.clone(), location: if checkout.is_new { "new" } else { "original" }, kind: corvi_base.text_field(checkout.record, "kind") ?? ""
+        branch: corvi_api.CheckoutBranch { kind, name }, base: checkout.base.clone(), target: checkout.target.clone()
+    }
+}
+
+/// The issues that it is about. A link that somebody wrote wrong is none.
+fn Change.links(change: Change) -> corvi_api.ChangeLinks {
+    corvi_api.ChangeLinks {
+        jira: (try std.json.decode<corvi_api.JiraLink>(change.extension("jira").encode())).ok()
+        hub: (try std.json.decode<corvi_api.GithubLink>(change.extension("github-issues").encode())).ok()
+    }
+}
+
+/// A change as clients see it.
+pub fn Change.view(change: Change) -> corvi_api.Change {
+    corvi_api.Change {
+        id: change.id.clone(), branch: change.branch.clone(), created_at: change.created_at.clone(), state: corvi_base.text_field(change.record, "state") ?? ""
+        title: change.title.clone(), title_edited: if change.is_title_edited { .Some(true) } else { .None }, workspace: change.workspace.clone(), project: change.project.clone()
+        started_at: change.started_at.clone(), completed_at: change.completed_at.clone(), cancelled_from: change.cancelled_from.clone()
+        shell_profile: corvi_base.text_field(change.record, "userHarnessProfile") ?? "", subagent_profile: corvi_base.text_field(change.record, "subagentHarnessProfile") ?? ""
+        checkouts: change.checkouts.map { it => it.view() }, extensions: .Some(change.links()), revision: .Some(change.revision), format_version: .Some(change.format)
+    }
+}
+
 /// The text under `key`, `""` when it is not there. Anything else there is wrong.
 fn text_at(value: std.json.Value, key: str) -> str fails { corvi_base.Refusal } {
     match corvi_base.field(value, key) {

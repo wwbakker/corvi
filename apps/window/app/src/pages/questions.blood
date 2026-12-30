@@ -30,9 +30,9 @@ fn Model.asked_deed(mut m: Model, deed: AskedDeed) {
 }
 
 /// The changes on the page: those that wait for you first, then those with questions, then the rest.
-fn Model.asking_changes(m: Model) -> Vec<corvi_core.AskingChange> {
+fn Model.asking_changes(m: Model) -> Vec<corvi_api.AskingChange> {
     let all = m.shelf.questions.changes.clone()
-    let out: Vec<corvi_core.AskingChange> = []
+    let out: Vec<corvi_api.AskingChange> = []
     for rank in 0..3 {
         for one in all {
             let .Some(at) = m.place_of(one.id) else { continue }
@@ -116,19 +116,19 @@ fn Model.card_box(m: Model) -> ui.Id {
 fn Model.send_answers(mut m: Model) {
     let .Some(change) = m.card_change() else { return }
     if m.is_incomplete(change) || m.asked.is_sending { return }
-    let answers: Vec<corvi_core.AnswerInput> = []
+    let answers: Vec<corvi_api.AnswerInput> = []
     for q in m.questions {
         if q.change != change || !q.is_to_send() { continue }
         if q.chosen < q.options.len() {
-            answers.push(corvi_core.AnswerInput { id: q.id, kind: "option", label: q.options[q.chosen].label.clone() })
-        } else { answers.push(corvi_core.AnswerInput { id: q.id, kind: "text", text: q.own.trim() }) }
+            answers.push(.Choice { id: q.id, label: q.options[q.chosen].label.clone() })
+        } else { answers.push(.Words { id: q.id, text: q.own.trim().clone() }) }
     }
     if answers.len() == 0 { return }
     let id = m.changes[change].id.clone()
     m.asked.is_sending = true
     m.asked.problem = ""
     m.wishes.push(Wish {
-        request: corvi_core.Request { method: "POST", path: "${change_path(id)}/questions/answers", body: std.json.encode(corvi_core.AnswersRequest { answers: move answers }) }
+        request: corvi_core.Request { method: "POST", path: "${change_path(id)}/questions/answers", body: std.json.encode(corvi_api.AnswersRequest { answers: move answers }) }
         then: .Answers { change: id }
     })
 }
@@ -142,7 +142,7 @@ fn Model.answers_sent(mut m: Model, change: str, status: u64, body: str) {
     }
     m.outdate(.Questions)
     m.folds.retain({ one => !one.starts_with("question $change ") })
-    let Ok(now) = try std.json.decode<corvi_core.AnsweredChange>(body) else { return }
+    let Ok(now) = try std.json.decode<corvi_api.ChangeQuestions>(body) else { return }
     for one in mut m.shelf.questions.changes { if one.id == change { one.questions = now.questions.clone() } }
     m.questions.retain({ q => q.change_id != change })
     m.unshelve()
@@ -176,7 +176,7 @@ priv fn why_none(mode: str) -> str {
 }
 
 /// What to say of agents whose window was opened before the setting changed.
-priv fn stale_line(one: corvi_core.AskingChange) -> str {
+priv fn stale_line(one: corvi_api.AskingChange) -> str {
     if one.stale.is_empty() { return "" }
     let names: Vec<str> = []
     for window in one.stale { names.push("“${window.label}”") }
@@ -196,7 +196,7 @@ fn questions_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn asking_card(m: Model, p: Palette, one: corvi_core.AskingChange, mut v: ui.View<Msg>) {
+priv fn asking_card(m: Model, p: Palette, one: corvi_api.AskingChange, mut v: ui.View<Msg>) {
     let at = m.place_of(one.id) ?? 0
     let is_open = m.card_change() == .Some(at)
     let (open, all) = m.asked_of_change(one.id)
@@ -221,7 +221,7 @@ priv fn asking_card(m: Model, p: Palette, one: corvi_core.AskingChange, mut v: u
     }
 }
 
-priv fn card_body(m: Model, p: Palette, one: corvi_core.AskingChange, at: u64, all: u64, mut v: ui.View<Msg>) {
+priv fn card_body(m: Model, p: Palette, one: corvi_api.AskingChange, at: u64, all: u64, mut v: ui.View<Msg>) {
     v.col("asked", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
         let (why, stale) = (why_none(one.mode), stale_line(one))
         if !why.is_empty() { prose(mut v, "why", why, 12.5, p.muted) }
