@@ -7,7 +7,7 @@ one program.
 
 - `server/` (`corvi_server`): the program. `routes.blood` has every address and who answers it, `main.blood` starts and
   stops it and has the state that all threads share (`Shop`), `record.blood` lets others find it.
-- `builtins/`: the texts that Corvi ships (prompts, subagents, steps, workflows, harness profiles). `src/program.ts` writes
+- `builtins/`: the texts that Corvi ships (prompts, subagents, steps, workflows, harness profiles, query scripts). `src/program.ts` writes
   them into `configuration/src/shipped.blood`, by their file names alone. They are only there to be read and copied into a
   workspace: nothing resolves to one ([why](../../docs/principles/decisions/built-ins-are-copied-in.decision.md)).
 - `base/` (`corvi_base`): what every subject uses: the folders (`Places`), files, the log, JSON of any shape, why
@@ -47,6 +47,12 @@ one program.
   times, `looking.blood` what is due and `running.blood` a run. A run is claimed with a file first (`Shelf.claim`),
   because two servers can share the folder. What nobody clicks on runs only after `corvi_scripts.is_approved` with the
   text that runs, read once.
+- `insights/` (`corvi_insights`): what is measured. `looking.blood` makes records of what agents ran, as the harnesses read it from their
+  sessions, and `runs.blood` of the CI, as the trackers ask for it. `records.blood` keeps them, a file for each kind and day, and an `id` keeps one
+  that is read twice from being there twice. `forms.blood` names a command without anything in it that can be a secret: a test puts one everywhere, and
+  another compares it with bash on random lines.
+  `figures.blood` counts for the page, and `queries.blood` runs the query scripts that the user approved. Who wants a look says so to
+  `Looks`; the look is an errand on threads of its own.
 - `command-line/` (`corvi_command`): the `corvi` command and `corvi mcp`. Each operation is written down once, in the
   table of its group, and the arguments, the help and the tools for agents are made from that.
 - `hooks/` (`corvi_hooks`): what runs inside Claude Code and Antigravity. `corvi hook <agent> <event>` notes what the

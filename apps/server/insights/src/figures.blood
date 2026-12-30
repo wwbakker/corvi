@@ -1,0 +1,178 @@
+/// What the page of a project shows without any script: which commands and jobs took the most time, and the runs of one.
+namespace corvi_insights
+
+/// The ranks of a kind that are shown.
+const MOST_RANKS: u64 = 50
+const RUNS_A_PAGE: u64 = 50
+
+/// Which records are of a project.
+struct Lens { workspace: str, project: str, repositories: Vec<str> }
+
+fn lens_of(project: corvi_projects.Project) -> Lens needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    Lens { workspace: project.workspace.clone(), project: project.id.clone(), repositories: repositories_of(project) }
+}
+
+/// A record names its project, or it names none and has a repository of the project: then it is from before the project was
+/// made, or of the CI.
+fn Lens.takes(lens: Lens, record: Record) -> bool {
+    if !record.project.is_empty() { return record.project == lens.project && record.workspace == lens.workspace }
+    !record.repository.is_empty() && lens.repositories.contains(record.repository)
+}
+
+/// The records of a project from this time on.
+fn records_for(folder: str, kind: str, lens: Lens, from: str) -> Vec<Record> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = records_since(folder, kind, day_in(from) ?? "")?
+    all.retain({ it => it.at >= from && lens.takes(it) })
+    all
+}
+
+/// What a record is a run of, as it is called on the page.
+fn name_of_record(record: Record) -> str {
+    if record.kind == COMMAND { std.text.join(record.commands ?? [], " + ") } else { "${record.workflow} / ${record.job}" }
+}
+
+/// How long it took, when it came to an end by itself: a run that was stopped says nothing about how long one takes.
+fn seconds_of(record: Record) -> Option<f64> { if record.outcome == "ok" || record.outcome == "failed" { record.duration } else { .None } }
+
+/// The middle of some numbers and the last of them; they have to be sorted.
+fn median_of(sorted: [f64]) -> f64 {
+    let n = sorted.len()
+    if n == 0 { 0.0 } else if n % 2 == 1 { sorted[n / 2] } else { (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0 }
+}
+
+struct Pile { name: str, all: Vec<f64> = [], failed: u64 = 0 }
+
+/// Puts the runs with one name together.
+fn piles_of(records: [Record], name: |Record| -> str) -> Vec<Pile> {
+    let places: std.Map<str, u64> = std.Map.new()
+    let piles: Vec<Pile> = []
+    for record in records {
+        let seconds = seconds_of(record) ?? continue
+        let key = name(record)
+        if key.is_empty() { continue }
+        let at = places.get(key) ?? piles.len()
+        if at == piles.len() {
+            places.insert(key.clone(), at)
+            piles.push(Pile { name: key })
+        }
+        piles[at].all.push(seconds)
+        if record.outcome == "failed" { piles[at].failed += 1 }
+    }
+    for i in 0..piles.len() { piles[i].all.sort() }
+    piles
+}
+
+fn total_of(all: [f64]) -> f64 {
+    let sum = 0.0
+    for one in all { sum += one }
+    sum
+}
+
+/// What took the most time together, first.
+fn ranks_of(kind: str, records: [Record]) -> Vec<corvi_api.InsightRank> {
+    let ranks: Vec<corvi_api.InsightRank> = []
+    for pile in piles_of(records, { it => name_of_record(it) }) {
+        ranks.push(corvi_api.InsightRank {
+            kind: kind.clone(), name: pile.name.clone(), runs: pile.all.len(), failed: pile.failed, total: total_of(pile.all), median: median_of(pile.all), slowest: pile.all[pile.all.len() - 1]
+        })
+    }
+    ranks.sort_by_key({ it => 0.0 - it.total })
+    if ranks.len() > MOST_RANKS { ranks.truncate(MOST_RANKS) }
+    ranks
+}
+
+fn from_days(days: u64) -> str needs { std.sys.Clock } { corvi_base.time_text(days_before(std.time.Timestamp { ns: std.time.wall_ns() }, days.to_i64())) }
+
+fn cannot_read(error: std.sys.IoError) -> corvi_base.Refusal { corvi_base.broken("could not read the records: ${corvi_base.io_failure(error)}") }
+
+bundle Showing = { Looking, Looks }
+
+/// What the page of a project shows, of the last days. It has the CI looked at when that was a while ago.
+pub fn insights_of(project: corvi_projects.Project, days: u64) -> corvi_api.Insights needs { Showing } fails { corvi_base.Refusal } {
+    let folder = folder_of(corvi_settings.Settings.places())
+    let lens = lens_of(project)
+    let from = from_days(days)
+    let commands = match (try records_for(folder, COMMAND, lens, from)) { .Ok(it) => it, .Err(error) => fail cannot_read(error) }
+    let jobs = match (try records_for(folder, CI_JOB, lens, from)) { .Ok(it) => it, .Err(error) => fail cannot_read(error) }
+    let ranks = ranks_of(COMMAND, commands)
+    ranks.append_cloned(ranks_of(CI_JOB, jobs))
+    let graphs = graphs_of(project, lens)
+    let answer = corvi_api.Insights { days, commands_read_at: read_memory(folder).looked_at, commands: commands.len(), repositories: followed_of(folder, project, lens), ranks, queries: graphs.queries, offered: graphs.offered, problem: graphs.gap }
+    for record in commands {
+        if record.commands == .Some([]) { answer.not_read += 1 } else if seconds_of(record).is_none() { answer.not_counted += 1 }
+    }
+    answer
+}
+
+/// How it stands with the CI of a project's repositories. Those that are not on GitHub have none.
+fn followed_of(folder: str, project: corvi_projects.Project, lens: Lens) -> Vec<corvi_api.InsightRepository> needs { Showing } {
+    let memory = read_runs_memory(folder)
+    let all: Vec<corvi_api.InsightRepository> = []
+    let is_old = false
+    for repository in lens.repositories {
+        if corvi_trackers.github.actions_of(project.workspace, repository) is .None { continue }
+        let known = memory.of(repository)
+        if (seconds_between(known.looked_at, corvi_base.now_text()) ?? OLD_SECONDS) >= OLD_SECONDS { is_old = true }
+        all.push(corvi_api.InsightRepository { repository: repository.clone(), looked_at: known.looked_at, problem: known.problem })
+    }
+    if is_old && !project.is_archived && corvi_changes.Changes.is_due("insights: the CI of ${project.workspace}/${project.id}", OLD_SECONDS.to_u64() * 1_000) { Looks.at_runs() }
+    all
+}
+
+/// How old the last look at the CI may be when somebody opens the page.
+const OLD_SECONDS: f64 = 120.0
+
+/// The runs of a command or a job, a page at a time, with how they went per day.
+pub fn runs_of(project: corvi_projects.Project, kind: str, name: str, days: u64, before: str) -> corvi_api.InsightRuns needs { Looking } fails { corvi_base.Refusal } {
+    if kind != COMMAND && kind != CI_JOB { fail corvi_base.wrong("\"kind\" has to be $COMMAND or $CI_JOB") }
+    let folder = folder_of(corvi_settings.Settings.places())
+    let records = match (try records_for(folder, kind, lens_of(project), from_days(days))) { .Ok(it) => it, .Err(error) => fail cannot_read(error) }
+    records.retain({ it => name_of_record(it) == name })
+    let answer = corvi_api.InsightRuns { days: [], runs: [] }
+    for pile in piles_of(records, { it => day_in(it.at) ?? "" }) {
+        answer.days.push(corvi_api.InsightDay { day: pile.name.clone(), runs: pile.all.len(), median: median_of(pile.all), slowest: pile.all[pile.all.len() - 1] })
+    }
+    answer.days.sort_by_key({ it => it.day.clone() })
+    records.sort_by_key({ it => place_of(it) })
+    records.reverse()
+    let changes: std.Map<str, Whereabouts> = std.Map.new()
+    for record in records {
+        if !before.is_empty() && place_of(record) >= before { continue }
+        if answer.runs.len() == RUNS_A_PAGE {
+            answer.older = "${answer.runs[RUNS_A_PAGE - 1].at} ${answer.runs[RUNS_A_PAGE - 1].id}"
+            break
+        }
+        answer.runs.push(run_view(record, mut changes))
+    }
+    answer
+}
+
+/// Where a record is among the others, by which the next page begins.
+fn place_of(record: Record) -> str { "${record.at} ${record.id}" }
+
+/// What there is to open of a change.
+struct Whereabouts { title: str, is_finished: bool, folder: str }
+
+fn run_view(record: Record, mut changes: std.Map<str, Whereabouts>) -> corvi_api.InsightRun needs { Looking } {
+    let view = corvi_api.InsightRun {
+        id: record.id.clone(), at: record.at.clone(), duration: record.duration, outcome: record.outcome.clone(), is_background: record.is_background, may_include_waiting: record.may_include_waiting
+        is_looped: record.is_looped, agent: record.source.agent.clone(), branch: record.branch.clone(), url: record.source.url.clone()
+    }
+    if record.change.is_empty() { return view }
+    let known = match (try changes.get(record.change)) {
+        .Ok(it) => it
+        .Err(_) => {
+            let change = ((try corvi_changes.Changes.find(record.change)).ok() ?? .None) ?? return view
+            let one = Whereabouts { title: change.name(), is_finished: change.is_finished(), folder: change.folder.clone() }
+            changes.insert(record.change.clone(), one.clone())
+            one
+        }
+    }
+    view.change = record.change.clone()
+    view.title = known.title
+    if known.is_finished {
+        view.is_finished = .Some(true)
+        view.transcript = corvi_harnesses.copy_of_session(known.folder, record.source.agent, record.source.session)
+    }
+    view
+}

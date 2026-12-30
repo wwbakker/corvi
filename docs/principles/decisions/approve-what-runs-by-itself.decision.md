@@ -16,6 +16,7 @@ reviewed: 2026-12-29
 | An approval is for the hash of the whole file | Every field can change what a run does. There is no list of harmless fields to keep right. |
 | It is kept beside the memory of the runs, on that computer | In the project it would travel along with what it has to stop. |
 | It covers what runs at a time, a project's script with `onCreate`, and **Run now** | An agent can ask for a run too. A script or prompt that is picked from the menu needs none, and neither does one that an agent runs with the `script` or `prompt` tool: it could run the same command in its own terminal. |
+| It covers every query script, also one of the workspace | Opening a page runs it, so nobody clicks. One of a workspace is approved once for all its projects: it is one file on this computer. |
 | There is no command and no tool for it | An agent that writes a schedule must not be the one that approves it. |
 | Saving in the schedule's dialog approves what was saved | The user has just written it, and asking again teaches them to click without reading. |
 | The view shows the file with what is invisible written out, and an approval names the version that was shown | Otherwise somebody approves what they did not see. |

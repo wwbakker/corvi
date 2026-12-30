@@ -267,6 +267,7 @@ priv fn Sample.read_projects(s: Sample, q: Query) -> Option<str> {
             .None
         }
         "schedules" => .Some(std.json.encode(corvi_api.ScheduleList { machine: "desk-7f3a", schedules: if q.part(1) == "the-interface" { s.schedules.clone() } else { [] } }))
+        "insights" => .Some(if q.part(3) == "runs" { std.json.encode(sample_runs(q.get("kind"))) } else { std.json.encode(sample_insights(q.part(1), (try std.num.parse_u64(q.get("days"))).ok() ?? 30)) })
         "harness-profiles" => .Some(offered_profiles())
         "harness-sessions" | "scripts" | "prompts" => .Some("[]")
         _ => .None

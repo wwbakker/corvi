@@ -1,0 +1,173 @@
+/// The names of commands, compared with bash itself on lines made at random. In each a marker stands where text can stand: in
+/// quotes, documents, patterns, lists and tests. A name with the marker in it, which bash did not run, is text that was kept.
+namespace corvi_insights
+
+const MARK: str = "hunter2x"
+
+struct Maker {
+    rng: std.rand.Rng
+    /// The here-documents of the line that is made, as they are written below it.
+    documents: Vec<str> = []
+}
+
+fn Maker.one_in(mut maker: Maker, count: u64) -> bool { maker.rng.below(count) == 0 }
+
+fn Maker.pick(mut maker: Maker, words: [str]) -> str { words[maker.rng.below(words.len())].clone() }
+
+/// Text that would be a command if its quotes ended too early.
+fn Maker.text(mut maker: Maker) -> str {
+    let out = ""
+    for _ in 0..1 + maker.rng.below(5) {
+        out.push(maker.pick([" ", ";", "&&", "|", "\n", "(", ")", "{", "}", "#", "'", "\"", "`", "$$", "\\", "]]", ";;", "esac", "<<E", "\nE\n", "case a in", "$$(", "$${", "))", "[[ ", "do ", "done", "then ", "=", "-", MARK, MARK, "m", "$$X", "it's"]))
+    }
+    out.push(maker.pick(["", MARK]))
+    out
+}
+
+fn single(text: str) -> str { "'${text.replace("'", "")}'" }
+
+/// The text as it stands between double quotes.
+fn inside_double(text: str) -> str { text.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "\\$$").replace("`", "\\`") }
+
+/// Some commands as they stand between backticks: a sign that is one of the text there has a backslash.
+fn Maker.in_backticks(mut maker: Maker, depth: u64) -> str {
+    if maker.one_in(3) { return "echo \\\"a; $MARK b\\\"" }
+    maker.lines(depth).replace("\\", "\\\\").replace("`", "\\`")
+}
+
+fn Maker.word(mut maker: Maker, depth: u64) -> str {
+    if depth == 0 || maker.one_in(4) { return maker.pick(["a", "b", "-x", "--opt", "$$X", "x/y", "\"$$X\"", "''"]) }
+    match maker.rng.below(12) {
+        0 | 1 => single(maker.text())
+        2 | 3 => "\"${inside_double(maker.text())}\""
+        4 => "\"${inside_double(maker.text())}$$(${maker.lines(depth - 1)})${inside_double(maker.text())}\""
+        5 => "\"${inside_double(maker.text())}`${maker.in_backticks(depth - 1)}`${inside_double(maker.text())}\""
+        6 => "$$(${maker.lines(depth - 1)})"
+        7 => "$${X:-${maker.pick(["a", "a b", MARK, "\"a; $MARK\"", "a) ; $MARK", "\"}\"; $MARK", "$${X:-a}; $MARK b"])}}"
+        8 => "$$'${maker.text().replace("\\", "").replace("'", "\\'")}'"
+        9 => "<(${maker.lines(depth - 1)})"
+        10 => "\\${maker.pick([";", "&", "|", "\"", "'", "(", ")", "#", " ", "$$", "`", "\\"])}$MARK"
+        _ => "${maker.word(depth - 1)}${maker.word(depth - 1)}"
+    }
+}
+
+fn Maker.command(mut maker: Maker, depth: u64) -> str {
+    let below = depth.saturating_sub(1)
+    let line = maker.pick(["", "", "", "A=1 ", "time ", "! "])
+    if maker.one_in(8) { line.push("A=${maker.word(below)} ") }
+    if maker.one_in(12) { return "${line}bash -c \"${inside_double(maker.lines(below))}\"" }
+    line.push(maker.pick(["m", "m", "echo", "n", "\"A=b\"", "bash -- -c"]))
+    for _ in 0..maker.rng.below(4) { line.push(" ${maker.word(below)}") }
+    if maker.one_in(8) {
+        let end = maker.pick(["E", "EOF", "E F", ";", "x)"])
+        let has_tabs = maker.one_in(3)
+        line.push(" <<${if has_tabs { "-" } else { "" }}${single(end)}")
+        maker.documents.push("${maker.pick([MARK, "  $end\n$MARK", "$end \n$MARK", "a; $MARK", "it's $MARK \""])}\n${if has_tabs { "\t" } else { "" }}$end\n")
+    }
+    if maker.one_in(20) { line.push(" <<< ${maker.word(below)}") }
+    line
+}
+
+fn Maker.compound(mut maker: Maker, depth: u64) -> str {
+    if depth == 0 || !maker.one_in(3) { return maker.command(depth) }
+    let compared = "[[ ${maker.pick([MARK, "a", "$$X"])} ${maker.pick(["==", "<", ">"])} ${if maker.one_in(4) { "<(${maker.pick(["m && [[ a == b ]]", "m"])})" } else { maker.word(depth - 1) }}${maker.pick(["", " &&\n $MARK == a", " || ( $MARK == a )"])} ]]"
+    match maker.rng.below(7) {
+        0 => "{ ${maker.lines(depth - 1)}\n}"
+        1 => "( ${maker.lines(depth - 1)}\n)"
+        2 => "if ${maker.pick([compared, "m a"])}; then ${maker.lines(depth - 1)}\nfi"
+        3 => "for i in ${maker.word(depth - 1)} $MARK; do ${maker.lines(depth - 1)}\ndone"
+        4 => compared
+        5 => "(( 1 + 2 ))"
+        _ => {
+            let out = "case ${maker.pick(["a", MARK, "in"])}${maker.pick([" ", "\n"])}in "
+            for _ in 0..1 + maker.rng.below(3) { out.push("${maker.pick(["", "("])}${maker.pick(["$MARK|*", "*", MARK, "\"$MARK\"|*"])}) ${maker.lines(depth - 1)}\n${maker.pick([";;", ";&", ";;&"])}${maker.pick([" ", "\n"])}") }
+            "${out}esac"
+        }
+    }
+}
+
+/// Some commands together, with their documents below the line that they are on.
+fn Maker.lines(mut maker: Maker, depth: u64) -> str {
+    let outer = std.mem.replace(mut maker.documents, [])
+    let out = maker.compound(depth)
+    for i in 0..3 {
+        if !maker.documents.is_empty() {
+            out.push("\n${std.text.join(maker.documents, "")}")
+            maker.documents.clear()
+            if i == 2 || maker.one_in(2) { break }
+        } else if i == 2 || maker.one_in(2) { break } else { out.push(maker.pick(["; ", " && ", " | ", "\n", " & "])) }
+        out.push(maker.compound(depth))
+    }
+    if !maker.documents.is_empty() { out.push("\n${std.text.join(maker.documents, "")}") }
+    maker.documents = move outer
+    out
+}
+
+/// Loose pieces, which are seldom a whole line.
+fn Maker.pieces(mut maker: Maker) -> str {
+    let out = ""
+    for _ in 0..3 + maker.rng.below(10) {
+        out.push(maker.pick(["m", MARK, MARK, " ", " ", ";", " && ", "|", "\n", "\"", "'", "`", "\\", "$$(", ")", "(", "$${X:-", "}", "{ ", "$$((", "))", "[[ ", " ]]", " <<E", "<<-'E'", "\nE\n", "case a in ", "a) ", "*) ", " ;; ", " esac ", "if ", " then ", " fi ", " do ", " done ", "for i in ", "$$'", " #", "echo ", "bash -c ", "A=", "A=(", "<(", "! ", "f() ", "<<< "]))
+    }
+    out
+}
+
+/// Runs each line with no program to be found, and says of which lines the marker was run, and which are none to bash. What a shell
+/// is given to run counts too.
+const ASKING: str = """
+exec 9>&1
+command_not_found_handle() {
+  case "$$1" in *hunter2x*) echo "ran $$at" >&9;; esac
+  if [ "$$1" = bash ] && [ "$$2" = -c ]; then eval "$$3"; fi
+  return 0
+}
+PATH=/nonexistent
+at=0
+for line in "$$@"; do
+  said=$$( (eval -- "$$line") 2>&1 >/dev/null </dev/null)
+  case "$$said" in *"syntax error"*|*unexpected*|*"bad substitution"*) echo "refused $$at";; esac
+  at=$$((at + 1))
+done
+"""
+
+fn ask_bash(lines: [str]) -> corvi_base.Ran needs { corvi_base.Commands } {
+    let words: Vec<str> = ["bash", "--norc", "--noprofile", "-c", ASKING.clone(), "bash"]
+    for line in lines { words.push(line.clone()) }
+    corvi_base.Commands.run(corvi_base.Order { words, folder: "/", seconds: .Some(60) })
+}
+
+test "no name has text in it that bash does not run" {
+    let runner = corvi_base.Runner.new(corvi_base.places_of([("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"), ("LC_ALL", "C")]))
+    defer corvi_base.Runner.release(move runner)
+    provide { std.sys.Host, corvi_base.Running(runner) } {
+        // The bash of macOS is too old to say which program it did not find.
+        if ask_bash([MARK.clone(), "a)"]).out != "ran 0\nrefused 1\n" {
+            std.sys.Stdio.eprintln("no bash of version 4 or later here: the names are not compared with it")
+            return
+        }
+        let maker = Maker { rng: std.rand.seeded(1) }
+        let (kept, loose): (Vec<str>, Vec<str>) = ([], [])
+        let count: u64 = 0
+        for _ in 0..15 {
+            let lines: Vec<str> = []
+            while lines.len() < 200 {
+                let line = if maker.one_in(4) { maker.pieces() } else { maker.lines(1 + maker.rng.below(3)) }
+                if line.len() < 1500 { lines.push(line) }
+            }
+            let ran = ask_bash(lines)
+            std.test.assert_eq(ran.err, ran.code, 0)
+            let said_of_lines = ran.out.split("\n")
+            for i in 0..lines.len() {
+                let name = said(lines[i])
+                if name != "?" { count += 1 }
+                if !name.contains(MARK) || said_of_lines.contains("ran $i") { continue }
+                if said_of_lines.contains("refused $i") { loose.push("${lines[i]}  ->  $name") } else { kept.push("${lines[i]}  ->  $name") }
+            }
+        }
+        std.test.assert_eq(std.text.join(kept, "\n\n"), kept.len(), 0)
+        // What bash refuses never ran. Not all of it is seen here.
+        std.test.assert_eq(std.text.join(loose, "\n\n"), loose.len() <= 2, true)
+        // Most lines are read, or this would prove nothing.
+        assert count > 1800
+    }
+}

@@ -8,7 +8,7 @@ fn row_icon(m: Model, b: u64, row: TreeRow) -> Icon {
     if m.project_row(b, row.path) is .Some(_) { return .Projects }
     if row.is_folder { return if m.skill_entry(b, row.path) is .Some(_) { .Bolt } else { .Folder } }
     match m.cabinet.browses[b].config_kind(row.path) {
-        "script" => .Terminal, "prompt" => .Questions, "harness" => .Harness, "subagent" => .Subagents, "step" => .Plan, "workflow" => .Workflow
+        "script" => .Terminal, "prompt" => .Questions, "query" => .Insights, "harness" => .Harness, "subagent" => .Subagents, "step" => .Plan, "workflow" => .Workflow
         "principle" => .Principle, "decision" => .Decision
         _ => if language_of(row.name) == "markdown" { .Plan } else { .Page }
     }
@@ -29,8 +29,8 @@ fn config_tools(m: Model, p: Palette, b: u64, path: str, kind: str, name: str, m
     }
     if kind == "workflow" { segments(mut v, p, "mode", ["Graph", "Text"], if m.has(.FlowAsText) { 1 } else { 0 }) { i => Msg.Config(.Mode(i)) } } else {
         // What a script runs is no page to read.
-        let names: Vec<str> = if kind == "script" { ["Form", "Text"] } else { ["Form", "Text", "View"] }
-        let on: u64 = if m.has(.AsForm) { 0 } else if m.has(.PlanAsPage) && kind != "script" { 2 } else { 1 }
+        let names: Vec<str> = if corvi_core.is_code(kind) { ["Form", "Text"] } else { ["Form", "Text", "View"] }
+        let on: u64 = if m.has(.AsForm) { 0 } else if m.has(.PlanAsPage) && !corvi_core.is_code(kind) { 2 } else { 1 }
         segments(mut v, p, "mode", names, on) { i => Msg.Config(.Mode(i)) }
         icon_button(mut v, p, "docs", .Questions, if m.has(.HideDocs) { "Show what the fields are for" } else { "Hide what the fields are for" }, if m.has(.HideDocs) { p.muted } else { p.text }, !m.has(.HideDocs), .Flip(.HideDocs))
     }
@@ -47,7 +47,7 @@ fn Model.shows_text(m: Model, b: u64) -> bool {
     let kind = m.cabinet.browses[b].config_kind(path)
     if kind.is_empty() { return language_of(path) != "markdown" || !m.has(.PlanAsPage) }
     if m.config.compared == path { return false }
-    if kind == "workflow" { m.has(.FlowAsText) } else { !m.has(.AsForm) && (kind == "script" || !m.has(.PlanAsPage)) }
+    if kind == "workflow" { m.has(.FlowAsText) } else { !m.has(.AsForm) && (corvi_core.is_code(kind) || !m.has(.PlanAsPage)) }
 }
 
 priv fn save_tools(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
@@ -97,7 +97,7 @@ fn config_body(m: Model, p: Palette, kind: str, name: str, is_locked: bool, mut 
         v.col("own", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             if kind == "workflow" && !m.has(.FlowAsText) && m.bench.problems.len() > 0 { prose(mut v, "wrong", "This text has no graph to show: ${std.text.join(m.bench.problems, "; ")}.", 12.0, p.error) }
             if m.has(.AsForm) && kind != "workflow" { form_view(m, p, kind, name, is_locked, mut v) }
-            else if m.has(.PlanAsPage) && kind != "script" && kind != "workflow" { markdown_page(m, mut v, p, name, m.shown_path()) }
+            else if m.has(.PlanAsPage) && !corvi_core.is_code(kind) && kind != "workflow" { markdown_page(m, mut v, p, name, m.shown_path()) }
             else { paper_view(m, p, name, "", mut v) }
         }
         if m.has(.HideDocs) || kind == "workflow" { return }

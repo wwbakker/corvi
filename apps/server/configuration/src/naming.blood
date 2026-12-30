@@ -28,7 +28,7 @@ fn references_in(file: ConfigFile) -> Vec<Written> {
                 if !id.is_empty() { all.push(Written { kinds: [.Principle, .Decision], value: id, way: ["from", "$i", "id"] }) }
             }
         }
-        .Script | .Prompt | .Step => {}
+        .Script | .Prompt | .Query | .Step => {}
     }
     all
 }

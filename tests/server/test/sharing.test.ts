@@ -303,6 +303,7 @@ test("a project is imported under the name of its repository, and runs nothing b
   const remote = await theirs("Their Shop", {
     "PROJECT.md": "---\ntitle: The shop\n---\nAbout it.\n",
     "nightly.script.md": script,
+    "slow.query.md": "---\nlabel: Slow\ninput: command\n---\ntrue\n",
     "ask.prompt.md": "Ask.\n",
     "mine.harness.md": "---\nharness: claude\n---\n",
   });
@@ -315,7 +316,7 @@ test("a project is imported under the name of its repository, and runs nothing b
       workspace: "beta",
       history: { remote: { shared: true, ahead: 0, behind: 0 } },
     },
-    scripts: ["nightly.script.md"],
+    scripts: ["nightly.script.md", "slow.query.md"],
     profiles: ["mine.harness.md"],
     schedules: ["nightly.script.md"],
   });

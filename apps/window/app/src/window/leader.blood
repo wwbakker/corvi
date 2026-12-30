@@ -341,6 +341,9 @@ priv fn Model.places_parts(m: Model, place: Place, mut slots: Vec<Option<KeyCap>
         // The facts are over the text where there is no room beside it.
         if !m.is_shown_wide() { own = [own[1].clone(), own[0].clone()] }
         for one in own { slots.push(one.clone()) }
+    } else if place is .Project { view: .Insights, .. } {
+        let inside = "$shown/scroll/insights"
+        slots.append_move([part(["$inside/does"]), part(["$inside/command", "$inside/ci-job"]), part(["$inside/graphs"])])
     } else if m.has_bench() { return bench_parts_in(shown, mut slots) } else { slots.push(part(["$shown/panes/own"])) }
     slots.push(part([shown]))
 }

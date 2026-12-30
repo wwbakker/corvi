@@ -45,7 +45,7 @@ fn Model.lay_form(mut m: Model) {
         let spec = corvi_core.FIELDS[i]
         if spec.kind != "body" && !spec.is_long { continue }
         let says = if spec.kind == "body" { corvi_core.body_of(text) } else { corvi_core.json_text(fields, [spec.name.clone()]) ?? "" }
-        m.lay_part(part_name(spec.name, name), if spec.kind != "body" { "" } else if kind == "script" { "bash" } else { "markdown" }, says, is_read_only)
+        m.lay_part(part_name(spec.name, name), if spec.kind != "body" { "" } else if corvi_core.is_code(kind) { "bash" } else { "markdown" }, says, is_read_only)
     }
     if kind != "decision" { return }
     let links = corvi_core.json_members(corvi_core.json_at(fields, ["from"]) ?? "[]")

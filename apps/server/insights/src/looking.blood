@@ -1,0 +1,255 @@
+/// Follows the sessions of agents: what they ran in the folders of changes and projects becomes records. It remembers how far
+/// each file was read, and which calls have no end yet. Reading a file again is harmless, since a record is known by its id.
+namespace corvi_insights
+
+const MEMORY: str = "read.json"
+/// How long a call without an end is waited for after its file last changed.
+const PATIENCE_NS: i64 = DAY_NS
+const LOCK_MS: i64 = 30_000
+const HOUR_MS: u64 = 3_600_000
+/// What is taken from when a look is asked for until it begins, so that others who ask meanwhile get the same one.
+const ASKED: str = "insights: a look at the sessions"
+
+@derive(std.Json, Eq, Show)
+struct Bookmark {
+    path: str
+    /// Everything before this byte was read.
+    read: u64 = 0
+    @std.Json(omit_empty) session: str = ""
+    @std.Json(omit_empty) folder: str = ""
+}
+
+/// A call without an end. Its record has the names of what ran, and never the text of the command.
+@derive(std.Json, Eq, Show)
+struct Waiting {
+    /// What tells it from other calls while its end is not known.
+    key: str
+    record: Record
+    path: str
+    began: bool = false
+}
+
+@derive(std.Json, Eq, Show)
+struct Memory {
+    /// When was looked last.
+    @std.Json(rename: "lookedAt", omit_empty) looked_at: str = ""
+    files: Vec<Bookmark> = []
+    waiting: Vec<Waiting> = []
+}
+
+/// Whose a folder is.
+@derive(Eq, Show)
+struct Owner { workspace: str, project: str = "", change: str = "", repository: str = "" }
+
+/// What a look needs.
+bundle Looking = {
+    corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+}
+
+/// Asks for looks, which somebody else does.
+pub shareable service Looks {
+    fn at_sessions();
+    fn at_runs();
+    /// Has a query of a project run.
+    fn at_query(workspace: str, project: str, id: str);
+}
+
+fn folder_of(places: corvi_base.Places) -> str { "${places.state}/insights" }
+
+/// Whether nobody asked yet for the look that comes next; who hears so has it done.
+pub fn wants_look() -> bool needs { corvi_changes.Changes } { corvi_changes.Changes.begin(ASKED) }
+
+/// What a folder is in another, however either is written; none when it is outside.
+fn place_in(root: str, folder: str) -> Option<str> needs { std.sys.Fs } {
+    for one in [root.clone(), std.sys.Fs.resolve(root) ?? root.clone()] {
+        if folder == one { return .Some("") }
+        if folder.starts_with("$one/") { return .Some(folder[one.len() + 1..folder.len()].clone()) }
+    }
+    .None
+}
+
+/// The repository that a place in a change belongs to: that of its checkout there, or the only one it has.
+fn repository_at(change: corvi_changes.Change, place: str) -> str needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    if change.checkout_named(place.split("/")[0]) is .Some(checkout) { return corvi_changes.identity_of(checkout.path) }
+    if change.checkouts.len() == 1 { corvi_changes.identity_of(change.checkouts[0].path) } else { "" }
+}
+
+/// Whose work was done in a folder: that of a change, also one in the archive, or of a project. None for any other.
+fn owner_of(folder: str) -> Option<Owner> needs { Looking } {
+    let config = corvi_settings.Settings.now()
+    let folder = std.path.normalize(folder)
+    for workspace in config.workspaces {
+        if workspace.remote.is_some() { continue }
+        let place = place_in(workspace.scope.changes_root, folder) ?? continue
+        let id = place.split("/")[0].clone()
+        if id.is_empty() { continue }
+        let change = ((try corvi_changes.Changes.find(id)).ok() ?? .None) ?? continue
+        let rest = place[std.num.min(id.len() + 1, place.len())..place.len()].clone()
+        return .Some(Owner { workspace: config.workspace(change.workspace).id.clone(), project: change.project.clone(), change: id, repository: repository_at(change, rest) })
+    }
+    let parts = (place_in(corvi_settings.Settings.places().projects, folder) ?? return .None).split("/")
+    if parts.len() < 2 { return .None }
+    let project = (try corvi_projects.must_find(parts[0], parts[1])).ok() ?? return .None
+    .Some(Owner { workspace: project.workspace.clone(), project: project.id.clone() })
+}
+
+/// The record of a call as it is when it was asked for.
+fn record_of_call(harness: str, call: str, at: str, session: str, text: str, owner: Owner) -> Record {
+    let form = form_of(text)
+    // Pi copies what was said when a session is forked, and the ids of calls are as unique as its provider makes them.
+    let id = if harness == "pi" { "pi:$call:$at" } else { "$harness:$call" }
+    Record {
+        id, kind: COMMAND, at: at.clone(), workspace: owner.workspace.clone(), project: owner.project.clone(), change: owner.change.clone(), repository: owner.repository.clone()
+        source: Source { agent: harness.clone(), session: session.clone(), call: call.clone() }, commands: .Some(if form is .Some(it) { it.commands.clone() } else { [] })
+        is_looped: if form is .Some(it) && it.is_looped { .Some(true) } else { .None }, may_include_waiting: if harness == "claude" { .Some(true) } else { .None }
+    }
+}
+
+/// The seconds between two times; none when one is no time, or they are the wrong way around.
+fn seconds_between(from: str, to: str) -> Option<f64> {
+    let begin = (try std.time.parse_rfc3339(from)).ok() ?? return .None
+    let end = (try std.time.parse_rfc3339(to)).ok() ?? return .None
+    if end.ns < begin.ns { .None } else { .Some(((end.ns - begin.ns) / 1_000_000).to_f64() / 1000.0) }
+}
+
+/// What was heard of a call.
+struct Heard { key: str, event: corvi_harnesses.CallEvent }
+
+/// The calls that are followed, by their ids.
+struct Follower { waiting: std.Map<str, Waiting>, owners: std.Map<str, Option<Owner>> = std.Map.new(), later: Vec<Heard> = [], done: Vec<Record> = [] }
+
+fn Follower.owner(mut follower: Follower, folder: str) -> Option<Owner> needs { Looking } {
+    if (try follower.owners.get(folder)) is .Ok(known) { return known }
+    let owner = owner_of(folder)
+    follower.owners.insert(folder.clone(), owner.clone())
+    owner
+}
+
+/// Takes what a file says. A command itself is only here, and what is remembered of it are names.
+fn Follower.hear(mut follower: Follower, file: corvi_harnesses.SessionFile, head: corvi_harnesses.SessionHead, events: Vec<corvi_harnesses.CallEvent>) needs { Looking } {
+    for event in events {
+        let call = match event { .Asked { call, .. } => call.clone(), .Began { call, .. } => call.clone(), .Ended { call, .. } => call.clone(), .GoesOn { call } => call.clone(), .Refused { call } => call.clone() }
+        let key = if file.harness == "pi" { "pi:${head.session}:$call" } else { "${file.harness}:$call" }
+        if event is .Asked { call, at, session, folder, text } {
+            // The files of two sessions can have the same call.
+            if follower.waiting.contains(key) { continue }
+            let owner = follower.owner(folder) ?? continue
+            follower.waiting.insert(key.clone(), Waiting { key: key.clone(), record: record_of_call(file.harness, call, at, session, text, owner), path: file.path.clone() })
+        } else { follower.later.push(Heard { key, event: event.clone() }) }
+    }
+}
+
+/// Puts what was heard with the calls it is about. The end of one can be in another file than its start, which was read
+/// later: therefore all starts come first.
+fn Follower.settle(mut follower: Follower) {
+    for heard in follower.later {
+        let waiting = follower.waiting.get(heard.key) ?? continue
+        match heard.event {
+            .Began { at, .. } => {
+                waiting.began = true
+                waiting.record.at = at.clone()
+                waiting.record.may_include_waiting = .None
+            }
+            .GoesOn { .. } => waiting.record.is_background = .Some(true)
+            .Refused { .. } => {
+                follower.waiting.remove(heard.key)
+                continue
+            }
+            _ => continue
+        }
+        follower.waiting.insert(heard.key.clone(), waiting)
+    }
+    for heard in follower.later {
+        if heard.event is .Ended { at, outcome, seconds, .. } {
+            let waiting = follower.waiting.get(heard.key) ?? continue
+            waiting.record.outcome = outcome.clone()
+            waiting.record.duration = if seconds.is_some() { seconds } else { seconds_between(waiting.record.at, at) }
+            follower.done.push(waiting.record.clone())
+            follower.waiting.remove(heard.key)
+        }
+    }
+    follower.later.clear()
+}
+
+/// Gives up on the calls whose file did not change for a day or is gone. One that ran, as far as is known, is recorded without
+/// how long; one that nobody saw begin was perhaps never allowed.
+fn Follower.give_up(mut follower: Follower, files: std.Map<str, i64>, now: i64) {
+    let over: Vec<str> = []
+    for (key, waiting) in follower.waiting.entries() {
+        if (try files.get(waiting.path)) is .Ok(changed) && now - changed < PATIENCE_NS { continue }
+        over.push(key.clone())
+        if waiting.began || waiting.record.is_background == .Some(true) { follower.done.push(waiting.record.clone()) }
+    }
+    for key in over { follower.waiting.remove(key) }
+}
+
+/// What was remembered; nothing when that does not read, which only costs reading everything again.
+fn read_memory(folder: str) -> Memory needs { std.sys.Fs } { (try std.json.decode<Memory>((corvi_base.read_if_there("$folder/$MEMORY") ?? .None) ?? "")).ok() ?? Memory {} }
+
+/// Makes records of what agents ran since the last look, and answers how many. Another server that shares the folder can
+/// look at the same time: then this one leaves it to that.
+pub fn look_at_sessions() needs { Looking, corvi_base.News } fails { std.sys.IoError } {
+    // Who asks from here on gets a look that comes after this one.
+    corvi_changes.Changes.done_with(ASKED)
+    let places = corvi_settings.Settings.places()
+    let folder = folder_of(places)
+    corvi_base.make_private_folder(folder)?
+    let .Ok(lock) = move (try std.sys.Fs.lock_path_within("$folder/$MEMORY", std.time.millis(LOCK_MS))) else { return }
+    defer std.sys.Fs.Lock.release(move lock)
+    let memory = read_memory(folder)
+    let bookmarks: std.Map<str, Bookmark> = std.Map.new()
+    for one in memory.files { bookmarks.insert(one.path.clone(), one.clone()) }
+    let follower = Follower { waiting: std.Map.new() }
+    for one in memory.waiting { follower.waiting.insert(one.key.clone(), one.clone()) }
+    let next = Memory { looked_at: corvi_base.now_text() }
+    let changed: std.Map<str, i64> = std.Map.new()
+    for file in corvi_harnesses.session_files(places) {
+        changed.insert(file.path.clone(), file.changed_at.ns)
+        let mark = bookmarks.get(file.path) ?? Bookmark { path: file.path.clone() }
+        if file.size != mark.read {
+            // One that became shorter was written again.
+            if file.size < mark.read { mark = Bookmark { path: file.path.clone() } }
+            let head = corvi_harnesses.SessionHead { session: mark.session.clone(), folder: mark.folder.clone() }
+            let events: Vec<corvi_harnesses.CallEvent> = []
+            match (try corvi_harnesses.read_calls(file, mark.read, mut head, mut events)) {
+                .Ok(to) => {
+                    follower.hear(file, head, events)
+                    mark = Bookmark { path: file.path.clone(), read: to, session: head.session.clone(), folder: head.folder.clone() }
+                }
+                .Err(error) => if corvi_changes.Changes.is_due("insights: ${file.path}", HOUR_MS) { corvi_base.complain("could not read the session ${file.path}: ${corvi_base.io_failure(error)}") }
+            }
+        }
+        next.files.push(mark)
+    }
+    follower.settle()
+    let now = std.time.Timestamp { ns: std.time.wall_ns() }
+    follower.give_up(changed, now.ns)
+    for (_, one) in follower.waiting.entries() { next.waiting.push(one.clone()) }
+    follower.done.sort_by_key({ it => it.at.clone() })
+    next.waiting.sort_by_key({ it => it.key.clone() })
+    // In this order: when it is cut off in between, the next look finds the same again.
+    if add_records(folder, follower.done, now)? > 0 { note_news() }
+    corvi_base.write_private("$folder/$MEMORY", std.json.encode(next))?
+    forget_old(folder, now)?
+    let _ = std.mem.trim_heap()
+}
+
+/// How often the page hears at most that there are more records: it reads all of them again.
+const NEWS_MS: u64 = 60_000
+const NEWS: str = "insights: more records"
+
+/// There are more records. The page hears it now, or when it can again.
+fn note_news() needs { corvi_base.News, corvi_changes.Changes, corvi_settings.Settings } {
+    corvi_changes.Changes.remember(NEWS, "waiting")
+    tell_news()
+}
+
+/// Tells that there are more records, when that was not told yet and the last time was long enough ago.
+pub fn tell_news() needs { corvi_base.News, corvi_changes.Changes, corvi_settings.Settings } {
+    if corvi_changes.Changes.remembered(NEWS).is_empty() { return }
+    // A test has no minute to wait.
+    let pace = std.num.parse_u64(corvi_settings.Settings.places().set_variable("CORVI_INSIGHTS_NEWS_MS") ?? "") ?? NEWS_MS
+    if !corvi_changes.Changes.is_due(NEWS, pace) { return }
+    corvi_changes.Changes.remember(NEWS, "")
+    corvi_base.News.announce("insights")
+}

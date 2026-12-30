@@ -1,0 +1,76 @@
+namespace corvi_harnesses
+
+/// What a file with these lines says, one short text for each event.
+fn heard(harness: str, lines: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+    let folder = std.r#test.TempDir.with_prefix("corvi-calls")?
+    defer folder.close_quiet()
+    let path = "${folder.path()}/s.jsonl"
+    corvi_base.write_private(path, "${std.text.join(lines, "\n")}\n")?
+    let head = SessionHead {}
+    let events: Vec<CallEvent> = []
+    read_calls(SessionFile { harness: harness.clone(), path, size: 0, changed_at: std.time.Timestamp { ns: 0 } }, 0, mut head, mut events)?
+    let all: Vec<str> = []
+    for event in events {
+        all.push(match event {
+            .Asked { call, at: _, session, folder, text } => "$call asked $session $folder: $text"
+            .Began { call, at } => "$call began $at"
+            .Ended { call, at, outcome, seconds } => "$call $outcome${if at.is_empty() { " some time" } else { "" }}${if seconds is .Some(it) { " $it" } else { "" }}"
+            .GoesOn { call } => "$call goes on"
+            .Refused { call } => "$call refused"
+        })
+    }
+    std.text.join(all, "; ")
+}
+
+fn result(call: str, more: str) -> str { "{\"type\":\"user\",\"timestamp\":\"t\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"$call\",\"content\":\"x\",\"is_error\":false}]},$more}" }
+
+fn pi_result(more: str) -> str { "{\"type\":\"message\",\"timestamp\":\"t\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"1\",\"toolName\":\"bash\",$more}}" }
+
+test "what claude ran is heard with how it ended" {
+    provide { std.sys.Host } {
+        let ask = "\"timestamp\":\"t\",\"sessionId\":\"S\",\"cwd\":\"/a\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"1\",\"name\":\"Bash\",\"input\":{\"command\":\"make\"}},{\"type\":\"tool_use\",\"id\":\"2\",\"name\":\"Read\",\"input\":{}}]}}"
+        std.test.assert_eq("asked once", heard("claude", ["{\"type\":\"assistant\",$ask", "{\"type\":\"api-request-blob\",$ask", "{\"type\":\"assistant\",\"cut o"])?, "1 asked S /a: make")
+        std.test.assert_eq("began", heard("claude", ["{\"type\":\"call-started\",\"toolUseId\":\"1\",\"name\":\"Bash\",\"timestamp\":\"t\"}", "{\"type\":\"call-started\",\"toolUseId\":\"2\",\"name\":\"Read\",\"timestamp\":\"t\"}"])?, "1 began t")
+        for (more, want) in [
+            ("\"toolUseResult\":{\"stdout\":\"x\",\"interrupted\":false}", "1 ok"), ("\"toolUseResult\":{\"stdout\":\"x\",\"interrupted\":true}", "1 stopped"), ("\"toolUseResult\":{\"backgroundTaskId\":\"b\"}", "1 goes on")
+            ("\"toolUseResult\":\"Error: Exit code 1\\nx\"", "1 failed"), ("\"toolUseResult\":\"Error: timed out\",\"permissionDecision\":{\"decision\":\"accept\"}", "1 failed"), ("\"toolUseResult\":\"User rejected tool use\"", "1 refused")
+            ("\"toolUseResult\":\"Error: Permission denied\",\"permissionDecision\":{\"decision\":\"reject\"}", "1 refused")
+        ] { std.test.assert_eq(more, heard("claude", [result("1", more)])?, want) }
+        for (operation, status, want) in [("enqueue", "completed", "1 ok"), ("enqueue", "failed", "1 failed"), ("enqueue", "killed", "1 stopped"), ("enqueue", "stopped", "1 stopped some time"), ("enqueue", "other", ""), ("remove", "completed", "")] {
+            let line = "{\"type\":\"queue-operation\",\"operation\":\"$operation\",\"timestamp\":\"t\",\"content\":\"<task-notification>\\n<task-id>b</task-id>\\n<tool-use-id>1</tool-use-id>\\n<status>$status</status>\\n</task-notification>\"}"
+            std.test.assert_eq("$operation $status", heard("claude", [line])?, want)
+        }
+        let typed = "{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"timestamp\":\"t\",\"content\":\"what is <task-notification><tool-use-id>1</tool-use-id><status>failed</status>\"}"
+        std.test.assert_eq("somebody writes about it", heard("claude", [typed])?, "")
+    }
+}
+
+test "what pi ran is heard with how long it took" {
+    provide { std.sys.Host } {
+        let head = "{\"type\":\"session\",\"id\":\"S\",\"timestamp\":\"t\",\"cwd\":\"/a\"}"
+        let ask = "{\"type\":\"message\",\"timestamp\":\"t\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"bash\",\"arguments\":{\"command\":\"make\"}}]}}"
+        std.test.assert_eq("a call", heard("pi", [head.clone(), ask, pi_result("\"isError\":false,\"durationMs\":1500")])?, "1 asked S /a: make; 1 ok 1.5")
+        std.test.assert_eq("a failure", heard("pi", [head.clone(), pi_result("\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"Command exited with code 1\"}]")])?, "1 failed")
+        std.test.assert_eq("a stop", heard("pi", [head.clone(), pi_result("\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"x\\n\\nCommand aborted\"}]")])?, "1 stopped")
+    }
+}
+
+test "a line without an end is read when it has one" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-calls")?
+        defer folder.close_quiet()
+        let path = "${folder.path()}/s.jsonl"
+        let line = result("1", "\"toolUseResult\":{\"stdout\":\"é\"}")
+        let file = SessionFile { harness: "claude", path: path.clone(), size: 0, changed_at: std.time.Timestamp { ns: 0 } }
+        let head = SessionHead {}
+        let events: Vec<CallEvent> = []
+        corvi_base.write_private(path, "$line\n${line[0..30]}")?
+        let to = read_calls(file, 0, mut head, mut events)?
+        std.test.assert_eq("the whole line", to, line.len() + 1)
+        std.test.assert_eq("heard", events.len(), 1)
+        corvi_base.write_private(path, "$line\n$line\n")?
+        std.test.assert_eq("the other", read_calls(file, to, mut head, mut events)?, 2 * (line.len() + 1))
+        std.test.assert_eq("nothing more", read_calls(file, 2 * (line.len() + 1), mut head, mut events)?, 2 * (line.len() + 1))
+        std.test.assert_eq("heard both", events.len(), 2)
+    }
+}

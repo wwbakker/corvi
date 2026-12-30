@@ -1,0 +1,30 @@
+/// The addresses of the insights of a project.
+namespace corvi_server
+
+const INSIGHTS: u32 = 670
+const INSIGHT_RUNS: u32 = 671
+const APPROVE_QUERY: u32 = 672
+
+const INSIGHT_PATHS: [(str, str, u32); 3] = [
+    ("GET", "/api/projects/:id/insights", INSIGHTS), ("GET", "/api/projects/:id/insights/runs", INSIGHT_RUNS), ("POST", "/api/projects/:id/insights/queries/:query/approve", APPROVE_QUERY)
+]
+
+const USUAL_PERIOD: u64 = 30
+
+/// The period that is asked for, in days.
+fn days_asked(ask: corvi_web.Ask) -> u64 fails { corvi_base.Refusal } {
+    let text = ask.query_value("days") ?? return USUAL_PERIOD
+    let days = (try std.num.parse_u64(text)).ok() ?? 0
+    if days == 0 || days > corvi_configuration.MOST_DAYS { fail corvi_base.wrong("\"days\" has to be a number from 1 to ${corvi_configuration.MOST_DAYS}") }
+    days
+}
+
+fn answer_insights(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_insights.Looks, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    let project = corvi_projects.must_find(workspace_asked(ask)?, found.place("id") ?? "")?
+    match found.id {
+        INSIGHTS => corvi_base.answer_json(200, corvi_insights.insights_of(project, days_asked(ask)?)?)
+        INSIGHT_RUNS => corvi_base.answer_json(200, corvi_insights.runs_of(project, ask.query_value("kind") ?? "", ask.query_value("name") ?? "", days_asked(ask)?, ask.query_value("before") ?? "")?)
+        _ => corvi_base.answer_json(200, corvi_insights.approve_query(project, found.place("query") ?? "", corvi_base.read_body<corvi_api.InsightApproval>(ask)?.revision)?)
+    }
+}

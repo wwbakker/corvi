@@ -1,0 +1,51 @@
+namespace corvi_insights
+
+fn a_record(id: str, at: str) -> Record { Record { id: id.clone(), kind: COMMAND, at: at.clone(), duration: .Some(1.5), outcome: "ok", commands: .Some(["make"]) } }
+
+fn ids_of(records: [Record]) -> str {
+    let ids: Vec<str> = []
+    for one in records { ids.push(one.id.clone()) }
+    std.text.join(ids, " ")
+}
+
+test "a record is written once, on the day that it began" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-insights")?
+        defer folder.close_quiet()
+        let path = folder.path()
+        let now = std.time.parse_rfc3339("2026-03-01T12:00:00Z")?
+        let all = [a_record("a", "2026-02-27T23:59:59.000Z"), a_record("b", "2026-02-28T01:00:00.000+02:00"), a_record("c", "2026-02-28T10:00:00.000Z"), a_record("old", "2024-01-01T00:00:00.000Z"), a_record("bad", "yesterday")]
+        std.test.assert_eq("added", add_records(path, all, now)?, 3)
+        std.test.assert_eq("added again", add_records(path, all, now)?, 0)
+        std.test.assert_eq("the days", std.text.join(days_in(path, COMMAND)?, " "), "2026-02-27 2026-02-28")
+        std.test.assert_eq("all", ids_of(records_since(path, COMMAND, "")?), "a b c")
+        std.test.assert_eq("from a day", ids_of(records_since(path, COMMAND, "2026-02-28")?), "c")
+        std.test.assert_eq("the mode", corvi_base.stat_of("$path/command/2026-02-28.jsonl")?.mode & 0o777, 0o600)
+        assert records_since(path, COMMAND, "2026-02-28")?[0] == all[2]
+    }
+}
+
+test "what does not read is passed over, and does not take the next with it" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-insights")?
+        defer folder.close_quiet()
+        let path = folder.path()
+        let now = std.time.parse_rfc3339("2026-03-01T12:00:00Z")?
+        add_records(path, [a_record("a", "2026-02-28T10:00:00.000Z")], now)?
+        let file = "$path/command/2026-02-28.jsonl"
+        corvi_base.append_private(file, "${std.json.encode(a_record("elsewhere", "2026-02-01T10:00:00.000Z"))}\n{\"id\":\"cut o")?
+        add_records(path, [a_record("b", "2026-02-28T11:00:00.000Z")], now)?
+        std.test.assert_eq("both", ids_of(records_since(path, COMMAND, "")?), "a b")
+        corvi_base.append_private("$path/command/notes.txt", "x")?
+        forget_old(path, std.time.parse_rfc3339("2027-04-03T12:00:00Z")?)?
+        std.test.assert_eq("a day that is kept", ids_of(records_since(path, COMMAND, "")?), "a b")
+        forget_old(path, std.time.parse_rfc3339("2027-04-06T12:00:00Z")?)?
+        std.test.assert_eq("a day that is not", ids_of(records_since(path, COMMAND, "")?), "")
+        assert std.sys.Fs.exists("$path/command/notes.txt")?
+    }
+}
+
+test "what is not known is not said" {
+    let record = Record { id: "a", kind: COMMAND, at: "2026-02-28T10:00:00.000Z", commands: .Some([]) }
+    std.test.assert_eq("its line", std.json.encode(record), "{\"id\":\"a\",\"kind\":\"command\",\"at\":\"2026-02-28T10:00:00.000Z\",\"source\":{},\"commands\":[]}")
+}
