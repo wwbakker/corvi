@@ -37,7 +37,8 @@
  *
  * `--far` is for what a client does with a workspace of another computer (`far-sandbox.ts`). `--away` and `--back` write what they
  * want to `<root>/far.wanted`, with a name for the question, and the sandbox, which alone starts and ends the second one, answers in
- * `<root>/far.<name>`. `<root>/far.ready` is there while it can be asked, and whoever asks takes that away.
+ * `<root>/far.<name>`. The wish is there until it is done, and nobody else can ask meanwhile. `<root>/far.ready` is there from when
+ * the sandbox listens.
  *
  * It cannot power this computer off: the program that would is a stand-in here, which refuses that and passes on the rest.
  *
@@ -52,7 +53,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, link, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { delimiter, join, resolve } from "node:path";
 import { besideIn, buildCorvi, CORVI } from "@corvi/server/node/beside";
@@ -317,6 +318,10 @@ const runningOn = async (root: string): Promise<{ readonly pid: number } | { rea
   return { pid };
 };
 
+/** Whether it runs as the sandbox still: a process that has exited and waits for its parent to collect it
+ * keeps its pid, but not its command line. */
+const isRunning = (pid: number): boolean => pidAlive(pid) && isSandbox(commandOf(pid));
+
 /** Stop the sandbox running on `root` with SIGTERM. Nothing else is signalled. Resolves the exit code. */
 const stop = async (root: string): Promise<number> => {
   const found = await runningOn(root);
@@ -324,11 +329,8 @@ const stop = async (root: string): Promise<number> => {
   const { pid } = found;
   process.kill(pid, "SIGTERM");
   const deadline = Date.now() + STOP_WAIT_MS;
-  // Running as the sandbox still: a process that has exited and waits for its parent to collect it
-  // keeps its pid, but not its command line.
-  const running = (): boolean => pidAlive(pid) && isSandbox(commandOf(pid));
-  while (running() && Date.now() < deadline) await Bun.sleep(200);
-  if (running()) {
+  while (isRunning(pid) && Date.now() < deadline) await Bun.sleep(200);
+  if (isRunning(pid)) {
     console.error(`sandbox:server: pid ${pid} is still running ${STOP_WAIT_MS / 1000}s after SIGTERM`);
     return 1;
   }
@@ -348,21 +350,28 @@ const BACK_MS = 90_000;
 const turnFar = async (root: string, wanted: FarState): Promise<number> => {
   const found = await runningOn(root);
   if ("code" in found) return found.code === 0 ? 1 : found.code;
-  // Taken by one alone when two ask at once.
-  const isTaken = await rm(readyFile(root)).then(
-    () => true,
-    () => false,
-  );
-  if (!isTaken) {
-    console.error(
-      `sandbox:server: the sandbox on ${root} has no second server, or that is still starting or being turned off or on`,
-    );
+  if (!existsSync(readyFile(root))) {
+    console.error(`sandbox:server: the sandbox on ${root} has no second server, or that is still starting`);
     return 1;
   }
   const question = randomUUID();
-  await writeFile(wantedFile(root), `${wanted} ${question}`);
+  // Written whole before it is the wish, and one alone can be: who is killed on the way here leaves nothing in the way.
+  const wish = join(root, `far.wish-${question}`);
+  await writeFile(wish, `${wanted} ${question}`);
+  const isTaken = await link(wish, wantedFile(root)).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "EEXIST") return false;
+      throw error;
+    },
+  );
+  await rm(wish, { force: true });
+  if (!isTaken) {
+    console.error(`sandbox:server: the second server of ${root} is being turned off or on already`);
+    return 1;
+  }
   const deadline = Date.now() + BACK_MS;
-  while (Date.now() < deadline && pidAlive(found.pid)) {
+  while (Date.now() < deadline && isRunning(found.pid)) {
     const answer = await readFile(answerFile(root, question), "utf8").catch(() => "");
     if (answer !== "") await rm(answerFile(root, question), { force: true });
     if (answer === wanted) {
@@ -385,7 +394,6 @@ const followWishes = async (root: string, far: FarSandbox, isEnding: () => boole
   while (!isEnding()) {
     const [wanted, question] = (await readFile(wantedFile(root), "utf8").catch(() => "")).split(" ");
     if ((wanted === "away" || wanted === "back") && question !== undefined) {
-      await rm(wantedFile(root), { force: true });
       const answer = await (wanted === "away" ? far.leave() : far.comeBack()).then(
         () => wanted,
         (error: unknown) => (error instanceof Error ? error.message : String(error)),
@@ -393,7 +401,7 @@ const followWishes = async (root: string, far: FarSandbox, isEnding: () => boole
       // One that ends meanwhile removes the root.
       if (!isEnding()) {
         // First, since who gets the answer may ask again at once.
-        await writeFile(readyFile(root), "");
+        await rm(wantedFile(root), { force: true });
         await writeFile(answerFile(root, question), answer);
       }
     }
@@ -601,6 +609,7 @@ const main = async (): Promise<void> => {
       // A kept root holds no sandbox any more: the next one on it writes its own.
       await rm(pidFile(root), { force: true });
       await rm(readyFile(root), { force: true });
+      await rm(wantedFile(root), { force: true });
       say(`sandbox:server: kept ${root}`);
     }
   });
