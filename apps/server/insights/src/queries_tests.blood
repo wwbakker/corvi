@@ -1,0 +1,70 @@
+namespace corvi_insights
+
+/// A view reads what a query said and then asks for a run. Here a run that another view asked for begins and ends between the two.
+/// What went wrong with one is in `troubles`.
+layer OvertakenByARun(troubles: std.sync.Shared<std.sync.Mutex<Vec<str>>>): Looks needs { corvi_base.News, Looking } {
+    fn at_sessions() {}
+    fn at_runs() {}
+    fn at_query(workspace: str, project: str, id: str) {
+        for _ in 0..2 {
+            if !wants_query(workspace, project, id) {
+                troubles.with_mutex { mut all => all.push("the run before did not let go") }
+                return
+            }
+            if (try run_query(workspace, project, id)) is .Err(refusal) { troubles.with_mutex { mut all => all.push(refusal.message()) } }
+        }
+    }
+}
+
+/// A script that says in a file that it ran.
+fn script_saying(word: str, ran: str) -> str { "---\nlabel: Counted\ninput: command\n---\necho $word >> '$ran'\necho '{\"x\":\"a\",\"value\":1}'\n" }
+
+test "a view that read what a query said before a run ended does not have it run again" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-insights")?
+        defer folder.close_quiet()
+        let root = folder.path()
+        let places = corvi_base.places_of([("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"), ("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_PROJECTS", "$root/projects")])
+        let keeper = corvi_settings.Keeper.open(places)
+        defer corvi_settings.Keeper.release(move keeper)
+        let runner = corvi_base.Runner.new(places)
+        defer corvi_base.Runner.release(move runner)
+        let books = corvi_changes.Books.new()
+        defer corvi_changes.Books.release(move books)
+        let room = corvi_base.Newsroom.new()
+        defer corvi_base.Newsroom.release(move room)
+        let troubles: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex([])
+        defer std.sync.Shared.release_mutex(move troubles)
+        provide { corvi_settings.Kept(keeper), corvi_base.Running(runner), corvi_changes.OnDisk(books), corvi_base.Telling(room), OvertakenByARun(troubles) } {
+            let at = "$root/projects/default/shop"
+            std.sys.Fs.make_dir_all(at)?
+            std.sys.Fs.write("$at/PROJECT.md", std.bytes.of_str("---\ntitle: Shop\n---\n"))?
+            let project = corvi_projects.must_find("default", "shop")?
+            let ran = "$root/ran"
+            // The second text is approved while what the first one said is still young, and has to run all the same.
+            let texts = [script_saying("one", ran), script_saying("two", ran)]
+            for text in texts {
+                std.sys.Fs.write("$at/counted.query.md", std.bytes.of_str(text))?
+                let _ = approve_query(project, "project:counted.query.md", corvi_changes.revision_of(text))?
+            }
+            std.test.assert_eq("troubles", troubles.with_mutex { mut all => std.text.join(all, "; ") }, "")
+            std.test.assert_eq("ran", std.sys.Fs.read_text(ran)?, "one\ntwo\n")
+            let shown = query_view(project, must_be_asked(project, "project:counted.query.md")?, lens_of(project))
+            std.test.assert_eq("shown", (shown.state.clone(), shown.points.len()), ("ready", 1))
+            std.test.assert_eq("still", std.sys.Fs.read_text(ran)?, "one\ntwo\n")
+        }
+    }
+}
+
+test "what a query said is old when it ran on something else, but the same text waits a minute" {
+    provide { std.sys.Host } {
+        let young = Outcome { key: "k", revision: "r", at: corvi_base.now_text() }
+        let aged = Outcome { at: "2026-01-01T00:00:00.000Z", ..young.clone() }
+        assert !young.is_old("r", "k") && !aged.is_old("r", "k")
+        assert !young.is_old("r", "other")
+        assert aged.is_old("r", "other")
+        assert young.is_old("other", "other")
+        // Nothing was said yet.
+        assert Outcome {}.is_old("r", "k")
+    }
+}
