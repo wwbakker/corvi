@@ -26,9 +26,24 @@ pub struct ChangeQuestions {
 @derive(std.Json, Eq, Show)
 pub struct QuestionsAsked { questions: Vec<Question> }
 
+/// What an agent works on: one of the options, or the user's own words.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "kind")
+pub enum Work {
+    @std.Json(rename: "option") Choice { label: str }
+    @std.Json(rename: "text") Words { text: str }
+}
+
 /// News for the agent that asked: the question as it is now.
 @derive(std.Json, Eq, Show)
-pub struct InboxItem { id: u64, kind: str, question: Question, @std.Json(rename: "createdAt") created_at: str }
+pub struct InboxItem {
+    id: u64
+    kind: str
+    question: Question
+    @std.Json(rename: "createdAt") created_at: str
+    /// What the agent worked on until this. Not said when it had stopped for the answer, or when that is not known.
+    @std.Json(rename: "workingOn", omit_empty) working_on: Option<Work> = .None
+}
 
 @derive(std.Json, Eq, Show)
 pub struct InboxRead { items: Vec<InboxItem> }
