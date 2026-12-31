@@ -15,14 +15,14 @@ priv fn choosing() -> Desk {
 
 test "each kind of file has an icon of its own, that no page, terminal or branch has" {
     let taken: Vec<Icon> = [.Questions, .Insights, .Plan, .Terminal, .Branch, .Agent, .Folder, .Feedback, .Review]
-    for (kind, _, _) in KINDS_TO_MAKE {
-        let icon = kind_icon(kind)
+    for one in KINDS_TO_MAKE {
+        let icon = kind_icon(one.kind)
         assert !taken.contains(icon)
         taken.push(icon)
     }
     // Every kind that the server knows can be made.
     std.test.assert_eq("kinds", KINDS_TO_MAKE.len(), corvi_core.FILE_KINDS.len() + 2)
-    for (kind, _, label) in corvi_core.FILE_KINDS { assert KINDS_TO_MAKE.any({ one => one.0 == kind && one.1.lower() == label }) }
+    for (kind, _, label) in corvi_core.FILE_KINDS { assert KINDS_TO_MAKE.any({ one => one.kind == kind && one.name.lower() == label }) }
 }
 
 test "a click on a kind chooses it, and you go on with the name" {
@@ -40,7 +40,7 @@ test "a click on a kind chooses it, and you go on with the name" {
 test "the arrows go from the name to the kinds, through their groups and back" {
     let d = choosing()
     // Until you choose, it is any file, whose name can say its kind.
-    std.test.assert_eq("at first", KINDS_TO_MAKE[d.m.picked(.NewKind)].1, "File")
+    std.test.assert_eq("at first", KINDS_TO_MAKE[d.m.picked(.NewKind)].name, "File")
     assert d.click_on(kind_place(kind_at("step")))
     d.send(.Key { key: .Up })
     assert d.w.focused() == kind_place(kind_at("step"))
@@ -50,11 +50,11 @@ test "the arrows go from the name to the kinds, through their groups and back" {
         (.Left, "script"), (.Up, "script"), (.Right, "prompt"), (.Right, "skill"), (.Down, "principle"), (.Up, "skill"), (.Right, "workflow"), (.Down, "decision"), (.Down, "")
     ] {
         d.send(.Key { key })
-        std.test.assert_eq("where $key goes", KINDS_TO_MAKE[d.m.picked(.NewKind)].0, to)
+        std.test.assert_eq("where $key goes", KINDS_TO_MAKE[d.m.picked(.NewKind)].kind, to)
         assert d.w.focused() == kind_place(kind_at(to))
     }
     d.send(.Key { key: .Down })
-    assert d.w.focused() == dialog_field("name") && KINDS_TO_MAKE[d.m.picked(.NewKind)].0 == ""
+    assert d.w.focused() == dialog_field("name") && KINDS_TO_MAKE[d.m.picked(.NewKind)].kind == ""
 }
 
 test "the kinds are in rows by their group" {
@@ -87,6 +87,44 @@ test "Enter on a kind chooses that one and goes on with the name, and makes noth
     }
 }
 
+/// The file that is made when Enter is pressed now, its first line that says something, and whether it is open after that.
+priv fn Desk.made(mut d: Desk) -> str {
+    let name = d.m.text(.FileName).to_owned()
+    let (file, content) = d.m.new_of_kind(name)
+    d.send(.Key { key: .Enter })
+    let b = d.m.browse() ?? 99
+    let is_open = d.m.dialog is .None && d.m.cabinet.browses[b].focus == .File { path: "Default workspace/$file" }
+    "$file ${content.split("\n")[if content.starts_with("---") { 1 } else { 0 }]} $is_open"
+}
+
+test "a name that says its kind gets that kind, whichever was chosen" {
+    for (chosen, name, lit, made) in [
+        ("script", "greet.prompt.md", "prompt", "greet.prompt.md label: greet true"), ("", "mine.workflow.yaml", "workflow", "mine.workflow.yaml label: mine true")
+        ("skill", "SKILL.md", "", "SKILL.md  true"), ("skill", "review/SKILL.md", "skill", "review/SKILL.md name: review true"), ("", "team/look/SKILL.md", "skill", "team/look/SKILL.md name: look true")
+        // On the way to this name it said a kind.
+        ("", "release.step.md.bak", "", "release.step.md.bak  true"), ("query", "ci", "query", "ci.query.md label: ci true")
+    ] {
+        let d = choosing()
+        assert d.click_on(kind_place(kind_at(chosen)))
+        d.keys(name)
+        std.test.assert_eq("what $name says", KINDS_TO_MAKE[d.m.kind_asked()].kind, lit)
+        std.test.assert_eq("what $name makes", d.made(), made)
+    }
+}
+
+test "a kind that is chosen after the name takes the place of the one in the name" {
+    for (name, to, left, made) in [
+        ("greet.prompt.md", "script", "greet", "greet.script.md label: greet true"), ("team/look/SKILL.md", "step", "team/look", "team/look.step.md label: look true")
+        ("greet.prompt.md", "", "greet", "greet  true"), ("greet.prompt.md", "prompt", "greet.prompt.md", "greet.prompt.md label: greet true"), ("notes.txt", "prompt", "notes.txt", "notes.txt.prompt.md label: notes.txt true")
+    ] {
+        let d = choosing()
+        d.keys(name)
+        assert d.click_on(kind_place(kind_at(to)))
+        std.test.assert_eq("what is left of $name", d.m.text(.FileName), left)
+        std.test.assert_eq("what $name makes", d.made(), made)
+    }
+}
+
 test "the dialog keeps its height, whichever kind is chosen" {
     let d = choosing()
     let .Some(was) = d.w.rect_of(dialog_field("name")) else { assert false; return }
@@ -107,11 +145,11 @@ test "a skill has its icon in the tree, on its folder and on its file" {
 
 test "a project's settings open the grid with the kind they are about" {
     let d = Desk.opened([.Go(.Project { at: 1, view: .Settings }), .Config(.New("script"))])
-    assert d.m.dialog == .Some(.NameFile) && KINDS_TO_MAKE[d.m.picked(.NewKind)].0 == "script"
+    assert d.m.dialog == .Some(.NameFile) && KINDS_TO_MAKE[d.m.picked(.NewKind)].kind == "script"
     assert d.w.rect_of(kind_place(kind_at("script"))) is .Some(_)
 }
 
-test "there are no kinds to choose for a folder, another name or a file of a change" {
+test "there are no kinds to choose for a folder, another name or a file in a change's other folders" {
     for msgs in [
         [Msg.Go(.Workspace { at: 0, view: .Files }), .Files(.AskNew { dir: "Default workspace", is_folder: true })]
         [.Go(.Workspace { at: 0, view: .Files }), .Files(.AskRename("Default workspace/implement.step.md"))]
@@ -123,10 +161,53 @@ test "there are no kinds to choose for a folder, another name or a file of a cha
     }
 }
 
+test "in a checkout there are only the kinds that Corvi reads in that folder" {
+    for (dir, there, keys) in [
+        (".corvi/prompts", "script prompt skill workflow step harness subagent ", [(ui.KeyIn.Up, "harness"), (.Up, "script"), (.Right, "prompt"), (.Down, "subagent"), (.Right, ""), (.Left, "subagent"), (.Up, "prompt")])
+        ("docs", "principle decision ", [(.Up, "principle"), (.Up, "principle"), (.Right, "decision"), (.Right, ""), (.Left, "decision"), (.Down, ""), (.Left, "decision")])
+    ] {
+        let d = Desk.opened([.Go(.Change { at: 2, view: .Files }), .Files(.AskNew { dir: "example-web/$dir", is_folder: false })])
+        let seen = ""
+        for at in 0..KINDS_TO_MAKE.len() { if d.w.rect_of(kind_place(at)) is .Some(_) { seen.push("${KINDS_TO_MAKE[at].kind} ") } }
+        std.test.assert_eq("in $dir", seen.trim(), there.trim())
+        assert d.w.rect_of(kind_place(kind_at(""))) is .Some(_) && KINDS_TO_MAKE[d.m.kind_asked()].kind == ""
+        assert d.click_on(dialog_field("name"))
+        d.send(.Key { key: .Up })
+        assert d.w.focused() == kind_place(kind_at(""))
+        for (key, to) in keys {
+            d.send(.Key { key })
+            std.test.assert_eq("where $key goes in $dir", KINDS_TO_MAKE[d.m.kind_asked()].kind, to)
+            assert d.w.focused() == kind_place(kind_at(to))
+        }
+    }
+}
+
+test "a kind that is chosen in a checkout takes the place of one that is not read there" {
+    for (to, left, made) in [("decision", "example", "example.decision.md"), ("", "example.prompt.md", "example.prompt.md")] {
+        let d = Desk.opened([.Go(.Change { at: 2, view: .Files }), .Files(.AskNew { dir: "example-web/docs", is_folder: false }), .Pick { choice: .NewKind, option: kind_at("principle") }])
+        assert d.click_on(dialog_field("name"))
+        d.keys("example.prompt.md")
+        assert KINDS_TO_MAKE[d.m.kind_asked()].kind == "" && d.click_on(kind_place(kind_at(to)))
+        std.test.assert_eq("what is left", d.m.text(.FileName), left)
+        std.test.assert_eq("what is made", d.m.new_of_kind(left).0, made)
+    }
+}
+
 test "a decision that follows from another has no kind to choose" {
     let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Files(.Focus(.File { path: "Default workspace/principles/plain-files.decision.md" }))])
     d.m.update(.Reason(.AddChild))
     d.show()
     assert d.m.dialog == .Some(.NameFile) && d.m.config.child_of is .Some(_) && d.w.rect_of(dialog_field("name")) is .Some(_)
     assert d.w.rect_of(kind_place(0)) is .None
+}
+
+test "a file that was found has the icon that it has in the tree" {
+    let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files })])
+    let b = d.m.browse() ?? 99
+    for (path, icon) in [("prompts/sharpen-plan.prompt.md", Icon.Prompt), ("implement.step.md", .Step), ("notes.md", .Plan), ("notes.txt", .Page)] { assert file_icon(d.m.cabinet.browses[b], "Default workspace/$path") == icon }
+    d.m.update(.Files(.GoTo))
+    d.show()
+    let found = ui.key("window").child("dialog").child("middle").child("panel").child("found")
+    assert d.m.found_files().len() > 2
+    for i in 0..3 { assert d.w.rect_of(found.index(i).child("icon")) is .Some(icon) && d.w.rect_of(found.index(i).child("name")) is .Some(name) && icon.x < name.x }
 }

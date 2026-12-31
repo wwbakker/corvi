@@ -16,6 +16,7 @@ reviewed: 2026-12-31
 | Plain signs, and none from the raven's world | They are small and many, so each says what it is by itself. A workspace, a project and a change are three, which you learn once. |
 | A change's **Workflow** tab and a workflow inside another have the icon of a workflow template | It is the same subject. The rule is about an icon that means two things. |
 | All kinds are shown at once for a new file, in a row for what does something, one for what it is done with, and one for the rest, with the name in the same dialog | One press chooses, nothing is hidden in a list, and you look in one row of a few instead of among eleven. |
+| In a checkout only the kinds are shown that Corvi reads in that folder, and none in its other folders | A file that Corvi would not read is not offered as one that it does. |
 
 ## Rules
 

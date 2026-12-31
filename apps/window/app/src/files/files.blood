@@ -208,7 +208,7 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
     let dir = m.tree_folder(b)
     v.row("tools", ui.Box { gap: 2.0, align: .Center }) { mut v =>
         if !m.cabinet.browses[b].is_closed(dir) {
-            icon_button(mut v, p, "file", .Plus, if m.cabinet.browses[b].is_config() { "New…" } else { "New file" }, p.muted, false, .Files(.AskNew { dir: dir.clone(), is_folder: false }))
+            icon_button(mut v, p, "file", .Plus, if m.cabinet.browses[b].takes_kind(dir, "") { "New…" } else { "New file" }, p.muted, false, .Files(.AskNew { dir: dir.clone(), is_folder: false }))
             icon_button(mut v, p, "folder", .Folder, "New folder", p.muted, false, .Files(.AskNew { dir: dir.clone(), is_folder: true }))
         }
         icon_button(mut v, p, "fold", .Restore, "Collapse all folders", p.muted, false, .Files(.FoldAll))
@@ -313,7 +313,7 @@ fn Model.tree_items(m: Model, b: u64, path: str, from: HungFrom) -> Vec<HungItem
     let dir = if found is .Some(row) && !row.is_folder { parent_of(path) } else { path.clone() }
     if m.cabinet.browses[b].spot(dir) is .None { for one in m.cabinet.browses[b].mounts { if m.cabinet.browses[b].is_closed(dir) && !m.cabinet.browses[b].is_closed(one.name) { dir = one.name.clone() } } }
     if !m.cabinet.browses[b].is_closed(dir) {
-        out.push(item(if m.cabinet.browses[b].is_config() { "New…" } else { "New file" }, .Files(.AskNew { dir: dir.clone(), is_folder: false })))
+        out.push(item(if m.cabinet.browses[b].takes_kind(dir, "") { "New…" } else { "New file" }, .Files(.AskNew { dir: dir.clone(), is_folder: false })))
         out.push(item("New folder", .Files(.AskNew { dir: dir.clone(), is_folder: true })))
     }
     let is_locked = m.cabinet.browses[b].is_locked(path)

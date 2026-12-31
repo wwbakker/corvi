@@ -4,7 +4,7 @@ namespace corvi_desktop
 priv fn trouble(p: Palette, problem: str, mut v: ui.View<Msg>) { if !problem.is_empty() { prose(mut v, "trouble", problem, 13.0, p.error) } }
 
 /// Whether the dialog for a name asks what kind of file it is too.
-fn Model.asks_kind(m: Model) -> bool { m.config.child_of is .None && m.cabinet.work.naming is .NewFile { .. } && m.browse() is .Some(b) && m.cabinet.browses[b].is_config() }
+fn Model.asks_kind(m: Model) -> bool { m.config.child_of is .None && m.takes_new("") }
 
 fn name_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let (head, label, does) = match m.cabinet.work.naming {
@@ -84,6 +84,7 @@ fn go_to_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
             v.row_ix(i, ui.Box { h: .Fixed(25.0), gap: 8.0, align: .Center, style: st }) { mut v =>
                 v.on_click(.Files(.OpenFound(.Some(found[i].clone()))))
                 v.describe(if is_on { ui.SELECTED } else { 0 }, found[i])
+                if m.browse() is .Some(b) { glyph(mut v, "icon", file_icon(m.cabinet.browses[b], found[i]), 12.5, p.muted) }
                 say(mut v, "name", last_part(found[i]), 12.5, ui.FACE_REGULAR, p.text)
                 clipped(mut v, "dir", parent_of(found[i]), 11.5, ui.FACE_REGULAR, p.muted)
             }

@@ -165,8 +165,10 @@ workspace's. What a project's files reach is the project's own terminals and the
 repository you cloned into a project's folder is not part of its configuration.
 
 **New…** (the **+** over the tree, or a folder's right-click menu) shows every type with its icon, which is the one it has in the tree
-too, in the groups **Actions**, **Configuration** and **Others**. Click one and type a name: the file gets the extension and a starting text, also when you only type the extension
-yourself. With the keys, `↑` in the name goes to the types and the arrows go through them. Rename and move are the tree's own — the menu, `F2`, a drag, Cut and Paste —
+too, in the groups **Actions**, **Configuration** and **Others**. Click one and type a name: the file gets the extension and a starting text. A name with the extension of a
+type in it is of that type, whichever you clicked before. With the keys, `↑` in the name goes to the types and the arrows go through them. In the **Files** tab of a change it is the same
+for a checkout's `.corvi/` and `docs/`, with the types that Corvi reads there; in its other folders **New file** makes an empty file. For the first one of a
+repository, type where it goes from the top of the checkout: `.corvi/greet.prompt.md` gets its starting text there too. Rename and move are the tree's own — the menu, `F2`, a drag, Cut and Paste —
 and when files point to what moves (a template's `step:` or `workflow:`, a subagent's
 `basedOnHarnessProfile:`, a workspace's or a project's setting such as `defaultWorkflow`, or a change's harness
 profile selections) Corvi lists them first: **Move and rewrite** updates them in the same move, keeping the

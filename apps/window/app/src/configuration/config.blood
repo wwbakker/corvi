@@ -219,7 +219,7 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             // The place of the page is the first in its tree.
             m.file_deed(.AskNew { dir: m.cabinet.browses[b].mounts[0].name.clone(), is_folder: false })
         }
-        .KindKey { at, key } => m.pick(.NewKind, kind_beside(at, key))
+        .KindKey { at, key } => m.pick(.NewKind, m.kind_beside(at, key))
         .CopyLacking | .Open { .. } | .ToKinds => {}
         .Follow(path) => {
             let trail = m.config.trail.clone()

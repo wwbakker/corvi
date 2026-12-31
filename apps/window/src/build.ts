@@ -16,8 +16,9 @@
  *   bun run test:window "a real server" clipboard --show-output
  *                                                    # its types, and the tests with one of these in their name;
  *                                                    # what follows from the first flag on goes to `blood test`
- *   bun apps/window/src/build.ts --shots <dir> [--look <theme>] [--size <width>x<height>]
- *                                                    # a picture of every screen, without a window
+ *   bun apps/window/src/build.ts --shots <dir> [names…] [--look <theme>] [--size <width>x<height>]
+ *                                                    # a picture of every screen, or of those with one of these in
+ *                                                    # their name, without a window
  *
  * `@corvi/blood` finds or downloads the compiler. Clang has to be there, and on Linux a Vulkan driver and
  * the development files of Wayland, XCB, xkbcommon, FreeType, HarfBuzz, Fontconfig and libcurl.
@@ -129,14 +130,21 @@ const start = async (program: string, args: readonly string[]): Promise<void> =>
   if (code !== 0 && !isEnding) throw new Refusal(`the app ended with ${code}`);
 };
 
-const shots = async (directory: string, rest: readonly string[]): Promise<void> => {
-  await mkdir(directory, { recursive: true });
+const shots = async (directory: string, given: readonly string[]): Promise<void> => {
+  const firstFlag = given.findIndex((one) => one.startsWith("--"));
+  const names = firstFlag < 0 ? given : given.slice(0, firstFlag);
+  const flags = given.slice(names.length);
   const listed = spawnSync(WINDOW, ["--list"], { encoding: "utf8" });
-  const screens = listed.stdout.split("\n").filter((name) => name !== "");
-  if (screens.length === 0) throw new Refusal(`the app names no screens: ${listed.stderr}`);
+  const all = listed.stdout.split("\n").filter((name) => name !== "");
+  if (all.length === 0) throw new Refusal(`the app names no screens: ${listed.stderr}`);
+  const unknown = names.filter((name) => !all.some((screen) => screen.includes(name)));
+  if (unknown.length > 0) throw new Refusal(`no screen has this in its name: ${unknown.join(", ")}`);
+  const screens =
+    names.length === 0 ? all : all.filter((screen) => names.some((name) => screen.includes(name)));
+  await mkdir(directory, { recursive: true });
   for (const screen of screens) {
     const picture = join(directory, `${screen}.png`);
-    await start(WINDOW, [...rest, "--screen", screen, "--headless-render", picture, "--frames", "3"]);
+    await start(WINDOW, [...flags, "--screen", screen, "--headless-render", picture, "--frames", "3"]);
   }
   console.error(`${screens.length} screens in ${directory}`);
 };

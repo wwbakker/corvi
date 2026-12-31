@@ -675,6 +675,7 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
             m.triage.tag = if option > 0 && option <= tags.len() { tags[option - 1].clone() } else { "" }
         }
         .EntryChange => m.pick_entry_change(option)
+        .NewKind => m.choose_kind(option)
         _ => m.picks[choice.slot()] = option
     }
 }

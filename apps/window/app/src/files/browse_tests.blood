@@ -324,6 +324,34 @@ priv fn with_typing(file: str, text: str) -> (Model, str) {
     (m, name)
 }
 
+test "a file in a checkout's .corvi or docs starts as its kind, and only where Corvi reads that kind" {
+    for (dir, chosen, name, asked) in [
+        ("web/.corvi/prompts", "prompt", "greet", "\"file\":\".corvi/prompts/greet.prompt.md\",\"kind\":\"file\",\"content\":\"---\\nlabel: greet\\n")
+        ("web/.corvi", "skill", "look", "\"file\":\".corvi/look/SKILL.md\",\"kind\":\"file\",\"content\":\"---\\nname: look\\n")
+        ("web/.corvi", "", "go.script.md", "\"file\":\".corvi/go.script.md\",\"kind\":\"file\",\"content\":\"---\\nlabel: go\\n")
+        ("web/docs", "decision", "why", "\"file\":\"docs/why.decision.md\",\"kind\":\"file\",\"content\":\"---\\n")
+        // From another folder the name can lead there, which is how a repository gets its first one.
+        ("web", "", ".corvi/greet.prompt.md", "\"file\":\".corvi/greet.prompt.md\",\"kind\":\"file\",\"content\":\"---\\nlabel: greet\\n")
+        ("web", "", "docs/why.decision.md", "\"file\":\"docs/why.decision.md\",\"kind\":\"file\",\"content\":\"---\\n")
+        ("web/.corvi/look", "skill", "SKILL.md", "\"file\":\".corvi/look/SKILL.md\",\"kind\":\"file\",\"content\":\"---\\nname: look\\n")
+        // What Corvi does not read there is a file like any other, also when a kind was chosen.
+        ("web/docs", "decision", "example.prompt.md", "\"file\":\"docs/example.prompt.md\",\"kind\":\"file\"}"), ("web/docs", "decision", "look/SKILL.md", "\"file\":\"docs/look/SKILL.md\",\"kind\":\"file\"}")
+        ("web/.corvi", "prompt", "why.decision.md", "\"file\":\".corvi/why.decision.md\",\"kind\":\"file\"}"), ("web/.corvi", "prompt", "ci.query.md", "\"file\":\".corvi/ci.query.md\",\"kind\":\"file\"}")
+        ("web", "", ".corvi/SKILL.md", "\"file\":\".corvi/SKILL.md\",\"kind\":\"file\"}")
+        ("web/docs", "", "go.script.md", "\"file\":\"docs/go.script.md\",\"kind\":\"file\"}"), ("web/docs", "script", "at 9:00.md", "\"file\":\"docs/at 9:00.md\",\"kind\":\"file\"}")
+        ("web/src", "script", "go.script.md", "\"file\":\"src/go.script.md\",\"kind\":\"file\"}"), ("web/.corvi-old", "script", "go", "\"file\":\".corvi-old/go\",\"kind\":\"file\"}")
+        ("notes", "script", "go", "\"file\":\"notes/go\",\"kind\":\"file\"}")
+    ] {
+        let m = on_files()
+        m.update(.Files(.AskNew { dir: dir.clone(), is_folder: false }))
+        m.update(.Pick { choice: .NewKind, option: kind_at(chosen) })
+        m.update(.Type { field: .FileName, text: name.clone() })
+        let _ = m.sent()
+        m.update(.Files(.Name))
+        assert m.sent().contains(asked)
+    }
+}
+
 test "what was typed goes along with a file that moves, and is kept there" {
     let (m, name) = with_typing("web/src/a.ts", "old")
     assert m.is_keeping() && m.words(name) == "new old"

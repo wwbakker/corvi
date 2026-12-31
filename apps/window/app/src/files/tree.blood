@@ -161,6 +161,16 @@ fn Browse.change(b: Browse) -> Option<str> { if b.key.starts_with("change ") { .
 /// Whether it is of a project or a workspace, whose files are configuration.
 fn Browse.is_config(b: Browse) -> bool { b.change() is .None }
 
+/// Whether a kind of file can be made in a folder; the empty kind is any other file. In a checkout Corvi reads
+/// principles and decisions under `docs/`, and the other kinds under `.corvi/`, but query scripts only in a project and a workspace.
+fn Browse.takes_kind(b: Browse, dir: str, kind: str) -> bool {
+    if b.is_config() { return true }
+    let .Some((i, own)) = b.spot(dir) else { return false }
+    if b.mounts[i].root.tag != "checkout" { return false }
+    let is_reason = kind == "principle" || kind == "decision"
+    (is_within(own, ".corvi") && !is_reason && kind != "query") || (is_within(own, "docs") && (is_reason || kind.is_empty()))
+}
+
 // --- Paths
 
 /// The folder a path is in; empty at the top.

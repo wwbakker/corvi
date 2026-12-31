@@ -502,7 +502,8 @@ priv fn Model.tree_key(mut m: Model, b: u64, key: ui.KeyIn, mods: ui.Mods) {
 priv fn Model.name_file(mut m: Model, b: u64) {
     let typed = m.text(.FileName).trim()
     if typed.is_empty() || m.cabinet.work.is_busy { return }
-    let is_config = m.cabinet.browses[b].is_config() || m.config.child_of is .Some(_)
+    let has_kind = m.config.child_of is .Some(_) || !KINDS_TO_MAKE[m.kind_asked()].kind.is_empty()
+    let is_config = m.cabinet.browses[b].is_config() || has_kind
     m.cabinet.work.problem = name_problem(typed)
     if m.cabinet.work.problem.is_empty() && is_config { m.cabinet.work.problem = corvi_core.config_path_problem(typed) }
     if !m.cabinet.work.problem.is_empty() { return }
@@ -525,17 +526,10 @@ priv fn Model.name_file(mut m: Model, b: u64) {
     m.do_asked(move asks)
 }
 
-/// The file of the kind that is picked, and what such a file starts with.
+/// The file that the dialog is about, and what it starts with.
 priv fn Model.new_config(m: Model, name: str) -> (str, str) {
     if m.config.child_of is .Some((reference, parent)) { return (if name.ends_with(".decision.md") { name.clone() } else { "$name.decision.md" }, child_text(reference, parent)) }
-    let kind = KINDS_TO_MAKE[m.picked(.NewKind)].0
-    // A plain file with the ending of a kind is one of that kind.
-    if kind.is_empty() { return (name.clone(), if corvi_core.kind_of(name).is_empty() { "" } else { corvi_core.starter(corvi_core.kind_of(name), last_part(corvi_core.identity_of(name))) }) }
-    if kind == "skill" { return ("$name/SKILL.md", corvi_core.starter(kind, last_part(corvi_core.identity_of(name)))) }
-    let file = name.clone()
-    for (one, ending, _) in corvi_core.FILE_KINDS { if one == kind && !name.ends_with(ending) { file.push(ending) } }
-    let content = corvi_core.starter(kind, last_part(corvi_core.identity_of(file)))
-    (move file, content)
+    m.new_of_kind(name)
 }
 
 /// Move or copy one thing to a folder.

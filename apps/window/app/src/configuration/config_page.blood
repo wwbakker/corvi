@@ -11,8 +11,13 @@ fn row_icon(m: Model, b: u64, row: TreeRow) -> Icon {
         if tag == "workspace" { return .Workspace }
     }
     if row.is_folder { return if m.skill_entry(b, row.path) is .Some(_) { kind_icon("skill") } else { .Folder } }
-    let kind = m.cabinet.browses[b].config_kind(row.path)
-    if kind.is_empty() && language_of(row.name) == "markdown" { .Plan } else { kind_icon(kind) }
+    file_icon(m.cabinet.browses[b], row.path)
+}
+
+/// The icon of a file of a tree, by its path there.
+fn file_icon(b: Browse, path: str) -> Icon {
+    let kind = b.config_kind(path)
+    if kind.is_empty() && language_of(last_part(path)) == "markdown" { .Plan } else { kind_icon(kind) }
 }
 
 // --- A file
