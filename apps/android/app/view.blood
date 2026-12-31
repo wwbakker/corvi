@@ -25,13 +25,16 @@ struct Space {
 
 priv fn dusk() -> corvi_desktop.Palette { corvi_desktop.Look.Dusk.palette(corvi_desktop.hues_of(.None)) }
 
+/// A text of this size at the user's text size.
+fn Space.sized(s: Space, size: f32) -> f32 { ui.android.scaled_size(s.text_curve.view_of(), size) }
+
 fn Space.type_of(s: Space, size: f32, face: u8, color: ui.Color) -> ui.Style {
-    let scaled = ui.android.scaled_size(s.text_curve.view_of(), size)
+    let scaled = s.sized(size)
     ui.Style { font: ui.Font { line_height: scaled * 1.35, ..ui.Font.sized(scaled, face) }, color: .Some(color) }
 }
 
 /// How high something with this height is at the user's text size: never lower, so that a finger still finds it.
-priv fn Space.tall(s: Space, h: f32) -> f32 { (h * std.f32.max(ui.android.scaled_size(s.text_curve.view_of(), 15.0) / 15.0, 1.0)).round() }
+fn Space.tall(s: Space, h: f32) -> f32 { (h * std.f32.max(s.sized(15.0) / 15.0, 1.0)).round() }
 
 /// One line as wide as its room, cut off with an ellipsis where it does not fit.
 priv fn Space.clipped(s: Space, mut v: ui.View<Tap>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
@@ -40,15 +43,12 @@ priv fn Space.clipped(s: Space, mut v: ui.View<Tap>, key: str, text: str, size: 
 }
 
 /// A text field. The scene draws its text, the hint included, in the editor's own colour.
-/// The height of a field with one line in it.
-priv const ONE_LINE: f32 = 44.0
-
 priv fn entry(e: ui.android.Editor, space: Space, mut v: ui.View<Tap>, key: str, label: str) {
     let style = ui.Style { bg: .Some(space.colors.well), border_w: 1.0, border: .Some(space.colors.line), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) }
     let shown = e.clone()
     if e.value.is_empty() { shown.rgb = corvi_desktop.DUSK_FAINT }
     // Android tells the height of the text alone, without the room around it.
-    if e.height > ONE_LINE { shown.height = e.height + 20.0 }
+    if e.height > space.tall(ONE_LINE) { shown.height = e.height + 20.0 }
     shown.declare(mut v, key, label, style)
 }
 
@@ -149,7 +149,7 @@ priv fn menu_button(notices: corvi.Notices, space: Space, mut v: ui.View<Tap>) {
     let style = v.style(ui.Style { pressed_bg: .Some(p.nav_hover), radius: 10.0 })
     v.stack("menu", ui.Box { w: .Fixed(TOUCH), h: .Fixed(TOUCH), style }) { mut v =>
         v.on_click(.Do(.OpenSettings))
-        v.describe(0, if is_held { "Settings. Android holds notifications back" } else { "Settings" })
+        v.describe_label(if is_held { "Settings. Android holds notifications back" } else { "Settings" })
         v.row("sign", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => corvi_desktop.glyph(mut v, "icon", .Menu, 24.0, p.nav_text) }
         if is_held { v.row("held", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .End, pad: ui.Insets.all(6.0) }) { mut v => dot(p.warn, mut v) } }
     }
@@ -313,8 +313,9 @@ priv fn branch_row(m: corvi.Model, branch: corvi.Branch, h: f32, space: Space, m
                 v.row("words", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets.xy(BESIDE_ICON, 0.0) }) { mut v =>
                     if !is_empty { v.on_click(.Do(.Fold(id.clone()))) }
                     let waits = if is_folded { m.waits_of_workspace(id) } else { corvi.Waits {} }
-                    v.describe(0, "$name${waits_said(waits)}")
+                    v.describe_label("$name${waits_said(waits)}")
                     space.clipped(mut v, "name", name, 17.0, ui.FACE_SEMIBOLD, p.nav_text)
+                    v.decorative()
                     waits_shown(waits, space, mut v)
                 }
                 new_button(name, .NewChangeOf(id.clone()), p, mut v)
@@ -342,7 +343,8 @@ priv fn fold_button(icon: corvi_desktop.Icon, color: ui.Color, name: str, key: s
     let style = v.style(ui.Style { pressed_bg: .Some(p.nav_hover), radius: 10.0 })
     v.row("fold", ui.Box { w: .Fixed(FOLD_W), h: .Fixed(TOUCH), gap: 3.0, align: .Center, justify: .Center, style }) { mut v =>
         v.on_click(.Do(.Fold(key.clone())))
-        v.describe(if is_folded { 0 } else { ui.EXPANDED }, "${if is_folded { "Unfold" } else { "Fold" }} $name")
+        v.describe(if is_folded { 0 } else { ui.EXPANDED }, "")
+        v.describe_label("${if is_folded { "Unfold" } else { "Fold" }} $name")
         corvi_desktop.glyph(mut v, "arrow", if is_folded { .ChevronRight } else { .ChevronDown }, ARROW, p.nav_muted)
         corvi_desktop.glyph(mut v, "icon", icon, ICON, color)
     }
@@ -362,8 +364,9 @@ priv fn project_row(m: corvi.Model, owner: corvi.Owner, h: f32, space: Space, mu
             v.on_click(.Do(.OpenProject(owner.clone())))
             let waits = m.waits_of_project(owner, is_folded)
             let runner = m.busiest(owner)
-            v.describe(0, "$title${runner_said(runner)}${waits_said(waits)}")
+            v.describe_label("$title${runner_said(runner, waits)}${waits_said(waits)}")
             space.clipped(mut v, "name", title, 16.0, ui.FACE_MEDIUM, p.nav_text)
+            v.decorative()
             if runner is .Some(it) { runner_icon(it, 16.0, p.nav_faint, p, mut v) }
             waits_shown(waits, space, mut v)
         }
@@ -379,8 +382,9 @@ priv fn loose_row(m: corvi.Model, workspace: str, h: f32, space: Space, mut v: u
         fold_button(.NoProject, p.nav_muted, "Projectless", key, is_folded, p, mut v)
         v.row("words", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets.xy(BESIDE_ICON, 0.0) }) { mut v =>
             let waits = m.waits_of_loose(workspace, is_folded)
-            v.describe(0, "Projectless${waits_said(waits)}")
+            v.describe_label("Projectless${waits_said(waits)}")
             space.clipped(mut v, "name", "Projectless", 16.0, ui.FACE_MEDIUM, p.nav_text)
+            v.decorative()
             waits_shown(waits, space, mut v)
         }
     }
@@ -398,10 +402,11 @@ priv fn change_row(m: corvi.Model, c: corvi_api.Change, h: f32, space: Space, mu
     v.row("change-${c.id}", ui.Box { w: .Fill, h: .Fixed(h), pad: inward(INWARD) }) { mut v =>
         v.row("row", ui.Box { w: .Fill, h: .Fill, gap: 9.0, align: .Center, style: pressed }) { mut v =>
             v.on_click(.Do(.OpenChange(c.id.clone())))
-            v.describe(0, "${corvi.change_name(c)}${if number.is_empty() { "" } else { " $number" }}, $phase${if step == phase { "" } else { ", $step" }}${runner_said(runner)}${waits_said(waits)}")
+            v.describe_label("${corvi.change_name(c)}${if number.is_empty() { "" } else { " $number" }}, $phase${if step == phase { "" } else { ", $step" }}${runner_said(runner, waits)}${waits_said(waits)}")
             let bar = v.style(ui.Style { bg: .Some(phase_color(phase, p)), radius: 2.0 })
             v.col("state-line", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fill, style: bar }) }
             v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                v.decorative()
                 v.row("name", ui.Box { h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                     space.clipped(mut v, "title", corvi.change_name(c), 15.5, ui.FACE_REGULAR, p.nav_text)
                     if !number.is_empty() { v.text("number", number, v.style(space.type_of(14.0, ui.FACE_REGULAR, p.nav_faint))) }
@@ -422,21 +427,27 @@ priv fn runner_icon(it: corvi.Runner, size: f32, rest: ui.Color, p: corvi_deskto
     corvi_desktop.glyph(mut v, "runner", if it.is_agent { .Agent } else { .Terminal }, size, match it.doing { .Waiting => p.warn, .Working => p.ok, .Resting => rest })
 }
 
-priv fn runner_said(runner: Option<corvi.Runner>) -> str {
+/// Not when it waits and that is counted: the count says it too.
+priv fn runner_said(runner: Option<corvi.Runner>, waits: corvi.Waits) -> str {
     let .Some(it) = runner else { return "" }
+    if it.doing == .Waiting && waits.stopped > 0 { return "" }
     ", ${if it.is_agent { "an agent" } else { "a terminal" }} ${match it.doing { .Waiting => "waits for you", .Working => "works", .Resting => "is open" }}"
 }
 
-/// The two numbers at the end of a row, as the window has them.
+/// The two numbers at the end of a row, as the window has them. The name of the row says them, so a screen reader does not stop here as well.
 priv fn waits_shown(waits: corvi.Waits, space: Space, mut v: ui.View<Tap>) {
     let p = space.colors
     if waits.stopped > 0 {
         v.row("stopped", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+            v.decorative()
             dot(p.warn, mut v)
             v.text("count", "${waits.stopped}", v.style(space.type_of(14.0, ui.FACE_MEDIUM, p.warn)))
         }
     }
-    if waits.questions > 0 { pill("questions", "${waits.questions}", p.error, space, mut v) }
+    if waits.questions > 0 {
+        pill("questions", "${waits.questions}", p.error, space, mut v)
+        v.decorative()
+    }
 }
 
 priv fn waits_said(waits: corvi.Waits) -> str {
@@ -464,7 +475,7 @@ priv fn new_button(whose: str, move msg: corvi.Msg, p: corvi_desktop.Palette, mu
     let pressed = v.style(ui.Style { pressed_bg: .Some(p.nav_hover), radius: 10.0 })
     v.row("new", ui.Box { w: .Fixed(TOUCH), h: .Fixed(TOUCH), align: .Center, justify: .Center, style: pressed }) { mut v =>
         v.on_click(.Do(move msg))
-        v.describe(0, "New change in $whose")
+        v.describe_label("New change in $whose")
         let face = v.style(ui.Style { bg: .Some(corvi_desktop.tint(p.ok, 0.2)), border_w: 1.0, border: .Some(corvi_desktop.tint(p.ok, 0.7)), radius: 8.0 })
         v.row("face", ui.Box { w: .Fixed(36.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: face }) { mut v => corvi_desktop.glyph(mut v, "plus", .Plus, 16.0, p.nav_text) }
     }
@@ -552,6 +563,7 @@ priv fn mic(mut v: ui.View<Tap>, m: corvi.Model, space: Space, key: str, target:
         pad: ui.Insets.xy(14.0, 0.0), text_trim: .Cap, ..space.type_of(14.0, ui.FACE_MEDIUM, space.colors.accent)
     })
     v.button_box(key, "Speak", .Hug, .Fixed(40.0), style, .Do(.Dictate(target)))
+    v.describe_label(match target { .NewTitle => "Speak the title", .NewPlan => "Speak what should change", .Own(_) => "Speak your answer", .Terminal => "Speak" })
 }
 
 /// What the recording hears, under whatever screen its text is for.
@@ -647,26 +659,34 @@ priv fn choice_row(key: str, label: str, note: str, chosen: bool, move msg: corv
     })
     v.col(key, ui.Box { gap: 3.0, style: box_style }) { mut v =>
         v.text("label", label, v.style(space.type_of(15.0, if chosen { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, space.colors.text)))
-        if !note.is_empty() { v.text("note", note, v.style(space.type_of(13.0, ui.FACE_REGULAR, space.colors.muted))) }
+        v.decorative()
+        if !note.is_empty() {
+            v.text("note", note, v.style(space.type_of(13.0, ui.FACE_REGULAR, space.colors.muted)))
+            v.decorative()
+        }
     }
+    v.describe(if chosen { ui.SELECTED } else { 0 }, "")
+    v.describe_label(if note.is_empty() { label.clone() } else { "$label, $note" })
     v.on_click(.Do(move msg))
 }
 
 priv fn window_row(w: corvi_api.Window, owner: corvi.Owner, space: Space, mut v: ui.View<Tap>) {
     let p = space.colors
     let runner = corvi.runner_of(w)
+    let (words, color) = if w.attention && w.reason == "input" { ("Needs you", p.warn) }
+        else if w.state == "ok" { ("Working", p.ok) }
+        else if w.attention { ("Done", p.muted) }
+        else { ("", p.muted) }
     v.row("window-${w.id}", ui.Box { gap: 12.0, align: .Center, style: card_style(space, mut v) }) { mut v =>
         // As the window's tab has it: a terminal is no colour, and its words say what it does.
         if runner.is_agent { runner_icon(runner, 20.0, p.faint, p, mut v) } else { corvi_desktop.glyph(mut v, "runner", .Terminal, 20.0, p.nav_muted) }
         v.col("words", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            v.decorative()
             v.text("name", w.label, v.style(space.type_of(16.0, ui.FACE_MEDIUM, p.text)))
-            let (words, color) = if w.attention && w.reason == "input" { ("Needs you", p.warn) }
-                else if w.state == "ok" { ("Working", p.ok) }
-                else if w.attention { ("Done", p.muted) }
-                else { ("", p.muted) }
             if !words.is_empty() { v.text("state", words, v.style(space.type_of(13.0, ui.FACE_MEDIUM, color))) }
         }
     }
+    v.describe_label("${w.label}, ${if runner.is_agent { "agent" } else { "terminal" }}${if words.is_empty() { "" } else { ", $words" }}")
     v.on_click(.Do(.OpenTerminal { owner: owner.clone(), session: w.active_pane.clone() }))
 }
 
@@ -675,6 +695,7 @@ priv fn top_bar(to: str, space: Space, mut v: ui.View<Tap>) {
     let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(space.colors.hover), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0), text_trim: .Cap, ..space.type_of(15.0, ui.FACE_MEDIUM, space.colors.accent) })
     v.row("bar", ui.Box { w: .Fill, h: .Fixed(44.0), align: .Center, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
         v.button_box("back", "‹ $to", .Hug, .Fixed(44.0), style, .Do(.Back))
+        v.describe_label("Back to $to")
     }
 }
 
@@ -696,6 +717,7 @@ priv fn terminal_screen(m: corvi.Model, console: Console, space: Space, mut v: u
         }
     }
     v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => ui.terminal.view_pane(console.pane, mut v) }
+    v.describe_label("Show the keyboard")
     v.on_click(.ShowKeyboard)
     // The bar of a recording takes the place of the keys.
     if !(m.voice.phase is .Idle) { return }
@@ -727,7 +749,9 @@ priv fn key_row(console: Console, space: Space, mut v: ui.View<Tap>) {
         v.button_box("esc", "esc", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_ESCAPE))
         v.button_box("tab", "tab", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_TAB))
         v.button_box("ctrl", "ctrl", .Fill, .Fill, if console.ctrl { held } else { key }, .Ctrl)
+        v.describe(if console.ctrl { ui.SELECTED } else { 0 }, "")
         v.button_box("interrupt", "^C", .Fill, .Fill, key, .Interrupt)
+        v.describe_label("Interrupt")
         v.button_box("left", "←", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_LEFT))
         v.button_box("up", "↑", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_UP))
         v.button_box("down", "↓", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_DOWN))

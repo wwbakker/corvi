@@ -42,7 +42,19 @@ A build with `--debug` may also reach a server without TLS on the emulator's own
 takes a permission, which only this build has and which it does not ask for:
 `adb shell pm grant nl.wwbakker.corvi android.permission.ACCESS_LOCAL_NETWORK`.
 `bun run sandbox:server --agents working,done,input --remote` starts one, and prints the address and a pairing
-code. To check notifications there:
+code. The app needs a few seconds before it takes a tap, the first time.
+
+An emulator of your own, that keeps nothing and leaves the others alone, is started from the Android SDK with
+`emulator/emulator -avd <name> -read-only -no-snapshot -no-window -no-audio -port 5584`, and addressed with `adb -s emulator-5584`: `emu kill` stops
+it, `exec-out screencap -p` is a picture, and `shell settings put system font_scale 1.8` is a large text size. Judge how fast something
+scrolls with `-gpu host` only, and beside the app of before: drawn in software it takes about 0.3 seconds a frame, whatever is on it.
+
+To hear it as a blind user does, turn TalkBack on there (`settings put secure enabled_accessibility_services
+com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService`, and `accessibility_enabled 1`). `adb shell input` goes
+past it: touch with `adb emu event mouse <x> <y> 0 <1|0>`. `adb shell uiautomator dump` prints every name, and turns TalkBack off until it is set
+again.
+
+To check notifications there:
 
 - `adb shell dumpsys deviceidle force-idle` (after `dumpsys battery unplug`) puts the phone to sleep.
 - `adb shell dumpsys notification --noredact` prints what is shown. No `tag=summary` may stay there without a notice of its
@@ -58,6 +70,8 @@ The emulator hears speech through its gRPC call `injectAudio`; start it with `-g
 
 ## Invariants
 
+- What can be pressed and is no `button_box`, whose text is its name, has one from `describe_label` (`describe` gives a value, which is dropped without a name), and the texts in it are
+  `decorative`, so that a screen reader stops there once. It hears of the page through `blood_android_reader` alone, which `BloodView` does not miss.
 - The device token never enters Blood: Java adds it to each request. It is stored encrypted, is left out
   of backups, and is sent only to the address the user typed.
 - `core/model.blood` does no I/O. It answers an event with commands, and the shell carries them out.

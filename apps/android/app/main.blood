@@ -43,6 +43,15 @@ pub fn editor(handle: u64, mut out: [u8]) -> u64 {
     size
 }
 
+/// `BloodView` calls this one only when it is there: without it a screen reader finds nothing on the page, and nothing says so.
+@export("blood_android_reader")
+pub fn reader(handle: u64, mut out: [u8]) -> u64 {
+    let live = std.hot.box_take<Live>(handle)
+    let size = live.write_told(mut out)
+    std.hot.box_put(handle, move live)
+    size
+}
+
 /// The server is the state worth keeping, and the shell reads it again: nothing to save.
 @export("blood_android_snapshot")
 pub fn snapshot(handle: u64, mut out: [u8]) -> u64 {

@@ -21,7 +21,7 @@ Package {
             "blood_android_close",
             "blood_android_event",
             "blood_android_snapshot",
-            "blood_android_editor",
+            "blood_android_editor", "blood_android_reader",
             "blood_android_register_view",
             "corvi_shell_register",
             "corvi_shell_send",
