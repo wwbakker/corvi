@@ -1,7 +1,5 @@
-/// The window, and the arguments it starts with. Without any it is Corvi: the window with a server of its own.
+/// The window's program.
 namespace corvi_desktop
-
-const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] [--drawn | --server <url> [--memory <folder>]] [--trying <branch>] [--keeper <process>] | --list"
 
 const TITLE: str = "Corvi"
 
@@ -9,57 +7,39 @@ priv fn ignore(mut _m: Model, move _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.sys.ProcSys, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, Buttons, corvi_tray.MenuBarSys, std.os.Libc } {
-        let args = std.os.args()
-        // An update puts another program in the place of this one, so this is asked first.
-        let beside = beside_of(std.sys.Process.self_path() ?? "corvi-window")
-        for a in args {
-            if a == "--list" {
-                for scene in scenes() { std.sys.Stdio.write_out("${scene.name}\n") ?? return 1 }
-                return 0
-            }
+        // Before all else: only what is asked for right may open a window, or bring back the one in the tray.
+        let start = try { read_start(std.os.args())? } catch { usage => return cli.report(usage) }
+        if start.list {
+            for scene in scenes() { std.sys.Stdio.write_out("${scene.name}\n") ?? return 1 }
+            return 0
         }
-        let is_named = given(args, "--server") is .Some(_)
-        let is_drawn = args.contains("--drawn") || given(args, "--headless-render") is .Some(_)
+        // An update puts another program in the place of this one, so this is asked early.
+        let beside = beside_of(std.sys.Process.self_path() ?? "corvi-window")
+        let is_named = start.server.is_some()
+        let is_drawn = start.is_drawn()
         let places = corvi_base.places_of(std.sys.Env.vars())
         if !is_drawn && !is_named && is_brought_back(places) { return 0 }
         // A server that was named is one to try things on: the window leaves nothing behind then.
-        let memory = given(args, "--memory") ?? (if is_named { "" } else { "${places.state}/corvi-window" })
+        let memory = start.memory.clone() ?? (if is_named { "" } else { "${places.state}/corvi-window" })
         if !is_drawn { arrange_fonts(beside.window, places, memory) }
         let m = if is_drawn { Model.opened() } else { Model.empty() }
-        if given(args, "--look") is .Some(name) {
-            let Some(look) = look_named(name) else {
-                std.sys.Stdio.eprintln(USAGE)
-                return 2
-            }
-            m.update(.Wear(look))
-        }
-        if given(args, "--screen") is .Some(name) {
-            let found = false
+        if look_named(start.look ?? "") is .Some(look) { m.update(.Wear(look)) }
+        if start.screen is .Some(name) {
             for scene in scenes() {
-                if scene.name == name {
-                    found = true
-                    for msg in scene.msgs { m.update(msg.clone()) }
-                }
-            }
-            if !found {
-                std.sys.Stdio.eprintln(USAGE)
-                return 2
+                if scene.name == name { for msg in scene.msgs { m.update(msg.clone()) } }
             }
         }
-        if given(args, "--trying") is .Some(name) { m.trying = name }
+        m.trying = start.trying ?? ""
         // The lists of windows tell it from the Corvi that is used.
         let title = if m.trying.is_empty() { TITLE.clone() } else { "$TITLE (trying ${m.trying})" }
         m.place_hung()
         // The library presses keys of its own while it renders without a window, which a picture should not show.
-        if given(args, "--headless-render") is .Some(_) { return ui.app.run(title, 1280.0, 840.0, move m, draw, ignore) }
+        if start.headless_render.is_some() { return ui.app.run(title, 1280.0, 840.0, move m, draw, ignore) }
         if is_drawn { return if run_made_up(title, move m) is .Unopened { 2 } else { 0 } }
         if !m.find_faces() { m.icon_font.icons = font_at("${beside.programs}/$ICONS") }
         m.icon_font.marks = font_at("${beside.programs}/$SYMBOLS")
-        let served = match given(args, "--server") {
-            .Some(url) => Served.elsewhere(beside, places, host_in(url) ?? {
-                std.sys.Stdio.eprintln("not the address of a Corvi on this computer: $url")
-                return 2
-            }, std.num.parse_u32(given(args, "--keeper") ?? "") ?? 0)
+        let served = match start.server {
+            .Some(url) => Served.elsewhere(beside, places, host_in(url) ?? return 2, start.keeper)
             .None => match move (try Served.shared_or_started(beside, places)) {
                 .Ok(own) => move own
                 .Err(error) => {
@@ -97,12 +77,6 @@ priv fn begin_again(beside: Beside, places: corvi_base.Places) -> u8 needs { std
     begin_as(beside.window, without_fonts(places))
     std.sys.Stdio.eprintln("Corvi cannot be started again: ${beside.window}")
     1
-}
-
-/// The argument after `flag`.
-priv fn given(args: Vec<str>, flag: str) -> Option<str> {
-    for i in 1..args.len() { if args[i - 1] == flag { return .Some(args[i].clone()) } }
-    .None
 }
 
 pub fn look_named(name: str) -> Option<Look> {

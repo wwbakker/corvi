@@ -1,0 +1,61 @@
+/// What the window's program is started with.
+namespace corvi_desktop
+
+/// Corvi's window. Without options it is Corvi, with a server of its own.
+@derive(cli.Command, Eq, Show)
+@cli.Command(name: "corvi-window")
+struct Start {
+    @cli.Command(value_name: "url", help: "Use the Corvi that runs there, on this computer")
+    server: Option<str>
+    @cli.Command(value_name: "folder", help: "Where the window keeps how you left it; with --server it otherwise keeps nothing")
+    memory: Option<str>
+    @cli.Command(help: "Show made-up work, without a server")
+    drawn: bool
+    @cli.Command(value_name: "name", help: "Open on this screen, one that --list names")
+    screen: Option<str>
+    @cli.Command(value_name: "name", help: "The theme: dusk, ultramarine, raven, spaces or classic")
+    look: Option<str>
+    @cli.Command(help: "Print the names of the screens, and end")
+    list: bool
+    @cli.Command(value_name: "branch", help: "Say in the title that this branch is tried")
+    trying: Option<str>
+    @cli.Command(value_name: "process", default: "0", help: "The process that starts the server of --server again when it gets SIGUSR2")
+    keeper: u32
+    @cli.Command(value_name: "file", require: "frames", help: "Write a picture of made-up work to this file, without a window; needs --frames")
+    headless_render: Option<str>
+    @cli.Command(value_name: "count", help: "End after this many frames; the picture is of the last")
+    frames: Option<u32>
+}
+
+/// Blood's toolkit finds these among the program's arguments by itself, and only as a word of their own.
+const TOOLKIT: [str; 2] = ["--headless-render", "--frames"]
+
+/// Reads all of the arguments, or says what is wrong with them. Asking for help "fails" too, with code 0.
+fn read_start(args: Vec<str>) -> Start fails { cli.Usage } {
+    // macOS can add this one when it opens an app from Finder.
+    let start = cli.parse<Start>([arg.clone() for arg in args if !arg.starts_with("-psn_")])?
+    let texts = [
+        ("--server", start.server.clone()), ("--memory", start.memory.clone()), ("--screen", start.screen.clone())
+        ("--look", start.look.clone()), ("--trying", start.trying.clone()), ("--headless-render", start.headless_render.clone())
+    ]
+    for (flag, value) in texts {
+        // The parser takes the next option for the value of one that misses it.
+        if (value ?? "").starts_with("-") { fail cli.refuse("error: '$flag' needs a value, and '${value ?? ""}' is an option") }
+    }
+    // In these forms the toolkit does not see them, and a real window would open.
+    if start.headless_render == .Some("") { fail cli.refuse("error: '--headless-render' needs the name of a file") }
+    for flag in TOOLKIT {
+        if args.any({ arg => arg.starts_with("$flag=") }) { fail cli.refuse("error: write '$flag' and its value as two words, without '='") }
+    }
+    if start.server is .Some(url) && host_in(url) is .None { fail cli.refuse("error: not the address of a Corvi on this computer: $url") }
+    if start.look is .Some(name) && look_named(name) is .None {
+        let names = [one.clone() for (one, _) in LOOK_IDS]
+        fail cli.refuse("error: there is no theme '$name': choose from ${std.text.join(names, ", ")}")
+    }
+    if start.screen is .Some(name) && !scenes().any({ scene => scene.name == name }) {
+        fail cli.refuse("error: there is no screen '$name': --list names them")
+    }
+    start
+}
+
+fn Start.is_drawn(start: Start) -> bool { start.drawn || start.headless_render.is_some() }

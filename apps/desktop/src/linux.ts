@@ -71,11 +71,16 @@ async function icons(): Promise<boolean> {
 
 const quoted = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
-const launcher = (): string => `#!/bin/sh
+/** What `corvi` is on this computer, with the programs in the folder `app`. */
+export const launcher = (app: string): string => `#!/bin/sh
 # Corvi, as 'bun run app:install' put it in the folder below. 'corvi start' opens the window, which starts a server of its
-# own and stops it again on Exit. Every other command goes to the Corvi that runs: see 'corvi --help'.
-APP=${quoted(APP)}
-[ "\${1:-}" = start ] && exec "$APP/corvi-window"
+# own and stops it again on Exit; 'corvi start --help' has its options. Every other command goes to the Corvi that runs: see
+# 'corvi --help'.
+APP=${quoted(app)}
+if [ "\${1:-}" = start ]; then
+  shift
+  exec "$APP/corvi-window" "$@"
+fi
 exec "$APP/corvi" "$@"
 `;
 
@@ -123,7 +128,7 @@ export async function leaveNote(): Promise<void> {
 
 export async function install(parts: readonly string[]): Promise<void> {
   await placeParts(parts, APP);
-  await place(LAUNCHER, launcher(), 0o755);
+  await place(LAUNCHER, launcher(APP), 0o755);
   await place(ENTRY, desktopEntry(), 0o644);
   const drawn = await icons();
   console.log(`installed: ${ENTRY}`);

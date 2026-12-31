@@ -1,0 +1,86 @@
+namespace corvi_desktop
+
+/// The code that these end the program with, and what they print.
+priv fn refused(args: [str]) -> (u8, str) {
+    match (try read_start(std.slice.to_vec(args))) {
+        .Ok(_) => (255, "it starts")
+        .Err(usage) => (usage.code, usage.message.clone())
+    }
+}
+
+test "without arguments it is Corvi" {
+    let start = read_start([])?
+    assert start == (Start { server: .None, memory: .None, drawn: false, screen: .None, look: .None, list: false, trying: .None, keeper: 0, headless_render: .None, frames: .None })
+    assert !start.is_drawn()
+}
+
+test "what the scripts of the checkout start it with is read" {
+    let tried = read_start(["--look", "raven", "--trying", "my-branch", "--server", "http://127.0.0.1:43117", "--keeper", "812"])?
+    assert tried.look == .Some("raven")
+    assert tried.trying == .Some("my-branch")
+    assert tried.server == .Some("http://127.0.0.1:43117")
+    assert tried.keeper == 812
+    assert !tried.is_drawn()
+    assert read_start(["--drawn", "--trying", "my-branch"])?.is_drawn()
+    assert read_start(["--list"])?.list
+    let picture = read_start(["--look", "dusk", "--screen", "project", "--headless-render", "/tmp/project.png", "--frames", "3"])?
+    assert picture.screen == .Some("project")
+    assert picture.is_drawn()
+    assert read_start(["--server", "http://127.0.0.1:1", "--memory", "/x"])?.memory == .Some("/x")
+}
+
+test "help is an answer, and names every option" {
+    for flag in ["--help", "-h"] {
+        let (code, said) = refused([flag.clone()])
+        assert code == 0
+        for option in ["--server", "--memory", "--drawn", "--screen", "--look", "--list", "--trying", "--keeper", "--headless-render", "--frames"] {
+            assert said.contains(option)
+        }
+        for (look, _) in LOOK_IDS { assert said.contains(look) }
+    }
+    // Also beside another option.
+    assert refused(["--drawn", "--help"]).0 == 0
+}
+
+test "what it does not know is refused, and named" {
+    for word in ["--nope", "nope", "--headless-daemon"] {
+        let (code, said) = refused(["--drawn", word.clone()])
+        assert code == 2
+        assert said.contains("'$word'")
+    }
+    assert refused(["--server"]).0 == 2
+    assert refused(["--keeper", "me"]).0 == 2
+    assert refused(["--server", "nonsense"]).0 == 2
+    let (code, said) = refused(["--look", "pink"])
+    assert code == 2
+    assert said.contains("'pink'") && said.contains("ultramarine")
+    let (code_of_screen, said_of_screen) = refused(["--screen", "nowhere"])
+    assert code_of_screen == 2
+    assert said_of_screen.contains("'nowhere'")
+}
+
+test "an option without its value does not take the next option for it" {
+    for flag in ["--server", "--memory", "--screen", "--look", "--trying", "--headless-render", "--keeper", "--frames"] {
+        let (code, said) = refused([flag.clone(), "--drawn"])
+        assert code == 2
+        assert said.contains(flag)
+    }
+    assert refused(["--headless-render", "--drawn", "--frames", "3"]).0 == 2
+    assert refused(["--trying", "-h"]).0 == 2
+}
+
+test "a picture says after how many frames, since it would never end otherwise" {
+    let (code, said) = refused(["--headless-render", "/tmp/project.png"])
+    assert code == 2
+    assert said.contains("--frames")
+}
+
+test "what macOS adds when it opens the app is no option" {
+    assert read_start(["-psn_0_12345"])? == read_start([])?
+}
+
+test "an option of the toolkit is refused in the form that it does not read" {
+    assert refused(["--headless-render=/tmp/project.png", "--frames", "3"]).0 == 2
+    assert refused(["--headless-render", "/tmp/project.png", "--frames=3"]).0 == 2
+    assert refused(["--headless-render", "", "--frames", "3"]).0 == 2
+}
