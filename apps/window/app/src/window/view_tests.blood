@@ -297,6 +297,17 @@ test "Files takes the whole page, and the terminal is back after it" {
 
 fn Desk.is_there(d: Desk, path: str) -> bool { d.w.rect_of(place_of(path)) is .Some(_) }
 
+/// Every text that is drawn, each as a whole, also when it is cut off on screen.
+fn Desk.texts(d: Desk) -> Vec<str> {
+    let decl = d.w.slab.v.decl
+    let out: Vec<str> = []
+    for i in 0..decl.text_len.len() {
+        let (at, size) = (decl.text_at[i].to_u64(), decl.text_len[i].to_u64())
+        if size > 0 { out.push(std.text.from_utf8_lossy(decl.bytes[at..at + size])) }
+    }
+    out
+}
+
 test "the new idea has its repositories on a tab of their own, and its plan beside both" {
     let d = Desk.opened([.Go(.NewIdea)])
     let form = "body/page/behind/sheet/form"

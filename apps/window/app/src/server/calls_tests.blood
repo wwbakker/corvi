@@ -127,3 +127,58 @@ test "what was typed just before the window closes is on the server" {
         calls.close()
     }
 }
+
+/// Turn the second server of the sandbox off or on: `way` is `--away` or `--back`.
+priv fn turn_far(way: str) -> bool needs { std.sys.Env, std.sys.Process } {
+    let command = std.sys.command("bun")
+    for word in [std.sys.Env.var("BLOOD_CORVI_SANDBOX") ?? "", way.clone(), std.sys.Env.var("BLOOD_CORVI_ROOT") ?? ""] { std.sys.arg(mut command, word) }
+    let Ok(output) = try std.sys.Process.run_status(command) else { return false }
+    output.status == (std.sys.Exit.Code { code: 0 })
+}
+
+/// The titles of what is known of the changes on the second server.
+priv fn far_titles(s: Session) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in s.server.remotes { if one.id == "far" { for change in one.changes { out.push(change.title.clone()) } } }
+    out
+}
+
+/// Take in what comes until the second server is there or is not, and all that was asked is answered. The first one looks for it
+/// every half minute at the least.
+priv fn hears_far(mut s: Session, mut calls: Calls, mut told: Vec<Told>, is_there: bool) -> bool needs { std.sys.Clock, std.sys.Net } {
+    for _ in 0..4_000 {
+        let _ = calls.turn(mut told)
+        let _ = s.take_in(mut calls, std.mem.take(mut told))
+        if s.server.reach is .Here && s.server.answers("far") == is_there && s.server.reading.len() == 0 { return true }
+        rest()
+    }
+    false
+}
+
+@tag("server")
+test "a workspace on another real server is read, keeps what it had while that is away, and is read again" {
+    provide { std.sys.Host } {
+        let .Some(url) = std.sys.Env.var("BLOOD_CORVI_URL") else { assert false; return }
+        let .Some(host) = host_in(url) else { assert false; return }
+        let m = Model.empty()
+        let s = Session { live: Live { m: move m }, presence: Presence { id: "far" } }
+        let calls = Calls { host }
+        let told: Vec<Told> = []
+        calls.start(corvi_core.Request.read("/events"), .News, mut told)
+        assert hears_far(mut s, mut calls, mut told, true)
+        std.test.assert_eq("read", far_titles(s), ["A change on the far server"])
+        // The change here has the same id.
+        for change in s.server.all_changes() { assert corvi_core.plain(change.id) == "sandbox" }
+        assert s.server.all_changes().len() == 2
+
+        assert turn_far("--away")
+        assert hears_far(mut s, mut calls, mut told, false)
+        std.test.assert_eq("kept", far_titles(s), ["A change on the far server"])
+        // Without what it had, only another read can bring it.
+        for one in mut s.server.remotes { one.changes = [] }
+        assert turn_far("--back")
+        assert hears_far(mut s, mut calls, mut told, true)
+        std.test.assert_eq("read again", far_titles(s), ["A change on the far server"])
+        calls.close()
+    }
+}

@@ -4,8 +4,9 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { withoutPaneVariables } from "@corvi/test-support/isolation";
-import { pidAlive, testTempDir } from "@corvi/test-support/temp";
+import { pidAlive, testRun, testTempDir } from "@corvi/test-support/temp";
 import { waitFor } from "@corvi/test-support/wait";
+import { runOf, testRoots } from "../../../scripts/clean-test.ts";
 
 const REPO = join(import.meta.dir, "..", "..", "..");
 const SCRIPT = join(REPO, "scripts", "sandbox-server.ts");
@@ -128,14 +129,23 @@ test("what a sandbox sets up is its own, and not that of the Corvi you use", asy
   }
 }, 120_000);
 
-test("Ctrl+C still ends a sandbox as an interruption, and cleans up", async () => {
-  const { sandbox, root } = await startSandbox(["--empty"]);
-  const [recordedPid] = (await Bun.file(join(root, "sandbox.pid")).text()).split("\n");
-  expect(Number(recordedPid)).toBe(sandbox.pid);
-  sandbox.kill("SIGINT");
-  expect(await sandbox.exited).toBe(130);
-  expect(existsSync(root)).toBe(false);
-}, 120_000);
+test.each([
+  ["Ctrl+C", "SIGINT", 130],
+  ["closing its terminal", "SIGHUP", 129],
+] as const)(
+  "%s ends a sandbox as an interruption, and cleans up",
+  async (_, signal, code) => {
+    // The second one is in a group of its own, and hears of neither by itself.
+    const { sandbox, root } = await startSandbox(["--far"]);
+    const [recordedPid] = (await Bun.file(join(root, "sandbox.pid")).text()).split("\n");
+    expect(Number(recordedPid)).toBe(sandbox.pid);
+    sandbox.kill(signal);
+    expect(await sandbox.exited).toBe(code);
+    expect(existsSync(root)).toBe(false);
+    expect(processesOf(root)).toEqual([]);
+  },
+  120_000,
+);
 
 test("SIGUSR2 starts the server again where it was, with its change and its terminals", async () => {
   const { sandbox, root, url } = await startSandbox(["--agents", "input"]);
@@ -202,6 +212,138 @@ test("--remote --json answers an address and a code a device can pair with, and 
     if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
     await sandbox.exited;
     await rm(root, { recursive: true, force: true });
+  }
+}, 120_000);
+
+/** Everything that runs with `root` in its command line, and on Linux also in its environment, where a server has it. */
+const processesOf = (root: string): readonly string[] =>
+  Bun.spawnSync(["ps", "axeww", "-o", "pid=,command="])
+    .stdout.toString()
+    .split("\n")
+    .filter((line) => line.includes(root));
+
+/** What the first sandbox says of the workspace on the second. */
+const farStatus = async (url: string): Promise<string | undefined> => {
+  const answer = (await (await fetch(`${url}/api/remotes/availability`)).json()) as {
+    availability: readonly { source: string; status: { _tag: string } }[];
+  };
+  return answer.availability.find(({ source }) => source === "far")?.status._tag;
+};
+
+const turned = (root: string, way: "away" | "back"): { code: number; output: string } => {
+  const { exitCode, stdout, stderr } = Bun.spawnSync(["bun", SCRIPT, `--${way}`, root], { cwd: REPO });
+  return { code: exitCode ?? -1, output: stdout.toString() + stderr.toString() };
+};
+
+test("--far starts a second sandbox that is a workspace of the first, goes away, comes back, and ends with it", async () => {
+  const { sandbox, root, url } = await startSandbox(["--far", "--agents", "input"]);
+  try {
+    const titles = async (path: string): Promise<readonly string[]> =>
+      ((await (await fetch(`${url}${path}`)).json()) as readonly { title: string }[]).map(
+        ({ title }) => title,
+      );
+    expect(await titles("/api/changes")).toEqual(["A change to look at"]);
+    expect(await titles("/remote/far/api/changes")).toEqual(["A change on the far server"]);
+    expect(await farStatus(url)).toBe("available");
+    if (process.platform === "linux") {
+      // An older one has nothing itself that keeps it from powering this computer off.
+      const pid = (await Bun.file(join(root, "far", "sandbox.pid")).text()).split("\n")[0];
+      const environment = (await Bun.file(`/proc/${pid}/environ`).text()).split("\0");
+      expect(environment.find((one) => one.startsWith("PATH="))).toStartWith(`PATH=${root}/no-power:`);
+    }
+
+    expect(turned(root, "away")).toEqual({ code: 0, output: expect.stringContaining("is away") });
+    await waitFor("the far server to be missed", async () => (await farStatus(url)) === "unavailable");
+    expect((await fetch(`${url}/remote/far/api/changes`)).status).toBe(502);
+    // Many at once do not take each other's answer: each did it, or is told that another is at it.
+    const ways = Array.from({ length: 8 }, (_, at) => (at % 2 === 0 ? "away" : "back"));
+    const said = await Promise.all(
+      ways.map(async (way) => {
+        const asked = Bun.spawn(["bun", SCRIPT, `--${way}`, root], {
+          cwd: REPO,
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        return (await new Response(asked.stdout).text()) + (await new Response(asked.stderr).text());
+      }),
+    );
+    expect(
+      said.filter(
+        (one, at) =>
+          !one.includes(`the second server is ${ways[at]}`) && !one.includes("being turned off or on"),
+      ),
+    ).toEqual([]);
+    // Asked twice, it is so already.
+    turned(root, "away");
+    expect(turned(root, "away").code).toBe(0);
+    expect(turned(root, "back")).toEqual({ code: 0, output: expect.stringContaining("is back") });
+    await waitFor("the far server to be found again", async () => (await farStatus(url)) === "available");
+    expect(await titles("/remote/far/api/changes")).toEqual(["A change on the far server"]);
+    if (process.platform === "linux") {
+      // `test:clean` finds both servers and their terminal hosts, if a test were to leave them.
+      const roots = await testRoots();
+      const ours = processesOf(root)
+        .map((one) => one.trim().replace(/^\d+ /, ""))
+        .filter((one) => /\/corvi .*serve |\/corvi-terminal-host --socket /.test(one));
+      expect(ours.map((one) => runOf(one, roots))).toEqual(Array.from({ length: 4 }, () => testRun()));
+    }
+
+    // Its script is killed, and the server that this leaves is not in the way of the next one.
+    const [script] = (await Bun.file(join(root, "far", "sandbox.pid")).text()).split("\n");
+    process.kill(Number(script), "SIGKILL");
+    await waitFor("the script to be gone", async () => !pidAlive(Number(script)));
+    expect(turned(root, "back").code).toBe(0);
+    await waitFor("the far server to be found again", async () => (await farStatus(url)) === "available");
+
+    expect((await stopSandbox(root)).code).toBe(0);
+    expect(existsSync(root)).toBe(false);
+    expect(processesOf(root)).toEqual([]);
+  } finally {
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+  }
+}, 180_000);
+
+test("a sandbox that is stopped while its second one is built leaves nothing of either", async () => {
+  const sandbox = Bun.spawn(["bun", SCRIPT, "--far", "HEAD"], {
+    cwd: REPO,
+    env: withoutPaneVariables(process.env),
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  try {
+    const { value } = await sandbox.stdout.getReader().read();
+    const root = /for a sandbox on (\S+)/.exec(new TextDecoder().decode(value))![1]!;
+    await waitFor("the setup of the second one", async () =>
+      existsSync(join(root, "far-checkout", "node_modules")),
+    );
+    expect(turned(root, "away")).toEqual({ code: 1, output: expect.stringContaining("still starting") });
+    expect((await stopSandbox(root)).code).toBe(0);
+    expect(await sandbox.exited).toBe(0);
+    expect(existsSync(root)).toBe(false);
+    expect(processesOf(root)).toEqual([]);
+  } finally {
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+  }
+}, 180_000);
+
+test("--away and --back say so when there is no second sandbox", async () => {
+  const { sandbox, root } = await startSandbox(["--empty"]);
+  try {
+    expect(turned(root, "away")).toEqual({
+      code: 1,
+      output: expect.stringContaining("has no second server"),
+    });
+    expect((await stopSandbox(root)).code).toBe(0);
+    expect(turned(root, "back")).toEqual({
+      code: 1,
+      output: expect.stringContaining("no sandbox is recorded"),
+    });
+  } finally {
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
   }
 }, 120_000);
 
@@ -379,6 +521,10 @@ test.each([
   [["--json", "--stop", "somewhere"], "unknown argument --stop"],
   [["--stop", "somewhere", "--json"], "--stop takes the root and nothing else"],
   [["--seed"], "--seed needs a value"],
+  [["--far", "no-such-commit"], "not no-such-commit"],
+  [["--far", "--root", "somewhere"], "--far needs a fresh root"],
+  [["--away"], "--away needs the sandbox's root"],
+  [["--back", "somewhere", "--json"], "--back takes the root and nothing else"],
   [["--seed", "no/such/folder"], "--seed takes a folder that is there"],
 ])("%j is refused before anything starts", async (args, reason) => {
   const refused = Bun.spawn(["bun", SCRIPT, ...args], { cwd: REPO, stdout: "ignore", stderr: "pipe" });

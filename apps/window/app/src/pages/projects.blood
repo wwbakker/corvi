@@ -50,7 +50,7 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     // What is wrong between two computers is not left for the end.
     let remote = m.remote_of(at)
     let is_first = if remote is .Some(it) { !it.problem.is_empty() } else { false }
-    if is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, remote, mut v) } }
+    if is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, one.workspace, remote, mut v) } }
     v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
         let is_busy = m.office.closing == m.project_key(at)
         button(mut v, p, "close", if is_busy { "Closing…" } else { "Close project" }, if is_busy { .Off } else { .Plain }, .Project(.AskClose(at)))
@@ -70,7 +70,7 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
                 icon_button(mut v, p, "drop", .Close, "Take ${corvi_core.repository_name(it)} out", p.muted, false, .Project(.Edit(.Drop(it.url.clone()))))
             }
             if !it.problem.is_empty() { v.row_at("problem", i, ui.Box {}) { mut v => prose(mut v, "text", "${corvi_core.repository_name(it)} is ${it.problem}. Take it out, and add it again.", 11.5, p.warn) } }
-            else if !is_here { v.row_at("absent", i, ui.Box {}) { mut v => say(mut v, "text", "Not on this computer", 11.5, ui.FACE_REGULAR, p.warn) } }
+            else if !is_here { v.row_at("absent", i, ui.Box {}) { mut v => say(mut v, "text", "Not on ${m.computer_of(one.workspace)}", 11.5, ui.FACE_REGULAR, p.warn) } }
         }
         let offered: u64 = 0
         for i in 0..m.shelf.recent.len() {
@@ -84,16 +84,16 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     if m.office.histories.get_view(m.windows_key(.Project(at))) is .Some(history) {
         prose(mut v, "history", corvi_core.history_told(history, m.shelf.now), 12.0, p.muted)
         if !history.problem.is_empty() { prose(mut v, "uncommitted", "Not committed: ${history.problem}", 12.0, p.error) }
-        if !is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, remote, mut v) } }
+        if !is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, one.workspace, remote, mut v) } }
     }
 }
 
 /// Where the project is shared, whether it is the same there, and what is wrong.
-priv fn remote_facts(m: Model, p: Palette, remote: Option<corvi_api.ProjectRemote>, mut v: ui.View<Msg>) {
+priv fn remote_facts(m: Model, p: Palette, workspace: str, remote: Option<corvi_api.ProjectRemote>, mut v: ui.View<Msg>) {
     say(mut v, "title", "Shared through git", 12.0, ui.FACE_REGULAR, p.muted)
     let is_used = if remote is .Some(it) { it.shared } else { false }
     let .Some(it) = remote else {
-        prose(mut v, "none", "Its files and their history are only on this computer.", 12.5, p.muted)
+        prose(mut v, "none", "Its files and their history are only on ${m.computer_of(workspace)}.", 12.5, p.muted)
         v.row("does", ui.Box {}) { mut v => button(mut v, p, "share", "Share…", .Plain, .Project(.AskShare)) }
         return
     }

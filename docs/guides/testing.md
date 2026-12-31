@@ -74,7 +74,19 @@ bun apps/window/src/drive.ts --server <url> < steps       # or on a server that 
 bun apps/window/src/drive.ts --home <folder> --bar < steps   # or an app installed in a folder, with a bar that shows its tray icon
 ```
 
-`drive.ts` says in its header which steps it knows. Use it when a change is about what has the keyboard, or what is under the
+What the window does with a workspace of another computer is tried on two servers. `--far` starts the second one and pairs it;
+with a commit (from #290 on) that is an older Corvi, as the other computer has until somebody updates it:
+
+```sh
+bun run app:try --far                                     # both servers are of this checkout
+bun apps/window/src/drive.ts --try --far <commit> < steps # and here the second one is older
+bun run sandbox:server --far <commit>                     # only the servers; --away <root> and --back <root> turn the second off and on
+```
+
+Try an older one when a change is about what the window asks of a server, or the answer to it. No test does that by itself: the
+tests have a second server of this checkout only.
+
+`drive.ts` says in its header which steps it knows, with `away` and `back` for the second server. Use it when a change is about what has the keyboard, or what is under the
 pointer. A server to look at is a sandbox:
 
 ```sh

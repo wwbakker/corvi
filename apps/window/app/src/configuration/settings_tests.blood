@@ -52,6 +52,24 @@ test "each level says where a value is from, and gives back its own" {
     assert w.prefs.origin(level, flow, false).told() == "from A" && w.prefs.said_in(0, flow) is .None
 }
 
+test "the file of the settings is named only for a workspace whose settings are in it" {
+    let intro = "body/page/work/behind/sheet/panes/view/content/settings/inside/intro"
+    let d = Desk.opened([])
+    d.m = on_settings_of(1)
+    d.show()
+    assert d.is_there(intro)
+    d.m.prefs.put(["workspaces", "1", "remote"], "{\"url\":\"u\"}")
+    d.show()
+    assert d.m.prefs.is_remote() && !d.is_there(intro)
+    // Where that server is, is said on the page of Corvi's own settings, and kept in the file.
+    d.m.update(.Setting(.DiscardAndLeave))
+    d.m.go(.Settings { page: CONTEXTS })
+    d.m.prefs.scope = .Some(1)
+    d.m.prefs.put(["workspaces", "1", "remote"], "{\"url\":\"u\"}")
+    d.show()
+    assert d.m.prefs.is_remote() && d.is_there("body/page/behind/sheet/content/settings/inside/intro")
+}
+
 test "the settings of a workspace are on its page, and leaving them with edits asks first" {
     let m = on_settings_of(1)
     assert m.prefs.scope == .Some(1) && m.open_settings() == .Some(LOCATIONS)

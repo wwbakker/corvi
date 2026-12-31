@@ -12,8 +12,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const LOG = ".offload/test.log";
-/** Tests ask git questions, and a job does not have the repository: in a worktree, `.git` only names a folder. */
-const WITH_GIT = "git init --quiet && git add --all && exec";
+/** Tests ask git questions, and a job does not have the repository: in a worktree, `.git` only names a folder. One of them builds
+ * what was committed last. */
+export const WITH_GIT = [
+  "git init --quiet",
+  "git add --all",
+  "git -c user.name=offload -c user.email=offload@corvi.test commit --quiet --message=files",
+  "exec",
+].join(" && ");
 
 /** How the tests ended, by the exit code of the job and what it printed. The runner always ends with its own result. */
 export const outcomeOf = (code: number, output: string): "passed" | "FAILED" | "no result" => {

@@ -44,26 +44,29 @@ const run = async (
 ): Promise<string> => {
   const [program = "", ...args] = command;
   const output = options.quiet === true ? "pipe" : "inherit";
-  const child = spawn(program, args, {
-    cwd: options.cwd,
-    env: options.env ?? process.env,
-    stdio: ["ignore", output, output],
-    detached: true,
-  });
   const said: Buffer[] = [];
-  child.stdout?.on("data", (chunk: Buffer) => said.push(chunk));
-  child.stderr?.on("data", (chunk: Buffer) => said.push(chunk));
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  let group: number | undefined;
   const stop = (signal: NodeJS.Signals): void => {
-    if (child.pid === undefined) return;
+    if (group === undefined) return;
     try {
-      process.kill(-child.pid, signal);
+      process.kill(-group, signal);
     } catch {
       // All of them have ended already.
     }
   };
+  // Before it starts: one that comes while it does would end this process alone, and is heard once it has started.
   for (const signal of signals) process.on(signal, stop);
   const end = await new Promise<number | string | null>((resolve, reject) => {
+    const child = spawn(program, args, {
+      cwd: options.cwd,
+      env: options.env ?? process.env,
+      stdio: ["ignore", output, output],
+      detached: true,
+    });
+    group = child.pid;
+    child.stdout?.on("data", (chunk: Buffer) => said.push(chunk));
+    child.stderr?.on("data", (chunk: Buffer) => said.push(chunk));
     child.once("error", reject);
     child.once("close", (code, signal) => resolve(code ?? signal));
   }).finally(() => {

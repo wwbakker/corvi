@@ -55,7 +55,7 @@ Arriving at a change or a dashboard never starts a terminal: only **+**, its lea
 started does. A window you open becomes the current one; one opened by background work (a script run,
 a subagent) leaves the terminal you are looking at selected.
 
-A remote workspace that cannot be reached stays selectable, marked **(Unavailable)**, and shows its
+A remote workspace that cannot be reached stays selectable, marked **unavailable**, and shows its
 last known data ([unavailable workspaces](configuration.md#remote-workspaces-that-are-unavailable)).
 
 ### The icon in the tray
