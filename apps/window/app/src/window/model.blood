@@ -4,7 +4,7 @@ namespace corvi_desktop
 @derive(Copy, Eq, Show) pub enum ChangeView { Plan, Workflow, Dashboard, Files, Transcripts }
 /// The views of the page of a project, and of the page of a workspace.
 @derive(Copy, Eq, Show) pub enum ProjectView { Overview, Changes, Files, Schedules, Feedback, Insights, Settings }
-@derive(Copy, Eq, Show) pub enum WorkspaceView { Projects, Workflows, Prompts, Profiles, Files, Settings }
+@derive(Copy, Eq, Show) pub enum WorkspaceView { Projects, Files, Settings }
 
 /// Everything the column and the tabs lead to. A change, a project and a workspace are their place in the model's lists.
 @derive(Copy, Eq, Show)
@@ -229,10 +229,12 @@ pub enum Msg {
     CreateIdea
     /// Leave the new idea, and what was written for it.
     DiscardIdea
-    /// Start an idea in the project of what is open.
+    /// Start an idea in the project that was used last.
     NewIdeaHere
     /// Start an idea that belongs to this project.
     NewIdeaIn(u64)
+    /// Start an idea in this workspace that belongs to no project.
+    NewIdeaLoose(u64)
     CreateProject
     Project(ProjectDeed)
     Insight(InsightDeed)
@@ -708,6 +710,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Bar(deed) => m.bar_deed(deed)
         .Pick { choice, option } => {
             m.pick(choice, option)
+            if choice is .IdeaWorkspace | .IdeaProject { m.unfold_idea() }
             if m.dialog == .Some(.NewTerminal) { m.suit_session() }
         }
         .CloseMenu => {
@@ -792,6 +795,10 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .NewIdeaIn(project) => {
             m.settle()
             m.idea_in(project)
+        }
+        .NewIdeaLoose(workspace) => {
+            m.settle()
+            m.start_idea(workspace, .None)
         }
         .CreateProject => m.post_project()
         .Project(deed) => m.project_deed(deed)
@@ -891,6 +898,7 @@ fn Model.clear_idea(mut m: Model) {
     for c in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] { m.picks[c.slot()] = 0 }
     m.flags[Flag.IdeaRepositories.slot()] = false
     m.papers.retain({ one => one.pad.name != "idea" })
+    m.recall_start()
 }
 
 /// Go to the terminal an event is about, or to its change once that terminal is gone.
@@ -921,10 +929,10 @@ priv fn Model.open_terminal(mut m: Model, window: str) {
     }
 }
 
-/// The window of a change that matters most: an agent before a terminal, and of those one that waits for you, one
+/// The window of a change or a project that matters most: an agent before a terminal, and of those one that waits for you, one
 /// that works, or the one in front.
-fn Model.busiest(m: Model, change: u64) -> Option<u64> {
-    let own = m.terminals_of(.Change(change))
+fn Model.busiest(m: Model, owner: Owner) -> Option<u64> {
+    let own = m.terminals_of(owner)
     let best: Option<u64> = .None
     let most: u64 = 0
     for i in own {

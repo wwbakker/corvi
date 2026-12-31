@@ -129,8 +129,8 @@ test "the last run of a script counts, of this change alone" {
         session("d", "CH-1", "m", "1", .None), session("e", "CH-1", "n", "1", .Some(corvi_terminals.End { code: .Some(3) })), session("f", "CH-1", "o", "1", .Some(corvi_terminals.End { code: .Some(0), signal: 15 }))
     ]
     assert runs_in(all, "CH-1") == [
-        SetupRun { label: "Install k", window: "b", state: .Done }, SetupRun { label: "Install m", window: "d", state: .Running }
-        SetupRun { label: "Install n", window: "e", state: .Failed { code: 3 } }, SetupRun { label: "Install o", window: "f", state: .Stopped }
+        SetupRun { key: "k", label: "Install k", window: "b", state: .Done }, SetupRun { key: "m", label: "Install m", window: "d", state: .Running }
+        SetupRun { key: "n", label: "Install n", window: "e", state: .Failed { code: 3 } }, SetupRun { key: "o", label: "Install o", window: "f", state: .Stopped }
     ]
 }
 

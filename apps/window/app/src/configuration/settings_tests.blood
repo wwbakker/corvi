@@ -57,7 +57,7 @@ test "the settings of a workspace are on its page, and leaving them with edits a
     assert m.prefs.scope == .Some(1) && m.open_settings() == .Some(LOCATIONS)
     // What is of this computer is not there, and neither is the list of workspaces.
     let pages = m.settings_pages()
-    assert !pages.contains(CONTEXTS) && !pages.contains(DEVICES) && !pages.contains(APPEARANCE) && pages.contains(EXTENSIONS) && pages.contains(OWN_FILES)
+    assert !pages.contains(CONTEXTS) && !pages.contains(DEVICES) && !pages.contains(APPEARANCE) && pages.contains(EXTENSIONS)
     m.update(.Setting(.Page(IDEATION)))
     m.sets(["defaultWorkflow"], "\"fix\"")
     assert m.unsaved() == "Unsaved settings" && m.dialog is .None
@@ -80,11 +80,9 @@ test "a file that is opened from the settings of a workspace asks about edits to
     let m = on_settings_of(1)
     let root = corvi_api.FileRoot { tag: "workspace", workspace: m.workspace_id(1) }
     m.sets(["defaultWorkflow"], "\"fix\"")
-    for away in [ConfigDeed.Open { root: root.clone(), path: "a.prompt.md" }, .New("prompt")] {
-        m.update(.Config(away.clone()))
-        assert m.dialog == .Some(.Unsaved) && m.screen == .Workspace { at: 1, view: .Settings } && m.prefs.is_dirty()
-        m.update(.CloseDialog)
-    }
+    m.update(.Config(.Open { root: root.clone(), path: "a.prompt.md" }))
+    assert m.dialog == .Some(.Unsaved) && m.screen == .Workspace { at: 1, view: .Settings } && m.prefs.is_dirty()
+    m.update(.CloseDialog)
     // However you came to another page, the edits are there and not forgotten.
     m.go(.Events)
     assert m.unsaved() == "Unsaved settings"
@@ -115,7 +113,7 @@ test "a workspace that is not in the settings gets no field, and one on another 
     assert m.prefs.scope is .None && m.no_fields(LOCATIONS).contains("not in Corvi's settings")
     m.setting_heard(.View, 200, VIEW.replace("{\"id\":\"b\",", "{\"id\":\"b\",\"remote\":{\"url\":\"u\"},"))
     m.update(.Go(.Workspace { at: 1, view: .Settings }))
-    assert m.prefs.is_remote() && m.settings_pages() == [IDEATION, OWN_FILES] && m.no_fields(IDEATION).contains("on the server that has it")
+    assert m.prefs.is_remote() && m.settings_pages() == [IDEATION] && m.no_fields(IDEATION).contains("on the server that has it")
 }
 
 priv fn Model.sets(mut m: Model, key: [str], value: str) { m.update(.Setting(.Put { path: m.prefs.path(key), value: value.clone() })) }

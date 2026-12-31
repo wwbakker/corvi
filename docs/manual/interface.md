@@ -12,23 +12,27 @@ Corvi opens without it.
 The left column is a tree of your work: each workspace, its open [projects](#projects), and under a project its changes that
 are not finished, ideas too, the oldest first. Changes in no project are under **No project** in their workspace. A click on a
 workspace or a project opens [its page](#the-page-of-a-workspace), and the arrow before it folds what is under it, which Corvi
-remembers on this computer. **+** on a project starts a new change in it. "2 closed projects" at the end of a workspace leads to
+remembers on this computer. **No project** folds too, and has no page. The green **+** on a project starts a new change in it, and the one on
+**No project** a change without a project. "2 closed projects" at the end of a workspace leads to
 where you [open them again](#open-and-close-a-project).
 
 Each change shows its state as a coloured bar, an activity icon (a robot when it has an agent window, green while one is working,
 yellow while one waits for you; click it to open that window), its builds (▶), its [workflow](changes.md#workflows) step, marked when
 the workflow is halted waiting for you, and how many of its questions are open.
 
-A project has the same two numbers when something waits for you. The yellow one counts what is stopped until you do something: its agents
+A project has an icon for its own agents and terminals, as a change has. A click on it opens the one that matters most: an agent before
+a shell, and one that waits for you before one that works.
+
+A project has two numbers when something waits for you. The yellow one counts what is stopped until you do something: its agents
 that wait, and its [schedules](#schedules) that need approval. The red one counts open [questions](#questions). While a project is
-folded, the numbers count its changes too, and a folded workspace counts everything in it.
+folded, the numbers count its changes too, as they do on a folded **No project**, and a folded workspace counts everything in it.
 
 Below the tree are the pages about all of your work: **Change archive** has the finished changes, **Azure DevOps** is there when a
 workspace uses it, **Leftovers** lists the directories that finished or abandoned changes left in the changes root and is there only
 while there are any, **Feedback** and **Questions** are of all open projects, and **Events** lists [what happened](#events).
 **Questions** has the number of [questions](#questions) you have not answered.
 
-A new change starts in the project of what is open, or else in the one you used last. You can pick another one, or none, in the wizard.
+**New change** on **Change archive** starts one in the project you used last. You can pick another project, or none, in the wizard.
 When Corvi starts, it opens the project you used last.
 
 The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the power control
@@ -37,8 +41,8 @@ The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the pow
 have started, a restart icon ([terminals](terminals.md#sessions-and-attachment)). Drag the column's
 edge to resize it. On a narrow window it is a drawer with a toggle.
 
-An unfinished wizard is in the tree, in the project it is for, as **New idea** or the title you typed; opening it
-restores its draft.
+An unfinished wizard is in the tree, in the project it is for or under **No project**, as **New idea** or the title you typed; opening it
+restores its draft. Beginning one, or giving it another project, unfolds what it is in; folding that again hides it, as it hides a change.
 
 Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dashboard**, **Files**)
 open beside its terminal, and clicking a view's button again hides it. The arrows at the bottom of the column
@@ -87,7 +91,7 @@ keyboard is in something of its own: a terminal, a text field, a tree or a dialo
 gets the keyboard back after a key, if it is still on the page. Picking a change with `W` always leaves the keys up, because the
 next key is often a view or a terminal of it. `Escape` puts away one layer at a time, and `Ctrl+Space` leaves the mode outright.
 
-- The tree has four keys, each for a group: `Q` its workspaces and projects, `W` its changes, `E` the **+** of each project and `R` the
+- The tree has four keys, each for a group: `Q` its workspaces and projects, `W` its changes, `E` the **+** of each project and of **No project**, and `R` the
   arrows that fold. `T` is **Change archive**, and the pages after it have `Y` to `P`. `N` and `M` are Back and Forward, the last
   two of the bottom row; `B` is the restart icon of the terminal host, when it is there.
 - In a group, `1`–`9` and `0` pick one. The arrows go through all of it, `Enter` picks, and `PageDown` and `PageUp` go to the
@@ -184,7 +188,7 @@ A level that says nothing gets what the one above it says. Beside each setting i
 the value again, and names what you go back to.
 
 The first two edit the config file; [configuration](configuration.md#settings-and-levels) documents its keys. Their sections sit in a tree
-you can filter by name. **Workflows, prompts and profiles**, below them, leads to the files of a workspace. Some sections differ from the rest:
+you can filter by name. Some sections differ from the rest:
 
 - **Appearance** belongs to this device, not to the config file, and applies at once, with no **Save**:
   [themes](#themes), [font](#monospace-font), [text size](#text-size), and how long the raven flies in when Corvi opens. The
@@ -288,9 +292,8 @@ anything it names.
 A click on a workspace opens its page. The buttons at the right edge are its views:
 
 - **Projects**: the open projects, each with a mark while an agent works or waits in it, and the closed ones. **New project** and
-  **Import…** make one, and **New change** starts a change here.
-- **Workflows**, **Prompts** (scripts too) and **Profiles**: the workspace's files of that kind, for all of its projects.
-- **Files**: [all files of the workspace](configuration.md#the-configuration-files), and what Corvi ships
+  **Import…** make one.
+- **Files**: [all files of the workspace](configuration.md#the-configuration-files), such as its workflows, prompts, scripts and profiles, and what Corvi ships
   ([Built-in](configuration.md#the-built-in-files)) to copy from.
 - **Settings**: the workspace's own [settings](#settings), among them what the
   [orchestrators](#automated-pickup-and-the-orchestrator) of its projects may do together.
@@ -306,8 +309,8 @@ one, and beside them is one of its views. The buttons at the right edge open a v
 prompts and scripts of the project.
 
 - **Overview**: `PROJECT.md`, to read and edit, with the project's repositories and its last commit.
-- **Changes**: all of its changes, the finished ones too. **New change** opens the wizard with the project and its repositories
-  filled in; a draft you had begun keeps what it has, and gets only what it lacks.
+- **Changes**: all of its changes, the finished ones too. The **+** of the project in the column, or **New change…** under **Actions**, opens
+  the wizard with the project and its repositories filled in; a draft you had begun keeps what it has, and gets only what it lacks.
 - **Files**: the files of the project and, under them, those of its workspace, which count for it too. Where both have a file of
   one name, the workspace's says **project's is used**. A change to a file of the workspace is a change for all of its projects.
   Scripts, prompts, workflows, profiles and skills are [configuration](configuration.md#the-configuration-files).

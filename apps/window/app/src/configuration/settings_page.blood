@@ -78,7 +78,7 @@ priv fn settings_page(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
         if m.prefs.problem.is_empty() { say(mut v, "reading", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) } else { prose(mut v, "problem", m.prefs.problem, 13.0, p.error) }
         return
     }
-    if page != DEVICES && page != VOICE && page != OWN_FILES { prose(mut v, "intro", "Written to ${corvi_core.json_text(m.prefs.view, ["path"]) ?? ""}, which you can also edit by hand. Saving takes effect at once.", 12.5, p.muted) }
+    if page != DEVICES && page != VOICE { prose(mut v, "intro", "Written to ${corvi_core.json_text(m.prefs.view, ["path"]) ?? ""}, which you can also edit by hand. Saving takes effect at once.", 12.5, p.muted) }
     if !m.prefs.problem.is_empty() { prose(mut v, "problem", m.prefs.problem, 13.0, p.error) }
     if page == REMOTE { return remote_access(m, p, mut v) }
     if page == DEVICES { return devices_page(m, p, mut v) }
@@ -87,7 +87,6 @@ priv fn settings_page(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
     if page == CONTEXTS { contexts_bar(m, p, mut v) }
     let why = m.no_fields(page)
     if !why.is_empty() { prose(mut v, "why", why, 13.0, p.muted) }
-    if page == OWN_FILES { return own_files(m, p, mut v) }
     if !why.is_empty() {
         if page == IDEATION && m.prefs.is_remote() { orchestrator_settings(m, p, if m.open_workspace() is .Some(at) { m.workspace_id(at) } else { m.prefs.scope_id() }, mut v) }
         return
@@ -132,16 +131,7 @@ fn Model.no_fields(m: Model, page: u64) -> str {
     if page == CONTEXTS { return if m.prefs.scope is .None { "A context is a workspace: a client, or your own projects. Pick one above, or add one. Its settings are on its own page." } else { "" } }
     let Some(at) = m.open_workspace() else { return "" }
     if m.prefs.is_remote() { return "The settings of ${m.workspaces[at]} are on the server that has it. Edit them there." }
-    if m.prefs.scope is .None && page != OWN_FILES { "${m.workspaces[at]} is not in Corvi's settings any more." } else { "" }
-}
-
-/// The files that say how the work is done. Only a workspace and a project have them.
-priv fn own_files(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    if m.open_workspace() is .Some(at) { return files_listed(m, p, [workspace_root(m.workspace_ids[at])], FILE_KINDS, mut v) }
-    prose(mut v, "about", "Workflows, prompts, scripts and profiles are files of a workspace, for all of its projects, or of one project. There are none for all workspaces.", 13.0, p.muted)
-    for i in 0..m.workspace_ids.len() {
-        v.row_ix(i, ui.Box {}) { mut v => button(mut v, p, "open", "Those of ${m.workspaces[i]}", .Plain, .Go(.Workspace { at: i, view: .Workflows })) }
-    }
+    if m.prefs.scope is .None { "${m.workspaces[at]} is not in Corvi's settings any more." } else { "" }
 }
 
 /// Where a value is from. What is set here can be given back to the level `above`.

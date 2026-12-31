@@ -112,7 +112,7 @@ test "an agent that works is shown before one that finished its turn, and after 
     let works = window("w2", ",\"icon\":\"agent\",\"state\":\"ok\"")
     let m = Model.empty()
     m.adopt(told(["a"], "{\"a\":[$done,$works]}"))
-    assert m.terminals[0].agent_state is .Idle && m.busiest(0) == .Some(1) && m.changes[0].agent is .Working
+    assert m.terminals[0].agent_state is .Idle && m.busiest(.Change(0)) == .Some(1) && m.changes[0].agent is .Working
     m.adopt(told(["a"], "{\"a\":[${done.replace("done", "input")},$works]}"))
-    assert m.terminals[0].agent_state is .Waiting && m.busiest(0) == .Some(0) && m.changes[0].agent is .Waiting
+    assert m.terminals[0].agent_state is .Waiting && m.busiest(.Change(0)) == .Some(0) && m.changes[0].agent is .Waiting
 }

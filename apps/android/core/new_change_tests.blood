@@ -206,6 +206,18 @@ test "what was typed and picked goes along to another project" {
     assert m.form.workspace == "own" && m.form.title == "Half" && m.form.chosen.is_empty()
 }
 
+test "the plus of no project opens the form in its workspace and in no project" {
+    let m = form_from(.NewChangeIn(SHOP))
+    let _ = pressed(mut m, .Back)
+    let _ = pressed(mut m, .NewChangeLoose("client"))
+    // The clone was the project's, and nobody chose it.
+    assert (m.screen is .NewChange) && m.form.workspace == "client" && m.form.project.is_empty() && m.form.chosen.is_empty()
+    m.form.title = "Half"
+    let _ = pressed(mut m, .Back)
+    let _ = pressed(mut m, .NewChangeLoose("own"))
+    assert m.form.workspace == "own" && m.form.project.is_empty() && m.form.title == "Half"
+}
+
 test "Back leads from the form to the page it was opened on" {
     let m = ready()
     let _ = does(mut m, .OpenProject(SHOP))

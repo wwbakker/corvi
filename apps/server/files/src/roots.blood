@@ -95,7 +95,7 @@ fn checkout_of(change: corvi_changes.Change, repository: str) -> str needs { std
 }
 
 /// The place as it is now.
-pub fn place_of(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn place_of(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     match root {
         .Change { change } => {
             let change = corvi_changes.must_find(change)?
@@ -115,7 +115,7 @@ pub fn place_of(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.
             must_be_here(workspace)?
             let found = corvi_projects.must_find(workspace, project)?
             let folder = real(found.folder)
-            let is_git = (try corvi_git.ensure_repository(folder)) is .Ok(_)
+            let is_git = (try corvi_projects.ensure_history(folder)) is .Ok(_)
             Place { root: root.clone(), folder, read_only: if found.is_closed { "this project is closed: its files are read-only" } else { "" }, is_git }
         }
         .Workspace { workspace } => {
@@ -127,7 +127,7 @@ pub fn place_of(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.
 }
 
 /// The same for writing in it.
-pub fn place_to_write(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn place_to_write(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_of(root)?
     if !place.read_only.is_empty() { fail corvi_base.wrong(place.read_only) }
     place
