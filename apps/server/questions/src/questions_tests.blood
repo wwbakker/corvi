@@ -77,7 +77,39 @@ test "only an answer that changes what an agent does is news to it" {
     std.test.assert_eq("both", news(sheet), "1:1 2:2")
     std.test.assert_eq("answer", (corvi_base.field(sheet.questions[0].record, "answer") ?? .Null).encode(), "{\"kind\":\"text\",\"text\":\"both\",\"at\":\"$LATER\"}")
     assert sheet.answer([words(1, "both")], LATER)? == 0
-    assert sheet.answer([choice(1, "file")], LATER)? == 1
+    std.test.assert_eq("still both", news(sheet), "1:1 2:2")
+}
+
+test "going back to what an agent works on is no news, whatever it did not read in between" {
+    let sheet = Sheet {}
+    sheet.ask([asking("store", ["file", "database", "memory"])], .Some(pane("a")), NOW)?
+    assert sheet.answer([choice(1, "database")], NOW)? == 1
+    assert sheet.answer([choice(1, "file")], NOW)? == 0
+    std.test.assert_eq("back at once", news(sheet), "")
+    assert sheet.untold_askers().is_empty() && sheet.questions[0].question.state == "answered"
+    // Also after more than one, and when the file was written and read again.
+    assert sheet.answer([choice(1, "database")], NOW)? == 1 && sheet.answer([words(1, "both")], NOW)? == 1
+    sheet = read_sheet(sheet.text())?
+    std.test.assert_eq("unread", news(sheet), "1:1")
+    assert sheet.answer([choice(1, "file")], NOW)? == 0 && sheet.unread() == 0
+    // Once it read one, it works on that: the recommendation is news, and that one is not.
+    assert sheet.answer([choice(1, "database")], NOW)? == 1 && sheet.read_inbox(LATER).len() == 1
+    assert sheet.answer([choice(1, "file")], LATER)? == 1 && sheet.unread() == 1
+    assert sheet.answer([choice(1, "database")], LATER)? == 0 && sheet.unread() == 0
+    assert sheet.answer([words(1, "both")], LATER)? == 1 && sheet.read_inbox(LATER).len() == 1
+    assert sheet.answer([choice(1, "memory")], LATER)? == 1 && sheet.answer([words(1, "both")], LATER)? == 0
+    // An option's label in the user's own words is not that option.
+    assert sheet.answer([words(1, "file")], LATER)? == 1 && sheet.answer([choice(1, "file")], LATER)? == 1
+}
+
+test "an agent that stopped for an answer has news until it read one" {
+    let sheet = two()?
+    assert sheet.answer([choice(2, "query")], NOW)? == 1 && sheet.answer([choice(2, "ask")], NOW)? == 1
+    std.test.assert_eq("the proposal", news(sheet), "1:2")
+    assert !sheet.text().contains("workingOn")
+    assert sheet.read_inbox(LATER).len() == 1
+    assert sheet.answer([choice(2, "query")], LATER)? == 1 && sheet.answer([choice(2, "ask")], LATER)? == 0
+    assert sheet.unread() == 0
 }
 
 test "answers are refused with what is wrong with them" {
@@ -99,7 +131,7 @@ test "an agent reads each answer once, with the question as it is then" {
     let items = sheet.read_inbox(LATER)
     assert items.len() == 2 && sheet.unread() == 0 && sheet.read_inbox(LATER).is_empty()
     std.test.assert_eq("question", items[0].question, sheet.questions[0].question)
-    std.test.assert_eq("item", sheet.inbox[0].record.encode(), "{\"id\":1,\"kind\":\"answer\",\"questionId\":1,\"createdAt\":\"$NOW\",\"readAt\":\"$LATER\"}")
+    std.test.assert_eq("item", sheet.inbox[0].record.encode(), "{\"id\":1,\"kind\":\"answer\",\"questionId\":1,\"createdAt\":\"$NOW\",\"workingOn\":{\"kind\":\"option\",\"label\":\"file\"},\"readAt\":\"$LATER\"}")
 }
 
 test "each agent is told of its own answers, and of each once" {
@@ -125,6 +157,12 @@ test "a file keeps what this Corvi does not know, and one that does not read is 
     let _ = again.answer([choice(1, "database")], LATER)?
     assert again.text().contains("\"mine\"") && again.text().contains("\"note\": \"x\"")
     assert read_sheet(" \n")?.questions.is_empty()
+    // An unread item of an earlier Corvi does not say what the agent works on, so any other answer is news.
+    let work = "\"workingOn\": {\n        \"kind\": \"option\",\n        \"label\": \"file\"\n      }"
+    assert again.text().contains(work)
+    let older = read_sheet(std.text.replace(again.text(), work, "\"other\": 1"))?
+    assert older.answer([choice(1, "file")], LATER)? == 1 && older.unread() == 1
+    std.test.assert_eq("no answer", why(try read_sheet(std.text.replace(again.text(), work, "\"workingOn\": 1"))), "\"workingOn\" of item 1 of its inbox is no answer")
     for bad in ["{ not json", "[]", "{\"questions\":[]}", "{\"questions\":[{\"id\":1}],\"inbox\":[]}", "{\"questions\":[],\"inbox\":[{\"id\":1}]}", std.text.replace(sheet.text(), "\"id\": 1", "\"id\": 18446744073709551615")] {
         assert !why(try read_sheet(bad)).is_empty()
     }

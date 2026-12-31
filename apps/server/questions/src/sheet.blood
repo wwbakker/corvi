@@ -1,7 +1,7 @@
 /// The questions of a change and the inbox of its agents, as one file, and the rules that change it.
 ///
-/// An agent goes on with the option it recommends until the user answers. So only an answer that says something else
-/// than what it works on goes into its inbox, and the first answer to a question that it stopped for.
+/// An agent goes on with the option it recommends until it reads an answer. So only an answer that says something else
+/// than what it works on is in its inbox, and any answer to a question that it stopped for, until it read one.
 namespace corvi_questions
 
 /// A larger number is no question's: the next one has to fit too.
@@ -16,6 +16,8 @@ struct Item {
     /// When it was read, and when the agent was told that there is something to read; empty until then.
     read_at: str
     told_at: str
+    /// What the agent works on until it reads this, as `works_on` has it. None when it stopped for the answer.
+    working_on: Option<(bool, str)>
     record: std.json.Value
 }
 
@@ -35,7 +37,25 @@ fn read_item(record: std.json.Value) -> Item fails { corvi_base.Refusal } {
     let id = number_in(record, "id")?
     let question = number_in(record, "questionId")?
     if corvi_base.text_field(record, "kind") != .Some("answer") || corvi_base.text_field(record, "createdAt").is_none() { fail corvi_base.wrong("item $id of its inbox is none") }
-    Item { id, question, read_at: corvi_base.text_field(record, "readAt") ?? "", told_at: corvi_base.text_field(record, "notifiedAt") ?? "", record: record.clone() }
+    let working_on: Option<(bool, str)> = match corvi_base.field(record, "workingOn") {
+        .Some(work) => .Some(work_in(work) ?? fail corvi_base.wrong("\"workingOn\" of item $id of its inbox is no answer"))
+        .None => .None
+    }
+    Item { id, question, read_at: corvi_base.text_field(record, "readAt") ?? "", told_at: corvi_base.text_field(record, "notifiedAt") ?? "", working_on, record: record.clone() }
+}
+
+/// What is worked on, as an answer is written: an option's label, or the user's own words.
+fn work_fields(work: (bool, str)) -> Vec<(str, std.json.Value)> {
+    let (is_option, text) = work
+    [("kind", corvi_base.text_value(if is_option { "option" } else { "text" })), (if is_option { "label" } else { "text" }, corvi_base.text_value(text))]
+}
+
+fn work_in(value: std.json.Value) -> Option<(bool, str)> {
+    match corvi_base.text_field(value, "kind") ?? "" {
+        "option" => .Some((true, corvi_base.text_field(value, "label") ?? return .None))
+        "text" => .Some((false, corvi_base.text_field(value, "text") ?? return .None))
+        _ => .None
+    }
 }
 
 fn number_in(record: std.json.Value, key: str) -> u64 fails { corvi_base.Refusal } {
@@ -124,7 +144,7 @@ fn Sheet.ask(mut sheet: Sheet, asks: [corvi_api.NewQuestion], asker: Option<corv
     }
 }
 
-/// What the agent works on: the user's answer, or until there is one the option it recommends.
+/// What an agent that read all there is works on: the user's answer, or until there is one the option it recommends.
 fn works_on(question: corvi_api.Question) -> (bool, str) {
     match question.answer {
         .Some(given) => if given.kind == "option" { (true, given.label.clone()) } else { (false, given.text.clone()) }
@@ -140,7 +160,9 @@ fn answer_number(answer: corvi_api.AnswerInput) -> u64 { match answer { .Choice 
 /// Takes the user's answers, all of them or none, and answers how many of them are news to an agent.
 fn Sheet.answer(mut sheet: Sheet, answers: [corvi_api.AnswerInput], now: str) -> u64 fails { corvi_base.Refusal } {
     if answers.is_empty() { fail corvi_base.wrong("no answers given") }
-    let news: Vec<u64> = []
+    // Whose unread items are out of date, and what is news instead, with what the agent works on.
+    let moved: Vec<u64> = []
+    let news: Vec<(u64, Option<(bool, str)>)> = []
     let numbers: Vec<u64> = []
     for answer in answers {
         let id = answer_number(answer)
@@ -149,32 +171,47 @@ fn Sheet.answer(mut sheet: Sheet, answers: [corvi_api.AnswerInput], now: str) ->
         let at = sheet.at(id) ?? fail no_question(id)
         let question = sheet.questions[at].question.clone()
         if question.state == "withdrawn" { fail corvi_base.wrong("question $id was withdrawn by the agent") }
-        let (kind, key, text) = match answer {
+        let given: (bool, str) = match answer {
             .Choice { label, .. } => {
                 if !question.options.any({ it => it.label == label }) { fail corvi_base.wrong("question $id has no option \"$label\"") }
-                ("option", "label", label.clone())
+                (true, label.clone())
             }
             .Words { text, .. } => {
                 if text.trim().is_empty() { fail corvi_base.wrong("question $id: the answer is empty") }
-                ("text", "text", text.trim().clone())
+                (false, text.trim().clone())
             }
         }
         let is_awaited = question.wait == .Some(true) && question.state == "open"
-        if is_awaited || works_on(question) != (kind == "option", text.clone()) { news.push(id) }
-        let given = corvi_base.object_of([("kind", corvi_base.text_value(kind)), (key, corvi_base.text_value(text)), ("at", corvi_base.text_value(now))])
-        sheet.change(at, [("state", corvi_base.text_value("answered")), ("answer", given), ("updatedAt", corvi_base.text_value(now))])?
+        if is_awaited || works_on(question) != given {
+            moved.push(id)
+            let working_on: Option<(bool, str)> = if is_awaited { .None } else { sheet.working_on(question) }
+            // Back to what the agent works on: it never read what was in between.
+            if working_on != .Some(given.clone()) { news.push((id, working_on)) }
+        }
+        let fields = work_fields(given)
+        fields.push(("at", corvi_base.text_value(now)))
+        sheet.change(at, [("state", corvi_base.text_value("answered")), ("answer", corvi_base.object_of(fields)), ("updatedAt", corvi_base.text_value(now))])?
     }
     // What the agent did not read yet is replaced: it reads the question as it is then, so two would say the same.
-    sheet.inbox.retain({ it => !it.read_at.is_empty() || !news.contains(it.question) })
+    sheet.inbox.retain({ it => !it.read_at.is_empty() || !moved.contains(it.question) })
     let last: u64 = 0
     for item in sheet.inbox { last = std.num.max(last, item.id) }
-    for question in news {
+    for (question, working_on) in news {
         last += 1
-        sheet.inbox.push(read_item(corvi_base.object_of([
+        let record = corvi_base.object_of([
             ("id", std.json.Value.from_u64(last)), ("kind", corvi_base.text_value("answer")), ("questionId", std.json.Value.from_u64(question)), ("createdAt", corvi_base.text_value(now))
-        ]))?)
+        ])
+        if working_on is .Some(work) { record = corvi_base.with_field(record, "workingOn", corvi_base.object_of(work_fields(work))) }
+        sheet.inbox.push(read_item(record)?)
     }
     news.len()
+}
+
+/// What the agent works on, whatever the user answered since it last read; none while it is stopped for the answer.
+fn Sheet.working_on(sheet: Sheet, question: corvi_api.Question) -> Option<(bool, str)> {
+    // Every answer that differed is in the inbox, so without an unread one it has the last answer, or works on the same.
+    for item in sheet.inbox { if item.question == question.id && item.read_at.is_empty() { return item.working_on.clone() } }
+    .Some(works_on(question))
 }
 
 fn no_question(id: u64) -> corvi_base.Refusal { corvi_base.missing("no question $id") }
