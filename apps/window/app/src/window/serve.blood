@@ -10,6 +10,8 @@ struct Session {
     handles: Vec<i32> = []
     /// When to open the news again, while nothing listens to it.
     listen_ns: Option<u64> = Option.None
+    /// When to read once more what another server did not tell.
+    again_ns: Option<u64> = Option.None
     /// When to keep what changed of the window, and when to ask the desktop whether a notification was clicked.
     keep_ns: Option<u64> = Option.None
     ask_ns: Option<u64> = Option.None
@@ -23,6 +25,8 @@ struct Session {
 
 /// How long a restart of the server waits for what is on its way there.
 const RENEW_NS: u64 = 3_000_000_000
+/// How long after a read of another server failed it is read once more, at most: what fails meanwhile goes along.
+const AGAIN_NS: u64 = 15_000_000_000
 
 /// Carry out what the core asks for.
 priv fn Session.carry_out(mut s: Session, mut calls: Calls, commands: Vec<corvi_core.Command>, mut told: Vec<Told>) needs { std.sys.Net } {
@@ -75,11 +79,22 @@ fn Session.take_in(mut s: Session, mut calls: Calls, move told: Vec<Told>) -> bo
         waiting = []
         s.carry_out(mut calls, commands, mut waiting)
     }
+    s.again_ns = if s.server.failed.is_empty() { .None } else { .Some(s.again_ns ?? s.live.m.now_ns + AGAIN_NS) }
     if s.live.m.reach != s.server.reach {
         s.live.m.reach = s.server.reach
         is_new = true
     }
     is_new
+}
+
+/// Read once more what another server did not tell, when it is time for that.
+fn Session.read_again(mut s: Session, mut calls: Calls, mut told: Vec<Told>) needs { std.sys.Net } {
+    let .Some(at) = s.again_ns else { return }
+    if s.live.m.now_ns < at { return }
+    s.again_ns = .None
+    let commands: Vec<corvi_core.Command> = []
+    s.server.read_failed(mut commands)
+    s.carry_out(mut calls, commands, mut told)
 }
 
 /// Restart the server when that was asked for. It is not waited for here, since the window draws meanwhile.
@@ -234,6 +249,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             if s.live.m.next_tip() is .Some(deadline) { shell.at("tip", deadline, .Wake) }
             if s.live.m.next_poll() is .Some(deadline) { shell.at("poll", deadline, .Wake) }
             if s.listen_ns is .Some(deadline) { shell.at("news", deadline, .Wake) }
+            if s.again_ns is .Some(deadline) { shell.at("again", deadline, .Wake) }
             if s.keep_ns is .Some(deadline) { shell.at("memory", deadline, .Wake) }
             if s.ask_ns is .Some(deadline) { shell.at("desktop", deadline, .Wake) }
             if s.renew_ns is .Some(deadline) { shell.at("renew", deadline, .Wake) }
@@ -271,6 +287,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             s.listen_ns = .None
             calls.start(corvi_core.Request.read("/events"), .News, mut told)
         }
+        s.read_again(mut calls, mut told)
         let has_more = calls.turn(mut told)
         let is_told = s.take_in(mut calls, move told)
         if std.mem.take(mut s.is_unheard) {

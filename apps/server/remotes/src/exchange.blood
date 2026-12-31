@@ -123,4 +123,6 @@ fn headers_of(head: http.ReplyHead) -> Vec<(str, str)> {
     all
 }
 
+fn is_event_stream(head: http.ReplyHead) -> bool { headers_of(head).any { it => it.0 == "content-type" && it.1.lower().contains("text/event-stream") } }
+
 fn is_redirect(status: u16) -> bool { status == 301 || status == 302 || status == 303 || status == 307 || status == 308 }
