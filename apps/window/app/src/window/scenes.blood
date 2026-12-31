@@ -88,6 +88,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "configuration-go-to", msgs: configuration_with([.Files(.GoTo)]) }
         Scene { name: "azure-devops", msgs: [.Go(.AzureDevops)] }
         Scene { name: "leftovers", msgs: [.Go(.Leftovers), .Machine(.Unfold("example-api-2f4c"))] }
+        Scene { name: "leftovers-delete", msgs: [.Go(.Leftovers), .Machine(.AskDelete("faster-checkout/example-shop"))] }
         Scene { name: "workspace", msgs: [.Go(.Workspace { at: 0, view: .Projects })] }
         Scene { name: "workspace-settings", msgs: [.Go(.Workspace { at: 0, view: .Settings })] }
         Scene { name: "workspace-settings-ideation", msgs: [.Go(.Workspace { at: 1, view: .Settings }), .Setting(.Page(IDEATION))] }

@@ -121,6 +121,15 @@ test "a clone is its source's equal, and gives its branches back" {
             assert line(there, ["config", "user.name"]) == .Some("Somebody")
             assert is_ignored(there, "ignored")?
 
+            assert is_own_clone(there)? && !is_own_clone(app)?
+            // A commit on no branch, which nothing else has.
+            let _ = must(there, ["switch", "--quiet", "--detach"])?
+            commit_file(there, "loose.txt", "loose\n")?
+            let loose = head(there) ?? ""
+            keep_loose_commit(there, app)?
+            assert line(app, ["rev-parse", "corvi-kept/detached-${loose[0..8]}"]) == .Some(loose)
+            let _ = must(there, ["switch", "--quiet", "work"])?
+
             commit_file(there, "b.txt", "two\n")?
             let mine = head(there)
             // The source got another branch of that name meanwhile.

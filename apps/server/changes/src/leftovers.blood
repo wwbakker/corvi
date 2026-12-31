@@ -1,4 +1,5 @@
-/// What lies in the folders of the changes and belongs to none: found, and deleted without losing work.
+/// What lies in the folders of the changes and belongs to none, or to one that is done and does not need it: found, and
+/// deleted without losing work.
 namespace corvi_changes
 
 /// What git makes of a folder: "worktree" when it is one of a repository elsewhere, "repository" when it is one itself.
@@ -29,9 +30,94 @@ fn is_in_use(folder: str, roots: [str]) -> bool needs { std.sys.Fs } {
     (try std.sys.Fs.stat("$folder/change.json")).is_ok() || roots.any({ it => it == folder || it.starts_with("$folder/") })
 }
 
+/// `name` is that of the folder, after the id of its change and a slash when it is in the folder of one.
 struct Leftover { name: str, path: str }
 
-fn find_leftovers() -> Vec<Leftover> needs { corvi_settings.Settings, std.sys.Fs } {
+/// The folders in that of a change that are part of what is kept of it. So is one whose name begins with a dot.
+const KEPT: [str; 5] = ["extensions", "feedback-images", "shelves", "subagents", "transcripts"]
+/// A smaller folder is left alone: it can be something that an agent made for the change, such as pictures.
+const LARGE_BYTES: u64 = 52_428_800
+
+fn is_kept(name: str) -> bool { name.starts_with(".") || std.slice.to_vec(KEPT).contains(name) }
+
+/// Whether the files in a folder are this much together. It looks no further than it has to. One that cannot be read counts as
+/// large: the user has to see it, and not that there is nothing.
+fn is_large(folder: str) -> bool needs { std.sys.Fs } {
+    let sum: u64 = 0
+    let ahead: Vec<str> = [folder.clone()]
+    while (try ahead.pop()) is .Ok(inside) {
+        let entries = match (try std.sys.Fs.list(inside)) {
+            .Ok(it) => it
+            .Err(error) => if error.kind == .NotFound { continue } else { return true }
+        }
+        for entry in entries {
+            let path = "$inside/${entry.name}"
+            if entry.kind == .Dir {
+                ahead.push(path)
+                continue
+            }
+            let stat = (try std.sys.Fs.lstat(path)).ok() ?? continue
+            // So that the sum cannot overflow.
+            sum += std.num.min(stat.len, LARGE_BYTES)
+            if sum >= LARGE_BYTES { return true }
+        }
+    }
+    false
+}
+
+/// The folders in that of a change that are no part of what is kept of it and that `is_wanted` wants, by their names.
+fn strays_in(folder: str, is_wanted: |str| -> bool) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    for (name, is_folder) in entries_of(folder) { if is_folder && !is_kept(name) && is_wanted("$folder/$name") { all.push(name.clone()) } }
+    all
+}
+
+/// What stays in the folder of a change that ends, for a person; empty when nothing does.
+fn told_of_strays(change: Change) -> str needs { corvi_base.Commands, std.sys.Fs } {
+    let names: Vec<str> = strays_in(change.folder, { path => is_large(path) }).map { name =>
+        "$name (${corvi_core.leftover_size(kilobytes_of("${change.folder}/$name"))})"
+    }
+    if names.is_empty() { "" } else { "${std.text.join(names, ", ")} stayed in the folder of the change (see Leftovers)" }
+}
+
+/// The change that is done and has its folder here; none for one that is at work, or that does not read.
+fn done_change_in(archive: str, id: str) -> Option<Change> needs { Changes } {
+    let change = ((try Changes.find(id)).ok() ?? .None) ?? return .None
+    if change.is_finished() && change.folder == "$archive/$id" { .Some(change) } else { .None }
+}
+
+fn archives() -> Vec<str> needs { corvi_settings.Settings } {
+    let all: Vec<str> = []
+    for (_, archive) in roots() { if !all.contains(archive) { all.push(archive.clone()) } }
+    all
+}
+
+/// What is remembered of how large a folder in an archived change is.
+fn size_of(path: str) -> str { "leftovers: $path" }
+
+/// Forgets how large the folders in a change were when it was in the archive before.
+fn forget_sizes(archived: Change) needs { Changes, std.sys.Fs } { for (name, _) in entries_of(archived.folder) { Changes.remember(size_of("${archived.folder}/$name"), "") } }
+
+/// What stayed in the folders of changes that are done. How large each is, is remembered: nothing works in them any more.
+fn find_strays() -> Vec<Leftover> needs { Changes, corvi_settings.Settings, std.sys.Fs } {
+    let all: Vec<Leftover> = []
+    for archive in archives() {
+        for (id, is_folder) in entries_of(archive) {
+            if !is_folder { continue }
+            let names = strays_in("$archive/$id", { path =>
+                // Something may have been taken out of it by hand.
+                let now = corvi_base.signature_of(path)
+                if !Changes.remembered(size_of(path)).starts_with("$now ") { Changes.remember(size_of(path), "$now ${if is_large(path) { "large" } else { "small" }}") }
+                Changes.remembered(size_of(path)) == "$now large"
+            })
+            if names.is_empty() || done_change_in(archive, id).is_none() { continue }
+            for name in names { all.push(Leftover { name: "$id/$name", path: "$archive/$id/$name" }) }
+        }
+    }
+    all
+}
+
+fn find_leftovers() -> Vec<Leftover> needs { Changes, corvi_settings.Settings, std.sys.Fs } {
     let all: Vec<Leftover> = []
     let used = folders()
     for root in change_roots() {
@@ -40,11 +126,12 @@ fn find_leftovers() -> Vec<Leftover> needs { corvi_settings.Settings, std.sys.Fs
             if is_folder && !name.starts_with(".") && !is_in_use(path, used) { all.push(Leftover { name: name.clone(), path }) }
         }
     }
+    all.append_cloned(find_strays())
     all
 }
 
-/// Whether nothing is left over. This is asked often, so it does not look how large anything is.
-pub fn has_no_leftovers() -> bool needs { corvi_settings.Settings, std.sys.Fs } { find_leftovers().is_empty() }
+/// Whether nothing is left over. This is asked often.
+pub fn has_no_leftovers() -> bool needs { Changes, corvi_settings.Settings, std.sys.Fs } { find_leftovers().is_empty() }
 
 fn kilobytes_of(folder: str) -> u64 needs { corvi_base.Commands } {
     let ran = corvi_base.Commands.run(corvi_base.Order { words: ["du", "-sk", folder.clone()], may_be_cut_off: true })
@@ -52,32 +139,49 @@ fn kilobytes_of(folder: str) -> u64 needs { corvi_base.Commands } {
 }
 
 /// All that is left over, the largest first.
-pub fn leftovers_view() -> Vec<corvi_api.Leftover> needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } {
+pub fn leftovers_view() -> Vec<corvi_api.Leftover> needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } {
     let sized: Vec<(u64, Leftover)> = find_leftovers().map { it => (kilobytes_of(it.path), it.clone()) }
     sized.sort_by_key({ it => std.u64.MAX - it.0 })
     let all: Vec<corvi_api.Leftover> = []
     for (size, one) in sized {
         let entries: Vec<corvi_api.LeftoverEntry> = []
         for (name, directory) in entries_of(one.path) {
-            entries.push(corvi_api.LeftoverEntry { name: name.clone(), directory, git: if directory { git_kind("${one.path}/$name") } else { "" } })
+            // A checkout that stayed is one itself.
+            let git = if name == ".git" { git_kind(one.path) } else if directory { git_kind("${one.path}/$name") } else { "" }
+            entries.push(corvi_api.LeftoverEntry { name: name.clone(), directory, git })
         }
         all.push(corvi_api.Leftover { name: one.name.clone(), path: one.path.clone(), kilobytes: size, entries })
     }
     all
 }
 
-/// The repository that a worktree is of, from the line that git leaves in it.
-fn repository_of(worktree: str) -> Option<str> needs { std.sys.Fs } {
+/// The folder that a worktree has in its repository, from the line that git leaves in it, which can be relative to the worktree.
+fn part_of(worktree: str) -> Option<str> needs { std.sys.Fs } {
     let text = (corvi_base.read_if_there("$worktree/.git") ?? .None) ?? return .None
     if !text.starts_with("gitdir:") { return .None }
-    let folder = text["gitdir:".len()..text.len()].trim().clone()
-    let end = (try folder.find("/.git/worktrees/")).ok() ?? return .None
-    .Some(folder[0..end].clone())
+    let written = text["gitdir:".len()..text.len()].trim()
+    if written.starts_with("/") { return .Some(written.clone()) }
+    // Relative to where the worktree really is, which is somewhere else when a link leads to the archive.
+    let real = (try std.sys.Fs.resolve(worktree)).ok() ?? worktree.clone()
+    .Some(std.path.normalize("$real/$written"))
+}
+
+/// Whether the repository of a worktree still knows it.
+fn is_registered(worktree: str) -> bool needs { std.sys.Fs } { if part_of(worktree) is .Some(part) { has_entry(part) } else { false } }
+
+/// The repository that a worktree is of, which can be a bare one.
+fn repository_of(worktree: str) -> Option<str> needs { std.sys.Fs } {
+    let all = std.path.parent(part_of(worktree) ?? return .None) ?? return .None
+    if last_part(all) != "worktrees" { return .None }
+    let shared = std.path.parent(all) ?? return .None
+    if last_part(shared) == ".git" { .Some(std.path.parent(shared) ?? return .None) } else { .Some(shared) }
 }
 
 /// Deletes a folder that is left over. A clone in it has commits of its own, and gives them to its source first: one that
-/// cannot stops it, and then nothing is deleted.
-pub fn remove_leftover(name: str) needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+/// cannot stops it, and then the folder stays, without the clones that gave theirs before it.
+pub fn remove_leftover(name: str) needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let parts = name.split("/")
+    if parts.len() == 2 { return remove_stray(parts[0], parts[1])? }
     if !corvi_base.is_path_segment(name) || name.starts_with(".") { fail corvi_base.wrong("not the folder of a change: $name") }
     let there: Vec<str> = change_roots().map { it => "$it/$name" }.filter { it => (try std.sys.Fs.stat(it)).is_ok() }
     let used = folders()
@@ -89,16 +193,56 @@ pub fn remove_leftover(name: str) needs { corvi_base.Commands, corvi_settings.Se
     let repositories: Vec<str> = []
     for (inner, is_folder) in entries_of(folder) {
         if !is_folder { continue }
-        let path = "$folder/$inner"
-        match git_kind(path) {
-            "repository" => {
-                // One that Corvi did not clone has nobody to give its commits to.
-                if (try corvi_git.source_of(path)).is_ok() { if (try corvi_git.remove_clone(path)) is .Err(refusal) { fail corvi_base.wrong("$name/$inner: ${refusal.message()}") } }
-            }
-            "worktree" => { if repository_of(path) is .Some(repository) { if !repositories.contains(repository) { repositories.push(repository) } } }
-            _ => {}
-        }
+        take_out_of_git("$folder/$inner", "$name/$inner", mut repositories)?
     }
+    delete_folder(folder, repositories)?
+}
+
+/// Deletes a folder that stayed in that of a change that is done, and nothing else of the change.
+fn remove_stray(id: str, name: str) needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    if !corvi_base.is_path_segment(id) || !corvi_base.is_path_segment(name) || is_kept(name) { fail corvi_base.wrong("$id/$name is not a folder that a change left behind") }
+    let found: Vec<Change> = []
+    for archive in archives() { if done_change_in(archive, id) is .Some(change) { found.push(change) } }
+    if found.is_empty() { fail corvi_base.wrong("$id is not a change that is done") }
+    // It cannot be reopened meanwhile, which would take the folder somewhere else.
+    let ending = begin_ending(found[0])?
+    defer Changes.done_with(ending)
+    let change = must_find(id)?
+    if !change.is_finished() { fail corvi_base.conflict("$id was reopened: nothing is deleted") }
+    let folder = "${change.folder}/$name"
+    let stat = (try std.sys.Fs.lstat(folder)).ok() ?? return
+    if stat.kind != .Dir { fail corvi_base.wrong("$id/$name is not a folder") }
+    let repositories: Vec<str> = []
+    // What is in it first: a clone that goes takes everything along. When a later one refuses, the clones before it are gone, and their
+    // commits are with their sources.
+    for (inner, is_folder) in entries_of(folder) { if is_folder { take_out_of_git("$folder/$inner", "$id/$name/$inner", mut repositories)? } }
+    take_out_of_git(folder, "$id/$name", mut repositories)?
+    delete_folder(folder, repositories)?
+}
+
+/// Has a clone give its commits to its source and go, and adds the repository of a worktree to those that have to forget it, after
+/// that has what is on no branch. What cannot be asked for its commits is refused, so that it stays.
+fn take_out_of_git(path: str, told: str, mut repositories: Vec<str>) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    match git_kind(path) {
+        "repository" => {
+            let given: Result<(), corvi_base.Refusal> = try {
+                // One that Corvi did not clone has nobody to give its commits to.
+                if corvi_git.is_own_clone(path)? { corvi_git.remove_clone(path)? }
+            }
+            if given is .Err(refusal) { fail corvi_base.wrong("$told: ${refusal.message()}") }
+        }
+        "worktree" => {
+            let repository = repository_of(path) ?? return
+            // Without its part in the repository it is only files.
+            if is_registered(path) { if (try corvi_git.keep_loose_commit(path, repository)) is .Err(refusal) { fail corvi_base.wrong("$told: ${refusal.message()}") } }
+            if !repositories.contains(repository) { repositories.push(repository) }
+        }
+        _ => {}
+    }
+}
+
+fn delete_folder(folder: str, repositories: [str]) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    if !has_entry(folder) { return }
     if (try std.sys.Fs.remove_tree(folder)) is .Err(error) { fail corvi_base.broken("could not delete $folder: ${corvi_base.io_failure(error)}") }
     // Until it forgets a worktree that is gone, git does not make another there.
     for repository in repositories { let _ = corvi_base.Commands.run(corvi_base.Order { words: ["git", "worktree", "prune"], folder: repository.clone() }) }

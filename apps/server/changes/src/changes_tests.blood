@@ -221,3 +221,17 @@ test "a folder that git no longer has as a worktree is no checkout" {
         assert is_no_checkout("$root/left")
     }
 }
+
+test "the relative path of a worktree is from where it really is, also through a link" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-changes")?
+        defer folder.close_quiet()
+        let root = std.sys.Fs.resolve(folder.path())?
+        std.sys.Fs.make_dir_all("$root/deep/down/archive/tree")?
+        std.sys.Fs.make_dir_all("$root/shop/.git/worktrees/tree")?
+        std.sys.Fs.write("$root/deep/down/archive/tree/.git", std.bytes.of_str("gitdir: ../../../../shop/.git/worktrees/tree\n"))?
+        std.sys.Fs.symlink("$root/deep/down/archive", "$root/archive")?
+        assert is_registered("$root/archive/tree")
+        assert repository_of("$root/archive/tree") == .Some("$root/shop")
+    }
+}

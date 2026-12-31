@@ -168,7 +168,7 @@ fn finish_work(change: Change, found: Assessment, mut notes: Vec<str>) -> Change
     run_step("worktrees", "remove the worktrees", { => try remove_all(change, found.reasons) })?
     run_step("terminal", "close the terminal", { => try Sessions.stop(change) })?
     keep_transcripts(change)?
-    run_step("archive", ARCHIVE, { => try Changes.move_to(change.id, .Completed, change.revision) })?
+    archive(change, .Completed, mut notes)?
 }
 
 const TRANSCRIPTS: str = "keep the agent transcripts"
@@ -190,6 +190,25 @@ fn keep_transcripts(change: Change) needs { Journal, Sessions } fails { corvi_ba
     match (try Sessions.keep_transcripts(change)) {
         .Ok(detail) => note("transcripts", TRANSCRIPTS, .Done, detail)?
         .Err(refusal) => note("transcripts", TRANSCRIPTS, .Failed, refusal.message())?
+    }
+}
+
+/// Puts the change into the archive with all that is still in its folder, and says so of what does not belong there: a
+/// checkout of which git took only a part away, or that the change did not know any more.
+fn archive(change: Change, phase: Phase, mut notes: Vec<str>) -> Change needs { Changes, Journal, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    note("archive", ARCHIVE, .Running, "")?
+    let left = told_of_strays(change)
+    match (try Changes.move_to(change.id, phase, change.revision)) {
+        .Ok(archived) => {
+            forget_sizes(archived)
+            note("archive", ARCHIVE, .Done, left)?
+            if !left.is_empty() { notes.push(left) }
+            archived
+        }
+        .Err(refusal) => {
+            note("archive", ARCHIVE, .Failed, refusal.message())?
+            fail refusal
+        }
     }
 }
 
@@ -247,7 +266,7 @@ fn cancel_work(change: Change, accepted: [Reason], mut notes: Vec<str>, mut loos
     }
     run_step("terminal", "close the terminal", { => try Sessions.stop(change) })?
     keep_transcripts(change)?
-    run_step("archive", ARCHIVE, { => try Changes.move_to(change.id, .Cancelled, change.revision) })?
+    archive(change, .Cancelled, mut notes)?
 }
 
 /// Whether there was anything to put aside.

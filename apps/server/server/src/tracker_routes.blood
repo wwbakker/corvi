@@ -41,7 +41,7 @@ fn wizard_steps() -> Vec<corvi_api.WizardStep> {
 }
 
 /// The pages of a workspace, from the extensions that it uses.
-fn pages_of(workspace: corvi_settings.Workspace) -> Vec<corvi_api.ExtensionPage> needs { corvi_settings.Settings, std.sys.Fs } {
+fn pages_of(workspace: corvi_settings.Workspace) -> Vec<corvi_api.ExtensionPage> needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
     let all: Vec<corvi_api.ExtensionPage> = []
     if workspace.scope.has_extension("azure-devops") { all.push(corvi_api.ExtensionPage { id: "azure-devops", title: "Azure DevOps", extension: "azure-devops" }) }
     if workspace.scope.has_extension("leftovers") {

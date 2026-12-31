@@ -441,7 +441,7 @@ priv fn left_row(m: Model, p: Palette, one: corvi_api.Leftover, mut v: ui.View<M
         v.row("one", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             icon_button(mut v, p, "fold", if is_open { .ChevronDown } else { .ChevronRight }, "What is in it", p.muted, false, .Machine(.Unfold(one.name.clone())))
             say(mut v, "name", corvi_core.plain(one.name), 13.5, ui.FACE_MEDIUM, p.text)
-            clipped(mut v, "about", "${corvi_core.leftover_size(one)} · ${count_of(one.entries.len(), "item")} · ${one.path}", 12.5, ui.FACE_REGULAR, p.muted)
+            clipped(mut v, "about", "${corvi_core.leftover_size(one.kilobytes)} · ${count_of(one.entries.len(), "item")} · ${one.path}", 12.5, ui.FACE_REGULAR, p.muted)
             button(mut v, p, "delete", if is_going { "Deleting…" } else { "Delete…" }, if is_going { .Off } else { .Plain }, .Machine(.AskDelete(one.name.clone())))
         }
         if !is_open { return }
@@ -460,7 +460,8 @@ priv fn left_row(m: Model, p: Palette, one: corvi_api.Leftover, mut v: ui.View<M
 
 fn delete_leftover(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Delete ${corvi_core.plain(m.machine.leaving)}?")
-    prose(mut v, "help", "The directory goes with everything in it. This cannot be undone.", 13.0, p.muted)
+    let stays = if m.leftover_asked() is .Some(one) && corvi_core.is_in_a_change(one) { " The change itself stays in the archive." } else { "" }
+    prose(mut v, "help", "The directory goes with everything in it.$stays This cannot be undone.", 13.0, p.muted)
     if m.leftover_asked() is .Some(one) && !corvi_core.leftover_warning(one).is_empty() { prose(mut v, "warning", corvi_core.leftover_warning(one), 13.0, p.warn) }
     actions(m, mut v, p, "Delete", .Accent, .Machine(.Delete))
 }
