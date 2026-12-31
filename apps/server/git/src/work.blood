@@ -1,8 +1,20 @@
 /// Moving work: commits, pushes and pulls, and changes that are put aside as a patch.
 namespace corvi_git
 
+/// How often a fetch is done at most, when others fetch the same meanwhile.
+const FETCHES: u64 = 3
+
+/// Gets what a remote has. An agent, a terminal or another part of Corvi can fetch in the same repository meanwhile. Git then refuses the
+/// one that finds a branch other than it was when it began, though what it wanted is there or nearly: that one is done again.
 pub fn fetch(folder: str, remote: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
-    let _ = must(folder, ["fetch", "--quiet", remote.clone()])?
+    // Only its words tell this from another failure, and git translates them.
+    let order = corvi_base.Order { words: ["git", "--no-optional-locks", "fetch", "--quiet", remote.clone()], folder: folder.clone(), env: [("LC_ALL", "C")] }
+    let ran = corvi_base.Commands.run(order)
+    for _ in 1..FETCHES {
+        if ran.is_ok() || !ran.complaint().contains("cannot lock ref") { break }
+        ran = corvi_base.Commands.run(order)
+    }
+    let _ = said_by(ran, "fetch")?
 }
 
 pub fn pull(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {

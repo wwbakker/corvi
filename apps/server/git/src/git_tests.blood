@@ -229,3 +229,64 @@ test "a checkout moves forward, and is left alone when it has its own commits" {
         }
     }
 }
+
+test "a worktree whose folder was deleted is made again, unless it was on no branch" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let app = with_remote(folder.path())?
+            let there = "${folder.path()}/there"
+            add_worktree(app, there, wanted("work"))?
+            commit_file(there, "b.txt", "two\n")?
+            let made = head(there)
+            std.sys.Fs.remove_tree(there)?
+            add_worktree(app, there, wanted("work"))?
+            assert head(there) == made && branch(there) == .Some("work")
+            let _ = must(there, ["checkout", "--quiet", "--detach"])?
+            std.sys.Fs.remove_tree(there)?
+            assert !refusal_of(try add_worktree(app, there, wanted("work"))).is_empty()
+            assert worktrees(app)?.len() == 2
+        }
+    }
+}
+
+/// A remote that got another commit, and `during` runs in a shell each time while a fetch of it gets its commits.
+priv fn with_busy_remote(root: str, during: str) -> str needs { corvi_base.Commands, std.sys.Fs } fails { std.sys.IoError, corvi_base.Refusal } {
+    let app = with_remote(root)?
+    let _ = must(root, ["clone", "--quiet", "remote.git", "other"])?
+    commit_file("$root/other", "b.txt", "two\n")?
+    let _ = push("$root/other", "main")?
+    write(root, "during.sh", "echo x >> '$root/times'\n$during\nexec \"$$@\"\n")?
+    write(root, "serve.sh", "exec git -c \"uploadpack.packObjectsHook=sh '$root/during.sh'\" upload-pack \"$$@\"\n")?
+    let _ = must(app, ["config", "remote.origin.uploadpack", "sh '$root/serve.sh'"])?
+    app
+}
+
+test "a fetch that another one overtakes is done again, and any other failure is told at once" {
+    provide { std.sys.Host } {
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+            defer folder.close_quiet()
+            let root = folder.path().clone()
+            let other = "(unset GIT_DIR GIT_PROTOCOL GIT_CONFIG_PARAMETERS; git -C '$root/app' fetch --quiet --upload-pack git-upload-pack origin) >&2"
+            let app = with_busy_remote(root, other)?
+            // What git does by itself then.
+            assert refusal_of(try { let _ = must(app, ["fetch", "--quiet", "origin"])? }).contains("cannot lock ref")
+            let _ = must(app, ["update-ref", "refs/remotes/origin/main", "main"])?
+            fetch(app, "origin")?
+            assert head("$root/other") == line(app, ["rev-parse", "origin/main"])
+
+            let broken = std.r#test.TempDir.with_prefix("corvi-git")?
+            defer broken.close_quiet()
+            let away = broken.path().clone()
+            let there = with_busy_remote(away, "exit 1")?
+            assert !refusal_of(try fetch(there, "origin")).is_empty()
+            assert corvi_base.read_if_there("$away/times")? == .Some("x\n")
+        }
+    }
+}

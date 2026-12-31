@@ -12,10 +12,13 @@ pub fn run(folder: str, args: [str]) -> corvi_base.Ran needs { corvi_base.Comman
 
 /// What git said, when it did it.
 pub fn must(folder: str, args: [str]) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
-    let ran = run(folder, args)
-    if ran.is_ok() { return ran.out }
+    said_by(run(folder, args), args[0])?
+}
+
+fn said_by(ran: corvi_base.Ran, verb: str) -> str fails { corvi_base.Refusal } {
+    if ran.is_ok() { return ran.out.clone() }
     let said = ran.complaint()
-    fail corvi_base.wrong(if said.is_empty() { "git ${args[0]} failed" } else { said })
+    fail corvi_base.wrong(if said.is_empty() { "git $verb failed" } else { said })
 }
 
 /// One line that git answered; none when it said no.

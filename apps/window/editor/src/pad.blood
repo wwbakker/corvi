@@ -12,6 +12,8 @@ pub enum PadInput {
     Paste(str)
     /// The pointer went down here, once, twice or three times.
     Point { x: f32, y: f32, extend: bool, clicks: u32 }
+    /// The other button went down here, for what can be done with the text.
+    Aside { x: f32, y: f32 }
     Drag { x: f32, y: f32 }
     Release
     Wheel { dy: f32 }
@@ -97,6 +99,9 @@ priv fn Pad.whole(p: Pad, at: u64) -> u64 {
     while to > 0 && to < p.text.len() && p.text.byte(to) & 0xC0 == 0x80 { to -= 1 }
     to
 }
+
+pub fn Pad.can_undo(p: Pad) -> bool { !p.is_read_only && !p.undo.is_empty() }
+pub fn Pad.can_redo(p: Pad) -> bool { !p.is_read_only && !p.redo.is_empty() }
 
 pub fn Pad.selection(p: Pad) -> (u64, u64) { if p.anchor < p.caret { (p.anchor, p.caret) } else { (p.caret, p.anchor) } }
 
@@ -516,6 +521,13 @@ pub fn Pad.take(mut p: Pad, input: PadInput, ns: u64, grid: Grid) -> PadAsk {
                 p.anchor = p.held_from
                 p.caret = p.held_to
             }
+            return .Nothing
+        }
+        .Aside { x, y } => {
+            let at = p.under(x, y, grid)
+            let (from, to) = p.selection()
+            // In what is selected it is about that.
+            if !p.is_on_bar(x, grid) && (at < from || at > to) { p.move_to(at, false) }
             return .Nothing
         }
         .Drag { x, y } => {

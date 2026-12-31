@@ -143,3 +143,42 @@ test "code in a paragraph goes on over the end of its line, and a lone mark colo
     assert second.len() == 1 && second[0].end == 4 && second[0].tone == .StringLit
     assert p.tones(3).len() == 0 && p.tones(5).len() == 0
 }
+
+test "the other button keeps the selection it is pressed in, and else puts the caret there" {
+    let p = Pad.of("a", "", "one two three")
+    let _ = p.take(.Point { x: PAD_EDGE_X + 50.0, y: 15.0, extend: false, clicks: 2 }, 0, GRID)
+    let _ = p.take(.Release, 0, GRID)
+    for col in [40.0f32, 50.0, 70.0] {
+        assert p.take(.Aside { x: PAD_EDGE_X + col, y: 15.0 }, 0, GRID) == .Nothing
+        assert p.selection() == (4, 7)
+    }
+    let _ = p.take(.Aside { x: PAD_EDGE_X + 100.0, y: 15.0 }, 0, GRID)
+    assert p.selection() == (10, 10) && p.revision == 1
+    // The pointer that moves on selects nothing.
+    let moved = ui.InputEvent { kind: .Move, x: PAD_EDGE_X, y: 15.0, rect: ui.Rect.zero(), mods: PLAIN, time_ns: 0 }
+    assert pad_input(moved, p.is_held) is .None
+}
+
+test "the other button on the scrollbar of a text leaves its selection" {
+    let text = ""
+    for i in 0..50 { text.push("line $i\n") }
+    let p = Pad.of("a", "", text)
+    assert p.fit(300.0, 100.0, GRID) && p.is_on_bar(295.0, GRID)
+    let _ = p.press_key(.Right, ui.Mods { ctrl: true, shift: true })
+    assert p.selection() == (0, 4)
+    let _ = p.take(.Aside { x: 295.0, y: 90.0 }, 0, GRID)
+    assert p.selection() == (0, 4)
+    let _ = p.take(.Aside { x: 200.0, y: 90.0 }, 0, GRID)
+    assert p.selection() != (0, 4)
+}
+
+test "only what was changed can be undone, and nothing in a text that is only read" {
+    let p = Pad.of("a", "", "one")
+    assert !p.can_undo() && !p.can_redo()
+    p.write("x", 1)
+    assert p.can_undo() && !p.can_redo()
+    let _ = p.press_key(.Char { ch: 'z' }, CTRL)
+    assert !p.can_undo() && p.can_redo()
+    p.is_read_only = true
+    assert !p.can_redo()
+}

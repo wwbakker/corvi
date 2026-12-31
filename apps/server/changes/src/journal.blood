@@ -11,10 +11,21 @@ fn StepState.word(state: StepState) -> str {
 /// Where the steps are written.
 shareable service Journal { fn note(step: corvi_api.OperationStep) fails { corvi_base.Refusal }; }
 
+const OPERATIONS: str = "operations.json"
+
+/// Whether a step did not get to its end the last time. One that nothing is known of did.
+fn is_unfinished(change: Change, id: str) -> bool needs { std.sys.Fs } {
+    let last = ""
+    for step in corvi_base.items_in(std.json.Value.parse(read_file(change, OPERATIONS)) ?? .Null) {
+        if corvi_base.text_field(step, "id") == .Some(id.clone()) { last = corvi_base.text_field(step, "state") ?? "" }
+    }
+    !last.is_empty() && last != StepState.Done.word()
+}
+
 /// After those before it, in `operations.json`.
 layer Operations(id: str): Journal needs { Changes } {
     fn note(step: corvi_api.OperationStep) fails { corvi_base.Refusal } {
-        Changes.edit_file(id, "operations.json", { before =>
+        Changes.edit_file(id, OPERATIONS, { before =>
             let all = corvi_base.items_in(std.json.Value.parse(before) ?? .Null)
             all.push(as_value(step))
             .Ok(corvi_base.pretty(corvi_base.list_of(all)))

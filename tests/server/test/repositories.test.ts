@@ -1,7 +1,7 @@
 /** Finding repositories for a change, and changing which ones it has. */
 import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, realpath, rename, symlink } from "node:fs/promises";
+import { mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
@@ -96,6 +96,83 @@ test("a repository leaves a change only when its work is safe, or it is said to 
   );
   expect(existsSync(inChange("two"))).toBe(false);
   expect((await api.get("/api/changes/RP-1")).body.checkouts).toHaveLength(1);
+});
+
+test("a checkout that could not be made is made once its repository is given again, and one that is there is left alone", async () => {
+  const far = await repositoryWithRemote(corvi.root(), "far");
+  const remote = remoteOf(corvi.root(), "far");
+  const at = join(corvi.root(), "changes", "RP-4", "far");
+  const give = (): ReturnType<typeof api.post> =>
+    api.post("/api/changes/RP-4/repos", { checkouts: [own(far)] });
+  const failed = { ok: false, error: expect.stringContaining("fetch failed") };
+  await rename(remote, `${remote}-away`);
+  const made = await api.post("/api/changes", { id: "RP-4", checkouts: [own(far)] });
+  expect(made.body.provision).toContainEqual(expect.objectContaining(failed));
+
+  expect((await give()).body.provision).toContainEqual(expect.objectContaining(failed));
+  expect(existsSync(at)).toBe(false);
+  await rename(`${remote}-away`, remote);
+  expect((await give()).body.provision.filter(({ ok }: { ok: boolean }) => !ok)).toEqual([]);
+  expect(await git(at, "branch", "--show-current")).toBe("RP-4");
+
+  await Bun.write(join(at, "work.txt"), "work\n");
+  const again = await give();
+  expect([again.status, again.body.refresh]).toEqual([200, []]);
+  expect(await Bun.file(join(at, "work.txt")).text()).toBe("work\n");
+  await rm(join(at, "work.txt"));
+
+  // Those of a finished change were taken away, and stay so.
+  expect((await api.post("/api/changes/RP-4/cancel", { force: true })).status).toBe(200);
+  const finished = await give();
+  expect([finished.status, finished.body.refresh]).toEqual([200, []]);
+  expect(await git(far, "worktree", "list")).not.toContain("RP-4");
+});
+
+test("a repository that is used where it is gets to its branch once it can, and is not switched back later", async () => {
+  const near = await repositoryWithRemote(corvi.root(), "near");
+  const remote = remoteOf(corvi.root(), "near");
+  const checkouts = [{ ...own(near), location: "original" }];
+  const give = (): ReturnType<typeof api.post> => api.post("/api/changes/RP-6/repos", { checkouts });
+  const failed = expect.objectContaining({ ok: false, error: expect.stringContaining("fetch failed") });
+  await rename(remote, `${remote}-away`);
+  expect((await api.post("/api/changes", { id: "RP-6", checkouts })).body.provision).toContainEqual(failed);
+  expect((await give()).body.provision).toContainEqual(failed);
+  await rename(`${remote}-away`, remote);
+  expect((await give()).body.provision.filter(({ ok }: { ok: boolean }) => !ok)).toEqual([]);
+  expect(await git(near, "branch", "--show-current")).toBe("RP-6");
+
+  await git(near, "switch", "--quiet", "main");
+  expect((await give()).body.refresh).toEqual([]);
+  expect(await git(near, "branch", "--show-current")).toBe("main");
+});
+
+test("a repository that is used as it is and is gone is said to be gone", async () => {
+  const gone = await repository(corvi.root(), "gone");
+  const checkouts = [{ path: gone, location: "original", branch: { kind: "current" } }];
+  expect((await api.post("/api/changes", { id: "RP-7", checkouts })).status).toBe(201);
+  await rename(gone, `${gone}-moved`);
+  const given = await api.post("/api/changes/RP-7/repos", { checkouts });
+  expect(given.body.provision).toContainEqual(expect.objectContaining({ ok: false }));
+});
+
+test("a change gets its checkout while something else fetches in the repository", async () => {
+  const busy = await repositoryWithRemote(corvi.root(), "busy");
+  const remote = remoteOf(corvi.root(), "busy");
+  const colleague = join(corvi.root(), "colleague");
+  await git(corvi.root(), "clone", "--quiet", remote, colleague);
+  await git(colleague, "commit", "--quiet", "--allow-empty", "-m", "news");
+  await git(colleague, "push", "--quiet", "origin", "HEAD:main");
+  // While git gets the commits of one fetch, another one has them first.
+  const [during, serve] = [join(corvi.root(), "during.sh"), join(corvi.root(), "serve.sh")];
+  const other = `git -C '${busy}' fetch --quiet --upload-pack git-upload-pack origin`;
+  await Bun.write(during, `(unset GIT_DIR GIT_PROTOCOL GIT_CONFIG_PARAMETERS; ${other}) >&2\nexec "$@"\n`);
+  await Bun.write(serve, `exec git -c "uploadpack.packObjectsHook=sh '${during}'" upload-pack "$@"\n`);
+  await git(busy, "config", "remote.origin.uploadpack", `sh '${serve}'`);
+
+  const made = await api.post("/api/changes", { id: "RP-5", checkouts: [own(busy)] });
+  expect(made.body.provision.filter(({ ok }: { ok: boolean }) => !ok)).toEqual([]);
+  const head = await git(join(corvi.root(), "changes", "RP-5", "busy"), "rev-parse", "HEAD");
+  expect(head).toBe(await git(colleague, "rev-parse", "HEAD"));
 });
 
 test("a repository can also be used where it is, or as a clone that stands by itself", async () => {
