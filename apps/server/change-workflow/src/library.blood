@@ -23,6 +23,12 @@ fn step_in(known: corvi_configuration.Known, at: u64) -> corvi_core.FlowStep {
     step
 }
 
+/// How a change names a step file: by the shortest name that finds it alone. Its id when none does.
+fn name_of_step(known: corvi_configuration.Known, at: u64) -> str {
+    let file = known.files[at]
+    corvi_core.shortest_name(file.id, file.key(), { name => corvi_configuration.match_in(known.files, name, .None, { it => is_step(known, it) }) == .One { at } }) ?? file.id.clone()
+}
+
 fn ids_of(known: corvi_configuration.Known, all: [u64]) -> str {
     let ids: Vec<str> = []
     for at in all { ids.push(known.files[at].id.clone()) }
@@ -47,7 +53,7 @@ fn library_in(known: corvi_configuration.Known, workspace: str) -> corvi_api.Flo
         let step = step_in(known, at)
         let it = summary(known, at)
         steps.push(corvi_api.FlowTool {
-            key: it.key, id: it.id, label: it.label, kind: step.kind, halt: step.halt, phase: step.phase, outcomes: step.outcomes, instructions: step.instructions
+            key: it.key, id: it.id, name: name_of_step(known, at), label: it.label, kind: step.kind, halt: step.halt, phase: step.phase, outcomes: step.outcomes, instructions: step.instructions
             source: it.source, source_label: it.source_label
         })
     }

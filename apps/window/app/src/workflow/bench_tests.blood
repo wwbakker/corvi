@@ -228,6 +228,17 @@ test "the answer to a save leaves the change you went to since as it is" {
     assert m.sent().contains("GET /changes/a/workflow \n")
 }
 
+test "a step that is added names its file as the server says, and by its id when an older one says nothing" {
+    let m = on_flow()
+    m.follow()
+    m.granted(.Templates { change: "a" }, 200, library_with("check").replace("\"id\":\"check\"", "\"id\":\"check\",\"name\":\"workspace:check\""))
+    m.update(.Bench(.Add("workspace:check")))
+    assert m.bench.flow is .Some(flow) && flow.steps.any({ it => it.id == "check" && it.step == "workspace:check" })
+    m.granted(.Templates { change: "a" }, 200, library_with("ship"))
+    m.update(.Bench(.Add("workspace:ship")))
+    assert m.bench.flow is .Some(flow) && flow.steps.any({ it => it.id == "ship" && it.step == "ship" })
+}
+
 test "a change offers nothing of another one while its own library is read, and has its own at once when you come back" {
     let m = on_flow()
     m.follow()
@@ -332,6 +343,42 @@ priv fn Model.save_step(mut m: Model, step: str, id: str) {
     m.update(.Type { field: .FlowId, text: id.clone() })
     m.update(.Bench(.Do))
     assert m.dialog == .Some(.Bench) && m.bench.is_busy
+}
+
+/// Workflow steps with these ids besides what a place of the tree has already, whose files are in this folder of it.
+priv fn Model.know_steps(mut m: Model, mount: u64, from: str, dir: str, ids: [str]) {
+    let of = corvi_core.root_query(m.cabinet.browses[0].mounts[mount].root)
+    let index = m.config.indexes.get(of) ?? corvi_api.ConfigIndex { files: [] }
+    for id in ids { index.files.push(corvi_api.ConfigFile { path: "$dir$id.step.md", kind: "step", id: id.clone(), key: "$from:$id", label: "Look" }) }
+    m.config.indexes.insert(of, move index)
+}
+
+test "a step that is saved from a template is named so that the template finds that file alone" {
+    for (id, reference) in [("look", "workspace:look"), ("c/look", "c/look"), ("watch", "watch")] {
+        let m = on_template()
+        m.sample = .None
+        m.know_steps(0, "workspace", "", ["a/look", "b/look"])
+        m.wishes = []
+        m.save_step("notes", id)
+        assert m.made(200, "{}")
+        assert m.bench.flow is .Some(flow) && flow.steps.any({ it => it.id == "notes" && it.step == reference })
+        assert m.words(m.bench.of).contains("step: $reference") && m.notice.starts_with("Saved as workspace:$id.")
+    }
+}
+
+test "a step that is saved from a template of a checkout is not named by the folder that Corvi reads there" {
+    for id in ["look", "watch"] {
+        let (m, name) = with_typing("web/.corvi/flow.workflow.yaml", "")
+        m.rewrite(name, "label: Flow\nstart: notes\nsteps:\n  - { id: notes, label: Look, instructions: Look. }\nedges:\n  - { from: notes }\n")
+        let (web, _) = m.cabinet.browses[0].spot("web/.corvi/flow.workflow.yaml") ?? (0, "")
+        m.know_steps(web, "repository:web", ".corvi/", ["look"])
+        m.lay_form()
+        m.wishes = []
+        m.save_step("notes", id)
+        assert m.made(200, "{}")
+        assert m.bench.flow is .Some(flow) && flow.steps[0].step == id
+        assert m.notice.starts_with("Saved as repository:web:$id.")
+    }
 }
 
 const OTHER_TEMPLATE: str = "Default workspace/workflow-templates/daily.workflow.yaml"
