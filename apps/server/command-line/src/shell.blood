@@ -126,8 +126,15 @@ fn told(arguments: Arguments, places: corvi_base.Places, patience_ms: u64) needs
     let given = prepare(operation, given_to(operation, count, arguments)?, .Shell, true)?
     let stopped = std.sync.Shared.new(std.sync.Atomic.new(false))
     defer std.sync.Shared.release(move stopped)
-    let context = Context.open(operation, "", role_of("", places, "/"), places, "/", .Shell, stopped)?
+    // The pane's own server has its change, also for what names none, such as a status.
+    let sought = operation.clone()
+    sought.is_of_change = true
+    let context = Context.open(sought, "", role_of("", places, "/"), places, "/", .Shell, stopped)?
     defer Context.release(move context)
+    // While its own server starts again, another one can be the only one there. That it refuses says nothing.
+    if operation.is_of_change && !context.about.is_empty() && !context.is_certain {
+        fail .Unreached { why: "no server that answered has the change ${context.about}" }
+    }
     context.patience_ms = patience_ms
     let _ = perform(operation, mut context, given)?
 }

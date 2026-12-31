@@ -117,7 +117,8 @@ fn handle(agent: Agent, event: str, input: std.json.Value, session: str, places:
 fn ensure_reporter(desk: Desk, agent: Agent, session: str, owner: u64, log: Log) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let started = try {
         if desk.has_reporter()? { return }
-        let command = std.sys.command(std.sys.Process.self_path()?)
+        // An update can have replaced this program since it started. Its path then leads nowhere on Linux, and this still leads to it.
+        let command = std.sys.command(if has_proc() { "/proc/self/exe" } else { std.sys.Process.self_path()? })
         for word in ["reporter", agent.name(), session.clone(), "$owner"] { command.args.push(word.clone()) }
         // Not in a folder that somebody wants to remove.
         command.cwd = "/"

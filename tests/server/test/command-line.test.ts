@@ -1,7 +1,7 @@
 /** The `corvi` command: finding its server and its change, what it prints, and the exit codes that
  * hooks and agents act on. */
 import { expect, test } from "bun:test";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { corviIn } from "../src/cli.ts";
 import { git, repository } from "../src/repositories.ts";
@@ -107,6 +107,74 @@ test("the server is named by --server or CORVI_URL, whatever the records say", a
   expect((await run(["change", "list"], { env: { ...state, CORVI_URL: `${url}/` } })).code).toBe(EXIT.ok);
   // One that does not answer is a clue that was wrong, as any other.
   expect((await run(["--server", "http://127.0.0.1:1", "change", "list"])).code).toBe(EXIT.ok);
+});
+
+/** A Corvi that has some changes and says so after a while, or never, and what else it was asked. */
+const slowCorvi = (
+  ms: number,
+  changeIds: readonly string[] = [],
+): AsyncDisposable & { readonly url: string; readonly port: number; readonly asked: readonly string[] } => {
+  const asked: string[] = [];
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname !== "/api/identity") {
+        asked.push(pathname);
+        return Response.json([]);
+      }
+      if (ms === Infinity) return new Promise<Response>(() => undefined);
+      await Bun.sleep(ms);
+      return Response.json({ changeIds });
+    },
+  });
+  return {
+    url: server.url.origin,
+    port: server.port ?? 0,
+    asked,
+    [Symbol.asyncDispose]: () => server.stop(true),
+  };
+};
+
+test("a named server that is late is waited for, and no other is asked instead", async () => {
+  await using slow = slowCorvi(1_000);
+  const listed = await run(["--json", "change", "list"], { env: { CORVI_URL: slow.url } });
+  expect([listed.code, JSON.parse(listed.out)]).toEqual([EXIT.ok, []]);
+  expect(slow.asked).toHaveLength(1);
+  // The suite's own server would answer.
+  await using stuck = slowCorvi(Infinity);
+  const none = await run(["change", "list"], { env: { CORVI_URL: stuck.url } });
+  expect(none.code).toBe(EXIT.noServer);
+  expect(none.err).toContain(stuck.url);
+});
+
+test("a server that is late by its record is only passed over for the one that has the change", async () => {
+  await using stuck = slowCorvi(Infinity);
+  await using other = slowCorvi(0, ["CLI-THERE"]);
+  const state = join(corvi.root(), "late-state");
+  await mkdir(join(state, "corvi"), { recursive: true });
+  const record = ({ url, port }: { readonly url: string; readonly port: number }): Promise<void> =>
+    writeFile(
+      join(state, "corvi", `corvi-app-${port}.json`),
+      JSON.stringify({ url, port, pid: process.pid }),
+    );
+  await record(stuck);
+  const env = { XDG_STATE_HOME: state, CORVI_PORT: String(other.port) };
+  for (const args of [
+    ["change", "list"],
+    ["change", "create", "CLI-NEW", "--title", "New"],
+    ["--change", "CLI-ELSEWHERE", "change", "show"],
+  ]) {
+    const { code, err } = await run(args, { env });
+    expect([args, code]).toEqual([args, EXIT.noServer]);
+    expect(err).toContain(stuck.url);
+  }
+  expect(other.asked).toEqual([]);
+  // Of two records the one with the lowest port is asked first, so this one was not there before.
+  await record(other);
+  await run(["--change", "CLI-THERE", "change", "show"], { env });
+  expect(other.asked).not.toEqual([]);
 });
 
 test("of two servers, the one that has the change is asked", async () => {

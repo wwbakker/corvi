@@ -136,7 +136,8 @@ export const runBlood = async (
   const said = await run([...(options.inside ?? []), compiler, ...args], {
     ...options,
     // By name: a newer Blood refuses a checkout that names an old one, unless it is told to trust it.
-    env: { ...(options.env ?? process.env), BLOOD_TOOLCHAIN: BLOOD_VERSION },
+    // Without the time zone: for another one Blood links the same program again, over one that may be running.
+    env: { ...(options.env ?? process.env), BLOOD_TOOLCHAIN: BLOOD_VERSION, TZ: undefined },
   });
   const slow = said.split("\n").find((line) => line.includes("compiler caches disabled"));
   if (slow !== undefined) console.error(slow);

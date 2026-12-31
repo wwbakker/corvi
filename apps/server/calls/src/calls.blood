@@ -38,7 +38,11 @@ pub fn Heard.header(heard: Heard, name: str) -> Option<str> {
 
 /// There was no answer; `why` is a sentence for people, without what was sent.
 @derive(Eq, Show)
-pub struct Unanswered { why: str }
+pub struct Unanswered {
+    why: str
+    /// Time ran out. Somebody can be there all the same.
+    is_late: bool = false
+}
 
 pub shareable service Calls {
     fn send(call: Call) -> Heard fails { Unanswered }
@@ -70,7 +74,7 @@ fn exchange(call: Call) -> Heard needs { corvi_tls.Curl, http.HostLookup, std.sy
     let heard = provide { corvi_tls.Live(issue) } { try talk(call, request, issue) }
     match heard {
         .Ok(heard) => heard
-        .Err(error) => fail Unanswered { why: told(error) }
+        .Err(error) => fail Unanswered { why: told(error), is_late: error is .Request { kind: .Timeout { .. }, .. } }
     }
 }
 

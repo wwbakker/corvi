@@ -2,10 +2,11 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { waitFor } from "@corvi/test-support/wait";
-import { hookCommand, placeCorvi } from "./under-test.ts";
+import { corvi, hookCommand, placeCorvi } from "./under-test.ts";
 
 export type AgentKind = "claude" | "antigravity";
-type Hook = { readonly event: string; readonly input: unknown };
+/** Its input is given, or read `from` a file: a pipe there holds the hook up until somebody writes in it. */
+type Hook = { readonly event: string } & ({ readonly input: unknown } | { readonly from: string });
 
 /** The agent is no shell, and runs each hook through one that stays around it: a hook has to look past that. It does
  * what it is told on its input, and ends with it. */
@@ -13,9 +14,9 @@ const AGENT = `
 const [dir, ...hook] = process.argv.slice(2);
 const quoted = hook.map((word) => "'" + word + "'").join(" ");
 let count = 0, child;
-const run = async ({ event, input }) => {
-  const file = dir + "/input-" + count++ + ".json";
-  await Bun.write(file, JSON.stringify(input));
+const run = async ({ event, input, from }) => {
+  const file = from ?? dir + "/input-" + count++ + ".json";
+  if (from === undefined) await Bun.write(file, JSON.stringify(input));
   const it = Bun.spawn(["sh", "-c", quoted + " " + event + " < '" + file + "'; true"], { stdout: "pipe" });
   const text = await new Response(it.stdout).text();
   await it.exited;
@@ -38,6 +39,8 @@ export type Heard = Readonly<Record<string, unknown>>;
 
 export type Agent = {
   readonly pid: number;
+  /** Where its server is. */
+  readonly url: string;
   readonly state: string;
   /** Runs hooks at once and answers what each printed. */
   readonly hooks: (...all: readonly Hook[]) => Promise<readonly string[]>;
@@ -59,13 +62,26 @@ export type Agent = {
   /** What the server answers from now on: nothing but errors for this many requests of a kind. */
   readonly refuse: (kind: "status" | "turn", count: number, status?: number) => void;
   readonly refused: () => readonly Heard[];
+  /** From now on the server takes this long to say who it is. */
+  readonly delay: (ms: number) => void;
 };
 
+/** What runs on this computer. */
+export const processes = async (): Promise<readonly { readonly pid: number; readonly command: string }[]> => {
+  const ps = Bun.spawn(["ps", "-Aww", "-o", "pid=,command="], { stdout: "pipe" });
+  return (await new Response(ps.stdout).text()).split("\n").flatMap((line) => {
+    const [, pid, command] = /^\s*(\d+)\s+(.*)$/.exec(line) ?? [];
+    return command === undefined ? [] : [{ pid: Number(pid), command }];
+  });
+};
+
+/** `program` is the `corvi` that its hooks run. */
 export const startAgent = async (
   root: string,
   kind: AgentKind,
   name: string,
   env: Readonly<Record<string, string>> = {},
+  program = corvi,
 ): Promise<Agent & AsyncDisposable> => {
   const dir = join(root, name);
   const bin = join(dir, "bin");
@@ -73,12 +89,16 @@ export const startAgent = async (
   const turns: Heard[] = [];
   const refused: Heard[] = [];
   const refusing = { status: { left: 0, status: 500 }, turn: { left: 0, status: 500 } };
+  let delay = 0;
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch: async (request) => {
       const { pathname } = new URL(request.url);
-      if (pathname === "/api/identity") return Response.json({ changeIds: ["C-1"] });
+      if (pathname === "/api/identity") {
+        await Bun.sleep(delay);
+        return Response.json({ changeIds: ["C-1"] });
+      }
       const which = pathname === "/api/terminals/status" ? "status" : "turn";
       if (which === "turn" && pathname !== "/api/changes/C-1/subagents/reviewer-1/turn")
         return Response.json({ error: `no ${pathname}` }, { status: 404 });
@@ -101,7 +121,7 @@ export const startAgent = async (
       );
     },
   });
-  await placeCorvi(bin);
+  await placeCorvi(bin, program);
   await writeFile(join(dir, "agent.ts"), AGENT);
   const agent = Bun.spawn(["bun", join(dir, "agent.ts"), dir, ...hookCommand(kind)], {
     env: {
@@ -142,18 +162,17 @@ export const startAgent = async (
   };
   const namesIn = (folder: string): Promise<readonly string[]> =>
     readdir(folder).catch((): readonly string[] => []);
-  const reporters = async (): Promise<readonly number[]> => {
-    const ps = Bun.spawn(["ps", "-Aww", "-o", "pid=,command="], { stdout: "pipe" });
-    const text = await new Response(ps.stdout).text();
-    return text.split("\n").flatMap((line) => {
-      const [, pid, command] = /^\s*(\d+)\s+(.*)$/.exec(line) ?? [];
-      return command?.includes("reporter") && command.endsWith(` w-${name} ${agent.pid}`)
-        ? [Number(pid)]
-        : [];
-    });
-  };
+  const reporters = async (): Promise<readonly number[]> =>
+    (await processes())
+      .filter(({ command }) => command.includes("reporter") && command.endsWith(` w-${name} ${agent.pid}`))
+      .map(({ pid }) => pid);
+  const log = async (): Promise<readonly string[]> =>
+    (await readFile(join(dir, "corvi.log"), "utf8").catch(() => ""))
+      .split("\n")
+      .filter((line) => line !== "");
   return {
     pid: agent.pid,
+    url: server.url.origin,
     state,
     hooks: (...hooks) => order({ hooks }),
     hook: async (event, input = {}) => (await order({ hooks: [{ event, input }] }))[0] ?? "",
@@ -164,20 +183,28 @@ export const startAgent = async (
     reporters,
     queued: async () =>
       (await namesIn(join(state, "outbox", "reviewer-1"))).filter((file) => file.endsWith(".json")),
-    log: async () =>
-      (await readFile(join(dir, "corvi.log"), "utf8").catch(() => ""))
-        .split("\n")
-        .filter((line) => line !== ""),
+    log,
     statuses: () => statuses,
     turns: () => turns,
     told: async (count) => {
-      await waitFor(`${count} statuses`, () => Promise.resolve(statuses.length >= count));
+      try {
+        await waitFor(`${count} statuses`, () => Promise.resolve(statuses.length >= count));
+      } catch (late) {
+        // A hook and a reporter say only there what they could not do.
+        const said = (await log()).join("\n") || "nothing";
+        throw new Error(`${late instanceof Error ? late.message : late}\nCorvi's log says: ${said}`, {
+          cause: late,
+        });
+      }
       return [...statuses];
     },
     refuse: (which, count, status = 500) => {
       refusing[which] = { left: count, status };
     },
     refused: () => refused,
+    delay: (ms) => {
+      delay = ms;
+    },
     [Symbol.asyncDispose]: async () => {
       if (agent.exitCode === null) await end();
       // It clears its files away, and then has nothing to do.

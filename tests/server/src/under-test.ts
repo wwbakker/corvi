@@ -13,8 +13,8 @@ export const hookCommand = (agent: "claude" | "antigravity"): readonly string[] 
   resolve(repository, "integrations", agent === "claude" ? "claude/bin/hook" : "antigravity/plugin/bin/hook"),
 ];
 
-/** Put a `corvi` in `folder` that is the one under test. */
-export const placeCorvi = (folder: string): Promise<void> => place(folder, corvi);
+/** Put a `corvi` in `folder` that is the one under test, or a copy of it at `program`. */
+export const placeCorvi = (folder: string, program = corvi): Promise<void> => place(folder, program);
 
 /** What the server needs beside it, as the variable that says where. */
 export const programsBeside = (root: string): Promise<Record<string, string>> =>

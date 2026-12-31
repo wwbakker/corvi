@@ -1,10 +1,20 @@
 import { afterAll, expect, test } from "bun:test";
-import { appendFile, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  copyFile,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { testTempDir } from "@corvi/test-support/temp";
 import { waitFor } from "@corvi/test-support/wait";
-import { type Agent, startAgent } from "../src/agent-hooks.ts";
-import { hookCommand } from "../src/under-test.ts";
+import { type Agent, processes, startAgent } from "../src/agent-hooks.ts";
+import { corvi, hookCommand } from "../src/under-test.ts";
 
 /** What Corvi runs inside Claude Code and Antigravity: hooks that note what the agent does, and a reporter that tells
  * the server. */
@@ -269,6 +279,80 @@ test("a reporter whose agent is gone still tells what waits", async () => {
   await waitFor("the turn", () => Promise.resolve(claude.turns().length === 1));
 }, 15_000);
 
+/** Another Corvi on this computer, which does not have the change, and what it was asked. */
+const anotherCorvi = (): Disposable & { readonly port: string; readonly asked: readonly string[] } => {
+  const asked: string[] = [];
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/api/identity") return Response.json({ changeIds: ["Z-9"] });
+      asked.push(pathname);
+      return Response.json({ error: "no change C-1" }, { status: 404 });
+    },
+  });
+  return { port: String(server.port), asked, [Symbol.dispose]: () => void server.stop(true) };
+};
+
+/** Note where a server is, as one does when it starts. A pane has nothing else to find it by. */
+const record = async (
+  claude: Agent,
+  url = claude.url,
+  port = Number(new URL(claude.url).port),
+): Promise<void> => {
+  await mkdir(join(claude.state, ".."), { recursive: true });
+  const file = join(claude.state, "..", `corvi-app-${port}.json`);
+  await writeFile(file, JSON.stringify({ url, port, pid: process.pid }));
+};
+
+test("another server that hangs does not keep a status from its own", async () => {
+  await using claude = await startAgent(root, "claude", "beside-stuck", { CORVI_URL: "", CORVI_PORT: "1" });
+  const stuck = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: () => new Promise<Response>(() => undefined),
+  });
+  try {
+    // The lowest port is asked first.
+    await record(claude, stuck.url.origin, 1);
+    await record(claude);
+    await claude.hook("Stop", { last_assistant_message: "Done." });
+    expect(await claude.told(1)).toEqual([
+      { status: "waiting", reason: "done", name: "claude", message: "Done." },
+    ]);
+  } finally {
+    await stuck.stop(true);
+  }
+});
+
+test("what is for a server that is slow goes to no other", async () => {
+  using other = anotherCorvi();
+  const env = { ...SUBAGENT, CORVI_URL: "", CORVI_PORT: other.port, CORVI_RELAY_BUDGET_MS: "0" };
+  await using claude = await startAgent(root, "claude", "slow", env);
+  await record(claude);
+  claude.delay(3_000);
+  await claude.hook("Stop", { last_assistant_message: "Looks good." });
+  expect(await claude.queued()).toHaveLength(1);
+  claude.delay(0);
+  await waitFor("the turn", () => Promise.resolve(claude.turns().length === 1));
+  await claude.told(1);
+  expect(claude.turns()).toEqual([expect.objectContaining({ text: "Looks good." })]);
+  expect(other.asked).toEqual([]);
+});
+
+test("a turn waits for its server while only another one is there", async () => {
+  using other = anotherCorvi();
+  const env = { ...SUBAGENT, CORVI_URL: "", CORVI_PORT: other.port, CORVI_RELAY_BUDGET_MS: "0" };
+  await using claude = await startAgent(root, "claude", "moved", env);
+  await claude.hook("Stop", { last_assistant_message: "Looks good." });
+  expect(await claude.queued()).toHaveLength(1);
+  await record(claude);
+  await waitFor("the turn", () => Promise.resolve(claude.turns().length === 1));
+  expect(claude.turns()).toEqual([expect.objectContaining({ text: "Looks good." })]);
+  expect(other.asked.filter((path) => path.endsWith("/turn"))).toEqual([]);
+});
+
 test("hooks that run at once lose nothing, and start one reporter", async () => {
   await using claude = await startAgent(root, "claude", "at-once");
   const count = 6;
@@ -302,6 +386,29 @@ test("a reporter that was killed is replaced by the next hook, and one that lost
   expect(await claude.files()).toHaveLength(2);
   expect(claude.statuses().filter((it) => it.status === "clear")).toEqual([]);
   expect(await claude.log()).toEqual([expect.stringContaining("claude reporter: reporter 1 took over")]);
+});
+
+test("a hook whose program is replaced while it runs, as an update does, is told all the same", async () => {
+  const program = join(root, "installed-corvi");
+  await copyFile(corvi, program);
+  await using claude = await startAgent(root, "claude", "updated", {}, program);
+  const input = join(root, "updated.pipe");
+  expect(Bun.spawnSync(["mkfifo", input]).exitCode).toBe(0);
+  const ran = claude.hooks({ event: "Stop", from: input });
+  // The hook waits for as long as this is open, and the agent for the hook.
+  await using pipe = await open(input, "w");
+  await waitFor("the hook to run", async () =>
+    (await processes()).some(({ command }) => command === `${program} hook claude Stop`),
+  );
+  await copyFile(corvi, `${program}.new`);
+  await rename(`${program}.new`, program);
+  await pipe.write(JSON.stringify({ last_assistant_message: "Done." }));
+  await pipe.close();
+  await ran;
+  expect(await claude.told(1)).toEqual([
+    { status: "waiting", reason: "done", name: "claude", message: "Done." },
+  ]);
+  expect((await claude.log()).join("\n")).not.toContain("cannot start the reporter");
 });
 
 test("a status that the server did not take is told again, and logged once", async () => {

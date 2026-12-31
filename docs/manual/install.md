@@ -224,11 +224,13 @@ The CLI talks to the running server, so with the app closed a control command fa
 than editing files behind the server's back. It finds the server through `CORVI_URL`, then the
 record the server writes at startup (`$XDG_STATE_HOME/corvi/corvi-app-<port>.json`), then
 `http://127.0.0.1:4000`. An explicit `--server` or `CORVI_URL` that
-answers wins outright; otherwise the server that owns the change is used, and the answer is
+answers wins outright. With none named, or no Corvi there any more, the server that owns the change is used. A server that is
+there but slow to answer, named (5 seconds) or by its record (2 seconds), is an error that you can try again: another server
+is only used in place of a recorded one when it owns the change. The answer is
 ambiguous (`CORVI_URL` names one) only when several servers answer and none or more than one owns
 it. An await that loses its server looks for it the same way, so it goes on when the app restarts on
 another port; it moves only to the one server that owns the change (for `orchestrator await`, which
-names no change, the only one that answers besides the 4000 default), and never away from an explicit
+names no change, the only one that answers besides the 4000 default, and none while a recorded one is slow), and never away from an explicit
 address that answered.
 
 Inside Corvi's own terminals the command is always there, unless your shell's startup replaces `PATH` outright. Elsewhere it is `~/.local/bin/corvi` on Linux, and on macOS
