@@ -256,29 +256,28 @@ export async function uninstall(
   };
 }
 
-/** Dispatch one command by name. `directories` overrides where each agent's plugins live, for a
- * test or a non-standard install. */
+const USAGE =
+  "usage: bun scripts/extension.ts install:pi|uninstall:pi|install:opencode|uninstall:opencode|install:antigravity|uninstall:antigravity\n";
+
+/** Do what the arguments ask: one command by name, and nothing after it. `directories` overrides
+ * where each agent's plugins live, for a test or a non-standard install. */
 export const runExtensionCommand = async (
-  command: string,
+  args: readonly string[],
   directories?: Partial<Record<AgentTargetName, string>>,
 ): Promise<ExtensionCommandResult> => {
+  if (args.includes("--help") || args.includes("-h")) return { code: 0, stdout: USAGE, stderr: "" };
+  const [command = "", ...more] = args;
   const [verb, name, ...rest] = command.split(":");
   const target = name === "pi" || name === "opencode" || name === "antigravity" ? targets[name] : undefined;
-  if (rest.length > 0 || !target || (verb !== "install" && verb !== "uninstall")) {
-    return {
-      code: 1,
-      stdout: "",
-      stderr:
-        "usage: bun scripts/extension.ts install:pi|uninstall:pi|install:opencode|uninstall:opencode|install:antigravity|uninstall:antigravity\n",
-    };
-  }
+  if (more.length > 0 || rest.length > 0 || !target || (verb !== "install" && verb !== "uninstall"))
+    return { code: 1, stdout: "", stderr: USAGE };
   const directory = directories?.[target.name] ?? target.directory();
   if (verb === "install" && target.name === "pi") return retirePi(directory);
   return verb === "install" ? install(target.name, directory) : uninstall(target.name, directory);
 };
 
 if (import.meta.main) {
-  const result = await runExtensionCommand(process.argv[2] ?? "");
+  const result = await runExtensionCommand(process.argv.slice(2));
   if (result.stdout) console.log(result.stdout.replace(/\n$/, ""));
   if (result.stderr) console.error(result.stderr.replace(/\n$/, ""));
   process.exit(result.code);

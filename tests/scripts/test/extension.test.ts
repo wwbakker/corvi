@@ -37,7 +37,7 @@ for (const name of ["pi", "opencode"] as const) {
   let otherSource: string;
 
   const run = (command: string): ReturnType<typeof runExtensionCommand> =>
-    runExtensionCommand(command, { [name]: extensionsDir });
+    runExtensionCommand([command], { [name]: extensionsDir });
 
   /** Whether anything at all is at the installed path. */
   const present = async (): Promise<boolean> => (await lstat(installed).catch(() => undefined)) !== undefined;
@@ -214,12 +214,26 @@ for (const name of ["pi", "opencode"] as const) {
   }
 }
 
+test("asking for help, or a word too many, leaves the extension where it is", async () => {
+  const plugins = await testTempDir("extension-help");
+  try {
+    const run = (...args: readonly string[]): ReturnType<typeof runExtensionCommand> =>
+      runExtensionCommand(args, { opencode: plugins });
+    await run("install:opencode");
+    expect(await run("uninstall:opencode", "--help")).toMatchObject({ code: 0, stderr: "" });
+    expect((await run("uninstall:opencode", "--nope")).code).toBe(1);
+    expect((await lstat(join(plugins, "corvi.ts"))).isSymbolicLink()).toBe(true);
+  } finally {
+    await rm(plugins, { recursive: true, force: true });
+  }
+});
+
 test("an unknown command prints the usage instead of guessing", async () => {
-  expect((await runExtensionCommand("install")).code).toBe(1);
-  expect((await runExtensionCommand("install:clang")).code).toBe(1);
-  expect((await runExtensionCommand("remove:pi")).code).toBe(1);
-  expect((await runExtensionCommand("install:pi:extra")).code).toBe(1);
-  expect((await runExtensionCommand("")).code).toBe(1);
+  expect((await runExtensionCommand(["install"])).code).toBe(1);
+  expect((await runExtensionCommand(["install:clang"])).code).toBe(1);
+  expect((await runExtensionCommand(["remove:pi"])).code).toBe(1);
+  expect((await runExtensionCommand(["install:pi:extra"])).code).toBe(1);
+  expect((await runExtensionCommand([])).code).toBe(1);
 });
 
 /** agy loads a whole plugin directory and follows a link to one: its install is one link named
@@ -230,7 +244,7 @@ test("antigravity installs as one link to the plugin directory, creating the plu
     const plugins = join(tmp, "config", "plugins");
     const installed = join(plugins, "corvi");
     const run = (command: string): ReturnType<typeof runExtensionCommand> =>
-      runExtensionCommand(command, { antigravity: plugins });
+      runExtensionCommand([command], { antigravity: plugins });
 
     const first = await run("install:antigravity");
     expect(first.code).toBe(0);
