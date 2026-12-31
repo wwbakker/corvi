@@ -39,6 +39,8 @@ pub struct OrchestratorStatus {
     queue: Vec<FeedbackEntry>
     changes: Vec<OrchestratedChange>
     others: Vec<OtherChange>
+    /// The key of the prompt that Start sends. Not from an older server, nor while one waits for news.
+    @std.Json(omit_empty) prompt: str = ""
     /// It is another one as soon as there is something for an orchestrator to do.
     revision: str = ""
 }
@@ -83,6 +85,10 @@ pub struct OrchestratorNews { outcome: str, status: OrchestratorStatus }
 /// The window of the agent that was started to pick feedback up.
 @derive(std.Json, Eq, Show)
 pub struct OrchestratorPickup { window: str }
+
+/// Why none was started, when that is for want of a file that Corvi ships: which one to copy in.
+@derive(std.Json, Eq, Show)
+pub struct PickupRefusal { error: str, lacks: str }
 
 @derive(std.Json, Eq, Show)
 pub struct OrchestratorValues {

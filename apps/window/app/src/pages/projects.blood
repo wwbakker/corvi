@@ -319,6 +319,7 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
             prose(mut v, "next", if times.problem.is_empty() { "Next: ${std.text.join(next, " · ")}" } else { times.problem }, 12.5, if times.problem.is_empty() { p.muted } else { p.error })
         } else { say(mut v, "next", "Next: …", 12.5, ui.FACE_REGULAR, p.muted) }
         if offer is .Some(one) && (one.needs_change ?? false) { prose(mut v, "needs", "Each run gets a new change: ${one.label} is for one.", 12.5, p.muted) }
+        else if offer is .Some(one) && (one.needs_project ?? false) { prose(mut v, "needs", "Each run is in the project itself: ${one.label} is not for a change.", 12.5, p.muted) }
         else { check(mut v, p, "makes", "Make a new change for each run", m.has(.ScheduleChange), .Flip(.ScheduleChange)) }
         if m.makes_change() { change_of_runs(m, p, mut v) }
         check(mut v, p, "waits", "Wait while the workspace has its maximum of changes working", m.has(.ScheduleWaits), .Flip(.ScheduleWaits))
@@ -367,6 +368,7 @@ priv fn orchestrator(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let most: Option<u64> = if m.office.statuses.get_view(key) is .Some(it) { .Some(it.most_active) } else { .None }
     v.row("state", ui.Box { gap: 10.0, align: .Center }) { mut v =>
         if m.office.statuses.get_view(key) is .Some(it) { clipped(mut v, "slots", corvi_core.slots_told(it.active, it.most_active, it.open, it.most_open, it.queue.len()), 13.0, ui.FACE_REGULAR, p.text) } else { clipped(mut v, "slots", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
+        if m.office.statuses.get_view(key) is .Some(it) && !it.prompt.is_empty() { button(mut v, p, "prompt", "Edit prompt", .Plain, .Project(.EditPrompt(it.prompt.clone()))) }
         button(mut v, p, "start", if m.office.is_busy { "Starting…" } else { "Start" }, if m.office.is_busy { .Off } else { .Accent }, .Project(.StartAgent))
     }
     trouble_with_it(m, p, mut v)

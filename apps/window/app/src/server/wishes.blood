@@ -226,8 +226,10 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
             }
         }
         .Ran { label, is_script } => {
-            if is_good && (try std.json.decode<corvi_api.RunResult>(body)) is .Ok(it) { m.notice = corvi_core.run_told(it, label, is_script) }
-            else { m.notice = corvi_core.refusal_of(status, body) }
+            if is_good && (try std.json.decode<corvi_api.RunResult>(body)) is .Ok(it) {
+                m.notice = corvi_core.run_told(it, label, is_script)
+                if it.in_front == .Some(true) { m.show_terminal() }
+            } else { m.notice = corvi_core.refusal_of(status, body) }
         }
         .Description => {
             if is_good && (try std.json.decode<corvi_api.Text>(body)) is .Ok(it) {

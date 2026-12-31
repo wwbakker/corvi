@@ -6,7 +6,19 @@ struct MadeFile { root: corvi_api.FileRoot, path: str, text: str }
 /// A file of the configuration: the name of its place and its path in it, and what it says.
 priv struct ConfigText { path: str, text: str }
 
-const CONFIGURATION: [ConfigText; 14] = [
+/// The prompt that Start sends.
+const SAMPLE_PICKUP: str = "---
+label: Pick up feedback as orchestrator
+target: new
+usableIn: [project]
+---
+Turn the marked feedback of {project_title} into changes.
+"
+
+/// The project that has one of its own, by its id.
+const SAMPLE_WITH_PROMPT: str = "reliable-deliveries"
+
+const CONFIGURATION: [ConfigText; 15] = [
     ConfigText { path: "Built-in/agent-review.step.md", text: "---
 label: Agent review
 kind: agent
@@ -89,6 +101,7 @@ phases: [Ideation, Review]
 colour: blue
 ---
 Say what is left to do before {id} can be merged." },
+    ConfigText { path: "Default workspace/prompts/orchestrator.prompt.md", text: SAMPLE_PICKUP },
     ConfigText { path: "Default workspace/principles/simplicity.principle.md", text: "---
 summary: Simpler systems are easier to change.
 ---

@@ -175,6 +175,15 @@ layer AsUser: corvi_change_workflow.Agents
     }
 }
 
+/// The user's agent, on a prompt that they picked.
+layer OnPrompt: corvi_scripts.Agents
+    needs { corvi_changes.Projects, corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    fn open(stage: corvi_scripts.Stage, prompt: str) -> str fails { corvi_base.Refusal } {
+        let scene = if stage.of.change is .Some(change) { scene_for(change) } else { corvi_harnesses.scene_of_project(stage.place) }
+        scene.open(corvi_harnesses.Wish { profile: scene.user_key(), prompt: prompt.clone() })?
+    }
+}
+
 /// Makes the folders again that harnesses read their settings from, after somebody changed a file that has a part in one.
 fn make_harnesses_again() needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     for change in corvi_changes.Changes.all() {

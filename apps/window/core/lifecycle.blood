@@ -4,7 +4,7 @@ namespace corvi_core
 /// What the user is told after a run.
 pub fn run_told(r: corvi_api.RunResult, label: str, is_script: bool) -> str {
     let place = if r.window.label.is_empty() { r.window.id.clone() } else { r.window.label.clone() }
-    if r.started { return if is_script { "Running “$label” in a new window." } else { "Started a window and pasted “$label”." } }
+    if r.started { return if is_script { "Running “$label” in a new window." } else if r.submitted { "Started a window on “$label”." } else { "Started a window and pasted “$label”." } }
     if is_script { return "Running “$label” in $place." }
     if r.submitted { "Sent to $place." } else { "Pasted into $place: read it and send it." }
 }

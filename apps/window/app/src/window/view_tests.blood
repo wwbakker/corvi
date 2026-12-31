@@ -443,6 +443,41 @@ test "the dialog of new feedback stays where it is when repositories are added" 
     assert was is .Some(_) && d.w.rect_of(place_of("dialog/middle/panel")) == was
 }
 
+test "the dialog of a schedule offers a change for what can have one, and not for what is for a project alone" {
+    let boxes = "dialog/middle/panel/fields/inside"
+    for (option, is_asked) in [(0u64, true), (3, false)] {
+        let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Pick { choice: .ScheduleTarget, option }])
+        assert d.is_there("$boxes/waits") && d.is_there("$boxes/makes") == is_asked && d.is_there("$boxes/needs") != is_asked
+    }
+}
+
+test "a project's Feedback leads to the prompt that Start sends, when the server says which it is" {
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Feedback })])
+    let place = "$SHOWN_PLACE/scroll/orchestrator/state"
+    assert d.is_there("$place/start") && d.is_there("$place/prompt")
+    let key = d.m.windows_key(.Project(1))
+    let status = d.m.office.statuses.get(key)?
+    d.m.office.statuses.insert(key, corvi_api.OrchestratorStatus { prompt: "", ..status })
+    d.show()
+    assert d.is_there("$place/start") && !d.is_there("$place/prompt")
+}
+
+test "Edit prompt opens the file that Start sends, the workspace's or the project's own" {
+    for (id, is_own) in [("the-interface", false), (SAMPLE_WITH_PROMPT, true)] {
+        let d = Desk.opened([])
+        let at = d.m.project_at("default", id) ?? 99
+        d.m.update(.Go(.Project { at, view: .Feedback }))
+        d.show()
+        assert d.click("$SHOWN_PLACE/scroll/orchestrator/state/prompt")
+        assert d.m.screen == .Project { at, view: .Files } && d.m.config.awaited.is_empty()
+        let b = d.m.browse() ?? 99
+        let .File { path } = d.m.cabinet.browses[b].focus.clone() else { assert false; return }
+        let (mount, file) = d.m.cabinet.browses[b].spot(path) ?? (99, "")
+        std.test.assert_eq(id, file, if is_own { "orchestrator.prompt.md" } else { "prompts/orchestrator.prompt.md" })
+        std.test.assert_eq("its place", d.m.cabinet.browses[b].mounts[mount].root.tag, if is_own { "project" } else { "workspace" })
+    }
+}
+
 test "a schedule is approved beside its button, and what is out of sight in its dialog is scrolled to" {
     let begun = Desk.opened([.Go(.Project { at: 1, view: .Schedules })])
     assert begun.click("$SHOWN_PLACE/scroll/schedules/does/new") && begun.w.focused() == scrolled_field("name")

@@ -1138,6 +1138,7 @@
       "queue": ["FeedbackEntry"],
       "changes": ["OrchestratedChange"],
       "others": ["OtherChange"],
+      "prompt?": "string",
       "revision": "string"
     },
     "OtherChange": { "changeId": "string", "title": "string", "coolingUntil?": "string" },
@@ -1327,7 +1328,8 @@
       "state": { "=": ["advanced", "current", "left-alone", "fetch-failed", "none"] },
       "detail?": "string"
     },
-    "Refused": { "|": ["Refusal", "Hurdle"] },
+    "Refused": { "|": ["Refusal", "Hurdle", "PickupRefusal"] },
+    "PickupRefusal": { "error": "string", "lacks": "string" },
     "HurdleReason": { "text": "string", "kind?": { "=": ["hard", "forceable"] }, "repository?": "string" },
     "Refusal": { "error": "string", "reason?": "string" },
     "Hurdle": {
@@ -1414,6 +1416,7 @@
     "RunResult": {
       "submitted": "boolean",
       "started": "boolean",
+      "inFront?": "boolean",
       "window": { "id": "string", "label?": "string" }
     },
     "Schedule": {
@@ -1459,6 +1462,7 @@
       "source": "ConfigFileSource",
       "file": "string",
       "needsChange?": "boolean",
+      "needsProject?": "boolean",
       "content": "string",
       "contentRevision": "string",
       "approved": "boolean"

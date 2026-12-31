@@ -161,3 +161,18 @@ test "a project is offered what is for no phase, and not the prompt of a workflo
     let why = match (try named(all, "workspace:in/workflow", "prompt", .None)) { .Ok(_) => "", .Err(it) => it.message() }
     std.test.assert_eq("why", why, "\"Ask\" is for changes, and not for a project")
 }
+
+fn offered_with(source: corvi_configuration.Source, id: str, fields: str) -> Found { file(.Script, source, "shop", id, "---\nlabel: Run\ntarget: new\n$fields---\nls\n") }
+
+test "a file says whether it is for changes, for projects or for both, and hides others where it is not offered" {
+    let all = [
+        offered_with(.Workspace, "both", ""), offered_with(.Workspace, "change", "usableIn: [change]\n"), offered_with(.Workspace, "project", "usableIn: [project]\n")
+        offered_with(.Workspace, "late", "usableIn: [change, project]\nphases: [Verification]\n"), offered_with(.Project, "both", "usableIn: [project]\n")
+    ]
+    std.test.assert_eq("in a project", keys(offered(all, .None)), "workspace:project workspace:late project:both")
+    std.test.assert_eq("in a change", keys(offered(all, .Some(.Ideation))), "workspace:change")
+    std.test.assert_eq("later", keys(offered(all, .Some(.Verification))), "workspace:change workspace:late")
+    std.test.assert_eq("not for a change", refusal(all, "workspace:project", .Ideation), "\"Run\" is for projects, and not for a change")
+    let why = match (try named(all, "workspace:change", "script", .None)) { .Ok(_) => "", .Err(it) => it.message() }
+    std.test.assert_eq("not for a project", why, "\"Run\" is for changes, and not for a project")
+}

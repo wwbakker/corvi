@@ -108,6 +108,8 @@ pub struct ScheduleOffer {
     file: str
     /// It is for a change, and not for the project itself.
     @std.Json(rename: "needsChange", omit_empty) needs_change: Option<bool> = .None
+    /// It is for the project itself, and not for a change.
+    @std.Json(rename: "needsProject", omit_empty) needs_project: Option<bool> = .None
     content: str
     @std.Json(rename: "contentRevision") content_revision: str
     approved: bool

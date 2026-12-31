@@ -97,6 +97,21 @@ test("a workspace that turns the default harness off gets the next one, and says
   expect((await api.get("/api/harnesses?workspace=nowhere")).status).toBe(400);
 });
 
+test("a prompt for a new window without a command opens the agent that is the default there", async () => {
+  await corvi.write(
+    "workspaces/strict/fresh.prompt.md",
+    "---\nlabel: Fresh\ntarget: new\n---\nLook at {id}.\n",
+  );
+  const folder = await change("FRESH", { workspace: "strict" });
+  const answer = await api.post("/api/changes/FRESH/prompts", { key: "workspace:fresh" });
+  expect(answer.body).toMatchObject({ submitted: true, started: true });
+  const agent = await agentIn(corvi.root(), "claude", answer.body.window.id);
+  expect(agent.cwd).toBe(folder);
+  expect(agent.args.at(-1)).toContain("Look at FRESH.");
+  // It begins with the text, so nothing is pasted into it.
+  expect(await agent.typed()).toBe("");
+});
+
 test("a harness is a choice by itself, and a profile is a file of the workspace that can build on others", async () => {
   await workspaceProfile("review", "label: Review", "harness: claude", "model: opus", "effort: high");
   await workspaceProfile("resting", "label: Resting", "basedOnHarnessProfile: pi-bare", "enabled: false");

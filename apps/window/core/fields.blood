@@ -2,7 +2,7 @@
 /// `corvi_configuration` and the packages of each kind.
 namespace corvi_core
 
-pub const FIELDS: [FieldSpec; 72] = [
+pub const FIELDS: [FieldSpec; 74] = [
     FieldSpec {
         of: "script", name: "label", kind: "text", is_required: true, note: "free text"
         about: "How the menu names it."
@@ -14,6 +14,10 @@ pub const FIELDS: [FieldSpec; 72] = [
     FieldSpec {
         of: "script", name: "phases", kind: "choices", fallback: "every phase", choices: "Ideation Implementation Verification Blocked Completed Cancelled"
         about: "When the script is offered: a list of the change's phases."
+    }
+    FieldSpec {
+        of: "script", name: "usableIn", kind: "choices", fallback: "both; change with phases", choices: "change project"
+        about: "Where the script can be used: a list of change, for changes, and project, for projects themselves. Left out it is both, or only change for one with phases."
     }
     FieldSpec {
         of: "script", name: "notify", kind: "choice", fallback: "false", choices: "false true on-failure"
@@ -45,15 +49,19 @@ pub const FIELDS: [FieldSpec; 72] = [
     }
     FieldSpec {
         of: "prompt", name: "start", kind: "text", fallback: "none", note: "a shell command line"
-        about: "What a started window runs. Required for a prompt into a new window — otherwise the text would land in a shell. The fallback for an agent window with none running; without it, such a prompt has nowhere to go."
+        about: "What a started window runs. For a new window; without it, one opens with your default agent, which begins with the text. Also the fallback for an agent window with none running; without it, such a prompt has nowhere to go."
     }
     FieldSpec {
         of: "prompt", name: "submit", kind: "toggle", fallback: "false"
-        about: "Press Enter after pasting. Without it the text waits in the agent's editor."
+        about: "Press Enter after pasting. Without it the text waits in the agent's editor. A new window without start begins with the text at once."
     }
     FieldSpec {
         of: "prompt", name: "phases", kind: "choices", fallback: "every phase", choices: "Ideation Implementation Verification Blocked Completed Cancelled"
         about: "When the prompt is offered: a list of the change's phases."
+    }
+    FieldSpec {
+        of: "prompt", name: "usableIn", kind: "choices", fallback: "both; change with phases", choices: "change project"
+        about: "Where the prompt can be used: a list of change, for changes, and project, for projects themselves. Left out it is both, or only change for one with phases."
     }
     FieldSpec {
         of: "prompt", name: "enabled", kind: "toggle", fallback: "true"

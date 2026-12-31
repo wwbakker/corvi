@@ -31,6 +31,7 @@ fn mismatch(project: corvi_projects.Project, record: Record, target: Target) -> 
     if !target.is_on { return "\"${target.label}\" is turned off in its file" }
     if target.is_empty() { return "\"${target.label}\" has nothing in it to run" }
     if target.needs_change && record.change is .None { return "\"${target.label}\" is for a change: have one made for each run" }
+    if target.needs_project && record.change is .Some(_) { return "\"${target.label}\" is for a project: have it run there, and not in a change" }
     if record.change is .Some(change) {
         if change.repositories.is_empty() { return "choose at least one repository for the change of each run" }
         for one in change.repositories { if !project.repositories.contains(one) { return "$one is not a repository of ${project.title}" } }

@@ -147,6 +147,10 @@ test("a schedule is made for a file that is there, and runs once that is approve
     needsChange: true,
   });
   expect(offers.some((offer: { file: string }) => offer.file.endsWith("workflow.prompt.md"))).toBe(false);
+  const orchestrator = { kind: "prompt", key: "workspace:orchestrator" };
+  const pickup = offers.find((offer: { target: Target }) => offer.target.key === orchestrator.key);
+  expect(pickup).toMatchObject({ target: orchestrator, needsProject: true });
+  expect(pickup).not.toHaveProperty("needsChange");
 
   const draft = { title: "Update dependencies", cron: "*/15 9 * * 1", target };
   const made = await api.post(at(id), draft);
@@ -209,6 +213,9 @@ test("an edit changes its settings, on the version that it was made for", async 
   const deps = await scheduled(id, "Deps");
   const { revision } = await found(id, deps);
   const change = { repositories: [repository], plan: "Update them." };
+  // What is for a project alone runs there, and never in a change.
+  const pickup = { kind: "prompt", key: "workspace:orchestrator" };
+  expect((await api.patch(one(id, deps), { revision, target: pickup, change })).status).toBe(400);
   const edited = await api.patch(one(id, deps), { revision, enabled: false, waitForSlot: true, change });
   expect(edited.status).toBe(200);
   expect(edited.body).toMatchObject({ enabled: false, waitForSlot: true, change, approved: true });

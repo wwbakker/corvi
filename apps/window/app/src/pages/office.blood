@@ -44,7 +44,8 @@ pub enum Paperwork {
     /// It is not used any more, or asked once more.
     Remote { key: str }
     Times { path: str }
-    Started
+    /// An agent was started to pick feedback up in a project of this workspace, or not.
+    Started { workspace: str }
     Status { key: str }
     Overview { workspace: str }
     Settings { workspace: str }
@@ -63,6 +64,8 @@ pub enum ProjectDeed {
     /// The repository that was typed.
     TakeRepository
     StartAgent
+    /// Go to the file with what Start tells the agent, by its key.
+    EditPrompt(str)
     ShowWindow(str)
     ShowChange(str)
     /// Open the dialog of a schedule by its id; empty for a new one.
@@ -518,10 +521,11 @@ priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
             m.write(.RepositoryPath, "")
             m.edit_project(key, .Add(path), false)
         }
+        .EditPrompt(key) => m.open_config(key)
         .StartAgent => {
             m.office.is_busy = true
             m.office.problem = ""
-            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: orchestrator_path("pickup", one) }, then: .Office(.Started) })
+            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: orchestrator_path("pickup", one) }, then: .Office(.Started { workspace: one.workspace.clone() }) })
         }
         .KeepSchedule => m.keep_schedule(at)
         .Turn { id, on } => for s in m.schedules_of(at) {
@@ -778,8 +782,14 @@ fn Model.pick_target(mut m: Model, option: u64) {
     if m.text(.ScheduleTitle).trim().is_empty() { m.write(.ScheduleTitle, one.label) }
 }
 
-/// Whether each run gets a change of its own. What is for a change always has one.
-fn Model.makes_change(m: Model) -> bool { m.has(.ScheduleChange) || (if m.offer_picked() is .Some(one) { one.needs_change ?? false } else { false }) }
+/// Whether each run gets a change of its own. What is for a change always has one, and what is for a project never.
+fn Model.makes_change(m: Model) -> bool {
+    if m.offer_picked() is .Some(one) {
+        if one.needs_change ?? false { return true }
+        if one.needs_project ?? false { return false }
+    }
+    m.has(.ScheduleChange)
+}
 
 /// The version of what it starts that the dialog shows, and that keeping it approves; empty when nothing asks for that.
 fn Model.approves_schedule(m: Model) -> str { if m.offer_picked() is .Some(one) && !one.approved { one.content_revision.clone() } else { "" } }
@@ -1042,9 +1052,13 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             let times = if is_good && (try std.json.decode<corvi_api.ScheduleTimes>(body)) is .Ok(it) { Times { next: it.next.clone() } } else { Times { problem: corvi_core.refusal_of(status, body) } }
             m.office.times.insert(path.clone(), move times)
         }
-        .Started => {
+        .Started { workspace } => {
             m.office.is_busy = false
             if !is_good {
+                if (try std.json.decode<corvi_api.PickupRefusal>(body)) is .Ok(it) {
+                    m.miss_builtin("The agent did not start: the workspace has no ${it.lacks}.", workspace, it.lacks)
+                    return
+                }
                 m.office.problem = corvi_core.refusal_of(status, body)
                 return
             }
