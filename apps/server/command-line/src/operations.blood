@@ -104,7 +104,12 @@ struct Outcome {
     /// For a person, or a model.
     text: str
     code: u8 = 0
+    /// Of a list: what it leaves out, and how to get that. It is the last line of the text, and beside the value.
+    left_out: str = ""
 }
+
+/// What a person, or a model, reads.
+fn Outcome.told(outcome: Outcome) -> str { if outcome.left_out.is_empty() { outcome.text.clone() } else { "${outcome.text}\n${outcome.left_out}" } }
 
 fn done(value: std.json.Value, text: str) -> Outcome { Outcome { value: value.clone(), text: text.clone() } }
 

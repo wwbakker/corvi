@@ -55,7 +55,9 @@ fn run_project(name: str, mut context: Context, given: Given) -> Outcome needs {
             let all = corvi_base.items_field(context.get("/projects${query(whose)}")?, "projects")
             let listed = all.filter { it => given.flag("closed") || !is_true(it, "archived") }
             let lines = [project_line(it) for it in listed]
-            done(corvi_base.list_of(listed), if lines.is_empty() { "no projects" } else { std.text.join(lines, "\n") })
+            let outcome = done(corvi_base.list_of(listed), lines_or(lines, if all.is_empty() { "no projects" } else { "no open projects" }))
+            outcome.left_out = left_out(context.face, 0, all.len() - listed.len(), "closed", "closed")
+            outcome
         }
         "project.show" => {
             let id = project_named(context, given, given.set_text("id"), "project show needs the project's id: project list prints them")?

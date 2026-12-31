@@ -202,6 +202,15 @@ on failure. The exit code says what happened without reading the text: `0` succe
 `2` usage (also with no server running), `3` no server answered (or none owned the change), `4` the server refused the request,
 `5` an await ended because a window was lost, or a turn was interrupted or failed, `6` an await waited its
 whole `--wait-seconds` with nothing settled — it lists how each subagent stands; await again.
+
+`corvi change list` and `corvi feedback list` give what is still open, newest first: changes that are not completed or
+cancelled, and open entries. `--all` gives the finished ones too, `--limit <n>` only the first `n`, and `--state`,
+`--project` and `--workspace` (changes) or `--status`, `--kind`, `--tag`, `--source` and `--search` (feedback) narrow
+the list. A list that left something out says so in its last line, with the flag that gives it. With `--json` that
+line goes to stderr, and the value has only what is listed: a script that wants the finished ones too passes `--all`.
+The tools for agents do the same. The changes and the feedback of a closed project are in no list, and `--project`
+refuses a closed one.
+
 `--change` defaults to `CORVI_CHANGE_ID` — which the app sets in every pane of a change's
 session — and then to the nearest `change.json` at or above the working directory.
 

@@ -4,7 +4,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on (OP-1): its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: every change\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on (OP-1): its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -23,6 +23,36 @@
               ],
               "description": "which operation to run; the description lists each one"
             },
+            "all": {
+              "type": "boolean",
+              "description": "true to list the completed and cancelled ones too (list)"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "Ideation",
+                "Implementation",
+                "Verification",
+                "Blocked",
+                "Completed",
+                "Cancelled"
+              ],
+              "description": "only the changes in this state, also a finished one: Ideation, Implementation, Verification, Blocked, Completed, Cancelled (list)"
+            },
+            "project": {
+              "type": "string",
+              "description": "list: only the changes of this project, by its id; create: the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane)"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "list: only the changes of this workspace, by its id (default for a project: this pane's own, else the default workspace); create: the workspace it belongs to (default: a project's own in its pane, else the default workspace)"
+            },
+            "limit": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0,
+              "description": "how many changes at most, the first of the list (list)"
+            },
             "id": {
               "type": "string",
               "minLength": 1,
@@ -36,14 +66,6 @@
             "branch": {
               "type": "string",
               "description": "create: the branch its checkouts use (default: the id); repository.add: change: the change's own branch (the default); current: the one checked out; existing: one named by branchName"
-            },
-            "workspace": {
-              "type": "string",
-              "description": "the workspace it belongs to (default: a project's own in its pane, else the default workspace) (create)"
-            },
-            "project": {
-              "type": "string",
-              "description": "the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane) (create)"
             },
             "workflow": {
               "type": "string",
@@ -479,7 +501,7 @@
               "type": "integer",
               "minimum": -9007199254740991,
               "maximum": 9007199254740991,
-              "description": "how many events at most, up to 500 (events.list)"
+              "description": "how many events at most, up to 500 (default: 100) (events.list)"
             },
             "everything": {
               "type": "boolean",
@@ -507,7 +529,7 @@
       },
       {
         "name": "feedback",
-        "description": "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context (workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server; only description is required for create.\n\nOperations (required fields in parentheses):\n- create (description): log an issue, improvement or idea for this workspace\n- list: list feedback entries in this workspace, newest first\n- get (id): show one feedback entry in full\n- update (id): edit a feedback entry's description, kind, details or tags\n- comment (id, text): add a comment to a feedback entry: what you found, why it waits, a reply\n- set-status (id, status): change a feedback entry's status (open, done or dismissed), with an optional note saying why\n- merge (id, sources): merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done\n- delete (id): permanently delete a feedback entry and its images\n- convert (id): turn a feedback entry into an idea change and mark it done",
+        "description": "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context (workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server; only description is required for create. list gives the open entries; all or a status gives the finished ones.\n\nOperations (required fields in parentheses):\n- create (description): log an issue, improvement or idea for this workspace\n- list: list the open feedback entries in this workspace, newest first\n- get (id): show one feedback entry in full\n- update (id): edit a feedback entry's description, kind, details or tags\n- comment (id, text): add a comment to a feedback entry: what you found, why it waits, a reply\n- set-status (id, status): change a feedback entry's status (open, done or dismissed), with an optional note saying why\n- merge (id, sources): merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done\n- delete (id): permanently delete a feedback entry and its images\n- convert (id): turn a feedback entry into an idea change and mark it done",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -557,6 +579,10 @@
               },
               "description": "optional local file paths of screenshots or images to copy in (create)"
             },
+            "all": {
+              "type": "boolean",
+              "description": "true to list the done and dismissed ones too (list)"
+            },
             "status": {
               "type": "string",
               "enum": [
@@ -564,7 +590,7 @@
                 "done",
                 "dismissed"
               ],
-              "description": "list: filter by status: open, done or dismissed; set-status: the new status: open, done or dismissed"
+              "description": "list: only the entries with this status: open, done or dismissed (default: open, unless all is true); set-status: the new status: open, done or dismissed"
             },
             "tag": {
               "type": "string",
@@ -581,6 +607,12 @@
             "search": {
               "type": "string",
               "description": "filter to entries that say this text (case ignored) in their id, description, details, tags or comments (list)"
+            },
+            "limit": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0,
+              "description": "how many entries at most, the first of the list (list)"
             },
             "id": {
               "type": "string",
@@ -810,7 +842,7 @@
       },
       {
         "name": "feedback",
-        "description": "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context (workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server; only description is required for create. While you pick up feedback, read an entry in full before you start it, comment on one you hold back, and turn an entry into a change only through the orchestrator tool's start, which keeps to the cap: convert and delete are for when the user asks for them.\n\nOperations (required fields in parentheses):\n- create (description): log an issue, improvement or idea for this workspace\n- list: list feedback entries in this workspace, newest first\n- get (id): show one feedback entry in full\n- update (id): edit a feedback entry's description, kind, details or tags\n- comment (id, text): add a comment to a feedback entry: what you found, why it waits, a reply\n- set-status (id, status): change a feedback entry's status (open, done or dismissed), with an optional note saying why\n- merge (id, sources): merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done\n- delete (id): permanently delete a feedback entry and its images\n- convert (id): turn a feedback entry into an idea change and mark it done",
+        "description": "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context (workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server; only description is required for create. list gives the open entries; all or a status gives the finished ones. While you pick up feedback, read an entry in full before you start it, comment on one you hold back, and turn an entry into a change only through the orchestrator tool's start, which keeps to the cap: convert and delete are for when the user asks for them.\n\nOperations (required fields in parentheses):\n- create (description): log an issue, improvement or idea for this workspace\n- list: list the open feedback entries in this workspace, newest first\n- get (id): show one feedback entry in full\n- update (id): edit a feedback entry's description, kind, details or tags\n- comment (id, text): add a comment to a feedback entry: what you found, why it waits, a reply\n- set-status (id, status): change a feedback entry's status (open, done or dismissed), with an optional note saying why\n- merge (id, sources): merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done\n- delete (id): permanently delete a feedback entry and its images\n- convert (id): turn a feedback entry into an idea change and mark it done",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -860,6 +892,10 @@
               },
               "description": "optional local file paths of screenshots or images to copy in (create)"
             },
+            "all": {
+              "type": "boolean",
+              "description": "true to list the done and dismissed ones too (list)"
+            },
             "status": {
               "type": "string",
               "enum": [
@@ -867,7 +903,7 @@
                 "done",
                 "dismissed"
               ],
-              "description": "list: filter by status: open, done or dismissed; set-status: the new status: open, done or dismissed"
+              "description": "list: only the entries with this status: open, done or dismissed (default: open, unless all is true); set-status: the new status: open, done or dismissed"
             },
             "tag": {
               "type": "string",
@@ -884,6 +920,12 @@
             "search": {
               "type": "string",
               "description": "filter to entries that say this text (case ignored) in their id, description, details, tags or comments (list)"
+            },
+            "limit": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0,
+              "description": "how many entries at most, the first of the list (list)"
             },
             "id": {
               "type": "string",
@@ -920,7 +962,7 @@
       },
       {
         "name": "change",
-        "description": "The Corvi changes on this server: list them, show one by its id as change, or make a new idea. Work on a repository's code belongs in a change, not in this project's folder: create one with the work as its plan, the repositories it needs, and startAgent true for an agent of its own to do it. A queued feedback entry becomes one through the orchestrator tool's start instead.\n\nOperations (required fields in parentheses):\n- list: every change\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record",
+        "description": "The Corvi changes on this server: list them, show one by its id as change, or make a new idea. Work on a repository's code belongs in a change, not in this project's folder: create one with the work as its plan, the repositories it needs, and startAgent true for an agent of its own to do it. A queued feedback entry becomes one through the orchestrator tool's start instead.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -932,6 +974,36 @@
                 "show"
               ],
               "description": "which operation to run; the description lists each one"
+            },
+            "all": {
+              "type": "boolean",
+              "description": "true to list the completed and cancelled ones too (list)"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "Ideation",
+                "Implementation",
+                "Verification",
+                "Blocked",
+                "Completed",
+                "Cancelled"
+              ],
+              "description": "only the changes in this state, also a finished one: Ideation, Implementation, Verification, Blocked, Completed, Cancelled (list)"
+            },
+            "project": {
+              "type": "string",
+              "description": "list: only the changes of this project, by its id; create: the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane)"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "list: only the changes of this workspace, by its id (default for a project: this pane's own, else the default workspace); create: the workspace it belongs to (default: a project's own in its pane, else the default workspace)"
+            },
+            "limit": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0,
+              "description": "how many changes at most, the first of the list (list)"
             },
             "id": {
               "type": "string",
@@ -946,14 +1018,6 @@
             "branch": {
               "type": "string",
               "description": "the branch its checkouts use (default: the id) (create)"
-            },
-            "workspace": {
-              "type": "string",
-              "description": "the workspace it belongs to (default: a project's own in its pane, else the default workspace) (create)"
-            },
-            "project": {
-              "type": "string",
-              "description": "the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane) (create)"
             },
             "workflow": {
               "type": "string",
@@ -1057,7 +1121,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on: its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: every change\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on: its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1076,6 +1140,36 @@
               ],
               "description": "which operation to run; the description lists each one"
             },
+            "all": {
+              "type": "boolean",
+              "description": "true to list the completed and cancelled ones too (list)"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "Ideation",
+                "Implementation",
+                "Verification",
+                "Blocked",
+                "Completed",
+                "Cancelled"
+              ],
+              "description": "only the changes in this state, also a finished one: Ideation, Implementation, Verification, Blocked, Completed, Cancelled (list)"
+            },
+            "project": {
+              "type": "string",
+              "description": "list: only the changes of this project, by its id; create: the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane)"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "list: only the changes of this workspace, by its id (default for a project: this pane's own, else the default workspace); create: the workspace it belongs to (default: a project's own in its pane, else the default workspace)"
+            },
+            "limit": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0,
+              "description": "how many changes at most, the first of the list (list)"
+            },
             "id": {
               "type": "string",
               "minLength": 1,
@@ -1089,14 +1183,6 @@
             "branch": {
               "type": "string",
               "description": "create: the branch its checkouts use (default: the id); repository.add: change: the change's own branch (the default); current: the one checked out; existing: one named by branchName"
-            },
-            "workspace": {
-              "type": "string",
-              "description": "the workspace it belongs to (default: a project's own in its pane, else the default workspace) (create)"
-            },
-            "project": {
-              "type": "string",
-              "description": "the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane) (create)"
             },
             "workflow": {
               "type": "string",
@@ -1532,7 +1618,7 @@
               "type": "integer",
               "minimum": -9007199254740991,
               "maximum": 9007199254740991,
-              "description": "how many events at most, up to 500 (events.list)"
+              "description": "how many events at most, up to 500 (default: 100) (events.list)"
             },
             "everything": {
               "type": "boolean",
@@ -1560,7 +1646,7 @@
       },
       {
         "name": "feedback",
-        "description": "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context (workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server; only description is required for create.\n\nOperations (required fields in parentheses):\n- create (description): log an issue, improvement or idea for this workspace\n- list: list feedback entries in this workspace, newest first\n- get (id): show one feedback entry in full\n- update (id): edit a feedback entry's description, kind, details or tags\n- comment (id, text): add a comment to a feedback entry: what you found, why it waits, a reply\n- set-status (id, status): change a feedback entry's status (open, done or dismissed), with an optional note saying why\n- merge (id, sources): merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done\n- delete (id): permanently delete a feedback entry and its images\n- convert (id): turn a feedback entry into an idea change and mark it done",
+        "description": "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context (workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server; only description is required for create. list gives the open entries; all or a status gives the finished ones.\n\nOperations (required fields in parentheses):\n- create (description): log an issue, improvement or idea for this workspace\n- list: list the open feedback entries in this workspace, newest first\n- get (id): show one feedback entry in full\n- update (id): edit a feedback entry's description, kind, details or tags\n- comment (id, text): add a comment to a feedback entry: what you found, why it waits, a reply\n- set-status (id, status): change a feedback entry's status (open, done or dismissed), with an optional note saying why\n- merge (id, sources): merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done\n- delete (id): permanently delete a feedback entry and its images\n- convert (id): turn a feedback entry into an idea change and mark it done",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1610,6 +1696,10 @@
               },
               "description": "optional local file paths of screenshots or images to copy in (create)"
             },
+            "all": {
+              "type": "boolean",
+              "description": "true to list the done and dismissed ones too (list)"
+            },
             "status": {
               "type": "string",
               "enum": [
@@ -1617,7 +1707,7 @@
                 "done",
                 "dismissed"
               ],
-              "description": "list: filter by status: open, done or dismissed; set-status: the new status: open, done or dismissed"
+              "description": "list: only the entries with this status: open, done or dismissed (default: open, unless all is true); set-status: the new status: open, done or dismissed"
             },
             "tag": {
               "type": "string",
@@ -1634,6 +1724,12 @@
             "search": {
               "type": "string",
               "description": "filter to entries that say this text (case ignored) in their id, description, details, tags or comments (list)"
+            },
+            "limit": {
+              "type": "integer",
+              "maximum": 9007199254740991,
+              "exclusiveMinimum": 0,
+              "description": "how many entries at most, the first of the list (list)"
             },
             "id": {
               "type": "string",

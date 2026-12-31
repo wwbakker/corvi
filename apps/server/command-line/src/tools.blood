@@ -178,7 +178,7 @@ fn run_tool(operation: Operation, fields: std.json.Value, places: corvi_base.Pla
     let context = Context.open(operation, "", role_of(named, places, folder), places, folder, .Tool, stopped)?
     defer Context.release(move context)
     let outcome = perform(operation, mut context, given)?
-    let text = if outcome.text.is_empty() { "(none)" } else { outcome.text.clone() }
+    let text = if outcome.text.is_empty() { "(none)" } else { outcome.told() }
     let notice = inbox_notice(operation, context)
     if notice.is_empty() { text } else { "$text\n\n$notice" }
 }
