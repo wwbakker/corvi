@@ -9,6 +9,8 @@ WebSockets, the `corvi` command and MCP, and looked at through the files it leav
 - Start one server a file with `suite(label)`, and ask it through `api`: that is what counts which
   routes the suite reaches. `bun tests/server/src/coverage.ts` runs the suite and names the routes that
   nothing asked for.
+- A server that ends without being asked fails its file after the last test, with its exit code and its output: end one
+  with `stop`.
 - A test says what a client depends on. The exact wording of an error is only checked where a client
   or an agent acts on it; its status always is.
 - A program the server calls (`gh`, `az`, `acli`, an agent) is a script the test puts on its PATH

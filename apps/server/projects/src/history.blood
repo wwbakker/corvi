@@ -44,8 +44,9 @@ fn Watched.after(watched: Watched, looks: str, now: u64) -> Watched {
 pub shareable service Desk {
     fn watched(folder: str) -> Watched;
     fn keep(watched: Watched);
-    /// Keeps `after`, which was found out from `before`, unless something else was kept meanwhile: that is newer.
-    fn keep_since(before: Watched, after: Watched);
+    /// Keeps `after`, which was found out from `before`, unless something else was kept meanwhile: that is newer. Answers whether
+    /// it did.
+    fn keep_since(before: Watched, after: Watched) -> bool;
     /// One edit of a record at a time.
     fn in_turn(work: || -> Result<Project, corvi_base.Refusal>) -> Project fails { corvi_base.Refusal };
     /// One commit, step forward or new repository at a time: two in one repository would refuse each other. That is why this
@@ -80,7 +81,13 @@ pub layer Watching(drawer: Drawer): Desk {
 
     fn keep(watched: Watched) { drawer.held.with_mutex { mut held => put(mut held, watched) } }
 
-    fn keep_since(before: Watched, after: Watched) { drawer.held.with_mutex { mut held => if watched_in(held, before.folder) == before { put(mut held, after) } } }
+    fn keep_since(before: Watched, after: Watched) -> bool {
+        drawer.held.with_mutex { mut held =>
+            if watched_in(held, before.folder) != before { return false }
+            put(mut held, after)
+            true
+        }
+    }
 
     fn in_turn(work: || -> Result<Project, corvi_base.Refusal>) -> Project fails { corvi_base.Refusal } {
         drawer.writing.with_mutex { mut count =>
@@ -197,8 +204,9 @@ pub fn keep_last(project: Project) needs { Couriers, Desk, corvi_base.Commands, 
     Desk.keep(Watched { folder: project.folder.clone(), problem })
 }
 
-/// Looks at one project's files, and answers whether there is something new to show.
-fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Commands, std.sys.Fs } {
+/// Looks at one project's files, and answers whether there is something new to show. Why it could not is told once: nobody waits
+/// for the answer, and the next look is a while away.
+fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let before = Desk.watched(folder)
     let found: Result<Vec<corvi_api.ChangedFile>, corvi_base.Refusal> = try {
         ensure_history(folder)?
@@ -219,13 +227,14 @@ fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Co
         }
         .Err(refusal) => after.problem = refusal.message()
     }
-    // A commit that was refused meanwhile has said why.
-    Desk.keep_since(before, after)
+    // A commit that was refused meanwhile has said why, and so has another look: one that takes long overlaps the next.
+    let is_kept = Desk.keep_since(before, after)
+    if is_kept && found.is_err() && after.problem != before.problem { corvi_base.complain("could not look at $folder: ${after.problem}") }
     after != before
 }
 
 /// Looks at every open project that this server has, which also finds what was edited outside Corvi.
-pub fn look_at_all() needs { Desk, corvi_base.Commands, corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+pub fn look_at_all() needs { Desk, corvi_base.Commands, corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let has_news = false
     let pace = pace_in(corvi_settings.Settings.places())
     for workspace in corvi_settings.Settings.now().workspaces {

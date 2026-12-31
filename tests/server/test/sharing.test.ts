@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { budget, waitFor } from "@corvi/test-support/wait";
+import { standIn } from "../src/programs.ts";
 import { git } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
@@ -106,6 +107,32 @@ test("a file saved in the window is committed by itself, at once", async () => {
   const text = await Bun.file(join(path, "PROJECT.md")).text();
   expect(await save(id, "PROJECT.md", `${text}\nMore.\n`, revision)).toMatchObject({ status: 200 });
   expect(await git(path, "show", "--name-only", "--format=", "HEAD")).toBe("PROJECT.md");
+});
+
+test("a project that cannot be looked at is told in the log once, and holds up no other", async () => {
+  const [unread, next] = await Promise.all(
+    ["Unread", "Unread next"].map(
+      async (title): Promise<string> => (await api.post("/api/projects", { title })).body.path,
+    ),
+  );
+  // It takes longer than the time between two looks, so they overlap.
+  await standIn(
+    corvi.root(),
+    "git",
+    `case "$PWD $*" in "${unread} "*" status "*) sleep 0.3; echo "no status today" >&2; exit 1 ;; esac
+exec "${Bun.which("git")}" "$@"`,
+  );
+  const told = (): number =>
+    corvi.server().output().split(`could not look at ${unread}: no status today`).length - 1;
+  await until("the log", async () => told() > 0);
+  // It takes more than one look until a file was left alone.
+  await writeFile(join(next!, "one.md"), "One.\n");
+  await until("the commit in the next project", async () => (await subjects(next!)).length === 2);
+  expect(told()).toBe(1);
+
+  await rm(join(corvi.root(), "bin", "git"));
+  await writeFile(join(unread!, "one.md"), "One.\n");
+  await until("the commit once git answers", async () => (await subjects(unread!)).length === 2);
 });
 
 test("what others pushed is taken in when nothing is new here", async () => {
