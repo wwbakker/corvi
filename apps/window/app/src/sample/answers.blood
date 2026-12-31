@@ -197,13 +197,29 @@ priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
             if q.part(3) == corvi_core.JIRA { return .Some(std.json.encode(sample_ticket(one))) }
             .Some(std.json.encode(corvi_api.Card { integration: q.part(3), title: "", state: "", summary: "", items: [] }))
         }
-        "transcripts" | "scripts" | "prompts" => .Some("[]")
+        "transcripts" => .Some("[]")
+        "scripts" => .Some(std.json.encode(sample_scripts()))
+        "prompts" => .Some(std.json.encode(sample_prompts()))
         "subagents" => .Some(std.json.encode(corvi_api.Subagents { instances: [] }))
         "harness-profiles" => .Some(offered_profiles())
         "harness-sessions" => .Some(std.json.encode(sample_sessions()))
         "description" => .Some(std.json.encode(corvi_api.Text { text: "${one.change.title}\n" }))
         _ => .None
     }
+}
+
+priv fn sample_scripts() -> Vec<corvi_api.Runnable> {
+    [
+        corvi_api.Runnable { key: "workspace:run-the-checks", label: "Run the checks", target: "new", source: "workspace" }
+        corvi_api.Runnable { key: "workspace:clean-the-build", label: "Clean the build", target: "active", source: "workspace" }
+    ]
+}
+
+priv fn sample_prompts() -> Vec<corvi_api.Runnable> {
+    [
+        corvi_api.Runnable { key: "workspace:summarise-changes", label: "Summarise the changes", target: "active", source: "workspace" }
+        corvi_api.Runnable { key: "workspace:sharpen-plan", label: "Sharpen the plan", target: "agent", source: "workspace" }
+    ]
 }
 
 priv fn offered_profiles() -> str { std.json.encode(corvi_api.Profiles { all: sample_profiles(), selection: corvi_api.ProfileSelection { user_default: "harness:claude" } }) }
@@ -276,7 +292,9 @@ priv fn Sample.read_projects(s: Sample, q: Query) -> Option<str> {
         "schedules" => .Some(std.json.encode(corvi_api.ScheduleList { machine: "desk-7f3a", schedules: if q.part(1) == "the-interface" { s.schedules.clone() } else { [] } }))
         "insights" => .Some(if q.part(3) == "runs" { std.json.encode(sample_runs(q.get("kind"))) } else { std.json.encode(sample_insights(q.part(1), (try std.num.parse_u64(q.get("days"))).ok() ?? 30)) })
         "harness-profiles" => .Some(offered_profiles())
-        "harness-sessions" | "scripts" | "prompts" => .Some("[]")
+        "harness-sessions" => .Some("[]")
+        "scripts" => .Some(std.json.encode(sample_scripts()))
+        "prompts" => .Some(std.json.encode(sample_prompts()))
         _ => .None
     }
 }

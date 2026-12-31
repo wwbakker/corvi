@@ -52,6 +52,33 @@ test "the menu runs scripts and prompts that fit the terminal in front" {
     assert m.notice == "Running “Test” in one."
 }
 
+/// The names of the entries, each group after its own name.
+fn Model.menu_told(m: Model) -> str {
+    let (out, group) = ("", "")
+    for one in m.offered_items() {
+        if one.group != group { out.push("${one.group}: ") }
+        group = one.group.clone()
+        out.push("${one.name}, ")
+    }
+    out
+}
+
+const TO_RUN: str = "[{\"key\":\"w:b\",\"label\":\"build\",\"target\":\"new\",\"source\":\"workspace\"},{\"key\":\"w:t\",\"label\":\"Test\",\"target\":\"new\",\"source\":\"repository\",\"sourceLabel\":\"web\"},{\"key\":\"w:a\",\"label\":\"Audit\",\"target\":\"new\",\"source\":\"workspace\"}]"
+
+test "the menu has its entries in groups, by name in each, and what is read later comes after the rest" {
+    let m = on_change()
+    m.update(.Toggle(.Actions))
+    let own = "Change: Copy PR description, Harness profiles…, Project…, Rename change…, Repositories…, Finish: Cancel change…, Complete change, Help: Terminal cheat sheet, "
+    std.test.assert_eq("before they are read", m.menu_told(), own)
+    // Whichever comes first.
+    m.granted(.Prompts { whose: m.shelf.runnables_of.clone() }, 200, TO_RUN)
+    std.test.assert_eq("with prompts", m.menu_told(), "${own}Prompts: Audit, build, Test — web, ")
+    m.granted(.Scripts { whose: m.shelf.runnables_of.clone() }, 200, TO_RUN)
+    std.test.assert_eq("with both", m.menu_told(), "${own}Scripts: Audit, build, Test — web, Prompts: Audit, build, Test — web, ")
+    m.adopt(one_change("Completed"))
+    std.test.assert_eq("once it ended", m.menu_told(), "Change: Copy PR description, Rename change…, ")
+}
+
 test "a change that is not ready is completed only when every reason is agreed to" {
     let m = on_change()
     assert m.choose("Complete change")

@@ -296,10 +296,16 @@ with no window always shows a view.
 - **Files** is described in [integrations](integrations.md#files).
 - A finished change also has its **Transcripts** ([transcripts](changes.md#transcripts)).
 
-The **Actions** menu holds **Rename change**, **Harnesses…** (the change's harness profiles for shell
-panes and subagents), the change's endings, its [scripts and prompts](configuration.md#scripts-and-prompts),
-and the terminal cheat sheet. A script or prompt that does not fit the window you are on is disabled,
-saying why. A finished change shows how it ended and, when cancelled, **Reopen**.
+The **Actions** menu has its entries in groups, by name in each:
+
+- **Change**: copy the description for a pull request, rename the change, and choose its repositories, its project and its
+  **Harness profiles…** (for shell panes and subagents).
+- **Finish**: complete or cancel the change.
+- **Help**: the terminal cheat sheet.
+- **Scripts** and **Prompts**: [those that fit the change](configuration.md#scripts-and-prompts), when there are any.
+
+A script or prompt that does not fit the window you are on does not run, and says why when you pick
+it. A finished change shows how it ended and, when cancelled, **Reopen**.
 
 A change's state is yours to choose; Corvi does not infer it from pipelines, reviews or agents.
 
@@ -335,8 +341,8 @@ changes, an agent that keeps working on one subject. It belongs to a workspace, 
 own, a list of repositories it is about, terminals, and changes.
 
 A project is in the column, under its workspace. Its page is like that of a change: its terminals are tabs, with **+** for a new
-one, and beside them is one of its views. The buttons at the right edge open a view, and put it away again. **Actions** has the
-prompts and scripts of the project.
+one, and beside them is one of its views. The buttons at the right edge open a view, and put it away again. **Actions** makes a new
+change in the project, renames or closes it, and has its scripts and prompts.
 
 - **Overview**: `PROJECT.md`, to read and edit, with the project's repositories and its last commit.
 - **Changes**: all of its changes, the finished ones too. **New change…** under **Actions** opens
