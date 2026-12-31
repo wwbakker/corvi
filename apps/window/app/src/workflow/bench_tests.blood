@@ -149,6 +149,92 @@ test "a file that does not read is told, and can be let go of" {
     assert m.sent().contains("DELETE /changes/a/workflow") && m.dialog is .None
 }
 
+/// What can be added to a workflow, as the server says it: one step.
+priv fn library_with(step: str) -> str {
+    "{\"templates\":[],\"steps\":[{\"key\":\"workspace:$step\",\"id\":\"$step\",\"label\":\"$step\",\"kind\":\"agent\",\"halt\":false,\"instructions\":\"\"}],\"nameable\":[\"workspace:$step\"],\"workspace\":\"default\"}"
+}
+
+priv fn saved_with(step: str) -> str { "{\"key\":\"workspace:mine\",\"library\":${library_with(step)}}" }
+
+/// The steps that are offered, and the names that are known.
+priv fn Model.can_add(m: Model) -> str {
+    let out = ""
+    for one in m.bench.tools { out.push("${one.key} ") }
+    "$out| ${std.text.join(m.shelf.nameable, " ")}"
+}
+
+/// The first change, with its library, while its workflow is being saved as a template.
+priv fn on_saving() -> Model {
+    let m = on_flow()
+    m.follow()
+    m.granted(.Templates { change: "a" }, 200, library_with("of-a"))
+    m.update(.Bench(.Ask(.Save { step: "", steps: [] })))
+    m.update(.Type { field: .FlowId, text: "mine" })
+    let _ = m.sent()
+    m.update(.Bench(.Do))
+    assert m.sent().contains("POST /changes/a/workflow/save-as ") && m.bench.is_busy
+    m
+}
+
+/// On to the second change before the save is answered, where everything is read.
+priv fn on_saving_elsewhere() -> Model {
+    let m = on_saving()
+    m.update(.Go(.Change { at: 1, view: .Workflow }))
+    m.granted(.Flow { change: "b" }, 200, DRAWN)
+    m.follow()
+    m.granted(.Templates { change: "b" }, 200, library_with("of-b"))
+    m.follow()
+    let _ = m.sent()
+    assert m.can_add() == "new workspace:of-b | workspace:of-b"
+    m
+}
+
+test "a workflow that is saved for others closes its dialog, and what can be added is as it is then" {
+    let m = on_saving()
+    m.granted(.Bench(.Saved { change: "a" }), 200, saved_with("newer"))
+    assert m.dialog is .None && !m.bench.is_busy && m.notice == "Saved as workspace:mine."
+    assert m.can_add() == "new workspace:newer | workspace:newer"
+    let n = on_saving()
+    n.granted(.Bench(.Saved { change: "a" }), 409, "{\"error\":\"It is there.\"}")
+    assert n.dialog == .Some(.Bench) && !n.bench.is_busy && n.bench.problem == "It is there."
+    assert n.can_add() == "new workspace:of-a | workspace:of-a"
+}
+
+test "the answer to a save leaves the change you went to since as it is" {
+    let m = on_saving_elsewhere()
+    m.granted(.Bench(.Saved { change: "a" }), 200, saved_with("newer"))
+    assert m.can_add() == "new workspace:of-b | workspace:of-b" && m.notice == "Saved as workspace:mine."
+    // What was saved is read again where it was, and not here.
+    m.follow()
+    assert !m.sent().contains("/workflow")
+    m.update(.Go(.Change { at: 0, view: .Workflow }))
+    m.follow()
+    assert m.sent().contains("GET /changes/a/workflow \n")
+}
+
+test "a dialog that is open by the time a save is answered stays open, and is told nothing of it" {
+    for (status, body, told) in [(200u64, saved_with("newer"), "Saved as workspace:mine."), (409, "{\"error\":\"It is there.\"}", "It is there.")] {
+        let m = on_saving_elsewhere()
+        m.update(.Bench(.Ask(.Save { step: "", steps: [] })))
+        m.update(.Bench(.Do))
+        m.granted(.Bench(.Saved { change: "a" }), status, body)
+        assert m.dialog == .Some(.Bench) && m.bench.is_busy && m.bench.problem.is_empty() && m.notice == told
+    }
+}
+
+test "the answer to a save whose dialog you closed is a notice, and closes no dialog that you opened since" {
+    let m = on_saving()
+    m.settle()
+    m.granted(.Bench(.Saved { change: "a" }), 409, "{\"error\":\"It is there.\"}")
+    assert m.dialog is .None && m.notice == "It is there." && m.bench.problem.is_empty()
+    let n = on_saving()
+    n.settle()
+    n.update(.Bench(.Ask(.Save { step: "", steps: [] })))
+    n.granted(.Bench(.Saved { change: "a" }), 200, saved_with("newer"))
+    assert n.dialog == .Some(.Bench) && n.notice == "Saved as workspace:mine."
+    assert n.can_add() == "new workspace:newer | workspace:newer"
+}
+
 /// The made-up template that has a block.
 priv fn on_template() -> Model {
     let m = Model.opened()
