@@ -419,8 +419,10 @@ priv fn question_from(q: corvi_api.Question, change: u64, change_id: str, old: [
             own = answer.text.clone()
         } else { for i in 0..options.len() { if options[i].label == answer.label { chosen = i } } }
     }
+    let blocks = corvi_core.read_blocks(q.question)
+    let line = corvi_core.first_words(blocks)
     let out = Question {
-        id: q.id, change, change_id: change_id.clone(), header: q.header.clone(), text: q.question.clone(), options: move options
+        id: q.id, change, change_id: change_id.clone(), header: q.header.clone(), text: q.question.clone(), line: if line.is_empty() { q.header.clone() } else { line }, blocks, options: move options
         chosen, own: own.clone(), sent: q.state != "open", recommended, answered: Given { chosen, own: own.clone() }, waits: q.wait ?? false
         withdrawn: q.state == "withdrawn", asker: if q.asker is .Some(asker) { asker.session.clone() } else { "" }
     }

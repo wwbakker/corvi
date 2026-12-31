@@ -416,7 +416,7 @@ fn Model.project_deed(mut m: Model, deed: ProjectDeed) {
             for i in 0..m.terminals.len() { if m.terminals[i].window == window { return m.update(.Terminal(i)) } }
             m.notice = "That terminal is closed."
         }
-        .ShowChange(id) => if m.place_of(id) is .Some(at) { m.go(.Change { at, view: .Plan }) } else { m.notice = "That change is no longer here." }
+        .ShowChange(id) => if m.place_of(id) is .Some(at) { m.go(.Change { at, view: m.first_view(at, .Plan) }) } else { m.notice = "That change is no longer here." }
         .AskClose(at) => {
             if at >= m.projects.len() { return }
             m.settle()

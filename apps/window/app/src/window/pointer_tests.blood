@@ -151,8 +151,8 @@ priv fn Desk.icons(d: Desk) -> (Vec<ui.Id>, Vec<str>) {
     (move out, move silent)
 }
 
-/// Small, and no icon: two boxes to tick, and a pill with a word in it.
-priv const NO_ICONS: str = "|On|no|20261120.7 on main is newer|"
+/// Small, and no icon: two boxes to tick, the ring before the field that it is about, and a pill with a word in it.
+priv const NO_ICONS: str = "|On|no|Your own answer|20261120.7 on main is newer|"
 
 test "every icon that is a button says what it is, beside itself and inside the window" {
     let wrong: Vec<str> = []

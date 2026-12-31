@@ -54,12 +54,14 @@ In a narrow window the name comes first: the branch of a change goes, or the wor
 project is an icon alone. In the narrowest the words of the step
 and the state are cut off too, and the icon of the page goes.
 
-Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dashboard**, **Files**)
-open beside its terminal, and clicking a view's button again hides it. The arrows at the bottom of the column
-are Back and Forward, also with `Ctrl+Space` and then `N` or `M`. Resting the pointer on any button that is only an icon says
-what it is; at the bottom of the column also its keys. Coming back to a change lands on the view you last had open
-there, or on its terminal alone when you had put the view away, until the app restarts. Leaving a page or exiting Corvi with unsaved edits asks first
-([saving settings](configuration.md#saving-settings)).
+Selecting a change opens its **Plan**, or its **Questions** while one waits for your answer. Its views (**Plan**,
+**Workflow**, **Dashboard**, **Files**, **Questions**) open beside its terminal, and clicking a view's button again
+hides it. The arrows at the bottom of the column are Back and Forward, also with `Ctrl+Space` and then `N` or `M`.
+Resting the pointer on any button that is only an icon says what it is; at the bottom of the column also its keys.
+Coming back to a change lands on the view you last had open there, or on its terminal alone when you had put the view
+away, until the app restarts; with a question open it lands on that first. A question that comes while you are in the
+change moves nothing: the number on **Questions** says it. Leaving a page or exiting Corvi with unsaved edits asks
+first ([saving settings](configuration.md#saving-settings)).
 
 Arriving at a change or a dashboard never starts a terminal: only **+**, its leader key, or work you
 started does. A window you open becomes the current one; one opened by background work (a script run,
@@ -132,7 +134,7 @@ On a change's page:
 | `S` | **+**, a new terminal |
 | `D` | A terminal of the change, by number; `Shift+F10` opens the menu of the one in front, or of the one you went to with the arrows |
 | `F` | **Maximize** or **Restore** the open view |
-| `G`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, then any others |
+| `G`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, `5` **Questions**, or **Transcripts** of a finished change |
 | `H` onwards | What is in the view, below |
 | `;` | The terminal itself, to type in it; `Escape` does that too when you just came to the change |
 
@@ -142,6 +144,7 @@ On a change's page:
 | **Workflow** | `H` the buttons over it, `J` the drawing and its zoom, `K` the steps catalogue, `L` the properties |
 | **Dashboard** | `H` the notes, `J` the cards |
 | **Files** | `H` the list, with its tabs, buttons, filter and tree; `J` the buttons over the file, `K` the file |
+| **Questions** | `H` the questions |
 | **Transcripts** | `H` the sessions, `J` the conversation |
 
 On the other pages:
@@ -294,6 +297,8 @@ with no window always shows a view.
   the change's [subagents](subagents.md), with **Open** for a closed one, **Close** for a live one and
   **Continue** for an interrupted turn.
 - **Files** is described in [integrations](integrations.md#files).
+- **Questions** is what the agent asked you about this change, to answer beside its terminal, as on the
+  [Questions page](#questions). The number on it is how many wait for you.
 - A finished change also has its **Transcripts** ([transcripts](changes.md#transcripts)).
 
 The **Actions** menu has its entries in groups, by name in each:
@@ -658,18 +663,22 @@ its file; see [workflows](changes.md#questions)): the agent posts them, each wit
 and the one it recommends, and keeps working on its recommendations instead of stopping in its
 terminal.
 
-The page lists the active changes, each with its project, those with something to answer first. Under each
-are its questions: the options with the agent's recommendation selected, and a field for an answer
-in your own words. Nothing is sent while you choose. **Send answers** sends the change's answers
-together: an open question you did not touch confirms its recommendation, and an answered one is
-sent again only if you moved its selection. Confirming a recommendation tells the agent nothing,
-since it changes nothing for it. An answer that differs is put in the agent's inbox: its next
-Corvi tool call ends with a line saying so, and an agent that has stopped and sits at its prompt is
-given that line as a new turn, so it picks the answer up and redoes what it changes. Corvi types
-the line into a Claude Code or agy window; pi and opencode take it from Corvi's extension, which
+The page lists the active changes, each with its project, those with something to answer first. Under each are its
+questions: the options with the agent's recommendation selected, and a field for an answer in your own words. Nothing
+is sent while you choose. **Send answers** sends the change's answers together, here and in the change's own
+**Questions** view: an open question you did not touch confirms its recommendation, and an answered one is sent again
+only if you moved its selection. Confirming a recommendation tells the agent nothing, since it changes nothing for it.
+An answer that differs is put in the agent's inbox: its next Corvi tool call ends with a line saying so, and an agent
+that has stopped and sits at its prompt is given that line as a new turn, so it picks the answer up and redoes what it
+changes. Corvi types the line into a Claude Code or agy window; pi and opencode take it from Corvi's extension, which
 waits for it (`corvi inbox next`). You can answer again later: the agent is told when the answer differs from the last
-one it read, or from its recommendation when it read none. So an answer you take back before the agent read it tells it
-nothing. A question the agent took back reads **withdrawn** and cannot be answered.
+one it read, or from its recommendation when it read none. So an answer you take back before the agent read it tells
+it nothing. A question the agent took back reads **withdrawn** and cannot be answered.
+
+A question is drawn [as Markdown reads](#reading-markdown). Drag over it to select a part, click twice for a word or
+three times for a paragraph, and copy that with `Ctrl+C`. Begin beside a link, as a press on one is for the link. A
+right-click has **Copy question** too, which copies all of it as Markdown; `Shift+F10` opens that menu when the
+question has the keyboard.
 
 A few questions are ones the agent cannot go on without, such as permission to go past a limit its
 workflow step sets. It asks them to wait for, and stops: such a question reads **the agent has

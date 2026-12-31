@@ -64,7 +64,7 @@ test "a change comes back on the view it had" {
     let m = Model.opened()
     m.update(.Go(.Change { at: 1, view: .Dashboard }))
     m.update(.Go(.Archive))
-    assert m.view_kept(1) is .Dashboard && m.view_kept(0) is .Plan
+    assert m.view_kept(1) is .Dashboard && m.view_kept(3) is .Plan
     m.update(.Go(.Project { at: 0, view: .Schedules }))
     assert m.project_view_kept(0) is .Schedules
 }
@@ -93,6 +93,47 @@ test "a view that was put away stays away when its change comes back" {
     assert m.split is .ViewOnly
     m.update(.Go(.Project { at: 0, view: .Schedules }))
     assert m.split is .TerminalOnly
+}
+
+/// An open question of the change at this place.
+priv fn open_question_of(change: u64) -> Question { Question { change, id: 1, header: "H", text: "Which?", options: [] } }
+
+test "a change with an open question opens on it, and once it is answered on the view it had" {
+    let m = Model.opened()
+    m.questions = []
+    m.update(.Go(.Change { at: 2, view: .Dashboard }))
+    m.update(.Arrange(.TerminalOnly))
+    m.update(.Go(.Archive))
+    m.questions.push(open_question_of(2))
+    assert m.view_kept(2) is .Questions && m.view_kept(1) is .Plan && m.page_of_branch(.Change(2)) == .Some(.Change { at: 2, view: .Questions })
+    m.update(.Go(.Change { at: 2, view: m.view_kept(2) }))
+    // Behind the terminal alone it would not be seen.
+    assert m.split is .Both
+    m.update(.Go(.Archive))
+    m.questions = [Question { sent: true, ..open_question_of(2) }]
+    assert m.view_kept(2) is .Dashboard
+    m.update(.Go(.Change { at: 2, view: m.view_kept(2) }))
+    assert m.split is .TerminalOnly
+}
+
+test "a change in the tree leads to its questions until they are answered" {
+    let d = Desk.opened([.Go(.Change { at: 0, view: .Workflow }), .Go(.Archive)])
+    let row = place_of("body/column/list/inside/tree/change").index(0).child("row")
+    assert d.click_on(row) && d.m.screen == .Change { at: 0, view: .Questions }
+    assert d.click("body/page/work/behind/sheet/panes/view/shown/scroll/inside/asked/send/button")
+    d.m.update(.Go(.Archive))
+    d.show()
+    assert d.click_on(row) && d.m.screen == .Change { at: 0, view: .Workflow }
+}
+
+test "a question that arrives leaves you where you are" {
+    let m = Model.opened()
+    m.questions = []
+    m.update(.Go(.Change { at: 2, view: .Plan }))
+    m.questions.push(open_question_of(2))
+    m.unshelve()
+    m.update(.Touched)
+    assert m.screen == .Change { at: 2, view: .Plan }
 }
 
 priv fn a_notice(more: str) -> str { "{\"change\":\"capture-walk\",\"window\":\"w1\",\"label\":\"Claude\",\"note\":\"Which one?\",\"reason\":\"input\",\"sound\":true$more}" }

@@ -1,0 +1,292 @@
+/// Words that are only read, selected with the pointer to copy a part of them. Blood selects in fields alone. So after they were
+/// drawn this looks up where each of them is, and which letter the pointer is at.
+namespace corvi_desktop
+
+/// Words that were drawn as one, without the spaces around them.
+@derive(Eq)
+struct DrawnWords {
+    text: str
+    /// With the spaces around them, and how many of those come first.
+    drawn: str
+    lead: u64
+    /// What is between these and the ones before, as the text has it.
+    before: str
+    block: u64
+    /// Where they are, from the top left of all of it.
+    area: Area
+    font: ui.Font
+}
+
+/// A place between two letters: in which of the drawn words, and how far.
+@derive(Copy, Eq, Show) struct WordPlace { run: u64, at: u64 }
+
+fn WordPlace.is_before(a: WordPlace, b: WordPlace) -> bool { a.run < b.run || (a.run == b.run && a.at < b.at) }
+
+@derive(std.Default)
+struct SelectedWords {
+    /// Which text it is of; empty without one.
+    key: str = ""
+    runs: Vec<DrawnWords> = []
+    from: WordPlace = WordPlace { run: 0, at: 0 }
+    to: WordPlace = WordPlace { run: 0, at: 0 }
+    /// What is selected, and where that is.
+    text: str = ""
+    areas: Vec<Area> = []
+    /// What the press took, which stays selected while the pointer is dragged: a letter's edge, a word or a block.
+    held: Option<(WordPlace, WordPlace)> = Option.None
+    clicks: u64 = 1
+    /// What was done since the last drawing. Its place is looked up after the next.
+    press: Option<(f32, f32)> = Option.None
+    extends: bool = false
+    drag: Option<(f32, f32)> = Option.None
+    is_let_go: bool = false
+    wants_all: bool = false
+}
+
+@derive(Eq, Show)
+pub enum WordsDeed {
+    Press { key: str, x: f32, y: f32, clicks: u64, extends: bool }
+    Drag { x: f32, y: f32 }
+    LetGo
+    All(str)
+    /// What is selected of this text.
+    Copy(str)
+    /// This, whatever is selected.
+    CopyThis(str)
+    Menu { key: str, from: HungFrom }
+}
+
+fn Model.words_deed(mut m: Model, deed: WordsDeed) {
+    match deed {
+        .Press { key, x, y, clicks, extends } => {
+            if key != m.selected.key { m.selected = SelectedWords { key: key.clone() } }
+            m.selected.press = .Some((x, y))
+            m.selected.drag = .None
+            m.selected.is_let_go = false
+            // A fourth click begins again.
+            m.selected.clicks = if clicks == 0 { 1 } else { (clicks - 1) % 3 + 1 }
+            m.selected.extends = extends
+        }
+        .Drag { x, y } => m.selected.drag = .Some((x, y))
+        .LetGo => m.selected.is_let_go = true
+        .All(key) => m.selected = SelectedWords { key: key.clone(), wants_all: true }
+        .Copy(key) => if key == m.selected.key && !m.selected.text.is_empty() { m.copied = .Some(m.selected.text.clone()) }
+        .CopyThis(text) => m.copied = .Some(text.clone())
+        .Menu { key, from } => {
+            let Some(source) = m.source_of_words(key) else { return }
+            let items: Vec<HungItem> = []
+            if key == m.selected.key && !m.selected.text.is_empty() { items.push(item("Copy", .Words(.Copy(key.clone())))) }
+            items.push(item("Copy question", .Words(.CopyThis(source))))
+            items.push(item("Select all", .Words(.All(key.clone()))))
+            m.hang(Hung { key: "words $key", from, items })
+        }
+    }
+}
+
+/// What an event is to words that can be selected.
+fn heard_on_words(e: ui.InputEvent, key: str, is_held: bool, has_menus: bool) -> ui.Reply<Msg> {
+    let is_with = e.mods.cmd || e.mods.ctrl
+    match e.kind {
+        .Down { button: .Left, clicks } => .Send(.Words(.Press { key: key.clone(), x: e.x, y: e.y, clicks: clicks.to_u64(), extends: e.mods.shift }))
+        .Down { button: .Right, .. } => if has_menus { .Send(.Words(.Menu { key: key.clone(), from: at_pointer(e) })) } else { .Pass }
+        .Move => if is_held { .Send(.Words(.Drag { x: e.x, y: e.y })) } else { .Pass }
+        .Up { button: .Left } | .Cancel => .Send(.Words(.LetGo))
+        .Key { key: pressed, .. } => match pressed {
+            .Char { ch: 'a' } => if is_with { .Send(.Words(.All(key.clone()))) } else { .Pass }
+            // Below its first line, as it may be longer than the window.
+            .F { n: 10 } => if e.mods.shift { .Send(.Words(.Menu { key: key.clone(), from: .Pointer { x: e.rect.x, y: e.rect.y + line_height(READ_PT) } })) } else { .Pass }
+            // With Shift it is the key of a terminal.
+            .Char { ch: 'c' | 'C' } | .Insert => if is_with { .Send(.Words(.Copy(key.clone()))) } else { .Pass }
+            _ => .Pass
+        }
+        _ => .Pass
+    }
+}
+
+/// Blocks of a document whose words can be selected. `key` says which document it is, and `name` what it is for a screen reader.
+fn blocks_to_select(m: Model, p: Palette, key: str, name: str, blocks: [corvi_core.ReadBlock], width: f32, mut v: ui.View<Msg>) {
+    let is_here = m.selected.key == key
+    // It is under the words, so that a link among them has its own click.
+    v.stack("hold", ui.Box { w: .Fill, h: .Fill }) { _v => }
+    let is_held = is_here && (m.selected.press is .Some(_) || m.selected.held is .Some(_))
+    let has_menus = m.has_menus()
+    v.on_input { move e => heard_on_words(e, key, is_held, has_menus) }
+    v.describe(0, name)
+    v.col("lines", ui.Box { h: .Hug }) { mut v => for i in 0..blocks.len { read_block(m, p, blocks[i], i, width, "", mut v) } }
+    if !is_here || m.selected.areas.is_empty() { return }
+    // Over them, as code has a ground of its own.
+    v.stack("over", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        for one in m.selected.areas { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: one.x, y: one.y, w: one.w, h: one.h }, fill: tint(p.info, 0.35), radius: 2.0 }) }
+        v.decorative()
+    }
+}
+
+/// Every text that was drawn in the blocks, in the order they are read.
+priv fn drawn_words(scene: ui.Scene<Msg>, of: ui.Id, blocks: [corvi_core.ReadBlock]) -> Vec<DrawnWords> {
+    let out: Vec<DrawnWords> = []
+    let Some(all) = scene.rect_of(of) else { return out }
+    for b in 0..blocks.len {
+        let Some(node) = scene.slab.v.decl.find(of.child("lines").index(b)) else { continue }
+        // The lines leave out the spaces they were broken at. What is between two texts is in the block.
+        let whole = corvi_core.as_it_reads(blocks[b])
+        let (at, is_first) = (0u64, true)
+        for i in node.to_u64()..scene.slab.v.decl.end[node.to_u64()].to_u64() {
+            let (from, len) = (scene.slab.v.decl.text_at[i].to_u64(), scene.slab.v.decl.text_len[i].to_u64())
+            if len == 0 { continue }
+            let drawn = std.text.from_utf8_lossy(scene.slab.v.decl.bytes[from..from + len])
+            let text = drawn.trim().clone()
+            let Some(r) = scene.rect_of(scene.slab.v.decl.id[i]) else { continue }
+            if text.is_empty() { continue }
+            let start = at
+            while start < whole.len() && " \t\n".contains(whole[start..whole.next_grapheme(start)]) { start = whole.next_grapheme(start) }
+            let before = " "
+            if whole[start..whole.len()].starts_with(text) {
+                before = whole[at..start].clone()
+                at = start + text.len()
+            }
+            if is_first { before = "${if b == 0 { "" } else if blocks[b].is_tight { "\n" } else { "\n\n" }}${if before == " " { "" } else { before }}" }
+            is_first = false
+            let font = scene.slab.v.decl.font[i]
+            let area = Area { x: r.x - all.x, y: r.y - all.y, w: r.w, h: r.h }
+            out.push(DrawnWords { text, lead: drawn.len() - drawn.trim_start().len(), drawn, before, block: b, area, font })
+        }
+    }
+    out
+}
+
+/// Halfway down it: what is on one line is centred on it, whatever its size.
+priv fn half_down(a: Area) -> f32 { a.y + a.h / 2.0 }
+
+/// Two texts lie on one line when their middles are this near.
+const ONE_LINE: f32 = 4.0
+
+/// How far from the left of its area this letter begins. The whole has the width it was drawn with, however it is measured.
+priv fn DrawnWords.across(w: DrawnWords, at: u64, measure: |str, ui.Font| -> f32) -> f32 {
+    let whole = measure(w.drawn.clone(), w.font)
+    if whole <= 0.0 { 0.0 } else { measure(w.drawn[0..w.lead + at].clone(), w.font) * w.area.w / whole }
+}
+
+/// The place in the words that is nearest to this point.
+priv fn place_at(runs: [DrawnWords], x: f32, y: f32, measure: |str, ui.Font| -> f32) -> WordPlace {
+    let near: f32 = 1.0e9
+    for one in runs { near = near.min((half_down(one.area) - y).abs()) }
+    let (found, beside): (u64, f32) = (0, 1.0e9)
+    for i in 0..runs.len {
+        if (half_down(runs[i].area) - y).abs() > near + ONE_LINE { continue }
+        let off = (runs[i].area.x - x).max(x - runs[i].area.right()).max(0.0)
+        if off >= beside { continue }
+        found = i
+        beside = off
+    }
+    let text = runs[found].text.clone()
+    let (at, before) = (0u64, runs[found].across(0, measure))
+    while at < text.len() {
+        let next = text.next_grapheme(at)
+        let after = runs[found].across(next, measure)
+        if x - runs[found].area.x < (before + after) / 2.0 { break }
+        at = next
+        before = after
+    }
+    WordPlace { run: found, at }
+}
+
+priv fn is_in_word(b: u8) -> bool { b >= 0x80 || b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// What this many clicks select at a place: nothing yet, its word, or its block.
+priv fn unit_at(runs: [DrawnWords], at: WordPlace, clicks: u64) -> (WordPlace, WordPlace) {
+    if clicks <= 1 { return (at, at) }
+    if clicks == 2 {
+        let text = runs[at.run].text.clone()
+        let (from, to) = (at.at, at.at)
+        while from > 0 && is_in_word(text.byte(from - 1)) { from -= 1 }
+        while to < text.len() && is_in_word(text.byte(to)) { to += 1 }
+        return (WordPlace { run: at.run, at: from }, WordPlace { run: at.run, at: to })
+    }
+    let (first, last) = (at.run, at.run)
+    while first > 0 && runs[first - 1].block == runs[at.run].block { first -= 1 }
+    while last + 1 < runs.len && runs[last + 1].block == runs[at.run].block { last += 1 }
+    (WordPlace { run: first, at: 0 }, WordPlace { run: last, at: runs[last].text.len() })
+}
+
+/// From one place to the other, as text.
+priv fn text_between(runs: [DrawnWords], from: WordPlace, to: WordPlace) -> str {
+    let out = ""
+    for i in from.run..to.run + 1 {
+        if i > from.run { out.push(runs[i].before) }
+        out.push(runs[i].text[(if i == from.run { from.at } else { 0 })..(if i == to.run { to.at } else { runs[i].text.len() })])
+    }
+    out
+}
+
+/// And as what is lit on screen. The space between two texts on a line is lit too.
+priv fn areas_between(runs: [DrawnWords], from: WordPlace, to: WordPlace, measure: |str, ui.Font| -> f32) -> Vec<Area> {
+    let out: Vec<Area> = []
+    for i in from.run..to.run + 1 {
+        let one = runs[i].area
+        let left = one.x + runs[i].across(if i == from.run { from.at } else { 0 }, measure)
+        let goes_on = i < to.run && (half_down(runs[i + 1].area) - half_down(one)).abs() <= ONE_LINE && runs[i + 1].area.x > one.x
+        let right = if goes_on { runs[i + 1].area.x + runs[i + 1].across(0, measure) }
+            else { one.x + runs[i].across(if i == to.run { to.at } else { runs[i].text.len() }, measure) }
+        if right > left { out.push(Area { x: left, y: one.y, w: right - left, h: one.h }) }
+    }
+    out
+}
+
+/// Whether these are the same words in the same places. Scrolling moves them all, and rounds a little differently then.
+fn lie_alike(a: [DrawnWords], b: [DrawnWords]) -> bool {
+    if a.len != b.len { return false }
+    for i in 0..a.len {
+        let (one, two) = (a[i].area, b[i].area)
+        if a[i].text != b[i].text || a[i].before != b[i].before || a[i].block != b[i].block { return false }
+        if (one.x - two.x).abs() > 0.5 || (one.y - two.y).abs() > 0.5 || (one.w - two.w).abs() > 0.5 { return false }
+    }
+    true
+}
+
+/// Look up what was pressed and dragged over. `measure` says how wide a text is. True when something else is lit than before.
+fn Model.find_words(mut m: Model, scene: ui.Scene<Msg>, measure: |str, ui.Font| -> f32) -> bool {
+    if m.selected.key.is_empty() { return false }
+    let was = m.selected.areas.clone()
+    let found: Vec<DrawnWords> = if m.place_of_words(m.selected.key) is .Some((of, blocks)) { drawn_words(scene, of, blocks.view_of()) } else { [] }
+    if found.is_empty() {
+        m.selected = SelectedWords {}
+        return !was.is_empty()
+    }
+    // The places are in the lines as they were: words that lie otherwise now are selected again by who wants them.
+    if !m.selected.runs.is_empty() && !lie_alike(m.selected.runs.view_of(), found.view_of()) {
+        let was = std.mem.take(mut m.selected)
+        m.selected = SelectedWords { key: was.key.clone(), press: was.press, clicks: was.clicks, wants_all: was.wants_all }
+    }
+    m.selected.runs = found
+    let it = std.mem.take(mut m.selected)
+    let is_asked = it.press is .Some(_) || it.drag is .Some(_) || it.wants_all
+    if std.mem.take(mut it.wants_all) {
+        it.from = WordPlace { run: 0, at: 0 }
+        it.to = WordPlace { run: it.runs.len() - 1, at: it.runs[it.runs.len() - 1].text.len() }
+    }
+    if std.mem.take(mut it.press) is .Some((x, y)) {
+        let (from, to) = unit_at(it.runs.view_of(), place_at(it.runs.view_of(), x, y, measure), it.clicks)
+        if it.extends && it.from != it.to {
+            it.held = .Some((it.from, it.from))
+            if from.is_before(it.from) { it.from = from } else { it.to = to }
+        } else {
+            it.held = .Some((from, to))
+            it.from = from
+            it.to = to
+        }
+        it.extends = false
+    }
+    if std.mem.take(mut it.drag) is .Some((x, y)) && it.held is .Some((first, last)) {
+        let (from, to) = unit_at(it.runs.view_of(), place_at(it.runs.view_of(), x, y, measure), it.clicks)
+        it.from = if from.is_before(first) { from } else { first }
+        it.to = if last.is_before(to) { to } else { last }
+    }
+    if std.mem.take(mut it.is_let_go) { it.held = .None }
+    if is_asked {
+        let is_empty = it.from == it.to
+        it.text = if is_empty { "" } else { text_between(it.runs.view_of(), it.from, it.to) }
+        it.areas = if is_empty { [] } else { areas_between(it.runs.view_of(), it.from, it.to, measure) }
+    }
+    m.selected = move it
+    m.selected.areas != was
+}

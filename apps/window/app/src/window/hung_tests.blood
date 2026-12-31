@@ -189,7 +189,7 @@ test "a menu in a picture of a small window hangs from its control there" {
         m.habits.window = Room { w, h: 500.0 }
         m.update(.Go(.Change { at: 0, view: .Dashboard }))
         m.update(.Toggle(.Step))
-        m.place_hung()
+        m.draw_ahead()
         let d = Desk.opened([.Go(.Change { at: 0, view: .Dashboard })])
         d.m.habits.window = Room { w, h: 500.0 }
         d.send(.Resize { width: w, height: 500.0 })

@@ -249,7 +249,7 @@ A workflow says where its agent's questions go: **Questions** in the workflow pr
 to every workflow copied from it. Absent is `harness`: the agent asks in its own terminal and
 waits there, as a harness does unasked. With `corvi` the agent asks through its `inbox` tool
 ([agent tools](install.md#agent-tools)) and keeps working on its own recommendations while you
-answer on the **Questions** page ([interface](interface.md#questions)), so a change can run from
+answer in the change's **Questions** view or on the **Questions** page ([interface](interface.md#questions)), so a change can run from
 plan to pull request without you at the terminal. Only where a step says to stop for you, such as
 **Commit, PR, checks** when a CI job has still found no runner after three re-runs, does the agent
 ask a question to wait for, and stop until you answer it.

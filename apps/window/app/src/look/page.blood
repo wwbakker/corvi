@@ -167,7 +167,7 @@ fn Reading.block_in_sight(r: Reading, top: f32) -> u64 {
     0
 }
 
-priv fn read_block(m: Model, p: Palette, one: corvi_core.ReadBlock, i: u64, width: f32, from: str, mut v: ui.View<Msg>) {
+fn read_block(m: Model, p: Palette, one: corvi_core.ReadBlock, i: u64, width: f32, from: str, mut v: ui.View<Msg>) {
     let above: f32 = if i == 0 { 0.0 } else { match one.kind { .Heading { level, .. } => if level <= 2 { 22.0 } else { 16.0 }, _ => if one.is_tight { 4.0 } else { 11.0 } } }
     v.col_ix(i, ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
         v.row("row", ui.Box { h: .Hug }) { mut v =>

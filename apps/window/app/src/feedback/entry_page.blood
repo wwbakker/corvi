@@ -98,7 +98,7 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
         push(mut v)
         if corvi_core.can_merge_entry(one) { button(mut v, p, "merge", "Merge into this…", quiet, .Triage(.AskMerge)) }
         if is_change {
-            if m.place_of(one.converted_to) is .Some(at) { button(mut v, p, "open", "Open change ${corvi_core.plain(one.converted_to)}", .Primary, .Go(.Change { at, view: .Plan })) }
+            if m.place_of(one.converted_to) is .Some(at) { button(mut v, p, "open", "Open change ${corvi_core.plain(one.converted_to)}", .Primary, .Go(.Change { at, view: m.first_view(at, .Plan) })) }
             else { say(mut v, "became", "Became the change ${corvi_core.plain(one.converted_to)}", 12.5, ui.FACE_REGULAR, p.muted) }
         } else if !is_merged {
             check(mut v, p, "agent", "Start agent", m.has(.ConvertAgent), .Flip(.ConvertAgent))
