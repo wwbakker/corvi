@@ -142,6 +142,28 @@ test "a program that waited for its folder has all of the usual time, and only w
     std.test.assert_eq("no limit", Order { seconds: .Some(0), ..usual.clone() }.time_left(120, 500 * second), .Some(0))
 }
 
+/// Answers with the code that it is asked for, and says how long it got.
+layer Told: Commands {
+    fn run(order: Order) -> Ran { Ran { code: std.num.parse_u64(order.words[0]) ?? 0, out: "${order.seconds ?? 0}", err: "" } }
+}
+
+test "after a program that gave no answer no other is asked, and a no is an answer" {
+    provide { std.sys.Host, Told } {
+        for (code, is_silent) in [(0u64, false), (1, false), (128, false), (129, false), (124, true), (127, true), (137, true), (143, true)] {
+            let patience = Patience.of(10)
+            provide { Patiently(patience) } {
+                std.test.assert_eq("its time", Commands.run(order(["$code"])), Ran { code, out: "10", err: "" })
+                std.test.assert_eq("why", patience.silence(), if is_silent { "$code gave no answer" } else { "" })
+                std.test.assert_eq("the next", Commands.run(order(["0"])).is_ok(), !is_silent)
+            }
+            Patience.release(move patience)
+        }
+        let over = Patience.of(0)
+        provide { Patiently(over) } { std.test.assert_eq("over", Commands.run(order(["0"])).code, 124) }
+        Patience.release(move over)
+    }
+}
+
 fn close_soon(move runner: Runner) needs { std.sys.Clock } {
     std.sys.Clock.sleep(std.time.millis(200))
     runner.close()

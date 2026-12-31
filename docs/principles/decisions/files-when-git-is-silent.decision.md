@@ -16,9 +16,10 @@ reviewed: 2026-12-31
 | Which files there are | It lists what it can read on disk, ignored files too, and the same answer says why. As in a folder without git, a link that leads outside is left out, and a folder that cannot be read is named. |
 | What a deletion would lose | It warns that all of it may be lost, says why, and leaves it to the user. Once git answers, the user is asked again. |
 | Which files of a folder are copied to another place | It stops: files that git ignores, such as a password, would go along. |
+| How a project stands in its history | It says that this is not known, and why: not that nothing is committed, nor that the project is only on this computer. |
 | Whether git ignores a file that was just made | It says nothing of it: the file is there, and that is no failure. |
 
-For what somebody waits for, a list or the look at what a deletion loses, git has 10 seconds. What does not need git does not
+For what somebody waits for, a list, a project's history or the look at what a deletion loses, git has 10 seconds. What does not need git does not
 ask it first: a file is read and saved without it, and [its commit follows](project-history-by-corvi.decision.md).
 
 The programs that Corvi runs share a number of places, and those of one folder get at most half of them. So where git hangs, what

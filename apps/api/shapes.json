@@ -1211,7 +1211,8 @@
       "latest?": { "hash": "string", "subject": "string", "at": "string" },
       "uncommitted": "number",
       "problem?": "string",
-      "remote?": "ProjectRemote"
+      "remote?": "ProjectRemote",
+      "unknown?": "boolean"
     },
     "ProjectImported": {
       "project": "ProjectDetail",

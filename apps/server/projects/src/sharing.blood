@@ -137,7 +137,9 @@ pub fn share_now(workspace: str, id: str) needs { Reaching, corvi_base.News } {
 }
 
 /// Has the remote asked for news as the project is opened, unless that was done a moment ago.
-pub fn ask_when_opened(project: Project) needs { Couriers, Desk, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock } { ask_after(project, pace_in(corvi_settings.Settings.places())) }
+pub fn ask_when_opened(project: Project) needs { Couriers, Desk, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock } {
+    provide { corvi_base.Within(ANSWER_SECONDS) } { ask_after(project, pace_in(corvi_settings.Settings.places())) }
+}
 
 /// Sends for every open project whose turn it is.
 fn share_all() needs { Couriers, Desk, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {

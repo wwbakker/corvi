@@ -55,6 +55,21 @@ test "a workspace elsewhere is called that, and what is of it is on the computer
     }
 }
 
+test "when git gives no answer the overview says so, and nothing that git did not say" {
+    let m = both()
+    m.projects.push(Project { id: "p", title: "P", workspace: "default" })
+    let d = Desk.opened([])
+    d.m = move m
+    for is_unknown in [false, true] {
+        d.m.office.histories.insert(d.m.windows_key(.Project(0)), corvi_api.ProjectHistory { unknown: .Some(is_unknown), problem: "git took too long" })
+        d.m.go(.Project { at: 0, view: .Overview })
+        d.show()
+        let texts = d.texts()
+        std.test.assert_eq("why", texts.contains("Git does not say how its files stand in the history: git took too long"), is_unknown)
+        for claim in ["Nothing committed yet", "Its files and their history are only on this computer.", "Share…"] { std.test.assert_eq(claim, texts.contains(claim), !is_unknown) }
+    }
+}
+
 test "a change elsewhere is worked on through its own server" {
     let m = both()
     assert m.changes.len() == 2 && m.changes[1].title == "There" && m.changes[1].workspace == 1 && m.workspaces == ["Home", "Acme"]

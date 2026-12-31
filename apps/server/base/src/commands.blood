@@ -27,6 +27,9 @@ pub struct Ran { code: u64, out: str, err: str }
 
 pub fn Ran.is_ok(ran: Ran) -> bool { ran.code == 0 }
 
+/// Whether it ended without an answer, which is no "no": it took too long, did not start, or was killed. Git itself ends with 129 at most.
+pub fn Ran.is_silent(ran: Ran) -> bool { ran.code == 124 || ran.code == 127 || ran.code > 129 }
+
 /// What it said, for people: without colours and space around it.
 pub fn Ran.text(ran: Ran) -> str { plain(ran.out) }
 
@@ -181,6 +184,39 @@ pub layer Within(seconds: u64): Commands needs { Commands } {
         let next = order.clone()
         next.seconds = .Some(seconds)
         Commands.run(next)
+    }
+}
+
+/// One time limit for all the programs that one answer needs, which remembers when one of them said nothing.
+pub struct Patience { until: u64, silence: std.sync.Shared<std.sync.Mutex<str>> }
+
+pub fn Patience.of(seconds: u64) -> Patience needs { std.sys.Clock } { Patience { until: steady_ms() + seconds * 1_000, silence: std.sync.Shared.new_mutex("") } }
+
+/// Why a program gave no answer; empty when all of them did.
+pub fn Patience.silence(patience: Patience) -> str { patience.silence.with_mutex { mut silence => silence.clone() } }
+
+pub fn Patience.release(move patience: Patience) {
+    let Patience { silence, .. } = move patience
+    std.sync.Shared.release_mutex(move silence)
+}
+
+/// Around a `Commands`: after one that gave no answer no other is asked.
+pub layer Patiently(patience: Patience): Commands needs { Commands, std.sys.Clock } {
+    fn run(order: Order) -> Ran {
+        let before = patience.silence()
+        if !before.is_empty() { return Ran { code: 124, out: "", err: before } }
+        let now = steady_ms()
+        let next = order.clone()
+        // Whole seconds, and never 0, which is no limit.
+        if now < patience.until { next.seconds = .Some((patience.until - now + 999) / 1_000) }
+        let ran = if now < patience.until { Commands.run(next) } else { Ran { code: 124, out: "", err: "there was no time left for ${std.text.join(order.words, " ")}" } }
+        if ran.is_silent() {
+            // What it had said by then is no reason.
+            let said = plain(ran.err)
+            let why = if said.is_empty() { "${std.text.join(order.words, " ")} gave no answer" } else { said }
+            patience.silence.with_mutex { mut silence => silence = why.clone() }
+        }
+        ran
     }
 }
 

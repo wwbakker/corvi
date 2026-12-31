@@ -25,7 +25,11 @@ pub struct ProjectHistory {
     uncommitted: u64 = 0
     @std.Json(omit_empty) problem: str = ""
     @std.Json(omit_empty) remote: Option<ProjectRemote> = .None
+    /// Whether git gave no answer: `problem` says why, and the rest says nothing.
+    @std.Json(omit_empty) unknown: Option<bool> = .None
 }
+
+pub fn ProjectHistory.is_unknown(it: ProjectHistory) -> bool { it.unknown ?? false }
 
 /// A repository of a project. `id` is the same for every clone of it, and for every way to write its address.
 @derive(std.Json, Eq, Show)

@@ -21,7 +21,12 @@ struct Watched {
     first: u64 = 0
     /// Why they were not committed.
     problem: str = ""
+    /// Whether somebody who asked how it stands got no answer from git, and no look has found it quick enough since.
+    is_unanswered: bool = false
 }
+
+/// Whether who asks now gets no answer either, after a look that took this long. News of it would only make them ask again.
+fn Watched.stays_unanswered(before: Watched, took_ms: u64) -> bool { before.is_unanswered && took_ms >= ANSWER_SECONDS * 1_000 }
 
 /// A test has no minute to wait.
 pub fn pace_in(places: corvi_base.Places) -> u64 { std.num.parse_u64(places.set_variable("CORVI_PROJECTS_MS") ?? "") ?? USUAL_PACE_MS }
@@ -33,7 +38,7 @@ fn Watched.is_due(watched: Watched, now: u64, pace: u64) -> bool {
 /// After a look at `now`.
 fn Watched.after(watched: Watched, looks: str, now: u64) -> Watched {
     if looks.is_empty() { return Watched { folder: watched.folder.clone() } }
-    let next = watched.clone()
+    let next = Watched { is_unanswered: false, ..watched.clone() }
     if watched.looks.is_empty() { next.first = now }
     if watched.looks != looks { next.since = now }
     next.looks = looks.clone()
@@ -187,7 +192,7 @@ fn watched_in(held: [Watched], folder: str) -> Watched {
 
 fn put(mut held: Vec<Watched>, watched: Watched) {
     held = held.filter { it => it.folder != watched.folder }
-    if !watched.looks.is_empty() || !watched.problem.is_empty() { held.push(watched.clone()) }
+    if !watched.looks.is_empty() || !watched.problem.is_empty() || watched.is_unanswered { held.push(watched.clone()) }
 }
 
 /// The files as one text that differs when one of them does. By size and time: this runs every minute.
@@ -282,14 +287,16 @@ pub fn keep_last(project: Project) needs { Couriers, Desk, corvi_base.Commands, 
 /// for the answer, and the next look is a while away.
 fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let before = Desk.watched(folder)
+    let begun = corvi_base.steady_ms()
     let found: Result<Vec<corvi_api.ChangedFile>, corvi_base.Refusal> = try {
         ensure_history(folder)?
         corvi_git.uncommitted(folder)?
     }
+    let is_unanswered = before.stays_unanswered(corvi_base.steady_ms() - begun)
     let after = before.clone()
     match found {
         .Ok(files) => {
-            after = before.after(looks_of(folder, files), now)
+            after = Watched { is_unanswered, ..before.after(looks_of(folder, files), now) }
             if after.is_due(now, pace) {
                 after = Watched { problem: commit(folder, message_for(files)), ..after }
                 if after.problem.is_empty() {
@@ -325,16 +332,45 @@ pub fn look_at_all() needs { Couriers, Desk, corvi_base.Commands, corvi_base.New
     share_all()
 }
 
-/// How the files stand now, for a client.
-pub fn history_of(project: Project) -> corvi_api.ProjectHistory needs { Desk, corvi_base.Commands, std.sys.Fs } {
-    let count: Result<u64, corvi_base.Refusal> = try {
-        ensure_history(project.folder)?
-        corvi_git.uncommitted(project.folder)?.len()
+/// How long git may take over a question of somebody who waits for the answer.
+const ANSWER_SECONDS: u64 = 10
+
+/// How the files stand now, for a client who waits for it.
+pub fn history_of(project: Project) -> corvi_api.ProjectHistory needs { Desk, corvi_base.Commands, std.sys.Clock, std.sys.Fs } {
+    let folder = project.folder.clone()
+    let begun: Result<(), corvi_base.Refusal> = try {
+        // Making it a repository changes something, and gets the usual time.
+        if !(provide { corvi_base.Within(ANSWER_SECONDS) } { corvi_git.is_top(folder)? }) { ensure_history(folder)? }
     }
-    let latest: Option<corvi_api.ProjectCommit> = if corvi_git.latest(project.folder) is .Some(it) { .Some(corvi_api.ProjectCommit { hash: it.hash, subject: it.subject, at: it.at }) } else { .None }
-    let remote = remote_of(project.folder)
-    match count {
-        .Ok(files) => corvi_api.ProjectHistory { latest, remote, uncommitted: files, problem: if files == 0 { "" } else { Desk.watched(project.folder).problem.clone() } }
-        .Err(refusal) => corvi_api.ProjectHistory { latest, remote, problem: refusal.message() }
+    if begun is .Err(refusal) { return not_known(folder, refusal.message()) }
+    let patience = corvi_base.Patience.of(ANSWER_SECONDS)
+    defer corvi_base.Patience.release(move patience)
+    provide { corvi_base.Patiently(patience) } {
+        let latest: Option<corvi_api.ProjectCommit> = if corvi_git.latest(folder) is .Some(it) { .Some(corvi_api.ProjectCommit { hash: it.hash, subject: it.subject, at: it.at }) } else { .None }
+        let remote = remote_of(folder)
+        if !patience.silence().is_empty() { return not_known(folder, patience.silence()) }
+        // The one that can be slow comes last: without it the rest is known.
+        match (try corvi_git.uncommitted(folder)) {
+            .Ok(files) => corvi_api.ProjectHistory { latest, remote, uncommitted: files.len(), problem: if files.is_empty() { "" } else { Desk.watched(folder).problem.clone() } }
+            .Err(refusal) => {
+                // A damaged repository has no last commit to tell either, which is not the same as none.
+                if latest is .None { return not_known(folder, refusal.message()) }
+                if !patience.silence().is_empty() { note_unanswered(folder) }
+                corvi_api.ProjectHistory { latest, remote, problem: refusal.message() }
+            }
+        }
+    }
+}
+
+fn not_known(folder: str, why: str) -> corvi_api.ProjectHistory needs { Desk } {
+    note_unanswered(folder)
+    corvi_api.ProjectHistory { unknown: .Some(true), problem: why.clone() }
+}
+
+/// Who shows this project reads it again once a look finds git quick enough, or when something else happens.
+fn note_unanswered(folder: str) needs { Desk } {
+    loop {
+        let before = Desk.watched(folder)
+        if Desk.keep_since(before, Watched { is_unanswered: true, ..before.clone() }) { return }
     }
 }

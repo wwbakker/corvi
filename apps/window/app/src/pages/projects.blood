@@ -82,6 +82,11 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         repository_finder(m, p, one.workspace, .Project(.TakeRepository), mut v)
     }
     if m.office.histories.get_view(m.windows_key(.Project(at))) is .Some(history) {
+        // Neither what is committed nor where it is shared can be told then.
+        if history.is_unknown() {
+            prose(mut v, "unknown", "Git does not say how its files stand in the history: ${history.problem}", 12.0, p.error)
+            return
+        }
         prose(mut v, "history", corvi_core.history_told(history, m.shelf.now), 12.0, p.muted)
         if !history.problem.is_empty() { prose(mut v, "uncommitted", "Not committed: ${history.problem}", 12.0, p.error) }
         if !is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, one.workspace, remote, mut v) } }

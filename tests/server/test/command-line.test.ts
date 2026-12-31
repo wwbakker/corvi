@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { corviIn } from "../src/cli.ts";
+import { standIn } from "../src/programs.ts";
 import { git, repository } from "../src/repositories.ts";
 import { startServer, suite } from "../src/suite.ts";
 
@@ -283,6 +284,15 @@ test("a project is made, listed and shown, and a change is made in it", async ()
   expect(made.code).toBe(EXIT.ok);
   expect((await run(["project", "list"])).out).toContain("The Shop");
   expect((await run(["project", "show", "the-shop"])).out).toContain(join(corvi.root(), "projects"));
+  // Git gives no answer: nothing is said of what is committed.
+  await standIn(corvi.root(), "git", "kill -9 $$");
+  try {
+    const { out } = await run(["project", "show", "the-shop"]);
+    expect(out).toMatch(/^last commit: {2}not known: .*git/m);
+    expect(out).not.toContain("none yet");
+  } finally {
+    await rm(join(corvi.root(), "bin", "git"));
+  }
   const change = await run([
     "--json",
     "change",

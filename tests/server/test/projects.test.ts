@@ -205,6 +205,38 @@ exec "${Bun.which("git")}" "$@"`,
     }
   }));
 
+test("a project says that its history is not known when git does not say all of it", async () => {
+  const { id, path } = (await api.post("/api/projects", { title: "Unanswered" })).body;
+  const history = async (): Promise<unknown> => (await api.get(`/api/projects/${id}`)).body.history;
+  const latest = { subject: "Create Unanswered" };
+  try {
+    for (const word of ["rev-parse", "log", "get-url", "status"]) {
+      await standIn(
+        corvi.root(),
+        "git",
+        `case "$PWD $* " in "${path} "*" ${word} "*) kill -9 $$ ;; esac
+exec "${Bun.which("git")}" "$@"`,
+      );
+      const problem = expect.stringContaining(word);
+      // What changed is asked last, and says nothing of the rest.
+      if (word === "status") expect(await history()).toMatchObject({ latest, problem });
+      else expect(await history()).toEqual({ unknown: true, uncommitted: 0, problem });
+    }
+  } finally {
+    await rm(join(corvi.root(), "bin", "git"));
+  }
+  expect(await history()).toMatchObject({ latest, uncommitted: 0 });
+});
+
+test("a project with a damaged history does not say that nothing is committed", async () => {
+  const { id, path } = (await api.post("/api/projects", { title: "Damaged" })).body;
+  const commit = (await git(path, "rev-parse", "HEAD")).trim();
+  await rm(join(path, ".git", "objects", commit.slice(0, 2), commit.slice(2)));
+  const { status, body } = await api.get(`/api/projects/${id}`);
+  expect(status).toBe(200);
+  expect(body.history).toEqual({ unknown: true, uncommitted: 0, problem: expect.any(String) });
+});
+
 test("a taken name, a title that names no folder and a relative repository are refused", async () => {
   expect((await api.post("/api/projects", { title: "web shop" })).status).toBe(409);
   for (const body of [{ title: " " }, { title: "!!!" }, { title: "Other", repositories: ["here"] }, {}])
