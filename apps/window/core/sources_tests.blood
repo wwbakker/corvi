@@ -75,6 +75,37 @@ test "news during a read that breaks off is not lost" {
     assert out == []
 }
 
+test "what another server did not tell is asked once more" {
+    let out: Vec<Command> = []
+    let s = with_acme(mut out)
+    out = []
+    s.read_failed(mut out)
+    assert out == []
+    s.answered(.Changes, "acme", 0, "", mut out)
+    s.answered(.Terminals, "acme", 502, "", mut out)
+    // This computer's own is not in it: the stream says when its server is back.
+    s.read(.Changes, "", mut out)
+    out = []
+    s.answered(.Changes, "", 0, "", mut out)
+    s.read_failed(mut out)
+    assert out == [Command.Read { what: .Changes, of: "acme" }, Command.Read { what: .Terminals, of: "acme" }]
+    out = []
+    s.read_failed(mut out)
+    assert out == []
+    // News was sooner.
+    s.answered(.Changes, "acme", 504, "", mut out)
+    s.heard("acme", News { name: "changes" }, mut out)
+    assert out == [Command.Read { what: .Changes, of: "acme" }]
+    out = []
+    s.read_failed(mut out)
+    assert out == []
+    // One that is not there now is read whole when it is back.
+    s.answered(.Changes, "acme", 502, "", mut out)
+    s.heard("", News { name: "availability", data: told_of("i", 2, NOT_THERE, "g") }, mut out)
+    s.read_failed(mut out)
+    assert out == [] && s.failed.is_empty()
+}
+
 test "a server that does not answer keeps what it said, and is read again when it does" {
     let out: Vec<Command> = []
     let s = with_acme(mut out)

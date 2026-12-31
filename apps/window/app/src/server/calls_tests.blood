@@ -18,6 +18,32 @@ test "a server that is not there is told at once" {
     }
 }
 
+test "what another server did not tell is read once more, some time later" {
+    provide { std.sys.Host } {
+        // Nothing listens there, so every read fails at once.
+        let calls = Calls { host: "127.0.0.1:1" }
+        let s = Session { live: Live { m: Model.empty() }, presence: Presence { id: "w" } }
+        s.server.availability.availability = [corvi_api.RemoteAvailability { source: "acme", status: corvi_api.RemoteStatus { tag: "available" }, generation: "g", revision: 1 }]
+        let _ = s.take_in(mut calls, [Told.Answer { what: .Changes, of: "acme", status: 0, body: "" }])
+        let .Some(due) = s.again_ns else { assert false; return }
+        assert due > s.live.m.now_ns
+        let told: Vec<Told> = []
+        s.live.m.now_ns = due - 1
+        s.read_again(mut calls, mut told)
+        assert told == [] && s.again_ns == .Some(due)
+        s.live.m.now_ns = due
+        s.read_again(mut calls, mut told)
+        assert told == [Told.Answer { what: .Changes, of: "acme", status: 0, body: "" }] && s.again_ns is .None
+        // It fails again, so there is a next time. Once it is read there is none.
+        let _ = s.take_in(mut calls, std.mem.take(mut told))
+        assert s.again_ns == .Some(due + AGAIN_NS)
+        s.server.read(.Changes, "acme", mut [])
+        let _ = s.take_in(mut calls, [Told.Answer { what: .Changes, of: "acme", status: 200, body: "[]" }])
+        assert s.again_ns is .None
+        calls.close()
+    }
+}
+
 /// Leave the server a moment to answer.
 priv fn rest() needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(10)) }
 
