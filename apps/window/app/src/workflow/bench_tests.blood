@@ -149,6 +149,131 @@ test "a file that does not read is told, and can be let go of" {
     assert m.sent().contains("DELETE /changes/a/workflow") && m.dialog is .None
 }
 
+/// What can be added to a workflow, as the server says it: one step.
+priv fn library_with(step: str) -> str {
+    "{\"templates\":[{\"key\":\"workspace:$step\",\"label\":\"$step\"}],\"steps\":[{\"key\":\"workspace:$step\",\"id\":\"$step\",\"label\":\"$step\",\"kind\":\"agent\",\"halt\":false,\"instructions\":\"\"}],\"nameable\":[\"workspace:$step\"]}"
+}
+
+priv fn saved_with(step: str) -> str { "{\"key\":\"workspace:mine\",\"library\":${library_with(step)}}" }
+
+/// The steps that are offered, and the names that are known.
+priv fn Model.can_add(m: Model) -> str {
+    let out = ""
+    for one in m.bench.tools { out.push("${one.key} ") }
+    let names: Vec<str> = if m.library_of(m.bench.of) is .Some(it) { it.nameable } else { ["not known"] }
+    "$out| ${std.text.join(names, " ")}"
+}
+
+/// The first change, with its library, while its workflow is being saved as a template.
+priv fn on_saving() -> Model {
+    let m = on_flow()
+    m.follow()
+    m.granted(.Templates { change: "a" }, 200, library_with("of-a"))
+    m.update(.Bench(.Ask(.Save { step: "", steps: [] })))
+    m.update(.Type { field: .FlowId, text: "mine" })
+    let _ = m.sent()
+    m.update(.Bench(.Do))
+    assert m.sent().contains("POST /changes/a/workflow/save-as ") && m.bench.is_busy
+    m
+}
+
+test "a save looks for what is there already in the workspace of its change" {
+    let m = on_flow()
+    m.workspace_ids.push("other")
+    m.changes[0].workspace = 1
+    m.update(.Bench(.Ask(.Save { step: "", steps: [] })))
+    let root = corvi_core.root_query(workspace_root("other"))
+    assert m.sent().contains("GET /config/index?$root&")
+    let there = corvi_api.ConfigFile { path: "mine.workflow.yaml", kind: "workflow", id: "mine", key: "workspace:mine" }
+    m.config_heard(.Index { of: root }, 200, std.json.encode(corvi_api.ConfigIndex { files: [there] }))
+    assert m.replaces("workflow", "mine") is .Some(_) && m.replaces("workflow", "yours") is .None
+    m.update(.Type { field: .FlowId, text: "mine" })
+    m.update(.Bench(.Do))
+    assert m.sent().contains("\"overwrite\":true")
+}
+
+/// On to the second change before the save is answered, where everything is read.
+priv fn on_saving_elsewhere() -> Model {
+    let m = on_saving()
+    m.update(.Go(.Change { at: 1, view: .Workflow }))
+    m.granted(.Flow { change: "b" }, 200, DRAWN)
+    m.follow()
+    m.granted(.Templates { change: "b" }, 200, library_with("of-b"))
+    m.follow()
+    let _ = m.sent()
+    assert m.can_add() == "new workspace:of-b | workspace:of-b"
+    m
+}
+
+test "a workflow that is saved for others closes its dialog, and what can be added is as it is then" {
+    let m = on_saving()
+    m.granted(.Bench(.Saved { change: "a" }), 200, saved_with("newer"))
+    assert m.dialog is .None && !m.bench.is_busy && m.notice == "Saved as workspace:mine."
+    assert m.can_add() == "new workspace:newer | workspace:newer"
+    let n = on_saving()
+    n.granted(.Bench(.Saved { change: "a" }), 409, "{\"error\":\"It is there.\"}")
+    assert n.dialog == .Some(.Bench) && !n.bench.is_busy && n.bench.problem == "It is there."
+    assert n.can_add() == "new workspace:of-a | workspace:of-a"
+}
+
+test "the answer to a save leaves the change you went to since as it is" {
+    let m = on_saving_elsewhere()
+    m.granted(.Bench(.Saved { change: "a" }), 200, saved_with("newer"))
+    assert m.can_add() == "new workspace:of-b | workspace:of-b" && m.notice == "Saved as workspace:mine."
+    // What was saved is read again where it was, and not here.
+    m.follow()
+    assert !m.sent().contains("/workflow")
+    m.update(.Go(.Change { at: 0, view: .Workflow }))
+    m.follow()
+    assert m.sent().contains("GET /changes/a/workflow \n")
+}
+
+test "a change offers nothing of another one while its own library is read, and has its own at once when you come back" {
+    let m = on_flow()
+    m.follow()
+    m.granted(.Templates { change: "a" }, 200, library_with("of-a"))
+    m.update(.Go(.Change { at: 1, view: .Workflow }))
+    m.granted(.Flow { change: "b" }, 200, DRAWN)
+    assert m.can_add() == "new | not known" && m.library_of("b") is .None
+    // That it was not read says nothing about a template.
+    m.update(.Bench(.OpenFile { kind: "workflow", reference: "of-b" }))
+    assert m.bench.refusal.contains("not known yet")
+    m.follow()
+    m.granted(.Templates { change: "b" }, 500, "{\"error\":\"broken\"}")
+    m.update(.Bench(.OpenFile { kind: "workflow", reference: "of-b" }))
+    assert m.bench.refusal.contains("not known yet")
+    let _ = m.sent()
+    m.update(.Go(.Change { at: 0, view: .Workflow }))
+    assert m.can_add() == "new workspace:of-a | workspace:of-a" && m.library_of("a") is .Some(it) && it.templates.len() == 1
+    m.update(.Bench(.OpenFile { kind: "workflow", reference: "gone" }))
+    assert m.bench.refusal.contains("There is no workflow template")
+    m.follow()
+    assert m.sent().contains("GET /changes/a/workflow/library \n")
+}
+
+test "a dialog that is open by the time a save is answered stays open, and is told nothing of it" {
+    for (status, body, told) in [(200u64, saved_with("newer"), "Saved as workspace:mine."), (409, "{\"error\":\"It is there.\"}", "It is there.")] {
+        let m = on_saving_elsewhere()
+        m.update(.Bench(.Ask(.Save { step: "", steps: [] })))
+        m.update(.Bench(.Do))
+        m.granted(.Bench(.Saved { change: "a" }), status, body)
+        assert m.dialog == .Some(.Bench) && m.bench.is_busy && m.bench.problem.is_empty() && m.notice == told
+    }
+}
+
+test "the answer to a save whose dialog you closed is a notice, and closes no dialog that you opened since" {
+    let m = on_saving()
+    m.settle()
+    m.granted(.Bench(.Saved { change: "a" }), 409, "{\"error\":\"It is there.\"}")
+    assert m.dialog is .None && m.notice == "It is there." && m.bench.problem.is_empty()
+    let n = on_saving()
+    n.settle()
+    n.update(.Bench(.Ask(.Save { step: "", steps: [] })))
+    n.granted(.Bench(.Saved { change: "a" }), 200, saved_with("newer"))
+    assert n.dialog == .Some(.Bench) && n.notice == "Saved as workspace:mine."
+    assert n.can_add() == "new workspace:newer | workspace:newer"
+}
+
 /// The made-up template that has a block.
 priv fn on_template() -> Model {
     let m = Model.opened()
@@ -181,10 +306,78 @@ test "a block is written out here, and steps become a template with a block in t
     n.update(.Type { field: .FlowId, text: "write-notes" })
     let _ = n.sent()
     n.update(.Bench(.Do))
+    let on_its_way = n.wishes.clone()
     let sent = n.sent()
     assert sent.starts_with("POST /files/create") && sent.contains("\"file\":\"write-notes.workflow.yaml\"")
-    n.granted(.Bench(.Made { key: "workspace:write-notes" }), 200, "{}")
-    assert n.words(n.bench.of).contains("workflow: write-notes")
+    n.wishes = on_its_way
+    assert n.made(200, "{}")
+    assert n.words(n.bench.of).contains("workflow: write-notes") && n.dialog is .None && n.notice.contains("Save this template too")
+}
+
+/// The answer to the first save that is on its way from a template.
+priv fn Model.made(mut m: Model, status: u64, body: str) -> bool {
+    for i in 0..m.wishes.len() {
+        if !(m.wishes[i].then is .Bench(.Made { .. })) { continue }
+        let then = m.wishes[i].then.clone()
+        let _ = m.wishes.remove(i) ?? return false
+        m.granted(then, status, body)
+        return true
+    }
+    false
+}
+
+/// Save this step of the template that is open under an id, up to where the answer is waited for.
+priv fn Model.save_step(mut m: Model, step: str, id: str) {
+    m.update(.Bench(.Ask(.Save { step: step.clone(), steps: [] })))
+    m.update(.Type { field: .FlowId, text: id.clone() })
+    m.update(.Bench(.Do))
+    assert m.dialog == .Some(.Bench) && m.bench.is_busy
+}
+
+const OTHER_TEMPLATE: str = "Default workspace/workflow-templates/daily.workflow.yaml"
+
+/// A step of one template is being saved, and then the one of the same id of another.
+priv fn on_two_templates() -> (Model, str) {
+    let m = on_template()
+    let first = m.bench.of.clone()
+    m.update(.Files(.Focus(.File { path: OTHER_TEMPLATE })))
+    m.rewrite(m.bench.of.clone(), "label: Daily\nstart: notes\nsteps:\n  - { id: notes, label: Look, kind: agent, instructions: Look., position: { x: 0, y: 0 } }\nedges:\n  - { from: notes }\n")
+    m.update(.Files(.Focus(.File { path: "Default workspace/release.workflow.yaml" })))
+    m.sample = .None
+    m.wishes = []
+    m.save_step("notes", "first-step")
+    m.settle()
+    m.update(.Files(.Focus(.File { path: OTHER_TEMPLATE })))
+    assert m.bench.of != first && m.bench.flow is .Some(_)
+    m.save_step("notes", "second-step")
+    (m, first)
+}
+
+test "the answer to a step that was saved from one template leaves the other that is open as it is" {
+    for (status, body, told) in [(200u64, "{}", "does not point to it"), (409, "{\"error\":\"It is there.\"}", "It is there.")] {
+        let (m, first) = on_two_templates()
+        let was = m.words(m.bench.of)
+        assert m.made(status, body)
+        assert m.words(m.bench.of) == was && m.dialog == .Some(.Bench) && m.bench.is_busy && m.bench.problem.is_empty() && m.notice.contains(told)
+        assert !m.words(first).contains("first-step")
+        // Its own answer makes its pointer.
+        assert m.made(200, "{}")
+        assert m.words(m.bench.of).contains("step: second-step") && m.dialog is .None && m.notice.contains("Save this template too")
+    }
+}
+
+test "a step that could not be saved from a template stays as it is, and one whose dialog you closed becomes a pointer" {
+    let m = on_template()
+    m.sample = .None
+    m.wishes = []
+    let was = m.words(m.bench.of)
+    m.save_step("notes", "first-step")
+    assert m.made(409, "{\"error\":\"It is there.\"}")
+    assert m.words(m.bench.of) == was && m.dialog == .Some(.Bench) && !m.bench.is_busy && m.bench.problem == "It is there."
+    m.save_step("notes", "first-step")
+    m.settle()
+    assert m.made(200, "{}")
+    assert m.words(m.bench.of).contains("step: first-step")
 }
 
 test "the real pointer drags a step on the drawing" {
