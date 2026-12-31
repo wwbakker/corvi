@@ -23,6 +23,7 @@ pub fn main() -> u8 {
         let memory = start.memory.clone() ?? (if is_named { "" } else { "${places.state}/corvi-window" })
         if !is_drawn { arrange_fonts(beside.window, places, memory) }
         let m = if is_drawn { Model.opened() } else { Model.empty() }
+        if start.headless_render.is_some() { m.habits.window = size_in(start.size ?? "") ?? Room { w: OPENS_AT.w, h: OPENS_AT.h } }
         if look_named(start.look ?? "") is .Some(look) { m.update(.Wear(look)) }
         if start.screen is .Some(name) {
             for scene in scenes() {
@@ -36,7 +37,10 @@ pub fn main() -> u8 {
         let _ = m.lay_compare()
         let _ = m.mark_fields()
         // The library presses keys of its own while it renders without a window, which a picture should not show.
-        if start.headless_render.is_some() { return ui.app.run(title, OPENS_AT.w, OPENS_AT.h, move m, draw, ignore) }
+        if start.headless_render.is_some() {
+            let size = m.habits.window
+            return ui.app.run(title, size.w, size.h, move m, draw, ignore)
+        }
         if is_drawn { return if run_made_up(title, move m) is .Unopened { 2 } else { 0 } }
         if !m.find_faces() { m.icon_font.icons = font_at("${beside.programs}/$ICONS") }
         m.icon_font.marks = font_at("${beside.programs}/$SYMBOLS")

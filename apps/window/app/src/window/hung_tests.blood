@@ -89,3 +89,19 @@ test "a key takes over from the wheel in a long list" {
     let (.Some(list), .Some(row)) = (d.w.rect_of(hung_list()), d.w.rect_of(hung_item(3))) else { assert false; return }
     assert (row.y - list.y).abs() < HUNG_ROW / 2.0
 }
+
+test "a menu in a picture of a small window hangs from its control there" {
+    for w in [760.0f32, 1280.0] {
+        let m = Model.opened()
+        m.habits.window = Room { w, h: 500.0 }
+        m.update(.Go(.Change { at: 0, view: .Dashboard }))
+        m.update(.Toggle(.Step))
+        m.place_hung()
+        let d = Desk.opened([.Go(.Change { at: 0, view: .Dashboard })])
+        d.m.habits.window = Room { w, h: 500.0 }
+        d.send(.Resize { width: w, height: 500.0 })
+        let (.Some(it), .Some(control)) = (m.hung, d.w.rect_of(place_of("body/page/head/header/${choice_key(.Step)}"))) else { assert false; return }
+        let .Some(place) = it.place else { assert false; return }
+        std.test.assert_eq("at $w", (place.x - control.x).abs() < 4.0 || (place.right() - control.x - control.w).abs() < 4.0, true)
+    }
+}

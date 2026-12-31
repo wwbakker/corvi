@@ -83,12 +83,12 @@ fn toast(p: Palette, key: str, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> 
 /// The edge of the column, to drag.
 priv fn column_edge(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { bg: .Some(p.nav), opacity: m.column_shown() })
-    v.stack("column-edge", ui.Box { w: .Fixed(6.0), h: .Fill, style: st }) { mut v => edge_to_drag(mut v, .Column, "Resize the column") }
+    v.stack("column-edge", ui.Box { w: .Fixed(COLUMN_EDGE), h: .Fill, style: st }) { mut v => edge_to_drag(mut v, .Column, "Resize the column") }
 }
 
 priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { bg: .Some(p.nav), opacity: m.column_shown() })
-    v.col("column", ui.Box { w: .Fixed(m.habits.column_w), h: .Fill, style: st }) { mut v =>
+    v.col("column", ui.Box { w: .Fixed(m.column_width()), h: .Fill, style: st }) { mut v =>
         let brand = v.style(ui.Style { pad: ui.Insets { left: m.past_buttons(0.0, BESIDE_COLUMN + 4.0), top: 0.0, right: BESIDE_COLUMN + 4.0, bottom: 0.0, specified: true } })
         v.row("brand", ui.Box { h: .Fixed(52.0), gap: 10.0, align: .Center, style: brand }) { mut v =>
             if m.is_narrow() { icon_button(mut v, p, "drawer", .Back, "Close the menu", p.nav_muted, false, .Drawer(false)) }
@@ -183,7 +183,7 @@ fn title_bar(m: Model, mut v: ui.View<Msg>, p: Palette, title: str, buttons: |mu
     }
 }
 
-const HEADER_SIDE: f32 = 20.0
+priv const HEADER_SIDE: f32 = 20.0
 /// Between what is in the row with the title.
 const HEADER_GAP: f32 = 10.0
 priv const PAGE_TITLE: f32 = 18.0
@@ -192,33 +192,64 @@ priv const TITLE_ICON: f32 = 20.0
 priv const NAME_BESIDE_KIND: f32 = 240.0
 /// The same before the button to what the page is under is an icon alone.
 priv const NAME_BESIDE_OWNER: f32 = 160.0
+/// The same before the words on the menus are cut off.
+priv const NAME_BESIDE_MENUS: f32 = 120.0
+/// How many letters those words have room for then.
+priv const SHORT_WORD: u64 = 10
 /// The same before its own icon goes, which only the narrowest page comes to.
 priv const NAME_BESIDE_ICON: f32 = 80.0
 /// The least that a branch is shown in, with its icon.
 priv const LEAST_BRANCH: f32 = 100.0
 
-fn title_width(name: str, mut v: ui.View<Msg>) -> f32 { v.measure_text(name, ui.Font.sized(PAGE_TITLE, ui.FACE_SEMIBOLD)).ceil() + 1.0 }
+priv fn title_width(name: str, mut v: ui.View<Msg>) -> f32 { v.measure_text(name, ui.Font.sized(PAGE_TITLE, ui.FACE_SEMIBOLD)).ceil() + 1.0 }
 
 /// What is left for a name in this much room for its icon and itself.
-fn beside_icon(room: f32) -> f32 { room - TITLE_ICON - HEADER_GAP }
+priv fn beside_icon(room: f32) -> f32 { room - TITLE_ICON - HEADER_GAP }
 
 /// The button in a header that goes to the project of a change, or to the workspace of a project.
-struct ToOwner { key: str, icon: Icon, name: str, to: Msg, is_small: bool = false }
+struct ToOwner { key: str, icon: Icon, name: str, to: Msg }
 
-/// What is left of this room beside it, for a page with a name that is `whole` wide. It becomes small when that is too little.
-fn ToOwner.beside(mut it: ToOwner, room: f32, whole: f32, mut v: ui.View<Msg>) -> f32 {
-    let left = room - button_width(shortened(it.name, NAME_IN_BUTTON), mut v) - HEADER_GAP
-    it.is_small = beside_icon(left) < whole.min(NAME_BESIDE_OWNER)
-    if it.is_small { room - ICON_BUTTON - HEADER_GAP } else { left }
+/// What the page of a workspace, a project or a change is of. `kind` is the word for that.
+struct Titled { icon: Icon, kind: str, name: str, branch: str = "", owner: Option<ToOwner> = Option.None }
+
+/// The row at the top of such a page. What gives way when there is too little room for the name is decided here, in this order: the branch,
+/// the kind, the button to the owner, the menus and the icon. `words` are those on the menus that can be smaller, and `others` is how
+/// wide the rest of the buttons is, with a gap for each. `buttons` draws all of them, and gets the width for each of the words.
+fn page_header(m: Model, p: Palette, it: Titled, words: [str], others: f32, mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>, [f32]| -> ()) {
+    v.row("header", ui.Box { h: .Fixed(48.0), gap: HEADER_GAP, align: .Center, pad: m.bar_sides(HEADER_SIDE) }) { mut v =>
+        let whole = title_width(it.name, mut v)
+        let room = m.header_room() - others
+        let widths: Vec<f32> = []
+        for word in words {
+            let w = menu_width(word, mut v)
+            room -= w + HEADER_GAP
+            widths.push(w)
+        }
+        let is_small = false
+        if it.owner is .Some(owner) {
+            let left = room - button_width(shortened(owner.name, NAME_IN_BUTTON), mut v) - HEADER_GAP
+            is_small = beside_icon(left) < whole.min(NAME_BESIDE_OWNER)
+            room = if is_small { room - ICON_BUTTON - HEADER_GAP } else { left }
+        }
+        if beside_icon(room) < whole.min(NAME_BESIDE_MENUS) {
+            // They are cut off in a smaller menu, which still says them whole.
+            for i in 0..words.len() {
+                let w = menu_width(shortened(words[i], SHORT_WORD), mut v)
+                room += widths[i] - w
+                widths[i] = w
+            }
+        }
+        // There is no kind beside a button that is an icon alone: a name on that would say more.
+        page_title(p, it.icon, if is_small { "" } else { it.kind }, it.name, it.branch, room, mut v)
+        if it.owner is .Some(owner) {
+            if is_small { icon_button(mut v, p, owner.key, owner.icon, owner.name, p.nav_text, false, owner.to.clone()) } else { button(mut v, p, owner.key, shortened(owner.name, NAME_IN_BUTTON), .Plain, owner.to.clone()) }
+        }
+        buttons(mut v, widths.view_of())
+    }
 }
 
-fn ToOwner.draw(it: ToOwner, p: Palette, mut v: ui.View<Msg>) {
-    if it.is_small { icon_button(mut v, p, it.key, it.icon, it.name, p.nav_text, false, it.to.clone()) } else { button(mut v, p, it.key, shortened(it.name, NAME_IN_BUTTON), .Plain, it.to.clone()) }
-}
-
-/// What the page of a workspace, a project or a change is called, in the room that the rest of the row leaves. The name has what it can
-/// get, and is cut off before that moves. There is no `kind` beside a button that is an icon alone: a name on that would say more.
-fn page_title(p: Palette, icon: Icon, kind: str, name: str, branch: str, room: f32, mut v: ui.View<Msg>) {
+/// The name has what it can get of the room that the rest of the row leaves, and is cut off before that moves.
+priv fn page_title(p: Palette, icon: Icon, kind: str, name: str, branch: str, room: f32, mut v: ui.View<Msg>) {
     let whole = title_width(name, mut v)
     let left = beside_icon(room)
     if left >= whole.min(NAME_BESIDE_ICON) { glyph(mut v, "icon", icon, TITLE_ICON, p.info) } else { left = room }

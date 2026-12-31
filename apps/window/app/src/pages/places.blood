@@ -34,17 +34,12 @@ fn project_screen(m: Model, p: Palette, at: u64, view: ProjectView, mut v: ui.Vi
 }
 
 priv fn project_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
-    v.row("header", ui.Box { h: .Fixed(48.0), gap: HEADER_GAP, align: .Center, pad: m.bar_sides(HEADER_SIDE) }) { mut v =>
-        let room = m.header_room() - menu_width("Actions", mut v) - HEADER_GAP
-        let owners: Vec<ToOwner> = []
-        for i in 0..m.workspace_ids.len() {
-            if m.workspace_ids[i] != m.projects[at].workspace { continue }
-            let to = ToOwner { key: "workspace", icon: .Workspace, name: m.workspaces[i].clone(), to: .Go(.Workspace { at: i, view: .Projects }) }
-            room = to.beside(room, title_width(m.projects[at].title, mut v), mut v)
-            owners.push(to)
-        }
-        page_title(p, .Project, if owners.any({ one => one.is_small }) { "" } else { "Project" }, m.projects[at].title, "", room, mut v)
-        for one in owners { one.draw(p, mut v) }
+    let owner: Option<ToOwner> = .None
+    for i in 0..m.workspace_ids.len() {
+        if m.workspace_ids[i] == m.projects[at].workspace { owner = .Some(ToOwner { key: "workspace", icon: .Workspace, name: m.workspaces[i].clone(), to: .Go(.Workspace { at: i, view: .Projects }) }) }
+    }
+    let others = menu_width("Actions", mut v) + HEADER_GAP
+    page_header(m, p, Titled { icon: .Project, kind: "Project", name: m.projects[at].title.clone(), owner }, [], others, mut v) { mut v, _ =>
         menu(m, mut v, p, .Actions, "Actions", p.line, .Hug, m.options_of(.Actions).view_of(), .None)
     }
 }
@@ -67,10 +62,8 @@ fn workspace_screen(m: Model, p: Palette, at: u64, view: WorkspaceView, mut v: u
     }
     let page = WorkPage { split: .ViewOnly, has_tabs: false, can_open: false, own: [], title, is_page: .None, tabs: move tabs }
     work_page(m, p, page, mut v, { mut v =>
-        v.row("header", ui.Box { h: .Fixed(48.0), gap: HEADER_GAP, align: .Center, pad: m.bar_sides(HEADER_SIDE) }) { mut v =>
-            page_title(p, .Workspace, "Workspace", m.workspaces[at], "", m.header_room(), mut v)
-            if view is .Settings { settings_save(m, p, mut v) }
-        }
+        let others = if view is .Settings { m.settings_save_width(mut v) + HEADER_GAP } else { 0.0 }
+        page_header(m, p, Titled { icon: .Workspace, kind: "Workspace", name: m.workspaces[at].clone() }, [], others, mut v) { mut v, _ => if view is .Settings { settings_save(m, p, mut v) } }
     }) { mut v =>
         if view is .Files { return config_files_view(m, p, mut v) }
         if m.open_settings() is .Some(page) { return settings_body(m, p, page, ui.Insets.all(2.0), mut v) }

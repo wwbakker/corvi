@@ -31,6 +31,8 @@ struct Habitual {
     catalogue: f32 = 45.0
     /// The size of the part whose edge is dragged, from before.
     grip: f32 = 0.0
+    /// How wide the column was to be when that drag began, which a small window does not show.
+    chosen_w: f32 = 0.0
     /// The project that was used last, by `project_key`.
     project: str = ""
     /// The same by workspace, by its id alone.
@@ -72,10 +74,17 @@ fn Model.habit_deed(mut m: Model, deed: HabitDeed) {
         .Terminal(step) => m.terminal_pt = corvi_core.terminal_text_after(m.terminal_pt, step)
         .Interface(step) => m.habits.interface_size = corvi_core.interface_after(m.habits.interface_size, step, most_interface())
         .Drag { edge, by, is_start } => {
-            if is_start { m.habits.grip = match edge { .Column => m.habits.column_w, .List => m.side_w, .Terminal => m.habits.share, .Catalogue => m.habits.catalogue } }
+            if is_start {
+                m.habits.chosen_w = m.habits.column_w
+                m.habits.grip = match edge { .Column => m.column_width(), .List => m.side_w, .Terminal => m.habits.share, .Catalogue => m.habits.catalogue }
+            }
             // These are kept as a part of the whole, which holds when the window gets another size.
             let whole = match edge { .Terminal => m.habits.panes_w, .Catalogue => m.bench.side_h - EDGE_H, .Column | .List => 100.0 }
-            if whole > 0.0 { m.widen(edge, m.habits.grip + by * 100.0 / whole) }
+            if whole <= 0.0 { return }
+            let to = m.habits.grip + by * 100.0 / whole
+            // At the most that this window has room for, the column keeps the width that you chose in a larger one.
+            let most = m.most_column()
+            m.widen(edge, if edge is .Column && to >= most { m.habits.chosen_w.max(most) } else { to })
         }
         .FoldInTree(key) => m.fold_in_tree(key)
         .OpenCalled => {
@@ -93,7 +102,7 @@ priv fn when_so(is_so: bool) -> Option<bool> { if is_so { .Some(true) } else { .
 
 fn Model.widen(mut m: Model, edge: Edge, to: f32) {
     match edge {
-        .Column => m.habits.column_w = within(to, 190.0, 420.0)
+        .Column => m.habits.column_w = within(to, LEAST_COLUMN, MOST_COLUMN)
         .List => m.side_w = within(to, 170.0, 560.0)
         .Terminal => m.habits.share = within(to, 20.0, 80.0)
         .Catalogue => m.habits.catalogue = within(to, 20.0, 80.0)

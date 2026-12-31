@@ -122,46 +122,25 @@ fn view_tab(mut v: ui.View<Msg>, p: Palette, name: str, icon: Icon, on: bool, mo
     }
 }
 
-/// How much of its width the name of a change keeps before the words on the menus give way.
-priv const NAME_BESIDE_MENUS: f32 = 120.0
-/// How many letters those words have room for then.
-priv const SHORT_WORD: u64 = 10
-
 priv fn change_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
-    v.row("header", ui.Box { h: .Fixed(48.0), gap: HEADER_GAP, align: .Center, pad: m.bar_sides(HEADER_SIDE) }) { mut v =>
-        let phase = m.changes[at].phase
-        let state = phase.name()
-        let step = if m.flow_of(at) is .Some(flow) { if !flow.active { "Workflow disabled" } else if flow.status == "finished" { "Finished" } else { flow.name_of(flow.current) } } else { "" }
-        let whole = title_width(m.changes[at].title, mut v)
-        let (step_w, state_w) = (menu_width(step, mut v), menu_width(state, mut v))
-        // With what is between them.
-        let room = m.header_room() - state_w - menu_width("Actions", mut v) - 2.0 * HEADER_GAP
-        if !step.is_empty() { room -= step_w + HEADER_GAP }
-        if phase is .Cancelled { room -= button_width("Reopen", mut v) + HEADER_GAP }
-        let owners: Vec<ToOwner> = []
-        if m.project_of(at) is .Some(one) {
-            let to = ToOwner { key: "project", icon: .Project, name: m.projects[one].title.clone(), to: .Go(.Project { at: one, view: m.project_view_kept(one) }) }
-            room = to.beside(room, whole, mut v)
-            owners.push(to)
-        }
-        if beside_icon(room) < whole.min(NAME_BESIDE_MENUS) {
-            // They are cut off in a smaller menu, which still says them whole.
-            let (short_step, short_state) = (menu_width(shortened(step, SHORT_WORD), mut v), menu_width(shortened(state, SHORT_WORD), mut v))
-            room += step_w - short_step + state_w - short_state
-            step_w = short_step
-            state_w = short_state
-        }
-        page_title(p, .Change, if owners.any({ one => one.is_small }) { "" } else { "Change" }, m.changes[at].title, m.changes[at].branch, room, mut v)
-        for one in owners { one.draw(p, mut v) }
+    let phase = m.changes[at].phase
+    let words: Vec<str> = [phase.name()]
+    if m.flow_of(at) is .Some(flow) { words.push(if !flow.active { "Workflow disabled" } else if flow.status == "finished" { "Finished" } else { flow.name_of(flow.current) }) }
+    let owner: Option<ToOwner> = .None
+    if m.project_of(at) is .Some(one) { owner = .Some(ToOwner { key: "project", icon: .Project, name: m.projects[one].title.clone(), to: .Go(.Project { at: one, view: m.project_view_kept(one) }) }) }
+    let others = menu_width("Actions", mut v) + HEADER_GAP
+    if phase is .Cancelled { others += button_width("Reopen", mut v) + HEADER_GAP }
+    let title = Titled { icon: .Change, kind: "Change", name: m.changes[at].title.clone(), branch: m.changes[at].branch.clone(), owner }
+    page_header(m, p, title, words.view_of(), others, mut v) { mut v, widths =>
         if m.flow_of(at) is .Some(flow) {
-            menu(m, mut v, p, .Step, step, if !flow.active { p.line } else { m.changes[at].step_color(p) }, .Fixed(step_w), m.options_of(.Step).view_of(), .None)
+            menu(m, mut v, p, .Step, words[1], if !flow.active { p.line } else { m.changes[at].step_color(p) }, .Fixed(widths[1]), m.options_of(.Step).view_of(), .None)
         }
         let current: u64 = 0
         for i in 0..PHASES.len() { if PHASES[i] == phase { current = i } }
         if phase.is_over() {
-            badge(mut v, "phase", state, phase.color(p))
+            badge(mut v, "phase", words[0], phase.color(p))
             if phase is .Cancelled { button(mut v, p, "reopen", "Reopen", .Plain, .Reopen) }
-        } else { menu(m, mut v, p, .Phase, state, phase.color(p), .Fixed(state_w), m.options_of(.Phase).view_of(), .Some(current)) }
+        } else { menu(m, mut v, p, .Phase, words[0], phase.color(p), .Fixed(widths[0]), m.options_of(.Phase).view_of(), .Some(current)) }
         menu(m, mut v, p, .Actions, "Actions", p.line, .Hug, m.options_of(.Actions).view_of(), .None)
     }
 }

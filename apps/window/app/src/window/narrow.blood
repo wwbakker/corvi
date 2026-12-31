@@ -3,13 +3,19 @@ namespace corvi_desktop
 
 const NARROW: f32 = 720.0
 const RAIL: f32 = 46.0
+/// Between the column and the page, to drag.
+const COLUMN_EDGE: f32 = 6.0
+const LEAST_COLUMN: f32 = 190.0
+const MOST_COLUMN: f32 = 420.0
+/// The least that a wide column leaves the page: what is there beside one of the usual width before it becomes a drawer.
+const LEAST_PAGE: f32 = NARROW - 224.0 - COLUMN_EDGE
 
 /// Before the window was measured it is taken for a wide one.
 fn Model.is_narrow(m: Model) -> bool { m.habits.window.w > 0.0 && m.habits.window.w <= NARROW }
 
 /// The page keeps its width while the drawer is open and moves aside, or every shell in it would get another size.
 fn Model.body_width(m: Model) -> ui.Sizing {
-    if m.is_narrow() && m.drawer { .Fixed(m.habits.window.w - RAIL + m.habits.column_w + 6.0) } else { .Fill }
+    if m.is_narrow() && m.drawer { .Fixed(m.habits.window.w - RAIL + m.column_width() + COLUMN_EDGE) } else { .Fill }
 }
 
 /// Whether a terminal and a view have too little room beside each other.
@@ -53,7 +59,7 @@ fn rail(m: Model, p: Palette, mut v: ui.View<Msg>) {
 fn beside_drawer(m: Model, mut v: ui.View<Msg>) {
     let layer = v.style(ui.Style { overlay: true, blocks_input: false })
     v.row("beside-drawer", ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
-        v.spacer("column", .Fixed(m.habits.column_w + 6.0), .Fill)
+        v.spacer("column", .Fixed(m.column_width() + COLUMN_EDGE), .Fill)
         let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(shade(rgb(0x000000), 0.35)) })
         v.stack("page", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
             v.rect("click", ui.Box { w: .Fill, h: .Fill })
@@ -65,7 +71,17 @@ fn beside_drawer(m: Model, mut v: ui.View<Msg>) {
 }
 
 /// How wide the page is, beside the column or the rail.
-fn Model.page_width(m: Model) -> f32 { (if m.habits.window.w > 0.0 { m.habits.window.w } else { OPENS_AT.w }) - (if m.is_narrow() { RAIL } else { m.habits.column_w + 6.0 }) }
+fn Model.page_width(m: Model) -> f32 { m.whole_width() - (if m.is_narrow() { RAIL } else { m.column_width() + COLUMN_EDGE }) }
+
+priv fn Model.whole_width(m: Model) -> f32 { if m.habits.window.w > 0.0 { m.habits.window.w } else { OPENS_AT.w } }
+
+/// How wide the column is drawn. One that you made wide gives way in a small window, and is as wide as it was in a larger one.
+fn Model.column_width(m: Model) -> f32 { m.habits.column_w.min(m.most_column()) }
+
+/// The most that the column can have in this window. The page moves aside for a drawer, so that can have any width.
+fn Model.most_column(m: Model) -> f32 {
+    if m.is_narrow() { MOST_COLUMN } else { (m.whole_width() - COLUMN_EDGE - LEAST_PAGE).max(LEAST_COLUMN).min(MOST_COLUMN) }
+}
 
 /// How much room the row with the title has, between its sides.
 fn Model.header_room(m: Model) -> f32 {

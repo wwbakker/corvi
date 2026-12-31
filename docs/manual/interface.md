@@ -43,7 +43,7 @@ The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the pow
 ([Power down when done](terminals.md#power-down-when-done)), the update icon
 ([updates](install.md#updates)), and, when the running terminal host is not the one this server would
 have started, a restart icon ([terminals](terminals.md#sessions-and-attachment)). Drag the column's
-edge to resize it. On a narrow window it is a drawer with a toggle.
+edge to resize it; a wide one gives way while the window is small. On a narrow window it is a drawer with a toggle.
 
 An unfinished wizard is in the tree, in the project it is for or under **No project**, as **New idea** or the title you typed; opening it
 restores its draft. Beginning one, or giving it another project, unfolds what it is in; folding that again hides it, as it hides a change.

@@ -18,9 +18,22 @@ fn settings_screen(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
 /// The button that saves them, and the keys that do.
 fn settings_save(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let can_save = m.prefs.is_dirty() && !m.prefs.is_saving
-    if m.prefs.has_saved && !m.prefs.is_dirty() { say(mut v, "saved", "saved", 12.5, ui.FACE_REGULAR, p.nav_muted) }
-    button(mut v, p, "save", if m.prefs.is_saving || m.config.is_leaving { "Saving…" } else { "Save" }, if can_save { .Primary } else { .Off }, .Setting(.Save))
+    if m.says_saved() { say(mut v, "saved", SAVED, SAVED_PT, ui.FACE_REGULAR, p.nav_muted) }
+    button(mut v, p, "save", m.save_word(), if can_save { .Primary } else { .Off }, .Setting(.Save))
     if m.dialog is .None { confirm_save(mut v, can_save) }
+}
+
+priv const SAVED: str = "saved"
+priv const SAVED_PT: f32 = 12.5
+
+priv fn Model.says_saved(m: Model) -> bool { m.prefs.has_saved && !m.prefs.is_dirty() }
+
+priv fn Model.save_word(m: Model) -> str { if m.prefs.is_saving || m.config.is_leaving { "Saving…" } else { "Save" } }
+
+/// How wide that is in a header.
+fn Model.settings_save_width(m: Model, mut v: ui.View<Msg>) -> f32 {
+    let save = button_width(m.save_word(), mut v)
+    if m.says_saved() { save + HEADER_GAP + v.measure_text(SAVED, ui.Font.sized(SAVED_PT, ui.FACE_REGULAR)).ceil() } else { save }
 }
 
 fn settings_body(m: Model, p: Palette, page: u64, pad: ui.Insets, mut v: ui.View<Msg>) {

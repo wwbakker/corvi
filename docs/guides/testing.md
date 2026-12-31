@@ -68,6 +68,7 @@ screen:
 
 ```sh
 bun apps/window/src/build.ts --shots <folder>             # a picture of every screen, over the made-up server
+bun apps/window/src/build.ts --shots <folder> --size 760x500   # and in a window of another size
 bun apps/window/src/drive.ts --try --drawn < steps        # the window over made-up work, used with a pointer and keys
 bun apps/window/src/drive.ts --try < steps                # the same on a sandbox server, which goes after the last step
 bun apps/window/src/drive.ts --server <url> < steps       # or on a server that you started
@@ -99,6 +100,9 @@ bun run sandbox:server --stop <root>                # ends it, from anywhere
 
 It runs until it is stopped: start it in the background, never in a shell with a time limit. **Never test with the installed
 app**, and never let a server from a checkout use its files.
+
+In a picture of another size the text of an editor is still wrapped for the usual one, which only a real window does again: use
+`drive.ts` to look at that.
 
 The pictures of the manual (`docs/images`) are some of those that `--shots` makes. Take them again when they are wrong, and
 look at them before you commit them.

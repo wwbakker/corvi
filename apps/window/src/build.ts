@@ -16,7 +16,7 @@
  *   bun run test:window "a real server" clipboard --show-output
  *                                                    # its types, and the tests with one of these in their name;
  *                                                    # what follows from the first flag on goes to `blood test`
- *   bun apps/window/src/build.ts --shots <dir> [--look <theme>]
+ *   bun apps/window/src/build.ts --shots <dir> [--look <theme>] [--size <width>x<height>]
  *                                                    # a picture of every screen, without a window
  *
  * `@corvi/blood` finds or downloads the compiler. Clang has to be there, and on Linux a Vulkan driver and
