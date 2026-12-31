@@ -39,6 +39,8 @@ export type Heard = Readonly<Record<string, unknown>>;
 
 export type Agent = {
   readonly pid: number;
+  /** Where its server is. */
+  readonly url: string;
   readonly state: string;
   /** Runs hooks at once and answers what each printed. */
   readonly hooks: (...all: readonly Hook[]) => Promise<readonly string[]>;
@@ -60,6 +62,8 @@ export type Agent = {
   /** What the server answers from now on: nothing but errors for this many requests of a kind. */
   readonly refuse: (kind: "status" | "turn", count: number, status?: number) => void;
   readonly refused: () => readonly Heard[];
+  /** From now on the server takes this long to say who it is. */
+  readonly delay: (ms: number) => void;
 };
 
 /** What runs on this computer. */
@@ -85,12 +89,16 @@ export const startAgent = async (
   const turns: Heard[] = [];
   const refused: Heard[] = [];
   const refusing = { status: { left: 0, status: 500 }, turn: { left: 0, status: 500 } };
+  let delay = 0;
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch: async (request) => {
       const { pathname } = new URL(request.url);
-      if (pathname === "/api/identity") return Response.json({ changeIds: ["C-1"] });
+      if (pathname === "/api/identity") {
+        await Bun.sleep(delay);
+        return Response.json({ changeIds: ["C-1"] });
+      }
       const which = pathname === "/api/terminals/status" ? "status" : "turn";
       if (which === "turn" && pathname !== "/api/changes/C-1/subagents/reviewer-1/turn")
         return Response.json({ error: `no ${pathname}` }, { status: 404 });
@@ -164,6 +172,7 @@ export const startAgent = async (
       .filter((line) => line !== "");
   return {
     pid: agent.pid,
+    url: server.url.origin,
     state,
     hooks: (...hooks) => order({ hooks }),
     hook: async (event, input = {}) => (await order({ hooks: [{ event, input }] }))[0] ?? "",
@@ -193,6 +202,9 @@ export const startAgent = async (
       refusing[which] = { left: count, status };
     },
     refused: () => refused,
+    delay: (ms) => {
+      delay = ms;
+    },
     [Symbol.asyncDispose]: async () => {
       if (agent.exitCode === null) await end();
       // It clears its files away, and then has nothing to do.

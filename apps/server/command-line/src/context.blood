@@ -8,6 +8,8 @@ const PATIENCE_MS: u64 = 330_000
 
 struct Context {
     server: Candidate
+    /// Whether that is certain to be the server that is meant.
+    is_certain: bool
     /// The change that the server has to have, or nothing.
     about: str
     /// What `--server` said.
@@ -26,8 +28,8 @@ struct Context {
 fn Context.open(operation: Operation, flag: str, role: Role, places: corvi_base.Places, folder: str, face: Face, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> Context
     needs { Asking } fails { Failure } {
     let change = if role is .Change { id } { if operation.is_of_change { id.clone() } else { "" } } else { "" }
-    let server = find_server(candidates(flag, places), change)?
-    Context { server, about: change, flag: flag.clone(), role: role.clone(), places: places.clone(), folder: folder.clone(), face, stopped: stopped.share() }
+    let found = find_server(candidates(flag, places), change)?
+    Context { server: found.server.clone(), is_certain: found.is_certain, about: change, flag: flag.clone(), role: role.clone(), places: places.clone(), folder: folder.clone(), face, stopped: stopped.share() }
 }
 
 fn Context.release(move context: Context) {
