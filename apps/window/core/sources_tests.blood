@@ -46,9 +46,14 @@ test "the changes of a workspace elsewhere stand beside those that are here" {
     let out: Vec<Command> = []
     let s = with_acme(mut out)
     assert out == [Command.Read { what: .Changes, of: "acme" }, Command.Read { what: .Terminals, of: "acme" }]
+    assert !s.knows_changes("") && !s.knows_changes("acme")
     s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"createdAt\":\"x\"}]", mut out)
+    assert s.knows_changes("") && !s.knows_changes("acme")
+    s.answered(.Changes, "acme", 500, "", mut out)
+    assert !s.knows_changes("acme")
     s.answered(.Changes, "acme", 200, "[{\"id\":\"a\",\"createdAt\":\"x\",\"workspace\":\"main\"},{\"id\":\"b\",\"createdAt\":\"x\"}]", mut out)
     s.answered(.Terminals, "acme", 200, "{\"a\":[{\"index\":0,\"id\":\"@1\",\"label\":\"sh\",\"detail\":\"\",\"icon\":\"terminal\",\"state\":\"idle\",\"attention\":false,\"busy\":false,\"agent\":false,\"working\":false,\"activity\":false,\"active\":true,\"panes\":[\"%1\"],\"activePane\":\"%1\"}]}", mut out)
+    assert s.knows_changes("acme")
     let all = s.all_changes()
     assert all.len() == 2 && all[1].id == marked("acme", "a") && all[1].workspace == workspace_key(s.workspaces[1]) && all[1].title == "a"
     assert (s.all_windows().get(marked("acme", "a")) ?? [])[0].id == marked("acme", "@1")
@@ -74,10 +79,16 @@ test "a server that does not answer keeps what it said, and is read again when i
     assert out == [Command.Read { what: .Availability, of: "" }]
     out = []
     s.heard("", News { name: "availability", data: told_of("i", 3, THERE, "g") }, mut out)
-    assert s.answers("acme") && s.renewed == ["acme"] && out.len() == 2 && s.all_changes().len() == 1
+    assert s.answers("acme") && s.renewed == ["acme"] && out.len() == 2 && s.all_changes().len() == 1 && s.knows_changes("acme")
     // It lives somewhere else now: what was known is of the old place.
     s.heard("", News { name: "availability", data: told_of("i", 4, THERE, "h") }, mut out)
-    assert s.all_changes().is_empty() && s.renewed == ["acme"]
+    assert s.all_changes().is_empty() && !s.knows_changes("acme") && s.renewed == ["acme"]
+    // The answer to what was asked before that can be from the old place. The next one is not.
+    s.heard("acme", News { name: "changes" }, mut out)
+    s.answered(.Changes, "acme", 200, "[]", mut out)
+    assert !s.knows_changes("acme")
+    s.answered(.Changes, "acme", 200, "[]", mut out)
+    assert s.knows_changes("acme")
 }
 
 test "news that was passed on is of the server it comes from" {

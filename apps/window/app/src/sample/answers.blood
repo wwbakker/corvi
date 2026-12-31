@@ -28,6 +28,7 @@ const REFUSED: str = "This window shows made-up work: there is nothing to do it 
 fn Sample.made_up() -> Sample {
     let s = Sample { made: sample_changes(), projects: sample_projects(), questions: sample_questions(), entries: sample_entries(), schedules: sample_schedules(), files: sample_configuration() }
     s.server.reach = .Here
+    s.server.has_changes = true
     for (id, name) in [("default", "Default workspace"), ("open-source", "Open source")] { s.server.workspaces.push(corvi_api.Workspace { id: id.clone(), name: name.clone() }) }
     s.server.windows = sample_windows()
     for one in s.made {
@@ -361,6 +362,7 @@ priv fn Sample.list_changes(mut s: Sample) {
     let all: Vec<corvi_api.Change> = []
     for one in s.made { all.push(one.change.clone()) }
     s.server.changes = move all
+    s.server.has_changes = true
 }
 
 priv fn Sample.keep_file(mut s: Sample, root: corvi_api.FileRoot, path: str, text: str) -> Option<str> {

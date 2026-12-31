@@ -11,6 +11,7 @@ priv fn Model.tree_told(m: Model) -> str {
             .Loose(_) => "[none] "
             .Draft => "draft "
             .Change(at) => "${m.changes[at].id} "
+            .Empty(_) => "nothing "
             .Closed(i) => "+${m.closed_in(m.workspace_ids[i]).len()} "
         })
     }
@@ -215,11 +216,75 @@ test "a project with something under it is set apart, and folded ones stay close
     std.test.assert_eq("beside an unfolded one", m.distances(), "0 2 0 23 2 32 2 0")
     m.update(.Habit(.FoldInTree("default/a")))
     std.test.assert_eq("both folded", m.distances(), "0 2 2 2 32 2 0")
-    // One with nothing under it has nothing to be set apart for.
+    // One without changes says that, and folds like any other.
+    for at in [0u64, 1, 2] { m.changes[at].phase = .Completed }
+    std.test.assert_eq("folded and empty", m.distances(), "0 2 2 2 32 2 0")
     m.update(.Habit(.FoldInTree("default/a")))
     m.update(.Habit(.FoldInTree("default/b")))
-    for at in [0u64, 1, 2] { m.changes[at].phase = .Completed }
-    std.test.assert_eq("empty", m.distances(), "0 2 2 2 32 2 0")
+    std.test.assert_eq("empty", m.distances(), "0 2 0 23 0 13 32 2 0")
+}
+
+test "folding something moves nothing that is above it" {
+    let m = with_tree()
+    // Project A has no changes, and one is in no project beside it.
+    m.changes[1].phase = .Completed
+    m.changes[3].workspace = 0
+    for a_folded in [true, false] {
+        if m.is_folded("default/a") != a_folded { m.fold_in_tree("default/a") }
+        for key in ["default/", "default/b"] {
+            let tops: Vec<Vec<f32>> = []
+            for _ in 0..2u64 {
+                let y: f32 = 0.0
+                let own: Vec<f32> = []
+                for one in m.placed_tree() {
+                    y += one.above
+                    own.push(y)
+                    if one.row == (if key == "default/" { Branch.Loose(0) } else { Branch.Project(1) }) { break }
+                    y += one.h
+                }
+                tops.push(own)
+                m.fold_in_tree(key)
+            }
+            std.test.assert_eq("$key beside a project that is folded: $a_folded", tops[0], tops[1])
+        }
+    }
+}
+
+test "a project without changes says so, once its changes were read" {
+    let m = with_tree()
+    m.changes[1].phase = .Completed
+    std.test.assert_eq("none", m.tree_told(), "Default workspace: [a] nothing [b] one three +1 Open source: [none] four")
+    m.knows_changes = ["open-source"]
+    std.test.assert_eq("not read yet", m.tree_told(), "Default workspace: [a] [b] one three +1 Open source: [none] four")
+    m.knows_changes = ["default"]
+    m.awaited = "just-made"
+    std.test.assert_eq("one is on its way", m.tree_told(), "Default workspace: [a] [b] one three +1 Open source: [none] four")
+    m.awaited = ""
+    m.idea_in(0)
+    std.test.assert_eq("an idea", m.tree_told(), "Default workspace: [a] draft [b] one three +1 Open source: [none] four")
+    m.update(.DiscardIdea)
+    m.fold_in_tree("default/a")
+    std.test.assert_eq("folded", m.tree_told(), "Default workspace: [a] [b] one three +1 Open source: [none] four")
+    // Before a server said anything, nothing is known.
+    assert Model.empty().knows_changes.is_empty()
+}
+
+test "the icon of a row folds it, and its name opens it" {
+    let d = Desk.opened([])
+    d.m = with_tree()
+    d.show()
+    let tree = "body/column/list/inside/tree"
+    for (name, at, key) in [("project", 1u64, "default/b"), ("loose", 1, "open-source/"), ("workspace", 0, "default")] {
+        let row = under("$tree/$name").index(at).child("row")
+        let (.Some(icon), .Some(words)) = (d.w.rect_of(row.child("arrow").child("alone")), d.w.rect_of(row.child("name"))) else { assert false; return }
+        assert icon.x + icon.w < words.x
+        let before = d.m.screen
+        assert d.click_on(row.child("arrow").child("alone"))
+        std.test.assert_eq("$name is folded", d.m.is_folded(key) && d.m.screen == before, true)
+        if name == "loose" { continue }
+        assert d.click_on(row.child("name"))
+        std.test.assert_eq("$name is opened", d.m.is_folded(key) && d.m.screen != before, true)
+    }
 }
 
 test "each workspace has a line beside it, to the last thing in it" {
@@ -411,6 +476,7 @@ priv fn Model.rows_told(m: Model) -> Vec<str> {
             .Loose(i) => "- ${row_told("no project", m.waits_of_loose(i, m.is_folded(loose_key(m.workspace_ids[i]))))}"
             .Draft => "- draft"
             .Change(at) => "-- ${row_told(m.changes[at].title, m.waits_of_change(at))}"
+            .Empty(_) => "-- nothing"
             .Closed(i) => "- ${m.closed_in(m.workspace_ids[i]).len()} closed"
         }
     }

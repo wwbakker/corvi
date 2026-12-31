@@ -137,6 +137,25 @@ test "Back and Forward have their keys on them, and no key lies on an icon that 
     assert d.m.screen == .Workspace { at: 0, view: .Files }
 }
 
+test "the key of the arrows, and their numbers, lie on no icon in the column" {
+    let d = Desk.opened([])
+    d.lead_with("")
+    let count: u64 = 0
+    for one in d.m.caps() {
+        if one.key != "R" { continue }
+        let .Number(items) = one.deed else { continue }
+        for item in items {
+            let (.Some(at), .Some(icon)) = (d.w.rect_of(item.id), d.w.rect_of(item.id.child("alone"))) else { continue }
+            for place in [one.place, CapPlace.Start] {
+                let (x, _) = cap_corner(Area { x: at.x, y: at.y, w: at.w, h: at.h }, place, 0.0)
+                std.test.assert_eq("${one.key} on ${count}", x + CAP <= icon.x, true)
+            }
+            count += 1
+        }
+    }
+    assert count > 3
+}
+
 test "a number picks from a group, and the arrows do" {
     let d = Desk.opened([.Go(.Archive)])
     d.lead_with("w2")

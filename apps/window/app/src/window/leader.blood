@@ -21,6 +21,8 @@ enum CapPlace {
     Rail
     /// On the first of several, at its right edge.
     First
+    /// The same at its left edge, over the arrow and clear of the icon after that.
+    FirstArrow
 }
 
 /// One of the things a number picks. It does what a key of its own would do, but for having numbers itself.
@@ -266,9 +268,11 @@ priv fn Model.column_caps(m: Model) -> Vec<KeyCap> {
                 let id = under("$LISTED/tree/loose").index(i)
                 arrows.push(CapItem { id: id.child("row").child("arrow"), deed: .Pass(.Habit(.FoldInTree(loose_key(m.workspace_ids[i])))) })
             }
+            // There is nothing to do there.
+            .Empty(_) => {}
         }
     }
-    for (key, items) in [("Q", places), ("W", work), ("E", news), ("R", arrows)] { if items.len() > 0 { caps.push(cap(key, ui.Id.none(), .First, .Number(items.clone()))) } }
+    for (key, place, items) in [("Q", CapPlace.First, places), ("W", .First, work), ("E", .First, news), ("R", .FirstArrow, arrows)] { if items.len() > 0 { caps.push(cap(key, ui.Id.none(), place, .Number(items.clone()))) } }
     caps.push(cap("T", under("$PAGES/archive"), .Rail, .Press(.Go(.Archive))))
     if m.has_page("azure-devops") { caps.push(cap("Y", under("$PAGES/azure-devops"), .Rail, .Press(.Go(.AzureDevops)))) }
     if m.has_page("leftovers") { caps.push(cap("U", under("$PAGES/leftovers"), .Rail, .Press(.Go(.Leftovers)))) }
@@ -629,6 +633,7 @@ fn cap_corner(area: Area, place: CapPlace, rail: f32) -> (f32, f32) {
         .Start => (area.x - CAP + 7.0, area.y + 2.0)
         .Rail => (rail - CAP / 2.0, area.y + 2.0)
         .First => (right - CAP, area.y + (area.h - CAP) / 2.0)
+        .FirstArrow => (area.x - 4.0, area.y + (area.h - CAP) / 2.0)
     }
 }
 
@@ -662,7 +667,7 @@ fn leader_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
         }
         for one in m.caps() {
             let area = NO_AREA
-            if one.deed is .Number(items) && one.place is .First {
+            if one.deed is .Number(items) && one.place is .First | .FirstArrow {
                 let .Some(it) = l.first_seen(items) else { continue }
                 area = it
             } else if one.deed is .Number(items) {
@@ -672,7 +677,7 @@ fn leader_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 let .Some(it) = l.box_of(one.id) else { continue }
                 area = it
             }
-            if one.deed is .Number(_) && !(one.place is .First) { ring(mut v, "ring-${one.key}", area, 1.0, 10.0, tint(p.accent, 0.55), ui.Color.clear()) }
+            if one.deed is .Number(_) && !(one.place is .First | .FirstArrow) { ring(mut v, "ring-${one.key}", area, 1.0, 10.0, tint(p.accent, 0.55), ui.Color.clear()) }
             key_cap(mut v, p, one.key, one.key, cap_corner(area, one.place, rail), p.accent, rgb(0xffffff))
         }
     }

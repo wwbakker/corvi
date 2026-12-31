@@ -355,6 +355,8 @@ pub struct Model {
     workspaces: Vec<str> = []
     /// By the ids of the window, as every id here: one of another server is marked with it.
     workspace_ids: Vec<str> = []
+    /// Those whose changes were read, so that none is really none.
+    knows_changes: Vec<str> = []
     /// The workspaces that live on another computer, and whose answer is being taken in; empty for this one's.
     sources: Vec<Source> = []
     hearing: str = ""

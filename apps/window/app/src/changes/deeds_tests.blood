@@ -29,6 +29,15 @@ priv fn Model.choose(mut m: Model, name: str) -> bool {
     false
 }
 
+test "a change in a state from a newer Corvi leaves it unknown whether there are others" {
+    let m = Model.empty()
+    m.adopt(one_change("Implementation"))
+    assert m.changes.len() == 1 && m.knows_changes == ["default", "oss"]
+    // It names no workspace, so it is in the first.
+    m.adopt(one_change("Pondering"))
+    assert m.changes.is_empty() && m.knows_changes == ["oss"]
+}
+
 test "the menu runs scripts and prompts that fit the terminal in front" {
     let m = on_change()
     m.update(.Toggle(.Actions))

@@ -12,8 +12,8 @@ Corvi opens without it.
 The left column is a tree of your work: each workspace, its open [projects](#projects), and under a project its changes that
 are not finished, ideas too, the oldest first. A workspace has a tree as its icon, a project a nest and a change an egg, and a dotted
 line goes along all that is in a workspace. Changes in no project are under **No project** in their workspace, which is there only while
-there are any. A click on a workspace or a project opens [its page](#the-page-of-a-workspace), and the arrow before it folds what is
-under it, which Corvi remembers on this computer. **No project** folds too, and has no page. "2 closed projects" at the end of a
+there are any. A click on a workspace or a project opens [its page](#the-page-of-a-workspace), and the arrow with the icon before it
+folds what is under it, which Corvi remembers on this computer. An unfolded project says when it has no active changes. **No project** folds too, and has no page. "2 closed projects" at the end of a
 workspace leads to where you [open them again](#open-and-close-a-project).
 
 The green **+** on a workspace starts a new change in it, in the project you used last there. A change you had begun in that workspace

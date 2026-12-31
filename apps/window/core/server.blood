@@ -34,6 +34,8 @@ pub struct Remote {
     workspace: str
     generation: str = ""
     changes: Vec<corvi_api.Change> = []
+    /// They were read: none is then really none.
+    has_changes: bool = false
     windows: Map<str, Vec<corvi_api.Window>> = Map.new()
 }
 
@@ -50,6 +52,8 @@ pub struct Server {
     problem: str = ""
     workspaces: Vec<corvi_api.Workspace> = []
     changes: Vec<corvi_api.Change> = []
+    /// Those were read: none is then really none.
+    has_changes: bool = false
     windows: Map<str, Vec<corvi_api.Window>> = Map.new()
     remotes: Vec<Remote> = []
     availability: corvi_api.RemoteAvailabilities = corvi_api.RemoteAvailabilities { instance: "", revision: 0, availability: [] }
@@ -145,6 +149,7 @@ priv fn Server.place_remotes(mut s: Server) {
             let is_same = one.generation == generation || one.generation.is_empty()
             if one.id == w.id && one.workspace == there.workspace && is_same {
                 place.changes = one.changes.clone()
+                place.has_changes = one.has_changes
                 place.windows = one.windows.clone()
             }
         }
@@ -172,14 +177,15 @@ pub fn Server.answered(mut s: Server, what: Resource, of: str, status: u64, body
         }
     }
     if status == 200 {
-        try { s.store(what, of, body, mut out)? } catch {
+        try { s.store(what, of, body, is_old, mut out)? } catch {
             std.json.Bad { .. } => s.problem = "Corvi answers in a way this window does not know. Is one of them older?"
         }
     } else if status != 0 && of.is_empty() { s.problem = "Corvi could not say what its ${what.path()[1..what.path().len()]} are ($status)." }
     if is_old && status != 0 { s.read(what, of, mut out) }
 }
 
-priv fn Server.store(mut s: Server, what: Resource, of: str, body: str, mut out: Vec<Command>) fails { std.json.Bad } {
+/// What is `is_old` is asked for again, and can be from before a workspace moved: it does not make anything known.
+priv fn Server.store(mut s: Server, what: Resource, of: str, body: str, is_old: bool, mut out: Vec<Command>) fails { std.json.Bad } {
     match what {
         .Workspaces => {
             let known: Vec<str> = []
@@ -191,7 +197,16 @@ priv fn Server.store(mut s: Server, what: Resource, of: str, body: str, mut out:
         }
         .Changes => {
             let changes = std.json.decode<Vec<corvi_api.Change>>(body)?
-            if of.is_empty() { s.changes = move changes } else { for one in mut s.remotes { if one.id == of { one.changes = one.own(changes.view_of()) } } }
+            if of.is_empty() {
+                s.changes = move changes
+                if !is_old { s.has_changes = true }
+            } else {
+                for one in mut s.remotes {
+                    if one.id != of { continue }
+                    one.changes = one.own(changes.view_of())
+                    if !is_old { one.has_changes = true }
+                }
+            }
         }
         .Terminals => {
             let windows = std.json.decode<Map<str, Vec<corvi_api.Window>>>(body)?
@@ -240,6 +255,13 @@ pub fn Server.heard_windows(mut s: Server, change: str, body: str) {
     if source.is_empty() { s.windows.insert(change.clone(), move windows) } else {
         for one in mut s.remotes { if one.id == source { one.windows.insert(change.clone(), marked_windows(source, windows.view_of())) } }
     }
+}
+
+/// Whether the changes of this server were read; empty is this computer's own.
+pub fn Server.knows_changes(s: Server, source: str) -> bool {
+    if source.is_empty() { return s.has_changes }
+    for one in s.remotes.view_of() { if one.id == source { return one.has_changes } }
+    false
 }
 
 /// The changes of every server.
