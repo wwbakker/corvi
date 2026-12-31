@@ -22,7 +22,7 @@ fn is_typed_in(scene: ui.Scene<Msg>, id: ui.Id) -> bool {
 /// What you type in on this page, when there is such a thing that needs no choice.
 fn Model.typed_here(m: Model, scene: ui.Scene<Msg>) -> ui.Id {
     if m.dialog is .Some(_) { return ui.Id.none() }
-    for one in [m.pane_area(), m.tree_keys(), m.disk_keys()] { if scene.rect_of(one) is .Some(_) { return one } }
+    for one in [m.pane_area(), m.tree_keys(), m.disk_keys(.Page)] { if scene.rect_of(one) is .Some(_) { return one } }
     ui.Id.none()
 }
 

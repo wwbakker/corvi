@@ -41,7 +41,8 @@ fn directories_of(path: str, is_hidden: bool) -> Option<corvi_api.Directories> {
         if parent_of(one.path) != parent || (last_part(one.path).starts_with(".") && !is_hidden) { continue }
         entries.push(corvi_api.Directory { path: one.path.clone(), name: last_part(one.path), is_repo: one.is_repo })
     }
-    .Some(corvi_api.Directories { path: at, entries: move entries })
+    let is_repo = DISK.any({ one => one.path == at && one.is_repo })
+    .Some(corvi_api.Directories { path: at, is_repo: .Some(is_repo), entries: move entries })
 }
 
 /// The repositories that were used lately.

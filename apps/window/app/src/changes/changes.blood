@@ -75,7 +75,7 @@ fn Model.idea_tabs(m: Model) -> [str; 2] {
 
 priv fn idea_repositories(m: Model, p: Palette, mut v: ui.View<Msg>) {
     prose(mut v, "help", "Each gets a checkout of its own, unless it is worked on in place.", 12.5, p.muted)
-    repository_picker(m, p, true, mut v)
+    repository_picker(m, p, .Page, true, mut v)
 }
 
 priv fn idea_fields(m: Model, p: Palette, mut v: ui.View<Msg>) {

@@ -73,13 +73,14 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             else if !is_here { v.row_at("absent", i, ui.Box {}) { mut v => say(mut v, "text", "Not on ${m.computer_of(one.workspace)}", 11.5, ui.FACE_REGULAR, p.warn) } }
         }
         let offered: u64 = 0
-        for i in 0..m.shelf.recent.len() {
-            let recent = m.shelf.recent[i].clone()
+        let lately = m.recent(.Page)
+        for i in 0..lately.len() {
+            let recent = lately[i].clone()
             if !recent.is_repo || one.repositories.any({ it => corvi_core.is_repository_in(it, recent.path, recent.repository) }) || offered == 4 { continue }
             offered += 1
             check(mut v, p, "recent-$i", "${recent.name}  ·  ${recent.path}", false, .Project(.Edit(.Add(recent.path.clone()))))
         }
-        repository_finder(m, p, one.workspace, .Project(.TakeRepository), mut v)
+        repository_finder(m, p, .Page, one.workspace, .Project(.TakeRepository), mut v)
     }
     if m.office.histories.get_view(m.windows_key(.Project(at))) is .Some(history) {
         // Neither what is committed nor where it is shared can be told then.

@@ -21,9 +21,10 @@ fn Desk.show(mut d: Desk) {
     let is_followed = d.m.find_cursors(mut d.w)
     let has_moved = d.m.find_bar(mut d.w) || is_followed
     let has_swept = d.m.sweep_field(mut d.w)
+    let has_taken = d.m.take_path(mut d.w)
     let has_tip = d.m.find_tip(d.w)
     let has_offers = d.m.find_offering(d.w)
-    if d.m.find_hung(mut d.w) || has_moved || has_swept || has_tip || has_offers {
+    if d.m.find_hung(mut d.w) || has_moved || has_swept || has_taken || has_tip || has_offers {
         d.w.invalidate()
         let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
     }

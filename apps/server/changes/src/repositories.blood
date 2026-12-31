@@ -30,7 +30,7 @@ pub fn browse(workspace: str, path: Option<str>, with_hidden: bool) -> corvi_api
         let found = corvi_base.stat_of(path) ?? continue
         if found.kind == .Dir { all.push(entry_of(path, is_there("$path/.git"))) }
     }
-    corvi_api.Directories { path: folder, entries: all }
+    corvi_api.Directories { is_repo: .Some(is_there(if folder == "/" { "/.git" } else { "$folder/.git" })), path: folder, entries: all }
 }
 
 /// When something was last done to a change.

@@ -211,6 +211,7 @@ fn Model.complete_again(mut m: Model) {
 }
 
 fn Model.ask_repositories(mut m: Model, at: u64) {
+    m.end_dialog_picking()
     m.dialog = .Some(.Repositories)
     m.repos[1] = m.changes[at].specs.clone()
 }
@@ -289,17 +290,34 @@ fn Model.provisioned(mut m: Model, is_new: bool, status: u64, body: str) {
 
 /// Whose repositories are being picked: those of the new idea, of the change or project a dialog is about, of the open
 /// feedback entry, or of a new one.
-fn Model.hand(m: Model) -> u64 {
-    if m.dialog is .Some(.Repositories | .NewProject) { 1 } else if m.dialog is .Some(.NewFeedback) { 3 } else if m.screen is .Feedback { 2 } else { 0 }
+fn Model.hand(m: Model, of: Layer) -> u64 {
+    match of {
+        .Dialog => if m.dialog is .Some(.NewFeedback) { 3 } else { 1 }
+        .Page => if m.screen is .Feedback { 2 } else { 0 }
+    }
+}
+
+/// What the pointer and the keys reach: a dialog, or the page when there is none.
+fn Model.top_layer(m: Model) -> Layer { if m.dialog is .Some(_) { .Dialog } else { .Page } }
+
+/// Where the path of a repository is typed.
+fn path_field(of: Layer) -> Field { if of is .Dialog { .DialogRepositoryPath } else { .RepositoryPath } }
+
+/// What was looked for and typed in a dialog goes with it: the next one starts without.
+fn Model.end_dialog_picking(mut m: Model) {
+    m.disks[Layer.Dialog.slot()].destination = .None
+    m.write(.DialogRepositoryPath, "")
 }
 
 /// The workspace they are picked in, when repositories are being picked.
-fn Model.recent_workspace(m: Model) -> Option<str> {
-    match m.dialog {
-        .Some(.Repositories) => return if m.open_change() is .Some(at) { .Some(m.workspace_id(m.changes[at].workspace)) } else { .None }
-        .Some(.NewProject) => return .Some(m.new_project_workspace())
-        .Some(.NewFeedback) => return .Some(m.new_entry_workspace())
-        _ => {}
+fn Model.recent_workspace(m: Model, of: Layer) -> Option<str> {
+    if of is .Dialog {
+        return match m.dialog {
+            .Some(.Repositories) => if m.open_change() is .Some(at) { .Some(m.workspace_id(m.changes[at].workspace)) } else { .None }
+            .Some(.NewProject) => .Some(m.new_project_workspace())
+            .Some(.NewFeedback) => .Some(m.new_entry_workspace())
+            _ => .None
+        }
     }
     match m.screen {
         .NewIdea => .Some(m.idea_workspace())
@@ -309,30 +327,48 @@ fn Model.recent_workspace(m: Model) -> Option<str> {
     }
 }
 
-/// Read which repositories were used lately where they are picked. It is said in one place: only the last list is kept.
+/// What to ask for the repositories that were used lately, when they are picked there.
+priv fn Model.recent_path(m: Model, of: Layer) -> Option<str> {
+    let Some(workspace) = m.recent_workspace(of) else { return .None }
+    let project = if of is .Page && m.screen is .NewIdea { m.idea_project() } else { "" }
+    let asked: Vec<str> = []
+    if !workspace.is_empty() { asked.push("workspace=${corvi_core.escaped(workspace)}") }
+    if !project.is_empty() { asked.push("project=${corvi_core.escaped(project)}") }
+    .Some(if asked.is_empty() { "/repos/recent" } else { "/repos/recent?${std.text.join(asked, "&")}" })
+}
+
+/// The repositories that were used lately, as far as they are known.
+fn Model.recent(m: Model, of: Layer) -> Vec<corvi_api.Directory> {
+    if m.recent_path(of) is .Some(path) && m.shelf.recent.get_view(path) is .Some(known) { return known.to_owned() }
+    []
+}
+
+/// Read which repositories were used lately where they are picked.
 fn Model.follow_repositories(mut m: Model) {
-    let project = if m.dialog is .None && m.screen is .NewIdea { m.idea_project() } else { "" }
-    if m.recent_workspace() is .Some(workspace) { m.want_recent(workspace, project) }
+    for of in LAYERS { if m.recent_path(of) is .Some(path) { m.want(path, .Changes, .Recent { path: path.clone() }) } }
 }
 
 /// Take a repository with these picks, on the change's own branch, or drop it when it was there.
 fn Model.toggle_repository(mut m: Model, path: str) {
-    for one in m.repos[m.hand()] {
+    let hand = m.hand(m.top_layer())
+    for one in m.repos[hand] {
         if one.path == path {
-            m.repos[m.hand()].retain({ r => r.path != path })
+            m.repos[hand].retain({ r => r.path != path })
             return
         }
     }
-    m.repos[m.hand()].push(corvi_api.CheckoutSpec { path: path.clone() })
+    m.repos[hand].push(corvi_api.CheckoutSpec { path: path.clone() })
 }
 
 /// The path that was typed counts as picked.
 fn Model.take_typed_repository(mut m: Model) {
-    let path = m.text(.RepositoryPath).trim()
+    let of = m.top_layer()
+    let path = m.text(path_field(of)).trim()
     if path.is_empty() { return }
-    m.write(.RepositoryPath, "")
-    for one in m.repos[m.hand()] { if one.path == path { return } }
-    m.repos[m.hand()].push(corvi_api.CheckoutSpec { path })
+    m.write(path_field(of), "")
+    let hand = m.hand(of)
+    for one in m.repos[hand] { if one.path == path { return } }
+    m.repos[hand].push(corvi_api.CheckoutSpec { path })
 }
 
 // --- A new idea
@@ -476,7 +512,7 @@ fn end_change_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 fn repositories_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Repositories of this change")
     prose(mut v, "help", "A checkout is made for each one that is added. One that is taken out loses its checkout; its branch stays.", 13.0, p.muted)
-    fields(mut v, 490.0) { mut v => repository_picker(m, p, true, mut v) }
+    fields(mut v, 490.0) { mut v => repository_picker(m, p, .Dialog, true, mut v) }
     actions(m, mut v, p, "Save", .Primary, .SaveRepositories)
 }
 
@@ -486,8 +522,8 @@ const SUGGESTED_ROW: u64 = 4
 priv const FIRST_NUMBER: u32 = '1'
 
 /// The repositories used lately, on a button each: Alt with its number takes one too.
-priv fn suggestions(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let all = m.suggested()
+priv fn suggestions(m: Model, p: Palette, of: Layer, mut v: ui.View<Msg>) {
+    let all = m.suggested(of)
     let count = if all.len() > SUGGESTED { SUGGESTED } else { all.len() }
     if count == 0 { return }
     v.col("recent", ui.Box { gap: 5.0 }) { mut v =>
@@ -514,20 +550,21 @@ priv fn suggestions(m: Model, p: Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    // Under a dialog that is about something else they are not in reach.
-    if !(m.dialog is .None | .Some(.Repositories | .NewProject | .NewFeedback)) { return }
+    // Under a dialog they are not in reach.
+    if of != m.top_layer() { return }
     for i in 0..count { v.key(.Char { ch: FIRST_NUMBER + i.to_u32() }, ui.Mods { opt: true }, .ToggleRepository(all[i].path.clone())) }
 }
 
 /// Finding the repositories that take part, and under that those that do: so one that is added moves nothing under your hands.
-fn repository_picker(m: Model, p: Palette, has_place: bool, mut v: ui.View<Msg>) {
+fn repository_picker(m: Model, p: Palette, of: Layer, has_place: bool, mut v: ui.View<Msg>) {
     v.col("repositories", ui.Box { gap: 10.0 }) { mut v =>
-        suggestions(m, p, mut v)
-        repository_finder(m, p, m.recent_workspace() ?? "", .TakeRepository, mut v)
-        for i in 0..m.repos[m.hand()].len() {
-            let path = m.repos[m.hand()][i].path.clone()
+        suggestions(m, p, of, mut v)
+        repository_finder(m, p, of, m.recent_workspace(of) ?? "", .TakeRepository, mut v)
+        let hand = m.hand(of)
+        for i in 0..m.repos[hand].len() {
+            let path = m.repos[hand][i].path.clone()
             if has_place {
-                repository_row(m, p, i, mut v)
+                repository_row(m, p, of, i, mut v)
                 continue
             }
             v.row("picked-$i", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center }) { mut v =>

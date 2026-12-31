@@ -700,18 +700,18 @@ test "the suggested repositories are those of the project that is picked, its ow
     assert m.sent().contains("GET /repos/recent?workspace=oss&project=late \n")
     // What was asked for another project comes too late.
     m.granted(.Recent { path: "/repos/recent?project=another" }, 200, "{\"entries\":[{\"path\":\"/r/late\",\"name\":\"late\",\"isRepo\":true}]}")
-    m.granted(.Recent { path: m.shelf.recent_of.clone() }, 200, "{\"entries\":[{\"path\":\"/r/api\",\"name\":\"api\",\"isRepo\":true},{\"path\":\"/r/web\",\"name\":\"web\",\"isRepo\":true}]}")
+    m.granted(.Recent { path: "/repos/recent?workspace=oss&project=late" }, 200, "{\"entries\":[{\"path\":\"/r/api\",\"name\":\"api\",\"isRepo\":true},{\"path\":\"/r/web\",\"name\":\"web\",\"isRepo\":true}]}")
     let paths = ""
-    for one in m.suggested() { paths.push("${one.path} ") }
+    for one in m.suggested(.Page) { paths.push("${one.path} ") }
     assert paths == "/r/web /r/api "
     // Another clone of the project's own is not another repository.
-    m.granted(.Recent { path: m.shelf.recent_of.clone() }, 200, "{\"entries\":[{\"path\":\"/r/api\",\"name\":\"api\",\"isRepo\":true},{\"path\":\"/other/web\",\"name\":\"web\",\"isRepo\":true,\"repository\":\"host/web\"}]}")
-    assert m.suggested().len() == 2 && m.suggested()[0].path == "/r/web"
+    m.granted(.Recent { path: "/repos/recent?workspace=oss&project=late" }, 200, "{\"entries\":[{\"path\":\"/r/api\",\"name\":\"api\",\"isRepo\":true},{\"path\":\"/other/web\",\"name\":\"web\",\"isRepo\":true,\"repository\":\"host/web\"}]}")
+    assert m.suggested(.Page).len() == 2 && m.suggested(.Page)[0].path == "/r/web"
     m.update(.ToggleRepository("/r/web"))
-    assert m.suggested().len() == 1 && m.idea_tabs()[1] == "Repositories · 1"
+    assert m.suggested(.Page).len() == 1 && m.idea_tabs()[1] == "Repositories · 1"
     m.update(.Pick { choice: .IdeaProject, option: 0 })
     m.follow()
-    assert m.sent().contains("GET /repos/recent?workspace=oss \n") && m.suggested().is_empty()
+    assert m.sent().contains("GET /repos/recent?workspace=oss \n") && m.suggested(.Page).is_empty()
 }
 
 test "a repository that is not on the computer is cloned when asked, one at a time" {
