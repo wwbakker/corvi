@@ -77,7 +77,7 @@ fn each_once(repositories: [std.json.Value]) -> Vec<std.json.Value> needs { corv
 
 /// Makes the change, which is an idea.
 fn create_change(entry: Entry, repositories: [std.json.Value], workspace: str, project: str) -> corvi_changes.Change
-    needs { corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let title = title_of(entry)
     let slug = corvi_changes.slug(title, 60)
     let suggested = corvi_api.SuggestedNames { id: if slug.is_empty() { "feedback" } else { slug } }

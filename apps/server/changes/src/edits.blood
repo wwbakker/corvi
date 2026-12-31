@@ -64,20 +64,33 @@ fn names_in(sent: corvi_api.NewChange, title: str) -> Names fails { corvi_base.R
 
 fn numbered(name: str, is_typed: bool, number: u64) -> str { if is_typed || number == 1 { name.clone() } else { "$name-$number" } }
 
-/// Writes the record of a new change under the first of its names that no change has: `fix-it`, then `fix-it-2`. The branch gets the same
-/// number: work on the branch of an earlier change would be taken for merged with the pull request of that one.
-fn create_named(record: std.json.Value, names: Names) -> Change needs { Changes, std.sys.Clock } fails { corvi_base.Refusal } {
+/// The branches that are there in the repositories where a new change gets one of its own.
+fn branches_there(checkouts: [Checkout]) -> Vec<str> needs { corvi_base.Commands } {
+    let all: Vec<str> = []
+    for one in checkouts {
+        // Where they cannot be read no checkout can be made either, and that says why.
+        if one.branch == .Own { all.append_cloned((try corvi_git.branch_names(one.path)).ok() ?? []) }
+    }
+    all
+}
+
+/// Writes the record of a new change under the first of its names that is free: `fix-it`, then `fix-it-2`. The branch gets the same
+/// number: work on a branch that was there would be taken for merged with the pull request that somebody made of it.
+fn create_named(record: std.json.Value, names: Names, checkouts: [Checkout]) -> Change needs { Changes, corvi_base.Commands, std.sys.Clock } fails { corvi_base.Refusal } {
+    // Before anybody has to wait for this.
+    let branches = if names.is_branch_typed { [] } else { branches_there(checkouts) }
     // One after another: only an id is refused when it was taken in between, and not a branch.
     wait_for(NAMING)
     defer Changes.done_with(NAMING)
     if names.is_id_typed {
         if Changes.find(names.id)? is .Some(other) { fail corvi_base.conflict(if other.is_finished() { "a finished change has the id ${names.id}: choose another" } else { "change already exists: ${names.id}" }) }
     }
-    let branches: Vec<str> = Changes.all().map { it => it.branch.clone() }
+    branches.append_cloned(Changes.all().map { it => it.branch.clone() })
     for number in 1..MOST_WITH_ONE_NAME + 1 {
         let id = numbered(names.id, names.is_id_typed, number)
         let branch = numbered(names.branch, names.is_branch_typed, number)
-        if !names.is_branch_typed && branches.contains(branch) { continue }
+        // Git cannot make `release` beside `release/1` either.
+        if !names.is_branch_typed && branches.any({ it => it == branch || it.starts_with("$branch/") }) { continue }
         // One that does not read has its name too.
         if !((try Changes.find(id)) is .Ok(.None)) { continue }
         return Changes.create(with_text(with_text(record, "id", id), "branch", branch))?
@@ -88,7 +101,7 @@ fn create_named(record: std.json.Value, names: Names) -> Change needs { Changes,
 /// Makes a change of what a client sent. Its checkouts are not there yet. `checkouts` are those of `sent` as they
 /// came: they go into the record with what this Corvi does not know of them.
 pub fn create(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> Change
-    needs { Changes, Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    needs { Changes, Projects, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let title = sent.title.trim().clone()
     let names = names_in(sent, title)?
     let state = sent.state.trim()
@@ -117,7 +130,7 @@ pub fn create(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> Change
     record = with_text(record, "state", phase.name())
     record = with_text(record, "createdAt", now)
     if phase != .Ideation { record = with_text(record, "startedAt", now) }
-    let change = create_named(record, names)?
+    let change = create_named(record, names, checkouts)?
     tell(change, "change.created", "${change.name()} was created")
     change
 }

@@ -11,8 +11,10 @@ context: >
 reviewed: 2026-12-31
 ---
 
-Changes can have the same title. A name that Corvi makes, of a title or an issue, gets the first number that is free, for the id and the branch alike. A name that the user typed is taken as it is or refused: they chose it, and a command that an agent repeats does not make a second change.
+Changes can have the same title. A name that Corvi makes, of a title or an issue, gets the first number that is free, for the id and the branch alike: a branch that a repository has, of whomever, counts as taken too. A name that the user typed is taken as it is or refused: they chose it, and a command that an agent repeats does not make a second change.
 
 ## Trade-off
 
 The number says only which came first. Two changes of one title are told apart by it, and not by what they are about.
+
+The name is chosen once. A repository that a change gets later can have a branch of that name, and the change then goes on with it.

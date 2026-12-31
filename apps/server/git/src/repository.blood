@@ -240,6 +240,25 @@ fn choose_from(refs: str, remotes: [str], name: str) -> Chosen fails { corvi_bas
     Chosen { branch, remote, remote_ref: found[0].clone() }
 }
 
+/// The names of all branches that a repository knows of, its own and those of its remotes, as they are called there.
+/// One that is in several places is there as often. It asks no remote.
+pub fn branch_names(folder: str) -> Vec<str> needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let remotes = remotes(folder)
+    let all: Vec<str> = []
+    for one in must(folder, ["for-each-ref", "--format=%(refname)%09%(symref)", "refs/heads", "refs/remotes"])?.split("\n") {
+        let parts = one.split("\t")
+        // `origin/HEAD` only points at another.
+        if parts.len() < 2 || !parts[1].trim().is_empty() { continue }
+        let name = if parts[0].starts_with("refs/heads/") { parts[0][11..parts[0].len()].clone() } else {
+            let there = parts[0][13..parts[0].len()].clone()
+            let remote = remote_in(remotes, there)
+            if remote.is_empty() { there } else { there[remote.len() + 1..there.len()].clone() }
+        }
+        all.push(name)
+    }
+    all
+}
+
 /// The remote that a branch such as `origin/work` is on. The longest name counts, because one can have a slash.
 fn remote_in(remotes: [str], branch: str) -> str {
     let best = ""

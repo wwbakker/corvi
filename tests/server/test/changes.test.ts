@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Answer } from "../src/api.ts";
-import { git, repository } from "../src/repositories.ts";
+import { git, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
 const corvi = suite("suite-changes");
@@ -73,6 +73,26 @@ test("a record that does not read keeps its name, and a branch is not given twic
     [1, 2, 3, 4, 5, 6].map((at) => idea(`at-once-${at}`, { suggested: { branch: "P-8-at-once" } })),
   );
   expect(new Set(all.map((one) => one.body.change.branch)).size).toBe(6);
+});
+
+test("a branch that only the repository has counts as taken, unless the id was typed", async () => {
+  const source = await repositoryWithRemote(corvi.root(), "crowded");
+  await git(source, "branch", "taken");
+  await git(source, "branch", "release/1");
+  await git(source, "push", "--quiet", "origin", "main:theirs");
+  await git(source, "fetch", "--quiet", "origin");
+  const checkouts = [{ path: source, location: "new", branch: { kind: "change" } }];
+  const branchOf = async (sent: object): Promise<string> => {
+    const made = await api.post("/api/changes", { checkouts, ...sent });
+    const { id } = made.body.change;
+    return `${id} on ${await git(join(corvi.root(), "changes", id, "crowded"), "branch", "--show-current")}`;
+  };
+  expect(await branchOf({ title: "Taken" })).toBe("taken-2 on taken-2");
+  expect(await branchOf({ title: "Theirs" })).toBe("theirs-2 on theirs-2");
+  // Git has no room for a branch with the name of a folder of others.
+  expect(await branchOf({ title: "Release" })).toBe("release-2 on release-2");
+  // Who types its name goes on with it.
+  expect(await branchOf({ id: "taken" })).toBe("taken on taken");
 });
 
 test("two changes of one title have a worktree each, on a branch each", async () => {

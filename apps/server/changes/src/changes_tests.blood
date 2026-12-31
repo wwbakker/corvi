@@ -71,7 +71,7 @@ fn repository(root: str, name: str) -> str needs { corvi_base.Commands, std.sys.
 }
 
 /// A change of these repositories, with a checkout of each.
-fn made_of(id: str, paths: [str]) -> Change needs { Changes, Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+fn made_of(id: str, paths: [str]) -> Change needs { Changes, Projects, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let checkouts = std.slice.to_vec(paths).map { it => json("{\"path\":\"$it\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}") }
     create(corvi_api.NewChange { id: .Some(id.clone()) }, checkouts)?
 }
