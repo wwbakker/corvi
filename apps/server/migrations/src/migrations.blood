@@ -322,7 +322,7 @@ fn schedules_into_prompts(folder: str, memories: str, machine: str, mut reports:
         }
         let to = prompt_beside(folder, id, next)?
         corvi_base.write_with("$folder/$to", next, 0o644)?
-        // Its times go on from where they were, and its last runs stay in the list.
+        // Its last runs stay in the list. Its times count from when the user approves it.
         if kind_at("$memories/$id.json")? is .Some(_) { std.sys.Fs.rename("$memories/$id.json", "$memories/${to.replace("%", "%25")}.json")? }
         std.sys.Fs.remove("$folder/$name")?
         if PLACEHOLDERS.any({ it => text.contains(it) }) {
