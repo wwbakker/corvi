@@ -378,8 +378,10 @@ fn Model.want_recent(mut m: Model, workspace: str, project: str) {
     m.want(path, .Changes, .Recent { path: path.clone() })
 }
 
+fn projects_path(workspace: str) -> str { "/projects?workspace=${corvi_core.escaped(workspace)}" }
+
 fn Model.follow_office(mut m: Model) {
-    for id in m.workspace_ids.clone() { m.want("/projects?workspace=${corvi_core.escaped(id)}", .Projects, .Office(.Listed { workspace: id.clone() })) }
+    for id in m.workspace_ids.clone() { m.want(projects_path(id), .Projects, .Office(.Listed { workspace: id.clone() })) }
     if m.dialog is .Some(.Schedule) {
         let path = m.times_path()
         m.want(path, .Never, .Office(.Times { path: path.clone() }))

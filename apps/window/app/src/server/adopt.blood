@@ -185,7 +185,7 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     m.windows = move windows
     m.see_sources(server)
     m.workspaces = []
-    m.workspace_ids = []
+    let before = std.mem.take(mut m.workspace_ids)
     m.knows_changes = []
     for w in server.workspaces {
         m.workspaces.push(if server.is_lost(w) { "${w.name} (Unavailable)" } else { w.name.clone() })
@@ -196,6 +196,9 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     let kept = m.workspace_ids.clone()
     m.projects.retain({ one => kept.contains(one.workspace) })
     m.shelf.entries.retain({ one => kept.contains(one.metadata.workspace) })
+    // One that comes back is read again, and is not empty until then.
+    for id in before { if !kept.contains(id) { m.forget(projects_path(id)) } }
+    m.office.read.retain({ one => kept.contains(one) })
     m.resume(move held)
     m.unshelve()
     if !m.awaited.is_empty() && m.place_of(m.awaited) is .Some(at) {

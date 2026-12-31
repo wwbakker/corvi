@@ -238,8 +238,10 @@ pub struct Model {
     /// Why the server cannot be reached, or an answer that could not be used.
     problem: str = ""
     loaded: bool = false
-    /// The projects, by their keys, of which it is known what changes they have; of all of them when it is none.
+    /// The projects, and what is in none, by their keys, of which it is known what changes they have; of all of them when it is none.
     sure_of: Option<Vec<str>> = Option.Some([])
+    /// The workspaces of which it is known what projects they have; all of them when it is none.
+    projects_of: Option<Vec<str>> = Option.Some([])
     /// Those that are not finished, as the server has them.
     changes: Vec<corvi_api.Change> = []
     /// Of all workspaces, by their titles.
@@ -442,6 +444,7 @@ pub fn Model.leave_server(mut m: Model) {
     m.problem = ""
     m.loaded = false
     m.sure_of = .Some([])
+    m.projects_of = .Some([])
     m.changes = []
     m.projects = []
     m.has_projects = false
@@ -684,7 +687,8 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
             m.online = true
             m.problem = ""
             // A project that is new since then can have changes that are not read yet.
-            m.sure_of = .Some(m.projects_known())
+            m.sure_of = .Some(m.all_known())
+            m.doubt_projects()
             m.read_all(mut out)
             out.push(.ReadOffer)
             m.voice.look(mut out)
@@ -725,6 +729,7 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
             if name == "windows" { m.read(.Terminals, mut out) }
             if name == "questions" { m.read(.Questions, mut out) }
             if name == "projects" {
+                m.doubt_projects()
                 m.read(.Projects, mut out)
                 m.read(.Workspaces, mut out)
             }
@@ -737,6 +742,7 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
                 try {
                     m.store(resource, body)?
                     if resource is .Changes && !stale { m.sure_of = .None }
+                    if resource is .Projects && !stale { m.projects_of = .None }
                 } catch {
                     std.json.Bad { .. } => m.problem = "This Corvi answers in a way the app does not know. Update the app."
                 }

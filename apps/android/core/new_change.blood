@@ -233,10 +233,8 @@ fn Model.change_made(mut m: Model, status: u32, body: str, mut out: Vec<Command>
     let was_shown = m.screen is .NewChange
     m.form = NewChange { number: m.form.number }
     if m.find_change(made.change.id) is .None { m.changes.push(made.change.clone()) }
-    // An answer from before this takes it out of the list again, and then its project is not without changes.
-    if m.project_of(made.change) is .Some(p) {
-        let of = project_owner(p).key()
-        m.sure_of = .Some(m.projects_known().filter({ one => one != of }))
-    }
+    // An answer from before this takes it out of the list again, and then what it is in is not without changes.
+    let of = if m.project_of(made.change) is .Some(p) { project_owner(p).key() } else { loose_key(m.workspace_of(made.change)) }
+    m.sure_of = .Some(m.all_known().filter({ one => one != of }))
     if was_shown { m.show(.Change { id: made.change.id.clone() }, mut out) }
 }
