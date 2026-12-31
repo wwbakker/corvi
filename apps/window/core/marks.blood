@@ -45,7 +45,7 @@ priv fn starts_of(lines: [str]) -> Vec<u64> {
 /// What is wrong with a file of this kind, as far as its text and the list of fields can tell.
 pub fn field_marks(kind: str, text: str) -> Vec<Mark> {
     let .Some((fields, base)) = yaml_of(kind, text) else { return [] }
-    if (try yaml.parse_with("$fields\n", yaml.Options { allow_duplicate_keys: false })) is .Err(e) {
+    if (try yaml.Doc.parse("$fields\n", yaml.Options { allow_duplicate_keys: false })) is .Err(e) {
         let (from, to) = rest_of_line(fields, e.offset)
         return [Mark { from: base + from, to: base + to, why: e.msg.clone(), is_error: true }]
     }

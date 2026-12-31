@@ -35,6 +35,9 @@ fn Model.find_cursors(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
 /// A press that moves less than this, in points, is a click and not a drag: a hand is not still.
 priv const CLICK_SLACK: f32 = 4.0
 
+/// How long the text in a field is.
+priv fn length_of(scene: ui.Scene<Msg>, id: ui.Id) -> u32 { if ui.engine.current_span(scene, id) is .Some(span) { span.1 } else { 0 } }
+
 /// See to the field over the tree of the disk. All of its path is selected when you come to it, so that another one that is
 /// typed or pasted takes its place. With the pointer that is when it lets go: until then you may be dragging over a part of it.
 /// True when it has to be drawn again.
@@ -51,7 +54,9 @@ fn Model.take_path(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
         // Once it let go, the pointer may be anywhere.
         let is_dragged = if is_held { (scene.eph.pointer_x - scene.eph.input_clicks.last_x).abs() >= CLICK_SLACK } else { has_keyboard && was.is_dragged }
         if is_taken && !was.is_taken && !is_dragged {
-            let _ = scene.eph.select(id, 0, len)
+            // Not with `select`: that ends the row of clicks, and a second one would no longer select the word.
+            scene.eph.selection = .Some(ui.engine.Selection { field: id, anchor: 0, head: len })
+            scene.eph.caret = .Some(ui.engine.Caret { field: id, at: len })
             is_new = true
         }
         if rect.w != was.width || has_keyboard != was.has_keyboard { is_new = true }

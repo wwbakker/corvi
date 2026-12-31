@@ -6,7 +6,7 @@ namespace corvi_core
 pub fn yaml_json(text: str) -> Option<str> {
     let options = yaml.Options { allow_duplicate_keys: false }
     // A text in lines ends with a line break, also when the last line of the YAML has lost its own.
-    let Ok(doc) = try yaml.parse_with("$text\n", options) else { return .None }
+    let Ok(doc) = try yaml.Doc.parse("$text\n", options) else { return .None }
     let .Some(root) = doc.root_id() else { return .Some("null") }
     let left = MOST_VALUES
     let json = doc_json(doc, root, 0, mut left)

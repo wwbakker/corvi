@@ -116,12 +116,12 @@ pub fn Connection.into_stream(move c: Connection, issue: Issue) -> http.TlsStrea
 /// Blood's HTTP asks this for its bytes. What it would connect by itself is refused, so that nothing goes around
 /// `Connection.open`.
 pub layer Live(issue: Issue): http.Tls needs { Curl, std.sys.Clock } {
-    fn connect(_fd: u64, config: http.TlsConnectConfig) -> http.TlsOpened fails { http.ClientError } {
-        fail failed(.Disabled, config.server_name, "connect with corvi_tls")
+    fn connect(move fd: std.os.Fd, config: http.TlsConnectConfig) -> Result<http.TlsOpened, http.TlsConnectError> {
+        .Err(http.TlsConnectError { fd, error: failed(.Disabled, config.server_name, "connect with corvi_tls") })
     }
 
-    fn connect_start(_fd: u64, config: http.TlsConnectConfig) -> http.TlsStream fails { http.ClientError } {
-        fail failed(.Disabled, config.server_name, "connect with corvi_tls")
+    fn connect_start(move fd: std.os.Fd, config: http.TlsConnectConfig) -> Result<http.TlsStream, http.TlsConnectError> {
+        .Err(http.TlsConnectError { fd, error: failed(.Disabled, config.server_name, "connect with corvi_tls") })
     }
 
     fn handshake_within(_s: http.TlsStream, _timeout_ns: Option<u64>) -> Option<http.TlsAlpn> fails { http.ClientError } {

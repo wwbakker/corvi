@@ -67,68 +67,6 @@ fn Model.find_bar(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     !is_same || was_moved
 }
 
-/// The last press as Blood counts it, where the pointer was since, what the press selected in a field, and which text the field
-/// had when it was last seen.
-@derive(Copy)
-struct Sweep { press: ui.engine.InputClickTracker, x: f32, from: u32, to: u32, text_rev: u64 }
-
-/// Blood puts the cursor in a field of one line where it is pressed, and does nothing with a second click or while the pointer
-/// then moves. So the selection is made here, up to the letter that Blood itself finds under the pointer: by letters, after
-/// a second click by words, and after a third it is all of the text. True when it has to be drawn again.
-fn Model.sweep_field(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
-    let id = scene.focused()
-    let press = scene.eph.input_clicks
-    // A tap is let go of before a frame is drawn: a press counts once, whether it is still held or not. One that is not for
-    // the field that has the keyboard now is over as well, or it would select when the keyboard is back.
-    let last = m.swept ?? Sweep { press: ui.engine.InputClickTracker {}, x: 0.0, from: 0, to: 0, text_rev: 0 }
-    let is_new = last.press != press
-    m.swept = .Some(Sweep { press, x: press.last_x, from: 0, to: 0, text_rev: 0 })
-    if press.count == 0 || press.last_owner.key != id.bits { return false }
-    let Some(route) = scene.field_route(id) else { return false }
-    let Some(caret) = scene.eph.caret else { return false }
-    if !(route.kind is .SingleLine) || caret.field != id { return false }
-    let was = (scene.eph.selection, caret)
-    // A fourth click begins again.
-    let clicks = (press.count - 1) % 3 + 1
-    let held = last
-    if is_new {
-        let (from, to) = if clicks == 1 { (caret.at, caret.at) } else if clicks == 2 { word_in(scene, id, caret.at) } else { (0u32, length_of(scene, id)) }
-        // A key or a new text may have come after it already, and that is not to be selected.
-        let is_as_pressed = scene.eph.pointer_focus && (last.press.last_owner != press.last_owner || last.text_rev == route.text_rev)
-        if from < to && is_as_pressed { let _ = scene.eph.select(id, from, to) }
-        held = Sweep { press, x: press.last_x, from, to, text_rev: route.text_rev }
-    }
-    let is_held = scene.pressed() == id
-    let x = if is_held { scene.eph.pointer_x } else { held.x }
-    m.swept = .Some(Sweep { x, text_rev: route.text_rev, ..held })
-    // Held still it selects nothing more: you may be typing.
-    if x != held.x && clicks < 3 {
-        let _ = ui.engine.place_field_hit(mut scene, id, x, .None)
-        let at = if scene.eph.caret is .Some(it) { it.at } else { caret.at }
-        let (from, to) = if clicks == 2 { word_in(scene, id, at) } else { (at, at) }
-        let (anchor, head) = if from < held.from { (held.to, from) } else { (held.from, if to > held.to { to } else { held.to }) }
-        if anchor != head { let _ = scene.eph.select(id, anchor, head) }
-    }
-    (scene.eph.selection, scene.eph.caret ?? caret) != was
-}
-
-/// How long the text in a field is.
-fn length_of(scene: ui.Scene<Msg>, id: ui.Id) -> u32 { if ui.engine.current_span(scene, id) is .Some(span) { span.1 } else { 0 } }
-
-/// The word at this place in a field, or the run of signs or spaces when no word touches it. The cursor stands at the
-/// nearest edge of a letter: after a word, when its last letter was clicked on the right.
-priv fn word_in(scene: ui.Scene<Msg>, id: ui.Id, at: u32) -> (u32, u32) {
-    let Some(span) = ui.engine.current_span(scene, id) else { return (at, at) }
-    let bytes = if scene.staged { scene.draft.decl.bytes.view_of() } else { scene.slab.v.decl.bytes.view_of() }
-    let (start, len) = (span.0.to_u64(), span.1.to_u64())
-    let (from, to) = ui.edit_run(bytes, start, len, at.to_u64())
-    if from == at.to_u64() && from > 0 && !ui.edit_is_word(bytes, start, start + len, start + from) {
-        let (first, end) = ui.edit_run(bytes, start, len, from - 1)
-        if ui.edit_is_word(bytes, start, start + len, start + first) { return (first.to_u32(), end.to_u32()) }
-    }
-    (from.to_u32(), to.to_u32())
-}
-
 fn bar_over(p: Palette, it: Bar, mut v: ui.View<Msg>) {
     let layer = v.style(ui.Style { overlay: true, blocks_input: false })
     v.col("bar", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: it.area.right() - BAR_W, top: it.area.y, right: 0.0, bottom: 0.0, specified: true }, style: layer }) { mut v =>
