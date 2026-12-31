@@ -301,6 +301,46 @@ test("a workflow is saved as a template for others, and one step as a step", asy
   }
 });
 
+test("a step remembers its file by a name that finds no other, and a template points there", async () => {
+  const text = (label: string): string => `---\nlabel: ${label}\n---\n${label} it.\n`;
+  await corvi.write("workspaces/alpha/weigh.step.md", text("Weigh"));
+  await corvi.write("workspaces/alpha/deep/weigh.step.md", text("Weigh deeper"));
+  const path = await following("WF-40");
+  // The window adds a step by the name that it is given here.
+  const { steps } = (await api.get(`${path}/workflow/library`)).body;
+  expect(steps).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ key: "workspace:weigh", id: "weigh", name: "workspace:weigh" }),
+      expect.objectContaining({ key: "workspace:deep/weigh", id: "deep/weigh", name: "deep/weigh" }),
+    ]),
+  );
+  await moved(path, { op: "add", template: "workspace:weigh" });
+  await moved(path, { op: "add", template: "deep/weigh" });
+  const names = [
+    { id: "weigh", step: "workspace:weigh" },
+    { id: "weigh-2", step: "deep/weigh" },
+  ];
+  expect((await file("WF-40")).steps.slice(3)).toMatchObject(names);
+  const saved = await api.post(`${path}/workflow/save-as`, { id: "weighed", scope: "workspace" });
+  expect(saved.status).toBe(200);
+  const template = Bun.YAML.parse(await corvi.file("workspaces/alpha/weighed.workflow.yaml")) as {
+    steps: object[];
+  };
+  expect(template.steps.slice(3)).toMatchObject(names);
+});
+
+test("a step that is saved as a file is not taken for the file of that name in a checkout", async () => {
+  const source = await repository(corvi.root(), "brewery");
+  await corvi.write("repositories/brewery/.corvi/brew.step.md", "---\nlabel: Brew\n---\nBrew it there.\n");
+  const path = await change("WF-41", {
+    checkouts: [{ path: source, location: "original", branch: { kind: "current" } }],
+  });
+  await corvi.write("changes/WF-41/workflow.yaml", REVIEWED);
+  const step = { id: "brew", step: "build", scope: "workspace" };
+  expect((await api.post(`${path}/workflow/save-as`, step)).body.key).toBe("workspace:brew");
+  expect((await file("WF-41")).steps[1].step).toBe("workspace:brew");
+});
+
 test("a workflow taken off leaves the change with none", async () => {
   const path = await following("WF-12");
   const gone = await api.delete(`${path}/workflow`);

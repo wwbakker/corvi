@@ -39,6 +39,8 @@ pub struct FlowTemplate {
 pub struct FlowTool {
     key: str
     id: str
+    /// How a step that is added from it names the file. An older server does not say.
+    name: str = ""
     label: str
     kind: str
     halt: bool
