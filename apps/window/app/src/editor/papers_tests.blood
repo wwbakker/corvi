@@ -9,7 +9,7 @@ test "a plan is kept when typing rests, on what it was made from" {
     m.now_ns = 1
     m.plan_read("a", corvi_api.PlanDoc { text: "# A", revision: "r1" })
     let name = plan_name("a")
-    m.update(.Pad { name: name.clone(), input: .Key { key: .End, mods: PLAIN }, room: Room {} })
+    m.update(.Pad { name: name.clone(), input: .Key { key: .End, mods: ui.Mods {} }, room: Room {} })
     m.update(.Pad { name: name.clone(), input: .Text("b"), room: Room {} })
     m.keep_papers()
     assert m.sent() == ""
