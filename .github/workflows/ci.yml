@@ -58,7 +58,8 @@ jobs:
             libraries: libcurl4-openssl-dev
           - part: rest
             files: --not=apps/window --not=apps/server/test/trials
-            libraries: libcurl4-openssl-dev
+            # zsh: the shell of Claude Code's commands is tested in it too, and without it that test skips.
+            libraries: libcurl4-openssl-dev zsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0

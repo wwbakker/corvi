@@ -15,6 +15,9 @@ Corvi pane names this folder in `CLAUDE_CODE_PLUGIN_DIRS`.
 - `bin/ask-user-question` and `bin/own-subagents` are plain `sh` `PreToolUse` hooks that deny Claude's
   own question and agent tools where `CORVI_QUESTIONS` or `CORVI_SUBAGENTS` says so. Each says nothing
   in a subagent's pane.
+- `bin/shell-env` is a plain `sh` `SessionStart` hook that gives each command of the Bash tool an empty stdin and the real
+  `ls`, through `CLAUDE_ENV_FILE` ([why](../../docs/principles/decisions/agents-commands-read-nothing.decision.md)).
+  Verified against `claude` 2.1.358, in bash and zsh.
 
 What is easy to break:
 

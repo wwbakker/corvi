@@ -1,5 +1,5 @@
 {
-  "description": "Corvi's agent-state reporter, its questions going through Corvi's inbox, and its delegation going where the change's workflow says (each a no-op outside a Corvi terminal).",
+  "description": "Corvi's agent-state reporter, its questions going through Corvi's inbox, its delegation going where the change's workflow says, and a shell whose commands wait for no input (each a no-op outside a Corvi terminal).",
   "hooks": {
     "PreToolUse": [
       {
@@ -29,6 +29,11 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/hook\" SessionStart",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/shell-env\"",
             "timeout": 10
           }
         ]

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Claude Code's SessionStart hook that readies the shell of its Bash tool (hooks/hooks.json). Claude Code
+# runs what is in CLAUDE_ENV_FILE before each command, in the same shell and after the user's aliases.
+#
+# - A command with a heredoc has a socket as its stdin that never ends, so what reads it hangs for good.
+#   Nobody types into these commands: they get an empty stdin, as Claude Code gives the others itself.
+# - `ls` is often an alias of eza, which without a path reads its paths from stdin: on an empty one it
+#   lists nothing, as if the folder were empty. The agent gets the real `ls`.
+#
+# Outside a Corvi terminal it does nothing. In a subagent's pane it does the same as elsewhere.
+set -eu
+
+[ -n "${CORVI_SESSION_ID:-}" ] || exit 0
+[ -n "${CLAUDE_ENV_FILE:-}" ] || exit 0
+
+# Appended, as other hooks may write there too. Twice does no harm.
+cat >>"$CLAUDE_ENV_FILE" <<'SH'
+exec </dev/null
+unalias ls 2>/dev/null || :
+SH

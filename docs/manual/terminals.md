@@ -125,6 +125,12 @@ When a window never reports, look in Corvi's log (`~/.local/state/corvi/log`), w
 its own errors, and for opencode in `~/.local/share/opencode/log/opencode.log`, which says whether it
 refused the plugin.
 
+### The shell of Claude Code's commands
+
+Claude Code runs an agent's commands with the aliases of your shell. In a Corvi pane one of them is left out: `ls` is the
+real `ls`, since an alias of `eza` lists nothing there, or waits for ever. The commands also get an empty standard input. Your own
+terminals keep the alias.
+
 ### Trusted folders
 
 Claude Code and agy ask whether you trust a new folder, and every change is one. A `claude` that Corvi
