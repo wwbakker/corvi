@@ -154,14 +154,14 @@ priv fn run_row(m: Model, p: Palette, run: corvi_api.InsightRun, w: f32, mut v: 
     if run.is_background == .Some(true) { marks.push("in the background") }
     if run.is_looped == .Some(true) { marks.push("in a loop") }
     if run.may_include_waiting == .Some(true) { marks.push("may include waiting for your approval") }
-    let (outcome, color) = match run.outcome { "ok" => ("ok", p.ok), "failed" => ("failed", p.error), "stopped" => ("stopped", p.warn), _ => ("not known", p.faint) }
+    let (outcome, color) = match run.outcome { "ok" => ("ok", p.ok), "failed" => ("failed", p.error), "stopped" => ("stopped", p.warn), "not-started" => ("never started", p.faint), _ => ("not known", p.faint) }
     v.row("open", ui.Box { h: .Fixed(26.0), gap: 12.0, align: .Center, style: st }) { mut v =>
         if !run.change.is_empty() || !run.url.is_empty() { v.on_click(.Insight(.OpenRun(run.id.clone()))) }
         let took = if run.duration is .Some(it) { corvi_core.seconds_told(it) } else { "–" }
         v.describe(0, "${m.shelf.zone.moment(run.at)}, $took, $outcome, $where_")
         v.row("at", ui.Box { w: .Fixed(130.0) }) { mut v => clipped(mut v, "text", m.shelf.zone.moment(run.at), 12.0, ui.FACE_REGULAR, p.muted) }
         figure(mut v, "took", took, ui.FACE_SEMIBOLD, p.text)
-        v.row("outcome", ui.Box { w: .Fixed(84.0) }) { mut v => status(mut v, p, "is", outcome, color) }
+        v.row("outcome", ui.Box { w: .Fixed(108.0) }) { mut v => status(mut v, p, "is", outcome, color) }
         clipped(mut v, "where", where_, 12.5, ui.FACE_REGULAR, p.text)
         if !marks.is_empty() && w >= 640.0 { say(mut v, "marks", std.text.join(marks, " · "), 11.5, ui.FACE_REGULAR, p.muted) }
     }

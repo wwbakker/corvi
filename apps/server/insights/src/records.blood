@@ -49,7 +49,7 @@ struct Record {
     at: str
     /// In seconds. Left out when it is not known: it is never 0 for that.
     @std.Json(omit_empty) duration: Option<f64> = .None
-    /// "ok", "failed" or "stopped", or nothing when that is not known.
+    /// "ok", "failed", "stopped" or, of the CI, "not-started"; nothing when that is not known.
     @std.Json(omit_empty) outcome: str = ""
     @std.Json(omit_empty) workspace: str = ""
     @std.Json(omit_empty) project: str = ""

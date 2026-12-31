@@ -77,13 +77,19 @@ fn Outcome.word(outcome: Outcome) -> str {
     state.clone()
 }
 
+/// Whether a check was cancelled and did not run again since: then nobody knows how it would have ended.
+fn is_cancelled(outcome: Outcome, all: [Outcome]) -> bool {
+    outcome.word() == "CANCELLED" && !all.any({ it => it.name == outcome.name && it.workflow == outcome.workflow && it.word() != "CANCELLED" })
+}
+
 fn checks_state(pull: Pull) -> str {
     if pull.state == "MERGED" { return "ok" }
     let outcomes = pull.outcomes ?? []
     if outcomes.is_empty() { return if pull.is_draft { "pending" } else { "ok" } }
     let words: Vec<str> = outcomes.map { it => it.word() }
     if words.any({ it => is_one_of(it, ["FAILURE", "ERROR", "TIMED_OUT"]) }) { return "error" }
-    if words.any({ it => is_one_of(it, ["PENDING", "IN_PROGRESS", "QUEUED", ""]) }) { "pending" } else { "ok" }
+    if words.any({ it => is_one_of(it, ["PENDING", "IN_PROGRESS", "QUEUED", ""]) }) { return "pending" }
+    if outcomes.any({ it => is_cancelled(it, outcomes) }) { "warn" } else { "ok" }
 }
 
 fn pull_item(pull: Pull, found: Found, details: Details) -> corvi_api.CardItem {
@@ -175,8 +181,11 @@ fn group_item(name: str, checks: [Check]) -> corvi_api.CardItem {
     let states: Vec<str> = std.slice.to_vec(checks).map { it => it.shown() }
     let failed = states.filter({ it => it == "error" }).len()
     let running = states.filter({ it => it == "pending" }).len()
+    // Also one that got no runner. It tested nothing, which is no failure.
+    let cancelled = states.filter({ it => it == "warn" }).len()
     let detail = corvi_trackers.joined([
         corvi_trackers.counted(checks.len(), "check"), if failed > 0 { "$failed failing" } else { "" }, if running > 0 { "$running running" } else { "" }
+        if cancelled > 0 { "$cancelled cancelled" } else { "" }
     ])
     // One that was stopped says nothing about the others.
     let state = corvi_trackers.worst(states.filter({ it => it != "warn" }))

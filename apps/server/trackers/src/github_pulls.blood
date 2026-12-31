@@ -9,7 +9,13 @@ const PULL_FIELDS: str = "number,title,url,state,isDraft,reviewDecision,mergeabl
 
 /// How one check ended: checks have a conclusion, statuses of commits a state.
 @derive(std.Json, Eq, Show)
-struct Outcome { conclusion: Option<str>, state: Option<str> }
+struct Outcome {
+    /// Of a check; the same name can be in two workflows.
+    name: Option<str>
+    @std.Json(rename: "workflowName") workflow: Option<str>
+    conclusion: Option<str>
+    state: Option<str>
+}
 
 @derive(std.Json, Eq, Show)
 struct Pull {
