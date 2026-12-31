@@ -295,6 +295,8 @@ pub enum Msg {
     /// Look for something in the terminal in front.
     Find(FindDeed)
     Pad { name: str, input: PadInput, room: Room }
+    /// What can be done with a text, where it was pressed with the right button.
+    PadMenu { name: str, x: f32, y: f32, room: Room, from: HungFrom }
     /// It changed on disk while you typed: which of the two stays.
     SettlePaper { name: str, is_mine: bool }
     /// What a button that would do work says instead.
@@ -856,6 +858,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Config(deed) => m.config_deed(deed)
         .Reason(deed) => m.reason_deed(deed)
         .Pad { name, input, room } => m.write_on(name, input, room)
+        .PadMenu { name, x, y, room, from } => m.hang_pad(name, x, y, room, from)
         .Hunt(deed) => m.hunt_deed(deed)
         .Find(deed) => m.find_deed(deed)
         .SettlePaper { name, is_mine } => m.settle_paper(name, is_mine)

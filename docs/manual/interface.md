@@ -144,6 +144,9 @@ On the other pages:
 `Ctrl+Shift+X` and `Ctrl+Shift+V`, and `Ctrl+Insert` and `Shift+Insert`. So `Super+C` and `Super+V` of Omarchy work whether or not
 its configuration has Corvi as a terminal.
 
+A right-click in a text of more lines, such as a plan, a file or a comment, has a menu with what can be done there: cut, copy and
+paste, select all, undo and redo, and find. On what is selected it leaves the selection as it is, and anywhere else the cursor goes there.
+
 ### Trees
 
 The files of a change, a project and a workspace, and the [directories you pick repositories from](#picking-repositories),
@@ -671,5 +674,5 @@ click. **Settings → Window** has a setting for each, to do nothing instead. Ri
 the setting says. In a terminal a drag over a link still selects it, and a hyperlink a program prints opens the same way as
 an address it prints.
 
-The **Right-click menu** setting turns the menus of links, terminals and their tabs off. The keys of a terminal are in
+The **Right-click menu** setting turns the menus of links, terminals, their tabs and the texts you edit off. The keys of a terminal are in
 [terminals](terminals.md#keyboard-and-clipboard).

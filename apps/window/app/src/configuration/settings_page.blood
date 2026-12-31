@@ -368,7 +368,7 @@ priv fn in_sentence(name: str) -> str { "${name[0..1].lower()}${name[1..name.len
 priv fn Model.usual_word(m: Model, key: [str]) -> str { if m.prefs.above(m.prefs.level(), key) is .Corvi { "Corvi's" } else { "Default" } }
 
 priv fn window_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    flag_field(m, p, "contextMenu", "Right-click menu", "What a right click on a tab, a link or a terminal can do. Off, the program in the terminal gets the click.", mut v)
+    flag_field(m, p, "contextMenu", "Right-click menu", "What a right click on a tab, a link, a terminal or a text you edit can do. Off, the program in the terminal gets the click.", mut v)
     for (key, label, help) in [
         ("terminalLinkClick", "Clicking a link in a terminal", "")
         ("pageLinkClick", "Clicking a link in Corvi's pages", "Links on the dashboard, in issues and in feedback.")

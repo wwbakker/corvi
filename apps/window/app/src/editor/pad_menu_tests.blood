@@ -1,0 +1,112 @@
+/// The menu of a text that is edited.
+namespace corvi_desktop
+
+/// The window without a screen has no right button: this is what a text says when it is pressed with one, at this letter of its
+/// first line.
+priv fn aside(name: str, letter: u64) -> Msg {
+    let room = Room {}
+    .PadMenu { name: name.clone(), x: 14.0 + letter.to_f32() * room.cell, y: 20.0, room, from: .Pointer { x: 400.0, y: 300.0 } }
+}
+
+/// Open the menu of a text.
+priv fn Desk.open_aside(mut d: Desk, name: str, letter: u64) {
+    d.m.update(aside(name, letter))
+    d.show()
+}
+
+/// What the open menu has.
+priv fn Desk.offered(d: Desk) -> str {
+    let .Some(it) = d.m.hung else { return "" }
+    std.text.join(it.menu.items.map { one => one.name.clone() }, ", ")
+}
+
+/// A plan with this text, on its page.
+priv fn on_plan(text: str) -> (Desk, str) {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    let name = d.m.pads_on_screen()[0].0.clone()
+    d.m.papers[d.m.paper(name) ?? 0].pad.put(text)
+    d.show()
+    (move d, name)
+}
+
+priv fn Desk.pad(d: Desk, name: str) -> Pad { d.m.papers[d.m.paper(name) ?? 0].pad.clone() }
+
+test "a right click in a text offers what can be done there now" {
+    let (d, name) = on_plan("one two")
+    d.open_aside(name, 1)
+    std.test.assert_eq("nothing selected", d.offered(), "Paste, Select all, Find")
+    assert d.take("Select all") && d.m.hung is .None && d.pad(name).selection() == (0, 7)
+    d.open_aside(name, 5)
+    std.test.assert_eq("selected", d.offered(), "Cut, Copy, Paste, Select all, Find")
+    assert d.take("Copy") && std.mem.take(mut d.m.copied) == .Some("one two") && d.m.words(name) == "one two"
+    d.open_aside(name, 5)
+    assert d.take("Cut") && std.mem.take(mut d.m.copied) == .Some("one two") && d.m.words(name) == ""
+    d.open_aside(name, 0)
+    std.test.assert_eq("empty", d.offered(), "Paste, Undo, Find")
+    assert d.take("Undo") && d.m.words(name) == "one two"
+    d.open_aside(name, 5)
+    assert d.take("Redo") && d.m.words(name) == ""
+    d.open_aside(name, 0)
+    assert d.take("Paste") && std.mem.take(mut d.m.pastes_into) == name
+}
+
+test "Find in the menu of a text opens its bar, with what is selected" {
+    let (d, name) = on_plan("one two one")
+    d.m.papers[d.m.paper(name) ?? 0].pad.caret = 3
+    d.open_aside(name, 2)
+    assert d.take("Find")
+    assert d.m.hunt.paper == name && d.m.text(.FindText) == "one" && d.m.hunt.found == [0, 8]
+    assert d.w.focused() == d.m.words_place(name, hunt_field())
+}
+
+test "a text that is only read offers nothing that changes it" {
+    let (d, name) = on_plan("one two")
+    d.m.papers[d.m.paper(name) ?? 0].pad.is_read_only = true
+    d.open_aside(name, 1)
+    std.test.assert_eq("nothing selected", d.offered(), "Select all, Find")
+    assert d.take("Select all")
+    d.open_aside(name, 1)
+    std.test.assert_eq("selected", d.offered(), "Copy, Select all, Find")
+}
+
+test "the menu of a text in a dialog leaves the dialog open" {
+    let d = Desk.opened([.Show(.NewFeedback)])
+    let _ = d.m.paste_into(NEW_DETAILS, "two")
+    d.show()
+    d.open_aside(NEW_DETAILS, 1)
+    assert d.m.dialog == .Some(.NewFeedback) && d.take("Select all")
+    d.open_aside(NEW_DETAILS, 1)
+    assert d.take("Copy") && d.m.copied == .Some("two") && d.m.dialog == .Some(.NewFeedback)
+    d.open_aside(NEW_DETAILS, 1)
+    d.send(.Key { key: .Escape })
+    assert d.m.hung is .None && d.m.dialog == .Some(.NewFeedback)
+}
+
+test "after its menu the keyboard is the text's, wherever it was before" {
+    for item in ["", "Select all"] {
+        let (d, name) = on_plan("one")
+        assert !(d.w.focused() == d.m.words_place(name, "pad"))
+        // A button far from the text says this instead of its own message.
+        d.w.input_with(mut d.m, .Activate { id: place_of("$PAGES/archive") }, draw) { mut m, move _msg, move cmds => answer(mut m, aside(m.pads_on_screen()[0].0, 3), move cmds) }
+        d.show()
+        assert d.m.hung is .Some(_) && d.w.focused() == hung_keys()
+        if item.is_empty() { d.send(.Key { key: .Escape }) } else { assert d.take(item) }
+        assert d.m.hung is .None && d.w.focused() == d.m.words_place(name, "pad")
+        d.send(.Commit { text: "x" })
+        std.test.assert_eq(item, d.m.words(name), if item.is_empty() { "onex" } else { "x" })
+    }
+}
+
+test "the right button asks a text for its menu, unless the settings have the menus off" {
+    let m = Model.opened()
+    m.lay_out("plan", "markdown", "one")
+    let at = m.paper("plan") ?? 0
+    for (settings, has_menu) in [("{}", true), ("{\"effective\":{\"contextMenu\":false}}", false)] {
+        m.prefs.view = settings.clone()
+        let e = ui.InputEvent { kind: .Down { button: .Right, clicks: 1 }, x: 5.0, y: 6.0, rect: ui.Rect { x: 100.0, y: 200.0, w: 300.0, h: 400.0 }, mods: PLAIN, time_ns: 0 }
+        let said = heard_on_pad(m, at, move e, 7.8)
+        if has_menu {
+            assert said is .Send(.PadMenu { name, x, y, from, .. }) && name == "plan" && (x, y) == (5.0, 6.0) && from == .Pointer { x: 105.0, y: 206.0 }
+        } else { assert said is .Pass }
+    }
+}
