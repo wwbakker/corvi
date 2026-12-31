@@ -61,8 +61,7 @@ fn Session.take_in(mut s: Session, mut calls: Calls, move told: Vec<Told>) -> bo
                 .Granted { then, source, status, body } => {
                     s.live.m.hearing = source.clone()
                     s.live.m.granted(then, status, body)
-                    // The workspaces are in the settings.
-                    if then == .Setting(.Saved) && status == 200 { for what in [corvi_core.Resource.Workspaces, .Changes, .Availability] { s.server.read(what, "", mut commands) } }
+                    if then.is_of_workspaces() && status == 200 { for what in [corvi_core.Resource.Workspaces, .Changes, .Availability] { s.server.read(what, "", mut commands) } }
                     if then is .Windows { whose } && status == 200 { s.server.heard_windows(whose, body) }
                     is_new = true
                 }

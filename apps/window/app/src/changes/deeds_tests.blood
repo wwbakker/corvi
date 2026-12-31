@@ -99,9 +99,9 @@ test "a change that ended stays to be read, and one that was cancelled can be re
 
 test "a change is renamed, and its description copied" {
     let m = on_change()
-    assert m.choose("Rename change…") && m.text(.ChangeName) == "A"
-    m.update(.Type { field: .ChangeName, text: " Better " })
-    m.update(.RenameChange)
+    assert m.choose("Rename change…") && m.text(.NewName) == "A"
+    m.update(.Type { field: .NewName, text: " Better " })
+    m.update(.Rename)
     assert m.sent() == "PATCH /changes/a {\"title\":\"Better\"}\n"
     assert m.choose("Copy PR description")
     m.granted(.Description, 200, "{\"text\":\"What it does\"}")

@@ -6,6 +6,7 @@ pub const PROJECT_FILE: str = "PROJECT.md"
 /// An edit of a project's record.
 @derive(Eq, Show)
 pub enum ProjectEdit {
+    Name(str)
     Close { can_end: bool }
     Open
     Add(str)
@@ -916,6 +917,7 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
                     if can_end { update.can_end = .Some(true) }
                 }
                 .Open => update.is_closed = .Some(false)
+                .Name(name) => update.title = .Some(name.clone())
                 .Choose { what, value } => {
                     let chosen: Option<Option<str>> = .Some(if value.is_empty() { .None } else { .Some(value.clone()) })
                     match what {

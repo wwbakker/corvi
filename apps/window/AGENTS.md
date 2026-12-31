@@ -28,7 +28,8 @@ window's `Model`, and answers with `WindowAsk`s, which `Model.do_asked` carries 
 
 Every tree goes by `tree.blood` for its keys and `lines.blood` for its rows: change them there, for all of them. The keys that
 `Ctrl+Space` shows on a page are dealt out by `window/leader.blood` in the order of the parts a page gives it (`Model.parts`), and `window/found.blood` finds the controls
-in each part after it is drawn. A new control in a part needs nothing; a new part of a page goes in that list. Tests hold every
+in each part after it is drawn. A new control in a part needs nothing; a new part of a page goes in that list. The tree in the column
+has keys of its own, in `window/tree_keys.blood`. Tests hold every
 control on screen to having a key, and the keys to the order on screen.
 
 `src/` is the TypeScript around it: `build.ts` builds, checks, tests, draws pictures and opens the window to try it (`--try`), `parts.ts` puts all of Corvi's

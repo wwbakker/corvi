@@ -38,6 +38,8 @@ pub struct Preferences {
     extensions: Vec<corvi_api.Extension> = []
     problem: str = ""
     is_saving: bool = false
+    /// The workspaces that get another name once that is done: their ids and the names.
+    to_name: Vec<(str, str)> = []
     has_saved: bool = false
     /// The workspace whose settings are shown, by its place in the draft; none for Corvi's own.
     scope: Option<u64> = Option.None
@@ -101,7 +103,7 @@ pub enum SettingDeed {
 }
 
 @derive(Eq, Show)
-pub enum SettingErrand { View, Saved, Choices { of: str }, Harnesses { of: str }, Devices, Code, Revoked, Tailscale, Paired, Voice, VoiceBegun }
+pub enum SettingErrand { View, Saved, Naming { id: str, name: str }, Named { id: str, name: str }, Choices { of: str }, Harnesses { of: str }, Devices, Code, Revoked, Tailscale, Paired, Voice, VoiceBegun }
 
 fn Preferences.file(f: Preferences) -> str { corvi_core.json_at(f.view, ["file"]) ?? "{}" }
 
@@ -697,6 +699,27 @@ fn Model.click_does(m: Model, key: str) -> str {
 
 fn Preferences.put_remote_access(mut f: Preferences, is_on: bool, port: u64) { f.put(["remoteAccess"], "{\"enabled\":$is_on,\"port\":$port}") }
 
+/// Give a workspace another name. The settings are read and saved as a whole, so this and a save of their page wait for each other.
+fn Model.name_workspace(mut m: Model, id: str, name: str) {
+    if m.prefs.is_saving {
+        m.prefs.to_name.retain({ one => one.0 != id })
+        m.prefs.to_name.push((id.clone(), name.clone()))
+        return
+    }
+    m.prefs.is_saving = true
+    m.wishes.push(Wish { request: corvi_core.Request.read("/settings"), then: .Setting(.Naming { id: id.clone(), name: name.clone() }) })
+}
+
+/// The settings are saved, or could not be.
+priv fn Model.saved_settings(mut m: Model) {
+    m.prefs.is_saving = false
+    // The first is on its way, and the others wait for it again.
+    for (id, name) in std.mem.take(mut m.prefs.to_name) { m.name_workspace(id, name) }
+}
+
+/// Other pages are about what was just saved.
+priv fn Model.outdate_settings(mut m: Model) { for topic in [corvi_core.Topic.Settings, .Changes, .Projects] { m.outdate(topic) } }
+
 /// A number of digits only; none for anything else.
 fn whole_number(text: str) -> Option<u64> { corvi_core.digits(text.trim(), 0) }
 
@@ -710,7 +733,7 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
             m.lay_template()
         }
         .Saved => {
-            m.prefs.is_saving = false
+            m.saved_settings()
             if !is_good { return m.refuse_save(trouble) }
             m.prefs.problem = ""
             for (id, name) in std.mem.replace(mut m.prefs.filling, []) { m.copy_builtins(id, name) }
@@ -719,9 +742,25 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
             if m.prefs.scope is .Some(at) && at >= m.prefs.scopes().len() { m.prefs.scope = .None }
             m.aim_settings()
             if !m.prefs.is_dirty() { m.lay_template() }
-            // Other pages are about what was just saved.
-            for topic in [corvi_core.Topic.Settings, .Changes, .Projects] { m.outdate(topic) }
+            m.outdate_settings()
             m.leave_now()
+        }
+        .Naming { id, name } => {
+            let file: Option<str> = if is_good { named_in(corvi_core.json_at(body, ["file"]) ?? "{}", id, name) } else { .None }
+            let .Some(file) = file else {
+                m.notice = if is_good { "The settings do not have this workspace any more." } else { trouble }
+                return m.saved_settings()
+            }
+            m.ask_setting("PUT", "/settings", file, .Named { id: id.clone(), name: name.clone() })
+        }
+        .Named { id, name } => {
+            m.saved_settings()
+            if !is_good { m.notice = trouble; return }
+            // What was edited and not saved stays, and does not bring the old name back.
+            let is_dirty = m.prefs.is_dirty()
+            m.prefs.take_view(body, if is_dirty { "" } else { m.prefs.draft.clone() })
+            if is_dirty { m.prefs.draft = named_in(m.prefs.draft, id, name) ?? m.prefs.draft.clone() } else { m.lay_template() }
+            m.outdate_settings()
         }
         .Choices { of } => if is_good && (try std.json.decode<corvi_api.Profiles>(body)) is .Ok(it) { m.prefs.choices.insert(of.clone(), move it.all) }
         .Harnesses { of } => {

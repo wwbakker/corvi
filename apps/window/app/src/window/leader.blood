@@ -21,8 +21,6 @@ enum CapPlace {
     Rail
     /// On the first of several, at its right edge.
     First
-    /// The same at its left edge, over the arrow and clear of the icon after that.
-    FirstArrow
 }
 
 /// One of the things a number picks. It does what a key of its own would do, but for having numbers itself.
@@ -60,8 +58,12 @@ struct Leader {
     at: Option<u64> = Option.None
     /// Which ten of them have the numbers, while the arrows are on none.
     ten: u64 = 0
-    /// The arrows went to another one, which may be out of sight.
-    is_moved: bool = false
+    /// What the arrows or a number went to, which may be out of sight.
+    aim: Option<ui.Id> = Option.None
+    /// What is selected in the tree, while its key is the group.
+    selected: Selected = Selected.All
+    /// Keys of the tree opened what is on screen now, so it is left out of the way back when they go on.
+    is_passing: bool = false
     /// What has the keyboard again after the mode, and whether that is something to type in.
     was: ui.Id = ui.Id.none()
     is_typed_in: bool = false
@@ -230,7 +232,7 @@ fn Model.caps(m: Model) -> Vec<KeyCap> {
     for one in m.parts() {
         let is_part = one.deed is .Part(_)
         let items = if one.deed is .Number(named) { named.clone() } else { m.leader.items_of(one.key) }
-        if items.is_empty() {
+        if items.is_empty() || one.key == TREE_KEY {
             if !is_part { caps.push(one.clone()) }
             continue
         }
@@ -246,39 +248,17 @@ priv fn numbers(place: CapPlace, move items: Vec<CapItem>) -> Option<KeyCap> { i
 
 priv fn Model.column_caps(m: Model) -> Vec<KeyCap> {
     let caps: Vec<KeyCap> = []
-    let (places, work, news, arrows): (Vec<CapItem>, Vec<CapItem>, Vec<CapItem>, Vec<CapItem>) = ([], [], [], [])
-    // The next key is often the view or the terminal of what you went to, so these keep the mode on.
-    for row in m.tree() {
-        match row {
-            .Workspace(i) => {
-                let id = under("$LISTED/tree/workspace").index(i)
-                places.push(CapItem { id: id.child("row"), deed: .Pass(.Go(.Workspace { at: i, view: m.workspace_view_kept(i) })) })
-                arrows.push(CapItem { id: id.child("row").child("arrow"), deed: .Pass(.Habit(.FoldInTree(m.workspace_ids[i].clone()))) })
-                news.push(pressing(id.child("new"), .NewIdeaOf(i)))
-            }
-            .Project(at) => {
-                let id = under("$LISTED/tree/project").index(at)
-                places.push(CapItem { id: id.child("row"), deed: .Pass(.Go(.Project { at, view: m.project_view_kept(at) })) })
-                arrows.push(CapItem { id: id.child("row").child("arrow"), deed: .Pass(.Habit(.FoldInTree(m.project_key(at)))) })
-            }
-            .Closed(i) => places.push(CapItem { id: under("$LISTED/tree/closed").index(i).child("row"), deed: .Pass(.Go(.Workspace { at: i, view: .Projects })) })
-            .Draft => work.push(pressing(under("$LISTED/tree/draft/row"), .Go(.NewIdea)))
-            .Change(at) => work.push(CapItem { id: under("$LISTED/tree/change").index(at).child("row"), deed: .Pass(.Go(.Change { at, view: m.view_kept(at) })) })
-            .Loose(i) => {
-                let id = under("$LISTED/tree/loose").index(i)
-                arrows.push(CapItem { id: id.child("row").child("arrow"), deed: .Pass(.Habit(.FoldInTree(loose_key(m.workspace_ids[i])))) })
-            }
-            // There is nothing to do there.
-            .Empty(_) => {}
-        }
-    }
-    for (key, place, items) in [("Q", CapPlace.First, places), ("W", .First, work), ("E", .First, news), ("R", .FirstArrow, arrows)] { if items.len() > 0 { caps.push(cap(key, ui.Id.none(), place, .Number(items.clone()))) } }
-    caps.push(cap("T", under("$PAGES/archive"), .Rail, .Press(.Go(.Archive))))
-    if m.has_page("azure-devops") { caps.push(cap("Y", under("$PAGES/azure-devops"), .Rail, .Press(.Go(.AzureDevops)))) }
-    if m.has_page("leftovers") { caps.push(cap("U", under("$PAGES/leftovers"), .Rail, .Press(.Go(.Leftovers)))) }
-    caps.push(cap("I", under("$PAGES/feedback"), .Rail, .Press(.Go(.Feedback))))
-    caps.push(cap("O", under("$PAGES/questions"), .Rail, .Press(.Go(.Questions))))
-    caps.push(cap("P", under("$PAGES/events"), .Rail, .Press(.Go(.Events))))
+    // What is in the tree is selected with its key, so this has all of it only to know where that is (`tree_keys.blood`).
+    let rows: Vec<CapItem> = []
+    for row in m.tree() { if m.page_of_branch(row) is .Some(to) { rows.push(pressing(branch_id(row), .Go(to))) } }
+    if !rows.is_empty() { caps.push(cap(TREE_KEY, ui.Id.none(), .First, .Number(move rows))) }
+    if (try m.workspace_ids.index_of(m.workspace_here())) is .Ok(at) { caps.push(cap("W", under("$LISTED/tree/workspace").index(at).child("new"), .Above, .Press(.NewIdeaOf(at)))) }
+    caps.push(cap("E", under("$PAGES/archive"), .Rail, .Press(.Go(.Archive))))
+    if m.has_page("azure-devops") { caps.push(cap("R", under("$PAGES/azure-devops"), .Rail, .Press(.Go(.AzureDevops)))) }
+    if m.has_page("leftovers") { caps.push(cap("T", under("$PAGES/leftovers"), .Rail, .Press(.Go(.Leftovers)))) }
+    caps.push(cap("Y", under("$PAGES/feedback"), .Rail, .Press(.Go(.Feedback))))
+    caps.push(cap("U", under("$PAGES/questions"), .Rail, .Press(.Go(.Questions))))
+    caps.push(cap("I", under("$PAGES/events"), .Rail, .Press(.Go(.Events))))
     m.foot_caps(mut caps)
     caps
 }
@@ -409,7 +389,7 @@ fn Model.numbered(m: Model) -> Option<Vec<CapItem>> {
         return .Some(items)
     }
     if m.dialog is .Some(_) { return .Some(m.leader.items_of(DIALOG_PART)) }
-    if m.leader.group.is_empty() { return .None }
+    if m.leader.group.is_empty() || m.leader.group == TREE_KEY { return .None }
     for one in m.caps() { if one.key == m.leader.group && one.deed is .Number(items) { return .Some(items.clone()) } }
     .None
 }
@@ -434,9 +414,12 @@ enum LeadStep {
     /// Do this. `passes` keeps the mode on whatever takes the keyboard.
     Do { msg: Msg, passes: bool }
     TypeAt(ui.Id)
+    /// Select this in the tree.
+    Select(Branch)
 }
 
 fn Model.lead(mut m: Model, deed: LeaderDeed) -> LeadStep {
+    if m.is_in_tree() && m.lead_in_tree(deed) is .Some(step) { return step }
     let numbered = m.numbered()
     match deed {
         .Toggle | .Gone => .Leave
@@ -450,12 +433,9 @@ fn Model.lead(mut m: Model, deed: LeaderDeed) -> LeadStep {
             if m.dialog is .Some(_) { .Stay } else { m.menu_of_tab(m.terminal) }
         }
         .Pressed(key) => match key {
-            .Escape => {
-                if m.hung is .Some(_) { m.let_down() } else if m.leader.group.is_empty() { return .Leave } else { m.leave_group() }
-                .Stay
-            }
+            .Escape => .Leave
             .Down | .Right | .Up | .Left | .PageDown | .PageUp => {
-                if numbered is .Some(items) && items.len() > 0 { m.leader.step(key, items.len()) }
+                if numbered is .Some(items) && items.len() > 0 { m.leader.step(key, items) }
                 .Stay
             }
             .Enter => {
@@ -473,21 +453,22 @@ fn Model.lead(mut m: Model, deed: LeaderDeed) -> LeadStep {
             let key = text.upper()
             for one in m.caps() {
                 if one.key != key { continue }
+                if key == TREE_KEY { return m.enter_tree() }
                 let .Number(items) = one.deed else { return lead_step(one.deed) }
                 m.leave_group()
                 m.leader.group = key
-                // The numbers are on what is in sight, also where the page was scrolled.
-                for at in 0..items.len() {
-                    if m.leader.box_of(items[at].id) is .Some(_) {
-                        m.leader.ten = at / TEN
-                        break
-                    }
-                }
+                m.leader.ten = m.ten_in_sight(items.map({ item => item.id }))
                 return .Stay
             }
             .Stay
         }
     }
+}
+
+/// The ten that has the first one in sight: the numbers are there, also where the page was scrolled.
+fn Model.ten_in_sight(m: Model, ids: Vec<ui.Id>) -> u64 {
+    for at in 0..ids.len() { if m.leader.box_of(ids[at]) is .Some(_) { return at / TEN } }
+    0
 }
 
 /// Open the menu of a terminal's tab, when it has one on this page.
@@ -500,16 +481,18 @@ priv fn Model.menu_of_tab(m: Model, terminal: u64) -> LeadStep {
 }
 
 /// Go to the next one with the arrows, or to the next ten.
-priv fn Leader.step(mut l: Leader, key: ui.KeyIn, count: u64) {
+priv fn Leader.step(mut l: Leader, key: ui.KeyIn, items: Vec<CapItem>) {
+    let count = items.len()
     let first = l.first_of_ten()
     let last = count - 1
-    l.at = .Some(match key {
+    let at = match key {
         .Down | .Right => if l.at is .Some(at) { (at + 1) % count } else if first < count { first } else { 0 }
         .Up | .Left => if l.at is .Some(at) { (at + count - 1) % count } else { last }
         .PageDown => if first + TEN < count { first + TEN } else { last }
         _ => if first >= TEN { first - TEN } else { 0 }
-    })
-    l.is_moved = true
+    }
+    l.at = .Some(at)
+    l.aim = .Some(items[at].id)
 }
 
 /// What a control does when its key or its number is typed.
@@ -523,7 +506,9 @@ priv fn lead_step(deed: CapDeed) -> LeadStep {
     }
 }
 
-priv fn Model.leave_group(mut m: Model) {
+fn Model.leave_group(mut m: Model) {
+    m.leader.selected = .All
+    m.leader.is_passing = false
     m.leader.group = ""
     m.leader.at = .None
     m.leader.ten = 0
@@ -577,12 +562,13 @@ fn led(mut m: Model, deed: LeaderDeed, mut cmds: ui.Cmds<Msg>) {
             m.leave_group()
             m.press_for_leader(msg.clone(), passes, mut cmds)
         }
+        .Select(row) => m.select_in_tree(row, mut cmds)
     }
 }
 
 /// Do what a control does, and see whether the mode goes on. It ends where the keyboard went to something you type in, and
 /// where a dialog opened, which has keys of its own.
-priv fn Model.press_for_leader(mut m: Model, move msg: Msg, passes: bool, mut cmds: ui.Cmds<Msg>) {
+fn Model.press_for_leader(mut m: Model, move msg: Msg, passes: bool, mut cmds: ui.Cmds<Msg>) {
     let had = m.dialog
     if msg is .HungTake(at) { msg = m.take_item(at) ?? return }
     m.leader.is_on = false
@@ -633,7 +619,6 @@ fn cap_corner(area: Area, place: CapPlace, rail: f32) -> (f32, f32) {
         .Start => (area.x - CAP + 7.0, area.y + 2.0)
         .Rail => (rail - CAP / 2.0, area.y + 2.0)
         .First => (right - CAP, area.y + (area.h - CAP) / 2.0)
-        .FirstArrow => (area.x - 4.0, area.y + (area.h - CAP) / 2.0)
     }
 }
 
@@ -641,6 +626,7 @@ fn cap_corner(area: Area, place: CapPlace, rail: f32) -> (f32, f32) {
 fn drawn_mark(turn: u64) -> str { "turn-$turn" }
 
 const NUMBER_FACE: u32 = 0xfd6701
+const NUMBER_INK: u32 = 0x1b1206
 
 fn leader_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let layer = v.style(ui.Style { overlay: true, blocks_input: false })
@@ -660,14 +646,16 @@ fn leader_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 if at >= first + TEN { break }
                 let .Some(area) = l.box_of(items[at].id) else { continue }
                 if l.at == .Some(at) { ring(mut v, "current", area, 2.0, 7.0, p.accent, tint(p.accent, 0.16)) }
-                let is_narrow = m.hung is .None && !m.leader_group_is_list()
-                key_cap(mut v, p, "number-$at", cap_number(at), cap_corner(area, if is_narrow { .Start } else { .End }, rail), rgb(NUMBER_FACE), rgb(0x1b1206))
+                key_cap(mut v, p, "number-$at", cap_number(at), cap_corner(area, if m.hung is .None { .Start } else { .End }, rail), rgb(NUMBER_FACE), rgb(NUMBER_INK))
             }
             return
         }
+        let is_in_tree = m.is_in_tree()
+        if is_in_tree { tree_numbers_over(m, p, rail, mut v) }
         for one in m.caps() {
+            if is_in_tree && one.key == TREE_KEY { continue }
             let area = NO_AREA
-            if one.deed is .Number(items) && one.place is .First | .FirstArrow {
+            if one.deed is .Number(items) && one.place is .First {
                 let .Some(it) = l.first_seen(items) else { continue }
                 area = it
             } else if one.deed is .Number(items) {
@@ -677,14 +665,11 @@ fn leader_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 let .Some(it) = l.box_of(one.id) else { continue }
                 area = it
             }
-            if one.deed is .Number(_) && !(one.place is .First | .FirstArrow) { ring(mut v, "ring-${one.key}", area, 1.0, 10.0, tint(p.accent, 0.55), ui.Color.clear()) }
+            if one.deed is .Number(_) && !(one.place is .First) { ring(mut v, "ring-${one.key}", area, 1.0, 10.0, tint(p.accent, 0.55), ui.Color.clear()) }
             key_cap(mut v, p, one.key, one.key, cap_corner(area, one.place, rail), p.accent, rgb(0xffffff))
         }
     }
 }
-
-/// The rows of the column are wide enough for a number at their end, where it covers no icon.
-priv fn Model.leader_group_is_list(m: Model) -> bool { m.leader.group == "Q" || m.leader.group == "W" }
 
 priv fn heard_by_leader(move e: ui.InputEvent) -> ui.Reply<Msg> {
     let is_chord = e.mods.ctrl || e.mods.cmd
@@ -710,14 +695,14 @@ fn placed_at(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: |mut ui.View<M
     v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true }, style: layer }) { mut v => body(mut v) }
 }
 
-priv fn ring(mut v: ui.View<Msg>, key: str, area: Area, width: f32, radius: f32, color: ui.Color, fill: ui.Color) {
+fn ring(mut v: ui.View<Msg>, key: str, area: Area, width: f32, radius: f32, color: ui.Color, fill: ui.Color) {
     placed_at(mut v, key, area.x, area.y) { mut v =>
         let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(fill), border_w: width, border: .Some(color), radius })
         v.rect("ring", ui.Box { w: .Fixed(area.w), h: .Fixed(area.h), style: st })
     }
 }
 
-priv fn key_cap(mut v: ui.View<Msg>, p: Palette, key: str, name: str, corner: (f32, f32), face: ui.Color, text: ui.Color) {
+fn key_cap(mut v: ui.View<Msg>, p: Palette, key: str, name: str, corner: (f32, f32), face: ui.Color, text: ui.Color) {
     let (x, y) = corner
     placed_at(mut v, key, x.max(0.0), y.max(0.0)) { mut v =>
         let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(face), radius: 5.0, shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.5 })

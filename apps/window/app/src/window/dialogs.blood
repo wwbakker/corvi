@@ -38,7 +38,7 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                     .MergeEntries => merge_entries(m, p, mut v)
                     .CoverEntry => cover_entry(m, p, mut v)
                     .EntryPicture => entry_picture(m, p, mut v)
-                    .RenameChange => rename_change(m, p, mut v)
+                    .Rename => rename_dialog(m, p, mut v)
                     .EndChange => end_change_dialog(m, p, mut v)
                     .Repositories => repositories_dialog(m, p, mut v)
                     .CardAction => card_action_dialog(m, p, mut v)
@@ -202,12 +202,6 @@ priv fn end_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Close “$name”?")
     prose(mut v, "help", "Something still runs in this terminal. Closing it ends that.", 13.0, p.muted)
     actions(m, mut v, p, "Close terminal", .Accent, .EndTerminal)
-}
-
-priv fn rename_change(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "Rename the change")
-    labelled(mut v, p, "name", "Name", "A name of your own. The ticket's summary is only a suggestion.") { mut v => entry(m, mut v, p, .ChangeName, "entry", "Name", "", .Fixed(34.0)) }
-    actions(m, mut v, p, "Rename", if m.text(.ChangeName).trim().is_empty() { .Off } else { .Primary }, .RenameChange)
 }
 
 priv fn rename_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {

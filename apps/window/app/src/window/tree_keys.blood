@@ -1,0 +1,244 @@
+/// The keys of the tree in the column. `Q` selects all of it, and from there the numbers go down: a workspace, a project of that, a
+/// change of that. The arrows go to what is beside it, out of it and into it. Selecting something opens it, and the keys stay.
+namespace corvi_desktop
+
+/// How a number looks that is for later: grey in every theme, as the one for now is orange in every theme.
+priv const NEXT_FACE: u32 = 0x6c6d73
+priv const NEXT_INK: u32 = 0xf1f1f3
+
+/// What the keys selected in the tree.
+@derive(Eq, Show)
+enum Selected {
+    /// All of it: the numbers pick a workspace.
+    All
+    /// What is open now.
+    Open
+    /// The changes in no project of this workspace. They have no page, so that of the workspace is open.
+    Loose(str)
+}
+
+/// The key of the tree. What is in it has numbers by where it is there, and not one after the other.
+const TREE_KEY: str = "Q"
+
+priv fn Branch.depth(b: Branch) -> u64 { match b { .Workspace(_) => 0, .Project(_) | .Loose(_) | .Closed(_) => 1, .Draft | .Change(_) | .Empty(_) => 2 } }
+
+fn place_in(rows: [Branch], one: Branch) -> Option<u64> {
+    for i in 0..rows.len() { if rows[i] == one { return .Some(i) } }
+    .None
+}
+
+/// What a number can pick right under a row, or under the tree itself.
+fn inside(rows: [Branch], of: Option<Branch>) -> Vec<Branch> {
+    let (from, depth): (u64, u64) = if of is .Some(one) { ((place_in(rows, one) ?? return []) + 1, one.depth() + 1) } else { (0, 0) }
+    let out: Vec<Branch> = []
+    for i in from..rows.len() {
+        if rows[i].depth() < depth { break }
+        if rows[i].depth() == depth && !(rows[i] is .Empty(_)) { out.push(rows[i]) }
+    }
+    out
+}
+
+/// The row that this one is under.
+priv fn outside(rows: [Branch], of: Branch) -> Option<Branch> {
+    let at = place_in(rows, of)?
+    while at > 0 {
+        at -= 1
+        if rows[at].depth() < of.depth() { return .Some(rows[at]) }
+    }
+    .None
+}
+
+/// Whether the arrows stop at it: an idea is typed in, and closed projects are no place in the tree.
+priv fn is_stop(b: Branch) -> bool { !(b is .Draft | .Closed(_) | .Empty(_)) }
+
+/// From here down to where there is something to choose: what is the only one is selected by itself.
+priv fn down_from(rows: [Branch], of: Option<Branch>) -> Option<Branch> {
+    let at = of
+    for _ in 0..3 {
+        let all: Vec<Branch> = [one for one in inside(rows, at) if !(one is .Closed(_))]
+        if all.len() != 1 || !is_stop(all[0]) { break }
+        at = .Some(all[0])
+    }
+    at
+}
+
+fn Model.is_in_tree(m: Model) -> bool { m.leader.is_on && m.leader.group == TREE_KEY && m.hung is .None && m.dialog is .None }
+
+/// The row that is selected; none while that is all of the tree, or when it is gone.
+fn Model.selected_in(m: Model, rows: [Branch]) -> Option<Branch> {
+    let one: Branch = match m.leader.selected {
+        .All => return .None
+        .Loose(workspace) => .Loose((try m.workspace_ids.index_of(workspace)).ok()?)
+        .Open => if m.open_change() is .Some(at) { .Change(at) } else if m.open_project() is .Some(at) { .Project(at) } else { .Workspace(m.open_workspace()?) }
+    }
+    if place_in(rows, one) is .Some(_) { .Some(one) } else { .None }
+}
+
+/// What the next number picks. A change has nothing under it, so there it picks another one beside it.
+fn numbered_under(rows: [Branch], on: Option<Branch>) -> Vec<Branch> { if on is .Some(one) && one.depth() == 2 { inside(rows, outside(rows, one)) } else { inside(rows, on) } }
+
+/// The numbers that pick something now, and those of the number after that.
+struct TreeNumbers { now: Vec<(Branch, str)>, then: Vec<(Branch, str)> }
+
+fn Model.tree_numbers(m: Model, rows: [Branch]) -> TreeNumbers {
+    let out = TreeNumbers { now: [], then: [] }
+    let all = numbered_under(rows, m.selected_in(rows))
+    let first = m.first_in(all)
+    for i in first..all.len() {
+        if i >= first + TEN { break }
+        out.now.push((all[i], cap_number(i)))
+        if all[i].depth() == 2 { continue }
+        let under = inside(rows, .Some(all[i]))
+        for n in 0..under.len() { if n < TEN { out.then.push((under[n], cap_number(n))) } }
+    }
+    out
+}
+
+/// The first of the ten that have a number. The list may have become shorter.
+priv fn Model.first_in(m: Model, all: Vec<Branch>) -> u64 { if m.leader.ten * TEN < all.len() { m.leader.ten * TEN } else { 0 } }
+
+/// Where a row is drawn, for those that a number can pick.
+fn branch_id(b: Branch) -> ui.Id {
+    let (kind, at) = match b {
+        .Workspace(i) => ("workspace", i)
+        .Project(i) => ("project", i)
+        .Loose(i) => ("loose", i)
+        .Change(i) => ("change", i)
+        .Closed(i) => ("closed", i)
+        .Empty(i) => ("empty", i)
+        .Draft => return under("$LISTED/tree/draft/row")
+    }
+    under("$LISTED/tree/$kind").index(at).child("row")
+}
+
+/// The page that a row opens, or for what is in no project the one around it.
+fn Model.page_of_branch(m: Model, b: Branch) -> Option<Screen> {
+    match b {
+        .Workspace(at) | .Loose(at) => .Some(.Workspace { at, view: m.workspace_view_kept(at) })
+        .Project(at) => .Some(.Project { at, view: m.project_view_kept(at) })
+        .Change(at) => .Some(.Change { at, view: m.view_kept(at) })
+        .Closed(at) => .Some(.Workspace { at, view: .Projects })
+        .Draft => .Some(.NewIdea)
+        .Empty(_) => .None
+    }
+}
+
+/// By what a row is folded, when something can be under it.
+priv fn Model.fold_key(m: Model, b: Branch) -> Option<str> {
+    match b {
+        .Workspace(i) => .Some(m.workspace_ids[i].clone())
+        .Project(i) => .Some(m.project_key(i))
+        .Loose(i) => .Some(loose_key(m.workspace_ids[i]))
+        _ => .None
+    }
+}
+
+/// Select all of the tree.
+fn Model.enter_tree(mut m: Model) -> LeadStep {
+    m.leave_group()
+    m.leader.group = TREE_KEY
+    m.drawer = m.is_narrow()
+    let rows = m.tree()
+    if down_from(rows, .None) is .Some(one) { return .Select(one) }
+    m.leader.ten = m.ten_in_sight(inside(rows, .None).map({ one => branch_id(one) }))
+    .Stay
+}
+
+/// What a key does in the tree; none for those that do there what they do elsewhere.
+fn Model.lead_in_tree(mut m: Model, deed: LeaderDeed) -> Option<LeadStep> {
+    let rows = m.tree()
+    let on = m.selected_in(rows)
+    match deed {
+        .Typed(text) => {
+            for (row, number) in m.tree_numbers(rows).now {
+                if number != text { continue }
+                if row is .Draft { return .Some(.Do { msg: .Go(.NewIdea), passes: false }) }
+                return .Some(.Select(if is_stop(row) { down_from(rows, .Some(row)) ?? row } else { row }))
+            }
+            if corvi_core.digits(text, 0) is .Some(_) { .Some(.Stay) } else { .None }
+        }
+        .Pressed(key) => match key {
+            .Up | .Down => {
+                let all: Vec<Branch> = [one for one in inside(rows, if on is .Some(one) { outside(rows, one) } else { .None }) if is_stop(one)]
+                if all.is_empty() { return .Some(.Stay) }
+                let to = if on is .Some(one) && place_in(all, one) is .Some(at) { (at + if key is .Down { 1 } else { all.len() - 1 }) % all.len() } else if key is .Down { 0 } else { all.len() - 1 }
+                .Some(if on == .Some(all[to]) { .Stay } else { .Select(all[to]) })
+            }
+            .Left | .Right => {
+                let .Some(one) = on else { return .Some(.Stay) }
+                if m.fold_key(one) is .Some(folds) && m.is_folded(folds) == (key is .Right) {
+                    m.update(.Habit(.FoldInTree(folds)))
+                    m.leader.ten = 0
+                    return .Some(.Stay)
+                }
+                if key is .Left { return .Some(if outside(rows, one) is .Some(it) { .Select(it) } else { .Stay }) }
+                for it in inside(rows, on) { if is_stop(it) { return .Some(.Select(it)) } }
+                .Some(.Stay)
+            }
+            .PageDown | .PageUp => {
+                let all = numbered_under(rows, on)
+                m.leader.ten = m.first_in(all) / TEN
+                if key is .PageUp { if m.leader.ten > 0 { m.leader.ten -= 1 } } else if (m.leader.ten + 1) * TEN < all.len() { m.leader.ten += 1 }
+                if m.leader.ten * TEN < all.len() { m.leader.aim = .Some(branch_id(all[m.leader.ten * TEN])) }
+                .Some(.Stay)
+            }
+            // You are where you wanted to be.
+            .Enter => .Some(if on is .Some(_) { .Leave } else { .Stay })
+            _ => .None
+        }
+        _ => .None
+    }
+}
+
+/// Select a row, and open it when it has a page.
+fn Model.select_in_tree(mut m: Model, row: Branch, mut cmds: ui.Cmds<Msg>) {
+    let was_passing = m.leader.is_passing
+    let steps = m.past.len()
+    m.leave_group()
+    if m.page_of_branch(row) is .Some(to) { m.press_for_leader(.Go(to), true, mut cmds) }
+    // Unsaved work is asked about first.
+    if !m.leader.is_on { return }
+    m.leader.group = TREE_KEY
+    // Going to a page puts it away, and the keys are about what is in it.
+    m.drawer = m.is_narrow()
+    m.leader.selected = if row is .Loose(i) { .Loose(m.workspace_ids[i].clone()) } else { .Open }
+    m.leave_out(steps, was_passing)
+    let rows = m.tree()
+    let .Some(on) = m.selected_in(rows) else { return }
+    m.leader.ten = (place_in(numbered_under(rows, .Some(on)), on) ?? 0) / TEN
+    m.leader.aim = .Some(branch_id(on))
+}
+
+/// Another page was opened, when there were so many to go back to. Back leads to where you were before the tree, and not through all
+/// that was passed in it.
+fn Model.leave_out(mut m: Model, steps: u64, was_passing: bool) {
+    if !m.leader.is_on { return }
+    let has_gone = m.past.len() > steps
+    if was_passing && has_gone { m.past.truncate(m.past.len() - 1) }
+    m.leader.is_passing = m.leader.group == TREE_KEY && (was_passing || has_gone)
+    if m.leader.is_passing && m.past.len() > 0 && m.past[m.past.len() - 1] == m.screen {
+        m.past.truncate(m.past.len() - 1)
+        m.leader.is_passing = false
+    }
+}
+
+/// The numbers in the tree, and a line around what is selected.
+fn tree_numbers_over(m: Model, p: Palette, rail: f32, mut v: ui.View<Msg>) {
+    let rows = m.tree()
+    if m.selected_in(rows) is .Some(on) { if m.leader.box_of(branch_id(on)) is .Some(area) { ring(mut v, "current", area, 2.0, 7.0, p.accent, tint(p.accent, 0.16)) } }
+    else {
+        let all: Option<Area> = .None
+        for one in rows {
+            let .Some(it) = m.leader.box_of(branch_id(one)) else { continue }
+            all = .Some(if all is .Some(so_far) { so_far.with(it) } else { it })
+        }
+        if all is .Some(area) { ring(mut v, "current", area, 2.0, 10.0, p.accent, ui.Color.clear()) }
+    }
+    let numbers = m.tree_numbers(rows)
+    for (key, own, face, ink) in [("next", numbers.then, rgb(NEXT_FACE), rgb(NEXT_INK)), ("number", numbers.now, rgb(NUMBER_FACE), rgb(NUMBER_INK))] {
+        for i in 0..own.len() {
+            let (row, name) = own[i].clone()
+            if m.leader.box_of(branch_id(row)) is .Some(area) { key_cap(mut v, p, "$key-$i", name, cap_corner(area, .End, rail), face, ink) }
+        }
+    }
+}

@@ -19,7 +19,7 @@ priv fn Model.tree_told(m: Model) -> str {
 }
 
 /// Two projects and one that is closed in the first workspace, none in the second, and nothing that waits.
-priv fn with_tree() -> Model {
+fn with_tree() -> Model {
     let m = Model.opened()
     m.sample = .None
     m.questions = []

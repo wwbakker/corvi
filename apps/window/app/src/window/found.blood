@@ -159,7 +159,7 @@ fn Model.find_caps(mut m: Model, scene: ui.Scene<Msg>) -> bool {
     let numbered = m.numbered()
     if numbered is .Some(items) { for item in items { ids.push(item.id) } }
     else { for one in m.caps() { if one.deed is .Number(items) { for item in items { ids.push(item.id) } } else { ids.push(one.id) } } }
-    if std.mem.take(mut m.leader.is_moved) && numbered is .Some(items) && m.leader.at is .Some(at) && at < items.len() && way_to(scene, items[at].id) is .Some(way) { m.push = .Some(way) }
+    if std.mem.replace(mut m.leader.aim, .None) is .Some(id) && way_to(scene, id) is .Some(way) { m.push = .Some(way) }
     let boxes: Vec<CapBox> = []
     for id in ids { if seen_of(scene, id) is .Some(area) { boxes.push(CapBox { id, area }) } }
     let is_same = m.push is .None && boxes.len() == m.leader.boxes.len()

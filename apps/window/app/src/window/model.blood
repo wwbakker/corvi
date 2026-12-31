@@ -23,7 +23,7 @@ pub enum Screen {
     Settings { page: u64 }
 }
 
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, Rename, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
 /// How a change's page is divided over its terminals and the open view.
 @derive(Copy, Eq, Show) pub enum Split { Both, TerminalOnly, ViewOnly }
@@ -96,7 +96,8 @@ pub enum Field {
     FeedbackSearch
     SettingsFilter
     MergeSearch
-    ChangeName
+    /// Of the workspace, the project or the change that is renamed.
+    NewName
     RepositoryPath
     FileName
     FileFilter
@@ -129,7 +130,7 @@ fn Field.slot(f: Field) -> u64 {
         .IdeaTitle => 0, .TerminalName => 1, .IdeaId => 2, .IdeaBranch => 3
         .ProjectTitle => 4, .EntryTitle => 5, .MonoFont => 6, .EntryTags => 7, .ShelfName => 8
         .FeedbackSearch => 9, .SettingsFilter => 10, .DeviceName => 11
-        .MergeSearch => 14, .ChangeName => 15, .RepositoryPath => 16
+        .MergeSearch => 14, .NewName => 15, .RepositoryPath => 16
         .FileName => 17, .FileFilter => 18, .FileQuery => 19
         .ScheduleTitle => 20, .ScheduleTime => 21, .ScheduleDay => 22, .ScheduleCron => 23, .IssueTitle => 24
         .OrchestratorActive => 25, .OrchestratorOpen => 26, .OrchestratorCooldown => 27, .PipelineBranch => 28, .PairingCode => 29, .ReasonFilter => 30, .FlowId => 31
@@ -257,7 +258,9 @@ pub enum Msg {
     Bench(BenchDeed)
     Operate(corvi_api.FlowOperation)
     AttachFlow
-    RenameChange
+    /// Ask for another name of what is open.
+    AskRename
+    Rename
     /// Say yes to a reason, or take it back.
     Agree(u64)
     EndAnyway
@@ -401,6 +404,9 @@ pub struct Model {
     bench: Bench = Bench.empty()
     /// Workflows of changes with edits on their way to the server.
     flow_drafts: Vec<FlowDraft> = []
+    /// What the dialog gives another name, and what that was called.
+    renaming: Option<Named> = Option.None
+    renamed_from: str = ""
     /// The change to go to once the server lists it.
     awaited: str = ""
     /// The key of the project that it is in; empty when that was not said.
@@ -783,6 +789,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.ending = m.terminals[at].window.clone()
             m.write(.TerminalName, m.terminals[at].name.clone())
             m.dialog = .Some(.RenameTerminal)
+            m.field_clip = .Some(.All)
         }
         .RenameTerminal => m.rename_window()
         .CarryTab(over) => m.tab_carried = over
@@ -840,7 +847,8 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.settle()
             m.operate(operation)
         }
-        .RenameChange => m.rename_change()
+        .AskRename => m.ask_name()
+        .Rename => m.rename()
         .Agree(at) => if at < m.asking.agreed.len() { m.asking.agreed[at] = !m.asking.agreed[at] }
         .EndAnyway => m.end_anyway()
         .CompleteAgain => m.complete_again()

@@ -426,6 +426,7 @@ priv fn Sample.change_project(mut s: Sample, q: Query, body: str) -> Option<str>
     for one in mut s.projects {
         if one.id != q.part(1) || one.workspace != q.get("workspace") { continue }
         if sent.is_closed is .Some(is_closed) { one.is_closed = is_closed }
+        if sent.title is .Some(title) { one.title = title.clone() }
         if members.any({ it => it.0 == "defaultWorkflow" }) { one.workflow = corvi_core.json_text(body, ["defaultWorkflow"]) ?? "" }
         let own = one.profiles.clone() ?? corvi_api.ProjectProfiles {}
         for (whose, _) in corvi_core.json_members(corvi_core.json_at(body, ["harnessProfileDefaults"]) ?? "{}") {

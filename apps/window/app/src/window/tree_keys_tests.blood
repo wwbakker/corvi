@@ -1,0 +1,255 @@
+/// The keys of the tree in the column, on the window without a screen.
+namespace corvi_desktop
+
+/// Go down the tree with its numbers, from where the keys are now.
+fn Desk.walk_to(mut d: Desk, to: Branch) needs { std.test.Asserts } {
+    for _ in 0..3 {
+        let rows = d.m.tree()
+        if d.m.selected_in(rows) == .Some(to) { return }
+        for (row, number) in d.m.tree_numbers(rows).now {
+            if row != to && !inside(rows, .Some(row)).any({ one => one == to || inside(rows, .Some(one)).contains(to) }) { continue }
+            d.keys(number)
+            break
+        }
+    }
+    std.test.assert_eq("walked to", d.m.selected_in(d.m.tree()), Option.Some(to))
+}
+
+/// "Default workspace: [a] two [b] one three +1 Open source: [none] four", with the keys on all of it, from a page that is not in it.
+priv fn Desk.in_tree() -> Desk {
+    let d = Desk.opened([])
+    d.m = with_tree()
+    d.m.update(.Go(.Events))
+    d.show()
+    d.lead_with("q")
+    d
+}
+
+priv fn Model.told_branch(m: Model, b: Branch) -> str {
+    match b { .Workspace(i) => "W$i", .Project(i) => m.projects[i].id.clone(), .Loose(i) => "none$i", .Change(i) => m.changes[i].id.clone(), .Closed(i) => "closed$i", .Draft => "draft", .Empty(_) => "nothing" }
+}
+
+/// The names of what is selected, of what the numbers pick, and of what the number after that picks.
+priv fn Desk.keys_told(d: Desk) -> str {
+    let rows = d.m.tree()
+    let out = if d.m.selected_in(rows) is .Some(one) { d.m.told_branch(one) } else { "all" }
+    let numbers = d.m.tree_numbers(rows)
+    for (what, all) in [(":", numbers.now), (" then", numbers.then)] {
+        if all.is_empty() { continue }
+        out.push(what)
+        for (row, number) in all { out.push(" $number ${d.m.told_branch(row)}") }
+    }
+    out
+}
+
+test "the numbers go down the tree, and what is the only one is selected by itself" {
+    let d = Desk.in_tree()
+    std.test.assert_eq("all of it", d.keys_told(), "all: 1 W0 2 W1 then 1 a 2 b 3 closed0 1 none1")
+    assert d.m.screen is .Events
+    d.keys("1")
+    std.test.assert_eq("a workspace", d.keys_told(), "W0: 1 a 2 b 3 closed0 then 1 two 1 one 2 three")
+    assert d.m.open_workspace() == .Some(0) && d.m.leader.is_on
+    d.keys("2")
+    std.test.assert_eq("a project", d.keys_told(), "b: 1 one 2 three")
+    assert d.m.open_project() == .Some(1)
+    d.keys("2")
+    std.test.assert_eq("a change", d.keys_told(), "three: 1 one 2 three")
+    d.keys("1")
+    std.test.assert_eq("another one", d.keys_told(), "one: 1 one 2 three")
+    // Two of them are the only one: "No project", and the change in it.
+    d.keys("q2")
+    std.test.assert_eq("further by itself", d.keys_told(), "four: 1 four")
+    d.keys("q11")
+    std.test.assert_eq("the only change", d.keys_told(), "two: 1 two")
+    d.keys("q13")
+    assert d.m.screen == .Workspace { at: 0, view: .Projects } && d.m.leader.is_on
+    // A number that is on nothing does nothing.
+    d.keys("9")
+    std.test.assert_eq("no such number", d.keys_told(), "W0: 1 a 2 b 3 closed0 then 1 two 1 one 2 three")
+}
+
+test "with one workspace, one project and one change the key of the tree is enough" {
+    let d = Desk.in_tree()
+    d.stroke(.Escape)
+    d.m.workspaces.truncate(1)
+    d.m.workspace_ids.truncate(1)
+    d.m.projects.truncate(1)
+    d.m.changes = [Change { project: "a", workspace: 0, ..d.m.changes[1].clone() }]
+    d.show()
+    d.lead_with("q")
+    std.test.assert_eq("at the change", d.keys_told(), "two: 1 two")
+    // An idea is for typing, so it is never gone to by itself.
+    d.m.changes = []
+    d.m.idea_in(0)
+    d.m.update(.Go(.Events))
+    d.show()
+    d.keys("q")
+    std.test.assert_eq("at the project", d.keys_told(), "a: 1 draft")
+    d.keys("1")
+    assert d.m.screen is .NewIdea && !d.m.leader.is_on && d.w.focused() == idea_field()
+}
+
+test "up and down go to what is beside it, around the ends, and select nothing further" {
+    let d = Desk.in_tree()
+    let seen: Vec<str> = []
+    for key in [ui.KeyIn.Down, .Down, .Down, .Up] {
+        d.stroke(key)
+        seen.push(d.keys_told().split(":")[0].clone())
+    }
+    std.test.assert_eq("workspaces", std.text.join(seen, " "), "W0 W1 W0 W1")
+    d.keys("q12")
+    seen = []
+    // The closed projects are passed over.
+    for key in [ui.KeyIn.Down, .Down, .Up] {
+        d.stroke(key)
+        seen.push(d.keys_told().split(":")[0].clone())
+    }
+    std.test.assert_eq("projects", std.text.join(seen, " "), "a b a")
+    d.keys("q122")
+    seen = []
+    for key in [ui.KeyIn.Down, .Down, .Up] {
+        d.stroke(key)
+        seen.push(d.keys_told().split(":")[0].clone())
+    }
+    std.test.assert_eq("changes", std.text.join(seen, " "), "one three one")
+    // From all of it, up is the last one.
+    d.keys("q")
+    d.stroke(.Up)
+    std.test.assert_eq("the last", d.m.open_workspace(), Option.Some(1u64))
+}
+
+test "left and right fold and unfold what is selected, and go out of it and into it" {
+    let d = Desk.in_tree()
+    d.keys("12")
+    d.stroke(.Right)
+    std.test.assert_eq("into it", d.keys_told(), "one: 1 one 2 three")
+    d.stroke(.Right)
+    d.stroke(.Left)
+    std.test.assert_eq("out of it", d.keys_told(), "b: 1 one 2 three")
+    d.stroke(.Left)
+    std.test.assert_eq("folded", d.keys_told(), "b")
+    assert d.m.is_folded("default/b") && d.m.leader.is_on
+    d.stroke(.Right)
+    assert !d.m.is_folded("default/b")
+    d.stroke(.Left)
+    d.stroke(.Left)
+    std.test.assert_eq("out of the folded one", d.m.open_workspace(), Option.Some(0u64))
+    d.stroke(.Left)
+    d.stroke(.Left)
+    std.test.assert_eq("nothing is around it", d.keys_told(), "W0")
+    // What is in no project has no page of its own: that of its workspace is open.
+    d.keys("q2")
+    d.stroke(.Left)
+    std.test.assert_eq("no project", d.keys_told(), "none1: 1 four")
+    assert d.m.open_workspace() == .Some(1)
+    d.stroke(.Left)
+    assert d.m.is_folded(loose_key("open-source")) && d.keys_told() == "none1"
+}
+
+test "the other keys work from the tree, and Back leads to where you were before it" {
+    let d = Desk.in_tree()
+    d.keys("122")
+    // A view of the change.
+    d.keys("g3")
+    assert d.m.screen == (Screen.Change { at: 2, view: .Dashboard }) && d.m.leader.group.is_empty()
+    d.keys("n")
+    assert d.m.open_change() == .Some(2)
+    d.keys("n")
+    assert d.m.screen is .Events
+    // Where you began is not a page to go back to from itself.
+    d.keys("e")
+    let steps = d.m.past.len()
+    d.keys("q1e")
+    assert d.m.screen is .Archive
+    d.keys("n")
+    assert d.m.open_workspace() == .Some(0)
+    d.keys("n")
+    assert d.m.screen is .Archive && d.m.past.len() == steps
+    // Enter leaves you there.
+    d.keys("q12")
+    d.stroke(.Enter)
+    assert !d.m.leader.is_on && d.m.open_project() == .Some(1)
+    d.lead_with("q")
+    d.stroke(.Escape)
+    assert !d.m.leader.is_on && d.m.leader.group.is_empty()
+}
+
+test "a new change begins in the workspace that you are in" {
+    let d = Desk.in_tree()
+    d.keys("2w")
+    assert d.m.screen is .NewIdea && d.m.idea_workspace() == "open-source" && !d.m.leader.is_on
+    // Also where "No project" is all that is in it, and is gone on to by itself.
+    let loose = Desk.in_tree()
+    loose.m.changes.push(Change { id: "five", created: "9", ..loose.m.changes[3].clone() })
+    loose.show()
+    loose.keys("2")
+    std.test.assert_eq("two in no project", loose.keys_told(), "none1: 1 four 2 five")
+    loose.keys("w")
+    assert loose.m.idea_workspace() == "open-source"
+    let away = Desk.in_tree()
+    away.m.habits.last_projects = []
+    away.keys("w")
+    assert away.m.screen is .NewIdea && away.m.idea_workspace() == "default"
+}
+
+test "a long project has numbers on ten changes at a time, with the selected one among them" {
+    let d = Desk.opened([])
+    d.m = with_tree()
+    let one = d.m.changes[0].clone()
+    for i in 0..12 { d.m.changes.push(Change { id: "more$i", title: "more$i", created: "9$i", ..one.clone() }) }
+    d.show()
+    d.lead_with("q12")
+    assert d.m.tree_numbers(d.m.tree()).now.len() == 10
+    d.stroke(.PageDown)
+    std.test.assert_eq("the rest", d.m.tree_numbers(d.m.tree()).now.len(), 4u64)
+    d.stroke(.PageDown)
+    d.keys("2")
+    let on = d.m.selected_in(d.m.tree())
+    std.test.assert_eq("still those", d.m.tree_numbers(d.m.tree()).now.len(), 4u64)
+    d.stroke(.PageUp)
+    assert d.m.tree_numbers(d.m.tree()).now.len() == 10 && d.m.selected_in(d.m.tree()) == on
+    // The one that is selected ends: the numbers are on what there is.
+    d.stroke(.PageDown)
+    let .Some(.Change(at)) = on else { assert false; return }
+    d.m.changes[at].phase = .Completed
+    std.test.assert_eq("all of it", d.keys_told(), "all: 1 W0 2 W1 then 1 a 2 b 3 closed0 1 none1")
+}
+
+test "in a narrow window the tree stays in sight while its keys are used" {
+    let d = Desk.in_tree()
+    d.stroke(.Escape)
+    d.m.habits.window = Room { w: 640.0, h: 840.0 }
+    d.send(.Resize { width: 640.0, height: 840.0 })
+    d.lead_with("q12")
+    assert d.m.drawer && d.m.open_project() == .Some(1)
+    d.m.drawer = false
+    d.keys("q")
+    assert d.m.drawer
+    d.stroke(.Down)
+    d.stroke(.Enter)
+    assert !d.m.drawer
+}
+
+test "every number of the tree is drawn on its row, and those of the next one look different" {
+    let d = Desk.in_tree()
+    let numbers = d.m.tree_numbers(d.m.tree())
+    for (key, all) in [("number", numbers.now), ("next", numbers.then)] {
+        for i in 0..all.len() {
+            let (.Some(row), .Some(it)) = (d.w.rect_of(branch_id(all[i].0)), d.w.rect_of(under("leader/$key-$i/cap"))) else { assert false; return }
+            assert it.y >= row.y - 1.0 && it.y + it.h <= row.y + row.h + 1.0 && it.x + it.w <= row.x + row.w
+        }
+    }
+}
+
+test "a change that was just made and comes while you are in the tree is no step more to go back" {
+    let d = Desk.in_tree()
+    d.keys("12")
+    let (steps, was_passing) = (d.m.past.len(), d.m.leader.is_passing)
+    assert was_passing
+    // As when the server lists it (`Model.adopt`).
+    d.m.go(.Change { at: 0, view: .Plan })
+    d.m.leave_out(steps, was_passing)
+    d.show()
+    d.keys("n")
+    assert d.m.screen is .Events
+}

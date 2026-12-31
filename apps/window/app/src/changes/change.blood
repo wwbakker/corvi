@@ -130,7 +130,7 @@ priv fn change_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     if m.project_of(at) is .Some(one) { owner = .Some(ToOwner { key: "project", icon: .Project, name: m.projects[one].title.clone(), to: .Go(.Project { at: one, view: m.project_view_kept(one) }) }) }
     let others = menu_width("Actions", mut v) + HEADER_GAP
     if phase is .Cancelled { others += button_width("Reopen", mut v) + HEADER_GAP }
-    let title = Titled { icon: .Change, kind: "Change", name: m.changes[at].title.clone(), branch: m.changes[at].branch.clone(), owner }
+    let title = Titled { icon: .Change, name: m.changes[at].title.clone(), branch: m.changes[at].branch.clone(), owner }
     page_header(m, p, title, words.view_of(), others, mut v) { mut v, widths =>
         if m.flow_of(at) is .Some(flow) {
             menu(m, mut v, p, .Step, words[1], if !flow.active { p.line } else { m.changes[at].step_color(p) }, .Fixed(widths[1]), m.options_of(.Step).view_of(), .None)

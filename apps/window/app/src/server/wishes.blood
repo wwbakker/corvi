@@ -93,6 +93,9 @@ pub enum Then {
     Nothing
 }
 
+/// Whether the workspaces may be others after it: they are in the settings.
+fn Then.is_of_workspaces(t: Then) -> bool { t is .Setting(.Saved | .Named { .. }) }
+
 /// What the window has only one of, whatever it is about: the templates of one change, the cards of one change.
 @derive(Copy, Eq, Hash, Show)
 pub enum Single { Templates, Cards, Checkouts, Progress, Recent, IdeaProfiles, Shelves, Insights, Runs, Sessions, Session, Subagents, Resolved }

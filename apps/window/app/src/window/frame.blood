@@ -188,6 +188,8 @@ priv const HEADER_SIDE: f32 = 20.0
 const HEADER_GAP: f32 = 10.0
 priv const PAGE_TITLE: f32 = 18.0
 priv const TITLE_ICON: f32 = 20.0
+/// At both sides of the name, which is a button.
+priv const AROUND_NAME: f32 = 4.0
 /// A name that has this much of its width does without no more of what is beside it: first the branch goes, then the word for what it is.
 priv const NAME_BESIDE_KIND: f32 = 240.0
 /// The same before the button to what the page is under is an icon alone.
@@ -209,15 +211,15 @@ priv fn beside_icon(room: f32) -> f32 { room - TITLE_ICON - HEADER_GAP }
 /// The button in a header that goes to the project of a change, or to the workspace of a project.
 struct ToOwner { key: str, icon: Icon, name: str, to: Msg }
 
-/// What the page of a workspace, a project or a change is of. `kind` is the word for that.
-struct Titled { icon: Icon, kind: str, name: str, branch: str = "", owner: Option<ToOwner> = Option.None }
+/// What the page of a workspace, a project or a change is of. `kind` is the word for that; a change has none, as its header is full.
+struct Titled { icon: Icon, kind: str = "", name: str, branch: str = "", owner: Option<ToOwner> = Option.None }
 
 /// The row at the top of such a page. What gives way when there is too little room for the name is decided here, in this order: the branch,
 /// the kind, the button to the owner, the menus and the icon. `words` are those on the menus that can be smaller, and `others` is how
 /// wide the rest of the buttons is, with a gap for each. `buttons` draws all of them, and gets the width for each of the words.
 fn page_header(m: Model, p: Palette, it: Titled, words: [str], others: f32, mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>, [f32]| -> ()) {
     v.row("header", ui.Box { h: .Fixed(48.0), gap: HEADER_GAP, align: .Center, pad: m.bar_sides(HEADER_SIDE) }) { mut v =>
-        let whole = title_width(it.name, mut v)
+        let whole = title_width(it.name, mut v) + 2.0 * AROUND_NAME
         let room = m.header_room() - others
         let widths: Vec<f32> = []
         for word in words {
@@ -250,7 +252,7 @@ fn page_header(m: Model, p: Palette, it: Titled, words: [str], others: f32, mut 
 
 /// The name has what it can get of the room that the rest of the row leaves, and is cut off before that moves.
 priv fn page_title(p: Palette, icon: Icon, kind: str, name: str, branch: str, room: f32, mut v: ui.View<Msg>) {
-    let whole = title_width(name, mut v)
+    let whole = title_width(name, mut v) + 2.0 * AROUND_NAME
     let left = beside_icon(room)
     if left >= whole.min(NAME_BESIDE_ICON) { glyph(mut v, "icon", icon, TITLE_ICON, p.info) } else { left = room }
     let kind_w = v.measure_text("$kind:", ui.Font.sized(PAGE_TITLE, ui.FACE_REGULAR)).ceil() + HEADER_GAP
@@ -260,7 +262,12 @@ priv fn page_title(p: Palette, icon: Icon, kind: str, name: str, branch: str, ro
     }
     v.row("names", ui.Box { h: .Hug, gap: HEADER_GAP, align: .Center }) { mut v =>
         let has_branch = !branch.is_empty() && left - whole - HEADER_GAP >= LEAST_BRANCH
-        v.row("title", ui.Box { w: if has_branch { .Fixed(whole) } else { .Fill }, h: .Hug, max_w: whole }) { mut v => clipped(mut v, "text", name, PAGE_TITLE, ui.FACE_SEMIBOLD, p.nav_text) }
+        let st = v.style(ui.Style { hover_bg: .Some(p.nav_hover), radius: 6.0, pad: ui.Insets.xy(AROUND_NAME, 2.0) })
+        v.row("title", ui.Box { w: if has_branch { .Fixed(whole) } else { .Fill }, h: .Hug, max_w: whole, style: st }) { mut v =>
+            v.on_click(.AskRename)
+            v.describe(0, "Rename $name")
+            clipped(mut v, "text", name, PAGE_TITLE, ui.FACE_SEMIBOLD, p.nav_text)
+        }
         if has_branch {
             glyph(mut v, "branch-icon", .Branch, 12.0, p.nav_muted)
             clipped(mut v, "branch", branch, 12.0, p.mono, p.nav_muted)
