@@ -17,6 +17,18 @@ fn start_of(folder: str, wanted: Wanted) -> Option<str> needs { corvi_base.Comma
     if wanted.base.is_empty() { default_branch(folder) } else { .Some(wanted.base.clone()) }
 }
 
+/// Whether git still has a worktree in its list whose folder was deleted: it does not make that one again until it is taken out. One that
+/// was on no branch stays, because its commits can be found through nothing else.
+fn is_left_in_list(source: str, folder: str) -> bool needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    // Git would delete a folder that is there.
+    if !((try std.sys.Fs.lstat(folder)) is .Err(error) && error.kind == .NotFound) { return false }
+    // Git's paths have no links in them.
+    let parent = std.path.parent(folder) ?? return false
+    let name = std.path.file_name(folder) ?? return false
+    let place = "${std.sys.Fs.resolve(parent) ?? parent.clone()}/$name"
+    worktrees(source)?.any({ it => it.path == place && it.is_prunable && !it.branch.is_empty() })
+}
+
 pub fn add_worktree(source: str, folder: str, wanted: Wanted) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let _ = must_be_repository(source)?
     if repository_at(folder).is_some() { return }
@@ -32,6 +44,7 @@ pub fn add_worktree(source: str, folder: str, wanted: Wanted) needs { corvi_base
         args = ["-c", "branch.autoSetupMerge=false", "worktree", "add", "-b", branch.clone(), folder.clone()]
         if start_of(source, wanted) is .Some(base) { args.push(base) }
     }
+    if is_left_in_list(source, folder)? { let _ = must(source, ["worktree", "remove", folder.clone()])? }
     let _ = must(source, args)?
     let on = corvi_git.branch(folder) ?? ""
     if on != branch { fail corvi_base.wrong("created checkout is not attached to $branch") }

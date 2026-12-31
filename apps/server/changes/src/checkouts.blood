@@ -28,7 +28,13 @@ fn Refresh.detail(refresh: Refresh) -> str {
 
 /// One checkout after it was made or looked at. `error` is empty when it is there.
 @derive(Eq, Show)
-struct Made { checkout: Checkout, refresh: Refresh, error: str = "" }
+struct Made {
+    checkout: Checkout
+    refresh: Refresh
+    error: str = ""
+    /// It is not on its branch yet, because of what the user has there.
+    is_waiting: bool = false
+}
 
 /// In one sentence, for a person.
 fn Made.text(made: Made) -> str {
@@ -108,8 +114,8 @@ fn not_fetched(checkout: Checkout, reason: str) -> Made { Made { checkout: check
 fn make(change: Change, checkout: Checkout) -> Made needs { corvi_base.Commands, std.sys.Fs } {
     let source = checkout.path.clone()
     let place = change.place_of(checkout)
-    if checkout.branch == .Current { return Made { checkout: checkout.clone(), refresh: .None { reason: "adopted as checked out" } } }
     if (try corvi_git.must_be_repository(source)) is .Err(refusal) { return not_made(checkout, refusal.message()) }
+    if checkout.branch == .Current { return Made { checkout: checkout.clone(), refresh: .None { reason: "adopted as checked out" } } }
     let remote = "origin"
     let wanted = corvi_git.Wanted { branch: change.branch.clone(), can_create: true, base: checkout.base.clone() }
     if checkout.branch is .Existing { name } {
@@ -124,7 +130,7 @@ fn make(change: Change, checkout: Checkout) -> Made needs { corvi_base.Commands,
     let branch = branch_of(change, checkout, source) ?? return not_made(checkout, "branch not found: ${wanted.branch}")
     if !checkout.is_new {
         match (try corvi_git.switch_in_place(source, wanted)) {
-            .Ok(.Dirty) => return Made { checkout: checkout.clone(), refresh: .LeftAlone { reason: "uncommitted changes in the checkout" } }
+            .Ok(.Dirty) => return Made { checkout: checkout.clone(), refresh: .LeftAlone { reason: "not switched to $branch: uncommitted changes in the checkout" }, is_waiting: true }
             .Ok(_) => {}
             .Err(refusal) => return not_made(checkout, refusal.message())
         }
@@ -224,6 +230,15 @@ pub fn provision(change: Change, only: Option<Vec<str>>) -> Provision
     provide { Operations(change.id) } { provision_now(change, only)? }
 }
 
+/// What making a checkout is called among the operations.
+fn step_of(change: Change, checkout: Checkout) -> str { "${change.id}:${checkout.name()}" }
+
+/// Whether a checkout is there and making it got to its end the last time. A repository that is used in place is always there, so only
+/// the operations tell one that never got to its branch from one that the user has on another branch now.
+fn is_made(change: Change, checkout: Checkout) -> bool needs { corvi_base.Commands, std.sys.Fs } {
+    has_checkout(change, checkout) && !is_unfinished(change, step_of(change, checkout))
+}
+
 /// The same, for who has the checkouts already.
 fn provision_now(change: Change, only: Option<Vec<str>>) -> Provision
     needs { Journal, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
@@ -231,7 +246,7 @@ fn provision_now(change: Change, only: Option<Vec<str>>) -> Provision
     let answer = Provision {}
     for checkout in change.checkouts {
         if only is .Some(paths) { if !paths.contains(checkout.path) { continue } }
-        let id = "${change.id}:${checkout.name()}"
+        let id = step_of(change, checkout)
         let label = "checkout ${checkout.name()}"
         note(id, label, .Running, "")?
         // An idea showed the repository where its worktree comes now.
@@ -239,7 +254,7 @@ fn provision_now(change: Change, only: Option<Vec<str>>) -> Provision
         let made = make(change, checkout)
         if !checkout.is_new { link(change, checkout) }
         if checkout.is_new && made.error.is_empty() { copy_tooling(checkout.path, change.place_of(checkout), copied) }
-        note(id, label, if made.error.is_empty() { .Done } else { .Failed }, made.text())?
+        note(id, label, if !made.error.is_empty() { .Failed } else if made.is_waiting { .Waiting } else { .Done }, made.text())?
         if made.error.is_empty() { answer.checked_out.push(checkout.path.clone()) } else { answer.results.push(result_of("git", "${checkout.name()}: ${made.text()}")) }
         answer.refresh.push(corvi_api.Refreshed { repository: id.clone(), name: checkout.name(), state: made.refresh.word(), detail: made.refresh.detail() })
     }
@@ -337,16 +352,21 @@ pub enum Chosen {
     Done { change: Change, provision: Provision, notes: Vec<str> }
 }
 
-/// Gives a change other checkouts. Those that are no longer wanted, or in another way, go first.
+/// Gives a change other checkouts. Those that are no longer wanted, or in another way, go first. One that it has already is made too when
+/// that did not get to its end before or its folder was deleted.
 pub fn set_checkouts(change: Change, wanted: [Checkout], can_force: bool) -> Chosen
     needs { Changes, Sessions, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     let going: Vec<Checkout> = []
     for one in change.checkouts { if !std.slice.to_vec(wanted).any({ it => it.is_same(one) }) { going.push(one.clone()) } }
-    let coming: Vec<str> = []
-    for one in wanted { if !change.checkouts.any({ it => it.is_same(one) }) { coming.push(one.path.clone()) } }
     let lock = checkouts_of(change)
     wait_for(lock)
     defer Changes.done_with(lock)
+    // Not before the lock: they may just have been made. Those of a change that is finished were taken away.
+    let coming: Vec<str> = []
+    for one in wanted {
+        let has_it = change.checkouts.any({ it => it.is_same(one) }) && (change.is_finished() || is_made(change, one))
+        if !has_it { coming.push(one.path.clone()) }
+    }
     let questions: Vec<Question> = []
     let lost: Vec<str> = []
     for one in going {

@@ -146,6 +146,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Pick { choice: .Actions, .. } { cmds.focus(dialog_field("name")) }
     if msg is .Hunt(.Open(name)) { cmds.focus(m.words_place(name, hunt_field())) }
     if msg is .Hunt(.Close) { cmds.focus(m.words_place(m.hunt.paper, "pad")) }
+    // The menu of a text gives the keyboard to that text afterwards, wherever you typed before it.
+    let pad: Option<ui.Id> = if msg is .PadMenu { name, .. } { .Some(m.words_place(name, "pad")) } else { .None }
     let had_dialog = m.dialog is .Some(_)
     let had_bench = m.dialog == .Some(.Bench)
     // Coming to a page is not for its repositories alone.
@@ -169,7 +171,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if is_on_disk || (!was_browsing && m.is_browsing()) { cmds.focus(m.disk_keys()) }
     if finds && m.finds() { cmds.focus(m.find_field()) }
     if m.hung is .Some(it) && it.menu.key != hung {
-        if hung.is_empty() { m.hung_was = m.leader.was }
+        if pad is .Some(id) { m.hung_was = id } else if hung.is_empty() { m.hung_was = m.leader.was }
         cmds.focus(hung_keys())
     }
     // The question had the keyboard, and Enter sends what was pasted.

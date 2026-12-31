@@ -1,12 +1,12 @@
 /** Scripts and prompts: Markdown files that run in a change's terminals or are given to its agent. */
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import { agentIn, agentStandIn, openAgent } from "../src/agents.ts";
 import { standIn } from "../src/programs.ts";
-import { repository } from "../src/repositories.ts";
+import { remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
 /** The user's shell: one that knows a paste on every machine, which `/bin/sh` does not everywhere. */
@@ -234,6 +234,17 @@ test("a script for new changes runs once in a change that got a worktree", async
   await change("SP-10", { checkouts: [{ ...checkout, location: "new" }] });
   await written(join(setups, "SP-10"));
   expect(existsSync(join(setups, "SP-9"))).toBe(false);
+
+  // One whose worktree could not be made has its turn when that is made after all.
+  const far = await repositoryWithRemote(corvi.root(), "far");
+  const remote = remoteOf(corvi.root(), "far");
+  const checkouts = [{ ...checkout, path: far, location: "new" }];
+  await rename(remote, `${remote}-away`);
+  await change("SP-12", { checkouts });
+  await rename(`${remote}-away`, remote);
+  expect(existsSync(join(setups, "SP-12"))).toBe(false);
+  expect((await api.post("/api/changes/SP-12/repos", { checkouts })).status).toBe(200);
+  expect(await written(join(setups, "SP-12"))).toBe("SP-12\nend\n");
 }, 60_000);
 
 test("nothing runs in a finished change", async () => {

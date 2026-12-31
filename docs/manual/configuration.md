@@ -81,7 +81,7 @@ workspace's `settings`, where it overrides the other key by key. A project says 
   `schedule.failed` is `silent` and every other kind is `off`. A
   workspace overrides the kinds it names and inherits the rest. The names are the ones
   `corvi events list` prints.
-- `contextMenu`: whether right-clicking a link, a terminal or its tab shows a menu. Absent means yes.
+- `contextMenu`: whether right-clicking a link, a terminal, its tab or a text you edit shows a menu. Absent means yes.
 - `terminalLinkClick`, `pageLinkClick`: what a left click on a web link does in a terminal, and in
   Corvi's own pages: `external` (it opens in your browser; the default) or `none`. A value Corvi does not know,
   such as `tab` of older versions, reads as the default. See [Links](interface.md#links).

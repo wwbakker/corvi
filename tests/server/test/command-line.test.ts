@@ -1,7 +1,7 @@
 /** The `corvi` command: finding its server and its change, what it prints, and the exit codes that
  * hooks and agents act on. */
 import { expect, test } from "bun:test";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { corviIn } from "../src/cli.ts";
 import { git, repository } from "../src/repositories.ts";
@@ -147,11 +147,67 @@ test("a repository is added, listed and removed, and asks first when work would 
   await git(worktree, "add", ".");
   await git(worktree, "commit", "--quiet", "-m", "only here");
   expect((await on("repository", "remove", "nothing")).code).toBe(EXIT.refused);
+  // Its folder is gone, and adding it again brings it back.
+  await rm(worktree, { recursive: true });
+  expect((await on("repository", "add", source)).code).toBe(EXIT.ok);
+  expect(await git(worktree, "log", "-1", "--format=%s")).toBe("only here");
   const asked = await on("repository", "remove", "tools");
   expect(asked.code).toBe(EXIT.refused);
   expect(asked.err).toContain("--force");
   expect((await on("repository", "remove", "tools", "--force")).code).toBe(EXIT.ok);
   expect((await on("repository", "list")).out).not.toContain("tools");
+});
+
+test("adding a repository again changes what is given, and keeps the rest", async () => {
+  const source = await repository(corvi.root(), "kept");
+  await git(source, "branch", "develop");
+  await git(source, "branch", "theirs");
+  const add = async (...args: string[]): Promise<object> => {
+    const added = await run(["--change", "CLI-1", "change", "repository", "add", source, ...args]);
+    expect([added.code, added.err]).toEqual([EXIT.ok, ""]);
+    const all = (await api.get("/api/changes/CLI-1")).body.checkouts;
+    return all.find(({ path }: { path: string }) => path === source);
+  };
+  const own = { path: source, location: "new", branch: { kind: "change" } };
+  const first = { ...own, kind: "clone", base: "develop", target: "main" };
+  expect(await add("--kind", "clone", "--base", "develop", "--target", "main")).toEqual(first);
+  expect(await add()).toEqual(first);
+  expect(await add("--target", "develop")).toEqual({ ...first, target: "develop" });
+  const theirs = { path: source, location: "original", branch: { kind: "existing", name: "theirs" } };
+  // A base is for the change's own branch.
+  expect(await add("--location", "original", "--branch", "existing", "--branch-name", "theirs")).toEqual({
+    ...theirs,
+    target: "develop",
+  });
+  expect(await add("--target", "")).toEqual(theirs);
+  expect(await add("--kind", "clone")).toEqual({ ...theirs, location: "new", kind: "clone" });
+  expect(await add("--location", "original", "--branch", "current")).toEqual({
+    ...theirs,
+    branch: { kind: "current" },
+  });
+  // A new checkout cannot be on whatever the repository is on.
+  expect(await add("--location", "new")).toEqual(own);
+});
+
+test("each repository with uncommitted work is said to be left as it is, and gets to its branch when that is gone", async () => {
+  const [source, other] = [
+    await repository(corvi.root(), "in-use"),
+    await repository(corvi.root(), "in-use-too"),
+  ];
+  for (const path of [source, other]) await Bun.write(join(path, "README.md"), "mine\n");
+  const add = (path = source, ...args: string[]): ReturnType<typeof run> =>
+    run(["--change", "CLI-1", "change", "repository", "add", path, ...args]);
+  expect((await add(source, "--location", "original")).out).toMatch(/^in-use .*uncommitted changes/);
+  const { out } = await add(other, "--location", "original");
+  expect(out.trim().split("\n")).toEqual([
+    expect.stringMatching(/^in-use .*uncommitted changes/),
+    expect.stringMatching(/^in-use-too .*uncommitted changes/),
+  ]);
+  expect(await git(source, "branch", "--show-current")).toBe("main");
+  await git(source, "commit", "--quiet", "--all", "-m", "mine");
+  expect((await add()).code).toBe(EXIT.ok);
+  const { branch } = (await api.get("/api/changes/CLI-1")).body;
+  expect(await git(source, "branch", "--show-current")).toBe(branch);
 });
 
 test("a project is made, listed and shown, and a change is made in it", async () => {

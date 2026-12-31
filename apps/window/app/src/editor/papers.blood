@@ -259,18 +259,19 @@ fn paper_view(m: Model, p: Palette, name: str, hint: str, mut v: ui.View<Msg>) {
         if m.hunt.paper == name { hunt_bar(m, p, at, cell, mut v) }
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("pad", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v => paint_pad(m.papers[at].pad, p, Room { cell }.grid(), hint, m.hunt.found[0..if m.hunt.paper == name { m.hunt.found.len() } else { 0 }], m.hunt.size, mut v) }
-        let is_held = m.papers[at].pad.is_held
-        let is_open = m.hunt.paper == name
-        v.on_input { move e => heard_on_pad(name, e, cell, is_held, is_open) }
+        v.on_input { move e => heard_on_pad(m, at, e, cell) }
         v.describe(0, if hint.is_empty() { "Text" } else { hint.clone() })
     }
 }
 
-priv fn heard_on_pad(name: str, move e: ui.InputEvent, cell: f32, is_held: bool, is_open: bool) -> ui.Reply<Msg> {
-    if e.kind is .Key { key, .. } && hunt_key(name, key, e.mods, cell, is_open) is .Some(deed) { return .Send(.Hunt(deed)) }
+/// What a text answers an event with, by its place in `papers`.
+priv fn heard_on_pad(m: Model, at: u64, move e: ui.InputEvent, cell: f32) -> ui.Reply<Msg> {
+    let name = m.papers[at].pad.name.clone()
+    if e.kind is .Key { key, .. } && hunt_key(name, key, e.mods, cell, m.hunt.paper == name) is .Some(deed) { return .Send(.Hunt(deed)) }
     if e.kind is .Mods { return .Send(.Touched) }
     let room = Room { w: e.rect.w, h: e.rect.h, cell }
-    let .Some(input) = pad_input(e, is_held) else { return .Pass }
+    if m.has_menus() && e.kind is .Down { button: .Right, .. } { return .Send(.PadMenu { name: name.clone(), x: e.x, y: e.y, room, from: at_pointer(e) }) }
+    let .Some(input) = pad_input(e, m.papers[at].pad.is_held) else { return .Pass }
     .Send(.Pad { name: name.clone(), input, room })
 }
 

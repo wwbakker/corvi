@@ -1,0 +1,27 @@
+/// What a right click offers in a text that is edited.
+namespace corvi_desktop
+
+/// Open the menu of a text, about what is selected or the place that was pressed. A dialog that the text is in stays.
+fn Model.hang_pad(mut m: Model, name: str, x: f32, y: f32, room: Room, from: HungFrom) {
+    m.write_on(name, .Aside { x, y }, room)
+    let .Some(at) = m.paper(name) else { return }
+    m.hang(Hung { key: "text $name", from, items: pad_items(m.papers[at].pad, room) })
+}
+
+/// What can be done now. Each is the key that does it, so the menu and the keys are never two ways.
+priv fn pad_items(pad: Pad, room: Room) -> Vec<HungItem> {
+    let (from, to) = pad.selection()
+    let has_selection = from != to
+    let is_open = !pad.is_read_only
+    let out: Vec<HungItem> = []
+    let offers: [(str, u32, bool, bool); 6] = [
+        ("Cut", 'x', false, has_selection && is_open), ("Copy", 'c', false, has_selection), ("Paste", 'v', false, is_open)
+        ("Select all", 'a', false, !pad.text.is_empty()), ("Undo", 'z', false, pad.can_undo()), ("Redo", 'z', true, pad.can_redo())
+    ]
+    for (name, letter, shift, can) in offers {
+        if !can { continue }
+        out.push(item(name, .Pad { name: pad.name.clone(), input: .Key { key: .Char { ch: letter }, mods: ui.Mods { cmd: true, shift } }, room }))
+    }
+    out.push(item("Find", .Hunt(.Open(pad.name.clone()))))
+    out
+}
