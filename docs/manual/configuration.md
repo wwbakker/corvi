@@ -214,7 +214,7 @@ the one that this Corvi ships. A later version's text never reaches your copy, a
 
 An agent that is started on a workflow is sent the prompt named `workflow`, and one that
 [picks up feedback](interface.md#automated-pickup-and-the-orchestrator) the prompt named `orchestrator`. In a workspace without
-that prompt it does not start; the window says so and offers to **Copy it in**. Both are sent whatever `enabled`, `offeredIn` and
+that prompt it does not start; the window says so and offers to **Copy it in**. Both are sent whatever `enabled`, `usableIn` and
 `phases` say: those are about the menu and schedules.
 
 **Compare with the built-in** (also a link above the file's editor) has two layouts, and Corvi remembers
@@ -236,9 +236,10 @@ an agent (`<name>.prompt.md`). Each is one file: YAML frontmatter for where it g
 the command or the text. The extension says which it is. The change's **Actions** menu lists them; `corvi script list|run` and
 `corvi prompt list|run` (and the agent tools `script` and `prompt`) do the same, in a project's terminal for the project.
 
-A project has the scripts and prompts of its own folder and of its workspace. `offeredIn` says whether a file is for changes, for
-projects themselves, or for both. With `offeredIn: both`, one with `phases` is offered in those phases of a change, and in a project. The
-`workflow` prompt is never offered in a project, which has no workflow. A script of a project runs in the project's folder.
+A project has the scripts and prompts of its own folder and of its workspace. `usableIn` lists where a file can be used: in
+changes, in projects themselves, or in both. With `usableIn: [change, project]`, one with `phases` is offered in those phases of a
+change, and in a project. The `workflow` prompt is never offered in a project, which has no workflow. A script of a project runs in
+the project's folder.
 
 A script's fields:
 
@@ -247,7 +248,7 @@ A script's fields:
 | `label` | how the menu names it (required) |
 | `target` | `active` (the shell you are on; the default) or `new` (a window of its own) |
 | `phases` | the change phases it is offered in; every phase when absent |
-| `offeredIn` | `change`, `project` or `both`; when absent `both`, or `change` for a file with `phases` |
+| `usableIn` | a list of where it can be used: `[change]`, `[project]` or `[change, project]`. When absent both, or only changes for a file with `phases` |
 | `notify` | `true`, `false` (the default) or `on-failure` |
 | `keepOpen` | keep its window when the command ends |
 | `onCreate` | also run it when a change gets a fresh worktree (`target: new` only) |
@@ -262,7 +263,7 @@ A prompt's fields:
 | `start` | what a started window runs. For `new` without it, your default agent opens and begins with the text; for `agent` it is the fallback when none is running |
 | `submit` | press Enter after pasting; without it the text waits in the agent's editor. An agent that begins with the text does not wait |
 | `phases` | the change phases it is offered in; every phase when absent |
-| `offeredIn` | `change`, `project` or `both`; when absent `both`, or `change` for a file with `phases` |
+| `usableIn` | a list of where it can be used: `[change]`, `[project]` or `[change, project]`. When absent both, or only changes for a file with `phases` |
 | `enabled` | `false` turns it off |
 
 To run a prompt, a script or a workflow at set times, make a [schedule](interface.md#schedules) for it. The fields `cron`,
@@ -290,7 +291,7 @@ it came from, and the change's directory for any other. A script gets them shell
 | `{project_dir}` | the project's folder, the one with `PROJECT.md` |
 | `{project_repos}` | the folder of each of its repositories, or its address when it is not on this computer, with commas between them |
 
-In a project's own terminals the placeholders of a change are all empty. Give a script that must not run there `offeredIn: change`.
+In a project's own terminals the placeholders of a change are all empty. Give a script that must not run there `usableIn: [change]`.
 
 A script into a new window closes its window when it ends, unless a field says otherwise:
 

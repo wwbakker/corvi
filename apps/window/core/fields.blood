@@ -16,8 +16,8 @@ pub const FIELDS: [FieldSpec; 74] = [
         about: "When the script is offered: a list of the change's phases."
     }
     FieldSpec {
-        of: "script", name: "offeredIn", kind: "choice", fallback: "both; change with phases", choices: "both change project"
-        about: "Where the script is offered: in changes (change), in projects themselves (project), or in both. Left out, one with phases is offered in changes only."
+        of: "script", name: "usableIn", kind: "choices", fallback: "both; change with phases", choices: "change project"
+        about: "Where the script can be used: a list of change, for changes, and project, for projects themselves. Left out it is both, or only change for one with phases."
     }
     FieldSpec {
         of: "script", name: "notify", kind: "choice", fallback: "false", choices: "false true on-failure"
@@ -60,8 +60,8 @@ pub const FIELDS: [FieldSpec; 74] = [
         about: "When the prompt is offered: a list of the change's phases."
     }
     FieldSpec {
-        of: "prompt", name: "offeredIn", kind: "choice", fallback: "both; change with phases", choices: "both change project"
-        about: "Where the prompt is offered: in changes (change), in projects themselves (project), or in both. Left out, one with phases is offered in changes only."
+        of: "prompt", name: "usableIn", kind: "choices", fallback: "both; change with phases", choices: "change project"
+        about: "Where the prompt can be used: a list of change, for changes, and project, for projects themselves. Left out it is both, or only change for one with phases."
     }
     FieldSpec {
         of: "prompt", name: "enabled", kind: "toggle", fallback: "true"

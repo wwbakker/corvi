@@ -41,14 +41,14 @@ const asked = (kind: keyof typeof READERS): Fields => {
   const [path, reader] = READERS[kind];
   const own = bodyOf(path!, reader!);
   // Two kinds of file share the function that reads this one.
-  const body = own.includes("reading.offered_in(")
-    ? own + bodyOf("server/configuration/src/parts.blood", "offered_in")
+  const body = own.includes("reading.usable_in(")
+    ? own + bodyOf("server/configuration/src/parts.blood", "usable_in")
     : own;
   const found: Record<string, string> = {};
   for (const [, called] of body.matchAll(/reading\.(label|phases)\(\)/g))
     found[called!] = called === "phases" ? `${PHASES} Completed Cancelled` : "";
   for (const [, field, list] of body.matchAll(
-    /(?:reading\.(?:text|flag|choice|section|has|programs)|corvi_base\.(?:field|text_field|flag_field))\((?:reading\.fields, |fields, |raw, )?"(\w+)"(?:, at)?(?:, (\[[^\]]*\]|modes|corvi_core\.FLOW_PHASES))?/g,
+    /(?:reading\.(?:text|flag|choices?|section|has|programs)|corvi_base\.(?:field|text_field|flag_field))\((?:reading\.fields, |fields, |raw, )?"(\w+)"(?:, at)?(?:, (\[[^\]]*\]|modes|corvi_core\.FLOW_PHASES))?/g,
   )) {
     const choices =
       list === "modes"

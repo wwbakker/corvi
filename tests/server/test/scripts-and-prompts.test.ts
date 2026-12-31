@@ -308,8 +308,8 @@ test("a project has its own files and its workspace's, but for what belongs to a
   expect((await run(path, "scripts", "workspace:phased")).status).toBe(400);
   expect((await run(path, "prompts", "workspace:workflow")).status).toBe(400);
   // A file can say itself which of the two it is for.
-  await mine("there.prompt", "label: There\nofferedIn: project", "Well?");
-  await mine("here.prompt", "label: Here\nofferedIn: change", "Well?");
+  await mine("there.prompt", "label: There\nusableIn: [project]", "Well?");
+  await mine("here.prompt", "label: Here\nusableIn: [change]", "Well?");
   expect(await keys(path, "prompts")).toContain("workspace:there");
   expect(await keys(path, "prompts")).not.toContain("workspace:here");
   expect((await run(path, "prompts", "workspace:here")).status).toBe(400);

@@ -13,7 +13,7 @@ struct Found {
     label: str
     target: str
     phases: Vec<str>
-    offered_in: corvi_configuration.OfferedIn = .Both
+    usable_in: corvi_configuration.UsableIn = .Both
     is_on: bool
 }
 
@@ -23,24 +23,24 @@ pub fn is_for_workflow(file: corvi_configuration.ConfigFile) -> bool { file.kind
 /// Whether it is offered in a change in this phase, or in a project when there is none. A project has no workflow, so the
 /// prompt for that is not for a project, whether its file says so or not.
 fn Found.is_offered_in(found: Found, phase: Option<corvi_changes.Phase>) -> bool {
-    if phase is .Some(it) { found.offered_in != .Project && (found.phases.is_empty() || found.phases.contains(it.name())) } else { found.offered_in != .Change && !is_for_workflow(found.file) }
+    if phase is .Some(it) { found.usable_in != .Project && (found.phases.is_empty() || found.phases.contains(it.name())) } else { found.usable_in != .Change && !is_for_workflow(found.file) }
 }
 
 /// Why it is not offered there.
 fn Found.not_offered(found: Found, phase: Option<corvi_changes.Phase>) -> str {
     let it = phase ?? return "\"${found.label}\" is for changes, and not for a project"
-    if found.offered_in == .Project { "\"${found.label}\" is for projects, and not for a change" } else { "\"${found.label}\" is not offered in ${it.name()}" }
+    if found.usable_in == .Project { "\"${found.label}\" is for projects, and not for a change" } else { "\"${found.label}\" is not offered in ${it.name()}" }
 }
 
 fn read_file(file: corvi_configuration.ConfigFile) -> Option<Found> {
     if !file.is_readable || file.text.is_empty() { return .None }
     match file.kind {
         .Script => match corvi_configuration.read_script(file.text) {
-            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), phases: it.phases.clone(), offered_in: it.offered_in, is_on: it.is_on, does: .Script { it } })
+            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), phases: it.phases.clone(), usable_in: it.usable_in, is_on: it.is_on, does: .Script { it } })
             .Err(_) => .None
         }
         .Prompt => match corvi_configuration.read_prompt(file.text) {
-            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), phases: it.phases.clone(), offered_in: it.offered_in, is_on: it.is_on, does: .Prompt { it } })
+            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), phases: it.phases.clone(), usable_in: it.usable_in, is_on: it.is_on, does: .Prompt { it } })
             .Err(_) => .None
         }
         _ => .None

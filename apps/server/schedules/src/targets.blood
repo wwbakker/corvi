@@ -49,11 +49,11 @@ fn target_at(known: corvi_configuration.Known, at: u64) -> Target fails { corvi_
     if reasons.is_empty() {
         match file.kind {
             .Prompt => match corvi_configuration.read_prompt(file.text) {
-                .Ok(it) => return Target { label: it.label.clone(), text: file.text.clone(), is_on: it.is_on, needs_change: it.offered_in == .Change, needs_project: it.offered_in == .Project, does: .Prompt { it }, file }
+                .Ok(it) => return Target { label: it.label.clone(), text: file.text.clone(), is_on: it.is_on, needs_change: it.usable_in == .Change, needs_project: it.usable_in == .Project, does: .Prompt { it }, file }
                 .Err(all) => { reasons = all }
             }
             .Script => match corvi_configuration.read_script(file.text) {
-                .Ok(it) => return Target { label: it.label.clone(), text: file.text.clone(), is_on: it.is_on, needs_change: it.offered_in == .Change, needs_project: it.offered_in == .Project, does: .Script { it }, file }
+                .Ok(it) => return Target { label: it.label.clone(), text: file.text.clone(), is_on: it.is_on, needs_change: it.usable_in == .Change, needs_project: it.usable_in == .Project, does: .Script { it }, file }
                 .Err(all) => { reasons = all }
             }
             _ => if known.template(at) is .Some(flow) { return Target { label: known.said[at].label.clone(), text: flow.whole_text(), is_on: !known.said[at].is_off, needs_change: true, does: .Workflow { flow }, file } }

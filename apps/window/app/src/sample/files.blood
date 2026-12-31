@@ -10,7 +10,7 @@ priv struct ConfigText { path: str, text: str }
 const SAMPLE_PICKUP: str = "---
 label: Pick up feedback as orchestrator
 target: new
-offeredIn: project
+usableIn: [project]
 ---
 Turn the marked feedback of {project_title} into changes.
 "

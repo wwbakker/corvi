@@ -166,8 +166,8 @@ fn offered_with(source: corvi_configuration.Source, id: str, fields: str) -> Fou
 
 test "a file says whether it is for changes, for projects or for both, and hides others where it is not offered" {
     let all = [
-        offered_with(.Workspace, "both", ""), offered_with(.Workspace, "change", "offeredIn: change\n"), offered_with(.Workspace, "project", "offeredIn: project\n")
-        offered_with(.Workspace, "late", "offeredIn: both\nphases: [Verification]\n"), offered_with(.Project, "both", "offeredIn: project\n")
+        offered_with(.Workspace, "both", ""), offered_with(.Workspace, "change", "usableIn: [change]\n"), offered_with(.Workspace, "project", "usableIn: [project]\n")
+        offered_with(.Workspace, "late", "usableIn: [change, project]\nphases: [Verification]\n"), offered_with(.Project, "both", "usableIn: [project]\n")
     ]
     std.test.assert_eq("in a project", keys(offered(all, .None)), "workspace:project workspace:late project:both")
     std.test.assert_eq("in a change", keys(offered(all, .Some(.Ideation))), "workspace:change")

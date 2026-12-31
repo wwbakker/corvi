@@ -101,7 +101,7 @@ priv fn offers_at(kind: str, fields: str, is_asked: bool) -> str {
 test "names of fields are offered at the start of a line, and their values after it" {
     for (fields, said) in [
         ("label: A\ntar|", "tar>target: ")
-        ("label: A\nn|", "n>notify: ;offeredIn: ;keepOpen: ;onCreate: ;enabled: ")
+        ("label: A\nn|", "n>notify: ;usableIn: ;keepOpen: ;onCreate: ;enabled: ")
         ("lab|", "lab>label: ")
         ("label: A\nlab|", "-")
         ("label: A\n|", "-")
@@ -115,6 +115,7 @@ test "names of fields are offered at the start of a line, and their values after
         ("label: A\nenabled: f|", "f>false")
         ("label: A\nphases: Bl|", "Bl>[Blocked]")
         ("label: A\nphases:|", "> [Ideation]; [Implementation]; [Verification]; [Blocked]; [Completed]; [Cancelled]")
+        ("label: A\nusableIn: |", ">[change];[project]")
         ("label: A\nphases: [Bl|]", "Bl>Blocked")
         ("label: A\nphases: [Ideation, Bl|]", "Bl>Blocked")
         ("label: A\nphases: [Ideation Bl|]", "-")

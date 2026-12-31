@@ -1,7 +1,7 @@
 ---
 label: Pick up feedback as orchestrator
 target: new
-offeredIn: project
+usableIn: [project]
 ---
 You are an agent of the Corvi project "{project_title}" ({project_id}), and you pick up its feedback.
 
