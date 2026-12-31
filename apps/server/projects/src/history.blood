@@ -179,7 +179,7 @@ fn commit_now(folder: str, path: str, message: str) -> str needs { corvi_base.Co
 /// Never within `Desk.alone`: that would wait for itself.
 pub fn ensure_history(folder: str) needs { Desk, corvi_base.Commands } fails { corvi_base.Refusal } {
     // Almost always, and then a commit in another project keeps nobody waiting.
-    if corvi_git.is_top(folder) { return }
+    if corvi_git.is_top(folder)? { return }
     let problem = Desk.alone({ => if (try corvi_git.ensure_repository(folder)) is .Err(refusal) { refusal.message() } else { "" } })
     if !problem.is_empty() { fail corvi_base.wrong(problem) }
 }
@@ -227,14 +227,20 @@ fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Co
         }
         .Err(refusal) => after.problem = refusal.message()
     }
-    // A commit that was refused meanwhile has said why, and so has another look: one that takes long overlaps the next.
+    // A commit that was refused meanwhile has said why.
     let is_kept = Desk.keep_since(before, after)
     if is_kept && found.is_err() && after.problem != before.problem { corvi_base.complain("could not look at $folder: ${after.problem}") }
     after != before
 }
 
-/// Looks at every open project that this server has, which also finds what was edited outside Corvi.
-pub fn look_at_all() needs { Desk, corvi_base.Commands, corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+const LOOKING: str = "projects"
+
+/// Looks at every open project that this server has, which also finds what was edited outside Corvi, and sends for those whose
+/// remote has its turn. Does nothing while the last look is still at it.
+pub fn look_at_all() needs { Couriers, Desk, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    // A git that hangs would else keep one more thread with every look.
+    if !corvi_changes.Changes.begin(LOOKING) { return }
+    defer corvi_changes.Changes.done_with(LOOKING)
     let has_news = false
     let pace = pace_in(corvi_settings.Settings.places())
     for workspace in corvi_settings.Settings.now().workspaces {
@@ -242,6 +248,7 @@ pub fn look_at_all() needs { Desk, corvi_base.Commands, corvi_base.News, corvi_s
         for project in all_in(workspace.id) { if !project.is_closed && look_at(project.folder, corvi_base.clock_ms(), pace) { has_news = true } }
     }
     if has_news { corvi_base.News.announce("projects") }
+    share_all()
 }
 
 /// How the files stand now, for a client.

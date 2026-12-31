@@ -1,15 +1,23 @@
 /// A repository that Corvi keeps for a folder of its own, as a way back from whatever is written there.
 namespace corvi_git
 
-/// Whether the folder is the top of a checkout of its own, whatever links lead to it.
-pub fn is_top(folder: str) -> bool needs { corvi_base.Commands } {
-    line(folder, ["rev-parse", "--show-cdup"]).is_none() && run(folder, ["rev-parse", "--show-toplevel"]).is_ok()
+/// How git ends when it gives up by itself, as where no repository is. It does so in a broken one too, which counts as none here:
+/// making it one again does no harm, or tells what is wrong.
+const GAVE_UP: u64 = 128
+
+/// Whether the folder is the top of a checkout of its own, whatever links lead to it. A git that was stopped or did not start has
+/// not said no.
+pub fn is_top(folder: str) -> bool needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let ran = run(folder, ["rev-parse", "--show-cdup", "--show-toplevel"])
+    if ran.code == GAVE_UP { return false }
+    // The way up comes first, and is empty at the top.
+    said_by(ran, "rev-parse")?.starts_with("\n")
 }
 
 /// Makes the folder a repository when it is none, so that git never answers for one around it. One at a time in a folder:
 /// of two that begin at once, git can refuse one.
 pub fn ensure_repository(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
-    if is_top(folder) { return }
+    if is_top(folder)? { return }
     // Without git's sample hooks: of two that begin at once, one would fail on a hook that the other just copied.
     let _ = must(folder, ["init", "--quiet", "--template="])?
 }

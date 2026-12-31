@@ -137,7 +137,7 @@ pub fn share_now(workspace: str, id: str) needs { Reaching, corvi_base.News } {
 pub fn ask_when_opened(project: Project) needs { Couriers, Desk, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock } { ask_after(project, pace_in(corvi_settings.Settings.places())) }
 
 /// Sends for every open project whose turn it is.
-pub fn share_all() needs { Couriers, Desk, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+fn share_all() needs { Couriers, Desk, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     let every = CHECKED * pace_in(corvi_settings.Settings.places())
     for workspace in corvi_settings.Settings.now().workspaces {
         if workspace.remote.is_some() { continue }
