@@ -1,8 +1,5 @@
-/// Places and areas, in the window or in a drawing.
+/// Areas, in the window or in a drawing.
 namespace corvi_desktop
-
-@derive(Copy, Eq, Show)
-pub struct Spot { pub x: f32, pub y: f32 }
 
 @derive(Copy, Eq, Show)
 pub struct Area { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }

@@ -7,7 +7,7 @@ priv fn form_open() -> Model {
     receive(mut m, .Paired("https://box.ts.net"), mut out)
     receive(mut m, .Online, mut out)
     receive(mut m, .Answered(.Changes, 200, "[]"), mut out)
-    press(mut m, .NewChange, mut out)
+    press(mut m, .NewChangeOf("client"), mut out)
     m
 }
 
@@ -33,7 +33,7 @@ priv fn pressed(mut m: Model, msg: Msg) -> Vec<Command> {
     out
 }
 
-test "the form offers this server's workspaces, and the first one's repositories and workflows" {
+test "the form offers this server's workspaces, and the repositories and workflows of the one it was opened for" {
     let m = form_open()
     assert m.screen is .NewChange
     assert offered(mut m, .Workspaces, WORKSPACES) == [
@@ -66,7 +66,7 @@ test "opening the form again keeps the workflow that was chosen, also none" {
     for chosen in [m.form.workflows[1].key.clone(), ""] {
         let _ = pressed(mut m, .ChooseWorkflow(chosen.clone()))
         let _ = pressed(mut m, .Back)
-        let _ = pressed(mut m, .NewChange)
+        let _ = pressed(mut m, .NewChangeOf("client"))
         let _ = offered(mut m, .Workspaces, WORKSPACES)
         let _ = offered(mut m, .Workflows, WORKFLOWS)
         assert m.form.workflow == chosen && m.form.has_workflows
@@ -148,7 +148,7 @@ test "what was typed is there when the form is opened again, and what is offered
     let _ = pressed(mut m, .ToggleRepository("/code/api"))
     let _ = pressed(mut m, .Back)
     assert m.screen is .Tree
-    assert pressed(mut m, .NewChange).len() == 1
+    assert pressed(mut m, .NewChangeOf("client")).len() == 1
     let _ = offered(mut m, .Workspaces, WORKSPACES)
     let _ = offered(mut m, .Repositories, REPOSITORIES)
     assert m.form.title == "Half" && m.form.has_chosen("/code/api")
@@ -171,9 +171,7 @@ priv fn form_from(msg: Msg) -> Model {
     m
 }
 
-test "the form begins in the project that was used last, and with a plus in that one" {
-    let used = form_from(.NewChange)
-    assert used.form.workspace == "own" && used.form.project == "shop"
+test "the form begins in the project it was opened on" {
     let m = form_from(.NewChangeIn(SHOP))
     assert m.form.workspace == "client" && m.form.project == "shop" && m.form.number > 0
     assert encode(.ReadForm { part: .Workflows, number: 1, workspace: "client", project: "shop" }).1.view_of()[4..].to_vec() == std.bytes.of_str("/api/wizard?workspace=client&project=shop")
@@ -198,8 +196,8 @@ test "what was typed and picked goes along to another project" {
     let _ = pressed(mut m, .ChooseProject(""))
     assert m.form.title == "Half" && m.form.chosen == ["/code/shop", "/code/api"]
     let _ = pressed(mut m, .Back)
-    // A form that was begun stays where it is, unless a project is asked for.
-    let _ = pressed(mut m, .NewChange)
+    // A form that was begun stays where it is, unless another project is asked for.
+    let _ = pressed(mut m, .NewChangeOf("client"))
     assert m.form.project.is_empty() && m.form.title == "Half"
     let _ = pressed(mut m, .Back)
     let _ = pressed(mut m, .NewChangeIn(OWN_SHOP))
@@ -231,7 +229,7 @@ test "Back leads from the form to the page it was opened on" {
     let _ = does(mut m, .Back)
     assert (m.screen is .Project) && m.open == Option.Some(SHOP)
     let _ = does(mut m, .Back)
-    let _ = does(mut m, .NewChange)
+    let _ = does(mut m, .NewChangeOf("own"))
     let _ = does(mut m, .Back)
     assert m.screen is .Tree
 }

@@ -1,6 +1,10 @@
 /// The raven.
 namespace corvi_desktop
 
+/// A place in the window or in a drawing.
+@derive(Copy, Eq, Show)
+pub struct Spot { pub x: f32, pub y: f32 }
+
 /// Where the raven is in a drawing, and how it holds itself. It stands still as the icon has it.
 @derive(Copy, Eq, Show)
 pub struct Raven {

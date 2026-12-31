@@ -103,6 +103,10 @@ struct Live {
     touched_y: f32 = 0.0
     /// Whether the terminal's font was bound; it must be before anything is measured or drawn.
     has_font: bool = false
+    /// Whether a screen reader is on, whether it can do without a new page for now, and the page as it was told last.
+    has_reader: bool = false
+    is_reader_idle: bool = false
+    told: Vec<u8> = []
     app: App
     surface: ui.android.Surface<Tap>
 }
@@ -189,7 +193,25 @@ priv fn handled(mut l: Live, ev: ui.engine.HostEvent, data: [u8]) -> bool {
     }
     if ev.kind == ui.android.EV_TEXT_SCALE {
         l.app.space.text_curve = data.to_vec()
+        l.app.fields.fit(l.app.space)
         l.surface.inner.window.invalidate()
+        return true
+    }
+    if ev.kind == ui.android.EV_ACCESS {
+        l.has_reader = l.surface.reader_enabled(ev)
+        l.is_reader_idle = ev.b != 0
+        l.told = []
+        l.tell_reader()
+        return true
+    }
+    // A press comes as one of the scene's own events. These are left.
+    if ev.kind == ui.android.EV_ACCESS_ACTION {
+        if ev.mods == ui.android.SET_TEXT && l.app.fields.at(ui.engine.a11y_event_id(ev), l.app.model) is .Some(field) {
+            l.app.fields.write(field, std.text.from_utf8_lossy(data), mut l.app.model)
+            // Android measures only the field that has the focus, and more lines need more room.
+            l.surface.inner.window.eph.focus_to(ui.engine.a11y_event_id(ev))
+            l.surface.inner.window.invalidate()
+        } else { let _ = l.surface.scroll_page(ev) }
         return true
     }
     if l.app.fields.edited(mut l.app.model, ev, data) {
@@ -217,7 +239,7 @@ priv fn Live.is_editing(l: Live) -> bool {
 
 /// Scroll the field being edited above the keyboard, which takes its room from the screen.
 priv fn Live.reveal_field(mut l: Live) {
-    let area = ui.key("page").child(match l.app.model.screen { .Pair => "pair", .NewChange => "new-change", _ => "change" })
+    let area = page_id().child(match l.app.model.screen { .Pair => "pair", .NewChange => "new-change", _ => "change" })
     let focus = l.surface.inner.window.focused()
     let .Some(view) = l.surface.inner.window.rect_of(area) else { return }
     if l.revealed == focus && l.revealed_h == view.h { return }
@@ -231,7 +253,7 @@ priv fn Live.reveal_field(mut l: Live) {
     if l.surface.inner.window.eph.scroll_by(area, hidden, limit, now) { l.surface.inner.window.invalidate() }
 }
 
-priv fn pane_area() -> ui.Id { ui.key("page").child("pane") }
+priv fn pane_area() -> ui.Id { page_id().child("pane") }
 
 /// Fit the terminal to where the frame just laid out put it.
 priv fn Live.fit_terminal(mut l: Live, handle: u64) needs { ui.WindowHost } {
@@ -268,6 +290,7 @@ fn Live.receive(mut l: Live, handle: u64, ev: ui.engine.HostEvent, data: [u8]) -
             l.reveal_field()
             let _ = l.surface.overlay(l.surface.inner.window.focused())
         }
+        l.tell_reader()
         l.surface.show(handle)
     }
     let flags = l.surface.requests(if l.is_editing() { 1 } else { 0 }, false)
@@ -284,6 +307,15 @@ fn open_app() -> Live {
 
 /// The commands made since the last call, oldest first.
 fn Live.take_commands(mut l: Live) -> Vec<Outgoing> { std.mem.take(mut l.app.outbox) }
+
+/// What is on the page, with the names from `describe_label`, for a screen reader when one is on.
+priv fn Live.tell_reader(mut l: Live) { if l.has_reader && !l.is_reader_idle { l.told = l.surface.project_reader([]) } }
+
+/// The same to Android: the size written, or needed when there is less room.
+fn Live.write_told(l: Live, mut out: [u8]) -> u64 {
+    if out.len() >= l.told.len() { for i in 0..l.told.len() { out[i] = l.told[i] } }
+    l.told.len()
+}
 
 /// Describe the focused text field to Android: the size written, 0 when none has the focus.
 fn Live.write_editor(l: Live, mut out: [u8]) -> u64 {

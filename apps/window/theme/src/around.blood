@@ -1,0 +1,66 @@
+/// The dotted line around each workspace in the tree of the window and of the phone.
+namespace corvi_desktop
+
+priv const AROUND_W: f32 = 1.5
+/// From one dot of the line to the next.
+pub const DOTS: f32 = 4.0
+/// How far it is from the first and the last row of its workspace, with its own width.
+pub const AROUND: f32 = 6.0
+/// The radius of its corners, and how far it goes on to the right from there. The corners are about three dots long, and end where a
+/// pixel begins.
+priv const TURN: f32 = 7.75
+priv const ALONG: f32 = 3.0 * DOTS
+
+/// The height nearest to this one with a whole number of dots between the corners, so that they go on evenly around both.
+priv fn whole_dots(h: f32) -> f32 {
+    let corners = 2.0 * (AROUND_W + TURN)
+    corners + DOTS * ((h - corners) / DOTS).round()
+}
+
+/// A row of the tree: how high it is, what is free above it, and whether a workspace begins with it.
+@derive(Copy, Eq, Show)
+pub struct Row { pub begins: bool, pub above: f32, pub h: f32 }
+
+/// A line from above the row of a workspace to under the last thing in it: where it begins from the top, and how high it is.
+@derive(Copy, Eq, Show)
+priv struct Line { at: f32, h: f32 }
+
+priv fn lines_along(rows: [Row]) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let y: f32 = 0.0
+    for one in rows {
+        y += one.above
+        if one.begins { out.push(Line { at: y - AROUND, h: 0.0 }) }
+        y += one.h
+        if !out.is_empty() { out[out.len() - 1].h = whole_dots(y + AROUND - out[out.len() - 1].at) }
+    }
+    out
+}
+
+/// The lines of all workspaces, `left` from the edge. They go in a stack with the rows, in the room that those leave free there.
+pub fn lines_around<Msg>(mut v: ui.View<Msg>, rows: [Row], left: f32, ink: ui.Color) {
+    v.col("lines", ui.Box { pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        let y: f32 = 0.0
+        let lines = lines_along(rows)
+        for i in 0..lines.len() {
+            v.spacer("above-$i", .Fixed(AROUND_W), .Fixed(lines[i].at - y))
+            line_around(mut v, "line-$i", lines[i].h, ink)
+            y = lines[i].at + lines[i].h
+        }
+    }
+}
+
+/// It curves over the first row and under the last one.
+priv fn line_around<Msg>(mut v: ui.View<Msg>, key: str, h: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: AROUND_W + TURN + ALONG, h }) { mut c =>
+        let st = ui.canvas.StrokeStyle { width: AROUND_W, ink, caps: ui.CAP_DASH, dash_period: DOTS, dash_duty: AROUND_W / DOTS }
+        let left = AROUND_W / 2.0
+        let turn = left + TURN
+        // Both ends go from the right to the line down, which begins and ends with a dot: so they are alike, and no two dots meet.
+        for (y, down) in [(AROUND_W / 2.0, 1.0f32), (h - AROUND_W / 2.0, -1.0)] {
+            c.line(ui.canvas.Pt.new(turn + ALONG, y), ui.canvas.Pt.new(turn, y), st)
+            c.arc(ui.canvas.Pt.new(turn, y + down * TURN), TURN, -down * std.f32.PI / 2.0, -down * std.f32.PI, st)
+        }
+        c.line(ui.canvas.Pt.new(left, left + TURN), ui.canvas.Pt.new(left, h - left - TURN), st)
+    }
+}
