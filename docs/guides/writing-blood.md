@@ -18,7 +18,8 @@ blood show corvi_changes.Changes --slot mine   # one thing: a service, a functio
 - One file that does not load stops the whole workspace.
 - Blood has no formatter yet: write like the code around it, with lines up to about 180 characters.
 - After a change of a `package.blood`: `blood pkg lock`.
-- Without Blood on your PATH, write `bun ../packages/blood/src/node/main.ts` for `blood`.
+- Without the pinned version on your PATH ("toolchain … is not installed"), write `bun ../packages/blood/src/node/main.ts` for `blood`.
+- Some tests of `window/app` need what `bun run test:window` sets up, and fail with a plain `blood test`.
 
 ## A failure that ends the program
 

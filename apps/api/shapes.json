@@ -509,10 +509,12 @@
       "warnings?": ["string"]
     },
     "ConnectedPhone": { "serial": "string", "name": "string", "allowed": "boolean" },
+    "SuggestedNames": { "id?": "string", "branch?": "string" },
     "NewChange": {
       "id?": "string",
       "title?": "string",
       "branch?": "string",
+      "suggested?": "SuggestedNames",
       "checkouts?": ["CheckoutSpec"],
       "workspace?": "string",
       "project?": "string",

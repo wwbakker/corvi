@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Answer } from "../src/api.ts";
-import { git, repository } from "../src/repositories.ts";
+import { git, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
 const corvi = suite("suite-changes");
@@ -31,7 +31,83 @@ test("a change without an id is named after its title", async () => {
   const made = await api.post("/api/changes", { title: "Fix the Date Parser!", state: "Ideation" });
   expect(made.body.change.id).toBe("fix-the-date-parser");
   const again = await api.post("/api/changes", { title: "Fix the date parser", state: "Ideation" });
-  expect(again.status).toBe(409);
+  expect(again.status).toBe(201);
+  expect(again.body.change).toMatchObject({
+    id: "fix-the-date-parser-2",
+    branch: "fix-the-date-parser-2",
+    title: "Fix the date parser",
+  });
+});
+
+test("a title can be used again after its change ended, and by several at once", async () => {
+  const named = (): Promise<Answer> => api.post("/api/changes", { title: "Again", state: "Ideation" });
+  expect((await named()).body.change.id).toBe("again");
+  expect((await api.post("/api/changes/again/cancel", {})).status).toBe(200);
+  const all = await Promise.all([1, 2, 3, 4, 5].map(named));
+  expect(all.map((one) => one.body.change.id).sort()).toEqual([2, 3, 4, 5, 6].map((at) => `again-${at}`));
+  expect((await api.post("/api/changes/again/reopen")).status).toBe(200);
+  // An id that was typed is the user's: it is refused, and says why when the other is out of sight.
+  expect((await api.post("/api/changes/again-2/cancel", {})).status).toBe(200);
+  const typed = await idea("again-2");
+  expect(typed.status).toBe(409);
+  expect(typed.body.error).toContain("finished");
+});
+
+test("a second change for an issue gets a number behind its id and its branch, but not behind what was typed", async () => {
+  const suggested = { id: "P-7", branch: "P-7-faster-search" };
+  const named = async (extra: object = {}): Promise<object> =>
+    (await api.post("/api/changes", { title: "Faster search", state: "Ideation", suggested, ...extra })).body
+      .change;
+  expect(await named()).toMatchObject({ id: "P-7", branch: "P-7-faster-search" });
+  expect(await named()).toMatchObject({ id: "P-7-2", branch: "P-7-faster-search-2" });
+  expect(await named({ branch: "mine" })).toMatchObject({ id: "P-7-3", branch: "mine" });
+  // Its pull request would be found for this one too, so a branch is not shared even when the id is free.
+  expect(await named({ id: "P-7-again" })).toMatchObject({ id: "P-7-again", branch: "P-7-faster-search-3" });
+});
+
+test("a record that does not read keeps its name, and a branch is not given twice at once", async () => {
+  await corvi.write("changes/broken/change.json", "{ no");
+  const made = await api.post("/api/changes", { title: "Broken", state: "Ideation" });
+  expect(made.body.change.id).toBe("broken-2");
+  const all = await Promise.all(
+    [1, 2, 3, 4, 5, 6].map((at) => idea(`at-once-${at}`, { suggested: { branch: "P-8-at-once" } })),
+  );
+  expect(new Set(all.map((one) => one.body.change.branch)).size).toBe(6);
+});
+
+test("a branch that only the repository has counts as taken, unless the id was typed", async () => {
+  const source = await repositoryWithRemote(corvi.root(), "crowded");
+  await git(source, "branch", "taken");
+  await git(source, "branch", "release/1");
+  await git(source, "push", "--quiet", "origin", "main:theirs");
+  await git(source, "fetch", "--quiet", "origin");
+  const checkouts = [{ path: source, location: "new", branch: { kind: "change" } }];
+  const branchOf = async (sent: object): Promise<string> => {
+    const made = await api.post("/api/changes", { checkouts, ...sent });
+    const { id } = made.body.change;
+    return `${id} on ${await git(join(corvi.root(), "changes", id, "crowded"), "branch", "--show-current")}`;
+  };
+  expect(await branchOf({ title: "Taken" })).toBe("taken-2 on taken-2");
+  expect(await branchOf({ title: "Theirs" })).toBe("theirs-2 on theirs-2");
+  // Git has no room for a branch with the name of a folder of others.
+  expect(await branchOf({ title: "Release" })).toBe("release-2 on release-2");
+  // Who types its name goes on with it.
+  expect(await branchOf({ id: "taken" })).toBe("taken on taken");
+});
+
+test("two changes of one title have a worktree each, on a branch each", async () => {
+  const source = await repository(corvi.root(), "twins");
+  const checkouts = [{ path: source, location: "new", branch: { kind: "change" } }];
+  const folder = (id: string): string => join(corvi.root(), "changes", id, "twins");
+  for (const id of ["twin", "twin-2"]) {
+    const made = await api.post("/api/changes", { title: "Twin", checkouts });
+    expect(made.body.change.id).toBe(id);
+    expect(await git(folder(id), "branch", "--show-current")).toBe(id);
+  }
+  expect((await api.post("/api/changes/twin/cancel", { force: true })).status).toBe(200);
+  expect(await git(folder("twin-2"), "branch", "--show-current")).toBe("twin-2");
+  expect((await api.post("/api/changes/twin/reopen")).status).toBe(200);
+  expect(await git(folder("twin"), "branch", "--show-current")).toBe("twin");
 });
 
 test("a taken id, an id that is no folder name, a wrong phase and no repository are refused", async () => {

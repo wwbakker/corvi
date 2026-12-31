@@ -39,6 +39,15 @@ test "names for folders and branches are plain and short" {
     assert !slug("aaaaaaaaa bbbbbbbbb ccccccccc ddddddddd eeeeeeeee fffffffff g").ends_with("-")
 }
 
+test "a number that the server put behind an id is told from one that was in the name" {
+    let ids = ["fix-it", "fix-it-2", "PROJ-2", "PROJ-2-3", "plan", "plan-b", "plan-1"]
+    let found: Vec<str> = []
+    for id in ids { found.push(number_behind(id, std.slice.to_vec(ids).filter { it => it != id }) ?? "") }
+    assert found == ["", "2", "", "3", "", "", ""]
+    // The first of them is not always listed.
+    assert number_behind("fix-it-2", ["fix-it-3"]) == .Some("2")
+}
+
 test "a heading takes the place of the first one" {
     assert with_heading("# \n\nWhy:", "Faster") == "# Faster\n\nWhy:"
     assert with_heading("Why:", "Faster") == "# Faster\n\nWhy:"

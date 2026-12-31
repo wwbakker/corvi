@@ -20,9 +20,13 @@ test "an issue names the idea that has no name yet, and goes with it" {
     assert !m.tracking.is_changed()
     m.update(.Issue(.Choose(from_ticket(m.tracking.board.issues[0]))))
     m.update(.Issue(.Use))
-    assert m.dialog is .None && m.idea_name() == "Faster search" && m.idea_id() == "P-7" && m.text(.IdeaBranch) == "P-7-faster-search"
+    assert m.dialog is .None && m.idea_name() == "Faster search" && m.idea_id() == "P-7" && m.idea_branch() == "P-7-faster-search"
+    // Nobody typed them, so the server may put a number behind them.
+    assert m.text(.IdeaId) == "" && m.text(.IdeaBranch) == ""
     m.update(.CreateIdea)
-    assert m.sent().contains("\"extensions\":{\"jira\":{\"key\":\"P-7\"}}")
+    let sent = m.sent()
+    assert !sent.contains("{\"id\":\"P-7\",\"title\"") && sent.contains("\"suggested\":{\"id\":\"P-7\",\"branch\":\"P-7-faster-search\"}")
+    assert sent.contains("\"extensions\":{\"jira\":{\"key\":\"P-7\"}}")
 }
 
 test "an issue leaves a title you wrote alone, and can be taken away again" {
@@ -37,7 +41,7 @@ test "an issue leaves a title you wrote alone, and can be taken away again" {
     m.update(.Issue(.Ask { tracker: "jira", is_idea: true }))
     m.update(move row)
     m.update(.Issue(.Use))
-    assert m.idea_issue("jira") is .None
+    assert m.idea_issue("jira") is .None && m.idea_id() == "my-own-words"
 }
 
 test "a GitHub issue is looked for in the repositories that were picked, and a new one is picked at once" {

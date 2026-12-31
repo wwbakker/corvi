@@ -42,15 +42,68 @@ pub fn project_of(change: Change) -> Option<ProjectFacts> needs { Projects, corv
     if change.project.is_empty() { .None } else { Projects.find(corvi_settings.Settings.now().workspace(change.workspace).id, change.project) }
 }
 
+/// How many changes can have one name, by the numbers behind it.
+const MOST_WITH_ONE_NAME: u64 = 99
+
+/// What is taken by who looks for a free name.
+const NAMING: str = "naming"
+
+/// What a new change is to be called. A name that nobody typed can get a number.
+struct Names { id: str, branch: str, is_id_typed: bool, is_branch_typed: bool }
+
+fn names_in(sent: corvi_api.NewChange, title: str) -> Names fails { corvi_base.Refusal } {
+    let suggested = sent.suggested ?? corvi_api.SuggestedNames {}
+    let id = if sent.id is .Some(typed) { typed.trim().clone() } else if suggested.id.trim().is_empty() { slug(title, 60) } else { suggested.id.trim().clone() }
+    if id.is_empty() { fail corvi_base.wrong(if sent.id.is_none() { "the title needs a letter or a digit" } else { "a change needs an id" }) }
+    if !corvi_base.is_path_segment(id) || id.starts_with(".") { fail corvi_base.wrong("invalid change id: $id") }
+    let typed = sent.branch.trim().clone()
+    let branch = if !typed.is_empty() { typed.clone() } else if suggested.branch.trim().is_empty() { id.clone() } else { suggested.branch.trim().clone() }
+    // The branch of an id that was typed is called the same, and as much what the user asked for.
+    Names { id: id.clone(), branch: branch.clone(), is_id_typed: sent.id.is_some(), is_branch_typed: !typed.is_empty() || (sent.id.is_some() && branch == id) }
+}
+
+fn numbered(name: str, is_typed: bool, number: u64) -> str { if is_typed || number == 1 { name.clone() } else { "$name-$number" } }
+
+/// The branches that are there in the repositories where a new change gets one of its own.
+fn branches_there(checkouts: [Checkout]) -> Vec<str> needs { corvi_base.Commands } {
+    let all: Vec<str> = []
+    for one in checkouts {
+        // Where they cannot be read no checkout can be made either, and that says why.
+        if one.branch == .Own { all.append_cloned((try corvi_git.branch_names(one.path)).ok() ?? []) }
+    }
+    all
+}
+
+/// Writes the record of a new change under the first of its names that is free: `fix-it`, then `fix-it-2`. The branch gets the same
+/// number: work on a branch that was there would be taken for merged with the pull request that somebody made of it.
+fn create_named(record: std.json.Value, names: Names, checkouts: [Checkout]) -> Change needs { Changes, corvi_base.Commands, std.sys.Clock } fails { corvi_base.Refusal } {
+    // Before anybody has to wait for this.
+    let branches = if names.is_branch_typed { [] } else { branches_there(checkouts) }
+    // One after another: only an id is refused when it was taken in between, and not a branch.
+    wait_for(NAMING)
+    defer Changes.done_with(NAMING)
+    if names.is_id_typed {
+        if Changes.find(names.id)? is .Some(other) { fail corvi_base.conflict(if other.is_finished() { "a finished change has the id ${names.id}: choose another" } else { "change already exists: ${names.id}" }) }
+    }
+    branches.append_cloned(Changes.all().map { it => it.branch.clone() })
+    for number in 1..MOST_WITH_ONE_NAME + 1 {
+        let id = numbered(names.id, names.is_id_typed, number)
+        let branch = numbered(names.branch, names.is_branch_typed, number)
+        // Git cannot make `release` beside `release/1` either.
+        if !names.is_branch_typed && branches.any({ it => it == branch || it.starts_with("$branch/") }) { continue }
+        // One that does not read has its name too.
+        if !((try Changes.find(id)) is .Ok(.None)) { continue }
+        return Changes.create(with_text(with_text(record, "id", id), "branch", branch))?
+    }
+    fail corvi_base.conflict("no free name for ${names.id}: choose another")
+}
+
 /// Makes a change of what a client sent. Its checkouts are not there yet. `checkouts` are those of `sent` as they
 /// came: they go into the record with what this Corvi does not know of them.
 pub fn create(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> Change
-    needs { Changes, Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    needs { Changes, Projects, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let title = sent.title.trim().clone()
-    let id = if sent.id is .Some(id) { id.trim().clone() } else { slug(title, 60) }
-    if id.is_empty() { fail corvi_base.wrong(if sent.id.is_none() { "the title needs a letter or a digit" } else { "a change needs an id" }) }
-    if !corvi_base.is_path_segment(id) || id.starts_with(".") { fail corvi_base.wrong("invalid change id: $id") }
-    if Changes.find(id)?.is_some() { fail corvi_base.conflict("change already exists: $id") }
+    let names = names_in(sent, title)?
     let state = sent.state.trim()
     let phase = if state.is_empty() { Phase.Implementation } else { phase_named(state) ?? fail corvi_base.wrong("no state \"$state\"") }
     if phase != .Ideation && phase != .Implementation { fail corvi_base.wrong("a change is created as Ideation or Implementation, not $state") }
@@ -62,9 +115,8 @@ pub fn create(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> Change
         // Whatever is wrong with the project, it is the request that names it.
         if (try Projects.check(corvi_settings.Settings.now().workspace(workspace).id, project)) is .Err(refusal) { fail corvi_base.wrong(refusal.message()) }
     }
-    let branch = sent.branch.trim().clone()
     let now = corvi_base.now_text()
-    let record = corvi_base.object_of([("id", corvi_base.text_value(id)), ("branch", corvi_base.text_value(if branch.is_empty() { id.clone() } else { branch }))])
+    let record = corvi_base.object_of([("id", corvi_base.text_value(names.id)), ("branch", corvi_base.text_value(names.branch))])
     record = with_checkouts(record, checkouts)
     if sent.extensions is .Some(it) {
         if !it.is_object() { fail corvi_base.wrong("\"extensions\" has to be an object") }
@@ -78,7 +130,7 @@ pub fn create(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> Change
     record = with_text(record, "state", phase.name())
     record = with_text(record, "createdAt", now)
     if phase != .Ideation { record = with_text(record, "startedAt", now) }
-    let change = Changes.create(record)?
+    let change = create_named(record, names, checkouts)?
     tell(change, "change.created", "${change.name()} was created")
     change
 }

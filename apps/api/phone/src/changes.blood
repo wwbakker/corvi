@@ -33,12 +33,18 @@ pub struct CheckoutSpec {
     @std.Json(omit_empty) repository: str = ""
 }
 
+/// Names for a change that nobody typed, such as those of its issue. The server puts a number behind one that is taken.
+@derive(std.Json, Eq, Show)
+pub struct SuggestedNames { @std.Json(omit_empty) id: str = "", @std.Json(omit_empty) branch: str = "" }
+
 @derive(std.Json, Eq, Show)
 pub struct NewChange {
-    /// Made of the title when it is not said.
+    /// Refused when it is taken. When it is not said, it is the suggested one or made of the title, with a number when that is taken.
     @std.Json(omit_empty) id: Option<str> = .None
     @std.Json(omit_empty) title: str = ""
+    /// When it is not said, it is the suggested one or the id.
     @std.Json(omit_empty) branch: str = ""
+    @std.Json(omit_empty) suggested: Option<SuggestedNames> = .None
     checkouts: Vec<CheckoutSpec> = []
     @std.Json(omit_empty) workspace: str = ""
     @std.Json(omit_empty) project: str = ""

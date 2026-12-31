@@ -4,7 +4,6 @@ namespace corvi_feedback
 
 const IMAGES: str = "feedback-images"
 const LONGEST_TITLE: u64 = 80
-const MOST_WITH_ONE_ID: u64 = 99
 
 /// What others do for a change that is made here.
 pub shareable service Starts {
@@ -76,24 +75,13 @@ fn each_once(repositories: [std.json.Value]) -> Vec<std.json.Value> needs { corv
     all
 }
 
-/// Makes the change with an id that none has yet: `fix-it`, then `fix-it-2`.
+/// Makes the change, which is an idea.
 fn create_change(entry: Entry, repositories: [std.json.Value], workspace: str, project: str) -> corvi_changes.Change
-    needs { corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let title = title_of(entry)
     let slug = corvi_changes.slug(title, 60)
-    let base = if slug.is_empty() { "feedback" } else { slug }
-    for number in 1..MOST_WITH_ONE_ID + 1 {
-        let id = if number == 1 { "$base" } else { "$base-$number" }
-        if corvi_changes.Changes.find(id)?.is_some() { continue }
-        let wanted = corvi_api.NewChange { id: .Some(id), title: title.clone(), workspace: workspace.clone(), project: project.clone(), state: "Ideation" }
-        match (try corvi_changes.create(wanted, repositories)) {
-            .Ok(change) => return change.clone()
-            // Somebody else took it just now.
-            .Err(.Conflict { .. }) => continue
-            .Err(refusal) => fail refusal
-        }
-    }
-    fail corvi_base.conflict("no free change id for $base")
+    let suggested = corvi_api.SuggestedNames { id: if slug.is_empty() { "feedback" } else { slug } }
+    corvi_changes.create(corvi_api.NewChange { title, suggested: .Some(suggested), workspace: workspace.clone(), project: project.clone(), state: "Ideation" }, repositories)?
 }
 
 /// Puts the pictures into the folder of the change, and the plan that shows them.

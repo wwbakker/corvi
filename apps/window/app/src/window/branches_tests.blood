@@ -47,6 +47,15 @@ test "each project has its own changes under it, and what is in none or closed i
     std.test.assert_eq("in no project", m.tree_told(), "Default workspace: [a] two [b] three [none] +1 Open source: [none] draft four")
 }
 
+test "a change with the title of another shows the number that its id got" {
+    let m = with_tree()
+    for (i, id, title) in [(0u64, "fix-it", "Fix it"), (1, "fix-it-2", "Fix it"), (2, "PROJ-2", "Fix it"), (3, "fix-it-3", "Its own")] {
+        m.changes[i].id = id.clone()
+        m.changes[i].title = title.clone()
+    }
+    std.test.assert_eq("numbers", std.text.join([m.number_of_change(at) ?? "-" for at in [0u64, 1, 2, 3]], " "), "- 2 - -")
+}
+
 test "what is folded stays so, for a project by its workspace and for one that is gone no longer" {
     let m = with_tree()
     m.update(.Habit(.FoldInTree("default/b")))

@@ -69,6 +69,21 @@ pub fn slug(name: str) -> str { short_name(hyphened(name)) }
 /// The branch of a change for an issue: PROJ-123-what-it-is-about.
 pub fn branch_for(key: str, summary: str) -> str { short_name("$key-${hyphened(summary)}") }
 
+/// The number that tells an id from those of the other changes with its title: `2` for `fix-it-2` beside `fix-it` or `fix-it-3`. None when
+/// it is no number behind the same name.
+pub fn number_behind(id: str, others: [str]) -> Option<str> {
+    let (name, number) = parted(id) ?? return .None
+    for one in others { if one == name || (parted(one) is .Some(other) && other.0 == name) { return .Some(number) } }
+    .None
+}
+
+/// A name and the number that the server put behind it, which is never 1.
+priv fn parted(id: str) -> Option<(str, str)> {
+    let at = id.rfind("-") ?? return .None
+    let number = id[at + 1..id.len()].clone()
+    if (number.parse_u64() ?? 0) < 2 { .None } else { .Some((id[0..at].clone(), number)) }
+}
+
 priv fn short_name(name: str) -> str {
     let out = if name.len() > NAME_MAX { name[0..NAME_MAX].clone() } else { name.clone() }
     while out.ends_with("-") { out = out[0..out.len() - 1].clone() }

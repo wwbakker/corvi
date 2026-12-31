@@ -34,6 +34,25 @@ fn existing(branch: str) -> Wanted { Wanted { branch: branch.clone(), can_create
 
 fn refusal_of(result: Result<(), corvi_base.Refusal>) -> str { match result { .Ok(_) => "", .Err(it) => it.message() } }
 
+test "the names of branches are those that a repository has and those of its remotes" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let app = with_remote(folder.path())?
+            for name in ["here", "theirs/deep"] { let _ = must(app, ["branch", name.clone()])? }
+            let _ = push(app, "theirs/deep")?
+            let _ = must(app, ["branch", "-D", "theirs/deep"])?
+            let names = branch_names(app)?
+            names.sort()
+            assert names == ["here", "main", "main", "theirs/deep"]
+            assert (try branch_names(folder.path())) is .Err(_)
+        }
+    }
+}
+
 test "a worktree has its own branch, and is removed with it once that landed" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("corvi-git")?
