@@ -133,6 +133,28 @@ fn Sheet.ask(mut sheet: Sheet, asks: [corvi_api.NewQuestion], asker: Option<corv
     }
 }
 
+/// A time that an agent stopped for the user. `to` is empty while it still does.
+@derive(Eq, Show)
+pub struct Wait { from: str, to: str }
+
+/// When agents stopped for an answer.
+fn Sheet.waits(sheet: Sheet) -> Vec<Wait> {
+    let all: Vec<Wait> = []
+    for one in sheet.questions {
+        let question = one.question.clone()
+        if question.wait != .Some(true) { continue }
+        let to = if question.state == "open" { "" } else if question.answer is .Some(given) { given.at.clone() } else { question.updated_at.clone() }
+        // The user can answer again when the agent went on long ago. Its first item is the answer that it went on with.
+        for item in sheet.inbox {
+            if item.question != question.id { continue }
+            to = corvi_base.text_field(item.record, "createdAt") ?? to
+            break
+        }
+        all.push(Wait { from: question.created_at.clone(), to })
+    }
+    all
+}
+
 /// What an agent that read all there is works on: the user's answer, or until there is one the option it recommends.
 fn works_on(question: corvi_api.Question) -> corvi_api.Work {
     match question.answer {

@@ -357,7 +357,7 @@ jq -cs 'map(select(.outcome == "failed")) | group_by(.at[:10])[] | {x: .[0].at[:
 | Field | What it is |
 | --- | --- |
 | `label` | The title over the graph. Required |
-| `input` | The records it reads: `command` (a line that an agent ran), `ci-run` or `ci-job`. Required |
+| `input` | The records it reads: `command` (a line that an agent ran), `ci-run`, `ci-job`, `model-call` (an answer of a model to an agent) or `workflow-step` (a time that a change was at a step of its workflow). Required |
 | `since` | Of how many days, such as `90d`; `30d` without it, `400d` at most |
 | `show` | `line`, `bar` or `table` |
 | `unit` | `seconds`, `count` or `percent` (`12.5` is 12.5%) |
@@ -372,13 +372,18 @@ other.
 | --- | --- |
 | `id`, `kind`, `at` | `at` is when it began, in UTC (`2026-12-30T09:15:00Z`) |
 | `duration` | Seconds; not there when it is not known |
-| `outcome` | `ok`, `failed` or `stopped`; not there when it is not known |
+| `outcome` | `ok`, `failed` or `stopped`; not there when it is not known. A step is `stopped` when the change went to another one without finishing it, or was completed during it |
 | `workspace`, `project`, `change`, `repository` | What is known of them |
 | `source` | `agent`, `session` and `call`, or the `url` of a run |
 | `commands` | Of a `command`: the names of what ran in the line. Empty when Corvi could not take it apart |
 | `background`, `loop`, `mayIncludeWaiting` | Of a `command`: `true`, or not there |
 | `workflow`, `branch`, `event`, `attempt` | Of a `ci-run` and a `ci-job` |
 | `job`, `queued`, `steps` | Of a `ci-job`: its name, the seconds that it waited, and the `name`, `duration` and `outcome` of each step |
+| `model`, `tokens` | Of a `model-call`: `tokens` has `input`, `output`, `cacheRead` and `cacheWrite`, each only when the agent's program says it. `input` is without the two of the cache |
+| `subagent` | Of a `model-call` for a subagent: the key of its profile, such as `workspace:reviewer`, or `claude` for one that Claude Code started by itself. When its profile could not be read, it is the name of its folder. Not there for the change's own agent |
+| `workflow` | Of a `model-call` and a `workflow-step`: what the change's workflow is called |
+| `step`, `label`, `result` | Of a `workflow-step`: its id, its name, and the outcome it was finished with, such as `changes-requested` |
+| `waited` | Of a `workflow-step`: the seconds of `duration` that are known to be waiting for you; not there when nothing is known |
 
 It prints one JSON object on each line:
 
@@ -395,7 +400,8 @@ no more than once a minute.
 - It counts in a workspace, for each of its projects, and in a project. In a repository it does nothing, and is marked: each
   change could have another version.
 - It runs only once you [approved](interface.md#graphs-of-your-own) it, as you, on this computer.
-- Corvi ships **How long commands take** (`time-per-command`) and **How long the CI takes** (`ci-duration`), which need
+- Corvi ships **How long commands take** (`time-per-command`), **How long the CI takes** (`ci-duration`), **Tokens per change**
+  (`tokens-per-change`), **Review rounds per change** (`review-rounds`) and **Time per workflow step** (`time-per-step`), which need
   [`jq`](https://jqlang.org). A workspace that was there before them has none: [copy them](#the-built-in-files).
 
 ## Workflow templates and workflow steps

@@ -35,7 +35,7 @@ one program.
 - `scripts/` (`corvi_scripts`): the scripts and prompts of a change: which it is offered, what is filled in, and in which
   terminal one runs. `setup` runs those for new checkouts.
 - `change-workflow/` (`corvi_change_workflow`): the workflow of a change. `moves` has the rules, `workflow` reads and
-  writes the file, `saving` makes templates of it, `guide` is what an agent reads. An agent that starts on a workflow
+  writes the file, `visits` tells its history as times at a step, `saving` makes templates of it, `guide` is what an agent reads. An agent that starts on a workflow
   waits in the `Lounge` until the checkouts are ready. The harnesses give it `Agents`; the terminals ask `PaneRules`.
 - `subagents/` (`corvi_subagents`): agents that work for the agent of a change. `subagent.blood` is what is on disk,
   `turns.blood` and `standing.blood` the rules on it, `starting.blood` and `speaking.blood` what is done with windows and
@@ -48,8 +48,9 @@ one program.
   `running.blood` a run, in the project or in a change that is made for it. A run is claimed with a file first (`Shelf.claim`),
   because two servers can share the folder. What nobody clicks on runs only after `corvi_scripts.is_approved` with the
   text that runs, read once.
-- `insights/` (`corvi_insights`): what is measured. `looking.blood` makes records of what agents ran, as the harnesses read it from their
-  sessions, and `runs.blood` of the CI, as the trackers ask for it. `records.blood` keeps them, a file for each kind and day, and an `id` keeps one
+- `insights/` (`corvi_insights`): what is measured. `looking.blood` makes records of what agents ran and what their models took, as the harnesses
+  read it from their sessions, `steps.blood` of the steps of workflows, from the history that `change-workflow` keeps, and `runs.blood` of the CI, as the
+  trackers ask for it. Reading more from a session than before needs another `READING`, or what is there already is never read for it. `records.blood` keeps them, a file for each kind and day, and an `id` keeps one
   that is read twice from being there twice. `forms.blood` names a command without anything in it that can be a secret: a test puts one everywhere, and
   another compares it with bash on random lines.
   `figures.blood` counts for the page, and `queries.blood` runs the query scripts that the user approved. Who wants a look says so to

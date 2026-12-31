@@ -202,5 +202,11 @@ fn read_text(text: str) -> Read {
 
 fn read_of(change: corvi_changes.Change) -> Read needs { std.sys.Fs } { read_text(corvi_changes.read_file(change, FILE)) }
 
+/// The workflow of a change as `flow_of` has it, for who has to know that its file could not be read.
+pub fn find_flow(change: corvi_changes.Change) -> Option<corvi_core.Flow> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let text = corvi_base.read_if_there("${change.folder}/$FILE")? ?? ""
+    if read_text(text) is .AFlow { flow } { .Some(flow) } else { .None }
+}
+
 /// The workflow of a change; none when it has none that can be followed.
-pub fn flow_of(change: corvi_changes.Change) -> Option<corvi_core.Flow> needs { std.sys.Fs } { if read_of(change) is .AFlow { flow } { .Some(flow) } else { .None } }
+pub fn flow_of(change: corvi_changes.Change) -> Option<corvi_core.Flow> needs { std.sys.Fs } { find_flow(change) ?? .None }
