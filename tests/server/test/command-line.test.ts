@@ -8,7 +8,15 @@ import { standIn } from "../src/programs.ts";
 import { git, repository } from "../src/repositories.ts";
 import { startServer, suite } from "../src/suite.ts";
 
-const corvi = suite("suite-command-line");
+const corvi = suite("suite-command-line", {
+  config: {
+    workspaces: [
+      { id: "main", name: "Main" },
+      { id: "side", name: "Side" },
+      { id: "far", name: "Far", remote: { url: "http://127.0.0.1:9", workspace: "default" } },
+    ],
+  },
+});
 const { api } = corvi;
 const run = corviIn(() => corvi.root());
 
@@ -366,6 +374,42 @@ test("changes are listed that are not finished, and the others are counted", asy
     ["--state", "Done"],
   ])
     expect((await run([...own, ...wrong])).code).toBe(EXIT.usage);
+});
+
+test("changes are listed of one project or workspace, and none is not said of what is not there", async () => {
+  // Two projects with one id.
+  for (const workspace of ["main", "side"]) {
+    const own = ["--workspace", workspace];
+    expect((await run(["project", "create", "Twin", ...own])).code).toBe(EXIT.ok);
+    const id = `TWIN-${workspace}`;
+    const made = await run(["change", "create", id, "--title", id, "--project", "twin", ...own]);
+    expect(made.code).toBe(EXIT.ok);
+  }
+  const twins = async (args: string[], env: Record<string, string> = {}): Promise<string[]> => {
+    const { code, out } = await run(["change", "list", "--json", ...args], { env });
+    expect([args, code]).toEqual([args, EXIT.ok]);
+    return JSON.parse(out).map((change: { id: string }) => change.id);
+  };
+  expect(await twins(["--project", "twin", "--workspace", "side"])).toEqual(["TWIN-side"]);
+  // Without a workspace it is that of the pane, and outside of one the first.
+  expect(await twins(["--project", "twin"])).toEqual(["TWIN-main"]);
+  const pane = { CORVI_PROJECT_ID: "twin", CORVI_PROJECT_WORKSPACE: "side" };
+  expect(await twins(["--project", "twin"], pane)).toEqual(["TWIN-side"]);
+  expect(await twins(["--project", "twin"], { CORVI_CHANGE_ID: "TWIN-side" })).toEqual(["TWIN-side"]);
+  expect(await twins(["--workspace", "side"])).toEqual(["TWIN-side"]);
+  expect(await twins([])).toEqual(expect.arrayContaining(["TWIN-side", "TWIN-main"]));
+  for (const wrong of [
+    ["--project", "twin-typo"],
+    ["--workspace", "nowhere"],
+    // Its changes are on another server, which is not asked.
+    ["--workspace", "far"],
+    ["--workspace", "far", "--project", "twin"],
+    ["--workspace", "*", "--project", "twin"],
+  ]) {
+    const { code, out, err } = await run(["change", "list", ...wrong]);
+    expect([wrong, code, out]).toEqual([wrong, EXIT.refused, ""]);
+    expect(err).toContain(wrong[1] ?? "");
+  }
 });
 
 test("feedback is listed that is open, and the rest is counted", async () => {

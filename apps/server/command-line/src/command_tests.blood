@@ -84,6 +84,12 @@ test "a time is told in words" {
     std.test.assert_eq("line", one_line("a\n\n b\tc"), "a b c")
 }
 
+test "a change is of the workspace that it names, else of the first" {
+    let homes: Vec<str> = [home_of(object([("workspace", str_value(own))]), ["main", "side"]) for own in ["side", "main", "gone", ""]]
+    std.test.assert_eq("homes", homes, ["side", "main", "main", "main"])
+    std.test.assert_eq("none named", home_of(object([]), ["main", "side"]), "main")
+}
+
 test "a list says what it leaves out, and how to get it" {
     std.test.assert_eq("nothing", left_out(.Shell, 0, 0, "done or dismissed", "all"), "")
     std.test.assert_eq("finished", left_out(.Shell, 0, 390, "done or dismissed", "all"), "left out: 390 done or dismissed (--all gives them too)")

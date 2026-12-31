@@ -111,13 +111,8 @@ fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs 
             for key in ["status", "kind", "tag", "source"] { whose.push((key.clone(), given.text(key) ?? "")) }
             whose.push(("q", given.text("search") ?? ""))
             let fitting = corvi_base.items_field(context.get("/feedback${query(whose)}")?, "entries")
-            let is_whole = given.has("status") || given.flag("all")
-            let wanted = if is_whole { fitting.clone() } else { fitting.filter { it => shown(it, "status") == "open" } }
-            let listed = given.limited(wanted)
-            let lines = [entry_line(it) for it in listed]
-            let outcome = done(corvi_base.list_of(listed), lines_or(lines, if is_whole { "no feedback entries" } else { "no open feedback entries" }))
-            outcome.left_out = left_out(context.face, wanted.len() - listed.len(), fitting.len() - wanted.len(), "done or dismissed", "all")
-            outcome
+            let of = Listing { things: "feedback entries", finished: "done or dismissed", asked_by: "status" }
+            short_list(context.face, given, of, fitting, { it => shown(it, "status") == "open" }, { it => entry_line(it) })
         }
         "feedback.get" => {
             let entry = context.get("$one$of")?

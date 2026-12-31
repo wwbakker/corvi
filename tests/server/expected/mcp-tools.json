@@ -41,7 +41,11 @@
             },
             "project": {
               "type": "string",
-              "description": "list: only the changes of the project with this id, in any workspace; create: the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane)"
+              "description": "list: only the changes of this project, by its id; create: the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane)"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "list: only the changes of this workspace, by its id (default for a project: this pane's own, else the default workspace); create: the workspace it belongs to (default: a project's own in its pane, else the default workspace)"
             },
             "limit": {
               "type": "integer",
@@ -62,10 +66,6 @@
             "branch": {
               "type": "string",
               "description": "create: the branch its checkouts use (default: the id); repository.add: change: the change's own branch (the default); current: the one checked out; existing: one named by branchName"
-            },
-            "workspace": {
-              "type": "string",
-              "description": "the workspace it belongs to (default: a project's own in its pane, else the default workspace) (create)"
             },
             "workflow": {
               "type": "string",
@@ -993,7 +993,11 @@
             },
             "project": {
               "type": "string",
-              "description": "list: only the changes of the project with this id, in any workspace; create: the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane)"
+              "description": "list: only the changes of this project, by its id; create: the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane)"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "list: only the changes of this workspace, by its id (default for a project: this pane's own, else the default workspace); create: the workspace it belongs to (default: a project's own in its pane, else the default workspace)"
             },
             "limit": {
               "type": "integer",
@@ -1014,10 +1018,6 @@
             "branch": {
               "type": "string",
               "description": "the branch its checkouts use (default: the id) (create)"
-            },
-            "workspace": {
-              "type": "string",
-              "description": "the workspace it belongs to (default: a project's own in its pane, else the default workspace) (create)"
             },
             "workflow": {
               "type": "string",
@@ -1158,7 +1158,11 @@
             },
             "project": {
               "type": "string",
-              "description": "list: only the changes of the project with this id, in any workspace; create: the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane)"
+              "description": "list: only the changes of this project, by its id; create: the project of that workspace it belongs to, by its id; \"\" for none (default: a project's own in its pane)"
+            },
+            "workspace": {
+              "type": "string",
+              "description": "list: only the changes of this workspace, by its id (default for a project: this pane's own, else the default workspace); create: the workspace it belongs to (default: a project's own in its pane, else the default workspace)"
             },
             "limit": {
               "type": "integer",
@@ -1179,10 +1183,6 @@
             "branch": {
               "type": "string",
               "description": "create: the branch its checkouts use (default: the id); repository.add: change: the change's own branch (the default); current: the one checked out; existing: one named by branchName"
-            },
-            "workspace": {
-              "type": "string",
-              "description": "the workspace it belongs to (default: a project's own in its pane, else the default workspace) (create)"
             },
             "workflow": {
               "type": "string",

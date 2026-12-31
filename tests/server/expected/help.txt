@@ -3,7 +3,7 @@ corvi — control a change from the command line
 
 usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
 
-  change list [--all] [--state Ideation|Implementation|Verification|Blocked|Completed|Cancelled] [--project <project>] [--limit <limit>]
+  change list [--all] [--state Ideation|Implementation|Verification|Blocked|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
                                       the changes that are not completed or cancelled, newest first
   change create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>] [--start-agent]
                                       make a new idea, then print the next steps
@@ -150,7 +150,7 @@ corvi change — this change's record and lifecycle
 
 usage: corvi change <command> [args]
 
-  list [--all] [--state Ideation|Implementation|Verification|Blocked|Completed|Cancelled] [--project <project>] [--limit <limit>]
+  list [--all] [--state Ideation|Implementation|Verification|Blocked|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
                                       the changes that are not completed or cancelled, newest first
   create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>] [--start-agent]
                                       make a new idea, then print the next steps

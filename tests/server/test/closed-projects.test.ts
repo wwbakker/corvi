@@ -274,6 +274,10 @@ test("the command line lists the closed ones only when asked", async () => {
     "shop\tShop (closed)",
   );
   expect((await cli(["project", "show", "shop", "--workspace", "main"])).out).toContain("closed:       yes");
+  // It has a change, so an empty list would not be true.
+  const changes = await cli(["change", "list", "--project", "shop", "--workspace", "main"]);
+  expect([changes.code, changes.out]).toEqual([4, ""]);
+  expect(changes.err).toContain("the project shop is closed");
   await open();
 });
 

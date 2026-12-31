@@ -18,6 +18,19 @@ fn lines_or(lines: Vec<str>, none: str) -> str { if lines.is_empty() { none.clon
 
 fn flag_name(face: Face, key: str) -> str { if face == .Shell { "--${dashed(key)}" } else { key.clone() } }
 
+/// The words for a list: what is in it, what its finished ones are called, and the field that asks for those in one state.
+struct Listing { things: str, finished: str, asked_by: str }
+
+/// Of what fits the filters, the open ones, or all when that or a state is asked for, up to the limit.
+fn short_list(face: Face, given: Given, of: Listing, fitting: Vec<std.json.Value>, is_open: |std.json.Value| -> bool, line: |std.json.Value| -> str) -> Outcome {
+    let is_whole = given.has(of.asked_by) || given.flag("all")
+    let wanted = if is_whole { fitting.clone() } else { fitting.filter { it => is_open(it) } }
+    let listed = given.limited(wanted)
+    let outcome = done(corvi_base.list_of(listed), lines_or(listed.map { it => line(it) }, if is_whole { "no ${of.things}" } else { "no open ${of.things}" }))
+    outcome.left_out = left_out(face, wanted.len() - listed.len(), fitting.len() - wanted.len(), of.finished, "all")
+    outcome
+}
+
 /// What a list leaves out, as its last line; empty when that is nothing. `hidden` are left out because nobody asked for
 /// them: `what` they are, and the flag `key` that gives them.
 fn left_out(face: Face, over_limit: u64, hidden: u64, what: str, key: str) -> str {
