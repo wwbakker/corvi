@@ -143,6 +143,8 @@ const corvi = suite("suite-migrations", {
 });
 const { api } = corvi;
 
+/** What is remembered of the schedule that is a prompt now. */
+const MEMORY = "workspaces-data/home/schedules/shop/deps.prompt.md.json";
 const FILES = [
   "projects/home/shop/deps.prompt.md",
   "config.json",
@@ -156,7 +158,7 @@ const FILES = [
   "workspaces/home/new.step.md",
   "workspaces/away/claude.harness.md",
   "changes/OLD-1/subagents/r-1/session.json",
-  "workspaces-data/home/schedules/shop/deps.prompt.md.json",
+  MEMORY,
   "projects/home/store/PROJECT.md",
   "projects/home/old/PROJECT.md",
 ];
@@ -175,7 +177,7 @@ test("a server serves what an earlier one left in today's shape", async () => {
   expect(await corvi.file("workspaces", "home", "scripts", "lint.script.md")).toBe(
     "---\nlabel: Lint\n---\ntrue\n",
   );
-  expect((await corvi.json("workspaces-data/home/schedules/shop/deps.prompt.md.json")).runs).toEqual([
+  expect((await corvi.json(MEMORY)).runs).toEqual([
     { at: createdAt, outcome: "started", changes: ["OLD-1"] },
     { at: createdAt, outcome: "started", window: "w3" },
   ]);
@@ -315,6 +317,8 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-30-closed-projects",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
+  // The first look at the schedules can still be to come. It turns off what nobody approved, once.
+  await until(async () => (await corvi.json(MEMORY)).timing, "off");
   const converted = await read();
   await corvi.restart();
   expect(await read()).toEqual(converted);

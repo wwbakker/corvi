@@ -88,6 +88,9 @@ pub fn create(project: corvi_projects.Project, draft: corvi_api.ScheduleCreate) 
     let path = "${project.folder}/$name"
     let blank = corvi_configuration.ConfigFile { kind: if kind == "script" { .Script } else { .Prompt }, id, relative: name.clone(), source: .Project, origin: project.id.clone(), origin_label: project.title.clone(), path: path.clone() }
     let file = checked(blank, text)?
+    // A look that finds it waits until it is known whether it is approved.
+    corvi_changes.wait_for(path)
+    defer corvi_changes.Changes.done_with(path)
     let done: Result<(), std.sys.IoError> = try {
         let new = std.sys.Fs.open(path, .CreateNew)?
         let written = try std.sys.Fs.write_all(new, std.bytes.of_str(text))
@@ -130,6 +133,9 @@ pub fn edit(project: corvi_projects.Project, id: str, edit: corvi_api.ScheduleUp
 
 /// The user read this version, and lets it run by itself here.
 pub fn approve(project: corvi_projects.Project, id: str, revision: str) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let path = must_find(project, id)?.file.path
+    corvi_changes.wait_for(path)
+    defer corvi_changes.Changes.done_with(path)
     let file = must_be(project, id, revision)?
     if !file.problem.is_empty() { fail corvi_base.wrong(file.problem) }
     let was_approved = is_approved(project, file)
