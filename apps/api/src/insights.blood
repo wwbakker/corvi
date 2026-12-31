@@ -100,7 +100,7 @@ pub struct InsightRun {
     id: str
     at: str
     @std.Json(omit_empty) duration: Option<f64> = .None
-    /// "ok", "failed" or "stopped"; empty when that is not known.
+    /// "ok", "failed", "stopped" or "not-started", for a job that got no runner; empty when that is not known.
     @std.Json(omit_empty) outcome: str = ""
     @std.Json(rename: "background", omit_empty) is_background: Option<bool> = .None
     /// Somebody may have had to allow it first, within the duration.

@@ -60,6 +60,24 @@ const OLD: Record<string, unknown> = {
   },
 };
 
+/** Records of the CI, of when a job without a runner was "stopped" and its run "failed". */
+const RUNS = "state/corvi/insights/ci-run/2026-12-30.jsonl";
+const JOBS = "state/corvi/insights/ci-job/2026-12-30.jsonl";
+/** The jobs of a run that was at it at midnight. */
+const JOBS_AFTER = "state/corvi/insights/ci-job/2026-12-31.jsonl";
+/** A line that was cut off inside a character. */
+const CUT = Uint8Array.of(0x7b, 0xc3, 0x0a);
+const record = (id: string, outcome: string, more: object = {}): object => ({
+  id: `github:github.com/acme/shop:${id}`,
+  at: "2026-12-30T23:29:44Z",
+  outcome,
+  ...more,
+});
+const STEPS = { duration: 60, queued: 2, steps: [{ name: "Test", outcome: "ok" }] };
+const WAITED = { duration: 901, queued: 0, steps: [] };
+const lined = (...all: (object | string)[]): string =>
+  all.map((one) => `${typeof one === "string" ? one : JSON.stringify(one)}\n`).join("");
+
 /** A schedule in another encoding: `é` is one byte. */
 const LATIN = new Uint8Array(Buffer.from("---\ntitle: Caf\u00e9\ncron: 0 9 * * 1\n---\nx\n", "latin1"));
 
@@ -116,6 +134,31 @@ const corvi = suite("suite-migrations", {
         closed: [],
       }),
     );
+    await Bun.write(
+      `${root}/${RUNS}`,
+      lined(
+        record("1:1", "failed", { mine: 1 }),
+        "cut off {",
+        record("2:1", "failed"),
+        record("3:1", "stopped"),
+        record("4:1", "failed"),
+        record("5:1", "failed"),
+      ),
+    );
+    await Bun.write(
+      `${root}/${JOBS_AFTER}`,
+      Buffer.concat([CUT, Buffer.from(lined(record("5:1:50", "stopped", WAITED)))]),
+    );
+    await Bun.write(
+      `${root}/${JOBS}`,
+      lined(
+        record("1:1:10", "stopped", WAITED),
+        record("1:1:11", "ok", STEPS),
+        record("2:1:20", "stopped", WAITED),
+        record("2:1:21", "failed", STEPS),
+        record("3:1:30", "stopped", STEPS),
+      ),
+    );
     const shopOf = `${root}/projects/home/shop`;
     await Bun.write(`${shopOf}/PROJECT.md`, "---\ntitle: Shop\n---\n");
     const old =
@@ -161,6 +204,8 @@ const FILES = [
   MEMORY,
   "projects/home/store/PROJECT.md",
   "projects/home/old/PROJECT.md",
+  RUNS,
+  JOBS,
 ];
 
 test("a server serves what an earlier one left in today's shape", async () => {
@@ -303,6 +348,35 @@ test("an archived project is closed in its workspace, and its file stays as it w
   expect(projects.filter((one: { archived: boolean }) => one.archived)).toMatchObject([{ id: "old" }]);
 });
 
+test("a job of the CI that got no runner is told from one that was stopped, and its run from one that failed", async () => {
+  const read = async (path: string): Promise<unknown[]> =>
+    (await corvi.file(path))
+      .trim()
+      .split("\n")
+      .map((line) => (line.startsWith("{") ? JSON.parse(line) : line));
+  // One with a job that did fail stays failed, and so does one whose jobs nobody knows.
+  expect(await read(RUNS)).toEqual([
+    record("1:1", "not-started", { mine: 1 }),
+    "cut off {",
+    record("2:1", "failed"),
+    record("3:1", "stopped"),
+    record("4:1", "failed"),
+    record("5:1", "not-started"),
+  ]);
+  const after = Buffer.from(await Bun.file(join(corvi.root(), JOBS_AFTER)).arrayBuffer());
+  expect(after.subarray(0, CUT.length)).toEqual(Buffer.from(CUT));
+  expect(JSON.parse(after.subarray(CUT.length).toString())).toEqual(
+    record("5:1:50", "not-started", { queued: 901, steps: [] }),
+  );
+  expect(await read(JOBS)).toEqual([
+    record("1:1:10", "not-started", { queued: 901, steps: [] }),
+    record("1:1:11", "ok", STEPS),
+    record("2:1:20", "not-started", { queued: 901, steps: [] }),
+    record("2:1:21", "failed", STEPS),
+    record("3:1:30", "stopped", STEPS),
+  ]);
+});
+
 test("each conversion is written down, so that a second start changes nothing", async () => {
   const config = await corvi.json("config.json");
   expect(config.ownKey).toEqual({ kept: true });
@@ -322,6 +396,7 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-29-schedules-into-prompts",
     "2026-12-30-closed-projects",
     "2026-12-31-schedules-apart",
+    "2026-12-31-runs-not-started",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   // The first look at the schedules can still be to come. It turns off what nobody approved, once.

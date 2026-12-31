@@ -704,6 +704,39 @@ test("the runs of the CI and their jobs are recorded once, with every attempt", 
     `${runs}/1/attempts/1/jobs?per_page=100&page=1`,
   ]);
 
+  // One that got no runner in time: GitHub cancels the job, gives it the time that it was made, and calls the run failed.
+  const noRunner = {
+    id: 69,
+    name: "test-macos",
+    status: "completed",
+    conclusion: "cancelled",
+    steps: [],
+    runner_name: "",
+    created_at: daysAgo(1),
+    started_at: daysAgo(1),
+    completed_at: daysAgo(1, 900),
+  };
+  const { jobs: ran } = jobs(6, 1) as { jobs: object[] };
+  await list(run(7, 1, { conclusion: "failure" }), run(6, 1, { conclusion: "failure" }), again);
+  await gh.answers(`${runs}/6/attempts/1/jobs`, { out: { jobs: [...ran, noRunner] } });
+  await gh.answers(`${runs}/7/attempts/1/jobs`, {
+    out: { jobs: [{ ...noRunner, id: 79 }, ...(jobs(7, 1, "failure") as { jobs: object[] }).jobs] },
+  });
+  await corvi.restart();
+  const known = async (kind: string, id: string): Promise<Stored | undefined> =>
+    (await all(kind)).find((one) => one.id === `github:github.com/acme/ci:${id}`);
+  expect(
+    await poll(
+      () => known("ci-run", "6:1"),
+      (one) => one !== undefined,
+    ),
+  ).toMatchObject({ outcome: "not-started" });
+  const waited = await known("ci-job", "6:1:69");
+  expect(waited).toMatchObject({ outcome: "not-started", at: daysAgo(1), queued: 900, steps: [] });
+  expect(waited).not.toHaveProperty("duration");
+  // A job did fail in the other.
+  expect(await known("ci-run", "7:1")).toMatchObject({ outcome: "failed" });
+
   // Each page of the jobs of a large run is a request too. Half of a run is none: the next look takes it whole.
   const many = Array.from({ length: 101 }, (_, nth) => ({
     id: 5000 + nth,
