@@ -5,7 +5,7 @@ namespace corvi_files
 pub fn move_to(root: Root, from: str, to: str, to_root: Option<Root>, by_git: bool) -> Placed
     needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let trip = trip_of(root, from, to, to_root, "moved")?
-    if by_git && !trip.place.is_git { fail corvi_base.wrong("git mv is for a checkout's files") }
+    if by_git && !trip.place.has_git()? { fail corvi_base.wrong("git mv is for a checkout's files") }
     if by_git && trip.is_across() { fail corvi_base.wrong("git mv stays within one checkout") }
     if !trip.is_across() && trip.from == trip.to { return trip.place.placed(trip.to, trip.source.inside) }
     let target = trip.target()?

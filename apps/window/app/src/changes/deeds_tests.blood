@@ -165,10 +165,13 @@ test "the dashboard reads its cards again as time goes by, and a completion each
     m.poll()
     m.follow()
     assert m.sent() == ""
+    m.granted(.CardRows { key: "a git /r/web" }, 200, "{\"items\":[]}")
+    m.granted(.Progress { change: "a" }, 200, "null")
     m.now_ns = 15_000_000_000
     m.poll()
     m.follow()
     assert m.sent().contains("/cards/git/items")
+    m.granted(.Progress { change: "a" }, 200, "null")
     m.at_work.push("a")
     m.now_ns += 1_000_000_000
     m.poll()

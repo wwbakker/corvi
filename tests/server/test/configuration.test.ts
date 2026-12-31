@@ -124,6 +124,30 @@ test("every typed file has a key and a label, and says what is wrong or off", as
   expect((await entry("harnesses/unread.harness.md"))?.problems).not.toBeEmpty();
 });
 
+test("a name that finds no file is said with its place in the file first", async () => {
+  const lost = {
+    "subagents/lost.subagent.md": "---\nlabel: Lost\nharness: pi\nbasedOnHarnessProfile: gone\n---\nWork.\n",
+    "principles/first.principle.md": "---\nsummary: First.\n---\n",
+    "principles/lost.decision.md":
+      "---\nsummary: Lost.\nfrom:\n  - { id: first, because: x }\n  - { id: gone, because: x }\n---\n",
+    "workflow-templates/lost-twice.workflow.yaml":
+      "label: Lost\nsteps:\n  - { id: a, step: gone }\n  - { id: b, workflow: gone }\nedges: []\n",
+  };
+  for (const [path, text] of Object.entries(lost)) await corvi.write(`${AT}${path}`, text);
+  const problems = async (path: keyof typeof lost): Promise<string[] | undefined> =>
+    (await entry(path))?.problems;
+  expect(await problems("subagents/lost.subagent.md")).toEqual([
+    'basedOnHarnessProfile: no harness profile "gone"',
+  ]);
+  expect(await problems("principles/lost.decision.md")).toEqual([
+    'from[1].id: no principle or decision "gone"',
+  ]);
+  expect(await problems("workflow-templates/lost-twice.workflow.yaml")).toEqual([
+    'steps[0].step: no workflow step "gone"',
+    'steps[1].workflow: no workflow template "gone"',
+  ]);
+});
+
 test("a workflow without steps says so, and is not offered to a change", async () => {
   await corvi.write(`${AT}workflow-templates/empty.workflow.yaml`, "label: Empty\nsteps: []\nedges: []\n");
   expect((await entry("workflow-templates/empty.workflow.yaml"))?.problems?.join()).toContain(
@@ -410,6 +434,24 @@ test("a project is a place for configuration, between its changes' repositories 
   expect(await Bun.file(record).text()).toContain("subagents: workspace:last\n");
   expect((await corvi.json("changes", "IN-SHOP", "change.json")).userHarnessProfile).toBe("workspace:last");
   expect((await api.patch("/api/projects/shop", { archived: false })).status).toBe(200);
+});
+
+test("a project's template can name a step by its key, and a change that gets it remembers the file", async () => {
+  const { path: folder } = (await api.post("/api/projects", { title: "Keys" })).body;
+  await Bun.write(join(folder, "plan.step.md"), step("The first"));
+  await Bun.write(join(folder, "a/plan.step.md"), step("The second"));
+  await Bun.write(join(folder, "keyed.workflow.yaml"), template("Keyed", '"project:plan"'));
+  const OF_KEYS = "root=project&workspace=home&project=keys";
+  expect((await entry("keyed.workflow.yaml", OF_KEYS))?.problems).toBeUndefined();
+  const made = await api.post("/api/changes", {
+    id: "KEYED",
+    project: "keys",
+    workflow: "project:keyed",
+    state: "Ideation",
+  });
+  expect(made.status).toBe(201);
+  const { workflow } = (await api.get("/api/changes/KEYED/workflow")).body;
+  expect(workflow.steps[0]).toMatchObject({ label: "The first", step: "project:plan" });
 });
 
 test("what Corvi ships and the user's own skills can be copied into a project", async () => {

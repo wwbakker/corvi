@@ -46,6 +46,8 @@ pub struct Assessment {
     /// Each path, and why git does not have it.
     lost: Vec<(str, str)>
     revision: str
+    /// Why git did not say what it has: then all of it may be lost.
+    problem: str
     /// Where it is.
     path: str
 }
@@ -53,9 +55,16 @@ pub struct Assessment {
 pub fn Assessment.view(it: Assessment) -> corvi_api.Deletion {
     let lost: Vec<corvi_api.LostPath> = []
     for (path, reason) in it.lost { if lost.len() < NAMED { lost.push(corvi_api.LostPath { path: path.clone(), reason: reason.clone() }) } }
-    corvi_api.Deletion { file: it.file.clone(), kind: if it.is_folder { "folder" } else { "file" }, files: it.files, lost, lost_count: it.lost.len(), revision: it.revision.clone() }
+    corvi_api.Deletion { file: it.file.clone(), kind: if it.is_folder { "folder" } else { "file" }, files: it.files, lost, lost_count: it.lost.len(), revision: it.revision.clone(), problem: it.problem.clone() }
 }
 
+/// What of a path git cannot bring back; none where git has no say.
+fn Place.lost_to_git(place: Place, inside: str) -> Option<Vec<(str, str)>> needs { corvi_base.Commands, corvi_projects.Desk } fails { corvi_base.Refusal } {
+    provide { corvi_base.Within(GIT_SECONDS) } { if place.has_git()? { .Some(corvi_git.unrecoverable(place.folder, inside)?) } else { .None } }
+}
+
+/// When git did not answer, each file is "unknown", and `problem` says why. Once it answers that is another revision, so who agreed to
+/// lose what was not known is asked again.
 pub fn assess(root: Root, file: str) -> Assessment needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_to_write(root)?
     let name = relative(file)?
@@ -70,10 +79,14 @@ pub fn assess(root: Root, file: str) -> Assessment needs { corvi_base.Commands, 
             if place.link_to_repository([joined(entry.path, link)]).is_some() { fail corvi_base.wrong("$name/$link links to a repository of this change: it stays where it is") }
         }
     }
-    let candidates = if place.is_git { corvi_git.unrecoverable(place.folder, entry.inside)? } else {
-        let all: Vec<(str, str)> = []
-        for path in survey.files { all.push((joined(entry.inside, path), "not-in-git")) }
-        all
+    let problem = ""
+    let candidates = match (try place.lost_to_git(entry.inside)) {
+        .Ok(.Some(lost)) => lost
+        .Ok(.None) => survey.files.map { it => (joined(entry.inside, it), "not-in-git") }
+        .Err(refusal) => {
+            problem = refusal.message()
+            survey.files.map { it => (joined(entry.inside, it), "unknown") }
+        }
     }
     let lost: Vec<(str, str)> = []
     let facts: Vec<str> = ["${entry.is_folder()} ${entry.inside}"]
@@ -83,7 +96,7 @@ pub fn assess(root: Root, file: str) -> Assessment needs { corvi_base.Commands, 
         lost.push((if is_folder { "$path/" } else { path.clone() }, reason.clone()))
         facts.push(if is_folder { "$path $reason" } else { "$path $reason ${stat.len} ${stat.modified.ns}" })
     }
-    Assessment { file: name, is_folder: entry.is_folder(), files: survey.files.len(), lost, revision: corvi_changes.revision_of(std.text.join(facts, "\n")), path: entry.path }
+    Assessment { file: name, is_folder: entry.is_folder(), files: survey.files.len(), lost, revision: corvi_changes.revision_of(std.text.join(facts, "\n")), path: entry.path, problem }
 }
 
 /// Deletes what was assessed, when it would still lose the same.

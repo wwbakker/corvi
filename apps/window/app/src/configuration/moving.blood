@@ -160,6 +160,8 @@ priv fn Moves.next_step(mut s: Moves, b: Browse, errand: ConfigErrand, status: u
         }
         .CarryListed { to } => {
             let Ok(it) = try std.json.decode<corvi_api.TreeListing>(body) else { return .Stopped(corvi_core.refusal_of(status, body)) }
+            // There may be too much in it, such as what git ignores, and that does not go along.
+            if !it.problem.is_empty() { return .Stopped("Not all of it is copied: ${it.problem}") }
             if std.mem.replace(mut s.carrying, .None) is .Some(carrying) {
                 for one in it.entries { carrying.todo.push((one.path.clone(), joined(to, one.name), one.kind == "directory")) }
                 s.carrying = .Some(move carrying)

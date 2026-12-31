@@ -24,8 +24,6 @@ pub struct Place {
     fenced: Vec<str> = []
     /// Why nothing is written here; empty when it may be.
     read_only: str = ""
-    /// Whether git says which files there are.
-    is_git: bool = false
     change: Option<corvi_changes.Change> = .None
 }
 
@@ -109,20 +107,30 @@ pub fn place_of(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.
         }
         .Checkout { change, repository } => {
             let change = corvi_changes.must_find(change)?
-            Place { root: root.clone(), folder: real(checkout_of(change, repository)?), read_only: finished(change), is_git: true, change: .Some(change) }
+            Place { root: root.clone(), folder: real(checkout_of(change, repository)?), read_only: finished(change), change: .Some(change) }
         }
         .Project { workspace, project } => {
             must_be_here(workspace)?
             let found = corvi_projects.must_find(workspace, project)?
-            let folder = real(found.folder)
-            let is_git = (try corvi_projects.ensure_history(folder)) is .Ok(_)
-            Place { root: root.clone(), folder, read_only: if found.is_closed { "this project is closed: its files are read-only" } else { "" }, is_git }
+            Place { root: root.clone(), folder: real(found.folder), read_only: if found.is_closed { "this project is closed: its files are read-only" } else { "" } }
         }
         .Workspace { workspace } => {
             must_be_here(workspace)?
             Place { root: root.clone(), folder: real(workspace_folder(workspace)) }
         }
         .Shipped => Place { root: .Shipped, folder: "", read_only: SHIPPED_IS_FIXED }
+    }
+}
+
+/// Whether git says which files there are, and what of them it can bring back. A refusal is a git that did not answer, which is no "no".
+fn Place.has_git(place: Place) -> bool needs { corvi_base.Commands, corvi_projects.Desk } fails { corvi_base.Refusal } {
+    match place.root {
+        .Checkout { .. } => true
+        .Project { .. } => {
+            corvi_projects.ensure_history(place.folder)?
+            true
+        }
+        _ => false
     }
 }
 

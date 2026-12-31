@@ -128,6 +128,12 @@ fn Model.seen_from(m: Model, b: u64, i: u64) -> Vec<str> {
     out
 }
 
+/// Where the files in a place of a tree come from, as their keys say it: and of a checkout, which one.
+fn Model.source_of(m: Model, b: u64, i: u64) -> (str, str) {
+    let own = m.cabinet.browses[b].mounts[i].clone()
+    if own.root.tag == "checkout" { ("repository", own.name.clone()) } else { (own.root.tag.clone(), "") }
+}
+
 /// The places whose configuration a checkout or a project sees besides its own, the least specific first.
 fn Model.roots_over(m: Model, root: corvi_api.FileRoot) -> Vec<corvi_api.FileRoot> {
     if root.tag == "project" { return [corvi_api.FileRoot { tag: "workspace", workspace: root.workspace.clone() }] }
@@ -140,6 +146,13 @@ fn Model.roots_over(m: Model, root: corvi_api.FileRoot) -> Vec<corvi_api.FileRoo
         break
     }
     out
+}
+
+/// Whether `roots_over` has them all: not while the change of a checkout, or the project of that, is still to be read.
+fn Model.knows_places_over(m: Model, root: corvi_api.FileRoot) -> bool {
+    if root.tag != "checkout" { return true }
+    for one in m.changes { if one.id == root.change { return one.workspace < m.workspace_ids.len() && (one.project.is_empty() || m.project_at(m.workspace_ids[one.workspace], one.project) is .Some(_)) } }
+    false
 }
 
 /// Have the indexes of the configuration in a change's checkouts: of those that are open in the tree, and all that the open

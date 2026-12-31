@@ -196,6 +196,7 @@ fn Model.set_phase(mut m: Model, at: u64, phase: Phase) {
 
 /// The answer to a wish. `status` is 0 when none came.
 fn Model.granted(mut m: Model, then: Then, status: u64, body: str) {
+    for one in mut m.shelf.asked { if one.then == then { one.is_answered = true } }
     if m.is_late(then) { return }
     m.take_in(then, status, body)
     m.lay_form()

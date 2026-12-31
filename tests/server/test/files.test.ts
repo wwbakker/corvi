@@ -2,9 +2,10 @@
  * what Corvi ships, and that it never gets outside them. */
 import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chmod, lstat, mkdir, readFile, readlink, rm, stat, symlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, readlink, rename, rm, stat, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { Answer } from "../src/api.ts";
+import { standIn } from "../src/programs.ts";
 import { git, repository } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
@@ -377,6 +378,113 @@ test("a project's folder follows the same rules, and its PROJECT.md stays where 
   expect((await read({ ...project, project: "../../secret" }, "key.txt")).status).toBeOneOf([400, 404]);
 });
 
+/** Have git killed in a folder at every command with this word, for as long as `act` takes. */
+const withGitKilledAt = async (word: string, path: string, act: () => Promise<void>): Promise<void> => {
+  await standIn(
+    corvi.root(),
+    "git",
+    `case "$PWD $*" in "${path} "*" ${word} "*) kill -9 $$ ;; esac
+exec "${Bun.which("git")}" "$@"`,
+  );
+  try {
+    await act();
+  } finally {
+    await rm(join(corvi.root(), "bin", "git"));
+  }
+};
+
+test("when git does not answer, the files on disk are listed with why, and a deletion says it does not know", async () => {
+  const { path } = (await api.get("/api/projects/notes?workspace=home")).body;
+  await Bun.write(join(path, ".gitignore"), "private/\n");
+  await Bun.write(join(path, "private/key.txt"), "key");
+  await Bun.write(join(path, "seen.md"), "seen");
+  await Bun.write(join(path, "ideas/two.md"), "two");
+  const places: readonly (readonly [Root, string, readonly string[], string])[] = [
+    [project, path, ["rev-parse", "ls-files"], "private"],
+    // The folder out/ is ignored there, and was written by an earlier test.
+    [checkout, inCheckout(), ["ls-files"], "out"],
+  ];
+  for (const [root, at, words, ignored] of places) {
+    await corvi.write(join(at, ignored, "again.txt").slice(corvi.root().length + 1), "again");
+    const listed = async (): Promise<readonly [boolean, boolean, string | undefined, string | undefined]> => {
+      const one = await api.get(`/api/files/list?${query(root)}`);
+      const every = await api.get(`/api/files/all?${query(root)}`);
+      expect([one.status, every.status]).toEqual([200, 200]);
+      return [
+        one.body.entries.some((entry: { name: string }) => entry.name === ignored),
+        every.body.files.includes(`${ignored}/again.txt`),
+        one.body.problem,
+        every.body.problem,
+      ];
+    };
+    expect(await listed()).toEqual([false, false, undefined, undefined]);
+    for (const word of words)
+      await withGitKilledAt(word, at, async () => {
+        const problem = expect.stringContaining("git");
+        expect(await listed()).toEqual([true, true, problem, problem]);
+      });
+    expect(await listed()).toEqual([false, false, undefined, undefined]);
+  }
+
+  const known = (await assess(project, "seen.md")).body;
+  expect(known.problem).toBeUndefined();
+  let unknown = known;
+  for (const word of ["rev-parse", "status"])
+    await withGitKilledAt(word, path, async () => {
+      unknown = (await assess(project, "seen.md")).body;
+      expect(unknown).toMatchObject({
+        lost: [{ path: "seen.md", reason: "unknown" }],
+        lostCount: 1,
+        problem: expect.stringContaining("git"),
+      });
+      // Who was told what git knows has not agreed to this.
+      expect((await remove(project, "seen.md", known.revision)).status).toBe(409);
+    });
+  // Nor the other way around, once git answers.
+  expect((await remove(project, "seen.md", unknown.revision)).status).toBe(409);
+  expect(existsSync(join(path, "seen.md"))).toBe(true);
+
+  // What does not need git goes on.
+  await withGitKilledAt("rev-parse", path, async () => {
+    const seen = (await read(project, "seen.md")).body;
+    expect(seen.text).toBe("seen");
+    expect((await save(project, "seen.md", "saved", seen.revision)).status).toBe(200);
+    expect((await create(project, "made.md", { content: "made" })).status).toBe(200);
+    expect((await move(project, "made.md", "moved.md")).status).toBe(200);
+    const byGit = await move(project, "moved.md", "again.md", { git: true });
+    expect(byGit.status).toBe(400);
+    // It is git that did not answer, and not a folder without git.
+    expect(byGit.body.error).toContain("rev-parse");
+    expect(existsSync(join(path, "moved.md"))).toBe(true);
+  });
+  await withGitKilledAt("rev-parse", path, async () => {
+    expect((await assessAndRemove(project, "ideas")).status).toBe(200);
+    expect(existsSync(join(path, "ideas"))).toBe(false);
+  });
+});
+
+// Root reads every folder.
+test.skipIf(process.getuid?.() === 0)("a folder that cannot be read is named, and not left out", async () => {
+  const { path } = (await api.get("/api/projects/notes?workspace=home")).body;
+  await corvi.write(`changes/${CHANGE}/locked/a.txt`, "a");
+  await Bun.write(join(path, "locked/a.txt"), "a");
+  const problem = async (root: Root): Promise<string | undefined> =>
+    (await api.get(`/api/files/all?${query(root)}`)).body.problem;
+  const folders = [inChange("locked"), join(path, "locked")];
+  try {
+    for (const one of folders) await chmod(one, 0o000);
+    expect(await problem(folder)).toContain("locked");
+    await withGitKilledAt("rev-parse", path, async () => {
+      const said = await problem(project);
+      expect(said).toContain("rev-parse");
+      expect(said).toContain("locked");
+    });
+  } finally {
+    for (const one of folders) await chmod(one, 0o755);
+  }
+  expect(await problem(folder)).toBeUndefined();
+});
+
 test("a workspace's folder has the files copied in, and those made there", async () => {
   // What Corvi ships was copied in when the server first started.
   const copied = await list(workspace);
@@ -384,6 +492,18 @@ test("a workspace's folder has the files copied in, and those made there", async
   expect((await create(workspace, "prompts/brief.prompt.md", { content: "x" })).status).toBe(200);
   expect(await readFile(join(corvi.root(), "workspaces/home/prompts/brief.prompt.md"), "utf8")).toBe("x");
   expect(await list(workspace)).toEqual(["prompts/", ...copied]);
+  // Before its first file it has no folder, and nothing is wrong with that.
+  const [at, aside] = ["home", "aside"].map((name) => join(corvi.root(), "workspaces", name));
+  await rename(at!, aside!);
+  try {
+    expect((await api.get(`/api/files/list?${query(workspace)}`)).body).toEqual({ entries: [] });
+    expect((await api.get(`/api/files/all?${query(workspace)}`)).body).toEqual({
+      files: [],
+      truncated: false,
+    });
+  } finally {
+    await rename(aside!, at!);
+  }
   // A reference is written with a colon, so no path there has one.
   expect((await create(workspace, "prompts/a:b.prompt.md")).status).toBe(400);
   for (const id of ["nowhere", "../secret", ""])

@@ -2,8 +2,8 @@
 /// news makes that old, and then it is asked for once more.
 namespace corvi_desktop
 
-/// Something a page needs, what makes it old, and what its answer is for.
-struct Asked { path: str, topic: corvi_core.Topic, then: Then }
+/// Something a page needs, what makes it old, what its answer is for, and whether that came.
+struct Asked { path: str, topic: corvi_core.Topic, then: Then, is_answered: bool = false }
 
 /// What a change can start its workflow from and add to it, and the names a block of it can have.
 struct Library { change: str, has: corvi_api.FlowLibrary }
@@ -97,6 +97,9 @@ fn Model.outdate(mut m: Model, topic: corvi_core.Topic) {
     m.shelf.asked.retain({ one => one.topic != topic })
     if topic.is_of_agents() { m.outdate(.Agents) }
 }
+
+/// The same when only time went by. What has no answer yet is not asked for once more: a server that is slow would get ever more to do.
+fn Model.outdate_answered(mut m: Model, topic: corvi_core.Topic) { m.shelf.asked.retain({ one => one.topic != topic || !one.is_answered }) }
 
 /// The same for what one server said; empty is this computer's own.
 fn Model.outdate_from(mut m: Model, source: str, topic: corvi_core.Topic) {

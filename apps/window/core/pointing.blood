@@ -1,0 +1,70 @@
+/// How one configuration file names another: by its name, its path, or its key. The server finds files by this too.
+namespace corvi_core
+
+const SOURCES: [str; 4] = ["repository", "project", "workspace", "builtin"]
+
+/// The parts of a key: `repository:corvi:principles/simplicity`, `workspace:tone`.
+fn key_parts(key: str) -> (str, str) {
+    let parts = key.split(":")
+    if parts.len() > 2 && parts[0] == "repository" { (parts[0].clone(), parts[1].clone()) } else { (parts[0].clone(), "") }
+}
+
+/// A reference in its parts: a key, a path or a bare name.
+pub struct Pointing { of: str, within: str, rest: str }
+
+pub fn Pointing.read(reference: str) -> Pointing {
+    let p = Pointing { of: "", within: "", rest: reference.trim() }
+    for one in SOURCES {
+        if !p.rest.starts_with("$one:") { continue }
+        p.of = one.clone()
+        p.rest = p.rest[one.len() + 1..p.rest.len()].clone()
+        let parts = p.rest.split(":")
+        // A workspace once had its name in the key too.
+        if parts.len() > 1 && (one == "repository" || one == "workspace") {
+            if one == "repository" { p.within = parts[0].clone() }
+            p.rest = p.rest[parts[0].len() + 1..p.rest.len()].clone()
+        }
+        break
+    }
+    p
+}
+
+/// How a reference in a file of this source names a file: not, by its name, or by its path.
+pub fn Pointing.fits(p: Pointing, id: str, source: str, origin: str, from: (str, str)) -> u64 {
+    // A checkout's file never reads another checkout's.
+    if p.rest.is_empty() || (source == "repository" && from.0 == "repository" && origin != from.1) || (!p.within.is_empty() && origin != p.within) { return 0 }
+    if id == p.rest && (!p.of.is_empty() || p.rest.contains("/")) { return 2 }
+    if !p.rest.contains("/") && last_name(id) == p.rest { 1 } else { 0 }
+}
+
+/// Which files a reference names, out of how it fits each and their sources: a repository's before a project's before a
+/// workspace's before a built-in, and by path before by name.
+pub fn Pointing.choose(p: Pointing, fits: [(str, u64)]) -> Vec<u64> {
+    for one in SOURCES {
+        if !p.of.is_empty() && p.of != one { continue }
+        for how in [2u64, 1] {
+            let found: Vec<u64> = []
+            for i in 0..fits.len() { if fits[i].0 == one && fits[i].1 == how { found.push(i) } }
+            if found.len() > 0 { return found }
+        }
+    }
+    []
+}
+
+/// Which of the files with these keys a reference finds, written in a file of that source.
+pub fn found_by(reference: str, keys: [str], from: (str, str)) -> Vec<u64> {
+    let p = Pointing.read(reference)
+    let fits: Vec<(str, u64)> = []
+    for key in keys {
+        let file = Pointing.read(key)
+        fits.push((file.of.clone(), p.fits(file.rest, file.of, file.within, from)))
+    }
+    p.choose(fits)
+}
+
+/// The shortest reference that finds this one of them alone; none when others hide it from every one.
+fn shortest_to(at: u64, keys: [str], from: (str, str)) -> Option<str> {
+    let id = Pointing.read(keys[at]).rest
+    for name in [last_name(id), id.clone(), keys[at].clone()] { if found_by(name, keys, from) == [at] { return .Some(name.clone()) } }
+    .None
+}

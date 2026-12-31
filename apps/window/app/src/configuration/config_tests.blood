@@ -227,6 +227,22 @@ test "a folder goes to another workspace file by file, and the original is delet
     assert m.notice == "It is copied, and the original is kept: It changed." && m.config.moves.carrying is .None && !m.cabinet.work.is_busy
 }
 
+test "a folder is not copied by a list that git did not make" {
+    let m = on_config()
+    m.workspaces.push("Home")
+    m.workspace_ids.push("h")
+    m.follow()
+    m.cabinet.browses[0].folders = [Folder { path: "Work-own/skills", entries: [corvi_api.TreeEntry { name: "review", path: "Work-own/skills/review", kind: "directory" }] }]
+    m.update(.Files(.Take { path: "Work-own/skills/review", is_cut: true }))
+    m.update(.Files(.Paste("Home")))
+    m.config_heard(.References, 200, "{\"references\":[]}")
+    m.config_heard(.CarryAssessed, 200, "{\"file\":\"skills/review\",\"kind\":\"directory\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"d1\"}")
+    m.config_heard(.CarryFolder { file: "skills/review", to: "review" }, 200, "{\"file\":\"review\"}")
+    let _ = m.sent()
+    m.config_heard(.CarryListed { to: "review" }, 200, "{\"entries\":[{\"name\":\"key.txt\",\"path\":\"skills/review/key.txt\",\"kind\":\"file\"}],\"problem\":\"git was killed\"}")
+    assert m.sent().is_empty() && m.notice.ends_with("git was killed") && m.config.moves.carrying is .None
+}
+
 test "files on their way stop when another tree is on screen" {
     let m = on_config()
     m.workspaces.push("Home")
