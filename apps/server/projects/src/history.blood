@@ -179,7 +179,7 @@ fn commit_now(folder: str, path: str, message: str) -> str needs { corvi_base.Co
 /// Never within `Desk.alone`: that would wait for itself.
 pub fn ensure_history(folder: str) needs { Desk, corvi_base.Commands } fails { corvi_base.Refusal } {
     // Almost always, and then a commit in another project keeps nobody waiting.
-    if corvi_git.is_top(folder) { return }
+    if corvi_git.is_top(folder)? { return }
     let problem = Desk.alone({ => if (try corvi_git.ensure_repository(folder)) is .Err(refusal) { refusal.message() } else { "" } })
     if !problem.is_empty() { fail corvi_base.wrong(problem) }
 }

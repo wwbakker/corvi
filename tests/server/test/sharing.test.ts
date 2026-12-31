@@ -173,6 +173,38 @@ exec "${Bun.which("git")}" "$@"`,
   }
 });
 
+test("a folder where git gives no answer is not made a repository, and a save in another project goes on", async () => {
+  const { path } = (await api.post("/api/projects", { title: "Unanswered" })).body;
+  const other = (await api.post("/api/projects", { title: "Unanswered beside" })).body;
+  const [held, asked, made] = ["held-init", "asked-where", "made"].map((name) => join(corvi.root(), name));
+  await writeFile(held!, "");
+  await standIn(
+    corvi.root(),
+    "git",
+    `case "$PWD $*" in
+"${path} "*" rev-parse "*) touch "${asked}"; kill -9 $$ ;;
+"${path} "*" init "*) touch "${made}"; while [ -e "${held}" ]; do sleep 0.02; done ;;
+esac
+exec "${Bun.which("git")}" "$@"`,
+  );
+  let saving: Promise<unknown> = Promise.resolve();
+  try {
+    await until("the look", async () => existsSync(asked!));
+    // The time of several looks more.
+    await Bun.sleep(1_000);
+    const text = await Bun.file(join(other.path, "PROJECT.md")).text();
+    saving = save(other.id, "PROJECT.md", `${text}\nMore.\n`, other.revision);
+    await until("the commit of the save", async () => (await subjects(other.path)).length === 2);
+    expect(await saving).toMatchObject({ status: 200 });
+    expect(existsSync(made!)).toBe(false);
+    expect(corvi.server().output()).toContain(`could not look at ${path}: `);
+  } finally {
+    await rm(held!, { force: true });
+    await rm(join(corvi.root(), "bin", "git"));
+    await saving;
+  }
+});
+
 test("what others pushed is taken in when nothing is new here", async () => {
   const { id, path, other } = await shared("Followed");
   await commitElsewhere(other, "theirs.md", "Theirs.\n");
