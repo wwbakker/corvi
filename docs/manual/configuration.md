@@ -179,6 +179,11 @@ rewrites only the field you change: your comments, the order of the keys and any
 read stay as written, and choosing a field's default removes it from the file. A workflow template opens
 on the graph editor, with its YAML a click away; a new one has only **Start** and **End**.
 
+In **Text**, the names of fields and the values that one can have are offered while you type. `↑` and `↓` choose, `Enter` or `Tab`
+takes one and `Escape` closes the list. `Ctrl+.` (`Cmd+.` on macOS), or **Complete** in the menu of the text, shows it anywhere in the
+fields. What is wrong is underlined, as is a field that Corvi does not read, and a line under the text says why: of what is at the
+cursor, or else of the first one, with **Go to it**. In a workflow template only YAML that does not read is underlined.
+
 **Save** writes against the version the file was opened at, so a file changed on disk since is not
 overwritten. Leaving a file with unsaved edits asks first. **Cancel** drops the draft. What you
 type while a save is on its way (**Saving…**) stays, unsaved.
@@ -206,9 +211,10 @@ An agent that is started on a workflow is sent the prompt named `workflow`. In a
 start; the window says so and offers to **Copy it in**.
 
 **Compare with the built-in** (also a link above the file's editor) has two layouts, and Corvi remembers
-which you chose: **Unified** shows your file with the built-in's lines struck out above the ones you
-changed, **Side by side** shows the built-in on the left and your file on the right. **Use the built-in's** at a difference puts the built-in's lines in place of yours; nothing is
-written until **Save**. To type, go back to the file. Corvi does not record which version
+which you chose: **Unified** shows your file with the built-in's lines above the ones you
+changed, **Side by side** shows the built-in on the left and your file on the right. Your file is edited there as anywhere else. It
+opens at the first difference, and the arrows over it go to the one before and after. **Use the built-in's** at a difference puts the
+built-in's lines in place of yours; nothing is written until **Save**. Corvi does not record which version
 a copy came from, so it cannot say which of the two changed a line.
 
 An older Corvi kept a **Global** folder of files beside the config file (`actions/`, `harnesses/`,

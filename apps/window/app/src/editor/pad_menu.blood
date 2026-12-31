@@ -5,11 +5,11 @@ namespace corvi_desktop
 fn Model.hang_pad(mut m: Model, name: str, x: f32, y: f32, room: Room, from: HungFrom) {
     m.write_on(name, .Aside { x, y }, room)
     let .Some(at) = m.paper(name) else { return }
-    m.hang(Hung { key: "text $name", from, items: pad_items(m.papers[at].pad, room) })
+    m.hang(Hung { key: "text $name", from, items: pad_items(m.papers[at].pad, room, m.can_offer(name)) })
 }
 
 /// What can be done now. Each is the key that does it, so the menu and the keys are never two ways.
-priv fn pad_items(pad: Pad, room: Room) -> Vec<HungItem> {
+priv fn pad_items(pad: Pad, room: Room, can_complete: bool) -> Vec<HungItem> {
     let (from, to) = pad.selection()
     let has_selection = from != to
     let is_open = !pad.is_read_only
@@ -22,6 +22,7 @@ priv fn pad_items(pad: Pad, room: Room) -> Vec<HungItem> {
         if !can { continue }
         out.push(item(name, .Pad { name: pad.name.clone(), input: .Key { key: .Char { ch: letter }, mods: ui.Mods { cmd: true, shift } }, room }))
     }
+    if can_complete { out.push(item("Complete", .Fields(.Ask { name: pad.name.clone(), cell: room.cell }))) }
     out.push(item("Find", .Hunt(.Open(pad.name.clone()))))
     out
 }

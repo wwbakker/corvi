@@ -210,3 +210,13 @@ test "Ctrl+Enter in the plan makes the idea" {
     d.send(.Key { key: .Enter, mods: ui.Mods { cmd: true } })
     assert d.m.changes.len() == before + 1
 }
+
+test "a font that was chosen is what the pages and the terminals are written in" {
+    let d = Desk.with_shell()
+    assert d.m.palette().mono == ui.FACE_MONO && d.m.consoles[0].pane.mono_face == ui.FACE_MONO
+    d.m.mono = CHOSEN
+    d.m.dress()
+    assert d.m.palette().mono == CHOSEN && d.m.consoles[0].pane.mono_face == CHOSEN && d.m.consoles[0].pane.bold_face == CHOSEN_BOLD
+    let fresh = fresh_pane(PaneLook { palette: d.m.palette(), cell: d.m.cell, pt: 13.0, has_faces: false }, 24, 80)
+    assert fresh.mono_face == CHOSEN && fresh.bold_face == CHOSEN_BOLD && fresh.italic_face == CHOSEN
+}

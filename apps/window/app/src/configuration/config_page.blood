@@ -28,6 +28,8 @@ fn config_tools(m: Model, p: Palette, b: u64, path: str, kind: str, name: str, m
     if m.config.trail.len() > 0 { button(mut v, p, "back", "Back to ${last_part(m.config.trail[m.config.trail.len() - 1])}", .Quiet, .Config(.Return)) }
     if m.config.compared == path {
         segments(mut v, p, "layout", ["Unified", "Side by side"], if m.has(.CompareBeside) { 1 } else { 0 }) { _i => Msg.Flip(.CompareBeside) }
+        icon_button(mut v, p, "before", .Back, "The difference before", p.muted, false, .Config(.ToDifference { is_back: true }))
+        icon_button(mut v, p, "after", .Forward, "The next difference", p.muted, false, .Config(.ToDifference { is_back: false }))
         button(mut v, p, "edit", "Back to the file", .Plain, .Config(.Compare(path.clone())))
         save_tools(m, p, name, mut v)
         return
@@ -46,12 +48,12 @@ fn config_tools(m: Model, p: Palette, b: u64, path: str, kind: str, name: str, m
     }
 }
 
-/// Whether the file that is open is there as its text: not as a form or a page, and not beside what it hides.
+/// Whether the file that is open is there as its text, and not as a form or a page.
 fn Model.shows_text(m: Model, b: u64) -> bool {
     let .File { path } = m.cabinet.browses[b].focus else { return m.cabinet.browses[b].focus is .Diff { .. } | .Repository { .. } | .Shelf { .. } }
     let kind = m.cabinet.browses[b].config_kind(path)
     if kind.is_empty() { return language_of(path) != "markdown" || !m.has(.PlanAsPage) }
-    if m.config.compared == path { return false }
+    if m.config.compared == path { return true }
     if kind == "workflow" { m.has(.FlowAsText) } else { !m.has(.AsForm) && (corvi_core.is_code(kind) || !m.has(.PlanAsPage)) }
 }
 
@@ -144,7 +146,7 @@ priv fn field_doc(p: Palette, spec: corvi_core.FieldSpec, is_lit: bool, mut v: u
 
 priv fn field_head(p: Palette, spec: corvi_core.FieldSpec, mut v: ui.View<Msg>) {
     v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        say(mut v, "name", spec.name, 12.5, ui.FACE_MONO, p.text)
+        say(mut v, "name", spec.name, 12.5, p.mono, p.text)
         clipped(mut v, "when", if spec.is_required { "required" } else if spec.fallback.is_empty() { "" } else { "default: ${spec.fallback}" }, 11.5, ui.FACE_REGULAR, p.faint)
     }
 }
@@ -357,7 +359,7 @@ priv fn resolved_view(p: Palette, it: corvi_api.ResolvedProfile, mut v: ui.View<
 priv fn resolved_section(p: Palette, name: str, section: corvi_api.ResolvedSection, mut v: ui.View<Msg>) {
     v.col(name, ui.Box { gap: 3.0 }) { mut v =>
         v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            say(mut v, "name", name, 12.0, ui.FACE_MONO, p.text)
+            say(mut v, "name", name, 12.0, p.mono, p.text)
             say(mut v, "mode", "mode: ${section.mode}", 11.0, ui.FACE_REGULAR, p.faint)
         }
         if section.items.is_empty() { prose(mut v, "none", "nothing", 11.5, p.faint) }
@@ -425,7 +427,7 @@ fn move_references_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 let one = it.references[i].clone()
                 v.col_ix(i, ui.Box {}) { mut v =>
                     clipped(mut v, "where", one.place, 12.0, ui.FACE_REGULAR, p.text)
-                    clipped(mut v, "value", if is_across { one.value.clone() } else { "${one.value} → ${one.rewritten}" }, 11.5, ui.FACE_MONO, p.muted)
+                    clipped(mut v, "value", if is_across { one.value.clone() } else { "${one.value} → ${one.rewritten}" }, 11.5, p.mono, p.muted)
                 }
             }
         }
@@ -455,7 +457,7 @@ fn import_skills_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
                     let one = all[i].clone()
                     if one.folder != folder {
                         folder = one.folder.clone()
-                        say(mut v, "folder-$i", one.folder_label, 12.0, ui.FACE_MONO, p.muted)
+                        say(mut v, "folder-$i", one.folder_label, 12.0, p.mono, p.muted)
                     }
                     let is_taken = b is .Some(at) && m.skill_entry(at, joined(m.config.into, one.name)) is .Some(_)
                     v.col_ix(i, ui.Box {}) { mut v =>

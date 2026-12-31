@@ -1,0 +1,112 @@
+namespace corvi_core
+
+/// Each mark as the words it is under and what it says; a remark is in brackets.
+priv fn told(kind: str, text: str) -> str {
+    let out: Vec<str> = []
+    for one in field_marks(kind, text) {
+        let said = "${text[one.from..one.to]} | ${one.why}"
+        out.push(if one.is_error { said } else { "($said)" })
+    }
+    std.text.join(out, "\n")
+}
+
+test "a value that a field does not take is marked where it stands" {
+    for (fields, said) in [
+        ("label: A\ntarget: old", "old | old is not one of active, new.")
+        ("label: A\ntarget: old # for now", "old | old is not one of active, new.")
+        ("label: A\ntarget: [new]", "[new] | target is one of active, new.")
+        ("label: A\nonCreate: yes", "yes | yes is not one of true, false.")
+        ("label: A\nonCreate: \"true\"", "\"true\" | Write true without quotes.")
+        ("label: A\nnotify: true", "")
+        ("label: A\nnotify: 'true'", "'true' | Write true without quotes.")
+        ("label: A\ntarget:", "")
+        ("label: A\nphases: Blocked", "Blocked | phases is a list, such as [Ideation].")
+        ("label: A\nphases: [Blocked, blocked, Done]", "blocked | blocked is not one of Ideation, Implementation, Verification, Blocked, Completed, Cancelled.\nDone | Done is not one of Ideation, Implementation, Verification, Blocked, Completed, Cancelled.")
+        ("label: A\nphases:\n  - Ideation\n  - Idea\nenabled: true", "Idea | Idea is not one of Ideation, Implementation, Verification, Blocked, Completed, Cancelled.")
+    ] { std.test.assert_eq(fields, told("script", "---\n$fields\n---\nls\n"), said) }
+}
+
+test "an effort that only its harness may know is a remark" {
+    std.test.assert_eq("pi", told("harness", "---\nlabel: A\nharness: pi\neffort: ultra\n---\n"), "(ultra | ultra is not one of off, minimal, low, medium, high, xhigh, max.)")
+    std.test.assert_eq("a list", told("harness", "---\nlabel: A\nharness: pi\neffort: [high]\n---\n"), "[high] | effort is one of off, minimal, low, medium, high, xhigh, max.")
+}
+
+test "a field that is missing, said twice or not known is marked" {
+    std.test.assert_eq("missing", told("script", "---\ntarget: new\n---\nls\n"), "--- | label is required.")
+    std.test.assert_eq("empty", told("script", "---\nlabel:\n---\nls\n"), "label | label is required.")
+    std.test.assert_eq("nothing", told("script", "---\n---\nls\n"), "--- | label is required.")
+    std.test.assert_eq("unknown", told("script", "---\nlabel: A\ntaget: new\n---\n"), "(taget | taget is not a field that Corvi reads here.)")
+    assert told("script", "---\nlabel: A\nlabel: B\n---\n").starts_with("label: B | ")
+    // Fields in braces have no lines of their own, and are there all the same.
+    std.test.assert_eq("braces", told("script", "---\n{ label: A }\n---\n"), "")
+    std.test.assert_eq("no fields", told("script", "ls\n"), "")
+    std.test.assert_eq("no set", told("script", "---\n- a\n---\n"), "- a | Write the fields as `name: value`.")
+}
+
+test "what does not read as YAML is marked at its line" {
+    for (kind, text, line) in [("script", "---\nlabel: A\ntarget: [new\n---\nls\n", 2u64), ("script", "---\nlabel: \"A\n---\nls\n", 1), ("workflow", "label: A\nsteps: }\n", 1), ("script", "---\nlabel: é: b\n---\n", 1)] {
+        let marks = field_marks(kind, text)
+        assert marks.len() == 1 && marks[0].is_error && !marks[0].why.is_empty() && marks[0].from < marks[0].to
+        let above: u64 = 0
+        for i in 0..marks[0].from { if text.byte(i) == '\n' { above += 1 } }
+        std.test.assert_eq(text, above, line)
+    }
+}
+
+test "every new file has nothing marked in it" {
+    for (kind, _, _) in FILE_KINDS { std.test.assert_eq(kind, told(kind, starter(kind, "a")), "") }
+    std.test.assert_eq("skill", told("skill", starter("skill", "a")), "")
+}
+
+test "what the server says of a saved file is at the field it names, once" {
+    let text = "---\nlabel: A\ncron: soon\ntarget: old\n---\nls\n"
+    let own = field_marks("script", text)
+    let marks = said_marks("script", text, ["cron: not five fields", "target: not one of those", "It has no command", "other: gone"], true, own)
+    assert marks.len() == 1 && text[marks[0].from..marks[0].to] == "cron: soon" && marks[0].why == "cron: not five fields"
+    let profile = "---\nlabel: A\nharness: opencode\neffort: high\n---\n"
+    let warned = said_marks("harness", profile, ["effort is not supported for opencode yet"], false, field_marks("harness", profile))
+    assert warned.len() == 1 && !warned[0].is_error && profile[warned[0].from..warned[0].to] == "effort: high"
+}
+
+/// What is offered at the `|` in these fields, as what is typed for each.
+priv fn offers_at(kind: str, fields: str, is_asked: bool) -> str {
+    let at = fields.find("|") ?? 0
+    let text = "---\n${fields.replace("|", "")}\n---\nls\n"
+    let .Some(it) = field_offers(kind, text, at + 4, is_asked) else { return "-" }
+    let typed = "${text[it.from..at + 4]}"
+    "$typed>${std.text.join(it.all.map({ one => one.apply.clone() }), ";")}"
+}
+
+test "names of fields are offered at the start of a line, and their values after it" {
+    for (fields, said) in [
+        ("label: A\ntar|", "tar>target: ")
+        ("label: A\nn|", "n>notify: ;keepOpen: ;onCreate: ;cron: ;cronRunner: ;enabled: ")
+        ("lab|", "lab>label: ")
+        ("label: A\nlab|", "-")
+        ("label: A\n|", "-")
+        ("label: A\ntarget:|", "> active; new")
+        ("label: A\ntarget: |", ">active;new")
+        ("label: A\ntarget: n|", "n>new")
+        ("label: A\ntarget: new|", "-")
+        ("label: A\ntarget: new |", "-")
+        ("label: A\ntarget: n|ew", "-")
+        ("label: a|", "-")
+        ("label: A\nenabled: f|", "f>false")
+        ("label: A\nphases: Bl|", "Bl>[Blocked]")
+        ("label: A\nphases:|", "> [Ideation]; [Implementation]; [Verification]; [Blocked]; [Completed]; [Cancelled]")
+        ("label: A\nphases: [Bl|]", "Bl>Blocked")
+        ("label: A\nphases: [Ideation, Bl|]", "Bl>Blocked")
+        ("label: A\nphases: [Ideation Bl|]", "-")
+        ("label: A\nphases:\n  - Ideation\n  - Bl|", "Bl>Blocked")
+        ("label: A\ntarget:\n  - n|", "-")
+    ] { std.test.assert_eq(fields, offers_at("script", fields, false), said) }
+}
+
+test "on an empty line only what is asked for is offered, and outside the fields nothing" {
+    assert offers_at("script", "label: A\n|", true).starts_with(">target: ;phases: ;")
+    let text = "---\nlabel: A\n---\ntar\n"
+    assert field_offers("script", text, text.len() - 1, true) is .None && field_offers("script", text, 1, true) is .None
+    assert field_offers("workflow", "lab", 3, true) is .None && field_offers("script", "---\ntar", 7, true) is .None
+    let detail = (field_offers("script", "---\n\n---\n", 4, true) ?? Offers { from: 0, all: [] }).all
+    assert detail[0].detail == "required" && detail[1].detail == "default: active" && !detail[1].about.is_empty()
+}

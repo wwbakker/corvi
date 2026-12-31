@@ -229,7 +229,7 @@ priv fn talk_step(m: Model, p: Palette, at: u64, one: corvi_api.TranscriptEntry,
         if is_open {
             let st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 9.0), ..well_style(p) })
             v.col("body", ui.Box { style: st }) { mut v =>
-                let mono = v.style(ink(12.5, ui.FACE_MONO, p.text))
+                let mono = v.style(ink(12.5, p.mono, p.text))
                 v.text_box("text", corvi_core.entry_body(one), .Fill, .Hug, mono)
             }
         }

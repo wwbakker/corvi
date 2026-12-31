@@ -9,6 +9,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
 - **[simplicity](simplicity.principle.md)** — Simpler systems are easier to understand, have fewer bugs, compose better, and are a joy to work on — this wins when principles trade off.
   - [built-ins-are-copied-in](decisions/built-ins-are-copied-in.decision.md) — What Corvi ships of configuration is only copied from: a workspace uses its own files, and a harness runs without any. (also: plain-files-on-disk)
   - [functional-style-programming](decisions/functional-style-programming.decision.md) — Prefer functional style programming (prefer pure functions and immutable data) (also: local-reasoning)
+  - [library-gaps-wait-for-blood](decisions/library-gaps-wait-for-blood.decision.md) — What Blood's UI library cannot do yet waits for Blood; Corvi keeps no patched copy of it. (also: corvi-in-blood)
   - [modular-application](decisions/modular-application.decision.md) — Modularize the code, be explicit with internal dependencies. (also: innovation)
     - [packages-by-subject](decisions/packages-by-subject.decision.md) — A subject has one package that owns its rules, its files and its state; the compiler holds each to the packages that its manifest names. (also: local-reasoning)
   - [phone-notices-over-tailscale](decisions/phone-notices-over-tailscale.decision.md) — The phone holds its own quiet connection to the server for notifications, instead of using a push service. (also: joy-and-craft)
@@ -42,6 +43,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [empty-pages-leave-the-sidebar](decisions/empty-pages-leave-the-sidebar.decision.md) — A page that says it has nothing to show is left out of the sidebar, without a setting, and its URL still opens it. (also: simplicity)
   - [keys-by-place](decisions/keys-by-place.decision.md) — The keys that Ctrl+Space shows are dealt out by where the controls are on screen, never chosen for a control. (also: simplicity)
   - [markdown-view](decisions/markdown-view.decision.md) — A Markdown document is read in a View beside its editor, drawn as blocks by the window itself, and fetches nothing. (also: simplicity)
+  - [marked-while-you-type](decisions/marked-while-you-type.decision.md) — The editor offers the fields of a configuration file while you type, and underlines what is wrong with them, from the same list as the form. (also: simplicity)
   - [messages-over-the-canvas](decisions/messages-over-the-canvas.decision.md) — What a graph editor says about its graph is drawn over the canvas and lets the pointer through, so it never moves or shrinks it. (also: simplicity)
   - [mouse-selects-in-a-field](decisions/mouse-selects-in-a-field.decision.md) — The window selects in a one-line field with the mouse itself, by dragging and with more clicks, over the library's field. (also: simplicity)
   - [navigation-by-owner](decisions/navigation-by-owner.decision.md) — The column is a tree of workspaces, their open projects and those projects' changes, and each has a page with all that is its own. (also: simplicity, projects-are-folders)

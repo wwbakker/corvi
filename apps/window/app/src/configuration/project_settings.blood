@@ -109,8 +109,8 @@ priv fn file_listed(m: Model, p: Palette, root: corvi_api.FileRoot, one: corvi_a
         v.describe(0, name)
         glyph(mut v, "icon", kind_icon(one.kind), 13.0, p.muted)
         say(mut v, "name", name, 13.0, ui.FACE_REGULAR, if is_faint { p.faint } else { p.text })
-        clipped(mut v, "path", one.path, 11.5, ui.FACE_MONO, p.faint)
-        if !mark.is_empty() { say(mut v, "mark", mark, 11.0, ui.FACE_MONO, color) }
+        clipped(mut v, "path", one.path, 11.5, p.mono, p.faint)
+        if !mark.is_empty() { say(mut v, "mark", mark, 11.0, p.mono, color) }
         say(mut v, "from", from, 11.5, ui.FACE_REGULAR, p.faint)
     }
 }

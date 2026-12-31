@@ -55,12 +55,29 @@ pub fn fresh_pane(look: PaneLook, rows: u64, cols: u64) -> ui.terminal.PaneState
         pane.italic_face = ui.FACE_USER + 1
         pane.bold_italic_face = ui.FACE_USER + 2
     }
+    write_in(mut pane, look.palette)
     pane
+}
+
+/// The font of one that was chosen by its name, and the same in bold.
+pub const CHOSEN: u8 = ui.FACE_USER + 3
+pub const CHOSEN_BOLD: u8 = ui.FACE_USER + 4
+
+priv fn write_in(mut pane: ui.terminal.PaneState, p: Palette) {
+    pane.mono_face = p.mono
+    if p.mono == CHOSEN {
+        pane.bold_face = CHOSEN_BOLD
+        // Blood finds no slanted one by the name of a family.
+        pane.italic_face = CHOSEN
+    }
 }
 
 pub fn Console.of(serial: u64, move pane: ui.terminal.PaneState) -> Console { Console { serial, pane: move pane } }
 
-pub fn Console.dress(mut c: Console, p: Palette) { c.pane.set_custom_theme(theme_of(p), .Dark) }
+pub fn Console.dress(mut c: Console, p: Palette) {
+    c.pane.set_custom_theme(theme_of(p), .Dark)
+    write_in(mut c.pane, p)
+}
 
 /// The cells have another size. The same room now holds another number of them.
 pub fn Console.measured(mut c: Console, cell: ui.terminal.CellMetrics, pt: f32) {

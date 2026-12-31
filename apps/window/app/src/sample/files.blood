@@ -6,7 +6,7 @@ struct MadeFile { root: corvi_api.FileRoot, path: str, text: str }
 /// A file of the configuration: the name of its place and its path in it, and what it says.
 priv struct ConfigText { path: str, text: str }
 
-const CONFIGURATION: [ConfigText; 12] = [
+const CONFIGURATION: [ConfigText; 14] = [
     ConfigText { path: "Built-in/agent-review.step.md", text: "---
 label: Agent review
 kind: agent
@@ -46,7 +46,19 @@ skills: { mode: none }
 label: Reviewer
 harness: claude
 ---
-You review a change you did not write." },
+You review a change you did not write.
+Read the plan first, then the difference, and say of each finding what goes wrong for whom.
+
+Leave the files as they are." },
+    ConfigText { path: "Default workspace/reviewer.subagent.md", text: "---
+label: Reviewer
+harness: codex
+---
+You review a change you did not write.
+Read the plan first, then the difference, and say of each finding what goes wrong for whom. Leave out what is only a matter of taste.
+Name the file and the line of each.
+
+Leave the files as they are." },
     ConfigText { path: "Default workspace/release.workflow.yaml", text: "label: Release
 start: notes
 # The feature workflow, with what a release needs around it.
@@ -70,6 +82,13 @@ label: Summarise the changes
 target: active
 ---
 Say in five lines what changed since yesterday." },
+    ConfigText { path: "Default workspace/prompts/half-written.prompt.md", text: "---
+label: Say what is left
+target: agnt
+phases: [Ideation, Review]
+colour: blue
+---
+Say what is left to do before {id} can be merged." },
     ConfigText { path: "Default workspace/principles/simplicity.principle.md", text: "---
 summary: Simpler systems are easier to change.
 ---

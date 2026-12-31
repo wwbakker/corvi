@@ -14,6 +14,25 @@ struct Live {
     /// The size of the interface the window has now, in percent.
     scaled: u64 = 100
     window: Option<ui.WindowInfo> = Option.None
+    /// The monospace font to ask the window for, until it was.
+    family: str = ""
+}
+
+const REGULAR: u8 = 0
+const BOLD: u8 = 3
+
+/// The fonts of a family for `Runner.font`, which every window gets when it opens.
+fn faces_of(family: str) -> [(u8, str, u8); 2] { [(CHOSEN, family.clone(), REGULAR), (CHOSEN_BOLD, family.clone(), BOLD)] }
+
+/// Write in the chosen font when this computer has it. Only a window can tell, and a face without a font would be drawn in the
+/// interface's, which is not monospace.
+priv fn Live.choose_font(mut s: Live, mut window: ui.Window) -> bool needs { ui.WindowHost } {
+    let family = std.mem.take(mut s.family)
+    if family.is_empty() || !window.font(CHOSEN, family, REGULAR) { return false }
+    s.m.mono = CHOSEN
+    s.m.dress()
+    s.measured_pt = 0
+    true
 }
 
 priv fn density(handle: u64) -> f32 needs { ui.WindowHost } {
@@ -32,10 +51,10 @@ priv fn Live.measure(mut s: Live, handle: u64) needs { ui.WindowHost } {
     let scale = density(handle)
     if s.measured_pt == s.m.terminal_pt && s.measured_at == scale { return }
     let pt = s.m.terminal_pt.to_f32()
-    let width = ui.WindowHost.measure_text(handle, std.bytes.of_str("MMMMMMMMMM").view_of(), pt, ui.FACE_MONO.to_u64(), [])
+    let width = ui.WindowHost.measure_text(handle, std.bytes.of_str("MMMMMMMMMM").view_of(), pt, s.m.mono.to_u64(), [])
     let slots: [f32; 4] = [0.0; 4]
     // In a large size, since the small ones come rounded.
-    let got = ui.WindowHost.font_metrics(handle, LARGE_PT, ui.FACE_MONO.to_u64(), mut slots)
+    let got = ui.WindowHost.font_metrics(handle, LARGE_PT, s.m.mono.to_u64(), mut slots)
     if got != ui.FONT_METRICS_LEN || !std.f32.is_finite(width) || width <= 0.0 { return }
     let large = ui.engine.txa_metrics_from_host(got, slots, LARGE_PT)
     let (ascent, descent) = line_of(pt, large.ascent / LARGE_PT, large.descent / LARGE_PT, scale)
@@ -51,7 +70,7 @@ priv fn Live.measure(mut s: Live, handle: u64) needs { ui.WindowHost } {
 priv fn Live.fit_pads(mut s: Live, slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost } {
     let pads = s.m.pads_on_screen()
     if pads.is_empty() { return false }
-    let width = ui.WindowHost.measure_text(slot.sh.host_handle(), std.bytes.of_str("MMMMMMMMMM").view_of(), PAD_PT, ui.FACE_MONO.to_u64(), [])
+    let width = ui.WindowHost.measure_text(slot.sh.host_handle(), std.bytes.of_str("MMMMMMMMMM").view_of(), PAD_PT, s.m.mono.to_u64(), [])
     if !std.f32.is_finite(width) || width <= 0.0 { return false }
     let has_changed = false
     for (name, area) in pads {
@@ -141,7 +160,7 @@ priv fn Live.show_pictures(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main,
 /// Look at the window after a turn: the room the terminal got, its pictures, and the clipboard. True when it has to
 /// be drawn again.
 fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost, Buttons } {
-    let is_scaled = false
+    let is_relaid = false
     if s.scaled != s.m.habits.interface_size {
         let was = s.scaled
         s.scaled = s.m.habits.interface_size
@@ -152,10 +171,11 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
             slot.sh.set_logical_size(w.to_u32(), h.to_u32())
             slot.session.scene.slab.v.vw = w
             slot.session.scene.slab.v.vh = h
-            is_scaled = true
+            is_relaid = true
         }
         s.is_unsettled = true
     }
+    if s.choose_font(mut slot.sh) { is_relaid = true }
     s.measure(slot.sh.host_handle())
     for i in 0..s.m.gone.len() { s.m.gone[i].pane.release_gpu_media(mut slot.sh) }
     s.m.gone = []
@@ -179,7 +199,9 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
         if s.m.triage.wants_picture { s.is_unsettled = true }
     }
     if s.m.clip_field_on(mut slot.session.scene, slot.sh.host_handle()) { is_pasted = true }
-    let is_fit = s.fit_pads(slot) || is_scaled || is_pasted
+    let is_fit = s.fit_pads(slot) || is_relaid || is_pasted
+    if s.m.lay_compare() { is_fit = true }
+    if s.m.mark_fields() { is_fit = true }
     let buttons = buttons_now()
     if buttons.w != s.m.habits.buttons.w || buttons.h != s.m.habits.buttons.h {
         s.m.habits.buttons = buttons
@@ -223,6 +245,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
     let _ = slot.sh.set_cursor(s.m.pointer_shape(slot.session.scene))
     if s.m.find_caps(slot.session.scene) { is_fit = true }
     if s.m.find_tip(slot.session.scene) { is_fit = true }
+    if s.m.find_offering(slot.session.scene) { is_fit = true }
     if s.m.fly(slot.session.scene) { is_fit = true }
     let asked = s.m.asks.len()
     if slot.session.scene.rect_of(s.m.pane_area()) is .Some(room) { s.m.fit(room.w, room.h) }

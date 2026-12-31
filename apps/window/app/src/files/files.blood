@@ -144,7 +144,7 @@ priv fn git_row(_m: Model, p: Palette, local: corvi_api.LocalStatus, at: u64, st
         let what = if f.from.is_empty() { corvi_core.status_word(letter) } else { "${corvi_core.status_word(letter)} from ${f.from}" }
         v.on_click(.Files(.Focus(own.clone())))
         v.describe(if is_on { ui.SELECTED } else { 0 }, "${f.path}, $what")
-        say(mut v, "mark", letter, 11.5, ui.FACE_MONO, mark_color(letter, p))
+        say(mut v, "mark", letter, 11.5, p.mono, mark_color(letter, p))
         say(mut v, "name", last_part(f.path), 12.5, ui.FACE_REGULAR, p.text)
         clipped(mut v, "dir", parent_of(f.path), 11.0, ui.FACE_REGULAR, p.faint)
         if staged { say(mut v, "staged", "staged", 10.5, ui.FACE_REGULAR, p.ok) }
@@ -363,7 +363,7 @@ priv fn file_view(m: Model, p: Palette, b: u64, path: str, name: str, mut v: ui.
     let as_page = is_markdown && m.has(.PlanAsPage)
     let kind = m.cabinet.browses[b].config_kind(path)
     v.row("head", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
-        clipped(mut v, "path", path, 12.5, ui.FACE_MONO, p.text)
+        clipped(mut v, "path", path, 12.5, p.mono, p.text)
         let size: u64 = if m.paper(name) is .Some(at) { m.papers[at].pad.text.len() } else if m.cabinet.others.get_view(name) is .Some(other) { other.bytes } else { 0 }
         if size > 0 { say(mut v, "size", corvi_core.size_of(size), 11.5, ui.FACE_REGULAR, p.muted) }
         if is_locked { say(mut v, "locked", "read-only", 11.5, ui.FACE_REGULAR, p.muted) }

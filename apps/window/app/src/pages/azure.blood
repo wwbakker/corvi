@@ -335,7 +335,7 @@ priv fn environment_cell(m: Model, p: Palette, service: corvi_api.AzureService, 
     dot(mut v, "dot", state_color(e.state, p))
     v.row("number", ui.Box { w: .Hug }) { mut v =>
         if !e.url.is_empty() { v.on_click(.OpenUrl(e.url.clone())) }
-        say(mut v, "version", if e.version.is_empty() { "—" } else { e.version.clone() }, 12.0, ui.FACE_MONO, if e.url.is_empty() { p.text } else { p.info })
+        say(mut v, "version", if e.version.is_empty() { "—" } else { e.version.clone() }, 12.0, p.mono, if e.url.is_empty() { p.text } else { p.info })
     }
     if !e.url.is_empty() { on_link(m, mut v, e.url) }
     if corvi_core.service_has_main(service) && !e.version.is_empty() {
@@ -421,7 +421,7 @@ priv fn version_row(m: Model, p: Palette, at: u64, one: corvi_api.Buildable, mut
     v.row_ix(at, ui.Box { h: .Fixed(28.0), gap: 9.0, align: .Center, style: st }) { mut v =>
         if !is_running && !one.version.is_empty() { v.on_click(.Azure(.Version(one.version.clone()))) }
         v.describe(if on { ui.SELECTED } else { 0 }, one.version)
-        say(mut v, "what", if is_running { "building…" } else { one.version.clone() }, 12.5, ui.FACE_MONO, if is_running { p.muted } else { p.text })
+        say(mut v, "what", if is_running { "building…" } else { one.version.clone() }, 12.5, p.mono, if is_running { p.muted } else { p.text })
         if !one.finished_at.is_empty() { say(mut v, "when", m.shelf.zone.moment(one.finished_at), 11.5, ui.FACE_REGULAR, p.muted) }
         if is_running { progress_bar(m, p, "progress", one.started_at, one.expected_ms, mut v) }
         if one.deployed_to.len() > 0 {

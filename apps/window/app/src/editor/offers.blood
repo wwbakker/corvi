@@ -1,0 +1,233 @@
+/// What the fields of a configuration file add to its text: a line under what is wrong, and at the cursor what can be
+/// written there. Both are of the list that the form and the documentation have (`corvi_core.FIELDS`).
+namespace corvi_desktop
+
+@derive(Eq, Show)
+pub enum FieldDeed {
+    /// Offer what can be written at the cursor, also where nothing is typed yet. `cell` is how wide a letter is.
+    Ask { name: str, cell: f32 }
+    Choose { is_back: bool }
+    /// Write this one of those offered.
+    Take(u64)
+    Close
+    /// Go to where this is wrong.
+    ToMark(u64)
+}
+
+/// What is marked in the file that is open, and what it was found for.
+struct Marked { name: str = "", key: str = "", all: Vec<corvi_core.Mark> = [] }
+
+/// What is offered at the cursor of a text; nothing when it has no name.
+struct Offering {
+    name: str = ""
+    cell: f32 = 7.8
+    from: u64 = 0
+    all: Vec<corvi_core.Offer> = []
+    at: u64 = 0
+    /// The text has had the keyboard since: from a menu that comes a moment later than the offers.
+    is_typed_in: bool = false
+    /// Where the text is on screen, once that was looked up.
+    area: Option<Area> = Option.None
+}
+
+const OFFER_ROW: f32 = 24.0
+const OFFERS_W: f32 = 400.0
+/// How many are in sight at once.
+const OFFERS_SEEN: u64 = 8
+
+/// Which kind of configuration file the text with this name is, when that is the file that is open; else nothing.
+fn Model.field_kind(m: Model, name: str) -> str {
+    let .Some(b) = m.browse() else { return "" }
+    let path = m.open_path()
+    if path.is_empty() || m.cabinet.browses[b].name_of(path) != name { return "" }
+    m.cabinet.browses[b].config_kind(path)
+}
+
+/// Look again at what is wrong with the open file, when its text or what the server says of it is another. True when it did.
+fn Model.mark_fields(mut m: Model) -> bool {
+    let name = if m.browse() is .Some(b) { m.cabinet.browses[b].name_of(m.open_path()) } else { "" }
+    let kind = m.field_kind(name)
+    let paper: Option<u64> = if kind.is_empty() { .None } else { m.paper(name) }
+    let .Some(at) = paper else {
+        if m.marked.name.is_empty() { return false }
+        if m.paper(m.marked.name) is .Some(old) { m.papers[old].pad.marks = [] }
+        m.marked = Marked {}
+        return true
+    }
+    let is_saved = m.papers[at].is_kept()
+    let key = "$name $kind ${m.papers[at].pad.revision} $is_saved ${m.config.round}"
+    if key == m.marked.key { return false }
+    if m.marked.name != name && m.paper(m.marked.name) is .Some(old) { m.papers[old].pad.marks = [] }
+    let text = m.papers[at].pad.text.clone()
+    let all = corvi_core.field_marks(kind, text)
+    // The server speaks of the file as it is on the disk.
+    if is_saved && m.browse() is .Some(b) && m.config_entry(b, m.open_path()) is .Some(entry) {
+        for (said, is_error) in [(entry.problems.clone(), true), (entry.warnings.clone(), false)] {
+            for one in corvi_core.said_marks(kind, text, said, is_error, all) { all.push(one.clone()) }
+        }
+    }
+    m.papers[at].pad.marks = all.map({ one => (one.from, one.to, one.is_error) })
+    m.marked = Marked { name, key, all }
+    true
+}
+
+/// The mark that is told of: the one that the cursor is at, or else the first error, or the first of all.
+priv fn Marked.told(k: Marked, caret: u64) -> Option<u64> {
+    let first: Option<u64> = .None
+    for i in 0..k.all.len() {
+        if caret >= k.all[i].from && caret <= k.all[i].to { return .Some(i) }
+        if first is .None || (first is .Some(it) && !k.all[it].is_error && k.all[i].is_error) { first = .Some(i) }
+    }
+    first
+}
+
+/// Under the text, what is wrong at the cursor or elsewhere in it.
+fn mark_line(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    if m.papers[at].pad.name != m.marked.name { return }
+    let caret = m.papers[at].pad.caret
+    let .Some(i) = m.marked.told(caret) else { return }
+    let one = m.marked.all[i]
+    let is_here = caret >= one.from && caret <= one.to
+    let line = m.papers[at].pad.line_of(if one.from < m.papers[at].pad.text.len() { one.from } else { m.papers[at].pad.text.len() }) + 1
+    let more = if m.marked.all.len() > 1 { " (${m.marked.all.len()} in this file)" } else { "" }
+    let bar = v.style(ui.Style { bg: .Some(p.raise), pad: ui.Insets.xy(14.0, 6.0) })
+    v.row("wrong", ui.Box { w: .Fill, gap: 8.0, align: .Center, style: bar }) { mut v =>
+        prose(mut v, "why", "Line $line: ${one.why}$more", 12.0, if one.is_error { p.error } else { p.muted })
+        if !is_here { link_to(mut v, p, "go", "Go to it", .Fields(.ToMark(i))) }
+    }
+}
+
+// --- What can be written
+
+fn Model.field_deed(mut m: Model, deed: FieldDeed) {
+    match deed {
+        .Ask { name, cell } => m.offer_words(name, cell, true)
+        .Choose { is_back } => {
+            let n = m.offering.all.len()
+            if n > 0 { m.offering.at = (m.offering.at + (if is_back { n - 1 } else { 1 })) % n }
+        }
+        .Take(i) => m.take_offer(i)
+        .Close => m.offering = Offering {}
+        .ToMark(i) => if i < m.marked.all.len() && m.paper(m.marked.name) is .Some(at) { m.papers[at].pad.go_to(m.marked.all[i].from, Room {}.grid()) }
+    }
+}
+
+/// What can be written at the cursor of this text.
+priv fn Model.offers_in(m: Model, name: str, is_asked: bool) -> Option<corvi_core.Offers> {
+    let kind = m.field_kind(name)
+    let at = m.paper(name)?
+    if kind.is_empty() || m.papers[at].pad.is_read_only || m.papers[at].pad.anchor != m.papers[at].pad.caret { return .None }
+    corvi_core.field_offers(kind, m.papers[at].pad.text, m.papers[at].pad.caret, is_asked)
+}
+
+fn Model.can_offer(m: Model, name: str) -> bool { m.offers_in(name, true) is .Some(_) }
+
+priv fn Model.offer_words(mut m: Model, name: str, cell: f32, is_asked: bool) {
+    m.offering = Offering {}
+    let .Some(found) = m.offers_in(name, is_asked) else { return }
+    m.offering = Offering { name: name.clone(), cell, from: found.from, all: found.all.clone() }
+}
+
+/// After something was done to a text: what is typed is offered more, and all else that moves the cursor ends it.
+fn Model.offer_after(mut m: Model, name: str, input: PadInput, cell: f32) {
+    let is_open = m.offering.name == name
+    match input {
+        .Text(_) | .Key { key: .Space, .. } => m.offer_words(name, cell, false)
+        .Key { key: .Backspace, .. } => if is_open { m.offer_words(name, cell, false) }
+        .Wheel { .. } | .Release | .Focus(_) | .Compose(_) => {}
+        _ => if is_open { m.offering = Offering {} }
+    }
+}
+
+priv fn Model.take_offer(mut m: Model, i: u64) {
+    if i >= m.offering.all.len() { return }
+    let .Some(at) = m.paper(m.offering.name) else { return }
+    let name = m.offering.name.clone()
+    let cell = m.offering.cell
+    let apply = m.offering.all[i].apply.clone()
+    m.papers[at].pad.anchor = m.offering.from
+    let room = Room { w: m.papers[at].pad.width, h: m.papers[at].pad.height, cell }
+    m.write_on(name, .Paste(apply), room)
+    // After the name of a field its values can come at once.
+    m.offer_words(name, cell, false)
+}
+
+/// The keys of what is offered, before the text and its window get them.
+fn Model.offer_key(m: Model, name: str, key: ui.KeyIn, mods: ui.Mods, cell: f32) -> Option<FieldDeed> {
+    if key is .Char { ch: '.' } && (mods.cmd || mods.ctrl) && !mods.opt && !m.field_kind(name).is_empty() { return .Some(.Ask { name: name.clone(), cell }) }
+    if m.offering.name != name || mods.cmd || mods.ctrl || mods.opt || mods.shift { return .None }
+    match key {
+        .Up => .Some(.Choose { is_back: true })
+        .Down => .Some(.Choose { is_back: false })
+        .Enter | .Tab => .Some(.Take(m.offering.at))
+        .Escape => .Some(.Close)
+        _ => .None
+    }
+}
+
+/// Where in its text the word starts that the offers take the place of; nothing when it was scrolled out of sight.
+priv fn Model.offer_corner(m: Model, area: Area) -> Option<(f32, f32)> {
+    let grid = Room { cell: m.offering.cell }.grid()
+    let (left, top) = m.papers[m.paper(m.offering.name)?].pad.corner_of(m.offering.from, grid)
+    if top < 0.0 || top > area.h - grid.h { .None } else { .Some((left, top)) }
+}
+
+/// Look up where the text is that something is offered in. It ends when that has no cursor any more, was scrolled away, or
+/// something else takes the keys. True when it is to be drawn otherwise.
+fn Model.find_offering(mut m: Model, scene: ui.Scene<Msg>) -> bool {
+    if m.offering.name.is_empty() { return false }
+    let is_typed_in = m.paper(m.offering.name) is .Some(at) && m.papers[at].pad.has_focus
+    let place = scene.rect_of(m.words_place(m.offering.name, "pad"))
+    if is_typed_in { m.offering.is_typed_in = true }
+    if (!is_typed_in && m.offering.is_typed_in) || m.leader.is_on || m.hung is .Some(_) || place is .None {
+        m.offering = Offering {}
+        return true
+    }
+    let area: Option<Area> = if place is .Some(r) { .Some(Area { x: r.x, y: r.y, w: r.w, h: r.h }) } else { .None }
+    if area is .Some(it) && m.offer_corner(it) is .None {
+        m.offering = Offering {}
+        return true
+    }
+    if m.offering.area == area { return false }
+    m.offering.area = area
+    true
+}
+
+/// What is offered, under the word that it takes the place of, or over it at the bottom of the window.
+fn offers_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let .Some(area) = m.offering.area else { return }
+    let n = m.offering.all.len()
+    if n == 0 { return }
+    let grid = Room { cell: m.offering.cell }.grid()
+    let .Some((left, top)) = m.offer_corner(area) else { return }
+    let first = if m.offering.at >= OFFERS_SEEN { m.offering.at + 1 - OFFERS_SEEN } else { 0 }
+    let last = if first + OFFERS_SEEN < n { first + OFFERS_SEEN } else { n }
+    let line = area.y + top
+    let is_under = line + grid.h + OFFERS_SEEN.to_f32() * OFFER_ROW + 90.0 < v.height()
+    let x = (area.x + left - 10.0).min(v.width() - OFFERS_W - 6.0).max(6.0)
+    let room = if is_under { ui.Insets { left: x, top: line + grid.h + 2.0, right: 0.0, bottom: 0.0, specified: true } } else { ui.Insets { left: x, top: 0.0, right: 0.0, bottom: v.height() - line + 2.0, specified: true } }
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.col("offers", ui.Box { w: .Fill, h: .Fill, justify: if is_under { .Start } else { .End }, pad: room, style: layer }) { mut v =>
+        let panel = v.style(ui.Style {
+            overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0
+            pad: ui.Insets.all(4.0), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5
+        })
+        v.col("panel", ui.Box { w: .Fixed(OFFERS_W), style: panel }) { mut v =>
+            for i in first..last { offer_row(p, m.offering.all[i], i, i == m.offering.at, mut v) }
+            let about = m.offering.all[m.offering.at].about.clone()
+            let under = v.style(ui.Style { pad: ui.Insets.xy(9.0, 6.0) })
+            if !about.is_empty() { v.col("about", ui.Box { style: under }) { mut v => prose(mut v, "text", if n > last - first { "$about (${m.offering.at + 1} of $n)" } else { about }, 11.5, p.muted) } }
+        }
+    }
+}
+
+priv fn offer_row(p: Palette, one: corvi_core.Offer, i: u64, is_at: bool, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(if is_at { p.selection } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(9.0, 0.0) })
+    v.row("offer-$i", ui.Box { w: .Fill, h: .Fixed(OFFER_ROW), gap: 12.0, align: .Center, style: st }) { mut v =>
+        v.describe(if is_at { ui.SELECTED } else { 0 }, one.label)
+        say(mut v, "name", one.label, 12.5, p.mono, p.text)
+        clipped(mut v, "detail", one.detail, 11.5, ui.FACE_REGULAR, p.muted)
+    }
+    // On the press: by the time the button is let go, the text has lost its cursor and this has gone.
+    v.on_input { move e => if e.kind is .Down { button: .Left, .. } { .Send(.Fields(.Take(i))) } else { .Pass } }
+}
