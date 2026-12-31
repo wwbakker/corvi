@@ -58,20 +58,30 @@ fn level_on_disk(place: Place, path: str, folder: str) -> Vec<(corvi_api.TreeEnt
     found
 }
 
-/// What is in one folder.
-pub fn list(root: Root, folder: str) -> Vec<corvi_api.TreeEntry> needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+/// The files under a folder as git names them; none where git has no say.
+fn Place.files_in_git(place: Place, folder: str) -> Option<Vec<str>> needs { corvi_base.Commands, corvi_projects.Desk } fails { corvi_base.Refusal } {
+    if place.has_git()? { .Some(corvi_git.files_under(place.folder, folder)?) } else { .None }
+}
+
+/// What is in one folder. When git did not answer that is what can be read on disk, and `problem` says why.
+pub fn list(root: Root, folder: str) -> corvi_api.TreeListing needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_of(root)?
     let folder = relative(folder)?
     if place.root == .Shipped {
         if !folder.is_empty() { fail corvi_base.missing("$folder is not there") }
-        return shipped_names().map { it => listed("", it, false) }
+        return corvi_api.TreeListing { entries: shipped_names().map { it => listed("", it, false) } }
     }
-    if place.is_git { return level_of(corvi_git.files_under(place.folder, folder)?, folder) }
+    let problem = ""
+    match (try place.files_in_git(folder)) {
+        .Ok(.Some(files)) => return corvi_api.TreeListing { entries: level_of(files, folder) }
+        .Ok(.None) => {}
+        .Err(refusal) => problem = refusal.message()
+    }
     // A workspace has no folder before its first file.
-    if folder.is_empty() && place.root is .Workspace { .. } && !(std.sys.Fs.exists(place.folder) ?? false) { return [] }
+    if folder.is_empty() && place.root is .Workspace { .. } && !(std.sys.Fs.exists(place.folder) ?? false) { return corvi_api.TreeListing { entries: [] } }
     let all: Vec<corvi_api.TreeEntry> = []
     for (one, _) in level_on_disk(place, place.find(folder)?.path, folder)? { all.push(one.clone()) }
-    in_order(all)
+    corvi_api.TreeListing { entries: in_order(all), problem }
 }
 
 fn shipped_names() -> Vec<str> {
@@ -96,13 +106,23 @@ fn files_on_disk(place: Place, most: u64) -> Vec<str> needs { std.sys.Fs } {
     files
 }
 
-/// Every file of a place, and whether there are more than that.
-pub fn list_all(root: Root) -> (Vec<str>, bool) needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+/// Every file of a place, as many as a client lists. When git did not answer it is as in `list`.
+pub fn list_all(root: Root) -> corvi_api.FileList needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_of(root)?
-    let files = if place.root == .Shipped { shipped_names() } else if place.is_git { corvi_git.files_under(place.folder, "")? } else { files_on_disk(place, MOST_FILES) }
+    let problem = ""
+    let files = if place.root == .Shipped { shipped_names() } else {
+        match (try place.files_in_git("")) {
+            .Ok(.Some(files)) => files
+            .Ok(.None) => files_on_disk(place, MOST_FILES)
+            .Err(refusal) => {
+                problem = refusal.message()
+                files_on_disk(place, MOST_FILES)
+            }
+        }
+    }
     files.sort_by_key({ it => it.lower() })
     let is_cut = files.len() > MOST_FILES
-    (if is_cut { std.slice.to_vec(files[0..MOST_FILES]) } else { files }, is_cut)
+    corvi_api.FileList { files: if is_cut { std.slice.to_vec(files[0..MOST_FILES]) } else { files }, truncated: is_cut, problem }
 }
 
 /// What a file is, for showing it.

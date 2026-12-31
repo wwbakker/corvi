@@ -359,6 +359,8 @@ is committed at once. The history stays on this computer, unless you share the p
 - The history keeps what was in a file after you delete it, a password you pasted too.
 - A repository you clone into the folder would be recorded as a link, not as its files: add it to the
   project's `.gitignore`.
+- When git does not say which files there are, **Files** lists what Corvi can read on disk, also what git ignores, and says why.
+  **Try again** reads them again. **Delete** then warns that all of it may be lost. A change's checkouts do the same.
 - A new file over 50 MB is not committed, nor is anything else until you move it away or ignore it. The
   Overview says so.
 

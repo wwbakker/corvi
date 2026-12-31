@@ -533,7 +533,8 @@
       "files": "number",
       "lost": ["LostPath"],
       "lostCount": "number",
-      "revision": "string"
+      "revision": "string",
+      "problem?": "string"
     },
     "DeployRequest": {
       "target": "DeployTarget",
@@ -758,7 +759,7 @@
       "kind?": { "=": ["file", "folder"] },
       "content?": "string"
     },
-    "FileList": { "files": ["string"], "truncated": "boolean" },
+    "FileList": { "files": ["string"], "truncated": "boolean", "problem?": "string" },
     "FileMove": {
       "root": "FileRoot",
       "from": "string",
@@ -1023,7 +1024,10 @@
       "title": "string",
       "detail?": "string"
     },
-    "LostPath": { "path": "string", "reason": { "=": ["modified", "untracked", "ignored", "not-in-git"] } },
+    "LostPath": {
+      "path": "string",
+      "reason": { "=": ["modified", "untracked", "ignored", "not-in-git", "unknown"] }
+    },
     "MainBuild": {
       "runId": "number",
       "version": "string",
@@ -1825,7 +1829,7 @@
       "entries": "number"
     },
     "TreeEntry": { "name": "string", "path": "string", "kind": { "=": ["file", "directory"] } },
-    "TreeListing": { "entries": ["TreeEntry"] },
+    "TreeListing": { "entries": ["TreeEntry"], "problem?": "string" },
     "WorktreeTrial": { "path": "string" },
     "Url": { "url": "string" },
     "VoiceMessage": {

@@ -201,6 +201,9 @@ fn Model.tree_folder(m: Model, b: u64) -> str {
     if cursor.is_empty() && m.cabinet.browses[b].is_config() && m.cabinet.browses[b].mounts.len() > 0 { m.cabinet.browses[b].mounts[0].name.clone() } else { parent_of(cursor) }
 }
 
+/// What a list of files says that git did not make.
+fn without_git(name: str, problem: str) -> str { "Git did not say which files of $name there are, so those it ignores are listed too: $problem" }
+
 /// The tools over a tree, and its rows.
 fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
     let cursor = m.cabinet.browses[b].cursor.clone()
@@ -221,6 +224,14 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
         v.col_at("old-actions", i, ui.Box { gap: 2.0 }) { mut v =>
             prose(mut v, "text", "${mount.name} still has .corvi/actions/: scripts and prompts have folders of their own now. Its files work where they are.", 11.5, p.muted)
             link_to(mut v, p, "move", "Move them", .Config(.SplitActions { mount: i }))
+        }
+    }
+    for i in 0..m.cabinet.browses[b].mounts.len() {
+        let problem = m.cabinet.browses[b].git_problem(i)
+        if problem.is_empty() { continue }
+        v.col_at("without-git", i, ui.Box { gap: 6.0 }) { mut v =>
+            prose(mut v, "text", without_git(m.cabinet.browses[b].mounts[i].name, problem), 11.5, p.warn)
+            v.row("does", ui.Box {}) { mut v => button(mut v, p, "again", "Try again", .Plain, .Files(.ReadAgain)) }
         }
     }
     let locals = m.cabinet.git.locals_in(m.cabinet.browses[b])

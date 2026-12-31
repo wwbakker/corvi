@@ -10,6 +10,8 @@ pub enum FileDeed {
     Side(bool)
     Unfold(str)
     FoldAll
+    /// Read the files again that are on screen.
+    ReadAgain
     /// What can be done with a row, or with an empty path what can be done beside the rows.
     Menu { path: str, from: HungFrom }
     Key { key: ui.KeyIn, mods: ui.Mods }
@@ -63,7 +65,7 @@ pub struct Cabinet {
     anchor: str = ""
     typing: Typing = Typing {}
     /// Every file of the places in the tree on screen, for "Go to file".
-    all: Vec<(corvi_api.FileRoot, Vec<str>)> = []
+    all: Vec<(corvi_api.FileRoot, corvi_api.FileList)> = []
     found: u64 = 0
 }
 
@@ -191,7 +193,7 @@ fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
                 let entries: Vec<corvi_api.TreeEntry> = []
                 for one in listing.entries { entries.push(corvi_api.TreeEntry { name: one.name.clone(), path: joined(name, one.path), kind: one.kind.clone() }) }
                 m.cabinet.browses[i].folders.retain({ one => one.path != dir })
-                m.cabinet.browses[i].folders.push(Folder { path: dir.clone(), entries: move entries })
+                m.cabinet.browses[i].folders.push(Folder { path: dir.clone(), entries: move entries, problem: listing.problem.clone() })
             }
         }
         .Opened { name, root, file, is_read_only } => {
@@ -214,7 +216,7 @@ fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
         }
         .AllFiles { of } => if is_good && (try std.json.decode<corvi_api.FileList>(body)) is .Ok(it) {
             m.cabinet.all.retain({ one => one.0 != of })
-            m.cabinet.all.push((of.clone(), move it.files))
+            m.cabinet.all.push((of.clone(), move it))
         }
         .Placed { from, kind } => m.placed(from, kind, status, body)
         .Assessed { path } => {
@@ -263,6 +265,7 @@ fn Model.file_deed(mut m: Model, move deed: FileDeed) {
             for one in m.cabinet.browses[b].rows("") { if is_within(cursor, one.path) { m.cabinet.browses[b].cursor = one.path.clone() } }
             m.cabinet.browses[b].is_moved = true
         }
+        .ReadAgain => m.outdate(.Files)
         .Menu { path, from } => {
             if !path.is_empty() { m.cabinet.browses[b].cursor = path.clone() }
             if !m.cabinet.picked.contains(path) { m.pick_none() }
@@ -596,9 +599,9 @@ priv fn Model.placed_one(mut m: Model, from: str, kind: Placing, status: u64, bo
 fn Model.found_files(m: Model) -> Vec<str> {
     let Some(b) = m.browse() else { return [] }
     let paths: Vec<str> = []
-    for (of, files) in m.cabinet.all {
+    for (of, list) in m.cabinet.all {
         let .Some(mount) = m.cabinet.browses[b].mount_of(of) else { continue }
-        for file in files { paths.push(joined(m.cabinet.browses[b].mounts[mount].name, file)) }
+        for file in list.files { paths.push(joined(m.cabinet.browses[b].mounts[mount].name, file)) }
     }
     corvi_core.rank_paths(m.text(.FileQuery), paths, 12)
 }

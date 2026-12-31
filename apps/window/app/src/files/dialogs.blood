@@ -41,12 +41,14 @@ fn delete_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
     if m.cabinet.work.deletion() is .Some(it) {
         let what = if n > 1 { "All of it, ${count_of(it.files, "file")}," } else if it.kind == "folder" { "The folder with ${count_of(it.files, "file")} in it" } else { "The file" }
-        if it.lost_count == 0 { prose(mut v, "help", "$what is deleted. Git can bring it back.", 13.0, p.muted) } else {
-            prose(mut v, "help", "$what is deleted. There is no trash, and this cannot be brought back:", 13.0, p.muted)
+        if !it.problem.is_empty() { prose(mut v, "without-git", "Git did not say what it can bring back, so all of this may be lost: ${it.problem}", 13.0, p.warn) }
+        let help = if !it.problem.is_empty() { "$what is deleted, and there is no trash." } else if it.lost_count == 0 { "$what is deleted. Git can bring it back." } else { "$what is deleted. There is no trash, and this cannot be brought back:" }
+        prose(mut v, "help", help, 13.0, p.muted)
+        if it.lost_count > 0 {
             v.col("lost", ui.Box { gap: 3.0 }) { mut v =>
                 for i in 0..it.lost.len() {
                     if i == 12 { break }
-                    let why = match it.lost[i].reason { "modified" => "with edits that are not staged", "untracked" => "untracked", "ignored" => "ignored by git", _ => "not in git" }
+                    let why = match it.lost[i].reason { "modified" => "with edits that are not staged", "untracked" => "untracked", "ignored" => "ignored by git", "unknown" => "may be lost", _ => "not in git" }
                     v.row_ix(i, ui.Box { gap: 8.0, align: .Center }) { mut v =>
                         clipped(mut v, "path", it.lost[i].path, 12.0, p.mono, p.text)
                         say(mut v, "why", why, 11.5, ui.FACE_REGULAR, p.warn)
@@ -64,6 +66,14 @@ fn delete_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 fn go_to_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Go to file")
     v.col("name", ui.Box {}) { mut v => entry(m, mut v, p, .FileQuery, "entry", "Part of its name", "a few letters of its name, in their order", .Fixed(34.0)) }
+    if m.browse() is .Some(b) {
+        for i in 0..m.cabinet.all.len() {
+            let (of, list) = m.cabinet.all[i].clone()
+            if list.problem.is_empty() { continue }
+            let .Some(mount) = m.cabinet.browses[b].mount_of(of) else { continue }
+            v.row_at("without-git", i, ui.Box {}) { mut v => prose(mut v, "text", without_git(m.cabinet.browses[b].mounts[mount].name, list.problem), 11.5, p.warn) }
+        }
+    }
     let found = m.found_files()
     v.col("found", ui.Box { min_h: 300.0, gap: 1.0 }) { mut v =>
         if found.len() == 0 { say(mut v, "none", if m.cabinet.all.len() == 0 { "Reading…" } else { "No file has that in its name." }, 12.5, ui.FACE_REGULAR, p.muted) }

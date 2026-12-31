@@ -17,7 +17,12 @@ pub enum Focus {
 @derive(Eq, Show)
 pub struct Mount { root: corvi_api.FileRoot, name: str = "", is_fixed: bool = false, is_aside: bool = false }
 
-pub struct Folder { path: str, entries: Vec<corvi_api.TreeEntry> }
+pub struct Folder {
+    path: str
+    entries: Vec<corvi_api.TreeEntry>
+    /// Why git did not say what is in it: then it has the files that git ignores too.
+    problem: str = ""
+}
 
 pub struct Browse {
     key: str
@@ -216,6 +221,16 @@ fn Browse.is_open(b: Browse, path: str) -> bool { b.open.contains(path) }
 fn Browse.entries(b: Browse, dir: str) -> Option<u64> {
     for i in 0..b.folders.len() { if b.folders[i].path == dir { return .Some(i) } }
     .None
+}
+
+/// Why git did not say which files of a place there are; empty when it did. A folder that is closed is not read again, so what
+/// was true of it does not count.
+fn Browse.git_problem(b: Browse, mount: u64) -> str {
+    for one in b.folders {
+        if one.problem.is_empty() || !(one.path.is_empty() || b.is_open(one.path)) { continue }
+        if b.spot(one.path) is .Some((at, _)) && at == mount { return one.problem.clone() }
+    }
+    ""
 }
 
 /// The path of the file that is picked in it; empty for none.
