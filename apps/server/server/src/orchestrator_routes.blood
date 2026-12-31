@@ -16,17 +16,19 @@ const CREATE_SCHEDULE: u32 = 662
 const EDIT_SCHEDULE: u32 = 663
 const RUN_SCHEDULE: u32 = 664
 const APPROVE_SCHEDULE: u32 = 665
+const DELETE_SCHEDULE: u32 = 666
+const SCHEDULE_OFFERS: u32 = 667
 
 /// How many times of an expression are shown while it is typed.
 const TIMES_SHOWN: u64 = 3
 
-const ORCHESTRATOR_PATHS: [(str, str, u32); 13] = [
+const ORCHESTRATOR_PATHS: [(str, str, u32); 15] = [
     ("GET", "/api/orchestrator/overview", ORCHESTRATORS), ("GET", "/api/orchestrator/status", ORCHESTRATOR_STATUS), ("POST", "/api/orchestrator/start", START_ENTRY), ("GET", "/api/orchestrator/await", AWAIT_ORCHESTRATOR)
     ("POST", "/api/orchestrator/pickup", START_PICKUP)
     ("GET", "/api/orchestrator/settings", ORCHESTRATOR_SETTINGS), ("PATCH", "/api/orchestrator/settings", EDIT_ORCHESTRATOR_SETTINGS)
     ("GET", "/api/schedules/next", SCHEDULE_TIMES), ("GET", "/api/projects/:id/schedules", LIST_SCHEDULES), ("POST", "/api/projects/:id/schedules", CREATE_SCHEDULE)
     ("PATCH", "/api/projects/:id/schedules/:schedule", EDIT_SCHEDULE), ("POST", "/api/projects/:id/schedules/:schedule/run", RUN_SCHEDULE)
-    ("POST", "/api/projects/:id/schedules/:schedule/approve", APPROVE_SCHEDULE)
+    ("DELETE", "/api/projects/:id/schedules/:schedule", DELETE_SCHEDULE), ("GET", "/api/projects/:id/schedule-offers", SCHEDULE_OFFERS), ("POST", "/api/projects/:id/schedule-approvals", APPROVE_SCHEDULE)
 ]
 
 /// The project whose orchestrator is asked about.
@@ -39,7 +41,7 @@ fn project_asked(ask: corvi_web.Ask) -> str fails { corvi_base.Refusal } {
 fn answer_orchestrator(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
         corvi_base.Commands, corvi_base.News, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_feedback.Starts
-        corvi_harnesses.Trust, corvi_orchestrator.Memories, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
+        corvi_harnesses.Trust, corvi_orchestrator.Memories, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     let workspace = workspace_asked(ask)?
     match found.id {
@@ -76,8 +78,8 @@ fn attend_orchestrator(mut visit: corvi_web.Visit) -> corvi_web.Reply
 
 fn answer_schedule(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_harnesses.Trust, corvi_orchestrator.Memories, corvi_settings.Settings
-        corvi_projects.Couriers, corvi_projects.Desk, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
+        corvi_base.Commands, corvi_base.News, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_harnesses.Trust, corvi_orchestrator.Memories, corvi_settings.Settings
+        corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     if found.id == SCHEDULE_TIMES {
         return corvi_base.answer_json(200, corvi_api.ScheduleTimes { next: corvi_schedules.next_times(ask.query_value("cron") ?? "", TIMES_SHOWN)? })
@@ -86,13 +88,24 @@ fn answer_schedule(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
     let (id, schedule) = (found.place("id") ?? "", found.place("schedule") ?? "")
     if found.id == LIST_SCHEDULES { return corvi_base.answer_json(200, corvi_schedules.list(corvi_projects.must_find(workspace, id)?)) }
     let project = corvi_projects.must_be_open(workspace, id)?
-    let (status, view): (u16, corvi_api.Schedule) = match found.id {
-        CREATE_SCHEDULE => (201, corvi_schedules.create(project, corvi_base.read_body<corvi_api.ScheduleCreate>(ask)?)?)
-        EDIT_SCHEDULE => (200, corvi_schedules.edit(project, schedule, corvi_base.read_body<corvi_api.ScheduleUpdate>(ask)?)?)
-        APPROVE_SCHEDULE => (200, corvi_schedules.approve(project, schedule, corvi_base.read_body<corvi_api.ScheduleApproval>(ask)?.revision)?)
-        _ => (200, corvi_schedules.run_asked(project, schedule)?)
+    let answer = match found.id {
+        SCHEDULE_OFFERS => return corvi_base.answer_json(200, corvi_schedules.offers(project))
+        CREATE_SCHEDULE => corvi_base.answer_json(201, corvi_schedules.create(project, corvi_base.read_body<corvi_api.ScheduleCreate>(ask)?)?)
+        EDIT_SCHEDULE => {
+            let (sent, body) = corvi_base.read_edit<corvi_api.ScheduleUpdate>(ask, ["change"])?
+            corvi_base.answer_json(200, corvi_schedules.edit(project, schedule, sent, body)?)
+        }
+        APPROVE_SCHEDULE => {
+            corvi_schedules.approve(project, corvi_base.read_body<corvi_api.ScheduleApproval>(ask)?)?
+            corvi_base.answer_json(200, corvi_schedules.list(project))
+        }
+        DELETE_SCHEDULE => {
+            corvi_schedules.delete(project, schedule)?
+            corvi_base.answer_json(200, corvi_api.ScheduleDeleted { deleted: schedule })
+        }
+        // It tells about itself.
+        _ => return corvi_base.answer_json(200, corvi_schedules.run_asked(project, schedule)?)
     }
-    if found.id == CREATE_SCHEDULE || found.id == EDIT_SCHEDULE { keep_saved(project.workspace, project.id, view.id) }
-    if found.id != RUN_SCHEDULE { corvi_base.News.announce("projects") }
-    corvi_base.answer_json(status, view)
+    corvi_base.News.announce("projects")
+    answer
 }

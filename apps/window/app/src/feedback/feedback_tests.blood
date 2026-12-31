@@ -180,19 +180,19 @@ test "an entry has its workflows also when a new idea asked for them first, and 
 
 test "the kinds are tabs at the top of a new entry, and the keyboard starts at its description" {
     let d = Desk.opened([.Go(.Feedback)])
-    assert d.click("body/page/title-bar/new") && d.w.focused() == dialog_field("description")
+    assert d.click("body/page/title-bar/new") && d.w.focused() == scrolled_field("description")
     // The last of the tabs comes right before it.
     d.send(.Key { key: .Tab, mods: ui.Mods { shift: true } })
     d.send(.Key { key: .Space })
     assert d.m.picked(.EntryKind) == ENTRY_KINDS.len() - 1
     for i in 0..ENTRY_KINDS.len() {
-        assert d.click("dialog/middle/panel/kind/${ENTRY_KINDS[i]}")
+        assert d.click("dialog/middle/panel/fields/inside/kind/${ENTRY_KINDS[i]}")
         assert d.m.picked(.EntryKind) == i
     }
-    let Some(tabs) = d.w.rect_of(place_of("dialog/middle/panel/kind")) else { assert false; return }
-    let Some(description) = d.w.rect_of(dialog_field("description")) else { assert false; return }
+    let Some(tabs) = d.w.rect_of(place_of("dialog/middle/panel/fields/inside/kind")) else { assert false; return }
+    let Some(description) = d.w.rect_of(scrolled_field("description")) else { assert false; return }
     assert tabs.y < description.y
-    assert d.click("dialog/middle/panel/pickup/mark") && !d.m.triage.takes_up
+    assert d.click("dialog/middle/panel/fields/inside/pickup/mark") && !d.m.triage.takes_up
 }
 
 test "only what you edited is saved, and what changed elsewhere reaches the rest of the form" {

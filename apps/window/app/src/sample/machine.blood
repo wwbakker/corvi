@@ -29,22 +29,48 @@ fn sample_phones() -> corvi_api.Phones {
     corvi_api.Phones { available: true, install: .None, phones: [corvi_api.ConnectedPhone { serial: "1A2B3C", name: "Pixel 9", allowed: true }] }
 }
 
-fn sample_schedules() -> Vec<corvi_api.Schedule> {
-    let audit = "---\nlabel: Audit the licences\ncron: 0 8 1 * *\ncronRunner: desk-7f3a\n---\n./licences.sh\n"
+fn sample_offer(kind: str, key: str, label: str, file: str, content: str, needs_change: bool, approved: bool) -> corvi_api.ScheduleOffer {
+    corvi_api.ScheduleOffer {
+        target: corvi_api.ScheduleTarget { kind: kind.clone(), key: key.clone() }, label: label.clone(), source: if key.starts_with("project:") { "project" } else { "workspace" }, file: file.clone()
+        needs_change: if needs_change { .Some(true) } else { .None }, content: content.clone(), content_revision: label.clone(), approved
+    }
+}
+
+const SAMPLE_AUDIT: str = "---\nlabel: Audit the licences\n---\n./licences.sh\n"
+
+fn sample_offers() -> Vec<corvi_api.ScheduleOffer> {
+    let deps = "---\nlabel: Update dependencies\n---\nUpdate every dependency to its latest version. Read the release notes of the major versions first.\n"
+    let tidy = "label: Tidy up\nstart: look\nsteps:\n  - id: look\n    label: Look\n    kind: agent\n    instructions: |\n      Find what nothing uses any more, and take it out.\nedges:\n  - from: look\n"
     [
-        corvi_api.Schedule {
-            id: "update-dependencies.prompt.md", kind: "prompt", title: "Update dependencies", cron: "0 9 * * 1", runner: "desk-7f3a", enabled: true, revision: "", content: "", approved: true, next: "2026-11-23T09:00:00Z"
-            text: "Update every dependency to its latest version. Read the release notes of the major versions first."
-            runs: [corvi_api.ScheduleRun { at: "2026-11-16T09:00:00Z", outcome: "started", changes: ["PROJ-131"] }]
-        }
-        corvi_api.Schedule {
-            id: "monthly/licences.script.md", kind: "script", title: "Audit the licences", cron: "0 8 1 * *", runner: "desk-7f3a", enabled: true, revision: "", text: "./licences.sh", approved: false, runs: []
-            content: audit.replace("./licences.sh", "./fetch.sh\n./licences.sh --all"), approved_content: audit
-        }
-        corvi_api.Schedule {
-            id: "tidy-notes.prompt.md", kind: "prompt", title: "Tidy the notes", cron: "30 17 * * 1-5", runner: "laptop-02c9", enabled: true, revision: "", content: "", approved: false, text: "Tidy notes/.", runs: []
-        }
+        sample_offer("prompt", "project:update-dependencies", "Update dependencies", "update-dependencies.prompt.md", deps, false, true)
+        sample_offer("script", "project:monthly/licences", "Audit the licences", "monthly/licences.script.md", SAMPLE_AUDIT.replace("./licences.sh", "./fetch.sh\n./licences.sh --all"), false, false)
+        sample_offer("workflow", "workspace:tidy-up", "Tidy up", "tidy-up.workflow.yaml", tidy, true, false)
     ]
+}
+
+/// A schedule of one of the offers, as the server fills it in.
+fn sample_schedule(id: str, title: str, cron: str, offer: corvi_api.ScheduleOffer) -> corvi_api.Schedule {
+    corvi_api.Schedule {
+        id: id.clone(), title: title.clone(), cron: cron.clone(), target: .Some(offer.target.clone()), enabled: true, revision: id.clone(), label: offer.label.clone(), file: offer.file.clone()
+        content: offer.content.clone(), content_revision: offer.content_revision.clone(), approved: offer.approved
+    }
+}
+
+fn sample_schedules() -> Vec<corvi_api.Schedule> {
+    let offers = sample_offers()
+    let deps = sample_schedule("update-dependencies", "Update dependencies", "0 9 * * 1", offers[0])
+    deps.change = .Some(corvi_api.ScheduleChange { repositories: ["https://github.com/example/example-web.git"], plan: "# Update the dependencies\n" })
+    deps.next = "2026-11-23T09:00:00Z"
+    deps.runs = [corvi_api.ScheduleRun { at: "2026-11-16T09:00:00Z", outcome: "started", changes: ["PROJ-131"] }]
+    let audit = sample_schedule("audit-the-licences", "Audit the licences", "0 8 1 * *", offers[1])
+    audit.approved_content = SAMPLE_AUDIT
+    let gone = sample_schedule("tidy-the-notes", "Tidy the notes", "30 17 * * 1-5", sample_offer("prompt", "project:tidy-notes", "", "", "", false, false))
+    gone.problem = "there is no prompt project:tidy-notes"
+    [deps, audit, gone]
+}
+
+fn sample_setup() -> Vec<corvi_api.SetupScript> {
+    [corvi_api.SetupScript { file: "install.script.md", target: corvi_api.ScheduleTarget { kind: "script", key: "project:install" }, title: "Install", enabled: true, content: "---\nlabel: Install\ntarget: new\nonCreate: true\n---\nbun install\n", content_revision: "install", approved: true }]
 }
 
 fn sample_status_of(project: str) -> corvi_api.OrchestratorStatus {

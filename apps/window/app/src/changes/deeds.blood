@@ -476,7 +476,7 @@ fn end_change_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 fn repositories_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Repositories of this change")
     prose(mut v, "help", "A checkout is made for each one that is added. One that is taken out loses its checkout; its branch stays.", 13.0, p.muted)
-    v.scroll("scroll", ui.Box { w: .Fill, h: .Fixed(490.0) }) { mut v => repository_picker(m, p, true, mut v) }
+    fields(mut v, 490.0) { mut v => repository_picker(m, p, true, mut v) }
     actions(m, mut v, p, "Save", .Primary, .SaveRepositories)
 }
 

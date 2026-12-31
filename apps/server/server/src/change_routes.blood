@@ -108,7 +108,7 @@ fn create_change(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> corv
     results.append_cloned(corvi_trackers.assign(change))
     let problem = corvi_change_workflow.attach_first(change, sent.workflow)
     if !problem.is_empty() { results.push(corvi_changes.result_of("workflow", problem)) }
-    results.append_cloned(corvi_scripts.set_up(stage_of(change), made.checked_out))
+    results.append_cloned(corvi_scripts.set_up(corvi_change_workflow.stage_of(change), made.checked_out))
     if sent.start_agent ?? false {
         let started = try corvi_change_workflow.start_agent(change, false)
         let result = corvi_changes.result_of("agent", if started is .Err(refusal) { refusal.message() } else { "" })
@@ -122,7 +122,7 @@ fn create_change(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> corv
 /// Makes the new checkouts ready. Answers what there is to say about them.
 fn set_up_after(change: corvi_changes.Change, made: corvi_changes.Provision) -> Vec<corvi_api.Provision> needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } {
     let results = made.results.clone()
-    results.append_cloned(corvi_scripts.set_up(stage_of(change), made.checked_out))
+    results.append_cloned(corvi_scripts.set_up(corvi_change_workflow.stage_of(change), made.checked_out))
     results
 }
 

@@ -391,7 +391,7 @@ const imported = (url: string, workspace = "alpha"): ReturnType<typeof api.post>
 
 test("a project is imported under the name of its repository, and runs nothing before the user approved it", async () => {
   const ran = join(corvi.root(), "ran");
-  const script = `---\nlabel: Nightly\ntarget: new\ncron: "* * * * *"\ncronRunner: desk\n---\ntouch ${ran}\n`;
+  const script = `---\nlabel: Nightly\ntarget: new\nonCreate: true\n---\ntouch ${ran}\n`;
   const remote = await theirs("Their Shop", {
     "PROJECT.md": "---\ntitle: The shop\n---\nAbout it.\n",
     "nightly.script.md": script,
@@ -410,15 +410,16 @@ test("a project is imported under the name of its repository, and runs nothing b
     },
     scripts: ["nightly.script.md", "slow.query.md"],
     profiles: ["mine.harness.md"],
-    schedules: ["nightly.script.md"],
+    schedules: [],
   });
-  const { schedules } = (await api.get("/api/projects/their-shop/schedules?workspace=beta")).body;
-  expect(schedules).toHaveLength(1);
-  expect(schedules[0]).toMatchObject({ id: "nightly.script.md", approved: false });
-  expect(schedules[0]).not.toHaveProperty("next");
-  expect(
-    await api.post("/api/projects/their-shop/schedules/nightly.script.md/run?workspace=beta", {}),
-  ).toMatchObject({
+  // It brings no schedules along. One that is made for what came with it waits for an approval.
+  const schedules = "/api/projects/their-shop/schedules";
+  expect((await api.get(`${schedules}?workspace=beta`)).body.schedules).toEqual([]);
+  const target = { kind: "script", key: "project:nightly" };
+  const made = await api.post(`${schedules}?workspace=beta`, { title: "Nightly", cron: "* * * * *", target });
+  expect(made).toMatchObject({ status: 201, body: { approved: false } });
+  expect(made.body).not.toHaveProperty("next");
+  expect(await api.post(`${schedules}/${made.body.id}/run?workspace=beta`, {})).toMatchObject({
     status: 400,
     body: { error: expect.stringContaining("approval") },
   });

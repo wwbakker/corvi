@@ -101,7 +101,9 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "project-terminals", msgs: project_terminals() }
         Scene { name: "project-new-terminal", msgs: [.Go(.Project { at: 1, view: .Overview }), .Show(.NewTerminal)] }
         Scene { name: "project-schedules", msgs: [.Go(.Project { at: 1, view: .Schedules })] }
-        Scene { name: "schedule", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies.prompt.md"))] }
+        Scene { name: "schedule", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))] }
+        Scene { name: "schedule-workflow", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Pick { choice: .ScheduleTarget, option: 2 }] }
+        Scene { name: "schedule-delete", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskDeleteSchedule("update-dependencies"))] }
         Scene { name: "project-feedback", msgs: [.Go(.Project { at: 1, view: .Feedback })] }
         Scene { name: "project-insights", msgs: [.Go(.Project { at: 1, view: .Insights })] }
         Scene { name: "project-insights-runs", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Rank { kind: "command", name: "bun run test" }), .Insight(.Point { chart: "runs", at: .Some(14) })] }
@@ -127,7 +129,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "settings-jira", msgs: [.Go(.Settings { page: 101 })] }
         Scene { name: "settings-remote", msgs: [.Go(.Settings { page: 11 })] }
         Scene { name: "settings-devices", msgs: [.Go(.Settings { page: 12 })] }
-        Scene { name: "settings-voice", msgs: [.Go(.Settings { page: 14 })] }
+        Scene { name: "settings-voice", msgs: [.Go(.Settings { page: 13 })] }
         Scene { name: "unsaved", msgs: [.Go(.Settings { page: 1 }), .Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }), .Go(.Archive)] }
         Scene { name: "new-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.NewProject)] }
         Scene { name: "import-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.ImportProject)] }

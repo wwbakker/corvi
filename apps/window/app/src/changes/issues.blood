@@ -328,9 +328,10 @@ fn issues_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         button(mut v, p, "refresh", if t.is_reading { "Reading…" } else { "Refresh" }, if t.is_reading { .Off } else { .Plain }, .Issue(.Refresh))
     }
     let st = v.style(well_style(p))
-    v.col("frame", ui.Box { w: .Fill, h: .Fixed(340.0), style: st }) { mut v =>
+    v.col("frame", ui.Box { w: .Fill, h: .Fill, max_h: 340.0, style: st }) { mut v =>
         v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(6.0) }) { mut v =>
-            v.col("rows", ui.Box { gap: 1.0 }) { mut v => if is_jira { tickets(m, p, t, mut v) } else { hub_issues(m, p, t, mut v) } }
+            // As high as the frame, so that the dialog does not move while you filter.
+            v.col("rows", ui.Box { gap: 1.0, min_h: 326.0 }) { mut v => if is_jira { tickets(m, p, t, mut v) } else { hub_issues(m, p, t, mut v) } }
         }
     }
     v.row("new", ui.Box {}) { mut v =>

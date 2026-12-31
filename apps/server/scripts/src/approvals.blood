@@ -14,6 +14,15 @@ struct Approval {
     @std.Json(omit_empty) asked: str = ""
 }
 
+/// The approvals of the workspace itself. No project's name begins with a dot.
+const OF_WORKSPACE: str = ".workspace"
+
+/// Whose approvals count for a file that a project sees. One of the workspace is approved once for all its projects: it is one
+/// file on this computer.
+pub fn approver_of(project: corvi_changes.ProjectFacts, source: corvi_configuration.Source) -> corvi_changes.ProjectFacts {
+    if source == .Project { project.clone() } else { corvi_changes.ProjectFacts { id: OF_WORKSPACE.clone(), ..project.clone() } }
+}
+
 /// The name of a file for the path of another: `/` and `%` written as in an address.
 pub fn file_name_of(path: str) -> str { path.replace("%", "%25").replace("/", "%2F") }
 

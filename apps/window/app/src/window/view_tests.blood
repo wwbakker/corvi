@@ -233,7 +233,7 @@ test "a project is made by typing and clicking" {
     let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Show(.NewProject)])
     assert d.click("dialog/middle/panel/actions/do")
     assert d.m.dialog is .Some(_)
-    assert d.click("dialog/middle/panel/name/entry/field")
+    assert d.click("dialog/middle/panel/fields/inside/name/entry/field")
     d.send(.Commit { text: "Search" })
     assert d.m.text(.ProjectTitle) == "Search"
     assert d.click("dialog/middle/panel/actions/do")
@@ -375,12 +375,85 @@ test "what is typed into a field stays in order" {
 }
 
 test "Ctrl+Enter confirms a dialog with a text of several lines, and Enter does not" {
-    let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies.prompt.md"))])
-    assert d.click("dialog/middle/panel/asks/paper/pad")
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))])
+    assert d.click("dialog/middle/panel/fields/inside/asks/paper/pad")
     d.send(.Key { key: .Enter })
     assert d.m.dialog == .Some(.Schedule) && d.m.words("schedule").contains("\n")
     d.send(.Key { key: .Enter, mods: ui.Mods { ctrl: true } })
     assert d.m.dialog is .None
+}
+
+/// The window with this height, and what of the dialog is not in it.
+priv fn Desk.cut_off(mut d: Desk, height: f32) -> str {
+    d.m.habits.window = Room { w: 1280.0, h: height }
+    d.send(.Resize { width: 1280.0, height })
+    let out: Vec<str> = []
+    for name in ["title", "actions"] {
+        if d.w.rect_of(place_of("dialog/middle/panel/$name")) is .Some(it) { if it.y < 0.0 || it.y + it.h > height { out.push("$name at ${it.y}") } } else { out.push("no $name") }
+    }
+    std.text.join(out, ", ")
+}
+
+test "every dialog has its title and its buttons in a low window too, also with a long list" {
+    let seen: Vec<Dialog> = []
+    for scene in scenes() {
+        let d = Desk.opened(scene.msgs)
+        let Some(dialog) = d.m.dialog else { continue }
+        seen.push(dialog)
+        // A click on a file goes to it: this one has no buttons.
+        std.test.assert_eq(scene.name, d.cut_off(500.0), if dialog == .GoToFile { "no actions" } else { "" })
+    }
+    assert seen.len() > 20 && seen.contains(.NewFeedback) && seen.contains(.Repositories) && seen.contains(.CheatSheet) && seen.contains(.ChooseDirectory)
+
+    let skills = Desk.opened([])
+    let all: Vec<corvi_api.ImportableSkill> = []
+    for i in 0..40u64 { all.push(corvi_api.ImportableSkill { name: "skill-$i", folder: "/skills", folder_label: "/skills" }) }
+    skills.m.config.skills = .Some(all)
+    skills.m.dialog = .Some(.ImportSkills)
+    std.test.assert_eq("skills", skills.cut_off(500.0), "")
+    let sessions = Desk.opened([.Go(.Project { at: 1, view: .Overview }), .Show(.NewTerminal)])
+    for i in 0..10u64 { sessions.m.sessions.push(corvi_api.HarnessSession { harness: "claude", id: "s$i", cwd: "", where_: "", updated_at: "" }) }
+    std.test.assert_eq("sessions", sessions.cut_off(500.0), "")
+    let commit = Desk.opened([.Go(.Change { at: 2, view: .Files }), .Files(.AskCommit)])
+    commit.m.cabinet.git.problem = "Not all of it could be committed."
+    for i in 0..3u64 { commit.m.cabinet.git.results.push(corvi_api.CommitResult { repo: "/r$i", name: "r$i", ok: false, error: "A hook refused it." }) }
+    assert commit.m.dialog == .Some(.Commit)
+    std.test.assert_eq("commit", commit.cut_off(500.0), "")
+    let picture = Desk.opened([.Go(.Feedback)])
+    picture.m.dialog = .Some(.EntryPicture)
+    std.test.assert_eq("a picture has no title", picture.cut_off(500.0), "no title")
+    let browsing = Desk.opened([.Show(.NewProject), .Disk(.Open { destination: .Repository, from: "", workspace: "default" })])
+    std.test.assert_eq("browsing", browsing.cut_off(500.0), "")
+}
+
+test "the dialog of new feedback stays where it is when repositories are added" {
+    let d = Desk.opened([.Show(.NewFeedback)])
+    let was = d.w.rect_of(place_of("dialog/middle/panel"))
+    for name in ["example-web", "example-api"] { d.m.update(.ToggleRepository("/repositories/$name")) }
+    d.show()
+    assert was is .Some(_) && d.w.rect_of(place_of("dialog/middle/panel")) == was
+}
+
+test "a schedule is approved beside its button, and what is out of sight in its dialog is scrolled to" {
+    let begun = Desk.opened([.Go(.Project { at: 1, view: .Schedules })])
+    assert begun.click("$SHOWN_PLACE/scroll/schedules/does/new") && begun.w.focused() == scrolled_field("name")
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Pick { choice: .ScheduleTarget, option: 2 }])
+    d.m.office.problem = "Another window saved this schedule. Read it again."
+    std.test.assert_eq("with a problem", d.cut_off(500.0), "")
+    assert d.w.rect_of(place_of("dialog/middle/panel/told")) is .Some(told) && told.y >= 0.0 && told.y + told.h <= 500.0
+    // It is below what shows, and the button does not move with it.
+    let waits = place_of("dialog/middle/panel/fields/inside/waits")
+    let Some(list) = d.w.rect_of(place_of("dialog/middle/panel/fields")) else { assert false; return }
+    assert d.w.rect_of(waits) is .Some(it) && it.y >= list.y + list.h
+    let keep = d.w.rect_of(place_of("dialog/middle/panel/actions/do"))
+    d.send(.Move { x: list.x + 40.0, y: list.y + 40.0 })
+    for _ in 0..4u64 { d.send(.Wheel { x: list.x + 40.0, y: list.y + 40.0, dy: 1000.0, notch: true }) }
+    for _ in 0..200u64 { d.send(.Tick { now_ns: d.w.now_ns + 8_000_000 }) }
+    d.show()
+    assert d.w.rect_of(waits) is .Some(it) && it.y >= list.y && it.y + it.h <= list.y + list.h
+    assert d.w.rect_of(place_of("dialog/middle/panel/actions/do")) == keep
+    let was = d.m.has(.ScheduleWaits)
+    assert d.click("dialog/middle/panel/fields/inside/waits") && d.m.has(.ScheduleWaits) != was
 }
 
 test "Escape closes a dialog, also one that was opened with a button and has no field" {
@@ -391,7 +464,7 @@ test "Escape closes a dialog, also one that was opened with a button and has no 
     assert d.m.dialog is .None
     assert d.click("body/page/behind/sheet/content/settings/inside/archiveRoot/row/browse")
     // A click in the dialog leaves the focus nowhere.
-    assert d.click("dialog/middle/panel/walk/tools/hidden")
+    assert d.click("dialog/middle/panel/fields/inside/walk/tools/hidden")
     d.send(.Key { key: .Escape })
     assert d.m.dialog is .None
 }

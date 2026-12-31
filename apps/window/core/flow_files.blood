@@ -326,6 +326,9 @@ priv fn lines_of(fields: Vec<(str, str)>) -> str {
 /// A new template's text.
 pub fn Flow.template_text(f: Flow) -> str { lines_of(f.fields(true)) }
 
+/// All that a workflow does, for who has to read it: with each step written out, also one that has a file of its own.
+pub fn Flow.whole_text(f: Flow) -> str { lines_of(f.fields(false)) }
+
 /// The text of a change's own workflow, with where it stands and what happened in it.
 pub fn Flow.file_text(f: Flow) -> str { lines_of(f.file_fields()) }
 

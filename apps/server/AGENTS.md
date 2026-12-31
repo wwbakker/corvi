@@ -43,8 +43,9 @@ one program.
 - `orchestrator/` (`corvi_orchestrator`): picking up feedback. `tally.blood` counts who has a slot, from entries, changes
   and what agents say, and nothing of that is stored; the `Ledger` remembers starts and stops in memory only.
   `pickup.blood` starts an agent of a project on it, an ordinary one.
-- `schedules/` (`corvi_schedules`): the prompts and scripts of a project that run at set times. `timing.blood` has the
-  times, `looking.blood` what is due and `running.blood` a run. A run is claimed with a file first (`Shelf.claim`),
+- `schedules/` (`corvi_schedules`): what a project starts at set times. A schedule is a record on this computer (`memory.blood`), which names
+  a prompt, a script or a workflow (`targets.blood`). `timing.blood` has the times, `looking.blood` what is due and
+  `running.blood` a run, in the project or in a change that is made for it. A run is claimed with a file first (`Shelf.claim`),
   because two servers can share the folder. What nobody clicks on runs only after `corvi_scripts.is_approved` with the
   text that runs, read once.
 - `insights/` (`corvi_insights`): what is measured. `looking.blood` makes records of what agents ran, as the harnesses read it from their

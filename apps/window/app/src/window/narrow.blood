@@ -73,6 +73,9 @@ fn beside_drawer(m: Model, mut v: ui.View<Msg>) {
 /// How wide the page is, beside the column or the rail.
 fn Model.page_width(m: Model) -> f32 { m.whole_width() - (if m.is_narrow() { RAIL } else { m.column_width() + COLUMN_EDGE }) }
 
+/// How high the window is, and before that is known how high it opens.
+fn Model.window_height(m: Model) -> f32 { if m.habits.window.h > 0.0 { m.habits.window.h } else { OPENS_AT.h } }
+
 priv fn Model.whole_width(m: Model) -> f32 { if m.habits.window.w > 0.0 { m.habits.window.w } else { OPENS_AT.w } }
 
 /// How wide the column is drawn. One that you made wide gives way in a small window, and is as wide as it was in a larger one.

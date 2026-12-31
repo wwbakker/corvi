@@ -1,4 +1,4 @@
-/// Starting the agent of a change on its workflow, once the checkouts of the change are ready.
+/// Starting work in a change once its checkouts are ready: an agent, usually on the workflow, or a script.
 namespace corvi_change_workflow
 
 /// The longest that an agent waits: a script need never end.
@@ -13,10 +13,18 @@ pub shareable service Agents {
     fn open(change: corvi_changes.Change, prompt: str, is_behind: bool) fails { corvi_base.Refusal };
 }
 
-/// The agents that wait. A change has one at most.
+/// What begins in a change.
+@derive(Eq, Show)
+pub enum Work {
+    Agent { prompt: str }
+    /// A script, with the key of its file. It runs behind what is on screen.
+    Script { it: corvi_configuration.Script, key: str }
+}
+
+/// The agents and scripts that wait. A change has one at most.
 pub shareable service Starts {
-    fn hold(change: str, prompt: str, is_behind: bool) fails { corvi_base.Refusal };
-    /// Whether an agent of the change is about to work: until its window is open.
+    fn hold(change: str, work: Work, is_behind: bool) fails { corvi_base.Refusal };
+    /// Whether something is about to work in the change: until its window is open.
     fn is_held(change: str) -> bool;
     /// Whether it still waits, and can be started now or dropped.
     fn is_waiting(change: str) -> bool;
@@ -27,7 +35,7 @@ pub shareable service Starts {
 @derive(Eq, Show)
 struct Held {
     change: str
-    prompt: str
+    work: Work
     is_behind: bool
     since: u64
     /// Nothing holds it any more: its window is being opened, or is about to be.
@@ -66,11 +74,11 @@ pub fn Lounge.close(lounge: Lounge) {
 fn Lounge.call(lounge: Lounge) -> bool { lounge.calls.with { all => all.send(0).is_ok() } }
 
 pub layer InLounge(lounge: Lounge): Starts needs { corvi_base.News, std.sys.Clock } {
-    fn hold(change: str, prompt: str, is_behind: bool) fails { corvi_base.Refusal } {
+    fn hold(change: str, work: Work, is_behind: bool) fails { corvi_base.Refusal } {
         let since = corvi_web.now_ms()
         lounge.held.with_mutex { mut held =>
             // Another start is that same one.
-            if !held.any({ it => it.change == change }) { held.push(Held { change: change.clone(), prompt: prompt.clone(), is_behind, since }) }
+            if !held.any({ it => it.change == change }) { held.push(Held { change: change.clone(), work: work.clone(), is_behind, since }) }
         }
         if !lounge.call() {
             lounge.held.with_mutex { mut held => held = [] }
@@ -95,10 +103,10 @@ pub layer InLounge(lounge: Lounge): Starts needs { corvi_base.News, std.sys.Cloc
 }
 
 /// Looks now and then whether whoever waits can start, until the server stops. It has a thread of its own.
-pub fn Lounge.attend(lounge: Lounge) needs { Agents, corvi_base.News, corvi_changes.Changes, corvi_terminals.Terminals, std.sys.Clock, std.sys.Stdio } {
+pub fn Lounge.attend(lounge: Lounge) needs { Opening, corvi_base.News, std.sys.Clock, std.sys.Stdio } {
     while (lounge.calls.with { all => try all.recv() }) is .Ok(_) {
         while !lounge.held.with_mutex({ mut held => held.is_empty() }) {
-            lounge.look({ change => is_set_up(change) })
+            lounge.look({ change => is_set_up(change) }, { change, held => try open(change, held.work, held.is_behind) })
             if (lounge.calls.with { all => all.recv_timeout(LOOK_NS) }) is .Err(.Closed) { return }
         }
     }
@@ -110,8 +118,8 @@ fn is_set_up(change: str) -> bool needs { corvi_terminals.Terminals } {
     !runs.any({ it => it.state == .Running })
 }
 
-/// Starts those that need not wait any longer. `is_ready` says whether the checkouts of a change are.
-fn Lounge.look(lounge: Lounge, is_ready: |str| -> bool) needs { Agents, corvi_base.News, corvi_changes.Changes, std.sys.Clock, std.sys.Stdio } {
+/// Has those begin that need not wait any longer. `is_ready` says whether the checkouts of a change are, and `start` has one begin.
+fn Lounge.look(lounge: Lounge, is_ready: |str| -> bool, start: |corvi_changes.Change, Held| -> Result<(), corvi_base.Refusal>) needs { corvi_base.News, corvi_changes.Changes, std.sys.Clock, std.sys.Stdio } {
     for one in lounge.held.with_mutex({ mut held => held.clone() }) {
         if !one.is_opening && corvi_web.now_ms() - one.since < lounge.longest && !is_ready(one.change) { continue }
         let is_ours = lounge.held.with_mutex { mut held =>
@@ -121,16 +129,48 @@ fn Lounge.look(lounge: Lounge, is_ready: |str| -> bool) needs { Agents, corvi_ba
         }
         // Somebody dropped it just now.
         if !is_ours { continue }
-        if (try open_held(one)) is .Err(refusal) { corvi_base.complain("${one.change}: its agent did not start after setup: ${refusal.message()}") }
+        if (try start_held(one, start)) is .Err(refusal) { corvi_base.complain("${one.change}: its ${if one.work is .Script { .. } { "script" } else { "agent" }} did not start after setup: ${refusal.message()}") }
         lounge.held.with_mutex { mut held => held.retain({ it => it.change != one.change }) }
         corvi_base.News.announce("changes")
     }
 }
 
-fn open_held(held: Held) needs { Agents, corvi_changes.Changes } fails { corvi_base.Refusal } {
+/// What it takes to have something begin.
+bundle Opening = { Agents, corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs }
+
+fn place_of(change: corvi_changes.Change) -> corvi_terminals.Place needs { corvi_settings.Settings } {
+    let workspace = workspace_of(change).id
+    corvi_terminals.Place {
+        owner: .Change { id: change.id.clone() }, folder: change.folder.clone()
+        project_folder: if change.project.is_empty() { "" } else { "${corvi_settings.Settings.places().projects}/$workspace/${change.project}" }, workspace
+    }
+}
+
+/// A change with its terminals, for running something in it.
+pub fn stage_of(change: corvi_changes.Change) -> corvi_scripts.Stage needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    corvi_scripts.Stage { of: corvi_scripts.subject_of_change(change), place: place_of(change), has_workflow: flow_of(change).is_some() }
+}
+
+fn open(change: corvi_changes.Change, work: Work, is_behind: bool) needs { Opening } fails { corvi_base.Refusal } {
+    match work {
+        .Agent { prompt } => Agents.open(change, prompt, is_behind)?
+        .Script { it, key } => {
+            let _ = corvi_scripts.run_behind(stage_of(change), it, key)?
+        }
+    }
+}
+
+/// Has something begin in a change as soon as its checkouts are ready. What is in the way of an agent is said now, whether it
+/// waits or not.
+pub fn begin(change: corvi_changes.Change, work: Work, is_behind: bool) needs { Opening, Starts } fails { corvi_base.Refusal } {
+    if work is .Agent { .. } { Agents.check(change, is_behind)? }
+    if is_set_up(change.id) { open(change, work, is_behind)? } else { Starts.hold(change.id, work, is_behind)? }
+}
+
+fn start_held(held: Held, start: |corvi_changes.Change, Held| -> Result<(), corvi_base.Refusal>) needs { corvi_changes.Changes } fails { corvi_base.Refusal } {
     // It is gone, or it ended while the agent waited: there is nothing to work on.
     let change = corvi_changes.Changes.find(held.change)? ?? return
-    if !change.is_finished() { Agents.open(change, held.prompt, held.is_behind)? }
+    if !change.is_finished() { start(change, held)? }
 }
 
 /// The file that Corvi ships and for want of which an agent does not start on the workflow of a change; empty when that is not
@@ -139,14 +179,9 @@ pub fn lacks_prompt(change: corvi_changes.Change) -> str needs { corvi_changes.P
     if flow_of(change).is_none() || corvi_scripts.has_prompt(change, corvi_scripts.WORKFLOW_PROMPT) { "" } else { "${corvi_scripts.WORKFLOW_PROMPT}.prompt.md" }
 }
 
-/// Starts an agent on the workflow of a change. It waits as long as the checkouts are not ready. What is in its way is
-/// said now, whether it waits or not.
-pub fn start_agent(change: corvi_changes.Change, is_behind: bool) needs { Agents, corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Terminals, Starts, std.sys.Fs } fails { corvi_base.Refusal } {
+/// Starts an agent on the workflow of a change, as soon as the checkouts are ready.
+pub fn start_agent(change: corvi_changes.Change, is_behind: bool) needs { Opening, Starts } fails { corvi_base.Refusal } {
     if flow_of(change).is_none() { fail corvi_base.wrong("the change has no workflow for an agent to follow: attach one on its Workflow tab") }
     let prompt = match (try corvi_scripts.prompt_text(change, corvi_scripts.WORKFLOW_PROMPT)) { .Ok(text) => text, .Err(refusal) => fail corvi_base.wrong("reading the agent's prompt: ${refusal.message()}") }
-    let done: Result<(), corvi_base.Refusal> = try {
-        Agents.check(change, is_behind)?
-        if is_set_up(change.id) { Agents.open(change, prompt, is_behind)? } else { Starts.hold(change.id, prompt, is_behind)? }
-    }
-    if done is .Err(refusal) { fail corvi_base.wrong("opening the agent's window: ${refusal.message()}") }
+    if (try begin(change, .Agent { prompt }, is_behind)) is .Err(refusal) { fail corvi_base.wrong("opening the agent's window: ${refusal.message()}") }
 }

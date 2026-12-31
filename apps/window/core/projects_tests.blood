@@ -21,6 +21,5 @@ test "a Corvi from before addresses and approvals is read too" {
     assert known_repositories(new)[0].id == "host/shop"
 
     let list = std.json.decode<corvi_api.ScheduleList>("{\"schedules\":[{\"id\":\"deps\",\"file\":\"deps.schedule.md\",\"title\":\"Deps\",\"cron\":\"0 9 * * 1\",\"enabled\":true,\"text\":\"Update.\",\"revision\":\"r1\",\"runs\":[]}]}")?
-    // It runs there, and asks for nothing.
-    assert standing_of(list.schedules[0], list.machine) is .Ready && !is_elsewhere(list.schedules[0], list.machine)
+    assert standing_of(list.schedules[0]) is .Older && list.setup_scripts.is_empty()
 }

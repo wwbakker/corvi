@@ -30,4 +30,10 @@ pub struct ProjectClone { url: str }
 
 /// A project that was cloned, and what came with it that can tell this computer what to do.
 @derive(std.Json, Eq, Show)
-pub struct ProjectImported { project: ProjectRecord, scripts: Vec<str>, profiles: Vec<str>, schedules: Vec<str> }
+pub struct ProjectImported {
+    project: ProjectRecord
+    scripts: Vec<str>
+    profiles: Vec<str>
+    /// Always empty: an older window does not read the answer without it. A project brings no schedules along.
+    schedules: Vec<str> = []
+}

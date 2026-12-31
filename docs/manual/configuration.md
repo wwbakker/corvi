@@ -99,9 +99,6 @@ Top-level and machine-level — not settings, and with no workspace override —
 - `remoteAccess`: the external (remote-access) listener: `enabled` (off by default) and `port`
   (default `4110`). It is a second loopback listener an authenticated client on the tailnet can
   reach; see [local and remote access](#local-and-remote-access).
-- `machineName`: what a [schedule](interface.md#schedules) calls this computer in its `cronRunner`. Corvi makes
-  one at its first start, such as `desk-7f3a`; change it in **Settings → Remote → This computer**. Two computers must
-  not have the same one, or both run the same schedules: leave it out of a config file that you copy between them.
 - `devices`: the devices paired to this machine, each with only a hash of its token. A device is
   this machine's trust, so it is not a workspace's; manage them under Settings → Remote → Devices.
 
@@ -250,7 +247,6 @@ A script's fields:
 | `notify` | `true`, `false` (the default) or `on-failure` |
 | `keepOpen` | keep its window when the command ends |
 | `onCreate` | also run it when a change gets a fresh worktree (`target: new` only) |
-| `cron`, `cronRunner`, `waitForSlot` | run it at set times: see [schedules](interface.md#schedules) |
 | `enabled` | `false` turns it off |
 
 A prompt's fields:
@@ -262,11 +258,10 @@ A prompt's fields:
 | `start` | what a started window runs: required for `new`, the fallback for `agent` with none running |
 | `submit` | press Enter after pasting; without it the text waits in the agent's editor |
 | `phases` | the change phases it is offered in; every phase when absent |
-| `cron`, `cronRunner`, `waitForSlot` | run it at set times: see [schedules](interface.md#schedules) |
 | `enabled` | `false` turns it off |
 
-`cron` does something only in a project's folder. In a workspace or a repository it is marked as a mistake, and so
-is `cron` together with `phases`.
+To run a prompt, a script or a workflow at set times, make a [schedule](interface.md#schedules) for it. The fields `cron`,
+`cronRunner` and `waitForSlot` of an earlier Corvi do nothing any more, and are marked as such.
 
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
 agent: elsewhere it is faint in the menu, where it says why when you pick it, and the CLI's run is refused.

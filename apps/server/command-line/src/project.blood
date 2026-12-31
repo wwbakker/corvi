@@ -29,7 +29,7 @@ fn project_operations() -> Vec<Operation> {
             places: ["title"], aliases: [("repository", "repositories")]
         }
         Operation {
-            name: "project.schedule.list", words: "project schedule list", tool: "project", is_of_change: false, summary: "a project's schedules, which are its prompts and scripts with a cron: when each runs next, how its last run went, and which wait for the user's approval"
+            name: "project.schedule.list", words: "project schedule list", tool: "project", is_of_change: false, summary: "a project's schedules, which the user makes in Corvi: what each runs and when, how its last run went, and which wait for the user's approval"
             takes: [
                 text("project", "the project's id (default: this pane's own project, or its change's)")
                 text("workspace", "the workspace's id (default: this pane's own, else the default workspace)")
@@ -37,9 +37,9 @@ fn project_operations() -> Vec<Operation> {
             places: ["project"]
         }
         Operation {
-            name: "project.schedule.run", words: "project schedule run", tool: "project", is_of_change: false, summary: "run a schedule now, whatever its times: refused while an earlier run is not finished (its agent or script, or a change it made), and before the user approved its file"
+            name: "project.schedule.run", words: "project schedule run", tool: "project", is_of_change: false, summary: "run a schedule now, whatever its times: refused while an earlier run is not finished (its agent or script, or a change it made), and before the user approved what it runs"
             takes: [
-                text("schedule", "the schedule's id, as project schedule list prints it: the path of its file").filled().needed()
+                text("schedule", "the schedule's id, as project schedule list prints it").filled().needed()
                 text("project", "the project's id (default: this pane's own project, or its change's)")
                 text("workspace", "the workspace's id (default: this pane's own, else the default workspace)")
             ]
@@ -182,13 +182,13 @@ fn run_text(run: std.json.Value) -> str {
 }
 
 fn schedule_line(schedule: std.json.Value) -> str {
-    let when = if corvi_base.text_field(schedule, "problem") is .Some(problem) { "does not run: $problem" } else if !is_true(schedule, "enabled") { "off" } else if !is_true(schedule, "approved") { "needs the user's approval" } else if is_true(schedule, "onCreate") && shown(schedule, "cron").is_empty() { "sets up new checkouts" } else {
+    let when = if corvi_base.text_field(schedule, "problem") is .Some(problem) { "does not run: $problem" } else if !is_true(schedule, "enabled") { "off" } else if !is_true(schedule, "approved") { "needs the user's approval" } else {
         match shown(schedule, "waiting") {
-            "" => if corvi_base.text_field(schedule, "next") is .Some(next) { "next $next" } else { "not on this computer (cronRunner: ${corvi_base.text_field(schedule, "cronRunner") ?? "none"})" }
+            "" => if corvi_base.text_field(schedule, "next") is .Some(next) { "next $next" } else { "never" }
             _ => "due, waits for a free slot"
         }
     }
     let runs = corvi_base.items_field(schedule, "runs")
-    let cron = shown(schedule, "cron")
-    "${shown(schedule, "id")}\t${if cron.is_empty() { "-" } else { cron }}\t$when\t${if runs.is_empty() { "never ran" } else { "last ${run_text(runs[0])}" }}"
+    let target = corvi_base.field(schedule, "target") ?? .Null
+    "${shown(schedule, "id")}\t${shown(schedule, "cron")}\t${shown(target, "kind")} ${shown(target, "key")}\t$when\t${if runs.is_empty() { "never ran" } else { "last ${run_text(runs[0])}" }}"
 }
