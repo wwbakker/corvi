@@ -61,7 +61,7 @@ fn Model.lay_bench(mut m: Model) {
         let steps = if m.library_of(id) is .Some(library) { library.steps } else { [] }
         for one in steps {
             m.bench.tools.push(BenchTool { key: one.key.clone(), inner: .None, step: corvi_core.FlowStep {
-                id: one.id.clone(), step: one.id.clone(), label: one.label.clone(), kind: one.kind.clone(), halt: one.halt, phase: one.phase.clone(), outcomes: one.outcomes.clone()
+                id: one.id.clone(), step: if one.name.is_empty() { one.id.clone() } else { one.name.clone() }, label: one.label.clone(), kind: one.kind.clone(), halt: one.halt, phase: one.phase.clone(), outcomes: one.outcomes.clone()
                 instructions: one.instructions.clone(), position: corvi_core.Position { x: 0.0, y: 0.0 }
             } })
         }

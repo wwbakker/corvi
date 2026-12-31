@@ -228,6 +228,17 @@ test "the answer to a save leaves the change you went to since as it is" {
     assert m.sent().contains("GET /changes/a/workflow \n")
 }
 
+test "a step that is added names its file as the server says, and by its id when an older one says nothing" {
+    let m = on_flow()
+    m.follow()
+    m.granted(.Templates { change: "a" }, 200, library_with("check").replace("\"id\":\"check\"", "\"id\":\"check\",\"name\":\"workspace:check\""))
+    m.update(.Bench(.Add("workspace:check")))
+    assert m.bench.flow is .Some(flow) && flow.steps.any({ it => it.id == "check" && it.step == "workspace:check" })
+    m.granted(.Templates { change: "a" }, 200, library_with("ship"))
+    m.update(.Bench(.Add("workspace:ship")))
+    assert m.bench.flow is .Some(flow) && flow.steps.any({ it => it.id == "ship" && it.step == "ship" })
+}
+
 test "a change offers nothing of another one while its own library is read, and has its own at once when you come back" {
     let m = on_flow()
     m.follow()
