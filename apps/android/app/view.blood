@@ -232,8 +232,6 @@ priv fn change_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.Vi
 priv const INWARD: f32 = 14.0
 /// Around the words that stand between the rows.
 priv const BETWEEN: ui.Insets = ui.Insets { left: INWARD, top: 8.0, right: 0.0, bottom: 4.0, specified: true }
-/// In the place of the changes of a project, where their names begin.
-priv const UNDER_PROJECT: ui.Insets = ui.Insets { left: 44.0, top: 0.0, right: 0.0, bottom: 10.0, specified: true }
 /// What is large enough for a finger.
 priv const TOUCH: f32 = 44.0
 /// The icon of a row, and what is between that and the name.
@@ -249,11 +247,11 @@ priv fn branch_row(m: corvi.Model, branch: corvi.Branch, space: Space, mut v: ui
     let faint = v.style(space.type_of(13.0, ui.FACE_REGULAR, HINT))
     match branch {
         .Workspace(id) => {
-            let is_folded = m.is_folded(id)
+            let (is_folded, is_empty) = (m.is_folded(id), m.is_empty(branch))
             v.row("workspace-$id", ui.Box { w: .Fill, align: .Center }) { mut v =>
-                fold_button(.Workspace, rgb(INFO), m.workspace_name(id), id, is_folded, mut v)
+                if is_empty { icon_alone(.Workspace, rgb(INFO), mut v) } else { fold_button(.Workspace, rgb(INFO), m.workspace_name(id), id, is_folded, mut v) }
                 v.col("words", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.xy(BESIDE_ICON, 8.0) }) { mut v =>
-                    v.on_click(.Do(.Fold(id.clone())))
+                    if !is_empty { v.on_click(.Do(.Fold(id.clone()))) }
                     v.text("name", m.workspace_name(id), v.style(space.type_of(17.0, ui.FACE_SEMIBOLD, TEXT)))
                     if is_folded { words_line(words_of(m.waits_of_workspace(id)), space, mut v) }
                 }
@@ -263,8 +261,15 @@ priv fn branch_row(m: corvi.Model, branch: corvi.Branch, space: Space, mut v: ui
         .Project(owner) => project_row(m, owner, space, mut v)
         .Loose(id) => loose_row(m, id, space, mut v)
         .Change(id) => if m.find_change(id) is .Some(c) { change_row(m, c, space, mut v) }
-        .Empty(owner) => v.col("empty-${owner.key()}", ui.Box { pad: UNDER_PROJECT }) { mut v => v.text("name", "No active changes", faint) }
         .Closed { workspace, count } => v.col("closed-$workspace", ui.Box { pad: BETWEEN }) { mut v => v.text("name", if count == 1 { "1 closed project" } else { "$count closed projects" }, faint) }
+    }
+}
+
+/// The icon of a row with nothing under it, where it is in the others.
+priv fn icon_alone(icon: corvi_desktop.Icon, color: ui.Color, mut v: ui.View<Tap>) {
+    v.row("fold", ui.Box { w: .Fixed(FOLD_W), h: .Fixed(TOUCH), gap: 3.0, align: .Center, justify: .Center }) { mut v =>
+        v.spacer("none", .Fixed(ARROW), .Fixed(ARROW))
+        corvi_desktop.glyph(mut v, "icon", icon, ICON, color)
     }
 }
 
@@ -286,7 +291,7 @@ priv fn project_row(m: corvi.Model, owner: corvi.Owner, space: Space, mut v: ui.
     let title = m.name_of(owner)
     let pressed = v.style(ui.Style { pressed_bg: .Some(rgb(CARD_PRESSED)), radius: 10.0 })
     v.row("branch-$key", ui.Box { w: .Fill, align: .Center, pad: inward(INWARD) }) { mut v =>
-        fold_button(.Project, rgb(INFO), title, key, is_folded, mut v)
+        if m.is_empty(.Project(owner.clone())) { icon_alone(.Project, rgb(INFO), mut v) } else { fold_button(.Project, rgb(INFO), title, key, is_folded, mut v) }
         v.col("words", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.xy(BESIDE_ICON, 8.0), style: pressed }) { mut v =>
             v.on_click(.Do(.OpenProject(owner.clone())))
             v.text("name", title, v.style(space.type_of(16.0, ui.FACE_MEDIUM, TEXT)))

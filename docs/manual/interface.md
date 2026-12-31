@@ -11,9 +11,9 @@ Corvi opens without it.
 
 The left column is a tree of your work: each workspace, its open [projects](#projects), and under a project its changes that
 are not finished, ideas too, the oldest first. A workspace has a tree as its icon, a project a nest and a change an egg, and a dotted
-line goes along all that is in a workspace. Changes in no project are under **Projectless** in their workspace, which is there only while
+line goes around all that is in a workspace. Changes in no project are under **Projectless** in their workspace, which is there only while
 there are any. A click on a workspace or a project opens [its page](#the-page-of-a-workspace), and the arrow with the icon before it
-folds what is under it, which Corvi remembers on this computer. An unfolded project says when it has no active changes. **Projectless** folds too, and has no page. "2 closed projects" at the end of a
+folds what is under it, which Corvi remembers on this computer. A workspace or a project with nothing under it has no arrow. **Projectless** folds too, and has no page. "2 closed projects" at the end of a
 workspace leads to where you [open them again](#open-and-close-a-project).
 
 The green **+** on a workspace starts a new change in it, in the project you used last there. A change you had begun in that workspace
@@ -65,7 +65,7 @@ Arriving at a change or a dashboard never starts a terminal: only **+**, its lea
 started does. A window you open becomes the current one; one opened by background work (a script run,
 a subagent) leaves the terminal you are looking at selected.
 
-A remote workspace that cannot be reached stays selectable, marked **unavailable**, and shows its
+A remote workspace that cannot be reached is grey and marked **unavailable**. It stays selectable, and shows its
 last known data ([unavailable workspaces](configuration.md#remote-workspaces-that-are-unavailable)).
 
 ### The icon in the tray
