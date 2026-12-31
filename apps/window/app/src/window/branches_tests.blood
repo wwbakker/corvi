@@ -259,6 +259,10 @@ test "a project without changes says so, once its changes were read" {
     m.knows_changes = ["default"]
     m.awaited = "just-made"
     std.test.assert_eq("one is on its way", m.tree_told(), "Default workspace: [a] [b] one three +1 Open source: [none] four")
+    m.awaited_of = "default/b"
+    std.test.assert_eq("in another project", m.tree_told(), "Default workspace: [a] nothing [b] one three +1 Open source: [none] four")
+    m.awaited_of = "default/a"
+    std.test.assert_eq("in this one", m.tree_told(), "Default workspace: [a] [b] one three +1 Open source: [none] four")
     m.awaited = ""
     m.idea_in(0)
     std.test.assert_eq("an idea", m.tree_told(), "Default workspace: [a] draft [b] one three +1 Open source: [none] four")

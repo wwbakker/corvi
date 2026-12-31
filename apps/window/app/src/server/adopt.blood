@@ -200,6 +200,7 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     m.unshelve()
     if !m.awaited.is_empty() && m.place_of(m.awaited) is .Some(at) {
         m.awaited = ""
+        m.awaited_of = ""
         let made: Screen = .Change { at, view: .Plan }
         if !m.is_held(.Go(made)) { m.go(made) }
     }

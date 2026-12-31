@@ -431,7 +431,10 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
             // What is unsaved is over the entry as it is now: a change has no mark for pickup any more.
             m.follow_entry()
             if it.agent_started == .Some(true) { m.hand_over(it.entry.id, it.change) }
-            else if it.agent_problem.is_empty() { m.awaited = m.known_as(it.change) }
+            else if it.agent_problem.is_empty() {
+                m.awaited = m.known_as(it.change)
+                m.awaited_of = ""
+            }
             else {
                 // The change is made all the same: you stay to read why, and its button opens it.
                 m.triage.problem = "The change ${it.change} was made, but its agent did not start: ${it.agent_problem}"

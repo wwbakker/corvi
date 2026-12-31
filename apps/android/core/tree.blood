@@ -11,6 +11,8 @@ pub enum Branch {
     /// The changes of this workspace that are in no project, together. It is there only while there are any.
     Loose(str)
     Change(str)
+    /// That this project has no changes that are not finished.
+    Empty(Owner)
     /// How many projects of a workspace are closed.
     Closed { workspace: str, count: u64 }
 }
@@ -77,7 +79,10 @@ pub fn Model.tree(m: Model) -> Vec<Branch> {
             let is_folded = m.is_folded(owner.key())
             out.push(.Project(owner.clone()))
             if is_folded { continue }
+            let before = out.len()
             for c in all { if m.is_in(c, owner) { out.push(.Change(c.id.clone())) } }
+            // Until they were read it is not known that there are none.
+            if out.len() == before && m.is_sure_of(owner.key()) { out.push(.Empty(owner)) }
         }
         let loose = m.loose_in(all.view_of(), w.id)
         if !loose.is_empty() {
@@ -99,6 +104,11 @@ priv fn Model.loose_in(m: Model, all: [corvi_api.Change], workspace: str) -> Vec
     for c in all { if m.workspace_of(c) == workspace && m.project_of(c) is .None { out.push(c.clone()) } }
     out
 }
+
+priv fn Model.is_sure_of(m: Model, project: str) -> bool { if m.sure_of is .Some(known) { known.contains(project) } else { true } }
+
+/// The keys of the projects of which it is known what changes they have.
+fn Model.projects_known(m: Model) -> Vec<str> { [project_owner(p).key() for p in m.projects if m.is_sure_of(project_owner(p).key())] }
 
 /// Fold a workspace, by its id, or a project or what is in none, by its key; or unfold it.
 fn Model.fold(mut m: Model, key: str, mut out: Vec<Command>) {

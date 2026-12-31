@@ -154,15 +154,16 @@ computer until you open it. Android shows several as one group: a tap on that op
 and they all stay until you open or dismiss them. The phone stays silent while you use Corvi on the
 computer, and starts two minutes after you last did. Turn them off for this phone below the list of projects.
 
-**Projects.** The first screen is the tree of the window: each workspace, its projects, and under those their changes, with the same icons. The arrow folds a
-workspace, a project or **No project**, which the phone remembers, and what is folded says how much waits for you in it. A tap on a project opens
-its page, with its terminals and **New terminal**. Closing a project and opening it again is done on a computer, and so is
-approving a prompt or script that [runs by itself](interface.md#schedules): the phone only tells you.
+**Projects.** The first screen is the tree of the window: each workspace, its projects, and under those their changes, with the
+same icons. The arrow with its icon folds a workspace, a project or **No project**, which the phone remembers, and what is folded
+says how much waits for you in it. An unfolded project says when it has no active changes. A tap on a project opens its page, with
+its terminals and **New terminal**. Closing a project and opening it again is done on a computer, and so is approving a prompt or
+script that [runs by itself](interface.md#schedules): the phone only tells you.
 
-**New change.** **+** on a workspace starts one in the project you used last there, **New change** on the page of a project one in that, and **New change** above
-the list one in the project you used last. Give it a title, say what should change, and choose another project if you want, the repositories and a workflow. The
-list holds the repositories you used lately; add another on the computer. With a workflow, an agent starts
-on it at once, unless you turn that off.
+**New change.** **+** on a workspace starts one in the project you used last there, **New change** on the page of a project one in
+that, and **New change** above the list one in the project you used last. Give it a title, say what should change, and choose
+another project if you want, the repositories and a workflow. The list holds the repositories you used lately; add another on the
+computer. With a workflow, an agent starts on it at once, unless you turn that off.
 
 **Voice.** Tap **mic** below a terminal, or **Speak** at a text field, and talk: the words appear as you
 speak. **Done** puts the text at the cursor; in a terminal you press Enter yourself. Your computer turns the

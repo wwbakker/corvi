@@ -45,6 +45,15 @@
         "repositories": [],
         "archived": false,
         "revision": "1"
+      },
+      {
+        "id": "quiet",
+        "workspace": "work",
+        "path": "/w/quiet",
+        "title": "Quiet",
+        "repositories": [],
+        "archived": false,
+        "revision": "1"
       }
     ]
   },
@@ -321,7 +330,9 @@
     "- 1 closed",
     "Work",
     "- Notes of work",
-    "-- With the same project id"
+    "-- With the same project id",
+    "- Quiet",
+    "-- nothing"
   ],
   "foldedProjects": [
     "Personal",
@@ -330,7 +341,8 @@
     "- no project, 1 asked",
     "- 1 closed",
     "Work",
-    "- Notes of work"
+    "- Notes of work",
+    "- Quiet"
   ],
   "foldedWorkspaces": ["Personal, 5 stopped, 2 asked", "Work"]
 }

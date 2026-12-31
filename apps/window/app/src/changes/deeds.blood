@@ -245,6 +245,7 @@ fn Model.provisioned(mut m: Model, is_new: bool, status: u64, body: str) {
     }
     if is_new && (try std.json.decode<corvi_api.Provisioned>(body)) is .Ok(it) {
         m.awaited = m.known_as(it.change.id)
+        m.awaited_of = "${m.known_as(it.change.workspace)}/${it.change.project}"
         m.clear_idea()
     }
     m.told_provision(body)

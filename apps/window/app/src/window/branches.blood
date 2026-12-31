@@ -65,7 +65,7 @@ fn Model.tree(m: Model) -> Vec<Branch> {
             if has_draft && drafted == .Some(project) { out.push(.Draft) }
             for at in all { if m.project_of(at) == .Some(project) { out.push(.Change(at)) } }
             // Until they were read it is not known that there are none, nor while one that was just made is not among them.
-            if out.len() == before && m.awaited.is_empty() && m.knows_changes.contains(m.workspace_ids[i]) { out.push(.Empty(project)) }
+            if out.len() == before && !m.is_awaiting_in(m.project_key(project)) && m.knows_changes.contains(m.workspace_ids[i]) { out.push(.Empty(project)) }
         }
         let loose = m.loose_in(all, i)
         let has_own_draft = has_draft && drafted is .None && m.idea_workspace() == m.workspace_ids[i]
@@ -80,6 +80,9 @@ fn Model.tree(m: Model) -> Vec<Branch> {
     }
     out
 }
+
+/// Whether a change that was just made can be in this project, and is not in the list yet.
+priv fn Model.is_awaiting_in(m: Model, project: str) -> bool { !m.awaited.is_empty() && (m.awaited_of.is_empty() || m.awaited_of == project) }
 
 /// Fold a workspace, a project or what is in no project, or unfold it.
 fn Model.fold_in_tree(mut m: Model, key: str) { if m.is_folded(key) { m.habits.folded.retain({ one => one != key }) } else { m.habits.folded.push(key.clone()) } }

@@ -403,6 +403,8 @@ pub struct Model {
     flow_drafts: Vec<FlowDraft> = []
     /// The change to go to once the server lists it.
     awaited: str = ""
+    /// The key of the project that it is in; empty when that was not said.
+    awaited_of: str = ""
     /// Changes that are being completed or cancelled now.
     at_work: Vec<str> = []
     asking: Asking = Asking {}
