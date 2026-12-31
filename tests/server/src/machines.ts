@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { budget, waitFor } from "@corvi/test-support/wait";
 import { testTempDir } from "@corvi/test-support/temp";
 import { type Api, apiOf, noteCall } from "./api.ts";
-import { startServer, stopHost, type RunningServer } from "./suite.ts";
+import { startServer, stopHost, stopper, type RunningServer } from "./suite.ts";
 
 /** Below the range a system picks from for port 0, so that no other server gets it meanwhile. */
 const FIRST_PORT = 20_000;
@@ -65,6 +65,7 @@ export const secondServer = (
   let root: string | undefined;
   let port = 0;
   let server: RunningServer | undefined;
+  const servers = stopper();
   const rootNow = (): string => {
     if (root === undefined) throw new Error("the second server has not started");
     return root;
@@ -74,14 +75,16 @@ export const secondServer = (
     return server;
   };
   const stop = async (): Promise<void> => {
-    await server?.stop();
+    await servers.stop(server);
     server = undefined;
   };
   afterAll(async () => {
     await stop();
-    if (root === undefined) return;
-    await stopHost(root);
-    await rm(root, { recursive: true, force: true });
+    if (root !== undefined) {
+      await stopHost(root);
+      await rm(root, { recursive: true, force: true });
+    }
+    servers.tell();
   }, 60_000);
   return {
     root: rootNow,

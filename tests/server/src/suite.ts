@@ -17,7 +17,12 @@ export type RunningServer = {
   readonly output: () => string;
   /** Ask it to stop, as the window does, and answer its exit code. */
   readonly stop: (signal?: NodeJS.Signals) => Promise<number>;
+  /** How it ended when nobody asked it to, with the last of its output; nothing when it runs or was asked. */
+  readonly endedByItself: () => Promise<string | undefined>;
 };
+
+/** How much of its output a server that ended by itself is quoted with. */
+const LAST_OUTPUT = 4_000;
 
 export const startServer = async (
   root: string,
@@ -34,10 +39,12 @@ export const startServer = async (
     stdout: "pipe",
     stderr: "pipe",
   });
-  void (async () => {
+  const complaints = (async () => {
     const decoder = new TextDecoder();
     for await (const chunk of process_.stderr) output += decoder.decode(chunk, { stream: true });
   })().catch(() => undefined);
+  const hasEnded = (): boolean => process_.exitCode !== null || process_.signalCode !== null;
+  let isAsked = false;
   const url = await followServerUrl(process_, {
     forward: (text) => {
       output += text;
@@ -52,8 +59,36 @@ export const startServer = async (
     pid: process_.pid,
     output: () => output,
     stop: async (signal = "SIGTERM") => {
+      if (!hasEnded()) isAsked = true;
       process_.kill(signal);
       return process_.exited;
+    },
+    endedByItself: async () => {
+      if (isAsked || !hasEnded()) return undefined;
+      // A trap in Blood is told there. A program that it left can hold the pipe open.
+      await Promise.race([complaints, Bun.sleep(1_000)]);
+      const how = process_.signalCode ?? `exit code ${process_.exitCode}`;
+      return `the server ended by itself (${how}), after it said:\n${output.slice(-LAST_OUTPUT)}`;
+    },
+  };
+};
+
+/** Stops the servers of a test file, and tells of those that had ended by themselves: a test that waits for such a server
+ * only says that it waited too long. */
+export const stopper = (): {
+  readonly stop: (server: RunningServer | undefined) => Promise<void>;
+  /** Fails when there was one. For the end of `afterAll`, once all is cleaned up. */
+  readonly tell: () => void;
+} => {
+  const endings: string[] = [];
+  return {
+    stop: async (server) => {
+      const ending = await server?.endedByItself();
+      if (ending !== undefined) endings.push(ending);
+      await server?.stop();
+    },
+    tell: () => {
+      if (endings.length > 0) throw new Error(endings.join("\n\n"));
     },
   };
 };
@@ -102,6 +137,7 @@ export const suite = (label: string, options: SuiteOptions = {}): Suite => {
   let root: string | undefined;
   let server: RunningServer | undefined;
   const streams: EventStream[] = [];
+  const servers = stopper();
   const rootNow = (): string => {
     if (root === undefined) throw new Error("the suite has not started");
     return root;
@@ -118,10 +154,12 @@ export const suite = (label: string, options: SuiteOptions = {}): Suite => {
   }, 60_000);
   afterAll(async () => {
     for (const stream of streams) stream.close();
-    await server?.stop();
-    if (root === undefined) return;
-    await stopHost(root);
-    await rm(root, { recursive: true, force: true });
+    await servers.stop(server);
+    if (root !== undefined) {
+      await stopHost(root);
+      await rm(root, { recursive: true, force: true });
+    }
+    servers.tell();
   }, 60_000);
   return {
     root: rootNow,
@@ -133,7 +171,7 @@ export const suite = (label: string, options: SuiteOptions = {}): Suite => {
       return stream;
     },
     restart: async () => {
-      await serverNow().stop();
+      await servers.stop(serverNow());
       server = await startServer(rootNow(), options.env);
     },
     file: (...path) => readFile(join(rootNow(), ...path), "utf8"),

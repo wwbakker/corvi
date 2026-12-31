@@ -282,33 +282,49 @@ test("a folder in an older record stays, and is said to be none", async () => {
 
 test("a look at the files leaves the reason that a commit gives meanwhile", async () => {
   const projects = join(corvi.root(), "projects", "alpha");
-  const [first, held, looked] = ["first", "held", "looked"].map((name) => join(corvi.root(), name));
+  const [first, held, looked, asked] = ["first", "held", "looked", "asked"].map((name) =>
+    join(corvi.root(), name),
+  );
+  // Every call is noted with its time, and again when it ends: one that hangs looks different from a server that does.
   // Git refuses every commit in the first project. Who asks first what changed in it takes `first` away, and gets no answer
   // while `held` is there. The second project is looked at after it.
   await standIn(
     corvi.root(),
     "git",
-    `case "$PWD $*" in
+    `note() { echo "$(date +%T) $$ $*" >>"${asked}"; }
+note "$PWD $*"
+trap 'code=$?; note "ended with $code"' EXIT
+case "$PWD $*" in
 "${projects}/refused "*" commit "*) echo "no commits today" >&2; exit 1 ;;
-"${projects}/refused "*" status "*) if rm "${first}" 2>/dev/null; then while [ -e "${held}" ]; do sleep 0.02; done; fi ;;
+"${projects}/refused "*" status "*) if [ -e "${first}" ] && rm "${first}" 2>>"${asked}"; then while [ -e "${held}" ]; do sleep 0.02; done; fi ;;
 "${projects}/refused-next "*" status "*) touch "${looked}" ;;
 esac
-exec "${Bun.which("git")}" "$@"`,
+"${Bun.which("git")}" "$@"`,
   );
   await api.post("/api/projects", { title: "Refused next" });
   const made = (await api.post("/api/projects", { title: "Refused" })).body;
   const refused = { uncommitted: 1, problem: "no commits today" };
   expect(made.history).toMatchObject(refused);
 
+  // A look that does not come is only understood by how far it came, and by what the server said.
+  const waitForLook = (what: string, accept: () => boolean): Promise<void> =>
+    waitFor(what, async () => accept(), budget(10_000)).catch(async (error: Error) => {
+      const calls = existsSync(asked!) ? await Bun.file(asked!).text() : "nothing\n";
+      throw new Error(
+        `${error.message}\ngit was asked:\n${calls}the server said:\n${corvi.server().output()}`,
+      );
+    });
+
   // The server looks at all projects as it starts, and not again within a minute.
   await rm(looked!, { force: true });
+  await rm(asked!, { force: true });
   await Bun.write(held!, "");
   await Bun.write(first!, "");
   await corvi.restart();
-  await waitFor("the look", async () => !existsSync(first!), budget(10_000));
+  await waitForLook("the look", () => !existsSync(first!));
   const edit = { revision: made.revision, title: "Refused again" };
   expect((await api.patch("/api/projects/refused", edit)).body.history).toMatchObject(refused);
   await rm(held!);
-  await waitFor("the end of the look", async () => existsSync(looked!), budget(10_000));
+  await waitForLook("the end of the look", () => existsSync(looked!));
   expect((await api.get("/api/projects/refused")).body.history).toMatchObject(refused);
 });
