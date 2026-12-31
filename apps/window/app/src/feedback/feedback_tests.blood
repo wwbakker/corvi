@@ -291,6 +291,68 @@ test "an entry is commented, marked, merged, turned into a change and deleted" {
     assert m.open_entry() is .None
 }
 
+/// Feedback with the entry `e1` open and being converted, and the answer that its agent started.
+priv fn at_converting() -> (Model, str) {
+    let first = entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")
+    let m = at_feedback("$first,${entry_json("e2", ",\"description\":\"Slow too\"$PLAIN_ORIGIN")}")
+    m.update(.OpenEntry("e1"))
+    m.update(.Flip(.ConvertAgent))
+    m.update(.ConvertEntry)
+    (m, "{\"entry\":$first,\"changeId\":\"b\",\"agentStarted\":true}")
+}
+
+test "an entry whose change has an agent makes place for the list" {
+    let (m, started) = at_converting()
+    m.granted(.Converted, 201, started)
+    assert m.entry.is_empty() && m.screen is .Feedback
+    std.test.assert_eq("told", m.notice, "The change b is made. Its agent starts once the change is set up.")
+    // The change does not open once it is there.
+    m.adopt(lists())
+    assert m.screen is .Feedback && m.open_change() is .None
+}
+
+test "an entry that became a change stays open over what closing it would lose" {
+    let (edited, started) = at_converting()
+    edited.update(.Triage(.Write { part: .Tags, text: "ui" }))
+    edited.granted(.Converted, 201, started)
+    assert edited.entry == "e1" && edited.unsaved_parts() == [.Tags] && !edited.notice.is_empty()
+
+    let (commented, _) = at_converting()
+    commented.write_on(ENTRY_COMMENT, .Text("Yes"), Room { w: 500.0, h: 60.0 })
+    commented.granted(.Converted, 201, started)
+    assert commented.entry == "e1" && commented.words(ENTRY_COMMENT) == "Yes"
+
+    let (asking, _) = at_converting()
+    asking.update(.Show(.NewFeedback))
+    asking.granted(.Converted, 201, started)
+    assert asking.entry == "e1" && asking.dialog == .Some(.NewFeedback)
+}
+
+test "a mark for pickup that you took off does not keep an entry that became a change" {
+    let entry = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"}$PLAIN_ORIGIN")
+    let m = at_feedback(entry)
+    m.update(.OpenEntry("e1"))
+    m.update(.Triage(.Mark(false)))
+    assert m.unsaved_parts() == [.Pickup]
+    m.update(.Flip(.ConvertAgent))
+    m.update(.ConvertEntry)
+    m.granted(.Converted, 201, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\",\"convertedTo\":\"b\"$PLAIN_ORIGIN")},\"changeId\":\"b\",\"agentStarted\":true}")
+    assert m.entry.is_empty() && m.shelf.entries[0].converted_to == "b"
+}
+
+test "an agent that starts while you look elsewhere leaves you there" {
+    let (m, started) = at_converting()
+    m.update(.OpenEntry("e2"))
+    m.granted(.Converted, 201, started)
+    assert m.entry == "e2" && !m.notice.is_empty()
+
+    let (away, _) = at_converting()
+    away.update(.Go(.Questions))
+    away.granted(.Converted, 201, started)
+    away.adopt(lists())
+    assert away.screen is .Questions && away.entry.is_empty()
+}
+
 test "an entry that nobody picks up can have its repositories put in a project" {
     let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}},{\"path\":\"/r/api\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}"))
     m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
