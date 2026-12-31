@@ -131,17 +131,14 @@ test "an orchestrator's setting is a number, or empty for the global one" {
     assert slots_told(1, 3, 4, .Some(5), 2) == "1 of 3 working · 4 of 5 open · 2 queued"
 }
 
-test "what keeps a schedule from running here is said" {
-    let one = corvi_api.Schedule { id: "a.prompt.md", kind: "prompt", title: "A", cron: "0 9 * * 1", runner: "desk", enabled: true, text: "x", content: "x", revision: "r", approved: false, runs: [] }
-    assert standing_of(one, "desk") is .Unapproved && standing_of(one, "laptop") is .Elsewhere
-    assert standing_of(corvi_api.Schedule { approved: true, ..one.clone() }, "desk") is .Ready
-    assert standing_of(corvi_api.Schedule { runner: "", ..one.clone() }, "desk") is .Nowhere && standing_of(corvi_api.Schedule { runner: "", ..one.clone() }, "") is .Nowhere
-    assert standing_of(corvi_api.Schedule { enabled: false, ..one.clone() }, "desk") is .Off && standing_of(corvi_api.Schedule { problem: "p", ..one.clone() }, "desk") is .Broken
-    let sets_up = corvi_api.Schedule { sets_up: .Some(true), ..one.clone() }
-    assert standing_of(corvi_api.Schedule { cron: "", runner: "", ..sets_up.clone() }, "desk") is .Unapproved
-    // Its times are another computer's, whatever else is so.
-    assert standing_of(sets_up, "laptop") is .Unapproved && is_elsewhere(sets_up, "laptop") && !is_elsewhere(sets_up, "desk")
-    assert is_elsewhere(corvi_api.Schedule { enabled: false, ..one.clone() }, "laptop") && !is_elsewhere(corvi_api.Schedule { cron: "", runner: "", ..one.clone() }, "laptop")
+test "what keeps a schedule from running is said, and what it runs" {
+    let one = corvi_api.Schedule { id: "a", title: "A", cron: "0 9 * * 1", target: .Some(corvi_api.ScheduleTarget { kind: "workflow", key: "workspace:tidy" }), enabled: true, revision: "r", approved: false }
+    assert standing_of(one) is .Unapproved && standing_of(corvi_api.Schedule { approved: true, ..one.clone() }) is .Ready
+    assert standing_of(corvi_api.Schedule { enabled: false, ..one.clone() }) is .Off && standing_of(corvi_api.Schedule { problem: "p", ..one.clone() }) is .Broken
+    // A record that does not read says nothing else, and an older Corvi names no target.
+    assert standing_of(corvi_api.Schedule { target: .None, revision: "", problem: "p", ..one.clone() }) is .Broken && standing_of(corvi_api.Schedule { target: .None, ..one.clone() }) is .Older
+    let made = corvi_api.ScheduleChange { repositories: ["git@host:acme/shop.git", "https://host/acme/web"] }
+    std.test.assert_eq("where", [runs_told(one), runs_told(corvi_api.Schedule { label: "Tidy", change: .Some(made), ..one.clone() })], ["Runs the workflow workspace:tidy in the project", "Runs the workflow Tidy in a new change with shop, web"])
 }
 
 test "nothing hides in a text that somebody approves" {

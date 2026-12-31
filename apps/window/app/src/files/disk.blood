@@ -13,6 +13,8 @@ pub enum DiskDeed {
     Close
     /// Have the tree begin at this folder, or at the one that was typed.
     Go(str)
+    /// To the folder over the one that is selected.
+    Up
     /// A path is typed over the tree: go there, or add it as a repository.
     Path(str)
     GoTyped
@@ -44,11 +46,28 @@ enum DiskWish {
     Menu(u64)
 }
 
-struct DiskFolder { path: str, inside: Vec<corvi_api.Directory> }
+struct DiskFolder {
+    path: str
+    /// None when the server does not say it: an older one says it only of the folders in it.
+    is_repo: Option<bool> = Option.None
+    inside: Vec<corvi_api.Directory>
+}
+
+/// The field over the tree as it was drawn last.
+@derive(Copy)
+struct PathField {
+    width: f32 = 0.0
+    has_keyboard: bool = false
+    /// Since the pointer pressed it last, that went further than in a click.
+    is_dragged: bool = false
+    /// It has the keyboard and the path of the selected folder, all of which was selected when that began, unless you dragged over it.
+    is_taken: bool = false
+}
 
 pub struct Disk {
+    /// Of the page or of the dialog; and which one, by what it was opened in.
+    layer: Layer = Layer.Page
     destination: Option<Destination> = Option.None
-    /// Whose it is: the page or the dialog that it was opened in.
     of: str = ""
     workspace: str = ""
     /// Where the tree begins; empty until that was read.
@@ -57,11 +76,13 @@ pub struct Disk {
     starting: Option<str> = Option.None
     folders: Vec<DiskFolder> = []
     open: Vec<str> = []
+    /// The folder that is selected.
     cursor: str = ""
     /// The cursor went to a row that may be out of sight.
     is_moved: bool = false
-    /// The path that is typed over the tree. It is of the tree alone: no form takes it for a repository.
-    typed: str = ""
+    /// The path that is typed over the tree since a folder was selected. It is of the tree alone: no form takes it for a repository.
+    typed: Option<str> = Option.None
+    field: PathField = PathField {}
     filter: str = ""
     is_hidden: bool = false
     typing: Typing = Typing {}
@@ -70,8 +91,8 @@ pub struct Disk {
     round: u64 = 0
 }
 
-fn Disk.begin(mut d: Disk, of: str, destination: Destination, from: str, workspace: str, mut asks: Vec<WindowAsk>) {
-    d = Disk { destination: .Some(destination.clone()), of: of.clone(), workspace: workspace.clone(), round: d.round + 1 }
+fn Disk.begin(mut d: Disk, layer: Layer, of: str, destination: Destination, from: str, workspace: str, mut asks: Vec<WindowAsk>) {
+    d = Disk { layer, destination: .Some(destination.clone()), of: of.clone(), workspace: workspace.clone(), round: d.round + 1 }
     d.start(from.trim(), mut asks)
 }
 
@@ -85,7 +106,7 @@ fn Disk.start(mut d: Disk, path: str, mut asks: Vec<WindowAsk>) {
 }
 
 priv fn Disk.ask(d: Disk, path: str, mut asks: Vec<WindowAsk>) {
-    asks.push(sent("GET", corvi_core.directories_path(path, d.workspace, d.is_hidden), "", .Disk { path: path.clone(), round: d.round }))
+    asks.push(sent("GET", corvi_core.directories_path(path, d.workspace, d.is_hidden), "", .Disk { of: d.layer, path: path.clone(), round: d.round }))
 }
 
 /// The server said what is in a folder.
@@ -109,18 +130,15 @@ fn Disk.heard(mut d: Disk, path: str, round: u64, status: u64, body: str, mut as
     d.folders.retain({ one => one.path != at })
     if is_start {
         d.starting = .None
-        let was = d.top.clone()
         d.top = at.clone()
         if !d.open.contains(at) { d.open.push(at.clone()) }
-        // What was typed led here.
-        if d.typed.trim() == path { d.typed = "" }
         d.filter = ""
-        // Going up, the cursor stays where you came from.
-        d.cursor = if d.takes_folders() { at.clone() } else if it.entries.is_empty() { "" } else { it.entries[0].path.clone() }
-        for one in it.entries { if !was.is_empty() && is_within(was, one.path) { d.cursor = one.path.clone() } }
-        d.is_moved = true
+        // What was typed led here, unless it was typed since.
+        let typed = d.typed.clone()
+        d.put_cursor(at)
+        if typed is .Some(text) && text.trim() != path { d.typed = typed.clone() }
     }
-    d.folders.push(DiskFolder { path: at, inside: it.entries.clone() })
+    d.folders.push(DiskFolder { path: at, is_repo: it.is_repo, inside: it.entries.clone() })
 }
 
 priv fn Disk.inside(d: Disk, path: str) -> Option<u64> {
@@ -132,19 +150,16 @@ priv fn Disk.inside(d: Disk, path: str) -> Option<u64> {
 fn Disk.is_empty(d: Disk, path: str) -> bool { d.inside(path) is .Some(at) && d.folders[at].inside.is_empty() }
 
 fn Disk.is_repository(d: Disk, path: str) -> bool {
-    for folder in d.folders { for one in folder.inside { if one.path == path { return one.is_repo } } }
-    false
+    d.folders.any({ folder => (folder.path == path && folder.is_repo == .Some(true)) || folder.inside.any({ one => one.path == path && one.is_repo }) })
 }
 
-/// Its rows. The folder it begins in is one of them where that can be the answer; elsewhere it is over the tree.
+/// Its rows, with the folder it begins in as the first.
 fn Disk.rows(d: Disk) -> Vec<TreeRow> {
     let out: Vec<TreeRow> = []
     if d.top.is_empty() { return out }
-    if d.takes_folders() {
-        let is_open = d.open.contains(d.top)
-        out.push(TreeRow { path: d.top.clone(), name: d.top.clone(), depth: 0, is_folder: true, is_open, is_mount: true })
-        if is_open { d.add_rows(d.top, 1, mut out) }
-    } else { d.add_rows(d.top, 0, mut out) }
+    let is_open = d.open.contains(d.top)
+    out.push(TreeRow { path: d.top.clone(), name: d.top.clone(), depth: 0, is_folder: true, is_open, is_mount: true })
+    if is_open { d.add_rows(d.top, 1, mut out) }
     passing(move out, d.filter)
 }
 
@@ -158,7 +173,7 @@ priv fn Disk.add_rows(d: Disk, path: str, depth: u64, mut out: Vec<TreeRow>) {
 }
 
 priv fn Disk.fold(mut d: Disk, path: str, mut asks: Vec<WindowAsk>) {
-    d.cursor = path.clone()
+    d.choose(path)
     d.problem = ""
     if d.open.contains(path) { d.open.retain({ one => one != path }) } else {
         d.open.push(path.clone())
@@ -166,28 +181,79 @@ priv fn Disk.fold(mut d: Disk, path: str, mut asks: Vec<WindowAsk>) {
     }
 }
 
-priv fn Disk.put_cursor(mut d: Disk, path: str) {
+/// Select a folder. Its path takes the place of what was typed.
+fn Disk.choose(mut d: Disk, path: str) {
     d.cursor = path.clone()
+    d.typed = .None
+}
+
+/// Select a folder whose row may be out of sight.
+priv fn Disk.put_cursor(mut d: Disk, path: str) {
+    d.choose(path)
     d.is_moved = true
 }
 
-/// The folder over the one it begins in; none at the top of the disk.
+/// From a hidden folder, or one in it, to the folder around that: hidden ones have no row any more.
+fn Disk.leave_hidden(mut d: Disk) {
+    let (at, to) = (d.cursor.clone(), d.cursor.clone())
+    while !at.is_empty() && at != d.top {
+        let over = parent_of(at)
+        if last_part(at).starts_with(".") { to = if over.is_empty() { "/" } else { over.clone() } }
+        at = over
+    }
+    if to != d.cursor { d.put_cursor(to) }
+}
+
+/// The folder over the one that is selected; none at the top of the disk.
 fn Disk.up(d: Disk) -> Option<str> {
-    if d.top.is_empty() || d.top == "/" { return .None }
-    let up = parent_of(d.top)
+    if d.cursor.is_empty() || d.cursor == "/" { return .None }
+    let up = parent_of(d.cursor)
     .Some(if up.is_empty() { "/" } else { up })
+}
+
+/// What the field over the tree has in it: what is typed there, or else the path of the folder that is selected.
+fn Disk.path_shown(d: Disk) -> str { if d.typed is .Some(text) { text.clone() } else { d.cursor.clone() } }
+
+/// The end of a path, by whole folders, as much of it as fits; all of it when it does, and at least its last folder.
+fn path_end(path: str, fits: |str| -> bool) -> str {
+    if fits(path) { return path.clone() }
+    let shown = "…/${last_part(path)}"
+    let over = parent_of(path)
+    while !over.is_empty() {
+        let longer = "…/${path[over.len() - last_part(over).len()..path.len()]}"
+        if !fits(longer) { break }
+        shown = longer
+        over = parent_of(over)
+    }
+    shown
+}
+
+/// The path that was typed to do something with, when it is not that of the selected folder.
+fn Disk.path_typed(d: Disk) -> Option<str> {
+    let Some(text) = d.typed else { return .None }
+    let path = text.trim()
+    if path.is_empty() || path == d.cursor { .None } else { .Some(path.clone()) }
 }
 
 /// What it does by itself, and what it leaves to the window.
 fn Disk.does(mut d: Disk, deed: DiskDeed, now_ns: u64, mut asks: Vec<WindowAsk>) -> DiskWish {
     match deed {
         .Close => d.destination = .None
-        .Go(path) => d.start(path, mut asks)
-        .Path(text) => d.typed = text.clone()
-        .GoTyped => {
-            let path = d.typed.trim()
-            if !path.is_empty() { d.start(path, mut asks) }
+        .Go(path) => {
+            d.typed = .None
+            d.start(path, mut asks)
         }
+        .Up => {
+            let Some(to) = d.up() else { return .Nothing }
+            d.typed = .None
+            // In a tree that begins at the top of the disk, everything is within it.
+            if d.top == "/" || is_within(to, d.top) {
+                d.put_cursor(to)
+                if row_at(d.rows(), to) is .None { d.filter = "" }
+            } else { d.start(to, mut asks) }
+        }
+        .Path(text) => d.typed = .Some(text.clone())
+        .GoTyped => if d.path_typed() is .Some(path) { d.start(path, mut asks) }
         .Filter(text) => d.filter = text.clone()
         .Into => {
             let rows = d.rows()
@@ -201,7 +267,7 @@ fn Disk.does(mut d: Disk, deed: DiskDeed, now_ns: u64, mut asks: Vec<WindowAsk>)
             return .Take(path.clone())
         }
         .Take(path) => {
-            d.cursor = path.clone()
+            d.choose(path)
             return .Take(path.clone())
         }
         .Typed(text) => {
@@ -212,11 +278,11 @@ fn Disk.does(mut d: Disk, deed: DiskDeed, now_ns: u64, mut asks: Vec<WindowAsk>)
         .FoldAll => {
             d.open = [d.top.clone()]
             // What the cursor was in is folded away: it goes to the folder around that.
-            for one in d.rows() { if is_within(d.cursor, one.path) && one.path != d.top { d.cursor = one.path.clone() } }
-            d.is_moved = true
+            for one in d.rows() { if is_within(d.cursor, one.path) && one.path != d.top { d.put_cursor(one.path) } }
         }
         .Hidden => {
             d.is_hidden = !d.is_hidden
+            if !d.is_hidden { d.leave_hidden() }
             d.round += 1
             for one in d.open { d.ask(one, mut asks) }
             // What was on its way counts no more.

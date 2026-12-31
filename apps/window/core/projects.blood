@@ -17,7 +17,7 @@ pub fn remote_told(r: corvi_api.ProjectRemote, now: std.time.Timestamp) -> str {
 /// What came with an imported project in one sentence, for who did not wait for the list.
 pub fn imported_told(it: corvi_api.ProjectImported) -> str {
     let parts: Vec<str> = []
-    for (count, one, more) in [(it.scripts.len(), "script", "scripts"), (it.profiles.len(), "harness profile", "harness profiles"), (it.schedules.len(), "schedule", "schedules")] {
+    for (count, one, more) in [(it.scripts.len(), "script", "scripts"), (it.profiles.len(), "harness profile", "harness profiles")] {
         if count > 0 { parts.push("$count ${if count == 1 { one } else { more }}") }
     }
     if parts.is_empty() { "" } else { " Read what came with it before you use it: ${std.text.join(parts, ", ")}." }
@@ -45,21 +45,25 @@ pub fn known_repositories(r: corvi_api.ProjectRecord) -> Vec<corvi_api.ProjectRe
     r.repository_names.map { it => corvi_api.ProjectRepository { url: it.clone(), path: if it.starts_with("/") || it.starts_with("~") { it.clone() } else { "" } } }
 }
 
-/// Whether a schedule runs on a computer, or what keeps it from that.
-@derive(Copy, Eq, Show) pub enum ScheduleStanding { Ready, Unapproved, Broken, Off, Elsewhere, Nowhere }
+/// Whether a schedule runs, or what keeps it from that. `Older` is one of a Corvi that has them as files with a time in them: it
+/// runs there as before, and is not for this window to change.
+@derive(Copy, Eq, Show) pub enum ScheduleStanding { Ready, Unapproved, Broken, Off, Older }
 
-/// Whether it is of an older Corvi, which does not answer the file, and runs all that it has without asking.
-priv fn is_older(s: corvi_api.Schedule) -> bool { s.content.is_empty() }
-
-/// Whether another computer has its times, or none, also when it is off or does more than run at set times.
-pub fn is_elsewhere(s: corvi_api.Schedule, machine: str) -> bool { !is_older(s) && !s.cron.is_empty() && (s.runner.is_empty() || s.runner != machine) }
-
-pub fn standing_of(s: corvi_api.Schedule, machine: str) -> ScheduleStanding {
+pub fn standing_of(s: corvi_api.Schedule) -> ScheduleStanding {
+    // One that does not read has no version.
+    if s.target is .None && !s.revision.is_empty() { return .Older }
     if !s.problem.is_empty() { return .Broken }
     if !s.enabled { return .Off }
-    let is_here = is_older(s) || (s.sets_up ?? false) || (!s.runner.is_empty() && s.runner == machine)
-    if is_here { return if s.approved { .Ready } else { .Unapproved } }
-    if s.runner.is_empty() { .Nowhere } else { .Elsewhere }
+    if s.approved { .Ready } else { .Unapproved }
+}
+
+/// What a schedule starts, and where.
+pub fn runs_told(s: corvi_api.Schedule) -> str {
+    let Some(target) = s.target.clone() else { return "" }
+    let what = "the ${target.kind} ${if s.label.is_empty() { target.key.clone() } else { s.label.clone() }}"
+    let Some(change) = s.change.clone() else { return "Runs $what in the project" }
+    let names = change.repositories.map { it => repository_name(corvi_api.ProjectRepository { url: it.clone() }) }
+    "Runs $what in a new change with ${std.text.join(names, ", ")}"
 }
 
 pub fn history_told(h: corvi_api.ProjectHistory, now: std.time.Timestamp) -> str {

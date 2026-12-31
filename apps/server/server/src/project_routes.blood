@@ -96,7 +96,7 @@ fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
         IMPORT_PROJECT => {
             let (project, brought) = corvi_projects.import(workspace, corvi_base.read_body<corvi_api.ProjectClone>(ask)?.url)?
             corvi_base.News.announce("projects")
-            corvi_base.answer_json(201, corvi_api.ProjectImported { project: project_view(project), scripts: brought.scripts, profiles: brought.profiles, schedules: brought.schedules })
+            corvi_base.answer_json(201, corvi_api.ProjectImported { project: project_view(project), scripts: brought.scripts, profiles: brought.profiles })
         }
         USE_REMOTE | LEAVE_REMOTE | ASK_REMOTE => {
             let project = corvi_projects.must_find(workspace, found.place("id") ?? "")?

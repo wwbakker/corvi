@@ -31,6 +31,9 @@ test("a folder is browsed: its folders, which of them are repositories, and hidd
     );
   expect(await names()).toEqual(["linked true", "plain false"]);
   expect(await names("&hidden=1")).toContain(".hidden false");
+  const isRepo = async (path: string): Promise<unknown> =>
+    (await api.get(`/api/repos?path=${encodeURIComponent(path)}`)).body.isRepo;
+  expect([await isRepo(folder), await isRepo(two)]).toEqual([false, true]);
   expect((await api.get("/api/repos?path=/nowhere/at/all")).status).toBeOneOf([400, 404, 500]);
   expect((await api.get("/api/repos?path=not/absolute")).status).toBe(400);
 });

@@ -192,17 +192,13 @@ pub fn leave_remote(project: Project) needs { Desk, corvi_base.Commands } fails 
 }
 
 /// What came with an imported project that can tell this computer what to do.
-pub struct Brought { scripts: Vec<str>, profiles: Vec<str>, schedules: Vec<str> }
+pub struct Brought { scripts: Vec<str>, profiles: Vec<str> }
 
 fn brought_in(folder: str) -> Brought needs { corvi_base.Commands, std.sys.Fs } {
-    let all = Brought { scripts: [], profiles: [], schedules: [] }
+    let all = Brought { scripts: [], profiles: [] }
     for path in corvi_git.all_tracked(folder) {
-        let is_script = path.ends_with(".script.md")
-        if is_script || path.ends_with(".query.md") { all.scripts.push(path.clone()) }
+        if path.ends_with(".script.md") || path.ends_with(".query.md") { all.scripts.push(path.clone()) }
         if path.ends_with(".harness.md") { all.profiles.push(path.clone()) }
-        if !is_script && !path.ends_with(".prompt.md") { continue }
-        if !is_file_of(folder, path) { continue }
-        if (try corvi_base.read_if_there("$folder/$path")) is .Ok(.Some(text)) && corvi_configuration.has_field(text, "cron") { all.schedules.push(path.clone()) }
     }
     all
 }

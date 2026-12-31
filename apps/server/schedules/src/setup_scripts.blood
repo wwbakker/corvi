@@ -1,0 +1,40 @@
+/// The scripts of a project that set up new checkouts. They run at no set time, but by themselves, so they need an approval too.
+namespace corvi_schedules
+
+/// Such a script, or what was meant to be one, with why it does not read.
+struct SetupFile { file: corvi_configuration.ConfigFile, script: Option<corvi_configuration.Script> = .None, problem: str = "" }
+
+fn SetupFile.is_on(one: SetupFile) -> bool { if one.script is .Some(it) { it.is_on } else { false } }
+
+fn SetupFile.title(one: SetupFile) -> str { if one.script is .Some(it) { it.label.clone() } else { one.file.id.clone() } }
+
+struct SetupFiles { all: Vec<SetupFile>, gap: str }
+
+fn setup_file(file: corvi_configuration.ConfigFile) -> Option<SetupFile> {
+    if file.kind != .Script { return .None }
+    match corvi_configuration.read_script(file.text) {
+        .Ok(it) => if it.on_create { .Some(SetupFile { script: .Some(it), file: file.clone() }) } else { .None }
+        .Err(reasons) => if corvi_configuration.has_field(file.text, "onCreate") { .Some(SetupFile { file: file.clone(), problem: std.text.join(reasons, "; ") }) } else { .None }
+    }
+}
+
+fn setup_files_of(project: corvi_projects.Project) -> SetupFiles needs { std.sys.Fs } {
+    let there = corvi_configuration.read_folder(corvi_configuration.folder_of_project(project.facts()))
+    let found = SetupFiles { all: [], gap: there.gap.clone() }
+    for file in there.files {
+        if setup_file(file) is .Some(one) { found.all.push(one) }
+        else if !file.is_readable && file.kind == .Script && found.gap.is_empty() { found.gap = "${file.path} could not be read" }
+    }
+    found
+}
+
+fn SetupFile.is_approved(one: SetupFile, project: corvi_projects.Project) -> bool needs { corvi_settings.Settings, std.sys.Fs } { corvi_scripts.is_approved(project.facts(), one.file.relative, one.file.text) }
+
+fn setup_view(project: corvi_projects.Project, one: SetupFile) -> corvi_api.SetupScript needs { corvi_settings.Settings, std.sys.Fs } {
+    let is_approved = one.is_approved(project)
+    corvi_api.SetupScript {
+        file: one.file.relative.clone(), target: corvi_api.ScheduleTarget { kind: one.file.kind.word(), key: one.file.key() }, title: one.title(), enabled: one.is_on(), content: one.file.text.clone()
+        content_revision: corvi_changes.revision_of(one.file.text), approved: is_approved, problem: one.problem.clone()
+        approved_content: if is_approved { "" } else { corvi_scripts.approved_text(project.facts(), one.file.relative) }
+    }
+}

@@ -232,7 +232,7 @@ test "the pointer says what is under it" {
     assert d.m.pointer_shape(d.w) == .Text
     d.m.update(.Show(.NewFeedback))
     d.show()
-    let .Some(field) = d.w.rect_of(dialog_field("description")) else { assert false; return }
+    let .Some(field) = d.w.rect_of(scrolled_field("description")) else { assert false; return }
     d.send(.Move { x: field.x + 10.0, y: field.y + 10.0 })
     assert d.m.pointer_shape(d.w) == .Text
 }
@@ -291,7 +291,7 @@ priv fn Desk.selected(d: Desk) -> (u32, u32) { if d.w.eph.selection is .Some(it)
 
 test "dragging over a field of one line selects, in either direction, and typing replaces that" {
     let d = Desk.opened([.Show(.NewFeedback), .Type { field: .EntryTitle, text: "one two three" }])
-    let id = dialog_field("description")
+    let id = scrolled_field("description")
     d.sweep(id, 0.0, 2000.0)
     assert d.w.focused() == id && d.selected() == (0, 13)
     d.sweep(id, 600.0, -200.0)
@@ -343,7 +343,7 @@ priv fn Desk.place_in(mut d: Desk, id: ui.Id, letter: u32) -> f32 {
 
 const DESCRIBED: str = "one, two three"
 
-priv fn at_description(text: str) -> (Desk, ui.Id) { (Desk.opened([.Show(.NewFeedback), .Type { field: .EntryTitle, text: text.clone() }]), dialog_field("description")) }
+priv fn at_description(text: str) -> (Desk, ui.Id) { (Desk.opened([.Show(.NewFeedback), .Type { field: .EntryTitle, text: text.clone() }]), scrolled_field("description")) }
 
 test "a second click selects the word, a third all of it, and a fourth begins again" {
     let (d, id) = at_description(DESCRIBED)

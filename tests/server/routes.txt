@@ -147,10 +147,12 @@ POST /api/projects/:id/insights/queries/:query/approve
 GET /api/projects/:id/insights/runs
 GET /api/projects/:id/prompts
 POST /api/projects/:id/prompts
+GET /api/projects/:id/schedule-offers
+POST /api/projects/:id/schedule-approvals
 GET /api/projects/:id/schedules
 POST /api/projects/:id/schedules
 PATCH /api/projects/:id/schedules/:schedule
-POST /api/projects/:id/schedules/:schedule/approve
+DELETE /api/projects/:id/schedules/:schedule
 POST /api/projects/:id/schedules/:schedule/run
 GET /api/projects/:id/scripts
 POST /api/projects/:id/scripts

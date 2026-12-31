@@ -1,4 +1,4 @@
-/// What runs by itself in a project, as clients see and change it. Deleting one is deleting its file.
+/// What runs by itself in a project, as clients see and change it.
 namespace corvi_schedules
 
 /// What it takes to say what a run waits for.
@@ -6,152 +6,206 @@ bundle Asking = {
     corvi_change_workflow.Starts, corvi_changes.Changes, corvi_feedback.Entries, corvi_orchestrator.Memories, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs
 }
 
-fn view(project: corvi_projects.Project, file: File) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } {
-    let read = try shelf_of(project.workspace, project.id).read(file.id())
-    let memory: Option<Memory> = if read is .Ok(it) { it.clone() } else { .None }
-    let is_approved = is_approved(project, file)
+bundle Settling = { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs }
+
+fn view(project: corvi_projects.Project, id: str, record: Record, known: corvi_configuration.Known) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } {
     let view = corvi_api.Schedule {
-        id: file.id(), file: file.id(), kind: file.file.kind.word(), title: file.file.id.clone(), enabled: true, text: "", content: file.file.text.clone(), revision: file.revision(), approved: is_approved
-        approved_content: if is_approved { "" } else { corvi_scripts.approved_text(project.facts(), file.id()) }, problem: file.problem.clone(), runs: if memory is .Some(it) { it.runs.clone() } else { [] }
+        id: id.clone(), title: record.title.clone(), cron: record.cron.clone(), target: .Some(record.target.clone()), change: record.change.clone(), waits: if record.waits { .Some(true) } else { .None }
+        enabled: record.enabled, revision: record.revision(), approved: false, runs: record.runs.clone()
     }
-    let does = file.does ?? return view
-    let timer = does.timer()
-    view.title = does.title()
-    view.cron = timer.cron.clone()
-    view.runner = timer.runner.clone()
-    view.enabled = does.is_on()
-    view.text = does.text()
-    if timer.waits { view.waits = .Some(true) }
-    if does.sets_up() { view.sets_up = .Some(true) }
-    if read is .Err(refusal) {
-        view.problem = refusal.message()
-        return view
+    let target = match (try find_target(known, record.target)) {
+        .Ok(it) => it
+        .Err(refusal) => {
+            view.problem = refusal.message()
+            return view
+        }
     }
-    if !is_approved || !is_ours(project, does) { return view }
+    view.label = target.label.clone()
+    view.file = target.file.relative.clone()
+    view.content = target.text.clone()
+    view.content_revision = target.revision()
+    view.approved = target.is_approved(project)
+    if !view.approved {
+        let pledge = target.pledge(project)
+        view.approved_content = corvi_scripts.approved_text(pledge.by, pledge.name)
+    }
+    view.problem = doubt(project, record)
+    if view.problem.is_empty() { view.problem = mismatch(project, record, target) }
+    if !view.approved || !view.problem.is_empty() || !is_wanted(project, record) { return view }
     let now = std.time.wall_ns()
-    let cron = (try corvi_configuration.read_cron(timer.cron)).ok() ?? return view
-    if next_time(cron, now) is .Some(at) { view.next = text_of(at) }
-    if look_at(timer.cron, true, memory, now) is .Due { .. } { view.waiting = (try held_by(project, does)).ok() ?? "" }
+    match (try corvi_configuration.read_cron(record.cron)) {
+        .Ok(cron) => {
+            if next_time(cron, now) is .Some(at) { view.next = text_of(at) }
+            if look_at(record.cron, true, record, now) is .Due { .. } { view.waiting = (try held_by(project, record)).ok() ?? "" }
+        }
+        .Err(refusal) => { view.problem = refusal.message() }
+    }
     view
 }
 
+/// One that does not read is among them, so that somebody sees it.
 pub fn list(project: corvi_projects.Project) -> corvi_api.ScheduleList needs { Asking, corvi_base.Commands } {
-    let found = files_of(project)
-    corvi_api.ScheduleList { machine: corvi_settings.Settings.now().machine, problem: found.gap.clone(), schedules: found.files.map { it => view(project, it) } }
+    let shelf = shelf_of(project.workspace, project.id)
+    let setup = setup_files_of(project)
+    let list = corvi_api.ScheduleList { problem: setup.gap.clone(), setup_scripts: setup.all.map { it => setup_view(project, it) } }
+    match (try shelf.ids()) {
+        .Ok(ids) => {
+            let known = if ids.is_empty() { corvi_configuration.read_all([]) } else { sight_of(project) }
+            for id in ids {
+                match (try shelf.read(id)) {
+                    .Ok(.Some(record)) => list.schedules.push(view(project, id, record, known))
+                    .Ok(.None) => {}
+                    .Err(refusal) => list.schedules.push(corvi_api.Schedule { id: id.clone(), title: id.clone(), cron: "", enabled: false, revision: "", problem: refusal.message() })
+                }
+            }
+        }
+        .Err(refusal) => { list.problem = refusal.message() }
+    }
+    list
 }
 
-/// How many of them wait for the user's approval; none when not all of its files did read.
+/// How much waits for the user's approval; none when not all of it did read.
 pub fn approvals(project: corvi_projects.Project) -> Option<u64> needs { corvi_settings.Settings, std.sys.Fs } {
-    let Found { files, gap } = files_of(project)
+    let SetupFiles { all, gap } = setup_files_of(project)
     if !gap.is_empty() { return .None }
+    let shelf = shelf_of(project.workspace, project.id)
     let count: u64 = 0
-    for file in files { if file.does is .Some(does) { if is_wanted(project, does) && !is_approved(project, file) { count += 1 } } }
+    for one in all { if one.is_on() && !project.is_closed && !one.is_approved(project) { count += 1 } }
+    let ids = (try shelf.ids()).ok()?
+    if ids.is_empty() { return .Some(count) }
+    let known = sight_of(project)
+    for id in ids {
+        let record = ((try shelf.read(id)).ok()?) ?? continue
+        if !is_wanted(project, record) { continue }
+        match (try find_target(known, record.target)) {
+            .Ok(target) => if !target.is_approved(project) { count += 1 }
+            .Err(_) => if !known.gaps.is_empty() { return .None }
+        }
+    }
     .Some(count)
 }
 
-/// Its times count from now on, and not from the next look, which can be after the first of them. That does it again when this
-/// fails. What was not approved until now has none to make up for, also when no look saw that it was not.
-fn settle(project: corvi_projects.Project, file: File, was_approved: bool) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
-    let does = file.does ?? return
-    if does.timer().cron.is_empty() { return }
-    if !was_approved { let _ = try shelf_of(project.workspace, project.id).edit(file.id(), { mut memory => memory.timing = OFF.clone() }) }
-    let _ = try look_now(project, file, does)
+/// The times of a schedule count from now on, and not from the next look, which can be after the first of them. The caller has
+/// `Shelf.looks`. What `is_new` here has none to make up for, also when no look saw that it did not run. The next look does it
+/// again when this fails.
+fn settle(project: corvi_projects.Project, id: str, is_new: bool) needs { Settling } {
+    if is_new { let _ = try shelf_of(project.workspace, project.id).edit(id, { mut record => record.timing = OFF.clone() }) }
+    let _ = try look_now(project, id)
 }
 
-/// Approves the text that the user just wrote, when they said so with it.
-fn approve_with(project: corvi_projects.Project, file: File, is_read: bool) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
-    if is_read { corvi_scripts.approve(project.facts(), file.id(), file.file.text)? }
+/// Approves what a target runs, when it is still the version that the user read. Answers whether that is new.
+fn approve_target(project: corvi_projects.Project, target: Target, revision: str) -> bool needs { Settling } fails { corvi_base.Refusal } {
+    if target.revision() != revision { fail corvi_base.conflict("\"${target.label}\" changed since you read it: read it again first") }
+    let was_approved = target.is_approved(project)
+    let pledge = target.pledge(project)
+    corvi_scripts.approve(pledge.by, pledge.name, target.text)?
+    !was_approved
 }
 
-/// The file with this text, when it is right and still runs by itself.
-fn checked(file: corvi_configuration.ConfigFile, text: str) -> File fails { corvi_base.Refusal } {
-    let file = file_from(corvi_configuration.ConfigFile { text: text.clone(), ..file.clone() }) ?? fail corvi_base.wrong("cron: required, or it does not run by itself")
-    if !file.problem.is_empty() { fail corvi_base.wrong(file.problem) }
-    file
+/// Refuses settings that could not run.
+fn check(project: corvi_projects.Project, record: Record, target: Target) fails { corvi_base.Refusal } {
+    let doubt = doubt(project, record)
+    if !doubt.is_empty() { fail corvi_base.broken(doubt) }
+    let problem = mismatch(project, record, target)
+    if !problem.is_empty() { fail corvi_base.wrong(problem) }
 }
 
-/// Makes the file of a prompt or a script that this computer runs, with a name from its title.
-pub fn create(project: corvi_projects.Project, draft: corvi_api.ScheduleCreate) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
-    let kind = if draft.kind.is_empty() { "prompt" } else { draft.kind }
-    if kind != "prompt" && kind != "script" { fail corvi_base.wrong("\"kind\" has to be prompt or script") }
-    let id = corvi_changes.slug(draft.title, 60)
-    if id.is_empty() { fail corvi_base.wrong("the title needs a letter or a digit: it names the file") }
-    let name = "$id.$kind.md"
-    let runner = if draft.runner is .Some(name) { name.clone() } else { corvi_settings.Settings.now().machine.clone() }
-    let fields = corvi_api.ScheduleUpdate {
-        revision: "", title: .Some(draft.title.clone()), cron: .Some(draft.cron.clone()), runner: .Some(runner), text: .Some(draft.text.clone())
-        waits: .Some(draft.waits)
+/// Makes a schedule that this computer runs.
+pub fn create(project: corvi_projects.Project, sent: corvi_api.ScheduleCreate) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let title = sent.title.trim().clone()
+    if title.is_empty() { fail corvi_base.wrong("a schedule needs a title") }
+    let _ = corvi_configuration.read_cron(sent.cron)?
+    let known = sight_of(project)
+    let target = find_target(known, sent.target)?
+    let record = Record { title, cron: sent.cron.trim().clone(), target: target.name(), change: sent.change.clone(), waits: sent.waits, since: corvi_base.now_text() }
+    check(project, record, target)?
+    if !sent.approve.is_empty() { settle_all(project, target, approve_target(project, target, sent.approve)?) }
+    // Its times count from now: this is written with it, so that no look can come between.
+    record.timing = if target.is_approved(project) { record.cron.clone() } else { OFF.clone() }
+    let shelf = shelf_of(project.workspace, project.id)
+    let id = shelf.add(record)?
+    view(project, id, record, known)
+}
+
+/// The settings with what was sent; `is_alone` is that each run is to have no change any more.
+fn with_edits(record: Record, sent: corvi_api.ScheduleUpdate, is_alone: bool) -> Record fails { corvi_base.Refusal } {
+    let next = record.clone()
+    if sent.title is .Some(title) { next.title = title.trim().clone() }
+    if next.title.is_empty() { fail corvi_base.wrong("a schedule needs a title") }
+    if sent.cron is .Some(cron) {
+        let _ = corvi_configuration.read_cron(cron)?
+        next.cron = cron.trim().clone()
     }
-    let text = with_edits("", fields)?
-    // Nobody looks at it while it runs.
-    if kind == "script" { for (field, value) in [("target", "new"), ("notify", "on-failure")] { text = corvi_configuration.with_front(text, field, .Some(corvi_base.text_value(value))) ?? text } }
-    let path = "${project.folder}/$name"
-    let blank = corvi_configuration.ConfigFile { kind: if kind == "script" { .Script } else { .Prompt }, id, relative: name.clone(), source: .Project, origin: project.id.clone(), origin_label: project.title.clone(), path: path.clone() }
-    let file = checked(blank, text)?
-    // A look that finds it waits until it is known whether it is approved.
-    corvi_changes.wait_for(path)
-    defer corvi_changes.Changes.done_with(path)
-    let done: Result<(), std.sys.IoError> = try {
-        let new = std.sys.Fs.open(path, .CreateNew)?
-        let written = try std.sys.Fs.write_all(new, std.bytes.of_str(text))
-        std.sys.Fs.close(move new)?
-        written?
+    if sent.target is .Some(target) { next.target = target.clone() }
+    if is_alone { next.change = .None } else if sent.change is .Some(change) { next.change = .Some(change.clone()) }
+    if sent.waits is .Some(waits) { next.waits = waits }
+    if sent.enabled is .Some(is_on) { next.enabled = is_on }
+    next
+}
+
+/// Edits a schedule, when it is still the version that the edit was made for. `body` is what `sent` was read from.
+pub fn edit(project: corvi_projects.Project, id: str, sent: corvi_api.ScheduleUpdate, body: std.json.Value) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let known = sight_of(project)
+    // The others that start the same are settled once this one is free: two edits would wait for each other.
+    if keep_edits(project, id, sent, body, known)? is .Some(target) { settle_all(project, target, true) }
+    view(project, id, shelf_of(project.workspace, project.id).must_read(id)?, known)
+}
+
+/// Answers what was approved with it, when that is new.
+fn keep_edits(project: corvi_projects.Project, id: str, sent: corvi_api.ScheduleUpdate, body: std.json.Value, known: corvi_configuration.Known) -> Option<Target> needs { Settling } fails { corvi_base.Refusal } {
+    let shelf = shelf_of(project.workspace, project.id)
+    let looks = shelf.looks(id)
+    corvi_changes.wait_for(looks)
+    defer corvi_changes.Changes.done_with(looks)
+    let before = shelf.must_read(id)?
+    if before.revision() != sent.revision { fail corvi_base.conflict("\"${before.title}\" changed since you opened it: read it again first") }
+    let next = with_edits(before, sent, corvi_base.is_null(body, "change"))?
+    let approved: Option<Target> = .None
+    // One whose target is gone can still be turned off or called something else.
+    if next.target != before.target || next.change != before.change || !sent.approve.is_empty() {
+        let target = find_target(known, next.target)?
+        next.target = target.name()
+        check(project, next, target)?
+        if !sent.approve.is_empty() && approve_target(project, target, sent.approve)? { approved = .Some(target) }
     }
-    if done is .Err(error) {
-        if error.kind == .Exists { fail corvi_base.conflict("there is already a file $name: choose another title") }
-        fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}")
+    // A run can have been added meanwhile.
+    shelf.edit(id, { mut record => record = Record { timing: record.timing.clone(), since: record.since.clone(), runs: record.runs.clone(), ..next.clone() } })?
+    settle(project, id, approved.is_some() || next.enabled && !before.enabled)
+    approved
+}
+
+/// The user read this version of what a schedule or the setup of new checkouts runs, and lets it run by itself here.
+pub fn approve(project: corvi_projects.Project, sent: corvi_api.ScheduleApproval) needs { Settling } fails { corvi_base.Refusal } {
+    let target = find_target(sight_of(project), sent.target)?
+    settle_all(project, target, approve_target(project, target, sent.revision)?)
+}
+
+/// Settles all schedules of a project that start this. The caller has none of them. The approval is given by now, so what goes
+/// wrong here is left to the next look.
+fn settle_all(project: corvi_projects.Project, target: Target, is_new: bool) needs { Settling } {
+    let shelf = shelf_of(project.workspace, project.id)
+    for id in (try shelf.ids()).ok() ?? [] {
+        let looks = shelf.looks(id)
+        corvi_changes.wait_for(looks)
+        defer corvi_changes.Changes.done_with(looks)
+        let record = ((try shelf.read(id)).ok() ?? .None) ?? continue
+        if record.target == target.name() { settle(project, id, is_new) }
     }
-    shelf_of(project.workspace, project.id).forget(name)
-    approve_with(project, file, draft.approve)?
-    settle(project, file, false)
-    view(project, file)
 }
 
-/// The file, when it is still the version that somebody means.
-fn must_be(project: corvi_projects.Project, id: str, revision: str) -> File needs { std.sys.Fs } fails { corvi_base.Refusal } {
-    let file = must_find(project, id)?
-    if file.revision() != revision { fail corvi_base.conflict("$id changed since you opened it: read it again first") }
-    file
-}
+/// Deletes a schedule. What a run of it began goes on.
+pub fn delete(project: corvi_projects.Project, id: str) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } { shelf_of(project.workspace, project.id).forget(id)? }
 
-/// Edits the file, when it is still the version that the edit was made for. Another text needs another approval.
-pub fn edit(project: corvi_projects.Project, id: str, edit: corvi_api.ScheduleUpdate) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
-    let path = must_find(project, id)?.file.path
-    corvi_changes.wait_for(path)
-    defer corvi_changes.Changes.done_with(path)
-    let before = must_be(project, id, edit.revision)?
-    let next = with_edits(before.file.text, edit)?
-    let file = checked(before.file, next)?
-    // A link to it stays one.
-    let at = std.sys.Fs.resolve(path) ?? path.clone()
-    if (try corvi_base.write_with(at, next, 0o644)) is .Err(error) { fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}") }
-    let was_approved = is_approved(project, before)
-    approve_with(project, file, edit.approve ?? false)?
-    settle(project, file, was_approved)
-    view(project, file)
-}
-
-/// The user read this version, and lets it run by itself here.
-pub fn approve(project: corvi_projects.Project, id: str, revision: str) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
-    let path = must_find(project, id)?.file.path
-    corvi_changes.wait_for(path)
-    defer corvi_changes.Changes.done_with(path)
-    let file = must_be(project, id, revision)?
-    if !file.problem.is_empty() { fail corvi_base.wrong(file.problem) }
-    let was_approved = is_approved(project, file)
-    corvi_scripts.approve(project.facts(), file.id(), file.file.text)?
-    settle(project, file, was_approved)
-    view(project, file)
-}
-
-/// Runs one because somebody asks for it, on whichever computer that is. It leaves its own times as they are.
+/// Runs one because somebody asks for it. It leaves its own times as they are.
 pub fn run_asked(project: corvi_projects.Project, id: str) -> corvi_api.Schedule needs { Running, corvi_base.Commands, corvi_changes.Projects } fails { corvi_base.Refusal } {
-    let file = must_find(project, id)?
-    let does = file.does ?? fail corvi_base.wrong(file.problem)
-    if does.timer().cron.is_empty() { fail corvi_base.wrong("\"${does.title()}\" sets up new checkouts, and runs when there are any") }
+    let shelf = shelf_of(project.workspace, project.id)
+    let record = shelf.must_read(id)?
+    let known = sight_of(project)
+    let target = find_target(known, record.target)?
+    check(project, record, target)?
     // An agent can ask too, and it is not for an agent to say what runs here.
-    if !is_approved(project, file) { fail corvi_base.wrong("\"${does.title()}\" needs the user's approval first, in Schedules on the page of ${project.title}") }
-    let run = run(project, file, does, std.time.wall_ns(), true)?
+    if !target.is_approved(project) { fail corvi_base.wrong("\"${record.title}\" needs the user's approval first, in Schedules on the page of ${project.title}") }
+    let run = run(project, id, record, target, std.time.wall_ns(), true)?
     if run.outcome == "skipped" { fail corvi_base.conflict(run.detail) }
-    view(project, must_find(project, file.id())?)
+    view(project, id, shelf.must_read(id)?, known)
 }

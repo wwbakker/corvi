@@ -23,7 +23,14 @@ pub enum Screen {
     Settings { page: u64 }
 }
 
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, Rename, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
+/// A page stays on screen behind a dialog, and each has what it is busy with: what draws a part of either is told which.
+@derive(Copy, Eq, Show) pub enum Layer { Page, Dialog }
+
+const LAYERS: [Layer; 2] = [.Page, .Dialog]
+
+fn Layer.slot(of: Layer) -> u64 { if of is .Page { 0 } else { 1 } }
+
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, DeleteSchedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, Rename, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
 /// How a change's page is divided over its terminals and the open view.
 @derive(Copy, Eq, Show) pub enum Split { Both, TerminalOnly, ViewOnly }
@@ -54,7 +61,7 @@ pub enum Choice {
     FlowTemplate
     ProjectWorkspace
     ChangeProject
-    ScheduleKind
+    ScheduleTarget
     ScheduleRepeat
     ScheduleWeekday
     ShellProfile
@@ -77,7 +84,7 @@ fn Choice.slot(c: Choice) -> u64 {
         .IdeaWorkspace => 8, .IdeaProject => 9, .IdeaHarness => 10, .IdeaSubagents => 11, .IdeaWorkflow => 12
         .EntryKind => 13, .EntryChange => 14, .TerminalKind => 15, .TerminalPlace => 16, .EventProject => 27
         .PipelineBranch => 18, .Worktree => 19, .Phone => 20, .TerminalSession => 21, .FlowTemplate => 22
-        .ProjectWorkspace => 23, .ChangeProject => 24, .ScheduleRepeat => 25, .ScheduleWeekday => 26, .ShellProfile => 28, .SubagentProfile => 29, .NewKind => 31, .FeedbackTag => 32, .ScheduleKind => 33
+        .ProjectWorkspace => 23, .ChangeProject => 24, .ScheduleRepeat => 25, .ScheduleWeekday => 26, .ShellProfile => 28, .SubagentProfile => 29, .NewKind => 31, .FeedbackTag => 32, .ScheduleTarget => 33
     }
 }
 
@@ -99,6 +106,8 @@ pub enum Field {
     /// Of the workspace, the project or the change that is renamed.
     NewName
     RepositoryPath
+    /// The same in a dialog, over a page that may ask for one too.
+    DialogRepositoryPath
     FileName
     FileFilter
     FileQuery
@@ -123,7 +132,7 @@ pub enum Field {
     ReplaceText
 }
 
-const FIELDS: u64 = 34
+const FIELDS: u64 = 35
 
 fn Field.slot(f: Field) -> u64 {
     match f {
@@ -134,7 +143,7 @@ fn Field.slot(f: Field) -> u64 {
         .FileName => 17, .FileFilter => 18, .FileQuery => 19
         .ScheduleTitle => 20, .ScheduleTime => 21, .ScheduleDay => 22, .ScheduleCron => 23, .IssueTitle => 24
         .OrchestratorActive => 25, .OrchestratorOpen => 26, .OrchestratorCooldown => 27, .PipelineBranch => 28, .PairingCode => 29, .ReasonFilter => 30, .FlowId => 31
-        .IssueFilter => 32, .FindText => 12, .ReplaceText => 13, .ProjectAddress => 33
+        .IssueFilter => 32, .FindText => 12, .ReplaceText => 13, .ProjectAddress => 33, .DialogRepositoryPath => 34
     }
 }
 
@@ -157,8 +166,8 @@ pub enum Flag {
     LeaveExtensions
     /// A schedule waits while the workspace has as many changes working as it may.
     ScheduleWaits
-    /// This computer runs it from now on, and not the one that does now.
-    ScheduleHere
+    /// Each run of it gets a change of its own.
+    ScheduleChange
     StartAgent
     /// The same for a change that is made of feedback.
     ConvertAgent
@@ -174,7 +183,7 @@ fn Flag.slot(f: Flag) -> u64 {
     match f {
         .PlanAsPage => 0, .HideList => 1, .PickupOnly => 2, .CompareBeside => 3, .AsForm => 4
         .HideDocs => 5, .LeaveExtensions => 6, .ConvertAgent => 7, .StartAgent => 8
-        .ScheduleWaits => 9, .FieldsBeside => 10, .FlowAsText => 11, .IdeaRepositories => 12, .ScheduleHere => 13
+        .ScheduleWaits => 9, .FieldsBeside => 10, .FlowAsText => 11, .IdeaRepositories => 12, .ScheduleChange => 13
     }
 }
 
@@ -397,7 +406,8 @@ pub struct Model {
     machine: Machine = Machine {}
     azure: Azure = Azure {}
     prefs: Preferences = Preferences {}
-    disk: Disk = Disk {}
+    /// The tree of the disk of the page, and that of the dialog.
+    disks: Vec<Disk> = [Disk {}, Disk {}]
     wishes: Vec<Wish> = []
     plans: Vec<Plan> = []
     shelf: Shelf = Shelf {}
@@ -612,7 +622,7 @@ priv fn Model.arrive(mut m: Model, to: Screen) {
     m.keep_split()
     let kept = m.split_kept(to)
     let front = m.front_of(to)
-    if to != m.screen { m.disk.destination = .None }
+    if to != m.screen { m.disks[Layer.Page.slot()].destination = .None }
     m.screen = to
     m.keep_view()
     // What is on this page is only of use when it is of now.
@@ -641,8 +651,8 @@ fn Model.settle(mut m: Model) {
     m.pointed = .None
     m.let_down()
     m.drawer = false
-    if m.dialog is .Some(_) && m.is_browsing() { m.disk.destination = .None }
     m.dialog = .None
+    m.end_dialog_picking()
     m.notice = ""
 }
 
@@ -676,6 +686,7 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
             m.office.idea_waits = ""
             if m.dialog is .Some(.IdeaProject) { m.dialog = .None }
         }
+        .ScheduleTarget => m.pick_target(option)
         .ScheduleRepeat => {
             // The expression starts as what the pickers said.
             if corvi_core.REPEATS[option] is .Cron { m.write(.ScheduleCron, m.timing().expression()) }

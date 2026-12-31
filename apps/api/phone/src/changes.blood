@@ -97,7 +97,12 @@ pub struct Refreshed {
 pub struct Directory { path: str, name: str, @std.Json(rename: "isRepo") is_repo: bool, @std.Json(omit_empty) repository: str = "" }
 
 @derive(std.Json, Eq, Show)
-pub struct Directories { @std.Json(omit_empty) path: str = "", entries: Vec<Directory> }
+pub struct Directories {
+    @std.Json(omit_empty) path: str = ""
+    /// Whether that folder is itself a repository; not said of a list from several folders, nor by an older Corvi.
+    @std.Json(rename: "isRepo", omit_empty) is_repo: Option<bool> = .None
+    entries: Vec<Directory>
+}
 
 @derive(std.Json, Eq, Show)
 pub struct Workspace {

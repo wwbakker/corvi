@@ -146,6 +146,9 @@ test("a save is answered while git hangs, and holds up nothing in another projec
     // More files than there are threads that commit, and than there are places for programs.
     const files = Array.from({ length: 10 }, (_, at) => `file-${at}.md`);
     for (const file of files) await Bun.write(join(hanging.path, file), "Before.\n");
+    // What a schedule can start.
+    const prompt = "---\nlabel: Tidy\ntarget: new\nstart: harness\n---\nTidy up.\n";
+    await Bun.write(join(hanging.path, "tidy.prompt.md"), prompt);
     const [held, asked] = ["held-save", "asked-save"].map((name) => join(corvi.root(), name));
     await Bun.write(held!, "");
     await standIn(
@@ -165,11 +168,13 @@ exec "${Bun.which("git")}" "$@"`,
         read(`/api/files/all?root=project&workspace=linked&project=${hanging.id}`);
       }
       const schedules = (id = ""): string => `/api/projects/${hanging.id}/schedules${id}?workspace=linked`;
-      const draft = { title: "Tidy", cron: "0 9 * * 1", text: "Tidy up." };
+      expect((await save("linked", hanging.id, "tidy.prompt.md", `${prompt}All.\n`)).status).toBe(200);
+      const target = { kind: "prompt", key: "project:tidy" };
+      const draft = { title: "Tidy", cron: "0 9 * * 1", target };
       const made = await api.post(schedules(), draft);
       expect(made.status).toBe(201);
       const { id, revision } = made.body;
-      expect((await api.patch(schedules(`/${id}`), { revision, text: "Tidy all." })).status).toBe(200);
+      expect((await api.patch(schedules(`/${id}`), { revision, title: "Tidy all" })).status).toBe(200);
       const edit = { revision: hanging.revision, title: "Still hanging" };
       const edited = await api.patch(`/api/projects/${hanging.id}?workspace=linked`, edit);
       expect(edited).toMatchObject({ status: 200, body: { title: "Still hanging" } });

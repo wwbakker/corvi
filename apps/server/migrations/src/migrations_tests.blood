@@ -94,3 +94,97 @@ test "a template that named a built-in step names the workspace's" {
     assert !uses_empty_step(file) && uses_empty_step(corvi_configuration.ConfigFile { text: file.text.replace("builtin:plan", "new"), ..file.clone() })
     assert now.contains("workspace:plan") && !now.contains("builtin:") && now.contains("# first") && now.contains("{ id: b, step: plan }")
 }
+
+/// All of a folder that a test looks at, by path.
+fn read_all_in(folder: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names = corvi_base.names_in(folder)?
+    names.sort()
+    let all: Vec<(str, str)> = []
+    for name in names { all.push((name.clone(), corvi_base.read_if_there("$folder/$name")? ?? "")) }
+    all
+}
+
+test "what this computer runs becomes a record with its runs and its approval, and what others run stays" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-apart")?
+        defer folder.close_quiet()
+        let root = folder.path()
+        let places = corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json"), ("CORVI_PROJECTS", "$root/projects")])
+        let shop = corvi_changes.ProjectFacts { id: "shop", workspace: "home", title: "Shop", folder: "$root/projects/home/shop" }
+        let memories = "${places.workspaces_data}/home/schedules/shop"
+        let approvals = "${places.workspaces_data}/home/approvals/shop"
+        for one in ["${shop.folder}/scripts", memories.clone(), approvals.clone()] { std.sys.Fs.make_dir_all(one)? }
+        let deps = "---\nlabel: Deps # ours\ncron: \"0 9 * * *\"\ncronRunner: desk\nwaitForSlot: true\n---\nUpdate.\n"
+        let theirs = "---\nlabel: Theirs\ncron: \"0 9 * * *\"\ncronRunner: other\nenabled: false\n---\nx\n"
+        let sweep = "---\nlabel: Sweep\ncron: \"1 9 * * *\"\ncronRunner: desk\nenabled: false\n---\nls\n"
+        std.sys.write_text("${shop.folder}/deps.prompt.md", deps)?
+        std.sys.write_text("${shop.folder}/theirs.prompt.md", theirs)?
+        std.sys.write_text("${shop.folder}/scripts/sweep.script.md", sweep)?
+        std.sys.write_text("$memories/deps.prompt.md.json", quoted("{'timing':'0 9 * * *','since':'2026-01-02T09:00:00.000Z','runs':[{'at':'a','outcome':'started','window':'w3'}]}"))?
+        std.sys.write_text("$memories/gone.prompt.md.json", "{}")?
+        std.sys.write_text("$memories/deps.prompt.md.claim-1767344400000", "")?
+        let old = corvi_changes.revision_of(deps)
+        std.sys.write_text("$approvals/deps.prompt.md.json", quoted("{'revision':'$old','asked':'$old','at':'t'}"))?
+
+        let reports: Vec<Report> = []
+        schedules_apart(shop, places, "desk", mut reports)?
+        // As when the server stopped before it wrote the file: nothing is made twice.
+        std.sys.write_text("${shop.folder}/deps.prompt.md", deps)?
+        schedules_apart(shop, places, "desk", mut reports)?
+        set_rest_aside(places, mut reports)?
+        let text = "---\nlabel: Deps # ours\n---\nUpdate.\n"
+        std.test.assert_eq("files", (std.sys.Fs.read_text("${shop.folder}/deps.prompt.md")?, std.sys.Fs.read_text("${shop.folder}/scripts/sweep.script.md")?, std.sys.Fs.read_text("${shop.folder}/theirs.prompt.md")?), (text.clone(), "---\nlabel: Sweep\n---\nls\n", theirs))
+        let records = read_all_in(memories)?
+        std.test.assert_eq("records", records.map({ it => it.0.clone() }), ["deps.json", "scripts-sweep.json"])
+        std.test.assert_eq("with its runs", json(records[0].1).encode(), quoted("{'title':'Deps','cron':'0 9 * * *','target':{'kind':'prompt','key':'project:deps'},'waitForSlot':true,'enabled':true,'timing':'0 9 * * *','since':'2026-01-02T09:00:00.000Z','runs':[{'at':'a','outcome':'started','window':'w3'}]}"))
+        let swept = json(records[1].1)
+        std.test.assert_eq("turned off", (key_in(swept), corvi_base.flag_field(swept, "enabled")), ("project:scripts/sweep", .Some(false)))
+        std.test.assert_eq("still approved", corvi_base.text_field(json(read_all_in(approvals)?[0].1), "revision"), .Some(corvi_changes.revision_of(text)))
+        std.test.assert_eq("nothing to tell", reports, [])
+    }
+}
+
+fn timed(more: str) -> str { "---\nlabel: Deps\ntarget: new\ncron: \"0 9 * * *\"\ncronRunner: desk\n$more---\nls\n" }
+
+test "nothing is lost of what the schedules of this computer were, also when a file or a project cannot be read" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-aside")?
+        defer folder.close_quiet()
+        let root = folder.path()
+        let places = corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json"), ("CORVI_PROJECTS", "$root/projects")])
+        let shop = corvi_changes.ProjectFacts { id: "shop", workspace: "home", title: "Shop", folder: "$root/projects/home/shop" }
+        let schedules = "${places.workspaces_data}/home/schedules"
+        for one in [shop.folder.clone(), "$schedules/shop", "$schedules/away"] { std.sys.Fs.make_dir_all(one)? }
+        // One key for both, and one that also sets up new checkouts.
+        std.sys.write_text("${shop.folder}/deps.prompt.md", timed(""))?
+        std.sys.write_text("${shop.folder}/deps.script.md", timed("onCreate: true\nenabled: false\n"))?
+        // Nobody may read it.
+        corvi_base.write_with("${shop.folder}/lost.prompt.md", timed(""), 0)?
+        // In the middle of an edit, and one that is a link.
+        std.sys.write_text("${shop.folder}/open.prompt.md", "---\nlabel: [Open\ncron: \"0 9 * * *\"\ncronRunner: desk\n---\nx\n")?
+        std.sys.write_text("${shop.folder}/merge.prompt.md", "<<<<<<< ours\n${timed("")}=======\n${timed("")}>>>>>>> theirs\n")?
+        std.sys.Fs.make_dir_all("${shop.folder}/real")?
+        std.sys.write_text("${shop.folder}/real/text.md", timed(""))?
+        std.sys.Fs.symlink("real/text.md", "${shop.folder}/linked.prompt.md")?
+        let memory = quoted("{'timing':'0 9 * * *','since':'2026-01-02T09:00:00.000Z','runs':[]}")
+        for one in ["shop/deps.prompt.md", "shop/deps.script.md", "shop/lost.prompt.md", "shop/open.prompt.md", "shop/merge.prompt.md", "away/deps.prompt.md"] { std.sys.write_text("$schedules/$one.json", memory)? }
+        std.sys.write_text("$schedules/away/quiet.prompt.md.json", quoted("{'timing':'off','runs':[]}"))?
+
+        let reports: Vec<Report> = []
+        schedules_apart(shop, places, "desk", mut reports)?
+        set_rest_aside(places, mut reports)?
+        let kept = read_all_in("$schedules/shop")?
+        std.test.assert_eq("a record for each, and the memory of the other", kept.map({ it => it.0.clone() }), ["deps-2.json", "deps.json", "linked.json", "lost.prompt.md.json.old", "merge.prompt.md.json.old", "open.prompt.md.json.old"])
+        let kinds = [kind_in(json(kept[1].1)), kind_in(json(kept[0].1))]
+        std.test.assert_eq("of each kind", kinds, ["prompt", "script"])
+        std.test.assert_eq("turned off is the schedule and the setup of checkouts", (corvi_base.flag_field(json(kept[0].1), "enabled"), std.sys.Fs.read_text("${shop.folder}/deps.script.md")?), (.Some(false), "---\nlabel: Deps\ntarget: new\nonCreate: true\nenabled: false\n---\nls\n"))
+        std.test.assert_eq("a project that is away", read_all_in("$schedules/away")?.map({ it => it.0.clone() }), ["deps.prompt.md.json.old", "quiet.prompt.md.json.old"])
+        std.test.assert_eq("a link stays one", (kind_at("${shop.folder}/linked.prompt.md")?, std.sys.Fs.read_text("${shop.folder}/real/text.md")?), (.Some(.Symlink), "---\nlabel: Deps\ntarget: new\n---\nls\n"))
+        // Of what this computer did not run there is nothing to tell.
+        std.test.assert_eq("told", reports.map({ it => it.title.clone() }), ["The schedule lost.prompt.md could not be converted, and does not run", "The schedule merge.prompt.md could not be converted, and does not run", "The schedule open.prompt.md could not be converted, and does not run", "The schedule deps.prompt.md could not be converted, and does not run"])
+        // It is corrected before the migration is tried again.
+        std.sys.write_text("${shop.folder}/open.prompt.md", timed(""))?
+        schedules_apart(shop, places, "desk", mut reports)?
+        std.test.assert_eq("with what was set aside", corvi_base.text_field(object_at("$schedules/shop/open.json")? ?? .Null, "since"), .Some("2026-01-02T09:00:00.000Z"))
+    }
+}

@@ -2,10 +2,6 @@ namespace corvi_schedules
 
 fn why<T>(done: Result<T, corvi_base.Refusal>) -> str { match done { .Ok(_) => "", .Err(refusal) => refusal.message() } }
 
-fn config_file(kind: corvi_configuration.Kind, relative: str, text: str) -> corvi_configuration.ConfigFile {
-    corvi_configuration.ConfigFile { kind, id: relative.split(".")[0].clone(), relative: relative.clone(), source: .Project, text: text.clone() }
-}
-
 test "one time stands for all that passed" {
     provide { std.sys.Host } {
         let hourly = corvi_configuration.read_cron("0 * * * *")?
@@ -20,61 +16,36 @@ test "one time stands for all that passed" {
     }
 }
 
-fn is_here(kind: corvi_configuration.Kind, text: str) -> bool { file_from(config_file(kind, "a.md", text)).is_some() }
+fn is_setup(text: str) -> bool { setup_file(corvi_configuration.ConfigFile { kind: .Script, id: "a", relative: "a.script.md", source: .Project, text: text.clone() }).is_some() }
 
-test "a prompt or a script is here when it has a cron, sets up checkouts, or was meant to run by itself" {
-    std.test.assert_eq("here", [
-        is_here(.Prompt, "---\nlabel: A\ncron: 0 9 * * *\n---\nx"), is_here(.Script, "---\nlabel: A\ncron: 0 9 * * *\n---\nx"), is_here(.Script, "---\nlabel: A\ntarget: new\nonCreate: true\n---\nx")
-        is_here(.Prompt, "---\nlabel: A\ncron: daily\n---\nx"), is_here(.Prompt, "---\nlabel: A\ncron: * * * * *\n---\nx")
-        is_here(.Script, "---\nlabel: A\nonCreate: true\ntarget: active\n---\nx"), is_here(.Script, "---\nlabel: [\nonCreate: true\n---\nx")
-    ], [true, true, true, true, true, true, true])
-    std.test.assert_eq("not here", [is_here(.Prompt, "---\nlabel: A\n---\nx"), is_here(.Script, "---\nenabled: 3\n---\nx"), is_here(.Step, "---\nlabel: A\ncron: 0 9 * * *\n---\nx")], [false, false, false])
+test "a script that sets up checkouts is listed, also when it does not read" {
+    std.test.assert_eq("here", [is_setup("---\nlabel: A\ntarget: new\nonCreate: true\n---\nx"), is_setup("---\nlabel: A\nonCreate: true\ntarget: active\n---\nx"), is_setup("---\nlabel: [\nonCreate: true\n---\nx")], [true, true, true])
+    std.test.assert_eq("not here", [is_setup("---\nlabel: A\n---\nx"), is_setup("---\nenabled: 3\n---\nx")], [false, false])
 }
 
-test "an edit leaves what is not Corvi's, and takes out what goes without saying" {
-    let text = "---\nlabel: Daily\nmine: 1 # keep\ncron: \"0 9 * * *\"\nwaitForSlot: true\nenabled: false\n---\nLook around.\n"
-    let edit = corvi_base.read_sent<corvi_api.ScheduleUpdate>("{\"revision\":\"r\",\"title\":\"Every day\",\"waitForSlot\":false,\"enabled\":true,\"text\":\"Look again.\"}", [])?
-    let next = with_edits(text, edit)?
-    std.test.assert_eq("kept", (next.contains("mine: 1"), next.contains("label: Every day"), next.contains("Look again.")), (true, true, true))
-    std.test.assert_eq("gone", (next.contains("waitForSlot"), next.contains("enabled"), next.contains("Look around")), (false, false, false))
-    assert with_edits(text, corvi_api.ScheduleUpdate { revision: "r" })? == text
+fn a_record(title: str) -> Record { Record { title: title.clone(), cron: "0 9 * * *", target: corvi_api.ScheduleTarget { kind: "prompt", key: "project:deps" } } }
+
+test "an edit changes what it names, and a run changes no version" {
+    let record = Record { waits: true, change: .Some(corvi_api.ScheduleChange { repositories: ["a"] }), ..a_record("Daily") }
+    let edit = corvi_base.read_sent<corvi_api.ScheduleUpdate>("{\"revision\":\"r\",\"title\":\" Every day \",\"waitForSlot\":false}", [])?
+    std.test.assert_eq("edited", with_edits(record, edit, false)?, Record { title: "Every day", waits: false, ..record.clone() })
+    std.test.assert_eq("no change any more", with_edits(record, corvi_api.ScheduleUpdate { revision: "r" }, true)?.change, .None)
+    std.test.assert_eq("a cron that does not read", why(try with_edits(record, corvi_api.ScheduleUpdate { revision: "r", cron: .Some("daily") }, false)).starts_with("cron: "), true)
+    let ran = record.clone()
+    ran.add(corvi_api.ScheduleRun { at: "now", outcome: "started" })
+    assert ran.revision() == record.revision() && a_record("Other").revision() != a_record("Daily").revision()
 }
 
-test "the last run that started an agent stays, however many were skipped since" {
-    let memory = Memory {}
-    memory.add(corvi_api.ScheduleRun { at: "first", outcome: "started", window: "w" })
-    for i in 0..40 { memory.add(corvi_api.ScheduleRun { at: "$i", outcome: "skipped" }) }
-    std.test.assert_eq("kept", (memory.runs.len(), memory.runs[0].at.clone(), memory.last_started().map({ move it => it.at.clone() })), (RUNS_KEPT, "39", .Some("first")))
-}
-
-test "a run is for one that asks, and not for one that comes later or after a change" {
-    provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
-        defer folder.close_quiet()
-        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", folder.path().clone())]))
-        defer corvi_settings.Keeper.release(move keeper)
-        let books = corvi_changes.Books.new()
-        defer corvi_changes.Books.release(move books)
-        provide { corvi_settings.Kept(keeper), corvi_changes.OnDisk(books) } {
-            let shelf = Shelf { folder: "${folder.path()}/schedules" }
-            let at = ns_of("2026-01-02T09:00:00.000Z")
-            shelf.edit("daily", { mut memory => memory.since = "2026-01-02T08:00:00.000Z" })?
-            std.test.assert_eq("the first has it, the second not", (shelf.claim("daily", at)?, shelf.claim("daily", at)?), (true, false))
-            // The user changed its times meanwhile: those count from then.
-            shelf.edit("daily", { mut memory => memory.since = "2026-01-02T09:30:00.000Z" })?
-            std.test.assert_eq("no more", (shelf.claim("daily", at + 60_000_000_000)?, shelf.read("daily")?.map({ move it => it.since.clone() })), (false, .Some("2026-01-02T09:30:00.000Z")))
-
-            std.sys.Fs.write("${shelf.folder}/broken.json", std.bytes.of_str("{"))?
-            std.test.assert_eq("one that does not read is not new", (try shelf.read("broken")).is_err(), true)
-            shelf.keep(["broken"])
-            std.test.assert_eq("only what is there is remembered", corvi_base.names_in(shelf.folder)?, ["broken.json"])
-            // The path of a file is no path here.
-            shelf.edit("weekly/100%.prompt.md", { mut memory => memory.timing = "kept" })?
-            std.test.assert_eq("a path", corvi_base.names_in(shelf.folder)?.contains("weekly%2F100%25.prompt.md.json"), true)
-            shelf.keep(["weekly/100%.prompt.md"])
-            std.test.assert_eq("and back", shelf.read("weekly/100%.prompt.md")?.map({ move it => it.timing.clone() }), .Some("kept"))
-        }
-    }
+test "the last run that began something stays, however many were skipped since" {
+    let record = a_record("Daily")
+    record.add(corvi_api.ScheduleRun { at: "first", outcome: "started", window: "w" })
+    for i in 0..40 { record.add(corvi_api.ScheduleRun { at: "$i", outcome: "skipped", changes: ["open"] }) }
+    std.test.assert_eq("kept", (record.runs.len(), record.runs[0].at.clone(), record.last_begun().map({ move it => it.at.clone() })), (RUNS_KEPT, "39", .Some("first")))
+    // One that failed before it made anything leaves nothing behind to wait for; with a change it does.
+    record.add(corvi_api.ScheduleRun { at: "failed", outcome: "failed" })
+    std.test.assert_eq("nothing made", record.last_begun().map({ move it => it.at.clone() }), .Some("first"))
+    record.add(corvi_api.ScheduleRun { at: "halfway", outcome: "failed", changes: ["made"] })
+    std.test.assert_eq("halfway", record.last_begun().map({ move it => it.at.clone() }), .Some("halfway"))
 }
 
 /// Keeps the titles of what is recorded.
@@ -83,61 +54,267 @@ layer Noted(titles: std.sync.Shared<std.sync.Mutex<Vec<str>>>): corvi_event_log.
     fn read(_query: corvi_event_log.Query) -> corvi_api.EventLogPage fails { std.sys.IoError } { fail std.sys.IoError { kind: .Invalid, path: "nothing here reads the log" } }
 }
 
-/// Here the user is approving a file, and is done as soon as somebody waits for that.
-layer ApprovedWhileOneWaits(project: corvi_projects.Project, file: File): std.sys.Clock needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+/// A project "shop" in folders of its own, and what the server would share.
+struct Bench { root: str, keeper: corvi_settings.Keeper, books: corvi_changes.Books, room: corvi_base.Newsroom, titles: std.sync.Shared<std.sync.Mutex<Vec<str>>> }
+
+fn Bench.open(root: str) -> Bench needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let places = corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_PROJECTS", "$root/projects")])
+    std.sys.Fs.make_dir_all("$root/config")?
+    std.sys.Fs.write("$root/config/config.json", std.bytes.of_str("{}"))?
+    std.sys.Fs.make_dir_all("$root/projects/default/shop")?
+    std.sys.Fs.write("$root/projects/default/shop/PROJECT.md", std.bytes.of_str("---\ntitle: Shop\n---\n"))?
+    Bench { root: root.clone(), keeper: corvi_settings.Keeper.open(places), books: corvi_changes.Books.new(), room: corvi_base.Newsroom.new(), titles: std.sync.Shared.new_mutex([]) }
+}
+
+fn Bench.close(move bench: Bench) {
+    let Bench { keeper, books, room, titles, .. } = move bench
+    corvi_settings.Keeper.release(move keeper)
+    corvi_changes.Books.release(move books)
+    corvi_base.Newsroom.release(move room)
+    std.sync.Shared.release_mutex(move titles)
+}
+
+fn Bench.save(bench: Bench, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write("${bench.root}/projects/default/shop/$name", std.bytes.of_str(text))? }
+
+fn timing_of(shelf: Shelf, id: str) -> str needs { std.sys.Fs } fails { corvi_base.Refusal } { shelf.must_read(id)?.timing.clone() }
+
+fn prompt(text: str) -> str { "---\nlabel: Deps\n---\n$text\n" }
+
+/// Approves what a schedule of this target would run now.
+fn approve_now(project: corvi_projects.Project, named: corvi_api.ScheduleTarget) needs { Settling } fails { corvi_base.Refusal } {
+    approve(project, corvi_api.ScheduleApproval { target: named.clone(), revision: find_target(sight_of(project), named)?.revision() })?
+}
+
+test "a run is for one that asks, and not for one that comes later or after a change" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books) } {
+            let shelf = shelf_of("default", "shop")
+            let at = ns_of("2026-01-02T09:00:00.000Z")
+            let id = shelf.add(Record { since: "2026-01-02T08:00:00.000Z", ..a_record("Every day!") })?
+            std.test.assert_eq("a name for each", (id.clone(), shelf.add(a_record("Every day"))?, shelf.ids()?), ("every-day", "every-day-2", ["every-day-2", "every-day"]))
+            std.test.assert_eq("the first has it, the second not", (shelf.claim(id, at)?, shelf.claim(id, at)?), (true, false))
+            // The user changed its times meanwhile: those count from then.
+            shelf.edit(id, { mut record => record.since = "2026-01-02T09:30:00.000Z" })?
+            std.test.assert_eq("no more", (shelf.claim(id, at + 60_000_000_000)?, shelf.must_read(id)?.since.clone()), (false, "2026-01-02T09:30:00.000Z"))
+
+            std.sys.Fs.write("${shelf.folder}/broken.json", std.bytes.of_str("{"))?
+            std.test.assert_eq("one that does not read is not gone", ((try shelf.read("broken")).is_err(), shelf.ids()?.contains("broken")), (true, true))
+            // A run that ends after it was deleted does not bring it back.
+            shelf.forget(id)?
+            assert (try shelf.edit(id, { mut record => record.add(corvi_api.ScheduleRun { at: "late", outcome: "started" }) })) is .Err(_)
+            std.test.assert_eq("gone, with its claims", corvi_base.names_in(shelf.folder)?.filter({ it => it.starts_with("every-day.") }), [])
+            shelf.forget(id)?
+        }
+    }
+}
+
+/// Here the user is approving what a schedule runs, and is done as soon as somebody waits for that.
+layer ApprovedWhileOneWaits(project: corvi_projects.Project, target: Target, id: str, looks: str): std.sys.Clock needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     fn now() -> u64 { std.sys.Clock.now() }
     fn wall() -> std.time.Timestamp { std.sys.Clock.wall() }
     fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { std.sys.Clock.zone_offset(t)? }
     fn sleep(_d: std.time.Duration) {
-        let _ = try corvi_scripts.approve(project.facts(), file.id(), file.file.text)
-        settle(project, file, false)
-        corvi_changes.Changes.done_with(file.file.path)
+        let pledge = target.pledge(project)
+        let _ = try corvi_scripts.approve(pledge.by, pledge.name, target.text)
+        settle(project, id, true)
+        corvi_changes.Changes.done_with(looks)
     }
 }
 
-/// Saves a schedule of this computer with this text, by hand.
-fn saved_with(project: corvi_projects.Project, text: str) -> File needs { std.sys.Fs } fails { corvi_base.Refusal } {
-    let path = "${project.folder}/deps.prompt.md"
-    if (try std.sys.Fs.write(path, std.bytes.of_str("---\nlabel: Deps\ncron: 0 0 1 1 *\ncronRunner: desk\n---\n$text\n"))) is .Err(error) { fail corvi_base.broken(corvi_base.io_failure(error)) }
-    must_find(project, "deps.prompt.md")?
-}
-
-test "a look does not undo an approval that came after it listed the files, or while it was given" {
+test "a schedule waits for the approval of what it runs, and a look does not undo one" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
         defer folder.close_quiet()
-        let root = folder.path()
-        std.sys.Fs.make_dir_all("$root/config")?
-        std.sys.Fs.write("$root/config/config.json", std.bytes.of_str("{\"machineName\":\"desk\"}"))?
-        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_PROJECTS", "$root/projects")]))
-        defer corvi_settings.Keeper.release(move keeper)
-        let books = corvi_changes.Books.new()
-        defer corvi_changes.Books.release(move books)
-        let room = corvi_base.Newsroom.new()
-        defer corvi_base.Newsroom.release(move room)
-        let titles: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex([])
-        defer std.sync.Shared.release_mutex(move titles)
-        provide { corvi_settings.Kept(keeper), corvi_changes.OnDisk(books), corvi_base.Telling(room), Noted(titles) } {
-            let at = "$root/projects/default/shop"
-            std.sys.Fs.make_dir_all(at)?
-            std.sys.Fs.write("$at/PROJECT.md", std.bytes.of_str("---\ntitle: Shop\n---\n"))?
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), corvi_base.Telling(bench.room), Noted(bench.titles) } {
             let project = corvi_projects.must_find("default", "shop")?
             let shelf = shelf_of("default", "shop")
-            let listed = saved_with(project, "One.")?
-            let saved = saved_with(project, "Two.")?
-            corvi_scripts.approve(project.facts(), saved.id(), saved.file.text)?
-            settle(project, saved, false)
-            let approved = shelf.read(saved.id())?
-            std.test.assert_eq("approved", approved.clone().map({ move it => it.timing.clone() }), .Some("0 0 1 1 *"))
-            let does = listed.does ?? fail corvi_base.broken("it does not read")
-            std.test.assert_eq("of the text before", look_again(project, listed, does)?, Look.Nothing)
-            std.test.assert_eq("remembered", shelf.read(saved.id())?, approved)
+            bench.save("deps.prompt.md", prompt("One."))?
+            let id = shelf.add(Record { cron: "0 0 1 1 *", since: corvi_base.now_text(), ..a_record("Deps") })?
+            std.test.assert_eq("not approved", (look_again(project, id)?.look, timing_of(shelf, id)?), (Look.CountFrom { timing: OFF }, OFF))
+            std.test.assert_eq("nor made up for", look_again(project, id)?.look, Look.Nothing)
+            let named = a_record("").target
+            std.test.assert_eq("another version", why(try approve(project, corvi_api.ScheduleApproval { target: named.clone(), revision: "r" })), "\"Deps\" changed since you read it: read it again first")
+            approve_now(project, named)?
+            std.test.assert_eq("counts", timing_of(shelf, id)?, "0 0 1 1 *")
 
-            let last = saved_with(project, "Three.")?
-            assert corvi_changes.Changes.begin(last.file.path)
-            provide { ApprovedWhileOneWaits(project, last) } { std.test.assert_eq("while it was given", look_again(project, last, last.does ?? does)?, Look.Nothing) }
-            std.test.assert_eq("counts", shelf.read(last.id())?.map({ move it => it.timing.clone() }), .Some("0 0 1 1 *"))
-            std.test.assert_eq("asked", titles.with_mutex { mut all => std.text.join(all, "; ") }, "")
+            bench.save("deps.prompt.md", prompt("Two."))?
+            let looks = shelf.looks(id)
+            assert corvi_changes.Changes.begin(looks)
+            provide { ApprovedWhileOneWaits(project, find_target(sight_of(project), named)?, id, looks) } { std.test.assert_eq("while it was given", look_again(project, id)?.look, Look.Nothing) }
+            std.test.assert_eq("still counts", timing_of(shelf, id)?, "0 0 1 1 *")
+            std.test.assert_eq("asked once", bench.titles.with_mutex { mut all => std.text.join(all, "; ") }, "Deps needs your approval")
         }
     }
+}
+
+test "a schedule that is made while a look goes on keeps from when it counts" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), corvi_base.Telling(bench.room), Noted(bench.titles) } {
+            let project = corvi_projects.must_find("default", "shop")?
+            let shelf = shelf_of("default", "shop")
+            bench.save("deps.prompt.md", prompt("One."))?
+            approve_now(project, a_record("").target)?
+            // The look listed what there was before this one.
+            let listed = shelf.ids()?
+            let id = shelf.add(Record { cron: "* * * * *", timing: "* * * * *", since: "2026-01-02T08:00:00.000Z", ..a_record("Deps") })?
+            for one in listed { let _ = look_again(project, one)? }
+            std.test.assert_eq("listed before", (listed, shelf.must_read(id)?.since.clone()), ([], "2026-01-02T08:00:00.000Z"))
+            assert look_again(project, id)?.look is .Due { .. }
+        }
+    }
+}
+
+test "what a schedule names has to be there, on, and for where it runs" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), corvi_base.Telling(bench.room), Noted(bench.titles) } {
+            let project = corvi_projects.must_find("default", "shop")?
+            let shelf = shelf_of("default", "shop")
+            let id = shelf.add(a_record("Deps"))?
+            std.test.assert_eq("not there", why(try look_again(project, id)), "there is no prompt project:deps")
+            std.test.assert_eq("no kind", why(try find_target(sight_of(project), corvi_api.ScheduleTarget { kind: "step", key: "project:deps" })).starts_with("a schedule starts a prompt"), true)
+            let named = a_record("").target
+            for (text, problem) in [
+                ("---\nlabel: Deps\nenabled: false\n---\nx", "\"Deps\" is turned off in its file"), ("---\nlabel: Deps\n---\n", "\"Deps\" has nothing in it to run")
+                ("---\nlabel: Deps\nphases: [Verification]\n---\nx", "\"Deps\" is for a change: have one made for each run"), (prompt("x"), "")
+            ] {
+                bench.save("deps.prompt.md", text)?
+                std.test.assert_eq("what is wrong", mismatch(project, a_record("Deps"), find_target(sight_of(project), named)?), problem)
+            }
+            let elsewhere = Record { change: .Some(corvi_api.ScheduleChange { repositories: ["git@example.com:a/b.git"] }), ..a_record("Deps") }
+            std.test.assert_eq("not of the project", why(try check(project, elsewhere, find_target(sight_of(project), named)?)), "git@example.com:a/b.git is not a repository of Shop")
+        }
+    }
+}
+
+const FLOW: str = "label: Tidy\nstart: a\nsteps:\n  - id: a\n    step: sweep\n    position: { x: 0, y: 0 }\nedges:\n  - from: a\n"
+
+test "a workflow is approved with its steps written out, so another step needs another approval" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), corvi_base.Telling(bench.room), Noted(bench.titles) } {
+            let project = corvi_projects.must_find("default", "shop")?
+            let named = corvi_api.ScheduleTarget { kind: "workflow", key: "project:tidy" }
+            bench.save("tidy.workflow.yaml", FLOW)?
+            bench.save("sweep.step.md", "---\nlabel: Sweep\nkind: agent\n---\nSweep the floor.\n")?
+            let first = find_target(sight_of(project), named)?
+            std.test.assert_eq("all of it", (first.text.contains("Sweep the floor."), first.needs_change), (true, true))
+            approve_now(project, named)?
+            assert find_target(sight_of(project), named)?.is_approved(project)
+            std.test.assert_eq("offered", offers(project).offers.map({ it => (it.target.key.clone(), it.approved) }), [("project:tidy", true)])
+            bench.save("sweep.step.md", "---\nlabel: Sweep\nkind: agent\n---\nBurn the house.\n")?
+            assert !find_target(sight_of(project), named)?.is_approved(project)
+        }
+    }
+}
+
+test "a workflow of the workspace is approved for each project, which can have steps of its own in it" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), corvi_base.Telling(bench.room), Noted(bench.titles) } {
+            let shared = "${bench.root}/config/workspaces/default"
+            for one in [shared.clone(), "${bench.root}/projects/default/yard"] { std.sys.Fs.make_dir_all(one)? }
+            std.sys.write_text("${bench.root}/projects/default/yard/PROJECT.md", "---\ntitle: Yard\n---\n")?
+            std.sys.write_text("$shared/tidy.workflow.yaml", FLOW)?
+            std.sys.write_text("$shared/sweep.step.md", "---\nlabel: Sweep\nkind: agent\n---\nSweep the floor.\n")?
+            std.sys.write_text("$shared/deps.prompt.md", prompt("One."))?
+            bench.save("sweep.step.md", "---\nlabel: Sweep\nkind: agent\n---\nSweep the shop.\n")?
+            // One of the same name in the project is another.
+            bench.save("tidy.workflow.yaml", FLOW.replace("Tidy", "Tidy here"))?
+            let (shop, yard) = (corvi_projects.must_find("default", "shop")?, corvi_projects.must_find("default", "yard")?)
+            let named = corvi_api.ScheduleTarget { kind: "workflow", key: "workspace:tidy" }
+            let own = corvi_api.ScheduleTarget { kind: "workflow", key: "project:tidy" }
+            approve_now(shop, named)?
+            std.test.assert_eq("only what was read", (find_target(sight_of(shop), named)?.is_approved(shop), find_target(sight_of(yard), named)?.is_approved(yard), find_target(sight_of(shop), own)?.is_approved(shop)), (true, false, false))
+            approve_now(yard, named)?
+            approve_now(shop, own)?
+            std.test.assert_eq("each keeps its own", (find_target(sight_of(shop), named)?.is_approved(shop), find_target(sight_of(yard), named)?.is_approved(yard), find_target(sight_of(shop), own)?.is_approved(shop)), (true, true, true))
+            // A prompt is one text for all.
+            let prompted = corvi_api.ScheduleTarget { kind: "prompt", key: "workspace:deps" }
+            approve_now(shop, prompted)?
+            assert find_target(sight_of(yard), prompted)?.is_approved(yard)
+        }
+    }
+}
+
+test "a run does not begin when its schedule was edited since the look, or its repository left the project" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), corvi_base.Telling(bench.room), Noted(bench.titles) } {
+            let project = corvi_projects.must_find("default", "shop")?
+            let shelf = shelf_of("default", "shop")
+            bench.save("deps.prompt.md", prompt("One."))?
+            approve_now(project, a_record("").target)?
+            let id = shelf.add(Record { cron: "* * * * *", timing: "* * * * *", since: "2026-01-02T08:00:00.000Z", ..a_record("Deps") })?
+            let seen = look_again(project, id)?
+            let at: i64 = if seen.look is .Due { at } { at } else { 0 }
+            shelf.edit(id, { mut record => record.waits = true })?
+            std.test.assert_eq("edited", (at > 0, claim_seen(project, id, seen, at)?), (true, false))
+            std.test.assert_eq("as it is now", claim_seen(project, id, look_again(project, id)?, at)?, true)
+
+            shelf.edit(id, { mut record =>
+                record.change = .Some(corvi_api.ScheduleChange { repositories: ["git@example.com:a/b.git"] })
+                record.since = "2026-01-02T08:00:00.000Z"
+            })?
+            // With a record that does not read it is not known whose repository that is.
+            bench.save("PROJECT.md", "---\ntitle: [Shop\n---\n")?
+            let unread = corvi_projects.must_find("default", "shop")?
+            assert why(try look_again(unread, id)).starts_with("PROJECT.md has no frontmatter that reads")
+            std.test.assert_eq("counts as it did", (shelf.must_read(id)?.since.clone(), timing_of(shelf, id)?), ("2026-01-02T08:00:00.000Z", "* * * * *"))
+            std.test.assert_eq("without its repository", (look_again(project, id)?.look, timing_of(shelf, id)?), (Look.CountFrom { timing: OFF }, OFF))
+        }
+    }
+}
+
+test "an approval with one schedule lets the times of the others count from then too" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), corvi_base.Telling(bench.room), Noted(bench.titles) } {
+            let project = corvi_projects.must_find("default", "shop")?
+            let shelf = shelf_of("default", "shop")
+            bench.save("deps.prompt.md", prompt("One."))?
+            // A time of the other passed since the text changed, and no look saw that.
+            let old = "2026-01-02T08:00:00.000Z"
+            let id = shelf.add(a_record("Deps"))?
+            let other = shelf.add(Record { cron: "* * * * *", timing: "* * * * *", since: old.clone(), ..a_record("Other") })?
+            let record = shelf.must_read(id)?
+            let approve = find_target(sight_of(project), record.target)?.revision()
+            let approved = keep_edits(project, id, corvi_api.ScheduleUpdate { revision: record.revision(), approve }, corvi_base.object_of([]), sight_of(project))?
+            assert approved.is_some()
+            if approved is .Some(target) { settle_all(project, target, true) }
+            assert shelf.must_read(other)?.since != old && timing_of(shelf, other)? == "* * * * *"
+        }
+    }
+}
+
+test "a day is always in the id of a change" {
+    let day = "2026-01-02"
+    std.test.assert_eq("short", id_on("Deps", day), "deps-2026-01-02")
+    let long = id_on("Update the dependencies of the shop and open a pull request", day)
+    std.test.assert_eq("long", (long.ends_with("-2026-01-02"), long.len() <= 60), (true, true))
 }

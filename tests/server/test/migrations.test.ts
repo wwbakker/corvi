@@ -143,8 +143,8 @@ const corvi = suite("suite-migrations", {
 });
 const { api } = corvi;
 
-/** What is remembered of the schedule that is a prompt now. */
-const MEMORY = "workspaces-data/home/schedules/shop/deps.prompt.md.json";
+/** The schedule, which was a file of its own, then a prompt with a time in it, and names that prompt now. */
+const MEMORY = "workspaces-data/home/schedules/shop/deps.json";
 const FILES = [
   "projects/home/shop/deps.prompt.md",
   "config.json",
@@ -183,18 +183,24 @@ test("a server serves what an earlier one left in today's shape", async () => {
   ]);
 });
 
-test("a schedule is a prompt with a cron for this computer, which the user approves once", async () => {
-  const { machine, schedules } = (await api.get("/api/projects/shop/schedules?workspace=home")).body;
-  expect(machine).toMatch(/^[a-z0-9-]+-[0-9a-f]{4}$/);
+test("a schedule is a record that names a prompt, which the user approves once", async () => {
+  const { schedules } = (await api.get("/api/projects/shop/schedules?workspace=home")).body;
+  const cron = "0 9 * * 1";
   expect(schedules).toMatchObject([
-    { id: "braces.prompt.md", cronRunner: machine, approved: false },
-    { id: "deps.prompt.md", cronRunner: machine, approved: false },
+    { id: "braces", cron, target: { kind: "prompt", key: "project:braces" }, approved: false },
+    {
+      id: "deps",
+      title: "Dependencies",
+      cron,
+      target: { kind: "prompt", key: "project:deps" },
+      approved: false,
+    },
   ]);
   expect(schedules[1].runs).toHaveLength(2);
   const text = await corvi.file("projects/home/shop/deps.prompt.md");
   expect(text).toContain("label: Dependencies");
   expect(text).toContain("mine: 1");
-  expect(text).not.toMatch(/title|timezone/);
+  expect(text).not.toMatch(/title|timezone|cron/);
   // One that does not read stays, and the user is told.
   expect(await corvi.file("projects/home/shop/broken.schedule.md")).toBe("nothing");
   const latin = await Bun.file(`${corvi.root()}/projects/home/shop/latin.schedule.md`).bytes();
@@ -315,6 +321,7 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-29-project-repositories",
     "2026-12-29-schedules-into-prompts",
     "2026-12-30-closed-projects",
+    "2026-12-31-schedules-apart",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   // The first look at the schedules can still be to come. It turns off what nobody approved, once.

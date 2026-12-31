@@ -112,7 +112,8 @@ fn Model.sweep_field(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     (scene.eph.selection, scene.eph.caret ?? caret) != was
 }
 
-priv fn length_of(scene: ui.Scene<Msg>, id: ui.Id) -> u32 { if ui.engine.current_span(scene, id) is .Some(span) { span.1 } else { 0 } }
+/// How long the text in a field is.
+fn length_of(scene: ui.Scene<Msg>, id: ui.Id) -> u32 { if ui.engine.current_span(scene, id) is .Some(span) { span.1 } else { 0 } }
 
 /// The word at this place in a field, or the run of signs or spaces when no word touches it. The cursor stands at the
 /// nearest edge of a letter: after a word, when its last letter was clicked on the right.

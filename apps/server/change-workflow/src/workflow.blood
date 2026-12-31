@@ -148,13 +148,19 @@ const HAS_ONE: str = "this change already has a workflow: detach it first"
 
 /// Gives a change a copy of a template. Answers the phase that the change goes to with it, `""` for none.
 pub fn attach(change: corvi_changes.Change, template: str, by: str) -> str needs { Desk, corvi_changes.Projects } fails { corvi_base.Refusal } {
-    must_be_open(change)?
-    // What happened in a workflow is not thrown away by accident.
-    if !corvi_changes.read_file(change, FILE).trim().is_empty() { fail corvi_base.conflict(HAS_ONE) }
     let known = library_of(change)
     let at = find_template(known, template)?
     let flow = known.template(at) ?? fail corvi_base.wrong("no workflow template \"$template\"")
-    let first = started(flow, known.files[at].id, Actor { by: by.clone(), at: corvi_base.now_text() })
+    attach_this(change, flow, known.files[at].id, by)?
+}
+
+/// Gives a change this very workflow, which `template` is the id of. Somebody read it, and a name could lead to another one in
+/// the change: a repository can have a step of its own.
+pub fn attach_this(change: corvi_changes.Change, flow: corvi_core.Flow, template: str, by: str) -> str needs { Desk } fails { corvi_base.Refusal } {
+    must_be_open(change)?
+    // What happened in a workflow is not thrown away by accident.
+    if !corvi_changes.read_file(change, FILE).trim().is_empty() { fail corvi_base.conflict(HAS_ONE) }
+    let first = started(flow, template, Actor { by: by.clone(), at: corvi_base.now_text() })
     phase_of(rewrite_plainly(change, { before => if before.trim().is_empty() { .Ok(first.clone()) } else { no(corvi_base.conflict(HAS_ONE)) } })?)
 }
 

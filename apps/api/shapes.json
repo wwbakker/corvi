@@ -169,7 +169,9 @@
     "GET /api/projects/:id/schedules": "ScheduleList",
     "POST /api/projects/:id/schedules": "Schedule",
     "PATCH /api/projects/:id/schedules/:schedule": "Schedule",
-    "POST /api/projects/:id/schedules/:schedule/approve": "Schedule",
+    "DELETE /api/projects/:id/schedules/:schedule": "ScheduleDeleted",
+    "GET /api/projects/:id/schedule-offers": "ScheduleOffers",
+    "POST /api/projects/:id/schedule-approvals": "ScheduleList",
     "POST /api/projects/:id/schedules/:schedule/run": "Schedule",
     "GET /api/projects/:id/scripts": ["Runnable"],
     "POST /api/projects/:id/scripts": "RunResult",
@@ -268,7 +270,7 @@
     "POST /api/projects/:id/insights/queries/:query/approve": "InsightApproval",
     "POST /api/projects/:id/schedules": "ScheduleCreate",
     "PATCH /api/projects/:id/schedules/:schedule": "ScheduleUpdate",
-    "POST /api/projects/:id/schedules/:schedule/approve": "ScheduleApproval",
+    "POST /api/projects/:id/schedule-approvals": "ScheduleApproval",
     "POST /api/projects/:id/scripts": "RunRequest",
     "POST /api/projects/:id/terminal/windows": "WindowAction",
     "PUT /api/settings": "unknown",
@@ -571,7 +573,7 @@
     },
     "Devices": { "devices": ["Device"] },
     "Directory": { "path": "string", "name": "string", "isRepo": "boolean", "repository?": "string" },
-    "Directories": { "path": "string", "entries": ["Directory"] },
+    "Directories": { "path": "string", "isRepo?": "boolean", "entries": ["Directory"] },
     "ResolvedItem": {
       "name": "string",
       "state": { "=": ["included", "excluded"] },
@@ -1416,17 +1418,18 @@
     },
     "Schedule": {
       "id": "string",
-      "file": "string",
-      "kind": { "=": ["prompt", "script"] },
       "title": "string",
       "cron": "string",
-      "cronRunner?": "string",
-      "onCreate?": "boolean",
+      "target?": "ScheduleTarget",
+      "change?": "ScheduleChange",
       "waitForSlot?": "boolean",
       "enabled": "boolean",
-      "text": "string",
-      "content": "string",
       "revision": "string",
+      "label?": "string",
+      "file?": "string",
+      "content": "string",
+      "text": "string",
+      "contentRevision": "string",
       "approved": "boolean",
       "approvedContent?": "string",
       "problem?": "string",
@@ -1434,17 +1437,33 @@
       "waiting?": { "=": ["slot"] },
       "runs": ["ScheduleRun"]
     },
-    "ScheduleApproval": { "revision": "string" },
+    "ScheduleApproval": { "target": "ScheduleTarget", "revision": "string" },
+    "ScheduleChange": { "repositories": ["string"], "plan?": "string" },
     "ScheduleCreate": {
-      "kind?": { "=": ["prompt", "script"] },
       "title": "string",
       "cron": "string",
-      "cronRunner?": "string",
-      "text": "string",
+      "target": "ScheduleTarget",
+      "change?": "ScheduleChange",
       "waitForSlot?": "boolean",
-      "approve?": "boolean"
+      "approve?": "string"
     },
-    "ScheduleList": { "machine": "string", "problem?": "string", "schedules": ["Schedule"] },
+    "ScheduleDeleted": { "deleted": "string" },
+    "ScheduleList": {
+      "problem?": "string",
+      "schedules": ["Schedule"],
+      "setupScripts": ["SetupScript"]
+    },
+    "ScheduleOffer": {
+      "target": "ScheduleTarget",
+      "label": "string",
+      "source": "ConfigFileSource",
+      "file": "string",
+      "needsChange?": "boolean",
+      "content": "string",
+      "contentRevision": "string",
+      "approved": "boolean"
+    },
+    "ScheduleOffers": { "problem?": "string", "offers": ["ScheduleOffer"] },
     "ScheduleRun": {
       "at": "string",
       "outcome": { "=": ["started", "skipped", "failed"] },
@@ -1454,16 +1473,28 @@
       "changes?": ["string"],
       "detail?": "string"
     },
+    "ScheduleTarget": { "kind": { "=": ["prompt", "script", "workflow"] }, "key": "string" },
     "ScheduleTimes": { "next": ["string"] },
     "ScheduleUpdate": {
       "revision": "string",
       "title?": "string",
       "cron?": "string",
-      "cronRunner?": "string",
-      "text?": "string",
+      "target?": "ScheduleTarget",
+      "change?": { "|": ["ScheduleChange", "null"] },
       "waitForSlot?": "boolean",
       "enabled?": "boolean",
-      "approve?": "boolean"
+      "approve?": "string"
+    },
+    "SetupScript": {
+      "file": "string",
+      "target": "ScheduleTarget",
+      "title": "string",
+      "enabled": "boolean",
+      "content": "string",
+      "contentRevision": "string",
+      "approved": "boolean",
+      "approvedContent?": "string",
+      "problem?": "string"
     },
     "Runnable": {
       "key": "string",
@@ -1534,7 +1565,6 @@
         "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
         "env": { "*": "string" },
         "devices": ["DeviceRecord"],
-        "machineName": "string",
         "remoteAccess": { "enabled": "boolean", "port": "number" },
         "disabledHarnesses": ["string"],
         "workspaces": [

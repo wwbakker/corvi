@@ -1,0 +1,20 @@
+/// The references of schedules to the files that they run, for who moves such a file.
+namespace corvi_schedules
+
+pub layer OfSchedules: corvi_configuration.ProjectPins needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    fn of_project(project: corvi_changes.ProjectFacts) -> Vec<corvi_configuration.Pin> {
+        let all: Vec<corvi_configuration.Pin> = []
+        let shelf = shelf_of(project.workspace, project.id)
+        for id in shelf.ids() ?? [] {
+            let record = ((try shelf.read(id)).ok() ?? .None) ?? continue
+            let kind = corvi_configuration.kind_named(record.target.kind) ?? continue
+            all.push(corvi_configuration.Pin { owner: id.clone(), field: "target", kind, value: record.target.key.clone(), place: "the schedule ${record.title}" })
+        }
+        all
+    }
+
+    fn rewrite_of(project: corvi_changes.ProjectFacts, pin: corvi_configuration.Pin, value: str) fails { corvi_base.Refusal } {
+        // It can run something else by now.
+        shelf_of(project.workspace, project.id).edit(pin.owner, { mut record => if record.target.key == pin.value { record.target.key = value.clone() } })?
+    }
+}

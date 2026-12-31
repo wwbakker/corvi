@@ -145,7 +145,7 @@ test "editing the repositories keeps how the others take part, and leaves the ne
     m.toggle_repository("/r/idea")
     assert m.choose("Repositories…")
     let _ = m.sent()
-    m.update(.Type { field: .RepositoryPath, text: "/r/api" })
+    m.update(.Type { field: .DialogRepositoryPath, text: "/r/api" })
     m.update(.TakeRepository)
     m.update(.PlaceRepository { at: 1, place: 2 })
     m.update(.SaveRepositories)

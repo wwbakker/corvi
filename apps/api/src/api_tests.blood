@@ -29,7 +29,7 @@ test "a request that says no more than it has to is read" {
         unread<CommitRequest>("{\"message\":\"m\",\"files\":{}}"), unread<PushRequest>("{}"), unread<ShelveRequest>("{\"repository\":\"r\"}"), unread<NewJiraIssue>("{\"summary\":\"s\"}")
         unread<NewGithubIssue>("{\"repo\":\"r\",\"title\":\"t\"}"), unread<PairDevice>("{\"code\":\"c\"}"), unread<PairRemote>("{\"url\":\"u\",\"code\":\"c\"}"), unread<WorktreeInstall>("{\"path\":\"/p\"}")
         unread<NewFeedback>("{\"description\":\"d\"}"), unread<FeedbackPatch>("{}"), unread<NewComment>("{\"text\":\"t\"}"), unread<ProjectCreate>("{\"title\":\"t\"}"), unread<ProjectUpdate>("{\"revision\":\"r\"}")
-        unread<ScheduleCreate>("{\"title\":\"t\",\"cron\":\"c\",\"text\":\"x\"}"), unread<ScheduleUpdate>("{\"revision\":\"r\"}"), unread<OrchestratorSettingsPatch>("{}")
+        unread<ScheduleCreate>("{\"title\":\"t\",\"cron\":\"c\",\"target\":{\"kind\":\"prompt\",\"key\":\"k\"}}"), unread<ScheduleApproval>("{\"target\":{\"kind\":\"script\",\"key\":\"k\"},\"revision\":\"r\"}"), unread<ScheduleUpdate>("{\"revision\":\"r\"}"), unread<OrchestratorSettingsPatch>("{}")
     ]
     for problem in problems { std.test.assert_eq("a small request", problem, "") }
 }

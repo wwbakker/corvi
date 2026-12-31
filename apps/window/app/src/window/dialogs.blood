@@ -1,6 +1,9 @@
 /// What opens over the window.
 namespace corvi_desktop
 
+/// What is left of the height of the window around the highest dialog.
+const BESIDE_DIALOG: f32 = 24.0
+
 fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
     let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(shade(rgb(0x000000), 0.5)) })
     v.stack("dialog", ui.Box { w: .Fill, h: .Fill, style: scrim }) { mut v =>
@@ -16,7 +19,7 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                 overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 12.0, pad: ui.Insets.all(20.0)
                 shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.6
             })
-            v.col("panel", ui.Box { w: .Fixed(if dialog is .Issues | .Repositories | .NewFeedback | .EntryPicture | .NewTerminal { 780.0 } else if dialog is .NameFile && m.asks_kind() { 640.0 } else { 560.0 }), gap: 14.0, style: st }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(if dialog is .Issues | .Repositories | .NewFeedback | .EntryPicture | .NewTerminal { 780.0 } else if dialog is .NameFile && m.asks_kind() { 640.0 } else { 560.0 }), max_h: std.f32.max(m.window_height() - BESIDE_DIALOG, 200.0), gap: 14.0, style: st }) { mut v =>
                 // A click in the dialog is not one beside it.
                 v.on_click(.CloseMenu)
                 v.describe_dialog()
@@ -30,6 +33,7 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                     .IdeaProject => idea_project_dialog(m, p, mut v)
                     .ChangeProfiles => change_profiles(m, p, mut v)
                     .Schedule => schedule_dialog(m, p, mut v)
+                    .DeleteSchedule => delete_schedule_dialog(m, p, mut v)
                     .NewFeedback => new_feedback(m, p, mut v)
                     .NewTerminal => new_terminal(m, p, mut v)
                     .EndTerminal => end_terminal(m, p, mut v)
@@ -68,12 +72,17 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
 
 fn title(mut v: ui.View<Msg>, p: Palette, text: str) { say(mut v, "title", text, 16.0, ui.FACE_SEMIBOLD, p.text) }
 
-/// The field of a dialog that is typed in first.
-fn dialog_field(name: str) -> ui.Id {
-    let id = ui.key("window")
-    for part in ["dialog", "middle", "panel", name.clone(), "entry", "field"] { id = id.child(part) }
-    id
+/// What a dialog has between its title and its buttons, when that can be higher than a low window: only this gets lower then, and
+/// scrolls. Up to `high`, which it also takes when there is less in it, so that the dialog does not move; as it comes with 0.
+fn fields(mut v: ui.View<Msg>, high: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.scroll("fields", ui.Box { w: .Fill, h: .Fill, max_h: high }) { mut v => v.col("inside", ui.Box { gap: 14.0, min_h: high }) { mut v => body(mut v) } }
 }
+
+/// The field of a dialog that is typed in first.
+fn dialog_field(name: str) -> ui.Id { ui.key("window").child("dialog").child("middle").child("panel").child(name).child("entry").child("field") }
+
+/// The same, when it is one of its `fields`.
+fn scrolled_field(name: str) -> ui.Id { ui.key("window").child("dialog").child("middle").child("panel").child("fields").child("inside").child(name).child("entry").child("field") }
 
 /// Ctrl+Enter does this, also from a text of several lines.
 fn confirms(mut v: ui.View<Msg>, msg: Msg) {
@@ -101,9 +110,11 @@ priv fn new_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "New project")
     prose(mut v, "help", "A place in a workspace that stays: its own files with their history, terminals for shells and agents, and the changes made in it.", 13.0, p.muted)
     trouble_with_it(m, p, mut v)
-    labelled(mut v, p, "name", "Title", "") { mut v => entry(m, mut v, p, .ProjectTitle, "entry", "Title", "what it is called", .Fixed(34.0)) }
-    if m.workspace_ids.len() > 1 { labelled(mut v, p, "workspace", "Workspace", "") { mut v => select(m, mut v, p, .ProjectWorkspace, .Fill, m.workspaces.view_of()) } }
-    labelled(mut v, p, "about", "Repositories", "Which ones it is about, when it is about any.") { mut v => repository_picker(m, p, false, mut v) }
+    fields(mut v, 0.0) { mut v =>
+        labelled(mut v, p, "name", "Title", "") { mut v => entry(m, mut v, p, .ProjectTitle, "entry", "Title", "what it is called", .Fixed(34.0)) }
+        if m.workspace_ids.len() > 1 { labelled(mut v, p, "workspace", "Workspace", "") { mut v => select(m, mut v, p, .ProjectWorkspace, .Fill, m.workspaces.view_of()) } }
+        labelled(mut v, p, "about", "Repositories", "Which ones it is about, when it is about any.") { mut v => repository_picker(m, p, .Dialog, false, mut v) }
+    }
     actions(m, mut v, p, if m.office.is_busy { "Creating…" } else { "Create project" }, if m.text(.ProjectTitle).trim().is_empty() || m.office.is_busy { .Off } else { .Primary }, .CreateProject)
 }
 
@@ -130,9 +141,9 @@ const MOST_NAMED: u64 = 8
 priv fn imported_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let Some(it) = m.office.imported.clone() else { return }
     title(mut v, p, "${it.project.title} is imported")
-    let has_any = !it.scripts.is_empty() || !it.profiles.is_empty() || !it.schedules.is_empty()
-    prose(mut v, "help", if has_any { "These files came with it. Read them before you use them: they run as you, or say how agents start." } else { "No scripts, harness profiles or schedules came with it." }, 13.0, p.muted)
-    for (key, name, files) in [("scripts", "Scripts", it.scripts.clone()), ("profiles", "Harness profiles", it.profiles.clone()), ("schedules", "Schedules, which wait for your approval", it.schedules.clone())] {
+    let has_any = !it.scripts.is_empty() || !it.profiles.is_empty()
+    prose(mut v, "help", if has_any { "These files came with it. Read them before you use them: they run as you, or say how agents start." } else { "No scripts or harness profiles came with it." }, 13.0, p.muted)
+    for (key, name, files) in [("scripts", "Scripts", it.scripts.clone()), ("profiles", "Harness profiles", it.profiles.clone())] {
         if files.is_empty() { continue }
         v.col(key, ui.Box { gap: 4.0 }) { mut v =>
             say(mut v, "title", name, 12.0, ui.FACE_REGULAR, p.muted)
@@ -185,7 +196,7 @@ priv fn change_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
 priv fn idea_project_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Project")
     let own = m.projects_in(m.idea_workspace())
-    v.scroll("scroll", ui.Box { w: .Fill, h: .Fixed(std.f32.min(own.len().to_f32() * 30.0, 420.0)) }) { mut v =>
+    v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, max_h: 420.0 }) { mut v =>
         v.col("all", ui.Box { gap: 2.0 }) { mut v =>
             for i in 0..own.len() { v.row_ix(i, ui.Box {}) { mut v => menu_item(mut v, p, m.projects[own[i]].title, .Pick { choice: .IdeaProject, option: i + 1 }) } }
         }

@@ -42,7 +42,7 @@ fn Reading.programs(mut reading: Reading, name: str) -> Vec<str> {
 
 /// A query, or why the file is none.
 pub fn read_query(text: str) -> Result<Query, Vec<str>> {
-    let reading = Reading { fields: fields_of(text) ?? return .Err([unreadable(text)]) }
+    let reading = Reading { fields: fields_of(text) ?? return .Err([UNREADABLE]) }
     let label = reading.label()
     if !reading.has("input") { reading.reasons.push("input: required: command, ci-run or ci-job") }
     let input = reading.choice("input", ["command", "ci-run", "ci-job"], "must be command, ci-run or ci-job")

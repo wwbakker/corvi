@@ -125,9 +125,9 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   project create <title> [--repositories <repositories>] [--about <about>] [--workspace <workspace>]
                                       make a project: a folder with a PROJECT.md and a history of its own
   project schedule list [<project>] [--workspace <workspace>]
-                                      a project's schedules, which are its prompts and scripts with a cron: when each runs next, how its last run went, and which wait for the user's approval
+                                      a project's schedules, which the user makes in Corvi: what each runs and when, how its last run went, and which wait for the user's approval
   project schedule run <schedule> [--project <project>] [--workspace <workspace>]
-                                      run a schedule now, whatever its times: refused while an earlier run is not finished (its agent or script, or a change it made), and before the user approved its file
+                                      run a schedule now, whatever its times: refused while an earlier run is not finished (its agent or script, or a change it made), and before the user approved what it runs
 
   status <status> [--reason done|input] [--name <name>] [--session-name <session-name>] [--agent-session <agent-session>] [--message <message>] [--blocked]
                                       this host session's agent status (identity from the pty) (integrations)
@@ -420,9 +420,9 @@ usage: corvi project <command> [args]
   create <title> [--repositories <repositories>] [--about <about>] [--workspace <workspace>]
                                       make a project: a folder with a PROJECT.md and a history of its own
   schedule list [<project>] [--workspace <workspace>]
-                                      a project's schedules, which are its prompts and scripts with a cron: when each runs next, how its last run went, and which wait for the user's approval
+                                      a project's schedules, which the user makes in Corvi: what each runs and when, how its last run went, and which wait for the user's approval
   schedule run <schedule> [--project <project>] [--workspace <workspace>]
-                                      run a schedule now, whatever its times: refused while an earlier run is not finished (its agent or script, or a change it made), and before the user approved its file
+                                      run a schedule now, whatever its times: refused while an earlier run is not finished (its agent or script, or a change it made), and before the user approved what it runs
 
 A project is a folder with a PROJECT.md: its frontmatter holds the title and the repositories it is
 about; the text below says what it is about. The user can close one: then nothing of it runs, and it is
