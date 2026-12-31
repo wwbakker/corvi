@@ -67,7 +67,7 @@ pub shareable service Watchman {
     fn still(event: corvi_api.LoggedEvent) -> Option<corvi_api.Notice>;
 }
 
-/// What notified after `since`, the oldest first, with when it happened. A log that cannot be read says nothing.
+/// What notified after `since` and until `now`, the oldest first, with when it happened. A log that cannot be read says nothing.
 fn missed(since: u64, now: u64) -> Vec<(u64, corvi_api.Notice)> needs { corvi_settings.Settings, EventLog, Watchman } {
     let after = time_at(std.num.max(since, now - NEWS_FOR_MS))
     let page = EventLog.read(Query { after, limit: 500 }) ?? corvi_api.EventLogPage { events: [] }
@@ -82,6 +82,8 @@ fn missed(since: u64, now: u64) -> Vec<(u64, corvi_api.Notice)> needs { corvi_se
             if windows.any({ it => it == window }) { continue }
             windows.push(window)
         }
+        // It came while this was asked: `News.notify` decided who hears of it, and else the next ping has it.
+        if moment(event.at) > now { continue }
         if (if is_of_window { Watchman.still(event) } else { notice_of(event) }) is .Some(notice) { found.push((moment(event.at), notice)) }
     }
     found.reverse()
@@ -100,8 +102,9 @@ pub fn tell_device(mut visit: corvi_web.Visit)
     let next = corvi_web.now_ms()
     loop {
         if corvi_web.now_ms() >= next {
+            // Before it is asked who is there: they can sit down, and see what happens next, while the log is read.
+            let now = corvi_base.clock_ms()
             if !corvi_base.News.is_at_desk() {
-                let now = corvi_base.clock_ms()
                 // What notified before the last use was seen there.
                 let since = std.num.max(told.since, corvi_base.News.last_use())
                 for (at, notice) in missed(since, now) {

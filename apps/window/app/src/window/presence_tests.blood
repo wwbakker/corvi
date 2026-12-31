@@ -1,0 +1,132 @@
+namespace corvi_desktop
+
+const SECOND: u64 = 1_000_000_000
+
+/// What a window says, at this second, that is in front or not of a server that is there.
+priv fn Presence.says(mut p: Presence, is_in_front: bool, second: u64) -> Option<bool> {
+    let Some(report) = p.report(is_in_front, true, second * SECOND) else { return .None }
+    assert report.page == "w"
+    .Some(report.using)
+}
+
+test "a window that comes to the front is used, and says at most every twenty seconds that it still is" {
+    let p = Presence { id: "w" }
+    assert p.says(false, 1) is .None
+    assert p.says(true, 2) == .Some(true)
+    p.touch(3 * SECOND)
+    assert p.says(true, 3) is .None && p.says(true, 21) is .None
+    // Nor is it said later: they can be gone by then.
+    assert p.says(true, 22) is .None
+    p.touch(22 * SECOND)
+    assert p.says(true, 22) == .Some(true)
+    // In front alone is no use: they can have walked off.
+    assert p.says(true, 60) is .None && p.says(true, 600) is .None
+    p.touch(601 * SECOND)
+    assert p.says(true, 601) == .Some(true)
+}
+
+test "what the library does by itself with the pointer, the wheel and the cursor is a use, and what only changes for you is not" {
+    let still = Trace { x: 4.0, y: 5.0, wheel: 1.0, caret: .Some(ui.engine.Caret { field: ui.key("a"), at: 3 }) }
+    for by_hand in [Trace { x: 5.0, ..still }, Trace { y: 6.0, ..still }, Trace { wheel: 1.2, ..still }, Trace { caret: .Some(ui.engine.Caret { field: ui.key("a"), at: 4 }), ..still }] {
+        let p = Presence { id: "w", trace: still }
+        assert p.says(true, 1) == .Some(true)
+        p.look(by_hand, 30 * SECOND)
+        assert p.says(true, 30) == .Some(true)
+        // It lies still since.
+        p.look(by_hand, 60 * SECOND)
+        assert p.says(true, 60) is .None
+    }
+    for by_itself in [still, Trace { wheel: 0.0, ..still }, Trace { caret: .None, ..still }, Trace { caret: .Some(ui.engine.Caret { field: ui.key("b"), at: 0 }), ..still }] { assert !by_itself.is_by_hand(still) }
+}
+
+test "a notification that comes over a pointer that lies still, and goes again, is no use" {
+    let p = Presence { id: "w", trace: Trace { x: 4.0, y: 5.0 } }
+    assert p.says(true, 1) == .Some(true)
+    p.look(Trace { is_away: true, x: -1.0, y: -1.0 }, 30 * SECOND)
+    p.look(Trace { x: 4.0, y: 5.0 }, 31 * SECOND)
+    assert p.says(true, 31) is .None
+    p.look(Trace { x: 4.0, y: 9.0 }, 32 * SECOND)
+    assert p.says(true, 32) == .Some(true)
+}
+
+test "a window that is left says so once and at once, and what moves over it behind another one is no use" {
+    let p = Presence { id: "w" }
+    assert p.says(true, 1) == .Some(true) && p.says(false, 2) == .Some(false) && p.says(false, 3) is .None
+    p.touch(40 * SECOND)
+    assert p.says(false, 40) is .None
+    // Back is a use, however soon.
+    assert p.says(true, 41) == .Some(true) && p.says(false, 42) == .Some(false) && p.says(true, 43) == .Some(true)
+}
+
+test "a server that was not reached hears the next use, and nothing old" {
+    let p = Presence { id: "w" }
+    assert p.report(true, false, SECOND) is .None
+    // The window was opened a moment ago.
+    assert p.says(true, 5) == .Some(true)
+    assert p.report(true, false, 6 * SECOND) is .None && p.says(true, 7) is .None
+    p.touch(8 * SECOND)
+    assert p.says(true, 8) == .Some(true)
+    // Left while nobody listened: the next server never heard that it was used.
+    assert p.report(false, false, 9 * SECOND) is .None && p.says(false, 10) is .None
+    assert p.report(true, false, 11 * SECOND) is .None && p.says(true, 60) is .None
+}
+
+test "what a window says of its use goes to this computer's server, and shows nothing when it fails" {
+    let m = Model.empty()
+    let s = Session { live: Live { m: move m }, presence: Presence { id: "w" } }
+    s.tell_presence(true)
+    assert s.live.m.wishes.is_empty()
+    s.server.reach = .Here
+    s.tell_presence(true)
+    assert s.live.m.wishes == [Wish { request: corvi_core.Request { method: "POST", path: "/desk", body: "{\"page\":\"w\",\"using\":true}" }, then: .Nothing }]
+    s.live.m.granted(.Nothing, 0, "")
+    assert s.live.m.notice.is_empty()
+}
+
+/// Whether this input leaves a trace of a hand in the scene.
+priv fn Desk.is_traced(mut d: Desk, input: ui.Input) -> bool {
+    let before = trace_of(d.w)
+    d.send(input)
+    trace_of(d.w).is_by_hand(before)
+}
+
+test "the wheel on a page that the library scrolls, and an arrow in a field, are seen in the scene" {
+    let page = Desk.opened([.Go(.Settings { page: 0 })])
+    page.w.now_ns = SECOND
+    assert page.is_traced(.Move { x: 700.0, y: 500.0 }) && !page.is_traced(.Move { x: 700.0, y: 500.0 })
+    assert page.is_traced(.Wheel { x: 700.0, y: 500.0, dy: 120.0, notch: true })
+    assert !page.is_traced(.Tick { now_ns: 3 * SECOND })
+    let dialog = Desk.opened([.Show(.NewFeedback), .Type { field: .EntryTitle, text: "one two" }])
+    dialog.sweep(dialog_field("description"), 0.0, 2000.0)
+    assert dialog.is_traced(.Key { key: .Left }) && dialog.is_traced(.Key { key: .Right })
+}
+
+struct Overheard { m: Model, heard: Vec<Msg> = [] }
+
+/// Whether a key like Alt, as the desktop tells of it, is heard by what has the keyboard, and changes nothing.
+priv fn Desk.hears_alt(mut d: Desk) -> bool {
+    let was = (d.w.focused(), d.m.leader.is_on)
+    let over = Overheard { m: std.mem.replace(mut d.m, Model.empty()) }
+    let alt = ui.engine.HostEvent { kind: ui.engine.EV_MODS, mods: 4, a: 0, b: 0, t_ns: 0 }
+    let _ = ui.engine.dispatch_host_event_with(alt, mut d.w, mut over, { o, mut v => draw(o.m, mut v) }, { mut o, move msg, move cmds =>
+        o.heard.push(msg.clone())
+        on(mut o.m, move msg, mut cmds)
+        cmds
+    })
+    let Overheard { m, heard } = move over
+    d.m = move m
+    d.show()
+    assert (d.w.focused(), d.m.leader.is_on) == was
+    heard.len() == 1 && heard[0] is .Touched
+}
+
+test "a key like Alt is heard in a terminal, a text and a tree, and does nothing there" {
+    let terminal = Desk.with_shell()
+    terminal.send(.Focus { id: terminal.m.pane_area() })
+    assert terminal.w.focused() == terminal.m.pane_area() && terminal.hears_alt()
+    let text = Desk.opened([.Go(.NewIdea)])
+    text.send(.Focus { id: idea_field() })
+    assert text.w.focused() == idea_field() && text.hears_alt()
+    let tree = Desk.at_files()
+    assert tree.hears_alt()
+}

@@ -167,6 +167,7 @@ fn reasons_beside(m: Model, p: Palette, is_locked: bool, mut v: ui.View<Msg>) {
 
 /// Keys go to what was pressed: a row, or the room below them.
 priv fn heard_by_reasons(e: ui.InputEvent) -> ui.Reply<Msg> {
+    if e.kind is .Mods { return .Send(.Touched) }
     if e.kind is .Key { key, .. } && (key == .Up || key == .Down || key == .Left || key == .Right || key == .Home || key == .End || key == .Enter) { .Send(.Reason(.Key(key))) } else { .Pass }
 }
 

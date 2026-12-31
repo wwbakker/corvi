@@ -137,7 +137,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if m.leader.is_on {
         // The server may bring these at any time. All else is a click somewhere.
         if msg is .TypeHere { return }
-        if !(msg is .Listen | .Wake | .Press(_) | .Pad { .. }) { m.leader.is_on = false }
+        if !(msg is .Listen | .Wake | .Touched | .Press(_) | .Pad { .. }) { m.leader.is_on = false }
     }
     if msg is .HungTake(at) {
         let taken = m.take_item(at) ?? return

@@ -268,6 +268,7 @@ fn paper_view(m: Model, p: Palette, name: str, hint: str, mut v: ui.View<Msg>) {
 
 priv fn heard_on_pad(name: str, move e: ui.InputEvent, cell: f32, is_held: bool, is_open: bool) -> ui.Reply<Msg> {
     if e.kind is .Key { key, .. } && hunt_key(name, key, e.mods, cell, is_open) is .Some(deed) { return .Send(.Hunt(deed)) }
+    if e.kind is .Mods { return .Send(.Touched) }
     let room = Room { w: e.rect.w, h: e.rect.h, cell }
     let .Some(input) = pad_input(e, is_held) else { return .Pass }
     .Send(.Pad { name: name.clone(), input, room })

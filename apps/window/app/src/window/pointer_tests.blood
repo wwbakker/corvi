@@ -276,7 +276,7 @@ test "scrolling and pointing are no typing, for the cursor that blinks" {
 }
 
 /// Drag over a field of one line, from and to these places in it.
-priv fn Desk.sweep(mut d: Desk, id: ui.Id, from: f32, to: f32) {
+fn Desk.sweep(mut d: Desk, id: ui.Id, from: f32, to: f32) {
     let Some(r) = d.w.rect_of(id) else { return }
     let y = r.y + r.h / 2.0
     d.send(.Move { x: r.x + from, y })

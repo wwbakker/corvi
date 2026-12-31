@@ -67,7 +67,7 @@ priv fn drawing(m: Model, p: Palette, flow: corvi_core.Flow, map: BenchMap, mut 
     v.stack("middle", ui.Box { w: .Fixed(map.all.w * map.zoom), h: .Fixed(map.all.h * map.zoom) }) { mut v =>
         paint_bench(m.bench, p, flow, map, mut v)
         let ear = m.bench.ear(flow, map)
-        v.on_input { move e => if ear.deed(e) is .Some(deed) { .Send(.Bench(deed)) } else { .Pass } }
+        v.on_input { move e => if ear.deed(e) is .Some(deed) { .Send(.Bench(deed)) } else if e.kind is .Mods { .Send(.Touched) } else { .Pass } }
         v.describe(0, "The steps of ${flow.label}")
         carried_step(m.bench, p, map, mut v)
     }

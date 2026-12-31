@@ -43,6 +43,7 @@ fn heard_by_tree(e: ui.InputEvent, has_several: bool, can_change: bool, pressed:
         .Text { text } => .Send(typed(text))
         .Key { key: .Space, .. } => if e.mods == (ui.Mods {}) { .Send(typed(" ")) } else { .Pass }
         .Key { key, .. } => if is_for_tree(key, e.mods, has_several, can_change) { .Send(pressed(key, e.mods)) } else { .Pass }
+        .Mods => .Send(.Touched)
         _ => .Pass
     }
 }
