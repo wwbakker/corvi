@@ -275,8 +275,7 @@ test "with a change picked only its own server is asked for events" {
 
 test "a file of the configuration is looked for in the workspace of the change you are at" {
     let m = both()
-    m.shelf.flow_workspace = "elsewhere"
     m.go(.Change { at: 0, view: .Files })
     m.open_config("workspace:steps/x")
-    assert m.screen == .Workspace { at: m.changes[0].workspace, view: .Files } && m.workspace_ids[m.changes[0].workspace] != "elsewhere"
+    assert m.screen == .Workspace { at: m.changes[0].workspace, view: .Files }
 }

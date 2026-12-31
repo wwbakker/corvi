@@ -24,4 +24,5 @@ place; a test draws every screen and sees that it stops asking.
 - What a page keeps one of is in `Single`, and its `Then` says what it is about.
 - Azure DevOps is the exception: it counts the reads that are out, and one that is left out would stay counted. It makes its
   topics old itself when the workspace changes.
+- An answer to something else that fills such a place too, as that to a saved template does, asks `is_late` first.
 - Who empties such a thing and does not ask for another at once calls `clear`.

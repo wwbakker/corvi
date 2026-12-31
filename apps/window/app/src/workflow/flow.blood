@@ -20,9 +20,10 @@ fn no_workflow(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         }
         say(mut v, "title", "This change has no workflow", 14.0, ui.FACE_SEMIBOLD, p.text)
         prose(mut v, "help", "A workflow is the steps an agent follows for a change, and where it is in them, with halts where you want to look before it goes on. Start with a copy of a template: you can change it here afterwards.", 13.0, p.muted)
-        if m.shelf.templates.len() == 0 || is_over { return }
+        let .Some(library) = m.library_of(m.changes[at].id) else { return }
+        if library.templates.len() == 0 || is_over { return }
         let names: Vec<str> = []
-        for one in m.shelf.templates { names.push("${one.label} (${one.key})") }
+        for one in library.templates { names.push("${one.label} (${one.key})") }
         v.row("attach", ui.Box { gap: 10.0 }) { mut v =>
             select(m, mut v, p, .FlowTemplate, .Fixed(280.0), names.view_of())
             button(mut v, p, "open", "Start with it", .Primary, .AttachFlow)

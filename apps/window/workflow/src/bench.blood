@@ -89,7 +89,6 @@ pub struct Bench {
     pub other: str = ""
     pub problem: str = ""
     pub is_busy: bool = false
-    pub following: Option<Following> = Option.None
 }
 
 // --- What it is
