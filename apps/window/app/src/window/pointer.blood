@@ -165,6 +165,7 @@ fn Model.pointer_shape(m: Model, scene: ui.Scene<Msg>) -> ui.PointerCursor {
         // Its own scrollbar is no text.
         return if m.paper(name) is .Some(at) && m.papers[at].pad.is_on_bar(x - r.x, Room {}.grid()) { .Default } else { .Text }
     }
+    if m.is_words(id) { return .Text }
     // What is only listened to is no button.
     if scene.hovered() == id { .Pointer } else { .Default }
 }
@@ -180,7 +181,7 @@ priv fn Model.edges(m: Model) -> Vec<(ui.Id, ui.PointerCursor)> {
 /// What only scrolls or points, and a key like Alt, leaves the cursor in its rhythm.
 fn Model.is_only_pointing(m: Model, msg: Msg) -> bool {
     match msg {
-        .Listen | .Wake | .Touched | .Bar(_) | .CarryTab(_) | .Scroll { .. } => true
+        .Listen | .Wake | .Touched | .Bar(_) | .CarryTab(_) | .Scroll { .. } | .Words(.Drag { .. } | .LetGo) => true
         .Press(input) => input is .PointerMove { .. } | .PointerUp { .. } | .Mouse(_)
         .Pad { name, input, room } => {
             let Some(at) = m.paper(name) else { return false }

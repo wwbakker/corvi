@@ -235,6 +235,9 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
         is_fit = true
     }
     if s.follow_page(mut slot) { is_fit = true }
+    if s.m.fit_asked(slot.session.scene) { is_fit = true }
+    let host = slot.sh.host_handle()
+    if s.m.find_words(slot.session.scene, { text, font => ui.WindowHost.measure_text(host, std.bytes.of_str(text).view_of(), font.effective_pt(), font.face.to_u64(), []) }) { is_fit = true }
     if s.m.has_bench() {
         if slot.session.scene.rect_of(s.m.bench_area(["graph", "canvas"])) is .Some(rect) {
             s.m.bench.sight = Area { x: rect.x, y: rect.y, w: rect.w, h: rect.h }

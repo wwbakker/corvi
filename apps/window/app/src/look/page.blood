@@ -132,7 +132,7 @@ fn markdown_page(m: Model, mut v: ui.View<Msg>, p: Palette, name: str, from: str
             v.col("lines", ui.Box { max_w: READ_WIDTH }) { mut v =>
                 if is_read { m.reading.draw(m, p, width, from, mut v) } else {
                     let blocks = corvi_core.read_blocks(m.papers[at].pad.text)
-                    for i in 0..blocks.len() { read_block(m, p, blocks[i], i, width, from, mut v) }
+                    for i in 0..blocks.len() { read_block(m, p, blocks[i], i, width, from, "", mut v) }
                 }
                 v.spacer("end", .Fill, .Fixed(30.0))
             }
@@ -147,7 +147,7 @@ priv fn Reading.draw(r: Reading, m: Model, p: Palette, width: f32, from: str, mu
         let height = if i < r.heights.len() { r.heights[i] } else { 0.0 }
         let is_near = r.heights.is_empty() || (y + height > r.top - r.sight && y < r.top + r.sight * 2.0)
         y += height
-        if is_near { read_block(m, p, r.blocks[i], i, width, from, mut v) } else { v.row_ix(i, ui.Box { h: .Fixed(height) }) { mut _ => } }
+        if is_near { read_block(m, p, r.blocks[i], i, width, from, "", mut v) } else { v.row_ix(i, ui.Box { h: .Fixed(height) }) { mut _ => } }
     }
 }
 
@@ -167,7 +167,8 @@ fn Reading.block_in_sight(r: Reading, top: f32) -> u64 {
     0
 }
 
-priv fn read_block(m: Model, p: Palette, one: corvi_core.ReadBlock, i: u64, width: f32, from: str, mut v: ui.View<Msg>) {
+/// `from` is the path of the file, for the links in it. `words` is the key under which its words can be selected; empty when they cannot.
+fn read_block(m: Model, p: Palette, one: corvi_core.ReadBlock, i: u64, width: f32, from: str, words: str, mut v: ui.View<Msg>) {
     let above: f32 = if i == 0 { 0.0 } else { match one.kind { .Heading { level, .. } => if level <= 2 { 22.0 } else { 16.0 }, _ => if one.is_tight { 4.0 } else { 11.0 } } }
     v.col_ix(i, ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
         v.row("row", ui.Box { h: .Hug }) { mut v =>
@@ -178,14 +179,14 @@ priv fn read_block(m: Model, p: Palette, one: corvi_core.ReadBlock, i: u64, widt
             if one.depth > 1 { v.spacer("deep", .Fixed((one.depth - 1).to_f32() * 22.0), .Fixed(1.0)) }
             if one.depth > 0 { v.row("mark", ui.Box { w: .Fixed(24.0), h: .Fixed(line_height(READ_PT)), align: .Center }) { mut v => item_mark(p, one, mut v) } }
             let left = width - one.quotes.to_f32() * 16.0 - (if one.depth > 0 { (one.depth - 1).to_f32() * 22.0 + 24.0 } else { 0.0 })
-            v.col("own", ui.Box { w: .Fill, h: .Hug }) { mut v => read_words(m, p, one, if left < 80.0 { 80.0 } else { left }, from, mut v) }
+            v.col("own", ui.Box { w: .Fill, h: .Hug }) { mut v => read_words(m, p, one, if left < 80.0 { 80.0 } else { left }, from, words, mut v) }
         }
     }
 }
 
 priv fn item_mark(p: Palette, one: corvi_core.ReadBlock, mut v: ui.View<Msg>) {
     let .Some(is_done) = one.done else {
-        if !one.mark.is_empty() { say(mut v, "text", one.mark, READ_PT, ui.FACE_REGULAR, p.muted) }
+        if !one.mark.is_empty() { say_in_line(mut v, one.mark, READ_PT, ui.FACE_REGULAR, p.muted, line_height(READ_PT) - 2.0) }
         return
     }
     let st = v.style(ui.Style { border_w: 1.0, border: .Some(if is_done { p.ok } else { p.muted }), radius: 3.5, bg: .Some(if is_done { tint(p.ok, 0.25) } else { ui.Color.clear() }) })
@@ -195,21 +196,21 @@ priv fn item_mark(p: Palette, one: corvi_core.ReadBlock, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn read_words(m: Model, p: Palette, one: corvi_core.ReadBlock, width: f32, from: str, mut v: ui.View<Msg>) {
+priv fn read_words(m: Model, p: Palette, one: corvi_core.ReadBlock, width: f32, from: str, words: str, mut v: ui.View<Msg>) {
     match one.kind {
         .Heading { level, .. } => {
             let size: f32 = match level { 1 => 23.0, 2 => 18.0, 3 => 15.5, _ => 14.0 }
             let lines = lay_words(mut v, p, one.pieces.view_of(), width, size, true)
-            word_lines(m, p, lines, size, true, from, mut v)
+            word_lines(m, p, lines, size, true, from, words, mut v)
             if level == 2 { v.col("line", ui.Box { pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v => rule(mut v, "under", p) } }
         }
         .Words => {
             let lines = lay_words(mut v, p, one.pieces.view_of(), width, READ_PT, false)
-            word_lines(m, p, lines, READ_PT, false, from, mut v)
+            word_lines(m, p, lines, READ_PT, false, from, words, mut v)
         }
         .Rule => rule(mut v, "rule", p)
         .Code { language, text } => code_block(p, language, text, width, mut v)
-        .Table { rows, sides } => read_table(m, p, rows, sides, width, from, mut v)
+        .Table { rows, sides } => read_table(m, p, rows, sides, width, from, words, mut v)
     }
 }
 
@@ -308,11 +309,20 @@ fn lay_words(mut v: ui.View<Msg>, p: Palette, pieces: [corvi_core.Piece], width:
 
 priv fn looks_like(a: corvi_core.Piece, b: corvi_core.Piece) -> bool { a.is_code == b.is_code && a.is_strong == b.is_strong && a.is_leaning == b.is_leaning && a.is_struck == b.is_struck && a.link == b.link }
 
-priv fn word_lines(m: Model, p: Palette, lines: [Vec<corvi_core.Piece>], size: f32, is_heading: bool, from: str, mut v: ui.View<Msg>) {
-    for i in 0..lines.len { v.row_ix(i, ui.Box { h: .Fixed(line_height(size)), align: .Center }) { mut v => for k in 0..lines[i].len() { word(m, p, lines[i][k], k, size, is_heading, from, mut v) } } }
+priv fn word_lines(m: Model, p: Palette, lines: [Vec<corvi_core.Piece>], size: f32, is_heading: bool, from: str, words: str, mut v: ui.View<Msg>) {
+    for i in 0..lines.len { v.row_ix(i, ui.Box { h: .Fixed(line_height(size)), align: .Center }) { mut v => for k in 0..lines[i].len() { word(m, p, lines[i][k], k, size, is_heading, from, words, mut v) } } }
 }
 
-priv fn word(m: Model, p: Palette, one: corvi_core.Piece, k: u64, size: f32, is_heading: bool, from: str, mut v: ui.View<Msg>) {
+/// Text as tall as its line. Centred by its own height it would begin between two points, and Blood then cuts the tail off a g and a y.
+priv fn say_in_line(mut v: ui.View<Msg>, text: str, size: f32, face: u8, color: ui.Color, height: f32) {
+    let own = ink(size, face, color)
+    own.font.line_height = height
+    own.font.trim_line_height = false
+    let st = v.style(own)
+    v.text("text", text, st)
+}
+
+priv fn word(m: Model, p: Palette, one: corvi_core.Piece, k: u64, size: f32, is_heading: bool, from: str, words: str, mut v: ui.View<Msg>) {
     let leads = if one.link.is_empty() { corvi_core.Leads.Nowhere } else { corvi_core.leads_to(one.link, from) }
     // Without a tree there is no file to open.
     let msg: Option<Msg> = match leads {
@@ -323,7 +333,7 @@ priv fn word(m: Model, p: Palette, one: corvi_core.Piece, k: u64, size: f32, is_
     let color = if msg is .Some(_) { p.info } else if one.is_struck { p.muted } else { p.text }
     let chip = v.style(ui.Style { bg: if one.is_code { .Some(p.raise) } else { .None }, radius: 4.0, pad: if one.is_code { ui.Insets.xy(4.0, 0.0) } else { ui.Insets.unset() } })
     v.stack_ix(k, ui.Box { w: .Hug, h: .Fixed(line_height(size) - 2.0), style: chip }) { mut v =>
-        v.row("own", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v => say(mut v, "text", one.text, size_of_piece(one, size), face_of(one, is_heading, p.mono), color) }
+        v.row("own", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v => say_in_line(mut v, one.text, size_of_piece(one, size), face_of(one, is_heading, p.mono), color, line_height(size) - 2.0) }
         if one.is_struck || msg is .Some(_) {
             let line = v.style(ui.Style { bg: .Some(tint(color, if one.is_struck { 1.0 } else { 0.45 })) })
             v.col("line", ui.Box { w: .Fill, h: .Fill, justify: if one.is_struck { .Center } else { .End }, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: if one.is_struck { 0.0 } else { 2.0 }, specified: true } }) { mut v => v.rect("rect", ui.Box { w: .Fill, h: .Fixed(1.0), style: line }) }
@@ -331,12 +341,16 @@ priv fn word(m: Model, p: Palette, one: corvi_core.Piece, k: u64, size: f32, is_
         if msg is .Some(it) {
             v.on_click(it.clone())
             v.describe(0, "${one.text}: ${one.link}")
+            if leads is .Web(url) && !words.is_empty() { on_link_in_words(m, mut v, url, words) }
         }
     }
-    if leads is .Web(url) { on_link(m, mut v, url) }
+    if leads is .Web(url) && words.is_empty() { on_link(m, mut v, url) }
 }
 
 // --- Code and tables
+
+/// How tall a line of code is.
+const CODE_LINE: f32 = 19.0
 
 /// Code in the colours of its language. A line that does not fit goes on under itself.
 priv fn code_block(p: Palette, language: str, text: str, width: f32, mut v: ui.View<Msg>) {
@@ -354,7 +368,7 @@ priv fn code_block(p: Palette, language: str, text: str, width: f32, mut v: ui.V
             let breaks = wraps(line, cols)
             for b in 0..breaks.len() {
                 let end = if b + 1 < breaks.len() { breaks[b + 1] } else { line.len() }
-                v.row_ix(row, ui.Box { h: .Fixed(19.0), align: .Center }) { mut v => toned(p, line, breaks[b], end, tones.view_of(), size, mut v) }
+                v.row_ix(row, ui.Box { h: .Fixed(CODE_LINE), align: .Center }) { mut v => toned(p, line, breaks[b], end, tones.view_of(), size, mut v) }
                 row += 1
             }
         }
@@ -374,13 +388,13 @@ priv fn toned(p: Palette, line: str, start: u64, end: u64, tones: [syntax.Span],
             }
             break
         }
-        v.row_ix(k, ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v => say(mut v, "text", line[at..to].clone().replace("\t", "    "), size, p.mono, tone_color(tone, p)) }
+        v.row_ix(k, ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v => say_in_line(mut v, line[at..to].clone().replace("\t", "    "), size, p.mono, tone_color(tone, p), CODE_LINE) }
         k += 1
         at = to
     }
 }
 
-priv fn read_table(m: Model, p: Palette, rows: [Vec<Vec<corvi_core.Piece>>], sides: [corvi_core.CellSide], width: f32, from: str, mut v: ui.View<Msg>) {
+priv fn read_table(m: Model, p: Palette, rows: [Vec<Vec<corvi_core.Piece>>], sides: [corvi_core.CellSide], width: f32, from: str, words: str, mut v: ui.View<Msg>) {
     let widths: Vec<f32> = []
     for c in 0..sides.len {
         let most: f32 = 24.0
@@ -401,7 +415,7 @@ priv fn read_table(m: Model, p: Palette, rows: [Vec<Vec<corvi_core.Piece>>], sid
                 for c in 0..sides.len {
                     v.col_ix(c, ui.Box { w: .Fixed(widths[c]), h: .Hug, pad: ui.Insets.xy(10.0, 5.0), align: match sides[c] { .Left => .Start, .Middle => .Center, .Right => .End } }) { mut v =>
                         let lines = lay_words(mut v, p, rows[r][c].view_of(), widths[c] - 20.0, 13.0, r == 0)
-                        for i in 0..lines.len() { v.row_ix(i, ui.Box { w: .Hug, h: .Fixed(line_height(13.0)), align: .Center }) { mut v => for k in 0..lines[i].len() { word(m, p, lines[i][k], k, 13.0, r == 0, from, mut v) } } }
+                        for i in 0..lines.len() { v.row_ix(i, ui.Box { w: .Hug, h: .Fixed(line_height(13.0)), align: .Center }) { mut v => for k in 0..lines[i].len() { word(m, p, lines[i][k], k, 13.0, r == 0, from, words, mut v) } } }
                     }
                 }
             }

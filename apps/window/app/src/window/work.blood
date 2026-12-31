@@ -105,7 +105,11 @@ pub struct Given { chosen: u64 = 0, own: str = "" }
 pub struct Question {
     change: u64
     header: str
+    /// What is asked, in Markdown.
     text: str
+    /// The same as it reads, and in one line where there is room for no more.
+    blocks: Vec<corvi_core.ReadBlock> = []
+    line: str = ""
     /// The place after the last is an answer in the user's words.
     options: Vec<Answer>
     chosen: u64 = 0

@@ -374,9 +374,10 @@ working on your recommendations. The questions are JSON, from --from <file> or s
                  { "label": "Postgres", "description": "A server to run." }] }]
 
 One to four questions, two to four options each, exactly one recommended. A header is a short label,
-at most 12 characters. The user answers on Corvi's Questions page. An answer that differs from
-your recommendation is announced after a later command's output; 'inbox read' prints the unread
-answers and marks them read.
+at most 12 characters. The question is Markdown: say in its first paragraph, in one line, what is
+asked, as a folded question shows only that. The user answers in the change's Questions view or on
+Corvi's Questions page. An answer that differs from your recommendation is announced after a later
+command's output; 'inbox read' prints the unread answers and marks them read.
 
 
 === orchestrator

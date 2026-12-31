@@ -3,7 +3,10 @@ namespace corvi_desktop
 
 /// A page of terminals with a view beside them, and the strip to pick the view from when it has several.
 /// `saves` is the paper of the view when that is kept with a button.
-struct WorkPage { own: Vec<u64>, split: Split, has_tabs: bool, can_open: bool, title: str, is_page: Option<bool>, saves: str = "", tabs: Vec<(str, Icon, bool, Msg)> }
+struct WorkPage { own: Vec<u64>, split: Split, has_tabs: bool, can_open: bool, title: str, is_page: Option<bool>, saves: str = "", tabs: Vec<ViewTab> }
+
+/// A view in the strip: whether it is open, what a click does, and how many things in it wait for you.
+struct ViewTab { name: str, icon: Icon, is_on: bool, waits: u64 = 0, msg: Msg }
 
 fn Model.split_of(m: Model, own: [u64]) -> Split { if own.len() == 0 { .ViewOnly } else { m.split_now() } }
 
@@ -34,7 +37,7 @@ fn work_page(m: Model, p: Palette, page: WorkPage, mut v: ui.View<Msg>, head: |m
             }
             if page.tabs.is_empty() { return }
             v.col("views", ui.Box { w: .Fixed(76.0), h: .Fill, gap: 4.0, pad: ui.Insets.xy(4.0, 10.0), style: st }) { mut v =>
-                for (name, icon, on, msg) in page.tabs { view_tab(mut v, p, name, icon, on, msg.clone()) }
+                for one in page.tabs { view_tab(mut v, p, one) }
             }
         }
     }
@@ -62,18 +65,21 @@ priv fn view_head(m: Model, p: Palette, page: WorkPage, mut v: ui.View<Msg>) {
     }
 }
 
-const CHANGE_VIEWS: [(ChangeView, Icon, str); 5] = [(ChangeView.Plan, Icon.Plan, "Plan"), (.Workflow, .Workflow, "Workflow"), (.Dashboard, .Dashboard, "Dashboard"), (.Files, .Review, "Files"), (.Transcripts, .Agent, "Transcripts")]
+const CHANGE_VIEWS: [(ChangeView, Icon, str); 6] = [
+    (ChangeView.Plan, Icon.Plan, "Plan"), (.Workflow, .Workflow, "Workflow"), (.Dashboard, .Dashboard, "Dashboard"), (.Files, .Review, "Files")
+    (.Transcripts, .Agent, "Transcripts"), (.Questions, .Questions, "Questions")
+]
 
-/// The strip of a change's views: name, icon, whether it is open, and what a click does.
-fn Model.change_strip(m: Model, at: u64, view: ChangeView) -> Vec<(str, Icon, bool, Msg)> {
+fn Model.change_strip(m: Model, at: u64, view: ChangeView) -> Vec<ViewTab> {
     let own = m.terminals_of(.Change(at))
     let split = m.split_of(own.view_of())
-    let tabs: Vec<(str, Icon, bool, Msg)> = []
+    let tabs: Vec<ViewTab> = []
     for (one, icon, name) in CHANGE_VIEWS {
-        // What agents said is kept when a change ends.
-        if one is .Transcripts && !m.changes[at].phase.is_over() { continue }
+        // What agents said is kept when a change ends, and from then on they ask nothing.
+        if m.changes[at].phase.is_over() { if one is .Questions { continue } } else if one is .Transcripts { continue }
         let on = one == view && !(split is .TerminalOnly)
-        tabs.push((name.clone(), icon, on, strip_msg(on, one == view, own.len() > 0, .Go(.Change { at, view: one }))))
+        let waits = if one is .Questions { m.waits_of_change(at).questions } else { 0 }
+        tabs.push(ViewTab { name: name.clone(), icon, is_on: on, waits, msg: strip_msg(on, one == view, own.len() > 0, .Go(.Change { at, view: one })) })
     }
     tabs
 }
@@ -94,6 +100,7 @@ fn change_screen(m: Model, p: Palette, at: u64, view: ChangeView, mut v: ui.View
             .Dashboard => dashboard_view(m, p, at, mut v)
             .Files => files_view(m, p, mut v)
             .Transcripts => transcripts_view(m, p, mut v)
+            .Questions => change_questions(m, p, at, mut v)
         }
     }
 }
@@ -109,14 +116,18 @@ priv fn tab_line(mut v: ui.View<Msg>, p: Palette, w: ui.Sizing, h: ui.Sizing) {
 }
 
 /// A tab of the strip at the right edge.
-fn view_tab(mut v: ui.View<Msg>, p: Palette, name: str, icon: Icon, on: bool, move msg: Msg) {
+fn view_tab(mut v: ui.View<Msg>, p: Palette, one: ViewTab) {
+    let on = one.is_on
     let st = v.style(tab_face(p, on))
-    v.stack(name, ui.Box { h: .Fixed(52.0), style: st }) { mut v =>
-        v.on_click(move msg)
-        v.describe(if on { ui.SELECTED } else { 0 }, name)
+    v.stack(one.name, ui.Box { h: .Fixed(52.0), style: st }) { mut v =>
+        v.on_click(one.msg.clone())
+        v.describe(if on { ui.SELECTED } else { 0 }, if one.waits == 0 { one.name.clone() } else { "${one.name}, ${one.waits} open" })
         v.col("face", ui.Box { w: .Fill, h: .Fill, gap: 3.0, align: .Center, justify: .Center }) { mut v =>
-            glyph(mut v, "icon", icon, 15.0, if on { p.text } else { p.nav_muted })
-            say(mut v, "name", name, 10.0, ui.FACE_REGULAR, if on { p.text } else { p.nav_muted })
+            glyph(mut v, "icon", one.icon, 15.0, if on { p.text } else { p.nav_muted })
+            say(mut v, "name", one.name, 10.0, ui.FACE_REGULAR, if on { p.text } else { p.nav_muted })
+        }
+        if one.waits > 0 {
+            v.row("waits", ui.Box { w: .Fill, h: .Hug, justify: .End, pad: ui.Insets.xy(3.0, 3.0) }) { mut v => pill(mut v, "count", "${one.waits}", p.error) }
         }
         if on { tab_line(mut v, p, .Fixed(3.0), .Fill) }
     }

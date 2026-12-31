@@ -222,6 +222,51 @@ pub fn said_by(pieces: [Piece]) -> str {
     all
 }
 
+/// The words of a block without their marks, for who copies them. The cells of a table have tabs between them.
+pub fn as_it_reads(one: ReadBlock) -> str {
+    match one.kind {
+        .Heading { .. } | .Words => {
+            let out = if one.mark.is_empty() || one.done is .Some(_) { "" } else { "${one.mark} " }
+            out.push(words_of(one.pieces.view_of()))
+            out
+        }
+        // Drawn code has spaces for its tabs.
+        .Code { text, .. } => text.replace("\t", "    ")
+        .Rule => ""
+        .Table { rows, .. } => std.text.join([std.text.join([words_of(cell.view_of()) for cell in row], "\t") for row in rows], "\n")
+    }
+}
+
+/// One space where there were several, as they are drawn.
+priv fn words_of(pieces: [Piece]) -> str {
+    let out = ""
+    for piece in pieces {
+        let at = 0
+        while at < piece.text.len() {
+            let next = piece.text.next_grapheme(at)
+            let is_spare = piece.text[at..next] == " " && (out.is_empty() || out.ends_with(" ") || out.ends_with("\n"))
+            if !is_spare { out.push(piece.text[at..next]) }
+            at = next
+        }
+        if piece.breaks { out.push("\n") }
+    }
+    out
+}
+
+/// The words that a document begins with, without their marks: what there is of it where it gets one line. Empty when it has none.
+pub fn first_words(blocks: [ReadBlock]) -> str {
+    for one in blocks {
+        let words = ""
+        match one.kind {
+            .Heading { .. } | .Words => for piece in one.pieces { words.push(if piece.breaks { "${piece.text} " } else { piece.text.clone() }) }
+            .Code { text, .. } => words = text.trim().split("\n")[0].clone()
+            .Rule | .Table { .. } => {}
+        }
+        if !words.trim().is_empty() { return words.trim().clone() }
+    }
+    ""
+}
+
 /// Give every heading its name, as GitHub does: `## Files, and more` is `files-and-more`, and a second one gets `-1`.
 priv fn name_headings(mut blocks: Vec<ReadBlock>) {
     let seen: Map<str, u64> = Map.new()

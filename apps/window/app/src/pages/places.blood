@@ -9,12 +9,12 @@ const WORKSPACE_VIEWS: [(WorkspaceView, Icon, str); 3] = [(WorkspaceView.Project
 
 // --- A project
 
-priv fn Model.project_strip(m: Model, at: u64, view: ProjectView, split: Split) -> Vec<(str, Icon, bool, Msg)> {
+priv fn Model.project_strip(m: Model, at: u64, view: ProjectView, split: Split) -> Vec<ViewTab> {
     let has_terminal = m.strip().len() > 0
-    let tabs: Vec<(str, Icon, bool, Msg)> = []
+    let tabs: Vec<ViewTab> = []
     for (one, icon, name) in PROJECT_VIEWS {
         let on = one == view && !(split is .TerminalOnly)
-        tabs.push((name.clone(), icon, on, strip_msg(on, one == view, has_terminal, .Go(.Project { at, view: one }))))
+        tabs.push(ViewTab { name: name.clone(), icon, is_on: on, msg: strip_msg(on, one == view, has_terminal, .Go(.Project { at, view: one })) })
     }
     tabs
 }
@@ -55,10 +55,10 @@ priv fn save_keys(m: Model, mut v: ui.View<Msg>) {
 
 fn workspace_screen(m: Model, p: Palette, at: u64, view: WorkspaceView, mut v: ui.View<Msg>) {
     let title = ""
-    let tabs: Vec<(str, Icon, bool, Msg)> = []
+    let tabs: Vec<ViewTab> = []
     for (one, icon, name) in WORKSPACE_VIEWS {
         if one == view { title = name.clone() }
-        tabs.push((name.clone(), icon, one == view, .Go(.Workspace { at, view: one })))
+        tabs.push(ViewTab { name: name.clone(), icon, is_on: one == view, msg: .Go(.Workspace { at, view: one }) })
     }
     let page = WorkPage { split: .ViewOnly, has_tabs: false, can_open: false, own: [], title, is_page: .None, tabs: move tabs }
     work_page(m, p, page, mut v, { mut v =>

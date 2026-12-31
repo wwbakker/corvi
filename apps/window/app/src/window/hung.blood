@@ -210,13 +210,14 @@ fn Model.find_hung(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     is_new
 }
 
-/// The same for the window over made-up data, whose library lays out by itself: from a drawing of its own.
-fn Model.place_hung(mut m: Model) {
-    if m.hung is .None { return }
+/// What has to be known of the first drawing, for a picture, which is drawn once: from a drawing of its own.
+fn Model.draw_ahead(mut m: Model) {
+    if m.hung is .None && m.asked_change() is .None { return }
     let room = if m.habits.window.w > 0.0 { m.habits.window } else { Room { w: OPENS_AT.w, h: OPENS_AT.h } }
     let scene = ui.Scene.open<Msg>(4096, room.w, room.h)
     let shell = ui.FakeShell {}
     let _ = scene.step_with(m, mut shell, ui.OutlineText {}, draw)
+    let _ = m.fit_asked(scene)
     let _ = m.find_hung(mut scene)
 }
 

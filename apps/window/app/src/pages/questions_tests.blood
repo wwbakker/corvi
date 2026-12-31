@@ -98,3 +98,83 @@ test "a change says why it gets no questions, and which agents go by the setting
         assert (d.w.rect_of(under("$CARDS/card $id/body/asked/stale")) is .Some(_)) == (i == 4)
     }
 }
+
+/// Two questions of the first change with a terminal, on its own page.
+priv fn on_own_page(a: str) -> Model {
+    let m = real()
+    m.reads(.Questions, asking(a, ""))
+    m.update(.Go(.Change { at: m.place_of("a") ?? 9, view: .Questions }))
+    m
+}
+
+test "a change answers its own questions as the page does, and a refusal stays with the change it is about" {
+    let m = on_own_page("${one_question(1, "open", "")},${one_question(2, "open", "")}")
+    let _ = m.sent()
+    assert m.asked_change() == m.place_of("a") && m.card_change() is .None
+    m.update(.Choose { question: 0, option: 0 })
+    m.update(.SendAnswers)
+    std.test.assert_eq("sent", m.sent(), "POST /changes/a/questions/answers {\"answers\":[{\"kind\":\"option\",\"id\":1,\"label\":\"All\"},{\"kind\":\"option\",\"id\":2,\"label\":\"Some\"}]}\n")
+    m.granted(.Answers { change: "a" }, 500, "{\"error\":\"no\"}")
+    assert !m.asked.problem.is_empty()
+    m.update(.Go(.Change { at: m.place_of("b") ?? 9, view: .Questions }))
+    assert m.asked.problem.is_empty()
+    m.granted(.Answers { change: "a" }, 500, "{\"error\":\"no\"}")
+    // It is said all the same, with the change it is about.
+    assert m.asked.problem.is_empty() && m.notice.contains("a were not sent: no")
+}
+
+test "a change that ends while its questions are on screen goes on with another view" {
+    let m = on_own_page(one_question(1, "open", ""))
+    let at = m.place_of("a") ?? 9
+    m.update(.Go(.Change { at, view: .Workflow }))
+    m.update(.Go(.Change { at, view: .Questions }))
+    m.changes[at].phase = .Completed
+    assert m.open_page(m.screen) == .Change { at, view: .Workflow }
+    m.update(.Go(.Archive))
+    m.update(.Go(.Change { at, view: .Questions }))
+    assert m.screen == .Change { at, view: .Workflow }
+}
+
+test "what was picked goes along between the page and the change" {
+    let m = on_questions(one_question(1, "open", ""), "")
+    m.update(.Choose { question: 0, option: 0 })
+    m.update(.Go(.Change { at: m.place_of("a") ?? 9, view: .Questions }))
+    m.reads(.Questions, asking(one_question(1, "open", ""), ""))
+    assert m.questions[0].chosen == 0
+}
+
+const IN_CHANGE: str = "body/page/work/behind/sheet/panes/view/shown/scroll/inside"
+
+test "the strip of a change has its questions, with how many are open" {
+    let d = Desk.opened([.Go(.Change { at: 0, view: .Plan })])
+    assert d.is_there("body/page/work/views/Questions/waits/count")
+    assert d.click("body/page/work/views/Questions")
+    assert d.m.screen == .Change { at: 0, view: .Questions }
+    let question = "$IN_CHANGE/asked/question ${d.m.questions[0].id}"
+    assert d.click_on(under(question).index(1)) && d.m.questions[0].chosen == 1
+    assert d.click("$IN_CHANGE/asked/send/button")
+    assert d.m.asked_of_change(d.m.changes[0].id).0 == 0 && !d.is_there("body/page/work/views/Questions/waits")
+    // One that ended asks nothing.
+    for i in 0..d.m.changes.len() {
+        d.m.update(.Go(.Change { at: i, view: .Plan }))
+        d.show()
+        assert d.is_there("body/page/work/views/Questions") == !d.m.changes[i].phase.is_over()
+        assert d.is_there("body/page/work/views/Transcripts") == d.m.changes[i].phase.is_over()
+    }
+}
+
+test "a question is drawn as Markdown, in lines as wide as it has room for" {
+    for to in [Msg.Go(.Change { at: 0, view: .Questions }), .Go(.Questions)] {
+        let d = Desk.opened([to.clone()])
+        if d.m.screen is .Questions { assert d.click("$CARDS/card ${d.m.changes[0].id}/head/fold") }
+        let words = d.m.asked_area().child("question ${d.m.questions[0].id}").child("text").child("lines")
+        assert d.m.questions[0].blocks.len() == 5
+        let Some(box) = d.w.rect_of(words) else { assert false; return }
+        for i in 0..5 {
+            let Some(one) = d.w.rect_of(words.index(i)) else { assert false; return }
+            assert one.x + one.w <= box.x + box.w + 0.5
+        }
+        let texts = d.texts()
+        assert texts.contains("scripts/screens/catalog.ts") && !texts.any({ one => one.contains("**") || one.contains("`") })
+    }
+}

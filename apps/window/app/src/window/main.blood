@@ -33,7 +33,7 @@ pub fn main() -> u8 {
         m.trying = start.trying ?? ""
         // The lists of windows tell it from the Corvi that is used.
         let title = if m.trying.is_empty() { TITLE.clone() } else { "$TITLE (trying ${m.trying})" }
-        m.place_hung()
+        m.draw_ahead()
         let _ = m.lay_compare()
         let _ = m.mark_fields()
         // The library presses keys of its own while it renders without a window, which a picture should not show.
@@ -157,7 +157,9 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Fields(.Ask { .. } | .Take(_) | .ToMark(_)) { cmds.focus(m.words_place(m.marked.name, "pad")) }
     if msg is .Hunt(.Close) { cmds.focus(m.words_place(m.hunt.paper, "pad")) }
     // The menu of a text gives the keyboard to that text afterwards, wherever you typed before it.
-    let pad: Option<ui.Id> = if msg is .PadMenu { name, .. } { .Some(m.words_place(name, "pad")) } else { .None }
+    let pad: Option<ui.Id> = match msg {
+        .PadMenu { name, .. } => .Some(m.words_place(name, "pad")), .Words(.Menu { key, .. }) => m.keys_of_words(key), _ => .None
+    }
     let had_dialog = m.dialog is .Some(_)
     let is_carried = msg is .Carry(_)
     let had_bench = m.dialog == .Some(.Bench)
