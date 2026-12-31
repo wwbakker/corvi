@@ -61,6 +61,20 @@ test "the changes of a workspace elsewhere stand beside those that are here" {
     assert s.all_windows().lookup(marked("acme", "a")) == .Some([])
 }
 
+test "news during a read that breaks off is not lost" {
+    let out: Vec<Command> = []
+    let s = with_acme(mut out)
+    out = []
+    s.heard("acme", News { name: "changes", data: "" }, mut out)
+    assert out == []
+    s.answered(.Changes, "acme", 0, "", mut out)
+    assert out == [Command.Read { what: .Changes, of: "acme" }]
+    out = []
+    // Nothing was told since, so it is not asked for ever.
+    s.answered(.Changes, "acme", 0, "", mut out)
+    assert out == []
+}
+
 test "a server that does not answer keeps what it said, and is read again when it does" {
     let out: Vec<Command> = []
     let s = with_acme(mut out)
