@@ -349,7 +349,7 @@ priv fn tool_row(p: Palette, step: corvi_core.FlowStep, key: str, is_block: bool
 priv fn tool_shown(m: Model, p: Palette, i: u64, mut v: ui.View<Msg>) {
     let step = m.bench.tools[i].step.clone()
     side_title(m, p, step.label, "", .None, mut v)
-    say(mut v, "tool-key", m.bench.tools[i].key, 11.0, ui.FACE_MONO, p.muted)
+    say(mut v, "tool-key", m.bench.tools[i].key, 11.0, p.mono, p.muted)
     v.row("tool-add", ui.Box {}) { mut v => button(mut v, p, "add", "Add to the workflow", .Primary, .Bench(.Add(m.bench.tools[i].key.clone()))) }
     if m.bench.tools[i].inner is .Some(inner) { return flow_contents(p, inner, mut v) }
     let facts: Vec<str> = ["Finished by ${if step.kind == "user" { "only the user" } else { "the agent or the user" }}"]

@@ -133,7 +133,7 @@ fn yaml_block(json: str, indent: u64) -> str {
 }
 
 /// The name of the field a line starts, when it starts one.
-priv fn key_of(line: str) -> Option<str> {
+fn key_of(line: str) -> Option<str> {
     if line.is_empty() || line.starts_with(" ") || line.starts_with("\t") || line.starts_with("#") || line.starts_with("- ") || line == "-" { return .None }
     let quote = line.byte(0)
     if quote == '"' || quote == '\'' {
@@ -147,7 +147,7 @@ priv fn key_of(line: str) -> Option<str> {
 }
 
 /// A remark at the end of a line with a value on it.
-priv fn remark_of(line: str) -> str {
+fn remark_of(line: str) -> str {
     let quote: u8 = 0
     let before: u8 = 0
     let i: u64 = 0
@@ -213,7 +213,7 @@ pub fn yaml_put(text: str, name: str, value: Option<str>, is_first: bool) -> Opt
 }
 
 /// Where a field of a text stands: the line it starts on, and the one after its last. Blank lines and remarks after the value are not its own.
-priv fn field_lines(lines: [str], name: str) -> Option<(u64, u64)> {
+fn field_lines(lines: [str], name: str) -> Option<(u64, u64)> {
     let from: Option<u64> = .None
     let to: u64 = 0
     for i in 0..lines.len() {
@@ -399,9 +399,9 @@ pub fn yaml_set(text: str, path: [str], value: str) -> Option<str> {
 // --- Fields over a text
 
 /// A file in its parts: what is between the lines of dashes, and all that comes after them.
-priv struct Parts { fields: str, rest: str }
+struct Parts { fields: str, rest: str }
 
-priv fn parts_of(text: str) -> Option<Parts> {
+fn parts_of(text: str) -> Option<Parts> {
     // Files from Windows have other line ends. What is written back to one has them again.
     if text.starts_with("---\r\n") { return parts_of(text.replace("\r\n", "\n")) }
     if !text.starts_with("---\n") { return .None }

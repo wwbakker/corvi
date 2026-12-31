@@ -70,10 +70,11 @@ A terminal is live in one window at a time.
 
 ### What the window does not do
 
+These wait for [Blood's UI library](../principles/decisions/library-gaps-wait-for-blood.decision.md):
+
 - Dropping a file on a terminal does nothing. Copy and paste it, or type the path.
-- Finding in a text has no regular expressions.
-- The interface goes up to 150% on Linux, and to 200% on macOS. Another monospace font can only be chosen on Linux.
-- Emoji in a terminal have no colour on Linux.
+- The interface goes up to 150% on Linux, and to 200% on macOS.
+- On Linux, Chinese, Japanese and Korean show as boxes, and emoji in a terminal have no colour.
 - Screen readers do not see it on Linux, and input methods do not work under Wayland.
 
 ## Remote access

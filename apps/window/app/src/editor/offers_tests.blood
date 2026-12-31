@@ -1,0 +1,123 @@
+namespace corvi_desktop
+
+/// The window on a prompt that says this, with the cursor at its `|`.
+priv fn on_prompt(text: str) -> (Desk, str) {
+    let d = Desk.opened([])
+    for scene in scenes() { if scene.name == "configuration" { d = Desk.opened(scene.msgs) } }
+    let name = d.m.cabinet.browses[d.m.browse() ?? 0].name_of(d.m.open_path())
+    let at = d.m.paper(name) ?? 0
+    d.m.papers[at].pad.put(text.replace("|", ""))
+    d.show()
+    assert d.click_on(d.m.words_place(name, "pad"))
+    d.m.papers[at].pad.go_to(text.find("|") ?? 0, Room {}.grid())
+    d.show()
+    (d, name)
+}
+
+priv fn Desk.hit(mut d: Desk, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) { d.send(.Key { key, mods }) }
+
+priv fn Desk.is_offered(d: Desk) -> str { std.text.join(d.m.offering.all.map({ one => one.label.clone() }), " ") }
+
+test "a field and then its value are written from what is offered while typing" {
+    let (d, name) = on_prompt("---\nlabel: A\n|\n---\nHello\n")
+    for letter in ["t", "a", "r"] { d.send(.Commit { text: letter.clone() }) }
+    std.test.assert_eq("names", d.is_offered(), "target start")
+    assert d.w.rect_of(under("offers/panel")) is .Some(_)
+    d.hit(.Enter)
+    assert d.m.words(name) == "---\nlabel: A\ntarget: \n---\nHello\n"
+    std.test.assert_eq("values", d.is_offered(), "active agent new")
+    d.hit(.Down)
+    d.hit(.Down)
+    d.hit(.Tab)
+    assert d.m.words(name) == "---\nlabel: A\ntarget: new\n---\nHello\n" && d.is_offered().is_empty()
+    // There is nothing to offer any more, so Enter is a new line again.
+    d.hit(.Enter)
+    assert d.m.words(name) == "---\nlabel: A\ntarget: new\n\n---\nHello\n" && d.w.rect_of(under("offers/panel")) is .None
+    d.hit(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    d.hit(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert d.m.words(name) == "---\nlabel: A\ntarget: \n---\nHello\n"
+}
+
+test "a key asks for what can be written, and Escape, a move or a press elsewhere ends it" {
+    let (d, name) = on_prompt("---\nlabel: A\n|\n---\nHello\n")
+    let ask = ui.Mods { cmd: true }
+    d.hit(.Char { ch: '.' }, ask)
+    assert d.is_offered().starts_with("target start submit")
+    d.hit(.Up)
+    assert d.m.offering.at == d.m.offering.all.len() - 1
+    d.hit(.Escape)
+    assert d.is_offered().is_empty() && d.m.words(name) == "---\nlabel: A\n\n---\nHello\n"
+    d.hit(.Char { ch: '.' }, ask)
+    d.hit(.Left)
+    assert d.is_offered().is_empty()
+    d.hit(.Right)
+    d.hit(.Char { ch: '.' }, ask)
+    assert !d.is_offered().is_empty()
+    assert d.click("body/column") && d.is_offered().is_empty()
+    // In the text of a prompt there is nothing to offer.
+    let at = d.m.paper(name) ?? 0
+    d.m.papers[at].pad.go_to(d.m.words(name).len() - 1, Room {}.grid())
+    d.hit(.Char { ch: '.' }, ask)
+    assert d.is_offered().is_empty()
+}
+
+test "offers that are scrolled out of sight are gone, and Enter is a new line again" {
+    let (d, name) = on_prompt("---\nlabel: A\n|\n---\n${std.text.repeat("Hello\n", 200)}")
+    for letter in ["t", "a", "r"] { d.send(.Commit { text: letter.clone() }) }
+    std.test.assert_eq("offered", d.is_offered(), "target start")
+    let at = d.m.paper(name) ?? 0
+    d.m.papers[at].pad.top = 600.0
+    d.show()
+    assert d.is_offered().is_empty()
+    d.hit(.Enter)
+    assert d.m.words(name).starts_with("---\nlabel: A\ntar\n\n---\n")
+}
+
+test "a press on what is offered writes it, and the text keeps the keyboard" {
+    let (d, name) = on_prompt("---\nlabel: A\nsubmit:|\n---\nHello\n")
+    d.hit(.Char { ch: '.' }, ui.Mods { cmd: true })
+    std.test.assert_eq("values", d.is_offered(), "true false")
+    assert d.click_on(under("offers/panel/offer-1"))
+    assert d.m.words(name) == "---\nlabel: A\nsubmit: false\n---\nHello\n"
+    d.send(.Commit { text: "x" })
+    assert d.m.words(name).contains("submit: falsex")
+}
+
+test "what is wrong is marked while it is typed, and told under the text with a way to it" {
+    let (d, name) = on_prompt("---\nlabel: A\ntarget: ne|\n---\nHello\n")
+    let at = d.m.paper(name) ?? 0
+    assert d.m.papers[at].pad.marks == [(21, 23, true)]
+    let line = d.m.words_place(name, "wrong")
+    assert d.w.rect_of(line) is .Some(_) && d.w.rect_of(line.child("go")) is .None
+    d.hit(.Home, ui.Mods { ctrl: true })
+    assert d.click_on(line.child("go"))
+    assert d.m.papers[at].pad.caret == 21
+    d.hit(.End)
+    d.send(.Commit { text: "w" })
+    assert d.m.papers[at].pad.marks.is_empty() && d.w.rect_of(line) is .None
+}
+
+test "a text that is no configuration file has neither" {
+    let d = Desk.opened([.Go(.Change { at: 0, view: .Plan })])
+    let name = plan_name(d.m.changes[0].id)
+    d.m.papers[d.m.paper(name) ?? 0].pad.put("---\nlabel: A\n\n---\n")
+    d.show()
+    assert d.click_on(d.m.words_place(name, "pad"))
+    d.m.papers[d.m.paper(name) ?? 0].pad.go_to(13, Room {}.grid())
+    d.hit(.Char { ch: '.' }, ui.Mods { cmd: true })
+    d.send(.Commit { text: "t" })
+    assert d.is_offered().is_empty() && d.m.papers[d.m.paper(name) ?? 0].pad.marks.is_empty()
+}
+
+test "the menu of a text can complete it where there is something to write, and the list comes after it" {
+    let (d, name) = on_prompt("---\nlabel: A\ntarget: |\n---\nHello\n")
+    d.m.hang_pad(name, 0.0, -100.0, Room {}, .Pointer { x: 10.0, y: 10.0 })
+    assert d.m.hung is .Some(it) && !it.menu.items.any({ one => one.name == "Complete" })
+    d.m.update(.CloseMenu)
+    let (x, y) = d.m.papers[d.m.paper(name) ?? 0].pad.corner_of(21, Room {}.grid())
+    d.m.hang_pad(name, x + 1.0, y + 5.0, Room {}, .Pointer { x: 10.0, y: 10.0 })
+    d.m.hung_was = d.m.words_place(name, "pad")
+    d.show()
+    assert d.take("Complete")
+    std.test.assert_eq("values", d.is_offered(), "active agent new")
+}

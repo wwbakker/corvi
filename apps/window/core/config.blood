@@ -62,6 +62,8 @@ pub struct FieldSpec {
     fallback: str = ""
     note: str = ""
     choices: str = ""
+    /// Something else than the choices can be right too, which only the server can tell.
+    is_open: bool = false
     /// The toggle whose value this one takes when it is left out.
     follows: str = ""
 }

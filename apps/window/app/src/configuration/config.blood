@@ -12,9 +12,8 @@ pub struct Config {
     trail: Vec<str> = []
     /// The checkouts that still have an `actions` folder, by what is asked of them.
     old_actions: Vec<str> = []
-    /// The file that is compared with the built-in it is a copy of, and what that says.
+    /// The file that is compared with the built-in it is a copy of.
     compared: str = ""
-    shipped: Option<str> = Option.None
     /// The field that was edited last.
     field: str = ""
     moves: Moves = Moves {}
@@ -69,6 +68,7 @@ pub enum ConfigDeed {
     CopyLacking
     /// What the built-in says at this difference takes the place of what is here.
     TakeShipped(u64)
+    ToDifference { is_back: bool }
     /// The scripts and prompts of an old `actions` folder go to folders of their own.
     SplitActions { mount: u64 }
     /// Open a file with the way back to this one, and go that way.
@@ -197,6 +197,7 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             m.carry_file(b, path, i, file, mount, file, false)
         }
         .TakeShipped(nth) => m.take_shipped(nth)
+        .ToDifference { is_back } => m.go_to_difference(is_back)
         .SplitActions { mount } => m.split_actions(b, mount)
         .Compare(path) => {
             if m.config.compared == path {
@@ -207,7 +208,7 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             let file = corvi_core.original_of(one) ?? return
             if open != path { m.file_deed(.Focus(.File { path: path.clone() })) }
             m.config.compared = path.clone()
-            m.config.shipped = .None
+            m.papers.retain({ one => one.pad.name != SHIPPED })
             m.ask_config("GET", "/files/read?root=builtin&file=${corvi_core.escaped(file)}", "", .Shipped { of: path.clone() })
         }
         .New(kind) => {
@@ -428,7 +429,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.notice = if (try std.json.decode<corvi_api.ActionsSplit>(body)) is .Ok(it) { corvi_core.actions_split_told(it) } else { "The move did not happen: ${corvi_core.refusal_of(status, body)}" }
         }
         .Shipped { of } => if m.config.compared == of {
-            if is_good && (try std.json.decode<corvi_api.FileContent>(body)) is .Ok(it) { m.config.shipped = .Some(it.text.clone()) }
+            if is_good && (try std.json.decode<corvi_api.FileContent>(body)) is .Ok(it) { m.lay_shipped(it.text) }
             else {
                 m.config.compared = ""
                 m.notice = corvi_core.refusal_of(status, body)

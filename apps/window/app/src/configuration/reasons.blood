@@ -193,7 +193,7 @@ priv fn ground_row(m: Model, p: Palette, row: corvi_core.ReasonRow, is_open: boo
             v.row("name", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                 glyph(mut v, "icon", if one.kind == "principle" { .Principle } else { .Decision }, 12.0, if one.kind == "principle" { p.warn } else { p.muted })
                 clipped(mut v, "text", one.name(), 12.5, if one.kind == "principle" { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, p.text)
-                if one.problems.len() > 0 { say(mut v, "wrong", "${one.problems.len()}", 11.0, ui.FACE_MONO, p.error) } else if one.warnings.len() > 0 { say(mut v, "look", "?", 11.0, ui.FACE_MONO, p.warn) }
+                if one.problems.len() > 0 { say(mut v, "wrong", "${one.problems.len()}", 11.0, p.mono, p.error) } else if one.warnings.len() > 0 { say(mut v, "look", "?", 11.0, p.mono, p.warn) }
             }
             clipped(mut v, "summary", one.summary, 11.5, ui.FACE_REGULAR, p.muted)
             if row.also.len() > 0 {

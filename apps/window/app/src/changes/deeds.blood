@@ -472,7 +472,7 @@ priv fn suggestions(m: Model, p: Palette, mut v: ui.View<Msg>) {
                     v.row("recent-$i", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 7.0, align: .Center, style: st }) { mut v =>
                         v.on_click(.ToggleRepository(one.path.clone()))
                         v.describe(0, "Add ${one.path}")
-                        say(mut v, "number", "${i + 1}", 11.0, ui.FACE_MONO, p.faint)
+                        say(mut v, "number", "${i + 1}", 11.0, p.mono, p.faint)
                         clipped(mut v, "name", if is_twin { "${last_part(parent_of(one.path))}/${one.name}" } else { one.name.clone() }, 12.5, ui.FACE_REGULAR, p.text)
                     }
                 }

@@ -136,7 +136,7 @@ priv fn imported_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
         if files.is_empty() { continue }
         v.col(key, ui.Box { gap: 4.0 }) { mut v =>
             say(mut v, "title", name, 12.0, ui.FACE_REGULAR, p.muted)
-            for i in 0..std.num.min(files.len(), MOST_NAMED) { v.row_ix(i, ui.Box {}) { mut v => clipped(mut v, "file", files[i], 12.5, ui.FACE_MONO, p.text) } }
+            for i in 0..std.num.min(files.len(), MOST_NAMED) { v.row_ix(i, ui.Box {}) { mut v => clipped(mut v, "file", files[i], 12.5, p.mono, p.text) } }
             if files.len() > MOST_NAMED { say(mut v, "more", "and ${files.len() - MOST_NAMED} more", 12.5, ui.FACE_REGULAR, p.muted) }
         }
     }

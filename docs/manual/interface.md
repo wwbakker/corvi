@@ -147,6 +147,11 @@ its configuration has Corvi as a terminal.
 A right-click in a text of more lines, such as a plan, a file or a comment, has a menu with what can be done there: cut, copy and
 paste, select all, undo and redo, and find. On what is selected it leaves the selection as it is, and anywhere else the cursor goes there.
 
+`Ctrl+F` (`Cmd+F`) finds in the text, and replaces. **Match case**, **Whole words** and **Regular expression** go together. In a
+regular expression `^` and `$` are the start and the end of a line; it has no lookahead, lookbehind or references back. What does not
+read as one says why, and finds nothing. With one, **Replace with** knows `$1` and `${name}` for its groups, `\n` and `\t`, and `$$` for a
+dollar sign; a group that the expression does not have stays as you wrote it. **All** is undone in one step.
+
 ### Trees
 
 The files of a change, a project and a workspace, and the [directories you pick repositories from](#picking-repositories),
@@ -226,10 +231,10 @@ The choice is kept on this computer, for its window.
 
 ## Monospace font
 
-Terminals, the plan editor, diffs and identifiers share one monospace font: the one of your system. On Linux
-**Settings → Appearance & Behavior → Appearance → Monospace font** takes another one: type the family name as
-`fc-list : family` lists it. It applies the next time the window opens, and a name that is not installed falls back to
-the system's.
+Terminals, the plan editor, diffs and identifiers share one monospace font: the one of your system.
+**Settings → Appearance & Behavior → Appearance → Monospace font** takes another one: type the family name, as
+`fc-list : family` lists it on Linux and Font Book on macOS. It applies the next time the window opens, and a name that is not
+installed falls back to the system's.
 
 Programs in a terminal often print [Nerd Fonts](https://www.nerdfonts.com) icons — pi's footer,
 prompts, file listings. Corvi brings a font with them, for when yours has none. It is downloaded when Corvi is built; when

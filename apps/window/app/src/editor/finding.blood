@@ -5,7 +5,7 @@ namespace corvi_desktop
 fn Model.look(mut m: Model) {
     if m.hunt.paper.is_empty() { return }
     let Some(at) = m.paper(m.hunt.paper) else {
-        m.hunt = Hunt { is_case: m.hunt.is_case, is_words: m.hunt.is_words }
+        m.hunt = Hunt { is_case: m.hunt.is_case, is_words: m.hunt.is_words, is_pattern: m.hunt.is_pattern }
         return
     }
     let words = m.text(.FindText).to_owned()
@@ -24,6 +24,7 @@ fn Model.hunt_deed(mut m: Model, deed: HuntDeed) {
         .Close => m.hunt.paper = ""
         .Case => m.hunt.is_case = !m.hunt.is_case
         .Words => m.hunt.is_words = !m.hunt.is_words
+        .Pattern => m.hunt.is_pattern = !m.hunt.is_pattern
         .Go { is_back, cell } => m.hunt_on(is_back, cell)
         .Replace { cell } => {
             m.look()
@@ -71,7 +72,9 @@ fn hunt_bar(m: Model, p: Palette, at: u64, cell: f32, mut v: ui.View<Msg>) {
         v.row("second", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             check(mut v, p, "case", "Match case", m.hunt.is_case, .Hunt(.Case))
             check(mut v, p, "whole", "Whole words", m.hunt.is_words, .Hunt(.Words))
+            check(mut v, p, "pattern", "Regular expression", m.hunt.is_pattern, .Hunt(.Pattern))
         }
+        if !m.hunt.refusal.is_empty() { prose(mut v, "refusal", "Does not read as a regular expression: ${m.hunt.refusal}", 12.0, p.warn) }
         if !m.papers[at].pad.is_read_only {
             v.row("third", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                 entry(m, mut v, p, .ReplaceText, "with", "Replace with", "Replace with", .Fixed(30.0))

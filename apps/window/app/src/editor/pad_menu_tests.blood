@@ -55,7 +55,7 @@ test "Find in the menu of a text opens its bar, with what is selected" {
     d.m.papers[d.m.paper(name) ?? 0].pad.caret = 3
     d.open_aside(name, 2)
     assert d.take("Find")
-    assert d.m.hunt.paper == name && d.m.text(.FindText) == "one" && d.m.hunt.found == [0, 8]
+    assert d.m.hunt.paper == name && d.m.text(.FindText) == "one" && d.m.hunt.found == [(0, 3), (8, 11)]
     assert d.w.focused() == d.m.words_place(name, hunt_field())
 }
 

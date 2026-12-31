@@ -91,7 +91,7 @@ priv fn ranking(m: Model, p: Palette, at: u64, all: corvi_api.Insights, kind: st
                     v.on_click(.Insight(.Rank { kind: one.kind.clone(), name: one.name.clone() }))
                     v.describe(if is_open { ui.EXPANDED } else { 0 }, "${one.name}: ${corvi_core.seconds_told(one.total)} in ${one.runs} runs, median ${corvi_core.seconds_told(one.median)}, slowest ${corvi_core.seconds_told(one.slowest)}, ${one.failed} failed")
                     v.row("numbers", ui.Box { h: .Fixed(24.0), gap: 12.0, align: .Center }) { mut v =>
-                        clipped(mut v, "name", corvi_core.plainly(one.name), 12.5, ui.FACE_MONO, p.text)
+                        clipped(mut v, "name", corvi_core.plainly(one.name), 12.5, p.mono, p.text)
                         if is_wide {
                             figure(mut v, "runs", corvi_core.number_told(one.runs.to_f64()), ui.FACE_REGULAR, p.text)
                             figure(mut v, "failed", if one.failed == 0 { "–" } else { corvi_core.number_told(one.failed.to_f64()) }, ui.FACE_REGULAR, if one.failed == 0 { p.faint } else { p.text })

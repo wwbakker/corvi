@@ -1,21 +1,19 @@
-/// A workspace's file beside the built-in it is a copy of: as one text, or as two next to each other. What the built-in says
-/// at a difference can take the place of what this file says there.
+/// A workspace's file beside the built-in it is a copy of: as one text, or as two next to each other. It is the text that the
+/// editor has, with rows between its lines for what the built-in says, so it is typed in and saved as there. What the built-in
+/// says at a difference can take the place of what this file says there.
 namespace corvi_desktop
 
-/// One row of a comparison: the built-in's line, this file's, or both when they are the same.
-struct CompareRow {
-    left: Option<str> = Option.None
-    right: Option<str> = Option.None
-    /// Lines that are the same and far from a difference; they are not shown.
-    skipped: u64 = 0
-    /// The difference that starts here.
-    starts: Option<u64> = Option.None
-}
+/// The name of the built-in's text.
+const SHIPPED: str = "compared built-in"
+
+/// What lies between the lines of two texts, and which lines are only in one of them.
+struct CompareLay { own: Vec<Gap> = [], shipped: Vec<Gap> = [], own_lit: Vec<(u64, u64)> = [], shipped_lit: Vec<(u64, u64)> = [] }
+
+/// What the comparison on screen was laid out for: `key` is of both texts and their widths.
+struct Compared { name: str = "", key: str = "", top: f32 = 0.0 }
 
 /// A difference: which lines of this file it is, and what the built-in has there.
 struct Difference { from: u64, count: u64, shipped: Vec<str> }
-
-priv const NEAR: u64 = 3
 
 fn differences(lines: [(corvi_core.Side, str)]) -> Vec<Difference> {
     let out: Vec<Difference> = []
@@ -38,53 +36,123 @@ fn differences(lines: [(corvi_core.Side, str)]) -> Vec<Difference> {
     out
 }
 
-/// The rows of a comparison. Beside each other, a line that was changed is in one row with what it was.
-fn compare_rows(lines: [(corvi_core.Side, str)], is_beside: bool) -> Vec<CompareRow> {
-    let out: Vec<CompareRow> = []
-    let i: u64 = 0
-    let n: u64 = 0
+priv fn add_row(mut gaps: Vec<Gap>, line: u64, row: GapRow) {
+    let n = gaps.len()
+    if n > 0 && gaps[n - 1].line == line { gaps[n - 1].rows.push(row.clone()) } else { gaps.push(Gap { line, rows: [row.clone()] }) }
+}
+
+/// Lay two texts out, the built-in's `cols.0` letters wide and this file's `cols.1`. Beside each other the same lines are in the same
+/// rows, and a line that was changed is beside what it was. In one text the built-in's lines are above the ones that took their place.
+fn compare_lay(lines: [(corvi_core.Side, str)], is_beside: bool, cols: (u64, u64)) -> CompareLay {
+    let out = CompareLay {}
+    let (a, b, nth, i): (u64, u64, u64, u64) = (0, 0, 0, 0)
     while i < lines.len() {
-        let end = i
-        if lines[i].0 is .Both {
-            while end < lines.len() && lines[end].0 is .Both { end += 1 }
-            let before = if i == 0 { 0 } else { NEAR }
-            let after = if end == lines.len() { 0 } else { NEAR }
-            let is_long = end - i > before + after + 2
-            for k in i..end {
-                if is_long && k >= i + before && k < end - after {
-                    if k == i + before { out.push(CompareRow { skipped: end - i - before - after }) }
-                    continue
-                }
-                out.push(CompareRow { left: .Some(lines[k].1.clone()), right: .Some(lines[k].1.clone()) })
-            }
-        } else {
-            let left: Vec<str> = []
-            let right: Vec<str> = []
-            while end < lines.len() && !(lines[end].0 is .Both) {
-                if lines[end].0 is .Left { left.push(lines[end].1.clone()) } else { right.push(lines[end].1.clone()) }
-                end += 1
-            }
-            let first = out.len()
-            if is_beside {
-                for k in 0..if left.len() > right.len() { left.len() } else { right.len() } {
-                    out.push(CompareRow { left: if k < left.len() { .Some(left[k].clone()) } else { .None }, right: if k < right.len() { .Some(right[k].clone()) } else { .None } })
-                }
-            } else {
-                for one in left { out.push(CompareRow { left: .Some(one.clone()) }) }
-                for one in right { out.push(CompareRow { right: .Some(one.clone()) }) }
-            }
-            out[first].starts = .Some(n)
-            n += 1
+        let left: Vec<str> = []
+        let right: Vec<str> = []
+        let is_same = lines[i].0 is .Both
+        if is_same {
+            left.push(lines[i].1.clone())
+            right.push(lines[i].1.clone())
+            i += 1
         }
-        i = end
+        while !is_same && i < lines.len() && !(lines[i].0 is .Both) {
+            if lines[i].0 is .Left { left.push(lines[i].1.clone()) } else { right.push(lines[i].1.clone()) }
+            i += 1
+        }
+        if !is_same {
+            add_row(mut out.own, b, .Head(nth))
+            add_row(mut out.shipped, a, .Head(nth))
+            nth += 1
+            if !left.is_empty() { out.shipped_lit.push((a, left.len())) }
+            if !right.is_empty() { out.own_lit.push((b, right.len())) }
+        }
+        if is_beside {
+            for k in 0..if left.len() > right.len() { left.len() } else { right.len() } {
+                let one = if k < left.len() { wraps(left[k], cols.0).len() } else { 0 }
+                let other = if k < right.len() { wraps(right[k], cols.1).len() } else { 0 }
+                for _ in one..other { add_row(mut out.shipped, a + (if k < left.len() { k + 1 } else { left.len() }), .Missing) }
+                for _ in other..one { add_row(mut out.own, b + (if k < right.len() { k + 1 } else { right.len() }), .Missing) }
+            }
+        } else if !is_same {
+            for line in left {
+                let breaks = wraps(line, cols.1)
+                for k in 0..breaks.len() { add_row(mut out.own, b, .Words(line[breaks[k]..if k + 1 < breaks.len() { breaks[k + 1] } else { line.len() }].clone())) }
+            }
+        }
+        a += left.len()
+        b += right.len()
     }
     out
+}
+
+/// The name of the file that is compared on screen, once the built-in was read; empty when there is none.
+priv fn Model.compared_name(m: Model) -> str {
+    if m.config.compared.is_empty() || m.config.compared != m.open_path() || m.paper(SHIPPED) is .None { return "" }
+    let .Some(b) = m.browse() else { return "" }
+    let name = m.cabinet.browses[b].name_of(m.config.compared)
+    if m.paper(name) is .Some(_) { name } else { "" }
+}
+
+/// Whether two texts are on screen next to each other.
+fn Model.compares_beside(m: Model) -> bool { m.has(.CompareBeside) && !m.compared_name().is_empty() }
+
+fn Model.lay_shipped(mut m: Model, text: str) {
+    m.papers.retain({ one => one.pad.name != SHIPPED })
+    m.lay_out(SHIPPED, language_of(m.config.compared), text)
+    if m.paper(SHIPPED) is .Some(at) {
+        m.papers[at].pad.is_read_only = true
+        m.papers[at].pad.lit_tone = .Deletion
+    }
+}
+
+/// Lay the comparison out again when one of its texts is another, or got other room, and keep the two at the same height. After
+/// the comparison the text is by itself again. True when it lies otherwise now.
+fn Model.lay_compare(mut m: Model) -> bool {
+    let name = m.compared_name()
+    let grid = Room {}.grid()
+    let is_new = m.compare.name != name
+    if is_new {
+        if m.paper(m.compare.name) is .Some(at) { m.papers[at].pad.set_gaps([], [], grid) }
+        m.compare = Compared { name: name.clone() }
+    }
+    if name.is_empty() {
+        if m.config.compared.is_empty() { m.papers.retain({ one => one.pad.name != SHIPPED }) }
+        return is_new
+    }
+    let (Some(own), Some(shipped)) = (m.paper(name), m.paper(SHIPPED)) else { return is_new }
+    let is_beside = m.has(.CompareBeside)
+    let key = "$is_beside ${m.papers[own].pad.revision} ${m.papers[own].pad.cols} ${m.papers[shipped].pad.cols}"
+    if key != m.compare.key {
+        m.compare.key = key
+        let lines = corvi_core.compare_lines(m.papers[shipped].pad.text, m.papers[own].pad.text)
+        let lay = compare_lay(lines.view_of(), is_beside, (m.papers[shipped].pad.cols, m.papers[own].pad.cols))
+        m.papers[own].pad.set_gaps(lay.own.clone(), lay.own_lit.clone(), grid)
+        m.papers[shipped].pad.set_gaps(lay.shipped.clone(), lay.shipped_lit.clone(), grid)
+        if is_new { m.papers[own].pad.go_to_first_head(grid) }
+        m.papers[shipped].pad.go_along(m.papers[own].pad.top)
+        m.compare.top = m.papers[own].pad.top
+        return true
+    }
+    let top = if m.papers[own].pad.top != m.compare.top { m.papers[own].pad.top } else { m.papers[shipped].pad.top }
+    let has_moved = is_beside && (m.papers[own].pad.top != top || m.papers[shipped].pad.top != top)
+    if has_moved {
+        m.papers[own].pad.go_along(top)
+        m.papers[shipped].pad.go_along(top)
+    }
+    m.compare.top = m.papers[own].pad.top
+    has_moved
+}
+
+/// Go to the difference after the caret, or before it.
+fn Model.go_to_difference(mut m: Model, is_back: bool) {
+    if m.paper(m.compare.name) is .Some(at) { m.papers[at].pad.go_to_head(is_back, Room {}.grid()) }
 }
 
 /// Put what the built-in says at a difference in the place of what is here. It can be undone, and is kept by Save.
 fn Model.take_shipped(mut m: Model, nth: u64) {
     let .Some(b) = m.browse() else { return }
-    let .Some(shipped) = m.config.shipped.clone() else { return }
+    let .Some(built_in) = m.paper(SHIPPED) else { return }
+    let shipped = m.papers[built_in].pad.text.clone()
     let .Some(at) = m.paper(m.cabinet.browses[b].name_of(m.open_path())) else { return }
     let own = m.papers[at].pad.text.clone()
     let found = differences(corvi_core.compare_lines(shipped, own).view_of())
@@ -111,54 +179,37 @@ fn Model.take_shipped(mut m: Model, nth: u64) {
 }
 
 fn compare_view(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
-    let .Some(shipped) = m.config.shipped else {
+    let (Some(at), Some(built_in)) = (m.paper(name), m.paper(SHIPPED)) else {
         prose(mut v, "nothing", "Reading…", 13.0, p.muted)
         return
     }
-    let own = m.words(name)
-    if shipped == own {
-        prose(mut v, "nothing", "No differences: this file says what the built-in says.", 13.0, p.muted)
-        return
-    }
     let is_beside = m.has(.CompareBeside)
-    prose(mut v, "about", if is_beside { "The built-in is on the left, this file on the right." } else { "Red is what the built-in says, green what this file says there." }, 12.0, p.muted)
+    let is_same = m.papers[at].pad.text == m.papers[built_in].pad.text
+    prose(mut v, "about", if is_same { "No differences: this file says what the built-in says." } else if is_beside { "The built-in is on the left, this file on the right." } else { "Red is what the built-in says, green what this file says there." }, 12.0, p.muted)
     let st = v.style(ui.Style { clip_children: true, ..well_style(p) })
-    v.col("compared", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
-        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("lines", ui.Box { pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
-                let rows = compare_rows(corvi_core.compare_lines(shipped, own).view_of(), is_beside)
-                for i in 0..rows.len() { compare_row(p, rows[i], i, is_beside, mut v) }
-            }
-        }
+    v.col("paper", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+        let cell = v.measure_text("MMMMMMMMMM", ui.Font.sized(PAD_PT, p.mono)) / 10.0
+        paper_tops(m, p, at, cell, mut v)
+        if m.hunt.paper == SHIPPED { hunt_bar(m, p, built_in, cell, mut v) }
+        if !is_beside { own_side(m, p, at, cell, mut v) } else { v.row("sides", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("built-in", ui.Box { w: .Fill, h: .Fill }) { mut v => pad_box(m, p, built_in, "The built-in", cell, mut v) { _v => {} } }
+            let line = v.style(ui.Style { bg: .Some(p.line) })
+            v.rect("between", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+            v.col("own", ui.Box { w: .Fill, h: .Fill }) { mut v => own_side(m, p, at, cell, mut v) }
+        } }
+        mark_line(m, p, at, mut v)
     }
 }
 
-priv fn compare_row(p: Palette, row: CompareRow, at: u64, is_beside: bool, mut v: ui.View<Msg>) {
-    v.col_ix(at, ui.Box {}) { mut v =>
-        if row.starts is .Some(nth) {
-            v.row("does", ui.Box { justify: .End, pad: ui.Insets.xy(8.0, 3.0) }) { mut v => button(mut v, p, "take", "Use the built-in's", .Quiet, .Config(.TakeShipped(nth))) }
-        }
-        if row.skipped > 0 {
-            v.row("same", ui.Box { justify: .Center, pad: ui.Insets.xy(8.0, 5.0) }) { mut v => say(mut v, "text", "${count_of(row.skipped, "line")} the same", 11.5, ui.FACE_REGULAR, p.muted) }
-            return
-        }
-        let is_same = row.left is .Some(_) && row.right is .Some(_) && row.left == row.right
-        if is_beside {
-            v.row("both", ui.Box { gap: 1.0 }) { mut v =>
-                compare_side(p, "left", row.left, if is_same { p.text } else { p.error }, is_same, "", mut v)
-                compare_side(p, "right", row.right, if is_same { p.text } else { p.ok }, is_same, "", mut v)
+/// This file's text, with a button at each difference that shows.
+priv fn own_side(m: Model, p: Palette, at: u64, cell: f32, mut v: ui.View<Msg>) {
+    pad_box(m, p, at, "This file", cell, mut v) { mut v =>
+        if m.papers[at].pad.is_read_only { return }
+        let layer = v.style(ui.Style { blocks_input: false })
+        for (nth, y) in m.papers[at].pad.heads_shown(Room { cell }.grid()) {
+            v.col("take-$nth", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: 0.0, top: y, right: 18.0, bottom: 0.0, specified: true }, style: layer }) { mut v =>
+                link_to(mut v, p, "take", "Use the built-in's", .Config(.TakeShipped(nth)))
             }
-        } else if is_same { compare_side(p, "line", row.left, p.text, true, "  ", mut v) }
-        else if row.left is .Some(_) { compare_side(p, "line", row.left, p.error, false, "- ", mut v) }
-        else { compare_side(p, "line", row.right, p.ok, false, "+ ", mut v) }
-    }
-}
-
-priv fn compare_side(p: Palette, key: str, line: Option<str>, color: ui.Color, is_same: bool, sign: str, mut v: ui.View<Msg>) {
-    let ground = if line is .None { p.raise } else if is_same { ui.Color.clear() } else { tint(color, 0.13) }
-    let back = v.style(ui.Style { bg: .Some(ground), pad: ui.Insets.xy(12.0, 1.0) })
-    v.row(key, ui.Box { w: .Fill, style: back }) { mut v =>
-        let words = v.style(ink(PAD_PT, ui.FACE_MONO, color))
-        v.text_box("text", if line is .Some(text) { "$sign${if text.is_empty() { " " } else { text.clone() }}" } else { " " }, .Fill, .Hug, words)
+        }
     }
 }

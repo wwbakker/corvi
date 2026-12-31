@@ -20,6 +20,7 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
         lost_banner(m, p, mut v)
         if m.dialog is .Some(dialog) { dialog_over(m, p, dialog, mut v) }
         if !m.notice.is_empty() { notice(m, p, mut v) } else if m.reach is .Away { away(p, mut v) } else if m.habits.called is .Some(call) { called_notice(m, p, call, mut v) } else { update_notice(m, p, mut v) }
+        offers_over(m, p, mut v)
         hung_menu(m, p, mut v)
         // It is not in the page, so it would not come in with it.
         if m.bar is .Some(it) && m.flight is .None { bar_over(p, it, mut v) }

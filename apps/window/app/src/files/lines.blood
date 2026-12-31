@@ -32,7 +32,7 @@ fn tree_line(p: Palette, keys: ui.Id, row: TreeRow, at: u64, look: RowLook, mut 
         if row.is_folder { glyph(mut v, "fold", if row.is_open { .ChevronDown } else { .ChevronRight }, 10.0, p.muted) } else { v.spacer("fold", .Fixed(10.0), .Fixed(1.0)) }
         glyph(mut v, "icon", look.icon, 12.5, look.icon_color)
         clipped(mut v, "name", row.name, 12.5, look.face, look.color)
-        if !look.mark.is_empty() { say(mut v, "mark", look.mark, 11.0, ui.FACE_MONO, look.mark_color) }
+        if !look.mark.is_empty() { say(mut v, "mark", look.mark, 11.0, p.mono, look.mark_color) }
         own(mut v)
     }
 }
