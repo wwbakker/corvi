@@ -77,7 +77,8 @@ fn answer(arguments: Arguments, places: corvi_base.Places, is_json: bool) -> u8 
     let context = Context.open(operation, arguments.value("server"), role, places, folder, .Shell, stopped)?
     defer Context.release(move context)
     let outcome = perform(operation, mut context, given)?
-    say(if is_json { outcome.value.encode() } else { outcome.text.clone() })
+    say(if is_json { outcome.value.encode() } else { outcome.told() })
+    if is_json && !outcome.left_out.is_empty() { std.sys.Stdio.eprintln(outcome.left_out) }
     // One value for a program is all it can read.
     let notice = if is_json { "" } else { inbox_notice(operation, context) }
     if !notice.is_empty() { say("\n$notice") }

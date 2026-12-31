@@ -1,10 +1,26 @@
 /// The record of a change, and what happens to it.
 namespace corvi_command
 
+const OPEN_STATES: [str; 4] = ["Ideation", "Implementation", "Verification", "Blocked"]
+const FINISHED_STATES: [str; 2] = ["Completed", "Cancelled"]
+
+/// Every state that a change can be in.
+fn states() -> Vec<str> {
+    let all = std.slice.to_vec(OPEN_STATES[..])
+    for it in FINISHED_STATES { all.push(it.clone()) }
+    all
+}
+
 fn change_operations() -> Vec<Operation> {
     [
         Operation {
-            name: "change.list", words: "change list", tool: "change", is_of_change: false, summary: "every change"
+            name: "change.list", words: "change list", tool: "change", is_of_change: false, summary: "the changes that are not completed or cancelled, newest first"
+            takes: [
+                flag("all", "true to list the completed and cancelled ones too")
+                text("state", "only the changes in this state, also a finished one: ${std.text.join(states(), ", ")}").one_of(states())
+                text("project", "only the changes of the project with this id, in any workspace").filled()
+                limit_field("changes")
+            ]
         }
         Operation {
             name: "change.create", words: "change create", tool: "change", is_of_change: false, summary: "make a new idea, then print the next steps"
@@ -73,11 +89,7 @@ fn change_operations() -> Vec<Operation> {
 
 fn run_change(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
     match name {
-        "change.list" => {
-            let all = context.get("/changes")?
-            let lines = [listed(it) for it in corvi_base.items_in(all)]
-            done(all, std.text.join(lines, "\n"))
-        }
+        "change.list" => list_changes(context, given)?
         "change.create" => create_change(context, given)?
         "change.show" => show_change(context)?
         "change.complete" => {
@@ -105,6 +117,22 @@ fn run_change(name: str, mut context: Context, given: Given) -> Outcome needs { 
         _ => fail unknown(name)
     }
 }
+
+fn list_changes(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let (state, project) = (given.text("state"), given.set_text("project"))
+    let fitting = corvi_base.items_in(context.get("/changes")?).filter { it =>
+        (state.is_none() || corvi_base.text_field(it, "state") == state) && (project.is_none() || corvi_base.text_field(it, "project") == project)
+    }
+    let is_whole = state.is_some() || given.flag("all")
+    let wanted = if is_whole { fitting.clone() } else { fitting.filter { it => !is_finished(it) } }
+    let shown = given.limited(wanted)
+    let lines = [listed(it) for it in shown]
+    let outcome = done(corvi_base.list_of(shown), lines_or(lines, if is_whole { "no changes" } else { "no open changes" }))
+    outcome.left_out = left_out(context.face, wanted.len() - shown.len(), fitting.len() - wanted.len(), "completed or cancelled", "all")
+    outcome
+}
+
+fn is_finished(change: std.json.Value) -> bool { has(FINISHED_STATES[..], corvi_base.text_field(change, "state") ?? "") }
 
 fn listed(change: std.json.Value) -> str {
     "${shown(change, "id")}\t${corvi_base.text_field(change, "state") ?? "-"}\t${shown(change, "title")}"

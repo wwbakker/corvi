@@ -1,0 +1,38 @@
+/// Lists that are short unless more is asked for, and that say what they leave out: an agent pays for each line it reads.
+namespace corvi_command
+
+/// The most that a whole number can be, for whoever reads it as JSON.
+const MOST_WHOLE: i64 = 9_007_199_254_740_991
+
+fn limit_field(what: str) -> Field { whole("limit", "how many $what at most, the first of the list", 1, MOST_WHOLE) }
+
+/// The first of them, as many as `limit` lets through.
+fn Given.limited(given: Given, all: Vec<std.json.Value>) -> Vec<std.json.Value> {
+    let limit = given.whole("limit") ?? return all.clone()
+    if limit < 1 || limit.to_u64() >= all.len() { return all.clone() }
+    std.slice.to_vec(all[..limit.to_u64()])
+}
+
+/// A line for each thing in the list, or `none` when there is nothing in it.
+fn lines_or(lines: Vec<str>, none: str) -> str { if lines.is_empty() { none.clone() } else { std.text.join(lines, "\n") } }
+
+fn flag_name(face: Face, key: str) -> str { if face == .Shell { "--${dashed(key)}" } else { key.clone() } }
+
+/// What a list leaves out, as its last line; empty when that is nothing. `hidden` are left out because nobody asked for
+/// them: `what` they are, and the flag `key` that gives them.
+fn left_out(face: Face, over_limit: u64, hidden: u64, what: str, key: str) -> str {
+    let parts: Vec<str> = []
+    if over_limit > 0 { parts.push("$over_limit over the ${flag_name(face, "limit")} (raise it for more)") }
+    if hidden > 0 { parts.push("$hidden $what (${face.enabled(key)} gives them too)") }
+    if parts.is_empty() { "" } else { "left out: ${std.text.join(parts, ", ")}" }
+}
+
+/// The same of a page of events, which has no count: the log is not read further back than the page. A list that is already of one
+/// change or project (`is_narrow`) would only get longer with another project.
+fn older_left_out(face: Face, limit: i64, is_narrow: bool) -> str {
+    let ways: Vec<str> = []
+    if limit < MOST_EVENTS { ways.push("${flag_name(face, "limit")} gives up to $MOST_EVENTS") }
+    let kind = flag_name(face, "kind")
+    ways.push(if is_narrow { "$kind narrows the list" } else { "$kind and ${flag_name(face, "project")} narrow the list" })
+    "left out: older events (${std.text.join(ways, ", ")})"
+}

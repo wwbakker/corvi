@@ -15,13 +15,15 @@ fn feedback_operations() -> Vec<Operation> {
             places: ["description"]
         }
         Operation {
-            name: "feedback.list", words: "feedback list", tool: "feedback", summary: "list feedback entries in this workspace, newest first"
+            name: "feedback.list", words: "feedback list", tool: "feedback", summary: "list the open feedback entries in this workspace, newest first"
             takes: [
-                text("status", "filter by status: open, done or dismissed").one_of(["open", "done", "dismissed"])
+                flag("all", "true to list the done and dismissed ones too")
+                text("status", "only the entries with this status: open, done or dismissed (default: open, unless all is true)").one_of(["open", "done", "dismissed"])
                 text("kind", "filter by kind: issue, improvement or idea").one_of(["issue", "improvement", "idea"])
                 text("tag", "filter to entries carrying this tag")
                 text("source", "filter by who wrote it: agent or user").one_of(["agent", "user"])
                 text("search", "filter to entries that say this text (case ignored) in their id, description, details, tags or comments")
+                limit_field("entries")
             ]
         }
         Operation {
@@ -108,9 +110,14 @@ fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs 
         "feedback.list" => {
             for key in ["status", "kind", "tag", "source"] { whose.push((key.clone(), given.text(key) ?? "")) }
             whose.push(("q", given.text("search") ?? ""))
-            let entries = corvi_base.field(context.get("/feedback${query(whose)}")?, "entries") ?? .Null
-            let lines = [entry_line(it) for it in corvi_base.items_in(entries)]
-            done(entries, if lines.is_empty() { "no feedback entries" } else { std.text.join(lines, "\n") })
+            let fitting = corvi_base.items_field(context.get("/feedback${query(whose)}")?, "entries")
+            let is_whole = given.has("status") || given.flag("all")
+            let wanted = if is_whole { fitting.clone() } else { fitting.filter { it => shown(it, "status") == "open" } }
+            let listed = given.limited(wanted)
+            let lines = [entry_line(it) for it in listed]
+            let outcome = done(corvi_base.list_of(listed), lines_or(lines, if is_whole { "no feedback entries" } else { "no open feedback entries" }))
+            outcome.left_out = left_out(context.face, wanted.len() - listed.len(), fitting.len() - wanted.len(), "done or dismissed", "all")
+            outcome
         }
         "feedback.get" => {
             let entry = context.get("$one$of")?

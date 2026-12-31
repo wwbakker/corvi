@@ -266,7 +266,10 @@ test("the changes of a closed project take no slot, and its feedback is nobody's
 
 test("the command line lists the closed ones only when asked", async () => {
   expect((await close()).status).toBe(200);
-  expect((await cli(["project", "list", "--workspace", "main"])).out).not.toContain("shop");
+  const { out } = await cli(["project", "list", "--workspace", "main"]);
+  expect(out).not.toContain("shop");
+  // Nobody takes it for all of them.
+  expect(out).toEndWith("left out: 1 closed (--closed gives them too)\n");
   expect((await cli(["project", "list", "--workspace", "main", "--closed"])).out).toContain(
     "shop\tShop (closed)",
   );

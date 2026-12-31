@@ -2,6 +2,8 @@
 namespace corvi_command
 
 const MOST_EVENTS: i64 = 500
+/// As many as the server gives when no limit is asked for.
+const USUAL_EVENTS: i64 = 100
 
 /// Every kind of event that there is.
 fn kinds() -> Vec<str> {
@@ -16,7 +18,7 @@ fn event_operations() -> Vec<Operation> {
             name: "events.list", words: "events list", tool: "setup", is_of_change: false, summary: "what happened, newest first: agents, terminals, changes, workflows, questions and feedback"
             takes: [
                 words("kind", "only these kinds of event (${std.text.join(kinds(), ", ")})")
-                whole("limit", "how many events at most, up to 500", -9007199254740991, 9007199254740991)
+                whole("limit", "how many events at most, up to 500 (default: $USUAL_EVENTS)", -9007199254740991, 9007199254740991)
                 flag("everything", "true for every change's events, not only this one's")
                 text("project", "only what happened in this project and its changes, by the project's id").filled()
                 text("workspace", "the workspace to look in, by its id (default for a project: this pane's own, else the default workspace)").filled()
@@ -64,7 +66,10 @@ fn list_events(context: Context, given: Given) -> Outcome needs { Asking } fails
         // An event is one line, whatever an agent wrote.
         lines.push("${shown(it, "at")}\t${shown(it, "kind")}\t${one_line(whose)}\t${one_line(what)}")
     }
-    done(page, if lines.is_empty() { "no events" } else { std.text.join(lines, "\n") })
+    let outcome = done(page, lines_or(lines, "no events"))
+    let is_narrow = which.any { it => it.0 == "change" || it.0 == "project" }
+    if is_set(page, "older") { outcome.left_out = older_left_out(context.face, given.whole("limit") ?? USUAL_EVENTS, is_narrow) }
+    outcome
 }
 
 /// The workspace that is named, else that of the pane, else the first one.
