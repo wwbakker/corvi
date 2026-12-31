@@ -19,7 +19,8 @@ blood show corvi_changes.Changes --slot mine   # one thing: a service, a functio
 - Blood has no formatter yet: write like the code around it, with lines up to about 180 characters.
 - After a change of a `package.blood`: `blood pkg lock`.
 - Without the pinned version on your PATH ("toolchain … is not installed"), write `bun ../packages/blood/src/node/main.ts` for `blood`.
-- Some tests of `window/app` need what `bun run test:window` sets up, and fail with a plain `blood test`.
+- Test the window with `bun run test:window`, also for one test (`bun run test:window "<part of its name>"`). Some tests need what
+  that sets up, and a plain `blood test` of all of them runs for minutes, without a word, when the code does not compile.
 
 ## A failure that ends the program
 
