@@ -84,10 +84,7 @@ fn run_errands(shop: Shop, basket: Basket) needs { Machine } {
         while basket.next() is .Some(errand) {
             match errand {
                 .Fetch { change, path } => corvi_changes.fetch_for_card(change, path)
-                .LookAtProjects => {
-                    corvi_projects.look_at_all()
-                    corvi_projects.share_all()
-                }
+                .LookAtProjects => corvi_projects.look_at_all()
                 .Share { workspace, project } => corvi_projects.share_now(workspace, project)
                 .LookAtSchedules => corvi_schedules.look_at_all(shop.diary)
                 .LookAtSessions => if (try corvi_insights.look_at_sessions()) is .Err(error) { corvi_base.complain("could not record what agents ran: ${corvi_base.io_failure(error)}") }

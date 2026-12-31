@@ -4,13 +4,15 @@ import { existsSync } from "node:fs";
 import { readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { budget, waitFor } from "@corvi/test-support/wait";
+import { changeWith, pushedByColleague, worktree } from "../src/checkouts.ts";
 import { standIn } from "../src/programs.ts";
-import { git } from "../src/repositories.ts";
+import { git, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
 const corvi = suite("suite-sharing", {
   config: {
     machine: "desk",
+    extensions: ["git"],
     workspaces: [
       { id: "alpha", name: "Alpha" },
       { id: "beta", name: "Beta" },
@@ -115,7 +117,7 @@ test("a project that cannot be looked at is told in the log once, and holds up n
       async (title): Promise<string> => (await api.post("/api/projects", { title })).body.path,
     ),
   );
-  // It takes longer than the time between two looks, so they overlap.
+  // It takes longer than the time between two looks, so the next is asked for while this one is busy, and is skipped.
   await standIn(
     corvi.root(),
     "git",
@@ -133,6 +135,42 @@ exec "${Bun.which("git")}" "$@"`,
   await rm(join(corvi.root(), "bin", "git"));
   await writeFile(join(unread!, "one.md"), "One.\n");
   await until("the commit once git answers", async () => (await subjects(unread!)).length === 2);
+});
+
+test("a git that hangs in a project's folder holds up no other errand", async () => {
+  const { path } = (await api.post("/api/projects", { title: "Hanging" })).body;
+  const source = await repositoryWithRemote(corvi.root(), "fetched");
+  await changeWith(api, "SH-1", worktree(source));
+  const [held, asked] = ["held-git", "asked-git"].map((name) => join(corvi.root(), name));
+  await writeFile(held!, "");
+  await standIn(
+    corvi.root(),
+    "git",
+    `case "$PWD" in "${path}") echo "$*" >>"${asked}"; while [ -e "${held}" ]; do sleep 0.02; done ;; esac
+exec "${Bun.which("git")}" "$@"`,
+  );
+  try {
+    await until("the look", async () => existsSync(asked!));
+    // The time of several looks more.
+    await Bun.sleep(1_500);
+    expect((await Bun.file(asked!).text()).trim().split("\n")).toHaveLength(1);
+
+    // The card has what its remote has fetched, which is an errand too.
+    await pushedByColleague(corvi.root(), "fetched", { "theirs.txt": "Theirs.\n" });
+    const theirs = await git(source, "ls-remote", "origin", "refs/heads/main");
+    await api.get(`/api/changes/SH-1/cards/git/items?path=${encodeURIComponent(source)}`);
+    await until("the fetch for the card", async () =>
+      theirs.startsWith(await git(source, "rev-parse", "refs/remotes/origin/main")),
+    );
+
+    await writeFile(join(path, "one.md"), "One.\n");
+    await rm(held!);
+    await until("the commit once git goes on", async () => (await subjects(path)).length === 2);
+  } finally {
+    // Else the tests after this one meet a server that still hangs.
+    await rm(held!, { force: true });
+    await rm(join(corvi.root(), "bin", "git"));
+  }
 });
 
 test("what others pushed is taken in when nothing is new here", async () => {
