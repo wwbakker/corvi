@@ -196,3 +196,66 @@ test "the window's editor finds nothing wrong with a file that Corvi ships" {
         std.test.assert_eq(path, corvi_core.field_marks(kind.word(), text).map { it => it.why.clone() }, [])
     }
 }
+
+priv fn made_file(kind: Kind, source: Source, origin: str, id: str, text: str) -> ConfigFile {
+    ConfigFile { kind, id: id.clone(), relative: id.clone(), source, origin: origin.clone(), text: text.clone() }
+}
+
+test "every name that the window offers finds that one file here" {
+    for (field, kind, other, text) in [
+        ("---\nbasedOnHarnessProfile: \n---\n", "harness", Kind.Harness, "label: A"), ("---\nfrom:\n  - id: \n---\n", "decision", Kind.Principle, "summary: A")
+    ] {
+        let kinds: Vec<Kind> = [if other == .Harness { .Harness } else { .Decision }, other]
+        let files: Vec<ConfigFile> = []
+        for (source, origin, id) in [
+            (Source.Workspace, "", "base"), (.Workspace, "", "a/base"), (.Workspace, "", "a/env"), (.Workspace, "", "b/env"), (.Workspace, "", "only")
+            (.Project, "", "base"), (.Project, "", "c/env"), (.Repository, "shop", "base"), (.Repository, "shop", "x/y"), (.Repository, "site", "x/y"), (.Repository, "site", "z")
+        ] { files.push(made_file(kinds[files.len() % 2], source, origin, id, "---\n$text\n---\n")) }
+        // One that does not read, with the name of one that does.
+        files.push(made_file(kinds[0], .Project, "", "only", "---\n$text\nreviewed: soon\nharness: [a]\n---\n"))
+        let known = Known { files: files.clone(), said: files.map { it => said_of(it) }, skills: [] }
+        assert !known.counts(files.len() - 1)
+        let shown: Vec<corvi_api.ConfigFile> = []
+        for at in 0..files.len() { shown.push(known.entry(at, "", [], [])) }
+        let n: u64 = 0
+        for (source, origin) in [(Source.Workspace, ""), (Source.Project, ""), (Source.Repository, "shop"), (Source.Repository, "site")] {
+            let place = corvi_core.name_place(kind, field, field.len() - 5) ?? { assert false; return }
+            let found = place.offers(shown, corvi_core.Writer { key: "", source: source.word(), origin: origin.clone() }) ?? { assert false; return }
+            for one in found.all {
+                n += 1
+                let .One { at } = known.named(kinds, one.label, .Some(Viewer { source, origin: origin.clone() })) else { std.test.assert_eq("finds one", one.label, ""); return }
+                let whose = if files[at].origin.is_empty() { files[at].source.word() } else { "repository ${files[at].origin}" }
+                assert one.detail.ends_with(whose) && (files[at].id == one.label || one.label.ends_with(corvi_changes.last_part(files[at].id)))
+            }
+        }
+        assert n > files.len() * 3
+    }
+}
+
+test "a reference that finds nothing is said with its place in the file first" {
+    let files: Vec<ConfigFile> = [
+        made_file(.Subagent, .Workspace, "", "worker", "---\nlabel: W\nharness: pi\nbasedOnHarnessProfile: gone\n---\nWork.\n")
+        made_file(.Principle, .Workspace, "", "simple", "---\nsummary: S\n---\n")
+        made_file(.Decision, .Workspace, "", "files", "---\nsummary: F\nfrom:\n  - id: simple\n  - id: gone\n    because: x\n---\n")
+        made_file(.Workflow, .Workspace, "", "flow", "label: F\nsteps:\n  - { id: a, label: A }\n  - { id: b, step: gone }\n  - { id: c, workflow: gone }\nedges: []\n")
+    ]
+    let known = Known { files: files.clone(), said: files.map { it => said_of(it) }, skills: [] }
+    known.weigh_workflows()
+    known.weigh_references()
+    known.weigh_principles("2026-12-31")
+    std.test.assert_eq("a profile", known.said[0].problems, ["basedOnHarnessProfile: no harness profile \"gone\""])
+    std.test.assert_eq("a decision", known.said[2].problems, ["from[0].because: required — why does this follow from \"simple\"?", "from[1].id: no principle or decision \"gone\""])
+    std.test.assert_eq("a workflow", known.said[3].problems, ["steps[1].step: no workflow step \"gone\"", "steps[2].workflow: no workflow template \"gone\""])
+}
+
+test "a step that is not there does not hide what is wrong with another" {
+    let files: Vec<ConfigFile> = [
+        made_file(.Workflow, .Workspace, "", "bad", "label: B\nsteps:\n  - { id: a, step: lost }\nedges: []\n")
+        made_file(.Workflow, .Workspace, "", "flow", "label: F\nsteps:\n  - { id: a, step: gone }\n  - { id: b, workflow: bad }\nedges: []\n")
+    ]
+    let known = Known { files: files.clone(), said: files.map { it => said_of(it) }, skills: [] }
+    known.weigh_workflows()
+    known.weigh_references()
+    let said = known.said[1].problems.clone()
+    assert said.len() == 2 && said.contains("steps[0].step: no workflow step \"gone\"") && said.any({ it => it.starts_with("steps[1].workflow: ") && it.contains("cannot be used") })
+}

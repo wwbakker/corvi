@@ -4,6 +4,20 @@ namespace corvi_desktop
 priv fn on_prompt(text: str) -> (Desk, str) {
     let d = Desk.opened([])
     for scene in scenes() { if scene.name == "configuration" { d = Desk.opened(scene.msgs) } }
+    d.put_open(text)
+}
+
+/// The window on a file of the workspace that says this, as text.
+priv fn on_file(path: str, text: str) -> (Desk, str) {
+    let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files })])
+    d.m.open_place(workspace_root(d.m.workspace_ids[0]), path)
+    d.show()
+    d.m.update(.Config(.Mode(1)))
+    d.show()
+    d.put_open(text)
+}
+
+priv fn Desk.put_open(move d: Desk, text: str) -> (Desk, str) {
     let name = d.m.cabinet.browses[d.m.browse() ?? 0].name_of(d.m.open_path())
     let at = d.m.paper(name) ?? 0
     d.m.papers[at].pad.put(text.replace("|", ""))
@@ -95,6 +109,29 @@ test "what is wrong is marked while it is typed, and told under the text with a 
     d.hit(.End)
     d.send(.Commit { text: "w" })
     assert d.m.papers[at].pad.marks.is_empty() && d.w.rect_of(line) is .None
+}
+
+test "the name of another file is written from what is offered" {
+    let (d, name) = on_file("reviewer.subagent.md", "---\nlabel: A\nbasedOnHarnessProfile: |\n---\nHello\n")
+    d.hit(.Char { ch: '.' }, ui.Mods { cmd: true })
+    assert d.is_offered().contains("pi-bare") && d.w.rect_of(under("offers/panel")) is .Some(_)
+    for letter in ["b", "a", "r"] { d.send(.Commit { text: letter.clone() }) }
+    std.test.assert_eq("what has it in its name", d.is_offered(), "pi-bare")
+    d.hit(.Enter)
+    assert d.m.words(name) == "---\nlabel: A\nbasedOnHarnessProfile: pi-bare\n---\nHello\n" && d.is_offered().is_empty()
+    // Without all that the file sees, a name could find another file than it seems to.
+    d.m.config.indexes = Map.new()
+    d.hit(.Backspace)
+    d.hit(.Char { ch: '.' }, ui.Mods { cmd: true })
+    assert d.is_offered().is_empty()
+}
+
+test "a workflow's text is offered the steps that there are" {
+    let (d, name) = on_file("release.workflow.yaml", "label: Release\nsteps:\n  - { id: a, step: im| }\nedges: []\n")
+    d.send(.Commit { text: "p" })
+    std.test.assert_eq("steps", d.is_offered(), "implement")
+    d.hit(.Tab)
+    assert d.m.words(name).contains("step: implement }")
 }
 
 test "a text that is no configuration file has neither" {
