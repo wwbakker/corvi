@@ -190,8 +190,14 @@ priv fn workspace_branch(m: Model, p: Palette, i: u64, mut v: ui.View<Msg>) {
         v.row("row", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(7.0, 0.0), ..row_style(p, on) }) }) { mut v =>
             v.on_click(.Go(.Workspace { at: i, view: m.workspace_view_kept(i) }))
             v.describe(if on { ui.SELECTED } else { 0 }, m.workspaces[i])
-            clipped(mut v, "name", m.workspaces[i], 13.0, ui.FACE_SEMIBOLD, p.nav_text)
-            if !corvi_core.source_of(m.workspace_ids[i]).is_empty() { say(mut v, "remote", "remote", 11.0, ui.FACE_REGULAR, p.nav_faint) }
+            // That it is unavailable is beside its name, where a long one does not cut it off.
+            let where_it_is = m.whereabouts(m.workspace_ids[i])
+            clipped(mut v, "name", if where_it_is == .Here { m.workspaces[i].clone() } else { m.source_name(corvi_core.source_of(m.workspace_ids[i])) }, 13.0, ui.FACE_SEMIBOLD, p.nav_text)
+            match where_it_is {
+                .Here => {}
+                .Elsewhere => say(mut v, "remote", "remote", 11.0, ui.FACE_REGULAR, p.nav_faint)
+                .Unavailable => say(mut v, "remote", "unavailable", 11.0, ui.FACE_REGULAR, p.warn)
+            }
             if is_folded { waits_shown(p, m.waits_of_workspace(i), mut v) }
         }
     }

@@ -4,8 +4,9 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { withoutPaneVariables } from "@corvi/test-support/isolation";
-import { pidAlive, testTempDir } from "@corvi/test-support/temp";
+import { pidAlive, testRun, testTempDir } from "@corvi/test-support/temp";
 import { waitFor } from "@corvi/test-support/wait";
+import { runOf, testRoots } from "../../../scripts/clean-test.ts";
 
 const REPO = join(import.meta.dir, "..", "..", "..");
 const SCRIPT = join(REPO, "scripts", "sandbox-server.ts");
@@ -254,27 +255,38 @@ test("--far starts a second sandbox that is a workspace of the first, goes away,
     expect(turned(root, "away")).toEqual({ code: 0, output: expect.stringContaining("is away") });
     await waitFor("the far server to be missed", async () => (await farStatus(url)) === "unavailable");
     expect((await fetch(`${url}/remote/far/api/changes`)).status).toBe(502);
-    // Two at once do not take each other's answer: one is told that the other is at it.
-    const both = await Promise.all(
-      (["away", "back"] as const).map(async (way) => {
+    // Many at once do not take each other's answer: each did it, or is told that another is at it.
+    const ways = Array.from({ length: 8 }, (_, at) => (at % 2 === 0 ? "away" : "back"));
+    const said = await Promise.all(
+      ways.map(async (way) => {
         const asked = Bun.spawn(["bun", SCRIPT, `--${way}`, root], {
           cwd: REPO,
           stdout: "pipe",
           stderr: "pipe",
         });
-        const said = (await new Response(asked.stdout).text()) + (await new Response(asked.stderr).text());
-        return said.includes(`the second server is ${way}`) || said.includes("being turned off or on");
+        return (await new Response(asked.stdout).text()) + (await new Response(asked.stderr).text());
       }),
     );
-    expect(both).toEqual([true, true]);
+    expect(
+      said.filter(
+        (one, at) =>
+          !one.includes(`the second server is ${ways[at]}`) && !one.includes("being turned off or on"),
+      ),
+    ).toEqual([]);
     // Asked twice, it is so already.
     turned(root, "away");
     expect(turned(root, "away").code).toBe(0);
     expect(turned(root, "back")).toEqual({ code: 0, output: expect.stringContaining("is back") });
     await waitFor("the far server to be found again", async () => (await farStatus(url)) === "available");
     expect(await titles("/remote/far/api/changes")).toEqual(["A change on the far server"]);
-    if (process.platform === "linux")
-      expect(processesOf(root).filter((one) => one.includes("corvi serve"))).toHaveLength(2);
+    if (process.platform === "linux") {
+      // `test:clean` finds both servers and their terminal hosts, if a test were to leave them.
+      const roots = await testRoots();
+      const ours = processesOf(root)
+        .map((one) => one.trim().replace(/^\d+ /, ""))
+        .filter((one) => /\/corvi .*serve |\/corvi-terminal-host --socket /.test(one));
+      expect(ours.map((one) => runOf(one, roots))).toEqual(Array.from({ length: 4 }, () => testRun()));
+    }
 
     // Its script is killed, and the server that this leaves is not in the way of the next one.
     const [script] = (await Bun.file(join(root, "far", "sandbox.pid")).text()).split("\n");

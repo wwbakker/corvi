@@ -818,7 +818,7 @@ single workspace (the common case) is unaffected.
 
 ### Remote workspaces that are unavailable
 
-An unreachable remote workspace stays in the column, marked **(Unavailable)**, and its last
+An unreachable remote workspace stays in the column, marked **unavailable**, and its last
 successfully read data stays readable, marked stale and read-only. A banner names it and the reason,
 with **Retry now** (check this workspace immediately) and **Local settings** (which reaches no remote).
 

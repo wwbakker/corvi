@@ -44,6 +44,21 @@ fn Model.source_name(m: Model, source: str) -> str {
     source.clone()
 }
 
+/// The computer that a workspace is on, in a sentence.
+fn Model.computer_of(m: Model, workspace: str) -> str {
+    let source = corvi_core.source_of(workspace)
+    if source.is_empty() { "this computer" } else { "${m.source_name(source)}'s computer" }
+}
+
+/// Where a workspace is, and whether it is known not to answer there.
+@derive(Copy, Eq, Show) enum Whereabouts { Here, Elsewhere, Unavailable }
+
+fn Model.whereabouts(m: Model, workspace: str) -> Whereabouts {
+    let source = corvi_core.source_of(workspace)
+    for one in m.sources { if one.id == source { return if one.why.is_empty() { .Elsewhere } else { .Unavailable } } }
+    .Here
+}
+
 /// The server that has what is on screen.
 fn Model.shown_source(m: Model) -> str {
     match m.screen {

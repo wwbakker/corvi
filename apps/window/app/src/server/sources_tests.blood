@@ -36,6 +36,25 @@ priv fn Model.goes_out(mut m: Model) -> str {
     out
 }
 
+test "a workspace elsewhere is called that, and what is of it is on the computer that has it" {
+    let m = both()
+    std.test.assert_eq("where they are", m.workspace_ids.map({ id => m.whereabouts(id) }), [Whereabouts.Here, .Elsewhere])
+    let absent = corvi_api.ProjectRepository { url: "https://x/one.git" }
+    for i in 0..2 {
+        m.projects.push(Project { id: "p$i", title: "P$i", workspace: m.workspace_ids[i].clone(), repositories: [absent.clone()] })
+        m.office.histories.insert(m.windows_key(.Project(i)), corvi_api.ProjectHistory {})
+    }
+    let d = Desk.opened([])
+    d.m = move m
+    for (i, computer) in [(0u64, "this computer"), (1, "Acme's computer")] {
+        d.m.go(.Project { at: i, view: .Overview })
+        d.show()
+        let texts = d.texts()
+        assert texts.contains("Its files and their history are only on $computer.") && texts.contains("Not on $computer")
+        assert texts.contains("Acme") && texts.contains("remote") && !texts.contains("unavailable")
+    }
+}
+
 test "a change elsewhere is worked on through its own server" {
     let m = both()
     assert m.changes.len() == 2 && m.changes[1].title == "There" && m.changes[1].workspace == 1 && m.workspaces == ["Home", "Acme"]
@@ -218,6 +237,7 @@ test "nothing is sent to a server that does not answer, and the window says so" 
     m.adopt(s)
     m.follow()
     assert !m.goes_out().contains("acme") && m.changes.len() == 2 && m.workspaces[1] == "Acme (Unavailable)"
+    std.test.assert_eq("where they are", m.workspace_ids.map({ id => m.whereabouts(id) }), [Whereabouts.Here, .Unavailable])
     m.set_phase(1, .Verification)
     assert m.goes_out() == "" && m.notice == "Acme is unavailable: nothing was sent."
     let d = Desk.opened([])
@@ -229,6 +249,11 @@ test "nothing is sent to a server that does not answer, and the window says so" 
     if d.w.rect_of(under("body/column/brand/raven")) is .Some(it) { std.test.assert_eq("under it", it.x, 14.0) } else { assert false }
     assert d.click("unavailable/retry")
     assert d.m.goes_out().contains("POST /api/remotes/acme/availability/retry ")
+    // The mark is beside the name in the column, where a long name does not cut it off.
+    d.m.go(.Events)
+    d.show()
+    let texts = d.texts()
+    assert texts.contains("Acme") && texts.contains("unavailable") && !texts.contains("remote") && !texts.contains("Acme (Unavailable)")
 }
 
 test "what was read of a server is read again once it is back" {

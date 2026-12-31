@@ -36,8 +36,8 @@
  * by it. It ends with the terminal that it was started in, also under `nohup`; `setsid` keeps it.
  *
  * `--far` is for what a client does with a workspace of another computer (`far-sandbox.ts`). `--away` and `--back` write what they
- * want to `<root>/far.wanted`, and the sandbox, which alone starts and ends the second one, answers in `<root>/far.is`. That file is
- * there while the sandbox can be asked, and whoever asks takes it away.
+ * want to `<root>/far.wanted`, with a name for the question, and the sandbox, which alone starts and ends the second one, answers in
+ * `<root>/far.<name>`. `<root>/far.ready` is there while it can be asked, and whoever asks takes that away.
  *
  * It cannot power this computer off: the program that would is a stand-in here, which refuses that and passes on the rest.
  *
@@ -48,8 +48,9 @@
  * seeded, and everything else goes to stderr.
  *
  * The root is not named with the reserved `corvi-` prefix: `bun run test:clean` sweeps those as
- * test runs, and a sandbox someone is looking at is not a leftover.
+ * test runs, and a sandbox someone is looking at is not a leftover. One that a test starts is, and has it.
  */
+import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
@@ -57,7 +58,7 @@ import { delimiter, join, resolve } from "node:path";
 import { besideIn, buildCorvi, CORVI } from "@corvi/server/node/beside";
 import { withoutPaneVariables } from "@corvi/test-support/isolation";
 import { followServerUrl, serverEnv } from "@corvi/test-support/server";
-import { pidAlive, testTempBase } from "@corvi/test-support/temp";
+import { pidAlive, testRun, testTempBase, testTempDir } from "@corvi/test-support/temp";
 import { HostClient } from "@corvi/terminal-host/node/host-client";
 import { type Ask, type FarSandbox, farSandbox, farVersion } from "./far-sandbox.ts";
 import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
@@ -336,7 +337,9 @@ const stop = async (root: string): Promise<number> => {
 };
 
 const wantedFile = (root: string): string => join(root, "far.wanted");
-const isFile = (root: string): string => join(root, "far.is");
+const readyFile = (root: string): string => join(root, "far.ready");
+/** One for each question, so that nobody takes the answer to another's. */
+const answerFile = (root: string, question: string): string => join(root, `far.${question}`);
 
 /** How long the second server has to come back. One of this checkout is built again when that was edited. */
 const BACK_MS = 90_000;
@@ -346,7 +349,7 @@ const turnFar = async (root: string, wanted: FarState): Promise<number> => {
   const found = await runningOn(root);
   if ("code" in found) return found.code === 0 ? 1 : found.code;
   // Taken by one alone when two ask at once.
-  const isTaken = await rm(isFile(root)).then(
+  const isTaken = await rm(readyFile(root)).then(
     () => true,
     () => false,
   );
@@ -356,10 +359,12 @@ const turnFar = async (root: string, wanted: FarState): Promise<number> => {
     );
     return 1;
   }
-  await writeFile(wantedFile(root), wanted);
+  const question = randomUUID();
+  await writeFile(wantedFile(root), `${wanted} ${question}`);
   const deadline = Date.now() + BACK_MS;
   while (Date.now() < deadline && pidAlive(found.pid)) {
-    const answer = await readFile(isFile(root), "utf8").catch(() => "");
+    const answer = await readFile(answerFile(root, question), "utf8").catch(() => "");
+    if (answer !== "") await rm(answerFile(root, question), { force: true });
     if (answer === wanted) {
       console.log(`sandbox:server: the second server is ${wanted}`);
       return 0;
@@ -376,17 +381,21 @@ const turnFar = async (root: string, wanted: FarState): Promise<number> => {
 
 /** Do what `turnFar` asks, for as long as the sandbox runs. */
 const followWishes = async (root: string, far: FarSandbox, isEnding: () => boolean): Promise<void> => {
-  await writeFile(isFile(root), "back");
+  await writeFile(readyFile(root), "");
   while (!isEnding()) {
-    const wanted = await readFile(wantedFile(root), "utf8").catch(() => "");
-    if (wanted === "away" || wanted === "back") {
+    const [wanted, question] = (await readFile(wantedFile(root), "utf8").catch(() => "")).split(" ");
+    if ((wanted === "away" || wanted === "back") && question !== undefined) {
       await rm(wantedFile(root), { force: true });
       const answer = await (wanted === "away" ? far.leave() : far.comeBack()).then(
         () => wanted,
         (error: unknown) => (error instanceof Error ? error.message : String(error)),
       );
       // One that ends meanwhile removes the root.
-      if (!isEnding()) await writeFile(isFile(root), answer);
+      if (!isEnding()) {
+        // First, since who gets the answer may ask again at once.
+        await writeFile(readyFile(root), "");
+        await writeFile(answerFile(root, question), answer);
+      }
     }
     await Bun.sleep(100);
   }
@@ -565,7 +574,11 @@ const main = async (): Promise<void> => {
     process.exitCode = 2;
     return;
   }
-  const root = args.root ?? (await mkdtemp(join(testTempBase(), "sandbox-")));
+  // That of a test names its run, for `clean-test.ts` to find what was left of it.
+  const isOfTest = (process.env.CORVI_TEST_RUN ?? "") !== "";
+  const fresh = (): Promise<string> =>
+    isOfTest ? testTempDir("sandbox") : mkdtemp(join(testTempBase(), "sandbox-"));
+  const root = args.root ?? (await fresh());
   await mkdir(root, { recursive: true });
   const socket = join(root, "state", "corvi", "host.sock");
 
@@ -587,7 +600,7 @@ const main = async (): Promise<void> => {
     else {
       // A kept root holds no sandbox any more: the next one on it writes its own.
       await rm(pidFile(root), { force: true });
-      await rm(isFile(root), { force: true });
+      await rm(readyFile(root), { force: true });
       say(`sandbox:server: kept ${root}`);
     }
   });
@@ -622,6 +635,7 @@ const main = async (): Promise<void> => {
     });
     const serve = (port: string): Promise<string> => {
       const started = Bun.spawn([CORVI, "serve"], {
+        ...(isOfTest ? { argv0: `${CORVI} --corvi-test-run=${testRun()}` } : {}),
         env: { ...env, CORVI_PORT: port },
         stdout: "pipe",
         stderr: "inherit",
