@@ -22,9 +22,12 @@ struct Sharing {
     is_waiting: bool = false
 }
 
-/// Has a project brought level with its remote while nobody waits for it.
+/// Has something done for a project while nobody waits for it.
 pub shareable service Couriers {
+    /// Brings it level with its remote.
     fn send(workspace: str, project: str);
+    /// Commits what the user saved in it.
+    fn keep(workspace: str, project: str);
 }
 
 bundle Reaching = { Desk, corvi_base.Commands, corvi_changes.Changes, corvi_changes.Errands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs }
@@ -66,7 +69,7 @@ fn bring_level(folder: str) -> bool needs { Desk, corvi_base.Commands, std.sys.F
     if ahead > 0 { corvi_git.push_origin(folder, branch)? }
     if behind == 0 { return false }
     let head = corvi_git.head(folder)
-    let problem = Desk.alone({ => step_forward(folder, theirs) })
+    let problem = Desk.alone(folder, { => step_forward(folder, theirs) })
     if !problem.is_empty() { fail corvi_base.conflict(problem) }
     corvi_git.head(folder) != head
 }

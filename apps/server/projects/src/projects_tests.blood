@@ -30,6 +30,26 @@ test "what is asked for while a remote is asked is looked at once more, and noth
     std.test.assert_eq("later", idle.asked(), Sharing { folder: "/p", level: 5 })
 }
 
+test "one is sent for all that is saved in a project, and no save is left behind" {
+    let drawer = Drawer.new()
+    defer Drawer.release(move drawer)
+    provide { std.sys.Host, Watching(drawer) } {
+        assert Desk.hand_in("/p", "a.md") && !Desk.hand_in("/p", "b.md") && !Desk.hand_in("/p", "a.md")
+        // Another project has its own.
+        assert Desk.hand_in("/q", "a.md")
+        std.test.assert_eq("first", Desk.next_saved("/p"), .Some("a.md"))
+        // Saved once more while it is committed: that text may have come too late for it.
+        assert !Desk.hand_in("/p", "a.md")
+        std.test.assert_eq("second", Desk.next_saved("/p"), .Some("b.md"))
+        std.test.assert_eq("again", Desk.next_saved("/p"), .Some("a.md"))
+        // Also with none left it is still at it, until it asked.
+        assert !Desk.hand_in("/p", "c.md")
+        std.test.assert_eq("last", Desk.next_saved("/p"), .Some("c.md"))
+        std.test.assert_eq("done", Desk.next_saved("/p"), .None)
+        assert Desk.hand_in("/p", "d.md") && !Desk.hand_in("/q", "b.md")
+    }
+}
+
 fn named(count: u64) -> Vec<corvi_api.ChangedFile> {
     let all: Vec<corvi_api.ChangedFile> = []
     for i in 0..count { all.push(corvi_api.ChangedFile { path: "f$i.md", change: "modified", bytes: 1 }) }

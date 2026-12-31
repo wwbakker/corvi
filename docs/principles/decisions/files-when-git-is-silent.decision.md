@@ -19,8 +19,10 @@ reviewed: 2026-12-31
 | Whether git ignores a file that was just made | It says nothing of it: the file is there, and that is no failure. |
 
 For what somebody waits for, a list or the look at what a deletion loses, git has 10 seconds. What does not need git does not
-ask it first. A file is read without it, and written before git is asked to commit it: with a git that hangs, only the answer
-to that save waits.
+ask it first: a file is read and saved without it, and [its commit follows](project-history-by-corvi.decision.md).
+
+The programs that Corvi runs share a number of places, and those of one folder get at most half of them. So where git hangs, what
+is asked of it again and again waits there, and the other folders go on. For a list that wait is part of its 10 seconds.
 
 ## Trade-off
 

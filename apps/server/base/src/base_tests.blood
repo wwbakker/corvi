@@ -87,7 +87,7 @@ fn order(words: [str]) -> Order { Order { words: std.slice.to_vec(words) } }
 test "a program runs, says how it ended, and gets no input" {
     let runner = Runner.new(places_of([("PATH", "/usr/bin:/bin"), ("CORVI_PORT", "1"), ("A", "1"), ("B", "1"), ("CORVI_CLI_TIMEOUT", "1")]))
     defer Runner.release(move runner)
-    provide { std.sys.SystemProcess, Running(runner), InEnvironment([("B", "2"), ("C", "2")]) } {
+    provide { std.sys.Host, Running(runner), InEnvironment([("B", "2"), ("C", "2")]) } {
         let ran = Commands.run(Order { words: ["sh", "-c", "cat; pwd; echo \"$$A$$B$$C$$CORVI_PORT\"; echo bad >&2; exit 3"], folder: "/usr", env: [("C", "3")] })
         assert ran == Ran { code: 3, out: "/usr\n123\n", err: "bad\n" }
         std.test.assert_eq("complaint", ran.complaint(), "bad")
@@ -103,6 +103,43 @@ test "a program runs, says how it ended, and gets no input" {
         std.test.assert_eq("stayed", Commands.run(Order { words: ["sleep", "4"], may_stay: true }).code, 0)
         assert Commands.run(order(["sh", "-c", "head -c 300000 /dev/zero | tr '\\000' x"])).out.len() == 300_000
     }
+}
+
+test "programs that hang in one folder leave places for the others, and who waits there is told in time" {
+    let runner = Runner.new(places_of([("PATH", "/usr/bin:/bin"), ("CORVI_PARALLEL", "4")]))
+    defer Runner.release(move runner)
+    provide { std.sys.Host, Running(runner) } {
+        let link = std.r#test.TempDir.with_prefix("corvi-base")?
+        defer link.close_quiet()
+        std.sys.Fs.symlink("/usr", "${link.path()}/usr")?
+        // All that may run at once in this folder.
+        let gate = runner.enter("/usr")
+        gate.with { gate => gate.acquire(2) }
+        std.test.assert_eq("elsewhere", Commands.run(Order { words: ["pwd"], folder: "/" }).out, "/\n")
+        std.test.assert_eq("nowhere", Commands.run(order(["echo", "a"])).out, "a\n")
+        let late = Commands.run(Order { words: ["pwd"], folder: "/usr", seconds: .Some(1) })
+        std.test.assert_eq("late", late, Ran { code: 124, out: "", err: "pwd did not start within 1 seconds: other programs in /usr do not end" })
+        std.test.assert_eq("by a link", Commands.run(Order { words: ["pwd"], folder: "${link.path()}/usr", seconds: .Some(1) }).code, 124)
+        gate.with { gate => gate.release(2) }
+        // What it waited is part of its time.
+        std.test.assert_eq("little left", runner.run_at_gate(Order { words: ["sleep", "5"], folder: "/usr", seconds: .Some(5) }, 500_000_000).err, "sleep 5 timed out after 5 seconds")
+        std.test.assert_eq("again", Commands.run(Order { words: ["pwd"], folder: "/usr" }).out, "/usr\n")
+        std.sync.Shared.release(move gate)
+        runner.leave("/usr")
+        // Nothing is kept of a folder where nothing runs.
+        std.test.assert_eq("folders", runner.corners.with_mutex({ mut corners => corners.len() }), 0)
+    }
+}
+
+test "a program that waited for its folder has all of the usual time, and only what is left of a time of its own" {
+    let second: u64 = 1_000_000_000
+    let usual = order(["git", "add"])
+    std.test.assert_eq("usual", usual.time_left(120, 119 * second), .Some(120 * second))
+    let own = Order { seconds: .Some(10), ..usual.clone() }
+    std.test.assert_eq("own", own.time_left(120, 4 * second), .Some(6 * second))
+    // Nothing would be no limit.
+    std.test.assert_eq("too late", own.time_left(120, 10 * second), .None)
+    std.test.assert_eq("no limit", Order { seconds: .Some(0), ..usual.clone() }.time_left(120, 500 * second), .Some(0))
 }
 
 fn close_soon(move runner: Runner) needs { std.sys.Clock } {

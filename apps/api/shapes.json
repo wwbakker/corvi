@@ -152,7 +152,7 @@
     "GET /api/projects": "ProjectList",
     "POST /api/projects": "ProjectDetail",
     "GET /api/projects/:id": "ProjectDetail",
-    "PATCH /api/projects/:id": "ProjectDetail",
+    "PATCH /api/projects/:id": "ProjectRecord",
     "POST /api/projects/:id/clone": "ProjectDetail",
     "PUT /api/projects/:id/remote": "ProjectDetail",
     "DELETE /api/projects/:id/remote": "ProjectDetail",
