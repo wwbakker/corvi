@@ -78,11 +78,10 @@ test "two clicks select a word, three the block, and with Shift a press goes on 
     std.test.assert_eq("word", d.m.selected.text, "Take")
     d.click_at(x, y)
     std.test.assert_eq("block", d.m.selected.text, "Take the first one?")
-    d.m.update(.Words(.Press { key: d.key(), x: 0.0, y: 0.0, clicks: 2, extends: false }))
+    d.m.update(.Words(.Press { key: d.key(), x: at.0, y: at.1, clicks: 2, extends: false }))
     d.show()
-    let Some(all) = d.w.rect_of(of) else { assert false; return }
     let end = d.spot(of, "Or not.")
-    d.m.update(.Words(.Press { key: d.key(), x: end.2 - all.x, y: end.1 - all.y, clicks: 1, extends: true }))
+    d.m.update(.Words(.Press { key: d.key(), x: end.2, y: end.1, clicks: 1, extends: true }))
     d.show()
     std.test.assert_eq("on", d.m.selected.text, "Take the first one?\n\nOr not.")
 }
@@ -171,4 +170,43 @@ test "a letter that is made of several is one, and copied without spaces around 
     d.m.update(.Words(.All(d.key())))
     d.show()
     std.test.assert_eq("all", d.m.selected.text, "⚠️ Take one, or two. 👩‍💻")
+}
+
+test "a drag that begins on a link selects and does not open it, a click opens it once, and so does Enter" {
+    let (d, of) = Desk.reading("See [the page](https://a.example/b) first")
+    let (link, last) = (d.spot(of, "the page"), d.spot(of, "first"))
+    d.drag_over((link.0 + 1.0, link.1), (last.2, last.1))
+    std.test.assert_eq("from the link", d.m.selected.text, "the page first")
+    assert d.m.opens.is_empty()
+    d.send(.Key { key: .Char { ch: 'c' }, mods: CTRL })
+    assert d.m.copied == .Some("the page first")
+    // Also when it ends on the same link.
+    d.drag_over((link.2 - 1.0, link.1), (link.0 + 1.0, link.1))
+    assert d.m.selected.text == "the page" && d.m.opens.is_empty()
+    d.click_at(link.0 + 20.0, link.1)
+    assert d.m.opens == ["https://a.example/b"] && d.m.selected.text.is_empty()
+    d.send(.Key { key: .Enter })
+    assert d.m.opens.len() == 2
+    // With Shift it goes on from the last press, and no more.
+    let (x, y) = (last.2, last.1)
+    d.m.update(.Words(.Press { key: d.key(), x, y, clicks: 1, extends: false }))
+    d.show()
+    d.m.update(.Words(.Press { key: d.key(), x: link.0 + 1.0, y, clicks: 1, extends: true }))
+    d.m.update(.Words(.LetGoOfLink { url: "https://a.example/b", x: link.0 + 1.0, y }))
+    d.show()
+    assert d.m.opens.len() == 2
+}
+
+test "the words of a document lie on whole points, as Blood cuts letters off that do not" {
+    let (d, of) = Desk.reading("Any page\n\n## Of `my` story\n\n- by *day*\n1. or [night](https://a.example)\n\n| any | body |\n| - | - |\n| by | day |\n\n```ts\nconst any = \"day\";\n```")
+    let decl = d.w.slab.v.decl
+    let Some(node) = decl.find(of) else { assert false; return }
+    let count: u64 = 0
+    for i in node.to_u64()..decl.end[node.to_u64()].to_u64() {
+        if decl.text_len[i].to_u64() == 0 { continue }
+        let Some(r) = d.w.rect_of(decl.id[i]) else { continue }
+        assert r.y == r.y.round() && r.h == r.h.round()
+        count += 1
+    }
+    assert count > 10
 }

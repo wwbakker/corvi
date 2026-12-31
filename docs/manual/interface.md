@@ -676,9 +676,8 @@ one it read, or from its recommendation when it read none. So an answer you take
 it nothing. A question the agent took back reads **withdrawn** and cannot be answered.
 
 A question is drawn [as Markdown reads](#reading-markdown). Drag over it to select a part, click twice for a word or
-three times for a paragraph, and copy that with `Ctrl+C`. Begin beside a link, as a press on one is for the link. A
-right-click has **Copy question** too, which copies all of it as Markdown; `Shift+F10` opens that menu when the
-question has the keyboard.
+three times for a paragraph, and copy that with `Ctrl+C`. A right-click has **Copy question** too, which copies all of
+it as Markdown; `Shift+F10` opens that menu when the question has the keyboard.
 
 A few questions are ones the agent cannot go on without, such as permission to go past a limit its
 workflow step sets. It asks them to wait for, and stops: such a question reads **the agent has
