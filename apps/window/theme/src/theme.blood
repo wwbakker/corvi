@@ -38,6 +38,11 @@ pub struct Palette {
 }
 
 pub const ORANGE: u32 = 0xfd6701
+/// These of Dusk are numbers too, for what is not drawn by Blood: the phone's own text fields, and the colours of its terminal.
+pub const DUSK_BG: u32 = 0x07062a
+pub const DUSK_TEXT: u32 = 0xeceaff
+pub const DUSK_FAINT: u32 = 0x8e8bc0
+pub const DUSK_ACCENT: u32 = 0x6b7bff
 const ULTRAMARINE: u32 = 0x0019fc
 
 pub fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
@@ -86,8 +91,8 @@ pub fn hues_of(change: Option<u64>) -> Hues {
 pub fn Look.palette(l: Look, hues: Hues) -> Palette {
     match l {
         .Dusk => Palette {
-            bg: rgb(0x07062a), surface: shade(rgb(0x090a2c), 0.78), panel: rgb(0x0b0b33), well: rgb(0x04041a)
-            text: rgb(0xeceaff), muted: rgb(0xb7b4e4), faint: rgb(0x8e8bc0), accent: rgb(0x6b7bff), info: rgb(0x8fa0ff)
+            bg: rgb(DUSK_BG), surface: shade(rgb(0x090a2c), 0.78), panel: rgb(0x0b0b33), well: rgb(0x04041a)
+            text: rgb(DUSK_TEXT), muted: rgb(0xb7b4e4), faint: rgb(DUSK_FAINT), accent: rgb(DUSK_ACCENT), info: rgb(0x8fa0ff)
             ok: rgb(0x4ef0a0), warn: rgb(0xffcf5a), error: rgb(0xff6b8a), purple: rgb(0xb48cff), ideation: rgb(0x55f0dc)
             line: white(0.14), raise: white(0.06), hover: white(0.12), selection: tint(rgb(0x6b7bff), 0.4)
             nav: shade(rgb(0x080a30), 0.5), nav_text: rgb(0xe8e9ff), nav_muted: rgb(0xb8bdf0), nav_faint: rgb(0x959bdc)

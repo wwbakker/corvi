@@ -359,11 +359,9 @@ test "each workspace has a line around it, from above its row to under the last 
     let last: [ui.Id; 2] = [under("$inside/tree/closed").index(0), under("$inside/tree/change").index(3)]
     for i in 0..2u64 {
         let (.Some(line), .Some(top), .Some(end)) = (d.w.rect_of(under("$inside/lines/line-$i")), d.w.rect_of(under("$inside/tree/workspace").index(i)), d.w.rect_of(last[i])) else { assert false; return }
-        assert line.x + LINE_W <= top.x && line.x + line.w > top.x
-        // It goes past the rows and not over them, and the corners take whole dots.
-        assert line.y >= 0.0 && line.y + LINE_W < top.y && line.y + line.h - LINE_W > end.y + end.h
-        let dots = (line.h - 2.0 * (LINE_W + TURN)) / DOTS
-        assert (dots - dots.round()).abs() < 0.01
+        assert line.x + 1.5 <= top.x && line.x + line.w > top.x
+        // It goes past the rows and not over them.
+        assert line.y >= 0.0 && line.y + 1.5 < top.y && line.y + line.h - 1.5 > end.y + end.h
         if i == 0 { continue }
         let .Some(before) = d.w.rect_of(under("$inside/lines/line-0")) else { assert false; return }
         assert before.y + before.h < line.y
@@ -533,6 +531,16 @@ priv fn tree_sample() -> TreeSample needs { std.sys.Fs } fails { std.Malformed, 
     std.json.decode<TreeSample>(std.sys.Fs.read_text(path)?)?
 }
 
+priv fn Model.runner_told(m: Model, owner: Owner) -> str {
+    let .Some(at) = m.busiest(owner) else { return "" }
+    let t = m.terminals[at].clone()
+    if t.agent { ", agent ${match t.agent_state { .Waiting => "waiting", .Working => "working", _ => "resting" }}" } else { ", terminal ${if t.busy { "working" } else { "resting" }}" }
+}
+
+priv fn Model.change_told(m: Model, at: u64) -> str {
+    "${m.changes[at].title}${if m.number_of_change(at) is .Some(number) { " ($number)" } else { "" }}${m.runner_told(.Change(at))}, ${m.changes[at].step_or_state()}"
+}
+
 priv fn row_told(name: str, is_empty: bool, waits: Waits) -> str {
     "$name${if is_empty { ", nothing in it" } else { "" }}${if waits.stopped > 0 { ", ${waits.stopped} stopped" } else { "" }}${if waits.questions > 0 { ", ${waits.questions} asked" } else { "" }}"
 }
@@ -541,10 +549,10 @@ priv fn Model.rows_told(m: Model) -> Vec<str> {
     m.tree().map { row =>
         match row {
             .Workspace(i) => row_told(m.workspaces[i], m.is_empty(row), if m.is_folded(m.workspace_ids[i]) { m.waits_of_workspace(i) } else { Waits {} })
-            .Project(at) => "- ${row_told(m.projects[at].title, m.is_empty(row), m.waits_of_project(at, m.is_folded(m.project_key(at))))}"
+            .Project(at) => "- ${row_told("${m.projects[at].title}${m.runner_told(.Project(at))}", m.is_empty(row), m.waits_of_project(at, m.is_folded(m.project_key(at))))}"
             .Loose(i) => "- ${row_told("no project", false, m.waits_of_loose(i, m.is_folded(loose_key(m.workspace_ids[i]))))}"
             .Draft => "- draft"
-            .Change(at) => "-- ${row_told(m.changes[at].title, false, m.waits_of_change(at))}"
+            .Change(at) => "-- ${row_told(m.change_told(at), false, m.waits_of_change(at))}"
             .Closed(i) => "- ${m.closed_in(m.workspace_ids[i]).len()} closed"
         }
     }

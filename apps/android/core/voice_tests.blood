@@ -184,7 +184,7 @@ test "a computer that cannot set voice up says why, and offers nothing" {
 test "how the setup stands is read again when the computer is back, and never for another problem" {
     // For a new change, which stays open while the connection is gone.
     let m = at_terminal()
-    let _ = does(mut m, .NewChange)
+    let _ = does(mut m, .NewChangeOf("client"))
     let _ = does(mut m, .Dictate(.NewTitle))
     let _ = hears(mut m, .VoiceSaid(1, VOICE_MISSING))
     let _ = hears(mut m, .Offline(""))

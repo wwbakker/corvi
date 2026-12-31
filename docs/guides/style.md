@@ -21,7 +21,7 @@ For Blood and TypeScript alike. [Writing Blood](writing-blood.md) has what is pa
 
 ## The interface
 
-- Colors, spacing and type come from the theme (`apps/window/look`), never from a number where it is used.
+- Colors come from the theme (`apps/window/theme`), and spacing and type from the parts of a screen (`apps/window/look`), never from a number where it is used.
 - Every control has a name, and everything can be done with the keys.
 - The same thing looks and works the same on Linux and macOS, unless the system has its own way.
 

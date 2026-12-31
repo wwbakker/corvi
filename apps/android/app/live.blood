@@ -217,7 +217,7 @@ priv fn Live.is_editing(l: Live) -> bool {
 
 /// Scroll the field being edited above the keyboard, which takes its room from the screen.
 priv fn Live.reveal_field(mut l: Live) {
-    let area = ui.key("page").child(match l.app.model.screen { .Pair => "pair", .NewChange => "new-change", _ => "change" })
+    let area = page_id().child(match l.app.model.screen { .Pair => "pair", .NewChange => "new-change", _ => "change" })
     let focus = l.surface.inner.window.focused()
     let .Some(view) = l.surface.inner.window.rect_of(area) else { return }
     if l.revealed == focus && l.revealed_h == view.h { return }
@@ -231,7 +231,7 @@ priv fn Live.reveal_field(mut l: Live) {
     if l.surface.inner.window.eph.scroll_by(area, hidden, limit, now) { l.surface.inner.window.invalidate() }
 }
 
-priv fn pane_area() -> ui.Id { ui.key("page").child("pane") }
+priv fn pane_area() -> ui.Id { page_id().child("pane") }
 
 /// Fit the terminal to where the frame just laid out put it.
 priv fn Live.fit_terminal(mut l: Live, handle: u64) needs { ui.WindowHost } {

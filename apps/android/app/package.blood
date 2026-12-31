@@ -7,6 +7,7 @@ Package {
         Dep { name: "corvi_phone_api", source: .Path { path: "../../api/phone" } },
         Dep { name: "corvi", source: .Path { path: "../core" } },
         Dep { name: "corvi_icons", source: .Path { path: "../../window/icons" } },
+        Dep { name: "corvi_theme", source: .Path { path: "../../window/theme" } },
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.android", source: .Blood, allow_ffi: true },
         Dep { name: "ui.tokens", source: .Blood },

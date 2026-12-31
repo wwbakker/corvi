@@ -1,0 +1,8 @@
+/// Corvi's themes: their colours, what lies behind everything in them, and the raven. The phone app has them from here too, as it
+/// has the icons, and nothing else of the window: every change of what it uses offers phones an update. It shares the window's
+/// namespace.
+Package {
+    name: "corvi_theme"
+    entry: "corvi_desktop"
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }]
+}

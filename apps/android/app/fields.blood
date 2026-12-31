@@ -27,7 +27,7 @@ struct Fields {
 priv const PLAN_HEIGHT: f32 = 100.0
 
 fn Fields.new() -> Fields {
-    let own = ui.android.Editor { keyboard: .Message, placeholder: "What should it do?", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
+    let own = ui.android.Editor { keyboard: .Message, placeholder: "What should it do?", rgb: corvi_desktop.DUSK_TEXT, hint_rgb: corvi_desktop.DUSK_FAINT, caret_rgb: .Some(corvi_desktop.DUSK_ACCENT) }
     let address = ui.android.Editor { keyboard: .Link, action: .Next, placeholder: "computer.tailnet.ts.net", ..own.clone() }
     let code = ui.android.Editor { keyboard: .Plain, action: .Done, placeholder: "From the same page", ..own.clone() }
     // Not Next: that is a Tab, which stops at the Speak button in between. `live.blood` moves on itself.
@@ -46,7 +46,7 @@ fn Fields.new() -> Fields {
 
 /// Where the screens draw it; none while there is nothing it would be for.
 fn Field.id(f: Field, m: corvi.Model) -> Option<ui.Id> {
-    let page = ui.key("page")
+    let page = page_id()
     match f {
         .Address => .Some(page.child("pair").child("form").child("address-group").child("address"))
         .Code => .Some(page.child("pair").child("form").child("code-group").child("code"))

@@ -123,7 +123,8 @@ computer that can build the app. Without the installed app, run `bun install` an
 
 The phone needs Tailscale, signed in to the same tailnet. Open the app, enter the published address and a
 pairing code from the steps above, and connect. The phone then stands in the device list like any other,
-and is revoked there.
+and is revoked there. **Disconnect**, in the settings of the app, only makes the phone forget the computer: revoke it in the
+list as well.
 
 A terminal is live on one screen at a time, as between two computers: opening it on the phone takes it from
 the desktop and gives it the phone's size, and either side can take it back. Tap a terminal for the
@@ -152,18 +153,18 @@ in Android's settings for the app, under Notifications. Settings → Notificatio
 it is about, or the page of its project, with the terminal one tap further, so that it stays on the
 computer until you open it. Android shows several as one group: a tap on that opens the list of projects,
 and they all stay until you open or dismiss them. The phone stays silent while you use Corvi on the
-computer, and starts two minutes after you last did. Turn them off for this phone below the list of projects.
+computer, and starts two minutes after you last did. Turn them off for this phone in its settings, behind the button at the
+top right. A yellow dot on that button says that Android holds notifications back.
 
 **Projects.** The first screen is the tree of the window: each workspace, its projects, and under those their changes, with the
-same icons. The arrow with its icon folds a workspace, a project or **Projectless**, which the phone remembers, and what is folded
+same icons and marks. The arrow with its icon folds a workspace, a project or **Projectless**, which the phone remembers, and what is folded
 says how much waits for you in it. What has nothing under it has no arrow. A tap on a project opens its page, with
 its terminals and **New terminal**. Closing a project and opening it again is done on a computer, and so is approving a prompt or
 script that [runs by itself](interface.md#schedules): the phone only tells you.
 
-**New change.** **+** on a workspace starts one in the project you used last there, **New change** on the page of a project one in
-that, and **New change** above the list one in the project you used last. Give it a title, say what should change, and choose
-another project if you want, the repositories and a workflow. The list holds the repositories you used lately; add another on the
-computer. With a workflow, an agent starts on it at once, unless you turn that off.
+**New change.** **+** on a workspace starts one in the project you used last there, and **New change** on the page of a project one in
+that. Give it a title, say what should change, and choose another project if you want, the repositories and a workflow. The list
+holds the repositories you used lately; add another on the computer. With a workflow, an agent starts on it at once, unless you turn that off.
 
 **Voice.** Tap **mic** below a terminal, or **Speak** at a text field, and talk: the words appear as you
 speak. **Done** puts the text at the cursor; in a terminal you press Enter yourself. Your computer turns the

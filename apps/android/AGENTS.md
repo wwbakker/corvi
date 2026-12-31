@@ -25,7 +25,8 @@ It pairs as a device, like a browser on another machine does.
 
 The API. Its types are in `../api/phone` (`corvi_phone_api`), which has only those that the app uses, and shares the
 namespace `corvi_api` with the rest in `../api`. To use another one, move it to `../api/phone`: that package is part of the
-app's version, and the rest of the API is not. The icons are the window's (`../window/icons`). `test/shell.test.ts` holds what goes without these types, such as what the
+app's version, and the rest of the API is not. The icons are the window's (`../window/icons`), and so are the colours, the sky
+and the raven (`../window/theme`). `test/shell.test.ts` holds what goes without these types, such as what the
 Java code reads, to `apps/api/shapes.json`.
 
 ## Entrypoints
@@ -62,7 +63,7 @@ The emulator hears speech through its gRPC call `injectAudio`; start it with `-g
 - `core/model.blood` does no I/O. It answers an event with commands, and the shell carries them out.
 - The numbers in `core/shell.blood` and those in `Shell`, `TerminalLink`, `Dictation` and `Updater` are one
   protocol: change both together.
-- The app's version name is a hash of its sources (`src/inputs.ts`), with `../api/phone`, `../window/icons` and the workspace and lock file of `apps`, and the version code never changes. Another
+- The app's version name is a hash of its sources (`src/inputs.ts`), with `../api/phone`, `../window/icons`, `../window/theme` and the workspace and lock file of `apps`, and the version code never changes. Another
   name than the server offers means an update, also to an older one. A source file that is left out of the hash changes the
   app without an update.
 - An update is installed only when every byte is what the server promised, and only when the user asks.
@@ -73,7 +74,7 @@ The emulator hears speech through its gRPC call `injectAudio`; start it with `-g
   one connection that carries nothing but notices, and only while Android lets them be shown.
 - `NoticeService` keeps the id of the last message, and only after it showed what the message holds: the
   next connection gives it back, and the server tells the rest. The server pings every minute, so silence means a lost connection.
-- The tree follows the rules of the window's column (`../window/app/src/window/branches.blood`). `../api/tree.json` has answers of a
+- The tree follows the rules of the window's column (`../window/app/src/window/branches.blood`), and looks like it, with rows for a finger. `../api/tree.json` has answers of a
   server and the tree that both make of them, and a test of each reads it: change them together.
 - A notice about the change or project on screen is not shown, and opening one takes its notices away. The
   model says which one that is (`VIEWING`). When the app comes back in sight, that waits for `onResume`: only then has

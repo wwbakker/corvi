@@ -42,12 +42,16 @@ test "the list leaves out finished changes, and has the oldest first" {
     assert ids == ["old", "idea", "A newer one", "stuck"]
 }
 
-test "a change with agents counts those, not its other terminals" {
+test "a row shows the agent that waits before one that works, and before a terminal" {
     let m = paired()
     let _ = got(mut m, .Terminals, 200, TERMINALS)
-    let _ = got(mut m, .Questions, 200, QUESTIONS)
-    assert m.activity(.Change { id: "new" }) == Activity { agents: true, needs_input: 1, working: 1, done: 0, questions: 1 }
-    assert m.activity(.Change { id: "old" }) == Activity {}
+    let change = Owner.Change { id: "new" }
+    assert m.busiest(change) == Option.Some(Runner { is_agent: true, doing: .Waiting }) && m.busiest(.Change { id: "old" }) is .None
+    // The one that waited finished its turn since: that waits for nobody.
+    let _ = got(mut m, .Terminals, 200, TERMINALS.replace("\"attentionReason\":\"input\"", "\"attentionReason\":\"done\""))
+    assert m.busiest(change) == Option.Some(Runner { is_agent: true, doing: .Working })
+    let _ = got(mut m, .Terminals, 200, TERMINALS.replace("\"icon\":\"agent\"", "\"icon\":\"terminal\""))
+    assert m.busiest(change) == Option.Some(Runner { is_agent: false, doing: .Working })
 }
 
 test "news during a read asks once more, when the read is answered" {
@@ -126,9 +130,27 @@ test "a revoked phone goes back to pairing, with the address filled in and nothi
     assert m.pair_problem == "This phone was disconnected."
 }
 
+test "Settings leads back to the tree, and first out of the question whether to disconnect" {
+    let m = paired()
+    let out: Vec<Command> = []
+    press(mut m, .OpenSettings, mut out)
+    assert (m.screen is .Settings) && m.can_go_back() && m.viewing().is_empty()
+    press(mut m, .Disconnect, mut out)
+    press(mut m, .Back, mut out)
+    assert (m.screen is .Settings) && !m.confirming_disconnect
+    press(mut m, .Back, mut out)
+    assert (m.screen is .Tree) && !m.can_go_back()
+    // A notification that is tapped leads out of it too, and the question is not there the next time.
+    press(mut m, .OpenSettings, mut out)
+    press(mut m, .Disconnect, mut out)
+    receive(mut m, .Opened(.Some(.Change { id: "new" })), mut out)
+    assert (m.screen is .Change) && !m.confirming_disconnect && out.is_empty()
+}
+
 test "disconnecting is asked twice" {
     let m = paired()
     let out: Vec<Command> = []
+    press(mut m, .OpenSettings, mut out)
     press(mut m, .Disconnect, mut out)
     assert out.is_empty() && m.confirming_disconnect
     press(mut m, .KeepConnected, mut out)
