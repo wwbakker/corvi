@@ -1,10 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
-import { appendFile, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, copyFile, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { testTempDir } from "@corvi/test-support/temp";
 import { waitFor } from "@corvi/test-support/wait";
-import { type Agent, startAgent } from "../src/agent-hooks.ts";
-import { hookCommand } from "../src/under-test.ts";
+import { type Agent, processes, startAgent } from "../src/agent-hooks.ts";
+import { corvi, hookCommand } from "../src/under-test.ts";
 
 /** What Corvi runs inside Claude Code and Antigravity: hooks that note what the agent does, and a reporter that tells
  * the server. */
@@ -302,6 +302,29 @@ test("a reporter that was killed is replaced by the next hook, and one that lost
   expect(await claude.files()).toHaveLength(2);
   expect(claude.statuses().filter((it) => it.status === "clear")).toEqual([]);
   expect(await claude.log()).toEqual([expect.stringContaining("claude reporter: reporter 1 took over")]);
+});
+
+test("a hook whose program is replaced while it runs, as an update does, is told all the same", async () => {
+  const program = join(root, "installed-corvi");
+  await copyFile(corvi, program);
+  await using claude = await startAgent(root, "claude", "updated", {}, program);
+  const input = join(root, "updated.pipe");
+  expect(Bun.spawnSync(["mkfifo", input]).exitCode).toBe(0);
+  const ran = claude.hooks({ event: "Stop", from: input });
+  // The hook waits for as long as this is open, and the agent for the hook.
+  await using pipe = await open(input, "w");
+  await waitFor("the hook to run", async () =>
+    (await processes()).some(({ command }) => command === `${program} hook claude Stop`),
+  );
+  await copyFile(corvi, `${program}.new`);
+  await rename(`${program}.new`, program);
+  await pipe.write(JSON.stringify({ last_assistant_message: "Done." }));
+  await pipe.close();
+  await ran;
+  expect(await claude.told(1)).toEqual([
+    { status: "waiting", reason: "done", name: "claude", message: "Done." },
+  ]);
+  expect((await claude.log()).join("\n")).not.toContain("cannot start the reporter");
 });
 
 test("a status that the server did not take is told again, and logged once", async () => {

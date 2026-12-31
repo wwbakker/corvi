@@ -64,6 +64,19 @@ test("a build that needs a sandbox runs the compiler inside it", async () => {
   expect(out).toEndWith(`${INSTALLED} ${BLOOD_VERSION} build\n`);
 });
 
+test("the time zone is kept from Blood, which links the same program again for another one", async () => {
+  const module = JSON.stringify(new URL("../src/node/blood.ts", import.meta.url).href);
+  const script = `process.env.TZ = "Asia/Tokyo";
+    const { runBlood } = await import(${module});
+    const inside = ["sh", "-c", 'echo "zone: \${TZ-none}"', "sh"];
+    await runBlood(["build"], { cwd: "/", inside });
+    await runBlood(["build"], { cwd: "/", inside, env: { ...process.env, TZ: "Europe/Paris" } });`;
+  expect(await blood([INSTALLED], ["-e", script])).toMatchObject({
+    code: 0,
+    out: "zone: none\nzone: none\n",
+  });
+});
+
 test("a quiet run says only that Blood has its caches off", async () => {
   const module = JSON.stringify(new URL("../src/node/blood.ts", import.meta.url).href);
   const off = "blood: cannot verify Clang; compiler caches disabled";
