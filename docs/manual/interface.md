@@ -11,9 +11,9 @@ Corvi opens without it.
 
 The left column is a tree of your work: each workspace, its open [projects](#projects), and under a project its changes that
 are not finished, ideas too, the oldest first. A workspace has a tree as its icon, a project a nest and a change an egg, and a dotted
-line goes along all that is in a workspace. Changes in no project are under **No project** in their workspace, which is there only while
+line goes along all that is in a workspace. Changes in no project are under **Projectless** in their workspace, which is there only while
 there are any. A click on a workspace or a project opens [its page](#the-page-of-a-workspace), and the arrow with the icon before it
-folds what is under it, which Corvi remembers on this computer. An unfolded project says when it has no active changes. **No project** folds too, and has no page. "2 closed projects" at the end of a
+folds what is under it, which Corvi remembers on this computer. An unfolded project says when it has no active changes. **Projectless** folds too, and has no page. "2 closed projects" at the end of a
 workspace leads to where you [open them again](#open-and-close-a-project).
 
 The green **+** on a workspace starts a new change in it, in the project you used last there. A change you had begun in that workspace
@@ -29,7 +29,7 @@ a shell, and one that waits for you before one that works.
 
 A project has two numbers when something waits for you. The yellow one counts what is stopped until you do something: its agents
 that wait, and its [schedules](#schedules) that need approval. The red one counts open [questions](#questions). While a project is
-folded, the numbers count its changes too, as they do on a folded **No project**, and a folded workspace counts everything in it.
+folded, the numbers count its changes too, as they do on a folded **Projectless**, and a folded workspace counts everything in it.
 
 Below the tree are the pages about all of your work: **Change archive** has the finished changes, **Azure DevOps** is there when a
 workspace uses it, **Leftovers** lists the directories that finished or abandoned changes left in the changes root and is there only
@@ -45,7 +45,7 @@ The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the pow
 have started, a restart icon ([terminals](terminals.md#sessions-and-attachment)). Drag the column's
 edge to resize it; a wide one gives way while the window is small. On a narrow window it is a drawer with a toggle.
 
-An unfinished wizard is in the tree, in the project it is for or under **No project**, as **New idea** or the title you typed; opening it
+An unfinished wizard is in the tree, in the project it is for or under **Projectless**, as **New idea** or the title you typed; opening it
 restores its draft. Beginning one, or giving it another project, unfolds what it is in; folding that again hides it, as it hides a change.
 
 A page says at the top what it is of, by its icon and its name, with **Workspace:** or **Project:** before the name of those. A click on
@@ -103,9 +103,9 @@ a menu.
 
 `Q` selects the whole tree, and from there you go down it with numbers:
 
-- The first picks a workspace, the next a project of it or **No project**, and the next a change of that. What the next number picks
+- The first picks a workspace, the next a project of it or **Projectless**, and the next a change of that. What the next number picks
   has it in orange, and what the number after that picks has it in grey. When there is only one to pick, it is selected by itself.
-- What you select is opened, and the keys stay. The letters work too, for a view or a terminal of it. **No project** has no
+- What you select is opened, and the keys stay. The letters work too, for a view or a terminal of it. **Projectless** has no
   page, so its workspace is opened.
 - `Up` and `Down` go to the one before or after it in the same list, and from the last to the first. `Right` unfolds a workspace or a
   project and `Left` folds it. Where there is nothing to fold or unfold they go into it and out of it, as in a tree of files.

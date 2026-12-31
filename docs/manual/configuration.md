@@ -164,8 +164,9 @@ The most specific place wins: a repository's file is used before its change's pr
 workspace's. What a project's files reach is the project's own terminals and the changes that belong to it. A
 repository you cloned into a project's folder is not part of its configuration.
 
-**New** (the toolbar's template button, or a folder's right-click menu) makes a file of each type
-from a starting text, also when you only type its extension. Rename and move are the tree's own — the menu, `F2`, a drag, Cut and Paste —
+**New…** (the **+** over the tree, or a folder's right-click menu) shows every type with its icon, which is the one it has in the tree
+too, in the groups **Actions**, **Configuration** and **Others**. Click one and type a name: the file gets the extension and a starting text, also when you only type the extension
+yourself. With the keys, `↑` in the name goes to the types and the arrows go through them. Rename and move are the tree's own — the menu, `F2`, a drag, Cut and Paste —
 and when files point to what moves (a template's `step:` or `workflow:`, a subagent's
 `basedOnHarnessProfile:`, a workspace's or a project's setting such as `defaultWorkflow`, or a change's harness
 profile selections) Corvi lists them first: **Move and rewrite** updates them in the same move, keeping the
@@ -208,10 +209,9 @@ setting can name a built-in.
   built-in.
 - A copy is a file like any other: edit it, move it, turn it off or delete it. A deleted one does not come back.
 
-A workspace's file with the type and the name of a built-in is marked **copy** while its text is the one that
-this Corvi ships, and **edited** when it is not. A later version's text never reaches your copy, and Corvi does not
-announce it: the mark says that the two differ. The file's menu has **Compare with the built-in** and **Open the
-built-in**.
+Over a workspace's file with the type and the name of a built-in, the editor says that it is a copy, and whether its text is still
+the one that this Corvi ships. A later version's text never reaches your copy, and Corvi does not announce it. The file's menu has
+**Compare with the built-in** and **Open the built-in**.
 
 An agent that is started on a workflow is sent the prompt named `workflow`. In a workspace without one it does not
 start; the window says so and offers to **Copy it in**.

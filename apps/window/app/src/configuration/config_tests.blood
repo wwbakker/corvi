@@ -41,7 +41,7 @@ test "the built-ins are locked, a workspace's files are not, and each row says w
         let (mark, _, is_faint) = m.config_mark(0, TreeRow { path: path.clone(), name: "", depth: 1, is_folder: false, is_open: false, is_mount: false }, p)
         marks.push("$mark$is_faint ")
     }
-    assert marks == "false 1true editedfalse "
+    assert marks == "false 1true false "
 }
 
 test "a row's menu says what can be done with it, and beside the rows what can be made" {
@@ -195,7 +195,7 @@ test "a file that nothing names moves at once, and one is turned off, copied and
     m.config_heard(.BuiltinCopied { file: "plan.step.md", to: corvi_api.FileRoot { tag: "workspace", workspace: "w" } }, 200, "{\"copied\":[\"plan.step.md\"]}")
     assert m.cabinet.browses[0].focus == .File { path: "Work-own/plan.step.md" }
     m.update(.Files(.AskNew { dir: "Work-own", is_folder: false }))
-    m.picks[Choice.NewKind.slot()] = 2
+    m.pick(.NewKind, kind_at("prompt"))
     m.update(.Type { field: .FileName, text: "notes/greet" })
     m.update(.Files(.Name))
     assert m.sent().contains("\"file\":\"notes/greet.prompt.md\",\"kind\":\"file\",\"content\":\"---\\nlabel: greet\\n")

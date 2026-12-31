@@ -1,0 +1,132 @@
+/// The kinds of files of the configuration: the icon of each, and the choice of one for a new file.
+namespace corvi_desktop
+
+/// The one icon a kind has wherever it is shown. Any other file is a page.
+fn kind_icon(kind: str) -> Icon {
+    match kind {
+        "script" => .Script, "prompt" => .Prompt, "query" => .Query, "harness" => .Harness, "subagent" => .Subagent, "step" => .Step, "workflow" => .Workflow
+        "principle" => .Principle, "decision" => .Decision, "skill" => .Skill
+        _ => .Page
+    }
+}
+
+/// What can be made in a folder of the configuration: the kind, what it is called, and what it is, on one line of the dialog.
+/// They are in the order of the dialog. The one without a kind is any other file.
+const KINDS_TO_MAKE: [(str, str, str); 11] = [
+    ("script", "Script", "A shell command that Corvi runs.")
+    ("prompt", "Prompt", "Text that Corvi sends to an agent.")
+    ("skill", "Skill", "What an agent can read when it needs it: a folder with a SKILL.md.")
+    ("workflow", "Workflow template", "The steps that a change goes through.")
+    ("step", "Workflow step", "What is done at a point of a workflow.")
+    ("harness", "Harness profile", "How an agent's program is started.")
+    ("subagent", "Subagent profile", "An agent that another one can start.")
+    ("principle", "Design principle", "What the choices in a design go by.")
+    ("decision", "Design decision", "A choice, and what it follows from.")
+    ("query", "Query script", "A graph on a project's Insights.")
+    ("", "File", "Any other file. Corvi goes by the end of its name.")
+]
+
+/// The groups they are in, a row for each, and how many of them each has.
+priv const KIND_GROUPS: [(str, u64); 3] = [("Actions", 5), ("Configuration", 4), ("Others", 2)]
+
+/// As many as the longest row has. The tiles of the others are as wide.
+priv const ACROSS: u64 = 5
+
+/// The place of a kind in the list.
+fn kind_at(kind: str) -> u64 {
+    for i in 0..KINDS_TO_MAKE.len() { if KINDS_TO_MAKE[i].0 == kind { return i } }
+    KINDS_TO_MAKE.len() - 1
+}
+
+/// What it is, and what its name gets.
+priv fn kind_told(kind: str, about: str) -> str {
+    for (one, ending, _) in corvi_core.FILE_KINDS { if one == kind { return "$about Corvi adds $ending to its name." } }
+    about.clone()
+}
+
+/// The first kind of a group.
+priv fn first_of(group: u64) -> u64 {
+    let first: u64 = 0
+    for i in 0..group { first += KIND_GROUPS[i].1 }
+    first
+}
+
+priv fn group_of(at: u64) -> u64 {
+    let group: u64 = 0
+    while group + 1 < KIND_GROUPS.len() && at >= first_of(group + 1) { group += 1 }
+    group
+}
+
+/// The kind at a place in a group, or its last one.
+priv fn in_group(group: u64, column: u64) -> u64 {
+    let last = KIND_GROUPS[group].1 - 1
+    first_of(group) + (if column < last { column } else { last })
+}
+
+/// The kind an arrow goes to. Up and down go to the row of the next group, at its end when that is shorter. At an edge it stays.
+fn kind_beside(at: u64, key: ui.KeyIn) -> u64 {
+    let group = group_of(at)
+    let column = at - first_of(group)
+    match key {
+        .Left => if at > 0 { at - 1 } else { at }
+        .Right => if at + 1 < KINDS_TO_MAKE.len() { at + 1 } else { at }
+        .Up => if group > 0 { in_group(group - 1, column) } else { at }
+        .Down => if group + 1 < KIND_GROUPS.len() { in_group(group + 1, column) } else { at }
+        _ => at
+    }
+}
+
+/// Where a kind is in the dialog.
+fn kind_place(at: u64) -> ui.Id {
+    let id = ui.key("window")
+    for part in ["dialog", "middle", "panel", "kinds", KIND_GROUPS[group_of(at)].0, "tiles", KINDS_TO_MAKE[at].1] { id = id.child(part) }
+    id
+}
+
+/// Where the keyboard goes with an arrow from a kind. Under the last ones is the name.
+fn kind_or_name(at: u64, key: ui.KeyIn) -> ui.Id {
+    let to = kind_beside(at, key)
+    if to == at && key is .Down { dialog_field("name") } else { kind_place(to) }
+}
+
+/// All kinds by their groups, with the one that is chosen, and what that is.
+fn kind_grid(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let on = m.picked(.NewKind)
+    v.col("kinds", ui.Box { gap: 10.0 }) { mut v =>
+        for group in 0..KIND_GROUPS.len() {
+            let (name, count) = KIND_GROUPS[group]
+            v.col(name, ui.Box { gap: 5.0 }) { mut v =>
+                // A whole number of points high, or the names under it are drawn between pixels.
+                v.row("head", ui.Box { h: .Fixed(14.0), align: .Center }) { mut v => heading(mut v, "name", name.upper(), p.muted) }
+                v.row("tiles", ui.Box { gap: 6.0 }) { mut v =>
+                    for i in 0..ACROSS { if i < count { kind_tile(p, first_of(group) + i, first_of(group) + i == on, mut v) } else { v.spacer("none$i", .Fill, .Fixed(1.0)) } }
+                }
+            }
+        }
+    }
+    prose(mut v, "told", kind_told(KINDS_TO_MAKE[on].0, KINDS_TO_MAKE[on].2), 12.0, p.muted)
+}
+
+/// One of them, as the tabs at the right edge of a page are: its icon over its name.
+priv fn kind_tile(p: Palette, at: u64, on: bool, mut v: ui.View<Msg>) {
+    let name = KINDS_TO_MAKE[at].1
+    let ground = if on { p.selection } else { p.raise }
+    let st = v.style(ui.Style {
+        bg: .Some(ground), hover_bg: .Some(if on { ground } else { p.hover }), border_w: 1.0, border: .Some(if on { p.accent } else { p.line }), radius: 8.0
+        focus_for: kind_place(at)
+    })
+    v.col(name, ui.Box { w: .Fill, h: .Fixed(52.0), gap: 3.0, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(.Pick { choice: .NewKind, option: at })
+        v.describe(if on { ui.SELECTED } else { 0 }, name)
+        glyph(mut v, "icon", kind_icon(KINDS_TO_MAKE[at].0), 18.0, if on { p.text } else { p.nav_muted })
+        say(mut v, "name", name, 11.5, ui.FACE_REGULAR, if on { p.text } else { p.muted })
+    }
+    // The dialog's own Enter would make the file.
+    v.on_key(.Enter, ui.Mods {}, .Pick { choice: .NewKind, option: at })
+    v.on_input { move e =>
+        match e.kind {
+            .Key { key, .. } => if e.mods == (ui.Mods {}) && key is .Left | .Right | .Up | .Down { .Send(.Config(.KindKey { at, key })) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}

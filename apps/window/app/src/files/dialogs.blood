@@ -3,6 +3,9 @@ namespace corvi_desktop
 
 priv fn trouble(p: Palette, problem: str, mut v: ui.View<Msg>) { if !problem.is_empty() { prose(mut v, "trouble", problem, 13.0, p.error) } }
 
+/// Whether the dialog for a name asks what kind of file it is too.
+fn Model.asks_kind(m: Model) -> bool { m.config.child_of is .None && m.cabinet.work.naming is .NewFile { .. } && m.browse() is .Some(b) && m.cabinet.browses[b].is_config() }
+
 fn name_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let (head, label, does) = match m.cabinet.work.naming {
         .NewFile { dir } => ("New file${in_folder(dir)}", "Name", "Create")
@@ -10,13 +13,11 @@ fn name_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         .Rename { path } => ("Rename or move ${last_part(path)}", "New path", "Rename")
     }
     title(mut v, p, if m.config.child_of is .Some((_, parent)) { "New decision that follows from $parent" } else { head })
-    if m.browse() is .Some(b) && m.cabinet.browses[b].is_config() && m.cabinet.work.naming is .NewFile { .. } && m.config.child_of is .None {
-        let kinds: Vec<str> = []
-        for (_, called) in new_kinds() { kinds.push(called.clone()) }
-        labelled(mut v, p, "kind", "What", "Its kind is the end of its name, which is added. A skill is a folder with a SKILL.md.") { mut v => select(m, mut v, p, .NewKind, .Fill, kinds.view_of()) }
-    }
+    let has_kinds = m.asks_kind()
+    if has_kinds { kind_grid(m, p, mut v) }
     labelled(mut v, p, "name", label, if m.cabinet.work.naming is .Rename { .. } { "Within the same repository or folder. Something already there is never overwritten." } else { "Folders on the way are made: notes/today.md" }) { mut v =>
-        entry(m, mut v, p, .FileName, "entry", label, "", .Fixed(34.0))
+        let up: Vec<(ui.KeyIn, ui.Mods, Msg)> = if has_kinds { [(.Up, ui.Mods {}, .Config(.ToKinds))] } else { [] }
+        entry_with(mut v, p, "entry", label, "", .Fixed(34.0), false, m.text(.FileName), move up) { move text => Msg.Type { field: .FileName, text } }
     }
     if m.cabinet.work.naming is .Rename { path } && m.browse() is .Some(b) && m.cabinet.browses[b].spot(path) is .Some((i, _)) && !m.cabinet.browses[b].mounts[i].root.repo.is_empty() {
         check(mut v, p, "git", "git mv: with the rename staged", m.cabinet.work.with_git, .Files(.WithGit))

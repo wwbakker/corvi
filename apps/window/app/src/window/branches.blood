@@ -337,8 +337,8 @@ priv fn loose_branch(m: Model, p: Palette, i: u64, h: f32, mut v: ui.View<Msg>) 
     let is_folded = m.is_folded(key)
     v.row_at("loose", i, ui.Box { h: .Fixed(h), pad: from_left(INWARD) }) { mut v =>
         v.row("row", ui.Box { h: .Fill, gap: BESIDE_FOLD, align: .Center, pad: ui.Insets { left: 2.0, top: 0.0, right: 7.0, bottom: 0.0, specified: true } }) { mut v =>
-            arrow(p, .NoProject, p.nav_muted, "No project", key, is_folded, mut v)
-            clipped(mut v, "name", "No project", 13.0, ui.FACE_MEDIUM, p.nav_text)
+            arrow(p, .NoProject, p.nav_muted, "Projectless", key, is_folded, mut v)
+            clipped(mut v, "name", "Projectless", 13.0, ui.FACE_MEDIUM, p.nav_text)
             at_end(mut v) { mut v => waits_shown(p, m.waits_of_loose(i, is_folded), mut v) }
         }
     }

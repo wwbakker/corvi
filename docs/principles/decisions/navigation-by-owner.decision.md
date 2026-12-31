@@ -19,7 +19,7 @@ reviewed: 2026-12-31
 | A project's page is built like a change's: its terminals as tabs, a view beside them | What you learned at one works at the other. A workspace has no terminals, so its page has only views. |
 | Folding and closing take the place of a filter | A filter hides work and does not say so. What is folded still counts what waits in it. |
 | Two numbers: what is stopped until you act, and open questions | An agent goes on with its recommendation after a question, so that can wait. Unfolded, a project counts only its own: its changes show theirs. |
-| **No project** is a row like a project's, but nowhere to go, and only while a change or an idea is in none | Such a change folds like any other. There is nothing to say of no project, so it has no page, and nothing to show when it is empty. |
+| **Projectless** is a row like a project's, but nowhere to go, and only while a change or an idea is in none | Such a change folds like any other. There is nothing to say of no project, so it has no page, and nothing to show when it is empty. |
 | A workspace has a dotted line beside all that is in it, and an unfolded project has room under it | You see where one ends and the next begins without reading. Folded projects stay close together, so that many of them fit. The room goes by what is above it alone, so that folding moves nothing above what you fold. |
 | An unfolded project without active changes says so, once they were read | Else it looks like a folded one, and an arrow that shows nothing seems broken. |
 | Projects and changes are a small step in from their workspace, and changes no further than projects | The column is narrow, and a name that is cut off says less than a step to the right. |

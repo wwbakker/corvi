@@ -306,8 +306,7 @@ fn Model.project_mark(m: Model, at: u64, p: Palette) -> (str, ui.Color) {
     (if is_working { "working" } else { "" }, p.ok)
 }
 
-/// How the row of a configuration file is marked: what is wrong with it, that it is not the one that is used, or that it is a
-/// copy of a built-in.
+/// How the row of a configuration file is marked: what is wrong with it, or that it is not the one that is used.
 fn Model.config_mark(m: Model, b: u64, row: TreeRow, p: Palette) -> (str, ui.Color, bool) {
     if m.is_unkept(m.cabinet.browses[b].name_of(row.path)) { return ("unsaved", p.warn, false) }
     if row.is_folder {
@@ -326,6 +325,5 @@ fn Model.file_mark(m: Model, root: corvi_api.FileRoot, one: corvi_api.ConfigFile
     let is_faint = one.enabled == .Some(false)
     if one.problems.len() > 0 { return ("${one.problems.len()}", p.error, is_faint) }
     if one.warnings.len() > 0 { return ("${one.warnings.len()}", p.warn, is_faint) }
-    if one.builtin is .Some(it) { return (if it.same { "copy" } else { "edited" }, if it.same { p.muted } else { p.info }, is_faint) }
     (if is_faint { "off" } else { "" }, p.muted, is_faint)
 }

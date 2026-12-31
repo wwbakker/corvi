@@ -505,6 +505,8 @@ pub fn Model.opened() -> Model {
 pub fn Model.empty() -> Model {
     let m = Model { entry_state: .Some(.Open) }
     for _ in 0..CHOICES { m.picks.push(0) }
+    // Any file, whose name can say its kind too.
+    m.picks[Choice.NewKind.slot()] = kind_at("")
     for _ in 0..FIELDS { m.texts.push("") }
     for _ in 0..FLAGS { m.flags.push(false) }
     m

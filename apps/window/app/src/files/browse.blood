@@ -528,7 +528,7 @@ priv fn Model.name_file(mut m: Model, b: u64) {
 /// The file of the kind that is picked, and what such a file starts with.
 priv fn Model.new_config(m: Model, name: str) -> (str, str) {
     if m.config.child_of is .Some((reference, parent)) { return (if name.ends_with(".decision.md") { name.clone() } else { "$name.decision.md" }, child_text(reference, parent)) }
-    let kind = new_kinds()[m.picked(.NewKind)].0.clone()
+    let kind = KINDS_TO_MAKE[m.picked(.NewKind)].0
     // A plain file with the ending of a kind is one of that kind.
     if kind.is_empty() { return (name.clone(), if corvi_core.kind_of(name).is_empty() { "" } else { corvi_core.starter(corvi_core.kind_of(name), last_part(corvi_core.identity_of(name))) }) }
     if kind == "skill" { return ("$name/SKILL.md", corvi_core.starter(kind, last_part(corvi_core.identity_of(name)))) }
@@ -536,14 +536,6 @@ priv fn Model.new_config(m: Model, name: str) -> (str, str) {
     for (one, ending, _) in corvi_core.FILE_KINDS { if one == kind && !name.ends_with(ending) { file.push(ending) } }
     let content = corvi_core.starter(kind, last_part(corvi_core.identity_of(file)))
     (move file, content)
-}
-
-/// What can be made in a folder of the configuration: the kind, and what it is called.
-fn new_kinds() -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = [("", "file")]
-    for (kind, _, label) in corvi_core.FILE_KINDS { out.push((kind.clone(), label.clone())) }
-    out.push(("skill", "skill"))
-    out
 }
 
 /// Move or copy one thing to a folder.
