@@ -21,37 +21,52 @@ const part = (text: string): string => `${text.length.toString(16)}\r\n${text}\r
 const lookedAt: number[] = [];
 
 /** What it answers, by the path. A connection that is not ended stays open. */
-const answers: Record<string, (socket: Socket) => void | Promise<void>> = {
-  "/api/events": (socket) => {
-    socket.write(head("content-type: text/event-stream") + "event: open\ndata: \n\n");
-    const pings = setInterval(() => socket.write(": ping\n\n"), 200);
-    socket.on("close", () => clearInterval(pings));
-  },
-  "/api/stops/in-parts": (socket) => void socket.write(IN_PARTS + part("half")),
-  "/api/stops/with-length": (socket) => void socket.write(`${head("content-length: 10")}half`),
-  "/api/quiet-events": async (socket) => {
-    socket.write(head("content-type: text/event-stream") + "event: first\ndata: \n\n");
-    await Bun.sleep(SILENCE * 2);
-    socket.end("event: second\ndata: \n\n");
-  },
-  "/away/api/events": (socket) => {
-    lookedAt.push(performance.now());
-    socket.end("HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\n\r\n");
-  },
-  "/away/api/hangs-up": (socket) => void socket.end(IN_PARTS + part("half")),
-  "/api/slow": async (socket) => {
-    socket.write(IN_PARTS);
-    for (const text of PARTS) {
-      await Bun.sleep(PAUSE);
-      socket.write(part(text));
-    }
-    socket.end("0\r\n\r\n");
-  },
-  "/api/large": (socket) => {
-    socket.write(head(`content-length: ${LARGE}`));
-    socket.end(Buffer.alloc(LARGE, "x"));
-  },
-};
+const answers = new Map<string, (socket: Socket) => void | Promise<void>>([
+  [
+    "/api/events",
+    (socket) => {
+      socket.write(head("content-type: text/event-stream") + "event: open\ndata: \n\n");
+      const pings = setInterval(() => socket.write(": ping\n\n"), 200);
+      socket.on("close", () => clearInterval(pings));
+    },
+  ],
+  ["/api/stops/in-parts", (socket) => void socket.write(IN_PARTS + part("half"))],
+  ["/api/stops/with-length", (socket) => void socket.write(`${head("content-length: 10")}half`)],
+  [
+    "/api/quiet-events",
+    async (socket) => {
+      socket.write(head("content-type: text/event-stream") + "event: first\ndata: \n\n");
+      await Bun.sleep(SILENCE * 2);
+      socket.end("event: second\ndata: \n\n");
+    },
+  ],
+  [
+    "/away/api/events",
+    (socket) => {
+      lookedAt.push(performance.now());
+      socket.end("HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\n\r\n");
+    },
+  ],
+  ["/away/api/hangs-up", (socket) => void socket.end(IN_PARTS + part("half"))],
+  [
+    "/api/slow",
+    async (socket) => {
+      socket.write(IN_PARTS);
+      for (const text of PARTS) {
+        await Bun.sleep(PAUSE);
+        socket.write(part(text));
+      }
+      socket.end("0\r\n\r\n");
+    },
+  ],
+  [
+    "/api/large",
+    (socket) => {
+      socket.write(head(`content-length: ${LARGE}`));
+      socket.end(Buffer.alloc(LARGE, "x"));
+    },
+  ],
+]);
 const open = new Set<Socket>();
 const other = createServer((socket) => {
   open.add(socket);
@@ -64,7 +79,7 @@ const other = createServer((socket) => {
     if (!asked.includes("\r\n\r\n")) return;
     const path = asked.split(" ")[1] ?? "";
     asked = "";
-    void answers[path]?.(socket);
+    void answers.get(path)?.(socket);
   });
 });
 
