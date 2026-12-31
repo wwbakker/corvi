@@ -15,4 +15,5 @@ reviewed: 2026-12-31
 | --- | --- |
 | Completing and cancelling a change are a group of their own | They end it. By name alone they would stand between entries of every day. |
 | The name of a group is no item | The keys, the numbers and what you type pass it by. |
+| A line parts a group from the one before it | The names are small. The line shows where a group ends before you read them. |
 | Only this menu has groups | It is the one that grows with the user's own files. Another can have them by giving its items a group. |

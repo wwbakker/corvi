@@ -52,6 +52,8 @@ fn item(name: str, move msg: Msg) -> HungItem { HungItem { name: name.clone(), m
 const HUNG_ROW: f32 = 28.0
 /// The name of a group.
 const HUNG_HEAD: f32 = 26.0
+/// The line between two groups, with the room around it.
+const HUNG_LINE: f32 = 9.0
 /// Between the menu and the edge of the window.
 const HUNG_EDGE: f32 = 6.0
 /// Between the menu and its control.
@@ -206,9 +208,12 @@ fn Model.place_hung(mut m: Model) {
 /// Whether the name of a group is over this item.
 priv fn is_headed(items: [HungItem], at: u64) -> bool { !items[at].group.is_empty() && (at == 0 || items[at - 1].group != items[at].group) }
 
+/// How much is over an item: the name of its group, and the line that parts that from the group before it.
+fn over_item(items: [HungItem], at: u64) -> f32 { if !is_headed(items, at) { 0.0 } else if at == 0 { HUNG_HEAD } else { HUNG_LINE + HUNG_HEAD } }
+
 fn rows_height(items: [HungItem]) -> f32 {
     let h: f32 = 0.0
-    for i in 0..items.len() { h += if is_headed(items, i) { HUNG_HEAD + HUNG_ROW } else { HUNG_ROW } }
+    for i in 0..items.len() { h += over_item(items, i) + HUNG_ROW }
     h
 }
 
@@ -265,6 +270,7 @@ fn hung_menu(m: Model, p: Palette, mut v: ui.View<Msg>) {
 }
 
 priv fn group_head(p: Palette, name: str, i: u64, mut v: ui.View<Msg>) {
+    if i > 0 { v.col("line $i", ui.Box { h: .Fixed(HUNG_LINE), justify: .Center }) { mut v => rule(mut v, "line", p) } }
     v.row("group $i", ui.Box { h: .Fixed(HUNG_HEAD), align: .End, pad: ui.Insets { left: 9.0, top: 0.0, right: 9.0, bottom: 4.0, specified: true } }) { mut v =>
         heading(mut v, "name", name.upper(), p.muted)
     }

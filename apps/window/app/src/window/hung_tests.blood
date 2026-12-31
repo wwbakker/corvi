@@ -78,9 +78,11 @@ test "a list that is longer than the window scrolls to what the keys are at" {
 test "a list in groups is as tall as its rows and names, and the keys bring the name of a group with its first item" {
     let names: Vec<HungItem> = []
     for i in 0..60 { names.push(HungItem { group: "Group ${i / 3}", ..item("Item $i", .Tell("$i")) }) }
-    assert rows_height(names.view_of()) == 60.0 * HUNG_ROW + 20.0 * HUNG_HEAD
-    let d = Desk.opened([.Hang(Hung { key: "long", from: .Pointer { x: 100.0, y: 100.0 }, items: names })])
+    assert rows_height(names.view_of()) == 60.0 * HUNG_ROW + 20.0 * HUNG_HEAD + 19.0 * HUNG_LINE
+    let d = Desk.opened([.Hang(Hung { key: "long", from: .Pointer { x: 100.0, y: 100.0 }, items: names.clone() })])
     let .Some(list) = d.w.rect_of(hung_list()) else { assert false; return }
+    let rows = hung_list().child("rows")
+    assert d.w.rect_of(rows.child("line 0")) is .None && d.w.rect_of(rows.child("line 3")) is .Some(_) && d.w.rect_of(rows.child("line 4")) is .None
     let steps: Vec<ui.KeyIn> = [.End]
     for _ in 0..59 { steps.push(.Up) }
     for _ in 0..59 { steps.push(.Down) }
@@ -89,7 +91,7 @@ test "a list in groups is as tall as its rows and names, and the keys bring the 
         d.show()
         let at = if d.m.hung is .Some(it) { it.at ?? 99 } else { 99 }
         let .Some(row) = d.w.rect_of(hung_item(at)) else { assert false; return }
-        let top = if at % 3 == 0 { row.y - HUNG_HEAD } else { row.y }
+        let top = row.y - over_item(names.view_of(), at)
         std.test.assert_eq("item $at is in sight", top > list.y - 1.0 && row.y + row.h < list.y + list.h + 1.0, true)
     }
     d.m.update(.HungKey(.Enter))
