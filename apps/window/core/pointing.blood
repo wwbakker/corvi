@@ -62,9 +62,13 @@ pub fn found_by(reference: str, keys: [str], from: (str, str)) -> Vec<u64> {
     p.choose(fits)
 }
 
+/// The shortest of a file's name, its path and its key that `finds_it` says finds that file alone; none when none does.
+pub fn shortest_name(id: str, key: str, finds_it: |str| -> bool) -> Option<str> {
+    for name in [last_name(id), id.clone(), key.clone()] { if finds_it(name) { return .Some(name.clone()) } }
+    .None
+}
+
 /// The shortest reference that finds this one of them alone; none when others hide it from every one.
 fn shortest_to(at: u64, keys: [str], from: (str, str)) -> Option<str> {
-    let id = Pointing.read(keys[at]).rest
-    for name in [last_name(id), id.clone(), keys[at].clone()] { if found_by(name, keys, from) == [at] { return .Some(name.clone()) } }
-    .None
+    shortest_name(Pointing.read(keys[at]).rest, keys[at], { name => found_by(name, keys, from) == [at] })
 }

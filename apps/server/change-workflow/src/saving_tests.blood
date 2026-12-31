@@ -64,6 +64,78 @@ test "a step points to its file as long as it says the same, and the template ca
     }
 }
 
+test "a block of a repository stays one when a step in it is saved there, whatever another checkout has of that name" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-saving")?
+        defer folder.close_quiet()
+        let shop = checkout_folder(folder.path(), "shop")
+        let other = checkout_folder(folder.path(), "other")
+        let ending = corvi_configuration.Kind.Step.ending()
+        put(shop, "feature.workflow.yaml", PLANNED)?
+        put(shop, "both.workflow.yaml", BOTH)?
+        put(shop, "plan$ending", plan_file("Plan it."))?
+        put(other, "plan$ending", plan_file("Plan it elsewhere."))?
+        let folders = [shop.clone(), other.clone()]
+        let flow = begun(corvi_configuration.know_workflows(folders), "both")?
+        let edited = after(flow, [Operation.Instructions { step: "feature.plan", text: "Plan it anew." }])?
+        put(shop, "plan$ending", plan_file("Plan it anew."))?
+        let known = corvi_configuration.know_workflows(folders)
+        edited.steps[0].step = name_of_saved(known, Spot { relative: "", id: "plan", key: "repository:shop:plan", is_there: true })
+        std.test.assert_eq("remembered", pointers(edited), "feature.plan=repository:shop:plan feature.review complete")
+        std.test.assert_eq("saved", pointers(saved(edited, known, shop, "mine")), "feature*feature complete")
+        // Also when the block's own template has the key.
+        put(shop, "feature.workflow.yaml", PLANNED.replace("step: plan", "step: \"repository:shop:plan\""))?
+        let by_key = corvi_configuration.know_workflows(folders)
+        std.test.assert_eq("by its key", pointers(saved(begun(by_key, "both")?, by_key, shop, "mine")), "feature*feature complete")
+    }
+}
+
+/// The workflow with the step file of this key added at its end, and what the new step remembers.
+fn with_step(flow: corvi_core.Flow, known: corvi_configuration.Known, key: str) -> (corvi_core.Flow, str) fails { Stop, corvi_base.Refusal } {
+    let at = find_step(known, key)?
+    let out = added(flow, step_in(known, at), name_of_step(known, at), "")?
+    let name = out.steps[out.steps.len() - 1].step.clone()
+    (out, name)
+}
+
+test "a step that is added remembers a name that finds its file alone, and the template finds it too" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-saving")?
+        defer folder.close_quiet()
+        let home = workspace_folder(folder.path())
+        let shop = checkout_folder(folder.path(), "shop")
+        let other = checkout_folder(folder.path(), "other")
+        let ending = corvi_configuration.Kind.Step.ending()
+        put(home, "feature.workflow.yaml", PLANNED.replace("step: plan", "label: Plan"))?
+        put(home, "check$ending", plan_file("Check it."))?
+        put(corvi_configuration.Folder { path: "${home.path}/a", ..home.clone() }, "check$ending", plan_file("Check it well."))?
+        put(home, "build$ending", plan_file("Build it."))?
+        put(home, "ship$ending", plan_file("Ship it."))?
+        put(shop, "build$ending", plan_file("Build it there."))?
+        for one in [shop.clone(), other.clone()] { put(one, "test$ending", plan_file("Test ${one.origin}."))? }
+        let known = corvi_configuration.know_workflows([shop.clone(), other.clone(), home.clone()])
+        let flow = begun(known, "feature")?
+        // The key of the file, what is remembered, and what a template in the workspace and one in the shop say.
+        for (key, name, at_home, in_shop) in [
+            ("workspace:ship", "ship", "ship", "ship"), ("workspace:check", "workspace:check", "workspace:check", "workspace:check"), ("workspace:a/check", "a/check", "a/check", "a/check")
+            ("workspace:build", "workspace:build", "workspace:build", "workspace:build"), ("repository:shop:build", "build", "", "build")
+            ("repository:shop:test", "repository:shop:test", "", "test"), ("repository:other:test", "repository:other:test", "", "")
+        ] {
+            let (out, remembered) = with_step(flow, known, key)?
+            std.test.assert_eq(key, remembered, name)
+            assert find_step(known, remembered)? == find_step(known, key)?
+            for (shelf, wanted) in [(home.clone(), at_home.clone()), (shop.clone(), in_shop.clone())] {
+                let template = saved(out, known, shelf, "mine")
+                std.test.assert_eq("$key in ${shelf.origin}", template.steps[template.steps.len() - 1].step, wanted)
+            }
+        }
+        // A step that is saved as a file is named in the same way.
+        for (key, id, name) in [("workspace:build", "build", "workspace:build"), ("repository:shop:build", "build", "build"), ("workspace:elsewhere", "elsewhere", "elsewhere")] {
+            std.test.assert_eq("saved as $key", name_of_saved(known, Spot { relative: "", id: id.clone(), key: key.clone(), is_there: true }), name)
+        }
+    }
+}
+
 test "a block becomes its template again, unless a template would contain itself" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("corvi-saving")?

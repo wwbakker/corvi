@@ -115,7 +115,7 @@ pub fn operate(change: corvi_changes.Change, operation: Operation, by: str) -> s
     if operation is .Add { template, .. } {
         let known = library_of(change)
         let at = find_step(known, template)?
-        file = .Some((step_in(known, at), known.files[at].id.clone()))
+        file = .Some((step_in(known, at), name_of_step(known, at)))
     }
     let actor = Actor { by: by.clone(), at: corvi_base.now_text() }
     let after = rewrite(change, "", { text =>
@@ -123,7 +123,7 @@ pub fn operate(change: corvi_changes.Change, operation: Operation, by: str) -> s
             .Err(refusal) => no(refusal)
             .Ok(flow) => {
                 before = flow.clone()
-                if operation is .Add { after, .. } { if file is .Some((step, id)) { return of_rules(try added(flow, step, id, after)) } }
+                if operation is .Add { after, .. } { if file is .Some((step, name)) { return of_rules(try added(flow, step, name, after)) } }
                 of_rules(try moved(flow, operation, actor))
             }
         }

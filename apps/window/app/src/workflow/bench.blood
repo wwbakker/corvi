@@ -61,7 +61,7 @@ fn Model.lay_bench(mut m: Model) {
         let steps = if m.library_of(id) is .Some(library) { library.steps } else { [] }
         for one in steps {
             m.bench.tools.push(BenchTool { key: one.key.clone(), inner: .None, step: corvi_core.FlowStep {
-                id: one.id.clone(), step: one.id.clone(), label: one.label.clone(), kind: one.kind.clone(), halt: one.halt, phase: one.phase.clone(), outcomes: one.outcomes.clone()
+                id: one.id.clone(), step: if one.name.is_empty() { one.id.clone() } else { one.name.clone() }, label: one.label.clone(), kind: one.kind.clone(), halt: one.halt, phase: one.phase.clone(), outcomes: one.outcomes.clone()
                 instructions: one.instructions.clone(), position: corvi_core.Position { x: 0.0, y: 0.0 }
             } })
         }
@@ -497,15 +497,19 @@ priv fn Model.save_for_others(mut m: Model, flow: corvi_core.Flow, step: str, st
     let root = m.cabinet.browses[b].mounts[i].root.clone()
     let ending = if kind == "step" { ".step.md" } else { ".workflow.yaml" }
     let to = if old is .Some(one) { one.2.clone() } else { "${if root.tag == "checkout" { ".corvi/" } else { "" }}$id$ending" }
-    let identity = corvi_core.identity_of(to)
+    let identity = if old is .Some(one) { one.0.clone() } else { id.clone() }
     if to == file {
         m.bench.problem = "A template cannot contain itself: pick another id."
         return
     }
-    // By its name while no other has that, else by its path.
     let name = last_part(identity)
-    let reference = name.clone()
-    for one in m.there_already(kind) ?? [] { if one.0 != identity && last_part(one.0) == name { reference = identity.clone() } }
+    let (source, origin) = m.source_of(b, i)
+    let key = "$source:${if origin.is_empty() { "" } else { "$origin:" }}$identity"
+    let (files, at) = m.template_files(b, m.bench.path)
+    let made_at = files.len()
+    for n in 0..files.len() { if files[n].kind == kind && files[n].key == key { made_at = n } }
+    if made_at == files.len() { files.push(corvi_core.FlowFile { key: key.clone(), path: to.clone(), kind: kind.clone(), id: identity.clone(), source, origin, label: "", text: "", is_on: true }) }
+    let reference = corvi_core.flow_reference(files, at, made_at)
     let text = ""
     let following: Following = .Step { id: step.clone(), reference: reference.clone() }
     if kind == "step" {
@@ -526,7 +530,6 @@ priv fn Model.save_for_others(mut m: Model, flow: corvi_core.Flow, step: str, st
         following = .Block { steps: steps.clone(), reference, name, block }
     }
     m.bench.is_busy = true
-    let key = "${if root.tag == "checkout" { "repository" } else { root.tag.clone() }}:$identity"
     let request = if old is .Some(_) { corvi_core.Request { method: "PUT", path: "/files/save${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileSave { root: root.clone(), file: to, text }) } }
     else { corvi_core.Request { method: "POST", path: "/files/create${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileCreate { root: root.clone(), file: to, kind: "file", content: text }) } }
     m.wishes.push(Wish { request, then: .Bench(.Made { of: m.bench.of.clone(), key, following }) })
