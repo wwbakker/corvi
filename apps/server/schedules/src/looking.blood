@@ -68,11 +68,24 @@ fn ask_when_needed(project: corvi_projects.Project, file: File, does: Does) need
     record(project, "schedule.approval", "${does.title()} needs your approval", detail, "")
 }
 
-/// Runs a file when it is due. The text that is approved is the one that runs: it is read once.
-fn run_when_due(project: corvi_projects.Project, file: File, does: Does) needs { Running, corvi_base.Commands, corvi_changes.Projects } fails { corvi_base.Refusal } {
+/// What a look finds of a file that was listed before, and asks the user what it has to. Approving it, and saving it as a schedule,
+/// take the same claim. One with another text by now is for the next look: the user can have approved it as it is, and what this
+/// text comes to would undo that.
+fn look_again(project: corvi_projects.Project, file: File, does: Does) -> Look needs { corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let path = file.file.path
+    corvi_changes.wait_for(path)
+    defer corvi_changes.Changes.done_with(path)
+    match (try corvi_base.read_if_there(path)) {
+        .Ok(text) => if text != .Some(file.file.text.clone()) { return .Nothing }
+        .Err(error) => fail corvi_base.broken("could not read $path: ${corvi_base.io_failure(error)}")
+    }
     ask_when_needed(project, file, does)?
-    if does.timer().cron.is_empty() { return }
-    let .Due { at } = look_now(project, file, does)? else { return }
+    if does.timer().cron.is_empty() { .Nothing } else { look_now(project, file, does)? }
+}
+
+/// Runs a file when it is due. The text that is approved is the one that runs, whatever is saved after the look.
+fn run_when_due(project: corvi_projects.Project, file: File, does: Does) needs { Running, corvi_base.Commands, corvi_changes.Projects } fails { corvi_base.Refusal } {
+    let .Due { at } = look_again(project, file, does)? else { return }
     // It stays due: a later look finds it again, or a later time in its place.
     if !held_by(project, does)?.is_empty() { return }
     let shelf = shelf_of(project.workspace, project.id)

@@ -76,3 +76,68 @@ test "a run is for one that asks, and not for one that comes later or after a ch
         }
     }
 }
+
+/// Keeps the titles of what is recorded.
+layer Noted(titles: std.sync.Shared<std.sync.Mutex<Vec<str>>>): corvi_event_log.EventLog {
+    fn record(event: corvi_event_log.Happening) { titles.with_mutex { mut all => all.push(event.title.clone()) } }
+    fn read(_query: corvi_event_log.Query) -> corvi_api.EventLogPage fails { std.sys.IoError } { fail std.sys.IoError { kind: .Invalid, path: "nothing here reads the log" } }
+}
+
+/// Here the user is approving a file, and is done as soon as somebody waits for that.
+layer ApprovedWhileOneWaits(project: corvi_projects.Project, file: File): std.sys.Clock needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    fn now() -> u64 { std.sys.Clock.now() }
+    fn wall() -> std.time.Timestamp { std.sys.Clock.wall() }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { std.sys.Clock.zone_offset(t)? }
+    fn sleep(_d: std.time.Duration) {
+        let _ = try corvi_scripts.approve(project.facts(), file.id(), file.file.text)
+        settle(project, file, false)
+        corvi_changes.Changes.done_with(file.file.path)
+    }
+}
+
+/// Saves a schedule of this computer with this text, by hand.
+fn saved_with(project: corvi_projects.Project, text: str) -> File needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let path = "${project.folder}/deps.prompt.md"
+    if (try std.sys.Fs.write(path, std.bytes.of_str("---\nlabel: Deps\ncron: 0 0 1 1 *\ncronRunner: desk\n---\n$text\n"))) is .Err(error) { fail corvi_base.broken(corvi_base.io_failure(error)) }
+    must_find(project, "deps.prompt.md")?
+}
+
+test "a look does not undo an approval that came after it listed the files, or while it was given" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
+        defer folder.close_quiet()
+        let root = folder.path()
+        std.sys.Fs.make_dir_all("$root/config")?
+        std.sys.Fs.write("$root/config/config.json", std.bytes.of_str("{\"machineName\":\"desk\"}"))?
+        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_PROJECTS", "$root/projects")]))
+        defer corvi_settings.Keeper.release(move keeper)
+        let books = corvi_changes.Books.new()
+        defer corvi_changes.Books.release(move books)
+        let room = corvi_base.Newsroom.new()
+        defer corvi_base.Newsroom.release(move room)
+        let titles: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex([])
+        defer std.sync.Shared.release_mutex(move titles)
+        provide { corvi_settings.Kept(keeper), corvi_changes.OnDisk(books), corvi_base.Telling(room), Noted(titles) } {
+            let at = "$root/projects/default/shop"
+            std.sys.Fs.make_dir_all(at)?
+            std.sys.Fs.write("$at/PROJECT.md", std.bytes.of_str("---\ntitle: Shop\n---\n"))?
+            let project = corvi_projects.must_find("default", "shop")?
+            let shelf = shelf_of("default", "shop")
+            let listed = saved_with(project, "One.")?
+            let saved = saved_with(project, "Two.")?
+            corvi_scripts.approve(project.facts(), saved.id(), saved.file.text)?
+            settle(project, saved, false)
+            let approved = shelf.read(saved.id())?
+            std.test.assert_eq("approved", approved.clone().map({ move it => it.timing.clone() }), .Some("0 0 1 1 *"))
+            let does = listed.does ?? fail corvi_base.broken("it does not read")
+            std.test.assert_eq("of the text before", look_again(project, listed, does)?, Look.Nothing)
+            std.test.assert_eq("remembered", shelf.read(saved.id())?, approved)
+
+            let last = saved_with(project, "Three.")?
+            assert corvi_changes.Changes.begin(last.file.path)
+            provide { ApprovedWhileOneWaits(project, last) } { std.test.assert_eq("while it was given", look_again(project, last, last.does ?? does)?, Look.Nothing) }
+            std.test.assert_eq("counts", shelf.read(last.id())?.map({ move it => it.timing.clone() }), .Some("0 0 1 1 *"))
+            std.test.assert_eq("asked", titles.with_mutex { mut all => std.text.join(all, "; ") }, "")
+        }
+    }
+}
