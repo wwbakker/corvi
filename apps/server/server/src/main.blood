@@ -30,6 +30,8 @@ struct Shop {
     basket: Basket
     /// What asks the remotes of projects. They can take long, and no other errand waits for them.
     post: Basket
+    /// What commits the files that the user saved in projects. Git can hang in one of them, and no other errand waits for that.
+    saves: Basket
     /// What goes through the sessions of agents and asks for the runs of the CI, which can take long as well.
     readings: Basket
     hallway: corvi_web.Hallway
@@ -53,7 +55,7 @@ struct Shop {
 fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     Shop {
         keeper: corvi_settings.Keeper.open(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0), trusting: std.sync.Shared.new_mutex(0)
-        runner: corvi_base.Runner.new(places), books: corvi_changes.Books.new(), drawer: corvi_projects.Drawer.new(), basket: Basket.new(), post: Basket.new(), readings: Basket.new()
+        runner: corvi_base.Runner.new(places), books: corvi_changes.Books.new(), drawer: corvi_projects.Drawer.new(), basket: Basket.new(), post: Basket.new(), saves: Basket.new(), readings: Basket.new()
         hallway: corvi_web.Hallway.new(), switchboard: corvi_subagents.Switchboard.new(corvi_base.clock_ms()), shelf: corvi_feedback.Shelf.new(std.sys.Env.hostname() ?? ""), ledger: corvi_orchestrator.Ledger.new(), diary: corvi_schedules.Diary.new(), memory: corvi_calls.Memory.new()
         office: corvi_terminals.Office.open(places), lounge: corvi_change_workflow.Lounge.new(places), doorkeeper: corvi_devices.Doorkeeper.new(), outside: Outside.new(), booth: corvi_voice.Booth.new()
         neighbours: corvi_remotes.Neighbours.new(), switch: corvi_power.Switch.new(), workshop: corvi_updates.Workshop.new(corvi_updates.app_of(places))
@@ -64,14 +66,14 @@ fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.E
 fn Shop.share(shop: Shop) -> Shop {
     Shop {
         keeper: shop.keeper.share(), room: shop.room.share(), writing: shop.writing.share(), trusting: shop.trusting.share(), runner: shop.runner.share(), books: shop.books.share()
-        drawer: shop.drawer.share(), basket: shop.basket.share(), post: shop.post.share(), readings: shop.readings.share(), hallway: shop.hallway.share(), switchboard: shop.switchboard.share(), shelf: shop.shelf.share(), ledger: shop.ledger.share(), diary: shop.diary.share(), memory: shop.memory.share(), office: shop.office.share(), lounge: shop.lounge.share()
+        drawer: shop.drawer.share(), basket: shop.basket.share(), post: shop.post.share(), saves: shop.saves.share(), readings: shop.readings.share(), hallway: shop.hallway.share(), switchboard: shop.switchboard.share(), shelf: shop.shelf.share(), ledger: shop.ledger.share(), diary: shop.diary.share(), memory: shop.memory.share(), office: shop.office.share(), lounge: shop.lounge.share()
         doorkeeper: shop.doorkeeper.share(), outside: shop.outside.share(), booth: shop.booth.share()
         neighbours: shop.neighbours.share(), switch: shop.switch.share(), workshop: shop.workshop.share(), table: shop.table.share()
     }
 }
 
 fn Shop.release(move shop: Shop) needs { std.sys.Net, std.sys.Poll } {
-    let Shop { keeper, room, writing, trusting, runner, books, drawer, basket, post, readings, hallway, switchboard, shelf, ledger, diary, memory, office, lounge, doorkeeper, outside, booth, neighbours, switch, workshop, table } = move shop
+    let Shop { keeper, room, writing, trusting, runner, books, drawer, basket, post, saves, readings, hallway, switchboard, shelf, ledger, diary, memory, office, lounge, doorkeeper, outside, booth, neighbours, switch, workshop, table } = move shop
     corvi_settings.Keeper.release(move keeper)
     corvi_base.Newsroom.release(move room)
     std.sync.Shared.release_mutex(move writing)
@@ -81,6 +83,7 @@ fn Shop.release(move shop: Shop) needs { std.sys.Net, std.sys.Poll } {
     corvi_projects.Drawer.release(move drawer)
     Basket.release(move basket)
     Basket.release(move post)
+    Basket.release(move saves)
     Basket.release(move readings)
     corvi_web.Hallway.release(move hallway)
     corvi_subagents.Switchboard.release(move switchboard)
@@ -109,7 +112,7 @@ fn attend(move guest: Guest) needs { Machine } {
         corvi_projects.Known, corvi_calls.Remembered(shop.memory), corvi_trackers.Linked, Sent(shop.basket), Finding(shop.basket), Outfits, corvi_harnesses.Trusting(shop.trusting)
         corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InTerminals, InWindows, InPanes, AtTheBell(shop.hallway, shop.basket), corvi_subagents.AtSwitchboard(shop.switchboard), corvi_subagents.OfSubagents, corvi_change_workflow.InLounge(shop.lounge), corvi_orchestrator.InLedger(shop.ledger), AsUser
         corvi_feedback.OnShelf(shop.shelf), ForEntries
-        corvi_projects.Watching(shop.drawer), Carrying(shop.post), Reading(shop.readings)
+        corvi_projects.Watching(shop.drawer), Carrying(shop.post, shop.saves), Reading(shop.readings)
         corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside, shop.basket), corvi_voice.InBooth(shop.booth, shop.keeper.places)
         corvi_remotes.Nearby(shop.neighbours), AtWork, corvi_power.AtHand(shop.switch), corvi_updates.InWorkshop(shop.workshop), Front(shop.table)
     } {
@@ -145,7 +148,7 @@ fn Porter.work(move porter: Porter) needs { Machine } {
 
 /// What has a thread of its own for as long as the server runs. Several do errands at the same time.
 @derive(Copy)
-enum Duty { Errands, Post, Readings, Terminals, Starts, SecondPort, Speech, Power, Neighbours, Updates }
+enum Duty { Errands, Post, Saves, Readings, Terminals, Starts, SecondPort, Speech, Power, Neighbours, Updates }
 
 linear struct Helper { duty: Duty, shop: Shop }
 
@@ -154,6 +157,7 @@ fn Helper.work(move helper: Helper) needs { Machine } {
     match duty {
         .Errands => run_errands(shop, shop.basket)
         .Post => run_errands(shop, shop.post)
+        .Saves => run_errands(shop, shop.saves)
         .Readings => run_errands(shop, shop.readings)
         .Terminals => shop.office.follow()
         .Starts => attend_starts(shop)
@@ -174,7 +178,7 @@ fn hire(duty: Duty, shop: Shop) -> Option<std.sys.Thread<()>> needs { Machine } 
             let std.sys.Thread.SpawnError { arg, .. } = move refused
             let Helper { shop, .. } = move arg
             match duty {
-                .Errands | .Post | .Readings => {}
+                .Errands | .Post | .Saves | .Readings => {}
                 .Terminals => shop.office.close()
                 .Starts => shop.lounge.close()
                 .SecondPort => shop.outside.close()
@@ -262,7 +266,7 @@ fn run() -> u8
             }
         }
         let helpers: Vec<std.sys.Thread<()>> = []
-        for duty in [Duty.Errands, .Errands, .Errands, .Post, .Post, .Post, .Readings, .Readings, .Terminals, .Starts, .SecondPort, .Speech, .Power] {
+        for duty in [Duty.Errands, .Errands, .Errands, .Post, .Post, .Post, .Saves, .Saves, .Saves, .Readings, .Readings, .Terminals, .Starts, .SecondPort, .Speech, .Power] {
             if move hire(duty, shop) is .Some(helper) { helpers.push(move helper) }
         }
         shop.workshop.app.close_interrupted()
@@ -286,6 +290,7 @@ fn run() -> u8
         shop.runner.close()
         shop.basket.close()
         shop.post.close()
+        shop.saves.close()
         shop.readings.close()
         shop.office.close()
         shop.lounge.close()

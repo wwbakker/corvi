@@ -30,6 +30,69 @@ test "what is asked for while a remote is asked is looked at once more, and noth
     std.test.assert_eq("later", idle.asked(), Sharing { folder: "/p", level: 5 })
 }
 
+test "one is sent for all that is saved in a project, and no save is left behind" {
+    let drawer = Drawer.new()
+    defer Drawer.release(move drawer)
+    provide { std.sys.Host, Watching(drawer) } {
+        assert Desk.hand_in("/p", "a.md") && !Desk.hand_in("/p", "b.md") && !Desk.hand_in("/p", "a.md")
+        // Another project has its own.
+        assert Desk.hand_in("/q", "a.md")
+        std.test.assert_eq("first", Desk.next_saved("/p"), .Some("a.md"))
+        // Saved once more while it is committed: that text may have come too late for it.
+        assert !Desk.hand_in("/p", "a.md")
+        std.test.assert_eq("second", Desk.next_saved("/p"), .Some("b.md"))
+        std.test.assert_eq("again", Desk.next_saved("/p"), .Some("a.md"))
+        // Also with none left it is still at it, until it asked.
+        assert !Desk.hand_in("/p", "c.md")
+        std.test.assert_eq("last", Desk.next_saved("/p"), .Some("c.md"))
+        std.test.assert_eq("done", Desk.next_saved("/p"), .None)
+        assert Desk.hand_in("/p", "d.md") && !Desk.hand_in("/q", "b.md")
+    }
+}
+
+/// A git that says which folder is a repository, and fails when it may take longer than somebody waits for.
+layer Hasty: corvi_base.Commands {
+    fn run(order: corvi_base.Order) -> corvi_base.Ran {
+        if order.seconds == .Some(ANSWER_SECONDS) { corvi_base.Ran { code: 0, out: "\n", err: "" } } else { corvi_base.Ran { code: 1, out: "", err: "no limit" } }
+    }
+}
+
+/// A git that has one commit, and is stopped at this.
+layer Silent(word: str): corvi_base.Commands {
+    fn run(order: corvi_base.Order) -> corvi_base.Ran {
+        corvi_base.Ran { code: if order.words.contains(word) { 137 } else { 0 }, out: if order.words.contains("log") { "4be12f0\0One\02026-01-01T00:00:00Z\n" } else { "\n" }, err: "" }
+    }
+}
+
+test "who got no answer is told only when git is quick enough to give one" {
+    let asked = Watched { folder: "/p", is_unanswered: true }
+    std.test.assert_eq("quick", asked.stays_unanswered(ANSWER_SECONDS * 1_000 - 1), false)
+    std.test.assert_eq("too slow", asked.stays_unanswered(ANSWER_SECONDS * 1_000), true)
+    std.test.assert_eq("nobody asked", Watched { folder: "/p" }.stays_unanswered(ANSWER_SECONDS * 1_000), false)
+}
+
+test "how a project stands is said in a short time, and what git did not say is not told as a fact" {
+    let drawer = Drawer.new()
+    defer Drawer.release(move drawer)
+    let project = Project { workspace: "w", id: "p", folder: "/p", title: "P", repositories: [], is_closed: false, revision: "" }
+    provide { std.sys.Host, Watching(drawer) } {
+        provide { Hasty } {
+            let history = history_of(project)
+            std.test.assert_eq("answered", (history.is_unknown(), history.problem, Desk.watched("/p").is_unanswered), (false, "", false))
+        }
+        for (word, is_unknown) in [("rev-parse", true), ("log", true), ("get-url", true), ("status", false)] {
+            provide { Silent(word) } {
+                let history = history_of(project)
+                std.test.assert_eq(word, (history.is_unknown(), history.problem.contains(word)), (is_unknown, true))
+            }
+            // The next look that finds git at work differs from this, so it is told.
+            let before = Desk.watched("/p")
+            assert before.is_unanswered && before.after("", 1) != before && !before.after("one", 1).is_unanswered
+            Desk.keep(Watched { folder: "/p" })
+        }
+    }
+}
+
 fn named(count: u64) -> Vec<corvi_api.ChangedFile> {
     let all: Vec<corvi_api.ChangedFile> = []
     for i in 0..count { all.push(corvi_api.ChangedFile { path: "f$i.md", change: "modified", bytes: 1 }) }

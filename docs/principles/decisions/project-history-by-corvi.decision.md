@@ -15,6 +15,7 @@ reviewed: 2026-12-30
 | --- | --- |
 | A repository per project | A project can be moved, copied or shared on its own. |
 | A commit at once of a file the user saves; of the rest once the files have been quiet for a minute, or after ten minutes when they never are | A save is a moment the user chose. A commit per write of an agent would bury what happened; waiting for quiet alone could wait for ever. |
+| A save is answered once the file is written, and its commit follows by itself; one project's commits wait for no other's | Git can hang, and nobody should wait for what a machine can do afterwards. The Overview says what is not committed, and why. |
 | Pushed only where the user set a remote for it, and then every commit | Where the files go is the user's to decide, and they may hold what must not leave the computer. A remote that git merely knows is not used. |
 | Taken in by a fast-forward, and never merged | Two sides with commits need somebody who understands both. Until that is done nothing is pushed or taken in, and the page says why. |
 | What comes in runs nothing by itself | Whoever can push there is not the user of this computer: a schedule waits for an approval of its contents, here. |

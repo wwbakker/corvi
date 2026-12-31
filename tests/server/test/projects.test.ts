@@ -1,7 +1,7 @@
 /** Projects: folders whose PROJECT.md is the record, with a history Corvi keeps. */
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { mkdir, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { Answer } from "../src/api.ts";
 import { budget, waitFor } from "@corvi/test-support/wait";
@@ -15,6 +15,8 @@ const corvi = suite("suite-projects", {
     workspaces: [
       { id: "alpha", name: "Alpha" },
       { id: "beta", name: "Beta" },
+      // For projects in a folder that is a link.
+      { id: "linked", name: "Linked" },
       // Its folder for repositories is one itself.
       { id: "single", name: "Single", settings: { repositoriesDirectory: "~/code/shop" } },
       { id: "nested", name: "Nested", settings: { repositoriesDirectory: "~/../repositories/within" } },
@@ -23,6 +25,24 @@ const corvi = suite("suite-projects", {
   },
 });
 const { api } = corvi;
+
+const subjects = async (path: string): Promise<string[]> =>
+  (await git(path, "log", "--format=%s")).split("\n");
+/** The folder of a workspace's projects is a link while this is at work, so that not everybody calls a project's folder the same. */
+const withLinkedProjects = async (work: () => Promise<void>): Promise<void> => {
+  const link = join(corvi.root(), "projects", "linked");
+  const elsewhere = join(corvi.root(), "elsewhere");
+  await mkdir(elsewhere, { recursive: true });
+  await mkdir(join(corvi.root(), "projects"), { recursive: true });
+  await symlink(elsewhere, link);
+  try {
+    await work();
+  } finally {
+    await rm(link);
+  }
+};
+const save = (workspace: string, project: string, file: string, text: string): Promise<Answer> =>
+  api.put("/api/files/save", { root: { _tag: "project", workspace, project }, file, text });
 
 test("a new project is a folder with PROJECT.md and a first commit", async () => {
   const made = await api.post("/api/projects", {
@@ -75,36 +95,146 @@ test("several who ask for a new folder at once do not get in each other's way", 
   }
 });
 
-test("a new project gets its first commit, whoever asks for it meanwhile", async () => {
-  const path = join(corvi.root(), "projects", "alpha", "asked-early");
-  const [busy, refused] = ["making-it", "refused-it"].map((name) => join(corvi.root(), name));
-  // A git that takes long to make this repository, and that does not wait for another one at it, as git before
-  // `core.configLockTimeout`.
-  await standIn(
-    corvi.root(),
-    "git",
-    `git="${Bun.which("git")}"
+test("a new project gets its first commit, whoever asks for it meanwhile", () =>
+  withLinkedProjects(async () => {
+    const path = join(corvi.root(), "projects", "linked", "asked-early");
+    const [busy, refused] = ["making-it", "refused-it"].map((name) => join(corvi.root(), name));
+    // A git that takes long to make this repository, and that does not wait for another one at it, as git before
+    // `core.configLockTimeout`.
+    await standIn(
+      corvi.root(),
+      "git",
+      `git="${Bun.which("git")}"
 case "$PWD $*" in
-"${path} "*" init "*)
+*"/asked-early "*" init "*)
   mkdir "${busy}" 2>/dev/null || { touch "${refused}"; echo "could not lock config file" >&2; exit 128; }
   sleep 0.3; "$git" "$@"; code=$?
   rmdir "${busy}"; exit $code ;;
 esac
 exec "$git" "$@"`,
-  );
-  const making = api.post("/api/projects", { title: "Asked early" });
-  await waitFor("its folder", async () => existsSync(join(path, "PROJECT.md")), budget(10_000));
-  const [seen, files, made] = await Promise.all([
-    api.get("/api/projects/asked-early"),
-    api.get("/api/files/list?root=project&workspace=alpha&project=asked-early"),
-    making,
-  ]);
-  expect(seen.body.history.problem ?? "").toBe("");
-  expect(files.status).toBe(200);
-  // A list of files does not say it when git refused.
-  expect(existsSync(refused!)).toBe(false);
-  expect(made.body.history.problem ?? "").toBe("");
-  expect(made.body.history).toMatchObject({ latest: { subject: "Create Asked early" }, uncommitted: 0 });
+    );
+    const making = api.post("/api/projects?workspace=linked", { title: "Asked early" });
+    await waitFor("its folder", async () => existsSync(join(path, "PROJECT.md")), budget(10_000));
+    const [seen, files, made] = await Promise.all([
+      api.get("/api/projects/asked-early?workspace=linked"),
+      api.get("/api/files/list?root=project&workspace=linked&project=asked-early"),
+      making,
+    ]);
+    expect(seen.body.history.problem ?? "").toBe("");
+    expect(files.status).toBe(200);
+    // A list of files does not say it when git refused.
+    expect(existsSync(refused!)).toBe(false);
+    expect(made.body.history.problem ?? "").toBe("");
+    expect(made.body.history).toMatchObject({ latest: { subject: "Create Asked early" }, uncommitted: 0 });
+  }));
+
+// Nothing else commits here: the projects are looked at once a minute.
+test("a file that the user saves is committed by itself, at once", async () => {
+  const { id, path } = (await api.post("/api/projects", { title: "Saved" })).body;
+  await Bun.write(join(path, "by-hand.md"), "One.\n");
+  const text = await Bun.file(join(path, "PROJECT.md")).text();
+  expect((await save("alpha", id, "PROJECT.md", `${text}\nMore.\n`)).status).toBe(200);
+  await waitFor("the commit", async () => (await subjects(path)).length === 2, budget(10_000));
+  expect(await git(path, "show", "--name-only", "--format=", "HEAD")).toBe("PROJECT.md");
+  expect((await api.get(`/api/projects/${id}`)).body.history).toMatchObject({ uncommitted: 1 });
+});
+
+test("a save is answered while git hangs, and holds up nothing in another project", () =>
+  withLinkedProjects(async () => {
+    const hanging = (await api.post("/api/projects?workspace=linked", { title: "Hanging" })).body;
+    const beside = (await api.post("/api/projects", { title: "Hanging beside" })).body;
+    // More files than there are threads that commit, and than there are places for programs.
+    const files = Array.from({ length: 10 }, (_, at) => `file-${at}.md`);
+    for (const file of files) await Bun.write(join(hanging.path, file), "Before.\n");
+    const [held, asked] = ["held-save", "asked-save"].map((name) => join(corvi.root(), name));
+    await Bun.write(held!, "");
+    await standIn(
+      corvi.root(),
+      "git",
+      `case "$PWD" in */${hanging.id}) touch "${asked}"; while [ -e "${held}" ]; do sleep 0.02; done ;; esac
+exec "${Bun.which("git")}" "$@"`,
+    );
+    // What a window asks after each save, with that project open. Git keeps the answers waiting.
+    const reads: Promise<unknown>[] = [];
+    let ended = 0;
+    const read = (path: string): void => void reads.push(api.get(path).finally(() => ended++));
+    try {
+      for (const file of files) {
+        expect((await save("linked", hanging.id, file, "After.\n")).status).toBe(200);
+        read(`/api/projects/${hanging.id}?workspace=linked`);
+        read(`/api/files/all?root=project&workspace=linked&project=${hanging.id}`);
+      }
+      const schedules = (id = ""): string => `/api/projects/${hanging.id}/schedules${id}?workspace=linked`;
+      const draft = { title: "Tidy", cron: "0 9 * * 1", text: "Tidy up." };
+      const made = await api.post(schedules(), draft);
+      expect(made.status).toBe(201);
+      const { id, revision } = made.body;
+      expect((await api.patch(schedules(`/${id}`), { revision, text: "Tidy all." })).status).toBe(200);
+      const edit = { revision: hanging.revision, title: "Still hanging" };
+      const edited = await api.patch(`/api/projects/${hanging.id}?workspace=linked`, edit);
+      expect(edited).toMatchObject({ status: 200, body: { title: "Still hanging" } });
+      // It does not say how its files stand in the history: that is git's to know.
+      expect(edited.body).not.toHaveProperty("history");
+      await waitFor("git to hang", async () => existsSync(asked!), budget(10_000));
+
+      const text = await Bun.file(join(beside.path, "PROJECT.md")).text();
+      expect((await save("alpha", beside.id, "PROJECT.md", `${text}\nMore.\n`)).status).toBe(200);
+      await waitFor(
+        "the commit beside it",
+        async () => (await subjects(beside.path)).length === 2,
+        budget(10_000),
+      );
+
+      expect((await api.get(`/api/projects/${beside.id}`)).body.history).toMatchObject({ uncommitted: 0 });
+      // Not because one of those gave up, and left its place.
+      expect(ended).toBe(0);
+
+      await rm(held!);
+      const saved = [...files, "PROJECT.md", "tidy.prompt.md"];
+      const all = ["Create Hanging", ...saved.map((file) => `Update ${file}`)];
+      await waitFor(
+        "the commit of every save",
+        async () => (await subjects(hanging.path)).length === all.length,
+        budget(10_000),
+      );
+      expect((await subjects(hanging.path)).sort()).toEqual(all.sort());
+    } finally {
+      await rm(held!, { force: true });
+      await Promise.all(reads);
+      await rm(join(corvi.root(), "bin", "git"));
+    }
+  }));
+
+test("a project says that its history is not known when git does not say all of it", async () => {
+  const { id, path } = (await api.post("/api/projects", { title: "Unanswered" })).body;
+  const history = async (): Promise<unknown> => (await api.get(`/api/projects/${id}`)).body.history;
+  const latest = { subject: "Create Unanswered" };
+  try {
+    for (const word of ["rev-parse", "log", "get-url", "status"]) {
+      await standIn(
+        corvi.root(),
+        "git",
+        `case "$PWD $* " in "${path} "*" ${word} "*) kill -9 $$ ;; esac
+exec "${Bun.which("git")}" "$@"`,
+      );
+      const problem = expect.stringContaining(word);
+      // What changed is asked last, and says nothing of the rest.
+      if (word === "status") expect(await history()).toMatchObject({ latest, problem });
+      else expect(await history()).toEqual({ unknown: true, uncommitted: 0, problem });
+    }
+  } finally {
+    await rm(join(corvi.root(), "bin", "git"));
+  }
+  expect(await history()).toMatchObject({ latest, uncommitted: 0 });
+});
+
+test("a project with a damaged history does not say that nothing is committed", async () => {
+  const { id, path } = (await api.post("/api/projects", { title: "Damaged" })).body;
+  const commit = (await git(path, "rev-parse", "HEAD")).trim();
+  await rm(join(path, ".git", "objects", commit.slice(0, 2), commit.slice(2)));
+  const { status, body } = await api.get(`/api/projects/${id}`);
+  expect(status).toBe(200);
+  expect(body.history).toEqual({ unknown: true, uncommitted: 0, problem: expect.any(String) });
 });
 
 test("a taken name, a title that names no folder and a relative repository are refused", async () => {
@@ -322,8 +452,12 @@ esac
   await Bun.write(first!, "");
   await corvi.restart();
   await waitForLook("the look", () => !existsSync(first!));
+  // The commit of an edit gives a reason, which nothing in this server has said yet.
+  const now = async (): Promise<unknown> => (await api.get("/api/projects/refused")).body.history.problem;
+  expect(await now()).toBeUndefined();
   const edit = { revision: made.revision, title: "Refused again" };
-  expect((await api.patch("/api/projects/refused", edit)).body.history).toMatchObject(refused);
+  expect((await api.patch("/api/projects/refused", edit)).status).toBe(200);
+  await waitFor("the reason", async () => (await now()) === refused.problem, budget(10_000));
   await rm(held!);
   await waitForLook("the end of the look", () => existsSync(looked!));
   expect((await api.get("/api/projects/refused")).body.history).toMatchObject(refused);

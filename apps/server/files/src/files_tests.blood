@@ -20,7 +20,7 @@ test "git gets a short time for what somebody waits for" {
     let drawer = corvi_projects.Drawer.new()
     defer corvi_projects.Drawer.release(move drawer)
     let roots: Vec<Root> = [.Checkout { change: "c", repository: "/r" }, .Project { workspace: "w", project: "p" }]
-    provide { Hasty, corvi_projects.Watching(drawer) } {
+    provide { std.sys.Host, Hasty, corvi_projects.Watching(drawer) } {
         for root in roots {
             let place = Place { root: root.clone(), folder: "/c/r" }
             assert place.files_in_git("")? == .Some([])

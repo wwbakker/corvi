@@ -238,7 +238,7 @@ fn run_on(bench: str, query: corvi_configuration.Query, lens: Lens, folder: str)
     let ran = provide { corvi_base.InEnvironment(corvi_settings.Settings.now().workspace(lens.workspace).scope.env.clone()) } {
         corvi_base.Commands.run(corvi_base.Order { words: all, folder: folder.clone(), seconds: .Some(RUN_SECONDS), may_be_cut_off: true })
     }
-    if ran.code == 124 { return Ended { state: "slow", problem: "It took longer than $RUN_SECONDS seconds, and was stopped." } }
+    if ran.code == 124 { return Ended { state: "slow", problem: "It was not done within $RUN_SECONDS seconds: it takes too long, or other programs in the folder of the project do not end." } }
     if !ran.is_ok() {
         let said = last_lines(corvi_base.read_if_there("$bench/errors")? ?? "")
         return Ended { state: "failed", problem: "It ended with code ${ran.code}.${if said.is_empty() { "" } else { "\n$said" }}" }

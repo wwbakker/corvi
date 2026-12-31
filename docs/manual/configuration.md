@@ -898,7 +898,7 @@ variable. Common variables include:
 | `CORVI_REPOSITORIES_DIRECTORY` | Where choosing a repository starts |
 | `CORVI_PORT` | The port of `corvi serve`; the app chooses its own |
 | `CORVI_WORKTREE_COPY` | Worktree-copy names; empty disables copying |
-| `CORVI_PARALLEL` | Maximum concurrent CLI operations, default 8 |
+| `CORVI_PARALLEL` | Maximum concurrent CLI operations, default 8. Those in one folder get at most half, so that one that hangs leaves room for the others |
 | `CORVI_CLI_TIMEOUT` | CLI timeout in seconds, default 120; 0 disables |
 | `CORVI_JIRA_ASSIGNEE` | Jira assignee override |
 | `CORVI_JIRA_START_TRANSITION`, `CORVI_JIRA_DONE_TRANSITION` | Jira transition names |

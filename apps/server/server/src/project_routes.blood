@@ -44,21 +44,19 @@ fn listed_view(project: corvi_projects.Project) -> corvi_api.ProjectRecord needs
     view
 }
 
-fn project_view(project: corvi_projects.Project) -> corvi_api.ProjectRecord needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } {
+fn project_view(project: corvi_projects.Project) -> corvi_api.ProjectRecord needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     let view = listed_view(project)
     view.history = .Some(corvi_projects.history_of(project))
     view
 }
 
-fn project_answer(status: u16, project: corvi_projects.Project) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } {
+fn project_answer(status: u16, project: corvi_projects.Project) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     corvi_base.answer_json(status, project_view(project))
 }
 
-/// The user saved a file of this project here: it is committed, and goes out, at once.
-fn keep_saved(workspace: str, project: str, file: str) needs { corvi_base.Commands, corvi_projects.Couriers, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } {
-    let Ok(found) = try corvi_projects.must_find(workspace, project) else { return }
-    corvi_projects.keep_saved(found, file)
-    corvi_projects.Couriers.send(workspace, project)
+/// The user saved a file of this project here: it is committed, and goes out, at once, but the answer does not wait for that.
+fn keep_saved(workspace: str, project: str, file: str) needs { corvi_projects.Couriers, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } {
+    if (try corvi_projects.must_find(workspace, project)) is .Ok(found) { corvi_projects.keep_saved(found, file) }
 }
 
 fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
@@ -80,8 +78,10 @@ fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
         }
         PROJECT => {
             let project = corvi_projects.must_find(workspace, found.place("id") ?? "")?
-            corvi_projects.ask_when_opened(project)
-            project_answer(200, project)
+            let view = project_view(project)
+            // That is a question to git too.
+            if !(view.history is .Some(history) && history.is_unknown()) { corvi_projects.ask_when_opened(project) }
+            corvi_base.answer_json(200, view)
         }
         CLONE_REPOSITORY => {
             let project = corvi_projects.must_be_open(workspace, found.place("id") ?? "")?
@@ -118,7 +118,8 @@ fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
                 corvi_base.News.announce("projects")
             }
             if sent.is_closed is .Some(is_closed) { if is_closed { close_project(project, sent.can_end ?? false)? } else { open_project(project)? } }
-            project_answer(200, corvi_projects.must_find(workspace, id)?)
+            // Without its history, which only git knows: that can hang, and the edit is done.
+            corvi_base.answer_json(200, listed_view(corvi_projects.must_find(workspace, id)?))
         }
     }
 }

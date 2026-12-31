@@ -167,8 +167,10 @@ fn project_text(project: std.json.Value) -> str {
         "folder:       ${shown(project, "path")}", "repositories: ${if repositories.is_empty() { "-" } else { std.text.join(repositories, "\n              ") }}"
     ]
     if is_true(project, "archived") { lines.push("closed:       yes") }
-    lines.push("last commit:  $latest$waiting")
-    if corvi_base.text_field(history, "problem") is .Some(problem) { lines.push("not committed: $problem") }
+    if is_true(history, "unknown") { lines.push("last commit:  not known: ${shown(history, "problem")}") } else {
+        lines.push("last commit:  $latest$waiting")
+        if corvi_base.text_field(history, "problem") is .Some(problem) { lines.push("not committed: $problem") }
+    }
     if corvi_base.field(history, "remote") is .Some(remote) { lines.push("remote:       ${remote_text(remote)}") }
     if corvi_base.text_field(project, "problem") is .Some(problem) { lines.push("problem:      $problem") }
     std.text.join(lines, "\n")

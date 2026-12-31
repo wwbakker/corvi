@@ -21,7 +21,12 @@ struct Watched {
     first: u64 = 0
     /// Why they were not committed.
     problem: str = ""
+    /// Whether somebody who asked how it stands got no answer from git, and no look has found it quick enough since.
+    is_unanswered: bool = false
 }
+
+/// Whether who asks now gets no answer either, after a look that took this long. News of it would only make them ask again.
+fn Watched.stays_unanswered(before: Watched, took_ms: u64) -> bool { before.is_unanswered && took_ms >= ANSWER_SECONDS * 1_000 }
 
 /// A test has no minute to wait.
 pub fn pace_in(places: corvi_base.Places) -> u64 { std.num.parse_u64(places.set_variable("CORVI_PROJECTS_MS") ?? "") ?? USUAL_PACE_MS }
@@ -33,12 +38,18 @@ fn Watched.is_due(watched: Watched, now: u64, pace: u64) -> bool {
 /// After a look at `now`.
 fn Watched.after(watched: Watched, looks: str, now: u64) -> Watched {
     if looks.is_empty() { return Watched { folder: watched.folder.clone() } }
-    let next = watched.clone()
+    let next = Watched { is_unanswered: false, ..watched.clone() }
     if watched.looks.is_empty() { next.first = now }
     if watched.looks != looks { next.since = now }
     next.looks = looks.clone()
     next
 }
+
+/// Files that the user saved in one project and that wait for their commit. It is there for as long as somebody is sent for them.
+struct Saved { folder: str, paths: Vec<str> }
+
+/// Whose turn it is in one folder.
+struct Turn { folder: str, lock: std.sync.Shared<std.sync.Mutex<u64>> }
 
 /// What the server remembers about projects.
 pub shareable service Desk {
@@ -49,32 +60,60 @@ pub shareable service Desk {
     fn keep_since(before: Watched, after: Watched) -> bool;
     /// One edit of a record at a time.
     fn in_turn(work: || -> Result<Project, corvi_base.Refusal>) -> Project fails { corvi_base.Refusal };
-    /// One commit, step forward or new repository at a time: two in one repository would refuse each other. That is why this
-    /// lock, unlike others, is held while git runs. Answers what `work` does.
-    fn alone(work: || -> str) -> str;
+    /// One commit, step forward or new repository at a time in this folder, whatever links lead to it: two in one repository would
+    /// refuse each other. That is why this lock, unlike others, is held while git runs. Answers what `work` does.
+    fn alone(folder: str, work: || -> str) -> str;
+    /// Notes a file that the user saved. Answers whether somebody has to be sent for the files of this project: who was sent before
+    /// takes this one too.
+    fn hand_in(folder: str, path: str) -> bool;
+    /// The next file for who was sent. With none left that is over, and the next one that is handed in has somebody sent again.
+    fn next_saved(folder: str) -> Option<str>;
     fn sharing(folder: str) -> Sharing;
     /// Nobody else changes it between the look and the change. Answers how it was.
     fn change_sharing(folder: str, change: |Sharing| -> Sharing) -> Sharing;
 }
 
 pub struct Drawer {
-    writing: std.sync.Shared<std.sync.Mutex<u64>>, moving: std.sync.Shared<std.sync.Mutex<u64>>, held: std.sync.Shared<std.sync.Mutex<Vec<Watched>>>
-    remotes: std.sync.Shared<std.sync.Mutex<Vec<Sharing>>>
+    writing: std.sync.Shared<std.sync.Mutex<u64>>
+    /// One for each folder that ever had a turn: as many as there are projects.
+    turns: std.sync.Shared<std.sync.Mutex<Vec<Turn>>>
+    held: std.sync.Shared<std.sync.Mutex<Vec<Watched>>>, remotes: std.sync.Shared<std.sync.Mutex<Vec<Sharing>>>, saves: std.sync.Shared<std.sync.Mutex<Vec<Saved>>>
 }
 
-pub fn Drawer.new() -> Drawer { Drawer { writing: std.sync.Shared.new_mutex(0), moving: std.sync.Shared.new_mutex(0), held: std.sync.Shared.new_mutex([]), remotes: std.sync.Shared.new_mutex([]) } }
+pub fn Drawer.new() -> Drawer {
+    Drawer { writing: std.sync.Shared.new_mutex(0), turns: std.sync.Shared.new_mutex(Vec.new<Turn>()), held: std.sync.Shared.new_mutex([]), remotes: std.sync.Shared.new_mutex([]), saves: std.sync.Shared.new_mutex([]) }
+}
 
-pub fn Drawer.share(drawer: Drawer) -> Drawer { Drawer { writing: drawer.writing.share(), moving: drawer.moving.share(), held: drawer.held.share(), remotes: drawer.remotes.share() } }
+pub fn Drawer.share(drawer: Drawer) -> Drawer {
+    Drawer { writing: drawer.writing.share(), turns: drawer.turns.share(), held: drawer.held.share(), remotes: drawer.remotes.share(), saves: drawer.saves.share() }
+}
 
 pub fn Drawer.release(move drawer: Drawer) {
-    let Drawer { writing, moving, held, remotes } = move drawer
+    let Drawer { writing, turns, held, remotes, saves } = move drawer
     std.sync.Shared.release_mutex(move writing)
-    std.sync.Shared.release_mutex(move moving)
+    std.sync.Shared.release_mutex_with(move turns, { move turns =>
+        Vec.drain_with<Turn>(move turns) { move one =>
+            let Turn { lock, .. } = move one
+            std.sync.Shared.release_mutex(move lock)
+        }
+    })
     std.sync.Shared.release_mutex(move held)
     std.sync.Shared.release_mutex(move remotes)
+    std.sync.Shared.release_mutex(move saves)
 }
 
-pub layer Watching(drawer: Drawer): Desk {
+/// The lock of this folder, for who gives it back.
+fn Drawer.lock_of(drawer: Drawer, folder: str) -> std.sync.Shared<std.sync.Mutex<u64>> {
+    drawer.turns.with_mutex { mut turns =>
+        for i in 0..turns.len() { if turns[i].folder == folder { return turns[i].lock.share() } }
+        let lock = std.sync.Shared.new_mutex<u64>(0)
+        let mine = lock.share()
+        turns.push(Turn { folder: folder.clone(), lock: move lock })
+        move mine
+    }
+}
+
+pub layer Watching(drawer: Drawer): Desk needs { std.sys.Fs } {
     fn watched(folder: str) -> Watched {
         drawer.held.with_mutex { mut held => watched_in(held, folder) }
     }
@@ -96,10 +135,35 @@ pub layer Watching(drawer: Drawer): Desk {
         }
     }
 
-    fn alone(work: || -> str) -> str {
-        drawer.moving.with_mutex { mut count =>
+    fn alone(folder: str, work: || -> str) -> str {
+        let lock = drawer.lock_of(std.sys.Fs.resolve(folder) ?? folder.clone())
+        let done = lock.with_mutex { mut count =>
             count += 1
             work()
+        }
+        std.sync.Shared.release_mutex(move lock)
+        done
+    }
+
+    fn hand_in(folder: str, path: str) -> bool {
+        drawer.saves.with_mutex { mut saves =>
+            for i in 0..saves.len() {
+                if saves[i].folder != folder { continue }
+                if !saves[i].paths.contains(path) { saves[i].paths.push(path.clone()) }
+                return false
+            }
+            saves.push(Saved { folder: folder.clone(), paths: [path.clone()] })
+            true
+        }
+    }
+
+    fn next_saved(folder: str) -> Option<str> {
+        drawer.saves.with_mutex { mut saves =>
+            for i in 0..saves.len() {
+                if saves[i].folder == folder && (try saves[i].paths.remove(0)) is .Ok(path) { return .Some(path) }
+            }
+            saves = saves.filter { it => it.folder != folder }
+            .None
         }
     }
 
@@ -128,7 +192,7 @@ fn watched_in(held: [Watched], folder: str) -> Watched {
 
 fn put(mut held: Vec<Watched>, watched: Watched) {
     held = held.filter { it => it.folder != watched.folder }
-    if !watched.looks.is_empty() || !watched.problem.is_empty() { held.push(watched.clone()) }
+    if !watched.looks.is_empty() || !watched.problem.is_empty() || watched.is_unanswered { held.push(watched.clone()) }
 }
 
 /// The files as one text that differs when one of them does. By size and time: this runs every minute.
@@ -151,7 +215,7 @@ fn message_for(files: [corvi_api.ChangedFile]) -> str {
 }
 
 /// Commits all there is, or answers why not.
-fn commit(folder: str, message: str) -> str needs { Desk, corvi_base.Commands, std.sys.Fs } { Desk.alone({ => commit_now(folder, "", message) }) }
+fn commit(folder: str, message: str) -> str needs { Desk, corvi_base.Commands, std.sys.Fs } { Desk.alone(folder, { => commit_now(folder, "", message) }) }
 
 /// Commits one file, or all with an empty path. Without a message it is told by the files.
 fn commit_now(folder: str, path: str, message: str) -> str needs { corvi_base.Commands, std.sys.Fs } {
@@ -178,9 +242,9 @@ fn commit_now(folder: str, path: str, message: str) -> str needs { corvi_base.Co
 /// Makes the project's folder a repository when it is none, and not while somebody else makes it one or commits there.
 /// Never within `Desk.alone`: that would wait for itself.
 pub fn ensure_history(folder: str) needs { Desk, corvi_base.Commands } fails { corvi_base.Refusal } {
-    // Almost always, and then a commit in another project keeps nobody waiting.
+    // Almost always, and then a commit in it keeps nobody waiting.
     if corvi_git.is_top(folder)? { return }
-    let problem = Desk.alone({ => if (try corvi_git.ensure_repository(folder)) is .Err(refusal) { refusal.message() } else { "" } })
+    let problem = Desk.alone(folder, { => if (try corvi_git.ensure_repository(folder)) is .Err(refusal) { refusal.message() } else { "" } })
     if !problem.is_empty() { fail corvi_base.wrong(problem) }
 }
 
@@ -189,11 +253,26 @@ pub fn begin_history(project: Project) needs { Desk, corvi_base.Commands, std.sy
     Desk.keep(Watched { folder: project.folder.clone(), problem: commit(project.folder, "Create ${project.title}") })
 }
 
-/// The user saved this file, so it is committed at once, and not what an agent is still at beside it.
-pub fn keep_saved(project: Project, path: str) needs { Desk, corvi_base.Commands, std.sys.Fs } {
-    let problem = Desk.alone({ => commit_now(project.folder, path, "") })
-    // One that waits is tried again with the next look.
-    if !problem.is_empty() { Desk.keep(Watched { problem, ..Desk.watched(project.folder) }) }
+/// The user saved this file, so it is committed at once, and not what an agent is still at beside it. Nobody waits for that: git
+/// can hang. When the server stops first, the next look finds the file.
+pub fn keep_saved(project: Project, path: str) needs { Couriers, Desk } { if Desk.hand_in(project.folder, path) { Couriers.keep(project.workspace, project.id) } }
+
+/// Commits what the user saved in this project, and has it go out and shown.
+pub fn keep_now(workspace: str, id: str) needs { Couriers, Desk, corvi_base.Commands, corvi_base.News, corvi_settings.Settings, std.sys.Fs } {
+    let Ok(folder) = try folder_of(workspace, id) else { return }
+    while Desk.next_saved(folder) is .Some(path) {
+        // A git that gives no answer would take its time over every file. What is left waits for the next look too.
+        if (try corvi_git.is_top(folder)) is .Err(refusal) {
+            Desk.keep(Watched { problem: refusal.message(), ..Desk.watched(folder) })
+            while Desk.next_saved(folder) is .Some(_) {}
+            break
+        }
+        let problem = Desk.alone(folder, { => commit_now(folder, path, "") })
+        // One that waits is tried again with the next look.
+        if !problem.is_empty() { Desk.keep(Watched { problem, ..Desk.watched(folder) }) }
+    }
+    Couriers.send(workspace, id)
+    corvi_base.News.announce("projects")
 }
 
 /// Commits all that is there, and has it go out, before nobody looks at it any more. What cannot be committed waits until
@@ -208,14 +287,16 @@ pub fn keep_last(project: Project) needs { Couriers, Desk, corvi_base.Commands, 
 /// for the answer, and the next look is a while away.
 fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let before = Desk.watched(folder)
+    let begun = corvi_base.steady_ms()
     let found: Result<Vec<corvi_api.ChangedFile>, corvi_base.Refusal> = try {
         ensure_history(folder)?
         corvi_git.uncommitted(folder)?
     }
+    let is_unanswered = before.stays_unanswered(corvi_base.steady_ms() - begun)
     let after = before.clone()
     match found {
         .Ok(files) => {
-            after = before.after(looks_of(folder, files), now)
+            after = Watched { is_unanswered, ..before.after(looks_of(folder, files), now) }
             if after.is_due(now, pace) {
                 after = Watched { problem: commit(folder, message_for(files)), ..after }
                 if after.problem.is_empty() {
@@ -251,16 +332,45 @@ pub fn look_at_all() needs { Couriers, Desk, corvi_base.Commands, corvi_base.New
     share_all()
 }
 
-/// How the files stand now, for a client.
-pub fn history_of(project: Project) -> corvi_api.ProjectHistory needs { Desk, corvi_base.Commands, std.sys.Fs } {
-    let count: Result<u64, corvi_base.Refusal> = try {
-        ensure_history(project.folder)?
-        corvi_git.uncommitted(project.folder)?.len()
+/// How long git may take over a question of somebody who waits for the answer.
+const ANSWER_SECONDS: u64 = 10
+
+/// How the files stand now, for a client who waits for it.
+pub fn history_of(project: Project) -> corvi_api.ProjectHistory needs { Desk, corvi_base.Commands, std.sys.Clock, std.sys.Fs } {
+    let folder = project.folder.clone()
+    let begun: Result<(), corvi_base.Refusal> = try {
+        // Making it a repository changes something, and gets the usual time.
+        if !(provide { corvi_base.Within(ANSWER_SECONDS) } { corvi_git.is_top(folder)? }) { ensure_history(folder)? }
     }
-    let latest: Option<corvi_api.ProjectCommit> = if corvi_git.latest(project.folder) is .Some(it) { .Some(corvi_api.ProjectCommit { hash: it.hash, subject: it.subject, at: it.at }) } else { .None }
-    let remote = remote_of(project.folder)
-    match count {
-        .Ok(files) => corvi_api.ProjectHistory { latest, remote, uncommitted: files, problem: if files == 0 { "" } else { Desk.watched(project.folder).problem.clone() } }
-        .Err(refusal) => corvi_api.ProjectHistory { latest, remote, problem: refusal.message() }
+    if begun is .Err(refusal) { return not_known(folder, refusal.message()) }
+    let patience = corvi_base.Patience.of(ANSWER_SECONDS)
+    defer corvi_base.Patience.release(move patience)
+    provide { corvi_base.Patiently(patience) } {
+        let latest: Option<corvi_api.ProjectCommit> = if corvi_git.latest(folder) is .Some(it) { .Some(corvi_api.ProjectCommit { hash: it.hash, subject: it.subject, at: it.at }) } else { .None }
+        let remote = remote_of(folder)
+        if !patience.silence().is_empty() { return not_known(folder, patience.silence()) }
+        // The one that can be slow comes last: without it the rest is known.
+        match (try corvi_git.uncommitted(folder)) {
+            .Ok(files) => corvi_api.ProjectHistory { latest, remote, uncommitted: files.len(), problem: if files.is_empty() { "" } else { Desk.watched(folder).problem.clone() } }
+            .Err(refusal) => {
+                // A damaged repository has no last commit to tell either, which is not the same as none.
+                if latest is .None { return not_known(folder, refusal.message()) }
+                if !patience.silence().is_empty() { note_unanswered(folder) }
+                corvi_api.ProjectHistory { latest, remote, problem: refusal.message() }
+            }
+        }
+    }
+}
+
+fn not_known(folder: str, why: str) -> corvi_api.ProjectHistory needs { Desk } {
+    note_unanswered(folder)
+    corvi_api.ProjectHistory { unknown: .Some(true), problem: why.clone() }
+}
+
+/// Who shows this project reads it again once a look finds git quick enough, or when something else happens.
+fn note_unanswered(folder: str) needs { Desk } {
+    loop {
+        let before = Desk.watched(folder)
+        if Desk.keep_since(before, Watched { is_unanswered: true, ..before.clone() }) { return }
     }
 }

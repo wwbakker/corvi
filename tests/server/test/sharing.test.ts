@@ -92,7 +92,10 @@ test("a project is pushed once it has a remote: what the user saves at once, and
   const { revision } = (await api.get(`/api/projects/${id}`)).body;
   await writeFile(join(path, "research.md"), "Half");
   expect((await api.patch(`/api/projects/${id}`, { revision, title: "Pushed on" })).status).toBe(200);
-  expect(await git(path, "show", "--name-only", "--format=", "HEAD")).toBe("PROJECT.md");
+  // This is what a commit of that file alone is called.
+  await until("the commit of what was saved", async () =>
+    (await subjects(path)).includes("Update PROJECT.md"),
+  );
   await until("the push of what was saved", async () =>
     (await git(remote, "show", "HEAD:PROJECT.md")).includes("Pushed on"),
   );
@@ -100,15 +103,6 @@ test("a project is pushed once it has a remote: what the user saves at once, and
     (await git(remote, "ls-tree", "--name-only", "HEAD")).includes("research.md"),
   );
   await until("an end to it", () => isLevel(id));
-});
-
-test("a file saved in the window is committed by itself, at once", async () => {
-  const { id, path } = (await api.post("/api/projects", { title: "Saved" })).body;
-  await writeFile(join(path, "by-hand.md"), "One.\n");
-  const { revision } = (await api.get(`/api/projects/${id}`)).body;
-  const text = await Bun.file(join(path, "PROJECT.md")).text();
-  expect(await save(id, "PROJECT.md", `${text}\nMore.\n`, revision)).toMatchObject({ status: 200 });
-  expect(await git(path, "show", "--name-only", "--format=", "HEAD")).toBe("PROJECT.md");
 });
 
 test("a project that cannot be looked at is told in the log once, and holds up no other", async () => {

@@ -27,6 +27,9 @@ pub struct Ran { code: u64, out: str, err: str }
 
 pub fn Ran.is_ok(ran: Ran) -> bool { ran.code == 0 }
 
+/// Whether it ended without an answer, which is no "no": it took too long, did not start, or was killed. Git itself ends with 129 at most.
+pub fn Ran.is_silent(ran: Ran) -> bool { ran.code == 124 || ran.code == 127 || ran.code > 129 }
+
 /// What it said, for people: without colours and space around it.
 pub fn Ran.text(ran: Ran) -> str { plain(ran.out) }
 
@@ -40,9 +43,15 @@ pub shareable service Commands {
     fn run(order: Order) -> Ran
 }
 
+/// The programs of one folder, for as long as there are any.
+struct Corner { folder: str, users: u64, gate: std.sync.Shared<std.sync.Semaphore> }
+
 /// What limits all programs together.
 pub struct Runner {
     gate: std.sync.Shared<std.sync.Semaphore>
+    /// How many run at once in one folder, so that a git that hangs there leaves places for all other folders.
+    in_folder: u64
+    corners: std.sync.Shared<std.sync.Mutex<Vec<Corner>>>
     environment: Vec<(str, str)>
     seconds: u64
     is_closing: std.sync.Shared<std.sync.Atomic<bool>>
@@ -54,24 +63,89 @@ const USUAL_SECONDS: u64 = 120
 pub fn Runner.new(places: Places) -> Runner {
     let at_once = std.num.parse_u64(places.set_variable("CORVI_PARALLEL") ?? "") ?? AT_ONCE
     Runner {
-        gate: std.sync.Shared.new(std.sync.Semaphore.new(std.num.max(at_once, 1))), environment: environment_for_programs(places.environment)
+        gate: std.sync.Shared.new(std.sync.Semaphore.new(std.num.max(at_once, 1))), in_folder: std.num.max(at_once / 2, 1), corners: std.sync.Shared.new_mutex(Vec.new<Corner>()), environment: environment_for_programs(places.environment)
         seconds: std.num.parse_u64(places.set_variable("CORVI_CLI_TIMEOUT") ?? "") ?? USUAL_SECONDS
         is_closing: std.sync.Shared.new(std.sync.Atomic.new(false))
     }
 }
 
 pub fn Runner.share(runner: Runner) -> Runner {
-    Runner { gate: runner.gate.share(), environment: runner.environment.clone(), seconds: runner.seconds, is_closing: runner.is_closing.share() }
+    Runner { gate: runner.gate.share(), in_folder: runner.in_folder, corners: runner.corners.share(), environment: runner.environment.clone(), seconds: runner.seconds, is_closing: runner.is_closing.share() }
 }
 
 /// The server stops: programs that may be cut off are, and no more of them start.
 pub fn Runner.close(runner: Runner) { runner.is_closing.with { it => it.store(true, .Release) } }
 
 pub fn Runner.release(move runner: Runner) {
-    let Runner { gate, is_closing, .. } = move runner
+    let Runner { gate, corners, is_closing, .. } = move runner
     std.sync.Shared.release(move gate)
+    std.sync.Shared.release_mutex_with(move corners, { move corners => Vec.drain_with<Corner>(move corners) { move one => Corner.release(move one) } })
     std.sync.Shared.release(move is_closing)
 }
+
+fn Corner.release(move corner: Corner) {
+    let Corner { gate, .. } = move corner
+    std.sync.Shared.release(move gate)
+}
+
+/// The gate of a folder, for who leaves it again.
+fn Runner.enter(runner: Runner, folder: str) -> std.sync.Shared<std.sync.Semaphore> {
+    runner.corners.with_mutex { mut corners =>
+        for i in 0..corners.len() {
+            if corners[i].folder != folder { continue }
+            corners[i].users += 1
+            return corners[i].gate.share()
+        }
+        let gate = std.sync.Shared.new(std.sync.Semaphore.new(runner.in_folder))
+        let mine = gate.share()
+        corners.push(Corner { folder: folder.clone(), users: 1, gate: move gate })
+        move mine
+    }
+}
+
+/// The last one takes the gate along: there are as many folders as there ever were checkouts.
+fn Runner.leave(runner: Runner, folder: str) {
+    runner.corners.with_mutex { mut corners =>
+        let Some(at) = corners.find_index({ it => it.folder == folder }) else { return }
+        corners[at].users -= 1
+        if corners[at].users == 0 && move (try corners.swap_remove(at)) is .Ok(gone) { Corner.release(move gone) }
+    }
+}
+
+/// How long it may still run after it waited so long, in nanoseconds: 0 for as long as it wants, and none when its time is over. With a
+/// time of its own somebody waits for the answer, so the wait comes off that. With the usual one it can be about to change something,
+/// and gets all of it: git leaves its lock behind when it is stopped halfway.
+fn Order.time_left(order: Order, usual: u64, waited: u64) -> Option<u64> {
+    let limit = (order.seconds ?? usual) * 1_000_000_000
+    if limit == 0 || order.seconds.is_none() { return .Some(limit) }
+    if waited < limit { .Some(limit - waited) } else { .None }
+}
+
+/// Runs it once there is a place in its folder, whatever links lead there. It keeps none of the places of all while it waits.
+fn Runner.run_in_turn(runner: Runner, order: Order) -> Ran needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    // Not in a folder: a program about nothing on disk, such as one that asks a site.
+    if order.folder.is_empty() { return runner.run_at_gate(order, (order.seconds ?? runner.seconds) * 1_000_000_000) }
+    let folder = std.sys.Fs.resolve(order.folder) ?? order.folder.clone()
+    let began = std.sys.Clock.now()
+    let gate = runner.enter(folder)
+    let seconds = order.seconds ?? runner.seconds
+    let has_place = gate.with { gate =>
+        if seconds > 0 { gate.acquire_timeout(1, std.time.seconds(seconds.to_i64())) } else {
+            gate.acquire(1)
+            true
+        }
+    }
+    let left: Option<u64> = if has_place { order.time_left(runner.seconds, std.sys.Clock.now() - began) } else { .None }
+    let ran = if left is .Some(left) { runner.run_at_gate(order, left) } else {
+        Ran { code: 124, out: "", err: "${std.text.join(order.words, " ")} did not start within $seconds seconds: other programs in ${order.folder} do not end" }
+    }
+    if has_place { gate.with { gate => gate.release(1) } }
+    std.sync.Shared.release(move gate)
+    runner.leave(folder)
+    ran
+}
+
+fn Runner.run_at_gate(runner: Runner, order: Order, left: u64) -> Ran needs { std.sys.Process } { runner.gate.with { gate => gate.with_permit(1, { => runner.run_now(order, left) }) } }
 
 /// The server's own environment without what was meant for the server: a Corvi that a program starts is another one.
 pub fn environment_for_programs(environment: [(str, str)]) -> Vec<(str, str)> {
@@ -90,10 +164,8 @@ pub fn set_variables(mut into: Vec<(str, str)>, more: [(str, str)]) {
     }
 }
 
-pub layer Running(runner: Runner): Commands needs { std.sys.Process } {
-    fn run(order: Order) -> Ran {
-        runner.gate.with { gate => gate.with_permit(1, { => runner.run_now(order) }) }
-    }
+pub layer Running(runner: Runner): Commands needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    fn run(order: Order) -> Ran { runner.run_in_turn(order) }
 }
 
 /// Around a `Commands`: every program gets these too, such as those of a workspace.
@@ -115,7 +187,41 @@ pub layer Within(seconds: u64): Commands needs { Commands } {
     }
 }
 
-fn Runner.run_now(runner: Runner, order: Order) -> Ran needs { std.sys.Process } {
+/// One time limit for all the programs that one answer needs, which remembers when one of them said nothing.
+pub struct Patience { until: u64, silence: std.sync.Shared<std.sync.Mutex<str>> }
+
+pub fn Patience.of(seconds: u64) -> Patience needs { std.sys.Clock } { Patience { until: steady_ms() + seconds * 1_000, silence: std.sync.Shared.new_mutex("") } }
+
+/// Why a program gave no answer; empty when all of them did.
+pub fn Patience.silence(patience: Patience) -> str { patience.silence.with_mutex { mut silence => silence.clone() } }
+
+pub fn Patience.release(move patience: Patience) {
+    let Patience { silence, .. } = move patience
+    std.sync.Shared.release_mutex(move silence)
+}
+
+/// Around a `Commands`: after one that gave no answer no other is asked.
+pub layer Patiently(patience: Patience): Commands needs { Commands, std.sys.Clock } {
+    fn run(order: Order) -> Ran {
+        let before = patience.silence()
+        if !before.is_empty() { return Ran { code: 124, out: "", err: before } }
+        let now = steady_ms()
+        let next = order.clone()
+        // Whole seconds, and never 0, which is no limit.
+        if now < patience.until { next.seconds = .Some((patience.until - now + 999) / 1_000) }
+        let ran = if now < patience.until { Commands.run(next) } else { Ran { code: 124, out: "", err: "there was no time left for ${std.text.join(order.words, " ")}" } }
+        if ran.is_silent() {
+            // What it had said by then is no reason.
+            let said = plain(ran.err)
+            let why = if said.is_empty() { "${std.text.join(order.words, " ")} gave no answer" } else { said }
+            patience.silence.with_mutex { mut silence => silence = why.clone() }
+        }
+        ran
+    }
+}
+
+/// `left` is how long it may run, in nanoseconds, and 0 for as long as it wants.
+fn Runner.run_now(runner: Runner, order: Order, left: u64) -> Ran needs { std.sys.Process } {
     if order.words.is_empty() { return Ran { code: 127, out: "", err: "no program was named" } }
     let env = runner.environment.clone()
     set_variables(mut env, order.env)
@@ -124,7 +230,7 @@ fn Runner.run_now(runner: Runner, order: Order) -> Ran needs { std.sys.Process }
     command.cwd = order.folder.clone()
     command.env = .Some(env.map { it => "${it.0}=${it.1}" })
     let seconds = order.seconds ?? runner.seconds
-    command.timeout_ns = seconds * 1_000_000_000
+    command.timeout_ns = left
     if order.may_stay { return leave_running(order.words[0], command) }
     let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true, detached: true }
     let ended = try {
