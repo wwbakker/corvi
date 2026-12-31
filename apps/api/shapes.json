@@ -904,7 +904,8 @@
       "id": "number",
       "kind": { "=": ["answer"] },
       "question": "Question",
-      "createdAt": "string"
+      "createdAt": "string",
+      "workingOn?": "Work"
     },
     "InboxNext": {
       "|": [{ "status": { "=": ["notice"] }, "text": "string" }, { "status": { "=": ["none"] } }]
@@ -1288,6 +1289,12 @@
       "wait?": "boolean"
     },
     "QuestionOption": { "label": "string", "description": "string", "recommended?": "boolean" },
+    "Work": {
+      "|": [
+        { "kind": { "=": ["option"] }, "label": "string" },
+        { "kind": { "=": ["text"] }, "text": "string" }
+      ]
+    },
     "AnswersRequest": { "answers": ["AnswerInput"] },
     "NewQuestions": {
       "questions": ["NewQuestion"],

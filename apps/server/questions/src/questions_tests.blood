@@ -131,6 +131,12 @@ test "an agent reads each answer once, with the question as it is then" {
     let items = sheet.read_inbox(LATER)
     assert items.len() == 2 && sheet.unread() == 0 && sheet.read_inbox(LATER).is_empty()
     std.test.assert_eq("question", items[0].question, sheet.questions[0].question)
+    // It stopped for the second, and worked on nothing.
+    assert items[0].working_on == .Some(.Choice { label: "file" }) && items[1].working_on is .None
+    let _ = sheet.answer([words(1, "both")], LATER)?
+    let _ = sheet.read_inbox(LATER)
+    let _ = sheet.answer([choice(1, "file")], LATER)?
+    assert sheet.read_inbox(LATER)[0].working_on == .Some(.Words { text: "both" })
     std.test.assert_eq("item", sheet.inbox[0].record.encode(), "{\"id\":1,\"kind\":\"answer\",\"questionId\":1,\"createdAt\":\"$NOW\",\"workingOn\":{\"kind\":\"option\",\"label\":\"file\"},\"readAt\":\"$LATER\"}")
 }
 

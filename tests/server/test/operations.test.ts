@@ -254,7 +254,15 @@ test.concurrent("questions are asked, answered, read and taken back", async () =
     env: { CORVI_CHANGE_ID: "OP-1", CORVI_QUESTIONS: "corvi" },
   });
   expect(noticed.out + noticed.err).toContain("inbox read");
-  expect(await said(["inbox", "read"])).toContain("Postgres");
+  const first = await said(["inbox", "read"]);
+  expect(first).toContain("the user's answer: Postgres");
+  expect(first).not.toContain("you were working on:");
+  // Back to the recommendation: what changes is said, or it would look as if nothing did.
+  const back = { answers: [{ id: 1, kind: "option", label: "SQLite" }] };
+  expect((await api.post("/api/changes/OP-1/questions/answers", back)).status).toBe(200);
+  expect(await said(["inbox", "read"])).toContain(
+    "you recommended: SQLite\n  you were working on: Postgres\n  the user's answer: SQLite",
+  );
   await said(["inbox", "withdraw", "2"]);
 });
 
