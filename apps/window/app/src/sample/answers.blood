@@ -370,10 +370,20 @@ priv fn Sample.keep_file(mut s: Sample, root: corvi_api.FileRoot, path: str, tex
 
 priv fn Sample.make_change(mut s: Sample, body: str) -> Option<str> {
     let it = (try std.json.decode<corvi_api.NewChange>(body)).ok() ?? return .None
-    let id = it.id ?? corvi_core.slug(it.title)
+    let names = it.suggested ?? corvi_api.SuggestedNames { id: corvi_core.slug(it.title) }
+    let id = if it.id is .Some(typed) { typed.clone() } else { names.id.clone() }
+    let branch = if !it.branch.is_empty() { it.branch.clone() } else if names.branch.is_empty() { id.clone() } else { names.branch.clone() }
+    if it.id is .None {
+        let number: u64 = 1
+        while s.made.any({ one => one.change.id == id }) {
+            number += 1
+            id = "${names.id}-$number"
+        }
+        if number > 1 && it.branch.is_empty() { branch = "$branch-$number" }
+    }
     let links: Option<corvi_api.ChangeLinks> = if it.extensions is .Some(said) { (try std.json.decode<corvi_api.ChangeLinks>(said.encode())).ok() } else { .None }
     let change = corvi_api.Change {
-        id: id.clone(), title: it.title.clone(), state: it.state.clone(), branch: if it.branch.is_empty() { id.clone() } else { it.branch.clone() }, workspace: it.workspace.clone(), project: it.project.clone()
+        id: id.clone(), title: it.title.clone(), state: it.state.clone(), branch, workspace: it.workspace.clone(), project: it.project.clone()
         created_at: SAMPLE_NOW, completed_at: "", shell_profile: it.user_harness.clone(), subagent_profile: it.subagent_harness.clone(), checkouts: it.checkouts.clone(), extensions: links
     }
     for file in files_of(change, it.plan) { s.files.push(file.clone()) }

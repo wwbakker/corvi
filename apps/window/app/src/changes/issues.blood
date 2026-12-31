@@ -214,11 +214,16 @@ priv fn Model.use_issue(mut m: Model) {
     })
 }
 
-/// The issue gives the id and the branch, and the title while the plan's heading is still the template's.
-priv fn Model.name_idea(mut m: Model, it: Linked) {
+/// The id and the branch that the issue picked last gives the idea, for which none was typed.
+fn Model.issue_names(m: Model) -> Option<corvi_api.SuggestedNames> {
+    if m.idea_issues.is_empty() { return .None }
+    let it = m.idea_issues[m.idea_issues.len() - 1].clone()
     let key = if it.key.is_empty() { "issue-${it.number}" } else { it.key.clone() }
-    m.write(.IdeaBranch, corvi_core.branch_for(key, it.name))
-    m.write(.IdeaId, move key)
+    .Some(corvi_api.SuggestedNames { id: key.clone(), branch: corvi_core.branch_for(key, it.name) })
+}
+
+/// The issue gives the title while the plan's heading is still the template's.
+priv fn Model.name_idea(mut m: Model, it: Linked) {
     if heading_of(m.idea_plan()) != heading_of(m.shelf.wizard.plan) { return }
     let Some(at) = m.paper("idea") else { return }
     m.papers[at].pad.put(corvi_core.with_heading(m.papers[at].pad.text, it.name))

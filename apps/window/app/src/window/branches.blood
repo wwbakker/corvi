@@ -258,16 +258,27 @@ priv fn draft(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
+/// What tells a change from an earlier one, when another has its title.
+fn Model.number_of_change(m: Model, at: u64) -> Option<str> {
+    let twins: Vec<str> = []
+    for i in 0..m.changes.len() { if i != at && m.changes[i].title == m.changes[at].title { twins.push(m.changes[i].id.clone()) } }
+    corvi_core.number_behind(m.changes[at].id, twins)
+}
+
 priv fn change_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let on = m.open_change() == .Some(at)
     let st = v.style(ui.Style { pad: ui.Insets.xy(7.0, 6.0), ..row_style(p, on) })
     v.row_at("change", at, ui.Box {}) { mut v => v.row("row", ui.Box { h: .Fixed(47.0), gap: 9.0, align: .Center, style: st }) { mut v =>
         v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
-        v.describe(if on { ui.SELECTED } else { 0 }, m.changes[at].title)
+        let number = m.number_of_change(at) ?? ""
+        v.describe(if on { ui.SELECTED } else { 0 }, if number.is_empty() { m.changes[at].title.clone() } else { "${m.changes[at].title} $number" })
         let bar = v.style(ui.Style { bg: .Some(m.changes[at].phase.color(p)), radius: 1.5 })
         v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: bar })
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            clipped(mut v, "title", m.changes[at].title, 12.5, ui.FACE_REGULAR, p.nav_text)
+            v.row("name", ui.Box { h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                clipped(mut v, "title", m.changes[at].title, 12.5, ui.FACE_REGULAR, p.nav_text)
+                if !number.is_empty() { say(mut v, "number", number, 11.5, ui.FACE_REGULAR, p.nav_faint) }
+            }
             v.row("state", ui.Box { h: .Hug, gap: 7.0, align: .Center }) { mut v =>
                 if m.busiest(.Change(at)) is .Some(one) { terminal_icon(m, p, one, m.changes[at].agent, mut v) } else if !(m.changes[at].agent is .None) { glyph(mut v, "agent", .Agent, 11.0, m.changes[at].agent.color(p)) }
                 glyph(mut v, "builds", .Ci, 9.0, m.changes[at].pipelines.color(p))

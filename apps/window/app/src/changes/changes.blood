@@ -102,13 +102,13 @@ priv fn idea_fields(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
     v.row("names", ui.Box { gap: 12.0 }) { mut v =>
         v.col("left", ui.Box { w: .Fill }) { mut v =>
-            labelled(mut v, p, "id", "Change id", "Also its folder under the changes.") { mut v =>
+            labelled(mut v, p, "id", "Change id", "Also its folder. Left empty, it gets a number when it is taken.") { mut v =>
                 entry(m, mut v, p, .IdeaId, "entry", "Change id", if m.idea_id().is_empty() { "e.g. PROJ-123" } else { m.idea_id() }, .Fixed(34.0))
             }
         }
         v.col("right", ui.Box { w: .Fill }) { mut v =>
             labelled(mut v, p, "branch", "Branch name", "") { mut v =>
-                entry(m, mut v, p, .IdeaBranch, "entry", "Branch name", if m.idea_id().is_empty() { "defaults to the change id" } else { m.idea_id() }, .Fixed(34.0))
+                entry(m, mut v, p, .IdeaBranch, "entry", "Branch name", if m.idea_branch().is_empty() { "defaults to the change id" } else { m.idea_branch() }, .Fixed(34.0))
             }
         }
     }

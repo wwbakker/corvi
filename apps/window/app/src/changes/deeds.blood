@@ -238,7 +238,9 @@ priv fn Model.told_provision(mut m: Model, body: str) {
 fn Model.provisioned(mut m: Model, is_new: bool, status: u64, body: str) {
     m.is_making = false
     if status < 200 || status >= 300 {
-        m.notice = corvi_core.refusal_of(status, body)
+        // The answer was lost, on the way here or between two Corvis. Another try could make it twice.
+        let is_lost = status == 0 || status == 502 || status == 504
+        m.notice = if is_new && is_lost { "No answer came. The change may have been made: look in the list before you try again." } else { corvi_core.refusal_of(status, body) }
         return
     }
     if is_new && (try std.json.decode<corvi_api.Provisioned>(body)) is .Ok(it) {
@@ -366,20 +368,25 @@ priv fn Model.profile_picked(m: Model, choice: Choice) -> str {
     if at > 0 && at <= m.shelf.profiles.len() { m.shelf.profiles[at - 1].key.clone() } else { "" }
 }
 
-/// The id of the new idea: the one that was typed or that its issue gave, else its name.
+/// The id that the new idea asks for: the one that was typed, else that of its issue, else its name. The server puts a number behind one
+/// that was not typed and is taken.
 fn Model.idea_id(m: Model) -> str {
     let typed = m.text(.IdeaId).trim()
-    if typed.is_empty() { corvi_core.slug(m.idea_name()) } else { typed }
+    if !typed.is_empty() { return typed }
+    if m.issue_names() is .Some(names) { names.id } else { corvi_core.slug(m.idea_name()) }
 }
+
+/// The branch it gets when none is typed.
+fn Model.idea_branch(m: Model) -> str { if m.issue_names() is .Some(names) { names.branch } else { m.idea_id() } }
 
 fn Model.post_idea(mut m: Model) {
     let title = m.idea_name()
-    let id = m.idea_id()
     // Without a title of its own, its issue gives it one.
-    if id.is_empty() || m.is_making { return }
+    if !m.can_create() { return }
+    let typed = m.text(.IdeaId).trim()
     let workflow = m.picked(.IdeaWorkflow)
     let body = corvi_api.NewChange {
-        id: .Some(id), title, branch: m.text(.IdeaBranch).trim(), checkouts: m.repos[0].clone(), workspace: m.idea_workspace()
+        id: if typed.is_empty() { .None } else { .Some(typed) }, title, branch: m.text(.IdeaBranch).trim(), suggested: m.issue_names(), checkouts: m.repos[0].clone(), workspace: m.idea_workspace()
         user_harness: m.profile_picked(.IdeaHarness), subagent_harness: m.profile_picked(.IdeaSubagents), plan: m.idea_plan(), project: m.idea_project()
         workflow: .Some(if workflow > 0 && workflow <= m.shelf.wizard.workflows.len() { m.shelf.wizard.workflows[workflow - 1].key.clone() } else { "" }), state: "Ideation"
         start_agent: if m.has(.StartAgent) && workflow > 0 { .Some(true) } else { .None }, extensions: (try std.json.Value.parse(std.json.encode(m.idea_links()))).ok()

@@ -11,8 +11,10 @@ configured archive.
 **New** opens the wizard: the plan on the left, and on the right two tabs, **Idea** and **Repositories**, beside which the
 plan stays in view. The plan starts from the
 `planTemplate` setting ([configuration](configuration.md#settings-and-levels)), with the keyboard on its
-heading. The change's name is the plan's first `#` heading, and the id and branch follow it until you
-edit either by hand.
+heading. The change's name is the plan's first `#` heading, and the id and branch follow it, or the issue you pick, until you
+edit either by hand. Several changes can have one name: when another change has the id already, also one that is finished, the id
+and the branch get a number (`fix-it-2`), which the column shows behind the name while it lists
+both. An id you typed yourself is refused instead.
 
 On **Idea**:
 
