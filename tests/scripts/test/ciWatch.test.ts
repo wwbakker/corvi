@@ -90,6 +90,21 @@ test("a failed workflow is named only when none of its jobs says why", () => {
   expect(names("success")).toEqual(["e2e", "CI"]);
 });
 
+const noRunner = { ...job, id: 9, name: "test-macos", conclusion: "cancelled", steps: [] };
+
+test("a job that got no runner speaks for its workflow, which GitHub calls failed", () => {
+  const checks = checksOfRun(workflow({ conclusion: "failure" }), [job, noRunner]);
+  expect(checks.map(({ name }) => name)).toEqual(["e2e", "test-macos"]);
+  const verdict = verdictOf(checks, true);
+  expect([verdict.state, verdict.notStarted.map(({ name }) => name)]).toEqual([
+    "not-started",
+    ["test-macos"],
+  ]);
+  // The others can still fail, and that is what counts then.
+  expect(verdictOf([...checks, queued], false).state).toBe("running");
+  expect(verdictOf([...checks, check({ conclusion: "failure" })], true).state).toBe("failed");
+});
+
 test("a workflow that has no jobs yet is running", () => {
   const checks = checksOfRun(workflow({ status: "queued", conclusion: null }), []);
   expect(verdictOf(checks, false).state).toBe("running");
@@ -211,11 +226,16 @@ test("the command ends with 1 and the failed test while a job is still queued", 
   });
 });
 
-test("a job cancelled before it started is reported without waiting for a log", async () => {
-  const cancelled = { ...job, conclusion: "cancelled", steps: [] };
-  expect(await watch(["286"], "completed", [cancelled])).toEqual({
-    code: 1,
-    output: "CI of 01234567\nFAILED  e2e (cancelled)\n  https://example.com/7\n",
+test("a job that got no runner is not known, and is said with how to start it again", async () => {
+  expect(await watch(["286"], "completed", [job, noRunner])).toEqual({
+    code: 2,
+    output: [
+      "CI of 01234567",
+      "NOT STARTED  test-macos (it never got a runner, so it tested nothing)",
+      "  https://example.com/7",
+      "  again: gh run rerun --job 9",
+      "",
+    ].join("\n"),
   });
 });
 

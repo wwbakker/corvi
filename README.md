@@ -1,7 +1,6 @@
 # Corvi
 
 [![CI](https://github.com/wwbakker/corvi/actions/workflows/ci.yml/badge.svg)](https://github.com/wwbakker/corvi/actions/workflows/ci.yml)
-[![macOS](https://github.com/wwbakker/corvi/actions/workflows/macos.yml/badge.svg?branch=main)](https://github.com/wwbakker/corvi/actions/workflows/macos.yml)
 
 **An agent-ready development environment for a change.** Corvi is a local dashboard for a
 *change*: the work spanning one or more repositories, plus the worktrees, pull requests, tickets

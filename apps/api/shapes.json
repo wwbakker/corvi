@@ -962,7 +962,7 @@
       "id": "string",
       "at": "string",
       "duration?": "number",
-      "outcome?": { "=": ["ok", "failed", "stopped"] },
+      "outcome?": { "=": ["ok", "failed", "stopped", "not-started"] },
       "background?": "boolean",
       "mayIncludeWaiting?": "boolean",
       "loop?": "boolean",

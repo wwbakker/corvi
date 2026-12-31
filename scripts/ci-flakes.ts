@@ -14,6 +14,7 @@
  * fails a test instead of quietly reporting no flakes.
  */
 import { spawnSync } from "node:child_process";
+import { GREEN, neverStarted, run as command, type Standing } from "./github.ts";
 
 export interface RunInfo {
   readonly id: number;
@@ -42,6 +43,8 @@ export interface TestFlake {
 export interface FlakeReport {
   readonly runs: readonly RunInfo[];
   readonly red: readonly RunInfo[];
+  /** Those that GitHub calls failed too, where nothing failed and a job never got a runner. */
+  readonly notStarted: readonly RunInfo[];
   readonly rerun: readonly RunInfo[];
   readonly retried: readonly TestFlake[];
   readonly failed: readonly TestFlake[];
@@ -52,6 +55,7 @@ interface RawRun {
   readonly attempt: number;
   readonly conclusion: string;
   readonly createdAt: string;
+  readonly event: string;
   readonly headBranch: string;
   readonly displayTitle: string;
 }
@@ -126,6 +130,8 @@ export interface RunEvents {
   readonly events: readonly LogEvent[];
   /** Events from earlier failed workflow attempts (`1..run.attempt - 1`), when a run was re-run. */
   readonly priorEvents?: readonly LogEvent[];
+  /** The jobs of a run that failed. */
+  readonly jobs?: readonly Standing[];
 }
 
 /** The tests that failed in one log and passed on no attempt of it. */
@@ -137,6 +143,9 @@ export const failedOutright = (events: readonly LogEvent[]): readonly LogEvent[]
     (event) => event.outcome === "fail" && !passed.has(`${event.file}\u0000${event.name}`),
   );
 };
+
+const lacksRunner = ({ jobs = [] }: RunEvents): boolean =>
+  jobs.some(neverStarted) && jobs.every((job) => neverStarted(job) || GREEN.has(job.conclusion ?? ""));
 
 export const summarize = (runEvents: readonly RunEvents[]): FlakeReport => {
   const retried = runEvents.flatMap(({ run, events }) =>
@@ -154,9 +163,11 @@ export const summarize = (runEvents: readonly RunEvents[]): FlakeReport => {
       .map((event) => ({ event, runId: run.id }));
     return [...currentFailed, ...earlierFailed];
   });
+  const failures = runEvents.filter(({ run }) => run.conclusion === "failure");
   return {
     runs: runEvents.map(({ run }) => run),
-    red: runEvents.filter(({ run }) => run.conclusion === "failure").map(({ run }) => run),
+    red: failures.filter((one) => !lacksRunner(one)).map(({ run }) => run),
+    notStarted: failures.filter(lacksRunner).map(({ run }) => run),
     rerun: runEvents.filter(({ run }) => run.attempt > 1).map(({ run }) => run),
     retried: group(retried),
     failed: group(failed),
@@ -186,13 +197,28 @@ const option = (name: string): string | undefined => {
     ?.slice(prefix.length);
 };
 
-const gh = (args: readonly string[]): string => {
-  const result = spawnSync("gh", [...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (result.error !== undefined) throw new Error(`gh: ${result.error.message}`);
-  if (result.status !== 0) {
-    throw new Error(`gh ${args.join(" ")} failed: ${(result.stderr ?? "").trim() || "no output"}`);
+const gh = (args: readonly string[]): string => command("gh", args);
+
+const jobsOf = (id: number): readonly Standing[] =>
+  (JSON.parse(gh(["run", "view", String(id), "--json", "jobs"])) as { jobs: readonly Standing[] }).jobs;
+
+/** The tries that macOS has in a night, of which mostly one tests. */
+const TRIES = 6;
+
+/** Whether a scheduled run had nothing to test: there are up to six in a night. */
+const hadNothingToDo = ({ event, conclusion, databaseId }: RawRun): boolean =>
+  event === "schedule" &&
+  conclusion === "success" &&
+  jobsOf(databaseId).some((job) => job.conclusion === "skipped");
+
+/** The first `count` that fit, without looking at more than it needs. */
+export const firstOf = <T>(all: readonly T[], count: number, fits: (one: T) => boolean): readonly T[] => {
+  const found: T[] = [];
+  for (const one of all) {
+    if (found.length === count) break;
+    if (fits(one)) found.push(one);
   }
-  return result.stdout;
+  return found;
 };
 
 const listRuns = (workflow: string, limit: number): readonly RunInfo[] => {
@@ -201,12 +227,12 @@ const listRuns = (workflow: string, limit: number): readonly RunInfo[] => {
       "run",
       "list",
       `--workflow=${workflow}`,
-      `--limit=${limit}`,
+      `--limit=${limit * TRIES}`,
       "--json",
-      "databaseId,attempt,conclusion,createdAt,headBranch,displayTitle",
+      "databaseId,attempt,conclusion,createdAt,event,headBranch,displayTitle",
     ]),
   ) as RawRun[];
-  return runs.map((run) => ({
+  return firstOf(runs, limit, (run) => !hadNothingToDo(run)).map((run) => ({
     id: run.databaseId,
     workflow,
     attempt: run.attempt,
@@ -279,14 +305,17 @@ const main = (): number => {
     run,
     events: parseTestLog(runLog(run.id)),
     priorEvents: run.attempt > 1 ? priorRunEvents(run) : [],
+    jobs: run.conclusion === "failure" ? jobsOf(run.id) : [],
   }));
   const report = summarize(runEvents);
 
   console.log(
-    `${report.runs.length} CI runs — ${report.red.length} red, ${report.rerun.length} re-run, ` +
+    `${report.runs.length} CI runs — ${report.red.length} red, ` +
+      `${report.notStarted.length} without a runner, ${report.rerun.length} re-run, ` +
       `${report.retried.length} test(s) passed only on a later attempt`,
   );
   printRuns("RED RUNS", report.red);
+  printRuns("NOT TESTED: A JOB NEVER GOT A RUNNER", report.notStarted);
   printRuns(
     "RE-RUN BY HAND",
     report.rerun.filter((run) => run.conclusion === "success"),
