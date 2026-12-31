@@ -34,7 +34,7 @@ test "the keys of a terminal copy, cut and paste in a field of one line, on a pa
     let all: ui.Input = .Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } }
     let places = [
         (Msg.Go(.Feedback), Field.FeedbackSearch, place_of("body/page/behind/sheet/scroll/content/filters/search/field"))
-        (Msg.Show(.NewFeedback), Field.EntryTitle, dialog_field("description"))
+        (Msg.Show(.NewFeedback), Field.EntryTitle, scrolled_field("description"))
     ]
     for (open, field, id) in places {
         let d = Desk.opened([open.clone(), .Type { field, text: "one" }])

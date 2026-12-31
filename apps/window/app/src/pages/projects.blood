@@ -283,49 +283,45 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let known = m.offers_here()
     let offer = m.offer_picked()
     let approves = !m.approves_schedule().is_empty()
-    // What is around the fields keeps its place, so that a small window has the buttons too.
-    let beside = 170.0 + (if m.office.problem.is_empty() { 0.0 } else { 70.0 }) + (if approves { 50.0 } else { 0.0 })
-    v.scroll("fields", ui.Box { w: .Fill, h: .Hug, max_h: std.f32.max(m.window_height() - beside, 120.0) }) { mut v =>
-        v.col("inside", ui.Box { gap: 14.0 }) { mut v =>
-            prose(mut v, "help", "At its times it starts a prompt, a script or a workflow, in the background. A run is skipped until the one before it is finished: its agent or script, and the changes it made.", 12.5, p.muted)
-            labelled(mut v, p, "what", "What runs", "") { mut v =>
-                let names: Vec<str> = []
-                let at: Option<u64> = .None
-                if known is .Some(all) {
-                    for i in 0..all.offers.len() {
-                        names.push(offer_told(all.offers[i]))
-                        if m.office.target == .Some(all.offers[i].target.clone()) { at = .Some(i) }
-                    }
-                }
-                let label = if offer is .Some(one) { offer_told(one) } else if m.office.target is .Some(it) { "${it.key}, which cannot be started now" } else if known is .None { "Reading…" } else { "Choose…" }
-                menu(m, mut v, p, .ScheduleTarget, label, p.line, .Fill, names.view_of(), at)
-            }
+    fields(mut v, 0.0) { mut v =>
+        prose(mut v, "help", "At its times it starts a prompt, a script or a workflow, in the background. A run is skipped until the one before it is finished: its agent or script, and the changes it made.", 12.5, p.muted)
+        labelled(mut v, p, "what", "What runs", "") { mut v =>
+            let names: Vec<str> = []
+            let at: Option<u64> = .None
             if known is .Some(all) {
-                if !all.problem.is_empty() { prose(mut v, "unread", if all.offers.is_empty() { all.problem } else { "There can be more: ${all.problem}" }, 12.5, p.warn) }
-                else if all.offers.is_empty() { prose(mut v, "nothing", "There is nothing to start yet. Write a prompt, a script or a workflow in the files of this project first.", 12.5, p.muted) }
+                for i in 0..all.offers.len() {
+                    names.push(offer_told(all.offers[i]))
+                    if m.office.target == .Some(all.offers[i].target.clone()) { at = .Some(i) }
+                }
             }
-            labelled(mut v, p, "name", "Title", "") { mut v => entry(m, mut v, p, .ScheduleTitle, "entry", "Title", "Update dependencies", .Fixed(34.0)) }
-            let repeats: Vec<str> = []
-            for one in corvi_core.REPEATS { repeats.push(one.label()) }
-            let repeat = corvi_core.REPEATS[m.picked(.ScheduleRepeat)]
-            v.row("when", ui.Box { gap: 12.0 }) { mut v =>
-                labelled(mut v, p, "repeat", "Repeat", "") { mut v => select(m, mut v, p, .ScheduleRepeat, .Fill, repeats.view_of()) }
-                if repeat is .Week { labelled(mut v, p, "day", "Day", "") { mut v => select(m, mut v, p, .ScheduleWeekday, .Fill, corvi_core.WEEKDAYS) } }
-                if repeat is .Month { labelled(mut v, p, "month-day", "Day of the month", "") { mut v => entry(m, mut v, p, .ScheduleDay, "entry", "Day of the month", "1", .Fixed(34.0)) } }
-                if repeat is .Cron { labelled(mut v, p, "cron", "Expression", "") { mut v => entry(m, mut v, p, .ScheduleCron, "entry", "Expression", "minute hour day month weekday", .Fixed(34.0)) } }
-                else { labelled(mut v, p, "time", "Time", "") { mut v => entry(m, mut v, p, .ScheduleTime, "entry", "Time", "09:00", .Fixed(34.0)) } }
-            }
-            if m.office.times.get_view(m.times_path()) is .Some(times) {
-                let next: Vec<str> = []
-                for one in times.next { next.push(m.shelf.zone.moment(one.clone())) }
-                prose(mut v, "next", if times.problem.is_empty() { "Next: ${std.text.join(next, " · ")}" } else { times.problem }, 12.5, if times.problem.is_empty() { p.muted } else { p.error })
-            } else { say(mut v, "next", "Next: …", 12.5, ui.FACE_REGULAR, p.muted) }
-            if offer is .Some(one) && (one.needs_change ?? false) { prose(mut v, "needs", "Each run gets a new change: ${one.label} is for one.", 12.5, p.muted) }
-            else { check(mut v, p, "makes", "Make a new change for each run", m.has(.ScheduleChange), .Flip(.ScheduleChange)) }
-            if m.makes_change() { change_of_runs(m, p, mut v) }
-            check(mut v, p, "waits", "Wait while the workspace has its maximum of changes working", m.has(.ScheduleWaits), .Flip(.ScheduleWaits))
-            if approves && offer is .Some(one) { v.col("text", ui.Box {}) { mut v => text_to_approve(p, "", one.content, mut v) } }
+            let label = if offer is .Some(one) { offer_told(one) } else if m.office.target is .Some(it) { "${it.key}, which cannot be started now" } else if known is .None { "Reading…" } else { "Choose…" }
+            menu(m, mut v, p, .ScheduleTarget, label, p.line, .Fill, names.view_of(), at)
         }
+        if known is .Some(all) {
+            if !all.problem.is_empty() { prose(mut v, "unread", if all.offers.is_empty() { all.problem } else { "There can be more: ${all.problem}" }, 12.5, p.warn) }
+            else if all.offers.is_empty() { prose(mut v, "nothing", "There is nothing to start yet. Write a prompt, a script or a workflow in the files of this project first.", 12.5, p.muted) }
+        }
+        labelled(mut v, p, "name", "Title", "") { mut v => entry(m, mut v, p, .ScheduleTitle, "entry", "Title", "Update dependencies", .Fixed(34.0)) }
+        let repeats: Vec<str> = []
+        for one in corvi_core.REPEATS { repeats.push(one.label()) }
+        let repeat = corvi_core.REPEATS[m.picked(.ScheduleRepeat)]
+        v.row("when", ui.Box { gap: 12.0 }) { mut v =>
+            labelled(mut v, p, "repeat", "Repeat", "") { mut v => select(m, mut v, p, .ScheduleRepeat, .Fill, repeats.view_of()) }
+            if repeat is .Week { labelled(mut v, p, "day", "Day", "") { mut v => select(m, mut v, p, .ScheduleWeekday, .Fill, corvi_core.WEEKDAYS) } }
+            if repeat is .Month { labelled(mut v, p, "month-day", "Day of the month", "") { mut v => entry(m, mut v, p, .ScheduleDay, "entry", "Day of the month", "1", .Fixed(34.0)) } }
+            if repeat is .Cron { labelled(mut v, p, "cron", "Expression", "") { mut v => entry(m, mut v, p, .ScheduleCron, "entry", "Expression", "minute hour day month weekday", .Fixed(34.0)) } }
+            else { labelled(mut v, p, "time", "Time", "") { mut v => entry(m, mut v, p, .ScheduleTime, "entry", "Time", "09:00", .Fixed(34.0)) } }
+        }
+        if m.office.times.get_view(m.times_path()) is .Some(times) {
+            let next: Vec<str> = []
+            for one in times.next { next.push(m.shelf.zone.moment(one.clone())) }
+            prose(mut v, "next", if times.problem.is_empty() { "Next: ${std.text.join(next, " · ")}" } else { times.problem }, 12.5, if times.problem.is_empty() { p.muted } else { p.error })
+        } else { say(mut v, "next", "Next: …", 12.5, ui.FACE_REGULAR, p.muted) }
+        if offer is .Some(one) && (one.needs_change ?? false) { prose(mut v, "needs", "Each run gets a new change: ${one.label} is for one.", 12.5, p.muted) }
+        else { check(mut v, p, "makes", "Make a new change for each run", m.has(.ScheduleChange), .Flip(.ScheduleChange)) }
+        if m.makes_change() { change_of_runs(m, p, mut v) }
+        check(mut v, p, "waits", "Wait while the workspace has its maximum of changes working", m.has(.ScheduleWaits), .Flip(.ScheduleWaits))
+        if approves && offer is .Some(one) { v.col("text", ui.Box {}) { mut v => text_to_approve(p, "", one.content, mut v) } }
     }
     // Beside the button that approves, also when the text itself is not in sight.
     if approves { prose(mut v, "told", "You have not approved the text at the end of this yet. Read all of it: it runs by itself, as you, on this computer.", 12.5, p.warn) }

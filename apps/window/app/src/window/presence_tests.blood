@@ -97,7 +97,7 @@ test "the wheel on a page that the library scrolls, and an arrow in a field, are
     assert page.is_traced(.Wheel { x: 700.0, y: 500.0, dy: 120.0, notch: true })
     assert !page.is_traced(.Tick { now_ns: 3 * SECOND })
     let dialog = Desk.opened([.Show(.NewFeedback), .Type { field: .EntryTitle, text: "one two" }])
-    dialog.sweep(dialog_field("description"), 0.0, 2000.0)
+    dialog.sweep(scrolled_field("description"), 0.0, 2000.0)
     assert dialog.is_traced(.Key { key: .Left }) && dialog.is_traced(.Key { key: .Right })
 }
 

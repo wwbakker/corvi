@@ -710,6 +710,11 @@ priv fn Model.follow_schedule_file(mut m: Model) {
 /// A file that runs by itself, as an approval sees it.
 struct ByItself { target: corvi_api.ScheduleTarget, revision: str, is_approved: bool }
 
+/// Whether a script of a project says that it sets up new checkouts.
+priv fn sets_up(file: str, front: str) -> bool {
+    file.ends_with(".script.md") && corvi_core.json_flag(front, ["onCreate"]) == .Some(true) && corvi_core.json_text(front, ["target"]) == .Some("new")
+}
+
 /// What is known of a file of a project that runs by itself: at the times of a schedule, or when a checkout is made.
 priv fn Model.by_itself(m: Model, at: u64, file: str) -> Option<ByItself> {
     let found = m.office.schedules.get_view(m.windows_key(.Project(at)))?
@@ -731,12 +736,14 @@ fn Model.approves_file(m: Model) -> bool {
     let text = m.words(name)
     let front = corvi_core.front_of(text) ?? return false
     if corvi_core.json_flag(front, ["enabled"]) == .Some(false) { return false }
-    let Some(known) = m.by_itself(at, file) else { return false }
+    let known = m.by_itself(at, file)
+    // One that says for the first time that it sets up checkouts is in no list yet.
+    if known is .None && !sets_up(file, front) { return false }
     // What does not show, such as a mark that turns the order of a line around, is not before you.
     if text.replace("\r\n", "\n").split("\n").any({ line => corvi_core.plainly(line) != line }) { return false }
     // The version you approved is the one the edits began from, or else the whole text is shown.
     let disk = if m.paper(name) is .Some(paper) { m.papers[paper].disk.clone() } else { "" }
-    (known.is_approved && known.revision == disk) || m.shows_text(b)
+    (known is .Some(it) && it.is_approved && it.revision == disk) || m.shows_text(b)
 }
 
 /// The project whose schedules ask to approve the open file, as it is on the disk.
@@ -749,8 +756,9 @@ fn Model.awaits_approval(m: Model) -> Option<u64> {
 fn Model.approve_saved(mut m: Model, keep: Keep, revision: str) {
     let .File { root, file } = keep else { return }
     let Some(at) = m.project_at(root.workspace, root.project) else { return }
-    let Some(known) = m.by_itself(at, file) else { return }
-    m.approve_target(at, known.target, revision)
+    // Only a script that sets up checkouts can be approved before it is in the list.
+    if m.by_itself(at, file) is .Some(known) { m.approve_target(at, known.target, revision) }
+    else if (try file.strip_suffix(".script.md")) is .Ok(id) { m.approve_target(at, corvi_api.ScheduleTarget { kind: "script", key: "project:$id" }, revision) }
 }
 
 priv fn Model.approve_target(mut m: Model, at: u64, target: corvi_api.ScheduleTarget, revision: str) {

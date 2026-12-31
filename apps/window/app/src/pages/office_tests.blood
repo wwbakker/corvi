@@ -446,6 +446,38 @@ test "a prompt that runs by itself is saved, and approved only when that is aske
     }
 }
 
+test "a script that sets up new checkouts is approved with its first save, before any list has it" {
+    let m = with_web()
+    m.update(.Go(.Project { at: 0, view: .Files }))
+    m.follow()
+    let b = m.browse() ?? 99
+    let root = m.cabinet.browses[b].mounts[0].root.clone()
+    m.update(.Files(.Focus(.File { path: "${m.cabinet.browses[b].mounts[0].name}/setup/install.script.md" })))
+    m.follow()
+    let name = m.cabinet.browses[b].shown()
+    let text = "---\nlabel: Install\ntarget: new\n---\nbun install\n"
+    m.granted(.Opened { name: name.clone(), root, file: "setup/install.script.md", is_read_only: false }, 200, std.json.encode(corvi_api.FileContent { tag: "Text", text: text.clone(), revision: "r1", bytes: text.len() }))
+    m.update(.Config(.Mode(1)))
+    m.update(.Config(.Field { name: "label", value: .Some("\"Install all\"") }))
+    assert !m.approves_file()
+    m.update(.Config(.Field { name: "onCreate", value: .Some("true") }))
+    assert m.approves_file()
+    // Not one that is off, or for something else, or that does not show all of its text.
+    for (field, other, usual) in [("enabled", "false", Option<str>.None), ("target", "\"change\"", .Some("\"new\""))] {
+        m.update(.Config(.Field { name: field.clone(), value: .Some(other.clone()) }))
+        assert !m.approves_file()
+        m.update(.Config(.Field { name: field.clone(), value: usual.clone() }))
+        assert m.approves_file()
+    }
+    m.update(.Config(.Mode(0)))
+    assert !m.approves_file()
+    m.update(.Config(.Mode(1)))
+    let _ = m.sent()
+    m.update(.Config(.SaveAndApprove))
+    m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r2\"}")
+    assert m.sent().contains("POST /projects/web/schedule-approvals?workspace=oss {\"target\":{\"kind\":\"script\",\"key\":\"project:setup/install\"},\"revision\":\"r2\"}")
+}
+
 test "a project's terminals are asked for by the project" {
     let m = on_web(.Overview)
     m.update(.Show(.NewTerminal))

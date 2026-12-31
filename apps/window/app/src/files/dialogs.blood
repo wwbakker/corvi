@@ -100,8 +100,8 @@ fn commit_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Commit")
     trouble(p, m.cabinet.git.problem, mut v)
     v.col("message", ui.Box { h: .Fixed(96.0) }) { mut v => paper_view(m, p, "commit", "What this commit does", mut v) }
-    v.scroll("scroll", ui.Box { h: .Fixed(260.0) }) { mut v =>
-        v.col("files", ui.Box { gap: 8.0 }) { mut v =>
+    v.scroll("scroll", ui.Box { h: .Fill, max_h: 260.0 }) { mut v =>
+        v.col("files", ui.Box { gap: 8.0, min_h: 260.0 }) { mut v =>
             let locals = m.cabinet.git.locals_in(m.cabinet.browses[b])
             for i in 0..locals.len() {
                 if locals[i].files.len() == 0 { continue }

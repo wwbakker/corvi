@@ -451,7 +451,7 @@ fn import_skills_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let picked = m.picked_skills()
     if m.config.skills is .Some(all) {
         if all.is_empty() { prose(mut v, "none", "No skills found in the programs' skill folders or the checkouts.", 13.0, p.muted) }
-        v.scroll("scroll", ui.Box { h: .Fixed(340.0) }) { mut v =>
+        fields(mut v, 340.0) { mut v =>
             v.col("skills", ui.Box { gap: 3.0 }) { mut v =>
                 let folder = ""
                 for i in 0..all.len() {

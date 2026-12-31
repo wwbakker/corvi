@@ -310,7 +310,7 @@ priv fn session_list(m: Model, p: Palette, noun: str, mut v: ui.View<Msg>) {
     let st = v.style(well_style(p))
     let rows = m.sessions.len() + 1
     let tall: f32 = 8.0 + 34.0 + (if rows > 6 { 5.0 } else { (rows - 1).to_f32() }) * 40.0 + (if rows == 1 { 28.0 } else { 0.0 })
-    v.scroll("sessions", ui.Box { h: .Fixed(tall), pad: ui.Insets.all(4.0), style: st }) { mut v =>
+    v.scroll("sessions", ui.Box { h: .Fill, max_h: tall, pad: ui.Insets.all(4.0), style: st }) { mut v =>
         v.col("rows", ui.Box {}) { mut v =>
             resume_row(mut v, p, 0, m.picked(.TerminalSession) == 0, "New session", "", "")
             for i in 0..m.sessions.len() {

@@ -96,10 +96,10 @@ priv fn Model.disk_items(m: Model, path: str) -> Vec<HungItem> {
 /// Where a repository or a folder is looked for in what is on screen.
 fn Model.disk_place(m: Model) -> str {
     match m.dialog {
-        .Some(.ChooseDirectory) => return "dialog/middle/panel/walk"
-        .Some(.Repositories) => return "dialog/middle/panel/scroll/repositories/walk"
-        .Some(.NewProject) => return "dialog/middle/panel/about/repositories/walk"
-        .Some(.NewFeedback) => return "dialog/middle/panel/rest/inside/repositories/walk"
+        .Some(.ChooseDirectory) => return "dialog/middle/panel/fields/inside/walk"
+        .Some(.Repositories) => return "dialog/middle/panel/fields/inside/repositories/walk"
+        .Some(.NewProject) => return "dialog/middle/panel/fields/inside/about/repositories/walk"
+        .Some(.NewFeedback) => return "dialog/middle/panel/fields/inside/rest/inside/repositories/walk"
         _ => {}
     }
     match m.screen {

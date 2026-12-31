@@ -477,6 +477,37 @@ test("a run can begin with a change, in which a workflow, a prompt or a script s
     expect((await api.post(`/api/changes/${change}/cancel`, { force: true })).status).toBe(200);
 }, 90_000);
 
+test("a schedule that is deleted while its run makes a change stays away, and the change stays", async () => {
+  const source = await repositoryWithRemote(corvi.root(), "meanwhile");
+  const id = await project("Meanwhile", "beta", [source]);
+  // The run waits here, in the checkout that it just made.
+  const go = join(corvi.root(), "go-on");
+  const wait = `---\nlabel: Install\ntarget: new\nonCreate: true\n---\nuntil [ -f '${go}' ]; do sleep 0.05; done\n`;
+  await save(id, "install.script.md", wait, "beta");
+  await approve(id, (await api.get(at(id, "beta"))).body.setupScripts[0], "beta");
+  const deps = await scheduled(
+    id,
+    "Deps",
+    { change: { repositories: [await addressIn(id, "beta")] } },
+    "beta",
+  );
+  // After that it fails, which its record would have to say: this workspace has no agent for it.
+  const running = api.post(one(id, deps, "/run", "beta"));
+  const changes = async (): Promise<string[]> => (await runsOf(id, deps, "beta"))[0]?.changes ?? [];
+  await until(async () => (await changes()).length, 1);
+  const [made = ""] = await changes();
+  expect((await api.delete(one(id, deps, "", "beta"))).status).toBe(200);
+  expect(await list(id, "beta")).toEqual([]);
+  await writeFile(go, "");
+  expect((await running).status).toBe(404);
+  expect(await list(id, "beta")).toEqual([]);
+  expect(await Bun.file(join(corvi.root(), recordOf(id, deps, "beta"))).exists()).toBe(false);
+  expect((await api.get(`/api/changes/${made}`)).body).toMatchObject({ id: made });
+  // What became of the run is only in the log.
+  const { events } = (await api.get("/api/event-log?workspace=beta")).body;
+  expect(events).toContainEqual(expect.objectContaining({ kind: "schedule.failed", change: made }));
+}, 60_000);
+
 test("a run that fails after it made its change keeps that, and holds the next one up", async () => {
   const source = await repositoryWithRemote(corvi.root(), "halfway");
   const lost = await project("Halfway", "beta", [source]);
