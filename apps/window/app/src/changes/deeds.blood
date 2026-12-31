@@ -17,6 +17,32 @@ pub enum Deed {
     CloseProject
 }
 
+/// What an entry is about: the menu shows those of one group together, in the order of `OFFER_GROUPS`.
+@derive(Copy, Eq, Show)
+enum OfferGroup { Own, Finish, Help, Scripts, Prompts }
+
+/// Scripts and prompts are read when the menu opens. They are last, so that the groups before them stay where they are.
+const OFFER_GROUPS: [OfferGroup; 5] = [OfferGroup.Own, .Finish, .Help, .Scripts, .Prompts]
+
+fn Deed.group(d: Deed) -> OfferGroup {
+    match d {
+        .Rename | .CopyDescription | .Repositories | .Project | .Profiles | .NewChange | .CloseProject => .Own
+        .Complete | .Cancel => .Finish
+        .CheatSheet => .Help
+        .Run { is_script, .. } => if is_script { .Scripts } else { .Prompts }
+    }
+}
+
+fn OfferGroup.title(g: OfferGroup, owner: Owner) -> str {
+    match g {
+        .Own => if owner is .Change(_) { "Change" } else { "Project" }
+        .Finish => "Finish"
+        .Help => "Help"
+        .Scripts => "Scripts"
+        .Prompts => "Prompts"
+    }
+}
+
 /// An entry, and why it cannot be used now.
 pub struct Offer { label: str, deed: Deed, why_not: str = "" }
 
@@ -34,8 +60,28 @@ pub struct Asking {
 
 fn Phase.is_over(p: Phase) -> bool { p is .Completed | .Cancelled }
 
-/// The entries of the menu of a change or a project.
+/// The entries of the menu of a change or a project, as they are shown: by group, and by name in each.
 fn Model.offers(m: Model, owner: Owner) -> Vec<Offer> {
+    let all = m.unsorted_offers(owner)
+    let out: Vec<Offer> = []
+    for group in OFFER_GROUPS {
+        let own: Vec<Offer> = []
+        for one in all { if one.deed.group() == group { own.push(one.clone()) } }
+        own.sort_by({ a, b => a.label.lower().cmp(b.label.lower()) })
+        for one in own { out.push(one.clone()) }
+    }
+    out
+}
+
+/// The same as the items of the open page's menu.
+fn Model.offered_items(m: Model) -> Vec<HungItem> {
+    let Some(owner) = m.open_owner() else { return [] }
+    let items: Vec<HungItem> = []
+    for one in m.offers(owner) { items.push(HungItem { name: one.label.clone(), msg: .Carry(one.deed.clone()), group: one.deed.group().title(owner), why_not: one.why_not.clone() }) }
+    items
+}
+
+priv fn Model.unsorted_offers(m: Model, owner: Owner) -> Vec<Offer> {
     let out = match owner { .Change(at) => m.change_offers(at), .Project(_) => project_offers() }
     if owner is .Change(at) && m.changes[at].phase.is_over() { return out }
     let in_front = m.terminal < m.terminals.len() && m.terminals[m.terminal].owner == owner
@@ -89,15 +135,15 @@ fn Model.look_up_runnables(mut m: Model) {
     m.wishes.push(Wish { request: corvi_core.Request.read(m.owner_path(owner, "prompts", "")), then: .Prompts { whose } })
 }
 
-fn Model.carry(mut m: Model, option: u64) {
+/// Do what an entry is for, when it is offered now: that can have changed since the menu was drawn.
+fn Model.carry(mut m: Model, deed: Deed) {
     let Some(owner) = m.open_owner() else { return }
-    let offers = m.offers(owner)
-    if option >= offers.len() { return }
-    if !offers[option].why_not.is_empty() {
-        m.notice = offers[option].why_not.clone()
+    let .Some(offer) = m.offers(owner).find({ one => one.deed == deed }) else { return }
+    if !offer.why_not.is_empty() {
+        m.notice = offer.why_not.clone()
         return
     }
-    match offers[option].deed {
+    match offer.deed {
         .Run { key, label, is_script } => {
             let window = if m.terminal < m.terminals.len() && m.terminals[m.terminal].owner == owner { m.terminals[m.terminal].window.clone() } else { "" }
             m.wishes.push(Wish {

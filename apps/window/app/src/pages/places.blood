@@ -40,7 +40,7 @@ priv fn project_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     }
     let others = menu_width("Actions", mut v) + HEADER_GAP
     page_header(m, p, Titled { icon: .Project, kind: "Project", name: m.projects[at].title.clone(), owner }, [], others, mut v) { mut v, _ =>
-        menu(m, mut v, p, .Actions, "Actions", p.line, .Hug, m.options_of(.Actions).view_of(), .None)
+        actions_menu(m, mut v, p)
     }
 }
 

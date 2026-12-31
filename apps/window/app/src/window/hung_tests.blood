@@ -75,6 +75,99 @@ test "a list that is longer than the window scrolls to what the keys are at" {
     assert d.m.notice == "99"
 }
 
+test "a list in groups is as tall as its rows and names, and the keys bring the name of a group with its first item" {
+    let names: Vec<HungItem> = []
+    for i in 0..60 { names.push(HungItem { group: "Group ${i / 3}", ..item("Item $i", .Tell("$i")) }) }
+    assert rows_height(names.view_of()) == 60.0 * HUNG_ROW + 20.0 * HUNG_HEAD + 19.0 * HUNG_LINE
+    let d = Desk.opened([.Hang(Hung { key: "long", from: .Pointer { x: 100.0, y: 100.0 }, items: names.clone() })])
+    let .Some(list) = d.w.rect_of(hung_list()) else { assert false; return }
+    let rows = hung_list().child("rows")
+    assert d.w.rect_of(rows.child("line 0")) is .None && d.w.rect_of(rows.child("line 3")) is .Some(_) && d.w.rect_of(rows.child("line 4")) is .None
+    let steps: Vec<ui.KeyIn> = [.End]
+    for _ in 0..59 { steps.push(.Up) }
+    for _ in 0..59 { steps.push(.Down) }
+    for step in steps {
+        d.m.update(.HungKey(step))
+        d.show()
+        let at = if d.m.hung is .Some(it) { it.at ?? 99 } else { 99 }
+        let .Some(row) = d.w.rect_of(hung_item(at)) else { assert false; return }
+        let top = row.y - over_item(names.view_of(), at)
+        std.test.assert_eq("item $at is in sight", top > list.y - 1.0 && row.y + row.h < list.y + list.h + 1.0, true)
+    }
+    d.m.update(.HungKey(.Enter))
+    assert d.m.notice == "59"
+}
+
+test "scripts and prompts that arrive while the menu is open come under their own names" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    d.m.shelf.scripts = []
+    d.m.shelf.prompts = []
+    d.m.hang(d.m.hung_choice(.Actions))
+    d.show()
+    for _ in 0..7 { d.m.update(.HungKey(.Down)) }
+    let before = d.w.rect_of(hung_item(6))
+    let .Some(it) = d.m.hung else { assert false; return }
+    let count = it.menu.items.len()
+    assert before is .Some(_) && it.menu.items[6].name == "Complete change" && it.menu.items.all({ one => one.group != "Scripts" && one.group != "Prompts" })
+    let run = corvi_api.Runnable { key: "w:same", label: "Same name", target: "new", source: "workspace" }
+    d.m.shelf.runnables_of = d.m.windows_key(.Change(2))
+    d.m.shelf.scripts = [run.clone()]
+    d.m.shelf.prompts = [run]
+    d.show()
+    let .Some(now) = d.m.hung else { assert false; return }
+    assert now.at == .Some(6) && now.menu.items[count].group == "Scripts" && now.menu.items[count + 1].group == "Prompts" && d.w.rect_of(hung_item(6)) == before
+    // One that is only in another group is another item.
+    d.m.shelf.scripts = []
+    d.show()
+    assert d.m.hung is .Some(it) && it.menu.items.len() == count + 1 && it.menu.items[count].group == "Prompts"
+    // The keys stay at the prompt when a script comes above it, and are nowhere once it is gone.
+    d.m.update(.HungKey(.End))
+    d.m.shelf.scripts = d.m.shelf.prompts.clone()
+    d.show()
+    assert d.m.hung is .Some(it) && it.at == .Some(count + 1)
+    d.m.shelf.scripts = []
+    d.show()
+    d.m.shelf.scripts = std.mem.take(mut d.m.shelf.prompts)
+    d.show()
+    assert d.m.hung is .Some(it) && it.menu.items.len() == count + 1 && it.menu.items[count].group == "Scripts" && it.at is .None
+    // What is clicked is what was drawn there.
+    assert d.take("Copy PR description")
+    assert d.m.copied is .Some(_)
+    assert d.click_on(d.m.menu_button(.Actions)) && d.take("Rename change…")
+    assert d.w.focused() == dialog_field("name")
+}
+
+test "the keys go along with their item when others come above it, also out of sight, and never to another one" {
+    for is_led in [false, true] {
+        let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+        d.m.habits.window = Room { w: 1280.0, h: 500.0 }
+        d.send(.Resize { width: 1280.0, height: 500.0 })
+        d.m.update(.Toggle(.Actions))
+        d.m.shelf.scripts = []
+        d.show()
+        let last = if d.m.hung is .Some(it) { it.menu.items.len() - 1 } else { 0 }
+        // With Ctrl+Space the keys have a place of their own.
+        if is_led {
+            d.m.leader.is_on = true
+            d.m.leader.at = .Some(last)
+        } else { d.m.update(.HungKey(.End)) }
+        d.show()
+        let more: Vec<corvi_api.Runnable> = []
+        for i in 0..6 { more.push(corvi_api.Runnable { key: "w:$i", label: "Script $i", target: "new", source: "workspace" }) }
+        d.m.shelf.scripts = move more
+        // Drawn with them, and then scrolled.
+        d.show()
+        d.show()
+        assert d.m.hung is .Some(it) && it.menu.items[last + 6].name == "Summarise the changes" && (if is_led { d.m.leader.at } else { it.at }) == .Some(last + 6)
+        let (.Some(list), .Some(row)) = (d.w.rect_of(hung_list()), d.w.rect_of(hung_item(last + 6))) else { assert false; return }
+        std.test.assert_eq("in sight, led $is_led", row.y >= list.y - 1.0 && row.y + row.h <= list.y + list.h + 1.0, true)
+    }
+    // The items of this menu are picked by their place, and another step has others there.
+    let one = [HungItem { name: "Finish → Agent review", msg: .Pick { choice: .Step, option: 0 } }]
+    let other = [HungItem { name: "Finish: approved", msg: .Pick { choice: .Step, option: 0 } }]
+    assert place_now(one, other, .Some(0)) is .None && place_now(one, one, .Some(0)) == .Some(0)
+}
+
 test "a key takes over from the wheel in a long list" {
     let names: Vec<HungItem> = []
     for i in 0..100 { names.push(item("Branch $i", .Tell("$i"))) }

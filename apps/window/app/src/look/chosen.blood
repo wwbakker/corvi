@@ -47,6 +47,13 @@ fn menu(
     }
 }
 
+/// The button of what can be done with the open change or project.
+fn actions_menu(m: Model, mut v: ui.View<Msg>, p: Palette) {
+    let key = choice_key(.Actions)
+    let w = menu_width("Actions", mut v)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(30.0) }) { mut v => menu_button(mut v, p, "Actions", p.line, m.hangs(key), .Toggle(.Actions)) }
+}
+
 /// A select: a menu that shows what was picked.
 fn select(m: Model, mut v: ui.View<Msg>, p: Palette, choice: Choice, w: ui.Sizing, options: [str]) {
     let at = m.picked(choice)

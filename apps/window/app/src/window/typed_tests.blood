@@ -114,3 +114,57 @@ test "the agent that the tray leads to has the keyboard, also when its page was 
     cmds.drain({ move effect => if effect is .Focus(key) { at = .Some(key) } })
     assert d.m.waiting().agents == 1 && plan != d.m.pane_area() && at == .Some(d.m.pane_area())
 }
+
+/// Click as in a window, which looks at what has the keyboard between the press and the release.
+priv fn Desk.click_slowly(mut d: Desk, id: ui.Id) -> bool {
+    let .Some(at) = d.w.rect_of(id) else { return false }
+    let (x, y) = (at.x + at.w / 2.0, at.y + at.h / 2.0)
+    for ev in [ui.Input.Move { x, y }, .Down { x, y }, .Up { x, y }] {
+        d.send(ev)
+        d.settle_caps()
+    }
+    true
+}
+
+test "you go on typing where you were after a menu that was opened with the pointer" {
+    let d = Desk.typing("j")
+    d.settle_caps()
+    let plan = d.w.focused()
+    assert !plan.is_none()
+    // Closed without a choice, whichever menu it is.
+    for choice in [Choice.Actions, .Step] {
+        assert d.click_slowly(d.m.menu_button(choice)) && d.w.focused() == hung_keys()
+        d.stroke(.Escape)
+        std.test.assert_eq("after Escape", d.w.focused() == plan, true)
+    }
+    // Who came to the button with the keys goes on there. In the plan Tab is a letter.
+    let button = d.m.menu_button(.Actions)
+    d.click_at(3.0, 3.0)
+    d.settle_caps()
+    for _ in 0..200 { if d.w.focused() != button { d.stroke(.Tab) } }
+    assert d.w.focused() == button
+    d.stroke(.Enter)
+    assert d.w.focused() == hung_keys()
+    d.stroke(.Escape)
+    assert d.w.focused() == button
+    // The first cannot be used now, and the other opens no dialog either.
+    for (name, told) in [("Clean the build", "Switch to a shell first"), ("Copy PR description", "The PR description is copied")] {
+        assert d.click_slowly(d.m.menu_button(.Actions))
+        let at: Option<u64> = .None
+        if d.m.hung is .Some(it) { for i in 0..it.menu.items.len() { if it.menu.items[i].name == name { at = .Some(i) } } }
+        assert d.click_slowly(hung_item(at ?? 99)) && d.m.notice.starts_with(told)
+        std.test.assert_eq(name, d.w.focused() == plan, true)
+    }
+}
+
+test "a new change from a project's menu begins in its text, also when the page was left at the repositories" {
+    for has_tab in [false, true] {
+        let d = Desk.opened([.Go(.NewIdea)])
+        if has_tab { d.m.update(.Flip(.IdeaRepositories)) }
+        d.m.update(.Go(.Project { at: 1, view: .Overview }))
+        d.show()
+        assert d.click_slowly(d.m.menu_button(.Actions)) && d.take("New change…")
+        d.settle_caps()
+        std.test.assert_eq("with its repositories open: $has_tab", d.m.screen is .NewIdea && d.w.focused() == idea_field(), true)
+    }
+}

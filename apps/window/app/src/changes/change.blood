@@ -141,7 +141,7 @@ priv fn change_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             badge(mut v, "phase", words[0], phase.color(p))
             if phase is .Cancelled { button(mut v, p, "reopen", "Reopen", .Plain, .Reopen) }
         } else { menu(m, mut v, p, .Phase, words[0], phase.color(p), .Fixed(widths[0]), m.options_of(.Phase).view_of(), .Some(current)) }
-        menu(m, mut v, p, .Actions, "Actions", p.line, .Hug, m.options_of(.Actions).view_of(), .None)
+        actions_menu(m, mut v, p)
     }
 }
 

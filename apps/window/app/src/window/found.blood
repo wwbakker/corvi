@@ -135,6 +135,7 @@ fn Model.find_caps(mut m: Model, scene: ui.Scene<Msg>) -> bool {
         }
         m.leader.was = scene.focused()
         m.leader.is_typed_in = is_typed_in(scene, m.leader.was)
+        m.typed.is_taken = !m.leader.was.is_none() && !m.leader.is_typed_in && !scene.focus_visible()
         m.leader.found = []
         if m.leader.boxes.is_empty() { return m.typed.is_due }
         m.leader.boxes = []
