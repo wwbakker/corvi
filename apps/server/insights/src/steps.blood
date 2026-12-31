@@ -1,0 +1,98 @@
+/// The steps of the workflows of changes: each time that a workflow was at one becomes a record, once it left.
+namespace corvi_insights
+
+/// The workflow of a change as it was when it was last read. One that is still the same is not read again.
+@derive(std.Json, Eq, Show)
+struct SeenWorkflow { change: str, seen: str }
+
+/// A time in which somebody waited for the user, in nanoseconds.
+@derive(Copy, Eq, Show)
+struct Span { from: i64, to: i64 }
+
+/// The time between two moments; none when one is no time, or nothing is between them.
+fn span_between(from: str, to: str) -> Option<Span> {
+    let begin = (try std.time.parse_rfc3339(from)).ok() ?? return .None
+    let end = (try std.time.parse_rfc3339(to)).ok() ?? return .None
+    if end.ns > begin.ns { .Some(Span { from: begin.ns, to: end.ns }) } else { .None }
+}
+
+/// How many seconds of a time these take together. What is in two of them counts once. None when none of them is in it.
+fn seconds_within(whole: Span, spans: Vec<Span>) -> Option<f64> {
+    let sorted = spans.clone()
+    sorted.sort_by_key({ it => it.from })
+    let total: i64 = 0
+    let reached = whole.from
+    for one in sorted {
+        let from = std.num.max(one.from, reached)
+        let to = std.num.min(one.to, whole.to)
+        if to <= from { continue }
+        total += to - from
+        reached = to
+    }
+    if total == 0 { .None } else { .Some((total / 1_000_000).to_f64() / 1000.0) }
+}
+
+/// The times that agents stopped for an answer. One that they still wait for goes on until now.
+fn spans_of(waits: [corvi_questions.Wait], now: str) -> Vec<Span> {
+    let all: Vec<Span> = []
+    for wait in waits { if (if wait.to.is_empty() { span_between(wait.from, now) } else { span_between(wait.from, wait.to) }) is .Some(span) { all.push(span) } }
+    all
+}
+
+/// Says that something of a change could not be read, and answers that it was not.
+fn not_read(change: corvi_changes.Change, why: str) -> bool needs { corvi_changes.Changes, std.sys.Clock, std.sys.Stdio } {
+    if corvi_changes.Changes.is_due("insights: steps of ${change.id}", HOUR_MS) { corvi_base.complain("could not measure the steps of ${change.id}: $why") }
+    false
+}
+
+/// Makes records of the workflow of a change. Answers whether all of it could be read: without its questions, how long it waited
+/// would be wrong for good.
+fn take_workflow(change: corvi_changes.Change, completed_at: str, now: str, mut done: Vec<Record>) -> bool needs { Looking } {
+    let flow = match (try corvi_change_workflow.find_flow(change)) {
+        .Ok(it) => it ?? return true
+        .Err(error) => return not_read(change, "${corvi_change_workflow.FILE}: ${corvi_base.io_failure(error)}")
+    }
+    let waits = match (try corvi_questions.waits_in(change)) {
+        .Ok(it) => spans_of(it, now)
+        .Err(refusal) => return not_read(change, refusal.message())
+    }
+    let owner = Owner { workflow: flow.label.clone(), ..owner_in(change, "") }
+    for visit in corvi_change_workflow.visits_of(flow) { if record_of_visit(visit, owner, waits, completed_at) is .Some(record) { done.push(record) } }
+    true
+}
+
+/// The record of a time at a step. None while the workflow is still there.
+fn record_of_visit(visit: corvi_change_workflow.Visit, owner: Owner, waits: Vec<Span>, completed_at: str) -> Option<Record> {
+    // Completing a change is what often ends its last step, and nobody finishes that one afterwards.
+    let to = if visit.to.is_empty() { completed_at.clone() } else { visit.to.clone() }
+    if to.is_empty() { return .None }
+    let waited: Option<f64> = .None
+    if span_between(visit.from, to) is .Some(whole) {
+        let spans = waits.clone()
+        if visit.is_yours || visit.is_halted { spans.push(whole) }
+        if span_between(visit.from, visit.released) is .Some(halt) { spans.push(halt) }
+        waited = seconds_within(whole, spans)
+    }
+    .Some(Record {
+        id: "${owner.change}:${visit.step}:${visit.from}", kind: WORKFLOW_STEP, at: visit.from.clone(), duration: seconds_between(visit.from, to), outcome: if visit.is_done { "ok" } else { "stopped" }
+        workspace: owner.workspace.clone(), project: owner.project.clone(), change: owner.change.clone(), repository: owner.repository.clone(), workflow: owner.workflow.clone()
+        step: visit.step.clone(), label: visit.label.clone(), result: visit.outcome.clone(), waited
+    })
+}
+
+/// Makes records of the workflows that are not as they were at the last look, also those in the archive. Answers how all are now.
+fn look_at_workflows(before: Vec<SeenWorkflow>, mut done: Vec<Record>) -> Vec<SeenWorkflow> needs { Looking } {
+    let known: std.Map<str, str> = std.Map.new()
+    for one in before { known.insert(one.change.clone(), one.seen.clone()) }
+    let now = corvi_base.now_text()
+    let all: Vec<SeenWorkflow> = []
+    for change in corvi_changes.Changes.all() {
+        let stat = (try corvi_base.stat_of("${change.folder}/${corvi_change_workflow.FILE}")).ok() ?? continue
+        // A cancelled change can be opened again, and then goes on where it was.
+        let completed_at = if change.phase == .Completed { change.completed_at.clone() } else { "" }
+        let seen = "${stat.modified.ns} ${stat.len} $completed_at"
+        // One that could not be read is not seen, so the next look tries again.
+        if (known.get(change.id) ?? "") == seen || take_workflow(change, completed_at, now, mut done) { all.push(SeenWorkflow { change: change.id.clone(), seen }) }
+    }
+    all
+}

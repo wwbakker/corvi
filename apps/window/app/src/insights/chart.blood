@@ -258,11 +258,13 @@ fn numbers_table(p: Palette, points: [corvi_api.InsightPoint], unit: str, mut v:
         for (name, _) in one.more.entries() { if !more.contains(name) && more.len() < 4 { more.push(name.clone()) } }
     }
     more.sort()
+    // A day has one width. A name can be long, such as that of a change.
+    let is_named = points.any({ it => corvi_core.x_told(it.x) == it.x })
     let st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0), ..well_style(p) })
     v.scroll("table", ui.Box { h: if points.len() > 9 { .Fixed(240.0) } else { .Hug }, style: st }) { mut v =>
         v.col("rows", ui.Box { gap: 4.0 }) { mut v =>
             v.row("names", ui.Box { gap: 12.0 }) { mut v =>
-                v.row("x", ui.Box { w: .Fixed(120.0) }) { mut v => say(mut v, "text", "", 11.5, ui.FACE_REGULAR, p.muted) }
+                if is_named { clipped(mut v, "x", "", 11.5, ui.FACE_REGULAR, p.muted) } else { v.row("x", ui.Box { w: .Fixed(120.0) }) { mut v => say(mut v, "text", "", 11.5, ui.FACE_REGULAR, p.muted) } }
                 if has_series { clipped(mut v, "series", "", 11.5, ui.FACE_REGULAR, p.muted) }
                 for i in 0..more.len() { figure(mut v, "more-$i", more[i], ui.FACE_REGULAR, p.muted) }
                 figure(mut v, "value", "value", ui.FACE_REGULAR, p.muted)
@@ -271,7 +273,7 @@ fn numbers_table(p: Palette, points: [corvi_api.InsightPoint], unit: str, mut v:
                 if i == TABLE_ROWS { break }
                 let one = points[i].clone()
                 v.row_ix(i, ui.Box { gap: 12.0 }) { mut v =>
-                    v.row("x", ui.Box { w: .Fixed(120.0) }) { mut v => clipped(mut v, "text", corvi_core.x_told(one.x), 12.0, ui.FACE_REGULAR, p.text) }
+                    if is_named { clipped(mut v, "x", one.x, 12.0, ui.FACE_REGULAR, p.text) } else { v.row("x", ui.Box { w: .Fixed(120.0) }) { mut v => clipped(mut v, "text", corvi_core.x_told(one.x), 12.0, ui.FACE_REGULAR, p.text) } }
                     if has_series { clipped(mut v, "series", one.series, 12.0, ui.FACE_REGULAR, p.text) }
                     for k in 0..more.len() { figure(mut v, "more-$k", one.more.get(more[k]) ?? "", ui.FACE_REGULAR, p.muted) }
                     figure(mut v, "value", if one.value is .Some(it) { corvi_core.value_told(it, unit) } else { "–" }, ui.FACE_SEMIBOLD, p.text)

@@ -1,0 +1,52 @@
+/// The times that a workflow was at a step, as its history tells them.
+namespace corvi_change_workflow
+
+/// One time that a workflow was at a step. The times are as the history has them.
+@derive(Eq, Show)
+pub struct Visit {
+    step: str
+    /// Empty when the step is not in the workflow any more.
+    label: str = ""
+    /// The step is one of the user.
+    is_yours: bool = false
+    from: str
+    /// Until when the workflow was halted before the step; empty when it was not, or still is.
+    released: str = ""
+    /// The workflow is halted before it now.
+    is_halted: bool = false
+    /// Empty while the workflow is there.
+    to: str = ""
+    /// The step was finished. Otherwise somebody went to another one.
+    is_done: bool = false
+    /// The outcome that it was finished with, when it has several.
+    outcome: str = ""
+}
+
+fn arriving(flow: corvi_core.Flow, id: str, at: str) -> Visit {
+    match step_at(flow, id) {
+        .Some(step) => Visit { step: id.clone(), label: step.label.clone(), is_yours: step.kind == "user", from: at.clone() }
+        .None => Visit { step: id.clone(), from: at.clone() }
+    }
+}
+
+/// All visits, the oldest first. The last one has no end while the workflow is at a step.
+pub fn visits_of(flow: corvi_core.Flow) -> Vec<Visit> {
+    let all: Vec<Visit> = []
+    let now: Option<Visit> = .None
+    for event in flow.history {
+        if event.event == "proceed" {
+            if now is .Some(visit) {
+                if visit.released.is_empty() { now = .Some(Visit { released: event.at.clone(), ..visit.clone() }) }
+            }
+            continue
+        }
+        let is_done = event.event == "done"
+        if now is .Some(visit) {
+            all.push(if is_done && visit.step == event.step { Visit { to: event.at.clone(), is_done: true, outcome: event.outcome.clone(), ..visit.clone() } } else { Visit { to: event.at.clone(), ..visit.clone() } })
+        }
+        let next = if is_done { event.to.clone() } else { event.step.clone() }
+        now = if next.is_empty() { .None } else { .Some(arriving(flow, next, event.at)) }
+    }
+    if now is .Some(visit) { all.push(Visit { is_halted: flow.status == "waiting", ..visit.clone() }) }
+    all
+}

@@ -28,6 +28,9 @@ fn Sheet.standing(sheet: Sheet) -> corvi_api.ChangeQuestions { corvi_api.ChangeQ
 
 pub fn standing(change: corvi_changes.Change) -> corvi_api.ChangeQuestions needs { std.sys.Fs } fails { corvi_base.Refusal } { sheet_of(change)?.standing() }
 
+/// When the agents of a change stopped for an answer of the user.
+pub fn waits_in(change: corvi_changes.Change) -> Vec<Wait> needs { std.sys.Fs } fails { corvi_base.Refusal } { sheet_of(change)?.waits() }
+
 fn counted(count: u64) -> str { "$count question${if count == 1 { "" } else { "s" }}" }
 
 fn write_down(change: corvi_changes.Change, kind: str, title: str, detail: str) needs { corvi_event_log.EventLog, corvi_settings.Settings } {

@@ -1,16 +1,56 @@
-/// The commands that agents ran in a shell, as the files of their sessions tell it, bit by bit: when one was asked for, when
-/// it began and how it ended. What only this harness or that writes down stays in this file.
+/// What the files of sessions tell of agents, bit by bit: the commands that they ran in a shell (when one was asked for, when it
+/// began and how it ended), and what each answer of a model took. What only this harness or that writes down stays in this file.
 namespace corvi_harnesses
 
 /// A long session is read in pieces, so that it is never in memory as a whole.
 const PIECE: u64 = 16_777_216
+/// Where claude writes down what it asks a model beside the conversation, such as to compact it. That is in no session.
+const ASIDES: str = "model-calls/calls.jsonl.record"
 
 /// A file with a session of claude or pi, and what tells whether something was added.
-pub struct SessionFile { harness: str, path: str, size: u64, changed_at: std.time.Timestamp }
+pub struct SessionFile {
+    harness: str
+    path: str
+    size: u64
+    changed_at: std.time.Timestamp
+    /// The file of the session that this is a part of, which `session_files` has before it. Empty for a session itself.
+    session_path: str = ""
+}
 
 /// What the rest of a file does not say again.
 @derive(Eq, Show)
-pub struct SessionHead { session: str = "", folder: str = "" }
+pub struct SessionHead {
+    session: str = ""
+    /// Where the file started.
+    folder: str = ""
+    /// The answer that was heard last. Claude writes one over several lines, which all have what the whole of it took.
+    answer: str = ""
+    /// What claude asked a model beside the conversation, and got no answer to yet.
+    asides: Vec<Aside> = []
+}
+
+/// A question to a model beside the conversation: the row that the next one about it names, and the model.
+@derive(std.Json, Eq, Show)
+pub struct Aside { row: str, model: str }
+
+/// The tokens that an answer took. What the harness does not say is none. What came from a cache or went to it is not in `input`.
+@derive(Copy, Eq, Show)
+pub struct Spent { input: Option<u64> = .None, output: Option<u64> = .None, cache_read: Option<u64> = .None, cache_write: Option<u64> = .None }
+
+/// An answer of a model.
+@derive(Eq, Show)
+pub struct ModelAnswer {
+    /// The same in every file that has a copy of it.
+    id: str
+    at: str
+    session: str
+    folder: str
+    /// Empty when that is not said.
+    model: str
+    /// It was for a subagent that the harness started itself.
+    is_for_subagent: bool = false
+    spent: Spent
+}
 
 @derive(Eq, Show)
 pub enum CallEvent {
@@ -31,13 +71,16 @@ pub enum CallEvent {
 pub fn session_files(places: corvi_base.Places) -> Vec<SessionFile> needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let all: Vec<SessionFile> = []
     for root in pi_roots(places) {
-        add_files("pi", root, mut all)
-        for folder in folders_in(root) { add_files("pi", folder, mut all) }
+        add_files("pi", root, "", mut all)
+        for folder in folders_in(root) { add_files("pi", folder, "", mut all) }
     }
     for root in claude_roots(places) {
         for folder in folders_in(root) {
-            add_files("claude", folder, mut all)
-            for session in folders_in(folder) { add_files("claude", "$session/subagents", mut all) }
+            add_files("claude", folder, "", mut all)
+            for session in folders_in(folder) {
+                add_files("claude", "$session/subagents", "$session.jsonl", mut all)
+                add_file("claude", "$session/subagents/$ASIDES", "$session.jsonl", mut all)
+            }
         }
     }
     all
@@ -49,17 +92,20 @@ fn folders_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
     all
 }
 
-fn add_files(harness: str, folder: str, mut all: Vec<SessionFile>) needs { std.sys.Fs } {
+fn add_files(harness: str, folder: str, session_path: str, mut all: Vec<SessionFile>) needs { std.sys.Fs } {
     for entry in std.sys.Fs.list(folder) ?? [] {
         if entry.kind == .Dir || !entry.name.ends_with(".jsonl") { continue }
-        let path = "$folder/${entry.name}"
-        let stat = (try corvi_base.stat_of(path)).ok() ?? continue
-        all.push(SessionFile { harness: harness.clone(), path, size: stat.len, changed_at: stat.modified })
+        add_file(harness, "$folder/${entry.name}", session_path, mut all)
     }
 }
 
+fn add_file(harness: str, path: str, session_path: str, mut all: Vec<SessionFile>) needs { std.sys.Fs } {
+    let stat = (try corvi_base.stat_of(path)).ok() ?? return
+    all.push(SessionFile { harness: harness.clone(), path: path.clone(), size: stat.len, changed_at: stat.modified, session_path: session_path.clone() })
+}
+
 /// Reads what was added to a file after `from`, and answers how far that was: a line without an end is left for the next time.
-pub fn read_calls(file: SessionFile, from: u64, mut head: SessionHead, mut events: Vec<CallEvent>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn read_session(file: SessionFile, from: u64, mut head: SessionHead, mut events: Vec<CallEvent>, mut answers: Vec<ModelAnswer>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(file.path, .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let at = from
@@ -74,7 +120,10 @@ pub fn read_calls(file: SessionFile, from: u64, mut head: SessionHead, mut event
             most *= 2
             continue
         }
-        for line in std.text.from_utf8_lossy(piece.view_of()[0..end]).split("\n") { if file.harness == "pi" { read_pi_line(line, mut head, mut events) } else { read_claude_line(line, mut events) } }
+        for line in std.text.from_utf8_lossy(piece.view_of()[0..end]).split("\n") {
+            if file.harness == "pi" { read_pi_line(line, mut head, mut events, mut answers) } else if file.path.ends_with("/$ASIDES") { read_aside(line, mut head, mut answers) }
+            else { read_claude_line(line, mut head, mut events, mut answers) }
+        }
         at += end
         most = PIECE
     }
@@ -86,19 +135,48 @@ fn after_last_line(bytes: [u8]) -> u64 {
     end
 }
 
-fn read_pi_line(line: str, mut head: SessionHead, mut events: Vec<CallEvent>) {
+fn count_in(usage: std.json.Value, name: str) -> Option<u64> { (corvi_base.field(usage, name) ?? .Null).as_u64() }
+
+/// The tokens in what a harness says under these names. None when all of it is nothing: no model answers for that, so the
+/// answer failed, and what it took is not known.
+fn spent_in(usage: Option<std.json.Value>, names: (str, str, str, str)) -> Option<Spent> {
+    let usage = usage ?? return .None
+    let spent = Spent { input: count_in(usage, names.0), output: count_in(usage, names.1), cache_read: count_in(usage, names.2), cache_write: count_in(usage, names.3) }
+    if [spent.input, spent.output, spent.cache_read, spent.cache_write].all({ it => (it ?? 0) == 0 }) { .None } else { .Some(spent) }
+}
+
+fn pi_spent(value: std.json.Value) -> Option<Spent> { spent_in(corvi_base.field(value, "usage"), ("input", "output", "cacheRead", "cacheWrite")) }
+
+fn claude_spent(value: std.json.Value) -> Option<Spent> {
+    spent_in(corvi_base.field(value, "usage"), ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+}
+
+/// An entry of pi with what a model took for it. A fork copies entries as they are, and an id is only unique in one session.
+fn pi_answer(row: std.json.Value, head: SessionHead, model: str, spent: Spent) -> Option<ModelAnswer> {
+    let at = time_in(corvi_base.field(row, "timestamp"))
+    let id = corvi_base.text_field(row, "id") ?? return .None
+    .Some(ModelAnswer { id: "$id:$at", at, session: head.session.clone(), folder: head.folder.clone(), model: model.clone(), spent })
+}
+
+fn read_pi_line(line: str, mut head: SessionHead, mut events: Vec<CallEvent>, mut answers: Vec<ModelAnswer>) {
     if head.session.is_empty() && pi_head(line) is .Some((session, folder)) {
         head.session = session
         head.folder = folder
         return
     }
-    if !line.contains("\"bash\"") { return }
+    if !line.contains("\"bash\"") && !line.contains("\"usage\"") { return }
     let row = line_in(line) ?? return
+    if corvi_base.text_field(row, "type") == .Some("compaction") {
+        // It does not say which model did it.
+        if pi_spent(row) is .Some(spent) { if pi_answer(row, head, "", spent) is .Some(answer) { answers.push(answer) } }
+        return
+    }
     if corvi_base.text_field(row, "type") != .Some("message") { return }
     let message = corvi_base.field(row, "message") ?? return
     let at = time_in(corvi_base.field(row, "timestamp"))
     match corvi_base.text_field(message, "role") ?? "" {
         "assistant" => {
+            if pi_spent(message) is .Some(spent) { if pi_answer(row, head, corvi_base.text_field(message, "model") ?? "", spent) is .Some(answer) { answers.push(answer) } }
             for part in corvi_base.items_field(message, "content") {
                 if corvi_base.text_field(part, "type") != .Some("toolCall") || corvi_base.text_field(part, "name") != .Some("bash") { continue }
                 let call = corvi_base.text_field(part, "id") ?? continue
@@ -121,9 +199,48 @@ fn seconds_in(value: Option<std.json.Value>) -> Option<f64> {
     if value is .Some(.Number { value }) { .Some(((try std.num.parse_u64(value.text.split(".")[0])).ok() ?? return .None).to_f64() / 1000.0) } else { .None }
 }
 
-fn read_claude_line(line: str, mut events: Vec<CallEvent>) {
+/// Hears an answer in the conversation, at the first of its lines.
+fn hear_claude(row: std.json.Value, at: str, mut head: SessionHead, mut answers: Vec<ModelAnswer>) {
+    let message = corvi_base.field(row, "message") ?? return
+    let id = corvi_base.text_field(message, "id") ?? return
+    if id == head.answer { return }
+    let spent = claude_spent(message) ?? return
+    head.answer = id.clone()
+    answers.push(ModelAnswer {
+        id, at: at.clone(), session: corvi_base.text_field(row, "sessionId") ?? "", folder: corvi_base.text_field(row, "cwd") ?? "", model: corvi_base.text_field(message, "model") ?? ""
+        is_for_subagent: corvi_base.flag_field(row, "isSidechain") == .Some(true), spent
+    })
+}
+
+/// Reads what claude asked a model beside the conversation: a row with what it sent, one with the text, and one with what came.
+/// Two can go on at once, so each row names the one before it.
+fn read_aside(line: str, mut head: SessionHead, mut answers: Vec<ModelAnswer>) {
+    let row = line_in(line) ?? return
+    if head.folder.is_empty() { head.folder = corvi_base.text_field(row, "cwd") ?? "" }
+    let own = corvi_base.text_field(row, "uuid") ?? return
+    let attachment = corvi_base.field(row, "attachment") ?? .Null
+    if corvi_base.field(attachment, "sent") is .Some(sent) {
+        head.asides.push(Aside { row: own, model: corvi_base.text_field(sent, "model") ?? "" })
+        return
+    }
+    let before = corvi_base.text_field(row, "parentUuid") ?? ""
+    let place = head.asides.find_index({ it => it.row == before })
+    let came = corvi_base.field(attachment, "came") ?? {
+        if place is .Some(at) { head.asides[at].row = own }
+        return
+    }
+    let model = if place is .Some(at) { head.asides[at].model.clone() } else { "" }
+    head.asides.retain({ it => it.row != before })
+    let id = corvi_base.text_field(came, "requestId") ?? return
+    let spent = claude_spent(came) ?? return
+    let at = time_in(corvi_base.field(row, "timestamp"))
+    answers.push(ModelAnswer { id, at, session: corvi_base.text_field(row, "sessionId") ?? "", folder: corvi_base.text_field(row, "cwd") ?? "", model, spent })
+}
+
+fn read_claude_line(line: str, mut head: SessionHead, mut events: Vec<CallEvent>, mut answers: Vec<ModelAnswer>) {
+    if head.folder.is_empty() && line.contains("\"cwd\"") { head.folder = corvi_base.text_field(line_in(line) ?? .Null, "cwd") ?? "" }
     // Most lines are something else, and long.
-    if !(line.contains("\"Bash\"") || line.contains("\"tool_result\"") || line.contains("\"call-started\"") || line.contains("<task-notification>")) { return }
+    if !(line.contains("\"usage\"") || line.contains("\"Bash\"") || line.contains("\"tool_result\"") || line.contains("\"call-started\"") || line.contains("<task-notification>")) { return }
     let row = line_in(line) ?? return
     let at = time_in(corvi_base.field(row, "timestamp"))
     match corvi_base.text_field(row, "type") ?? "" {
@@ -131,6 +248,7 @@ fn read_claude_line(line: str, mut events: Vec<CallEvent>) {
         "queue-operation" => if corvi_base.text_field(row, "operation") == .Some("enqueue") { if told_in(corvi_base.text_field(row, "content") ?? "", at) is .Some(event) { events.push(event) } }
         // Other rows repeat what these say.
         "assistant" => {
+            hear_claude(row, at, mut head, mut answers)
             for part in corvi_base.items_field(corvi_base.field(row, "message") ?? .Null, "content") {
                 if corvi_base.text_field(part, "type") != .Some("tool_use") || corvi_base.text_field(part, "name") != .Some("Bash") { continue }
                 let call = corvi_base.text_field(part, "id") ?? continue
