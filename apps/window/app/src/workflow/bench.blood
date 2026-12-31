@@ -18,9 +18,10 @@ pub struct FlowDraft {
 pub enum BenchErrand {
     /// A change's edit was written.
     Written { change: str }
-    /// The whole or a step was saved for others, from a change; or as a file beside a template.
+    /// The whole or a step was saved for others, from a change.
     Saved { change: str }
-    Made { key: str }
+    /// The same from a template, whose paper has this name: a file beside it, and what follows there.
+    Made { of: str, key: str, following: Following }
 }
 
 /// What the workflow of a change was read with.
@@ -57,7 +58,8 @@ fn Model.lay_bench(mut m: Model) {
         m.bench.insides = corvi_core.Insides { all: [] }
         m.bench.flow = .Some(flow)
         m.bench.tools = [empty_tool()]
-        for one in m.shelf.tools {
+        let steps = if m.library_of(id) is .Some(library) { library.steps } else { [] }
+        for one in steps {
             m.bench.tools.push(BenchTool { key: one.key.clone(), inner: .None, step: corvi_core.FlowStep {
                 id: one.id.clone(), step: one.id.clone(), label: one.label.clone(), kind: one.kind.clone(), halt: one.halt, phase: one.phase.clone(), outcomes: one.outcomes.clone()
                 instructions: one.instructions.clone(), position: corvi_core.Position { x: 0.0, y: 0.0 }
@@ -251,53 +253,52 @@ fn Model.bench_heard(mut m: Model, errand: BenchErrand, status: u64, body: str) 
             for one in done.after { m.operate_on(change, one) }
         }
         .Saved { change } => {
-            // You may have closed its dialog since, and be at something else.
-            let is_open = m.dialog == .Some(.Bench) && m.bench.is_busy && m.bench.of == change
-            if is_open { m.bench.is_busy = false }
-            if !is_good {
-                let why = corvi_core.refusal_of(status, body)
-                if is_open { m.bench.problem = why } else { m.notice = why }
-                return
-            }
-            if is_open { m.settle() }
+            if !m.save_heard(change, status, body) { return }
             if (try std.json.decode<corvi_api.FlowSaved>(body)) is .Ok(it) {
                 m.notice = "Saved as ${it.key}."
-                if !m.is_late(.Templates { change: change.clone() }) {
-                    m.shelf.tools = it.library.steps.clone()
-                    m.shelf.nameable = it.library.nameable.clone()
-                }
+                if !m.is_late(.Templates { change: change.clone() }) { m.shelf.library = .Some(Library { change: change.clone(), has: move it.library }) }
             }
             m.outdate(.Files)
             // A step that was saved remembers its file now.
             m.forget("${change_path(change)}/workflow")
         }
-        .Made { key } => {
-            m.bench.is_busy = false
-            if !is_good {
-                m.bench.problem = corvi_core.refusal_of(status, body)
-                return
-            }
-            m.settle()
-            m.notice = "Saved as $key. Save this template too, to keep pointing to it."
+        .Made { of, key, following } => {
+            if !m.save_heard(of, status, body) { return }
             m.outdate(.Files)
-            let next = std.mem.replace(mut m.bench.following, .None)
-            if next is .Some(it) { m.follow_made(it) }
+            let is_followed = m.bench.of == of && m.follow_made(following)
+            m.notice = if is_followed { "Saved as $key. Save this template too, to keep pointing to it." } else { "Saved as $key. The template it is from does not point to it." }
         }
     }
 }
 
-/// The step or the steps that were saved become a pointer to their file.
-priv fn Model.follow_made(mut m: Model, next: Following) {
-    let .Some(flow) = m.bench.flow.clone() else { return }
+/// Something was saved from this drawing, or was not: false. You may have closed its dialog since, and be at something else.
+priv fn Model.save_heard(mut m: Model, of: str, status: u64, body: str) -> bool {
+    let is_good = status >= 200 && status < 300
+    let is_open = m.dialog == .Some(.Bench) && m.bench.is_busy && m.bench.of == of
+    if is_open { m.bench.is_busy = false }
+    if is_good {
+        if is_open { m.settle() }
+        return true
+    }
+    let why = corvi_core.refusal_of(status, body)
+    if is_open { m.bench.problem = why } else { m.notice = why }
+    false
+}
+
+/// The step or the steps that were saved become a pointer to their file. False when they are not there any more.
+priv fn Model.follow_made(mut m: Model, next: Following) -> bool {
+    let .Some(flow) = m.bench.flow.clone() else { return false }
     match next {
         .Step { id, reference } => {
-            let .Some(at) = flow.place(id) else { return }
+            let .Some(at) = flow.place(id) else { return false }
             flow.steps[at].step = reference.clone()
-            let _ = m.edit_flow(flow, false)
+            m.edit_flow(flow, false)
         }
         .Block { steps, reference, name, block } => {
             let made = flow.extract(steps, corvi_core.BlockNames { block: block.clone(), workflow: reference.clone(), label: name.clone() })
-            if made.reasons.is_empty() && m.edit_flow(made.flow, false) { m.bench.chosen = .Steps([block.clone()]) }
+            let is_made = made.reasons.is_empty() && m.edit_flow(made.flow, false)
+            if is_made { m.bench.chosen = .Steps([block.clone()]) }
+            is_made
         }
     }
 }
@@ -420,8 +421,7 @@ fn Model.ask_bench(mut m: Model, ask: BenchAsk) {
 
 /// The files of the workspace that a change's save would replace.
 priv fn Model.follow_places(mut m: Model) {
-    if m.bench.is_template { return }
-    if !m.shelf.flow_workspace.is_empty() { m.follow_index(workspace_root(m.shelf.flow_workspace)) }
+    if !m.bench.is_template { m.follow_index(workspace_root(m.workspace_here())) }
 }
 
 /// What a save can replace: the id and the name of each file of its kind in the place it goes to. None while that is not
@@ -436,7 +436,7 @@ fn Model.there_already(m: Model, kind: str) -> Option<Vec<(str, str, str)>> {
         index = seen[seen.len() - 1].clone()
         of = match m.cabinet.browses[b].mounts[i].root.tag { "checkout" => "repository:${m.cabinet.browses[b].mounts[i].name}:", "project" => "project:", _ => "workspace:" }
     } else {
-        index = corvi_core.root_query(corvi_api.FileRoot { tag: "workspace", workspace: m.shelf.flow_workspace.clone() })
+        index = corvi_core.root_query(workspace_root(m.workspace_here()))
         of = "workspace:"
     }
     let .Some(it) = m.config.indexes.get_view(index) else { return .None }
@@ -509,10 +509,10 @@ priv fn Model.save_for_others(mut m: Model, flow: corvi_core.Flow, step: str, st
     let reference = name.clone()
     for one in m.there_already(kind) ?? [] { if one.0 != identity && last_part(one.0) == name { reference = identity.clone() } }
     let text = ""
+    let following: Following = .Step { id: step.clone(), reference: reference.clone() }
     if kind == "step" {
         let .Some(at) = flow.place(step) else { return }
         text = flow.steps[at].file_text()
-        m.bench.following = .Some(.Step { id: step.clone(), reference })
     } else {
         // The block is a step of this graph: its id is no path, and nobody else's.
         let rest = flow.clone()
@@ -525,13 +525,13 @@ priv fn Model.save_for_others(mut m: Model, flow: corvi_core.Flow, step: str, st
             return
         }
         text = made.template.template_text()
-        m.bench.following = .Some(.Block { steps: steps.clone(), reference, name, block })
+        following = .Block { steps: steps.clone(), reference, name, block }
     }
     m.bench.is_busy = true
     let key = "${if root.tag == "checkout" { "repository" } else { root.tag.clone() }}:$identity"
     let request = if old is .Some(_) { corvi_core.Request { method: "PUT", path: "/files/save${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileSave { root: root.clone(), file: to, text }) } }
     else { corvi_core.Request { method: "POST", path: "/files/create${corvi_core.root_within(root)}", body: std.json.encode(corvi_api.FileCreate { root: root.clone(), file: to, kind: "file", content: text }) } }
-    m.wishes.push(Wish { request, then: .Bench(.Made { key }) })
+    m.wishes.push(Wish { request, then: .Bench(.Made { of: m.bench.of.clone(), key, following }) })
 }
 
 /// Open the file of a step or a block where it is edited.
@@ -551,24 +551,27 @@ priv fn Model.open_flow_file(mut m: Model, kind: str, reference: str) {
     // A change knows the keys of the templates.
     let p = corvi_core.Pointing.read(reference)
     let fits: Vec<(str, u64)> = []
-    for key in m.shelf.nameable {
+    let .Some(library) = m.library_of(m.bench.of) else {
+        m.bench.refusal = "The workflow templates of this change are not known yet."
+        return
+    }
+    for key in library.nameable {
         let parts = key.split(":")
         let is_repository = parts[0] == "repository" && parts.len() > 2
         fits.push((parts[0].clone(), p.fits(parts[parts.len() - 1], parts[0], if is_repository { parts[1].clone() } else { "" }, ("", ""))))
     }
     let found = p.choose(fits)
     if found.len() != 1 { m.bench.refusal = if found.is_empty() { "There is no workflow template “$reference” now." } else { "“$reference” names several templates." } }
-    else { m.open_config(m.shelf.nameable[found[0]].clone()) }
+    else { m.open_config(library.nameable[found[0]].clone()) }
 }
 
-/// Go to a file of the open change's project or workspace by its key, once it is known where that is.
+/// Go to a file of the project or the workspace of the page by its key, once it is known where that is.
 fn Model.open_config(mut m: Model, key: str) {
     if key.starts_with("repository:") {
         m.bench.refusal = "It is in the repository's own configuration: open it in this change's Files."
         return
     }
-    // The library can still be that of a change you were at before.
-    let workspace = if m.open_change() is .Some(at) { m.workspace_id(m.changes[at].workspace) } else { m.shelf.flow_workspace.clone() }
+    let workspace = m.workspace_here()
     let project = if key.starts_with("project:") && m.open_change() is .Some(at) { m.changes[at].project.clone() } else { "" }
     let root = if project.is_empty() { workspace_root(workspace) } else { corvi_api.FileRoot { tag: "project", workspace, project } }
     let Some(to) = m.page_of(root) else { return }

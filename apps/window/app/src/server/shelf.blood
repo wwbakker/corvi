@@ -5,6 +5,9 @@ namespace corvi_desktop
 /// Something a page needs, what makes it old, and what its answer is for.
 struct Asked { path: str, topic: corvi_core.Topic, then: Then }
 
+/// What a change can start its workflow from and add to it, and the names a block of it can have.
+struct Library { change: str, has: corvi_api.FlowLibrary }
+
 pub struct Shelf {
     asked: Vec<Asked> = []
     questions: corvi_api.QuestionsOverview = corvi_api.QuestionsOverview { changes: [] }
@@ -15,12 +18,10 @@ pub struct Shelf {
     pointers: Map<str, corvi_api.FlowPointer> = Map.new()
     /// The workflow of a change by its id; none when it has none.
     flows: Vec<(str, Option<corvi_core.Flow>)> = []
-    templates: Vec<corvi_api.FlowTemplate> = []
-    /// What each was read with; and what a change can add to its own, and the workspace it saves in.
+    /// What each was read with.
     flow_notes: Map<str, FlowNote> = Map.new()
-    tools: Vec<corvi_api.FlowTool> = []
-    nameable: Vec<str> = []
-    flow_workspace: str = ""
+    /// That of the change it was read for last.
+    library: Option<Library> = Option.None
     /// Those of one change or project, by `windows_key`.
     runnables_of: str = ""
     scripts: Vec<corvi_api.Runnable> = []
@@ -59,8 +60,6 @@ pub struct Shelf {
 fn Model.want(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then) {
     if then.single() is .Some(one) && m.last_asked(one) != .Some(then.clone()) {
         m.clear(one)
-        // They do not say what they are of, and are not left on screen as if they were of this.
-        if one == .Templates { m.shelf.templates = [] }
         m.shelf.shown.insert(one, then.clone())
     }
     for one in m.shelf.asked { if one.path == path && one.then == then { return } }
@@ -331,12 +330,7 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             for (id, one) in it.entries() { all.insert(m.known_as(id), one.clone()) }
             m.shelf.pointers = move all
         }
-        .Templates { .. } => if (try std.json.decode<corvi_api.FlowLibrary>(body)) is .Ok(it) {
-            m.shelf.tools = it.steps.clone()
-            m.shelf.nameable = it.nameable.clone()
-            m.shelf.flow_workspace = m.known_as(it.workspace)
-            m.shelf.templates = move it.templates
-        }
+        .Templates { change } => if (try std.json.decode<corvi_api.FlowLibrary>(body)) is .Ok(it) { m.shelf.library = .Some(Library { change: change.clone(), has: move it }) }
         .Scripts { whose } => if whose == m.shelf.runnables_of && (try std.json.decode<Vec<corvi_api.Runnable>>(body)) is .Ok(it) { m.shelf.scripts = move it }
         .Prompts { whose } => if whose == m.shelf.runnables_of && (try std.json.decode<Vec<corvi_api.Runnable>>(body)) is .Ok(it) { m.shelf.prompts = move it }
         .Cards { .. } => if (try std.json.decode<Vec<corvi_api.CardInfo>>(body)) is .Ok(it) { m.shelf.cards = move it }
@@ -450,13 +444,19 @@ fn Model.operate_on(mut m: Model, id: str, operation: corvi_api.FlowOperation) {
     })
 }
 
+/// The library of a change; none until it was read.
+fn Model.library_of(m: Model, change: str) -> Option<corvi_api.FlowLibrary> {
+    if m.shelf.library is .Some(it) && it.change == change { .Some(it.has.clone()) } else { .None }
+}
+
 fn Model.attach_flow(mut m: Model) {
     let .Some(at) = m.open_change() else { return }
     let picked = m.picked(.FlowTemplate)
-    if picked >= m.shelf.templates.len() { return }
     let id = m.changes[at].id.clone()
+    let .Some(library) = m.library_of(id) else { return }
+    if picked >= library.templates.len() { return }
     m.wishes.push(Wish {
-        request: corvi_core.Request { method: "POST", path: "${change_path(id)}/workflow/attach", body: std.json.encode(corvi_api.FlowAttach { template: m.shelf.templates[picked].key.clone() }) }
+        request: corvi_core.Request { method: "POST", path: "${change_path(id)}/workflow/attach", body: std.json.encode(corvi_api.FlowAttach { template: library.templates[picked].key.clone() }) }
         then: .Flow { change: id }
     })
 }

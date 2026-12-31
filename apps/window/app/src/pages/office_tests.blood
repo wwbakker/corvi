@@ -201,10 +201,19 @@ test "a move that is answered when you are elsewhere is of the tree it was asked
     assert m.open_workspace() == .Some(1) && !m.cabinet.browses[m.browse() ?? 99].cursor.contains("short") && m.cabinet.browses[b].focus == .File { path: "Open/short.prompt.md" }
 }
 
+test "a file of the workspace is looked for in that of the project you are at" {
+    let m = with_api()
+    let .Some(web) = m.project_at("oss", "web") else { assert false; return }
+    m.go(.Project { at: web, view: .Schedules })
+    m.config = Config {}
+    m.open_config("workspace:brief")
+    assert m.screen == .Project { at: web, view: .Files } && m.config.awaited_in == corvi_core.root_query(workspace_root("oss"))
+}
+
 test "a file that was asked for is not looked for on another page" {
     let m = with_api()
     m.config = Config {}
-    m.shelf.flow_workspace = "oss"
+    m.go(.Workspace { at: 1, view: .Projects })
     m.open_config("k:brief")
     assert m.screen == .Workspace { at: 1, view: .Files } && !m.config.awaited.is_empty()
     m.update(.Go(.Workspace { at: 0, view: .Projects }))
