@@ -18,13 +18,26 @@ fn Model.workspace_here(m: Model) -> str {
     if project is .Some(at) { m.projects[at].workspace.clone() } else { m.workspace_id(0) }
 }
 
+/// Whether the new idea has something in it that you wrote or chose.
+priv fn Model.has_idea_begun(m: Model) -> bool { !m.idea_name().is_empty() || !m.idea_plan().trim().is_empty() || !m.idea_issues.is_empty() || !m.has_given_repositories() }
+
 /// Start an idea in the project that was used last. One that was begun stays where it is.
 fn Model.begin_idea(mut m: Model) {
-    if m.idea_name().is_empty() && m.idea_plan().trim().is_empty() && m.idea_issues.is_empty() && m.has_given_repositories() {
+    if !m.has_idea_begun() {
         if m.last_project() is .Some(at) { return m.idea_in(at) }
         if !m.workspace_ids.is_empty() { return m.start_idea(0, .None) }
     }
     m.open_idea()
+}
+
+/// Start an idea in this workspace, in the project that was used last there: the one you are in, when it is of this workspace.
+/// One that was begun stays in its project, unless it is in another workspace.
+fn Model.begin_idea_of(mut m: Model, workspace: u64) {
+    if workspace >= m.workspace_ids.len() { return }
+    let id = m.workspace_ids[workspace].clone()
+    if m.has_idea_begun() && m.idea_workspace() == id { return m.open_idea() }
+    m.start_idea(workspace, m.last_project_in(id))
+    if !m.office.read.contains(id) { m.office.idea_waits = move id }
 }
 
 // --- What a project is called
@@ -46,13 +59,25 @@ fn Model.project_keyed(m: Model, key: str) -> Option<u64> {
     .None
 }
 
-fn Model.use_project(mut m: Model, at: u64) { if !m.projects[at].is_closed { m.habits.project = m.project_key(at) } }
+fn Model.use_project(mut m: Model, at: u64) {
+    if m.projects[at].is_closed { return }
+    m.habits.project = m.project_key(at)
+    m.habits.last_projects.insert(m.projects[at].workspace.clone(), m.projects[at].id.clone())
+}
 
 /// The one that was used last, or the first while none was.
 fn Model.last_project(m: Model) -> Option<u64> {
     if m.project_keyed(m.habits.project) is .Some(at) && !m.projects[at].is_closed { return .Some(at) }
     let all = m.open_projects()
     if all.is_empty() { .None } else { .Some(all[0]) }
+}
+
+/// The same of one workspace. A Corvi from before this was remembered knew only the last one of all.
+fn Model.last_project_in(m: Model, workspace: str) -> Option<u64> {
+    let own = m.projects_in(workspace)
+    let used = m.habits.last_projects.get(workspace) ?? ""
+    for at in own { if if used.is_empty() { m.project_key(at) == m.habits.project } else { m.projects[at].id == used } { return .Some(at) } }
+    if own.is_empty() { .None } else { .Some(own[0]) }
 }
 
 // --- The terminals of the page

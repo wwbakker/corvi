@@ -29,6 +29,15 @@ priv fn Model.choose(mut m: Model, name: str) -> bool {
     false
 }
 
+test "a change in a state from a newer Corvi leaves it unknown whether there are others" {
+    let m = Model.empty()
+    m.adopt(one_change("Implementation"))
+    assert m.changes.len() == 1 && m.knows_changes == ["default", "oss"]
+    // It names no workspace, so it is in the first.
+    m.adopt(one_change("Pondering"))
+    assert m.changes.is_empty() && m.knows_changes == ["oss"]
+}
+
 test "the menu runs scripts and prompts that fit the terminal in front" {
     let m = on_change()
     m.update(.Toggle(.Actions))
@@ -90,9 +99,9 @@ test "a change that ended stays to be read, and one that was cancelled can be re
 
 test "a change is renamed, and its description copied" {
     let m = on_change()
-    assert m.choose("Rename change…") && m.text(.ChangeName) == "A"
-    m.update(.Type { field: .ChangeName, text: " Better " })
-    m.update(.RenameChange)
+    assert m.choose("Rename change…") && m.text(.NewName) == "A"
+    m.update(.Type { field: .NewName, text: " Better " })
+    m.update(.Rename)
     assert m.sent() == "PATCH /changes/a {\"title\":\"Better\"}\n"
     assert m.choose("Copy PR description")
     m.granted(.Description, 200, "{\"text\":\"What it does\"}")
@@ -141,8 +150,8 @@ test "an idea starts from the template, and is made with what the form has" {
     assert m.sent().starts_with("POST /changes {\"id\":\"mine\",\"title\":\"Faster lists\"")
     m.granted(.Provisioned { is_new: true }, 409, "{\"error\":\"That id is taken.\"}")
     assert m.notice == "That id is taken." && m.idea_name() == "Faster lists"
-    m.granted(.Provisioned { is_new: true }, 200, "{\"change\":{\"id\":\"faster-lists\",\"createdAt\":\"x\"},\"provision\":[{\"integration\":\"git\",\"ok\":false,\"error\":\"no main\"}],\"refresh\":[]}")
-    assert m.awaited == "faster-lists" && m.idea_name() == "" && m.repos[0].len() == 0 && m.notice.contains("git: no main")
+    m.granted(.Provisioned { is_new: true }, 200, "{\"change\":{\"id\":\"faster-lists\",\"createdAt\":\"x\",\"workspace\":\"default\",\"project\":\"web\"},\"provision\":[{\"integration\":\"git\",\"ok\":false,\"error\":\"no main\"}],\"refresh\":[]}")
+    assert m.awaited == "faster-lists" && m.awaited_of == "default/web" && m.idea_name() == "" && m.repos[0].len() == 0 && m.notice.contains("git: no main")
 }
 
 test "the dashboard reads its cards again as time goes by, and a completion each second" {

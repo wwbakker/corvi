@@ -1,0 +1,63 @@
+/// Another name for a workspace, a project or a change: by a click on the title of its page, or from its menu.
+namespace corvi_desktop
+
+/// What gets another name. It is known by its id, as the lists can change while you type.
+@derive(Eq, Show)
+enum Named {
+    /// As the settings of this computer have it, also when another one has the workspace.
+    Workspace(str)
+    /// The key of a project.
+    Project(str)
+    Change(str)
+}
+
+/// What is open, and what it is called.
+priv fn Model.named_here(m: Model) -> Option<(Named, str)> {
+    if m.open_change() is .Some(at) { return .Some((.Change(m.changes[at].id.clone()), m.changes[at].title.clone())) }
+    if m.open_project() is .Some(at) { return .Some((.Project(m.project_key(at)), m.projects[at].title.clone())) }
+    let at = m.open_workspace()?
+    let source = corvi_core.source_of(m.workspace_ids[at])
+    .Some(if source.is_empty() { (.Workspace(m.workspace_ids[at].clone()), m.workspaces[at].clone()) } else { (.Workspace(source.clone()), m.source_name(source)) })
+}
+
+fn Model.ask_name(mut m: Model) {
+    let .Some((what, name)) = m.named_here() else { return }
+    m.settle()
+    m.renaming = .Some(what)
+    m.renamed_from = name.clone()
+    m.write(.NewName, name)
+    m.dialog = .Some(.Rename)
+    m.field_clip = .Some(.All)
+}
+
+fn Model.rename(mut m: Model) {
+    let name = m.text(.NewName).trim()
+    let .Some(what) = m.renaming.clone() else { return }
+    if name.is_empty() { return }
+    m.dialog = .None
+    if name == m.renamed_from { return }
+    match what {
+        .Change(id) => m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: change_path(id), body: std.json.encode(corvi_api.ChangePatch { title: .Some(name) }) }, then: .Told })
+        .Project(key) => m.edit_project("project/$key", .Name(name), false)
+        .Workspace(id) => m.name_workspace(id, name)
+    }
+}
+
+/// The settings with another name for a workspace; none when they do not have it.
+fn named_in(file: str, id: str, name: str) -> Option<str> {
+    let all = corvi_core.json_members(corvi_core.json_at(file, ["workspaces"]) ?? "[]")
+    for i in 0..all.len() { if corvi_core.json_text(all[i].1, ["id"]) == .Some(id.clone()) { return .Some(corvi_core.json_put(file, ["workspaces", "$i", "name"], .Some(std.json.encode(name)))) } }
+    // The one that every installation has is not in the file until something is said of it.
+    if all.is_empty() && id == "default" { .Some(corvi_core.json_put(file, ["workspaces"], .Some("[{\"id\":\"default\",\"name\":${std.json.encode(name)}}]"))) } else { .None }
+}
+
+fn rename_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let (kind, help) = match m.renaming {
+        .Some(.Workspace(_)) => ("workspace", "Only what it is called changes. Its id and its folders stay as they are.")
+        .Some(.Project(_)) => ("project", "Only what it is called changes. Its folder stays as it is.")
+        _ => ("change", "A name of your own. The ticket's summary is only a suggestion.")
+    }
+    title(mut v, p, "Rename the $kind")
+    labelled(mut v, p, "name", "Name", help) { mut v => entry(m, mut v, p, .NewName, "entry", "Name", "", .Fixed(34.0)) }
+    actions(m, mut v, p, "Rename", if m.text(.NewName).trim().is_empty() { .Off } else { .Primary }, .Rename)
+}

@@ -29,6 +29,8 @@ pub struct Habits {
     @std.Json(omit_empty) update_seen: str
     /// The project that was used last, with its workspace before it.
     @std.Json(omit_empty) last_project: str
+    /// The id of the project that was used last in each workspace.
+    @std.Json(omit_empty) last_projects: Option<Map<str, str>>
     /// The workspaces and projects that are folded in the column.
     @std.Json(omit_empty) folded: Option<Vec<str>>
     /// Whether a new idea starts an agent, by workspace.
@@ -45,7 +47,7 @@ pub struct Habits {
 pub fn Habits.nothing() -> Habits {
     Habits {
         theme: "", terminal_text: .None, interface_size: .None, mono_font: "", column: .None, list: .None, terminal_share: .None, catalogue: .None, list_hidden: .None
-        docs_hidden: .None, compare_beside: .None, as_page: .None, opening_ms: .None, update_seen: "", last_project: "", folded: .None, start_agent: .None, convert_agent: .None, pickup_workflow: .None, terminal_kind: ""
+        docs_hidden: .None, compare_beside: .None, as_page: .None, opening_ms: .None, update_seen: "", last_project: "", last_projects: .None, folded: .None, start_agent: .None, convert_agent: .None, pickup_workflow: .None, terminal_kind: ""
         terminal_profile: "", terminal_place: ""
     }
 }

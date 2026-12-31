@@ -110,9 +110,14 @@ fn Model.begin_change(mut m: Model, project: Option<Owner>, mut out: Vec<Command
     m.open_form(mut out)
 }
 
-/// The same for a change in this workspace and in no project.
-fn Model.begin_loose_change(mut m: Model, workspace: str, mut out: Vec<Command>) {
-    m.form.place(workspace, .None)
+/// The same for a change in this workspace, in the project that was used last there. One that was begun stays in its project, unless
+/// it is in another workspace.
+fn Model.begin_change_of(mut m: Model, workspace: str, mut out: Vec<Command>) {
+    let is_free = !m.form.is_begun() && m.form.has_given()
+    if is_free || m.form.workspace != workspace {
+        let project = if m.last_project_in(workspace) is .Some(.Project { id, .. }) { m.find_project(workspace, id) } else { Option<corvi_api.ProjectRecord>.None }
+        m.form.place(workspace, project)
+    }
     m.open_form(mut out)
 }
 
@@ -228,5 +233,10 @@ fn Model.change_made(mut m: Model, status: u32, body: str, mut out: Vec<Command>
     let was_shown = m.screen is .NewChange
     m.form = NewChange { number: m.form.number }
     if m.find_change(made.change.id) is .None { m.changes.push(made.change.clone()) }
+    // An answer from before this takes it out of the list again, and then its project is not without changes.
+    if m.project_of(made.change) is .Some(p) {
+        let of = project_owner(p).key()
+        m.sure_of = .Some(m.projects_known().filter({ one => one != of }))
+    }
     if was_shown { m.show(.Change { id: made.change.id.clone() }, mut out) }
 }

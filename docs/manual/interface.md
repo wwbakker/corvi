@@ -10,15 +10,19 @@ Corvi opens without it.
 ## Navigation
 
 The left column is a tree of your work: each workspace, its open [projects](#projects), and under a project its changes that
-are not finished, ideas too, the oldest first. Changes in no project are under **No project** in their workspace. A click on a
-workspace or a project opens [its page](#the-page-of-a-workspace), and the arrow before it folds what is under it, which Corvi
-remembers on this computer. **No project** folds too, and has no page. The green **+** on a project starts a new change in it, and the one on
-**No project** a change without a project. "2 closed projects" at the end of a workspace leads to
-where you [open them again](#open-and-close-a-project).
+are not finished, ideas too, the oldest first. A workspace has a tree as its icon, a project a nest and a change an egg, and a dotted
+line goes along all that is in a workspace. Changes in no project are under **No project** in their workspace, which is there only while
+there are any. A click on a workspace or a project opens [its page](#the-page-of-a-workspace), and the arrow with the icon before it
+folds what is under it, which Corvi remembers on this computer. An unfolded project says when it has no active changes. **No project** folds too, and has no page. "2 closed projects" at the end of a
+workspace leads to where you [open them again](#open-and-close-a-project).
+
+The green **+** on a workspace starts a new change in it, in the project you used last there. A change you had begun in that workspace
+stays in its project; one you had begun in another comes along with its text.
 
 Each change shows its state as a coloured bar, an activity icon (a robot when it has an agent window, green while one is working,
-yellow while one waits for you; click it to open that window), its builds (▶), its [workflow](changes.md#workflows) step, marked when
-the workflow is halted waiting for you, and how many of its questions are open.
+yellow while one waits for you; click it to open that window), its builds (▶), its [workflow](changes.md#workflows) step, and how many of
+its questions are open. The step has the colour of the state, and is yellow when it waits for you. Without a workflow the state is there
+by its name.
 
 A project has an icon for its own agents and terminals, as a change has. A click on it opens the one that matters most: an agent before
 a shell, and one that waits for you before one that works.
@@ -39,10 +43,16 @@ The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the pow
 ([Power down when done](terminals.md#power-down-when-done)), the update icon
 ([updates](install.md#updates)), and, when the running terminal host is not the one this server would
 have started, a restart icon ([terminals](terminals.md#sessions-and-attachment)). Drag the column's
-edge to resize it. On a narrow window it is a drawer with a toggle.
+edge to resize it; a wide one gives way while the window is small. On a narrow window it is a drawer with a toggle.
 
 An unfinished wizard is in the tree, in the project it is for or under **No project**, as **New idea** or the title you typed; opening it
 restores its draft. Beginning one, or giving it another project, unfolds what it is in; folding that again hides it, as it hides a change.
+
+A page says at the top what it is of, by its icon and its name, with **Workspace:** or **Project:** before the name of those. A click on
+the name gives it another one, and so does **Rename…** in **Actions** of a change or a project; the id and the folders stay as they are.
+In a narrow window the name comes first: the branch of a change goes, or the word before the name, and then the button to its
+project is an icon alone. In the narrowest the words of the step
+and the state are cut off too, and the icon of the page goes.
 
 Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dashboard**, **Files**)
 open beside its terminal, and clicking a view's button again hides it. The arrows at the bottom of the column
@@ -87,13 +97,25 @@ Press `Ctrl+Space` and every control on screen can be reached with a key: the co
 one and it does what the control does. A key with a frame around several controls numbers them.
 
 **The keys stay up while there is nothing to type in**, so you can go on to the next page or control. They go when the
-keyboard is in something of its own: a terminal, a text field, a tree or a dialog. A terminal or field you were typing in
-gets the keyboard back after a key, if it is still on the page. Picking a change with `W` always leaves the keys up, because the
-next key is often a view or a terminal of it. `Escape` puts away one layer at a time, and `Ctrl+Space` leaves the mode outright.
+keyboard is in something of its own: a terminal, a text field, a tree of files or a dialog. A terminal or field you were typing in
+gets the keyboard back after a key, if it is still on the page. `Escape` or `Ctrl+Space` leaves the mode, also from numbers or
+a menu.
 
-- The tree has four keys, each for a group: `Q` its workspaces and projects, `W` its changes, `E` the **+** of each project and of **No project**, and `R` the
-  arrows that fold. `T` is **Change archive**, and the pages after it have `Y` to `P`. `N` and `M` are Back and Forward, the last
-  two of the bottom row; `B` is the restart icon of the terminal host, when it is there.
+`Q` selects the whole tree, and from there you go down it with numbers:
+
+- The first picks a workspace, the next a project of it or **No project**, and the next a change of that. What the next number picks
+  has it in orange, and what the number after that picks has it in grey. When there is only one to pick, it is selected by itself.
+- What you select is opened, and the keys stay. The letters work too, for a view or a terminal of it. **No project** has no
+  page, so its workspace is opened.
+- `Up` and `Down` go to the one before or after it in the same list, and from the last to the first. `Right` unfolds a workspace or a
+  project and `Left` folds it. Where there is nothing to fold or unfold they go into it and out of it, as in a tree of files.
+- `Enter` leaves the mode there. Back then leads to where you were before `Q`, not through all you passed.
+
+The other keys of the column and of a group:
+
+- `W` starts a new change in the workspace you are in, or else in that of the project you used last. `E` is **Change archive**, and
+  the pages after it have `R` to `I`. `N` and `M` are Back and Forward, the last two of the bottom row; `B` is the restart icon of
+  the terminal host, when it is there.
 - In a group, `1`–`9` and `0` pick one. The arrows go through all of it, `Enter` picks, and `PageDown` and `PageUp` go to the
   next and the previous ten, which then have the numbers. What is out of sight is scrolled to.
 - The keys of a page are dealt out in the order you read it: `A` is at the top, and the next key is on the next part of the
@@ -106,7 +128,7 @@ On a change's page:
 
 | Key | What it does |
 | --- | --- |
-| `A`, then a number | The top right: the change's project if it has one, the workflow step, the state, and **Actions** |
+| `A`, then a number | The top: `1` renames the change, and then come its project if it has one, the workflow step, the state, and **Actions** |
 | `S` | **+**, a new terminal |
 | `D` | A terminal of the change, by number; `Shift+F10` opens the menu of the one in front, or of the one you went to with the arrows |
 | `F` | **Maximize** or **Restore** the open view |
@@ -127,8 +149,8 @@ On the other pages:
 | Page | Its keys |
 | --- | --- |
 | **Change archive** | `A` **New change**, `S` the changes |
-| A project | `A`, `S`, `D` and `F` as on a change, and `G` its views. `H` onwards is what is in the view: under **Files** the list, the buttons over the file and the file. On **Insights**, `J` the period, `K` the rankings, `L` the graphs |
-| A workspace | `G` its views, `H` onwards what is in the view. On **Settings**, `A` **Save**, `H` the filter and the pages, `J` the settings |
+| A project | `A`, `S`, `D` and `F` as on a change, with **Actions** after its name and its workspace, and `G` its views. `H` onwards is what is in the view: under **Files** the list, the buttons over the file and the file. On **Insights**, `J` the period, `K` the rankings, `L` the graphs |
+| A workspace | `A` renames it, `G` its views, `H` onwards what is in the view. On **Settings**, `A` also has **Save**, `H` the filter and the pages, `J` the settings |
 | New idea | `A` creates it, `S` discards it, `D` the plan, `F` **Idea** or **Repositories**. On **Idea**, `G` to `L` go down the form. On **Repositories**, `G` those used lately, `H` what is over the tree, `J` the tree, `K` and `L` what you picked |
 | **Azure DevOps** | `A` the workspace and the button at the top, `S` the services |
 | **Leftovers** | `A` the list |
@@ -317,7 +339,7 @@ one, and beside them is one of its views. The buttons at the right edge open a v
 prompts and scripts of the project.
 
 - **Overview**: `PROJECT.md`, to read and edit, with the project's repositories and its last commit.
-- **Changes**: all of its changes, the finished ones too. The **+** of the project in the column, or **New change…** under **Actions**, opens
+- **Changes**: all of its changes, the finished ones too. **New change…** under **Actions** opens
   the wizard with the project and its repositories filled in; a draft you had begun keeps what it has, and gets only what it lacks.
 - **Files**: the files of the project and, under them, those of its workspace, which count for it too. Where both have a file of
   one name, the workspace's says **project's is used**. A change to a file of the workspace is a change for all of its projects.

@@ -1,8 +1,9 @@
 /// What had the keyboard before a dialog has it again after it.
 namespace corvi_desktop
 
+/// Typing somewhere: these keys lead there from the third change, one word for each time that the keys are shown.
 priv fn Desk.typing(keys: str) -> Desk {
-    let d = Desk.opened([.Go(.Archive)])
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
     for one in keys.split(" ") { d.lead_with(one) }
     assert !d.m.leader.is_on && !d.w.focused().is_none()
     d
@@ -16,7 +17,7 @@ priv fn Desk.with_power(mut d: Desk) {
 
 test "what you typed in has the keyboard again after a dialog, however that is closed" {
     // The text of a new idea, a field of one line, a tree of files, the text of a plan, and a field of a workflow.
-    for keys in ["e1", "e1 k1", "", "w3j", "w3g2l1"] {
+    for keys in ["w", "w k1", "", "j", "g2l1"] {
         let d = if keys.is_empty() { Desk.at_files() } else { Desk.typing(keys) }
         let typed = d.w.focused()
         for way in 0u64..4 {
@@ -43,7 +44,7 @@ test "a dialog over a page where you typed in nothing leaves it so, and one that
     d.with_power()
     d.stroke(.Escape)
     assert d.w.focused().is_none()
-    let away = Desk.typing("e1")
+    let away = Desk.typing("w")
     away.with_power()
     away.w.input_with(mut away.m, .Key { key: .Escape }, draw) { mut m, move _msg, move cmds => answer(mut m, .Go(.Workspace { at: 0, view: .Files }), move cmds) }
     away.show()
@@ -60,7 +61,7 @@ test "the keys stay up after a dialog when you typed in nothing before it" {
 
 /// The plan of a change is typed in, and there is a server that has its terminals.
 priv fn Desk.typing_beside_shells() -> Desk {
-    let d = Desk.typing("w3j")
+    let d = Desk.typing("j")
     d.m.sample = .None
     for i in 0..d.m.terminals.len() {
         d.m.terminals[i].window = "w$i"

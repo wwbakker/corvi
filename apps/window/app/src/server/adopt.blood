@@ -159,12 +159,17 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     let held = m.hold()
     let windows = server.all_windows()
     let changes: Vec<Change> = []
+    // The workspaces with a change that this window has no word for.
+    let unsure: Vec<u64> = []
     for c in server.all_changes() {
-        // One without a phase is at work, as from before there were phases.
-        let .Some(phase) = phase_named(if c.state.is_empty() { "Implementation" } else { c.state.clone() }) else { continue }
-        let agent: Agent = if windows.get_view(c.id) is .Some(found) { agent_of(found.view_of()) } else { .None }
         let workspace: u64 = 0
         for i in 0..server.workspaces.len() { if corvi_core.workspace_key(server.workspaces[i]) == c.workspace { workspace = i } }
+        // One without a phase is at work, as from before there were phases.
+        let .Some(phase) = phase_named(if c.state.is_empty() { "Implementation" } else { c.state.clone() }) else {
+            unsure.push(workspace)
+            continue
+        }
+        let agent: Agent = if windows.get_view(c.id) is .Some(found) { agent_of(found.view_of()) } else { .None }
         let checkouts: Vec<str> = []
         for one in c.checkouts { checkouts.push(one.path.clone()) }
         let plan = ""
@@ -181,9 +186,11 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     m.see_sources(server)
     m.workspaces = []
     m.workspace_ids = []
+    m.knows_changes = []
     for w in server.workspaces {
         m.workspaces.push(if server.is_lost(w) { "${w.name} (Unavailable)" } else { w.name.clone() })
         m.workspace_ids.push(corvi_core.workspace_key(w))
+        if server.knows_changes(corvi_core.workspace_source(w)) && !unsure.contains(m.workspace_ids.len() - 1) { m.knows_changes.push(corvi_core.workspace_key(w)) }
     }
     // Those of a workspace that was removed went with it.
     let kept = m.workspace_ids.clone()
@@ -193,8 +200,13 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     m.unshelve()
     if !m.awaited.is_empty() && m.place_of(m.awaited) is .Some(at) {
         m.awaited = ""
+        m.awaited_of = ""
         let made: Screen = .Change { at, view: .Plan }
-        if !m.is_held(.Go(made)) { m.go(made) }
+        if !m.is_held(.Go(made)) {
+            let (steps, was_passing) = (m.past.len(), m.leader.is_passing)
+            m.go(made)
+            m.leave_out(steps, was_passing)
+        }
     }
     m.sweep()
 }

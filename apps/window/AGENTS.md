@@ -9,10 +9,11 @@ the server that it uses. A package uses only the ones that its row names:
 | --- | --- | --- |
 | `app` | The window: its pages and dialogs, what it asks the server, and what it does with the desktop | all |
 | `editor` | A text that is edited: its lines, cursor, undo, finding, the rows between its lines that are not of it, what is underlined, and how it is drawn | `look` |
-| `workflow` | The drawing of a workflow, and what the pointer and the keys do to it | `look`, `core` |
+| `workflow` | The drawing of a workflow, and what the pointer and the keys do to it | `look`, `icons`, `core` |
 | `terminal` | A terminal that runs: its pane, icons and symbols, keys, and connection to the server | `look`, `core` |
 | `tray` | The icon and its menu: in the tray of a Linux desktop over D-Bus, in the menu bar of macOS with AppKit. It has a namespace of its own, and knows rows, not what they do | none |
-| `look` | Themes, icons, and the parts every screen is made of | none |
+| `look` | Themes, the raven, and the parts every screen is made of | `icons` |
+| `icons` | The icons, and how one is drawn. The phone app has them from here, so every change of it offers phones an update | none |
 | `core` | What the window knows and decides, without drawing or I/O: what follows from the server's answers, a workflow's edits, a Markdown file's blocks, what is wrong in a configuration file and what can be written there. The server uses its YAML and its workflow rules too | the types of the API |
 
 `editor`, `workflow` and `terminal` do not know the window. They keep their own state and answer with what they want done or
@@ -27,7 +28,8 @@ window's `Model`, and answers with `WindowAsk`s, which `Model.do_asked` carries 
 
 Every tree goes by `tree.blood` for its keys and `lines.blood` for its rows: change them there, for all of them. The keys that
 `Ctrl+Space` shows on a page are dealt out by `window/leader.blood` in the order of the parts a page gives it (`Model.parts`), and `window/found.blood` finds the controls
-in each part after it is drawn. A new control in a part needs nothing; a new part of a page goes in that list. Tests hold every
+in each part after it is drawn. A new control in a part needs nothing; a new part of a page goes in that list. The tree in the column
+has keys of its own, in `window/tree_keys.blood`. Tests hold every
 control on screen to having a key, and the keys to the order on screen.
 
 `src/` is the TypeScript around it: `build.ts` builds, checks, tests, draws pictures and opens the window to try it (`--try`), `parts.ts` puts all of Corvi's

@@ -33,6 +33,7 @@ priv fn rows_of(m: Model) -> Vec<str> {
             .Project(owner) => "- ${row_told(m.name_of(owner), m.waits_of_project(owner, m.is_folded(owner.key())))}"
             .Loose(id) => "- ${row_told("no project", m.waits_of_loose(id, m.is_folded(loose_key(id))))}"
             .Change(id) => "-- ${row_told(m.name_of(.Change { id: id.clone() }), m.waits_of_change(id))}"
+            .Empty(_) => "-- nothing"
             .Closed { count, .. } => "- $count closed"
         }
     }
@@ -89,7 +90,46 @@ test "the tree waits until all of it was read, and has only what this server has
     for (resource, body) in [(Resource.Changes, CHANGES.clone()), (Resource.Projects, PROJECTS.clone())] { let _ = hears(mut m, .Answered(resource, 200, body.clone())) }
     assert !m.has_tree()
     let _ = hears(mut m, .Answered(.Workspaces, 200, WORKSPACES))
+    // A project says that it has no changes only once those were read.
+    let unread = Model { sure_of: .Some([]), changes: [], ..m.clone() }
+    assert !unread.tree().contains(.Empty(SHOP))
     assert m.has_tree() && !m.tree().contains(.Workspace("far"))
     // These changes name no workspace: they are in the first, in no project.
-    assert m.tree()[0..4].to_vec() == [Branch.Workspace("client"), .Project(SHOP), .Loose("client"), .Change("old")]
+    assert m.tree()[0..5].to_vec() == [Branch.Workspace("client"), .Project(SHOP), .Empty(SHOP), .Loose("client"), .Change("old")]
+    let _ = does(mut m, .Fold(SHOP.key()))
+    assert !m.tree().contains(.Empty(SHOP))
+}
+
+/// A project that is new, beside those of the samples.
+const NEW_ONE: str = "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"client\",\"path\":\"/s\",\"title\":\"Web shop\",\"repositories\":[],\"archived\":false,\"revision\":\"a\"},{\"id\":\"new\",\"workspace\":\"client\",\"path\":\"/n\",\"title\":\"New\",\"repositories\":[],\"archived\":false,\"revision\":\"a\"}]}"
+
+test "a project that came while the phone was away says nothing of its changes until they are read" {
+    let m = ready()
+    let made: Owner = .Project { workspace: "client", id: "new" }
+    assert m.tree().contains(.Empty(SHOP))
+    let _ = hears(mut m, .Offline("away"))
+    let _ = hears(mut m, .Online)
+    let _ = hears(mut m, .Answered(.Projects, 200, NEW_ONE))
+    // What was known before is still said.
+    assert m.tree().contains(.Project(made.clone())) && !m.tree().contains(.Empty(made.clone())) && m.tree().contains(.Empty(SHOP))
+    let _ = hears(mut m, .Answered(.Changes, 500, ""))
+    assert !m.tree().contains(.Empty(made.clone()))
+    let _ = hears(mut m, .Online)
+    let _ = hears(mut m, .Answered(.Changes, 200, CHANGES))
+    assert m.tree().contains(.Empty(made.clone())) && m.tree().contains(.Empty(SHOP))
+}
+
+test "an answer from before a change was made does not say that its project has none" {
+    let m = ready()
+    let out: Vec<Command> = []
+    // The changes are being read when this one is made.
+    m.read(.Changes, mut out)
+    m.form.sending = true
+    m.change_made(201, "{\"change\":{\"id\":\"first\",\"createdAt\":\"x\",\"workspace\":\"client\",\"project\":\"shop\"},\"provision\":[],\"refresh\":[]}", mut out)
+    assert m.tree().contains(.Change("first"))
+    let _ = hears(mut m, .Answered(.Changes, 200, CHANGES))
+    assert !m.tree().contains(.Change("first")) && !m.tree().contains(.Empty(SHOP)) && m.tree().contains(.Empty(OWN_SHOP))
+    // The next answer is from after it.
+    let _ = hears(mut m, .Answered(.Changes, 200, CHANGES))
+    assert m.tree().contains(.Empty(SHOP))
 }

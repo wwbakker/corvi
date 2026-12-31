@@ -10,7 +10,7 @@ priv fn refused(args: [str]) -> (u8, str) {
 
 test "without arguments it is Corvi" {
     let start = read_start([])?
-    assert start == (Start { server: .None, memory: .None, drawn: false, screen: .None, look: .None, list: false, trying: .None, keeper: 0, headless_render: .None, frames: .None })
+    assert start == (Start { server: .None, memory: .None, drawn: false, screen: .None, look: .None, list: false, trying: .None, keeper: 0, headless_render: .None, frames: .None, size: .None })
     assert !start.is_drawn()
 }
 
@@ -33,7 +33,7 @@ test "help is an answer, and names every option" {
     for flag in ["--help", "-h"] {
         let (code, said) = refused([flag.clone()])
         assert code == 0
-        for option in ["--server", "--memory", "--drawn", "--screen", "--look", "--list", "--trying", "--keeper", "--headless-render", "--frames"] {
+        for option in ["--server", "--memory", "--drawn", "--screen", "--look", "--list", "--trying", "--keeper", "--headless-render", "--frames", "--size"] {
             assert said.contains(option)
         }
         for (look, _) in LOOK_IDS { assert said.contains(look) }
@@ -60,7 +60,7 @@ test "what it does not know is refused, and named" {
 }
 
 test "an option without its value does not take the next option for it" {
-    for flag in ["--server", "--memory", "--screen", "--look", "--trying", "--headless-render", "--keeper", "--frames"] {
+    for flag in ["--server", "--memory", "--screen", "--look", "--trying", "--headless-render", "--keeper", "--frames", "--size"] {
         let (code, said) = refused([flag.clone(), "--drawn"])
         assert code == 2
         assert said.contains(flag)
@@ -83,4 +83,15 @@ test "an option of the toolkit is refused in the form that it does not read" {
     assert refused(["--headless-render=/tmp/project.png", "--frames", "3"]).0 == 2
     assert refused(["--headless-render", "/tmp/project.png", "--frames=3"]).0 == 2
     assert refused(["--headless-render", "", "--frames", "3"]).0 == 2
+}
+
+test "a picture can have the size of another window" {
+    assert size_in(read_start(["--headless-render", "/tmp/project.png", "--frames", "3", "--size", "760x500"])?.size ?? "") == .Some(Room { w: 760.0, h: 500.0 })
+    for wrong in ["760", "760x", "x500", "760x500x2", "wide", "760x-500", "0x0", "199x500", "760x4001", "99999999999999999999x500"] {
+        let (code, said) = refused(["--headless-render", "/tmp/project.png", "--frames", "3", "--size", wrong.clone()])
+        std.test.assert_eq(wrong, code, 2)
+        std.test.assert_eq("$wrong is named", said.contains("'$wrong'"), true)
+    }
+    // A window has the size that the desktop gives it.
+    assert refused(["--drawn", "--size", "760x500"]).0 == 2
 }

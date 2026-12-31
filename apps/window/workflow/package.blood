@@ -7,6 +7,7 @@ Package {
     entry: "corvi_desktop"
     deps: [
         Dep { name: "corvi_core", source: .Path { path: "../core" } }
+        Dep { name: "corvi_icons", source: .Path { path: "../icons" } }
         Dep { name: "corvi_look", source: .Path { path: "../look" } }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
     ]

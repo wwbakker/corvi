@@ -171,7 +171,7 @@ pub fn event_of(code: i32, data: [u8]) -> Option<Event> {
         SOCKET_FRAME | SOCKET_CLOSED => socket_event_of(code, data)
         NOTICES => .Some(.Notices(notices_of(data)?))
         OPENED => .Some(.Opened(owner_of(std.text.from_utf8_lossy(data))))
-        REMEMBERED => .Some(.Remembered(owner_of(std.text.from_utf8_lossy(data))))
+        REMEMBERED => .Some(.Remembered(owners_of(std.text.from_utf8_lossy(data))))
         FOLDED => .Some(.Folded(std.text.from_utf8_lossy(data).split("\n").filter { one => !one.is_empty() }))
         VOICE_STARTED | VOICE_SAID => voice_event_of(code, data)
         INSTALLED => .Some(.Installed(std.text.from_utf8_lossy(data)))
@@ -254,8 +254,8 @@ pub fn encode(command: Command) -> (u32, std.bytes.Bytes) {
         }
         .SendAnswers { change, body } => post(ANSWERS_TAG, ANSWER_SECONDS, "/api/changes/${url_encoded(change)}/questions/answers", body)
         .MakeTerminal(owner) => post(TERMINAL_MADE_TAG, ANSWER_SECONDS, owner.windows_path(), std.json.encode(corvi_api.WindowAction { action: "new" }))
-        .Remember(project) => {
-            out.push_str(project.key())
+        .Remember(projects) => {
+            out.push_str(std.text.join(projects.map { one => one.key() }, "\n"))
             (REMEMBER, out)
         }
         .KeepFolded(keys) => {

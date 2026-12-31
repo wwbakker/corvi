@@ -111,8 +111,8 @@ pub enum Event {
     Notices(Notices)
     /// The user tapped a notification about this; none when it was about the app or nothing the app knows.
     Opened(Option<Owner>)
-    /// The project that was used before the app was closed.
-    Remembered(Option<Owner>)
+    /// The projects that were used before the app was closed.
+    Remembered(Vec<Owner>)
     /// What was folded in the tree then.
     Folded(Vec<str>)
     /// What came of opening a terminal in a project: an HTTP status (0: no word came back) and its body.
@@ -156,8 +156,8 @@ pub enum Command {
     SendAnswers { change: str, body: str }
     /// Open a terminal in a project.
     MakeTerminal(Owner)
-    /// Keep the project that was used, and what is folded in the tree, for when the app is opened again.
-    Remember(Owner)
+    /// Keep the projects that were used last, one of each workspace, and what is folded in the tree, for when the app is opened again.
+    Remember(Vec<Owner>)
     KeepFolded(Vec<str>)
     /// Turn notifications on, asking Android for what they need, or off.
     SetNotices(bool)
@@ -203,8 +203,8 @@ pub enum Msg {
     NewChange
     /// The same, for a change in this project.
     NewChangeIn(Owner)
-    /// The same, for a change in this workspace and in no project.
-    NewChangeLoose(str)
+    /// The same in this workspace, for the project that was used last there.
+    NewChangeOf(str)
     ChooseWorkspace(str)
     /// By its id; empty for none.
     ChooseProject(str)
@@ -238,6 +238,8 @@ pub struct Model {
     /// Why the server cannot be reached, or an answer that could not be used.
     problem: str = ""
     loaded: bool = false
+    /// The projects, by their keys, of which it is known what changes they have; of all of them when it is none.
+    sure_of: Option<Vec<str>> = Option.Some([])
     /// Those that are not finished, as the server has them.
     changes: Vec<corvi_api.Change> = []
     /// Of all workspaces, by their titles.
@@ -257,8 +259,8 @@ pub struct Model {
     readings: Map<Resource, Reading> = Map.new()
     /// The change or the project whose page is open.
     open: Option<Owner> = .None
-    /// The project that was used last. It may be gone since; see `last_project`.
-    project: Option<Owner> = .None
+    /// The project that was used last in each workspace, the latest first. One may be gone since; see `last_project`.
+    used: Vec<Owner> = []
     /// The project that a terminal is being opened in.
     making: Option<Owner> = .None
     /// Why no terminal was opened.
@@ -439,6 +441,7 @@ pub fn Model.leave_server(mut m: Model) {
     m.online = false
     m.problem = ""
     m.loaded = false
+    m.sure_of = .Some([])
     m.changes = []
     m.projects = []
     m.has_projects = false
@@ -451,7 +454,7 @@ pub fn Model.leave_server(mut m: Model) {
     m.readings = Map.new()
     m.confirming_disconnect = false
     m.open = .None
-    m.project = .None
+    m.used = []
     m.making = .None
     m.making_problem = ""
     m.forget_drafts()
@@ -680,6 +683,8 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
         .Online => {
             m.online = true
             m.problem = ""
+            // A project that is new since then can have changes that are not read yet.
+            m.sure_of = .Some(m.projects_known())
             m.read_all(mut out)
             out.push(.ReadOffer)
             m.voice.look(mut out)
@@ -693,7 +698,7 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
         .AnswersSent(status, body) => m.answers_sent(status, body, mut out)
         .Notices(state) => m.notices = state
         .Opened(about) => m.open_from_notice(about, mut out)
-        .Remembered(project) => m.project = move project
+        .Remembered(projects) => m.used = move projects
         .Folded(keys) => m.folded = move keys
         .TerminalMade(status, body) => m.terminal_made(status, body, mut out)
         .FormAnswered(part, number, status, body) => m.form.answered(part, number, status, body, mut out)
@@ -729,7 +734,10 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
             let stale = m.reading(resource).stale
             m.set_reading(resource, Reading {})
             if status == 200 {
-                try { m.store(resource, body)? } catch {
+                try {
+                    m.store(resource, body)?
+                    if resource is .Changes && !stale { m.sure_of = .None }
+                } catch {
                     std.json.Bad { .. } => m.problem = "This Corvi answers in a way the app does not know. Update the app."
                 }
             } else if status != 0 {
@@ -791,7 +799,7 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
         .TurnNotices(on) => out.push(.SetNotices(on))
         .NewChange => m.begin_change(.None, mut out)
         .NewChangeIn(project) => m.begin_change(.Some(project.clone()), mut out)
-        .NewChangeLoose(workspace) => m.begin_loose_change(workspace, mut out)
+        .NewChangeOf(workspace) => m.begin_change_of(workspace, mut out)
         .ChooseWorkspace(id) => m.form.choose(id, .None, mut out)
         .ChooseProject(id) => m.form.choose(m.form.workspace.clone(), m.find_project(m.form.workspace, id), mut out)
         .ToggleRepository(path) => m.form.toggle(path)

@@ -3,7 +3,13 @@ namespace corvi_desktop
 
 /// What the keys that copy and paste in a terminal do in a field.
 @derive(Copy, Eq, Show)
-pub enum FieldClip { Copy, Cut, Paste }
+pub enum FieldClip {
+    Copy
+    Cut
+    Paste
+    /// Select what the field of a dialog begins with, so that typing takes its place.
+    All
+}
 
 /// The keys that copy and paste in a terminal, for a field of one line: on Linux Blood's field knows only Ctrl+C, X and V. A
 /// terminal or a pad that has the keyboard takes them before they get here. While the leader's keys show or Corvi opens no field
@@ -25,6 +31,7 @@ priv fn letter_of(clip: FieldClip) -> u32 {
         .Copy => 'c'
         .Cut => 'x'
         .Paste => 'v'
+        .All => 'a'
     }
 }
 
@@ -34,6 +41,11 @@ fn Model.clip_field(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     let Some(clip) = std.mem.take(mut m.field_clip) else { return false }
     let of = scene.focused()
     let is_field = scene.field_route(of) is .Some(route) && route.kind is .SingleLine
+    if clip is .All && !is_field {
+        // The dialog is not drawn yet, or has not got the keyboard.
+        if m.dialog is .Some(_) { m.field_clip = .Some(.All) }
+        return false
+    }
     // The keyboard went to a terminal after the key: Ctrl+C would end what runs there.
     if !is_field && is_typed_in(scene, of) { return false }
     scene.input_with(mut m, .Key { key: .Char { ch: letter_of(clip) }, mods: ui.Mods { cmd: true } }, draw, answer)

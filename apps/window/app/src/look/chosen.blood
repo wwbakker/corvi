@@ -5,8 +5,9 @@ fn Model.hues(m: Model) -> Hues { hues_of(m.open_change()) }
 
 pub fn Model.palette(m: Model) -> Palette { Palette { mono: m.mono, ..m.look.palette(m.hues()) } }
 
+/// None is yellow, which says that something waits for you.
 pub fn Phase.color(ph: Phase, p: Palette) -> ui.Color {
-    match ph { .Ideation => p.ideation, .Implementation => p.warn, .Verification => p.purple, .Blocked => p.error, .Completed => p.ok, .Cancelled => p.faint }
+    match ph { .Ideation => p.ideation, .Implementation => p.info, .Verification => p.purple, .Blocked => p.error, .Completed => p.ok, .Cancelled => p.faint }
 }
 
 pub fn Health.color(h: Health, p: Palette) -> ui.Color {
@@ -26,12 +27,17 @@ fn entry(m: Model, mut v: ui.View<Msg>, p: Palette, field: Field, key: str, labe
     entry_of(mut v, p, key, label, hint, h, false, m.text(field)) { move text => Msg.Type { field, text } }
 }
 
+/// How wide a button with a menu is, and one without.
+fn menu_width(label: str, mut v: ui.View<Msg>) -> f32 { (v.measure_text(label, ui.Font.sized(13.0, ui.FACE_REGULAR)) + 44.0).round() }
+
+fn button_width(label: str, mut v: ui.View<Msg>) -> f32 { v.measure_text(label, ui.Font.sized(13.0, ui.FACE_REGULAR)).ceil() + 24.0 }
+
 /// A button with a menu under it. `on` is the option with a tick, for a menu that remembers one.
 fn menu(
     m: Model, mut v: ui.View<Msg>, p: Palette, choice: Choice, label: str, edge: ui.Color, w: ui.Sizing, options: [str], on: Option<u64>,
 ) {
     // The button's width is said, and not taken from what is in it.
-    let own: ui.Sizing = if w is .Hug { .Fixed((v.measure_text(label, ui.Font.sized(13.0, ui.FACE_REGULAR)) + 44.0).round()) } else { w }
+    let own: ui.Sizing = if w is .Hug { .Fixed(menu_width(label, mut v)) } else { w }
     let key = choice_key(choice)
     v.stack(key, ui.Box { w: own, h: .Fixed(30.0) }) { mut v =>
         let from = HungFrom.Control(v.scope_id().child("button"))

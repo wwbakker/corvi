@@ -25,6 +25,8 @@ struct Start {
     headless_render: Option<str>
     @cli.Command(value_name: "count", help: "End after this many frames; the picture is of the last")
     frames: Option<u32>
+    @cli.Command(value_name: "size", require: "headless_render", help: "How large that picture is laid out, such as 760x500")
+    size: Option<str>
 }
 
 /// Blood's toolkit finds these among the program's arguments by itself, and only as a word of their own.
@@ -37,6 +39,7 @@ fn read_start(args: Vec<str>) -> Start fails { cli.Usage } {
     let texts = [
         ("--server", start.server.clone()), ("--memory", start.memory.clone()), ("--screen", start.screen.clone())
         ("--look", start.look.clone()), ("--trying", start.trying.clone()), ("--headless-render", start.headless_render.clone())
+        ("--size", start.size.clone())
     ]
     for (flag, value) in texts {
         // The parser takes the next option for the value of one that misses it.
@@ -47,6 +50,7 @@ fn read_start(args: Vec<str>) -> Start fails { cli.Usage } {
     for flag in TOOLKIT {
         if args.any({ arg => arg.starts_with("$flag=") }) { fail cli.refuse("error: write '$flag' and its value as two words, without '='") }
     }
+    if start.size is .Some(size) && size_in(size) is .None { fail cli.refuse("error: '$size' is no size: write a width and a height from 200 to 4000, such as 760x500") }
     if start.server is .Some(url) && host_in(url) is .None { fail cli.refuse("error: not the address of a Corvi on this computer: $url") }
     if start.look is .Some(name) && look_named(name) is .None {
         let names = [one.clone() for (one, _) in LOOK_IDS]
@@ -56,6 +60,14 @@ fn read_start(args: Vec<str>) -> Start fails { cli.Usage } {
         fail cli.refuse("error: there is no screen '$name': --list names them")
     }
     start
+}
+
+/// The size that is written so, when a window could have it.
+fn size_in(text: str) -> Option<Room> {
+    let parts = text.split("x")
+    if parts.len() != 2 { return .None }
+    let (.Some(w), .Some(h)) = ((try std.num.parse_u64(parts[0])).ok(), (try std.num.parse_u64(parts[1])).ok()) else { return .None }
+    if w < 200 || w > 4000 || h < 200 || h > 4000 { .None } else { .Some(Room { w: w.to_f32(), h: h.to_f32() }) }
 }
 
 fn Start.is_drawn(start: Start) -> bool { start.drawn || start.headless_render.is_some() }

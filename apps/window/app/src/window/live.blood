@@ -4,6 +4,9 @@ namespace corvi_desktop
 /// When to try again to send what the server was too busy to take.
 const RETRY_NS: u64 = 5_000_000
 
+/// How large the window opens.
+const OPENS_AT: ui.Size = ui.Size { w: 1280.0, h: 840.0 }
+
 struct Live {
     m: Model
     /// Something was drawn whose place on screen is not looked at yet.
@@ -155,6 +158,21 @@ priv fn Live.show_pictures(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main,
         for one in [old.id, old.small] { if one is .Some(id) { slot.sh.release_image(id) } }
     }
     has_new
+}
+
+/// The window as it is now. True when it has another size: what is in the header, how wide a tab is and whether there is a column
+/// depend on that, and no message says so.
+fn Live.sees(mut s: Live, window: Option<ui.WindowInfo>) -> bool {
+    if window != s.window {
+        s.window = window
+        s.is_unsettled = true
+    }
+    let Some(it) = window else { return false }
+    s.m.habits.is_focused = it.focused && !s.m.is_away
+    let size = Room { w: it.w, h: it.h }
+    let is_new = size != s.m.habits.window
+    s.m.habits.window = size
+    is_new
 }
 
 /// Look at the window after a turn: the room the terminal got, its pictures, and the clipboard. True when it has to

@@ -788,3 +788,22 @@ test "a project's files are configuration that sees its workspace's, and is seen
     assert m.cabinet.browses[b].config_kind(flow) == "workflow" && m.cabinet.browses[b].config_kind("$root/$PROJECT_FILE").is_empty()
     assert m.cabinet.browses[b].is_named(flow)
 }
+
+test "an idea that begins before the projects are read is for the one used last, unless you choose" {
+    let used: Map<str, str> = Map.new()
+    used.insert("oss", "web")
+    let projects = "{\"projects\":[${record_of("api", "Api", "")},${record_of("web", "Web", "")}]}"
+    for is_chosen in [false, true] {
+        let m = Model.empty()
+        m.recall(corvi_core.Habits { last_projects: .Some(used.clone()), ..corvi_core.Habits.nothing() })
+        m.adopt(server(""))
+        for at in 0..m.workspace_ids.len() { if m.workspace_ids[at] == "oss" { m.update(.NewIdeaOf(at)) } }
+        m.update(.Type { field: .IdeaTitle, text: "Search" })
+        if is_chosen { m.update(.Pick { choice: .IdeaProject, option: 0 }) }
+        m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
+        assert m.idea_workspace() == "oss" && m.idea_project().is_empty()
+        m.office_heard(.Listed { workspace: "oss" }, 200, projects)
+        std.test.assert_eq("its project", m.idea_project(), if is_chosen { "" } else { "web" })
+        assert m.idea_name() == "Search" && m.tree().contains(.Draft)
+    }
+}

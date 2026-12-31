@@ -1,0 +1,123 @@
+/// Giving a workspace, a project or a change another name.
+namespace corvi_desktop
+
+priv fn Desk.rename_to(mut d: Desk, name: str) {
+    assert d.click("body/page/head/header/names/title")
+    assert d.m.dialog == .Some(.Rename) && d.w.focused() == dialog_field("name")
+    // What it was called is selected, so typing takes its place.
+    let _ = d.m.clip_field(mut d.w)
+    d.show()
+    d.send(.Commit { text: name.clone() })
+    assert d.m.text(.NewName) == name
+    d.stroke(.Enter)
+    assert d.m.dialog is .None
+}
+
+test "a click on the title of a page gives what it is of another name" {
+    let d = Desk.opened([.Go(.Change { at: 1, view: .Plan })])
+    let id = d.m.changes[1].id.clone()
+    d.rename_to(" Better ")
+    for i in 0..d.m.changes.len() { if d.m.changes[i].id == id { std.test.assert_eq("a change", d.m.changes[i].title, "Better") } }
+    d.m.update(.Go(.Project { at: 0, view: .Overview }))
+    let project = d.m.projects[0].id.clone()
+    d.show()
+    d.rename_to("Another")
+    for one in d.m.projects { if one.id == project { std.test.assert_eq("a project", one.title, "Another") } }
+}
+
+priv fn asking_name() -> Model {
+    let m = with_tree()
+    m.update(.Go(.Workspace { at: 1, view: .Projects }))
+    m.wishes = []
+    m.update(.AskRename)
+    assert m.text(.NewName) == "Open source"
+    m.write(.NewName, "Ours")
+    m
+}
+
+priv const AS_SAVED: str = "{\"file\":{\"env\":{\"A\":\"1\"},\"workspaces\":[{\"id\":\"default\",\"name\":\"D\"},{\"id\":\"open-source\",\"name\":\"Open source\",\"remote\":{\"url\":\"u\"}}]}}"
+
+test "the name of a workspace goes into the settings as they are now, and nothing else changes in them" {
+    let m = asking_name()
+    m.update(.Rename)
+    std.test.assert_eq("read first", m.sent(), "GET /settings \n")
+    m.granted(.Setting(.Naming { id: "open-source", name: "Ours" }), 200, AS_SAVED)
+    std.test.assert_eq("saved", m.sent(), "PUT /settings {\"env\":{\"A\":\"1\"},\"workspaces\":[{\"id\":\"default\",\"name\":\"D\"},{\"id\":\"open-source\",\"name\":\"Ours\",\"remote\":{\"url\":\"u\"}}]}\n")
+    let then: Then = .Setting(.Named { id: "open-source", name: "Ours" })
+    // The tree has the name once the workspaces are read again.
+    assert then.is_of_workspaces()
+    m.granted(then, 400, "{\"error\":\"The disk is full.\"}")
+    assert m.notice == "The disk is full."
+    // Settings that could not be read are not written over.
+    m.granted(.Setting(.Naming { id: "open-source", name: "Ours" }), 500, "{\"error\":\"no\"}")
+    assert m.sent() == "" && m.notice == "no"
+    m.granted(.Setting(.Naming { id: "gone", name: "Ours" }), 200, AS_SAVED)
+    assert m.sent() == "" && m.notice.contains("this workspace any more")
+}
+
+test "the same name, or none, asks nothing of the server" {
+    let m = asking_name()
+    m.write(.NewName, "Open source")
+    m.update(.Rename)
+    assert m.dialog is .None && m.sent() == ""
+    m.update(.AskRename)
+    m.write(.NewName, "  ")
+    m.update(.Rename)
+    assert m.dialog == .Some(.Rename) && m.sent() == ""
+}
+
+test "settings that are edited and not saved stay, with the new name" {
+    let m = asking_name()
+    m.setting_heard(.View, 200, AS_SAVED)
+    m.prefs.put(["env"], "{\"A\":\"2\"}")
+    let after = AS_SAVED.replace("\"Open source\"", "\"Ours\"")
+    m.setting_heard(.Named { id: "open-source", name: "Ours" }, 200, after)
+    std.test.assert_eq("the edit", corvi_core.json_at(m.prefs.draft, ["env"]), Option.Some("{\"A\":\"2\"}"))
+    std.test.assert_eq("the name", corvi_core.json_text(m.prefs.draft, ["workspaces", "1", "name"]), Option.Some("Ours"))
+    assert m.prefs.is_dirty()
+    // Without edits they are as the server has them.
+    m.prefs.draft = m.prefs.file()
+    m.setting_heard(.Named { id: "open-source", name: "Mine" }, 200, AS_SAVED.replace("\"Open source\"", "\"Mine\""))
+    assert !m.prefs.is_dirty() && m.prefs.contexts()[1].1 == "Mine"
+}
+
+test "a workspace that is nowhere in the settings yet is the one that every installation has" {
+    std.test.assert_eq("put there", named_in("{\"a\":1}", "default", "My \"own\""), Option.Some("{\"a\":1,\"workspaces\":[{\"id\":\"default\",\"name\":\"My \\\"own\\\"\"}]}"))
+    assert named_in("{}", "other", "x") is .None
+}
+
+test "another name and a save of the settings wait for each other" {
+    let m = asking_name()
+    m.setting_heard(.View, 200, AS_SAVED)
+    m.prefs.put(["env"], "{\"A\":\"2\"}")
+    m.update(.Setting(.Save))
+    m.update(.Rename)
+    let first = m.sent()
+    assert first.starts_with("PUT /settings ") && !first.contains("GET /settings")
+    m.setting_heard(.Saved, 200, AS_SAVED.replace("\"1\"", "\"2\""))
+    std.test.assert_eq("after the save", m.sent().split("\n")[0], "GET /settings ")
+    // And the other way around: the page saves nothing until the name is there.
+    m.prefs.put(["env"], "{\"A\":\"3\"}")
+    m.update(.Setting(.Save))
+    assert m.sent() == ""
+    m.granted(.Setting(.Naming { id: "open-source", name: "Ours" }), 500, "{\"error\":\"no\"}")
+    m.update(.Setting(.Save))
+    assert m.sent().starts_with("PUT /settings ")
+}
+
+test "every workspace that is renamed during a save gets its name, one after the other" {
+    let m = asking_name()
+    m.prefs.is_saving = true
+    for (id, name) in [("open-source", "First"), ("default", "Mine"), ("open-source", "Ours")] { m.name_workspace(id, name) }
+    assert m.wishes.len() == 0
+    m.setting_heard(.Saved, 200, AS_SAVED)
+    let asked: Vec<Then> = []
+    for _ in 0..2 {
+        let wishes = std.mem.take(mut m.wishes)
+        assert wishes.len() == 1
+        asked.push(wishes[0].then.clone())
+        m.granted(wishes[0].then, 500, "{\"error\":\"no\"}")
+    }
+    assert asked[0] == .Setting(.Naming { id: "default", name: "Mine" }) && asked[1] == .Setting(.Naming { id: "open-source", name: "Ours" })
+    assert m.wishes.len() == 0 && !m.prefs.is_saving
+}

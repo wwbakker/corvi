@@ -61,8 +61,7 @@ fn Session.take_in(mut s: Session, mut calls: Calls, move told: Vec<Told>) -> bo
                 .Granted { then, source, status, body } => {
                     s.live.m.hearing = source.clone()
                     s.live.m.granted(then, status, body)
-                    // The workspaces are in the settings.
-                    if then == .Setting(.Saved) && status == 200 { for what in [corvi_core.Resource.Workspaces, .Changes, .Availability] { s.server.read(what, "", mut commands) } }
+                    if then.is_of_workspaces() && status == 200 { for what in [corvi_core.Resource.Workspaces, .Changes, .Availability] { s.server.read(what, "", mut commands) } }
                     if then is .Windows { whose } && status == 200 { s.server.heard_windows(whose, body) }
                     is_new = true
                 }
@@ -224,7 +223,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     while r.next(
         mut s,
         { s, mut shell =>
-            shell.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: 1280.0, h: 840.0 }, visible: !s.live.m.is_away } })
+            shell.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: OPENS_AT, visible: !s.live.m.is_away } })
             // Always: the library takes the last window that closes for quitting, and would have `Quit` ask in a window that is gone.
             shell.on_close(.CloseWindow)
             // Without this it ends at once.
@@ -304,14 +303,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         for one in said { s.live.m.hear(one) }
         s.live.m.refresh()
         let window = r.window(ui.app.MAIN)
-        if window != s.live.window {
-            s.live.window = window
-            s.live.is_unsettled = true
-        }
-        if window is .Some(it) {
-            s.live.m.habits.is_focused = it.focused && !s.live.m.is_away
-            s.live.m.habits.window = Room { w: it.w, h: it.h }
-        }
+        if s.live.sees(window) { r.invalidate(ui.app.MAIN) }
         let calls_out = std.mem.take(mut s.live.m.habits.calls)
         for one in calls_out { outside.notify(one, s.live.m.called_from(one), s.live.m.now_ns) }
         for key in outside.turn() {

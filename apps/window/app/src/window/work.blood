@@ -46,8 +46,8 @@ pub struct Change {
     links: corvi_api.ChangeLinks = corvi_api.ChangeLinks {}
 }
 
-/// The colour of its step, which is `plain` while nobody waits for you.
-fn Change.step_color(c: Change, p: Palette, plain: ui.Color) -> ui.Color { if c.is_yours { p.warn } else { plain } }
+/// The colour of its step wherever that is shown: that of its state, or yellow when the step waits for you.
+fn Change.step_color(c: Change, p: Palette) -> ui.Color { if c.is_yours { p.warn } else { c.phase.color(p) } }
 
 @derive(Eq, Show)
 pub struct Project {

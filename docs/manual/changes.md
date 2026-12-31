@@ -190,7 +190,7 @@ the same. The agent is yours, not the orchestrator's: it takes none of its slots
 Some work on a change is done by hand. **Disable** (the switch on the **Workflow** tab, or the
 step button's menu; `corvi workflow off`) sets the workflow aside without losing it: it keeps the
 step it is at, whether it was halted, and its history. While it is disabled, agents are told not
-to follow it, finishing or continuing a step is refused, the sidebar shows no step badge and the
+to follow it, finishing or continuing a step is refused, the sidebar shows the state in the place of the step, and the
 step button reads **Workflow disabled**. You can still edit it and jump it to another step.
 **Enable** (`corvi workflow on`) picks it up where it was.
 

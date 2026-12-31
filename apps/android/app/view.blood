@@ -12,6 +12,9 @@ const HINT: u32 = 0x7f7cae
 priv const OK: u32 = 0x4ef0a0
 priv const WARN: u32 = 0xffcf5a
 priv const ERROR: u32 = 0xff6b8a
+priv const INFO: u32 = 0x8fa0ff
+priv const PURPLE: u32 = 0xb48cff
+priv const IDEATION: u32 = 0x55f0dc
 
 priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 
@@ -229,8 +232,16 @@ priv fn change_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.Vi
 priv const INWARD: f32 = 14.0
 /// Around the words that stand between the rows.
 priv const BETWEEN: ui.Insets = ui.Insets { left: INWARD, top: 8.0, right: 0.0, bottom: 4.0, specified: true }
+/// In the place of the changes of a project, where their names begin.
+priv const UNDER_PROJECT: ui.Insets = ui.Insets { left: 44.0, top: 0.0, right: 0.0, bottom: 10.0, specified: true }
 /// What is large enough for a finger.
 priv const TOUCH: f32 = 44.0
+/// The icon of a row, and what is between that and the name.
+priv const ICON: f32 = 20.0
+priv const ARROW: f32 = 16.0
+/// The button that folds, which is the arrow and the icon together.
+priv const FOLD_W: f32 = 46.0
+priv const BESIDE_ICON: f32 = 8.0
 
 priv fn inward(left: f32) -> ui.Insets { ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }
 
@@ -240,45 +251,47 @@ priv fn branch_row(m: corvi.Model, branch: corvi.Branch, space: Space, mut v: ui
         .Workspace(id) => {
             let is_folded = m.is_folded(id)
             v.row("workspace-$id", ui.Box { w: .Fill, align: .Center }) { mut v =>
-                fold_button(m.workspace_name(id), id, is_folded, space, mut v)
-                v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                fold_button(.Workspace, rgb(INFO), m.workspace_name(id), id, is_folded, mut v)
+                v.col("words", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.xy(BESIDE_ICON, 8.0) }) { mut v =>
                     v.on_click(.Do(.Fold(id.clone())))
                     v.text("name", m.workspace_name(id), v.style(space.type_of(17.0, ui.FACE_SEMIBOLD, TEXT)))
                     if is_folded { words_line(words_of(m.waits_of_workspace(id)), space, mut v) }
                 }
+                new_button(m.workspace_name(id), .NewChangeOf(id.clone()), space, mut v)
             }
         }
         .Project(owner) => project_row(m, owner, space, mut v)
         .Loose(id) => loose_row(m, id, space, mut v)
         .Change(id) => if m.find_change(id) is .Some(c) { change_row(m, c, space, mut v) }
+        .Empty(owner) => v.col("empty-${owner.key()}", ui.Box { pad: UNDER_PROJECT }) { mut v => v.text("name", "No active changes", faint) }
         .Closed { workspace, count } => v.col("closed-$workspace", ui.Box { pad: BETWEEN }) { mut v => v.text("name", if count == 1 { "1 closed project" } else { "$count closed projects" }, faint) }
     }
 }
 
-/// The arrow that folds what is under a row.
-priv fn fold_button(name: str, key: str, is_folded: bool, space: Space, mut v: ui.View<Tap>) {
+/// The arrow of a row with its icon, which together fold what is under it.
+priv fn fold_button(icon: corvi_desktop.Icon, color: ui.Color, name: str, key: str, is_folded: bool, mut v: ui.View<Tap>) {
     let style = v.style(ui.Style { pressed_bg: .Some(rgb(CARD_PRESSED)), radius: 10.0 })
-    v.row("fold", ui.Box { w: .Fixed(TOUCH), h: .Fixed(TOUCH), align: .Center, justify: .Center, style }) { mut v =>
+    v.row("fold", ui.Box { w: .Fixed(FOLD_W), h: .Fixed(TOUCH), gap: 3.0, align: .Center, justify: .Center, style }) { mut v =>
         v.on_click(.Do(.Fold(key.clone())))
         v.describe(if is_folded { 0 } else { ui.EXPANDED }, "${if is_folded { "Unfold" } else { "Fold" }} $name")
-        v.text("arrow", if is_folded { "▸" } else { "▾" }, v.style(space.type_of(22.0, ui.FACE_REGULAR, MUTED)))
+        corvi_desktop.glyph(mut v, "arrow", if is_folded { .ChevronRight } else { .ChevronDown }, ARROW, rgb(MUTED))
+        corvi_desktop.glyph(mut v, "icon", icon, ICON, color)
     }
 }
 
-/// A project: its arrow, what leads to its page, and a new change in it.
+/// A project: its arrow, and what leads to its page.
 priv fn project_row(m: corvi.Model, owner: corvi.Owner, space: Space, mut v: ui.View<Tap>) {
     let key = owner.key()
     let is_folded = m.is_folded(key)
     let title = m.name_of(owner)
     let pressed = v.style(ui.Style { pressed_bg: .Some(rgb(CARD_PRESSED)), radius: 10.0 })
     v.row("branch-$key", ui.Box { w: .Fill, align: .Center, pad: inward(INWARD) }) { mut v =>
-        fold_button(title, key, is_folded, space, mut v)
-        v.col("words", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.xy(4.0, 8.0), style: pressed }) { mut v =>
+        fold_button(.Project, rgb(INFO), title, key, is_folded, mut v)
+        v.col("words", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.xy(BESIDE_ICON, 8.0), style: pressed }) { mut v =>
             v.on_click(.Do(.OpenProject(owner.clone())))
             v.text("name", title, v.style(space.type_of(16.0, ui.FACE_MEDIUM, TEXT)))
             words_line(words_of(m.waits_of_project(owner, is_folded)), space, mut v)
         }
-        new_button(title, .NewChangeIn(owner.clone()), space, mut v)
     }
 }
 
@@ -287,16 +300,15 @@ priv fn loose_row(m: corvi.Model, workspace: str, space: Space, mut v: ui.View<T
     let key = corvi.loose_key(workspace)
     let is_folded = m.is_folded(key)
     v.row("loose-$workspace", ui.Box { w: .Fill, align: .Center, pad: inward(INWARD) }) { mut v =>
-        fold_button("No project", key, is_folded, space, mut v)
-        v.col("words", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.xy(4.0, 8.0) }) { mut v =>
+        fold_button(.NoProject, rgb(MUTED), "No project", key, is_folded, mut v)
+        v.col("words", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.xy(BESIDE_ICON, 8.0) }) { mut v =>
             v.text("name", "No project", v.style(space.type_of(16.0, ui.FACE_MEDIUM, TEXT)))
             words_line(words_of(m.waits_of_loose(workspace, is_folded)), space, mut v)
         }
-        new_button("no project", .NewChangeLoose(workspace.clone()), space, mut v)
     }
 }
 
-/// Begins a change in what the row is of.
+/// Begins a change in what the row is of: a workspace.
 priv fn new_button(whose: str, move msg: corvi.Msg, space: Space, mut v: ui.View<Tap>) {
     let style = v.style(ui.Style { pressed_bg: .Some(rgb(CARD_PRESSED)), radius: 10.0 })
     v.row("new", ui.Box { w: .Fixed(TOUCH), h: .Fixed(TOUCH), align: .Center, justify: .Center, style }) { mut v =>
@@ -584,6 +596,11 @@ priv fn warning(mut v: ui.View<Tap>, space: Space, key: str, words: str) {
     v.col(key, ui.Box { style: notice }) { mut v => v.text("text", words, text) }
 }
 
+/// The colours of the states as the window has them (`apps/window/app/src/look/chosen.blood`).
+priv fn phase_color(phase: str) -> u32 {
+    match phase { "Ideation" => IDEATION, "Implementation" => INFO, "Verification" => PURPLE, "Blocked" => ERROR, "Completed" => OK, _ => MUTED }
+}
+
 priv fn change_row(m: corvi.Model, c: corvi_api.Change, space: Space, mut v: ui.View<Tap>) {
     let card = card_style(mut v)
     let name = v.style(space.type_of(17.0, ui.FACE_SEMIBOLD, TEXT))
@@ -595,7 +612,7 @@ priv fn change_row(m: corvi.Model, c: corvi_api.Change, space: Space, mut v: ui.
         v.text("name", corvi.change_name(c), name)
         v.text("detail", if c.title.is_empty() { phase } else { "$phase · ${c.id}" }, detail)
         let words = status_of(m.activity(.Change { id: c.id.clone() }))
-        if !step.is_empty() { words.insert(0, (step.clone(), if m.is_yours(c.id) { WARN } else if step == "done" { MUTED } else { OK })) ?? return }
+        if !step.is_empty() { words.insert(0, (step.clone(), if m.is_yours(c.id) { WARN } else { phase_color(phase) })) ?? return }
         words_line(words, space, mut v)
     } }
 }

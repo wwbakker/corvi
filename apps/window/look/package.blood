@@ -1,8 +1,11 @@
-/// How Corvi's window looks: its themes, its icons, and the parts every screen is made of. It knows nothing of what the
+/// How Corvi's window looks: its themes, and the parts every screen is made of. It knows nothing of what the
 /// window shows or does: what is drawn sends any message it is given. It shares the window's namespace, so its names are
 /// used as they are; what is `pub` here is for the others, and the rest stays inside.
 Package {
     name: "corvi_look"
     entry: "corvi_desktop"
-    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }]
+    deps: [
+        Dep { name: "corvi_icons", source: .Path { path: "../icons" } }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
 }
