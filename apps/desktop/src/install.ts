@@ -12,6 +12,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { askedOf, USAGE } from "./asked.ts";
 import { sh } from "./exec.ts";
 import { isLinux, isMac } from "./names.ts";
 
@@ -65,34 +66,28 @@ async function build(): Promise<readonly string[]> {
   });
 }
 
-/** `--in-place <bundle>`: the app itself is asking, and that bundle is the one it runs from. The
- * installer replaces it and leaves the app running — quitting it here would end the server that the
- * update step runs in, before it can journal its own outcome; the app's
- * **Restart now** relaunches into the new build. Without the flag this is a terminal run: quit the
- * installed app, replace it, and open it again on the new build. */
-const inPlace = (): string | undefined => {
-  const at = process.argv.indexOf("--in-place");
-  if (at === -1) return undefined;
-  const given = process.argv[at + 1];
-  if (given === undefined || given.startsWith("-")) {
-    console.error("--in-place needs the bundle to replace");
-    process.exit(1);
-  }
-  return resolve(given);
-};
+const asked = askedOf(process.argv.slice(2));
 
-const command = process.argv[2];
-const usage = (): void => {
-  console.error("usage: bun apps/desktop/src/install.ts install [--in-place <bundle>]|uninstall");
+if (asked.to === "help") {
+  console.log(USAGE);
+  process.exit(0);
+}
+if (asked.to === "refuse") {
+  console.error(`${asked.why}\n${USAGE}`);
+  process.exit(2);
+}
+if (!isMac && !isLinux) {
+  console.error("unsupported platform: the app is built for macOS and Linux");
   process.exit(1);
-};
+}
 
-if (command === "install") {
-  if (!isMac && !isLinux) {
-    console.error("unsupported platform: the app is built for macOS and Linux");
-    process.exit(1);
-  }
-  const into = inPlace();
+if (asked.to === "install") {
+  /** `--in-place <bundle>`: the app itself is asking, and that bundle is the one it runs from. The
+   * installer replaces it and leaves the app running — quitting it here would end the server that the
+   * update step runs in, before it can journal its own outcome; the app's
+   * **Restart now** relaunches into the new build. Without the flag this is a terminal run: quit the
+   * installed app, replace it, and open it again on the new build. */
+  const into = asked.inPlace === undefined ? undefined : resolve(asked.inPlace);
   if (into !== undefined && !isMac) {
     console.error("--in-place is macOS's: Linux installs a desktop entry and a launcher, not a bundle");
     process.exit(1);
@@ -105,11 +100,5 @@ if (command === "install") {
       relaunch: into === undefined,
     });
   } else await (await import("./linux.ts")).install(parts);
-} else if (command === "uninstall") {
-  if (isMac) await (await import("./mac.ts")).uninstall();
-  else if (isLinux) await (await import("./linux.ts")).uninstall();
-  else {
-    console.error("unsupported platform: the app is built for macOS and Linux");
-    process.exit(1);
-  }
-} else usage();
+} else if (isMac) await (await import("./mac.ts")).uninstall();
+else await (await import("./linux.ts")).uninstall();
