@@ -108,6 +108,7 @@ fn template_of(flow: corvi_core.Flow, known: corvi_configuration.Known, folder: 
             let inner = known.template(at) ?? continue
             // It would contain itself.
             if inner.blocks.any({ it => is_itself.contains(it.workflow) }) { continue }
+            for i in 0..inner.steps.len() { inner.steps[i].step = pointer_from(known, folder, workspace, inner.steps[i].step.clone()) }
             insides.all.push((block.workflow.clone(), inner))
         }
     }

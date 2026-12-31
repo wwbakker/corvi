@@ -83,6 +83,10 @@ test "a block of a repository stays one when a step in it is saved there, whatev
         edited.steps[0].step = name_of_saved(known, Spot { relative: "", id: "plan", key: "repository:shop:plan", is_there: true })
         std.test.assert_eq("remembered", pointers(edited), "feature.plan=repository:shop:plan feature.review complete")
         std.test.assert_eq("saved", pointers(saved(edited, known, shop, "mine")), "feature*feature complete")
+        // Also when the block's own template has the key.
+        put(shop, "feature.workflow.yaml", PLANNED.replace("step: plan", "step: \"repository:shop:plan\""))?
+        let by_key = corvi_configuration.know_workflows(folders)
+        std.test.assert_eq("by its key", pointers(saved(begun(by_key, "both")?, by_key, shop, "mine")), "feature*feature complete")
     }
 }
 
