@@ -230,7 +230,7 @@ fn field_lines(lines: [str], name: str) -> Option<(u64, u64)> {
     if from is .Some(at) { .Some((at, to)) } else { .None }
 }
 
-priv fn room_of(line: str) -> u64 { line.len() - line.trim_start().len() }
+fn room_of(line: str) -> u64 { line.len() - line.trim_start().len() }
 
 /// One item of a list as it is written, with the remarks that stand above it.
 priv struct Item { above: Vec<str> = [], lines: Vec<str> = [] }
@@ -375,12 +375,21 @@ priv fn is_same_json(a: str, b: str) -> bool {
 /// The text of YAML with one text in it changed, such as `["steps", "0", "step"]`, and all else as it was written.
 /// None when nothing is there, or when it is written in a way that this does not know.
 pub fn yaml_set(text: str, path: [str], value: str) -> Option<str> {
+    let (start, end) = yaml_place(text, path)?
+    let done = "${text[0..start]}${yaml_text(value, true)}${text[end..text.len()]}"
+    let wanted = json_put(yaml_json(text) ?? return .None, path, .Some(std.json.encode(value)))
+    if is_same_json(yaml_json(done) ?? return .None, wanted) { .Some(done) } else { .None }
+}
+
+/// Where a text in YAML stands, such as the one at `["steps", "0", "step"]`, with the quotes around it.
+fn yaml_place(text: str, path: [str]) -> Option<(u64, u64)> {
     let was = yaml_json(text) ?? return .None
     let old = json_text(was, path) ?? return .None
     if old.is_empty() { return .None }
-    let wanted = json_put(was, path, .Some(std.json.encode(value)))
-    let written = yaml_text(value, true)
-    // The reader does not say where a value stands: of all places with the same text, it is the one that makes what is wanted.
+    // The reader does not say it: of all places with the same text, it is the one where another text changes only this value.
+    let other = "$old-"
+    let wanted = json_put(was, path, .Some(std.json.encode(other)))
+    let written = yaml_text(other, true)
     let from: u64 = 0
     while (try text[from..text.len()].find(old)) is .Ok(found) {
         let start = from + found
@@ -391,7 +400,7 @@ pub fn yaml_set(text: str, path: [str], value: str) -> Option<str> {
             end += 1
         }
         let done = "${text[0..start]}$written${text[end..text.len()]}"
-        if yaml_json(done) is .Some(now) && is_same_json(now, wanted) { return .Some(done) }
+        if yaml_json(done) is .Some(now) && is_same_json(now, wanted) { return .Some((start, end)) }
     }
     .None
 }

@@ -63,7 +63,7 @@ fn said_of(file: ConfigFile) -> Said {
             let json = corvi_core.yaml_json(file.text) ?? "{}"
             Said { read: .Else, label: read.flow.label.clone(), is_off: corvi_core.json_at(json, ["enabled"]) == .Some("false") }
         }
-        .Principle | .Decision => match read_principle(file.text) { .Ok(it) => Said { read: .APrinciple { it } }, .Err(reasons) => wrong(reasons) }
+        .Principle | .Decision => match read_principle(file.text) { .Ok(it) => Said { label: it.summary.clone(), read: .APrinciple { it } }, .Err(reasons) => wrong(reasons) }
     }
 }
 

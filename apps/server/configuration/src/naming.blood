@@ -5,6 +5,13 @@ namespace corvi_configuration
 @derive(Eq, Show)
 struct Written { kinds: Vec<Kind>, value: str, way: Vec<str> }
 
+/// The way to a reference as people read it: `steps[1].step`.
+fn Written.place(one: Written) -> str {
+    let out = ""
+    for part in one.way { out.push(if part.byte(0) <= '9' { "[$part]" } else if out.is_empty() { part.clone() } else { ".$part" }) }
+    out
+}
+
 fn references_in(file: ConfigFile) -> Vec<Written> {
     let all: Vec<Written> = []
     match file.kind {
@@ -50,10 +57,11 @@ fn Known.weigh_references(mut known: Known) {
             let found = known.named(one.kinds, one.value, .Some(file.viewer()))
             let problem = match_problem(known.files, one.kinds[0].label(), one.value, found)
             if !problem.is_empty() {
-                // This says it better than what was found on the way.
+                // This says it better than what was found on the way. In a workflow that can be about its other steps too.
                 let repeated = known.said[at].unresolved.clone()
-                known.said[at].problems.retain({ it => !repeated.contains(it) })
-                known.said[at].add_problem(problem)
+                let place = "${one.place()}: "
+                known.said[at].problems.retain({ it => !repeated.contains(it) || (file.kind == .Workflow && !it.starts_with(place)) })
+                known.said[at].add_problem("$place$problem")
             }
             if found is .Several { all } {
                 for other in all {

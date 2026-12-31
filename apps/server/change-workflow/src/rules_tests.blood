@@ -100,6 +100,16 @@ test "a workflow reads back as it was written" {
     }
 }
 
+test "a step of a change remembers its file by each way there is to name one" {
+    for (name, is_one) in [
+        ("plan", true), ("a/plan", true), ("workspace:plan", true), ("workspace:home:plan", true), ("project:a/plan", true), ("repository:web:plan", true), ("builtin:plan", true)
+        ("other:plan", false), ("project:shop:plan", false), ("a//plan", false), ("../plan", false), ("project:", false)
+    ] {
+        let said = reasons("steps:\n  - { id: a, step: \"$name\", label: A, instructions: Do it. }\nedges: []\n")
+        std.test.assert_eq(name, !said.contains("does not name a file"), is_one)
+    }
+}
+
 test "a few lines that would be endless do not read" {
     let text = "a: &a [x, x, x, x, x, x, x, x, x, x]\n"
     for i in 0..8 { text.push("k$i: &${"bcdefghij"[i..i + 1]} [${std.text.join(["*a", "*a", "*a", "*a", "*a", "*a", "*a", "*a", "*a", "*a"], ", ").replace("*a", "*${"abcdefghij"[i..i + 1]}")}]\n") }

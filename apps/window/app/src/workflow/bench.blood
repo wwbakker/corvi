@@ -102,10 +102,8 @@ priv fn Model.template_files(m: Model, b: u64, path: str) -> (Vec<corvi_core.Flo
         return (files, at)
     }
     // It is newer than what the server said of the files.
-    let source = if m.cabinet.browses[b].mounts[i].root.tag == "checkout" { "repository" } else { m.cabinet.browses[b].mounts[i].root.tag.clone() }
-    files.push(corvi_core.FlowFile {
-        key: "", path: file.clone(), kind: "workflow", id: corvi_core.identity_of(file), source, origin: m.cabinet.browses[b].mounts[i].name.clone(), label: "", text: draft, is_on: true
-    })
+    let (source, origin) = m.source_of(b, i)
+    files.push(corvi_core.FlowFile { key: "", path: file.clone(), kind: "workflow", id: corvi_core.identity_of(file), source, origin, label: "", text: draft, is_on: true })
     let last = files.len() - 1
     (files, last)
 }
@@ -549,18 +547,11 @@ priv fn Model.open_flow_file(mut m: Model, kind: str, reference: str) {
         return
     }
     // A change knows the keys of the templates.
-    let p = corvi_core.Pointing.read(reference)
-    let fits: Vec<(str, u64)> = []
     let .Some(library) = m.library_of(m.bench.of) else {
         m.bench.refusal = "The workflow templates of this change are not known yet."
         return
     }
-    for key in library.nameable {
-        let parts = key.split(":")
-        let is_repository = parts[0] == "repository" && parts.len() > 2
-        fits.push((parts[0].clone(), p.fits(parts[parts.len() - 1], parts[0], if is_repository { parts[1].clone() } else { "" }, ("", ""))))
-    }
-    let found = p.choose(fits)
+    let found = corvi_core.found_by(reference, library.nameable, ("", ""))
     if found.len() != 1 { m.bench.refusal = if found.is_empty() { "There is no workflow template “$reference” now." } else { "“$reference” names several templates." } }
     else { m.open_config(library.nameable[found[0]].clone()) }
 }

@@ -38,29 +38,8 @@ pub struct Viewer { source: Source, origin: str }
 
 pub fn ConfigFile.viewer(file: ConfigFile) -> Viewer { Viewer { source: file.source, origin: file.origin.clone() } }
 
-/// A reference in its parts. `origin` is empty when it does not say which repository.
-@derive(Eq, Show)
-struct Reference { source: Option<Source> = .None, origin: str = "", rest: str }
-
-fn reference_in(text: str) -> Reference {
-    let parts = text.split(":")
-    if parts.len() > 1 {
-        let after = text[parts[0].len() + 1..text.len()].clone()
-        // A workspace once had its name in the key too.
-        let named = if parts.len() > 2 { after[parts[1].len() + 1..after.len()].clone() } else { after.clone() }
-        match parts[0] {
-            "repository" => return Reference { source: .Some(.Repository), origin: if parts.len() > 2 { parts[1].clone() } else { "" }, rest: named }
-            "project" => return Reference { source: .Some(.Project), rest: after }
-            "workspace" => return Reference { source: .Some(.Workspace), rest: named }
-            "builtin" => return Reference { source: .Some(.Shipped), rest: after }
-            _ => {}
-        }
-    }
-    Reference { rest: text.clone() }
-}
-
 /// What a reference says without where the file comes from.
-pub fn without_source(reference: str) -> str { reference_in(reference).rest }
+pub fn without_source(reference: str) -> str { corvi_core.Pointing.read(reference).rest }
 
 /// How specific a source is: more hides less.
 fn Source.rank(source: Source) -> u64 { match source { .Repository => 3, .Project => 2, .Workspace => 1, .Shipped => 0 } }
@@ -85,23 +64,15 @@ pub enum Match { None, One { at: u64 }, Several { all: Vec<u64> } }
 /// Looks a reference up among the files that `counts` says yes to. Those of repositories come first, then the project's, and
 /// then the workspace's.
 pub fn match_in(files: [ConfigFile], reference: str, viewer: Option<Viewer>, counts: |u64| -> bool) -> Match {
-    let named = reference_in(reference)
-    if named.rest.is_empty() { return .None }
-    for source in [Source.Repository, Source.Project, Source.Workspace, Source.Shipped] {
-        if named.source is .Some(only) && only != source { continue }
-        let exact: Vec<u64> = []
-        let loose: Vec<u64> = []
-        for i in 0..files.len() {
-            if files[i].source != source || !counts(i) || (!named.origin.is_empty() && files[i].origin != named.origin) { continue }
-            if source == .Repository && viewer is .Some(who) { if who.source == .Repository && who.origin != files[i].origin { continue } }
-            if files[i].id == named.rest { exact.push(i) }
-            if files[i].id == named.rest || (!named.rest.contains("/") && corvi_changes.last_part(files[i].id) == named.rest) { loose.push(i) }
-        }
-        let found = if named.source.is_some() && !exact.is_empty() { exact } else { loose }
-        if found.len() == 1 { return .One { at: found[0] } }
-        if found.len() > 1 { return .Several { all: found } }
+    let pointing = corvi_core.Pointing.read(reference)
+    let from = if viewer is .Some(who) { (who.source.word(), who.origin.clone()) } else { ("", "") }
+    let fits: Vec<(str, u64)> = []
+    for i in 0..files.len() {
+        let source = files[i].source.word()
+        fits.push((source.clone(), if counts(i) { pointing.fits(files[i].id, source, files[i].origin, from) } else { 0 }))
     }
-    .None
+    let found = pointing.choose(fits)
+    if found.is_empty() { .None } else if found.len() == 1 { .One { at: found[0] } } else { .Several { all: found } }
 }
 
 /// Why a reference names no file of its own; empty when it does.
@@ -120,7 +91,7 @@ pub fn match_problem(files: [ConfigFile], what: str, reference: str, found: Matc
 /// The reference for a file that has a new id, in the way it was written, as long as that still names it.
 fn rewritten(reference: str, to: str, target: ConfigFile, names_it: |str| -> bool) -> str {
     let key = key_of(target.source, target.origin, to)
-    if reference_in(reference).source.is_some() { return key }
+    if !corvi_core.Pointing.read(reference).of.is_empty() { return key }
     let name = corvi_changes.last_part(to)
     if !reference.contains("/") && names_it(name) { return name }
     if names_it(to) { to.clone() } else { key }

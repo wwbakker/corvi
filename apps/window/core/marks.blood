@@ -15,7 +15,7 @@ pub struct Offer { label: str, detail: str, about: str, apply: str }
 pub struct Offers { from: u64, all: Vec<Offer> }
 
 /// The fields at the top of a file and where they start; of a workflow that is all of it.
-priv fn yaml_of(kind: str, text: str) -> Option<(str, u64)> {
+fn yaml_of(kind: str, text: str) -> Option<(str, u64)> {
     if kind == "workflow" { return .Some((text.clone(), 0)) }
     let parts = parts_of(text)?
     .Some((parts.fields, 4))
@@ -139,22 +139,32 @@ priv fn word_place(text: str, from: u64, to: u64, word: str) -> Option<(u64, u64
     .None
 }
 
-/// What the server says of the file as it is saved, at the field that each thing names first: `field: why`, or `field is not
-/// supported here`. What was found in `own` already is not said of the same field again, and what names no field has no place.
+/// The fields that lead to what the server speaks of, which it says first: `field: why`, `field is not supported here`, or
+/// `steps[1].step: why`.
+priv fn way_in(said: str) -> Option<Vec<str>> {
+    let first = said[0..said.find(" ") ?? return .None]
+    let way = if first.ends_with(":") { first[0..first.len() - 1].clone() } else { first.clone() }
+    .Some(way.replace("[", ".").replace("]", "").split("."))
+}
+
+/// What the server says of the file as it is saved, at the value that each thing is about, or at its field when it has none
+/// to show. What was found in `own` already is not said of the same place again, and what names no field has no place.
 pub fn said_marks(kind: str, text: str, said: [str], is_error: bool, own: [Mark]) -> Vec<Mark> {
     let out: Vec<Mark> = []
-    if kind == "workflow" { return out }
     let .Some((fields, base)) = yaml_of(kind, text) else { return out }
     let lines = fields.split("\n")
     let starts = starts_of(lines)
     for one in said {
-        let first = one[0..one.find(" ") ?? continue]
-        let name = if first.ends_with(":") { first[0..first.len() - 1].clone() } else { first.clone() }
-        let .Some((line, _)) = field_lines(lines, name) else { continue }
-        let from = base + starts[line]
-        let to = from + lines[line].len()
-        if own.any({ mark => (mark.is_error || !is_error) && mark.from >= from && mark.from <= to }) { continue }
-        out.push(Mark { from, to, why: one.clone(), is_error })
+        let way = way_in(one) ?? continue
+        let .Some((line, _)) = field_lines(lines, way[0]) else { continue }
+        let field = (starts[line], starts[line] + lines[line].len())
+        let place = yaml_place(fields, way)
+        // Of an item that lacks something, or is wrong as a whole, it is the name.
+        if place.is_none() && way.len() > 1 { place = yaml_place(fields, [way[0].clone(), way[1].clone(), "id"]) }
+        let (from, to) = place ?? field
+        let (first, last) = if way.len() == 1 { field } else { (from, to) }
+        if own.any({ mark => (mark.is_error || !is_error) && mark.from >= base + first && mark.from <= base + last }) { continue }
+        out.push(Mark { from: base + from, to: base + to, why: one.clone(), is_error })
     }
     out
 }
@@ -211,7 +221,7 @@ pub fn field_offers(kind: str, text: str, at: u64, is_asked: bool) -> Option<Off
 }
 
 /// Those that start with what was typed, and then those that have it elsewhere; none when it is written out already.
-priv fn narrowed(from: u64, all: [Offer], typed: str, is_value: bool) -> Option<Offers> {
+fn narrowed(from: u64, all: [Offer], typed: str, is_value: bool) -> Option<Offers> {
     let low = typed.lower()
     let first: Vec<Offer> = []
     let then: Vec<Offer> = []

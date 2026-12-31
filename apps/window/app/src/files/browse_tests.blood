@@ -269,3 +269,30 @@ test "a decision in a checkout stands among the reasons of its checkout and its 
     m.update(.Reason(.Open("workspace:principles/simple")))
     assert m.screen == .Workspace { at: 0, view: .Files } && m.open_path() == "Work/principles/simple.principle.md"
 }
+
+test "a file of a checkout can name those of its repository, its project and its workspace, once all are read" {
+    let m = on_files()
+    m.workspace_ids = ["w"]
+    m.workspaces = ["Work"]
+    m.changes[0].workspace = 0
+    m.update(.Files(.Focus(.File { path: "web/docs/principles/files.decision.md" })))
+    m.follow()
+    let seen = m.seen_from(0, 0)
+    let shared = corvi_api.ConfigFile { path: "simple.principle.md", kind: "principle", id: "simple", key: "workspace:simple", label: "Less." }
+    let own = corvi_api.ConfigFile { path: "docs/principles/simple.principle.md", kind: "principle", id: "principles/simple", key: "repository:web:principles/simple", label: "Ours." }
+    let text = "---\nfrom:\n  - id: \n---\n"
+    let place = corvi_core.name_place("decision", text, text.len() - 5) ?? { assert false; return }
+    m.config_heard(.Index { of: seen[0].clone() }, 200, std.json.encode(corvi_api.ConfigIndex { files: [shared.clone()] }))
+    assert m.names_seen() is .None
+    m.config_heard(.Index { of: seen[1].clone() }, 200, std.json.encode(corvi_api.ConfigIndex { files: [own] }))
+    let (files, writer) = m.names_seen() ?? { assert false; return }
+    let found = place.offers(files, writer) ?? { assert false; return }
+    std.test.assert_eq("names", found.all.map { it => "${it.label} (${it.detail})" }, ["simple (principle, repository web)", "workspace:simple (principle, workspace)"])
+    // Its project is not known yet, or a folder did not read.
+    m.changes[0].project = "shop"
+    assert m.names_seen() is .None
+    m.changes[0].project = ""
+    assert m.names_seen() is .Some(_)
+    m.config_heard(.Index { of: seen[0].clone() }, 200, std.json.encode(corvi_api.ConfigIndex { files: [shared], problems: ["cannot read a folder"] }))
+    assert m.names_seen() is .None
+}
