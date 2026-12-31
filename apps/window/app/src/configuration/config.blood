@@ -43,6 +43,9 @@ pub struct Config {
     unread: Vec<(str, str)> = []
 }
 
+/// The prompt of an agent that picks feedback up, which Start on the page of a project sends.
+const ORCHESTRATOR_FILE: str = "orchestrator.prompt.md"
+
 /// A file that Corvi ships and that a workspace does not have, and the notice that says so.
 pub struct Lacking { workspace: str, file: str, said: str }
 
@@ -462,7 +465,8 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         .LackingCopied { file } => {
             m.outdate(.Files)
             m.outdate(.Local)
-            m.notice = if is_good { "$file is copied into the workspace. Start the agent again: open a terminal on the change and send it “Follow the workflow”." } else { corvi_core.refusal_of(status, body) }
+            let again = if file == ORCHESTRATOR_FILE { "Press Start again." } else { "Start the agent again: open a terminal on the change and send it “Follow the workflow”." }
+            m.notice = if is_good { "$file is copied into the workspace. $again" } else { corvi_core.refusal_of(status, body) }
         }
         .QueryCopied => {
             for one in [corvi_core.Topic.Files, .Local, .Insights] { m.outdate(one) }

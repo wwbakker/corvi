@@ -41,11 +41,18 @@ pub fn Known.counts(known: Known, at: u64) -> bool { known.said[at].read != .Not
 
 fn wrong(problems: Vec<str>) -> Said { Said { problems: problems.clone() } }
 
+/// The warnings of a script or a prompt, with one more when nothing can offer it: a project reads no files of checkouts.
+fn warnings_of(file: ConfigFile, offered_in: OfferedIn, warnings: Vec<str>) -> Vec<str> {
+    let all = warnings.clone()
+    if file.source == .Repository && offered_in == .Project { all.push("offeredIn: a project does not read the files of a checkout, so nothing offers this one") }
+    all
+}
+
 fn said_of(file: ConfigFile) -> Said {
     if !file.is_readable { return wrong(["cannot read this file"]) }
     match file.kind {
-        .Script => match read_script(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: it.warnings.clone() }, .Err(reasons) => wrong(reasons) }
-        .Prompt => match read_prompt(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: it.warnings.clone() }, .Err(reasons) => wrong(reasons) }
+        .Script => match read_script(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: warnings_of(file, it.offered_in, it.warnings) }, .Err(reasons) => wrong(reasons) }
+        .Prompt => match read_prompt(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: warnings_of(file, it.offered_in, it.warnings) }, .Err(reasons) => wrong(reasons) }
         .Query => match read_query(file.text) {
             .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: if file.source == .Repository { ["nothing runs a query of a checkout: it counts in a project and in a workspace"] } else { [] } }
             .Err(reasons) => wrong(reasons)

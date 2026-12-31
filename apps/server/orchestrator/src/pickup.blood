@@ -6,19 +6,18 @@ fn place_of(project: corvi_projects.Project) -> corvi_terminals.Place {
     corvi_terminals.Place { owner: .Project { workspace: project.workspace.clone(), id: project.id.clone() }, workspace: project.workspace.clone(), folder: project.folder.clone() }
 }
 
-/// Its tools say how it is done, so this is short.
-fn pickup_text(project: corvi_projects.Project, workspace: corvi_settings.Workspace) -> str {
-    std.text.join([
-        "You are an agent of the Corvi project \"${project.title}\" (${project.id}), in the workspace \"${workspace.name}\" (${workspace.id}), and you pick up its feedback."
-        "Your working directory is the project's folder. Read ${corvi_projects.RECORD} there first, and what it points to. Your session does not last: what you or a later agent must remember goes in a file there. Corvi commits it by itself."
-        "Feedback entries about the project's repositories that are marked for automated pickup wait in a queue. Your job is to turn them into changes and start an agent on each, a few at a time, until the queue is empty."
-        "Use the Corvi MCP `orchestrator` tool (`corvi orchestrator …` in a shell): read its description first, it carries the steps. Start now."
-    ], "\n\n")
+/// The file that Corvi ships and for want of which the agent does not start; empty when that is not what is in its way.
+pub fn lacks_prompt(project: corvi_projects.Project) -> str needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    corvi_scripts.lacks_prompt(corvi_scripts.Subject { project: .Some(project.facts()) }, corvi_scripts.ORCHESTRATOR_PROMPT)
 }
 
-/// Opens it in front, on the profile of the user's own agents, and answers its window.
+/// Opens it in front, on the profile of the user's own agents and with the prompt that the project has for it, and answers its
+/// window.
 pub fn start_pickup(project: corvi_projects.Project) -> str
-    needs { corvi_changes.Projects, corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } fails { corvi_base.Refusal } {
+    needs {
+        corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    let prompt = corvi_scripts.prompt_text(corvi_scripts.subject_of_project(project.facts()), corvi_scripts.ORCHESTRATOR_PROMPT)?
     let scene = corvi_harnesses.scene_of_project(place_of(project))
-    scene.open(corvi_harnesses.Wish { profile: scene.user_key(), prompt: pickup_text(project, corvi_settings.Settings.now().workspace(project.workspace)) })?
+    scene.open(corvi_harnesses.Wish { profile: scene.user_key(), prompt })?
 }

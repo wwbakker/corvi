@@ -39,7 +39,11 @@ const bodyOf = (path: string, name: string): string => {
 /** What the function that reads such a file asks it for. */
 const asked = (kind: keyof typeof READERS): Fields => {
   const [path, reader] = READERS[kind];
-  const body = bodyOf(path!, reader!);
+  const own = bodyOf(path!, reader!);
+  // Two kinds of file share the function that reads this one.
+  const body = own.includes("reading.offered_in(")
+    ? own + bodyOf("server/configuration/src/parts.blood", "offered_in")
+    : own;
   const found: Record<string, string> = {};
   for (const [, called] of body.matchAll(/reading\.(label|phases)\(\)/g))
     found[called!] = called === "phases" ? `${PHASES} Completed Cancelled` : "";

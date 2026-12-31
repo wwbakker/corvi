@@ -53,7 +53,14 @@ fn answer_orchestrator(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.
         }
         START_PICKUP => {
             let project = corvi_projects.must_be_open(workspace, project_asked(ask)?)?
-            corvi_base.answer_json(201, corvi_api.OrchestratorPickup { window: corvi_orchestrator.start_pickup(project)? })
+            match (try corvi_orchestrator.start_pickup(project)) {
+                .Ok(window) => corvi_base.answer_json(201, corvi_api.OrchestratorPickup { window })
+                .Err(refusal) => {
+                    let lacks = corvi_orchestrator.lacks_prompt(project)
+                    if lacks.is_empty() { fail refusal }
+                    corvi_base.answer_json(409, corvi_api.PickupRefusal { error: refusal.message(), lacks })
+                }
+            }
         }
         ORCHESTRATOR_SETTINGS => corvi_base.answer_json(200, corvi_orchestrator.settings(workspace))
         _ => {

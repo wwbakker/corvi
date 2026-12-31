@@ -55,3 +55,16 @@ fn Reading.phases(mut reading: Reading) -> Vec<str> {
     }
     names
 }
+
+/// Where a file is offered. One with phases is for changes, unless it says otherwise: a project is in no phase.
+fn Reading.offered_in(mut reading: Reading, phases: [str]) -> OfferedIn {
+    if !reading.has("offeredIn") { return if phases.is_empty() { .Both } else { .Change } }
+    match reading.choice("offeredIn", ["both", "change", "project"], "must be both, change or project") {
+        "change" => .Change
+        "project" => {
+            if !phases.is_empty() { reading.reasons.push("phases: a project is in no phase, and offeredIn says project") }
+            .Project
+        }
+        _ => .Both
+    }
+}

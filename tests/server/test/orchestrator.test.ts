@@ -1,6 +1,7 @@
 /** The orchestrator: a project's queue of marked feedback, the changes it starts from it, how many may
  * run at once, and the agents that are started to do so. */
 import { beforeAll, expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { until } from "@corvi/test-support/wait";
 import type { Answer } from "../src/api.ts";
@@ -244,6 +245,49 @@ test("Start opens an ordinary agent of the project, and another one each time", 
   const ids = (await list()).map(({ id }) => id);
   expect(ids.sort()).toEqual([first.body.window, second.body.window].sort());
   expect((await api.post("/api/orchestrator/pickup?workspace=main&project=nothing")).status).toBe(404);
+});
+
+test("Start sends the prompt that the project has for it, and without one names the file to copy in", async () => {
+  const project = "?workspace=main&project=empty";
+  const pickup = (): Promise<Answer> => api.post(`/api/orchestrator/pickup${project}`);
+  const said = async (window: string): Promise<string | undefined> =>
+    (await agentIn(corvi.root(), "pi", window)).args[1];
+  const shared = "workspaces/main/orchestrator.prompt.md";
+  // The one that Corvi ships, filled in.
+  const prompts = (await api.get("/api/projects/empty/prompts?workspace=main")).body;
+  expect(prompts.map(({ key }: { key: string }) => key)).toContain("workspace:orchestrator");
+  const shipped = await said((await pickup()).body.window);
+  expect(shipped).toContain('project "Empty" (empty)');
+  expect(shipped).toContain(join(corvi.root(), "projects", "main", "empty"));
+  expect(shipped).not.toContain("{");
+
+  await corvi.write(shared, "---\nlabel: Mine\n---\nPick up {project_title}.\n");
+  expect(await said((await pickup()).body.window)).toContain("Pick up Empty.");
+  const own = "projects/main/empty/orchestrator.prompt.md";
+  await corvi.write(own, "---\nlabel: Own\n---\nOnly the small ones.\n");
+  expect(await said((await pickup()).body.window)).toContain("Only the small ones.");
+
+  // One with a mistake in it is there: it is not passed over, and there is nothing to copy in.
+  await corvi.write(
+    own,
+    "---\nlabel: Own\nofferedIn: project\nphases: [Ideation]\n---\nOnly the small ones.\n",
+  );
+  const wrong = await pickup();
+  expect(wrong.status).toBe(400);
+  expect(wrong.body.error).toContain("phases: ");
+  expect(wrong.body).not.toHaveProperty("lacks");
+  await rm(join(corvi.root(), own));
+  await rm(join(corvi.root(), shared));
+  const { list } = windowsOf(api, "projects/empty");
+  const before = (await list()).length;
+  const refused = await pickup();
+  expect(refused.status).toBe(409);
+  expect(refused.body).toEqual({ error: expect.any(String), lacks: "orchestrator.prompt.md" });
+  expect(await list()).toHaveLength(before);
+  const root = { _tag: "workspace", workspace: "main" };
+  const copied = await api.post("/api/config/builtins", { root, file: "orchestrator.prompt.md" });
+  expect(copied.body).toEqual({ copied: ["orchestrator.prompt.md"] });
+  expect((await pickup()).status).toBe(201);
 });
 
 test("two agents that start the same entry make one change of it", async () => {

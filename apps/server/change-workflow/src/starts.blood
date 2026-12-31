@@ -176,12 +176,12 @@ fn start_held(held: Held, start: |corvi_changes.Change, Held| -> Result<(), corv
 /// The file that Corvi ships and for want of which an agent does not start on the workflow of a change; empty when that is not
 /// what is in its way.
 pub fn lacks_prompt(change: corvi_changes.Change) -> str needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
-    if flow_of(change).is_none() || corvi_scripts.has_prompt(change, corvi_scripts.WORKFLOW_PROMPT) { "" } else { "${corvi_scripts.WORKFLOW_PROMPT}.prompt.md" }
+    if flow_of(change).is_none() { "" } else { corvi_scripts.lacks_prompt(corvi_scripts.Subject { change: .Some(change.clone()) }, corvi_scripts.WORKFLOW_PROMPT) }
 }
 
 /// Starts an agent on the workflow of a change, as soon as the checkouts are ready.
 pub fn start_agent(change: corvi_changes.Change, is_behind: bool) needs { Opening, Starts } fails { corvi_base.Refusal } {
     if flow_of(change).is_none() { fail corvi_base.wrong("the change has no workflow for an agent to follow: attach one on its Workflow tab") }
-    let prompt = match (try corvi_scripts.prompt_text(change, corvi_scripts.WORKFLOW_PROMPT)) { .Ok(text) => text, .Err(refusal) => fail corvi_base.wrong("reading the agent's prompt: ${refusal.message()}") }
+    let prompt = match (try corvi_scripts.prompt_text(corvi_scripts.subject_of_change(change), corvi_scripts.WORKFLOW_PROMPT)) { .Ok(text) => text, .Err(refusal) => fail corvi_base.wrong("reading the agent's prompt: ${refusal.message()}") }
     if (try begin(change, .Agent { prompt }, is_behind)) is .Err(refusal) { fail corvi_base.wrong("opening the agent's window: ${refusal.message()}") }
 }

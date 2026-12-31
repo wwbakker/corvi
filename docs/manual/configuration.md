@@ -197,7 +197,7 @@ type while a save is on its way (**Saving…**) stays, unsaved.
 ### The built-in files
 
 Corvi ships a few files to start with: the **Feature** workflow and its steps, the prompts **Send PLAN.md
-instructions** and **Follow the workflow**, a reviewer subagent, a bare Pi profile and two query scripts. They are the **Built-in**
+instructions**, **Follow the workflow** and **Pick up feedback as orchestrator**, a reviewer subagent, a bare Pi profile and two query scripts. They are the **Built-in**
 folder, read-only. Corvi never uses them from there: a workspace has only its own files, and no reference or
 setting can name a built-in.
 
@@ -212,8 +212,10 @@ Over a workspace's file with the type and the name of a built-in, the editor say
 the one that this Corvi ships. A later version's text never reaches your copy, and Corvi does not announce it. The file's menu has
 **Compare with the built-in** and **Open the built-in**.
 
-An agent that is started on a workflow is sent the prompt named `workflow`. In a workspace without one it does not
-start; the window says so and offers to **Copy it in**.
+An agent that is started on a workflow is sent the prompt named `workflow`, and one that
+[picks up feedback](interface.md#automated-pickup-and-the-orchestrator) the prompt named `orchestrator`. In a workspace without
+that prompt it does not start; the window says so and offers to **Copy it in**. Both are sent whatever `enabled`, `offeredIn` and
+`phases` say: those are about the menu and schedules.
 
 **Compare with the built-in** (also a link above the file's editor) has two layouts, and Corvi remembers
 which you chose: **Unified** shows your file with the built-in's lines above the ones you
@@ -234,8 +236,9 @@ an agent (`<name>.prompt.md`). Each is one file: YAML frontmatter for where it g
 the command or the text. The extension says which it is. The change's **Actions** menu lists them; `corvi script list|run` and
 `corvi prompt list|run` (and the agent tools `script` and `prompt`) do the same, in a project's terminal for the project.
 
-A project has the scripts and prompts of its own folder and of its workspace. A file with `phases` is not offered there,
-nor is the `workflow` prompt: a project has neither. A script runs in the project's folder.
+A project has the scripts and prompts of its own folder and of its workspace. `offeredIn` says whether a file is for changes, for
+projects themselves, or for both. With `offeredIn: both`, one with `phases` is offered in those phases of a change, and in a project. The
+`workflow` prompt is never offered in a project, which has no workflow. A script of a project runs in the project's folder.
 
 A script's fields:
 
@@ -244,6 +247,7 @@ A script's fields:
 | `label` | how the menu names it (required) |
 | `target` | `active` (the shell you are on; the default) or `new` (a window of its own) |
 | `phases` | the change phases it is offered in; every phase when absent |
+| `offeredIn` | `change`, `project` or `both`; when absent `both`, or `change` for a file with `phases` |
 | `notify` | `true`, `false` (the default) or `on-failure` |
 | `keepOpen` | keep its window when the command ends |
 | `onCreate` | also run it when a change gets a fresh worktree (`target: new` only) |
@@ -258,6 +262,7 @@ A prompt's fields:
 | `start` | what a started window runs: required for `new`, the fallback for `agent` with none running |
 | `submit` | press Enter after pasting; without it the text waits in the agent's editor |
 | `phases` | the change phases it is offered in; every phase when absent |
+| `offeredIn` | `change`, `project` or `both`; when absent `both`, or `change` for a file with `phases` |
 | `enabled` | `false` turns it off |
 
 To run a prompt, a script or a workflow at set times, make a [schedule](interface.md#schedules) for it. The fields `cron`,
@@ -266,11 +271,13 @@ To run a prompt, a script or a workflow at set times, make a [schedule](interfac
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
 agent: elsewhere it is faint in the menu, where it says why when you pick it, and the CLI's run is refused.
 
-Corvi ships two prompts. `brief` (**Send PLAN.md instructions**) is offered in Ideation. `workflow`
+Corvi ships three prompts. `brief` (**Send PLAN.md instructions**) is offered in Ideation. `workflow`
 (**Follow the workflow**) is the prompt the workflow step button's first entry pastes, and the
 first prompt of an agent a change starts on its workflow: it tells the agent to read the workflow
 and its current step through Corvi's tools and go on. Sent from the menu (or `corvi prompt run`) on
-a change with no workflow, it is refused: attach one on the **Workflow** tab first.
+a change with no workflow, it is refused: attach one on the **Workflow** tab first. `orchestrator` (**Pick up feedback as
+orchestrator**) is offered in projects. It is what **Start** on the project's **Feedback** view sends to a new agent, and a
+[schedule](interface.md#schedules) can start it too.
 
 The body is filled with the change's facts when it runs: `{id}`, `{title}`, `{branch}`, `{plan}`
 (the plan file's path), `{state}`, `{dir}` (the change's directory), `{repos}` (the names of its
@@ -283,7 +290,7 @@ it came from, and the change's directory for any other. A script gets them shell
 | `{project_dir}` | the project's folder, the one with `PROJECT.md` |
 | `{project_repos}` | the folder of each of its repositories, or its address when it is not on this computer, with commas between them |
 
-In a project's own terminals the placeholders of a change are all empty. Give a script that must not run there `phases`.
+In a project's own terminals the placeholders of a change are all empty. Give a script that must not run there `offeredIn: change`.
 
 A script into a new window closes its window when it ends, unless a field says otherwise:
 

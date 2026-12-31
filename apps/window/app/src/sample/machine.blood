@@ -40,11 +40,13 @@ const SAMPLE_AUDIT: str = "---\nlabel: Audit the licences\n---\n./licences.sh\n"
 
 fn sample_offers() -> Vec<corvi_api.ScheduleOffer> {
     let deps = "---\nlabel: Update dependencies\n---\nUpdate every dependency to its latest version. Read the release notes of the major versions first.\n"
+    let pickup = "---\nlabel: Pick up feedback as orchestrator\nofferedIn: project\n---\nTurn the marked feedback of {project_title} into changes.\n"
     let tidy = "label: Tidy up\nstart: look\nsteps:\n  - id: look\n    label: Look\n    kind: agent\n    instructions: |\n      Find what nothing uses any more, and take it out.\nedges:\n  - from: look\n"
     [
         sample_offer("prompt", "project:update-dependencies", "Update dependencies", "update-dependencies.prompt.md", deps, false, true)
         sample_offer("script", "project:monthly/licences", "Audit the licences", "monthly/licences.script.md", SAMPLE_AUDIT.replace("./licences.sh", "./fetch.sh\n./licences.sh --all"), false, false)
         sample_offer("workflow", "workspace:tidy-up", "Tidy up", "tidy-up.workflow.yaml", tidy, true, false)
+        corvi_api.ScheduleOffer { needs_project: .Some(true), ..sample_offer("prompt", "workspace:orchestrator", "Pick up feedback as orchestrator", "orchestrator.prompt.md", pickup, false, true) }
     ]
 }
 

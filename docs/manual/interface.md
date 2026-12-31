@@ -450,7 +450,8 @@ A run is in the project itself, or in a new change:
   terminal of its own, and follows its `notify` and `keepOpen`. The terminal is closed as the next run starts.
 - **In a new change.** With **Make a new change for each run** you choose its repositories and write its plan. Corvi makes the
   change, called after the schedule and the day, with a checkout of each repository, and starts the workflow, the prompt or the
-  script in it. A workflow always gets a change, and so does a prompt or a script with `phases`. Each repository has to be
+  script in it. A workflow always gets a change, and so does a prompt or a script that is offered in changes only. One
+  that is offered in projects only never gets one. Each repository has to be
   on this computer already.
 
 Both start behind what is on screen, and know nothing of earlier runs. The tab links to the terminal and to the changes that
@@ -612,7 +613,8 @@ the orchestrator has turned an entry into a change, its mark is fixed.
 
 Marked entries are picked up in a [project](#projects), by any agent of the project that is asked to. **Start** on
 the project's **Feedback** view opens a new one for it: an ordinary terminal of the project, on the project's
-default user harness profile or else the workspace's, with the instructions to pick up feedback. It takes only the entries whose repositories are
+default user harness profile or else the workspace's, on the prompt named
+[`orchestrator`](configuration.md#scripts-and-prompts) of the project or its workspace, which you can edit. It takes only the entries whose repositories are
 all in the project's list. An entry that no project covers is
 picked up by nobody, and is tagged **no project** in the list, unless a closed project covers it: **Add to a project…** on the entry puts its
 repositories in a project, or in a new one. One

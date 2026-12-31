@@ -6,6 +6,8 @@ const SETUP: str = "setup"
 const SETUP_KEY: str = "setupKey"
 /// The prompt that tells an agent to follow the workflow of its change.
 pub const WORKFLOW_PROMPT: str = "workflow"
+/// The prompt that tells an agent of a project to pick up its feedback.
+pub const ORCHESTRATOR_PROMPT: str = "orchestrator"
 
 bundle Terms = { corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs }
 
@@ -125,26 +127,41 @@ pub fn run(stage: Stage, kind: corvi_configuration.Kind, name: str, window: str)
     run_found(stage, named(all, name, noun, stage.of.phase())?, window)?
 }
 
-/// Whether a prompt of this name is there for a change, or may be: in what could not be read.
-pub fn has_prompt(change: corvi_changes.Change, name: str) -> bool needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
-    let Reading { all, gap, .. } = look_for(corvi_configuration.change_folders(change), .Prompt)
-    !gap.is_empty() || !(corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) is .None)
+/// The prompts of a name, by their places among those that read and then those that do not: one with a mistake in it is there,
+/// and is not passed over for another.
+fn Reading.prompts_called(reading: Reading, name: str) -> corvi_configuration.Match {
+    let files = files_of(reading.all)
+    files.append_cloned(reading.wrong)
+    corvi_configuration.match_in(files, name, .None, { _ => true })
 }
 
-/// The text of a prompt for this change, to start an agent with.
-pub fn prompt_text(change: corvi_changes.Change, name: str) -> str
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
-    let subject = subject_of_change(change)
-    let Reading { all, gap, .. } = look_for(subject.folders(), .Prompt)
-    match corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) {
+/// The file that Corvi ships and for want of which an agent does not start on the prompt of this name; empty when there is
+/// one, or may be: in what could not be read.
+pub fn lacks_prompt(subject: Subject, name: str) -> str needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    let reading = look_for(subject.folders(), .Prompt)
+    if reading.gap.is_empty() && reading.prompts_called(name) is .None { "$name.prompt.md" } else { "" }
+}
+
+/// Why a prompt cannot be used as it is written.
+fn mistake_in(file: corvi_configuration.ConfigFile) -> corvi_base.Refusal {
+    let reasons: Vec<str> = if !file.is_readable { ["it cannot be read"] } else { match corvi_configuration.read_prompt(file.text) { .Ok(_) => [], .Err(all) => all } }
+    corvi_base.wrong("${file.relative} of ${file.origin_name()}, which the agent starts on, cannot be used: ${std.text.join(reasons, "; ")}")
+}
+
+/// The text of a prompt for a change or a project, to start an agent with. It is sent whatever the file says of where it is
+/// offered, and also when it is off: that is about the menu.
+pub fn prompt_text(subject: Subject, name: str) -> str needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let reading = look_for(subject.folders(), .Prompt)
+    let (all, gap) = (reading.all.clone(), reading.gap.clone())
+    match reading.prompts_called(name) {
         .One { at } => {
+            if at >= all.len() { fail mistake_in(reading.wrong[at - all.len()]) }
             let text = if all[at].does is .Prompt { it } { it.body.clone() } else { "" }
             fill(text, facts_of(subject, subject.checkout_of(all[at].file)), .Person)
         }
         .None => if !gap.is_empty() { fail corvi_base.broken("the prompt \"$name\", which the agent starts on, was not found, and not everything was read: $gap") } else { fail corvi_base.wrong("the workspace has no \"$name\" prompt, which the agent starts on: copy it from Built-in, in the Files of the workspace") }
         .Several { all: places } => {
-            let keys: Vec<str> = []
-            for at in places { keys.push(all[at].file.key()) }
+            let keys: Vec<str> = places.map { at => if at < all.len() { all[at].file.key() } else { reading.wrong[at - all.len()].key() } }
             fail corvi_base.wrong("\"$name\" names several prompts (${std.text.join(keys, ", ")}): keep one")
         }
     }

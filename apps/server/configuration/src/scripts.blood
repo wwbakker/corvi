@@ -1,12 +1,17 @@
 /// Scripts and prompts: what a user or an agent runs in, or sends to, a terminal.
 namespace corvi_configuration
 
+/// Where a script or a prompt is offered: in changes, in projects themselves, or in both.
+@derive(Copy, Eq, Show)
+pub enum OfferedIn { Both, Change, Project }
+
 @derive(Eq, Show)
 pub struct Script {
     label: str
     /// "active" or "new".
     target: str
     phases: Vec<str>
+    offered_in: OfferedIn = .Both
     /// "true", "false" or "on-failure".
     notify: str
     keeps_open: bool
@@ -21,6 +26,7 @@ pub fn read_script(text: str) -> Result<Script, Vec<str>> {
     let reading = Reading { fields: fields_of(text) ?? return .Err([UNREADABLE]) }
     let label = reading.label()
     let phases = reading.phases()
+    let offered_in = reading.offered_in(phases)
     let is_on = reading.flag("enabled", true)
     let target = "active"
     if corvi_base.text_field(reading.fields, "target") == .Some("agent") { reading.reasons.push("target: a script cannot target an agent window") }
@@ -36,8 +42,9 @@ pub fn read_script(text: str) -> Result<Script, Vec<str>> {
     let keeps_open = reading.flag("keepOpen", notify == "true")
     let on_create = reading.flag("onCreate", false)
     if reading.reasons.is_empty() && on_create && target != "new" { reading.reasons.push("onCreate: applies to a script with target: new") }
+    if on_create && offered_in == .Project { reading.reasons.push("onCreate: a project has no checkouts to set up, and offeredIn says project") }
     if !reading.reasons.is_empty() { return .Err(reading.reasons) }
-    .Ok(Script { label, target, phases, notify, keeps_open, on_create, is_on, warnings: time_warnings(reading.fields), body: body_of(text) })
+    .Ok(Script { label, target, phases, offered_in, notify, keeps_open, on_create, is_on, warnings: time_warnings(reading.fields), body: body_of(text) })
 }
 
 @derive(Eq, Show)
@@ -48,6 +55,7 @@ pub struct Prompt {
     start: str
     is_submitted: bool
     phases: Vec<str>
+    offered_in: OfferedIn = .Both
     is_on: bool
     warnings: Vec<str> = []
     body: str
@@ -57,6 +65,7 @@ pub fn read_prompt(text: str) -> Result<Prompt, Vec<str>> {
     let reading = Reading { fields: fields_of(text) ?? return .Err([UNREADABLE]) }
     let label = reading.label()
     let phases = reading.phases()
+    let offered_in = reading.offered_in(phases)
     let is_on = reading.flag("enabled", true)
     let target = reading.choice("target", ["active", "agent", "new"], "must be active, agent or new")
     let start = corvi_base.text_field(reading.fields, "start") ?? ""
@@ -67,5 +76,5 @@ pub fn read_prompt(text: str) -> Result<Prompt, Vec<str>> {
     if corvi_base.flag_field(reading.fields, "onCreate") == .Some(true) { reading.reasons.push("onCreate: applies to a script with target: new") }
     if reading.reasons.is_empty() && target == "new" && start.is_empty() { reading.reasons.push("start: required, or the prompt would land in a shell") }
     if !reading.reasons.is_empty() { return .Err(reading.reasons) }
-    .Ok(Prompt { label, target, start, is_submitted, phases, is_on, warnings: time_warnings(reading.fields), body: body_of(text) })
+    .Ok(Prompt { label, target, start, is_submitted, phases, offered_in, is_on, warnings: time_warnings(reading.fields), body: body_of(text) })
 }

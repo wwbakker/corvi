@@ -84,6 +84,10 @@ pub struct OrchestratorNews { outcome: str, status: OrchestratorStatus }
 @derive(std.Json, Eq, Show)
 pub struct OrchestratorPickup { window: str }
 
+/// Why none was started, when that is for want of a file that Corvi ships: which one to copy in.
+@derive(std.Json, Eq, Show)
+pub struct PickupRefusal { error: str, lacks: str }
+
 @derive(std.Json, Eq, Show)
 pub struct OrchestratorValues {
     @std.Json(rename: "maxActive", omit_empty) most_active: Option<u64> = .None

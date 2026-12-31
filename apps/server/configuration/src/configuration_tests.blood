@@ -190,6 +190,31 @@ test "what a harness cannot do is said with the field first, where the window's 
     assert n > 0
 }
 
+fn offered_with(kind: Kind, fields: str) -> str {
+    let text = "---\nlabel: A\ntarget: new\nstart: sh\n$fields---\nls\n"
+    let read: Result<OfferedIn, Vec<str>> = if kind == .Script { match read_script(text) { .Ok(it) => .Ok(it.offered_in), .Err(all) => .Err(all) } } else { match read_prompt(text) { .Ok(it) => .Ok(it.offered_in), .Err(all) => .Err(all) } }
+    match read { .Ok(it) => match it { .Both => "both", .Change => "change", .Project => "project" }, .Err(all) => std.text.join(all, "; ") }
+}
+
+test "a script and a prompt say where they are offered, and one with phases is for changes unless it says otherwise" {
+    for kind in [Kind.Script, .Prompt] {
+        for (fields, told) in [
+            ("", "both"), ("phases: [Ideation]\n", "change"), ("offeredIn: both\n", "both"), ("offeredIn: change\n", "change"), ("offeredIn: project\n", "project"), ("offeredIn: both\nphases: [Ideation]\n", "both")
+            ("offeredIn: change\nphases: [Ideation]\n", "change"), ("offeredIn: project\nphases: [Ideation]\n", "phases: a project is in no phase, and offeredIn says project")
+            ("offeredIn: nowhere\n", "offeredIn: must be both, change or project")
+        ] { std.test.assert_eq(fields, offered_with(kind, fields), told) }
+    }
+    std.test.assert_eq("sets up", offered_with(.Script, "offeredIn: project\nonCreate: true\n"), "onCreate: a project has no checkouts to set up, and offeredIn says project")
+}
+
+fn warned_in(source: Source, offered_in: str) -> Vec<str> { said_of(ConfigFile { kind: .Prompt, id: "a", relative: "a", source, text: "---\nlabel: A\nofferedIn: $offered_in\n---\nx" }).warnings }
+
+test "a checkout's file for projects alone is told that nothing offers it" {
+    std.test.assert_eq("a checkout's", warned_in(.Repository, "project"), ["offeredIn: a project does not read the files of a checkout, so nothing offers this one"])
+    std.test.assert_eq("a project's", warned_in(.Project, "project"), [])
+    std.test.assert_eq("for a change", warned_in(.Repository, "change"), [])
+}
+
 test "the window's editor finds nothing wrong with a file that Corvi ships" {
     for (path, text) in SHIPPED {
         let .Some(kind) = kind_of(path) else { assert false; return }

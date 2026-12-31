@@ -319,6 +319,7 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
             prose(mut v, "next", if times.problem.is_empty() { "Next: ${std.text.join(next, " · ")}" } else { times.problem }, 12.5, if times.problem.is_empty() { p.muted } else { p.error })
         } else { say(mut v, "next", "Next: …", 12.5, ui.FACE_REGULAR, p.muted) }
         if offer is .Some(one) && (one.needs_change ?? false) { prose(mut v, "needs", "Each run gets a new change: ${one.label} is for one.", 12.5, p.muted) }
+        else if offer is .Some(one) && (one.needs_project ?? false) { prose(mut v, "needs", "Each run is in the project itself: ${one.label} is not for a change.", 12.5, p.muted) }
         else { check(mut v, p, "makes", "Make a new change for each run", m.has(.ScheduleChange), .Flip(.ScheduleChange)) }
         if m.makes_change() { change_of_runs(m, p, mut v) }
         check(mut v, p, "waits", "Wait while the workspace has its maximum of changes working", m.has(.ScheduleWaits), .Flip(.ScheduleWaits))

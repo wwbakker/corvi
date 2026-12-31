@@ -443,6 +443,14 @@ test "the dialog of new feedback stays where it is when repositories are added" 
     assert was is .Some(_) && d.w.rect_of(place_of("dialog/middle/panel")) == was
 }
 
+test "the dialog of a schedule offers a change for what can have one, and not for what is for a project alone" {
+    let boxes = "dialog/middle/panel/fields/inside"
+    for (option, is_asked) in [(0u64, true), (3, false)] {
+        let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Pick { choice: .ScheduleTarget, option }])
+        assert d.is_there("$boxes/waits") && d.is_there("$boxes/makes") == is_asked && d.is_there("$boxes/needs") != is_asked
+    }
+}
+
 test "a schedule is approved beside its button, and what is out of sight in its dialog is scrolled to" {
     let begun = Desk.opened([.Go(.Project { at: 1, view: .Schedules })])
     assert begun.click("$SHOWN_PLACE/scroll/schedules/does/new") && begun.w.focused() == scrolled_field("name")
