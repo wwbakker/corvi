@@ -20,7 +20,7 @@ pub struct Mount { root: corvi_api.FileRoot, name: str = "", is_fixed: bool = fa
 pub struct Folder {
     path: str
     entries: Vec<corvi_api.TreeEntry>
-    /// Why git did not say what is in it: then it has the files that git ignores too.
+    /// Why there may be too much or too little in it.
     problem: str = ""
 }
 
@@ -223,15 +223,18 @@ fn Browse.entries(b: Browse, dir: str) -> Option<u64> {
     .None
 }
 
-/// Why git did not say which files of a place there are; empty when it did. A folder that is closed is not read again, so what
-/// was true of it does not count.
-fn Browse.git_problem(b: Browse, mount: u64) -> str {
+/// What is wrong with the files of a place as they are listed; empty when nothing is. A folder that is closed is not read again, so
+/// what was true of it does not count.
+fn Browse.list_problem(b: Browse, mount: u64) -> str {
     for one in b.folders {
         if one.problem.is_empty() || !(one.path.is_empty() || b.is_open(one.path)) { continue }
-        if b.spot(one.path) is .Some((at, _)) && at == mount { return one.problem.clone() }
+        if b.spot(one.path) is .Some((at, _)) && at == mount { return about_place(b.mounts[mount].name, one.problem) }
     }
     ""
 }
+
+/// What is said of a place of a tree. The change's own files have no name there.
+fn about_place(name: str, problem: str) -> str { "${if name.is_empty() { "The change" } else { name }}: $problem" }
 
 /// The path of the file that is picked in it; empty for none.
 fn Browse.focused(b: Browse) -> str { if b.focus is .File { path } { path.clone() } else { "" } }

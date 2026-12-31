@@ -71,7 +71,7 @@ fn go_to_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
             let (of, list) = m.cabinet.all[i].clone()
             if list.problem.is_empty() { continue }
             let .Some(mount) = m.cabinet.browses[b].mount_of(of) else { continue }
-            v.row_at("without-git", i, ui.Box {}) { mut v => prose(mut v, "text", without_git(m.cabinet.browses[b].mounts[mount].name, list.problem), 11.5, p.warn) }
+            v.row_at("list-problem", i, ui.Box {}) { mut v => prose(mut v, "text", about_place(m.cabinet.browses[b].mounts[mount].name, list.problem), 11.5, p.warn) }
         }
     }
     let found = m.found_files()

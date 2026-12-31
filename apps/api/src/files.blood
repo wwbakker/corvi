@@ -17,7 +17,7 @@ pub struct TreeEntry { name: str, path: str, kind: str }
 @derive(std.Json, Eq, Show)
 pub struct TreeListing {
     entries: Vec<TreeEntry>
-    /// Why git did not say which files there are. They are then what could be read on disk, also what git ignores.
+    /// Why there may be too much or too little in it, such as a git that did not answer: a sentence for people, without a capital.
     @std.Json(omit_empty) problem: str = ""
 }
 

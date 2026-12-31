@@ -13,13 +13,14 @@ reviewed: 2026-12-31
 
 | When git does not answer | What Corvi does |
 | --- | --- |
-| Which files there are | It lists what it can read on disk, ignored files too, and the same answer says why. As in a folder without git, a link that leads outside is left out, and so is a folder that cannot be read. |
+| Which files there are | It lists what it can read on disk, ignored files too, and the same answer says why. As in a folder without git, a link that leads outside is left out, and a folder that cannot be read is named. |
 | What a deletion would lose | It warns that all of it may be lost, says why, and leaves it to the user. Once git answers, the user is asked again. |
 | Which files of a folder are copied to another place | It stops: files that git ignores, such as a password, would go along. |
 | Whether git ignores a file that was just made | It says nothing of it: the file is there, and that is no failure. |
 
-What does not need git does not ask it first. A file is read without it, and written before git is asked to commit it: with a git that hangs,
-only the answer to that save waits.
+For what somebody waits for, a list or the look at what a deletion loses, git has 10 seconds. What does not need git does not
+ask it first. A file is read without it, and written before git is asked to commit it: with a git that hangs, only the answer
+to that save waits.
 
 ## Trade-off
 

@@ -9,6 +9,31 @@ test "a path stays in its folder" {
     ] { std.test.assert_eq(path, told(path), wanted) }
 }
 
+/// A git that has nothing to say, and fails when it may take longer than somebody waits for.
+layer Hasty: corvi_base.Commands {
+    fn run(order: corvi_base.Order) -> corvi_base.Ran {
+        if order.seconds == .Some(GIT_SECONDS) { corvi_base.Ran { code: 0, out: "", err: "" } } else { corvi_base.Ran { code: 1, out: "", err: "no limit" } }
+    }
+}
+
+test "git gets a short time for what somebody waits for" {
+    let drawer = corvi_projects.Drawer.new()
+    defer corvi_projects.Drawer.release(move drawer)
+    let roots: Vec<Root> = [.Checkout { change: "c", repository: "/r" }, .Project { workspace: "w", project: "p" }]
+    provide { Hasty, corvi_projects.Watching(drawer) } {
+        for root in roots {
+            let place = Place { root: root.clone(), folder: "/c/r" }
+            assert place.files_in_git("")? == .Some([])
+            assert place.lost_to_git("a")? == .Some([])
+        }
+    }
+}
+
+test "of many folders that could not be read a few are named" {
+    std.test.assert_eq("one", without(["a"]), "could not read a, so what is in there is not listed")
+    std.test.assert_eq("many", without(["a", "b", "c", "d", "e"]), "could not read a, b, c and 2 more, so what is in there is not listed")
+}
+
 test "what a link leads to counts, not its name" {
     provide { std.sys.Host } {
         let held = std.r#test.TempDir.with_prefix("corvi-files")?

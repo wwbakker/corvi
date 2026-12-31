@@ -60,7 +60,7 @@ pub fn Assessment.view(it: Assessment) -> corvi_api.Deletion {
 
 /// What of a path git cannot bring back; none where git has no say.
 fn Place.lost_to_git(place: Place, inside: str) -> Option<Vec<(str, str)>> needs { corvi_base.Commands, corvi_projects.Desk } fails { corvi_base.Refusal } {
-    if place.has_git()? { .Some(corvi_git.unrecoverable(place.folder, inside)?) } else { .None }
+    provide { corvi_base.Within(GIT_SECONDS) } { if place.has_git()? { .Some(corvi_git.unrecoverable(place.folder, inside)?) } else { .None } }
 }
 
 /// When git did not answer, each file is "unknown", and `problem` says why. Once it answers that is another revision, so who agreed to

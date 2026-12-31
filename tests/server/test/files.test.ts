@@ -2,7 +2,7 @@
  * what Corvi ships, and that it never gets outside them. */
 import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chmod, lstat, mkdir, readFile, readlink, rm, stat, symlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, readlink, rename, rm, stat, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { Answer } from "../src/api.ts";
 import { standIn } from "../src/programs.ts";
@@ -463,6 +463,28 @@ test("when git does not answer, the files on disk are listed with why, and a del
   });
 });
 
+// Root reads every folder.
+test.skipIf(process.getuid?.() === 0)("a folder that cannot be read is named, and not left out", async () => {
+  const { path } = (await api.get("/api/projects/notes?workspace=home")).body;
+  await corvi.write(`changes/${CHANGE}/locked/a.txt`, "a");
+  await Bun.write(join(path, "locked/a.txt"), "a");
+  const problem = async (root: Root): Promise<string | undefined> =>
+    (await api.get(`/api/files/all?${query(root)}`)).body.problem;
+  const folders = [inChange("locked"), join(path, "locked")];
+  try {
+    for (const one of folders) await chmod(one, 0o000);
+    expect(await problem(folder)).toContain("locked");
+    await withGitKilledAt("rev-parse", path, async () => {
+      const said = await problem(project);
+      expect(said).toContain("rev-parse");
+      expect(said).toContain("locked");
+    });
+  } finally {
+    for (const one of folders) await chmod(one, 0o755);
+  }
+  expect(await problem(folder)).toBeUndefined();
+});
+
 test("a workspace's folder has the files copied in, and those made there", async () => {
   // What Corvi ships was copied in when the server first started.
   const copied = await list(workspace);
@@ -470,6 +492,18 @@ test("a workspace's folder has the files copied in, and those made there", async
   expect((await create(workspace, "prompts/brief.prompt.md", { content: "x" })).status).toBe(200);
   expect(await readFile(join(corvi.root(), "workspaces/home/prompts/brief.prompt.md"), "utf8")).toBe("x");
   expect(await list(workspace)).toEqual(["prompts/", ...copied]);
+  // Before its first file it has no folder, and nothing is wrong with that.
+  const [at, aside] = ["home", "aside"].map((name) => join(corvi.root(), "workspaces", name));
+  await rename(at!, aside!);
+  try {
+    expect((await api.get(`/api/files/list?${query(workspace)}`)).body).toEqual({ entries: [] });
+    expect((await api.get(`/api/files/all?${query(workspace)}`)).body).toEqual({
+      files: [],
+      truncated: false,
+    });
+  } finally {
+    await rename(aside!, at!);
+  }
   // A reference is written with a colon, so no path there has one.
   expect((await create(workspace, "prompts/a:b.prompt.md")).status).toBe(400);
   for (const id of ["nowhere", "../secret", ""])

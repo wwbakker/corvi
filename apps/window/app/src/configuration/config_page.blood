@@ -102,7 +102,7 @@ fn config_notes(m: Model, p: Palette, b: u64, path: str, kind: str, mut v: ui.Vi
 
 /// Words that lead somewhere.
 fn link_to(mut v: ui.View<Msg>, p: Palette, key: str, text: str, move msg: Msg) {
-    let st = v.style(ui.Style { hover_color: .Some(p.text), bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), text_trim: .Cap, ..ink(12.0, ui.FACE_REGULAR, p.info) })
+    let st = v.style(ui.Style { hover_color: .Some(p.text), bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(0.0, 0.0), text_trim: .Cap, ..ink(12.0, ui.FACE_REGULAR, p.info) })
     v.button_box(key, text, .Hug, .Fixed(20.0), st, move msg)
 }
 
