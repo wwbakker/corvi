@@ -313,6 +313,8 @@ pub enum Msg {
     Wake
     /// Type into the terminal in front.
     TypeHere
+    /// A key like Alt went down or up in the part that has the keyboard. That does nothing here: it only shows that you are there.
+    Touched
 }
 
 pub struct Model {
@@ -865,7 +867,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Press(input) => m.press(input)
         .Scroll { input, left } => m.scroll(input, left)
         // The window's loop does what these are about.
-        .Listen | .Wake | .TypeHere | .Land => {}
+        .Listen | .Wake | .TypeHere | .Touched | .Land => {}
     }
     m.lay_form()
 }

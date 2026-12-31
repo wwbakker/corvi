@@ -4,6 +4,7 @@ namespace corvi_desktop
 
 struct Session {
     live: Live
+    presence: Presence
     server: corvi_core.Server = corvi_core.Server {}
     /// The connections to watch.
     handles: Vec<i32> = []
@@ -124,9 +125,16 @@ priv fn Session.tend_icon(mut s: Session, mut r: ui.app.Runner<ui.app.Main, Msg>
     std.os.macos()
 }
 
+/// Tell this computer's server when somebody comes to the window, uses it or leaves it.
+fn Session.tell_presence(mut s: Session, is_in_front: bool) {
+    let Some(report) = s.presence.report(is_in_front, s.server.reach is .Here, s.live.m.now_ns) else { return }
+    s.live.m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "/desk", body: std.json.encode(report) }, then: .Nothing })
+}
+
 /// Send what was typed in the last moment, and wait for the server to have it, though not for long.
 fn Session.finish(mut s: Session, mut calls: Calls, mut feeds: Feeds) needs { std.sys.Net, std.sys.Clock, std.sys.Random } {
     s.live.m.hasten()
+    s.tell_presence(false)
     let said: Vec<Said> = []
     for ask in std.mem.take(mut s.live.m.asks) { if ask is .Write { .. } { feeds.ask(ask, mut said) } }
     for _i in 0..300 {
@@ -201,7 +209,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     if std.os.macos() { m.habits.buttons = Room { w: 70.0, h: 24.0 } }
     m.shelf.zone = zone_here()
     m.shelf.now = std.sys.Clock.wall()
-    let s = Session { live: Live { m: move m } }
+    let s = Session { live: Live { m: move m }, presence: Presence { id: corvi_base.new_id() } }
     for i in 0..s.live.m.faces.len() { r.font(ui.FACE_USER + i.to_u8(), s.live.m.faces[i]) }
     s.live.m.now_ns = r.now_ns()
     let has_opened = false
@@ -231,8 +239,12 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         },
         { _id, s, mut v => draw(s.live.m, mut v) },
         { mut s, move msg, mut cmds =>
-            if !(msg is .Listen | .Wake) { s.live.is_unsettled = true }
             s.live.m.now_ns = ui.WindowHost.now_ns()
+            if !(msg is .Listen | .Wake) {
+                s.live.is_unsettled = true
+                // A pointer is also told of when something over it goes away: its trace says whether it moved.
+                if !(msg is .Press(.PointerMove { .. })) { s.presence.touch(s.live.m.now_ns) }
+            }
             if !s.live.m.is_only_pointing(msg) { s.live.m.blink.wake(s.live.m.now_ns) }
             on(mut s.live.m, move msg, mut cmds)
             s.live.m.paint_marks()
@@ -336,6 +348,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         let Some(slot) = r.take_slot(at) else { continue }
         if is_raised { slot.sh.set_visible(true) }
         let has_changed = s.live.look(mut slot)
+        s.presence.look(trace_of(slot.session.scene), s.live.m.now_ns)
         s.live.m.refresh()
         if has_changed || said.len() > 0 || s.live.m.take_stale() { slot.session.invalidate() }
         r.restore_slot(at, move slot)
@@ -347,6 +360,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         }
         for one in refused { s.live.m.hear(one) }
         s.live.m.shelf.now = std.sys.Clock.wall()
+        s.tell_presence(s.live.m.habits.is_focused)
         s.live.m.follow()
         let unheard: Vec<Told> = []
         for wish in std.mem.take(mut s.live.m.wishes) { if !s.live.m.is_kept_back(wish) { calls.start(wish.request, .Wish(wish.then.clone()), mut unheard) } }

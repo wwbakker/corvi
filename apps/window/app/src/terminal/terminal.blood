@@ -228,6 +228,7 @@ priv fn pane_heard(m: Model, mut v: ui.View<Msg>) {
         if e.kind is .Key { key: .Char { ch: 'f' }, .. } && (e.mods.cmd || e.mods.ctrl) && !e.mods.opt { return .Send(.Press(.OpenFind)) }
         if m.has_menus() && e.kind is .Down { button: .Right, .. } { return .Send(.Pointed(.Ask { x: e.rect.x + e.x, y: e.rect.y + e.y, url: "" })) }
         if m.has_menus() && e.kind is .Up { button: .Right } { return .Pass }
+        if e.kind is .Mods { return .Send(.Touched) }
         let .Some(input) = heard_by(m.consoles[at], e) else { return .Pass }
         if e.kind is .Wheel { dy, precise, .. } { return .Send(.Scroll { input, left: m.consoles[at].kept(dy, precise) }) }
         .Send(.Press(input))

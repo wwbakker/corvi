@@ -89,6 +89,8 @@ pub enum Then {
     Attached { serial: u64 }
     /// The news tells what it changed.
     Told
+    /// Nothing, also when it fails: what is said all the time is said again.
+    Nothing
 }
 
 /// What the window has only one of, whatever it is about: the templates of one change, the cards of one change.
@@ -250,5 +252,6 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Azure(errand) => m.azure_heard(errand, status, body)
         .Attached { serial } => m.attached(serial, status, body)
         .Told | .Windows { .. } => if !is_good { m.notice = corvi_core.refusal_of(status, body) }
+        .Nothing => {}
     }
 }

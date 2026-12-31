@@ -58,3 +58,33 @@ test "a notice about a terminal is one, whatever it says" {
     assert subject_of(one) != subject_of(two)
     assert subject_of(corvi_api.Notice { kind: "change.phase", label: "x", sound: false }) != subject_of(corvi_api.Notice { kind: "change.phase", label: "y", sound: false })
 }
+
+/// A log with these events, the newest first.
+layer Logged(events: Vec<corvi_api.LoggedEvent>): EventLog {
+    fn record(_event: Happening) {}
+    fn read(_query: Query) -> corvi_api.EventLogPage fails { std.sys.IoError } { corvi_api.EventLogPage { events: events.clone() } }
+}
+
+/// Every terminal still wants somebody.
+layer AllWaiting: Watchman {
+    fn still(event: corvi_api.LoggedEvent) -> Option<corvi_api.Notice> { .Some(corvi_api.Notice { kind: event.kind.clone(), label: event.title.clone(), window: event.window.clone(), sound: false }) }
+}
+
+/// An event that notifies, at this second: of a terminal, or a question when `window` is empty.
+fn notifying(second: u64, window: str) -> corvi_api.LoggedEvent {
+    corvi_api.LoggedEvent { id: "$second", at: "2026-01-01T10:00:0$second.000Z", kind: if window.is_empty() { "question.asked" } else { "agent.done" }, window: window.clone(), title: "T $second" }
+}
+
+test "what happens while it is asked who is at Corvi is not told from the log" {
+    provide { std.sys.Host } {
+        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", "/nowhere")]))
+        defer corvi_settings.Keeper.release(move keeper)
+        let events: Vec<corvi_api.LoggedEvent> = [notifying(6, ""), notifying(5, "w"), notifying(4, ""), notifying(3, "v"), notifying(2, "w"), notifying(1, "")]
+        provide { corvi_settings.Kept(keeper), Logged(events), AllWaiting } {
+            // The terminal `w` changed after the first of these moments, so what it was before is not told either.
+            for (at, wanted) in [("2026-01-01T10:00:04.000Z", "T 1, T 3, T 4"), ("2026-01-01T10:00:06.000Z", "T 1, T 3, T 4, T 5, T 6")] {
+                std.test.assert_eq(at, std.text.join(missed(0, moment(at)).map { it => it.1.label.clone() }, ", "), wanted)
+            }
+        }
+    }
+}

@@ -15,7 +15,7 @@ pub shareable service News {
     /// The same, with what is to be known of it.
     fn tell(name: str, data: str);
     /// Tells the windows, which decide whether they show it, and the phones that listen unless somebody is at Corvi: that is
-    /// asked here, since who gets it a moment later can find that they left.
+    /// asked before anyone is told, since they can leave as soon as they saw it.
     fn notify(notice: corvi_api.Notice);
     /// Everyone who follows the changes.
     fn follow(move post: corvi_web.Postbox);
@@ -67,8 +67,9 @@ pub layer Telling(room: Newsroom): News needs { std.sys.Clock } {
 
     fn notify(notice: corvi_api.Notice) {
         let text = std.json.encode(notice)
+        let is_seen = is_used(room.desk, clock_ms())
         let _ = room.everyone.tell(.Text { text: event_text("notify", text) })
-        if !is_used(room.desk, clock_ms()) { let _ = room.listeners.tell(.Text { text }) }
+        if !is_seen { let _ = room.listeners.tell(.Text { text }) }
     }
 
     fn follow(move post: corvi_web.Postbox) { room.everyone.join(move post) }

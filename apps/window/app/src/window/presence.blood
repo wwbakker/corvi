@@ -1,0 +1,75 @@
+/// Whether somebody is at this window, which the server wants to know: it leaves the phone quiet meanwhile.
+namespace corvi_desktop
+
+/// A window that is used says so at most this often. The server counts on that (`REPORT_MS` in `news.blood`).
+const REPORT_NS: u64 = 20_000_000_000
+
+/// What Blood's library keeps of what it does itself with the pointer, the wheel and the keys, without a message of it.
+@derive(Copy)
+struct Trace {
+    /// The pointer is not over the window. Something can have come between them, such as a notification.
+    is_away: bool = false
+    x: f32 = 0.0
+    y: f32 = 0.0
+    /// When the wheel last turned, by the library's own clock; 0 when it rests.
+    wheel: f64 = 0.0
+    /// The cursor in a field of one line.
+    caret: Option<ui.engine.Caret> = Option.None
+}
+
+fn trace_of(scene: ui.Scene<Msg>) -> Trace {
+    let wheel = match scene.eph.wheel_kind { .Idle => 0.0, .Notched { at } | .Precise { at } => at }
+    Trace { is_away: scene.eph.pointer is .Away, x: scene.eph.pointer_x, y: scene.eph.pointer_y, wheel, caret: scene.eph.caret }
+}
+
+/// Whether a hand did something between these two. A cursor can also be put in another field for you.
+fn Trace.is_by_hand(now: Trace, before: Trace) -> bool {
+    let is_typed = if now.caret is .Some(a) && before.caret is .Some(b) { a.field == b.field && a.at != b.at } else { false }
+    now.x != before.x || now.y != before.y || is_typed || now.wheel > before.wheel
+}
+
+struct Presence {
+    /// What this window calls itself: one that is left says nothing about another that is used.
+    id: str
+    is_in_front: bool = false
+    trace: Trace = Trace {}
+    /// When somebody did something here that is still to be said.
+    touched_ns: Option<u64> = Option.None
+    /// When the server was last told that the window is used; none when it does not think so.
+    said_ns: Option<u64> = Option.None
+}
+
+/// Somebody did something here. What they do soon after it was said is not said later: they can be gone by then, and what happened
+/// meanwhile would count as seen. The phone is rather told twice than not at all.
+fn Presence.touch(mut p: Presence, now_ns: u64) {
+    if p.said_ns is .Some(said) && now_ns < said + REPORT_NS { return }
+    p.touched_ns = .Some(now_ns)
+}
+
+/// The same, from what they left in the scene.
+fn Presence.look(mut p: Presence, trace: Trace, now_ns: u64) {
+    // Where it is again after that is compared with where it was.
+    let now = if trace.is_away { Trace { x: p.trace.x, y: p.trace.y, ..trace } } else { trace }
+    if now.is_by_hand(p.trace) { p.touch(now_ns) }
+    p.trace = now
+}
+
+/// What to tell the server now, if anything.
+fn Presence.report(mut p: Presence, is_in_front: bool, is_reached: bool, now_ns: u64) -> Option<corvi_api.DeskReport> {
+    // The next server knows nothing yet.
+    if !is_reached { p.said_ns = .None }
+    // Mostly somebody brought it to the front. It also gets there when the window before it closes, but once.
+    if is_in_front && !p.is_in_front { p.touch(now_ns) }
+    p.is_in_front = is_in_front
+    // A pointer that passes over a window behind another one is not at it.
+    if !is_in_front { p.touched_ns = .None }
+    if !is_reached { return .None }
+    if !is_in_front { return if std.mem.take(mut p.said_ns) is .Some(_) { .Some(p.saying(false)) } else { .None } }
+    let Some(touched) = std.mem.take(mut p.touched_ns) else { return .None }
+    // The server was away for long, and so may they be.
+    if now_ns >= touched + REPORT_NS { return .None }
+    p.said_ns = .Some(now_ns)
+    .Some(p.saying(true))
+}
+
+priv fn Presence.saying(p: Presence, using: bool) -> corvi_api.DeskReport { corvi_api.DeskReport { page: p.id.clone(), using } }
