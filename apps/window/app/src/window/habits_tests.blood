@@ -17,7 +17,15 @@ test "the window is again as it was left" {
     let next = Model.opened()
     next.recall(corvi_core.habits_in(std.json.encode(kept)))
     std.test.assert_eq("again", next.habits_now(), kept)
-    assert next.look is .Raven && next.terminal_pt == 14 && next.habits.interface_size == 110 && next.habits.column_w == 300.0 && next.has(.HideList) && next.habits.opening_ms == 2500
+    assert next.look is .Raven && next.terminal_pt == 14 && next.habits.interface_size == 110 && next.habits.column_w == 300.0 && next.has(.HideList) && next.habits.opening_ms == 3000
+}
+
+test "an opening of a length that the slider does not have takes the nearest that it has" {
+    for (kept, ms) in [(2500u64, 3000u64), (2400, 2000), (1000, 1000), (740, 700), (0, 0)] {
+        let m = Model.opened()
+        m.recall(corvi_core.habits_in("{\"opening_ms\":$kept}"))
+        std.test.assert_eq("$kept", m.habits.opening_ms, ms)
+    }
 }
 
 test "a file with odd values still gives a window that can be used" {

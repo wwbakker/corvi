@@ -633,8 +633,8 @@ priv fn opening_row(m: Model, p: Palette, mut v: ui.View<Msg>) {
     labelled(mut v, p, "opening", "Opening animation", "How long the raven flies in when Corvi opens, up to 10 seconds. At 0 there is none. A click or Escape ends it.") { mut v =>
         v.row("row", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             let now = if ms == 0 { "Off" } else { "${ms / 1000}${if ms % 1000 == 0 { "" } else { ".${ms % 1000 / 100}" }} s" }
-            let seconds = ui.kit.SliderSpec { max: LONGEST_OPENING_MS.to_f32() / 1000.0, step: 0.5, width: 240.0 }
-            slider(mut v, p, "length", "Opening animation", ms.to_f32() / 1000.0, now, seconds) { to => .Habit(.Opening((to * 1000.0).round().to_u64())) }
+            let stops = ui.kit.SliderSpec { max: LAST_OPENING_STOP.to_f32(), step: 1.0, width: 240.0 }
+            slider(mut v, p, "length", "Opening animation", opening_stop(ms).to_f32(), now, stops) { to => .Habit(.Opening(opening_length(to.round().to_u64()))) }
             v.row("now", ui.Box { w: .Fixed(38.0) }) { mut v => say(mut v, "text", now, 13.0, ui.FACE_REGULAR, p.text) }
             button(mut v, p, "play", "Play", if ms == 0 { .Off } else { .Plain }, .Habit(.PlayOpening))
         }

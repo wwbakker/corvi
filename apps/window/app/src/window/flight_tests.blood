@@ -1,9 +1,10 @@
 /// How Corvi opens, by the clock of the test.
 namespace corvi_desktop
 
-/// The window at this many milliseconds after its first frame.
+/// The window at this many milliseconds after its first frame, when it opens in a second, as the times in `FLIGHT` are.
 priv fn Desk.opening(ms: u64) -> Desk {
     let d = Desk.opened([])
+    d.m.habits.opening_ms = 1000
     d.m.now_ns = 5_000_000_000
     d.m.flight = .Some(Flight {})
     d.show()
@@ -92,6 +93,7 @@ test "the raven is under the top of the window from its first beat on" {
         let d = Desk.opened([])
         d.w = ui.Scene.open<Msg>(4096, w, h)
         d.m.habits.window = Room { w, h }
+        d.m.habits.opening_ms = 1000
         d.m.now_ns = 5_000_000_000
         d.m.flight = .Some(Flight {})
         d.show()
@@ -116,16 +118,32 @@ test "the scrollbar waits for the page" {
     assert d.w.rect_of(under("bar")) is .None
 }
 
-test "the column comes in when the raven is nearly there, and the page after it" {
+test "the column and the page come in from the first frame on, and are there when the raven has landed" {
     let d = Desk.opening(0)
-    std.test.assert_eq("at first", (d.m.column_shown(), d.m.page_shown()), (0.0, 0.0))
-    d.fly_to(850)
-    assert d.m.column_shown() > d.m.page_shown() && d.m.page_shown() > 0.0
-    d.fly_to(990)
-    std.test.assert_eq("at last", (d.m.column_shown(), d.m.page_shown()), (1.0, 1.0))
+    let parts = ["body/column", "body/page"]
+    for part in parts { std.test.assert_eq("$part at first", d.opacity_of(part), 0.0) }
+    let before: f32 = 0.0
+    for ms in [50u64, 100, 200, 400, 600, 800, 940] {
+        d.fly_to(ms)
+        for part in parts { assert d.opacity_of(part) > before && d.opacity_of(part) < 1.0 }
+        before = d.opacity_of("body/page")
+    }
+    d.fly_to(950)
+    for part in parts { std.test.assert_eq("$part at last", d.opacity_of(part), 1.0) }
     assert d.m.flight is .Some(_)
     d.fly_to(1000)
     assert d.m.flight is .None && !d.m.fly(d.w)
+}
+
+test "the flight takes half a second unless you set another length" {
+    let d = Desk.opening(0)
+    d.m.recall(corvi_core.Habits.nothing())
+    d.fly_to(490)
+    assert d.m.flight is .Some(_)
+    d.fly_to(500)
+    assert d.m.flight is .None && d.m.habits_now().opening_ms is .None
+    d.m.update(.Habit(.Opening(1000)))
+    assert d.m.habits_now().opening_ms == .Some(1000)
 }
 
 test "the raven lands where the icon will be, also in a narrow window and beside the buttons of macOS" {
@@ -143,7 +161,7 @@ test "the raven lands where the icon will be, also in a narrow window and beside
     }
 }
 
-test "every page waits for the raven" {
+test "every page starts out of sight" {
     for scene in scenes() {
         let d = Desk.opened(scene.msgs)
         d.m.flight = .Some(Flight {})
@@ -205,18 +223,40 @@ test "the slider in the settings is how long the flight takes, and at 0 there is
     d.send(.Down { x: track.x + 32.0, y })
     d.send(.Move { x: track.x + track.w + 90.0, y: y + 40.0 })
     std.test.assert_eq("past its end", d.m.habits.opening_ms, 10_000)
-    d.send(.Move { x: track.x + track.w / 2.0, y })
-    d.send(.Up { x: track.x + track.w / 2.0, y })
-    std.test.assert_eq("halfway", d.m.habits.opening_ms, 5000)
-    assert d.is_said("5 s")
-    for (key, ms) in [(ui.KeyIn.Right, 5500u64), (.End, 10_000), (.Left, 9500), (.Home, 0)] {
+    // The middle of the knob, which is 16 wide, at the tenth stop of the nineteen.
+    let at = track.x + 8.0 + (track.w - 16.0) * 10.0 / 19.0
+    d.send(.Move { x: at, y })
+    d.send(.Up { x: at, y })
+    std.test.assert_eq("just past halfway", d.m.habits.opening_ms, 1000)
+    assert d.is_said("1 s")
+    d.m.habits.opening_ms = OPENING_MS
+    d.show()
+    d.send(.Key { key: .Right })
+    std.test.assert_eq("one step from what it is by itself", d.m.habits.opening_ms, 600)
+    d.send(.Key { key: .Home })
+    let pressed: Vec<(ui.KeyIn, u64, str)> = [
+        (.Right, 100, "0.1 s"), (.PageUp, 2000, "2 s"),
+        // Down past one second, and up again.
+        (.Left, 1000, "1 s"), (.Left, 900, "0.9 s"), (.Right, 1000, "1 s"), (.Right, 2000, "2 s"), (.Right, 3000, "3 s"),
+        (.End, 10_000, "10 s"), (.Left, 9000, "9 s"), (.Home, 0, "Off"),
+    ]
+    for (key, ms, said) in pressed {
         d.send(.Key { key })
-        std.test.assert_eq("${key}", d.m.habits.opening_ms, ms)
+        std.test.assert_eq("${key} to $said", d.m.habits.opening_ms, ms)
+        assert d.is_said(said)
     }
     assert d.m.habits_now().opening_ms == .Some(0) && d.is_said("Off")
     d.m.take_off()
     let _ = d.click("$OPENING_ROW/play")
     assert d.m.flight is .None
+}
+
+test "every stop of the slider is a length of its own, and longer than the one before" {
+    std.test.assert_eq("the ends", (opening_length(0), opening_length(LAST_OPENING_STOP)), (0, LONGEST_OPENING_MS))
+    for stop in 0..LAST_OPENING_STOP + 1 {
+        std.test.assert_eq("$stop", opening_stop(opening_length(stop)), stop)
+        assert stop == 0 || opening_length(stop) > opening_length(stop - 1)
+    }
 }
 
 test "Play shows the flight at once, over the page" {
@@ -255,6 +295,7 @@ test "what the server says does not end the flight" {
 test "what the server answers during the flight is there when the page comes in" {
     let d = Desk.opened([])
     d.m = Model.empty()
+    d.m.habits.opening_ms = 1000
     d.m.now_ns = 5_000_000_000
     d.m.take_off()
     d.fly_to(0)
@@ -263,7 +304,7 @@ test "what the server answers during the flight is there when the page comes in"
     d.fly_to(400)
     d.m.adopt(Sample.made_up().server)
     d.fly_to(850)
-    assert d.m.flight is .Some(_) && d.m.page_shown() > 0.0 && d.w.rect_of(first) is .Some(_)
+    assert d.m.flight is .Some(_) && d.m.parts_shown() > 0.0 && d.w.rect_of(first) is .Some(_)
 }
 
 /// How many triangles are drawn there. The raven is sixty.
