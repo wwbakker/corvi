@@ -327,7 +327,16 @@ test "a project whose name another has too is told apart by its workspace" {
     assert m.project_at("oss", "web") != m.project_at("home", "web")
 }
 
-const NIGHTLY: str = "---\nlabel: Nightly\ncron: \"0 3 * * *\"\ncronRunner: desk\n---\nTidy up.\n"
+const NIGHTLY: str = "---\nlabel: Nightly\n---\nTidy up.\n"
+
+/// The answer with one schedule of a file in the project.
+priv fn one_schedule(target: corvi_api.ScheduleTarget, file: str, revision: str, approved: bool) -> str {
+    std.json.encode(corvi_api.ScheduleList { schedules: [corvi_api.Schedule {
+        id: "deps", title: "Deps", cron: "30 7 * * 1-5", target: .Some(target.clone()), enabled: true, revision: "s1", label: "Update deps", file: file.clone(), content: "all", content_revision: revision.clone(), approved
+    }] })
+}
+
+priv fn nightly() -> corvi_api.ScheduleTarget { corvi_api.ScheduleTarget { kind: "prompt", key: "project:nightly" } }
 
 test "the projects of a workspace that is removed go with it, also when their list comes late" {
     let m = on_web(.Overview)
@@ -379,7 +388,7 @@ priv fn on_nightly() -> (Model, str) {
     m.update(.Files(.Focus(.File { path })))
     m.follow()
     assert m.sent().contains("GET /projects/web/schedules?workspace=oss")
-    m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, std.json.encode(corvi_api.ScheduleList { machine: "desk", schedules: [] }))
+    m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, one_schedule(nightly(), "nightly.prompt.md", "r1", false))
     let name = m.cabinet.browses[b].shown()
     m.granted(.Opened { name: name.clone(), root, file: "nightly.prompt.md", is_read_only: false }, 200, std.json.encode(corvi_api.FileContent { tag: "Text", text: NIGHTLY, revision: "r1", bytes: NIGHTLY.len() }))
     (m, name)
@@ -401,40 +410,37 @@ test "a prompt that runs by itself is saved, and approved only when that is aske
     m.update(.Config(.Save))
     assert m.sent().starts_with("PUT /files/save")
     m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r2\"}")
-    assert !m.sent().contains("/approve")
+    assert !m.sent().contains("/schedule-approvals")
     m.update(.Config(.Field { name: "label", value: .Some("\"At night\"") }))
     m.update(.Config(.SaveAndApprove))
     m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r3\"}")
-    assert m.sent().contains("POST /projects/web/schedules/nightly.prompt.md/approve?workspace=oss {\"revision\":\"r3\"}")
+    assert m.sent().contains("POST /projects/web/schedule-approvals?workspace=oss {\"target\":{\"kind\":\"prompt\",\"key\":\"project:nightly\"},\"revision\":\"r3\"}")
     // A save that failed approves nothing, nor does the next plain one.
     m.update(.Config(.Field { name: "label", value: .Some("\"Later\"") }))
     m.update(.Config(.SaveAndApprove))
     m.granted(.Kept { name: name.clone() }, 500, "{\"error\":\"Full.\"}")
     m.update(.Config(.Save))
     m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r4\"}")
-    assert !m.sent().contains("/approve")
+    assert !m.sent().contains("/schedule-approvals")
     // Of the version you approved a form is enough, but not of one that is on the disk since, nor when it hides something.
     m.update(.Config(.Mode(0)))
     for (revision, is_enough) in [("r4", true), ("r5", false)] {
-        let one = corvi_api.Schedule { id: "nightly.prompt.md", kind: "prompt", title: "Nightly", enabled: true, text: "", content: "", revision: revision.clone(), approved: true, runs: [] }
-        m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, std.json.encode(corvi_api.ScheduleList { machine: "desk", schedules: [one] }))
+        m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, one_schedule(nightly(), "nightly.prompt.md", revision, true))
         assert m.approves_file() == is_enough
         m.update(.Config(.Field { name: "label", value: .Some("\"\u{200B}Late\"") }))
         assert !m.approves_file()
         m.update(.Config(.Field { name: "label", value: .Some("\"Later\"") }))
     }
     m.update(.Config(.Mode(1)))
-    // A prompt sets nothing up, so nothing would run.
-    m.update(.Config(.Field { name: "cron", value: .None }))
-    m.update(.Config(.Field { name: "onCreate", value: .Some("true") }))
-    assert !m.approves_file()
-    m.update(.Config(.Field { name: "cron", value: .Some("\"0 3 * * *\"") }))
     assert m.approves_file()
-    // Another computer runs it, or nothing does.
-    m.update(.Config(.Field { name: "cronRunner", value: .Some("\"laptop\"") }))
+    // Nothing runs it by itself: it is turned off, or what a schedule starts is the workspace's file of that name, or another.
+    m.update(.Config(.Field { name: "enabled", value: .Some("false") }))
     assert !m.approves_file()
-    m.update(.Config(.Field { name: "cronRunner", value: .None }))
-    assert !m.approves_file()
+    m.update(.Config(.Field { name: "enabled", value: .None }))
+    for (key, file) in [("workspace:nightly", "nightly.prompt.md"), ("project:other", "other.prompt.md")] {
+        m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, one_schedule(corvi_api.ScheduleTarget { kind: "prompt", key: key.clone() }, file, "r1", true))
+        assert !m.approves_file()
+    }
 }
 
 test "a project's terminals are asked for by the project" {
@@ -462,92 +468,104 @@ test "a repository is added to what the record holds now, and once more when it 
     assert m.notice == "changed"
 }
 
-test "an older Corvi keeps the repositories that it names, and gets no script for a schedule" {
+test "an older Corvi keeps the repositories that it names" {
     let old = "{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[\"/r/one\",\"/r/two\"],\"archived\":false,\"revision\":\"r1\"}"
     for (edit, after) in [(ProjectEdit.Add("/r/api"), "\"/r/one\",\"/r/two\",\"/r/api\""), (.AddAll(["/r/two", "/r/api"]), "\"/r/one\",\"/r/two\",\"/r/api\""), (.Drop("/r/one"), "\"/r/two\"")] {
         let m = on_web(.Overview)
         m.granted(.Office(.Read { key: "project/oss/web", edit: edit.clone(), is_again: false }), 200, old)
         std.test.assert_eq("edited", m.sent(), "PATCH /projects/web?workspace=oss {\"revision\":\"r1\",\"repositories\":[$after]}\n")
     }
-    let m = on_web(.Schedules)
-    m.office_heard(.Schedules { key: "project/oss/web" }, 200, "{\"schedules\":[]}")
-    m.update(.Project(.AskSchedule("")))
-    m.update(.Type { field: .ScheduleTitle, text: "Tidy" })
-    m.write_on("schedule", .Text("Tidy up"), Room { w: 500.0, h: 200.0 })
-    m.update(.Pick { choice: .ScheduleKind, option: 1 })
-    let _ = m.sent()
-    m.update(.Project(.KeepSchedule))
-    assert m.sent().contains("\"kind\":\"prompt\"")
 }
 
-/// The answer with one prompt of the project, for each day of the week, with these fields too.
-fn one_prompt(more: str) -> str {
-    "{\"machine\":\"desk\",\"schedules\":[{\"id\":\"deps.prompt.md\",\"kind\":\"prompt\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"enabled\":true,\"text\":\"Update\",\"content\":\"all\",\"revision\":\"s1\",\"runs\":[],$more}]}"
+const OF_WEB: str = "project/oss/web"
+
+priv fn offer(kind: str, key: str, label: str, needs_change: bool, approved: bool) -> corvi_api.ScheduleOffer {
+    corvi_api.ScheduleOffer {
+        target: corvi_api.ScheduleTarget { kind: kind.clone(), key: key.clone() }, label: label.clone(), source: "project", file: "", needs_change: if needs_change { .Some(true) } else { .None }
+        content: "All of $label", content_revision: "of-$label", approved
+    }
 }
 
-test "a schedule is edited in pickers, and kept and approved with what the dialog holds" {
+/// The tab with what one can start there: a prompt that you approved, and a workflow that you did not.
+priv fn with_offers(schedules: str) -> Model {
     let m = on_web(.Schedules)
-    m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"desk\",\"approved\":true"))
-    m.update(.Project(.AskSchedule("deps.prompt.md")))
-    assert m.timing().told() == "Every weekday at 07:30" && m.words("schedule") == "Update"
+    m.office_heard(.Schedules { key: OF_WEB }, 200, schedules)
+    m.office_heard(.Offers { key: OF_WEB }, 200, std.json.encode(corvi_api.ScheduleOffers { offers: [offer("prompt", "project:deps", "Deps", false, true), offer("workflow", "workspace:tidy", "Tidy", true, false)] }))
+    m
+}
+
+priv fn deps() -> corvi_api.ScheduleTarget { corvi_api.ScheduleTarget { kind: "prompt", key: "project:deps" } }
+
+test "a schedule is edited in pickers, and kept with what the dialog holds" {
+    let m = with_offers(one_schedule(deps(), "deps.prompt.md", "of-Deps", true))
+    m.update(.Project(.AskSchedule("deps")))
+    assert m.timing().told() == "Every weekday at 07:30" && !m.makes_change()
     m.follow()
-    assert m.sent() == "GET /schedules/next?cron=30%207%20%2A%20%2A%201-5 \n"
+    std.test.assert_eq("asked", m.sent(), "GET /schedules/next?cron=30%207%20%2A%20%2A%201-5 \nGET /projects/web/schedule-offers?workspace=oss \n")
     // The expression starts as what the pickers said.
     m.update(.Pick { choice: .ScheduleRepeat, option: 4 })
     assert m.text(.ScheduleCron) == "30 7 * * 1-5"
     m.update(.Project(.KeepSchedule))
-    assert m.sent() == "PATCH /projects/web/schedules/deps.prompt.md?workspace=oss {\"revision\":\"s1\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"text\":\"Update\",\"waitForSlot\":false,\"approve\":true}\n"
+    let head = "PATCH /projects/web/schedules/deps?workspace=oss {\"revision\":\"s1\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"target\":{\"kind\":\"prompt\",\"key\":\"project:deps\"}"
+    std.test.assert_eq("without a change", m.sent(), "$head,\"waitForSlot\":false,\"change\":null}\n")
     m.granted(.Office(.ScheduleKept), 400, "{\"error\":\"no such time\"}")
     assert m.dialog == .Some(.Schedule) && m.office.problem == "no such time" && !m.office.is_busy
+    // What another window kept meanwhile is not written over: the server compares with the version that this dialog began from.
+    m.office_heard(.Schedules { key: OF_WEB }, 200, one_schedule(deps(), "deps.prompt.md", "of-Deps", true).replace("\"s1\"", "\"s2\""))
+    m.update(.Flip(.ScheduleChange))
+    let _ = m.sent()
+    m.update(.Project(.KeepSchedule))
+    std.test.assert_eq("with a change", m.sent(), "$head,\"change\":{\"repositories\":[\"https://host/web\"]},\"waitForSlot\":false}\n")
     m.granted(.Office(.ScheduleKept), 200, "{}")
     assert m.dialog is .None
 }
 
-test "keeping a schedule approves it only when it was approved, and is for this computer" {
+test "a new schedule needs something to start and a title, and approves the version that it shows" {
     let m = on_web(.Schedules)
-    // An approved one of another computer, also when it is off, and then one that this computer takes over.
-    for more in ["", ",\"enabled\":false"] {
-        m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"laptop\",\"approved\":true$more"))
-        m.update(.Project(.AskSchedule("deps.prompt.md")))
-        assert !m.approves_schedule()
-        m.update(.Flip(.ScheduleHere))
-        assert m.approves_schedule()
-    }
-    // The dialog does not show all of a file that nobody approved.
-    m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"laptop\",\"approved\":false"))
-    m.update(.Project(.AskSchedule("deps.prompt.md")))
-    m.update(.Flip(.ScheduleHere))
-    m.update(.Project(.KeepSchedule))
-    let sent = m.sent()
-    assert sent.contains("\"cronRunner\":\"desk\"") && sent.contains("\"approve\":false")
-}
-
-test "turning a schedule off keeps its approval, and gives none to one without" {
-    let m = on_web(.Schedules)
-    for (approved, id) in [("true", "deps.prompt.md"), ("false", "deps.prompt.md")] {
-        m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"desk\",\"approved\":$approved"))
-        m.update(.Project(.Turn { id: id.clone(), on: false }))
-        assert m.sent() == "PATCH /projects/web/schedules/deps.prompt.md?workspace=oss {\"revision\":\"s1\",\"enabled\":false,\"approve\":$approved}\n"
-    }
-    // The version that was on screen, whatever is in the list by now.
-    m.update(.Project(.Approve { id: "deps.prompt.md", revision: "s0" }))
-    assert m.sent() == "POST /projects/web/schedules/deps.prompt.md/approve?workspace=oss {\"revision\":\"s0\"}\n"
-}
-
-test "a new schedule needs a title and a text" {
-    let m = on_web(.Schedules)
-    // Not before it is known what the Corvi of the project can do.
+    // Not before the list was read.
     m.update(.Project(.AskSchedule("")))
     assert m.dialog is .None
-    m.office_heard(.Schedules { key: "project/oss/web" }, 200, "{\"machine\":\"desk\",\"schedules\":[]}")
+    m = with_offers("{\"schedules\":[],\"setupScripts\":[]}")
     m.update(.Project(.AskSchedule("")))
-    m.update(.Type { field: .ScheduleTitle, text: "Tidy" })
+    m.update(.Type { field: .ScheduleTitle, text: "Weekly" })
+    let _ = m.sent()
     m.update(.Project(.KeepSchedule))
     assert m.sent() == ""
-    m.write_on("schedule", .Text("Tidy up"), Room { w: 500.0, h: 200.0 })
-    m.update(.Pick { choice: .ScheduleKind, option: 1 })
+    m.update(.Pick { choice: .ScheduleTarget, option: 1 })
+    // A workflow is for a change, whatever the box says, and a change needs a repository.
+    assert m.makes_change() && m.approves_schedule() == "of-Tidy"
+    m.update(.Project(.PickRepository("https://host/web")))
     m.update(.Project(.KeepSchedule))
-    assert m.sent().starts_with("POST /projects/web/schedules?workspace=oss {\"kind\":\"script\",\"title\":\"Tidy\",\"cron\":\"0 9 * * 1\",\"text\":\"Tidy up\"")
+    assert m.sent() == ""
+    m.update(.Project(.PickRepository("https://host/web")))
+    m.write_on("schedule", .Text("Sweep"), Room { w: 500.0, h: 200.0 })
+    m.update(.Project(.KeepSchedule))
+    std.test.assert_eq("made", m.sent(), "POST /projects/web/schedules?workspace=oss {\"title\":\"Weekly\",\"cron\":\"0 9 * * 1\",\"target\":{\"kind\":\"workflow\",\"key\":\"workspace:tidy\"},\"change\":{\"repositories\":[\"https://host/web\"],\"plan\":\"Sweep\"},\"waitForSlot\":false,\"approve\":\"of-Tidy\"}\n")
+}
+
+test "what is chosen names a schedule without a title, and what is approved already is not approved again" {
+    let m = with_offers("{\"schedules\":[]}")
+    m.update(.Project(.AskSchedule("")))
+    m.update(.Pick { choice: .ScheduleTarget, option: 0 })
+    assert m.text(.ScheduleTitle) == "Deps" && m.approves_schedule().is_empty()
+    // An older Corvi has no such question.
+    m.office_heard(.Offers { key: OF_WEB }, 404, "{\"error\":\"not found\"}")
+    assert (m.offers_here() ?? return std.test.fail_msg("nothing said")).problem.contains("older") && m.offer_picked() is .None
+}
+
+test "a schedule is turned off, approved and deleted by what is on screen" {
+    let m = with_offers(one_schedule(deps(), "deps.prompt.md", "of-Deps", false))
+    m.update(.Project(.Turn { id: "deps", on: false }))
+    std.test.assert_eq("off", m.sent(), "PATCH /projects/web/schedules/deps?workspace=oss {\"revision\":\"s1\",\"enabled\":false}\n")
+    // The version that was on screen, whatever is in the list by now.
+    m.update(.Project(.Approve { target: deps(), revision: "s0" }))
+    std.test.assert_eq("approved", m.sent(), "POST /projects/web/schedule-approvals?workspace=oss {\"target\":{\"kind\":\"prompt\",\"key\":\"project:deps\"},\"revision\":\"s0\"}\n")
+    m.update(.Project(.AskDeleteSchedule("deps")))
+    assert m.dialog == .Some(.DeleteSchedule) && m.sent() == ""
+    m.update(.Project(.DeleteSchedule))
+    std.test.assert_eq("deleted", m.sent(), "DELETE /projects/web/schedules/deps?workspace=oss \n")
+    m.granted(.Office(.ScheduleKept), 200, "{\"deleted\":\"deps\"}")
+    assert m.dialog is .None
 }
 
 test "a change goes to another project of its workspace, and out of one" {
@@ -712,7 +730,7 @@ test "an imported project is shown with what came with it" {
     m.update(.Project(.Import))
     m.update(.Project(.Import))
     assert m.sent() == "POST /project-imports?workspace=oss {\"url\":\"git@host:me/api.git\"}\n"
-    let answer = "{\"project\":${SHARED.replace("web", "api")},\"scripts\":[\"a.script.md\"],\"profiles\":[],\"schedules\":[]}"
+    let answer = "{\"project\":${SHARED.replace("web", "api")},\"scripts\":[\"a.script.md\"],\"profiles\":[]}"
     // Whoever closed the dialog is told, and stays where they are.
     let away = m.clone()
     away.update(.CloseDialog)

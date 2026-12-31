@@ -96,7 +96,6 @@ priv fn settings_page(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
     if !m.prefs.problem.is_empty() { prose(mut v, "problem", m.prefs.problem, 13.0, p.error) }
     if page == REMOTE { return remote_access(m, p, mut v) }
     if page == DEVICES { return devices_page(m, p, mut v) }
-    if page == THIS_COMPUTER { return this_computer(m, p, mut v) }
     if page == VOICE { return voice_page(m, p, mut v) }
     if page == CONTEXTS { contexts_bar(m, p, mut v) }
     let why = m.no_fields(page)
@@ -479,13 +478,6 @@ priv fn remote_page(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         let now = corvi_core.json_text(now, ["workspace"]) ?? ""
         if !options.any({ one => one.0 == now }) { options.insert(0, (now.clone(), "Choose…")) ?? return }
         labelled(mut v, p, "which", "Workspaces on that server", "") { mut v => chooser(m, p, "remote", options.clone(), now, mut v) { value => choice_at(["workspaces", "$at", "remote", "workspace"], value) } }
-    }
-}
-
-priv fn this_computer(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    labelled(mut v, p, "machineName", "Name", "A prompt or script with a cron says by this name, in its cronRunner, which computer runs it. Under another name this computer runs none of those that name it now.") { mut v =>
-        let now = corvi_core.json_text(m.prefs.draft, ["machineName"]) ?? ""
-        entry_of(mut v, p, "entry", "Name", corvi_core.json_text(m.prefs.view, ["effective", "machineName"]) ?? "", .Fixed(32.0), false, now) { move text => Msg.Setting(.Put { path: ["machineName"], value: std.json.encode(text) }) }
     }
 }
 

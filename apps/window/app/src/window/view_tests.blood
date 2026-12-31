@@ -375,12 +375,26 @@ test "what is typed into a field stays in order" {
 }
 
 test "Ctrl+Enter confirms a dialog with a text of several lines, and Enter does not" {
-    let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies.prompt.md"))])
-    assert d.click("dialog/middle/panel/asks/paper/pad")
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))])
+    assert d.click("dialog/middle/panel/fields/inside/asks/paper/pad")
     d.send(.Key { key: .Enter })
     assert d.m.dialog == .Some(.Schedule) && d.m.words("schedule").contains("\n")
     d.send(.Key { key: .Enter, mods: ui.Mods { ctrl: true } })
     assert d.m.dialog is .None
+}
+
+test "the dialog of a schedule has its title and its buttons in a low window too" {
+    let begun = Desk.opened([.Go(.Project { at: 1, view: .Schedules })])
+    assert begun.click("$SHOWN_PLACE/scroll/schedules/does/new") && begun.w.focused() == schedule_field()
+    for (height, problem) in [(500.0f32, ""), (500.0f32, "Another window saved this schedule. Read it again."), (840.0, "")] {
+        let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Pick { choice: .ScheduleTarget, option: 2 }])
+        d.m.office.problem = problem.clone()
+        d.m.habits.window = Room { w: 1280.0, h: height }
+        d.send(.Resize { width: 1280.0, height })
+        assert d.w.rect_of(place_of("dialog/middle/panel/told")) is .Some(told) && told.y >= 0.0 && told.y + told.h <= height
+        let (.Some(name), .Some(keep)) = (d.w.rect_of(place_of("dialog/middle/panel/title")), d.w.rect_of(place_of("dialog/middle/panel/actions/do"))) else { assert false; return }
+        std.test.assert_eq("at $height with '$problem'", name.y >= 0.0 && keep.y + keep.h <= height, true)
+    }
 }
 
 test "Escape closes a dialog, also one that was opened with a button and has no field" {

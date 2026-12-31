@@ -263,7 +263,7 @@ priv fn Sample.read_projects(s: Sample, q: Query) -> Option<str> {
         for one in s.projects {
             if one.workspace != q.get("workspace") { continue }
             let one = one.clone()
-            if one.id == "the-interface" { one.approvals = .Some(s.schedules.filter({ it => !it.approved }).len()) }
+            if one.id == "the-interface" { one.approvals = .Some(s.schedules.filter({ it => corvi_core.standing_of(it) is .Unapproved }).len()) }
             own.push(move one)
         }
         return .Some(std.json.encode(corvi_api.ProjectList { projects: move own }))
@@ -273,7 +273,8 @@ priv fn Sample.read_projects(s: Sample, q: Query) -> Option<str> {
             for one in s.projects { if one.id == q.part(1) && one.workspace == q.get("workspace") { return .Some(std.json.encode(one)) } }
             .None
         }
-        "schedules" => .Some(std.json.encode(corvi_api.ScheduleList { machine: "desk-7f3a", schedules: if q.part(1) == "the-interface" { s.schedules.clone() } else { [] } }))
+        "schedules" => .Some(std.json.encode(if q.part(1) == "the-interface" { corvi_api.ScheduleList { schedules: s.schedules.clone(), setup_scripts: sample_setup() } } else { corvi_api.ScheduleList {} }))
+        "schedule-offers" => .Some(std.json.encode(corvi_api.ScheduleOffers { offers: sample_offers() }))
         "insights" => .Some(if q.part(3) == "runs" { std.json.encode(sample_runs(q.get("kind"))) } else { std.json.encode(sample_insights(q.part(1), (try std.num.parse_u64(q.get("days"))).ok() ?? 30)) })
         "harness-profiles" => .Some(offered_profiles())
         "harness-sessions" | "scripts" | "prompts" => .Some("[]")
@@ -312,7 +313,9 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
                 "harness-window" => s.start_agent(whose, body)
                 "remote" | "remote/check" => s.change_remote(method, q, body)
                 "" => if method == "PATCH" { s.change_project(q, body) } else { .None }
-                _ => if method == "PATCH" && q.part(2) == "schedules" { s.keep_schedule(q.part(3), body) } else { .None }
+                "schedules" => s.make_schedule(body)
+                "schedule-approvals" => s.approve_schedule(body)
+                _ => if q.part(2) != "schedules" { .None } else if method == "PATCH" { s.keep_schedule(q.part(3), body) } else if method == "DELETE" { s.delete_schedule(q.part(3)) } else { .None }
             }
         }
         "project-imports" => s.import_project(q.get("workspace"), body)
@@ -404,7 +407,7 @@ priv fn Sample.import_project(mut s: Sample, workspace: str, body: str) -> Optio
     let project = corvi_api.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: "Their shop", repository_info: [], is_closed: false, revision: "1", history: .Some(history) }
     s.files.push(MadeFile { root: folder_of_project(project), path: PROJECT_FILE, text: sample_record(project) })
     s.projects.push(project.clone())
-    .Some(std.json.encode(corvi_api.ProjectImported { project, scripts: ["scripts/deploy.script.md", "nightly.script.md"], profiles: ["careful.harness.md"], schedules: ["nightly.script.md"] }))
+    .Some(std.json.encode(corvi_api.ProjectImported { project, scripts: ["scripts/deploy.script.md", "nightly.script.md"], profiles: ["careful.harness.md"] }))
 }
 
 priv fn Sample.change_remote(mut s: Sample, method: str, q: Query, body: str) -> Option<str> {
@@ -448,18 +451,49 @@ priv fn Sample.make_project(mut s: Sample, workspace: str, body: str) -> Option<
     .Some(std.json.encode(one))
 }
 
+/// What a schedule starts, as a schedule of it says that; none when nothing has that name.
+priv fn offered(target: corvi_api.ScheduleTarget) -> Option<corvi_api.ScheduleOffer> {
+    for one in sample_offers() { if one.target == target { return .Some(one.clone()) } }
+    .None
+}
+
+priv fn Sample.make_schedule(mut s: Sample, body: str) -> Option<str> {
+    let it = (try std.json.decode<corvi_api.ScheduleCreate>(body)).ok() ?? return .None
+    let offer = offered(it.target)?
+    s.count += 1
+    let one = sample_schedule("new-${s.count}", it.title, it.cron, offer)
+    one.change = it.change.clone()
+    one.waits = .Some(it.waits)
+    one.approved = offer.approved || !it.approve.is_empty()
+    s.schedules.push(one.clone())
+    .Some(std.json.encode(one))
+}
+
 priv fn Sample.keep_schedule(mut s: Sample, id: str, body: str) -> Option<str> {
     let it = (try std.json.decode<corvi_api.ScheduleUpdate>(body)).ok() ?? return .None
     for one in mut s.schedules {
         if one.id != id { continue }
         one.title = it.title ?? one.title.clone()
         one.cron = it.cron ?? one.cron.clone()
-        one.text = it.text ?? one.text.clone()
+        if it.target is .Some(target) && offered(target) is .Some(offer) { one = corvi_api.Schedule { change: one.change.clone(), waits: one.waits, runs: one.runs.clone(), next: one.next.clone(), enabled: one.enabled, ..sample_schedule(id, one.title, one.cron, offer) } }
+        if it.change is .Some(change) { one.change = .Some(change.clone()) } else if corvi_core.json_at(body, ["change"]) is .Some(_) { one.change = .None }
         if it.waits is .Some(waits) { one.waits = .Some(waits) }
-        one.approved = it.approve ?? false
+        if it.enabled is .Some(enabled) { one.enabled = enabled }
+        if !it.approve.is_empty() { one.approved = true }
         return .Some(std.json.encode(one))
     }
     .None
+}
+
+priv fn Sample.approve_schedule(mut s: Sample, body: str) -> Option<str> {
+    let it = (try std.json.decode<corvi_api.ScheduleApproval>(body)).ok() ?? return .None
+    for one in mut s.schedules { if one.target == .Some(it.target.clone()) { one.approved = true } }
+    .Some("{}")
+}
+
+priv fn Sample.delete_schedule(mut s: Sample, id: str) -> Option<str> {
+    s.schedules.retain({ it => it.id != id })
+    .Some(std.json.encode(corvi_api.ScheduleDeleted { deleted: id.clone() }))
 }
 
 priv fn Sample.make_entry(mut s: Sample, body: str) -> Option<str> {

@@ -1,0 +1,156 @@
+/// A schedule was a prompt or a script in the folder of a project, with the times in it and the name of the computer that runs it.
+/// It is a record on that computer now, which names the file.
+namespace corvi_migrations
+
+/// What said when a file runs by itself.
+const OF_TIMES: [str; 3] = ["cron", "cronRunner", "waitForSlot"]
+
+/// Behind the name of what was remembered of a file that could not be converted.
+const ASIDE: str = ".old"
+
+/// The name that such a file has among what is kept of the schedules and the approvals.
+fn kept_name(relative: str) -> str { "${relative.replace("%", "%25").replace("/", "%2F")}.json" }
+
+fn object_at(path: str) -> Option<std.json.Value> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let value = std.json.Value.parse(corvi_base.read_if_there(path)? ?? return .None) ?? return .None
+    if value.is_object() { .Some(value) } else { .None }
+}
+
+fn key_in(record: std.json.Value) -> str { corvi_base.text_field(corvi_base.field(record, "target") ?? .Null, "key") ?? "" }
+
+fn kind_in(record: std.json.Value) -> str { corvi_base.text_field(corvi_base.field(record, "target") ?? .Null, "kind") ?? "" }
+
+/// The path of the record for this file: the one that an earlier try wrote, or one that nothing has. A prompt and a script can have
+/// one key.
+fn record_path(memories: str, file: corvi_configuration.ConfigFile) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let name = corvi_changes.slug(file.id, 60)
+    if name.is_empty() { name = "schedule" }
+    let path = "$memories/$name.json"
+    let count: u64 = 1
+    while kind_at(path)? is .Some(_) {
+        if object_at(path)? is .Some(there) { if key_in(there) == file.key() && kind_in(there) == file.kind.word() { return path } }
+        count += 1
+        path = "$memories/$name-$count.json"
+    }
+    path
+}
+
+/// Makes records of what this computer runs. The files of other computers stay as they are, to the byte: those can still have an
+/// earlier Corvi, and share the folder.
+fn schedules_apart(project: corvi_changes.ProjectFacts, places: corvi_base.Places, machine: str, mut reports: Vec<Report>) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let kept = "${places.workspaces_data}/${project.workspace}"
+    let memories = "$kept/schedules/${project.id}"
+    let there = corvi_configuration.read_folder(corvi_configuration.folder_of_project(project))
+    // What is remembered of these stays, and why; without a reason the user knows.
+    let unread: Vec<(str, str)> = []
+    let read: Vec<str> = []
+    for file in there.files {
+        if file.kind != .Prompt && file.kind != .Script { continue }
+        let kept_as = kept_name(file.relative)
+        if !file.is_readable {
+            unread.push((kept_as, "its file could not be read"))
+            continue
+        }
+        let Some(fields) = corvi_configuration.fields_of(file.text) else {
+            // It can be in the middle of an edit, or of a merge, whose marks can be above it too.
+            unread.push((kept_as, "it has no frontmatter that reads as YAML, and is to be corrected"))
+            continue
+        }
+        read.push(kept_as.clone())
+        let cron = (corvi_base.text_field(fields, "cron") ?? "").trim().clone()
+        if cron.is_empty() || machine.is_empty() || (corvi_base.text_field(fields, "cronRunner") ?? "").trim() != machine { continue }
+        // One with other bytes would lose them.
+        let next = if (try std.text.from_utf8(std.sys.Fs.read(file.path)?)) is .Ok(_) { without_times(file.text, fields) } else { Option<str>.None }
+        let .Some(text) = next else {
+            unread.push((kept_as, ""))
+            reports.push(Report { title: "The schedule ${file.relative} could not be converted, and does not run", detail: "${file.path}: it is not UTF-8, or its frontmatter does not read as YAML. Correct it, and make a schedule for it on the Schedules tab of the project." })
+            continue
+        }
+        let path = record_path(memories, file)?
+        if kind_at(path)? is .None {
+            // An earlier try can have set it aside.
+            let memory = object_at("$memories/$kept_as")? ?? object_at("$memories/$kept_as$ASIDE")? ?? corvi_base.object_of([])
+            std.sys.Fs.make_dir_all(memories)?
+            corvi_base.write_with(path, corvi_base.pretty(record_of(file, fields, cron, memory)), 0o644)?
+        }
+        // The user approved all of this text. What is taken out of it does not run.
+        let approval = "$kept/approvals/${project.id}/${kept_name(file.relative)}"
+        if object_at(approval)? is .Some(given) {
+            if corvi_base.text_field(given, "revision") == .Some(corvi_changes.revision_of(file.text)) {
+                let revision = corvi_base.text_value(corvi_changes.revision_of(text))
+                let renewed = corvi_base.with_field(corvi_base.with_field(given, "revision", revision.clone()), "asked", revision)
+                corvi_base.write_private(approval, corvi_base.pretty(corvi_base.with_field(renewed, "text", corvi_base.text_value(text))))?
+            }
+        }
+        // A link to a file stays a link.
+        corvi_base.write_with(std.sys.Fs.resolve(file.path)?, text, corvi_base.stat_of(file.path)?.mode.to_u32() & 0o777)?
+    }
+    for name in old_memories(memories)? {
+        let why: Option<str> = .None
+        for (one, reason) in unread { if one == name { why = .Some(reason.clone()) } }
+        if why is .Some(reason) { set_aside(memories, name, reason, project.folder, mut reports)? }
+        else if object_at("$memories/$name")? is .None { set_aside(memories, name, "", project.folder, mut reports)? }
+        // A record has what was in there, or its file is gone, or this computer did not run it.
+        else if read.contains(name) || there.gap.is_empty() { drop_memory(memories, name)? }
+        else { set_aside(memories, name, there.gap, project.folder, mut reports)? }
+    }
+}
+
+/// The file without its times. What was turned off was the schedule, unless the file sets up new checkouts too.
+fn without_times(text: str, fields: std.json.Value) -> Option<str> {
+    let next = text.clone()
+    for name in OF_TIMES { if corvi_base.field(fields, name).is_some() { next = corvi_configuration.with_front(next, name, .None)? } }
+    if corvi_base.flag_field(fields, "enabled") == .Some(false) && corvi_base.flag_field(fields, "onCreate") != .Some(true) { next = corvi_configuration.with_front(next, "enabled", .None)? }
+    .Some(next)
+}
+
+fn record_of(file: corvi_configuration.ConfigFile, fields: std.json.Value, cron: str, memory: std.json.Value) -> std.json.Value needs { std.sys.Clock } {
+    let title = (corvi_base.text_field(fields, "label") ?? "").trim().clone()
+    corvi_base.object_of([
+        ("title", corvi_base.text_value(if title.is_empty() { file.id } else { title })), ("cron", corvi_base.text_value(cron))
+        ("target", corvi_base.object_of([("kind", corvi_base.text_value(file.kind.word())), ("key", corvi_base.text_value(file.key()))]))
+        ("waitForSlot", corvi_base.flag_value(corvi_base.flag_field(fields, "waitForSlot") == .Some(true))), ("enabled", corvi_base.flag_value(corvi_base.flag_field(fields, "enabled") != .Some(false)))
+        ("timing", corvi_base.text_value(corvi_base.text_field(memory, "timing") ?? "")), ("since", corvi_base.text_value(corvi_base.text_field(memory, "since") ?? corvi_base.now_text()))
+        ("runs", corvi_base.list_of(corvi_base.items_field(memory, "runs")))
+    ])
+}
+
+/// The names of what an earlier Corvi remembered of files. As a record it would not read, so none of it stays under its name.
+fn old_memories(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<str> = []
+    for name in corvi_base.names_in(folder)? {
+        if !name.ends_with(".json") { continue }
+        let is_record = if object_at("$folder/$name")? is .Some(it) { !key_in(it).is_empty() } else { false }
+        if !is_record { all.push(name.clone()) }
+    }
+    all
+}
+
+/// With it go the claims on its runs, which have the name of the file: a record has claims by its own.
+fn drop_memory(folder: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let claims = "${name.strip_suffix(".json") ?? name}.claim-"
+    for one in corvi_base.names_in(folder)? { if one.starts_with(claims) { std.sys.Fs.remove("$folder/$one")? } }
+    std.sys.Fs.remove("$folder/$name")?
+}
+
+/// Keeps what is remembered of a file that could not be read under another name. The user is told when this computer ran it: it does
+/// not run any more. Without a reason they know.
+fn set_aside(folder: str, name: str, why: str, project: str, mut reports: Vec<Report>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let timing = if object_at("$folder/$name")? is .Some(it) { corvi_base.text_field(it, "timing") ?? "" } else { "" }
+    let kept = "$folder/$name$ASIDE"
+    if !why.is_empty() && !timing.is_empty() && timing != "off" {
+        let file = (name.strip_suffix(".json") ?? name).replace("%2F", "/").replace("%25", "%")
+        reports.push(Report { title: "The schedule $file could not be converted, and does not run", detail: "$project/$file: $why. Make a schedule for it on the Schedules tab of the project. What was remembered of its runs is in $kept." })
+    }
+    std.sys.Fs.rename("$folder/$name", kept)?
+}
+
+/// What is remembered for projects that are not there. One can come back, on a disk that is not mounted now.
+fn set_rest_aside(places: corvi_base.Places, mut reports: Vec<Report>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for workspace in corvi_base.names_in(places.workspaces_data)? {
+        let folder = "${places.workspaces_data}/$workspace/schedules"
+        for project in corvi_base.names_in(folder)? {
+            for name in old_memories("$folder/$project")? { set_aside("$folder/$project", name, "the folder of the project is not there", "${places.projects}/$workspace/$project", mut reports)? }
+        }
+    }
+}

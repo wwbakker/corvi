@@ -1,0 +1,94 @@
+/// What a schedule can start: the prompts, scripts and workflow templates that its project sees, its own and its workspace's.
+namespace corvi_schedules
+
+const STARTED: [corvi_configuration.Kind; 3] = [.Prompt, .Script, .Workflow]
+
+@derive(Eq, Show)
+enum Does { Prompt { it: corvi_configuration.Prompt }, Script { it: corvi_configuration.Script }, Workflow { flow: corvi_core.Flow } }
+
+/// One of them, as it was read. `text` is all that would run, which is what an approval is for: of a workflow with its steps
+/// written out, so that a step that changes needs another one too.
+@derive(Eq, Show)
+struct Target { file: corvi_configuration.ConfigFile, label: str, does: Does, text: str, is_on: bool = true, needs_change: bool = false }
+
+fn Target.name(target: Target) -> corvi_api.ScheduleTarget { corvi_api.ScheduleTarget { kind: target.file.kind.word(), key: target.file.key() } }
+
+fn Target.revision(target: Target) -> str { corvi_changes.revision_of(target.text) }
+
+/// Whose approvals count for it, and the name that it has among those.
+struct Pledge { by: corvi_changes.ProjectFacts, name: str }
+
+fn Target.pledge(target: Target, project: corvi_projects.Project) -> Pledge {
+    let file = target.file
+    // A project can have steps of its own in a workflow of the workspace, so its text is not that of the next project.
+    if target.does is .Workflow { .. } && file.source != .Project { return Pledge { by: project.facts(), name: "${file.source.word()}:${file.relative}" } }
+    Pledge { by: corvi_scripts.approver_of(project.facts(), file.source), name: file.relative.clone() }
+}
+
+fn Target.is_approved(target: Target, project: corvi_projects.Project) -> bool needs { corvi_settings.Settings, std.sys.Fs } {
+    let pledge = target.pledge(project)
+    corvi_scripts.is_approved(pledge.by, pledge.name, target.text)
+}
+
+/// Whether there is something in it to start.
+fn Target.is_empty(target: Target) -> bool { match target.does { .Prompt { it } => it.body.trim().is_empty(), .Script { it } => it.body.trim().is_empty(), .Workflow { flow } => flow.steps.is_empty() } }
+
+/// All configuration that a project sees.
+fn sight_of(project: corvi_projects.Project) -> corvi_configuration.Known needs { corvi_settings.Settings, std.sys.Fs } {
+    corvi_configuration.know_workflows(corvi_configuration.project_folders(corvi_settings.Settings.now().workspace(project.workspace), .Some(project.facts())))
+}
+
+fn is_startable(known: corvi_configuration.Known, at: u64) -> bool {
+    let file = known.files[at]
+    // That one tells an agent to follow the workflow of its change.
+    STARTED.any({ it => it == file.kind }) && !(file.kind == .Prompt && corvi_changes.last_part(file.id) == corvi_scripts.WORKFLOW_PROMPT)
+}
+
+fn target_at(known: corvi_configuration.Known, at: u64) -> Target fails { corvi_base.Refusal } {
+    let file = known.files[at].clone()
+    let reasons: Vec<str> = known.said[at].problems.clone()
+    if reasons.is_empty() {
+        match file.kind {
+            .Prompt => match corvi_configuration.read_prompt(file.text) {
+                .Ok(it) => return Target { label: it.label.clone(), text: file.text.clone(), is_on: it.is_on, needs_change: !it.phases.is_empty(), does: .Prompt { it }, file }
+                .Err(all) => { reasons = all }
+            }
+            .Script => match corvi_configuration.read_script(file.text) {
+                .Ok(it) => return Target { label: it.label.clone(), text: file.text.clone(), is_on: it.is_on, needs_change: !it.phases.is_empty(), does: .Script { it }, file }
+                .Err(all) => { reasons = all }
+            }
+            _ => if known.template(at) is .Some(flow) { return Target { label: known.said[at].label.clone(), text: flow.whole_text(), is_on: !known.said[at].is_off, needs_change: true, does: .Workflow { flow }, file } }
+        }
+    }
+    fail corvi_base.wrong("${file.relative} cannot be used: ${std.text.join(reasons, "; ")}")
+}
+
+/// The one that a schedule names. What could not be read can be the very file, and that is said.
+fn find_target(known: corvi_configuration.Known, named: corvi_api.ScheduleTarget) -> Target fails { corvi_base.Refusal } {
+    let kind = corvi_configuration.kind_named(named.kind) ?? fail corvi_base.wrong("a schedule starts a prompt, a script or a workflow, and not \"${named.kind}\"")
+    if !STARTED.any({ it => it == kind }) { fail corvi_base.wrong("a schedule starts a prompt, a script or a workflow, and no ${kind.label()}") }
+    match corvi_configuration.match_in(known.files, named.key, .None, { at => known.files[at].kind == kind && is_startable(known, at) }) {
+        .One { at } => target_at(known, at)?
+        .Several { .. } => fail corvi_base.wrong("\"${named.key}\" names several files: say which with its path")
+        .None => {
+            if !known.gaps.is_empty() { fail corvi_base.broken("the ${kind.label()} ${named.key} was not found, and not everything was read: ${known.gaps[0]}") }
+            fail corvi_base.missing("there is no ${kind.label()} ${named.key}")
+        }
+    }
+}
+
+/// All that a schedule can start, by kind and by what each is called. One that is off or does not read is not offered.
+pub fn offers(project: corvi_projects.Project) -> corvi_api.ScheduleOffers needs { corvi_settings.Settings, std.sys.Fs } {
+    let known = sight_of(project)
+    let all: Vec<corvi_api.ScheduleOffer> = []
+    for at in corvi_configuration.most_specific(known.files, { it => is_startable(known, it) }) {
+        let target = (try target_at(known, at)).ok() ?? continue
+        if !target.is_on || target.is_empty() { continue }
+        all.push(corvi_api.ScheduleOffer {
+            target: target.name(), label: target.label.clone(), source: target.file.source.word(), file: target.file.relative.clone(), needs_change: if target.needs_change { .Some(true) } else { .None }
+            content: target.text.clone(), content_revision: target.revision(), approved: target.is_approved(project)
+        })
+    }
+    all.sort_by_key({ it => "${it.target.kind}\0${it.label.lower()}\0${it.target.key}" })
+    corvi_api.ScheduleOffers { problem: if known.gaps.is_empty() { "" } else { known.gaps[0].clone() }, offers: all }
+}

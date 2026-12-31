@@ -8,7 +8,7 @@ const STARTING: str = "orchestrator-starts"
 /// it takes no slot.
 pub fn start(workspace: str, project: str, entry: str) -> corvi_api.OrchestratorStart
     needs {
-        Observing, corvi_base.News, corvi_change_workflow.Agents, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Starts, std.sys.Stdio
+        Observing, corvi_base.News, corvi_change_workflow.Agents, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Starts, corvi_terminals.Outfitter, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     corvi_changes.wait_for(STARTING)
     defer corvi_changes.Changes.done_with(STARTING)

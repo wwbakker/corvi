@@ -1,5 +1,5 @@
-/// What is remembered of a schedule: from when its times count, and how its runs went. That is a file for each beside the
-/// other data of the workspace, not in the folder of the project, whose history would get a commit for every run.
+/// The schedules of a project, each with its settings and how its runs went. That is a file for each beside the other data of the
+/// workspace: this computer runs them, and the history of the project's folder would get a commit for every run.
 ///
 /// Two servers can share these files. Therefore a run that is due is claimed first, with a file that only one can make.
 namespace corvi_schedules
@@ -8,9 +8,18 @@ const RUNS_KEPT: u64 = 20
 const RECORD_ENDING: str = ".json"
 const CLAIM: str = ".claim-"
 const NEVER: str = "1970-01-01T00:00:00.000Z"
+/// How many schedules can have one title.
+const MOST_WITH_ONE_TITLE: u64 = 99
 
 @derive(std.Json, Eq, Show)
-struct Memory {
+struct Record {
+    title: str
+    cron: str
+    target: corvi_api.ScheduleTarget
+    /// The change that is made for each run; none for a run in the project itself.
+    @std.Json(omit_empty) change: Option<corvi_api.ScheduleChange> = .None
+    @std.Json(rename: "waitForSlot") waits: bool = false
+    enabled: bool = true
     /// The timing that its times count for, or `off` while it does not run.
     timing: str = ""
     /// Only times after this one count. A run moves it to the time that it was for.
@@ -19,56 +28,97 @@ struct Memory {
     runs: Vec<corvi_api.ScheduleRun> = []
 }
 
-/// The folder with what is remembered of the schedules of a project.
+/// What tells its settings from another version. How its runs go is no edit.
+fn Record.revision(record: Record) -> str { corvi_changes.revision_of(std.json.encode(Record { timing: "", since: "", runs: [], ..record.clone() })) }
+
+/// The folder with the schedules of a project.
 struct Shelf { folder: str }
 
 fn shelf_of(workspace: str, project: str) -> Shelf needs { corvi_settings.Settings } { Shelf { folder: "${corvi_settings.Settings.places().workspaces_data}/$workspace/schedules/$project" } }
 
-/// The start of the names of its files: a path has no place in a name.
+/// The start of the names of its files. An id comes from clients, and is no path.
 fn Shelf.stem(shelf: Shelf, id: str) -> str { "${shelf.folder}/${corvi_scripts.file_name_of(id)}" }
 
 fn Shelf.path(shelf: Shelf, id: str) -> str { "${shelf.stem(id)}$RECORD_ENDING" }
 
-/// None of one that was not seen before. That a file does not read is a refusal: as a new one its times would count again.
-fn Shelf.read(shelf: Shelf, id: str) -> Option<Memory> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+/// Who looks at a schedule, or changes what a look finds, takes this first: a look that began earlier would undo that.
+fn Shelf.looks(shelf: Shelf, id: str) -> str { "looking at ${shelf.stem(id)}" }
+
+/// The ids of all of them, by name. That the folder does not read is a refusal, and not that there are none.
+fn Shelf.ids(shelf: Shelf) -> Vec<str> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    match (try corvi_base.names_in(shelf.folder)) {
+        .Ok(names) => {
+            let all: Vec<str> = []
+            for name in names { if name.ends_with(RECORD_ENDING) { all.push(corvi_scripts.path_in_name(name[0..name.len() - RECORD_ENDING.len()].clone())) } }
+            all
+        }
+        .Err(error) => fail corvi_base.broken("could not read the schedules in ${shelf.folder}: ${corvi_base.io_failure(error)}")
+    }
+}
+
+/// None of one that is not there. That a file does not read is a refusal.
+fn Shelf.read(shelf: Shelf, id: str) -> Option<Record> needs { std.sys.Fs } fails { corvi_base.Refusal } {
     let path = shelf.path(id)
     let text = match (try corvi_base.read_if_there(path)) {
         .Ok(text) => text ?? return .None
-        .Err(error) => fail corvi_base.broken("could not read what is remembered of the schedule, $path: ${corvi_base.io_failure(error)}")
+        .Err(error) => fail corvi_base.broken("could not read the schedule, $path: ${corvi_base.io_failure(error)}")
     }
-    match (try std.json.decode<Memory>(text)) {
-        .Ok(memory) => .Some(memory)
-        .Err(bad) => fail corvi_base.broken("could not read what is remembered of the schedule, $path: ${bad.format()}")
+    match (try std.json.decode<Record>(text)) {
+        .Ok(record) => .Some(record)
+        .Err(bad) => fail corvi_base.broken("could not read the schedule, $path: ${bad.format()}")
     }
 }
 
-/// Changes what is remembered, from what is there at that moment.
-fn Shelf.edit(shelf: Shelf, id: str, edit: |mut Memory|) needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+fn Shelf.must_read(shelf: Shelf, id: str) -> Record needs { std.sys.Fs } fails { corvi_base.Refusal } { shelf.read(id)? ?? fail corvi_base.missing("no schedule $id") }
+
+fn text_in(record: Record) -> str { corvi_base.pretty(std.json.Value.parse(std.json.encode(record)) ?? .Null) }
+
+/// Keeps a new one under the first name of its title that is free, and answers that. It is there as a whole at once.
+fn Shelf.add(shelf: Shelf, record: Record) -> str needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let name = corvi_changes.slug(record.title, 60)
+    if name.is_empty() { fail corvi_base.wrong("the title needs a letter or a digit") }
+    let (pid, nonce) = std.sys.Fs.temp_seed(shelf.folder)
+    let beside = "${shelf.folder}/.new.$pid.$nonce"
+    let written: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.make_dir_all(shelf.folder)?
+        corvi_base.write_with(beside, text_in(record), 0o644)?
+    }
+    if written is .Err(error) { fail corvi_base.broken("could not write a schedule in ${shelf.folder}: ${corvi_base.io_failure(error)}") }
+    defer { let _ = try std.sys.Fs.remove(beside) }
+    for number in 1..MOST_WITH_ONE_TITLE + 1 {
+        let id = if number == 1 { name.clone() } else { "$name-$number" }
+        match (try std.sys.Fs.link_os(std.path.OsPath.from_str(beside), std.path.OsPath.from_str(shelf.path(id)))) {
+            .Ok(_) => return id
+            .Err(error) => if error.kind != .Exists { fail corvi_base.broken("could not write ${shelf.path(id)}: ${corvi_base.io_failure(error)}") }
+        }
+    }
+    fail corvi_base.conflict("there are too many schedules called \"${record.title}\": choose another title")
+}
+
+/// Changes one, from what is there at that moment. One that was deleted meanwhile stays gone.
+fn Shelf.edit(shelf: Shelf, id: str, edit: |mut Record|) needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let path = shelf.path(id)
     corvi_changes.wait_for(path)
     defer corvi_changes.Changes.done_with(path)
-    let memory = shelf.read(id)? ?? Memory { since: corvi_base.now_text() }
-    edit(mut memory)
-    let done: Result<(), std.sys.IoError> = try {
-        std.sys.Fs.make_dir_all(shelf.folder)?
-        corvi_base.write_with(path, corvi_base.pretty(std.json.Value.parse(std.json.encode(memory)) ?? .Null), 0o644)?
-    }
-    if done is .Err(error) { fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}") }
+    let record = shelf.must_read(id)?
+    edit(mut record)
+    if (try corvi_base.write_with(path, text_in(record), 0o644)) is .Err(error) { fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}") }
 }
 
-/// The last run that started an agent: until that is finished, no other starts.
-fn Memory.last_started(memory: Memory) -> Option<corvi_api.ScheduleRun> {
-    for run in memory.runs { if run.outcome == "started" { return .Some(run.clone()) } }
+/// The last run that began something: until that is finished, no other begins. One that failed halfway counts when it left a
+/// change, or each run would leave another.
+fn Record.last_begun(record: Record) -> Option<corvi_api.ScheduleRun> {
+    for run in record.runs { if run.outcome == "started" || (run.outcome == "failed" && !run.changes.is_empty()) { return .Some(run.clone()) } }
     .None
 }
 
-/// Adds a run. The last one that started an agent stays, however many were skipped since.
-fn Memory.add(mut memory: Memory, run: corvi_api.ScheduleRun) {
-    let _ = try memory.runs.insert(0, run.clone())
-    while memory.runs.len() > RUNS_KEPT {
-        let last = memory.runs.len() - 1
-        let is_needed = memory.last_started() == .Some(memory.runs[last].clone())
-        let _ = try memory.runs.remove(if is_needed { last - 1 } else { last })
+/// Adds a run. The last one that began something stays, however many were skipped since.
+fn Record.add(mut record: Record, run: corvi_api.ScheduleRun) {
+    let _ = try record.runs.insert(0, run.clone())
+    while record.runs.len() > RUNS_KEPT {
+        let last = record.runs.len() - 1
+        let is_needed = record.last_begun() == .Some(record.runs[last].clone())
+        let _ = try record.runs.remove(if is_needed { last - 1 } else { last })
     }
 }
 
@@ -78,27 +128,26 @@ fn began_at(run: corvi_api.ScheduleRun) -> str { if run.started_at.is_empty() { 
 struct Place { id: str, run: corvi_api.ScheduleRun }
 
 /// The runs that were started in this window, the last first.
-fn Shelf.runs_in(shelf: Shelf, window: str) -> Vec<Place> needs { std.sys.Fs } {
+fn Shelf.runs_in(shelf: Shelf, window: str) -> Vec<Place> needs { std.sys.Fs } fails { corvi_base.Refusal } {
     let all: Vec<Place> = []
-    for name in corvi_base.names_in(shelf.folder) ?? [] {
-        if !name.ends_with(RECORD_ENDING) { continue }
-        let id = corvi_scripts.path_in_name(name[0..name.len() - RECORD_ENDING.len()].clone())
-        let memory = ((try shelf.read(id)).ok() ?? .None) ?? continue
-        for run in memory.runs { if run.window == window { all.push(Place { id: id.clone(), run: run.clone() }) } }
+    for id in shelf.ids()? {
+        let record = ((try shelf.read(id)).ok() ?? .None) ?? continue
+        for run in record.runs { if run.window == window { all.push(Place { id: id.clone(), run: run.clone() }) } }
     }
     all.sort_by_key({ it => began_at(it.run) })
     all.reverse()
     all
 }
 
+/// Changes a run that is remembered, which its time and its window tell from the others.
 fn Shelf.edit_run(shelf: Shelf, place: Place, edit: |mut corvi_api.ScheduleRun|) needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
-    shelf.edit(place.id, { mut memory => for i in 0..memory.runs.len() { if memory.runs[i].window == place.run.window && began_at(memory.runs[i]) == began_at(place.run) { edit(mut memory.runs[i]) } } })?
+    shelf.edit(place.id, { mut record => for i in 0..record.runs.len() { if record.runs[i].window == place.run.window && began_at(record.runs[i]) == began_at(place.run) { edit(mut record.runs[i]) } } })?
 }
 
 /// Remembers that the agent in this window made a change, when it was started for a run. Answers whether it was.
 pub fn note_change(workspace: str, project: str, window: str, change: str) -> bool needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let shelf = shelf_of(workspace, project)
-    for place in shelf.runs_in(window) {
+    for place in shelf.runs_in(window)? {
         shelf.edit_run(place, { mut run => run.changes.push(change.clone()) })?
         return true
     }
@@ -111,36 +160,34 @@ fn Shelf.claim_path(shelf: Shelf, id: str, at: i64) -> str { "${shelf.stem(id)}$
 /// it. It is marked as done before it is, so a server that stops halfway loses it, and never does it twice.
 fn Shelf.claim(shelf: Shelf, id: str, at: i64) -> bool needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let path = shelf.claim_path(id, at)
-    let done: Result<(), std.sys.IoError> = try {
-        std.sys.Fs.make_dir_all(shelf.folder)?
-        std.sys.Fs.close(move std.sys.Fs.open(path, .CreateNew)?)?
-    }
+    let done: Result<(), std.sys.IoError> = try { std.sys.Fs.close(move std.sys.Fs.open(path, .CreateNew)?)? }
     if done is .Err(error) {
         if error.kind == .Exists { return false }
         fail corvi_base.broken("could not claim the run of $id: ${corvi_base.io_failure(error)}")
     }
     let is_ours = false
-    shelf.edit(id, { mut memory =>
+    shelf.edit(id, { mut record =>
         // Another server can have run it since the caller looked, or the user turned it off or changed its times.
-        if ns_of(memory.since) < at {
+        if ns_of(record.since) < at {
             is_ours = true
-            memory.since = text_of(at)
+            record.since = text_of(at)
         }
     })?
     // Those of earlier runs, which this schedule is past.
-    for name in corvi_base.names_in(shelf.folder) ?? [] { if "${shelf.folder}/$name".starts_with("${shelf.stem(id)}$CLAIM") && "${shelf.folder}/$name" != path { let _ = try std.sys.Fs.remove("${shelf.folder}/$name") } }
+    shelf.unclaim(id, path)
     is_ours
 }
 
-fn Shelf.forget(shelf: Shelf, id: str) needs { std.sys.Fs } {
-    for name in corvi_base.names_in(shelf.folder) ?? [] { if "${shelf.folder}/$name" == shelf.path(id) || "${shelf.folder}/$name".starts_with("${shelf.stem(id)}$CLAIM") { let _ = try std.sys.Fs.remove("${shelf.folder}/$name") } }
+/// Takes away the claims on runs of a schedule, but for this one.
+fn Shelf.unclaim(shelf: Shelf, id: str, but: str) needs { std.sys.Fs } {
+    for name in corvi_base.names_in(shelf.folder) ?? [] { if "${shelf.folder}/$name".starts_with("${shelf.stem(id)}$CLAIM") && "${shelf.folder}/$name" != but { let _ = try std.sys.Fs.remove("${shelf.folder}/$name") } }
 }
 
-/// Forgets the schedules that are not there any more: one that is made later with the same name is a new one.
-fn Shelf.keep(shelf: Shelf, ids: [str]) needs { std.sys.Fs } {
-    for name in corvi_base.names_in(shelf.folder) ?? [] {
-        if !name.ends_with(RECORD_ENDING) { continue }
-        let id = corvi_scripts.path_in_name(name[0..name.len() - RECORD_ENDING.len()].clone())
-        if !ids.any({ it => it == id }) { shelf.forget(id) }
-    }
+/// Deletes one, with what is remembered of its runs. One that is gone already is as it should be.
+fn Shelf.forget(shelf: Shelf, id: str) needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let path = shelf.path(id)
+    corvi_changes.wait_for(path)
+    defer corvi_changes.Changes.done_with(path)
+    if (try std.sys.Fs.remove(path)) is .Err(error) { if error.kind != .NotFound { fail corvi_base.broken("could not delete $path: ${corvi_base.io_failure(error)}") } }
+    shelf.unclaim(id, "")
 }

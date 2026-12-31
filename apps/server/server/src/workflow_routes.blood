@@ -30,11 +30,7 @@ const WORKFLOW_PATHS: [(str, str, u32); 18] = [
     ("GET", "/api/projects/:id/prompts", PROJECT_PROMPTS), ("POST", "/api/projects/:id/prompts", SEND_PROJECT_PROMPT)
 ]
 
-/// A change with its terminals, for running something in them.
-fn stage_of(change: corvi_changes.Change) -> corvi_scripts.Stage needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
-    corvi_scripts.Stage { of: corvi_scripts.subject_of_change(change), place: place_of_change(change), has_workflow: corvi_change_workflow.flow_of(change).is_some() }
-}
-
+/// A project with its terminals, for running something in them.
 fn stage_of_project(project: corvi_projects.Project) -> corvi_scripts.Stage needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
     corvi_scripts.Stage { of: corvi_scripts.subject_of_project(project.facts()), place: place_of_project(project.workspace, project.id), has_workflow: false }
 }
@@ -68,7 +64,7 @@ fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
         PROMPTS => corvi_base.answer_json(200, corvi_scripts.offers(corvi_scripts.subject_of_change(change), .Prompt))
         RUN_SCRIPT | SEND_PROMPT => {
             must_run(change)?
-            run_asked(stage_of(change), if found.id == RUN_SCRIPT { .Script } else { .Prompt }, ask)?
+            run_asked(corvi_change_workflow.stage_of(change), if found.id == RUN_SCRIPT { .Script } else { .Prompt }, ask)?
         }
         SHOW_WORKFLOW => corvi_base.answer_json(200, corvi_change_workflow.view(change))
         REPLACE_WORKFLOW => {
@@ -151,7 +147,7 @@ fn follow_phase(seen: corvi_changes.Change, phase: str)
 
 /// Makes new checkouts ready, and says in the log what could not be started.
 fn set_up_quietly(change: corvi_changes.Change, made: [str]) needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
-    for failure in corvi_scripts.set_up(stage_of(change), made) { corvi_base.complain("${change.id}: ${failure.error}") }
+    for failure in corvi_scripts.set_up(corvi_change_workflow.stage_of(change), made) { corvi_base.complain("${change.id}: ${failure.error}") }
 }
 
 /// Starts the agents that waited for their change.

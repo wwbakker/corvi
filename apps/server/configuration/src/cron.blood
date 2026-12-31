@@ -1,17 +1,7 @@
-/// When a script or a prompt of a project runs by itself.
+/// The times of a schedule, as a cron expression says them.
 namespace corvi_configuration
 
 const CRON_FIELDS: str = "five fields: minute, hour, day of the month, month and day of the week"
-
-@derive(Eq, Show)
-pub struct Timer {
-    /// Empty for what only runs when somebody asks.
-    cron: str = ""
-    /// The name of the one computer that runs it.
-    runner: str = ""
-    /// It runs only while fewer changes are worked on than there may be.
-    waits: bool = false
-}
 
 fn words_of(text: str) -> u64 {
     let count: u64 = 0
@@ -41,35 +31,17 @@ pub fn read_cron(cron: str) -> schedule.CronSchedule fails { corvi_base.Refusal 
     }
 }
 
-fn Reading.timer(mut reading: Reading, phases: [str], body: str) -> Timer {
-    let timer = Timer { cron: reading.text("cron", "must be text"), runner: reading.text("cronRunner", "must be the name of a computer"), waits: reading.flag("waitForSlot", false) }
-    if timer.cron.is_empty() { return timer }
-    if (try read_cron(timer.cron)) is .Err(refusal) { reading.reasons.push(refusal.message()) }
-    if phases.len() > 0 { reading.reasons.push("phases: does not go with cron, which runs in a project and not in a change") }
-    if body.trim().is_empty() { reading.reasons.push("the text is empty: it is what runs") }
-    timer
-}
-
-/// Why the fields of a file do not read. A `*` means something of its own at the start of a value.
-fn unreadable(text: str) -> str { if has_cron_line(text) { "$UNREADABLE (a cron that starts with * needs quotes)" } else { UNREADABLE } }
-
 fn has_line_of(text: str, field: str) -> bool { text.starts_with("---") && text.split("\n").any({ it => it.starts_with("$field:") }) }
-
-/// Whether somebody wrote a `cron` in this file, also when its fields do not read.
-fn has_cron_line(text: str) -> bool { has_line_of(text, "cron") }
 
 /// Whether a file has this field, whatever is wrong with it.
 pub fn has_field(text: str, field: str) -> bool { if fields_of(text) is .Some(fields) { corvi_base.field(fields, field).is_some() } else { has_line_of(text, field) } }
 
-/// What there is to say about a timer in this place.
-fn Timer.warnings(timer: Timer, source: Source) -> Vec<str> {
-    if timer.cron.is_empty() {
-        let out: Vec<str> = []
-        if !timer.runner.is_empty() { out.push("cronRunner: does nothing without a cron") }
-        if timer.waits { out.push("waitForSlot: does nothing without a cron") }
-        return out
-    }
-    if source != .Project { return ["cron: only what is in a project's folder runs by itself, so it does nothing here"] }
-    if timer.runner.is_empty() { return ["cronRunner: names the computer that runs it. Without one it does not run by itself"] }
-    []
+/// What a schedule was when a prompt or a script said itself when it runs. A project that is shared can still have such a file, of
+/// a computer with an older Corvi.
+const OF_TIMES: [str; 3] = ["cron", "cronRunner", "waitForSlot"]
+
+fn time_warnings(fields: std.json.Value) -> Vec<str> {
+    let all: Vec<str> = []
+    for name in OF_TIMES { if corvi_base.field(fields, name).is_some() { all.push("$name: does nothing here. What runs at set times is made on the Schedules tab of a project") } }
+    all
 }

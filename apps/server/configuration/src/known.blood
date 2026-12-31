@@ -44,8 +44,8 @@ fn wrong(problems: Vec<str>) -> Said { Said { problems: problems.clone() } }
 fn said_of(file: ConfigFile) -> Said {
     if !file.is_readable { return wrong(["cannot read this file"]) }
     match file.kind {
-        .Script => match read_script(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: it.timer.warnings(file.source) }, .Err(reasons) => wrong(reasons) }
-        .Prompt => match read_prompt(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: it.timer.warnings(file.source) }, .Err(reasons) => wrong(reasons) }
+        .Script => match read_script(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: it.warnings.clone() }, .Err(reasons) => wrong(reasons) }
+        .Prompt => match read_prompt(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: it.warnings.clone() }, .Err(reasons) => wrong(reasons) }
         .Query => match read_query(file.text) {
             .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: if file.source == .Repository { ["nothing runs a query of a checkout: it counts in a project and in a workspace"] } else { [] } }
             .Err(reasons) => wrong(reasons)

@@ -6,11 +6,12 @@ namespace corvi_migrations
 @derive(Eq, Show)
 pub struct Report { title: str, detail: str }
 
-const NAMES: [str; 12] = [
+const NAMES: [str; 13] = [
     "2026-12-18-scripts-and-prompts", "2026-12-22-change-harness-profiles", "2026-12-22-feedback-repositories"
     "2026-12-22-harness-profile-defaults", "2026-12-22-notes-into-extension", "2026-12-25-without-workers"
     "2026-12-29-builtins-into-workspaces", "2026-12-29-secrets-apart", "2026-12-29-without-standing-agent"
     "2026-12-29-project-repositories", "2026-12-29-schedules-into-prompts", "2026-12-30-closed-projects"
+    "2026-12-31-schedules-apart"
 ]
 
 /// Settings of when Corvi could run work in containers and on other computers.
@@ -69,6 +70,17 @@ fn run(name: str, file: std.json.Value, places: corvi_base.Places, mut reports: 
             file.clone()
         }
         "2026-12-30-closed-projects" => with_closed_projects(file, config, places)?
+        "2026-12-31-schedules-apart" => {
+            for workspace in corvi_base.names_in(places.projects)? {
+                for project in corvi_base.names_in("${places.projects}/$workspace")? {
+                    let folder = "${places.projects}/$workspace/$project"
+                    // Also one that is a link, as the server has them.
+                    if (try corvi_base.stat_of(folder)) is .Ok(it) && it.kind == .Dir { schedules_apart(corvi_changes.ProjectFacts { id: project.clone(), workspace: workspace.clone(), title: project.clone(), folder }, places, config.machine, mut reports)? }
+                }
+            }
+            set_rest_aside(places, mut reports)?
+            file.clone()
+        }
         _ => {
             for folder in change_folders(config)? { without_worker(folder, mut reports)? }
             let windows = "${places.state}/terminal-windows.json"
@@ -317,7 +329,7 @@ fn schedules_into_prompts(folder: str, memories: str, machine: str, mut reports:
         // One with other bytes would lose them.
         let text = std.text.from_utf8(std.sys.Fs.read("$folder/$name")?) ?? ""
         let .Some(next) = as_prompt(text, machine) else {
-            reports.push(Report { title: "The schedule $id was left as it is, and does not run", detail: "$folder/$name: it is not UTF-8, or its frontmatter does not read as YAML. Correct it, and rename it to $id.prompt.md with a label, a cron and a cronRunner." })
+            reports.push(Report { title: "The schedule $id was left as it is, and does not run", detail: "$folder/$name: it is not UTF-8, or its frontmatter does not read as YAML. Correct it, rename it to $id.prompt.md with a label, and make a schedule for it on the Schedules tab of the project." })
             continue
         }
         let to = prompt_beside(folder, id, next)?
@@ -329,7 +341,7 @@ fn schedules_into_prompts(folder: str, memories: str, machine: str, mut reports:
             reports.push(Report { title: "The schedule $id has words in braces, which are filled in now", detail: "$folder/$to: a prompt replaces {title}, {plan} and the like, by nothing where there is no change. Take the braces away where they are meant as they are." })
         }
         if corvi_base.text_field(corvi_configuration.fields_of(text) ?? .Null, "timezone") is .Some(zone) && !zone.trim().is_empty() {
-            reports.push(Report { title: "The schedule $id was for the time zone $zone", detail: "$folder/$to: its times are those of this computer now. Change its cron when that is another zone." })
+            reports.push(Report { title: "The schedule $id was for the time zone $zone", detail: "$folder/$to: its times are those of this computer now. Change them on the Schedules tab of the project when that is another zone." })
         }
     }
 }

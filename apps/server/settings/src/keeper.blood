@@ -197,7 +197,6 @@ pub fn settings_view(status: corvi_api.AccessStatus) -> corvi_api.SettingsView n
     effective.push(("migrations", corvi_base.texts_value(config.migrations)))
     for one in config.scope.fields() { effective.push(one.clone()) }
     effective.push(("devices", devices_view(config.devices)))
-    effective.push((MACHINE, corvi_base.text_value(config.machine)))
     effective.push(("remoteAccess", access_value(config.remote_access)))
     effective.push(("workspaces", std.json.Value.parse(std.json.encode(workspaces_view())) ?? .Null))
     let overridden: std.Map<str, str> = std.Map.new()

@@ -198,13 +198,10 @@ test "a template that is named says why it cannot be used" {
     }
 }
 
-/// Every agent that is started is written down in a file.
-layer Notebook(path: str): Agents needs { std.sys.Fs } {
-    fn check(change: corvi_changes.Change, is_behind: bool) fails { corvi_base.Refusal } {}
-    fn open(change: corvi_changes.Change, prompt: str, is_behind: bool) fails { corvi_base.Refusal } {
-        let before = (try std.sys.Fs.read_text(path)).ok() ?? ""
-        let _ = try std.sys.Fs.write(path, std.bytes.of_str("$before${change.id}: $prompt\n"))
-    }
+/// Writes down in a file what begins.
+fn note_begun(path: str, change: corvi_changes.Change, held: Held) -> Result<(), corvi_base.Refusal> needs { std.sys.Fs } {
+    let what = match held.work { .Agent { prompt } => prompt.clone(), .Script { key, .. } => key.clone() }
+    match (try std.sys.Fs.write(path, std.bytes.of_str("${notes(path)}${change.id}: $what\n"))) { .Ok(_) => .Ok(()), .Err(error) => .Err(corvi_base.broken(corvi_base.io_failure(error))) }
 }
 
 /// A lounge, and folders of its own for the changes "A" and "B" and the cancelled "C".
@@ -238,16 +235,16 @@ test "an agent waits until its change is ready, and one that is dropped or whose
         let bench = Bench.open(folder.path(), "")?
         defer Bench.close(move bench)
         let path = "${folder.path()}/notes"
-        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), InLounge(bench.lounge), Notebook(path) } {
-            for id in ["A", "B", "C"] { Starts.hold(id, "go", false)? }
+        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), InLounge(bench.lounge) } {
+            for id in ["A", "B", "C"] { Starts.hold(id, .Agent { prompt: "go" }, false)? }
             // It is the same start, and not another one.
-            Starts.hold("A", "again", false)?
+            Starts.hold("A", .Agent { prompt: "again" }, false)?
             assert Starts.is_waiting("A") && Starts.is_held("A") && !Starts.is_held("D")
-            bench.lounge.look({ _ => false })
+            bench.lounge.look({ _ => false }, { change, held => note_begun(path, change, held) })
             std.test.assert_eq("nobody yet", notes(path), "")
             Starts.drop("B")
             assert !Starts.is_held("B")
-            bench.lounge.look({ _ => true })
+            bench.lounge.look({ _ => true }, { change, held => note_begun(path, change, held) })
             std.test.assert_eq("only the first", notes(path), "A: go\n")
             assert !Starts.is_held("A") && !Starts.is_held("C")
         }
@@ -261,18 +258,21 @@ test "an agent that is told to go does not wait, and nobody is held once the ser
         let bench = Bench.open(folder.path(), "")?
         defer Bench.close(move bench)
         let path = "${folder.path()}/notes"
-        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), InLounge(bench.lounge), Notebook(path) } {
-            Starts.hold("A", "go", true)?
-            Starts.hold("B", "go", true)?
+        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), InLounge(bench.lounge) } {
+            Starts.hold("A", .Agent { prompt: "go" }, true)?
+            Starts.hold("B", .Script { it: corvi_configuration.Script { label: "Tidy", target: "new", phases: [], notify: "false", keeps_open: false, on_create: false, is_on: true, body: "ls" }, key: "project:tidy" }, true)?
             Starts.start_now("A")
             assert !Starts.is_waiting("A") && Starts.is_held("A")
             // Too late to be dropped.
             Starts.drop("A")
-            bench.lounge.look({ _ => false })
+            bench.lounge.look({ _ => false }, { change, held => note_begun(path, change, held) })
             std.test.assert_eq("told to go", notes(path), "A: go\n")
             assert Starts.is_waiting("B")
+            bench.lounge.look({ _ => true }, { change, held => note_begun(path, change, held) })
+            std.test.assert_eq("a script waits too", notes(path), "A: go\nB: project:tidy\n")
+            Starts.hold("B", .Agent { prompt: "go" }, true)?
             bench.lounge.close()
-            assert !Starts.is_held("B") && (try Starts.hold("A", "go", false)) is .Err(_) && !Starts.is_held("A")
+            assert !Starts.is_held("B") && (try Starts.hold("A", .Agent { prompt: "go" }, false)) is .Err(_) && !Starts.is_held("A")
         }
     }
 }
@@ -284,9 +284,9 @@ test "no agent waits longer than it may" {
         let bench = Bench.open(folder.path(), "0")?
         defer Bench.close(move bench)
         let path = "${folder.path()}/notes"
-        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), InLounge(bench.lounge), Notebook(path) } {
-            Starts.hold("A", "go", true)?
-            bench.lounge.look({ _ => false })
+        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), InLounge(bench.lounge) } {
+            Starts.hold("A", .Agent { prompt: "go" }, true)?
+            bench.lounge.look({ _ => false }, { change, held => note_begun(path, change, held) })
             std.test.assert_eq("long enough", notes(path), "A: go\n")
         }
     }

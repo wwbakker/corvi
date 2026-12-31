@@ -30,6 +30,7 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                     .IdeaProject => idea_project_dialog(m, p, mut v)
                     .ChangeProfiles => change_profiles(m, p, mut v)
                     .Schedule => schedule_dialog(m, p, mut v)
+                    .DeleteSchedule => delete_schedule_dialog(m, p, mut v)
                     .NewFeedback => new_feedback(m, p, mut v)
                     .NewTerminal => new_terminal(m, p, mut v)
                     .EndTerminal => end_terminal(m, p, mut v)
@@ -72,6 +73,13 @@ fn title(mut v: ui.View<Msg>, p: Palette, text: str) { say(mut v, "title", text,
 fn dialog_field(name: str) -> ui.Id {
     let id = ui.key("window")
     for part in ["dialog", "middle", "panel", name.clone(), "entry", "field"] { id = id.child(part) }
+    id
+}
+
+/// The title of a schedule, among the fields that scroll.
+fn schedule_field() -> ui.Id {
+    let id = ui.key("window")
+    for part in ["dialog", "middle", "panel", "fields", "inside", "name", "entry", "field"] { id = id.child(part) }
     id
 }
 
@@ -130,9 +138,9 @@ const MOST_NAMED: u64 = 8
 priv fn imported_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let Some(it) = m.office.imported.clone() else { return }
     title(mut v, p, "${it.project.title} is imported")
-    let has_any = !it.scripts.is_empty() || !it.profiles.is_empty() || !it.schedules.is_empty()
-    prose(mut v, "help", if has_any { "These files came with it. Read them before you use them: they run as you, or say how agents start." } else { "No scripts, harness profiles or schedules came with it." }, 13.0, p.muted)
-    for (key, name, files) in [("scripts", "Scripts", it.scripts.clone()), ("profiles", "Harness profiles", it.profiles.clone()), ("schedules", "Schedules, which wait for your approval", it.schedules.clone())] {
+    let has_any = !it.scripts.is_empty() || !it.profiles.is_empty()
+    prose(mut v, "help", if has_any { "These files came with it. Read them before you use them: they run as you, or say how agents start." } else { "No scripts or harness profiles came with it." }, 13.0, p.muted)
+    for (key, name, files) in [("scripts", "Scripts", it.scripts.clone()), ("profiles", "Harness profiles", it.profiles.clone())] {
         if files.is_empty() { continue }
         v.col(key, ui.Box { gap: 4.0 }) { mut v =>
             say(mut v, "title", name, 12.0, ui.FACE_REGULAR, p.muted)
