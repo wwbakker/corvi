@@ -44,6 +44,32 @@ test "the jobs of a build are one row" {
     assert rows[1].url == "b"
 }
 
+fn state_with(outcomes: str) -> str {
+    checks_state((try std.json.decode<Pull>("{\"number\":7,\"title\":\"A\",\"url\":\"\",\"state\":\"OPEN\",\"statusCheckRollup\":[$outcomes]}")).ok() ?? return "does not read")
+}
+
+test "a check that was cancelled is no failure, and leaves nobody sure" {
+    let linux = "{\"name\":\"test\",\"workflowName\":\"CI\",\"conclusion\":\"SUCCESS\"}"
+    let cancelled = "{\"name\":\"test\",\"workflowName\":\"macOS\",\"conclusion\":\"CANCELLED\"}"
+    assert state_with(linux) == "ok" && state_with("$linux,$cancelled") == "warn"
+    // It ran again, and that is what counts.
+    assert state_with("$cancelled,$linux,{\"name\":\"test\",\"workflowName\":\"macOS\",\"conclusion\":\"SUCCESS\"}") == "ok"
+    assert state_with("$cancelled,{\"name\":\"lint\",\"conclusion\":\"FAILURE\"}") == "error"
+    let rows = grouped([Check { name: "test-macos", state: "CANCELLED", bucket: "cancel", link: "a" }])
+    assert rows[0].detail == "1 check · 1 cancelled" && rows[0].state == "none"
+}
+
+fn job_with(more: str) -> str {
+    let one = job_in(corvi_trackers.read_json("{\"id\":6,\"status\":\"completed\",\"created_at\":\"a\",\"started_at\":\"a\",\"completed_at\":\"b\",$more}")) ?? return "none"
+    "${one.outcome} ${one.began}"
+}
+
+test "a job that got no runner never started" {
+    std.test.assert_eq("as GitHub tells it", job_with("\"conclusion\":\"cancelled\",\"steps\":[],\"runner_name\":\"\""), "$NOT_STARTED ")
+    std.test.assert_eq("cancelled on its runner, before a step", job_with("\"conclusion\":\"cancelled\",\"steps\":[],\"runner_name\":\"mac 1\""), "stopped a")
+    std.test.assert_eq("went well", job_with("\"conclusion\":\"success\",\"steps\":[]"), "ok a")
+}
+
 test "a run and its jobs are read without what was skipped" {
     let run = run_in(corvi_trackers.read_json("{\"id\":5,\"path\":\".github/workflows/ci.yml\",\"status\":\"completed\",\"conclusion\":\"timed_out\",\"run_attempt\":2,\"created_at\":\"a\",\"run_started_at\":\"b\"}")) ?? return
     std.test.assert_eq("a run", "${run.id} ${run.attempt} ${run.workflow} ${run.began} ${run.outcome}", "5 2 ci.yml b failed")
