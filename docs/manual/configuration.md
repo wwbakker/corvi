@@ -183,7 +183,8 @@ In **Text**, the names of fields and the values that one can have are offered wh
 takes one and `Escape` closes the list. `Ctrl+.` (`Cmd+.` on macOS), or **Complete** in the menu of the text, shows it anywhere in the
 fields. The names of other files are offered too, each in the shortest way that finds that file alone: after
 `basedOnHarnessProfile:`, after the `id:` of a decision's `from`, and after `step:` and `workflow:` in the steps of a workflow template.
-The items of `from` and `steps` have a dash each, with their fields under each other or in braces on the same line.
+The items of `from` and `steps` have a dash each, with their fields under each other or in braces on the same line, or the whole list is on
+one line: `from: [{ id: simplicity, because: … }]`.
 
 What is wrong is underlined, as is a field that Corvi does not read, and a line under the text says why: of what is at the
 cursor, or else of the first one, with **Go to it**. A name that finds no file, or several, is underlined once the file is saved. In a

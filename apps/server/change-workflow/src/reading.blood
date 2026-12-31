@@ -50,10 +50,8 @@ fn Reading.name(mut reading: Reading, fields: std.json.Value, key: str, at: str)
 
 /// Whether a name, a path or a key can be of a file.
 fn can_name_file(reference: str) -> bool {
-    let parts = reference.split(":")
-    let is_key = parts.len() == 2 && (parts[0] == "workspace" || parts[0] == "builtin") || parts.len() == 3 && (parts[0] == "repository" || parts[0] == "workspace")
-    if parts.len() > 1 && !is_key { return false }
-    parts[parts.len() - 1].split("/").all({ it => !it.is_empty() && it.trim() == it && it != "." && it != ".." })
+    let path = corvi_core.Pointing.read(reference).rest
+    !path.contains(":") && path.split("/").all({ it => !it.is_empty() && it.trim() == it && it != "." && it != ".." })
 }
 
 fn Reading.reference(mut reading: Reading, fields: std.json.Value, key: str, at: str) -> str {

@@ -436,6 +436,24 @@ test("a project is a place for configuration, between its changes' repositories 
   expect((await api.patch("/api/projects/shop", { archived: false })).status).toBe(200);
 });
 
+test("a project's template can name a step by its key, and a change that gets it remembers the file", async () => {
+  const { path: folder } = (await api.post("/api/projects", { title: "Keys" })).body;
+  await Bun.write(join(folder, "plan.step.md"), step("The first"));
+  await Bun.write(join(folder, "a/plan.step.md"), step("The second"));
+  await Bun.write(join(folder, "keyed.workflow.yaml"), template("Keyed", '"project:plan"'));
+  const OF_KEYS = "root=project&workspace=home&project=keys";
+  expect((await entry("keyed.workflow.yaml", OF_KEYS))?.problems).toBeUndefined();
+  const made = await api.post("/api/changes", {
+    id: "KEYED",
+    project: "keys",
+    workflow: "project:keyed",
+    state: "Ideation",
+  });
+  expect(made.status).toBe(201);
+  const { workflow } = (await api.get("/api/changes/KEYED/workflow")).body;
+  expect(workflow.steps[0]).toMatchObject({ label: "The first", step: "project:plan" });
+});
+
 test("what Corvi ships and the user's own skills can be copied into a project", async () => {
   const root = { _tag: "project", workspace: "home", project: "shop" };
   const OF_SHOP = "root=project&workspace=home&project=shop";

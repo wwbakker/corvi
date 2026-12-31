@@ -162,8 +162,9 @@ pub fn flow_named(files: [FlowFile], from: u64, kind: str, reference: str) -> Op
 
 /// The shortest reference in a file that names another.
 pub fn flow_reference(files: [FlowFile], from: u64, to: u64) -> str {
-    let name = last_name(files[to].id)
-    if flow_named(files, from, files[to].kind, name) == .Some(to) { name } else { files[to].id.clone() }
+    let keys: Vec<str> = []
+    for one in files { keys.push(if one.kind == files[to].kind { one.key.clone() } else { "" }) }
+    shortest_to(to, keys, (files[from].source.clone(), files[from].origin.clone())) ?? files[to].key.clone()
 }
 
 /// A step whose reference has no content here, and why.

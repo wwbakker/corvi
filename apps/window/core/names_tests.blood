@@ -24,6 +24,14 @@ test "a name can come where a field names another file, and nowhere else" {
         ("decision", "from:\n  - { because: 'x, id: |", "-")
         ("decision", "from:\n  - { because: \"x, y\", id: si|", "si>principle decision")
         ("decision", "from:\n  - id: a\n    because: si|", "-")
+        ("decision", "from: [{ id: |]", ">principle decision")
+        ("decision", "from: [{ id: a, because: \"x, {\" }, { because: y, id: si| }]", "si>principle decision")
+        ("decision", "from: [{ id: a }, id: si|]", "-")
+        ("decision", "from: [{ because: \"x, id: si|", "-")
+        ("decision", "from: [{ because: [x, id: si|", "-")
+        ("decision", "other: [{ id: si|", "-")
+        ("decision", "from: [{ id: a }] # was [{ id: si|", "-")
+        ("decision", "from:\n  - { id: a } # was { id: si|", "-")
         ("decision", "id: si|", "-")
         ("decision", "other:\n  - id: si|", "-")
     ] { std.test.assert_eq(fields, place_at(kind, "---\n$fields\n---\nid: x\n"), said) }
@@ -42,6 +50,7 @@ test "in a workflow a step and a template have a name, and prose has none" {
         ("steps:\n  - { id: a, outcomes: [b, step: re|", "-")
         ("steps:\n  - { id: a, position: { x: 0, y: 0 }, step: re|", "re>step")
         ("steps:\n  - { id: a }, step: re|", "-")
+        ("steps: [{ id: a, step: re| }]", "re>step")
         ("step: re|", "-")
         ("blocks:\n  - id: a\n    workflow: re|", "-")
         ("steps:\n  - id: a\n    instructions: >\n      First:\n      - step: re|", "-")
@@ -64,7 +73,7 @@ priv fn names_for(kind: str, text: str, files: [corvi_api.ConfigFile], own: str)
 test "a file is offered by the shortest name that finds it alone" {
     let files = [
         seen("workspace:base", "harness", "Base"), seen("workspace:a/env", "harness", "One"), seen("workspace:b/env", "harness", "Two"), seen("workspace:me", "harness", "Me")
-        seen("workspace:broken", "harness", ""), seen("workspace:base", "step", "A step"), seen("project:base", "harness", "Its own")
+        seen("workspace:broken", "harness", ""), corvi_api.ConfigFile { id: "x:env", ..seen("workspace:x:env", "harness", "Colon") }, seen("workspace:base", "step", "A step"), seen("project:base", "harness", "Its own")
     ]
     for (typed, said) in [
         ("", "base (project: Its own), workspace:base (workspace: Base), a/env (workspace: One), b/env (workspace: Two)")

@@ -118,6 +118,26 @@ test "references read what their own place sees, and one that names nothing says
     assert turns == ["steps[0].workflow: the workflow template \"round\" cannot be used: it contains itself (round → round)"]
 }
 
+test "a step is named by the shortest that finds it alone, and by its key when nothing else does" {
+    let files: Vec<FlowFile> = [
+        file("project:flow", "workflow", ""), file("project:plan", "step", ""), file("project:a/plan", "step", ""), file("project:a/check", "step", ""), file("workspace:check", "step", ""), file("workspace:plan", "workflow", "")
+    ]
+    for (to, name) in [(1u64, "project:plan"), (2, "a/plan"), (3, "check"), (4, "workspace:check"), (5, "plan")] {
+        std.test.assert_eq(files[to].key, flow_reference(files, 0, to), name)
+        assert flow_named(files, 0, files[to].kind, name) == .Some(to)
+    }
+}
+
+test "a key has the name of its repository in it, or of a workspace as it once had" {
+    for (reference, of, within, rest) in [
+        ("plan", "", "", "plan"), (" a/plan ", "", "", "a/plan"), ("project:a/plan", "project", "", "a/plan"), ("project:shop:plan", "project", "", "shop:plan"), ("workspace:home:plan", "workspace", "", "plan")
+        ("repository:web:a/plan", "repository", "web", "a/plan"), ("repository:plan", "repository", "", "plan"), ("builtin:plan", "builtin", "", "plan"), ("other:plan", "", "", "other:plan")
+    ] {
+        let read = Pointing.read(reference)
+        std.test.assert_eq(reference, "${read.of}|${read.within}|${read.rest}", "$of|$within|$rest")
+    }
+}
+
 test "an edit writes only what changed, and the whole of it reads the same" {
     let f = flow_in(GRAPH, "feature").flow.clone()
     assert f.put_in(GRAPH, "feature") == GRAPH
