@@ -76,8 +76,8 @@ pub const FIELDS: [FieldSpec; 74] = [
         about: "What the graph is called on the Insights tab."
     }
     FieldSpec {
-        of: "query", name: "input", kind: "choice", is_required: true, choices: "command ci-run ci-job"
-        about: "The records that it reads, one JSON object on each line of its input: the lines that agents ran (command), or the runs or the jobs of the CI."
+        of: "query", name: "input", kind: "choice", is_required: true, choices: "command ci-run ci-job model-call workflow-step"
+        about: "The records that it reads, one JSON object on each line of its input: the lines that agents ran (command), the runs or the jobs of the CI, the answers of models with their tokens (model-call), or the times that a change was at a step of its workflow (workflow-step)."
     }
     FieldSpec {
         of: "query", name: "since", kind: "text", fallback: "30d", note: "a number of days, such as 30d"

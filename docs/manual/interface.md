@@ -360,7 +360,7 @@ change in the project, renames or closes it, and has its scripts and prompts.
 - **Schedules**: what Corvi starts by itself in this project ([schedules](#schedules)).
 - **Feedback**: the pickup of this project's marked feedback, which its agent turns into changes
   ([automated pickup](#automated-pickup-and-the-orchestrator)).
-- **Insights**: what the commands of its agents and its CI take, day by day ([insights](#insights)).
+- **Insights**: what the commands of its agents and its CI take, day by day, and what its changes took ([insights](#insights)).
 - **Settings**: the workflow its new changes start on, and the profiles of its terminals and subagents. Each is kept in `PROJECT.md`, and says
   where its value is [from](#settings). Below them are the workflows, prompts, scripts and profiles that count here.
 
@@ -519,6 +519,16 @@ What is measured is kept on this computer, as files under Corvi's state folder (
   every half hour, and when you open the tab. It goes back 90 days the first time, and leaves you at least half of the requests
   that GitHub allows in an hour, so a busy repository can take a few hours to be complete. A run that is started again more than three
   days after it began is not seen.
+- **What models took** comes from the same sessions of Claude Code and Pi: the tokens of each answer, by model, and those for
+  subagents apart. That includes compacting a conversation. Opencode and Antigravity are not read, so a change that they worked on has no
+  tokens here, or too few. An answer that failed took something that nobody says, and is left out. Amounts of money are not kept.
+- **Steps of workflows** come from the [workflow](changes.md#workflows) of each change, also of finished ones: how long the change was
+  at each step, each time that it was there, and with what outcome it left.
+
+How long a step **waited for you** is only what is written down: a halt before it until you let it go on, a step that is yours, and a question in Corvi that the
+agent stopped for. When an agent waits in its terminal, nothing says so. The step then took that long, and that it waited is not known.
+
+These two have no ranking: the [graphs](#graphs-of-your-own) under it are of them.
 
 Of a command only its name is kept: the program, what it is told to do and the names of its options, such as `bun run test …` or
 `gh pr view …`. Paths, values, texts and variables are not, because they can be secrets.
@@ -536,7 +546,8 @@ lines, bars or a table; point at a graph or go through it with `Left` and `Right
 there is no graph, the page says why: the script needs a program that is not here, failed, took longer than 30 seconds, or
 printed something else than results.
 
-Corvi comes with two. A new workspace has them; in another the page offers to **Add** those that are not there.
+Corvi comes with five: how long commands and the CI take, the tokens and the review rounds of each change, and the time that each step
+of a workflow takes. A review round is a review that ended in changes requested, by an agent or by you. A new workspace has them; in another the page offers to **Add** those that are not there.
 
 As with [schedules](#approval), nothing runs before you approved the file as it is, on this computer.
 

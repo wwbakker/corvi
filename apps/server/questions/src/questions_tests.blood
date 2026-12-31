@@ -112,6 +112,24 @@ test "an agent that stopped for an answer has news until it read one" {
     assert sheet.unread() == 0
 }
 
+test "an agent waited until the answer that it went on with" {
+    let sheet = two()?
+    let last = "2026-01-03T00:00:00.000Z"
+    std.test.assert_eq("it waits still", sheet.waits(), [Wait { from: NOW, to: "" }])
+    let withdrawn = sheet.clone()
+    let _ = withdrawn.withdraw(2, LATER)?
+    std.test.assert_eq("withdrawn", withdrawn.waits(), [Wait { from: NOW, to: LATER }])
+    let unread = sheet.clone()
+    let _ = unread.answer([choice(2, "query")], LATER)?
+    std.test.assert_eq("answered", unread.waits(), [Wait { from: NOW, to: LATER }])
+    let read = unread.clone()
+    let _ = unread.answer([choice(2, "ask")], last.clone())?
+    std.test.assert_eq("answered again before it was read", unread.waits(), [Wait { from: NOW, to: last.clone() }])
+    let _ = read.read_inbox(LATER)
+    let _ = read.answer([choice(2, "ask")], last)?
+    std.test.assert_eq("answered again when it went on", read.waits(), [Wait { from: NOW, to: LATER }])
+}
+
 test "answers are refused with what is wrong with them" {
     let sheet = two()?
     let _ = sheet.withdraw(1, NOW)?

@@ -1,0 +1,33 @@
+namespace corvi_insights
+
+/// A time on one day, by its minute.
+fn minute(at: u64) -> str { "2026-03-01T10:${if at < 10 { "0" } else { "" }}$at:00.000Z" }
+
+fn a_wait(from: u64, to: Option<u64>) -> corvi_questions.Wait { corvi_questions.Wait { from: minute(from), to: if to is .Some(at) { minute(at) } else { "" } } }
+
+fn a_visit(from: u64, to: Option<u64>) -> corvi_change_workflow.Visit {
+    corvi_change_workflow.Visit { step: "review", label: "Agent review", from: minute(from), to: if to is .Some(at) { minute(at) } else { "" }, is_done: to.is_some(), outcome: if to.is_some() { "approved" } else { "" } }
+}
+
+fn told_of(record: Option<Record>) -> str {
+    let it = record ?? return "nothing"
+    let seconds = if it.duration is .Some(took) { "${took.round().to_u64()}" } else { "?" }
+    "${it.id} ${it.outcome} ${it.result} $seconds waited ${if it.waited is .Some(waited) { "${waited.round().to_u64()}" } else { "?" }}"
+}
+
+test "a time at a step is a record once it ended, with how long the user was waited for as far as that is known" {
+    let owner = Owner { workspace: "w", change: "c", workflow: "Feature" }
+    let id = "c:review:${minute(10)}"
+    let visit = a_visit(10, .Some(20))
+    std.test.assert_eq("nobody waited, as far as is known", told_of(record_of_visit(visit, owner, [], "")), "$id ok approved 600 waited ?")
+    std.test.assert_eq("it is there still", told_of(record_of_visit(a_visit(10, .None), owner, [], "")), "nothing")
+    std.test.assert_eq("the change was completed", told_of(record_of_visit(a_visit(10, .None), owner, [], minute(12))), "$id stopped  120 waited ?")
+    std.test.assert_eq("a halt", told_of(record_of_visit(corvi_change_workflow.Visit { released: minute(13), ..visit.clone() }, owner, [], "")), "$id ok approved 600 waited 180")
+    std.test.assert_eq("a step of the user", told_of(record_of_visit(corvi_change_workflow.Visit { is_yours: true, ..visit.clone() }, owner, [], "")), "$id ok approved 600 waited 600")
+    std.test.assert_eq("a halt that it never got past", told_of(record_of_visit(corvi_change_workflow.Visit { is_halted: true, ..a_visit(10, .None) }, owner, [], minute(12))), "$id stopped  120 waited 120")
+    let asked = [a_wait(5, .Some(11)), a_wait(12, .Some(15)), a_wait(13, .Some(14)), a_wait(14, .Some(16))]
+    std.test.assert_eq("questions, each minute once", told_of(record_of_visit(visit, owner, spans_of(asked, minute(50)), "")), "$id ok approved 600 waited 300")
+    std.test.assert_eq("one that is open", told_of(record_of_visit(visit, owner, spans_of([a_wait(18, .None)], minute(50)), "")), "$id ok approved 600 waited 120")
+    std.test.assert_eq("one of another time", told_of(record_of_visit(visit, owner, spans_of([a_wait(30, .None)], minute(50)), "")), "$id ok approved 600 waited ?")
+    std.test.assert_eq("a time that is none", told_of(record_of_visit(corvi_change_workflow.Visit { to: "later", ..visit.clone() }, owner, [], "")), "$id ok approved ? waited ?")
+}
