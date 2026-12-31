@@ -72,6 +72,10 @@ fn bench_of(project: corvi_projects.Project, asked: Asked) -> str needs { corvi_
 
 fn read_outcome(bench: str) -> Outcome needs { std.sys.Fs } { (try std.json.decode<Outcome>((corvi_base.read_if_there("$bench/outcome.json") ?? .None) ?? "")).ok() ?? Outcome {} }
 
+/// Whether a run could say something else than this one did: what it ran on is not what is there now. While records come in, a
+/// text that ran is left alone for a while.
+fn Outcome.is_old(outcome: Outcome, revision: str, key: str) -> bool needs { std.sys.Clock } { outcome.key != key && !(outcome.revision == revision && millis_since(outcome.at) < AGAIN_MS) }
+
 /// What a run would be on now. The files of the records say by their size whether something was added.
 fn key_of(asked: Asked, query: corvi_configuration.Query, lens: Lens) -> str needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     let folder = folder_of(corvi_settings.Settings.places())
@@ -127,9 +131,8 @@ fn query_view(project: corvi_projects.Project, asked: Asked, lens: Lens) -> corv
         return view
     }
     let outcome = read_outcome(bench_of(project, asked))
-    let is_known = outcome.revision == revision
-    if outcome.key != key_of(asked, query, lens) && !(is_known && millis_since(outcome.at) < AGAIN_MS) { Looks.at_query(project.workspace, project.id, asked.id()) }
-    if !is_known {
+    if outcome.is_old(revision, key_of(asked, query, lens)) { Looks.at_query(project.workspace, project.id, asked.id()) }
+    if outcome.revision != revision {
         view.state = "running"
         return view
     }
@@ -180,7 +183,7 @@ fn running(workspace: str, project: str, id: str) -> str { "insights: the query 
 /// Whether nobody asked yet for the next run of a query; who hears so has it done.
 pub fn wants_query(workspace: str, project: str, id: str) -> bool needs { corvi_changes.Changes } { corvi_changes.Changes.begin(running(workspace, project, id)) }
 
-/// Runs a query, when it is still approved, and tells the page.
+/// Runs a query, when it is still approved and what it said is still old, and tells the page.
 pub fn run_query(workspace: str, project: str, id: str) needs { corvi_base.News, Looking } fails { corvi_base.Refusal } {
     defer corvi_changes.Changes.done_with(running(workspace, project, id))
     let project = corvi_projects.must_find(workspace, project)?
@@ -190,7 +193,15 @@ pub fn run_query(workspace: str, project: str, id: str) needs { corvi_base.News,
     if !corvi_scripts.is_approved(asked.facts, asked.file.relative, asked.file.text) { return }
     let lens = lens_of(project)
     let bench = bench_of(project, asked)
-    let outcome = Outcome { key: key_of(asked, query, lens), revision: corvi_changes.revision_of(asked.file.text), at: corvi_base.now_text() }
+    let revision = corvi_changes.revision_of(asked.file.text)
+    let key = key_of(asked, query, lens)
+    // Who asked can have read what was said before a run that ended meanwhile. That one wrote before it let others begin, so
+    // this is the last word. The page is told all the same: it can be showing what was said before.
+    if !read_outcome(bench).is_old(revision, key) {
+        corvi_base.News.announce("insights")
+        return
+    }
+    let outcome = Outcome { key, revision, at: corvi_base.now_text() }
     match (try run_on(bench, query, lens, project.folder)) {
         .Ok(ended) => {
             outcome.state = ended.state
