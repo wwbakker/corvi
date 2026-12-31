@@ -3,7 +3,8 @@
     "platform": "linux",
     "workspaces": [
       { "id": "personal", "name": "Personal" },
-      { "id": "work", "name": "Work" }
+      { "id": "work", "name": "Work" },
+      { "id": "later", "name": "Later" }
     ]
   },
   "projects": {
@@ -331,8 +332,8 @@
     "Work",
     "- Notes of work",
     "-- With the same project id",
-    "- Quiet",
-    "-- nothing"
+    "- Quiet, nothing in it",
+    "Later, nothing in it"
   ],
   "foldedProjects": [
     "Personal",
@@ -342,7 +343,8 @@
     "- 1 closed",
     "Work",
     "- Notes of work",
-    "- Quiet"
+    "- Quiet, nothing in it",
+    "Later, nothing in it"
   ],
-  "foldedWorkspaces": ["Personal, 5 stopped, 2 asked", "Work"]
+  "foldedWorkspaces": ["Personal, 5 stopped, 2 asked", "Work", "Later, nothing in it"]
 }

@@ -156,7 +156,7 @@ computer, and starts two minutes after you last did. Turn them off for this phon
 
 **Projects.** The first screen is the tree of the window: each workspace, its projects, and under those their changes, with the
 same icons. The arrow with its icon folds a workspace, a project or **Projectless**, which the phone remembers, and what is folded
-says how much waits for you in it. An unfolded project says when it has no active changes. A tap on a project opens its page, with
+says how much waits for you in it. What has nothing under it has no arrow. A tap on a project opens its page, with
 its terminals and **New terminal**. Closing a project and opening it again is done on a computer, and so is approving a prompt or
 script that [runs by itself](interface.md#schedules): the phone only tells you.
 

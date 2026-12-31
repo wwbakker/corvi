@@ -7,11 +7,10 @@ priv fn Model.tree_told(m: Model) -> str {
     for row in m.tree() {
         out.push(match row {
             .Workspace(i) => "${m.workspaces[i]}: "
-            .Project(at) => "[${m.projects[at].id}] "
+            .Project(at) => "[${m.projects[at].id}] ${if m.is_empty(row) { "nothing " } else { "" }}"
             .Loose(_) => "[none] "
             .Draft => "draft "
             .Change(at) => "${m.changes[at].id} "
-            .Empty(_) => "nothing "
             .Closed(i) => "+${m.closed_in(m.workspace_ids[i]).len()} "
         })
     }
@@ -211,17 +210,17 @@ priv fn Model.distances(m: Model) -> str { std.text.join(m.placed_tree().map({ o
 test "a project with something under it is set apart, and folded ones stay close" {
     let m = with_tree()
     // workspace [a] two [b] one three +1, workspace [none] four
-    std.test.assert_eq("unfolded", m.distances(), "0 2 0 23 0 0 13 32 2 0")
+    std.test.assert_eq("unfolded", m.distances(), "6 2 0 23 0 0 13 32 2 0")
     m.update(.Habit(.FoldInTree("default/b")))
-    std.test.assert_eq("beside an unfolded one", m.distances(), "0 2 0 23 2 32 2 0")
+    std.test.assert_eq("beside an unfolded one", m.distances(), "6 2 0 23 2 32 2 0")
     m.update(.Habit(.FoldInTree("default/a")))
-    std.test.assert_eq("both folded", m.distances(), "0 2 2 2 32 2 0")
-    // One without changes says that, and folds like any other.
+    std.test.assert_eq("both folded", m.distances(), "6 2 2 2 32 2 0")
+    // So do those without changes, whether they were folded before or not.
     for at in [0u64, 1, 2] { m.changes[at].phase = .Completed }
-    std.test.assert_eq("folded and empty", m.distances(), "0 2 2 2 32 2 0")
+    std.test.assert_eq("folded and empty", m.distances(), "6 2 2 2 32 2 0")
     m.update(.Habit(.FoldInTree("default/a")))
     m.update(.Habit(.FoldInTree("default/b")))
-    std.test.assert_eq("empty", m.distances(), "0 2 0 23 0 13 32 2 0")
+    std.test.assert_eq("empty", m.distances(), "6 2 2 2 32 2 0")
 }
 
 test "folding something moves nothing that is above it" {
@@ -250,7 +249,7 @@ test "folding something moves nothing that is above it" {
     }
 }
 
-test "a project without changes says so, once its changes were read" {
+test "a project is empty when it has no changes, once those were read" {
     let m = with_tree()
     m.changes[1].phase = .Completed
     std.test.assert_eq("none", m.tree_told(), "Default workspace: [a] nothing [b] one three +1 Open source: [none] four")
@@ -268,7 +267,7 @@ test "a project without changes says so, once its changes were read" {
     std.test.assert_eq("an idea", m.tree_told(), "Default workspace: [a] draft [b] one three +1 Open source: [none] four")
     m.update(.DiscardIdea)
     m.fold_in_tree("default/a")
-    std.test.assert_eq("folded", m.tree_told(), "Default workspace: [a] [b] one three +1 Open source: [none] four")
+    std.test.assert_eq("folded", m.tree_told(), "Default workspace: [a] nothing [b] one three +1 Open source: [none] four")
     // Before a server said anything, nothing is known.
     assert Model.empty().knows_changes.is_empty()
 }
@@ -291,7 +290,67 @@ test "the icon of a row folds it, and its name opens it" {
     }
 }
 
-test "each workspace has a line beside it, to the last thing in it" {
+test "a workspace is empty without projects, changes and an idea, once those were read" {
+    let m = with_tree()
+    m.office.read = m.workspace_ids.clone()
+    let other = Branch.Workspace(1)
+    assert !m.is_empty(.Workspace(0)) && !m.is_empty(other) && !m.is_empty(.Loose(1))
+    m.changes[3].phase = .Completed
+    assert m.is_empty(other)
+    // Its projects or its changes were not read, or one that was just made is on its way.
+    assert !Model { knows_changes: ["default"], ..m.clone() }.is_empty(other)
+    let unread = m.clone()
+    unread.office.read = ["default"]
+    assert !unread.is_empty(other)
+    for (of, is_empty) in [("", false), ("open-source/", false), ("default/a", true)] { std.test.assert_eq("awaited in '$of'", Model { awaited: "made", awaited_of: of.clone(), ..m.clone() }.is_empty(other), is_empty) }
+    m.update(.NewIdeaOf(1))
+    assert !m.is_empty(other)
+    m.update(.DiscardIdea)
+    assert m.is_empty(other)
+    // That it has a closed project is under it.
+    m.projects.push(Project { workspace: "open-source", id: "past", title: "Past", is_closed: true })
+    assert !m.is_empty(other)
+}
+
+test "what is empty has no arrow, its name stays in line, and a click on its icon opens it" {
+    let d = Desk.opened([])
+    d.m = with_tree()
+    d.m.office.read = d.m.workspace_ids.clone()
+    d.m.changes[1].phase = .Completed
+    d.m.changes[3].phase = .Completed
+    d.show()
+    let tree = "body/column/list/inside/tree"
+    for (name, full, empty) in [("project", 1u64, 0u64), ("workspace", 0, 1)] {
+        let (with, without) = (under("$tree/$name").index(full).child("row"), under("$tree/$name").index(empty).child("row"))
+        assert d.w.rect_of(with.child("arrow").child("arrow")) is .Some(_) && d.w.rect_of(without.child("arrow").child("arrow")) is .None
+        for part in [with.child("arrow").child("alone"), with.child("name")] {
+            let other = if part == with.child("name") { without.child("name") } else { without.child("arrow").child("alone") }
+            let (.Some(a), .Some(b)) = (d.w.rect_of(part), d.w.rect_of(other)) else { assert false; return }
+            std.test.assert_eq("$name in line", a.x, b.x)
+        }
+        let folded = d.m.habits.folded.clone()
+        assert d.click_on(without.child("arrow").child("alone"))
+        assert d.m.habits.folded == folded
+        std.test.assert_eq("$name is opened", if name == "project" { d.m.open_project() } else { d.m.open_workspace() }, Option.Some(empty))
+    }
+}
+
+test "a fold that cannot be seen does not light the row of what is empty" {
+    let d = Desk.opened([])
+    d.m = with_tree()
+    d.m.changes[1].phase = .Completed
+    d.m.update(.Go(.Change { at: 1, view: .Plan }))
+    let row = under("body/column/list/inside/tree/project").index(0).child("row")
+    for _ in 0..2u64 {
+        d.show()
+        let decl = d.w.slab.v.decl
+        let .Some(node) = decl.find(row) else { assert false; return }
+        assert decl.styles[decl.style[node.to_u64()].to_u64()].bg == .Some(ui.Color.clear())
+        d.m.fold_in_tree("default/a")
+    }
+}
+
+test "each workspace has a line around it, from above its row to under the last thing in it" {
     let d = Desk.opened([])
     d.m = with_tree()
     d.send(.Resize { width: 1280.0, height: 1400.0 })
@@ -300,8 +359,14 @@ test "each workspace has a line beside it, to the last thing in it" {
     let last: [ui.Id; 2] = [under("$inside/tree/closed").index(0), under("$inside/tree/change").index(3)]
     for i in 0..2u64 {
         let (.Some(line), .Some(top), .Some(end)) = (d.w.rect_of(under("$inside/lines/line-$i")), d.w.rect_of(under("$inside/tree/workspace").index(i)), d.w.rect_of(last[i])) else { assert false; return }
-        assert line.x + line.w <= top.x && line.y > top.y && line.y < top.y + top.h
-        assert line.y + line.h > end.y && line.y + line.h < end.y + end.h
+        assert line.x + LINE_W <= top.x && line.x + line.w > top.x
+        // It goes past the rows and not over them, and the corners take whole dots.
+        assert line.y >= 0.0 && line.y + LINE_W < top.y && line.y + line.h - LINE_W > end.y + end.h
+        let dots = (line.h - 2.0 * (LINE_W + TURN)) / DOTS
+        assert (dots - dots.round()).abs() < 0.01
+        if i == 0 { continue }
+        let .Some(before) = d.w.rect_of(under("$inside/lines/line-0")) else { assert false; return }
+        assert before.y + before.h < line.y
     }
 }
 
@@ -468,19 +533,18 @@ priv fn tree_sample() -> TreeSample needs { std.sys.Fs } fails { std.Malformed, 
     std.json.decode<TreeSample>(std.sys.Fs.read_text(path)?)?
 }
 
-priv fn row_told(name: str, waits: Waits) -> str {
-    "$name${if waits.stopped > 0 { ", ${waits.stopped} stopped" } else { "" }}${if waits.questions > 0 { ", ${waits.questions} asked" } else { "" }}"
+priv fn row_told(name: str, is_empty: bool, waits: Waits) -> str {
+    "$name${if is_empty { ", nothing in it" } else { "" }}${if waits.stopped > 0 { ", ${waits.stopped} stopped" } else { "" }}${if waits.questions > 0 { ", ${waits.questions} asked" } else { "" }}"
 }
 
 priv fn Model.rows_told(m: Model) -> Vec<str> {
     m.tree().map { row =>
         match row {
-            .Workspace(i) => row_told(m.workspaces[i], if m.is_folded(m.workspace_ids[i]) { m.waits_of_workspace(i) } else { Waits {} })
-            .Project(at) => "- ${row_told(m.projects[at].title, m.waits_of_project(at, m.is_folded(m.project_key(at))))}"
-            .Loose(i) => "- ${row_told("no project", m.waits_of_loose(i, m.is_folded(loose_key(m.workspace_ids[i]))))}"
+            .Workspace(i) => row_told(m.workspaces[i], m.is_empty(row), if m.is_folded(m.workspace_ids[i]) { m.waits_of_workspace(i) } else { Waits {} })
+            .Project(at) => "- ${row_told(m.projects[at].title, m.is_empty(row), m.waits_of_project(at, m.is_folded(m.project_key(at))))}"
+            .Loose(i) => "- ${row_told("no project", false, m.waits_of_loose(i, m.is_folded(loose_key(m.workspace_ids[i]))))}"
             .Draft => "- draft"
-            .Change(at) => "-- ${row_told(m.changes[at].title, m.waits_of_change(at))}"
-            .Empty(_) => "-- nothing"
+            .Change(at) => "-- ${row_told(m.changes[at].title, false, m.waits_of_change(at))}"
             .Closed(i) => "- ${m.closed_in(m.workspace_ids[i]).len()} closed"
         }
     }
@@ -498,6 +562,7 @@ test "the window and the phone make the same tree of what a server says" {
         m.adopt(server)
         let projects = std.json.decode<corvi_api.ProjectList>(sample.projects.encode())?.projects
         for id in m.workspace_ids.clone() { m.adopt_projects(id, projects.filter({ one => one.workspace == id }).view_of()) }
+        m.office.read = m.workspace_ids.clone()
         m.granted(.Questions, 200, sample.questions.encode())
         m.granted(.Pointers, 200, sample.pointers.encode())
         m.unshelve()

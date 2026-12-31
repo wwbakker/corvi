@@ -20,7 +20,7 @@ enum Selected {
 /// The key of the tree. What is in it has numbers by where it is there, and not one after the other.
 const TREE_KEY: str = "Q"
 
-priv fn Branch.depth(b: Branch) -> u64 { match b { .Workspace(_) => 0, .Project(_) | .Loose(_) | .Closed(_) => 1, .Draft | .Change(_) | .Empty(_) => 2 } }
+priv fn Branch.depth(b: Branch) -> u64 { match b { .Workspace(_) => 0, .Project(_) | .Loose(_) | .Closed(_) => 1, .Draft | .Change(_) => 2 } }
 
 fn place_in(rows: [Branch], one: Branch) -> Option<u64> {
     for i in 0..rows.len() { if rows[i] == one { return .Some(i) } }
@@ -33,7 +33,7 @@ fn inside(rows: [Branch], of: Option<Branch>) -> Vec<Branch> {
     let out: Vec<Branch> = []
     for i in from..rows.len() {
         if rows[i].depth() < depth { break }
-        if rows[i].depth() == depth && !(rows[i] is .Empty(_)) { out.push(rows[i]) }
+        if rows[i].depth() == depth { out.push(rows[i]) }
     }
     out
 }
@@ -49,7 +49,7 @@ priv fn outside(rows: [Branch], of: Branch) -> Option<Branch> {
 }
 
 /// Whether the arrows stop at it: an idea is typed in, and closed projects are no place in the tree.
-priv fn is_stop(b: Branch) -> bool { !(b is .Draft | .Closed(_) | .Empty(_)) }
+priv fn is_stop(b: Branch) -> bool { !(b is .Draft | .Closed(_)) }
 
 /// From here down to where there is something to choose: what is the only one is selected by itself.
 priv fn down_from(rows: [Branch], of: Option<Branch>) -> Option<Branch> {
@@ -105,7 +105,6 @@ fn branch_id(b: Branch) -> ui.Id {
         .Loose(i) => ("loose", i)
         .Change(i) => ("change", i)
         .Closed(i) => ("closed", i)
-        .Empty(i) => ("empty", i)
         .Draft => return under("$LISTED/tree/draft/row")
     }
     under("$LISTED/tree/$kind").index(at).child("row")
@@ -119,12 +118,12 @@ fn Model.page_of_branch(m: Model, b: Branch) -> Option<Screen> {
         .Change(at) => .Some(.Change { at, view: m.view_kept(at) })
         .Closed(at) => .Some(.Workspace { at, view: .Projects })
         .Draft => .Some(.NewIdea)
-        .Empty(_) => .None
     }
 }
 
-/// By what a row is folded, when something can be under it.
+/// By what a row is folded, when something is under it.
 priv fn Model.fold_key(m: Model, b: Branch) -> Option<str> {
+    if m.is_empty(b) { return .None }
     match b {
         .Workspace(i) => .Some(m.workspace_ids[i].clone())
         .Project(i) => .Some(m.project_key(i))

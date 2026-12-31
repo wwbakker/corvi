@@ -55,6 +55,56 @@ test "a workspace elsewhere is called that, and what is of it is on the computer
     }
 }
 
+/// The colour of a text.
+priv fn Desk.ink_of(d: Desk, id: ui.Id) -> Option<ui.Color> {
+    let decl = d.w.slab.v.decl
+    decl.styles[decl.style[decl.find(id)?.to_u64()].to_u64()].color
+}
+
+test "a workspace that does not answer is grey in the column, and one that does is not" {
+    let d = Desk.opened([])
+    d.m = both()
+    let p = d.m.palette()
+    let row = under("body/column/list/inside/tree/workspace").index(1).child("row")
+    let (name, where_it_is) = (row.child("name"), row.child("end").child("remote"))
+    d.show()
+    std.test.assert_eq("it answers", (d.ink_of(name), d.ink_of(where_it_is)), (.Some(p.nav_text), .Some(p.nav_faint)))
+    d.m.sources[0].why = "nothing is serving"
+    d.show()
+    assert d.texts().contains("unavailable")
+    std.test.assert_eq("it does not", (d.ink_of(name), d.ink_of(where_it_is)), (.Some(p.nav_faint), .Some(p.nav_faint)))
+    d.m.go(.Workspace { at: 1, view: .Projects })
+    d.show()
+    let on = Option.Some(tint(p.nav_text, 0.7))
+    std.test.assert_eq("while it is selected", (d.ink_of(name), d.ink_of(where_it_is)), (on, on))
+    std.test.assert_eq("the one here", d.ink_of(under("body/column/list/inside/tree/workspace").index(0).child("row").child("name")), .Some(p.nav_text))
+}
+
+test "a workspace that went and came back is not empty until its projects are read again" {
+    let m = both()
+    let id = m.workspace_ids[1].clone()
+    m.changes = []
+    let asked = projects_path(id)
+    let alone = two_servers()
+    alone.workspaces.truncate(1)
+    // It goes before there is an answer, and is asked for again.
+    m.follow()
+    m.adopt(alone.clone())
+    assert !m.shelf.asked.any({ one => one.path == asked })
+    m.adopt(two_servers())
+    m.changes = []
+    m.follow()
+    m.office_heard(.Listed { workspace: id.clone() }, 200, "{\"projects\":[]}")
+    assert m.is_empty(.Workspace(1)) && m.shelf.asked.any({ one => one.path == asked })
+    m.adopt(alone)
+    assert !m.office.read.contains(id) && !m.shelf.asked.any({ one => one.path == asked })
+    m.adopt(two_servers())
+    m.changes = []
+    assert m.workspace_ids[1] == id && !m.is_empty(.Workspace(1))
+    m.follow()
+    assert m.shelf.asked.any({ one => one.path == asked })
+}
+
 test "when git gives no answer the overview says so, and nothing that git did not say" {
     let m = both()
     m.projects.push(Project { id: "p", title: "P", workspace: "default" })

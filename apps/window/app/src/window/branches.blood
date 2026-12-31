@@ -12,8 +12,6 @@ enum Branch {
     /// The idea that is being written.
     Draft
     Change(u64)
-    /// That this project has no changes that are not finished.
-    Empty(u64)
     /// How many projects of this workspace are closed.
     Closed(u64)
 }
@@ -53,22 +51,17 @@ fn Model.is_folded(m: Model, key: str) -> bool { m.habits.folded.contains(key) }
 fn Model.tree(m: Model) -> Vec<Branch> {
     let out: Vec<Branch> = []
     let all = m.listed()
-    let has_draft = m.screen is .NewIdea || m.paper("idea") is .Some(_)
-    let drafted = m.project_at(m.idea_workspace(), m.idea_project())
     for i in 0..m.workspace_ids.len() {
         out.push(.Workspace(i))
         if m.is_folded(m.workspace_ids[i]) { continue }
         for project in m.projects_in(m.workspace_ids[i]) {
             out.push(.Project(project))
             if m.is_folded(m.project_key(project)) { continue }
-            let before = out.len()
-            if has_draft && drafted == .Some(project) { out.push(.Draft) }
+            if m.has_idea_in(m.workspace_ids[i], .Some(project)) { out.push(.Draft) }
             for at in all { if m.project_of(at) == .Some(project) { out.push(.Change(at)) } }
-            // Until they were read it is not known that there are none, nor while one that was just made is not among them.
-            if out.len() == before && !m.is_awaiting_in(m.project_key(project)) && m.knows_changes.contains(m.workspace_ids[i]) { out.push(.Empty(project)) }
         }
         let loose = m.loose_in(all, i)
-        let has_own_draft = has_draft && drafted is .None && m.idea_workspace() == m.workspace_ids[i]
+        let has_own_draft = m.has_idea_in(m.workspace_ids[i], .None)
         if has_own_draft || !loose.is_empty() {
             out.push(.Loose(i))
             if !m.is_folded(loose_key(m.workspace_ids[i])) {
@@ -81,8 +74,31 @@ fn Model.tree(m: Model) -> Vec<Branch> {
     out
 }
 
+/// Whether an idea is being written there: in this project of the workspace, or in none.
+priv fn Model.has_idea_in(m: Model, workspace: str, project: Option<u64>) -> bool {
+    (m.screen is .NewIdea || m.paper("idea") is .Some(_)) && m.idea_workspace() == workspace && m.project_at(workspace, m.idea_project()) == project
+}
+
 /// Whether a change that was just made can be in this project, and is not in the list yet.
 priv fn Model.is_awaiting_in(m: Model, project: str) -> bool { !m.awaited.is_empty() && (m.awaited_of.is_empty() || m.awaited_of == project) }
+
+/// Whether nothing is under this row, so that there is nothing to fold. Until that was read it is not known, and then it is not empty.
+fn Model.is_empty(m: Model, row: Branch) -> bool {
+    match row {
+        .Project(at) => {
+            let workspace = m.projects[at].workspace.clone()
+            m.knows_changes.contains(workspace) && !m.has_idea_in(workspace, .Some(at)) && !m.is_awaiting_in(m.project_key(at)) && !m.listed().any({ change => m.project_of(change) == .Some(at) })
+        }
+        .Workspace(at) => {
+            let id = m.workspace_ids[at].clone()
+            // A change that was just made can be in no project of it.
+            let is_awaiting = !m.awaited.is_empty() && (m.awaited_of.is_empty() || m.awaited_of.starts_with("$id/"))
+            m.office.read.contains(id) && m.knows_changes.contains(id) && !m.projects.any({ one => one.workspace == id })
+                && !m.has_idea_in(id, .None) && !is_awaiting && m.loose_in(m.listed(), at).is_empty()
+        }
+        _ => false
+    }
+}
 
 /// Fold a workspace, a project or what is in no project, or unfold it.
 fn Model.fold_in_tree(mut m: Model, key: str) { if m.is_folded(key) { m.habits.folded.retain({ one => one != key }) } else { m.habits.folded.push(key.clone()) } }
@@ -135,6 +151,8 @@ fn Model.waits_of_workspace(m: Model, at: u64) -> Waits {
 priv const AFTER_OPEN: f32 = 23.0
 priv const AFTER_FOLDED: f32 = 2.0
 priv const BETWEEN_WORKSPACES: f32 = 32.0
+/// How far the line around a workspace is from its first and its last row, with its own width.
+priv const AROUND: f32 = 6.0
 
 fn Model.placed_tree(m: Model) -> Vec<Placed> {
     let rows = m.tree()
@@ -144,16 +162,15 @@ fn Model.placed_tree(m: Model) -> Vec<Placed> {
         let (above, h): (f32, f32) = match rows[i] {
             .Workspace(_) => {
                 was_open = false
-                (if i == 0 { 0.0 } else { BETWEEN_WORKSPACES }, 30.0)
+                (if i == 0 { AROUND } else { BETWEEN_WORKSPACES }, 30.0)
             }
             .Project(_) | .Loose(_) => {
                 let above = if was_open { AFTER_OPEN } else { AFTER_FOLDED }
-                was_open = i + 1 < rows.len() && rows[i + 1] is .Change(_) | .Draft | .Empty(_)
+                was_open = i + 1 < rows.len() && rows[i + 1] is .Change(_) | .Draft
                 (above, 24.0)
             }
             .Draft => (0.0, 30.0)
             .Change(_) => (0.0, 47.0)
-            .Empty(_) => (0.0, 22.0)
             .Closed(_) => (if was_open { 13.0 } else { AFTER_FOLDED }, 26.0)
         }
         out.push(Placed { row: rows[i], above, h })
@@ -161,7 +178,7 @@ fn Model.placed_tree(m: Model) -> Vec<Placed> {
     out
 }
 
-/// The line along a workspace, from its own row down to the last thing in it: where it begins from the top, and how long it is.
+/// The line around a workspace, from above its own row to under the last thing in it: where it begins from the top, and how high it is.
 @derive(Copy, Eq, Show) struct Line { at: f32, h: f32 }
 
 fn lines_along(rows: [Placed]) -> Vec<Line> {
@@ -169,21 +186,31 @@ fn lines_along(rows: [Placed]) -> Vec<Line> {
     let y: f32 = 0.0
     for one in rows {
         y += one.above
-        if one.row is .Workspace(_) { out.push(Line { at: y + 4.0, h: 0.0 }) }
+        if one.row is .Workspace(_) { out.push(Line { at: y - AROUND, h: 0.0 }) }
         y += one.h
-        if !out.is_empty() { out[out.len() - 1].h = y - 6.0 - out[out.len() - 1].at }
+        if !out.is_empty() { out[out.len() - 1].h = whole_dots(y + AROUND - out[out.len() - 1].at) }
     }
     out
+}
+
+/// The height nearest to this one with a whole number of dots between the corners, so that they go on evenly around both.
+priv fn whole_dots(h: f32) -> f32 {
+    let corners = 2.0 * (LINE_W + TURN)
+    corners + DOTS * ((h - corners) / DOTS).round()
 }
 
 // --- How it is drawn
 
 /// The room at both sides of the column.
 const BESIDE_COLUMN: f32 = 10.0
-/// The line along a workspace: how far it is from the edge of the column, how wide it is, and from one dot to the next.
+/// The line around a workspace: how far it is from the edge of the column, how wide it is, and from one dot to the next.
 priv const LINE_AT: f32 = 6.0
 priv const LINE_W: f32 = 1.5
 priv const DOTS: f32 = 4.0
+/// The radius of its corners, and how far it goes on to the right from there. The corners are about three dots long, and end where a
+/// pixel begins.
+priv const TURN: f32 = 7.75
+priv const ALONG: f32 = 3.0 * DOTS
 /// How far the row of a project or a change begins from that of a workspace, and what is before the words of a change: its line,
 /// which is under the arrow of the project.
 priv const INWARD: f32 = 8.0
@@ -206,14 +233,21 @@ fn tree(m: Model, p: Palette, mut v: ui.View<Msg>) {
         for i in 0..lines.len() {
             let h = lines[i].h
             v.spacer("above-$i", .Fixed(LINE_W), .Fixed(lines[i].at - y))
-            v.canvas_static("line-$i", ui.Size { w: LINE_W, h }) { mut c =>
+            v.canvas_static("line-$i", ui.Size { w: LINE_W + TURN + ALONG, h }) { mut c =>
                 let st = ui.canvas.StrokeStyle { width: LINE_W, ink: p.nav_faint, caps: ui.CAP_DASH, dash_period: DOTS, dash_duty: LINE_W / DOTS }
-                c.line(ui.canvas.Pt.new(LINE_W / 2.0, 0.0), ui.canvas.Pt.new(LINE_W / 2.0, h), st)
+                let left = LINE_W / 2.0
+                let turn = left + TURN
+                // Both ends go from the right to the line down, which begins and ends with a dot: so they are alike, and no two dots meet.
+                for (y, down) in [(LINE_W / 2.0, 1.0f32), (h - LINE_W / 2.0, -1.0)] {
+                    c.line(ui.canvas.Pt.new(turn + ALONG, y), ui.canvas.Pt.new(turn, y), st)
+                    c.arc(ui.canvas.Pt.new(turn, y + down * TURN), TURN, -down * std.f32.PI / 2.0, -down * std.f32.PI, st)
+                }
+                c.line(ui.canvas.Pt.new(left, left + TURN), ui.canvas.Pt.new(left, h - left - TURN), st)
             }
             y = lines[i].at + h
         }
     }
-    v.col("tree", ui.Box { pad: ui.Insets.xy(BESIDE_COLUMN, 0.0) }) { mut v =>
+    v.col("tree", ui.Box { pad: ui.Insets { left: BESIDE_COLUMN, top: 0.0, right: BESIDE_COLUMN, bottom: AROUND + DOTS, specified: true } }) { mut v =>
         for i in 0..rows.len() {
             if rows[i].above > 0.0 { v.spacer("above-$i", .Fill, .Fixed(rows[i].above)) }
             let h = rows[i].h
@@ -223,7 +257,6 @@ fn tree(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 .Loose(at) => loose_branch(m, p, at, h, mut v)
                 .Draft => draft(m, p, h, mut v)
                 .Change(at) => change_row(m, p, at, h, mut v)
-                .Empty(at) => empty_row(p, at, h, mut v)
                 .Closed(at) => closed_row(m, p, at, h, mut v)
             }
         }
@@ -231,6 +264,14 @@ fn tree(m: Model, p: Palette, mut v: ui.View<Msg>) {
 }
 
 priv fn from_left(left: f32) -> ui.Insets { ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }
+
+/// The icon of a row with nothing under it, where it is in the others: it folds nothing, and a click on it is one on the row.
+priv fn icon_alone(icon: Icon, color: ui.Color, mut v: ui.View<Msg>) {
+    v.row("arrow", ui.Box { w: .Fixed(FOLD_W), h: .Fixed(24.0), gap: 1.0, align: .Center, justify: .Center }) { mut v =>
+        v.spacer("none", .Fixed(ARROW), .Fixed(ARROW))
+        glyph(mut v, "alone", icon, BRANCH_ICON, color)
+    }
+}
 
 /// The arrow of a row with its icon, which together fold what is under it.
 priv fn arrow(p: Palette, icon: Icon, color: ui.Color, name: str, key: str, is_folded: bool, mut v: ui.View<Msg>) {
@@ -288,22 +329,27 @@ priv fn branch_box(p: Palette, on: bool, left: f32, mut v: ui.View<Msg>) -> ui.B
 priv fn at_end(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) { v.row("end", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v => body(mut v) } }
 
 priv fn workspace_branch(m: Model, p: Palette, i: u64, h: f32, mut v: ui.View<Msg>) {
-    let is_folded = m.is_folded(m.workspace_ids[i])
+    let is_empty = m.is_empty(.Workspace(i))
+    // What was folded before it was empty is not seen, and says nothing.
+    let is_folded = !is_empty && m.is_folded(m.workspace_ids[i])
     let is_inside = m.open_project() is .Some(at) && m.projects[at].workspace == m.workspace_ids[i] || m.open_change() is .Some(change) && m.changes[change].workspace == i
     let on = m.open_workspace() == .Some(i) || is_folded && is_inside
     v.row_at("workspace", i, ui.Box { h: .Fixed(h), gap: CLOSE, align: .Center }) { mut v =>
         v.row("row", branch_box(p, on, 0.0, mut v)) { mut v =>
             v.on_click(.Go(.Workspace { at: i, view: m.workspace_view_kept(i) }))
             v.describe(if on { ui.SELECTED } else { 0 }, m.workspaces[i])
-            arrow(p, .Workspace, p.info, m.workspaces[i], m.workspace_ids[i], is_folded, mut v)
-            // That it is unavailable is beside its name, where a long one does not cut it off.
             let where_it_is = m.whereabouts(m.workspace_ids[i])
-            clipped(mut v, "name", if where_it_is == .Here { m.workspaces[i].clone() } else { m.source_name(corvi_core.source_of(m.workspace_ids[i])) }, 13.0, ui.FACE_SEMIBOLD, p.nav_text)
+            // The faint text of the column cannot be read on what is selected.
+            let quiet = if on { tint(p.nav_text, 0.7) } else { p.nav_faint }
+            let (color, ink) = if where_it_is == .Unavailable { (quiet, quiet) } else { (p.info, p.nav_text) }
+            if is_empty { icon_alone(.Workspace, color, mut v) } else { arrow(p, .Workspace, color, m.workspaces[i], m.workspace_ids[i], is_folded, mut v) }
+            // That it is unavailable is beside its name, where a long one does not cut it off.
+            clipped(mut v, "name", if where_it_is == .Here { m.workspaces[i].clone() } else { m.source_name(corvi_core.source_of(m.workspace_ids[i])) }, 13.0, ui.FACE_SEMIBOLD, ink)
             at_end(mut v) { mut v =>
                 match where_it_is {
                     .Here => {}
-                    .Elsewhere => say(mut v, "remote", "remote", 11.0, ui.FACE_REGULAR, p.nav_faint)
-                    .Unavailable => say(mut v, "remote", "unavailable", 11.0, ui.FACE_REGULAR, p.warn)
+                    .Elsewhere => say(mut v, "remote", "remote", 11.0, ui.FACE_REGULAR, quiet)
+                    .Unavailable => say(mut v, "remote", "unavailable", 11.0, ui.FACE_REGULAR, quiet)
                 }
                 if is_folded { waits_shown(p, m.waits_of_workspace(i), mut v) }
             }
@@ -314,14 +360,15 @@ priv fn workspace_branch(m: Model, p: Palette, i: u64, h: f32, mut v: ui.View<Ms
 
 priv fn project_branch(m: Model, p: Palette, at: u64, h: f32, mut v: ui.View<Msg>) {
     let title = m.projects[at].title.clone()
-    let is_folded = m.is_folded(m.project_key(at))
+    let is_empty = m.is_empty(.Project(at))
+    let is_folded = !is_empty && m.is_folded(m.project_key(at))
     let is_inside = m.open_change() is .Some(change) && m.project_of(change) == .Some(at)
     let on = m.open_project() == .Some(at) || is_folded && is_inside
     v.row_at("project", at, ui.Box { h: .Fixed(h), pad: from_left(INWARD) }) { mut v =>
         v.row("row", branch_box(p, on, 2.0, mut v)) { mut v =>
             v.on_click(.Go(.Project { at, view: m.project_view_kept(at) }))
             v.describe(if on { ui.SELECTED } else { 0 }, title)
-            arrow(p, .Project, p.info, title, m.project_key(at), is_folded, mut v)
+            if is_empty { icon_alone(.Project, p.info, mut v) } else { arrow(p, .Project, p.info, title, m.project_key(at), is_folded, mut v) }
             clipped(mut v, "name", title, 13.0, ui.FACE_MEDIUM, p.nav_text)
             at_end(mut v) { mut v =>
                 if m.busiest(.Project(at)) is .Some(one) { terminal_icon(m, p, one, m.terminals[one].agent_state, mut v) }
@@ -342,11 +389,6 @@ priv fn loose_branch(m: Model, p: Palette, i: u64, h: f32, mut v: ui.View<Msg>) 
             at_end(mut v) { mut v => waits_shown(p, m.waits_of_loose(i, is_folded), mut v) }
         }
     }
-}
-
-/// In the place of the changes of a project, where their names begin.
-priv fn empty_row(p: Palette, at: u64, h: f32, mut v: ui.View<Msg>) {
-    v.row_at("empty", at, ui.Box { h: .Fixed(h), align: .Center, pad: from_left(INWARD + 2.0 * BEFORE_STATE + STATE_W) }) { mut v => clipped(mut v, "name", "No active changes", 11.5, ui.FACE_REGULAR, p.nav_faint) }
 }
 
 priv fn closed_row(m: Model, p: Palette, i: u64, h: f32, mut v: ui.View<Msg>) {

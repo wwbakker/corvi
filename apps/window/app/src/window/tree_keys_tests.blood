@@ -26,7 +26,7 @@ priv fn Desk.in_tree() -> Desk {
 }
 
 priv fn Model.told_branch(m: Model, b: Branch) -> str {
-    match b { .Workspace(i) => "W$i", .Project(i) => m.projects[i].id.clone(), .Loose(i) => "none$i", .Change(i) => m.changes[i].id.clone(), .Closed(i) => "closed$i", .Draft => "draft", .Empty(_) => "nothing" }
+    match b { .Workspace(i) => "W$i", .Project(i) => m.projects[i].id.clone(), .Loose(i) => "none$i", .Change(i) => m.changes[i].id.clone(), .Closed(i) => "closed$i", .Draft => "draft" }
 }
 
 /// The names of what is selected, of what the numbers pick, and of what the number after that picks.
@@ -144,6 +144,27 @@ test "left and right fold and unfold what is selected, and go out of it and into
     assert d.m.open_workspace() == .Some(1)
     d.stroke(.Left)
     assert d.m.is_folded(loose_key("open-source")) && d.keys_told() == "none1"
+}
+
+test "left and right fold nothing that is empty" {
+    let d = Desk.opened([])
+    d.m = with_tree()
+    d.m.office.read = d.m.workspace_ids.clone()
+    for at in [1u64, 3] { d.m.changes[at].phase = .Completed }
+    d.m.update(.Go(.Project { at: 0, view: .Overview }))
+    d.show()
+    d.lead_with("q")
+    d.keys("11")
+    std.test.assert_eq("an empty project", d.keys_told(), "a")
+    d.stroke(.Right)
+    std.test.assert_eq("nothing to go into", d.keys_told(), "a")
+    d.stroke(.Left)
+    assert d.m.habits.folded.is_empty() && d.m.open_workspace() == .Some(0)
+    d.keys("q2")
+    for key in [ui.KeyIn.Left, .Right] {
+        d.stroke(key)
+        assert d.m.habits.folded.is_empty() && d.m.open_workspace() == .Some(1)
+    }
 }
 
 test "the other keys work from the tree, and Back leads to where you were before it" {
