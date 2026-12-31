@@ -11,7 +11,8 @@
  * The steps, one on a line: `move x y`, `down`, `up`, `click x y [ctrl|shift]`, `right x y`, `wheel n`, `type words`,
  * `key [ctrl+|shift+|alt+]Name` (as XKB names it: Return, Escape, Down, F2, a), `wait seconds`, `shot file.png`, `copy file`
  * (puts a file on the clipboard, as a file manager does), `copy-text words`, `run command` (a shell command, which has the
- * window's environment) and `close` (closes the window, which stays in the tray when a bar runs there that has its icon). The desktop is 1400 by 900 points.
+ * window's environment), `close` (closes the window, which stays in the tray when a bar runs there that has its icon), and with `--far` also `away` and `back`
+ * (turn the second server off, and on again, which the first one finds by itself within half a minute). The desktop is 1400 by 900 points.
  * There is a keyboard only while a key is pressed: between keys the window is not in front, and a text cursor does not blink.
  * `run (wtype -s 9000 -k Shift_L >/dev/null 2>&1 &)` keeps one for nine seconds.
  * After every step it rests a moment, since the window answers when it is drawn; `now` before a step leaves that out. Before the
@@ -28,6 +29,9 @@
  * `--home <folder>` here. It needs `sway`, `wtype`, `grim` and `wl-copy`. With `dbus-daemon` the desktop has a bus of its own, on
  * which `run gdbus call --session …` finds the window's icon in the tray, and which starts no programs; without, it has none. Never yours.
  *
+ * `--try --far` gives the sandbox a second server, whose workspace is in the column as one of another computer. `--try --far <commit>`
+ * makes that an older Corvi, for what the window does when the other computer is not updated yet.
+ *
  * `--bar` runs a bar there too (`bar.qml`, with `quickshell`), which draws the icon in the tray and its menu. Only then does Corvi stay when
  * the window is closed, and only with `--home` or `--try`: over a server that somebody else started it closes.
  */
@@ -39,6 +43,8 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { farIn, SANDBOX, TO_TRY, triedOn, withSandbox } from "./server.ts";
 
 const WIDTH = 1400;
 const HEIGHT = 900;
@@ -181,7 +187,16 @@ const number = (value: string | undefined, step: string): number => {
   return it;
 };
 
-const act = async (step: string, pointer: Pointer, env: NodeJS.ProcessEnv): Promise<void> => {
+/** The steps that are about the second server. */
+const isOfFar = (step: string): boolean => ["away", "back"].includes(step.replace(/^now /, ""));
+
+/** Do a step. `sandbox` is the root of one with a second server. */
+const act = async (
+  step: string,
+  pointer: Pointer,
+  env: NodeJS.ProcessEnv,
+  sandbox: string | undefined,
+): Promise<void> => {
   const [verb = "", ...args] = step.split(/\s+/);
   const place = (): Promise<void> => pointer.move(number(args[0], step), number(args[1], step));
   switch (verb) {
@@ -231,6 +246,11 @@ const act = async (step: string, pointer: Pointer, env: NodeJS.ProcessEnv): Prom
     case "close":
       run("swaymsg", ['[title="^Corvi"] kill'], env);
       return;
+    case "away":
+    case "back":
+      if (sandbox === undefined) throw new Error(`${verb} is for --far`);
+      run("bun", [SANDBOX, `--${verb}`, sandbox], env);
+      return;
     case "wait":
       return rest(number(args[0], step) * 1000);
     case "shot":
@@ -272,7 +292,7 @@ const main = async (given: readonly string[]): Promise<void> => {
   const hasBar = given.includes("--bar");
   if (hasBar && Bun.which("quickshell") === null) throw new Error("--bar needs quickshell");
   if (hasBar && Bun.which("dbus-daemon") === null) throw new Error("--bar needs dbus-daemon");
-  const args = given.filter((flag) => flag !== "--bar");
+  const { far, rest: args } = farIn(given.filter((flag) => flag !== "--bar"));
   const home = args[0] === "--home" ? args[1] : undefined;
   if (home === undefined && !["--server", "--drawn", "--try"].some((flag) => args.includes(flag)))
     throw new Error("name what to try it on: --try, --drawn, --server <url>, or --home <folder>");
@@ -284,8 +304,44 @@ const main = async (given: readonly string[]): Promise<void> => {
     .split("\n")
     .map((step) => step.trim())
     .filter((step) => step !== "" && !step.startsWith("#"));
+  const isWithFar = far.length > 0;
+  if (isWithFar && (!args.includes("--try") || args.includes("--drawn")))
+    throw new Error("--far goes with --try, and not with --drawn");
+  if (!isWithFar && steps.some(isOfFar)) throw new Error("away and back are for --try --far");
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.on(signal, () => stopping.abort(new Error(`stopped by ${signal}`)));
+  if (!isWithFar) return onDesktop({ asked, steps, home, hasBar });
+  // Here and not by what opens the window, which does not say where the sandbox is.
+  const others = args.filter((flag) => flag !== "--try");
+  return withSandbox(
+    (sandbox) =>
+      onDesktop({
+        asked: ["--run", ...others, ...triedOn(sandbox)],
+        steps,
+        home,
+        hasBar,
+        sandbox: sandbox.root,
+      }),
+    { agents: TO_TRY, far },
+  );
+};
+
+/** Open the window on a desktop of its own, and do the steps there. */
+const onDesktop = async ({
+  asked,
+  steps,
+  home,
+  hasBar,
+  sandbox,
+}: {
+  /** What `build.ts` is told. */
+  readonly asked: readonly string[];
+  readonly steps: readonly string[];
+  readonly home: string | undefined;
+  readonly hasBar: boolean;
+  /** The root of the sandbox, when it has a second server. */
+  readonly sandbox?: string;
+}): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), "blood-window-"));
   const {
     WAYLAND_DISPLAY: _w,
@@ -353,7 +409,7 @@ const main = async (given: readonly string[]): Promise<void> => {
     for (const step of steps) {
       const isAtOnce = step.startsWith("now ");
       const deed = isAtOnce ? step.slice(4) : step;
-      await act(deed, pointer, inside);
+      await act(deed, pointer, inside, sandbox);
       // The window sends what was typed last before it goes.
       if (deed === "close") await until("the end of the window", () => !isShown(), 10_000);
       // Also at once it looks up for a moment, to hear a signal.

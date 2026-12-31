@@ -7,6 +7,7 @@
  *                                                    # over made-up data, on a screen and in a theme; no server
  *   bun run app:try                          # the window on a sandbox server: beside the Corvi you use, sharing nothing
  *   bun run app:try --drawn                  # the same over made-up data: every page has something in it, and no server
+ *   bun run app:try --far [<commit>]         # with a second server, as another computer has: also an older Corvi
  *   bun run app:try --build                  # only build what it needs
  *   bun apps/window/src/build.ts              # only build it, in apps/window/out
  *   bun apps/window/src/build.ts --check      # its types and lints instead, which need no Clang
@@ -30,7 +31,7 @@ import { Refusal, runBlood } from "@corvi/blood/node/blood";
 import { buildCorvi } from "@corvi/server/node/beside";
 import { hostUnbuilt } from "@corvi/terminal-host/node/host-client";
 import { buildParts, placeParts, WINDOW } from "./parts.ts";
-import { withSandbox } from "./server.ts";
+import { branchTried, farIn, SANDBOX, TO_TRY, triedOn, withSandbox } from "./server.ts";
 import { APP, buildWindow, fetchPackages, requireClang } from "./window-program.ts";
 
 /** The window's packages, seen from the app's. Left out, a command takes the server's packages
@@ -86,17 +87,21 @@ const test = async (args: readonly string[]): Promise<void> => {
     await runBlood(["test", OURS, "-k", name, ...left, "--list"], { cwd: APP, quiet: true });
   const command = ["test", OURS, ...names.flatMap((name) => ["-k", name]), ...left, ...flags];
   if (unbuilt === undefined)
-    return withSandbox(({ url, change, pane }) =>
-      runBlood(command, {
-        cwd: APP,
-        inside,
-        env: {
-          ...process.env,
-          BLOOD_CORVI_URL: url,
-          BLOOD_CORVI_CHANGE: change,
-          BLOOD_CORVI_PANE: pane,
-        },
-      }),
+    return withSandbox(
+      ({ url, root, change, pane }) =>
+        runBlood(command, {
+          cwd: APP,
+          inside,
+          env: {
+            ...process.env,
+            BLOOD_CORVI_URL: url,
+            BLOOD_CORVI_CHANGE: change,
+            BLOOD_CORVI_PANE: pane,
+            BLOOD_CORVI_ROOT: root,
+            BLOOD_CORVI_SANDBOX: SANDBOX,
+          },
+        }),
+      { far: ["--far"] },
     );
   return runBlood(command, { cwd: APP, inside });
 };
@@ -136,26 +141,17 @@ const shots = async (directory: string, rest: readonly string[]): Promise<void> 
   console.error(`${screens.length} screens in ${directory}`);
 };
 
-/** What is tried, for the window to say: the branch, or the commit when there is none. */
-const branchTried = (): string => {
-  const git = (...args: readonly string[]): string =>
-    (spawnSync("git", [...args], { cwd: APP, encoding: "utf8" }).stdout ?? "").trim();
-  return git("branch", "--show-current") || git("rev-parse", "--short", "HEAD") || "a checkout";
-};
-
 /** Open the window of this checkout beside a Corvi that is used, until it is closed. Its server and all that this has
  * go with it. */
-const tryOut = async (args: readonly string[]): Promise<void> => {
+const tryOut = async (given: readonly string[]): Promise<void> => {
+  const { far, rest: args } = farIn(given);
   const isDrawn = args.includes("--drawn");
   if (args.includes("--server")) throw new Refusal("--try has a server of its own: use --run for another");
+  if (isDrawn && far.length > 0) throw new Refusal("--far is about servers, and --drawn has none");
   await buildWindow(WINDOW);
   if (args.includes("--build")) return buildCorvi();
-  const marked = [...args, "--trying", branchTried()];
-  if (isDrawn) return start(WINDOW, marked);
-  return withSandbox(
-    ({ url, keeper }) => start(WINDOW, [...marked, "--server", url, "--keeper", String(keeper)]),
-    "working,done,input",
-  );
+  if (isDrawn) return start(WINDOW, [...args, "--trying", branchTried()]);
+  return withSandbox((sandbox) => start(WINDOW, [...args, ...triedOn(sandbox)]), { agents: TO_TRY, far });
 };
 
 const main = async ([mode, ...rest]: readonly string[]): Promise<void> => {

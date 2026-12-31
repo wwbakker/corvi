@@ -17,4 +17,8 @@ A sandbox shares no files, no server and no terminal host with the Corvi that is
 whoever tries things presses every button. Made-up work (`--drawn`) stays for pages that a sandbox leaves empty. The window of it says
 which branch it is, in its title and in the column.
 
+A second server (`--far`) stands for another computer, also with an older Corvi. That one is built and started by the scripts of its
+own commit, so nothing here knows how an older Corvi works. What they are asked, and the line of JSON that they answer, are therefore
+kept as they are: `sandbox:server` with `--root`, `--agents`, `--remote` and `--json`.
+
 `app:try`, and `app:try --build`, are called by an installed Corvi of another version, as `app:install` is: they keep their names.

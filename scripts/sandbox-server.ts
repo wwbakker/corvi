@@ -10,8 +10,11 @@
  *   bun run sandbox:server --seed docs     # the default workspace starts with docs/'s files
  *   bun run sandbox:server --keep          # keep the fresh root after Ctrl+C
  *   bun run sandbox:server --remote        # also for another device: a phone, or its emulator
+ *   bun run sandbox:server --far           # and a second one, paired with it, as another computer has
+ *   bun run sandbox:server --far 2b9f78dc  # the second one of an older commit
  *   bun run sandbox:server --json          # one line for a script: {"url":"…","root":"…"}
  *   bun run sandbox:server --stop <root>   # stop the sandbox running on that root
+ *   bun run sandbox:server --away <root>   # turn the second one off, and on again with --back
  *
  * What it does: makes a root (a fresh `sandbox-XXXXXX` under the test temp base, or `--root`),
  * and starts this checkout's `corvi serve` with every path it writes pointed into the
@@ -30,7 +33,11 @@
  * SIGTERM, after checking that the process with that pid started at that time and is this script. The
  * same cleanup runs as on Ctrl+C, and the sandbox exits 0: it was asked to stop, and did. Nothing is found by name or port, and a pid the
  * system handed to another process since is not the one recorded, so nothing else can be stopped
- * by it.
+ * by it. It ends with the terminal that it was started in, also under `nohup`; `setsid` keeps it.
+ *
+ * `--far` is for what a client does with a workspace of another computer (`far-sandbox.ts`). `--away` and `--back` write what they
+ * want to `<root>/far.wanted`, and the sandbox, which alone starts and ends the second one, answers in `<root>/far.is`. That file is
+ * there while the sandbox can be asked, and whoever asks takes it away.
  *
  * It cannot power this computer off: the program that would is a stand-in here, which refuses that and passes on the rest.
  *
@@ -48,14 +55,17 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { delimiter, join, resolve } from "node:path";
 import { besideIn, buildCorvi, CORVI } from "@corvi/server/node/beside";
+import { withoutPaneVariables } from "@corvi/test-support/isolation";
 import { followServerUrl, serverEnv } from "@corvi/test-support/server";
 import { pidAlive, testTempBase } from "@corvi/test-support/temp";
 import { HostClient } from "@corvi/terminal-host/node/host-client";
+import { type Ask, type FarSandbox, farSandbox, farVersion } from "./far-sandbox.ts";
 import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
 
 const USAGE =
-  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--seed <dir>] [--remote] [--keep] [--json]\n" +
+  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--seed <dir>] [--remote] [--far [<commit>]] [--keep] [--json]\n" +
   "       bun run sandbox:server --stop <root>\n" +
+  "       bun run sandbox:server --away <root> | --back <root>\n" +
   "  --port   default: one the OS picks\n" +
   "  --root   a directory to keep and start again; default: a fresh one, removed on exit unless --keep\n" +
   "  --empty  no seeded change (a brand-new install)\n" +
@@ -64,7 +74,11 @@ const USAGE =
   "           refused for a --root whose default workspace already has files\n" +
   "  --remote turn remote access on and print its address and a pairing code, for a phone or its emulator\n" +
   '  --json   print one line on stdout once it is up, {"url":"…","root":"…"}, with --remote also "remote" and "code"; the rest goes to stderr\n' +
-  "  --stop   stop the sandbox running on <root> (the root it printed), as Ctrl+C would; it exits 0";
+  "  --far    start a second sandbox and pair it with this one, as its workspace `far`: of this checkout, or of an older\n" +
+  "           commit (from #290 on), which is built first; not with --root\n" +
+  "  --stop   stop the sandbox running on <root> (the root it printed), as Ctrl+C would; it exits 0\n" +
+  "  --away   end the second server of the sandbox on <root>, and its terminals, as when that computer is turned off\n" +
+  "  --back   start it again with all that it had; the first one finds it within half a minute";
 
 /** The change the seed creates: what a window's pages of a change show. */
 const SEEDED = "sandbox";
@@ -116,6 +130,8 @@ type Args = {
   readonly json: boolean;
   /** Take requests of paired devices too, on a port of its own. */
   readonly remote: boolean;
+  /** Start a second one, of a commit when one is named. */
+  readonly far?: { readonly commit?: string };
   /** The agent windows to seed, in tab order; a state may be named more than once. */
   readonly agents: readonly AgentState[];
   /** A folder whose files go into the default workspace's configuration, which must have none yet:
@@ -126,14 +142,19 @@ type Args = {
 /** Where a sandbox records its own pid, for `--stop`. */
 const pidFile = (root: string): string => join(root, "sandbox.pid");
 
+/** What is asked of a sandbox that runs already. */
+type Asked = "stop" | FarState;
+type FarState = "away" | "back";
+
 const parseArgs = (
   argv: readonly string[],
-): Args | { readonly stop: string } | { readonly error: string } => {
-  if (argv[0] === "--stop") {
+): Args | { readonly asked: Asked; readonly of: string } | { readonly error: string } => {
+  const asked = (["stop", "away", "back"] as const).find((one) => argv[0] === `--${one}`);
+  if (asked !== undefined) {
     const root = argv[1];
-    if (root === undefined || root.startsWith("--")) return { error: "--stop needs the sandbox's root" };
-    if (argv.length > 2) return { error: "--stop takes the root and nothing else" };
-    return { stop: resolve(root) };
+    if (root === undefined || root.startsWith("--")) return { error: `--${asked} needs the sandbox's root` };
+    if (argv.length > 2) return { error: `--${asked} takes the root and nothing else` };
+    return { asked, of: resolve(root) };
   }
   let port = "0";
   let root: string | undefined;
@@ -143,13 +164,21 @@ const parseArgs = (
   let remote = false;
   let agents: readonly AgentState[] = [];
   let seedFrom: string | undefined;
+  let far: Args["far"];
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index]!;
     if (argument === "--empty") empty = true;
     else if (argument === "--keep") keep = true;
     else if (argument === "--json") json = true;
     else if (argument === "--remote") remote = true;
-    else if (
+    else if (argument === "--far") {
+      const commit = argv[index + 1];
+      if (commit === undefined || commit.startsWith("--")) far = {};
+      else {
+        far = { commit };
+        index++;
+      }
+    } else if (
       argument === "--port" ||
       argument === "--root" ||
       argument === "--agents" ||
@@ -178,6 +207,8 @@ const parseArgs = (
   }
   if (empty && agents.length > 0)
     return { error: "--agents needs the seeded change, which --empty leaves out" };
+  // Its second server would be an older Corvi on the files of a newer one, after a start with another commit.
+  if (far !== undefined && root !== undefined) return { error: "--far needs a fresh root, not --root" };
   return {
     port,
     empty,
@@ -187,6 +218,7 @@ const parseArgs = (
     agents,
     ...(root === undefined ? {} : { root }),
     ...(seedFrom === undefined ? {} : { seed: seedFrom }),
+    ...(far === undefined ? {} : { far }),
   };
 };
 
@@ -254,34 +286,41 @@ const startedAt = (pid: number): string | undefined => {
 /** How long `--stop` waits for the sandbox to finish its cleanup before giving up on it. */
 const STOP_WAIT_MS = 30_000;
 
-/** Stop the sandbox running on `root`: SIGTERM to the pid it recorded, once that process is seen to
- * be the one that wrote the record — started when the record says, and this script. A pid file
- * that is missing, stale (the process is gone) or foreign (the pid now belongs to something else,
- * another sandbox included) is reported and nothing is signalled. Resolves the exit code. */
-const stop = async (root: string): Promise<number> => {
+/** The pid of the sandbox running on `root`, once that process is seen to be the one that wrote the record — started when
+ * the record says, and this script. When its file is missing, stale (the process is gone) or foreign (the pid now belongs
+ * to something else, another sandbox included), that is reported, and this answers the exit code. */
+const runningOn = async (root: string): Promise<{ readonly pid: number } | { readonly code: number }> => {
   const file = pidFile(root);
   const text = await readFile(file, "utf8").catch(() => undefined);
   if (text === undefined) {
     console.error(`sandbox:server: no sandbox is recorded on ${root} (no ${file})`);
-    return 1;
+    return { code: 1 };
   }
   const [pidLine = "", recorded = ""] = text.split("\n").map((line) => line.trim());
   const pid = Number(pidLine);
   if (!Number.isInteger(pid) || pid <= 0 || recorded === "") {
     console.error(`sandbox:server: ${file} does not record a sandbox; nothing was stopped`);
-    return 1;
+    return { code: 1 };
   }
   if (!pidAlive(pid)) {
     console.log(`sandbox:server: the sandbox on ${root} is already gone (pid ${pid})`);
-    return 0;
+    return { code: 0 };
   }
   const command = commandOf(pid);
   if (startedAt(pid) !== recorded || !isSandbox(command)) {
     console.error(
       `sandbox:server: pid ${pid} is not a sandbox any more (${command ?? "unreadable"}); nothing was stopped`,
     );
-    return 1;
+    return { code: 1 };
   }
+  return { pid };
+};
+
+/** Stop the sandbox running on `root` with SIGTERM. Nothing else is signalled. Resolves the exit code. */
+const stop = async (root: string): Promise<number> => {
+  const found = await runningOn(root);
+  if ("code" in found) return found.code;
+  const { pid } = found;
   process.kill(pid, "SIGTERM");
   const deadline = Date.now() + STOP_WAIT_MS;
   // Running as the sandbox still: a process that has exited and waits for its parent to collect it
@@ -294,6 +333,63 @@ const stop = async (root: string): Promise<number> => {
   }
   console.log(`sandbox:server: stopped the sandbox on ${root}`);
   return 0;
+};
+
+const wantedFile = (root: string): string => join(root, "far.wanted");
+const isFile = (root: string): string => join(root, "far.is");
+
+/** How long the second server has to come back. One of this checkout is built again when that was edited. */
+const BACK_MS = 90_000;
+
+/** Have the sandbox running on `root` turn its second server off or on, and wait until it did. Resolves the exit code. */
+const turnFar = async (root: string, wanted: FarState): Promise<number> => {
+  const found = await runningOn(root);
+  if ("code" in found) return found.code === 0 ? 1 : found.code;
+  // Taken by one alone when two ask at once.
+  const isTaken = await rm(isFile(root)).then(
+    () => true,
+    () => false,
+  );
+  if (!isTaken) {
+    console.error(
+      `sandbox:server: the sandbox on ${root} has no second server, or that is still starting or being turned off or on`,
+    );
+    return 1;
+  }
+  await writeFile(wantedFile(root), wanted);
+  const deadline = Date.now() + BACK_MS;
+  while (Date.now() < deadline && pidAlive(found.pid)) {
+    const answer = await readFile(isFile(root), "utf8").catch(() => "");
+    if (answer === wanted) {
+      console.log(`sandbox:server: the second server is ${wanted}`);
+      return 0;
+    }
+    if (answer !== "") {
+      console.error(`sandbox:server: ${answer}`);
+      return 1;
+    }
+    await Bun.sleep(50);
+  }
+  console.error(`sandbox:server: the sandbox on ${root} did not answer`);
+  return 1;
+};
+
+/** Do what `turnFar` asks, for as long as the sandbox runs. */
+const followWishes = async (root: string, far: FarSandbox, isEnding: () => boolean): Promise<void> => {
+  await writeFile(isFile(root), "back");
+  while (!isEnding()) {
+    const wanted = await readFile(wantedFile(root), "utf8").catch(() => "");
+    if (wanted === "away" || wanted === "back") {
+      await rm(wantedFile(root), { force: true });
+      const answer = await (wanted === "away" ? far.leave() : far.comeBack()).then(
+        () => wanted,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      // One that ends meanwhile removes the root.
+      if (!isEnding()) await writeFile(isFile(root), answer);
+    }
+    await Bun.sleep(100);
+  }
 };
 
 /** Whether the root already has the seeded change: one kept from an earlier sandbox does. */
@@ -313,20 +409,24 @@ const freePort = (): Promise<number> =>
     });
   });
 
-/** Turn remote access on, and make a pairing code. The settings are written as a whole, so what a kept
- * root has stays in them. */
-const openRemote = async (url: string): Promise<{ readonly port: number; readonly code: string }> => {
-  const ask = async (path: string, method: string, body?: unknown): Promise<unknown> => {
+/** Asks the server at `url`, for the option `flag`. */
+const asking =
+  (flag: string, url: string): Ask =>
+  async (path, method, body) => {
     const response = await fetch(`${url}${path}`, {
       method,
       ...(body === undefined
         ? {}
         : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
     });
-    if (!response.ok)
-      throw new Error(`--remote failed: ${path}: ${response.status} ${await response.text()}`);
+    if (!response.ok) throw new Error(`${flag} failed: ${path}: ${response.status} ${await response.text()}`);
     return response.json();
   };
+
+/** Turn remote access on, and make a pairing code. The settings are written as a whole, so what a kept
+ * root has stays in them. */
+const openRemote = async (url: string): Promise<{ readonly port: number; readonly code: string }> => {
+  const ask = asking("--remote", url);
   const { file } = (await ask("/api/settings", "GET")) as Settings;
   // A device that was paired with a kept root knows its address.
   const port = file.remoteAccess?.port ?? (await freePort());
@@ -438,8 +538,14 @@ const main = async (): Promise<void> => {
     process.exitCode = 2;
     return;
   }
-  if ("stop" in args) {
-    process.exitCode = await stop(args.stop);
+  if ("asked" in args) {
+    process.exitCode = await (args.asked === "stop" ? stop(args.of) : turnFar(args.of, args.asked));
+    return;
+  }
+  const version = args.far === undefined ? undefined : farVersion(args.far.commit);
+  if (version !== undefined && "error" in version) {
+    console.error(`sandbox:server: ${version.error}\n${USAGE}`);
+    process.exitCode = 2;
     return;
   }
   /** Say something to a person: not on stdout when that is a script's. */
@@ -464,7 +570,9 @@ const main = async (): Promise<void> => {
   const socket = join(root, "state", "corvi", "host.sock");
 
   let server: ReturnType<typeof Bun.spawn> | undefined;
+  let far: FarSandbox | undefined;
   const cleanUp = cleanupOnce(async (): Promise<void> => {
+    await far?.end();
     if (server !== undefined) {
       server.kill();
       await server.exited.catch(() => undefined);
@@ -479,6 +587,7 @@ const main = async (): Promise<void> => {
     else {
       // A kept root holds no sandbox any more: the next one on it writes its own.
       await rm(pidFile(root), { force: true });
+      await rm(isFile(root), { force: true });
       say(`sandbox:server: kept ${root}`);
     }
   });
@@ -494,7 +603,8 @@ const main = async (): Promise<void> => {
 
   try {
     await writeFile(pidFile(root), `${process.pid}\n${startedAt(process.pid) ?? ""}\n`);
-    say("sandbox:server: building corvi");
+    // Said first, so that it can be stopped while it is built.
+    say(`sandbox:server: building corvi, for a sandbox on ${root}`);
     await buildCorvi();
     if (args.seed !== undefined) {
       // The default workspace's folder, as `serverEnv` places the configuration under the root.
@@ -504,9 +614,10 @@ const main = async (): Promise<void> => {
       say(`sandbox:server: seeded ${workspace} from ${args.seed}`);
     }
 
+    const path = [await withoutPowerOff(root), process.env.PATH ?? ""].join(delimiter);
     const env = serverEnv(root, {
       CORVI_PORT: args.port,
-      PATH: [await withoutPowerOff(root), process.env.PATH ?? ""].join(delimiter),
+      PATH: path,
       ...(await besideIn(join(root, "beside"))),
     });
     const serve = (port: string): Promise<string> => {
@@ -535,6 +646,22 @@ const main = async (): Promise<void> => {
     const repeat = await seedAgents(url, socket, args.agents);
     setInterval(() => void repeat(), REPEAT_MS).unref();
     const remote = args.remote ? await openRemote(url) : undefined;
+    if (version !== undefined) {
+      say(`sandbox:server: starting the second server, of ${version.name}`);
+      far = farSandbox({
+        version,
+        within: root,
+        agents: args.agents,
+        // An older sandbox does not keep this computer from being powered off by itself.
+        env: { ...withoutPaneVariables(process.env), PATH: path },
+        ask: asking("--far", url),
+        asking: (its) => asking("--far", its),
+      });
+      await far.open();
+      void followWishes(root, far, () => stopping).catch((error: unknown) => {
+        console.error(`sandbox:server: --away and --back do not work: ${String(error)}`);
+      });
+    }
 
     // Before anybody is told that it is up: until then the signal would end this process.
     let isAgain = false;
@@ -550,7 +677,11 @@ sandbox:server: ${url}
       ? ""
       : `\n  remote:  http://127.0.0.1:${remote.port}, from an Android emulator http://10.0.2.2:${remote.port}\n  pairing: ${remote.code} (soon out of date; another: curl -X POST ${url}/api/devices/pairing-codes -H 'content-type: application/json' -d '{}')`
   }
-  window:  bun apps/window/src/build.ts --run --server ${url}
+${
+  far === undefined || version === undefined
+    ? ""
+    : `  far:     ${far.url()}, of ${version.name}, on ${far.root}\n           off and on again: bun run sandbox:server --away ${root}, and --back\n`
+}  window:  bun apps/window/src/build.ts --run --server ${url}
   stop:    Ctrl+C, or from elsewhere: bun run sandbox:server --stop ${root}`);
     if (args.json)
       console.log(
@@ -558,6 +689,7 @@ sandbox:server: ${url}
           url,
           root,
           ...(remote === undefined ? {} : { remote: `http://127.0.0.1:${remote.port}`, code: remote.code }),
+          ...(far === undefined ? {} : { far: { url: far.url(), root: far.root } }),
         }),
       );
 
@@ -575,6 +707,7 @@ sandbox:server: ${url}
     console.error(`sandbox:server: the server exited (${code})`);
     process.exitCode = code === 0 ? 0 : 1;
   } finally {
+    stopping = true;
     await cleanUp();
   }
 };
