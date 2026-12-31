@@ -269,7 +269,7 @@ A prompt's fields:
 is `cron` together with `phases`.
 
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
-agent: elsewhere the menu says why it does not run when you pick it, and the CLI's run is refused.
+agent: elsewhere it is faint in the menu, where it says why when you pick it, and the CLI's run is refused.
 
 Corvi ships two prompts. `brief` (**Send PLAN.md instructions**) is offered in Ideation. `workflow`
 (**Follow the workflow**) is the prompt the workflow step button's first entry pastes, and the

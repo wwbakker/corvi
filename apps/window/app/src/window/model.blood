@@ -194,6 +194,8 @@ pub enum Msg {
     /// Open this menu, or close it when it is the open one.
     Toggle(Choice)
     Pick { choice: Choice, option: u64 }
+    /// Do this to the open change or project.
+    Carry(Deed)
     /// Open this menu in the place of the one that is open, or close it when it is that one.
     Hang(Hung)
     /// Take an item of the open menu, or go through them with the keyboard.
@@ -651,7 +653,8 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
             }
         }
         .Phase => if at is .Some(i) { m.set_phase(i, PHASES[option]) }
-        .Actions => m.carry(option)
+        // Its items say themselves what they do.
+        .Actions => {}
         .AzureWorkspace => m.pick_azure(option)
         // The projects are those of the workspace.
         .IdeaWorkspace => {
@@ -734,6 +737,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             if choice is .IdeaWorkspace | .IdeaProject { m.unfold_idea() }
             if m.dialog == .Some(.NewTerminal) { m.suit_session() }
         }
+        .Carry(deed) => m.carry(deed)
         .CloseMenu => {
             m.let_down()
             m.pointed = .None

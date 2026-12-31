@@ -19,10 +19,9 @@ priv fn on_change() -> Model {
 
 /// Pick the entry of the change's menu with this name.
 priv fn Model.choose(mut m: Model, name: str) -> bool {
-    let offers = m.offers(.Change(0))
-    for i in 0..offers.len() {
-        if offers[i].label == name {
-            m.update(.Pick { choice: .Actions, option: i })
+    for one in m.offered_items() {
+        if one.name == name {
+            m.update(one.msg.clone())
             return true
         }
     }
@@ -44,6 +43,9 @@ test "the menu runs scripts and prompts that fit the terminal in front" {
     assert m.sent() == "GET /changes/a/scripts \nGET /changes/a/prompts \n"
     m.granted(.Scripts { whose: m.shelf.runnables_of.clone() }, 200, "[{\"key\":\"w:t\",\"label\":\"Test\",\"target\":\"active\",\"source\":\"repository\",\"sourceLabel\":\"web\"}]")
     m.granted(.Prompts { whose: m.shelf.runnables_of.clone() }, 200, "[{\"key\":\"b:go\",\"label\":\"Go on\",\"target\":\"active\",\"source\":\"builtin\"}]")
+    let off = ""
+    for one in m.offered_items() { if !one.why_not.is_empty() { off.push("${one.name}, ") } }
+    std.test.assert_eq("cannot be used now", off, "Go on, ")
     assert m.choose("Test — web")
     assert m.sent() == "POST /changes/a/scripts {\"key\":\"w:t\",\"window\":\"w1\"}\n"
     assert m.choose("Go on")
@@ -120,6 +122,9 @@ test "a change that ended stays to be read, and one that was cancelled can be re
     m.adopt(one_change("Cancelled"))
     assert m.open_change() == .Some(0) && m.changes[0].phase is .Cancelled
     assert !m.choose("Complete change")
+    // Its menu was drawn before it ended.
+    m.update(.Carry(.Complete))
+    assert m.sent() == "" && m.notice.is_empty()
     m.update(.Reopen)
     assert m.sent() == "POST /changes/a/reopen {}\n"
 }

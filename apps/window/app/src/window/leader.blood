@@ -133,9 +133,6 @@ fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
             if m.open_change() is .Some(at) { if m.flow_of(at) is .Some(flow) { for (name, _) in flow.moves() { names.push(name.clone()) } } }
         }
         .Phase => for one in PHASES { names.push(one.name()) }
-        .Actions => {
-            if m.open_owner() is .Some(owner) { for one in m.offers(owner) { names.push(one.label.clone()) } }
-        }
         .IdeaWorkspace => for name in m.workspaces { names.push(name.clone()) }
         .IdeaHarness | .IdeaSubagents => {
             names.push("Default (settings default)")

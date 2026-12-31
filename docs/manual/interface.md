@@ -304,8 +304,8 @@ The **Actions** menu has its entries in groups, by name in each:
 - **Help**: the terminal cheat sheet.
 - **Scripts** and **Prompts**: [those that fit the change](configuration.md#scripts-and-prompts), when there are any.
 
-A script or prompt that does not fit the window you are on does not run, and says why when you pick
-it. A finished change shows how it ended and, when cancelled, **Reopen**.
+A script or prompt that does not fit the window you are on is faint, and says why when you pick it.
+A finished change shows how it ended and, when cancelled, **Reopen**.
 
 A change's state is yours to choose; Corvi does not infer it from pipelines, reviews or agents.
 

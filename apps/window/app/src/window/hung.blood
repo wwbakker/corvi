@@ -13,6 +13,8 @@ pub struct HungItem {
     stays: bool = false
     /// Items of one group are next to each other, with its name over the first.
     group: str = ""
+    /// Why it cannot be used now. It is faint then, and its message has to tell this.
+    why_not: str = ""
 }
 
 @derive(Copy, Eq, Show)
@@ -105,6 +107,14 @@ priv fn phase_place(phase: Phase) -> Option<u64> {
     .None
 }
 
+/// Where an item is among those that came instead. By its name too: the message of some is only their place.
+fn place_now(was: [HungItem], now: [HungItem], at: Option<u64>) -> Option<u64> {
+    let .Some(from) = at else { return .None }
+    if from >= was.len() { return .None }
+    for i in 0..now.len() { if now[i].msg == was[from].msg && now[i].name == was[from].name { return .Some(i) } }
+    .None
+}
+
 fn choice_items(choice: Choice, names: [str], on: Option<u64>) -> Vec<HungItem> {
     let items: Vec<HungItem> = []
     for option in 0..names.len() { items.push(HungItem { name: names[option].clone(), msg: .Pick { choice, option }, is_on: on == .Some(option) }) }
@@ -168,17 +178,24 @@ fn Model.find_hung(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
         place = .Some(Area { x: r.x, y: r.y, w: r.w, h: r.h })
     }
     let is_new = place != it.place
+    let is_remade = false
     if it.menu.choice is .Some(choice) {
         let now = m.hung_choice(choice).items
         if !now.is_empty() && now != it.menu.items {
+            let (at, led) = (place_now(it.menu.items.view_of(), now.view_of(), it.at), place_now(it.menu.items.view_of(), now.view_of(), m.leader.at))
+            if at != it.at || m.leader.is_on && led != m.leader.at { it.is_moved = true }
+            it.at = at
+            if m.leader.is_on { m.leader.at = led }
             it.menu.items = move now
-            it.at = .None
+            is_remade = true
             is_new = true
         }
     }
-    if it.is_moved {
+    // How tall the list is with other items is known once they are drawn.
+    if it.is_moved && !is_remade {
         it.is_moved = false
-        if it.at is .Some(at) && scene.rect_of(hung_list()) is .Some(list) {
+        let place_of_keys = if m.leader.is_on { m.leader.at } else { it.at }
+        if place_of_keys is .Some(at) && scene.rect_of(hung_list()) is .Some(list) {
             // A key takes over from a wheel whose step still glides.
             let _ = scene.eph.cancel_wheel_ease(hung_list(), m.now_ns)
             let (from, to) = span_of(it.menu.items.view_of(), at)
@@ -281,8 +298,10 @@ priv fn hung_row(p: Palette, one: HungItem, i: u64, is_at: bool, mut v: ui.View<
     let st = v.style(ui.Style { bg: .Some(ground), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(9.0, 0.0) })
     v.row_ix(i, ui.Box { h: .Fixed(HUNG_ROW), align: .Center, style: st }) { mut v =>
         v.on_click(.HungTake(i))
-        v.describe(if one.is_on { ui.SELECTED } else { 0 }, one.name)
-        clipped(mut v, "name", one.name, 13.0, ui.FACE_REGULAR, p.text)
+        let is_off = !one.why_not.is_empty()
+        // Not as `ui.DISABLED`: that gets no clicks, and a click tells why.
+        v.describe(if one.is_on { ui.SELECTED } else { 0 }, if is_off { "${one.name}. ${one.why_not}" } else { one.name.clone() })
+        clipped(mut v, "name", one.name, 13.0, ui.FACE_REGULAR, if is_off { p.faint } else { p.text })
     }
 }
 
