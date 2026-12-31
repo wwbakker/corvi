@@ -134,6 +134,11 @@ priv fn Model.entry_saved(mut m: Model, one: corvi_api.FeedbackEntry) {
 /// Open an entry, or with an empty id go back to the list.
 fn Model.look_at_entry(mut m: Model, id: str) {
     m.settle()
+    m.turn_to_entry(id)
+}
+
+/// The same, while you may be on another page: what is open there stays.
+priv fn Model.turn_to_entry(mut m: Model, id: str) {
     m.entry = id.clone()
     m.triage.of = ""
     m.triage.problem = ""
@@ -240,6 +245,14 @@ fn Model.delete_entry(mut m: Model) {
 fn Model.convert_entry(mut m: Model) {
     if m.triage.is_busy { return }
     m.ask_of_entry("POST", "/convert", std.json.encode(corvi_api.FeedbackConversion { starts_agent: m.has(.ConvertAgent) }), .Converted)
+}
+
+/// An agent takes up the change that this entry became, so the list is back for the next one. The entry stays when closing it
+/// would lose something: edits, a comment that is not posted, or what a dialog asks. The agent may wait for the change's setup.
+priv fn Model.hand_over(mut m: Model, id: str, change: str) {
+    let is_in_use = m.dialog is .Some(_) || !m.unsaved_parts().is_empty() || !m.words(ENTRY_COMMENT).trim().is_empty()
+    if m.entry == id && !is_in_use { m.turn_to_entry("") }
+    m.notice = "The change ${corvi_core.plain(change)} is made. Its agent starts once the change is set up."
 }
 
 /// Whether an agent starts in a change that is made of feedback is remembered for its workspace.
@@ -374,6 +387,9 @@ fn Model.name_entry(m: Model, mut one: corvi_api.FeedbackEntry) {
     one.metadata.workspace = m.known_as(one.metadata.workspace)
 }
 
+/// The list has the entry as this answer says it is.
+priv fn Model.shelve_entry(mut m: Model, one: corvi_api.FeedbackEntry) { for i in 0..m.shelf.entries.len() { if m.shelf.entries[i].id == one.id { m.shelf.entries[i] = one.clone() } } }
+
 fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     if then is .EntryPicture { path } {
@@ -390,7 +406,7 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
     }
     let saved = if (try std.json.decode<corvi_api.FeedbackEntry>(body)) is .Ok(one) {
         m.name_entry(mut one)
-        for i in 0..m.shelf.entries.len() { if m.shelf.entries[i].id == one.id { m.shelf.entries[i] = one.clone() } }
+        m.shelve_entry(one)
         Option.Some(one)
     } else { Option<corvi_api.FeedbackEntry>.None }
     match then {
@@ -410,10 +426,16 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
             m.finish_entry()
         }
         .Converted => if (try std.json.decode<corvi_api.FeedbackConverted>(body)) is .Ok(it) {
-            // The change is made all the same: you stay to read why, and its button opens it.
-            if it.agent_problem.is_empty() { m.awaited = m.known_as(it.change) } else {
+            m.name_entry(mut it.entry)
+            m.shelve_entry(it.entry)
+            // What is unsaved is over the entry as it is now: a change has no mark for pickup any more.
+            m.follow_entry()
+            if it.agent_started == .Some(true) { m.hand_over(it.entry.id, it.change) }
+            else if it.agent_problem.is_empty() { m.awaited = m.known_as(it.change) }
+            else {
+                // The change is made all the same: you stay to read why, and its button opens it.
                 m.triage.problem = "The change ${it.change} was made, but its agent did not start: ${it.agent_problem}"
-                if !it.agent_lacks.is_empty() { m.miss_builtin("The agent of ${it.change} did not start: its workspace has no ${it.agent_lacks}.", m.known_as(corvi_core.json_text(body, ["entry", "metadata", "workspace"]) ?? ""), it.agent_lacks) }
+                if !it.agent_lacks.is_empty() { m.miss_builtin("The agent of ${it.change} did not start: its workspace has no ${it.agent_lacks}.", it.entry.metadata.workspace, it.agent_lacks) }
             }
         }
         _ => {}
