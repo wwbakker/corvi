@@ -217,6 +217,39 @@ test "a commit takes the files it was asked for, by their plain names" {
     }
 }
 
+/// A git that is killed whenever it is asked where it is.
+layer Killed: corvi_base.Commands needs { corvi_base.Commands } {
+    fn run(order: corvi_base.Order) -> corvi_base.Ran {
+        if order.words.contains("rev-parse") { return corvi_base.Ran { code: 137, out: "", err: "" } }
+        corvi_base.Commands.run(order)
+    }
+}
+
+test "a folder is a top, is none, or that is not known, and then no repository is made there" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let app = with_remote(folder.path())?
+            let within = "$app/within"
+            let apart = "${folder.path()}/apart"
+            std.sys.Fs.make_dir_all(within)?
+            std.sys.Fs.make_dir_all(apart)?
+            assert is_top(app)? && !is_top(within)? && !is_top(apart)? && !is_top("${folder.path()}/remote.git")?
+            provide { Killed } {
+                assert refusal_of(try ensure_repository(apart)) == "git rev-parse failed"
+                assert refusal_of(try ensure_repository(app)) == "git rev-parse failed"
+            }
+            assert !is_top(apart)?
+            ensure_repository(within)?
+            ensure_repository(apart)?
+            assert is_top(within)? && is_top(apart)?
+        }
+    }
+}
+
 test "a checkout moves forward, and is left alone when it has its own commits" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("corvi-git")?
