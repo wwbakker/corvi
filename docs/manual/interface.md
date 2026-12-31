@@ -194,9 +194,11 @@ In the filter over a tree, `↓` or `Enter` goes to the first row it leaves.
 
 A new idea and a change's **Repositories…** show the directories under your repositories folder as a tree. A click unfolds a
 row, a repository too, so one that lies inside another is reached like any directory. `Enter`, a double-click or **Add** adds a
-repository, and takes out one that was added. The arrow over the tree starts it one directory up, and a path typed beside
-that starts it anywhere. **Show hidden directories** shows those whose name starts with a dot. The ones used
+repository, and takes out one that was added. **Show hidden directories** shows those whose name starts with a dot. The ones used
 lately are over it: `Alt` and its number adds one.
+
+The field over the tree has the path of the selected directory. Type or paste another one there, and `Enter` starts the tree at it.
+The arrow beside the field selects the directory above, and starts the tree higher when it does not show that one yet.
 
 The terminal's own shortcuts are on its cheat sheet, in the **Actions** menu, and in
 [terminals](terminals.md#keyboard-and-clipboard).

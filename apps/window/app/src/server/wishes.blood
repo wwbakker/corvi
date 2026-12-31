@@ -84,7 +84,7 @@ pub enum Then {
     Issues(IssueErrand)
     Branches { path: str }
     /// What is in a folder of the disk, for a tree that was asked for in this round.
-    Disk { path: str, round: u64 }
+    Disk { of: Layer, path: str, round: u64 }
     /// A picture that is stored, to paste its path into this terminal.
     Attached { serial: u64 }
     /// The news tells what it changed.
@@ -98,7 +98,7 @@ fn Then.is_of_workspaces(t: Then) -> bool { t is .Setting(.Saved | .Named { .. }
 
 /// What the window has only one of, whatever it is about: the templates of one change, the cards of one change.
 @derive(Copy, Eq, Hash, Show)
-pub enum Single { Templates, Cards, Checkouts, Progress, Recent, IdeaProfiles, Shelves, Insights, Runs, Sessions, Session, Subagents, Resolved }
+pub enum Single { Templates, Cards, Checkouts, Progress, IdeaProfiles, Shelves, Insights, Runs, Sessions, Session, Subagents, Resolved }
 
 /// Which of those an answer becomes; none when it is kept by what it is about, or added to what is there. Such a `Then` says what it is
 /// about, so that two of them can be told apart.
@@ -108,7 +108,6 @@ fn Then.single(then: Then) -> Option<Single> {
         .Cards { .. } => .Some(.Cards)
         .Checkouts { .. } => .Some(.Checkouts)
         .Progress { .. } => .Some(.Progress)
-        .Recent { .. } => .Some(.Recent)
         .IdeaProfiles { .. } => .Some(.IdeaProfiles)
         .Shelves { .. } => .Some(.Shelves)
         .Insights(.All { .. }) => .Some(.Insights)
@@ -249,7 +248,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Talks(talk) => m.talk_heard(talk, status, body)
         .Machine(errand) => m.machine_heard(errand, status, body)
         .Setting(errand) => m.setting_heard(errand, status, body)
-        .Disk { path, round } => m.disk_heard(path, round, status, body)
+        .Disk { of, path, round } => m.disk_heard(of, path, round, status, body)
         .Config(errand) => m.config_heard(errand, status, body)
         .Bench(errand) => m.bench_heard(errand, status, body)
         .Issues(errand) => m.issue_heard(errand, status, body)

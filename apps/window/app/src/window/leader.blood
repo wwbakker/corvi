@@ -284,7 +284,7 @@ priv fn Model.repository_parts(m: Model, place: str, mut slots: Vec<Option<KeyCa
     slots.push(part(["$place/walk/at", "$place/walk/tools"]))
     slots.push(part(["$place/walk"]))
     let (heads, picked): (Vec<str>, Vec<str>) = ([], [])
-    for at in 0..m.repos[m.hand()].len() {
+    for at in 0..m.repos[m.hand(.Page)].len() {
         heads.push("$place/picked-$at/head")
         picked.push("$place/picked-$at")
     }

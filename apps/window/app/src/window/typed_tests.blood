@@ -168,3 +168,16 @@ test "a new change from a project's menu begins in its text, also when the page 
         std.test.assert_eq("with its repositories open: $has_tab", d.m.screen is .NewIdea && d.w.focused() == idea_field(), true)
     }
 }
+
+test "a dialog over a page with a browser of the disk gives the keyboard back to what had it, and not to that browser" {
+    let d = Desk.opened([.Go(.NewIdea), .Flip(.IdeaRepositories)])
+    let plan = idea_field()
+    assert d.click_slowly(plan) && d.w.focused() == plan
+    d.settle_caps()
+    assert d.click("$FOOT/feedback")
+    d.settle_caps()
+    assert d.m.dialog == .Some(.NewFeedback) && d.w.focused() == scrolled_field("description")
+    d.stroke(.Escape)
+    d.settle_caps()
+    assert d.m.dialog is .None && d.m.is_looking(.Page) && d.w.focused() == plan
+}

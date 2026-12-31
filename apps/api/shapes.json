@@ -573,7 +573,7 @@
     },
     "Devices": { "devices": ["Device"] },
     "Directory": { "path": "string", "name": "string", "isRepo": "boolean", "repository?": "string" },
-    "Directories": { "path": "string", "entries": ["Directory"] },
+    "Directories": { "path": "string", "isRepo?": "boolean", "entries": ["Directory"] },
     "ResolvedItem": {
       "name": "string",
       "state": { "=": ["included", "excluded"] },

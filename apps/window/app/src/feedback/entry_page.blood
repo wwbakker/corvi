@@ -129,7 +129,7 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
     pictures_part(m, p, one, mut v)
     rule(mut v, "line-repositories", p)
     heading(mut v, "repositories-title", "REPOSITORIES", p.muted)
-    repository_picker(m, p, true, mut v)
+    repository_picker(m, p, .Page, true, mut v)
     let is_open = m.folds.contains("entry metadata")
     v.row("metadata", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
         v.on_click(.Fold("entry metadata"))
@@ -304,7 +304,7 @@ fn new_feedback(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 for one in m.triage.enclosed { all.push((enclosed_name(one.name), one.name.clone())) }
                 picture_rows(m, p, all, mut v)
                 heading(mut v, "repositories-title", "REPOSITORIES", p.muted)
-                repository_picker(m, p, true, mut v)
+                repository_picker(m, p, .Dialog, true, mut v)
             }
         }
     }
