@@ -79,6 +79,9 @@ The server follows the events of each remote one, and that tells whether it can 
 
 - Silence for too long is what makes it unavailable, never how long a request takes.
 - One failed request makes nothing unavailable; it only asks for another look.
+- An answer that has begun may take as long as it needs, but is broken off when nothing more of it comes for as long as the
+  events that the server follows may be silent. A client can tell that it is not whole. A stream of events that a client
+  follows is not broken off: how often it speaks is its own to say.
 - A write that failed is never kept, repeated or sent later.
 - A client is bound to one target. What was meant for an earlier address or workspace is refused, not sent to the new one.
 

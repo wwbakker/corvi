@@ -264,7 +264,7 @@ To run a prompt, a script or a workflow at set times, make a [schedule](interfac
 `cronRunner` and `waitForSlot` of an earlier Corvi do nothing any more, and are marked as such.
 
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
-agent: elsewhere the menu shows it disabled, saying why, and the CLI's run is refused.
+agent: elsewhere it is faint in the menu, where it says why when you pick it, and the CLI's run is refused.
 
 Corvi ships two prompts. `brief` (**Send PLAN.md instructions**) is offered in Ideation. `workflow`
 (**Follow the workflow**) is the prompt the workflow step button's first entry pastes, and the

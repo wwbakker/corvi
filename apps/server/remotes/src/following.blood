@@ -45,7 +45,7 @@ fn objection(head: http.ReplyHead) -> Option<Status> {
     if is_redirect(head.status) { return .Some(unavailable("configuration", "the remote event stream redirected; configure the final address")) }
     if head.status == 401 || head.status == 403 { return .Some(unavailable("authentication", "the remote refused this device token")) }
     if head.status != 200 { return .Some(unavailable("unreachable", "the remote event stream answered ${head.status}")) }
-    for (name, value) in headers_of(head) { if name == "content-type" && value.lower().contains("text/event-stream") { return .None } }
+    if is_event_stream(head) { return .None }
     .Some(unavailable("configuration", "the remote did not answer with an event stream"))
 }
 

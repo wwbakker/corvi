@@ -92,6 +92,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "workspace-settings-notifications", msgs: [.Go(.Workspace { at: 1, view: .Settings }), .Setting(.Page(NOTIFICATIONS))] }
         Scene { name: "project-settings", msgs: [.Go(.Project { at: 1, view: .Settings })] }
         Scene { name: "project", msgs: [.Go(.Project { at: 1, view: .Overview })] }
+        Scene { name: "project-actions-menu", msgs: [.Go(.Project { at: 1, view: .Overview }), .Toggle(.Actions)] }
         Scene { name: "project-close", msgs: [.Go(.Project { at: 1, view: .Overview }), .Project(.AskClose(1))] }
         Scene { name: "project-parted", msgs: [.Go(.Project { at: 0, view: .Overview })] }
         Scene { name: "project-files", msgs: [.Go(.Project { at: 1, view: .Files }), .Files(.Focus(.File { path: "The interface/notes/themes.md" }))] }

@@ -42,7 +42,9 @@ fn failed(status: u16, message: str) -> Relayed { Relayed { reply: .Answer { ans
 fn unreached(trouble: Trouble) -> Relayed { if trouble == .Unanswered { failed(504, "the remote read did not answer in time") } else { failed(502, trouble.message()) } }
 
 /// `patience` is for connecting, and for the head of an answer that only reads. How long work takes is not ours to say.
-fn relay(mut visit: corvi_web.Visit, target: Target, path: str, patience: u64) -> Relayed
+/// `silence` is how long nothing may come of an answer that has begun, unless it is a stream of events: how often that speaks
+/// is its own to say.
+fn relay(mut visit: corvi_web.Visit, target: Target, path: str, patience: u64, silence: u64) -> Relayed
     needs { corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Net, std.sys.Poll } {
     let is_read = visit.ask.method == "GET" || visit.ask.method == "HEAD"
     let until = corvi_web.now_ms() + (if is_read && !may_wait(path) { patience } else { FOREVER_MS })
@@ -50,7 +52,7 @@ fn relay(mut visit: corvi_web.Visit, target: Target, path: str, patience: u64) -
     match move (try Exchange.start(target, visit.ask.method, whole, passed_headers(visit.ask), visit.ask.body, patience)) {
         .Err(it) => unreached(it.trouble)
         .Ok(exchange) => {
-            let relayed = pass_answer(mut visit, mut exchange, until)
+            let relayed = pass_answer(mut visit, mut exchange, until, silence)
             visit.unwatch()
             Exchange.close(move exchange)
             relayed
@@ -58,7 +60,7 @@ fn relay(mut visit: corvi_web.Visit, target: Target, path: str, patience: u64) -
     }
 }
 
-fn pass_answer(mut visit: corvi_web.Visit, mut exchange: Exchange, until: u64) -> Relayed needs { corvi_tls.Curl, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+fn pass_answer(mut visit: corvi_web.Visit, mut exchange: Exchange, until: u64, silence: u64) -> Relayed needs { corvi_tls.Curl, std.sys.Clock, std.sys.Net, std.sys.Poll } {
     while exchange.reply.head.is_none() {
         if exchange.reply.state == .Broken { return unreached(.Unreachable) }
         if exchange.go_on() { continue }
@@ -71,8 +73,8 @@ fn pass_answer(mut visit: corvi_web.Visit, mut exchange: Exchange, until: u64) -
     }
     let .Some(head) = exchange.reply.head.clone() else { return unreached(.Unreachable) }
     if is_redirect(head.status) { return failed(502, "the remote redirected the gateway; redirects are not followed") }
-    pass_body(mut visit, mut exchange, head)
-    Relayed { reply: .Done, is_doubtful: head.status == 401 || head.status == 403 }
+    let has_failed = !pass_body(mut visit, mut exchange, head, if is_event_stream(head) { FOREVER_MS } else { silence })
+    Relayed { reply: .Done, is_doubtful: has_failed || head.status == 401 || head.status == 403 }
 }
 
 fn hex(count: u64) -> str {
@@ -81,8 +83,8 @@ fn hex(count: u64) -> str {
 }
 
 /// As it comes, so that events are heard when they happen. A body of unknown length goes in parts, so that the client
-/// can tell when one broke off.
-fn pass_body(mut visit: corvi_web.Visit, mut exchange: Exchange, head: http.ReplyHead) needs { corvi_tls.Curl, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+/// can tell when one broke off. False when the other one did that, or said nothing more for `silence` milliseconds.
+fn pass_body(mut visit: corvi_web.Visit, mut exchange: Exchange, head: http.ReplyHead, silence: u64) -> bool needs { corvi_tls.Curl, std.sys.Clock, std.sys.Net, std.sys.Poll } {
     let is_in_parts = !exchange.reply.is_head_only && (head.framing == .Chunked || head.framing == .UntilClose)
     let headers = passed_back(head)
     if is_in_parts {
@@ -98,10 +100,16 @@ fn pass_body(mut visit: corvi_web.Visit, mut exchange: Exchange, head: http.Repl
             if is_in_parts { visit.write("\r\n") }
         }
         if exchange.reply.state != .Open { break }
-        if visit.owes_much() && !visit.settle() { return }
+        if visit.owes_much() && !visit.settle() { return true }
         if exchange.go_on() { continue }
         visit.watch(exchange.wire.fd(), true, exchange.outbox.count() > 0)
-        if visit.pause(corvi_web.now_ms() + FOREVER_MS) == .Over { return }
+        match visit.pause(corvi_web.now_ms() + silence) {
+            .Late => return false
+            .Over => return true
+            _ => {}
+        }
     }
-    if is_in_parts && exchange.reply.state == .Whole { visit.write("0\r\n\r\n") }
+    let is_whole = exchange.reply.state == .Whole
+    if is_in_parts && is_whole { visit.write("0\r\n\r\n") }
+    is_whole
 }

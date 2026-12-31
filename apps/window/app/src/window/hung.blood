@@ -11,6 +11,10 @@ pub struct HungItem {
     is_on: bool = false
     /// The menu stays open: several steps are several clicks.
     stays: bool = false
+    /// Items of one group are next to each other, with its name over the first.
+    group: str = ""
+    /// Why it cannot be used now. It is faint then, and its message has to tell this.
+    why_not: str = ""
 }
 
 @derive(Copy, Eq, Show)
@@ -48,6 +52,10 @@ fn at_pointer(e: ui.InputEvent) -> HungFrom { .Pointer { x: e.rect.x + e.x, y: e
 fn item(name: str, move msg: Msg) -> HungItem { HungItem { name: name.clone(), msg } }
 
 const HUNG_ROW: f32 = 28.0
+/// The name of a group.
+const HUNG_HEAD: f32 = 26.0
+/// The line between two groups, with the room around it.
+const HUNG_LINE: f32 = 9.0
 /// Between the menu and the edge of the window.
 const HUNG_EDGE: f32 = 6.0
 /// Between the menu and its control.
@@ -90,13 +98,20 @@ fn Model.hung_choice(m: Model, choice: Choice) -> Hung {
         .Actions => .None
         _ => .Some(m.picked(choice))
     }
-    let names = m.options_of(choice)
-    let items = choice_items(choice, names.view_of(), on)
+    let items = if choice is .Actions { m.offered_items() } else { choice_items(choice, m.options_of(choice).view_of(), on) }
     Hung { key: choice_key(choice), from: .Control(m.menu_button(choice)), items: move items, choice: .Some(choice) }
 }
 
 priv fn phase_place(phase: Phase) -> Option<u64> {
     for i in 0..PHASES.len() { if PHASES[i] == phase { return .Some(i) } }
+    .None
+}
+
+/// Where an item is among those that came instead. By its name too: the message of some is only their place.
+fn place_now(was: [HungItem], now: [HungItem], at: Option<u64>) -> Option<u64> {
+    let .Some(from) = at else { return .None }
+    if from >= was.len() { return .None }
+    for i in 0..now.len() { if now[i].msg == was[from].msg && now[i].name == was[from].name { return .Some(i) } }
     .None
 }
 
@@ -163,24 +178,30 @@ fn Model.find_hung(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
         place = .Some(Area { x: r.x, y: r.y, w: r.w, h: r.h })
     }
     let is_new = place != it.place
+    let is_remade = false
     if it.menu.choice is .Some(choice) {
-        let names = m.options_of(choice)
-        let is_same = names.is_empty() || names.len() == it.menu.items.len()
-        if is_same && !names.is_empty() { for i in 0..names.len() { if names[i] != it.menu.items[i].name { is_same = false } } }
-        if !is_same {
-            it.menu.items = m.hung_choice(choice).items
-            it.at = .None
+        let now = m.hung_choice(choice).items
+        if !now.is_empty() && now != it.menu.items {
+            let (at, led) = (place_now(it.menu.items.view_of(), now.view_of(), it.at), place_now(it.menu.items.view_of(), now.view_of(), m.leader.at))
+            if at != it.at || m.leader.is_on && led != m.leader.at { it.is_moved = true }
+            it.at = at
+            if m.leader.is_on { m.leader.at = led }
+            it.menu.items = move now
+            is_remade = true
             is_new = true
         }
     }
-    if it.is_moved {
+    // How tall the list is with other items is known once they are drawn.
+    if it.is_moved && !is_remade {
         it.is_moved = false
-        if it.at is .Some(at) && scene.rect_of(hung_list()) is .Some(list) {
+        let place_of_keys = if m.leader.is_on { m.leader.at } else { it.at }
+        if place_of_keys is .Some(at) && scene.rect_of(hung_list()) is .Some(list) {
             // A key takes over from a wheel whose step still glides.
             let _ = scene.eph.cancel_wheel_ease(hung_list(), m.now_ns)
-            let top = at.to_f32() * HUNG_ROW - scene.scroll_of(hung_list())
-            let by = if top < 0.0 { top } else if top + HUNG_ROW > list.h { top + HUNG_ROW - list.h } else { 0.0 }
-            let most = (it.menu.items.len().to_f32() * HUNG_ROW - list.h).max(0.0)
+            let (from, to) = span_of(it.menu.items.view_of(), at)
+            let shown = scene.scroll_of(hung_list())
+            let by = if from < shown { from - shown } else if to > shown + list.h { to - list.h - shown } else { 0.0 }
+            let most = (rows_height(it.menu.items.view_of()) - list.h).max(0.0)
             if by != 0.0 && scene.eph.scroll_by(hung_list(), by, most, m.now_ns) { is_new = true }
         }
     }
@@ -200,6 +221,21 @@ fn Model.place_hung(mut m: Model) {
 }
 
 // --- Where it is drawn
+
+/// Whether the name of a group is over this item.
+priv fn is_headed(items: [HungItem], at: u64) -> bool { !items[at].group.is_empty() && (at == 0 || items[at - 1].group != items[at].group) }
+
+/// How much is over an item: the name of its group, and the line that parts that from the group before it.
+fn over_item(items: [HungItem], at: u64) -> f32 { if !is_headed(items, at) { 0.0 } else if at == 0 { HUNG_HEAD } else { HUNG_LINE + HUNG_HEAD } }
+
+fn rows_height(items: [HungItem]) -> f32 {
+    let h: f32 = 0.0
+    for i in 0..items.len() { h += over_item(items, i) + HUNG_ROW }
+    h
+}
+
+/// From where to where an item is in the list, with the name of its group when that is over it.
+priv fn span_of(items: [HungItem], at: u64) -> (f32, f32) { (rows_height(items[0..at]), rows_height(items[0..at + 1])) }
 
 /// Where a menu of this size goes in a window: under what it hangs from, over it when there is more room there, and never
 /// past an edge. A list that is taller than that scrolls.
@@ -223,7 +259,7 @@ fn hung_menu(m: Model, p: Palette, mut v: ui.View<Msg>) {
     for one in it.menu.items { widest = widest.max(v.measure_text(one.name, ui.Font.sized(13.0, ui.FACE_REGULAR))) }
     let from = it.place ?? Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     let wide = (widest + 32.0).round().min(460.0).max(if from.w > 0.0 { from.w.max(120.0) } else { 170.0 })
-    let at = hung_place(from, wide, it.menu.items.len().to_f32() * HUNG_ROW + 10.0, ui.Size { w: v.width(), h: v.height() })
+    let at = hung_place(from, wide, rows_height(it.menu.items.view_of()) + 10.0, ui.Size { w: v.width(), h: v.height() })
     let layer = v.style(ui.Style { overlay: true, blocks_input: false })
     v.stack("hung", ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
         v.rect("keys", ui.Box { w: .Fixed(1.0), h: .Fixed(1.0) })
@@ -240,6 +276,7 @@ fn hung_menu(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                     v.col("rows", ui.Box {}) { mut v =>
                         for i in 0..it.menu.items.len() {
+                            if is_headed(it.menu.items.view_of(), i) { group_head(p, it.menu.items[i].group, i, mut v) }
                             hung_row(p, it.menu.items[i], i, it.at == .Some(i), mut v)
                         }
                     }
@@ -249,13 +286,22 @@ fn hung_menu(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn group_head(p: Palette, name: str, i: u64, mut v: ui.View<Msg>) {
+    if i > 0 { v.col("line $i", ui.Box { h: .Fixed(HUNG_LINE), justify: .Center }) { mut v => rule(mut v, "line", p) } }
+    v.row("group $i", ui.Box { h: .Fixed(HUNG_HEAD), align: .End, pad: ui.Insets { left: 9.0, top: 0.0, right: 9.0, bottom: 4.0, specified: true } }) { mut v =>
+        heading(mut v, "name", name.upper(), p.muted)
+    }
+}
+
 priv fn hung_row(p: Palette, one: HungItem, i: u64, is_at: bool, mut v: ui.View<Msg>) {
     let ground = if is_at { p.hover } else if one.is_on { p.selection } else { ui.Color.clear() }
     let st = v.style(ui.Style { bg: .Some(ground), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(9.0, 0.0) })
     v.row_ix(i, ui.Box { h: .Fixed(HUNG_ROW), align: .Center, style: st }) { mut v =>
         v.on_click(.HungTake(i))
-        v.describe(if one.is_on { ui.SELECTED } else { 0 }, one.name)
-        clipped(mut v, "name", one.name, 13.0, ui.FACE_REGULAR, p.text)
+        let is_off = !one.why_not.is_empty()
+        // Not as `ui.DISABLED`: that gets no clicks, and a click tells why.
+        v.describe(if one.is_on { ui.SELECTED } else { 0 }, if is_off { "${one.name}. ${one.why_not}" } else { one.name.clone() })
+        clipped(mut v, "name", one.name, 13.0, ui.FACE_REGULAR, if is_off { p.faint } else { p.text })
     }
 }
 

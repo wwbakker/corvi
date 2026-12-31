@@ -60,6 +60,8 @@ pub struct Server {
     /// The servers that answer again, or lie elsewhere now: all that was read of them is old.
     renewed: Vec<str> = []
     reading: Vec<Reading> = []
+    /// What another server was asked and did not tell. No news may come that has it read again.
+    failed: Vec<(Resource, str)> = []
     tries: u64 = 0
 }
 
@@ -69,6 +71,7 @@ pub fn Server.start(mut s: Server, mut out: Vec<Command>) { out.push(.Listen { a
 
 /// Read this, or once more when it is being read already: that answer may be from before the change.
 pub fn Server.read(mut s: Server, what: Resource, of: str, mut out: Vec<Command>) {
+    s.failed.retain({ it => it.0 != what || it.1 != of })
     for one in mut s.reading {
         if one.what == what && one.of == of {
             one.is_old = true
@@ -77,6 +80,11 @@ pub fn Server.read(mut s: Server, what: Resource, of: str, mut out: Vec<Command>
     }
     s.reading.push(Reading { what, of: of.clone() })
     out.push(.Read { what, of: of.clone() })
+}
+
+/// Read once more what failed, some time after that. A server that does not answer now is read whole once it does.
+pub fn Server.read_failed(mut s: Server, mut out: Vec<Command>) {
+    for (what, of) in std.mem.take(mut s.failed) { if s.answers(of) { s.read(what, of, mut out) } }
 }
 
 /// Whether this server can be asked now.
@@ -166,7 +174,8 @@ pub fn Server.lost(mut s: Server, mut out: Vec<Command>) {
     out.push(.Listen { after_ms: if wait < LONGEST_WAIT_MS { wait } else { LONGEST_WAIT_MS } })
 }
 
-/// The answer to a read. `status` is 0 when none came: the stream says when the server is back.
+/// The answer to a read. `status` is 0 when none came, or not all of it. For this computer's own server the stream says when it
+/// is back; what failed of another one is for `read_failed`.
 pub fn Server.answered(mut s: Server, what: Resource, of: str, status: u64, body: str, mut out: Vec<Command>) {
     let is_old = false
     for i in 0..s.reading.len() {
@@ -181,7 +190,8 @@ pub fn Server.answered(mut s: Server, what: Resource, of: str, status: u64, body
             std.json.Bad { .. } => s.problem = "Corvi answers in a way this window does not know. Is one of them older?"
         }
     } else if status != 0 && of.is_empty() { s.problem = "Corvi could not say what its ${what.path()[1..what.path().len()]} are ($status)." }
-    if is_old && status != 0 { s.read(what, of, mut out) }
+    if status != 200 && !of.is_empty() { s.failed.push((what, of.clone())) }
+    if is_old { s.read(what, of, mut out) }
 }
 
 /// What is `is_old` is asked for again, and can be from before a workspace moved: it does not make anything known.

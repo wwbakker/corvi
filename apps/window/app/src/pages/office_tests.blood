@@ -77,6 +77,9 @@ test "a project's terminals are on its own page only, with the one in front that
     let _ = m.sent()
     m.update(.Toggle(.Actions))
     assert m.sent().contains("GET /projects/api/scripts?workspace=oss")
+    m.granted(.Scripts { whose: m.shelf.runnables_of.clone() }, 200, TO_RUN)
+    m.granted(.Prompts { whose: m.shelf.runnables_of.clone() }, 200, TO_RUN)
+    std.test.assert_eq("its menu", m.menu_told(), "Project: Close project, New change…, Rename project…, Help: Terminal cheat sheet, Scripts: Audit, build, Test — web, Prompts: Audit, build, Test — web, ")
     m.update(.CloseMenu)
     // A terminal of another project leads to the page of that one.
     m.update(.OpenTerminal("p1"))

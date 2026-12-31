@@ -40,7 +40,7 @@ pub layer Nearby(all: Neighbours): Remotes
         let places = corvi_settings.Settings.places()
         let relayed = if visit.ask.header_has("upgrade", "websocket") {
             bridge(mut visit, target, path, number_of(places, "CORVI_GATEWAY_UPGRADE_HANDSHAKE_MS", 15_000))
-        } else { relay(mut visit, target, path, number_of(places, "CORVI_GATEWAY_READ_HEADERS_MS", 15_000)) }
+        } else { relay(mut visit, target, path, number_of(places, "CORVI_GATEWAY_READ_HEADERS_MS", 15_000), limits(places).silence) }
         if relayed.is_doubtful { let _ = all.standing.with_mutex { mut standing => standing.ask(source) } }
         relayed.reply
     }
