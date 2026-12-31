@@ -102,10 +102,8 @@ priv fn Model.template_files(m: Model, b: u64, path: str) -> (Vec<corvi_core.Flo
         return (files, at)
     }
     // It is newer than what the server said of the files.
-    let source = if m.cabinet.browses[b].mounts[i].root.tag == "checkout" { "repository" } else { m.cabinet.browses[b].mounts[i].root.tag.clone() }
-    files.push(corvi_core.FlowFile {
-        key: "", path: file.clone(), kind: "workflow", id: corvi_core.identity_of(file), source, origin: m.cabinet.browses[b].mounts[i].name.clone(), label: "", text: draft, is_on: true
-    })
+    let (source, origin) = m.source_of(b, i)
+    files.push(corvi_core.FlowFile { key: "", path: file.clone(), kind: "workflow", id: corvi_core.identity_of(file), source, origin, label: "", text: draft, is_on: true })
     let last = files.len() - 1
     (files, last)
 }

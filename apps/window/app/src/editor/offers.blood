@@ -117,7 +117,26 @@ priv fn Model.offers_in(m: Model, name: str, is_asked: bool) -> Option<corvi_cor
     let kind = m.field_kind(name)
     let at = m.paper(name)?
     if kind.is_empty() || m.papers[at].pad.is_read_only || m.papers[at].pad.anchor != m.papers[at].pad.caret { return .None }
-    corvi_core.field_offers(kind, m.papers[at].pad.text, m.papers[at].pad.caret, is_asked)
+    let place = corvi_core.name_place(kind, m.papers[at].pad.text, m.papers[at].pad.caret) ?? return corvi_core.field_offers(kind, m.papers[at].pad.text, m.papers[at].pad.caret, is_asked)
+    let (files, writer) = m.names_seen()?
+    place.offers(files, writer)
+}
+
+/// The files that the open one can name, and what it is itself. None while a part of them is not read: without it a name could
+/// find another file than it seems to.
+fn Model.names_seen(m: Model) -> Option<(Vec<corvi_api.ConfigFile>, corvi_core.Writer)> {
+    let b = m.browse()?
+    let path = m.open_path()
+    let (i, _) = m.cabinet.browses[b].spot(path)?
+    if !m.knows_places_over(m.cabinet.browses[b].mounts[i].root) { return .None }
+    let files: Vec<corvi_api.ConfigFile> = []
+    for from in m.seen_from(b, i) {
+        let index = m.config.indexes.get_view(from)?
+        if !index.problems.is_empty() { return .None }
+        for one in index.files { files.push(one.clone()) }
+    }
+    let (source, origin) = m.source_of(b, i)
+    .Some((files, corvi_core.Writer { key: if m.config_entry(b, path) is .Some(one) { one.key.clone() } else { "" }, source, origin }))
 }
 
 fn Model.can_offer(m: Model, name: str) -> bool { m.offers_in(name, true) is .Some(_) }

@@ -124,6 +124,30 @@ test("every typed file has a key and a label, and says what is wrong or off", as
   expect((await entry("harnesses/unread.harness.md"))?.problems).not.toBeEmpty();
 });
 
+test("a name that finds no file is said with its place in the file first", async () => {
+  const lost = {
+    "subagents/lost.subagent.md": "---\nlabel: Lost\nharness: pi\nbasedOnHarnessProfile: gone\n---\nWork.\n",
+    "principles/first.principle.md": "---\nsummary: First.\n---\n",
+    "principles/lost.decision.md":
+      "---\nsummary: Lost.\nfrom:\n  - { id: first, because: x }\n  - { id: gone, because: x }\n---\n",
+    "workflow-templates/lost-twice.workflow.yaml":
+      "label: Lost\nsteps:\n  - { id: a, step: gone }\n  - { id: b, workflow: gone }\nedges: []\n",
+  };
+  for (const [path, text] of Object.entries(lost)) await corvi.write(`${AT}${path}`, text);
+  const problems = async (path: keyof typeof lost): Promise<string[] | undefined> =>
+    (await entry(path))?.problems;
+  expect(await problems("subagents/lost.subagent.md")).toEqual([
+    'basedOnHarnessProfile: no harness profile "gone"',
+  ]);
+  expect(await problems("principles/lost.decision.md")).toEqual([
+    'from[1].id: no principle or decision "gone"',
+  ]);
+  expect(await problems("workflow-templates/lost-twice.workflow.yaml")).toEqual([
+    'steps[0].step: no workflow step "gone"',
+    'steps[1].workflow: no workflow template "gone"',
+  ]);
+});
+
 test("a workflow without steps says so, and is not offered to a change", async () => {
   await corvi.write(`${AT}workflow-templates/empty.workflow.yaml`, "label: Empty\nsteps: []\nedges: []\n");
   expect((await entry("workflow-templates/empty.workflow.yaml"))?.problems?.join()).toContain(

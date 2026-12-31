@@ -38,7 +38,7 @@ pub fn read_principle(text: str) -> Result<Principle, Vec<str>> {
     let links = corvi_base.items_in(written)
     for i in 0..links.len() {
         let id = word_of(corvi_base.field(links[i], "id") ?? .Null) ?? ""
-        if id.is_empty() { reasons.push("from ${i + 1}: an id is required") } else { from.push((id, word_of(corvi_base.field(links[i], "because") ?? .Null) ?? "")) }
+        if id.is_empty() { reasons.push("from[$i].id: a name is required") } else { from.push((id, word_of(corvi_base.field(links[i], "because") ?? .Null) ?? "")) }
     }
     if !reasons.is_empty() { return .Err(reasons) }
     .Ok(Principle { summary, context, reviewed, from, body: body_of(text) })
@@ -91,17 +91,18 @@ fn Known.weigh_principles(mut known: Known, today: str) {
         }
         if file.kind == .Principle && !node.from.is_empty() { known.said[at].add_problem("a principle is a root and follows from nothing: make it a decision") }
         if file.kind == .Decision && node.from.is_empty() { known.said[at].add_problem("from: a decision follows from at least one principle or decision") }
-        for (id, because) in node.from {
-            if because.is_empty() { known.said[at].add_problem("from \"$id\": because is required — why does this follow from it?") }
+        for i in 0..node.from.len() {
+            let (id, because) = node.from[i].clone()
+            if because.is_empty() { known.said[at].add_problem("from[$i].because: required — why does this follow from \"$id\"?") }
             let found = match_in(known.files, id, .Some(file.viewer()), { i => of.contains(i) })
             let problem = match_problem(known.files, "principle or decision", id, found)
-            if !problem.is_empty() { known.said[at].add_problem(problem) }
+            if !problem.is_empty() { known.said[at].add_problem("from[$i].id: $problem") }
             match found {
                 .Several { all } => for one in all { known.said[one].add_warning("\"$id\" in ${file.key()} names this and ${all.len() - 1} other: name one by its path") }
                 .One { at: parent } => {
                     parents[at].push(parent)
                     let is_ours = known.files[parent].source == .Workspace || known.files[parent].source == .Project
-                    if file.source == .Repository && is_ours { known.said[at].add_warning("from \"$id\" names a ${known.files[parent].source.word()} file: others working on the repository do not have it") }
+                    if file.source == .Repository && is_ours { known.said[at].add_warning("from[$i].id: \"$id\" names a ${known.files[parent].source.word()} file, which others working on the repository do not have") }
                 }
                 .None => {}
             }

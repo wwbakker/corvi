@@ -1,0 +1,137 @@
+/// The names of other files that a configuration file can have written in it. Which file a name finds is by `Pointing`, and
+/// whether one that is written is right the server says.
+namespace corvi_core
+
+/// A place in a file for the name of another: what is typed there up to the cursor, and which kinds of files it can name.
+pub struct NamePlace {
+    from: u64
+    typed: str
+    kinds: Vec<str>
+    /// What has to come before the name: a space, right after the colon.
+    gap: str
+}
+
+/// Which file writes a name: its key, empty when the server has not seen it yet, and where it is.
+pub struct Writer { key: str, source: str, origin: str }
+
+/// The fields that name a file: in a file of which kind, in the items of which list, and what they can name.
+priv const NAMING: [(str, str, str, str); 5] = [
+    ("harness", "", "basedOnHarnessProfile", "harness")
+    ("subagent", "", "basedOnHarnessProfile", "harness")
+    ("decision", "from", "id", "principle decision")
+    ("workflow", "steps", "step", "step")
+    ("workflow", "steps", "workflow", "workflow")
+]
+
+/// The place for a name that the cursor is at the end of, when it is in one.
+pub fn name_place(kind: str, text: str, at: u64) -> Option<NamePlace> {
+    if !NAMING.any({ one => one.0 == kind }) { return .None }
+    let (fields, base) = yaml_of(kind, text)?
+    if at < base || at > base + fields.len() { return .None }
+    let above = fields[0..at - base].clone().split("\n")
+    let line = above.pop() ?? return .None
+    let below = fields[at - base..fields.len()].clone()
+    let after = below[0..below.find("\n") ?? below.len()].clone()
+    let room = room_of(line)
+    let own = line[room..line.len()].clone()
+    let is_dash = own.starts_with("- ")
+    if is_dash { own = own[1..own.len()].trim_start().clone() }
+    let column = line.len() - own.len()
+    let is_braced = is_dash && own.starts_with("{")
+    if is_braced {
+        own = own[last_in_braces(own)?..own.len()].trim_start().clone()
+    }
+    let colon = own.find(":") ?? return .None
+    let value = own[colon + 1..own.len()].clone()
+    let typed = value.trim_start().clone()
+    if !value.is_empty() && !value.starts_with(" ") { return .None }
+    if !typed.is_empty() && std.bytes.of_str("\"'[{|>&*!#").any({ b => b == typed.byte(0) }) { return .None }
+    // Not in the middle of a name, nor before another value.
+    let rest = after.trim()
+    if !rest.is_empty() && !(after.starts_with(" ") && rest.starts_with("#")) && !(is_braced && (rest.starts_with(",") || rest.starts_with("}"))) { return .None }
+    let list = if is_dash { list_over(above, room) } else if room == 0 { Option.Some("") } else { list_around(above, column) }
+    for (of, within, name, kinds) in NAMING {
+        if of != kind || own[0..colon] != name || list != .Some(within.clone()) { continue }
+        return .Some(NamePlace { from: at - typed.len(), typed, kinds: kinds.split(" "), gap: if value.is_empty() { " " } else { "" } })
+    }
+    .None
+}
+
+/// Where the last field starts of an item in braces that is written up to here; none within a text in quotes, or in braces or a
+/// list inside it.
+priv fn last_in_braces(item: str) -> Option<u64> {
+    let start: u64 = 0
+    let depth: u64 = 0
+    let quote: u8 = 0
+    let before: u8 = ' '
+    for i in 0..item.len() {
+        let b = item.byte(i)
+        if quote != 0 { if b == quote { quote = 0 } }
+        else if (b == '"' || b == '\'') && (before == ' ' || before == '[' || before == '{' || before == ',') { quote = b }
+        else if b == '{' || b == '[' { depth += 1 }
+        else if b == '}' || b == ']' {
+            if depth < 2 { return .None }
+            depth -= 1
+        }
+        if quote == 0 && depth == 1 && (b == ',' || i == 0) { start = i + 1 }
+        before = b
+    }
+    if quote == 0 && depth == 1 { .Some(start) } else { .None }
+}
+
+/// The list at the top of a file that a field is in an item of, by the lines above the field and how far in it stands. None for
+/// one that is deeper, or a line of prose that looks like a field.
+priv fn list_around(above: [str], column: u64) -> Option<str> {
+    for back in 0..above.len() {
+        let at = above.len() - 1 - back
+        let line = above[at].clone()
+        let own = line.trim_start()
+        if own.is_empty() || own.starts_with("#") || room_of(line) >= column { continue }
+        if !own.starts_with("- ") || line.len() - own[1..own.len()].trim_start().len() != column { return .None }
+        return list_over(above[0..at], room_of(line))
+    }
+    .None
+}
+
+/// The field at the top of a file that a list is the value of, by the lines above one of its dashes.
+priv fn list_over(above: [str], room: u64) -> Option<str> {
+    for back in 0..above.len() {
+        let line = above[above.len() - 1 - back].clone()
+        let own = line.trim_start()
+        if own.is_empty() || own.starts_with("#") || room_of(line) > room || (room_of(line) == room && own.starts_with("-")) { continue }
+        return key_of(line)
+    }
+    .None
+}
+
+/// What can be written at a place, out of all files that its own file sees: the shortest name that finds one alone, those
+/// of the most specific source first. What is turned off is left out where nothing would run it.
+pub fn NamePlace.offers(place: NamePlace, files: [corvi_api.ConfigFile], by: Writer) -> Option<Offers> {
+    // The server gives one that does not read no label, and no name finds it.
+    let there = files.to_vec().filter { it => place.kinds.contains(it.kind) && !it.label.is_empty() }
+    let from = (by.source.clone(), by.origin.clone())
+    let all: Vec<Offer> = []
+    for wanted in SOURCES {
+        for i in 0..there.len() {
+            let file = there[i]
+            let (source, origin) = key_parts(file.key)
+            let is_off = file.enabled == .Some(false) && file.kind != "harness"
+            if source != wanted || file.key == by.key || is_off { continue }
+            for name in [last_name(file.id), file.id.clone(), file.key.clone()] {
+                let p = Pointing.read(name)
+                let fits = there.map { it =>
+                    let (source, origin) = key_parts(it.key)
+                    (source.clone(), p.fits(it.id, source, origin, from))
+                }
+                if p.choose(fits) != [i] { continue }
+                let whose = if origin.is_empty() { source.clone() } else { "$source $origin" }
+                all.push(Offer {
+                    label: name.clone(), detail: if place.kinds.len() > 1 { "${file.kind}, $whose" } else { whose }, about: file.label.clone()
+                    apply: "${place.gap}${yaml_flow(std.json.encode(name))}"
+                })
+                break
+            }
+        }
+    }
+    narrowed(place.from, all, place.typed, true)
+}

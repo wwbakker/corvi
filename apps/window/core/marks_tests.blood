@@ -62,10 +62,31 @@ test "what the server says of a saved file is at the field it names, once" {
     let text = "---\nlabel: A\ncron: soon\ntarget: old\n---\nls\n"
     let own = field_marks("script", text)
     let marks = said_marks("script", text, ["cron: not five fields", "target: not one of those", "It has no command", "other: gone"], true, own)
-    assert marks.len() == 1 && text[marks[0].from..marks[0].to] == "cron: soon" && marks[0].why == "cron: not five fields"
+    assert marks.len() == 1 && text[marks[0].from..marks[0].to] == "soon" && marks[0].why == "cron: not five fields"
     let profile = "---\nlabel: A\nharness: opencode\neffort: high\n---\n"
     let warned = said_marks("harness", profile, ["effort is not supported for opencode yet"], false, field_marks("harness", profile))
-    assert warned.len() == 1 && !warned[0].is_error && profile[warned[0].from..warned[0].to] == "effort: high"
+    assert warned.len() == 1 && !warned[0].is_error && profile[warned[0].from..warned[0].to] == "high"
+}
+
+test "a name that the server does not find is marked where it stands, also deep in a list" {
+    for (kind, text, said, marked) in [
+        ("subagent", "---\nlabel: gone\nbasedOnHarnessProfile: gone # gone\n---\ngone\n", "basedOnHarnessProfile: no harness profile \"gone\"", "23+gone")
+        ("decision", "---\nsummary: lost\nfrom:\n  - id: found\n    because: lost\n  - id: 'lost'\n    because: x\n---\n", "from[1].id: no principle or decision \"lost\"", "8+'lost'")
+        ("decision", "---\nsummary: A\nfrom:\n  - id: found\n---\n", "from[0].because: required", "8+found")
+        ("workflow", "label: qa\nsteps:\n  - { id: qa, step: qa } # qa\n", "steps[0].step: no workflow step \"qa\"", "20+qa")
+        ("workflow", "steps:\n  - { id: a, label: A }\n  - { id: b, step: x, workflow: y }\n", "steps[1]: step or workflow, not both", "10+b")
+        ("workflow", "label: qa\nstart: b\nsteps: []\n", "start: \"b\" is not a step: name one, or connect Start to it", "7+b")
+        ("workflow", "label: qa\nsteps: []\n", "a workflow needs at least one step", "")
+    ] {
+        let told = ""
+        for one in said_marks(kind, text, [said.clone()], true, []) {
+            let line = one.from
+            while line > 0 && text.byte(line - 1) != '\n' { line -= 1 }
+            told.push("${one.from - line}+${text[one.from..one.to]}")
+            assert one.is_error && one.why == said
+        }
+        std.test.assert_eq(text, told, marked)
+    }
 }
 
 /// What is offered at the `|` in these fields, as what is typed for each.

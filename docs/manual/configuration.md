@@ -181,8 +181,13 @@ on the graph editor, with its YAML a click away; a new one has only **Start** an
 
 In **Text**, the names of fields and the values that one can have are offered while you type. `↑` and `↓` choose, `Enter` or `Tab`
 takes one and `Escape` closes the list. `Ctrl+.` (`Cmd+.` on macOS), or **Complete** in the menu of the text, shows it anywhere in the
-fields. What is wrong is underlined, as is a field that Corvi does not read, and a line under the text says why: of what is at the
-cursor, or else of the first one, with **Go to it**. In a workflow template only YAML that does not read is underlined.
+fields. The names of other files are offered too, each in the shortest way that finds that file alone: after
+`basedOnHarnessProfile:`, after the `id:` of a decision's `from`, and after `step:` and `workflow:` in the steps of a workflow template.
+The items of `from` and `steps` have a dash each, with their fields under each other or in braces on the same line.
+
+What is wrong is underlined, as is a field that Corvi does not read, and a line under the text says why: of what is at the
+cursor, or else of the first one, with **Go to it**. A name that finds no file, or several, is underlined once the file is saved. In a
+workflow template that goes for all that is wrong, except for YAML that does not read.
 
 **Save** writes against the version the file was opened at, so a file changed on disk since is not
 overwritten. Leaving a file with unsaved edits asks first. **Cancel** drops the draft. What you

@@ -2,7 +2,7 @@
 /// server says in its index.
 namespace corvi_core
 
-priv const SOURCES: [str; 4] = ["repository", "project", "workspace", "builtin"]
+const SOURCES: [str; 4] = ["repository", "project", "workspace", "builtin"]
 
 pub struct Because { id: str, why: str }
 

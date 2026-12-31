@@ -1,0 +1,86 @@
+namespace corvi_core
+
+/// Where a name can come at the `|` in a text: what is typed of it, and the kinds of files that it can name.
+priv fn place_at(kind: str, text: str) -> str {
+    let .Some(it) = name_place(kind, text.replace("|", ""), text.find("|") ?? 0) else { return "-" }
+    "${it.gap}${it.typed}>${std.text.join(it.kinds, " ")}"
+}
+
+test "a name can come where a field names another file, and nowhere else" {
+    for (kind, fields, said) in [
+        ("harness", "basedOnHarnessProfile: work/ba|", "work/ba>harness")
+        ("subagent", "basedOnHarnessProfile:|", " >harness")
+        ("subagent", "basedOnHarnessProfile: | # why", ">harness")
+        ("subagent", "basedOnHarnessProfile: ba|se", "-")
+        ("subagent", "basedOnHarnessProfile: \"ba|", "-")
+        ("subagent", "label: ba|", "-")
+        ("subagent", "skills:\n  basedOnHarnessProfile: ba|", "-")
+        ("script", "basedOnHarnessProfile: ba|", "-")
+        ("decision", "from:\n  - id: workspace:si|", "workspace:si>principle decision")
+        ("decision", "from:\n- id: si|\n  because: x", "si>principle decision")
+        ("decision", "from:\n  - because: x\n\n    # why\n    id: |", ">principle decision")
+        ("decision", "from:\n  - { id: |, because: x }", ">principle decision")
+        ("decision", "from:\n  - { because: \"x, id: |", "-")
+        ("decision", "from:\n  - { because: 'x, id: |", "-")
+        ("decision", "from:\n  - { because: \"x, y\", id: si|", "si>principle decision")
+        ("decision", "from:\n  - id: a\n    because: si|", "-")
+        ("decision", "id: si|", "-")
+        ("decision", "other:\n  - id: si|", "-")
+    ] { std.test.assert_eq(fields, place_at(kind, "---\n$fields\n---\nid: x\n"), said) }
+    std.test.assert_eq("under the fields", place_at("decision", "---\nfrom:\n---\n  - id: si|\n"), "-")
+}
+
+test "in a workflow a step and a template have a name, and prose has none" {
+    for (text, said) in [
+        ("steps:\n  - id: a\n    step: re|", "re>step")
+        ("steps:\n  - id: a\n    workflow: |\n    position: { x: 0, y: 0 }", ">workflow")
+        ("steps:\n  - { id: a, step: re|, position: { x: 0, y: 0 } }", "re>step")
+        ("steps:\n  - { id: a, step: re| }", "re>step")
+        ("steps:\n  - id: a\n    instructions: |\n      step: ", "-")
+        ("steps:\n  - id: a\n    position:\n      step: re|", "-")
+        ("steps:\n  - { id: a, position: { step: re|", "-")
+        ("steps:\n  - { id: a, outcomes: [b, step: re|", "-")
+        ("steps:\n  - { id: a, position: { x: 0, y: 0 }, step: re|", "re>step")
+        ("steps:\n  - { id: a }, step: re|", "-")
+        ("step: re|", "-")
+        ("blocks:\n  - id: a\n    workflow: re|", "-")
+        ("steps:\n  - id: a\n    instructions: >\n      First:\n      - step: re|", "-")
+        ("steps:\n  - id: é\n    step: é|", "é>step")
+    ] { std.test.assert_eq(text, place_at("workflow", text), said) }
+}
+
+priv fn seen(key: str, kind: str, label: str) -> corvi_api.ConfigFile {
+    let id = Pointing.read(key).rest
+    corvi_api.ConfigFile { path: id.clone(), kind: kind.clone(), id, key: key.clone(), label: label.clone() }
+}
+
+/// What is offered for these letters to a file of the workspace, as what is written and where it is from.
+priv fn names_for(kind: str, text: str, files: [corvi_api.ConfigFile], own: str) -> str {
+    let place = name_place(kind, text, text.find("\n---\n") ?? text.len()) ?? return "no place"
+    let found = place.offers(files, Writer { key: own.clone(), source: "workspace", origin: "" }) ?? return "-"
+    std.text.join(found.all.map({ it => "${it.apply} (${it.detail}: ${it.about})" }), ", ")
+}
+
+test "a file is offered by the shortest name that finds it alone" {
+    let files = [
+        seen("workspace:base", "harness", "Base"), seen("workspace:a/env", "harness", "One"), seen("workspace:b/env", "harness", "Two"), seen("workspace:me", "harness", "Me")
+        seen("workspace:broken", "harness", ""), seen("workspace:base", "step", "A step"), seen("project:base", "harness", "Its own")
+    ]
+    for (typed, said) in [
+        ("", "base (project: Its own), workspace:base (workspace: Base), a/env (workspace: One), b/env (workspace: Two)")
+        ("env", "a/env (workspace: One), b/env (workspace: Two)")
+        ("b/", "b/env (workspace: Two)")
+        ("a/env", "-")
+    ] { std.test.assert_eq(typed, names_for("harness", "---\nbasedOnHarnessProfile: $typed\n---\n", files, "workspace:me"), said) }
+}
+
+test "a reason says what kind it is, and a step that is off is not offered but a profile is" {
+    let files = [seen("workspace:simple", "principle", "Simple is best"), seen("workspace:files", "decision", "Plain files")]
+    std.test.assert_eq("reasons", names_for("decision", "---\nfrom:\n  - id:\n---\n", files, "workspace:files"), " simple (principle, workspace: Simple is best)")
+    for (kind, text, said) in [("workflow", "steps:\n  - step: ", "-"), ("subagent", "---\nbasedOnHarnessProfile: \n---\n", "idle (workspace: Off)")] {
+        let off = corvi_api.ConfigFile { enabled: .Some(false), ..seen("workspace:idle", if kind == "workflow" { "step" } else { "harness" }, "Off") }
+        std.test.assert_eq(kind, names_for(kind, text, [off], ""), said)
+    }
+    // Without quotes YAML reads this name as a no.
+    std.test.assert_eq("quoted", names_for("harness", "---\nbasedOnHarnessProfile: \n---\n", [seen("workspace:off", "harness", "Off")], ""), "\"off\" (workspace: Off)")
+}
