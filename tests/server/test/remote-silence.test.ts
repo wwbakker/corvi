@@ -79,7 +79,8 @@ const other = createServer((socket) => {
     if (!asked.includes("\r\n\r\n")) return;
     const path = asked.split(" ")[1] ?? "";
     asked = "";
-    void answers.get(path)?.(socket);
+    const answer = answers.get(path);
+    if (typeof answer === "function") void answer(socket);
   });
 });
 
