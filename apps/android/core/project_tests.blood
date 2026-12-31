@@ -34,21 +34,25 @@ test "the page of a project is its own, and Back leads to the tree" {
 test "the project that was used last is remembered, and one that is closed or gone never is" {
     let m = ready()
     assert m.last_project() == Option.Some(OWN_SHOP)
-    assert does(mut m, .OpenProject(SHOP)) == [Command.Remember(SHOP)] && m.last_project() == Option.Some(SHOP)
+    assert does(mut m, .OpenProject(SHOP)) == [Command.Remember([SHOP])] && m.last_project() == Option.Some(SHOP)
     // Once more tells the phone nothing new.
     assert does(mut m, .OpenProject(SHOP)).is_empty()
-    let (number, payload) = encode(.Remember(SHOP))
-    assert number == 21 && event_of(24, payload.view_of()) == Option.Some(Event.Remembered(.Some(SHOP)))
-    assert event_of(24, []) == Option.Some(Event.Remembered(.None))
+    let (number, payload) = encode(.Remember([SHOP, OWN_SHOP]))
+    assert number == 21 && event_of(24, payload.view_of()) == Option.Some(Event.Remembered([SHOP, OWN_SHOP]))
+    assert event_of(24, []) == Option.Some(Event.Remembered([]))
     for away in [PUT_AWAY, Owner.Project { workspace: "client", id: "never" }] {
         assert does(mut m, .OpenProject(away.clone())).is_empty() && m.last_project() == Option.Some(SHOP)
-        let _ = hears(mut m, .Remembered(.Some(away.clone())))
+        let _ = hears(mut m, .Remembered([away.clone()]))
         assert m.last_project() == Option.Some(OWN_SHOP)
-        let _ = hears(mut m, .Remembered(.Some(SHOP)))
+        let _ = hears(mut m, .Remembered([SHOP]))
     }
     // A change in a project is a use of it.
     let _ = hears(mut m, .Answered(.Changes, 200, "[{\"id\":\"in\",\"createdAt\":\"2026-12-01\",\"branch\":\"in\",\"workspace\":\"own\",\"project\":\"shop\"}]"))
-    assert does(mut m, .OpenChange("in")) == [Command.Remember(OWN_SHOP)]
+    assert does(mut m, .OpenChange("in")) == [Command.Remember([OWN_SHOP, SHOP])]
+    // One of each workspace is enough, and one that is gone counts for nothing.
+    assert m.last_project_in("own") == Option.Some(OWN_SHOP) && m.last_project_in("client") == Option.Some(SHOP) && m.last_project_in("never") is .None
+    let _ = hears(mut m, .Remembered([PUT_AWAY]))
+    assert m.last_project_in("client") == Option.Some(SHOP) && m.last_project_in("own") == Option.Some(OWN_SHOP)
 }
 
 test "a new terminal opens as soon as the server made it" {
@@ -127,7 +131,7 @@ test "a project's terminal is reached under its workspace, and Back leaves it fo
 test "a notification opens the page of its project, also before the list was read" {
     let m = Model {}
     let _ = hears(mut m, .Paired("https://box.ts.net"))
-    let _ = hears(mut m, .Remembered(.Some(OWN_SHOP)))
+    let _ = hears(mut m, .Remembered([OWN_SHOP]))
     assert hears(mut m, .Opened(.Some(SHOP))).is_empty()
     assert (m.screen is .Project) && m.viewing() == "project/client/shop"
     // Unknown as long as the list is, whatever is known of changes, and gone once it was read.
@@ -184,5 +188,5 @@ test "nothing of the projects is left when the phone leaves the server" {
     let _ = does(mut m, .NewTerminal)
     let _ = does(mut m, .Fold("own"))
     let _ = hears(mut m, .Unpaired(""))
-    assert m.projects.is_empty() && !m.has_tree() && m.folded.is_empty() && m.viewing().is_empty() && m.project is .None && m.making is .None
+    assert m.projects.is_empty() && !m.has_tree() && m.folded.is_empty() && m.viewing().is_empty() && m.used.is_empty() && m.making is .None
 }

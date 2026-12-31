@@ -10,7 +10,13 @@ const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 test("the id is of what ends up in the app, in whatever order git names it", () => {
   const app = [
     ...["android/app/view.blood", "android/core/model.blood", "android/src/build.ts"],
-    ...["api/phone/package.blood", "api/phone/src/changes.blood", "package.lock", "workspace.blood"],
+    ...[
+      "api/phone/package.blood",
+      "api/phone/src/changes.blood",
+      "package.lock",
+      "window/icons/src/icons.blood",
+    ],
+    "workspace.blood",
   ];
   const beside = [
     ...["android/AGENTS.md", "android/core/model_tests.blood", "android/package.json", "android/.gitignore"],
@@ -59,9 +65,9 @@ test("a refused install says why, without the command", () => {
   expect(refusalOf("adb: device 'A1B2' not found")).toBeUndefined();
 });
 
-test("the app's own part of the API is part of the app, and the rest of it is not", () => {
-  // Else each change of the API would offer phones an update that has nothing new.
-  expect(PARTS).toEqual(["android", "api/phone", "workspace.blood", "package.lock"]);
+test("the parts of the API and the window that the app uses are part of it, and the rest is not", () => {
+  // Else each change of those would offer phones an update that has nothing new.
+  expect(PARTS).toEqual(["android", "api/phone", "window/icons", "workspace.blood", "package.lock"]);
   const files = PARTS.map((part) => new URL(`../../${part}`, import.meta.url));
   expect(files.filter((file) => !existsSync(file))).toEqual([]);
 });

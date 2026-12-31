@@ -233,8 +233,8 @@ pub enum Msg {
     NewIdeaHere
     /// Start an idea that belongs to this project.
     NewIdeaIn(u64)
-    /// Start an idea in this workspace that belongs to no project.
-    NewIdeaLoose(u64)
+    /// Start an idea in this workspace, in the project that was used last there.
+    NewIdeaOf(u64)
     CreateProject
     Project(ProjectDeed)
     Insight(InsightDeed)
@@ -804,9 +804,9 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.settle()
             m.idea_in(project)
         }
-        .NewIdeaLoose(workspace) => {
+        .NewIdeaOf(workspace) => {
             m.settle()
-            m.start_idea(workspace, .None)
+            m.begin_idea_of(workspace)
         }
         .CreateProject => m.post_project()
         .Project(deed) => m.project_deed(deed)

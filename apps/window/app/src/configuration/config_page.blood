@@ -5,7 +5,11 @@ namespace corvi_desktop
 /// The icon of a row of a tree.
 fn row_icon(m: Model, b: u64, row: TreeRow) -> Icon {
     if row.is_mount && !m.cabinet.browses[b].is_config() { return .Branch }
-    if row.is_mount && m.cabinet.browses[b].spot(row.path) is .Some((i, _)) && m.cabinet.browses[b].mounts[i].root.tag == "project" { return .Projects }
+    if row.is_mount && m.cabinet.browses[b].spot(row.path) is .Some((i, _)) {
+        let tag = m.cabinet.browses[b].mounts[i].root.tag
+        if tag == "project" { return .Project }
+        if tag == "workspace" { return .Workspace }
+    }
     if row.is_folder { return if m.skill_entry(b, row.path) is .Some(_) { .Bolt } else { .Folder } }
     let kind = m.cabinet.browses[b].config_kind(row.path)
     if kind.is_empty() && language_of(row.name) == "markdown" { .Plan } else { kind_icon(kind) }

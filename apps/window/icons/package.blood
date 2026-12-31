@@ -1,0 +1,7 @@
+/// Corvi's icons, and how one is drawn. The phone app uses them too: it has this package and nothing else of the window, since
+/// every change of what it uses offers phones an update. It shares the window's namespace.
+Package {
+    name: "corvi_icons"
+    entry: "corvi_desktop"
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }]
+}

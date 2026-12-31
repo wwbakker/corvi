@@ -9,10 +9,11 @@ the server that it uses. A package uses only the ones that its row names:
 | --- | --- | --- |
 | `app` | The window: its pages and dialogs, what it asks the server, and what it does with the desktop | all |
 | `editor` | A text that is edited: its lines, cursor, undo, finding, the rows between its lines that are not of it, what is underlined, and how it is drawn | `look` |
-| `workflow` | The drawing of a workflow, and what the pointer and the keys do to it | `look`, `core` |
+| `workflow` | The drawing of a workflow, and what the pointer and the keys do to it | `look`, `icons`, `core` |
 | `terminal` | A terminal that runs: its pane, icons and symbols, keys, and connection to the server | `look`, `core` |
 | `tray` | The icon and its menu: in the tray of a Linux desktop over D-Bus, in the menu bar of macOS with AppKit. It has a namespace of its own, and knows rows, not what they do | none |
-| `look` | Themes, icons, and the parts every screen is made of | none |
+| `look` | Themes, the raven, and the parts every screen is made of | `icons` |
+| `icons` | The icons, and how one is drawn. The phone app has them from here, so every change of it offers phones an update | none |
 | `core` | What the window knows and decides, without drawing or I/O: what follows from the server's answers, a workflow's edits, a Markdown file's blocks, what is wrong in a configuration file and what can be written there. The server uses its YAML and its workflow rules too | the types of the API |
 
 `editor`, `workflow` and `terminal` do not know the window. They keep their own state and answer with what they want done or

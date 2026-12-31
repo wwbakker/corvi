@@ -176,7 +176,7 @@ test "every icon that is a button says what it is, beside itself and inside the 
         }
     }
     std.test.assert_eq(std.text.join(wrong, " / "), wrong.len(), 0)
-    for one in ["Power", "New terminal", "Go to file…", "Save as a template", "Only this view", "New change in The interface", "Close the terminal"] { assert names.contains(one) }
+    for one in ["Power", "New terminal", "Go to file…", "Save as a template", "Only this view", "New change in Default workspace", "Close the terminal"] { assert names.contains(one) }
 }
 
 test "what an icon says goes with it when it moves or is renamed, and away when it moves from under the pointer" {

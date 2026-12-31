@@ -111,7 +111,8 @@ test "every page of the column opens with a click" {
     assert d.m.screen == .Workspace { at: 0, view: .Projects }
     assert d.click_on(place_of("$LIST/tree/project").index(1).child("row"))
     assert d.m.screen == .Project { at: 1, view: .Overview }
-    assert d.click_on(place_of("$LIST/tree/project").index(1).child("new"))
+    assert d.click_on(place_of("$LIST/tree/workspace").index(0).child("new"))
+    // In the project that you were in.
     assert d.m.screen == .NewIdea && d.m.idea_project() == d.m.projects[1].id
     assert d.click("body/column/bottom/settings")
     assert d.m.screen == .Settings { page: APPEARANCE }
@@ -250,7 +251,7 @@ test "the keyboard goes back and forward" {
 
 test "a new idea takes typing at once, and Enter starts the next line" {
     let d = Desk.opened([])
-    assert d.click_on(place_of("$LIST/tree/project").index(0).child("new"))
+    assert d.click_on(place_of("$LIST/tree/workspace").index(0).child("new"))
     let .Some(_) = d.w.rect_of(idea_field()) else { assert false; return }
     d.send(.Commit { text: "# Search" })
     d.send(.Key { key: .Enter })
@@ -469,4 +470,43 @@ test "insights that could not be read are read again with a click or a key" {
     d.show()
     d.lead_with("H5")
     assert d.m.insights.problem.is_empty()
+}
+
+test "a name in the header keeps room in a narrow window, and a long one moves nothing that is behind it" {
+    let header = "body/page/head/header"
+    let actions = place_of("$header/${choice_key(.Actions)}")
+    let pages: Vec<Msg> = [.Go(.Project { at: 0, view: .Overview }), .Go(.Workspace { at: 0, view: .Projects }), .Go(.Workspace { at: 0, view: .Settings })]
+    // Each with a project or none, a workflow, and words of another length on its menus.
+    for at in 0..4u64 { pages.push(.Go(.Change { at, view: .Dashboard })) }
+    for msg in pages {
+        // The first is the narrowest window with a column and not a rail.
+        for (width, least) in [(NARROW + 1.0, 20.0f32), (NARROW + 40.0, 60.0), (900.0, 150.0), (1280.0, 180.0)] {
+            let d = Desk.opened([msg.clone()])
+            d.m.habits.window = Room { w: width, h: 840.0 }
+            d.send(.Resize { width, height: 840.0 })
+            let before = d.w.rect_of(actions)
+            let what = "${d.m.screen} at $width"
+            for i in 0..d.m.changes.len() { d.m.changes[i].title = "A title that goes on and on, ".repeat(8) }
+            for i in 0..d.m.projects.len() { d.m.projects[i].title = "A name that goes on and on, ".repeat(8) }
+            for i in 0..d.m.workspaces.len() { d.m.workspaces[i] = "A place that goes on and on, ".repeat(8) }
+            d.show()
+            let (.Some(row), .Some(name)) = (d.w.rect_of(place_of(header)), d.w.rect_of(place_of("$header/names/title"))) else { assert false; return }
+            std.test.assert_eq("$what has its name", name.w >= least, true)
+            std.test.assert_eq("$what is in the row", name.x + name.w <= row.x + row.w && row.x + row.w <= width, true)
+            std.test.assert_eq("$what moves nothing", d.w.rect_of(actions), before)
+            if before is .Some(it) { std.test.assert_eq("$what ends before the actions", name.x + name.w <= it.x && it.x + it.w <= width, true) }
+        }
+    }
+}
+
+test "a menu in the header that has no room for its word says it whole" {
+    let d = Desk.opened([.Go(.Change { at: 0, view: .Dashboard })])
+    d.m.changes[0].phase = .Implementation
+    d.m.habits.window = Room { w: NARROW + 1.0, h: 840.0 }
+    d.send(.Resize { width: NARROW + 1.0, height: 840.0 })
+    let state = place_of("body/page/head/header/${choice_key(.Phase)}")
+    let .Some(at) = d.w.rect_of(state) else { assert false; return }
+    let whole = menu_width("Implementation", mut d.w.slab.v)
+    assert at.w < whole
+    std.test.assert_eq("said", said_name(d.w, state.child("button")), "Implementation")
 }

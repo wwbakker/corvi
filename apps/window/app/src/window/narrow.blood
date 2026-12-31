@@ -18,7 +18,7 @@ fn Model.is_crowded(m: Model) -> bool {
     if whole <= 0.0 { return false }
     // The tree is beside the file, and both are the view.
     let tree = if m.screen is .Project { view: .Files, .. } && !m.has(.HideList) { m.side_w } else { 0.0 }
-    whole - (if m.is_narrow() { RAIL } else { m.habits.column_w + 6.0 }) - 112.0 - tree < 600.0
+    m.page_width() - 112.0 - tree < 600.0
 }
 
 fn Model.split_now(m: Model) -> Split { if m.split is .Both && m.is_crowded() { .ViewOnly } else { m.split } }
@@ -64,11 +64,20 @@ fn beside_drawer(m: Model, mut v: ui.View<Msg>) {
     }
 }
 
+/// How wide the page is, beside the column or the rail.
+fn Model.page_width(m: Model) -> f32 { (if m.habits.window.w > 0.0 { m.habits.window.w } else { OPENS_AT.w }) - (if m.is_narrow() { RAIL } else { m.habits.column_w + 6.0 }) }
+
+/// How much room the row with the title has, between its sides.
+fn Model.header_room(m: Model) -> f32 {
+    let sides = m.bar_sides(HEADER_SIDE)
+    m.page_width() - sides.left - sides.right
+}
+
 /// How much room the row of tabs has.
 fn Model.tabs_room(m: Model, can_open: bool) -> f32 {
     let whole = m.habits.window.w
     if whole <= 0.0 { return 100_000.0 }
-    whole - (if m.is_narrow() { RAIL } else { m.habits.column_w + 6.0 }) - 28.0 - (if can_open { 30.0 + TAB_GAP } else { 0.0 })
+    m.page_width() - 28.0 - (if can_open { 30.0 + TAB_GAP } else { 0.0 })
 }
 
 /// Make the widest tabs smaller until all of them are in the row. Of the smallest the icon and the cross are left.

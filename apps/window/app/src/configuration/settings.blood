@@ -509,7 +509,7 @@ fn Model.is_held(mut m: Model, msg: Msg) -> bool {
         // One that is only put away keeps its edits.
         .CloseWindow => !m.stays
         .Quit | .Machine(.BeginAgain | .Exit) => true
-        .NewIdeaHere | .NewIdeaIn(_) | .NewIdeaLoose(_) => m.is_away(.NewIdea)
+        .NewIdeaHere | .NewIdeaIn(_) | .NewIdeaOf(_) => m.is_away(.NewIdea)
         .Project(.AskClose(at)) => m.open_project() == .Some(at) && m.is_away(.Archive)
         .Project(.ShowChange(_)) => m.is_away(.Archive)
         .Insight(.OpenRun(id)) => m.change_of_run(id) is .Some(_) && m.is_away(.Archive)

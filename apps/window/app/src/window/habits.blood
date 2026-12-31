@@ -33,6 +33,8 @@ struct Habitual {
     grip: f32 = 0.0
     /// The project that was used last, by `project_key`.
     project: str = ""
+    /// The same by workspace, by its id alone.
+    last_projects: Map<str, str> = Map.new()
     /// What is folded in the column: a workspace by its id, a project by its `project_key`.
     folded: Vec<str> = []
     start_agent: Map<str, bool> = Map.new()
@@ -117,7 +119,8 @@ fn Model.habits_now(m: Model) -> corvi_core.Habits {
         terminal_share: if m.habits.share == fresh.share { .None } else { .Some(m.habits.share.round().to_u64()) }
         catalogue: if m.habits.catalogue == fresh.catalogue { .None } else { .Some(m.habits.catalogue.round().to_u64()) }
         list_hidden: when_so(m.has(.HideList)), docs_hidden: when_so(m.has(.HideDocs)), compare_beside: when_so(m.has(.CompareBeside)), as_page: when_so(m.has(.PlanAsPage)), opening_ms: if m.habits.opening_ms == OPENING_MS { .None } else { .Some(m.habits.opening_ms) }, update_seen: m.machine.update_seen.clone()
-        last_project: m.habits.project.clone(), folded: if m.habits.folded.is_empty() { .None } else { .Some(m.habits.folded.clone()) }
+        last_project: m.habits.project.clone(), last_projects: if m.habits.last_projects.len() == 0 { .None } else { .Some(m.habits.last_projects.clone()) }
+        folded: if m.habits.folded.is_empty() { .None } else { .Some(m.habits.folded.clone()) }
         start_agent: if m.habits.start_agent.len() == 0 { .None } else { .Some(m.habits.start_agent.clone()) }
         convert_agent: if m.habits.convert_agent.len() == 0 { .None } else { .Some(m.habits.convert_agent.clone()) }
         pickup_workflow: if m.habits.pickup_workflow.len() == 0 { .None } else { .Some(m.habits.pickup_workflow.clone()) }
@@ -142,6 +145,7 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
     m.machine.update_seen = h.update_seen.clone()
     m.habits.folded = h.folded.clone() ?? []
     m.habits.project = h.last_project.clone()
+    m.habits.last_projects = h.last_projects.clone() ?? Map.new()
     m.habits.start_agent = h.start_agent.clone() ?? Map.new()
     m.habits.convert_agent = h.convert_agent.clone() ?? Map.new()
     m.habits.pickup_workflow = h.pickup_workflow.clone() ?? Map.new()
@@ -276,6 +280,9 @@ fn called_notice(m: Model, p: Palette, n: corvi_api.Notice, mut v: ui.View<Msg>)
         icon_button(mut v, p, "close", .Close, "Put it away", p.muted, false, .Habit(.DropCalled))
     }
 }
+
+/// How many characters of a name a button has room for.
+const NAME_IN_BUTTON: u64 = 28
 
 /// The first of its lines, with no more letters than this.
 fn shortened(text: str, most: u64) -> str {

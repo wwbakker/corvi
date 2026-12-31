@@ -3,9 +3,9 @@
 namespace corvi_desktop
 
 const PROJECT_VIEWS: [(ProjectView, Icon, str); 7] = [
-    (ProjectView.Overview, Icon.Plan, "Overview"), (.Changes, .Changes, "Changes"), (.Files, .Review, "Files"), (.Schedules, .Clock, "Schedules"), (.Feedback, .Feedback, "Feedback"), (.Insights, .Insights, "Insights"), (.Settings, .Gear, "Settings")
+    (ProjectView.Overview, Icon.Plan, "Overview"), (.Changes, .Change, "Changes"), (.Files, .Review, "Files"), (.Schedules, .Clock, "Schedules"), (.Feedback, .Feedback, "Feedback"), (.Insights, .Insights, "Insights"), (.Settings, .Gear, "Settings")
 ]
-const WORKSPACE_VIEWS: [(WorkspaceView, Icon, str); 3] = [(WorkspaceView.Projects, Icon.Projects, "Projects"), (.Files, .Review, "Files"), (.Settings, .Gear, "Settings")]
+const WORKSPACE_VIEWS: [(WorkspaceView, Icon, str); 3] = [(WorkspaceView.Projects, Icon.Project, "Projects"), (.Files, .Review, "Files"), (.Settings, .Gear, "Settings")]
 
 // --- A project
 
@@ -34,9 +34,17 @@ fn project_screen(m: Model, p: Palette, at: u64, view: ProjectView, mut v: ui.Vi
 }
 
 priv fn project_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
-    v.row("header", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, pad: m.bar_sides(20.0) }) { mut v =>
-        clipped(mut v, "title", m.projects[at].title, 15.5, ui.FACE_SEMIBOLD, p.nav_text)
-        for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == m.projects[at].workspace { button(mut v, p, "workspace", m.workspace_name(m.workspace_ids[i]), .Plain, .Go(.Workspace { at: i, view: .Projects })) } }
+    v.row("header", ui.Box { h: .Fixed(48.0), gap: HEADER_GAP, align: .Center, pad: m.bar_sides(HEADER_SIDE) }) { mut v =>
+        let room = m.header_room() - menu_width("Actions", mut v) - HEADER_GAP
+        let owners: Vec<ToOwner> = []
+        for i in 0..m.workspace_ids.len() {
+            if m.workspace_ids[i] != m.projects[at].workspace { continue }
+            let to = ToOwner { key: "workspace", icon: .Workspace, name: m.workspaces[i].clone(), to: .Go(.Workspace { at: i, view: .Projects }) }
+            room = to.beside(room, title_width(m.projects[at].title, mut v), mut v)
+            owners.push(to)
+        }
+        page_title(p, .Project, if owners.any({ one => one.is_small }) { "" } else { "Project" }, m.projects[at].title, "", room, mut v)
+        for one in owners { one.draw(p, mut v) }
         menu(m, mut v, p, .Actions, "Actions", p.line, .Hug, m.options_of(.Actions).view_of(), .None)
     }
 }
@@ -59,8 +67,8 @@ fn workspace_screen(m: Model, p: Palette, at: u64, view: WorkspaceView, mut v: u
     }
     let page = WorkPage { split: .ViewOnly, has_tabs: false, can_open: false, own: [], title, is_page: .None, tabs: move tabs }
     work_page(m, p, page, mut v, { mut v =>
-        v.row("header", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, pad: m.bar_sides(20.0) }) { mut v =>
-            clipped(mut v, "title", m.workspaces[at], 15.5, ui.FACE_SEMIBOLD, p.nav_text)
+        v.row("header", ui.Box { h: .Fixed(48.0), gap: HEADER_GAP, align: .Center, pad: m.bar_sides(HEADER_SIDE) }) { mut v =>
+            page_title(p, .Workspace, "Workspace", m.workspaces[at], "", m.header_room(), mut v)
             if view is .Settings { settings_save(m, p, mut v) }
         }
     }) { mut v =>
@@ -107,7 +115,7 @@ priv fn project_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             v.on_click(.Go(.Project { at, view: m.project_view_kept(at) }))
             v.describe(0, one.title)
         }
-        glyph(mut v, "icon", .Projects, 13.0, p.muted)
+        glyph(mut v, "icon", .Project, 13.0, p.muted)
         say(mut v, "title", one.title, 13.0, ui.FACE_SEMIBOLD, if one.is_closed { p.muted } else { p.text })
         let names = one.repositories.map { it => corvi_core.repository_name(it) }
         clipped(mut v, "repositories", std.text.join(names, ", "), 12.0, ui.FACE_REGULAR, p.muted)

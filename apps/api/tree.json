@@ -321,8 +321,7 @@
     "- 1 closed",
     "Work",
     "- Notes of work",
-    "-- With the same project id",
-    "- no project"
+    "-- With the same project id"
   ],
   "foldedProjects": [
     "Personal",
@@ -331,8 +330,7 @@
     "- no project, 1 asked",
     "- 1 closed",
     "Work",
-    "- Notes of work",
-    "- no project"
+    "- Notes of work"
   ],
   "foldedWorkspaces": ["Personal, 5 stopped, 2 asked", "Work"]
 }

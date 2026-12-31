@@ -54,13 +54,15 @@ pub fn button_with<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, label: str, t
     if tone is .Off { v.describe(ui.DISABLED, "") }
 }
 
+pub const ICON_BUTTON: f32 = 30.0
+
 /// A button that is an icon alone. `label` is what it is called, which the window shows when the pointer rests on it. It
 /// knows such a button by the key of its glyph, so one that is drawn in another way gives its glyph that key too.
 pub fn icon_button<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, icon: Icon, label: str, color: ui.Color, on: bool, move msg: Msg) {
     let st = v.style(ui.Style {
         bg: .Some(if on { p.nav_current } else { ui.Color.clear() }), hover_bg: .Some(p.nav_hover), radius: 6.0
     })
-    v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: st }) { mut v =>
+    v.row(key, ui.Box { w: .Fixed(ICON_BUTTON), h: .Fixed(28.0), align: .Center, justify: .Center, style: st }) { mut v =>
         v.on_click(move msg)
         v.describe(0, label)
         glyph(mut v, "alone", icon, 14.0, color)
@@ -73,12 +75,15 @@ pub fn dot<Msg>(mut v: ui.View<Msg>, key: str, color: ui.Color) {
 }
 
 /// A word in an outline of its own colour.
-pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { outlined(mut v, key, text, color, 12.0, 24.0, 6.0) }
+pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { outlined(mut v, key, text, color, tint(color, 0.12), 12.0, 24.0, 6.0) }
 
-pub fn pill<Msg>(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { outlined(mut v, key, text, color, 10.5, 17.0, 8.5) }
+pub fn pill<Msg>(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { outlined(mut v, key, text, color, tint(color, 0.12), 10.5, 17.0, 8.5) }
 
-priv fn outlined<Msg>(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color, size: f32, tall: f32, radius: f32) {
-    let st = v.style(ui.Style { bg: .Some(tint(color, 0.12)), border_w: 1.0, border: .Some(tint(color, 0.75)), radius, pad: ui.Insets.xy(7.0, 0.0) })
+/// The same on a row that is selected. Its ground is dark, because a theme's selection can be as bright as the word.
+pub fn pill_on_selection<Msg>(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { outlined(mut v, key, text, color, shade(rgb(0x000000), 0.68), 10.5, 17.0, 8.5) }
+
+priv fn outlined<Msg>(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color, ground: ui.Color, size: f32, tall: f32, radius: f32) {
+    let st = v.style(ui.Style { bg: .Some(ground), border_w: 1.0, border: .Some(tint(color, 0.75)), radius, pad: ui.Insets.xy(7.0, 0.0) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(tall), align: .Center, style: st }) { mut v => say(mut v, "text", text, size, ui.FACE_REGULAR, color) }
 }
 

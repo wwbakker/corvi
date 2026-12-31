@@ -38,13 +38,18 @@ priv fn with_tree() -> Model {
 
 test "each project has its own changes under it, and what is in none or closed is told apart" {
     let m = with_tree()
-    std.test.assert_eq("tree", m.tree_told(), "Default workspace: [a] two [b] one three [none] +1 Open source: [none] four")
+    std.test.assert_eq("tree", m.tree_told(), "Default workspace: [a] two [b] one three +1 Open source: [none] four")
     m.changes[0].phase = .Completed
-    std.test.assert_eq("one ended", m.tree_told(), "Default workspace: [a] two [b] three [none] +1 Open source: [none] four")
+    std.test.assert_eq("one ended", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source: [none] four")
     m.idea_in(0)
-    std.test.assert_eq("a new idea", m.tree_told(), "Default workspace: [a] draft two [b] three [none] +1 Open source: [none] four")
+    std.test.assert_eq("a new idea", m.tree_told(), "Default workspace: [a] draft two [b] three +1 Open source: [none] four")
     m.update(.Pick { choice: .IdeaWorkspace, option: 1 })
-    std.test.assert_eq("in no project", m.tree_told(), "Default workspace: [a] two [b] three [none] +1 Open source: [none] draft four")
+    std.test.assert_eq("in no project", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source: [none] draft four")
+    // "No project" is there for a change or an idea, and goes with the last one.
+    m.changes[3].phase = .Completed
+    std.test.assert_eq("an idea alone", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source: [none] draft")
+    m.update(.DiscardIdea)
+    std.test.assert_eq("nothing in no project", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source:")
 }
 
 test "a change with the title of another shows the number that its id got" {
@@ -59,14 +64,14 @@ test "a change with the title of another shows the number that its id got" {
 test "what is folded stays so, for a project by its workspace and for one that is gone no longer" {
     let m = with_tree()
     m.update(.Habit(.FoldInTree("default/b")))
-    std.test.assert_eq("a project", m.tree_told(), "Default workspace: [a] two [b] [none] +1 Open source: [none] four")
+    std.test.assert_eq("a project", m.tree_told(), "Default workspace: [a] two [b] +1 Open source: [none] four")
     m.update(.Habit(.FoldInTree("open-source")))
-    std.test.assert_eq("a workspace", m.tree_told(), "Default workspace: [a] two [b] [none] +1 Open source:")
+    std.test.assert_eq("a workspace", m.tree_told(), "Default workspace: [a] two [b] +1 Open source:")
     let again = with_tree()
     again.recall(corvi_core.habits_in(std.json.encode(m.habits_now())))
     std.test.assert_eq("the next time", again.tree_told(), m.tree_told())
     m.update(.Habit(.FoldInTree("default/b")))
-    std.test.assert_eq("unfolded", m.tree_told(), "Default workspace: [a] two [b] one three [none] +1 Open source:")
+    std.test.assert_eq("unfolded", m.tree_told(), "Default workspace: [a] two [b] one three +1 Open source:")
     m.update(.Habit(.FoldInTree("default/a")))
     m.projects.retain({ one => one.id != "a" })
     m.forget_folded("default")
@@ -82,14 +87,14 @@ test "what is in no project folds like a project, and says then what waits in it
     d.show()
     let loose = under("body/column/list/inside/tree/loose").index(1)
     let change = under("body/column/list/inside/tree/change").index(3)
-    assert d.w.rect_of(change) is .Some(_) && d.w.rect_of(loose.child("row").child("questions")) is .None
+    assert d.w.rect_of(change) is .Some(_) && d.w.rect_of(loose.child("row").child("end").child("questions")) is .None
     // There is no page of it.
     let before = d.m.screen
     let _ = d.click_on(loose.child("row"))
     assert d.m.screen == before && d.w.rect_of(change) is .Some(_)
-    assert d.click_on(loose.child("arrow"))
-    assert d.w.rect_of(change) is .None && d.w.rect_of(loose.child("row").child("questions")) is .Some(_)
-    std.test.assert_eq("folded", d.m.tree_told(), "Default workspace: [a] two [b] one three [none] +1 Open source: [none]")
+    assert d.click_on(loose.child("row").child("arrow"))
+    assert d.w.rect_of(change) is .None && d.w.rect_of(loose.child("row").child("end").child("questions")) is .Some(_)
+    std.test.assert_eq("folded", d.m.tree_told(), "Default workspace: [a] two [b] one three +1 Open source: [none]")
     // It stays so when the projects are read again, and the next time.
     d.m.forget_folded("open-source")
     let again = with_tree()
@@ -97,32 +102,68 @@ test "what is in no project folds like a project, and says then what waits in it
     std.test.assert_eq("the next time", again.tree_told(), d.m.tree_told())
 }
 
-test "the + of no project starts an idea in its workspace and in no project, and keeps one that was begun" {
+priv fn Model.idea_place(m: Model) -> str { "${m.idea_workspace()}/${m.idea_project()}" }
+
+test "the + of a workspace begins an idea in the project that was used last there" {
+    let m = with_tree()
+    // Its first project while none was used, and no project where there is none.
+    m.update(.NewIdeaOf(0))
+    std.test.assert_eq("none was used", m.idea_place(), "default/a")
+    m.update(.NewIdeaOf(1))
+    std.test.assert_eq("a workspace without projects", m.idea_place(), "open-source/")
+    m.projects.push(Project { workspace: "open-source", id: "web", title: "Web" })
+    m.update(.Go(.Project { at: 1, view: .Overview }))
+    m.update(.Go(.Project { at: 3, view: .Overview }))
+    // Another workspace was used since, and it is remembered for the next time.
+    let again = with_tree()
+    again.projects.push(m.projects[3].clone())
+    again.recall(corvi_core.habits_in(std.json.encode(m.habits_now())))
+    for one in [m.clone(), again] {
+        let one = one.clone()
+        one.update(.NewIdeaOf(0))
+        std.test.assert_eq("the last one of the first", one.idea_place(), "default/b")
+        one.update(.NewIdeaOf(1))
+        std.test.assert_eq("the last one of the second", one.idea_place(), "open-source/web")
+    }
+    m.projects[1].is_closed = true
+    m.update(.NewIdeaOf(0))
+    std.test.assert_eq("it was closed", m.idea_place(), "default/a")
+}
+
+test "what an earlier Corvi remembered of the last project counts for its own workspace" {
+    let m = with_tree()
+    m.recall(corvi_core.Habits { last_project: "default/b", ..corvi_core.Habits.nothing() })
+    assert m.last_project_in("default") == .Some(1) && m.last_project_in("open-source") is .None
+}
+
+test "the + keeps an idea that was begun, in its project or with its text to another workspace" {
     let d = Desk.opened([])
-    d.m.update(.NewIdeaIn(1))
-    assert !d.m.repos[0].is_empty() && !d.m.idea_project().is_empty()
     // High enough for the whole tree.
     d.send(.Resize { width: 1280.0, height: 1400.0 })
-    // The repositories were the project's, and nobody chose them.
-    assert d.click_on(under("body/column/list/inside/tree/loose").index(1).child("new"))
-    assert d.m.screen == .NewIdea && d.m.idea_workspace() == d.m.workspace_ids[1] && d.m.idea_project().is_empty() && d.m.repos[0].is_empty()
+    let rows = under("body/column/list/inside/tree/workspace")
+    d.m.update(.NewIdeaIn(1))
+    let first = d.m.idea_project()
     d.m.update(.Type { field: .IdeaTitle, text: "Search" })
     d.m.update(.ToggleRepository("/r/mine"))
+    let repositories = d.m.repos[0].len()
+    d.m.update(.Go(.Project { at: 0, view: .Overview }))
     d.show()
-    assert d.click_on(under("body/column/list/inside/tree/loose").index(0).child("new"))
-    assert d.m.idea_workspace() == d.m.workspace_ids[0] && d.m.idea_project().is_empty() && d.m.idea_name() == "Search" && d.m.repos[0].len() == 1
+    assert d.click_on(rows.index(0).child("new"))
+    assert d.m.screen == .NewIdea && d.m.idea_project() == first && d.m.idea_name() == "Search"
+    assert d.click_on(rows.index(1).child("new"))
+    assert d.m.idea_workspace() == d.m.workspace_ids[1] && d.m.idea_project() != first && d.m.idea_name() == "Search" && d.m.repos[0].len() == repositories
 }
 
 test "an idea that begins in something folded is in sight, and can be folded away again" {
     let tree = "body/column/list/inside/tree"
-    for (name, at, key) in [("project", 0u64, "default/a"), ("loose", 0, "default/")] {
+    for (name, workspace, at, key) in [("project", 0u64, 0u64, "default/a"), ("loose", 1, 1, "open-source/")] {
         let d = Desk.opened([])
         d.m = with_tree()
         d.m.update(.Habit(.FoldInTree(key.clone())))
         d.show()
-        assert d.click_on(under("$tree/$name").index(at).child("new"))
+        assert d.click_on(under("$tree/workspace").index(workspace).child("new"))
         assert !d.m.is_folded(key) && d.w.rect_of(under("$tree/draft")) is .Some(_)
-        assert d.click_on(under("$tree/$name").index(at).child("arrow"))
+        assert d.click_on(under("$tree/$name").index(at).child("row").child("arrow"))
         assert d.m.is_folded(key) && d.w.rect_of(under("$tree/draft")) is .None
     }
     // One that was begun comes back in sight with New change, also out of a folded workspace.
@@ -146,9 +187,9 @@ test "an idea begins with an agent or without as its workspace remembers, howeve
     m.habits.start_agent.insert("default", true)
     m.update(.NewIdeaIn(0))
     assert m.has(.StartAgent)
-    m.update(.NewIdeaLoose(1))
+    m.update(.NewIdeaOf(1))
     assert !m.has(.StartAgent)
-    m.update(.NewIdeaLoose(0))
+    m.update(.NewIdeaOf(0))
     assert m.has(.StartAgent)
     // What you choose is remembered at once, so beginning again does not undo it.
     m.update(.Flip(.StartAgent))
@@ -156,26 +197,61 @@ test "an idea begins with an agent or without as its workspace remembers, howeve
     assert !m.has(.StartAgent)
     // Without an idea the wizard is of the first workspace again, also when you go back to it.
     m.habits.start_agent.insert("open-source", true)
-    m.update(.NewIdeaLoose(1))
+    m.update(.NewIdeaOf(1))
     assert m.has(.StartAgent)
     m.update(.DiscardIdea)
     m.update(.Back)
     assert m.screen is .NewIdea && m.idea_workspace() == "default" && !m.has(.StartAgent)
 }
 
-test "everything in the tree begins at the edge of the column" {
+/// What is free above each row.
+priv fn Model.distances(m: Model) -> str { std.text.join(m.placed_tree().map({ one => "${one.above.to_u64()}" }), " ") }
+
+test "a project with something under it is set apart, and folded ones stay close" {
+    let m = with_tree()
+    // workspace [a] two [b] one three +1, workspace [none] four
+    std.test.assert_eq("unfolded", m.distances(), "0 2 0 23 0 0 13 32 2 0")
+    m.update(.Habit(.FoldInTree("default/b")))
+    std.test.assert_eq("beside an unfolded one", m.distances(), "0 2 0 23 2 32 2 0")
+    m.update(.Habit(.FoldInTree("default/a")))
+    std.test.assert_eq("both folded", m.distances(), "0 2 2 2 32 2 0")
+    // One with nothing under it has nothing to be set apart for.
+    m.update(.Habit(.FoldInTree("default/a")))
+    m.update(.Habit(.FoldInTree("default/b")))
+    for at in [0u64, 1, 2] { m.changes[at].phase = .Completed }
+    std.test.assert_eq("empty", m.distances(), "0 2 2 2 32 2 0")
+}
+
+test "each workspace has a line beside it, to the last thing in it" {
+    let d = Desk.opened([])
+    d.m = with_tree()
+    d.send(.Resize { width: 1280.0, height: 1400.0 })
+    d.show()
+    let inside = "body/column/list/inside"
+    let last: [ui.Id; 2] = [under("$inside/tree/closed").index(0), under("$inside/tree/change").index(3)]
+    for i in 0..2u64 {
+        let (.Some(line), .Some(top), .Some(end)) = (d.w.rect_of(under("$inside/lines/line-$i")), d.w.rect_of(under("$inside/tree/workspace").index(i)), d.w.rect_of(last[i])) else { assert false; return }
+        assert line.x + line.w <= top.x && line.y > top.y && line.y < top.y + top.h
+        assert line.y + line.h > end.y && line.y + line.h < end.y + end.h
+    }
+}
+
+test "projects begin a little further in than their workspace, and changes where projects do" {
     let d = Desk.opened([])
     d.m = with_tree()
     d.m.idea_in(0)
     d.show()
     let tree = "body/column/list/inside/tree"
-    let .Some(edge) = d.w.rect_of(under(tree)) else { assert false; return }
+    let .Some(edge) = d.w.rect_of(under("$tree/workspace").index(0).child("row")) else { assert false; return }
     let rows: Vec<ui.Id> = [under("$tree/draft/row")]
-    for (name, at, part) in [("workspace", 0u64, "arrow"), ("project", 0, "arrow"), ("loose", 0, "arrow"), ("change", 0, "row"), ("closed", 0, "row")] { rows.push(under("$tree/$name").index(at).child(part)) }
+    for (name, at) in [("project", 0u64), ("loose", 1), ("change", 0), ("closed", 0)] { rows.push(under("$tree/$name").index(at).child("row")) }
     for row in rows {
         let .Some(it) = d.w.rect_of(row) else { assert false; return }
-        assert it.x == edge.x
+        assert it.x == edge.x + INWARD
     }
+    // The state of a change is under the arrow of its project.
+    let (.Some(arrow), .Some(state)) = (d.w.rect_of(under("$tree/project").index(0).child("row").child("arrow")), d.w.rect_of(under("$tree/change").index(1).child("row").child("state-line"))) else { assert false; return }
+    assert state.x >= arrow.x && state.x + state.w <= arrow.x + arrow.w && state.y > arrow.y
 }
 
 test "what waits is counted at the change, and at the project or the workspace when that is folded" {
@@ -194,15 +270,15 @@ test "what waits is counted at the change, and at the project or the workspace w
     d.show()
     let row = under("body/column/list/inside/tree/project").index(1).child("row")
     let change = under("body/column/list/inside/tree/change").index(0)
-    assert d.w.rect_of(row.child("stopped")) is .Some(_) && d.w.rect_of(row.child("questions")) is .None && d.w.rect_of(change.child("row").child("questions")) is .Some(_)
-    assert d.click_on(under("body/column/list/inside/tree/project").index(1).child("arrow"))
-    assert d.w.rect_of(row.child("questions")) is .Some(_) && d.w.rect_of(change) is .None
+    assert d.w.rect_of(row.child("end").child("stopped")) is .Some(_) && d.w.rect_of(row.child("end").child("questions")) is .None && d.w.rect_of(change.child("row").child("questions")) is .Some(_)
+    assert d.click_on(under("body/column/list/inside/tree/project").index(1).child("row").child("arrow"))
+    assert d.w.rect_of(row.child("end").child("questions")) is .Some(_) && d.w.rect_of(change) is .None
 }
 
 test "a project shows the terminal of its own that matters most, and a click opens that" {
     let d = Desk.opened([])
     d.m = with_tree()
-    let icon = under("body/column/list/inside/tree/project").index(1).child("row").child("agent")
+    let icon = under("body/column/list/inside/tree/project").index(1).child("row").child("end").child("agent")
     // That of a change of it is at the change.
     d.m.terminals = [Terminal { owner: .Change(0), window: "w1", name: "Claude", agent: true, agent_state: .Working }]
     d.show()
@@ -252,12 +328,16 @@ test "closing a project asks first when that ends terminals" {
     assert m.sent().ends_with("{\"revision\":\"r1\",\"archived\":false}\n")
 }
 
-test "a step that only you can finish is marked, also when its workflow is not halted" {
+test "a step has the colour of its state, and yellow only when it is yours" {
     let m = with_tree()
     let p = m.palette()
-    assert m.changes[0].step_color(p, p.ok) == p.ok
+    for phase in PHASES { assert phase.color(p) != p.warn }
+    assert m.changes[0].step_color(p) == p.info
     m.changes[0].is_yours = true
-    assert m.changes[0].step_color(p, p.ok) == p.warn
+    assert m.changes[0].step_color(p) == p.warn
+    // What follows no workflow has its state there.
+    m.changes[0].step_name = ""
+    assert m.changes[0].step_or_state() == Phase.Implementation.name()
 }
 
 /// The projects `a` and `b` as the server lists them, one of them closed.
@@ -291,9 +371,10 @@ test "a narrow window with the narrowest column has the tree and its ends in it"
     d.m.terminals.push(Terminal { owner: .Project(0), window: "w9", name: "Pi", agent: true, agent_state: .Waiting })
     d.show()
     let .Some(column) = d.w.rect_of(under("body/column")) else { assert false; return }
-    for name in ["project", "loose"] {
-        let .Some(plus) = d.w.rect_of(under("body/column/list/inside/tree/$name").index(0).child("new")) else { assert false; return }
-        assert plus.x + plus.w <= column.x + column.w
+    let tree = "body/column/list/inside/tree"
+    for last in [under("$tree/workspace").index(0).child("new"), under("$tree/project").index(0).child("row").child("end")] {
+        let .Some(it) = d.w.rect_of(last) else { assert false; return }
+        assert it.x + it.w <= column.x + column.w
     }
 }
 

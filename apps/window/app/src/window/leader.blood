@@ -251,21 +251,20 @@ priv fn Model.column_caps(m: Model) -> Vec<KeyCap> {
             .Workspace(i) => {
                 let id = under("$LISTED/tree/workspace").index(i)
                 places.push(CapItem { id: id.child("row"), deed: .Pass(.Go(.Workspace { at: i, view: m.workspace_view_kept(i) })) })
-                arrows.push(CapItem { id: id.child("arrow"), deed: .Pass(.Habit(.FoldInTree(m.workspace_ids[i].clone()))) })
+                arrows.push(CapItem { id: id.child("row").child("arrow"), deed: .Pass(.Habit(.FoldInTree(m.workspace_ids[i].clone()))) })
+                news.push(pressing(id.child("new"), .NewIdeaOf(i)))
             }
             .Project(at) => {
                 let id = under("$LISTED/tree/project").index(at)
                 places.push(CapItem { id: id.child("row"), deed: .Pass(.Go(.Project { at, view: m.project_view_kept(at) })) })
-                arrows.push(CapItem { id: id.child("arrow"), deed: .Pass(.Habit(.FoldInTree(m.project_key(at)))) })
-                news.push(pressing(id.child("new"), .NewIdeaIn(at)))
+                arrows.push(CapItem { id: id.child("row").child("arrow"), deed: .Pass(.Habit(.FoldInTree(m.project_key(at)))) })
             }
             .Closed(i) => places.push(CapItem { id: under("$LISTED/tree/closed").index(i).child("row"), deed: .Pass(.Go(.Workspace { at: i, view: .Projects })) })
             .Draft => work.push(pressing(under("$LISTED/tree/draft/row"), .Go(.NewIdea)))
             .Change(at) => work.push(CapItem { id: under("$LISTED/tree/change").index(at).child("row"), deed: .Pass(.Go(.Change { at, view: m.view_kept(at) })) })
             .Loose(i) => {
                 let id = under("$LISTED/tree/loose").index(i)
-                arrows.push(CapItem { id: id.child("arrow"), deed: .Pass(.Habit(.FoldInTree(loose_key(m.workspace_ids[i])))) })
-                news.push(pressing(id.child("new"), .NewIdeaLoose(i)))
+                arrows.push(CapItem { id: id.child("row").child("arrow"), deed: .Pass(.Habit(.FoldInTree(loose_key(m.workspace_ids[i])))) })
             }
         }
     }

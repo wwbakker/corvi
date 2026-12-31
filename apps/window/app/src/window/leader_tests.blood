@@ -200,18 +200,18 @@ priv fn Desk.number_of(d: Desk, key: str, msg: Msg) -> u64 {
     0
 }
 
-test "the keys begin an idea in no project and fold what is in none" {
+test "the keys begin an idea in a workspace and fold what is in no project" {
     let d = Desk.opened([.Go(.Archive)])
     let workspace = d.m.workspace_ids[1].clone()
     d.lead_with("r${d.number_of("R", .Habit(.FoldInTree(loose_key(workspace))))}")
     assert d.m.is_folded(loose_key(workspace)) && d.m.screen is .Archive
-    d.keys("e${d.number_of("E", .NewIdeaLoose(1))}")
-    assert d.m.screen == .NewIdea && d.m.idea_workspace() == workspace && d.m.idea_project().is_empty()
+    d.keys("e${d.number_of("E", .NewIdeaOf(1))}")
+    assert d.m.screen == .NewIdea && d.m.idea_workspace() == workspace
 }
 
 test "it starts from a text that is typed in, which has the keyboard again after it" {
     let d = Desk.opened([.Go(.Archive)])
-    assert d.click_on(under("$LIST/tree/project").index(0).child("new"))
+    assert d.click_on(under("$LIST/tree/workspace").index(0).child("new"))
     d.send(.Commit { text: "# One" })
     d.lead_with("")
     assert d.m.leader.is_on

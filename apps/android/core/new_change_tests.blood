@@ -206,16 +206,22 @@ test "what was typed and picked goes along to another project" {
     assert m.form.workspace == "own" && m.form.title == "Half" && m.form.chosen.is_empty()
 }
 
-test "the plus of no project opens the form in its workspace and in no project" {
-    let m = form_from(.NewChangeIn(SHOP))
+test "the plus of a workspace opens the form for the project that was used last there" {
+    let m = form_from(.NewChangeOf("client"))
+    assert (m.screen is .NewChange) && m.form.workspace == "client" && m.form.project == "shop" && m.form.chosen == ["/code/shop"]
+    // Nothing was typed or chosen, so it follows the next one.
     let _ = pressed(mut m, .Back)
-    let _ = pressed(mut m, .NewChangeLoose("client"))
-    // The clone was the project's, and nobody chose it.
-    assert (m.screen is .NewChange) && m.form.workspace == "client" && m.form.project.is_empty() && m.form.chosen.is_empty()
+    let _ = pressed(mut m, .NewChangeOf("own"))
+    assert m.form.workspace == "own" && m.form.project == "shop" && m.form.chosen.is_empty()
+    // What was begun stays in its project, and goes along to another workspace.
+    let _ = pressed(mut m, .ChooseProject(""))
     m.form.title = "Half"
     let _ = pressed(mut m, .Back)
-    let _ = pressed(mut m, .NewChangeLoose("own"))
-    assert m.form.workspace == "own" && m.form.project.is_empty() && m.form.title == "Half"
+    let _ = pressed(mut m, .NewChangeOf("own"))
+    assert m.form.project.is_empty() && m.form.title == "Half"
+    let _ = pressed(mut m, .Back)
+    let _ = pressed(mut m, .NewChangeOf("client"))
+    assert m.form.workspace == "client" && m.form.project == "shop" && m.form.title == "Half"
 }
 
 test "Back leads from the form to the page it was opened on" {

@@ -139,7 +139,7 @@ priv fn change_listed(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
         v.describe(0, one.title)
         clipped(mut v, "title", one.title, 13.0, ui.FACE_REGULAR, p.text)
-        if !one.step_name.is_empty() && !one.phase.is_over() { say(mut v, "step", one.step_name, 11.5, ui.FACE_REGULAR, one.step_color(p, p.muted)) }
+        if !one.step_name.is_empty() && !one.phase.is_over() { say(mut v, "step", one.step_name, 11.5, ui.FACE_REGULAR, one.step_color(p)) }
         if one.phase.is_over() { say(mut v, "when", one.finished, 11.5, ui.FACE_REGULAR, p.muted) }
         pill(mut v, "phase", one.phase.name(), one.phase.color(p))
     }

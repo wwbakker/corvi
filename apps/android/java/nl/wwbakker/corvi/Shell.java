@@ -57,7 +57,7 @@ final class Shell implements TerminalInput.Receiver {
         COPY = 9, PASTE = 10, POST = 11, CONSUMED = 12, VIEWING = 13, SET_NOTICES = 14, DICTATE = 15, STOP_DICTATING = 16,
         CANCEL_DICTATING = 17, DOWNLOAD_UPDATE = 18, INSTALL_UPDATE = 19, DROP_UPDATE = 20, REMEMBER = 21, KEEP_FOLDED = 22;
 
-    /** The project that was used last, by its key, and what is folded in the tree. */
+    /** The projects that were used last, by their keys, and what is folded in the tree. */
     private static final String PROJECT = "project", TREE_FOLDED = "folded";
 
     private static final MediaType JSON = MediaType.get("application/json");

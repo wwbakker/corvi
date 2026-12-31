@@ -27,7 +27,7 @@ priv const FOOT: str = "body/column/bottom"
 
 fn foot(m: Model, p: Palette, mut v: ui.View<Msg>) {
     // The seventh, which is there now and then, takes the room between the others.
-    v.row("bottom", ui.Box { h: .Fixed(44.0), gap: if m.machine.host is .Some(_) { 0.0 } else { 4.0 }, align: .Center }) { mut v =>
+    v.row("bottom", ui.Box { h: .Fixed(44.0), gap: if m.machine.host is .Some(_) { 0.0 } else { 4.0 }, align: .Center, pad: ui.Insets.xy(BESIDE_COLUMN, 0.0) }) { mut v =>
         let is_right = false
         for one in m.foot(p) {
             if one.is_right && !is_right { push(mut v) }

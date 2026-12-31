@@ -27,6 +27,13 @@ fn owner_of(key: str) -> Option<Owner> {
     .Some(.Project { workspace: rest[0..at].clone(), id: rest[at + 1..rest.len()].clone() })
 }
 
+/// Those of these keys, one on each line.
+fn owners_of(keys: str) -> Vec<Owner> {
+    let out: Vec<Owner> = []
+    for key in keys.split("\n") { if owner_of(key) is .Some(one) { out.push(one) } }
+    out
+}
+
 /// Where the server has it, for the socket of a terminal.
 fn Owner.path(owner: Owner) -> str {
     match owner {
