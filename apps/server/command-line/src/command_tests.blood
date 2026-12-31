@@ -71,6 +71,14 @@ test "how the questions stand is a line, also when nobody answered" {
     std.test.assert_eq("confirmed", question_line(answered), "1\tanswered\tH\tQ?\n\tthe user's answer: A (your recommendation, confirmed)")
 }
 
+test "going back to what was proposed says what the agent was working on, and not to go on" {
+    let first = std.json.Value.parse("{\"question\":{\"id\":1,\"header\":\"H\",\"question\":\"Q?\",\"wait\":true,\"options\":[{\"label\":\"A\",\"recommended\":true},{\"label\":\"B\"}],\"answer\":{\"kind\":\"option\",\"label\":\"A\"}}}")?
+    std.test.assert_eq("first", item_text(first), "Question 1 (H): Q?\n  you proposed: A\n  the user's answer: A (what you proposed: go on with it)")
+    let back = corvi_base.with_field(first, "workingOn", object([("kind", str_value("text")), ("text", str_value("both"))]))
+    std.test.assert_eq("back", item_text(back), "Question 1 (H): Q?\n  you proposed: A\n  you were working on: \"both\" (the user's own words)\n  the user's answer: A")
+    std.test.assert_eq("head", unread_head([back]), "1 answer from the user. Go on from it, and redo what an answer that differs from what you were working on changes:")
+}
+
 test "a time is told in words" {
     std.test.assert_eq("times", [duration(5), duration(120), duration(270)], ["5s", "2m", "4m 30s"])
     std.test.assert_eq("line", one_line("a\n\n b\tc"), "a b c")

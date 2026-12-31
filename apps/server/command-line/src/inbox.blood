@@ -115,8 +115,10 @@ fn is_confirmed(question: std.json.Value) -> bool {
     shown(answer, "kind") == "option" && shown(answer, "label") == recommended(question)
 }
 
-fn answer_text(question: std.json.Value) -> str {
-    let answer = corvi_base.field(question, "answer") ?? return recommended(question)
+fn answer_text(question: std.json.Value) -> str { work_text(corvi_base.field(question, "answer") ?? return recommended(question)) }
+
+/// An answer, or what an agent works on, which is written as one.
+fn work_text(answer: std.json.Value) -> str {
     if shown(answer, "kind") == "option" { shown(answer, "label") } else { "\"${shown(answer, "text")}\" (the user's own words)" }
 }
 
@@ -159,8 +161,14 @@ fn question_line(it: std.json.Value) -> str {
 fn item_text(item: std.json.Value) -> str {
     let it = corvi_base.field(item, "question") ?? .Null
     let is_waited = is_waited_for(it)
-    let go_on = if is_waited && is_confirmed(it) { " (what you proposed: go on with it)" } else { "" }
-    "Question ${shown(it, "id")} (${shown(it, "header")}): ${shown(it, "question")}\n  you ${if is_waited { "proposed" } else { "recommended" }}: ${recommended(it)}\n  the user's answer: ${answer_text(it)}$go_on"
+    let own = recommended(it)
+    let working_on = corvi_base.field(item, "workingOn")
+    // It stopped for this answer, unless it was working on an earlier one.
+    let go_on = if is_waited && is_confirmed(it) && working_on.is_none() { " (what you proposed: go on with it)" } else { "" }
+    // Without this, going back to the recommendation would look as if nothing changed.
+    let work = match working_on { .Some(work) => work_text(work), .None => own.clone() }
+    let before = if work == own { "" } else { "\n  you were working on: $work" }
+    "Question ${shown(it, "id")} (${shown(it, "header")}): ${shown(it, "question")}\n  you ${if is_waited { "proposed" } else { "recommended" }}: $own$before\n  the user's answer: ${answer_text(it)}$go_on"
 }
 
 /// What an agent does after it asked.
@@ -183,7 +191,7 @@ fn unread_head(items: Vec<std.json.Value>) -> str {
     let count = items.len()
     let is_one = count == 1
     if items.any({ it => is_waited_for(corvi_base.field(it, "question") ?? .Null) }) {
-        return "$count ${if is_one { "answer" } else { "answers" }} from the user. Go on from ${if is_one { "it" } else { "them" }}, and redo what an answer that differs from your recommendation changes:"
+        return "$count ${if is_one { "answer" } else { "answers" }} from the user. Go on from ${if is_one { "it" } else { "them" }}, and redo what an answer that differs from what you were working on changes:"
     }
     "$count ${if is_one { "answer differs" } else { "answers differ" }} from what you were working on. Redo what ${if is_one { "it changes" } else { "they change" }}:"
 }

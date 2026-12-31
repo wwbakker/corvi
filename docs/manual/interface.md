@@ -627,13 +627,14 @@ since it changes nothing for it. An answer that differs is put in the agent's in
 Corvi tool call ends with a line saying so, and an agent that has stopped and sits at its prompt is
 given that line as a new turn, so it picks the answer up and redoes what it changes. Corvi types
 the line into a Claude Code or agy window; pi and opencode take it from Corvi's extension, which
-waits for it (`corvi inbox next`). You can answer again later; the agent is told again if the answer moved. A question
-the agent took back reads **withdrawn** and cannot be answered.
+waits for it (`corvi inbox next`). You can answer again later: the agent is told when the answer differs from the last
+one it read, or from its recommendation when it read none. So an answer you take back before the agent read it tells it
+nothing. A question the agent took back reads **withdrawn** and cannot be answered.
 
 A few questions are ones the agent cannot go on without, such as permission to go past a limit its
 workflow step sets. It asks them to wait for, and stops: such a question reads **the agent has
-stopped and waits for your answer**, and its first answer, a confirmed recommendation too, is put in
-the agent's inbox, so it goes on from there.
+stopped and waits for your answer**, and until the agent has read an answer, any you give, a confirmed
+recommendation too, is put in its inbox, so it goes on from there.
 
 A change whose agent cannot ask through Corvi is listed too, with the reason: its workflow does
 not say `questions: corvi`, or it has no workflow. Such an agent asks in its own terminal, as

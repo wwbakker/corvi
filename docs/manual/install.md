@@ -266,10 +266,10 @@ same checks, each tool with an `operation` field:
   the pane opened ([workflows](changes.md#questions)). `ask` posts one to four questions, each with a
   `header` of at most 12 characters, two to four `options` and `recommended: true` on exactly one, and
   returns at once: the agent works on with its recommendations. `wait: true` marks one it must stop for.
-  `read` returns the answers that differ from what the agent was working on, and the first answer to a
-  question it waits for. `questions` lists them all, and `withdraw` takes one back. While there are unread
-  answers, every other tool result says so. On the command line the questions are JSON:
-  `corvi inbox ask --from <file>`, or on stdin.
+  `read` returns the answers that differ from what the agent was working on, and for a
+  question it waits for the answer you gave, also one that confirms. `questions` lists them all, and
+  `withdraw` takes one back. While there are unread answers, every other tool result says so. On the
+  command line the questions are JSON: `corvi inbox ask --from <file>`, or on stdin.
 
 The panes of a [project](interface.md#projects)'s agents are no change's, and are offered a different,
 smaller set: `project`, `orchestrator` (`queue`, `status`, `start`, `await`; its description carries the loop

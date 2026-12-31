@@ -123,6 +123,16 @@ test("only an answer that changes what the agent does reaches its inbox", async 
   expect((await answer(path, choose(1, "A file"))).body.unread).toBe(1);
 });
 
+test("an answer that is taken back before the agent read it never reaches the agent", async () => {
+  const path = await change("Q-BACK");
+  await ask(path, STORE);
+  expect((await answer(path, choose(1, "A database"))).body.unread).toBe(1);
+  const back = await answer(path, choose(1, "A file"));
+  expect(back.body.unread).toBe(0);
+  expect(back.body.questions[0]).toMatchObject({ state: "answered", answer: { label: "A file" } });
+  expect((await api.post(`${path}/inbox/read`)).body.items).toEqual([]);
+});
+
 test("answers sent together are taken together or not at all", async () => {
   const path = await change("Q-4");
   await ask(path, STORE, NAME);
