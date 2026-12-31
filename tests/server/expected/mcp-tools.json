@@ -4,7 +4,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on (OP-1): its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: every change\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set a changed one up again\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on (OP-1): its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: every change\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1057,7 +1057,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on: its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: every change\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set a changed one up again\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on: its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: every change\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {

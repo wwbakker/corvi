@@ -47,7 +47,7 @@ fn change_operations() -> Vec<Operation> {
             name: "change.repository.list", words: "change repository list", tool: "change", is_for_projects: false, summary: "the change's repositories, with the names remove takes"
         }
         Operation {
-            name: "change.repository.add", words: "change repository add", tool: "change", is_for_projects: false, summary: "add a repository, or set a changed one up again"
+            name: "change.repository.add", words: "change repository add", tool: "change", is_for_projects: false, summary: "add a repository, or set one up again: what is not given stays as the change has it"
             takes: [
                 text("path", "the repository's path (relative to the working directory)").filled().needed()
                 text("location", "new: a checkout Corvi owns (the default); original: the repository's own checkout").one_of(["new", "original"])
@@ -210,21 +210,38 @@ fn spec_of(state: std.json.Value) -> std.json.Value {
 
 fn add_repository(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
     let path = context.path(given.text("path") ?? "")
-    let branch = given.text("branch") ?? "change"
-    let how: Vec<(str, std.json.Value)> = [("kind", str_value(branch))]
-    if branch == "existing" { how.push(("name", str_value((given.text("branchName") ?? "").trim()))) }
-    let spec: Vec<(str, std.json.Value)> = [("path", str_value(path)), ("location", str_value(given.text("location") ?? "new")), ("branch", object(how))]
-    for key in ["kind", "base", "target"] { put_text(mut spec, key, given.set_text(key)) }
     let specs: Vec<std.json.Value> = []
     let is_there = false
     for state in corvi_base.items_in(context.get(context.of_change("/repos")?)?) {
         if shown(state, "path") == path {
             is_there = true
-            specs.push(object(spec))
+            specs.push(asked_spec(path, given, state))
         } else { specs.push(spec_of(state)) }
     }
-    if !is_there { specs.push(object(spec)) }
+    if !is_there { specs.push(asked_spec(path, given, .Null)) }
     set_repositories(context, specs, given)?
+}
+
+/// A repository as it was asked for. What was not given is as the change has it, when it has it.
+fn asked_spec(path: str, given: Given, had: std.json.Value) -> std.json.Value {
+    let had_location = corvi_base.text_field(had, "location") ?? "new"
+    // Only a checkout of its own is of a kind.
+    let location = given.text("location") ?? if given.has("kind") { "new" } else { had_location.clone() }
+    let spec: Vec<(str, std.json.Value)> = [("path", str_value(path)), ("location", str_value(location))]
+    // What does not go with what is given is not kept: a new checkout cannot be on whatever the repository is on, and only the change's own
+    // branch starts from a base.
+    let had_branch = corvi_base.field(had, "branch").filter { it => location != "new" || corvi_base.text_field(it, "kind") != .Some("current") }
+    let has_base = (given.text("branch") ?? "change") == "change"
+    if given.text("branch") is .Some(kind) {
+        let how: Vec<(str, std.json.Value)> = [("kind", str_value(kind))]
+        if kind == "existing" { how.push(("name", str_value((given.text("branchName") ?? "").trim()))) }
+        spec.push(("branch", object(how)))
+    } else { spec.push(("branch", had_branch ?? object([("kind", str_value("change"))]))) }
+    for key in ["kind", "base", "target"] {
+        if (key == "kind" && location != "new") || (key == "base" && !has_base && !given.has(key)) { continue }
+        put_text(mut spec, key, if given.has(key) { given.set_text(key) } else { corvi_base.text_field(had, key) })
+    }
+    object(spec)
 }
 
 fn remove_repository(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
@@ -242,6 +259,12 @@ fn set_repositories(context: Context, specs: Vec<std.json.Value>, given: Given) 
     for part in corvi_base.items_field(answer, "provision") {
         if corvi_base.flag_field(part, "ok") == .Some(true) { continue }
         lines.push("${shown(part, "integration")}: ${corvi_base.text_field(part, "error") ?? corvi_base.text_field(part, "detail") ?? "failed"}")
+    }
+    for one in corvi_base.items_field(answer, "refresh") {
+        let name = shown(one, "directoryName")
+        // Of one that went wrong it is said above.
+        if corvi_base.text_field(one, "state") != .Some("left-alone") || lines.any({ it => it.starts_with("git: $name: ") }) { continue }
+        lines.push("$name was not brought up to date: ${shown(one, "detail")}")
     }
     if lines.is_empty() { lines.push("repositories updated for ${context.change()?}") }
     done(answer, std.text.join(lines_of(lines, corvi_base.texts_in(corvi_base.field(answer, "notes") ?? .Null)), "\n"))

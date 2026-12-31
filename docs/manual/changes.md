@@ -102,6 +102,11 @@ be stale — and it only ever fast-forwards a branch, never resets or rebases on
 moved on and the branch has commits of its own, the checkout is left exactly as it is and the
 row says why. The check runs at creation, on a repository edit, and on **Fast-forward**.
 
+A checkout that could not be made, or whose folder is gone, is made when the repositories of the change are saved again: with **Save** in
+**Repositories…**, or with `corvi change repository add <path>`, which keeps what the change says of that repository unless you give
+something else. So is a repository used in place that could not be switched to its branch, because of uncommitted work or a remote that did not answer: it
+is switched then, whatever branch it is on. Once it got to its branch, it is not switched again when you put it on another one.
+
 A retry does not automatically repair a worktree that is detached or has been switched away from
 its expected branch. Inspect and preserve any work first, then explicitly switch to the intended
 local branch and retry.
