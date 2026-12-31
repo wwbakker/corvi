@@ -53,5 +53,6 @@ The rules of what may be done, which are the server's, and putting an installed 
 
 ## Verification
 
-`bun run test:window` runs its types, lints and tests; on Linux those of the tray need `dbus-run-session`. Look at what you changed too
+`bun run test:window` runs its types, lints and tests, and `bun run test:window "<part of a test's name>"` its types and those tests;
+on Linux those of the tray need `dbus-run-session`. Look at what you changed too
 ([testing](../../docs/guides/testing.md#looking-at-the-interface)).

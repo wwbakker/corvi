@@ -10,7 +10,11 @@
  *   bun run app:try --build                  # only build what it needs
  *   bun apps/window/src/build.ts              # only build it, in apps/window/out
  *   bun apps/window/src/build.ts --check      # its types and lints instead, which need no Clang
- *   bun apps/window/src/build.ts --test       # its tests, some of them against a real server
+ *   bun apps/window/src/build.ts --test       # its types and its tests, some of them against a real server
+ *   bun run test:window                       # its types, lints and tests
+ *   bun run test:window "a real server" clipboard --show-output
+ *                                                    # its types, and the tests with one of these in their name;
+ *                                                    # what follows from the first flag on goes to `blood test`
  *   bun apps/window/src/build.ts --shots <dir> [--look <theme>]
  *                                                    # a picture of every screen, without a window
  *
@@ -35,9 +39,14 @@ const OURS = "..";
 /** All of Corvi, as an installed one has it. */
 const TOGETHER = fileURLToPath(new URL("../out/app", import.meta.url));
 
-const check = async (): Promise<void> => {
+const checkTypes = async (): Promise<void> => {
   await fetchPackages();
-  for (const verb of ["check", "lint"]) await runBlood([verb, OURS], { cwd: APP });
+  await runBlood(["check", OURS], { cwd: APP });
+};
+
+const check = async (): Promise<void> => {
+  await checkTypes();
+  await runBlood(["lint", OURS], { cwd: APP });
 };
 
 /** Runs a command on a bus of its own, whose address the tray's test gets under a name that no desktop sets: on the bus of
@@ -47,9 +56,20 @@ const ON_A_BUS = [
   ...['BLOOD_CORVI_BUS="$DBUS_SESSION_BUS_ADDRESS" exec "$@"', "sh"],
 ];
 
-const test = async (): Promise<void> => {
+/** Which tests: the ones with one of these names in theirs, or all, and what else is said to `blood test`. */
+const chosen = (
+  args: readonly string[],
+): { readonly names: readonly string[]; readonly flags: readonly string[] } => {
+  const at = args.findIndex((arg) => arg.startsWith("-"));
+  return at === -1 ? { names: args, flags: [] } : { names: args.slice(0, at), flags: args.slice(at) };
+};
+
+const test = async (args: readonly string[]): Promise<void> => {
+  const { names, flags } = chosen(args);
   requireClang();
-  await fetchPackages();
+  // First, since `blood test` does not end in minutes on code that is refused, and says nothing. With a name it even passes, when
+  // that test does not reach what is refused.
+  await checkTypes();
   const unbuilt = hostUnbuilt();
   const hasBus = Bun.which("dbus-run-session") !== null;
   // macOS has no such tray.
@@ -59,9 +79,15 @@ const test = async (): Promise<void> => {
   const withoutBus = hasBus ? [] : ["bus"];
   const leaving = (tags: readonly string[]): readonly string[] =>
     tags.length === 0 ? [] : ["--skip-tag", tags.join(",")];
+  if (unbuilt !== undefined) console.error(`the tests against a real server are skipped: ${unbuilt}`);
+  const left = leaving(unbuilt === undefined ? withoutBus : ["server", ...withoutBus]);
+  // One by one: beside a name that some test has, Blood passes over one that none has.
+  for (const name of names)
+    await runBlood(["test", OURS, "-k", name, ...left, "--list"], { cwd: APP, quiet: true });
+  const command = ["test", OURS, ...names.flatMap((name) => ["-k", name]), ...left, ...flags];
   if (unbuilt === undefined)
     return withSandbox(({ url, change, pane }) =>
-      runBlood(["test", OURS, ...leaving(withoutBus)], {
+      runBlood(command, {
         cwd: APP,
         inside,
         env: {
@@ -72,8 +98,13 @@ const test = async (): Promise<void> => {
         },
       }),
     );
-  console.error(`the tests against a real server are skipped: ${unbuilt}`);
-  return runBlood(["test", OURS, ...leaving(["server", ...withoutBus])], { cwd: APP, inside });
+  return runBlood(command, { cwd: APP, inside });
+};
+
+/** All that says whether the window is right. The lints take longer than a few tests, so with names they are left out. */
+const verify = async (args: readonly string[]): Promise<void> => {
+  if (chosen(args).names.length === 0) await check();
+  return test(args);
 };
 
 /** Start the window and wait for it to end. */
@@ -129,7 +160,8 @@ const tryOut = async (args: readonly string[]): Promise<void> => {
 
 const main = async ([mode, ...rest]: readonly string[]): Promise<void> => {
   if (mode === "--check") return check();
-  if (mode === "--test") return test();
+  if (mode === "--test") return test(rest);
+  if (mode === "--verify") return verify(rest);
   if (mode === "--try") return tryOut(rest);
   // Without a server to start, the window is all there is to build.
   if (mode === "--run" && !rest.includes("--drawn") && !rest.includes("--server")) {

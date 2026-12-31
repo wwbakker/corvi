@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { BLOOD_VERSION } from "@corvi/blood/node/blood";
@@ -13,15 +13,27 @@ import { downloadedWgpu, sandboxOf, WGPU_VERSION } from "../src/wgpu.ts";
 
 const at = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 
-const checks = async (flag: "--check" | "--test"): Promise<string> => {
-  const child = Bun.spawn(["bun", at("../src/build.ts"), flag], { stdout: "pipe", stderr: "pipe" });
-  const [said, failed, code] = await Promise.all([
+const build = async (
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ readonly code: number; readonly said: string }> => {
+  const child = Bun.spawn([process.execPath, at("../src/build.ts"), ...args], {
+    env,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [out, err, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  if (code !== 0) throw new Error(`${said}${failed}`);
-  return said + failed;
+  return { code, said: out + err };
+};
+
+const checks = async (...args: readonly string[]): Promise<string> => {
+  const { code, said } = await build(args);
+  if (code !== 0) throw new Error(said);
+  return said;
 };
 
 /** What Blood's UI is compiled against on Linux, also for a test that opens no window. */
@@ -43,6 +55,68 @@ test.skipIf(!canBuild)(
   // They compute for minutes, and GitHub's macOS runner has few cores: it took 144 to 256 seconds there.
   480_000,
 );
+
+test.skipIf(!canBuild)(
+  "tests are run by name with what they need: a server, and the folder that the font is found from",
+  async () => {
+    const said = await checks("--test", "a real server says what there is", "the symbols that agents print");
+    expect(said).toMatch(/\bpicked=2 executed=2 passed=2 failed=0\b/);
+  },
+  240_000,
+);
+
+test.skipIf(!canBuild)(
+  "a name that no test has is refused, also beside one that a test has",
+  async () => {
+    const { code, said } = await build(["--test", "a real server says what there is", "no test has this"]);
+    expect(code).toBe(1);
+    expect(said).toContain("refused no test has this");
+    expect(said).not.toContain("passed=1");
+  },
+  240_000,
+);
+
+/** What `build.ts` asks of a Blood that does only `accepted`, and refuses what comes after. */
+const askedOfBlood = async (
+  accepted: readonly string[],
+  args: readonly string[],
+): Promise<{ readonly code: number; readonly said: string; readonly asked: readonly string[] }> => {
+  const home = await testTempDir("stand-in");
+  try {
+    const verbs = join(home, "verbs");
+    const program = (path: string, script: string): void => {
+      mkdirSync(dirname(join(home, path)), { recursive: true });
+      writeFileSync(join(home, path), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    };
+    program("bin/clang", "exit 0");
+    program(
+      `.blood/toolchains/v${BLOOD_VERSION}/blood`,
+      `echo "$1" >> '${verbs}'
+case "$1" in ${accepted.join("|")}) exit 0 ;; esac
+echo "$1 is refused"
+exit 1`,
+    );
+    const { code, said } = await build(args, { HOME: home, PATH: join(home, "bin") });
+    return { code, said, asked: readFileSync(verbs, "utf8").trimEnd().split("\n") };
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+};
+
+test("code that Blood refuses is said before any test is started", async () => {
+  for (const names of [[], ["a name"]])
+    expect(await askedOfBlood(["pkg"], ["--test", ...names])).toEqual({
+      code: 1,
+      said: expect.stringContaining("check is refused"),
+      asked: ["pkg", "check"],
+    });
+});
+
+test("`bun run test:window` lints before all tests, and not before those with a name", async () => {
+  const accepted = ["pkg", "check"];
+  expect((await askedOfBlood(accepted, ["--verify"])).asked).toEqual(["pkg", "check", "lint"]);
+  expect((await askedOfBlood(accepted, ["--verify", "a name"])).asked).toEqual(["pkg", "check", "test"]);
+});
 
 test("the window is written for the Blood that Corvi runs", () => {
   expect(readFileSync(at("../../workspace.blood"), "utf8")).toContain(`toolchain: "${BLOOD_VERSION}"`);
