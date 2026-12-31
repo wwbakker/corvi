@@ -35,7 +35,9 @@ const RELEASES: Readonly<Record<string, { readonly target: string; readonly sha2
 /** Something the person who builds can do something about. */
 export class Refusal extends Error {}
 
-/** Run it to its end, and answer what a `quiet` one said. */
+/** Run it to its end, and answer what a `quiet` one said. A signal that asks this process to stop goes to that program and all that
+ * it started, and this then fails as when the program does. They are a group of their own for that: what runs a program inside
+ * something, such as `bwrap` or `dbus-run-session`, ends on a signal without ending what is in it. */
 const run = async (
   command: readonly string[],
   options: { readonly cwd: string; readonly env?: NodeJS.ProcessEnv; readonly quiet?: boolean },
@@ -46,17 +48,29 @@ const run = async (
     cwd: options.cwd,
     env: options.env ?? process.env,
     stdio: ["ignore", output, output],
+    detached: true,
   });
   const said: Buffer[] = [];
   child.stdout?.on("data", (chunk: Buffer) => said.push(chunk));
   child.stderr?.on("data", (chunk: Buffer) => said.push(chunk));
-  const code = await new Promise<number | null>((resolve, reject) => {
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  const stop = (signal: NodeJS.Signals): void => {
+    if (child.pid === undefined) return;
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      // All of them have ended already.
+    }
+  };
+  for (const signal of signals) process.on(signal, stop);
+  const end = await new Promise<number | string | null>((resolve, reject) => {
     child.once("error", reject);
-    child.once("close", resolve);
+    child.once("close", (code, signal) => resolve(code ?? signal));
+  }).finally(() => {
+    for (const signal of signals) process.off(signal, stop);
   });
   const text = Buffer.concat(said).toString();
-  if (code !== 0)
-    throw new Refusal(`${basename(program)} ${args.join(" ")} failed (${code})\n${text}`.trim());
+  if (end !== 0) throw new Refusal(`${basename(program)} ${args.join(" ")} failed (${end})\n${text}`.trim());
   return text;
 };
 

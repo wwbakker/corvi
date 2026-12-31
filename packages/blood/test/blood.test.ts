@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { BLOOD_VERSION, bloodRefusal } from "@corvi/blood/node/blood";
 import { testTempDir } from "@corvi/test-support/temp";
+import { until } from "@corvi/test-support/wait";
 
 const MAIN = fileURLToPath(new URL("../src/node/main.ts", import.meta.url));
 
@@ -72,6 +73,49 @@ test("a quiet run says only that Blood has its caches off", async () => {
     await runBlood(["build"], { cwd: "/", quiet: true, inside: say(${JSON.stringify(off)}) });`;
   expect(await blood([INSTALLED], ["-e", script])).toMatchObject({ code: 0, out: "", err: `${off}\n` });
 });
+
+test("what is asked to stop while it runs Blood stops Blood too, also inside another program", async () => {
+  const module = JSON.stringify(new URL("../src/node/blood.ts", import.meta.url).href);
+  // The outer one ends on a signal and leaves the inner one, which says its process and then takes a minute.
+  const inside = JSON.stringify(["sh", "-c", "sh -c 'echo $$; exec sleep 60'; true", "sh"]);
+  const script = `const { runBlood } = await import(${module});
+    await runBlood(["build"], { cwd: "/", inside: ${inside} }).catch((failure) => {
+      console.error(failure.message);
+      process.exit(1);
+    });`;
+  const home = await testTempDir("blood");
+  const isThere = (pid: number): boolean => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  try {
+    mkdirSync(dirname(join(home, INSTALLED)), { recursive: true });
+    writeFileSync(join(home, INSTALLED), "");
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+      const child = Bun.spawn([process.execPath, "-e", script], {
+        env: { HOME: home, PATH: process.env.PATH },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const { value } = await child.stdout.getReader().read();
+      const inner = Number(new TextDecoder().decode(value));
+      expect(inner).toBeGreaterThan(0);
+      child.kill(signal);
+      const [code, said] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+      expect([signal, code, said]).toEqual([signal, 1, expect.stringContaining(`failed (${signal})`)]);
+      try {
+        await until(async () => isThere(inner), false);
+      } finally {
+        if (isThere(inner)) process.kill(inner);
+      }
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+}, 45_000);
 
 test("a download that is not the pinned file is refused and not kept", async () => {
   // An installed Blood of another version is not used.

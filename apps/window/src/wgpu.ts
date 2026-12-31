@@ -47,6 +47,8 @@ export type Wgpu = {
  * else is installed in those two folders is out of sight in it: Blood's UI needs only the system's own. */
 export const sandboxOf = (directory: string): readonly string[] => [
   "bwrap",
+  // A build that is killed outright cannot end what runs in it.
+  "--die-with-parent",
   ...["--dev-bind", "/", "/"],
   ...["--tmpfs", "/usr/local/include"],
   ...["--ro-bind", join(directory, "include", "webgpu"), "/usr/local/include/webgpu"],

@@ -126,6 +126,8 @@ test("the sandbox puts the copy of wgpu-native where Blood looks for it, and lea
   const command = sandboxOf("/copy").join(" ");
   expect(command).toContain("--ro-bind /copy/include/webgpu /usr/local/include/webgpu");
   expect(command).toContain("--ro-bind /copy/lib/libwgpu_native.so /usr/local/lib/libwgpu_native.so");
+  // Without it the compiler goes on when the build is killed outright.
+  expect(command).toContain(" --die-with-parent ");
   expect(command).toEndWith(" --");
 });
 

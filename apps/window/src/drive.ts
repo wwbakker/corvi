@@ -37,6 +37,7 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const WIDTH = 1400;
@@ -61,7 +62,14 @@ const busAt = (address: string): string => `<busconfig>
 </busconfig>
 `;
 
-const rest = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+/** Says that this was asked to stop, and by which signal. */
+const stopping = new AbortController();
+
+/** What the steps wait for goes through this, and it fails once this was asked to stop. So a signal ends the steps as a failure does,
+ * and what was started is ended too. */
+const rest = async (ms: number): Promise<void> => {
+  await sleep(ms, undefined, { signal: stopping.signal }).catch(() => stopping.signal.throwIfAborted());
+};
 
 const until = async (what: string, is: () => boolean | Promise<boolean>, ms: number): Promise<void> => {
   const end = Date.now() + ms;
@@ -95,28 +103,35 @@ class Pointer {
   static async on(path: string): Promise<Pointer> {
     const socket = connect(path);
     const pointer = new Pointer(socket);
-    const manager = new Promise<number>((found, fail) => {
-      let heard = Buffer.alloc(0);
-      let name: number | undefined;
-      socket.once("error", fail);
-      socket.on("data", (data: Buffer) => {
-        heard = Buffer.concat([heard, data]);
-        while (heard.length >= 8 && heard.length >= heard.readUInt16LE(6)) {
-          const size = heard.readUInt16LE(6);
-          const object = heard.readUInt32LE(0);
-          const body = heard.subarray(8, size);
-          if (object === 2 && body.toString("latin1", 8, 8 + body.readUInt32LE(4) - 1) === MANAGER)
-            name = body.readUInt32LE(0);
-          if (object === 3)
-            if (name === undefined) fail(new Error("this sway has no virtual pointer"));
-            else found(name);
-          heard = heard.subarray(size);
-        }
-      });
+    let heard = Buffer.alloc(0);
+    let manager: number | undefined;
+    let isComplete = false;
+    let failure: Error | undefined;
+    socket.on("error", (error) => (failure = error));
+    socket.on("data", (data: Buffer) => {
+      heard = Buffer.concat([heard, data]);
+      while (heard.length >= 8 && heard.length >= heard.readUInt16LE(6)) {
+        const size = heard.readUInt16LE(6);
+        const object = heard.readUInt32LE(0);
+        const body = heard.subarray(8, size);
+        if (object === 2 && body.toString("latin1", 8, 8 + body.readUInt32LE(4) - 1) === MANAGER)
+          manager = body.readUInt32LE(0);
+        if (object === 3) isComplete = true;
+        heard = heard.subarray(size);
+      }
     });
     pointer.ask(1, 1, words(2));
     pointer.ask(1, 0, words(3));
-    pointer.ask(2, 0, Buffer.concat([words(await manager), text(MANAGER), words(1, 4)]));
+    await until(
+      "sway's pointer",
+      () => {
+        if (failure !== undefined) throw failure;
+        return isComplete;
+      },
+      10_000,
+    );
+    if (manager === undefined) throw new Error("this sway has no virtual pointer");
+    pointer.ask(2, 0, Buffer.concat([words(manager), text(MANAGER), words(1, 4)]));
     pointer.ask(4, 0, words(0, 5));
     return pointer;
   }
@@ -269,6 +284,8 @@ const main = async (given: readonly string[]): Promise<void> => {
     .split("\n")
     .map((step) => step.trim())
     .filter((step) => step !== "" && !step.startsWith("#"));
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+    process.on(signal, () => stopping.abort(new Error(`stopped by ${signal}`)));
   const directory = await mkdtemp(join(tmpdir(), "blood-window-"));
   const {
     WAYLAND_DISPLAY: _w,
@@ -305,8 +322,13 @@ const main = async (given: readonly string[]): Promise<void> => {
     }
     desktop = spawn("sway", ["-c", config], { env, stdio: "ignore" });
     const isMissing = new Promise<never>((_, fail) => desktop?.once("error", fail));
-    await Promise.race([until("sway", () => existsSync(join(directory, "wayland-1")), 10_000), isMissing]);
-    const socket = (await readdir(directory)).find((name) => name.startsWith("sway-ipc."));
+    // It makes the one for `swaymsg` a moment after the one for windows.
+    let socket: string | undefined;
+    const isUp = async (): Promise<boolean> => {
+      socket = (await readdir(directory)).find((name) => name.startsWith("sway-ipc."));
+      return socket !== undefined && existsSync(join(directory, "wayland-1"));
+    };
+    await Promise.race([until("sway", isUp, 10_000), isMissing]);
     const outside = { ...env, WAYLAND_DISPLAY: "wayland-1", SWAYSOCK: join(directory, socket ?? "") };
     const [program, words, inside] =
       home === undefined ? (["bun", [BUILD, ...asked], outside] as const) : installedIn(home, outside);
@@ -334,7 +356,8 @@ const main = async (given: readonly string[]): Promise<void> => {
       await act(deed, pointer, inside);
       // The window sends what was typed last before it goes.
       if (deed === "close") await until("the end of the window", () => !isShown(), 10_000);
-      if (!isAtOnce) await rest(350);
+      // Also at once it looks up for a moment, to hear a signal.
+      await rest(isAtOnce ? 0 : 350);
     }
   } finally {
     pointer?.close();
@@ -346,7 +369,9 @@ const main = async (given: readonly string[]): Promise<void> => {
   }
 };
 
-await main(process.argv.slice(2)).catch((failure: unknown) => {
+await main(process.argv.slice(2)).catch((thrown: unknown) => {
+  // A signal to all of them can end sway first, and then a step fails on that.
+  const failure: unknown = stopping.signal.aborted ? stopping.signal.reason : thrown;
   console.error(failure instanceof Error ? failure.message : failure);
   process.exitCode = 1;
 });
