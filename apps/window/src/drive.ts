@@ -26,7 +26,7 @@
  * (`bun run sandbox:server`): every step is really done there, publishing included. Or a home folder that an app was
  * installed in to try it, whose window starts its own server: `HOME=<folder> bun run app:install`, and then
  * `--home <folder>` here. It needs `sway`, `wtype`, `grim` and `wl-copy`. With `dbus-daemon` the desktop has a bus of its own, on
- * which `run gdbus call --session …` finds the window's icon in the tray; without, it has none. Never yours.
+ * which `run gdbus call --session …` finds the window's icon in the tray, and which starts no programs; without, it has none. Never yours.
  *
  * `--bar` runs a bar there too (`bar.qml`, with `quickshell`), which draws the icon in the tray and its menu. Only then does Corvi stay when
  * the window is closed, and only with `--home` or `--try`: over a server that somebody else started it closes.
@@ -46,6 +46,20 @@ const BAR = fileURLToPath(new URL("bar.qml", import.meta.url));
 const MANAGER = "zwlr_virtual_pointer_manager_v1";
 const LEFT = 0x110;
 const RIGHT = 0x111;
+
+/** A session bus that starts no programs: it names no folders of services. gvfs and the document portal, which a usual one starts
+ * when they are asked for, mount in the folder that is removed at the end, and let go only after the bus has ended. */
+const busAt = (address: string): string => `<busconfig>
+  <type>session</type>
+  <listen>${address}</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+`;
 
 const rest = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -284,10 +298,9 @@ const main = async (given: readonly string[]): Promise<void> => {
     if (Bun.which("dbus-daemon") !== null) {
       const socket = join(directory, "bus");
       env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${socket}`;
-      bus = spawn("dbus-daemon", ["--session", "--nofork", `--address=${env.DBUS_SESSION_BUS_ADDRESS}`], {
-        env,
-        stdio: "ignore",
-      });
+      const rules = join(directory, "bus.conf");
+      await writeFile(rules, busAt(env.DBUS_SESSION_BUS_ADDRESS));
+      bus = spawn("dbus-daemon", [`--config-file=${rules}`, "--nofork"], { env, stdio: "ignore" });
       await until("the bus", () => existsSync(socket), 10_000);
     }
     desktop = spawn("sway", ["-c", config], { env, stdio: "ignore" });
