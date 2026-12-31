@@ -1,10 +1,27 @@
 /// The record of a change, and what happens to it.
 namespace corvi_command
 
+const OPEN_STATES: [str; 4] = ["Ideation", "Implementation", "Verification", "Blocked"]
+const FINISHED_STATES: [str; 2] = ["Completed", "Cancelled"]
+
+/// Every state that a change can be in.
+fn states() -> Vec<str> {
+    let all = std.slice.to_vec(OPEN_STATES[..])
+    for it in FINISHED_STATES { all.push(it.clone()) }
+    all
+}
+
 fn change_operations() -> Vec<Operation> {
     [
         Operation {
-            name: "change.list", words: "change list", tool: "change", is_of_change: false, summary: "every change"
+            name: "change.list", words: "change list", tool: "change", is_of_change: false, summary: "the changes that are not completed or cancelled, newest first"
+            takes: [
+                flag("all", "true to list the completed and cancelled ones too")
+                text("state", "only the changes in this state, also a finished one: ${std.text.join(states(), ", ")}").one_of(states())
+                text("project", "only the changes of this project, by its id").filled()
+                text("workspace", "only the changes of this workspace, by its id (default for a project: this pane's own, else the default workspace)").filled()
+                limit_field("changes")
+            ]
         }
         Operation {
             name: "change.create", words: "change create", tool: "change", is_of_change: false, summary: "make a new idea, then print the next steps"
@@ -73,11 +90,7 @@ fn change_operations() -> Vec<Operation> {
 
 fn run_change(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
     match name {
-        "change.list" => {
-            let all = context.get("/changes")?
-            let lines = [listed(it) for it in corvi_base.items_in(all)]
-            done(all, std.text.join(lines, "\n"))
-        }
+        "change.list" => list_changes(context, given)?
         "change.create" => create_change(context, given)?
         "change.show" => show_change(context)?
         "change.complete" => {
@@ -105,6 +118,47 @@ fn run_change(name: str, mut context: Context, given: Given) -> Outcome needs { 
         _ => fail unknown(name)
     }
 }
+
+fn list_changes(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let (state, project) = (given.text("state"), given.set_text("project"))
+    let fitting = corvi_base.items_in(context.get("/changes")?).filter { it =>
+        (state.is_none() || corvi_base.text_field(it, "state") == state) && (project.is_none() || corvi_base.text_field(it, "project") == project)
+    }
+    if project.is_some() || given.set_text("workspace").is_some() {
+        let all = corvi_base.items_field(context.get("/workspaces")?, "workspaces")
+        let workspace = workspace_listed(context, given, all)?
+        let ids = all.map { it => shown(it, "id") }
+        fitting = fitting.filter { it => home_of(it, ids) == workspace }
+    }
+    let of = Listing { things: "changes", finished: "completed or cancelled", asked_by: "state" }
+    short_list(context.face, given, of, fitting, { it => !is_finished(it) }, { it => listed(it) })
+}
+
+/// The one of these workspaces whose changes are asked for: that of the project, when one is named. What is not there, or is there
+/// without this server listing its changes, is refused: an empty list would say that it has none.
+fn workspace_listed(context: Context, given: Given, all: Vec<std.json.Value>) -> str needs { Asking } fails { Failure } {
+    let workspace = given.set_text("workspace") ?? ""
+    if !workspace.is_empty() {
+        let named = all.filter { it => shown(it, "id") == workspace }
+        if named.is_empty() { fail .Own { why: "no such workspace: $workspace", code: REFUSED } }
+        if corvi_base.field(named[0], "remote").is_some() { fail .Own { why: "the workspace $workspace is hosted on another server: its changes are there", code: REFUSED } }
+    }
+    let id = given.set_text("project") ?? return workspace
+    // The project alone would come with its history, for which the server asks git.
+    let found = corvi_base.items_field(context.get("/projects${query(whose_projects(context, given))}")?, "projects").filter { it => shown(it, "id") == id }
+    if found.is_empty() { fail .Own { why: "no project $id", code: REFUSED } }
+    if is_true(found[0], "archived") { fail .Own { why: "the project $id is closed: its changes are listed once the user opens it", code: REFUSED } }
+    shown(found[0], "workspace")
+}
+
+/// The workspace of a change, with all of them in the order of the settings. A change that names none, or one that is gone, is of
+/// the first, as it is for the server.
+fn home_of(change: std.json.Value, workspaces: [str]) -> str {
+    let own = corvi_base.text_field(change, "workspace") ?? ""
+    if has(workspaces, own) || workspaces.is_empty() { own } else { workspaces[0].clone() }
+}
+
+fn is_finished(change: std.json.Value) -> bool { has(FINISHED_STATES[..], corvi_base.text_field(change, "state") ?? "") }
 
 fn listed(change: std.json.Value) -> str {
     "${shown(change, "id")}\t${corvi_base.text_field(change, "state") ?? "-"}\t${shown(change, "title")}"

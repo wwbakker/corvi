@@ -1,0 +1,77 @@
+/// The records of the CI, from when a job that never got a runner was one that was stopped, and its run one that failed.
+namespace corvi_migrations
+
+const NOT_STARTED: str = "not-started"
+
+fn is_job_without_runner(job: std.json.Value) -> bool {
+    let steps = corvi_base.field(job, "steps") ?? return false
+    corvi_base.text_field(job, "outcome") == .Some("stopped") && steps.is_array() && corvi_base.items_in(steps).is_empty()
+}
+
+/// What it was said to take was the wait for a runner.
+fn as_not_started(job: std.json.Value) -> std.json.Value {
+    let next = corvi_base.with_field(without(job, ["duration"]), "outcome", corvi_base.text_value(NOT_STARTED))
+    if corvi_base.field(job, "duration") is .Some(waited) { corvi_base.with_field(next, "queued", waited) } else { next }
+}
+
+/// The run of a job, by its id: `github:<repository>:<run>:<attempt>:<job>`.
+fn run_of(job: std.json.Value) -> str {
+    let id = corvi_base.text_field(job, "id") ?? return ""
+    id[0..id.rfind(":") ?? 0].clone()
+}
+
+/// The lines of a file, with each that reads as `change` makes it. Every other byte stays.
+fn edit_lines(path: str, change: |std.json.Value| -> Option<std.json.Value>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    let is_changed = false
+    let next: Vec<u8> = []
+    let start: u64 = 0
+    while start < bytes.len() {
+        let end = start
+        while end < bytes.len() && bytes[end] != '\n' { end += 1 }
+        let line = std.slice.to_vec(bytes[start..end])
+        // One that was cut off inside a character is no text, and stays too.
+        let edited: Option<std.json.Value> = if (try std.text.from_utf8(line)) is .Ok(text) {
+            if (try std.json.Value.parse(text)) is .Ok(it) { change(it) } else { .None }
+        } else { .None }
+        if edited is .Some(it) {
+            is_changed = true
+            next.append_cloned(std.bytes.of_str(std.json.encode(it)))
+        } else { next.append_cloned(line) }
+        if end < bytes.len() { next.push('\n') }
+        start = end + 1
+    }
+    if is_changed { corvi_base.write_with(path, next, 0o600)? }
+}
+
+/// The files of a kind of record, a day each.
+fn days_of(folder: str, kind: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let paths: Vec<str> = []
+    for name in corvi_base.names_in("$folder/$kind")? { if name.ends_with(".jsonl") { paths.push("$folder/$kind/$name") } }
+    paths
+}
+
+/// The jobs are last: until they are done, another start finds the same runs.
+fn runs_not_started(folder: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    if days_of(folder, "ci-job")?.is_empty() { return }
+    // Another server that shares the folder adds to these files while it has this.
+    let lock = move std.sys.Fs.lock_path_within("$folder/runs.json", std.time.seconds(30))?
+    defer std.sys.Fs.Lock.release(move lock)
+    let waited: std.Set<str> = std.Set.new()
+    let others: std.Set<str> = std.Set.new()
+    for path in days_of(folder, "ci-job")? {
+        for line in (corvi_base.read_if_there(path)? ?? "").split("\n") {
+            let job = std.json.Value.parse(line) ?? continue
+            if is_job_without_runner(job) || corvi_base.text_field(job, "outcome") == .Some(NOT_STARTED) { waited.insert(run_of(job)) }
+            else if corvi_base.text_field(job, "outcome") != .Some("ok") { others.insert(run_of(job)) }
+        }
+    }
+    for path in days_of(folder, "ci-run")? {
+        edit_lines(path, { run =>
+            let id = corvi_base.text_field(run, "id") ?? ""
+            if corvi_base.text_field(run, "outcome") != .Some("failed") || !waited.contains(id) || others.contains(id) { return .None }
+            .Some(corvi_base.with_field(run, "outcome", corvi_base.text_value(NOT_STARTED)))
+        })?
+    }
+    for path in days_of(folder, "ci-job")? { edit_lines(path, { job => if is_job_without_runner(job) { .Some(as_not_started(job)) } else { .None } })? }
+}

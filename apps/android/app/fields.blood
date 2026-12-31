@@ -16,6 +16,8 @@ enum Field {
 struct TextField {
     field: Field
     editor: ui.android.Editor
+    /// How high it is at least, at the text size it has now.
+    least: f32
 }
 
 struct Fields {
@@ -25,28 +27,38 @@ struct Fields {
 /// Room for a few lines. Android tells the height of what is written, which would make the field jump to
 /// one line at the first letter.
 priv const PLAN_HEIGHT: f32 = 100.0
+/// The height of a field with one line in it.
+const ONE_LINE: f32 = 44.0
+/// The text in a field and its line, before the user's text size.
+priv const TEXT: f32 = 16.0
+priv const TEXT_LINE: f32 = 22.0
+
+/// How high a field is at least.
+priv fn Field.least(f: Field, space: Space) -> f32 { space.tall(if f == .Plan { PLAN_HEIGHT } else { ONE_LINE }) }
+/// How high it gets before it scrolls.
+priv fn Field.most(f: Field, space: Space) -> f32 { space.tall(if f == .Plan { 240.0 } else { 160.0 }) }
 
 fn Fields.new() -> Fields {
-    let own = ui.android.Editor { keyboard: .Message, placeholder: "What should it do?", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
+    let own = ui.android.Editor { keyboard: .Message, placeholder: "What should it do?", rgb: corvi_desktop.DUSK_TEXT, hint_rgb: corvi_desktop.DUSK_FAINT, caret_rgb: .Some(corvi_desktop.DUSK_ACCENT) }
     let address = ui.android.Editor { keyboard: .Link, action: .Next, placeholder: "computer.tailnet.ts.net", ..own.clone() }
     let code = ui.android.Editor { keyboard: .Plain, action: .Done, placeholder: "From the same page", ..own.clone() }
     // Not Next: that is a Tab, which stops at the Speak button in between. `live.blood` moves on itself.
     let title = ui.android.Editor { keyboard: .Text, action: .Go, placeholder: "In a few words", ..own.clone() }
-    let plan = ui.android.Editor { placeholder: "What the agent should know", height: PLAN_HEIGHT, max_height: 240.0, ..own.clone() }
+    let plan = ui.android.Editor { placeholder: "What the agent should know", height: PLAN_HEIGHT, ..own.clone() }
     Fields {
         all: [
-            TextField { field: .Address, editor: move address },
-            TextField { field: .Code, editor: move code },
-            TextField { field: .Own, editor: move own },
-            TextField { field: .Title, editor: move title },
-            TextField { field: .Plan, editor: move plan },
+            TextField { field: .Address, editor: move address, least: ONE_LINE },
+            TextField { field: .Code, editor: move code, least: ONE_LINE },
+            TextField { field: .Own, editor: move own, least: ONE_LINE },
+            TextField { field: .Title, editor: move title, least: ONE_LINE },
+            TextField { field: .Plan, editor: move plan, least: PLAN_HEIGHT },
         ]
     }
 }
 
 /// Where the screens draw it; none while there is nothing it would be for.
 fn Field.id(f: Field, m: corvi.Model) -> Option<ui.Id> {
-    let page = ui.key("page")
+    let page = page_id()
     match f {
         .Address => .Some(page.child("pair").child("form").child("address-group").child("address"))
         .Code => .Some(page.child("pair").child("form").child("code-group").child("code"))
@@ -95,6 +107,22 @@ fn Fields.at(f: Fields, id: ui.Id, m: corvi.Model) -> Option<Field> {
     .None
 }
 
+/// Follow the user's text size, which neither Android's editor nor the drawn field does by itself. A field with more lines than it has room
+/// for at least keeps them, until Android has measured it again.
+fn Fields.fit(mut f: Fields, space: Space) {
+    let size = space.sized(TEXT)
+    for i in 0..f.all.len() {
+        let (field, before) = (f.all[i].field, f.all[i].least)
+        let (least, most) = (field.least(space), field.most(space))
+        let h = f.all[i].editor.height
+        f.all[i].least = least
+        f.all[i].editor.height = if h > before { std.f32.min(most, h * least / before) } else { least }
+        f.all[i].editor.max_height = most
+        f.all[i].editor.size = size
+        f.all[i].editor.line_height = TEXT_LINE * size / TEXT
+    }
+}
+
 /// Show what the model put in a field itself.
 fn Fields.follow(mut f: Fields, m: corvi.Model) {
     for i in 0..f.all.len() {
@@ -119,11 +147,17 @@ fn Fields.edited(mut f: Fields, mut m: corvi.Model, ev: ui.engine.HostEvent, dat
                 f.all[i].editor.set(move value, selection.anchor, selection.caret)
             }
         }
-        if field == .Plan && f.all[i].editor.height < PLAN_HEIGHT { f.all[i].editor.height = PLAN_HEIGHT }
+        f.all[i].editor.height = std.f32.max(f.all[i].least, f.all[i].editor.height)
         field.keep(mut m, f.all[i].editor.value)
         return true
     }
     false
+}
+
+/// Replace the text of a field, as a screen reader does.
+fn Fields.write(mut f: Fields, field: Field, text: str, mut m: corvi.Model) {
+    field.keep(mut m, text)
+    f.all[f.index(field)].editor.set(text.clone(), text.len(), text.len())
 }
 
 /// Put words at the cursor of a field.

@@ -163,11 +163,13 @@ the last runs of CI. `bun run ci:watch` waits for the CI of this commit, or of a
   Debian and Ubuntu).
 - CI runs everything on Linux, [in parts](../principles/decisions/ci-tests-in-parts.decision.md) that are named in
   `.github/workflows/ci.yml`; its job `test` is green when all of them are.
-- On macOS it runs [only what is specific to that](../principles/decisions/macos-after-the-merge.decision.md): after the merge,
-  and in a pull request that changes such a thing (the paths in `.github/workflows/macos.yml`). Much is another program there:
-  AppKit and Metal, libcurl, the poller, looking up processes, and a file system that takes `A` and `a` for one name. A new test
+- On macOS it runs [only what is specific to that](../principles/decisions/macos-once-a-night.decision.md): once a night when
+  `main` changed, and in a pull request that changes such a thing (the paths in `.github/workflows/macos.yml`). Much is another
+  program there: AppKit and Metal, libcurl, the poller, looking up processes, and a file system that takes `A` and `a` for one name. A new test
   of such a thing goes in that workflow too. `gh workflow run macOS --ref <branch>` runs it for a branch before the merge.
-- A red macOS run on `main` is for whoever merged last to fix.
+- A macOS job that is cancelled without a step got no runner: nothing was tested, and the next hour of the night tries again. One
+  that failed is about all that was merged since the last one that tested and passed. In
+  `gh run list --workflow macOS --branch main` a green run of less than a minute had nothing to test, and does not count.
 - Do not claim that something works on macOS from a run on Linux. Say which checks were skipped, apart from what passed.
 - Terminals under test run `/bin/bash`. `CORVI_TEST_SHELL=/bin/zsh` tries another.
 

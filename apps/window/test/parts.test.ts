@@ -28,5 +28,5 @@ test("the monospace font is the theme's", () => {
     (path) => /(^|\/)src\/.*\.blood$/.test(path) && !path.endsWith("_tests.blood"),
   );
   const naming = files.filter((path) => readFileSync(join(root, path), "utf8").includes("ui.FACE_MONO"));
-  expect(naming.sort()).toEqual(["app/src/window/model.blood", "look/src/theme.blood"]);
+  expect(naming.sort()).toEqual(["app/src/window/model.blood", "theme/src/theme.blood"]);
 });

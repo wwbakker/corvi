@@ -15,13 +15,15 @@ fn feedback_operations() -> Vec<Operation> {
             places: ["description"]
         }
         Operation {
-            name: "feedback.list", words: "feedback list", tool: "feedback", summary: "list feedback entries in this workspace, newest first"
+            name: "feedback.list", words: "feedback list", tool: "feedback", summary: "list the open feedback entries in this workspace, newest first"
             takes: [
-                text("status", "filter by status: open, done or dismissed").one_of(["open", "done", "dismissed"])
+                flag("all", "true to list the done and dismissed ones too")
+                text("status", "only the entries with this status: open, done or dismissed (default: open, unless all is true)").one_of(["open", "done", "dismissed"])
                 text("kind", "filter by kind: issue, improvement or idea").one_of(["issue", "improvement", "idea"])
                 text("tag", "filter to entries carrying this tag")
                 text("source", "filter by who wrote it: agent or user").one_of(["agent", "user"])
                 text("search", "filter to entries that say this text (case ignored) in their id, description, details, tags or comments")
+                limit_field("entries")
             ]
         }
         Operation {
@@ -108,9 +110,9 @@ fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs 
         "feedback.list" => {
             for key in ["status", "kind", "tag", "source"] { whose.push((key.clone(), given.text(key) ?? "")) }
             whose.push(("q", given.text("search") ?? ""))
-            let entries = corvi_base.field(context.get("/feedback${query(whose)}")?, "entries") ?? .Null
-            let lines = [entry_line(it) for it in corvi_base.items_in(entries)]
-            done(entries, if lines.is_empty() { "no feedback entries" } else { std.text.join(lines, "\n") })
+            let fitting = corvi_base.items_field(context.get("/feedback${query(whose)}")?, "entries")
+            let of = Listing { things: "feedback entries", finished: "done or dismissed", asked_by: "status" }
+            short_list(context.face, given, of, fitting, { it => shown(it, "status") == "open" }, { it => entry_line(it) })
         }
         "feedback.get" => {
             let entry = context.get("$one$of")?

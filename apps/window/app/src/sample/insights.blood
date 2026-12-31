@@ -58,6 +58,7 @@ fn sample_runs(kind: str) -> corvi_api.InsightRuns {
         return corvi_api.InsightRuns { days, runs: [
             corvi_api.InsightRun { id: "1", at: "${sample_day(0)}T08:12:00Z", duration: .Some(431.0), outcome: "ok", branch: "main", url: "https://github.com/example/example-web/actions/runs/1/job/1" }
             corvi_api.InsightRun { id: "2", at: "${sample_day(1)}T15:40:00Z", duration: .Some(903.0), outcome: "failed", branch: "faster-search", url: "https://github.com/example/example-web/actions/runs/2/job/1" }
+            corvi_api.InsightRun { id: "3", at: "${sample_day(2)}T03:23:00Z", outcome: "not-started", branch: "main", url: "https://github.com/example/example-web/actions/runs/3/job/1" }
         ] }
     }
     corvi_api.InsightRuns { days, older: "more", runs: [

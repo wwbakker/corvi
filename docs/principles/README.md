@@ -68,7 +68,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
 - **[innovation](innovation.principle.md)** — Corvi exists partly to explore what software development becomes, so trying new ideas and making sweeping changes must stay easy.
   - [android-app-in-blood](decisions/android-app-in-blood.decision.md) — The Android app is written in Blood, with a small Java shell for what Android gives only to Java, and is a paired device like any other. (also: simplicity)
   - [ci-tests-in-parts](decisions/ci-tests-in-parts.decision.md) — CI runs the tests in parts beside each other, each with a cache of its own that main renews once a day; the last part is all that the others are not. (also: simplicity)
-  - [macos-after-the-merge](decisions/macos-after-the-merge.decision.md) — macOS tests only what is specific to it: after every merge, and before one only for a change to that. (also: simplicity)
+  - [macos-once-a-night](decisions/macos-once-a-night.decision.md) — macOS tests only what is specific to it: once a night when `main` changed, tried each hour until a runner came, and before a merge only for a change to that. (also: simplicity)
   - [migrations-not-shims](decisions/migrations-not-shims.decision.md) — Migrations, not shims. (also: simplicity)
     - [migrations-in-one-list](decisions/migrations-in-one-list.decision.md) — What an earlier Corvi left on a machine is converted once, at server start, by an ordered list of migrations; the config file records which are done. (also: plain-files-on-disk)
 - **[native-agent-based-development](native-agent-based-development.principle.md)** — Corvi is designed from the ground up for agent-assisted development, and still works cleanly for a user working alone.
@@ -76,4 +76,5 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [agents-commands-read-nothing](decisions/agents-commands-read-nothing.decision.md) — A command that Claude Code runs in a Corvi pane gets an empty stdin and the real `ls`, by a hook of Corvi's plugin. (also: simplicity)
   - [design-principles-tree](decisions/design-principles-tree.decision.md) — Design choices trace back to a few root principles in `*.principle.md` and `*.decision.md` files, each saying what it follows from, why, and, where it matters, what was true when it was made. (also: simplicity)
   - [native-checkers](decisions/native-checkers.decision.md) — Types and lint of the TypeScript run on native tools (TypeScript 7, oxlint); a rule oxlint lacks is a small plugin of our own. (also: simplicity)
+  - [short-lists-say-so](decisions/short-lists-say-so.decision.md) — A list of the `corvi` command and the tools gives what is still open, and its last line says what it left out and how to get that. (also: local-reasoning)
 - **[support-human-only-work](support-human-only-work.principle.md)** — Also support human-only development

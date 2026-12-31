@@ -24,6 +24,8 @@ pub enum Screen {
     Project
     Terminal
     NewChange
+    /// What is set on this phone, and leaving the computer.
+    Settings
 }
 
 /// How the open terminal is connected. Only one page at a time is live on a session, as on the
@@ -199,9 +201,8 @@ pub enum Msg {
     WriteOwn(u64)
     SendAnswers
     TurnNotices(bool)
-    /// Open the form of a new change, with what was typed in it before.
-    NewChange
-    /// The same, for a change in this project.
+    OpenSettings
+    /// Open the form of a new change in this project, with what was typed in it before.
     NewChangeIn(Owner)
     /// The same in this workspace, for the project that was used last there.
     NewChangeOf(str)
@@ -261,7 +262,7 @@ pub struct Model {
     readings: Map<Resource, Reading> = Map.new()
     /// The change or the project whose page is open.
     open: Option<Owner> = .None
-    /// The project that was used last in each workspace, the latest first. One may be gone since; see `last_project`.
+    /// The project that was used last in each workspace, the latest first. One may be gone since; see `last_project_in`.
     used: Vec<Owner> = []
     /// The project that a terminal is being opened in.
     making: Option<Owner> = .None
@@ -288,39 +289,6 @@ pub struct Model {
     update: Update = Update {}
 }
 
-/// What the row of a change or project says about its terminals and questions. As on the desktop, a change with
-/// agents is about those; its other terminals count only when it has none.
-@derive(Copy, Eq, Show)
-pub struct Activity {
-    agents: bool = false
-    needs_input: u64 = 0
-    working: u64 = 0
-    done: u64 = 0
-    questions: u64 = 0
-}
-
-pub fn activity_of(windows: [corvi_api.Window], questions: u64) -> Activity {
-    let agents = false
-    for w in windows { if w.icon == "agent" { agents = true } }
-    let a = Activity { agents, questions }
-    for w in windows {
-        if agents && w.icon != "agent" { continue }
-        if w.attention && w.reason == "input" { a.needs_input += 1 }
-        else if w.state == "ok" { a.working += 1 }
-        else if w.attention { a.done += 1 }
-    }
-    a
-}
-
-pub fn Model.activity(m: Model, owner: Owner) -> Activity {
-    let key = owner.key()
-    let questions = m.open_questions(key).len()
-    match m.windows.get_view(key) {
-        .Some(windows) => activity_of(windows.view_of(), questions)
-        .None => activity_of([], questions)
-    }
-}
-
 pub fn phase_of(c: corvi_api.Change) -> str { if c.state.is_empty() { "Implementation" } else { c.state.clone() } }
 
 pub fn is_idea(c: corvi_api.Change) -> bool { phase_of(c) == "Ideation" }
@@ -333,7 +301,7 @@ pub fn change_name(c: corvi_api.Change) -> str { if c.title.is_empty() { c.id.cl
 
 /// Whether Back does something in the app, rather than leaving it.
 pub fn Model.can_go_back(m: Model) -> bool {
-    (m.screen is .Change) || (m.screen is .Project) || (m.screen is .Terminal) || (m.screen is .NewChange) || m.confirming_disconnect
+    (m.screen is .Change) || (m.screen is .Project) || (m.screen is .Terminal) || (m.screen is .NewChange) || (m.screen is .Settings)
 }
 
 /// The address as a base URL: `https://` unless it names a scheme, without a trailing slash.
@@ -646,20 +614,21 @@ pub fn Model.is_idle(m: Model) -> bool {
     m.online && (m.screen is .Tree) && !m.form.is_begun()
 }
 
-/// A recording ends when the place its text goes to is left, whatever left it.
-priv fn Model.mind_voice(mut m: Model, mut out: Vec<Command>) {
+/// What belongs to a screen ends when that is left, whatever left it: a recording for a field in it, and the question whether to disconnect.
+priv fn Model.mind_screen(mut m: Model, mut out: Vec<Command>) {
+    if !(m.screen is .Settings) { m.confirming_disconnect = false }
     let is_used = m.voice.is_active() || (m.voice.phase is .Failed)
     if is_used && !m.has_voice_target() { m.voice.cancel(mut out) }
 }
 
 pub fn receive(mut m: Model, move event: Event, mut out: Vec<Command>) {
     m.received(move event, mut out)
-    m.mind_voice(mut out)
+    m.mind_screen(mut out)
 }
 
 pub fn press(mut m: Model, msg: Msg, mut out: Vec<Command>) {
     m.pressed(msg, mut out)
-    m.mind_voice(mut out)
+    m.mind_screen(mut out)
 }
 
 priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
@@ -803,8 +772,8 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
             out.push(.SendAnswers { change: m.open_change(), body: std.json.encode(corvi_api.AnswersRequest { answers }) })
         }
         .TurnNotices(on) => out.push(.SetNotices(on))
-        .NewChange => m.begin_change(.None, mut out)
-        .NewChangeIn(project) => m.begin_change(.Some(project.clone()), mut out)
+        .OpenSettings => m.screen = .Settings
+        .NewChangeIn(project) => m.begin_change_in(project, mut out)
         .NewChangeOf(workspace) => m.begin_change_of(workspace, mut out)
         .ChooseWorkspace(id) => m.form.choose(id, .None, mut out)
         .ChooseProject(id) => m.form.choose(m.form.workspace.clone(), m.find_project(m.form.workspace, id), mut out)
@@ -830,7 +799,8 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
             }
             .Project => m.screen = .Tree
             .NewChange => m.screen = m.before_form
-            _ => m.confirming_disconnect = false
+            .Settings => if m.confirming_disconnect { m.confirming_disconnect = false } else { m.screen = .Tree }
+            _ => {}
         }
     }
 }

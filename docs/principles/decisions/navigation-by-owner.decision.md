@@ -30,7 +30,7 @@ reviewed: 2026-12-31
 | Questions, Feedback, Events and Change archive are about everything, and name the project | They are where you look for something of which you do not know whose it is. |
 | **Files** of a project has those of its workspace too | Together they are what its agents can use. A change to a shared one is for every project, and the page says so. |
 | Files go to another project by **Copy to…**, and no longer by cut and paste | Each page has its own tree. A move is a copy, and then deleting the original. |
-| The phone app has the same tree, with the same names, order and counts | You find work there where you left it here. The rules are written twice, because the app builds from the types of the API and the icons alone; one file of answers holds both to the same tree. |
+| The phone app has the same tree, with the same names, order, counts and look | You find work there where you left it here. The rules are written twice, because the app builds from the types of the API, the icons and the theme alone; one file of answers holds both to the same tree. Its rows are higher, for a finger, and it leaves out how the builds do, which takes a question for each change. |
 | The **+** is on the workspace, and starts in the project used last there | One on every project was a column of buttons, of which you need one. Without a project is a choice, and never what happens by itself while there is an open one. |
 
 ## Rules

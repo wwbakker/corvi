@@ -379,13 +379,13 @@ other.
 | --- | --- |
 | `id`, `kind`, `at` | `at` is when it began, in UTC (`2026-12-30T09:15:00Z`) |
 | `duration` | Seconds; not there when it is not known |
-| `outcome` | `ok`, `failed` or `stopped`; not there when it is not known. A step is `stopped` when the change went to another one without finishing it, or was completed during it |
+| `outcome` | `ok`, `failed`, `stopped` or `not-started`; not there when it is not known. A `ci-job` is `not-started` when it never got a runner, and so is a `ci-run` in which nothing else went wrong. A step is `stopped` when the change went to another one without finishing it, or was completed during it |
 | `workspace`, `project`, `change`, `repository` | What is known of them |
 | `source` | `agent`, `session` and `call`, or the `url` of a run |
 | `commands` | Of a `command`: the names of what ran in the line. Empty when Corvi could not take it apart |
 | `background`, `loop`, `mayIncludeWaiting` | Of a `command`: `true`, or not there |
 | `workflow`, `branch`, `event`, `attempt` | Of a `ci-run` and a `ci-job` |
-| `job`, `queued`, `steps` | Of a `ci-job`: its name, the seconds that it waited, and the `name`, `duration` and `outcome` of each step |
+| `job`, `queued`, `steps` | Of a `ci-job`: its name, the seconds that it waited for a runner, and the `name`, `duration` and `outcome` of each step |
 | `model`, `tokens` | Of a `model-call`: `tokens` has `input`, `output`, `cacheRead` and `cacheWrite`, each only when the agent's program says it. `input` is without the two of the cache |
 | `subagent` | Of a `model-call` for a subagent: the key of its profile, such as `workspace:reviewer`, or `claude` for one that Claude Code started by itself. When its profile could not be read, it is the name of its folder. Not there for the change's own agent |
 | `workflow` | Of a `model-call` and a `workflow-step`: what the change's workflow is called |

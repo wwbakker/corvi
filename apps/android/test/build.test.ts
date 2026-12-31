@@ -15,6 +15,7 @@ test("the id is of what ends up in the app, in whatever order git names it", () 
       "api/phone/src/changes.blood",
       "package.lock",
       "window/icons/src/icons.blood",
+      "window/theme/src/sky.blood",
     ],
     "workspace.blood",
   ];
@@ -67,7 +68,14 @@ test("a refused install says why, without the command", () => {
 
 test("the parts of the API and the window that the app uses are part of it, and the rest is not", () => {
   // Else each change of those would offer phones an update that has nothing new.
-  expect(PARTS).toEqual(["android", "api/phone", "window/icons", "workspace.blood", "package.lock"]);
+  expect(PARTS).toEqual([
+    "android",
+    "api/phone",
+    "window/icons",
+    "window/theme",
+    "workspace.blood",
+    "package.lock",
+  ]);
   const files = PARTS.map((part) => new URL(`../../${part}`, import.meta.url));
   expect(files.filter((file) => !existsSync(file))).toEqual([]);
 });

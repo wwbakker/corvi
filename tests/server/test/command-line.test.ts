@@ -8,7 +8,15 @@ import { standIn } from "../src/programs.ts";
 import { git, repository } from "../src/repositories.ts";
 import { startServer, suite } from "../src/suite.ts";
 
-const corvi = suite("suite-command-line");
+const corvi = suite("suite-command-line", {
+  config: {
+    workspaces: [
+      { id: "main", name: "Main" },
+      { id: "side", name: "Side" },
+      { id: "far", name: "Far", remote: { url: "http://127.0.0.1:9", workspace: "default" } },
+    ],
+  },
+});
 const { api } = corvi;
 const run = corviIn(() => corvi.root());
 
@@ -317,6 +325,111 @@ test("events are this change's, and everyone's when asked", async () => {
   };
   expect(new Set(await events())).toEqual(new Set(["CLI-1"]));
   expect(await events("--everything", "--limit", "100")).toContain("CLI-2");
+  const all = await run(["events", "list", "--everything", "--limit", "500"]);
+  expect(all.out).not.toContain("left out:");
+  const one = await run(["events", "list", "--everything", "--limit", "1"]);
+  expect(one.out.trimEnd().split("\n")).toHaveLength(2);
+  expect(one.out).toContain("\nleft out: older events (--limit gives up to 500, --kind and --project narrow");
+  // A project has more than its change, so in the pane of a change it is no advice.
+  const own = await run(["events", "list", "--limit", "1"], { env: { CORVI_CHANGE_ID: "CLI-1" } });
+  expect(own.out).toEndWith("\nleft out: older events (--limit gives up to 500, --kind narrows the list)\n");
+});
+
+/** The ids that a list prints, and its last line when that says what is left out. */
+const listed = async (...args: string[]): Promise<{ ids: string[]; leftOut: string }> => {
+  const { code, out } = await run(args);
+  expect([args, code]).toEqual([args, EXIT.ok]);
+  const lines = out.trimEnd().split("\n");
+  return {
+    ids: lines.filter((line) => line.includes("\t")).map((line) => line.split("\t")[0] ?? ""),
+    leftOut: lines.find((line, at) => at === lines.length - 1 && line.startsWith("left out: ")) ?? "",
+  };
+};
+
+test("changes are listed that are not finished, and the others are counted", async () => {
+  expect((await run(["project", "create", "Lists"])).code).toBe(EXIT.ok);
+  for (const id of ["LIST-1", "LIST-2", "LIST-3"])
+    expect((await run(["change", "create", id, "--title", id, "--project", "lists"])).code).toBe(EXIT.ok);
+  expect((await run(["change", "cancel", "--change", "LIST-2"])).code).toBe(EXIT.ok);
+  const own = ["change", "list", "--project", "lists"];
+  const finished = "1 completed or cancelled (--all gives them too)";
+  expect(await listed(...own)).toEqual({ ids: ["LIST-3", "LIST-1"], leftOut: `left out: ${finished}` });
+  expect(await listed(...own, "--all")).toEqual({ ids: ["LIST-3", "LIST-2", "LIST-1"], leftOut: "" });
+  // A state that is asked for is just that, whatever else is.
+  for (const more of [[], ["--all"]])
+    expect(await listed(...own, "--state", "Cancelled", ...more)).toEqual({ ids: ["LIST-2"], leftOut: "" });
+  expect(await listed(...own, "--limit", "1")).toEqual({
+    ids: ["LIST-3"],
+    leftOut: `left out: 1 over the --limit (raise it for more), ${finished}`,
+  });
+  // Those of no project, or of another, are there without the filter.
+  expect((await listed("change", "list")).ids).toEqual(expect.arrayContaining(["LIST-1", "CLI-1"]));
+  expect((await run([...own, "--state", "Blocked"])).out).toBe("no changes\n");
+  // A program reads one value, and what is left out is said beside it.
+  const json = await run([...own, "--json"]);
+  expect(JSON.parse(json.out).map((change: { id: string }) => change.id)).toEqual(["LIST-3", "LIST-1"]);
+  expect(json.err).toBe(`left out: ${finished}\n`);
+  for (const wrong of [
+    ["--limit", "0"],
+    ["--state", "Done"],
+  ])
+    expect((await run([...own, ...wrong])).code).toBe(EXIT.usage);
+});
+
+test("changes are listed of one project or workspace, and none is not said of what is not there", async () => {
+  // Two projects with one id.
+  for (const workspace of ["main", "side"]) {
+    const own = ["--workspace", workspace];
+    expect((await run(["project", "create", "Twin", ...own])).code).toBe(EXIT.ok);
+    const id = `TWIN-${workspace}`;
+    const made = await run(["change", "create", id, "--title", id, "--project", "twin", ...own]);
+    expect(made.code).toBe(EXIT.ok);
+  }
+  const twins = async (args: string[], env: Record<string, string> = {}): Promise<string[]> => {
+    const { code, out } = await run(["change", "list", "--json", ...args], { env });
+    expect([args, code]).toEqual([args, EXIT.ok]);
+    return JSON.parse(out).map((change: { id: string }) => change.id);
+  };
+  expect(await twins(["--project", "twin", "--workspace", "side"])).toEqual(["TWIN-side"]);
+  // Without a workspace it is that of the pane, and outside of one the first.
+  expect(await twins(["--project", "twin"])).toEqual(["TWIN-main"]);
+  const pane = { CORVI_PROJECT_ID: "twin", CORVI_PROJECT_WORKSPACE: "side" };
+  expect(await twins(["--project", "twin"], pane)).toEqual(["TWIN-side"]);
+  expect(await twins(["--project", "twin"], { CORVI_CHANGE_ID: "TWIN-side" })).toEqual(["TWIN-side"]);
+  expect(await twins(["--workspace", "side"])).toEqual(["TWIN-side"]);
+  expect(await twins([])).toEqual(expect.arrayContaining(["TWIN-side", "TWIN-main"]));
+  for (const wrong of [
+    ["--project", "twin-typo"],
+    ["--workspace", "nowhere"],
+    // Its changes are on another server, which is not asked.
+    ["--workspace", "far"],
+    ["--workspace", "far", "--project", "twin"],
+    ["--workspace", "*", "--project", "twin"],
+  ]) {
+    const { code, out, err } = await run(["change", "list", ...wrong]);
+    expect([wrong, code, out]).toEqual([wrong, EXIT.refused, ""]);
+    expect(err).toContain(wrong[1] ?? "");
+  }
+});
+
+test("feedback is listed that is open, and the rest is counted", async () => {
+  const about = ["--change", "CLI-1", "feedback"];
+  const write = async (text: string): Promise<string> =>
+    JSON.parse((await run([...about, "create", text, "--tags", "lists", "--json"])).out).id;
+  const open = await write("The kettle whistles");
+  const done = await write("The kettle leaks");
+  expect((await run([...about, "set-status", done, "dismissed"])).code).toBe(EXIT.ok);
+  const own = [...about, "list", "--tag", "lists"];
+  const leftOut = "left out: 1 done or dismissed (--all gives them too)";
+  expect(await listed(...own)).toEqual({ ids: [open], leftOut });
+  expect((await listed(...own, "--all")).ids.toSorted()).toEqual([open, done].toSorted());
+  for (const more of [[], ["--all"]])
+    expect(await listed(...own, "--status", "dismissed", ...more)).toEqual({ ids: [done], leftOut: "" });
+  // That there is none open does not read as if there is none.
+  expect((await run([...own, "--search", "leaks"])).out).toBe(`no open feedback entries\n${leftOut}\n`);
+  expect((await listed(...own, "--all", "--limit", "1")).leftOut).toBe(
+    "left out: 1 over the --limit (raise it for more)",
+  );
 });
 
 test("the server is not started by a mistake in what is typed", async () => {

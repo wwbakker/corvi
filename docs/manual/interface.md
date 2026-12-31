@@ -537,6 +537,7 @@ Of a command only its name is kept: the program, what it is told to do and the n
   not known. What only passes a result on (`tail`, `grep`) or goes to a folder (`cd`) is not named.
 - Whether a line went well is what its shell said. After a pipe, that is about the last part.
 - A run that was stopped is in the list and does not count in the numbers. Neither does one whose end nobody told.
+- **never started** is a job of the CI that got no runner in time. GitHub calls its workflow failed, but nothing ran, so here it is no failure.
 - **May include waiting for your approval**: the agent wrote down when it asked for the command and not when that began.
 
 #### Graphs of your own
@@ -722,7 +723,8 @@ server. An agent that reports its status only through the terminal's own escape 
 
 `corvi events list` prints the same: in a change's terminal that change's events, in a project's
 its workspace's, and elsewhere everything. `--everything` lifts that limit, `--change` names another
-change, `--project` (with `--workspace`) a project and its changes, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the events as data.
+change, `--project` (with `--workspace`) a project and its changes, `--kind` (repeatable) and `--limit` (100 when not given, 500 at most) narrow it, and `--json` prints the events as data.
+When there are older ones, the last line says so.
 
 Which events also notify you is a setting: see [notifications](terminals.md#attention-notifications).
 

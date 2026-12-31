@@ -48,12 +48,19 @@ fn repositories_of(project: corvi_projects.Project) -> Vec<str> needs { corvi_ba
     all
 }
 
+/// How a run ended. One is not failed when all its jobs went well but for those that never got a runner: nothing was tested there.
+fn outcome_of_run(run: corvi_trackers.github.CiRun, jobs: [corvi_trackers.github.CiJob]) -> str {
+    let not_started = corvi_trackers.github.NOT_STARTED
+    let lacks_runner = jobs.any({ it => it.outcome == not_started }) && jobs.all({ it => it.outcome == not_started || it.outcome == "ok" })
+    if run.outcome == "failed" && lacks_runner { not_started.clone() } else { run.outcome.clone() }
+}
+
 fn record_of_run(repository: str, run: corvi_trackers.github.CiRun, jobs: [corvi_trackers.github.CiJob]) -> Record {
     // GitHub also calls a run updated when it only throws away its logs.
     let ended = ""
     for job in jobs { if job.ended > ended { ended = job.ended.clone() } }
     Record {
-        id: "github:$repository:${run.id}:${run.attempt}", kind: CI_RUN, at: run.began.clone(), duration: seconds_between(run.began, if ended.is_empty() { run.ended.clone() } else { ended }), outcome: run.outcome.clone()
+        id: "github:$repository:${run.id}:${run.attempt}", kind: CI_RUN, at: run.began.clone(), duration: seconds_between(run.began, if ended.is_empty() { run.ended.clone() } else { ended }), outcome: outcome_of_run(run, jobs)
         repository: repository.clone(), source: Source { url: run.url.clone() }, workflow: run.workflow.clone(), event: run.event.clone(), branch: run.branch.clone(), attempt: .Some(run.attempt)
     }
 }
@@ -61,10 +68,12 @@ fn record_of_run(repository: str, run: corvi_trackers.github.CiRun, jobs: [corvi
 fn record_of_job(repository: str, run: corvi_trackers.github.CiRun, job: corvi_trackers.github.CiJob) -> Record {
     let steps: Vec<Stage> = []
     for step in job.steps { steps.push(Stage { name: step.name.clone(), duration: seconds_between(step.began, step.ended), outcome: step.outcome.clone() }) }
+    // All that one without a runner did was wait.
+    let is_started = !job.began.is_empty()
     Record {
-        id: "github:$repository:${run.id}:${run.attempt}:${job.id}", kind: CI_JOB, at: job.began.clone(), duration: seconds_between(job.began, job.ended), outcome: job.outcome.clone(), repository: repository.clone()
+        id: "github:$repository:${run.id}:${run.attempt}:${job.id}", kind: CI_JOB, at: if is_started { job.began.clone() } else { job.created_at.clone() }, duration: seconds_between(job.began, job.ended), outcome: job.outcome.clone(), repository: repository.clone()
         source: Source { url: job.url.clone() }, workflow: run.workflow.clone(), job: job.name.clone(), event: run.event.clone(), branch: run.branch.clone(), attempt: .Some(run.attempt)
-        queued: seconds_between(job.created_at, job.began), steps: .Some(steps)
+        queued: seconds_between(job.created_at, if is_started { job.began } else { job.ended }), steps: .Some(steps)
     }
 }
 

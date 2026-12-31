@@ -7,6 +7,10 @@ const A_PAGE: u64 = 100
 /// A step of a job. What was skipped is left out everywhere here: it took no time.
 pub struct CiStep { name: str, began: str, ended: str, outcome: str }
 
+/// The outcome of a job that got no runner, of which GitHub says that it was cancelled, and of a run that failed by that alone.
+pub const NOT_STARTED: str = "not-started"
+
+/// One that never started has no time that it began.
 pub struct CiJob { id: str, name: str, url: str, created_at: str, began: str, ended: str, outcome: str, steps: Vec<CiStep> }
 
 /// One attempt at a run. A run that was run again has several.
@@ -21,7 +25,7 @@ pub struct CiRun {
     created_at: str
     began: str
     ended: str
-    /// "ok", "failed", "stopped" or "skipped"; empty while it goes on.
+    /// "ok", "failed", "stopped" or "skipped"; empty while it goes on. GitHub calls one failed of which a job never started.
     outcome: str
 }
 
@@ -108,15 +112,19 @@ fn job_in(item: std.json.Value) -> Option<CiJob> {
     let id = corvi_trackers.number_at(item, ["id"]) ?? return .None
     let outcome = outcome_of(item)
     if outcome.is_empty() || outcome == "skipped" { return .None }
+    let all = corvi_base.items_field(item, "steps")
+    let is_started = outcome == "ok" || !all.is_empty() || !corvi_trackers.text_at(item, ["runner_name"]).is_empty()
     let steps: Vec<CiStep> = []
-    for step in corvi_base.items_field(item, "steps") {
+    for step in all {
         let outcome = outcome_of(step)
         if outcome.is_empty() || outcome == "skipped" { continue }
         steps.push(CiStep { name: without_versions(corvi_trackers.text_at(step, ["name"])), began: corvi_trackers.text_at(step, ["started_at"]), ended: corvi_trackers.text_at(step, ["completed_at"]), outcome })
     }
     .Some(CiJob {
         id: "$id", name: corvi_trackers.text_at(item, ["name"]), url: corvi_trackers.text_at(item, ["html_url"]), created_at: corvi_trackers.text_at(item, ["created_at"])
-        began: corvi_trackers.text_at(item, ["started_at"]), ended: corvi_trackers.text_at(item, ["completed_at"]), outcome, steps
+        // GitHub gives one that never started the time that it was made.
+        began: if is_started { corvi_trackers.text_at(item, ["started_at"]) } else { "" }, ended: corvi_trackers.text_at(item, ["completed_at"])
+        outcome: if is_started { outcome } else { NOT_STARTED.clone() }, steps
     })
 }
 
