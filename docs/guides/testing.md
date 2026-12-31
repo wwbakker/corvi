@@ -68,6 +68,7 @@ screen:
 
 ```sh
 bun apps/window/src/build.ts --shots <folder>             # a picture of every screen, over the made-up server
+bun apps/window/src/build.ts --shots <folder> configuration-new project   # of the screens with one of these in their name
 bun apps/window/src/build.ts --shots <folder> --size 760x500   # and in a window of another size
 bun apps/window/src/drive.ts --try --drawn < steps        # the window over made-up work, used with a pointer and keys
 bun apps/window/src/drive.ts --try < steps                # the same on a sandbox server, which goes after the last step

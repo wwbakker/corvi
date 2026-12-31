@@ -1,0 +1,190 @@
+/// The kinds of files of the configuration: the icon of each, and the choice of one for a new file.
+namespace corvi_desktop
+
+/// The one icon a kind has wherever it is shown. Any other file is a page.
+fn kind_icon(kind: str) -> Icon {
+    match kind {
+        "script" => .Script, "prompt" => .Prompt, "query" => .Query, "harness" => .Harness, "subagent" => .Subagent, "step" => .Step, "workflow" => .Workflow
+        "principle" => .Principle, "decision" => .Decision, "skill" => .Skill
+        _ => .Page
+    }
+}
+
+/// A kind of file that can be made in a folder of the configuration.
+struct KindToMake {
+    /// Its name in the API; empty for any other file.
+    kind: str
+    name: str
+    /// Its row in the dialog, as its place in `KIND_GROUPS`.
+    group: u64
+    /// What it is, on one line of the dialog.
+    about: str
+}
+
+priv const KIND_GROUPS: [str; 3] = ["Actions", "Configuration", "Others"]
+
+/// In the order of the dialog: those of a group are beside each other.
+const KINDS_TO_MAKE: [KindToMake; 11] = [
+    KindToMake { kind: "script", name: "Script", group: 0, about: "A shell command that Corvi runs." }
+    KindToMake { kind: "prompt", name: "Prompt", group: 0, about: "Text that Corvi sends to an agent." }
+    KindToMake { kind: "skill", name: "Skill", group: 0, about: "What an agent can read when it needs it: a folder with a SKILL.md." }
+    KindToMake { kind: "workflow", name: "Workflow template", group: 0, about: "The steps that a change goes through." }
+    KindToMake { kind: "step", name: "Workflow step", group: 0, about: "What is done at a point of a workflow." }
+    KindToMake { kind: "harness", name: "Harness profile", group: 1, about: "How an agent's program is started." }
+    KindToMake { kind: "subagent", name: "Subagent profile", group: 1, about: "An agent that another one can start." }
+    KindToMake { kind: "principle", name: "Design principle", group: 1, about: "What the choices in a design go by." }
+    KindToMake { kind: "decision", name: "Design decision", group: 1, about: "A choice, and what it follows from." }
+    KindToMake { kind: "query", name: "Query script", group: 2, about: "A graph on a project's Insights." }
+    KindToMake { kind: "", name: "File", group: 2, about: "Any other file. Corvi goes by the end of its name." }
+]
+
+/// The tiles are as wide as when there are this many in a row.
+priv const ACROSS: u64 = 5
+
+/// The place of a kind in the list.
+fn kind_at(kind: str) -> u64 {
+    for i in 0..KINDS_TO_MAKE.len() { if KINDS_TO_MAKE[i].kind == kind { return i } }
+    KINDS_TO_MAKE.len() - 1
+}
+
+/// Whether a kind can be made in the folder that the dialog is about.
+fn Model.takes_new(m: Model, kind: str) -> bool {
+    m.cabinet.work.naming is .NewFile { dir } && m.browse() is .Some(b) && m.cabinet.browses[b].takes_kind(dir, kind)
+}
+
+/// The kind that a name of the new file says, together with its folder, and whether Corvi reads that kind there. A name
+/// can lead to another folder.
+priv fn Model.kind_said(m: Model, name: str) -> (str, bool) {
+    let .NewFile { dir } = m.cabinet.work.naming else { return ("", false) }
+    let .Some(b) = m.browse() else { return ("", false) }
+    let path = joined(dir, name)
+    let .Some((_, own)) = m.cabinet.browses[b].spot(path) else { return ("", false) }
+    let read = m.cabinet.browses[b].config_kind(path)
+    // At the top of a place it is no skill, as that is a folder: a plain file then.
+    let said = if last_part(own) == "SKILL.md" { "skill" } else { corvi_core.kind_of(own) }
+    (said, !read.is_empty() && m.cabinet.browses[b].takes_kind(parent_of(path), read))
+}
+
+/// The kind of the new file: the one that its name says, and else the one that is chosen. One that is not read there is
+/// any other file.
+fn Model.kind_asked(m: Model) -> u64 {
+    let (said, is_read) = m.kind_said(m.text(.FileName).trim())
+    if !said.is_empty() { return kind_at(if is_read { said } else { "" }) }
+    let chosen = m.picked(.NewKind)
+    if m.takes_new(KINDS_TO_MAKE[chosen].kind) { chosen } else { kind_at("") }
+}
+
+/// Choose a kind for the new file. A name that says another one says it no longer.
+fn Model.choose_kind(mut m: Model, at: u64) {
+    let is_new = m.kind_asked() != at
+    m.picks[Choice.NewKind.slot()] = at
+    let name = m.text(.FileName).trim()
+    if is_new && !m.kind_said(name).0.is_empty() { m.write(.FileName, if last_part(name) == "SKILL.md" { parent_of(name) } else { corvi_core.identity_of(name) }) }
+}
+
+/// The new file under a name, and what it starts with.
+fn Model.new_of_kind(m: Model, name: str) -> (str, str) {
+    let kind = KINDS_TO_MAKE[m.kind_asked()].kind
+    if kind.is_empty() { return (name.clone(), "") }
+    let file = if !m.kind_said(name).0.is_empty() { name.clone() } else if kind == "skill" { "$name/SKILL.md" } else { "$name${ending_of(kind)}" }
+    let path = if m.cabinet.work.naming is .NewFile { dir } { joined(dir, file) } else { file.clone() }
+    (file, corvi_core.starter(kind, last_part(if kind == "skill" { parent_of(path) } else { corvi_core.identity_of(path) })))
+}
+
+/// The end of the names of a kind; empty for a skill and for any other file.
+priv fn ending_of(kind: str) -> str {
+    for (one, ending, _) in corvi_core.FILE_KINDS { if one == kind { return ending.clone() } }
+    ""
+}
+
+/// The rows of the dialog: the groups with something that can be made there, and the places of those in the list.
+priv fn Model.kind_rows(m: Model) -> Vec<(u64, Vec<u64>)> {
+    let out: Vec<(u64, Vec<u64>)> = []
+    for group in 0..KIND_GROUPS.len() {
+        let own: Vec<u64> = []
+        for i in 0..KINDS_TO_MAKE.len() { if KINDS_TO_MAKE[i].group == group && m.takes_new(KINDS_TO_MAKE[i].kind) { own.push(i) } }
+        if own.len() > 0 { out.push((group, move own)) }
+    }
+    out
+}
+
+/// The kind an arrow goes to. Up and down go to the next row, at its end when that is shorter. At an edge it stays.
+fn Model.kind_beside(m: Model, at: u64, key: ui.KeyIn) -> u64 {
+    let rows = m.kind_rows()
+    let all: Vec<u64> = []
+    let (row, column) = (0u64, 0u64)
+    for r in 0..rows.len() {
+        for c in 0..rows[r].1.len() {
+            if rows[r].1[c] == at { row = r; column = c }
+            all.push(rows[r].1[c])
+        }
+    }
+    let place: u64 = 0
+    for i in 0..all.len() { if all[i] == at { place = i } }
+    let to = match key {
+        .Up => if row > 0 { row - 1 } else { return at }
+        .Down => if row + 1 < rows.len() { row + 1 } else { return at }
+        .Left => return if place > 0 { all[place - 1] } else { at }
+        .Right => return if place + 1 < all.len() { all[place + 1] } else { at }
+        _ => return at
+    }
+    let last = rows[to].1.len() - 1
+    rows[to].1[if column < last { column } else { last }]
+}
+
+/// Where a kind is in the dialog.
+fn kind_place(at: u64) -> ui.Id {
+    let id = ui.key("window")
+    for part in ["dialog", "middle", "panel", "kinds", KIND_GROUPS[KINDS_TO_MAKE[at].group], "tiles", KINDS_TO_MAKE[at].name] { id = id.child(part) }
+    id
+}
+
+/// Where the keyboard goes with an arrow from a kind. Under the last ones is the name.
+fn Model.kind_or_name(m: Model, at: u64, key: ui.KeyIn) -> ui.Id {
+    let to = m.kind_beside(at, key)
+    if to == at && key is .Down { dialog_field("name") } else { kind_place(to) }
+}
+
+/// The kinds that can be made there by their groups, with the one that the new file gets, and what that is.
+fn kind_grid(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let on = m.kind_asked()
+    v.col("kinds", ui.Box { gap: 10.0 }) { mut v =>
+        for (group, own) in m.kind_rows() {
+            v.col(KIND_GROUPS[group], ui.Box { gap: 5.0 }) { mut v =>
+                // A whole number of points high, or the names under it are drawn between pixels.
+                v.row("head", ui.Box { h: .Fixed(14.0), align: .Center }) { mut v => heading(mut v, "name", KIND_GROUPS[group].upper(), p.muted) }
+                v.row("tiles", ui.Box { gap: 6.0 }) { mut v =>
+                    for at in own { kind_tile(p, at, at == on, mut v) }
+                    for i in own.len()..ACROSS { v.spacer("none$i", .Fill, .Fixed(1.0)) }
+                }
+            }
+        }
+    }
+    let ending = ending_of(KINDS_TO_MAKE[on].kind)
+    let is_said = !m.kind_said(m.text(.FileName).trim()).0.is_empty()
+    prose(mut v, "told", if ending.is_empty() || is_said { KINDS_TO_MAKE[on].about } else { "${KINDS_TO_MAKE[on].about} Corvi adds $ending to its name." }, 12.0, p.muted)
+}
+
+/// One of them, as the tabs at the right edge of a page are: its icon over its name.
+priv fn kind_tile(p: Palette, at: u64, on: bool, mut v: ui.View<Msg>) {
+    let name = KINDS_TO_MAKE[at].name
+    let ground = if on { p.selection } else { p.raise }
+    let st = v.style(ui.Style {
+        bg: .Some(ground), hover_bg: .Some(if on { ground } else { p.hover }), border_w: 1.0, border: .Some(if on { p.accent } else { p.line }), radius: 8.0
+        focus_for: kind_place(at)
+    })
+    v.col(name, ui.Box { w: .Fill, h: .Fixed(52.0), gap: 3.0, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(.Pick { choice: .NewKind, option: at })
+        v.describe(if on { ui.SELECTED } else { 0 }, name)
+        glyph(mut v, "icon", kind_icon(KINDS_TO_MAKE[at].kind), 18.0, if on { p.text } else { p.nav_muted })
+        say(mut v, "name", name, 11.5, ui.FACE_REGULAR, if on { p.text } else { p.muted })
+    }
+    // The dialog's own Enter would make the file.
+    v.on_key(.Enter, ui.Mods {}, .Pick { choice: .NewKind, option: at })
+    v.on_input { move e =>
+        match e.kind {
+            .Key { key, .. } => if e.mods == (ui.Mods {}) && key is .Left | .Right | .Up | .Down { .Send(.Config(.KindKey { at, key })) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}

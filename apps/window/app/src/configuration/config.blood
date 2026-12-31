@@ -63,6 +63,9 @@ pub enum ConfigDeed {
     /// Open a file by its place, and ask for the name of a new one of this kind.
     Open { root: corvi_api.FileRoot, path: str }
     New(str)
+    /// To the kind that is chosen for the new file, and with an arrow from one to another, which is chosen then.
+    ToKinds
+    KindKey { at: u64, key: ui.KeyIn }
     Compare(str)
     /// Copy in what an agent could not start without.
     CopyLacking
@@ -212,12 +215,12 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             m.ask_config("GET", "/files/read?root=builtin&file=${corvi_core.escaped(file)}", "", .Shipped { of: path.clone() })
         }
         .New(kind) => {
-            let kinds = new_kinds()
-            for i in 0..kinds.len() { if kinds[i].0 == kind { m.picks[Choice.NewKind.slot()] = i } }
+            m.pick(.NewKind, kind_at(kind))
             // The place of the page is the first in its tree.
             m.file_deed(.AskNew { dir: m.cabinet.browses[b].mounts[0].name.clone(), is_folder: false })
         }
-        .CopyLacking | .Open { .. } => {}
+        .KindKey { at, key } => m.pick(.NewKind, m.kind_beside(at, key))
+        .CopyLacking | .Open { .. } | .ToKinds => {}
         .Follow(path) => {
             let trail = m.config.trail.clone()
             if !open.is_empty() { trail.push(open.clone()) }

@@ -56,7 +56,7 @@ test "the numbers go down the tree, and what is the only one is selected by itse
     std.test.assert_eq("a change", d.keys_told(), "three: 1 one 2 three")
     d.keys("1")
     std.test.assert_eq("another one", d.keys_told(), "one: 1 one 2 three")
-    // Two of them are the only one: "No project", and the change in it.
+    // Two of them are the only one: "Projectless", and the change in it.
     d.keys("q2")
     std.test.assert_eq("further by itself", d.keys_told(), "four: 1 four")
     d.keys("q11")
@@ -178,7 +178,7 @@ test "a new change begins in the workspace that you are in" {
     let d = Desk.in_tree()
     d.keys("2w")
     assert d.m.screen is .NewIdea && d.m.idea_workspace() == "open-source" && !d.m.leader.is_on
-    // Also where "No project" is all that is in it, and is gone on to by itself.
+    // Also where "Projectless" is all that is in it, and is gone on to by itself.
     let loose = Desk.in_tree()
     loose.m.changes.push(Change { id: "five", created: "9", ..loose.m.changes[3].clone() })
     loose.show()

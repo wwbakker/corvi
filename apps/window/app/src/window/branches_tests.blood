@@ -46,7 +46,7 @@ test "each project has its own changes under it, and what is in none or closed i
     std.test.assert_eq("a new idea", m.tree_told(), "Default workspace: [a] draft two [b] three +1 Open source: [none] four")
     m.update(.Pick { choice: .IdeaWorkspace, option: 1 })
     std.test.assert_eq("in no project", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source: [none] draft four")
-    // "No project" is there for a change or an idea, and goes with the last one.
+    // "Projectless" is there for a change or an idea, and goes with the last one.
     m.changes[3].phase = .Completed
     std.test.assert_eq("an idea alone", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source: [none] draft")
     m.update(.DiscardIdea)

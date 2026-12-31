@@ -140,6 +140,10 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Go(.NewIdea) | .NewIdeaIn(_) | .NewIdeaOf(_) | .NewIdeaHere { cmds.focus(idea_field()) }
     if msg is .AskName(_) | .AskRename { cmds.focus(dialog_field("name")) }
     if msg is .Config(.New(_)) | .Files(.AskNew { .. }) | .Files(.AskRename(_)) | .Files(.GoTo) | .Files(.AskShelve(_)) { cmds.focus(dialog_field("name")) }
+    // You go on with its name.
+    if msg is .Pick { choice: .NewKind, .. } { cmds.focus(dialog_field("name")) }
+    if msg is .Config(.ToKinds) { cmds.focus(kind_place(m.kind_asked())) }
+    if msg is .Config(.KindKey { at, key }) { cmds.focus(m.kind_or_name(at, key)) }
     if msg is .Files(.AskCommit) { cmds.focus(paper_area(["dialog", "middle", "panel", "message"]).child("pad")) }
     // The dialog for a new terminal leads to that, unless it cannot start what is chosen.
     let is_starting = msg is .StartTerminal | .Opening(.StartSession(_) | .Start(_))

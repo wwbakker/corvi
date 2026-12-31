@@ -12,9 +12,14 @@ namespace corvi_desktop
     Refresh
     ChevronDown
     Change
-    Bolt
+    /// The kinds of configuration files, with `Harness`, `Workflow`, `Principle` and `Decision`: each is of that subject alone.
+    Script
+    Prompt
+    Query
+    Subagent
+    Step
+    Skill
     Harness
-    Subagents
     Leftovers
     Questions
     Insights
@@ -66,9 +71,20 @@ pub fn Icon.outline(i: Icon) -> str {
         .ChevronDown => "M4.5 6.5 8 10l3.5-3.5"
         // An egg.
         .Change => "M8 1.8c2.7 0 4.7 3.7 4.7 7a4.7 4.9 0 0 1-9.4 0c0-3.3 2-7 4.7-7zM6.4 7h.01M9.6 8.6h.01M7.3 11h.01"
-        .Bolt => "M9 2 4 9h3.4L7 14l5-7H8.6z"
-        .Harness => "M3 4h10M3 8h10M3 12h10M4.5 4a1.5 1.5 0 0 1 3 0a1.5 1.5 0 0 1 -3 0M8.5 8a1.5 1.5 0 0 1 3 0a1.5 1.5 0 0 1 -3 0M3.5 12a1.5 1.5 0 0 1 3 0a1.5 1.5 0 0 1 -3 0"
-        .Subagents => "M2.3 4a1.7 1.7 0 0 1 3.4 0a1.7 1.7 0 0 1 -3.4 0M10.3 12a1.7 1.7 0 0 1 3.4 0a1.7 1.7 0 0 1 -3.4 0M10.3 5.5a1.7 1.7 0 0 1 3.4 0a1.7 1.7 0 0 1 -3.4 0M4 5.7V9a3 3 0 0 0 3 3h3.3M5.7 4h3.8a2.5 2.5 0 0 1 2.5 2.5V4.5"
+        // The sign of a terminal, in a window.
+        .Script => "M3.3 2.8h9.4a1.3 1.3 0 0 1 1.3 1.3v7.8a1.3 1.3 0 0 1-1.3 1.3H3.3a1.3 1.3 0 0 1-1.3-1.3V4.1a1.3 1.3 0 0 1 1.3-1.3zM4.8 5.8 7 8l-2.2 2.2M8.6 10.4h2.8"
+        // Lines, and the cursor of who writes them.
+        .Prompt => "M2 4.5h5M2 8h5M2 11.5h3M9.5 2.5c1.2 0 2 .4 2 1.4 0-1 .8-1.4 2-1.4M11.5 3.9v8.2M9.5 13.5c1.2 0 2-.4 2-1.4 0 1 .8 1.4 2 1.4"
+        // Bars in a lens.
+        .Query => "M1.8 7a5.2 5.2 0 0 1 10.4 0a5.2 5.2 0 0 1-10.4 0M10.8 10.8 14.2 14.2M4.8 8.8V7.2M7 8.8V4.8M9.2 8.8V6.4"
+        // An agent, with another behind it.
+        .Subagent => "M3.2 7h5.6a1.4 1.4 0 0 1 1.4 1.4v3.7a1.4 1.4 0 0 1-1.4 1.4H3.2a1.4 1.4 0 0 1-1.4-1.4V8.4a1.4 1.4 0 0 1 1.4-1.4zM4.5 10.2h.01M7.5 10.2h.01M5.6 4.4V3.9a1.4 1.4 0 0 1 1.4-1.4h5.8a1.4 1.4 0 0 1 1.4 1.4v3.8a1.4 1.4 0 0 1-1.4 1.4h-.2"
+        // One box of `Workflow`, with the way in and the way out.
+        .Step => "M1.2 8h3.3M5.9 4.5h4.2a1.4 1.4 0 0 1 1.4 1.4v4.2a1.4 1.4 0 0 1-1.4 1.4H5.9a1.4 1.4 0 0 1-1.4-1.4V5.9a1.4 1.4 0 0 1 1.4-1.4zM11.5 8h3.3"
+        // An open book.
+        .Skill => "M8 4.6C6.4 3.3 4.2 2.9 1.8 3.1v9.2c2.4-.2 4.6.2 6.2 1.5 1.6-1.3 3.8-1.7 6.2-1.5V3.1C11.8 2.9 9.6 3.3 8 4.6zM8 4.6v9.2"
+        // An agent in a frame.
+        .Harness => "M2 4.8V2h2.8M11.2 2H14v2.8M14 11.2V14h-2.8M4.8 14H2v-2.8M6 6h4a1.2 1.2 0 0 1 1.2 1.2v2.4a1.2 1.2 0 0 1-1.2 1.2H6a1.2 1.2 0 0 1-1.2-1.2V7.2a1.2 1.2 0 0 1 1.2-1.2zM8 6V4.6M6.7 8.4h.01M9.3 8.4h.01"
         .Leftovers => "M2.5 4.5h11l-1 9h-9zM6 4.5V2.5h4v2"
         .Insights => "M2 2v12h12M4.5 10.5L7.5 7L9.5 9L13.5 4"
         .Questions => "M1.75 8a6.25 6.25 0 0 1 12.5 0a6.25 6.25 0 0 1 -12.5 0M6.2 6.3a1.9 1.9 0 0 1 3.7.6c0 1.2-1.9 1.6-1.9 2.7M8 11.6v.1"

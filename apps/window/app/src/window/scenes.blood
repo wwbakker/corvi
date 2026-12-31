@@ -64,6 +64,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "change-dashboard", msgs: [change(.Dashboard)] }
         Scene { name: "change-files", msgs: files_with([.Arrange(.ViewOnly)]) }
         Scene { name: "change-files-folder", msgs: files_with([.Files(.Side(true))]) }
+        Scene { name: "change-files-new", msgs: files_with([.Files(.Side(true)), .Files(.AskNew { dir: "example-web/docs", is_folder: false })]) }
         Scene { name: "change-files-chosen", msgs: files_with([.Files(.Side(true)), .Files(.Key { key: .Down, mods: ui.Mods {} }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } })]) }
         Scene { name: "change-find", msgs: [change(.Plan), .Arrange(.ViewOnly), .Hunt(.Open(plan_name("PROJ-131"))), .Type { field: .FindText, text: "the" }] }
         // What agents said is kept once a change ended.
@@ -82,6 +83,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "configuration-compare", msgs: configuration_with([.Config(.Compare("Default workspace/reviewer.subagent.md"))]) }
         Scene { name: "configuration-compare-beside", msgs: configuration_with([.Config(.Compare("Default workspace/reviewer.subagent.md")), .Flip(.CompareBeside)]) }
         Scene { name: "configuration-new", msgs: configuration_with([.Files(.AskNew { dir: "Default workspace", is_folder: false })]) }
+        Scene { name: "configuration-go-to", msgs: configuration_with([.Files(.GoTo)]) }
         Scene { name: "azure-devops", msgs: [.Go(.AzureDevops)] }
         Scene { name: "leftovers", msgs: [.Go(.Leftovers), .Machine(.Unfold("example-api-2f4c"))] }
         Scene { name: "workspace", msgs: [.Go(.Workspace { at: 0, view: .Projects })] }

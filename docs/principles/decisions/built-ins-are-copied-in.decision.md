@@ -16,7 +16,7 @@ reviewed: 2026-12-29
 | A new workspace is asked about, and gets them by default | Without them the first change has no workflow to follow. An empty workspace is a choice, not an accident. |
 | Copies are made one at a time after that, and never over a file of that type and name | Two files of one name would make the name mean neither. To start over, delete yours and copy it again. |
 | A harness is a choice by itself (`harness:<id>`) | Four files that said nothing but a program's name would be copied into every workspace, and a terminal must open also where nothing was copied. |
-| Copies are not updated, and differences are not announced | The file is yours. Configuration marks which copies differ, and compares them. |
+| Copies are not updated, and differences are not announced | The file is yours. An open copy says whether it differs, and is compared there; a list does not mark it, since most files are copies and there is nothing to do about it. |
 | A missing prompt refuses, with an offer to copy it in | Falling back to the shipped text would be using a built-in after all. |
 
 ## Rules
