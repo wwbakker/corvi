@@ -64,6 +64,8 @@ pub enum ProjectDeed {
     /// The repository that was typed.
     TakeRepository
     StartAgent
+    /// Go to the file with what Start tells the agent, by its key.
+    EditPrompt(str)
     ShowWindow(str)
     ShowChange(str)
     /// Open the dialog of a schedule by its id; empty for a new one.
@@ -519,6 +521,7 @@ priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
             m.write(.RepositoryPath, "")
             m.edit_project(key, .Add(path), false)
         }
+        .EditPrompt(key) => m.open_config(key)
         .StartAgent => {
             m.office.is_busy = true
             m.office.problem = ""

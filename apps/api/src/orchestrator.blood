@@ -39,6 +39,8 @@ pub struct OrchestratorStatus {
     queue: Vec<FeedbackEntry>
     changes: Vec<OrchestratedChange>
     others: Vec<OtherChange>
+    /// The key of the prompt that Start sends. Not from an older server, nor while one waits for news.
+    @std.Json(omit_empty) prompt: str = ""
     /// It is another one as soon as there is something for an orchestrator to do.
     revision: str = ""
 }

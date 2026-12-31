@@ -17,13 +17,13 @@ struct Found {
     is_on: bool
 }
 
-/// Whether it is the prompt that tells an agent to follow the workflow of its change.
-fn Found.is_for_workflow(found: Found) -> bool { found.file.kind == .Prompt && corvi_changes.last_part(found.file.id) == WORKFLOW_PROMPT }
+/// Whether it is the prompt that tells an agent to follow the workflow of its change. A project has none.
+pub fn is_for_workflow(file: corvi_configuration.ConfigFile) -> bool { file.kind == .Prompt && corvi_changes.last_part(file.id) == WORKFLOW_PROMPT }
 
 /// Whether it is offered in a change in this phase, or in a project when there is none. A project has no workflow, so the
 /// prompt for that is not for a project, whether its file says so or not.
 fn Found.is_offered_in(found: Found, phase: Option<corvi_changes.Phase>) -> bool {
-    if phase is .Some(it) { found.offered_in != .Project && (found.phases.is_empty() || found.phases.contains(it.name())) } else { found.offered_in != .Change && !found.is_for_workflow() }
+    if phase is .Some(it) { found.offered_in != .Project && (found.phases.is_empty() || found.phases.contains(it.name())) } else { found.offered_in != .Change && !is_for_workflow(found.file) }
 }
 
 /// Why it is not offered there.

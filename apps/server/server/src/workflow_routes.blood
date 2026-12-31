@@ -38,7 +38,7 @@ fn stage_of_project(project: corvi_projects.Project) -> corvi_scripts.Stage need
 fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
         corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects
-        corvi_event_log.EventLog, corvi_projects.Desk, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        corvi_event_log.EventLog, corvi_projects.Desk, corvi_scripts.Agents, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     if found.id == WORKFLOW_POINTERS {
         let all: std.Map<str, corvi_api.FlowPointer> = std.Map.new()
@@ -119,7 +119,7 @@ fn scripts_answer(project: corvi_projects.Project, kind: corvi_configuration.Kin
 }
 
 fn run_asked(stage: corvi_scripts.Stage, kind: corvi_configuration.Kind, ask: corvi_web.Ask) -> corvi_web.Answer
-    needs { corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_changes.Projects, corvi_scripts.Agents, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
     let sent = corvi_base.read_body<corvi_api.RunRequest>(ask)?
     corvi_base.answer_json(200, corvi_scripts.run(stage, kind, sent.key, sent.window)?)
 }

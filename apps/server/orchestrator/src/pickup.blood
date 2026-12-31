@@ -11,6 +11,11 @@ pub fn lacks_prompt(project: corvi_projects.Project) -> str needs { corvi_change
     corvi_scripts.lacks_prompt(corvi_scripts.Subject { project: .Some(project.facts()) }, corvi_scripts.ORCHESTRATOR_PROMPT)
 }
 
+/// The key of the prompt that the agent starts on; empty when there is none.
+pub fn prompt_key(project: corvi_projects.Project) -> str needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    corvi_scripts.prompt_key(corvi_scripts.subject_of_project(project.facts()), corvi_scripts.ORCHESTRATOR_PROMPT)
+}
+
 /// Opens it in front, on the profile of the user's own agents and with the prompt that the project has for it, and answers its
 /// window.
 pub fn start_pickup(project: corvi_projects.Project) -> str

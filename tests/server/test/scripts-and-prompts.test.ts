@@ -217,6 +217,7 @@ test("a prompt that needs an agent finds the one there is, or starts one", async
   await mine("own.prompt", "label: Own\ntarget: new\nstart: claude\nsubmit: true", "Alone");
   const own = (await run(path, "prompts", "workspace:own")).body;
   expect(own.started).toBe(true);
+  expect(own).not.toHaveProperty("inFront");
   expect(own.window.id).not.toBe(agent.window);
 }, 60_000);
 

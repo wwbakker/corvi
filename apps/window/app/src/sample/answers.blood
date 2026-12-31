@@ -39,6 +39,7 @@ fn Sample.made_up() -> Sample {
     for one in s.projects {
         s.files.push(MadeFile { root: folder_of_project(one), path: PROJECT_FILE, text: sample_record(one) })
         s.files.push(MadeFile { root: folder_of_project(one), path: "notes/themes.md", text: "# Themes\n\nEvery page is looked at in each of them.\n" })
+        if one.id == SAMPLE_WITH_PROMPT { s.files.push(MadeFile { root: folder_of_project(one), path: "orchestrator.prompt.md", text: SAMPLE_PICKUP }) }
     }
     s
 }

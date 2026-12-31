@@ -46,7 +46,12 @@ fn answer_orchestrator(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.
     let workspace = workspace_asked(ask)?
     match found.id {
         ORCHESTRATORS => corvi_base.answer_json(200, corvi_orchestrator.overview(workspace)?)
-        ORCHESTRATOR_STATUS => corvi_base.answer_json(200, corvi_orchestrator.status(workspace, project_asked(ask)?)?)
+        ORCHESTRATOR_STATUS => {
+            let project = corvi_projects.must_find(workspace, project_asked(ask)?)?
+            let status = corvi_orchestrator.status(workspace, project.id)?
+            status.prompt = corvi_orchestrator.prompt_key(project)
+            corvi_base.answer_json(200, status)
+        }
         START_ENTRY => {
             let project = project_asked(ask)?
             corvi_base.answer_json(201, corvi_orchestrator.start(workspace, project, corvi_base.read_body<corvi_api.EntryStart>(ask)?.entry)?)

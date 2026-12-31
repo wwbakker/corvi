@@ -620,6 +620,18 @@ test "Start without its prompt offers to copy it in, and says to press it again"
     assert m.office.problem == "pi is not installed" && !m.can_copy_in()
 }
 
+test "the prompt that Start sends is opened where it is, the project's own or the workspace's" {
+    let places: Vec<(str, corvi_api.FileRoot)> = [("workspace:orchestrator", workspace_root("oss")), ("project:orchestrator", corvi_api.FileRoot { tag: "project", workspace: "oss", project: "web" })]
+    for (key, root) in places {
+        let m = on_web(.Feedback)
+        m.config = Config {}
+        m.update(.Project(.EditPrompt(key.clone())))
+        assert m.open_project() == .Some(0) && m.screen is .Project { view: .Files, .. }
+        std.test.assert_eq(key, m.config.awaited_in, corvi_core.root_query(root))
+        assert m.config.awaited == key
+    }
+}
+
 test "a schedule is turned off, approved and deleted by what is on screen" {
     let m = with_offers(one_schedule(deps(), "deps.prompt.md", "of-Deps", false))
     m.update(.Project(.Turn { id: "deps", on: false }))

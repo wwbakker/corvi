@@ -50,7 +50,8 @@ pub fn read_script(text: str) -> Result<Script, Vec<str>> {
 @derive(Eq, Show)
 pub struct Prompt {
     label: str
-    /// "active", "agent" or "new", and the command that a new window starts with.
+    /// "active", "agent" or "new", and the command that a new window starts with. A new one without a command is the user's own
+    /// agent, which begins with the text.
     target: str
     start: str
     is_submitted: bool
@@ -74,7 +75,8 @@ pub fn read_prompt(text: str) -> Result<Prompt, Vec<str>> {
     if !((corvi_base.field(reading.fields, "notify") ?? .Bool { value: false }) is .Bool { value: false }) { reading.reasons.push("notify: applies to scripts") }
     if corvi_base.flag_field(reading.fields, "keepOpen") == .Some(true) { reading.reasons.push("keepOpen: applies to scripts") }
     if corvi_base.flag_field(reading.fields, "onCreate") == .Some(true) { reading.reasons.push("onCreate: applies to a script with target: new") }
-    if reading.reasons.is_empty() && target == "new" && start.is_empty() { reading.reasons.push("start: required, or the prompt would land in a shell") }
     if !reading.reasons.is_empty() { return .Err(reading.reasons) }
-    .Ok(Prompt { label, target, start, is_submitted, phases, offered_in, is_on, warnings: time_warnings(reading.fields), body: body_of(text) })
+    let warnings = time_warnings(reading.fields)
+    if target == "new" && start.is_empty() && reading.has("submit") && !is_submitted { warnings.push("submit: a new agent begins with the text at once, so it does not wait; name a command in start for that") }
+    .Ok(Prompt { label, target, start, is_submitted, phases, offered_in, is_on, warnings, body: body_of(text) })
 }

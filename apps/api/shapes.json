@@ -1138,6 +1138,7 @@
       "queue": ["FeedbackEntry"],
       "changes": ["OrchestratedChange"],
       "others": ["OtherChange"],
+      "prompt?": "string",
       "revision": "string"
     },
     "OtherChange": { "changeId": "string", "title": "string", "coolingUntil?": "string" },
@@ -1415,6 +1416,7 @@
     "RunResult": {
       "submitted": "boolean",
       "started": "boolean",
+      "inFront?": "boolean",
       "window": { "id": "string", "label?": "string" }
     },
     "Schedule": {

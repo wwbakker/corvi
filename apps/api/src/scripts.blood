@@ -23,6 +23,8 @@ pub struct RunResult {
     submitted: bool
     /// The window was opened for it.
     started: bool
+    /// And it is in front of the other terminals now. Not from an older server.
+    @std.Json(rename: "inFront", omit_empty) in_front: Option<bool> = .None
     window: RunWindow
 }
 

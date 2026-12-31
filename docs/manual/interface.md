@@ -614,7 +614,8 @@ the orchestrator has turned an entry into a change, its mark is fixed.
 Marked entries are picked up in a [project](#projects), by any agent of the project that is asked to. **Start** on
 the project's **Feedback** view opens a new one for it: an ordinary terminal of the project, on the project's
 default user harness profile or else the workspace's, on the prompt named
-[`orchestrator`](configuration.md#scripts-and-prompts) of the project or its workspace, which you can edit. It takes only the entries whose repositories are
+[`orchestrator`](configuration.md#scripts-and-prompts) of the project or its workspace. **Edit prompt** beside it opens that file, and
+**Pick up feedback as orchestrator** in the project's **Actions** menu opens such an agent too. It takes only the entries whose repositories are
 all in the project's list. An entry that no project covers is
 picked up by nobody, and is tagged **no project** in the list, unless a closed project covers it: **Add to a project…** on the entry puts its
 repositories in a project, or in a new one. One

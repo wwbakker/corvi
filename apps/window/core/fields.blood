@@ -49,11 +49,11 @@ pub const FIELDS: [FieldSpec; 74] = [
     }
     FieldSpec {
         of: "prompt", name: "start", kind: "text", fallback: "none", note: "a shell command line"
-        about: "What a started window runs. Required for a prompt into a new window — otherwise the text would land in a shell. The fallback for an agent window with none running; without it, such a prompt has nowhere to go."
+        about: "What a started window runs. For a new window; without it, one opens with your default agent, which begins with the text. Also the fallback for an agent window with none running; without it, such a prompt has nowhere to go."
     }
     FieldSpec {
         of: "prompt", name: "submit", kind: "toggle", fallback: "false"
-        about: "Press Enter after pasting. Without it the text waits in the agent's editor."
+        about: "Press Enter after pasting. Without it the text waits in the agent's editor. A new window without start begins with the text at once."
     }
     FieldSpec {
         of: "prompt", name: "phases", kind: "choices", fallback: "every phase", choices: "Ideation Implementation Verification Blocked Completed Cancelled"

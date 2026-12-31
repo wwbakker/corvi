@@ -40,8 +40,7 @@ fn sight_of(project: corvi_projects.Project) -> corvi_configuration.Known needs 
 
 fn is_startable(known: corvi_configuration.Known, at: u64) -> bool {
     let file = known.files[at]
-    // That one tells an agent to follow the workflow of its change.
-    STARTED.any({ it => it == file.kind }) && !(file.kind == .Prompt && corvi_changes.last_part(file.id) == corvi_scripts.WORKFLOW_PROMPT)
+    STARTED.any({ it => it == file.kind }) && !corvi_scripts.is_for_workflow(file)
 }
 
 fn target_at(known: corvi_configuration.Known, at: u64) -> Target fails { corvi_base.Refusal } {

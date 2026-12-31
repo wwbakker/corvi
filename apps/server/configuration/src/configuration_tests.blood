@@ -207,6 +207,17 @@ test "a script and a prompt say where they are offered, and one with phases is f
     std.test.assert_eq("sets up", offered_with(.Script, "offeredIn: project\nonCreate: true\n"), "onCreate: a project has no checkouts to set up, and offeredIn says project")
 }
 
+test "a prompt for a new window needs no command, and is told that it cannot wait then" {
+    for (fields, warnings) in [("", 0u64), ("submit: true\n", 0), ("submit: false\n", 1), ("submit: false\nstart: claude\n", 0)] {
+        let .Ok(read) = read_prompt("---\nlabel: A\ntarget: new\n$fields---\nLook.\n") else { std.test.assert_eq(fields, "refused", "read"); return }
+        std.test.assert_eq(fields, read.warnings.len(), warnings)
+        assert warnings == 0 || read.warnings[0].starts_with("submit: ")
+    }
+    // Pasting into an agent can leave the text there.
+    let .Ok(near) = read_prompt("---\nlabel: A\nsubmit: false\n---\nLook.\n") else { assert false; return }
+    assert near.warnings.is_empty()
+}
+
 fn warned_in(source: Source, offered_in: str) -> Vec<str> { said_of(ConfigFile { kind: .Prompt, id: "a", relative: "a", source, text: "---\nlabel: A\nofferedIn: $offered_in\n---\nx" }).warnings }
 
 test "a checkout's file for projects alone is told that nothing offers it" {

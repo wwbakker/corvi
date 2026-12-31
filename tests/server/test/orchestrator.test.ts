@@ -253,6 +253,14 @@ test("Start sends the prompt that the project has for it, and without one names 
   const said = async (window: string): Promise<string | undefined> =>
     (await agentIn(corvi.root(), "pi", window)).args[1];
   const shared = "workspaces/main/orchestrator.prompt.md";
+  // The page leads to the file that is sent. Which that is, is no news for an agent that waits.
+  const { revision } = (await api.get(`/api/orchestrator/status${project}`)).body;
+  const led = async (): Promise<string | undefined> => {
+    const { body } = await api.get(`/api/orchestrator/status${project}`);
+    expect(body.revision).toBe(revision);
+    return body.prompt;
+  };
+  expect(await led()).toBe("workspace:orchestrator");
   // The one that Corvi ships, filled in.
   const prompts = (await api.get("/api/projects/empty/prompts?workspace=main")).body;
   expect(prompts.map(({ key }: { key: string }) => key)).toContain("workspace:orchestrator");
@@ -260,12 +268,19 @@ test("Start sends the prompt that the project has for it, and without one names 
   expect(shipped).toContain('project "Empty" (empty)');
   expect(shipped).toContain(join(corvi.root(), "projects", "main", "empty"));
   expect(shipped).not.toContain("{");
+  // Picked in the menu, it opens such an agent too.
+  const picked = await api.post("/api/projects/empty/prompts?workspace=main", {
+    key: "workspace:orchestrator",
+  });
+  expect(picked.body).toMatchObject({ submitted: true, started: true, inFront: true });
+  expect(await said(picked.body.window.id)).toBe(shipped);
 
   await corvi.write(shared, "---\nlabel: Mine\n---\nPick up {project_title}.\n");
   expect(await said((await pickup()).body.window)).toContain("Pick up Empty.");
   const own = "projects/main/empty/orchestrator.prompt.md";
   await corvi.write(own, "---\nlabel: Own\n---\nOnly the small ones.\n");
   expect(await said((await pickup()).body.window)).toContain("Only the small ones.");
+  expect(await led()).toBe("project:orchestrator");
 
   // One with a mistake in it is there: it is not passed over, and there is nothing to copy in.
   await corvi.write(
@@ -276,10 +291,12 @@ test("Start sends the prompt that the project has for it, and without one names 
   expect(wrong.status).toBe(400);
   expect(wrong.body.error).toContain("phases: ");
   expect(wrong.body).not.toHaveProperty("lacks");
+  expect(await led()).toBe("project:orchestrator");
   await rm(join(corvi.root(), own));
   await rm(join(corvi.root(), shared));
   const { list } = windowsOf(api, "projects/empty");
   const before = (await list()).length;
+  expect(await led()).toBeUndefined();
   const refused = await pickup();
   expect(refused.status).toBe(409);
   expect(refused.body).toEqual({ error: expect.any(String), lacks: "orchestrator.prompt.md" });

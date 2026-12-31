@@ -259,8 +259,8 @@ A prompt's fields:
 | --- | --- |
 | `label` | how the menu names it (required) |
 | `target` | `active` (the agent you are on; the default), `agent` (the window an agent runs in) or `new` |
-| `start` | what a started window runs: required for `new`, the fallback for `agent` with none running |
-| `submit` | press Enter after pasting; without it the text waits in the agent's editor |
+| `start` | what a started window runs. For `new` without it, your default agent opens and begins with the text; for `agent` it is the fallback when none is running |
+| `submit` | press Enter after pasting; without it the text waits in the agent's editor. An agent that begins with the text does not wait |
 | `phases` | the change phases it is offered in; every phase when absent |
 | `offeredIn` | `change`, `project` or `both`; when absent `both`, or `change` for a file with `phases` |
 | `enabled` | `false` turns it off |
@@ -276,8 +276,8 @@ Corvi ships three prompts. `brief` (**Send PLAN.md instructions**) is offered in
 first prompt of an agent a change starts on its workflow: it tells the agent to read the workflow
 and its current step through Corvi's tools and go on. Sent from the menu (or `corvi prompt run`) on
 a change with no workflow, it is refused: attach one on the **Workflow** tab first. `orchestrator` (**Pick up feedback as
-orchestrator**) is offered in projects. It is what **Start** on the project's **Feedback** view sends to a new agent, and a
-[schedule](interface.md#schedules) can start it too.
+orchestrator**) is offered in projects, and opens a new agent there. It is what **Start** on the project's **Feedback** view sends
+too, and a [schedule](interface.md#schedules) can start it.
 
 The body is filled with the change's facts when it runs: `{id}`, `{title}`, `{branch}`, `{plan}`
 (the plan file's path), `{state}`, `{dir}` (the change's directory), `{repos}` (the names of its
