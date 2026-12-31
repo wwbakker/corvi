@@ -96,6 +96,111 @@ test "records of a change and its checkouts stay where they are" {
     assert m.dialog is .None
 }
 
+test "files that git did not name are listed with why, until it answers again" {
+    let d = Desk.opened([.Go(.Change { at: 0, view: .Files }), .Files(.Side(true))])
+    let b = d.m.browse() ?? 0
+    let mount = d.m.cabinet.browses[b].mounts[0].clone()
+    let tree = d.m.cabinet.browses[b].key.clone()
+    if !d.m.cabinet.browses[b].is_open(mount.name) { d.m.update(.Files(.Unfold(mount.name.clone()))) }
+    d.show()
+    let said = about_place(mount.name, "git was killed")
+    let entries = "\"entries\":[{\"name\":\"out\",\"path\":\"out\",\"kind\":\"directory\"}]"
+    assert !d.texts().contains(said)
+    d.m.granted(.Listing { tree, dir: mount.name.clone() }, 200, "{$entries,\"problem\":\"git was killed\"}")
+    d.show()
+    assert d.texts().contains(said)
+    let _ = d.m.sent()
+    assert d.click_on(place_of("body/page/work/behind/sheet/panes/view/files/side").child("list-problem").index(0).child("does").child("again"))
+    d.m.follow()
+    // The made-up server has a git that answers.
+    d.show()
+    assert !d.texts().contains(said)
+}
+
+test "what git did not say of a deletion is a warning, and it can go on" {
+    let d = Desk.opened([])
+    d.m = on_files()
+    d.m.update(.Files(.AskDelete("web/a.ts")))
+    let _ = d.m.sent()
+    let said = "Git did not say what it can bring back, so all of this may be lost: git was killed"
+    d.m.granted(.Assessed { path: "web/a.ts" }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[{\"path\":\"a.ts\",\"reason\":\"unknown\"}],\"lostCount\":1,\"revision\":\"d1\",\"problem\":\"git was killed\"}")
+    d.show()
+    assert d.texts().contains(said) && d.texts().contains("may be lost")
+    d.m.update(.Files(.Delete))
+    assert d.m.sent().contains("revision=d1")
+    // Of an empty folder there is nothing to name, and git still did not say that it can bring it back.
+    d.m = on_files()
+    d.m.update(.Files(.AskDelete("web/src")))
+    d.m.granted(.Assessed { path: "web/src" }, 200, "{\"file\":\"src\",\"kind\":\"folder\",\"files\":0,\"lost\":[],\"lostCount\":0,\"revision\":\"d2\",\"problem\":\"git was killed\"}")
+    d.show()
+    assert d.texts().contains(said) && !d.texts().any({ it => it.contains("Git can bring it back") })
+}
+
+test "files that could not be read are told, and those that were stay" {
+    let d = Desk.opened([])
+    d.m = on_files()
+    d.m.granted(.Listing { tree: "change a", dir: "web" }, 400, "{\"error\":\"No worktree.\"}")
+    d.show()
+    let said = "web: its files could not be read: No worktree."
+    assert d.texts().contains(said) && names(d.m).contains("1web/a.ts")
+    // That nothing answers is told elsewhere.
+    d.m.granted(.Listing { tree: "change a", dir: "web" }, 0, "")
+    assert d.m.cabinet.browses[0].list_problem(0) == said
+    d.m.granted(.Listing { tree: "change a", dir: "web" }, 200, "{\"entries\":[]}")
+    assert d.m.cabinet.browses[0].list_problem(0).is_empty()
+    d.m.update(.Files(.GoTo))
+    d.m.granted(.AllFiles { of: d.m.cabinet.browses[0].mounts[1].root.clone() }, 400, "{\"error\":\"No change.\"}")
+    d.show()
+    assert d.texts().contains("The change: its files could not be read: No change.") && !d.texts().contains("Reading…")
+}
+
+test "the clock does not ask again for what has no answer yet" {
+    let m = on_files()
+    let _ = m.sent()
+    m.outdate(.Files)
+    m.outdate(.Local)
+    m.follow()
+    let first = m.sent()
+    assert first.contains("GET /files/list?root=change&change=a&dir= \n") && first.contains("/local?path=")
+    for _ in 0..3 {
+        m.now_ns += 20_000_000_000
+        m.poll()
+        m.follow()
+    }
+    std.test.assert_eq("without an answer", m.sent(), "")
+    m.granted(.Listing { tree: "change a", dir: "" }, 200, "{\"entries\":[]}")
+    m.now_ns += 20_000_000_000
+    m.poll()
+    m.follow()
+    std.test.assert_eq("with one", m.sent(), "GET /files/list?root=change&change=a&dir= \n")
+    // Something was done, and what is on its way can be from before that.
+    m.outdate(.Files)
+    m.follow()
+    assert m.sent().contains("GET /files/list?root=change&change=a&dir= \n")
+}
+
+test "a file is looked for in a list that git did not make, which says so" {
+    let d = Desk.opened([])
+    d.m = on_files()
+    d.m.update(.Files(.GoTo))
+    let of = d.m.cabinet.browses[0].mounts[0].root.clone()
+    d.m.granted(.AllFiles { of: of.clone() }, 200, "{\"files\":[\"out/key.txt\"],\"truncated\":false,\"problem\":\"git was killed\"}")
+    d.show()
+    let said = about_place("web", "git was killed")
+    assert d.texts().contains(said) && d.m.found_files() == ["web/out/key.txt"]
+    d.m.granted(.AllFiles { of }, 200, "{\"files\":[\"a.ts\"],\"truncated\":false}")
+    d.show()
+    assert !d.texts().contains(said)
+}
+
+test "a folder that was closed since says nothing of git any more" {
+    let m = on_files()
+    m.granted(.Listing { tree: "change a", dir: "web" }, 200, "{\"entries\":[],\"problem\":\"git was killed\"}")
+    assert m.cabinet.browses[0].list_problem(0) == "web: git was killed" && m.cabinet.browses[0].list_problem(1).is_empty()
+    m.update(.Files(.Unfold("web")))
+    assert m.cabinet.browses[0].list_problem(0).is_empty()
+}
+
 test "a file is found by a few letters over the whole change" {
     let m = on_files()
     let _ = m.sent()

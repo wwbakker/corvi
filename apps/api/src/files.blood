@@ -15,10 +15,19 @@ pub struct FileRoot {
 pub struct TreeEntry { name: str, path: str, kind: str }
 
 @derive(std.Json, Eq, Show)
-pub struct TreeListing { entries: Vec<TreeEntry> }
+pub struct TreeListing {
+    entries: Vec<TreeEntry>
+    /// Why there may be too much or too little in it, such as a git that did not answer: a sentence for people, without a capital.
+    @std.Json(omit_empty) problem: str = ""
+}
 
 @derive(std.Json, Eq, Show)
-pub struct FileList { files: Vec<str>, truncated: bool }
+pub struct FileList {
+    files: Vec<str>
+    truncated: bool
+    /// As in `TreeListing`.
+    @std.Json(omit_empty) problem: str = ""
+}
 
 /// A file as it is shown: `tag` is "Text", "Image", "Binary" or "TooLarge".
 @derive(std.Json, Eq, Show)
@@ -69,6 +78,8 @@ pub struct Deletion {
     lost: Vec<LostPath>
     @std.Json(rename: "lostCount") lost_count: u64
     revision: str
+    /// Why git did not say what it can bring back. Everything is in `lost` then, as "unknown".
+    @std.Json(omit_empty) problem: str = ""
 }
 
 /// A file that is not as it was committed; `index` and `worktree` are git's letters.

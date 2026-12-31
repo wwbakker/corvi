@@ -223,6 +223,14 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
             link_to(mut v, p, "move", "Move them", .Config(.SplitActions { mount: i }))
         }
     }
+    for i in 0..m.cabinet.browses[b].mounts.len() {
+        let problem = m.cabinet.browses[b].list_problem(i)
+        if problem.is_empty() { continue }
+        v.col_at("list-problem", i, ui.Box { gap: 6.0 }) { mut v =>
+            prose(mut v, "text", problem, 11.5, p.warn)
+            v.row("does", ui.Box {}) { mut v => button(mut v, p, "again", "Try again", .Plain, .Files(.ReadAgain)) }
+        }
+    }
     let locals = m.cabinet.git.locals_in(m.cabinet.browses[b])
     let shown = m.cabinet.browses[b].focused()
     v.stack("tree", ui.Box { w: .Fill, h: .Fill }) { mut v =>
