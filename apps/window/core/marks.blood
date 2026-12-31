@@ -1,0 +1,235 @@
+/// What the list of fields can tell of a configuration file while it is typed: what is wrong and where, and what can come
+/// next. The server decides what a file is once it is saved; this only says it sooner.
+namespace corvi_core
+
+/// A place in a text, and what there is to say of it: an error, or only a remark.
+@derive(Eq, Show)
+pub struct Mark { from: u64, to: u64, why: str, is_error: bool }
+
+/// Something that can be written: what it is called, what is said of it, and what is typed for it.
+@derive(Eq, Show)
+pub struct Offer { label: str, detail: str, about: str, apply: str }
+
+/// What can come in the place of what was typed from here on.
+@derive(Eq, Show)
+pub struct Offers { from: u64, all: Vec<Offer> }
+
+/// The fields at the top of a file and where they start; of a workflow that is all of it.
+priv fn yaml_of(kind: str, text: str) -> Option<(str, u64)> {
+    if kind == "workflow" { return .Some((text.clone(), 0)) }
+    let parts = parts_of(text)?
+    .Some((parts.fields, 4))
+}
+
+priv fn spec_of(kind: str, name: str) -> Option<u64> {
+    for i in fields_of(kind) { if FIELDS[i].name == name && FIELDS[i].kind != "body" { return .Some(i) } }
+    .None
+}
+
+/// The values a field takes; none when it takes others too.
+priv fn values_of(spec: FieldSpec) -> Vec<str> {
+    match spec.kind {
+        "toggle" => ["true", "false"]
+        "choice" | "choices" => spec.choices.split(" ")
+        _ => []
+    }
+}
+
+/// Where the lines of a text start.
+priv fn starts_of(lines: [str]) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    for line in lines { out.push(out[out.len() - 1] + line.len() + 1) }
+    out
+}
+
+/// What is wrong with a file of this kind, as far as its text and the list of fields can tell.
+pub fn field_marks(kind: str, text: str) -> Vec<Mark> {
+    let .Some((fields, base)) = yaml_of(kind, text) else { return [] }
+    if (try yaml.parse_with("$fields\n", yaml.Options { allow_duplicate_keys: false })) is .Err(e) {
+        let (from, to) = rest_of_line(fields, e.offset)
+        return [Mark { from: base + from, to: base + to, why: e.msg.clone(), is_error: true }]
+    }
+    let json = yaml_json(fields) ?? return []
+    let out: Vec<Mark> = []
+    if json != "null" && !json.starts_with("{") {
+        let (from, to) = rest_of_line(fields, 0)
+        return [Mark { from: base + from, to: base + to, why: "Write the fields as `name: value`.", is_error: true }]
+    }
+    if kind == "workflow" { return out }
+    let lines = fields.split("\n")
+    let starts = starts_of(lines)
+    for i in 0..lines.len() {
+        let name = key_of(lines[i]) ?? continue
+        let start = base + starts[i]
+        let after = lines[i].find(":") ?? continue
+        // Fields in braces have no lines of their own.
+        let value = json_at(json, [name.clone()]) ?? continue
+        let .Some(at) = spec_of(kind, name) else {
+            out.push(Mark { from: start, to: start + after, why: "$name is not a field that Corvi reads here.", is_error: false })
+            continue
+        }
+        let spec = FIELDS[at]
+        if value == "null" {
+            if spec.is_required { out.push(Mark { from: start, to: start + after, why: "$name is required.", is_error: true }) }
+            continue
+        }
+        let values = values_of(spec)
+        if values.is_empty() { continue }
+        let end = if field_lines(lines, name) is .Some((_, to)) { base + starts[to] - 1 } else { start + lines[i].len() }
+        // A value on lines of its own is said to be wrong at the name.
+        let own = lines[i][after + 1..lines[i].len()]
+        let word = own[0..own.len() - remark_of(lines[i]).len()].trim()
+        let (from, to) = if word.is_empty() { (start, start + after) } else { value_place(text, start + after + 1, word) }
+        let one_of = std.text.join(values, ", ")
+        if spec.kind == "choices" {
+            if !value.starts_with("[") {
+                out.push(Mark { from, to, why: "$name is a list, such as [${values[0]}].", is_error: true })
+                continue
+            }
+            let seen = start + after + 1
+            for (_, raw) in json_members(value) {
+                let item = json_text(raw, []) ?? raw
+                let (a, b) = word_place(text, seen, end, item) ?? (from, to)
+                if b > seen { seen = b }
+                if !values.contains(item) { out.push(Mark { from: a, to: b, why: "$item is not one of $one_of.", is_error: true }) }
+            }
+            continue
+        }
+        let said = if value.starts_with("\"") { json_text(value, []) ?? "" } else { value.clone() }
+        let is_flag = said == "true" || said == "false"
+        if !values.contains(said) { out.push(Mark { from, to, why: if value.starts_with("[") || value.starts_with("{") { "$name is one of $one_of." } else { "$said is not one of $one_of." }, is_error: !spec.is_open || value.starts_with("[") || value.starts_with("{") }) }
+        else if is_flag && value.starts_with("\"") { out.push(Mark { from, to, why: "Write $said without quotes.", is_error: true }) }
+    }
+    for i in fields_of(kind) {
+        let spec = FIELDS[i]
+        if spec.is_required && spec.kind != "body" && json_at(json, [spec.name.clone()]) is .None { out.push(Mark { from: 0, to: 3, why: "${spec.name} is required.", is_error: true }) }
+    }
+    out
+}
+
+/// From a place to the end of its line. At the end of one it is all of that line, or of the last before it that says something.
+priv fn rest_of_line(text: str, at: u64) -> (u64, u64) {
+    let from = if at < text.len() { at } else { text.len() }
+    while from > 0 && from < text.len() && text.byte(from) & 0xC0 == 0x80 { from -= 1 }
+    let to = from
+    while to < text.len() && text.byte(to) != '\n' { to += 1 }
+    if !text[from..to].trim().is_empty() { return (from, to) }
+    while to > 0 && (text.byte(to - 1) == '\n' || text.byte(to - 1) == ' ') { to -= 1 }
+    from = to
+    while from > 0 && text.byte(from - 1) != '\n' { from -= 1 }
+    (from, to)
+}
+
+priv fn value_place(text: str, from: u64, word: str) -> (u64, u64) {
+    let at = from + (text[from..text.len()].find(word) ?? 0)
+    (at, at + word.len())
+}
+
+priv fn is_word(b: u8) -> bool { b == '-' || b == '_' || b >= 0x80 || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// Where a word stands by itself between two places.
+priv fn word_place(text: str, from: u64, to: u64, word: str) -> Option<(u64, u64)> {
+    if word.is_empty() { return .None }
+    let at = from
+    while at + word.len() <= to {
+        let end = at + word.len()
+        if text[at..text.len()].starts_with(word) && !is_word(text.byte(at - 1)) && (end == text.len() || !is_word(text.byte(end))) { return .Some((at, end)) }
+        at = text.next_grapheme(at)
+    }
+    .None
+}
+
+/// What the server says of the file as it is saved, at the field that each thing names first: `field: why`, or `field is not
+/// supported here`. What was found in `own` already is not said of the same field again, and what names no field has no place.
+pub fn said_marks(kind: str, text: str, said: [str], is_error: bool, own: [Mark]) -> Vec<Mark> {
+    let out: Vec<Mark> = []
+    if kind == "workflow" { return out }
+    let .Some((fields, base)) = yaml_of(kind, text) else { return out }
+    let lines = fields.split("\n")
+    let starts = starts_of(lines)
+    for one in said {
+        let first = one[0..one.find(" ") ?? continue]
+        let name = if first.ends_with(":") { first[0..first.len() - 1].clone() } else { first.clone() }
+        let .Some((line, _)) = field_lines(lines, name) else { continue }
+        let from = base + starts[line]
+        let to = from + lines[line].len()
+        if own.any({ mark => (mark.is_error || !is_error) && mark.from >= from && mark.from <= to }) { continue }
+        out.push(Mark { from, to, why: one.clone(), is_error })
+    }
+    out
+}
+
+/// What can be written at a place: names of fields at the start of a line, and values after a name or a dash. Only when it is asked
+/// for on a line with nothing on it, and nothing when what is there is all there is to offer.
+pub fn field_offers(kind: str, text: str, at: u64, is_asked: bool) -> Option<Offers> {
+    if kind == "workflow" { return .None }
+    let (fields, base) = yaml_of(kind, text)?
+    if at < base || at > base + fields.len() { return .None }
+    let within = at - base
+    let start = within
+    while start > 0 && fields.byte(start - 1) != '\n' { start -= 1 }
+    let stop = within
+    while stop < fields.len() && fields.byte(stop) != '\n' { stop += 1 }
+    let after = fields[within..stop].clone()
+    // In the middle of a word nothing is offered: it would go before the rest of it.
+    if !after.is_empty() && is_word(after.byte(0)) { return .None }
+    let from = within
+    while from > start && is_word(fields.byte(from - 1)) { from -= 1 }
+    let typed = fields[from..within].clone()
+    let lines = fields.split("\n")
+    if from == start {
+        if (typed.is_empty() && !is_asked) || !after.trim().is_empty() { return .None }
+        let all: Vec<Offer> = []
+        for i in fields_of(kind) {
+            let spec = FIELDS[i]
+            if spec.kind == "body" || field_lines(lines, spec.name) is .Some(_) { continue }
+            let detail = if spec.is_required { "required" } else if spec.fallback.is_empty() { "" } else { "default: ${spec.fallback}" }
+            all.push(Offer { label: spec.name.clone(), detail, about: spec.about.clone(), apply: "${spec.name}: " })
+        }
+        return narrowed(base + from, all, typed, false)
+    }
+    // A value: after the name of its field, or after a dash under it.
+    let lead = fields[start..from].clone()
+    let is_item = lead.trim() == "-" && lead.ends_with(" ")
+    let named = if is_item { owner_of(fields[0..start]) } else { key_of(lead) }
+    let name = named?
+    let spec = FIELDS[spec_of(kind, name)?]
+    let values = values_of(spec)
+    if values.is_empty() || (is_item && spec.kind != "choices") { return .None }
+    let is_many = spec.kind == "choices"
+    let own = if is_item { "" } else { lead[(lead.find(":") ?? 0) + 1..lead.len()].clone() }
+    let is_in_list = is_many && own.trim().starts_with("[") && !own.contains("]")
+    // After a value there is no second one, but in a list.
+    if !is_item && !own.trim().is_empty() && !(is_in_list && (own.trim().ends_with(",") || own.trim() == "[")) { return .None }
+    let gap = if !is_item && own.is_empty() { " " } else { "" }
+    let all: Vec<Offer> = []
+    for value in values {
+        let apply = if is_many && !is_item && !is_in_list { "$gap[$value]" } else { "$gap$value" }
+        all.push(Offer { label: value.clone(), detail: "", about: spec.about.clone(), apply })
+    }
+    narrowed(base + from, all, typed, true)
+}
+
+/// Those that start with what was typed, and then those that have it elsewhere; none when it is written out already.
+priv fn narrowed(from: u64, all: [Offer], typed: str, is_value: bool) -> Option<Offers> {
+    let low = typed.lower()
+    let first: Vec<Offer> = []
+    let then: Vec<Offer> = []
+    for one in all {
+        if is_value && one.label == typed { return .None }
+        if one.label.lower().starts_with(low) { first.push(one.clone()) } else if one.label.lower().contains(low) { then.push(one.clone()) }
+    }
+    for one in then { first.push(one.clone()) }
+    if first.is_empty() { .None } else { .Some(Offers { from, all: first }) }
+}
+
+/// The field that a line under these is a part of.
+priv fn owner_of(above: str) -> Option<str> {
+    let lines = above.split("\n")
+    for i in 0..lines.len() {
+        let line = lines[lines.len() - 1 - i].clone()
+        if key_of(line) is .Some(name) { return .Some(name) }
+        if !line.is_empty() && !line.starts_with(" ") && !line.starts_with("-") && !line.starts_with("#") { return .None }
+    }
+    .None
+}

@@ -389,7 +389,7 @@ fn cheat_sheet(p: Palette, mut v: ui.View<Msg>) {
             for j in 0..rows.len() {
                 v.row_ix(j, ui.Box { h: .Hug, gap: 12.0 }) { mut v =>
                     let (key, what) = rows[j].clone()
-                    v.row("key", ui.Box { w: .Fixed(150.0), h: .Fixed(18.0) }) { mut v => say(mut v, "text", key, 12.0, ui.FACE_MONO, p.text) }
+                    v.row("key", ui.Box { w: .Fixed(150.0), h: .Fixed(18.0) }) { mut v => say(mut v, "text", key, 12.0, p.mono, p.text) }
                     prose(mut v, "what", what, 12.5, p.muted)
                 }
             }
@@ -539,7 +539,7 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
                         v.row_ix(i, ui.Box { h: .Fixed(24.0), gap: 10.0, align: .Center }) { mut v =>
                             if !one.url.is_empty() { v.on_click(.OpenUrl(one.url.clone())) }
                             clipped(mut v, "subject", one.subject, 13.0, ui.FACE_REGULAR, if one.url.is_empty() { p.text } else { p.info })
-                            say(mut v, "sha", if one.sha.len() > 7 { one.sha[0..7].clone() } else { one.sha.clone() }, 11.5, ui.FACE_MONO, p.muted)
+                            say(mut v, "sha", if one.sha.len() > 7 { one.sha[0..7].clone() } else { one.sha.clone() }, 11.5, p.mono, p.muted)
                         }
                         if !one.url.is_empty() { on_link(m, mut v, one.url) }
                     }

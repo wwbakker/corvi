@@ -132,6 +132,7 @@ priv fn Paper.accept(mut p: Paper, doc: corvi_api.PlanDoc) {
 fn Model.write_on(mut m: Model, name: str, input: PadInput, room: Room) {
     let Some(at) = m.paper(name) else { return }
     let _ = m.papers[at].pad.fit(room.w, room.h, room.grid())
+    let heard = input.clone()
     match m.papers[at].pad.take(input, m.now_ns, room.grid()) {
         .Copy(text) => m.copied = .Some(text)
         .Paste => m.pastes_into = name.clone()
@@ -139,6 +140,7 @@ fn Model.write_on(mut m: Model, name: str, input: PadInput, room: Room) {
         .Nothing => {}
     }
     m.pad_typed(at)
+    m.offer_after(name, heard, room.cell)
     if input is .Focus(false) && !(m.papers[at].keep is .Nowhere) && !m.papers[at].is_kept() && !m.papers[at].is_by_hand { m.papers[at].due = .Some(m.now_ns) }
     if input is .Focus(false) && name.starts_with("notes ") && m.note_due is .Some(_) { m.note_due = .Some(m.now_ns) }
 }
@@ -247,26 +249,42 @@ fn paper_view(m: Model, p: Palette, name: str, hint: str, mut v: ui.View<Msg>) {
             v.row("reading", ui.Box { pad: ui.Insets.all(14.0) }) { mut v => say(mut v, "text", "Reading…", 12.5, ui.FACE_REGULAR, p.muted) }
             return
         }
-        if m.papers[at].theirs is .Some(_) {
-            let bar = v.style(ui.Style { bg: .Some(p.raise), pad: ui.Insets.xy(12.0, 0.0) })
-            v.row("changed", ui.Box { h: .Fixed(42.0), gap: 8.0, align: .Center, style: bar }) { mut v =>
-                clipped(mut v, "text", "It changed on disk while you were typing.", 12.5, ui.FACE_REGULAR, p.text)
-                button(mut v, p, "theirs", "Take theirs", .Plain, .SettlePaper { name: name.clone(), is_mine: false })
-                button(mut v, p, "mine", "Keep mine", .Primary, .SettlePaper { name: name.clone(), is_mine: true })
-            }
-        }
-        let cell = v.measure_text("MMMMMMMMMM", ui.Font.sized(PAD_PT, ui.FACE_MONO)) / 10.0
-        if m.hunt.paper == name { hunt_bar(m, p, at, cell, mut v) }
-        let clip = v.style(ui.Style { clip_children: true })
-        v.stack("pad", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v => paint_pad(m.papers[at].pad, p, Room { cell }.grid(), hint, m.hunt.found[0..if m.hunt.paper == name { m.hunt.found.len() } else { 0 }], m.hunt.size, mut v) }
-        v.on_input { move e => heard_on_pad(m, at, e, cell) }
-        v.describe(0, if hint.is_empty() { "Text" } else { hint.clone() })
+        let cell = v.measure_text("MMMMMMMMMM", ui.Font.sized(PAD_PT, p.mono)) / 10.0
+        paper_tops(m, p, at, cell, mut v)
+        pad_box(m, p, at, hint, cell, mut v) { _v => {} }
+        mark_line(m, p, at, mut v)
     }
+}
+
+/// What is above a text: the question when it changed elsewhere, and what is looked for in it.
+fn paper_tops(m: Model, p: Palette, at: u64, cell: f32, mut v: ui.View<Msg>) {
+    let name = m.papers[at].pad.name.clone()
+    if m.papers[at].theirs is .Some(_) {
+        let bar = v.style(ui.Style { bg: .Some(p.raise), pad: ui.Insets.xy(12.0, 0.0) })
+        v.row("changed", ui.Box { h: .Fixed(42.0), gap: 8.0, align: .Center, style: bar }) { mut v =>
+            clipped(mut v, "text", "It changed on disk while you were typing.", 12.5, ui.FACE_REGULAR, p.text)
+            button(mut v, p, "theirs", "Take theirs", .Plain, .SettlePaper { name: name.clone(), is_mine: false })
+            button(mut v, p, "mine", "Keep mine", .Primary, .SettlePaper { name: name.clone(), is_mine: true })
+        }
+    }
+    if m.hunt.paper == name { hunt_bar(m, p, at, cell, mut v) }
+}
+
+/// A text that takes the keys and the pointer, with `over` drawn on it.
+fn pad_box(m: Model, p: Palette, at: u64, hint: str, cell: f32, mut v: ui.View<Msg>, over: |mut ui.View<Msg>| -> ()) {
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("pad", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
+        paint_pad(m.papers[at].pad, p, Room { cell }.grid(), hint, m.hunt.found[0..if m.hunt.paper == m.papers[at].pad.name { m.hunt.found.len() } else { 0 }], mut v)
+        over(mut v)
+    }
+    v.on_input { move e => heard_on_pad(m, at, e, cell) }
+    v.describe(0, if hint.is_empty() { "Text" } else { hint.clone() })
 }
 
 /// What a text answers an event with, by its place in `papers`.
 priv fn heard_on_pad(m: Model, at: u64, move e: ui.InputEvent, cell: f32) -> ui.Reply<Msg> {
     let name = m.papers[at].pad.name.clone()
+    if e.kind is .Key { key, .. } && m.offer_key(name, key, e.mods, cell) is .Some(deed) { return .Send(.Fields(deed)) }
     if e.kind is .Key { key, .. } && hunt_key(name, key, e.mods, cell, m.hunt.paper == name) is .Some(deed) { return .Send(.Hunt(deed)) }
     if e.kind is .Mods { return .Send(.Touched) }
     let room = Room { w: e.rect.w, h: e.rect.h, cell }
@@ -279,6 +297,7 @@ priv fn heard_on_pad(m: Model, at: u64, move e: ui.InputEvent, cell: f32) -> ui.
 fn Model.pads_on_screen(m: Model) -> Vec<(str, ui.Id)> {
     let out: Vec<(str, ui.Id)> = []
     if m.pad_on_screen() is .Some(one) { out.push(one) }
+    if m.compares_beside() { out.push((SHIPPED, compared_area("sides/built-in"))) }
     let page: Vec<str> = ["body", "page", "work", "behind", "sheet", "panes", "view", "files", "shown"]
     if m.dialog == .Some(.NewFeedback) { return [(NEW_DETAILS, paper_area(["dialog", "middle", "panel", "details", "text"]))] }
     if m.screen is .Feedback && !m.entry.is_empty() {
@@ -347,12 +366,15 @@ priv fn Model.pad_on_screen(m: Model) -> Option<(str, ui.Id)> {
 }
 
 /// The pad of the open file, which shares its room with the fields when it is a configuration file.
-priv fn Model.shown_pad(m: Model, b: u64, page: [str]) -> ui.Id { m.shown_box(b, page).child("paper") }
+priv fn Model.shown_pad(m: Model, b: u64, page: [str]) -> ui.Id { if m.compares_beside() { compared_area("sides/own") } else { m.shown_box(b, page).child("paper") } }
+
+/// A part of the paper that has the comparison.
+priv fn compared_area(part: str) -> ui.Id { under("$FILES_PLACE/shown/paper/$part") }
 
 fn Model.shown_box(m: Model, b: u64, page: [str]) -> ui.Id {
     let id = ui.key("window")
     for part in page { id = id.child(part) }
-    if m.cabinet.browses[b].focus is .File { path: file } && !m.cabinet.browses[b].config_kind(file).is_empty() {
+    if m.cabinet.browses[b].focus is .File { path: file } && !m.cabinet.browses[b].config_kind(file).is_empty() && m.config.compared != file {
         id = id.child("panes").child("own")
     }
     id
@@ -385,6 +407,8 @@ fn paper_area(parts: [str]) -> ui.Id {
 fn Model.words_place(m: Model, name: str, part: str) -> ui.Id {
     for (one, area) in m.pads_on_screen() {
         if one != name { continue }
+        // Finding is above both sides of a comparison.
+        if part.starts_with("find/") && m.compares_beside() && (name == SHIPPED || name == m.compare.name) { return compared_area(part) }
         let id = area
         for step in part.split("/") { id = id.child(step) }
         return id

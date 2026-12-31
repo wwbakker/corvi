@@ -657,7 +657,7 @@ fn leader_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 let .Some(area) = l.box_of(items[at].id) else { continue }
                 if l.at == .Some(at) { ring(mut v, "current", area, 2.0, 7.0, p.accent, tint(p.accent, 0.16)) }
                 let is_narrow = m.hung is .None && !m.leader_group_is_list()
-                key_cap(mut v, "number-$at", cap_number(at), cap_corner(area, if is_narrow { .Start } else { .End }, rail), rgb(NUMBER_FACE), rgb(0x1b1206))
+                key_cap(mut v, p, "number-$at", cap_number(at), cap_corner(area, if is_narrow { .Start } else { .End }, rail), rgb(NUMBER_FACE), rgb(0x1b1206))
             }
             return
         }
@@ -674,7 +674,7 @@ fn leader_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 area = it
             }
             if one.deed is .Number(_) && !(one.place is .First) { ring(mut v, "ring-${one.key}", area, 1.0, 10.0, tint(p.accent, 0.55), ui.Color.clear()) }
-            key_cap(mut v, one.key, one.key, cap_corner(area, one.place, rail), p.accent, rgb(0xffffff))
+            key_cap(mut v, p, one.key, one.key, cap_corner(area, one.place, rail), p.accent, rgb(0xffffff))
         }
     }
 }
@@ -713,10 +713,10 @@ priv fn ring(mut v: ui.View<Msg>, key: str, area: Area, width: f32, radius: f32,
     }
 }
 
-priv fn key_cap(mut v: ui.View<Msg>, key: str, name: str, corner: (f32, f32), face: ui.Color, text: ui.Color) {
+priv fn key_cap(mut v: ui.View<Msg>, p: Palette, key: str, name: str, corner: (f32, f32), face: ui.Color, text: ui.Color) {
     let (x, y) = corner
     placed_at(mut v, key, x.max(0.0), y.max(0.0)) { mut v =>
         let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(face), radius: 5.0, shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.5 })
-        v.row("cap", ui.Box { w: .Fixed(CAP), h: .Fixed(CAP), align: .Center, justify: .Center, style: st }) { mut v => say(mut v, "name", name, 11.0, ui.FACE_MONO, text) }
+        v.row("cap", ui.Box { w: .Fixed(CAP), h: .Fixed(CAP), align: .Center, justify: .Center, style: st }) { mut v => say(mut v, "name", name, 11.0, p.mono, text) }
     }
 }

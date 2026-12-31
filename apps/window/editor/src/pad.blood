@@ -26,6 +26,21 @@ pub enum PadAsk { Nothing, Copy(str), Paste, Save }
 
 priv struct Edit { at: u64, removed: str, inserted: str, was: (u64, u64), ns: u64, is_typing: bool }
 
+/// One row between the lines that is not of the text.
+@derive(Eq, Show)
+pub enum GapRow {
+    /// Room for what is said of the difference that starts here, by its number.
+    Head(u64)
+    /// Nothing, where the other text has more.
+    Missing
+    /// What another text says here.
+    Words(str)
+}
+
+/// Rows above a line, or under the last one when `line` is how many there are. The caret and the selection pass over them.
+@derive(Eq, Show)
+pub struct Gap { pub line: u64, pub rows: Vec<GapRow> }
+
 pub struct Pad {
     /// What the text is of: a plan, a file, a new idea.
     pub name: str
@@ -37,6 +52,13 @@ pub struct Pad {
     /// Where each line starts, and at which row; the last row is how many there are.
     priv starts: Vec<u64> = [0]
     priv rows: Vec<u64> = [0, 1]
+    /// In the order of their lines, one at most for each.
+    pub gaps: Vec<Gap> = []
+    /// Lines on a ground of this tone: the first, and how many.
+    pub lit: Vec<(u64, u64)> = []
+    pub lit_tone: syntax.Tone = .Addition
+    /// Places with a line under them, and whether that is for an error.
+    pub marks: Vec<(u64, u64, bool)> = []
     /// How each line starts in the eyes of the colours, as far as was needed.
     priv states: Vec<LineState> = []
     priv undo: Vec<Edit> = []
@@ -186,14 +208,77 @@ priv fn Pad.lay(mut p: Pad) {
 }
 
 priv fn Pad.lay_rows(mut p: Pad) {
-    let rows: Vec<u64> = [0]
+    let rows: Vec<u64> = []
     let total: u64 = 0
+    let gap: u64 = 0
     for i in 0..p.starts.len() {
-        total += wraps(p.line(i), p.cols).len()
+        while gap < p.gaps.len() && p.gaps[gap].line <= i {
+            total += p.gaps[gap].rows.len()
+            gap += 1
+        }
         rows.push(total)
+        total += wraps(p.line(i), p.cols).len()
     }
+    for i in gap..p.gaps.len() { total += p.gaps[i].rows.len() }
+    rows.push(total)
     p.rows = move rows
     p.look_ahead()
+}
+
+/// Have these rows between the lines, and these lines lit. What the caret is on stays where it is on screen.
+pub fn Pad.set_gaps(mut p: Pad, move gaps: Vec<Gap>, move lit: Vec<(u64, u64)>, grid: Grid) {
+    let y = p.spot(p.caret).0.to_f32() * grid.h - p.top
+    p.gaps = move gaps
+    p.lit = move lit
+    p.lay_rows()
+    if y >= 0.0 && y < p.height { p.top = p.spot(p.caret).0.to_f32() * grid.h - y }
+    p.hold_top(grid)
+}
+
+/// The row that a gap starts at.
+fn Pad.gap_row(p: Pad, i: u64) -> u64 { p.rows[if p.gaps[i].line < p.starts.len() { p.gaps[i].line } else { p.starts.len() }] - p.gaps[i].rows.len() }
+
+/// Whether a row is between the lines.
+fn Pad.is_gap(p: Pad, row: u64) -> bool {
+    let line = p.line_at_row(row)
+    row < p.rows[line] || row - p.rows[line] >= wraps(p.line(line), p.cols).len()
+}
+
+/// The rows that differences start at: the number of each, its row, and the line under it.
+pub fn Pad.heads(p: Pad) -> Vec<(u64, u64, u64)> {
+    let out: Vec<(u64, u64, u64)> = []
+    for i in 0..p.gaps.len() {
+        for k in 0..p.gaps[i].rows.len() { if p.gaps[i].rows[k] is .Head(nth) { out.push((nth, p.gap_row(i) + k, p.gaps[i].line)) } }
+    }
+    out
+}
+
+/// Put the caret at the difference after the one it is in, or before it, and go round at the end. It shows with what is above it.
+pub fn Pad.go_to_head(mut p: Pad, is_back: bool, grid: Grid) {
+    let heads = p.heads()
+    if heads.is_empty() { return }
+    // At one after the last line, one that starts at that line is before it.
+    let is_after = p.caret == p.text.len() && heads[heads.len() - 1].2 >= p.starts.len()
+    let line = if is_after { p.caret } else { p.starts[p.line_of(p.caret)] }
+    let to = if is_back { heads[heads.len() - 1] } else { heads[0] }
+    if is_back { for one in heads { if p.head_place(one) < line { to = one } } }
+    else { for i in 0..heads.len() { if p.head_place(heads[heads.len() - 1 - i]) > p.caret { to = heads[heads.len() - 1 - i] } } }
+    p.show_head(to, grid)
+}
+
+/// Put the caret at the first difference.
+pub fn Pad.go_to_first_head(mut p: Pad, grid: Grid) {
+    let heads = p.heads()
+    if !heads.is_empty() { p.show_head(heads[0], grid) }
+}
+
+/// Where the caret goes for a difference: one after the last line has only the end of the text.
+priv fn Pad.head_place(p: Pad, head: (u64, u64, u64)) -> u64 { if head.2 < p.starts.len() { p.starts[head.2] } else { p.text.len() } }
+
+priv fn Pad.show_head(mut p: Pad, head: (u64, u64, u64), grid: Grid) {
+    p.move_to(p.head_place(head), false)
+    p.top = (head.1.to_f32() - 2.0) * grid.h
+    p.hold_top(grid)
 }
 
 /// The row and the column of a place.
@@ -215,11 +300,12 @@ pub fn Pad.spot(p: Pad, at: u64) -> (u64, u64) {
 /// The place at a row and a column, or the nearest there is.
 fn Pad.at_spot(p: Pad, row: u64, col: u64) -> u64 {
     let last = p.rows[p.rows.len() - 1] - 1
-    let row = if row > last { last } else { row }
+    let row = if row > last { last } else if row < p.rows[0] { p.rows[0] } else { row }
     let i = last_before(p.rows[0..p.starts.len()], row)
     let line = p.line(i)
     let breaks = wraps(line, p.cols)
-    let n = row - p.rows[i]
+    // A gap under a line is as its last row.
+    let n = if row - p.rows[i] < breaks.len() { row - p.rows[i] } else { breaks.len() - 1 }
     let to = if n + 1 < breaks.len() { breaks[n + 1] } else { line.len() }
     let k = breaks[n]
     let c: u64 = 0
@@ -271,6 +357,7 @@ pub fn Pad.fit(mut p: Pad, w: f32, h: f32, grid: Grid) -> bool {
 
 /// How many cells the letters of a row take.
 fn Pad.width_of_row(p: Pad, row: u64) -> u64 {
+    if p.is_gap(row) { return 0 }
     let line = p.line_at_row(row)
     let text = p.line(line)
     let breaks = wraps(text, p.cols)
@@ -296,6 +383,12 @@ pub fn Pad.furthest(p: Pad, grid: Grid) -> f32 {
 /// Whether this far from its left edge is its scrollbar, when it has one.
 pub fn Pad.is_on_bar(p: Pad, x: f32, grid: Grid) -> bool { p.width > 0.0 && x >= p.width - PAD_BAR_W && p.furthest(grid) > 0.0 }
 
+/// Scroll to where another text is that lies beside it.
+pub fn Pad.go_along(mut p: Pad, top: f32) {
+    p.top = top
+    p.look_ahead()
+}
+
 priv fn Pad.hold_top(mut p: Pad, grid: Grid) {
     let most = p.furthest(grid)
     if p.top > most { p.top = most }
@@ -309,6 +402,18 @@ fn Pad.show_caret(mut p: Pad, grid: Grid) {
     if y < p.top { p.top = y }
     if y + grid.h + PAD_EDGE_Y * 2.0 > p.top + p.height { p.top = y + grid.h + PAD_EDGE_Y * 2.0 - p.height }
     p.hold_top(grid)
+}
+
+/// Put the caret at a place, and that on screen.
+pub fn Pad.go_to(mut p: Pad, at: u64, grid: Grid) {
+    p.move_to(p.whole(at), false)
+    p.show_caret(grid)
+}
+
+/// Where the letter at a place is, from the top left corner of the pad.
+pub fn Pad.corner_of(p: Pad, at: u64, grid: Grid) -> (f32, f32) {
+    let (row, col) = p.spot(p.whole(at))
+    (p.margin(grid) + col.to_f32() * grid.w, PAD_EDGE_Y + row.to_f32() * grid.h - p.top)
 }
 
 // --- Changing it
@@ -337,6 +442,12 @@ priv fn Pad.splice(mut p: Pad, from: u64, to: u64, insert: str) {
     out.push(insert)
     out.push(p.text[to..p.text.len()])
     let line = p.line_of(from)
+    // Until they are set anew, the rows under what was typed stay with their lines.
+    if !p.gaps.is_empty() {
+        let gone = p.line_of(to) - line
+        let come = insert.split("\n").len() - 1
+        for gap in mut p.gaps { if gap.line > line { gap.line = (if gap.line > line + gone { gap.line - gone } else { line + 1 }) + come } }
+    }
     p.text = move out
     p.revision += 1
     p.goal = .None
@@ -567,7 +678,11 @@ priv fn Pad.climb(mut p: Pad, rows: i64, extend: bool) {
     let goal = p.goal ?? col
     let to = row.to_i64() + rows
     let last = p.rows[p.rows.len() - 1].to_i64() - 1
-    let at = if to < 0 { 0 } else if to > last { p.text.len() } else { p.at_spot(to.to_u64(), goal) }
+    let at = if to < p.rows[0].to_i64() { 0 } else if to > last { p.text.len() } else if rows > 0 && p.is_gap(to.to_u64()) {
+        // Down goes past what is between the lines, as up does.
+        let under = p.line_at_row(to.to_u64()) + 1
+        if under < p.starts.len() { p.at_spot(p.rows[under], goal) } else { p.text.len() }
+    } else { p.at_spot(to.to_u64(), goal) }
     p.move_to(at, extend)
     p.goal = .Some(goal)
 }

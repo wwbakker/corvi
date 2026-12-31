@@ -3,7 +3,7 @@ namespace corvi_desktop
 
 fn Model.hues(m: Model) -> Hues { hues_of(m.open_change()) }
 
-pub fn Model.palette(m: Model) -> Palette { m.look.palette(m.hues()) }
+pub fn Model.palette(m: Model) -> Palette { Palette { mono: m.mono, ..m.look.palette(m.hues()) } }
 
 pub fn Phase.color(ph: Phase, p: Palette) -> ui.Color {
     match ph { .Ideation => p.ideation, .Implementation => p.warn, .Verification => p.purple, .Blocked => p.error, .Completed => p.ok, .Cancelled => p.faint }

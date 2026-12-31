@@ -126,7 +126,7 @@ priv fn change_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     v.row("header", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, pad: m.bar_sides(20.0) }) { mut v =>
         say(mut v, "title", m.changes[at].title, 15.5, ui.FACE_SEMIBOLD, p.nav_text)
         glyph(mut v, "branch-icon", .Branch, 12.0, p.nav_muted)
-        clipped(mut v, "branch", m.changes[at].branch, 12.0, ui.FACE_MONO, p.nav_muted)
+        clipped(mut v, "branch", m.changes[at].branch, 12.0, p.mono, p.nav_muted)
         if m.project_of(at) is .Some(project) {
             button(mut v, p, "project", m.projects[project].title, .Plain, .Go(.Project { at: project, view: m.project_view_kept(project) }))
         }
@@ -311,6 +311,6 @@ fn file_row(mut v: ui.View<Msg>, p: Palette, at: u64, icon: Icon, name: str, mar
         v.describe(if on { ui.SELECTED } else { 0 }, name)
         glyph(mut v, "icon", icon, 13.0, if icon is .Folder { p.info } else { p.muted })
         clipped(mut v, "name", name, 12.5, ui.FACE_REGULAR, p.text)
-        if !mark.is_empty() { say(mut v, "mark", mark, 11.0, ui.FACE_MONO, p.warn) }
+        if !mark.is_empty() { say(mut v, "mark", mark, 11.0, p.mono, p.warn) }
     }
 }

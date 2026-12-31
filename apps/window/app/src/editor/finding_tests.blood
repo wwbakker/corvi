@@ -31,3 +31,19 @@ test "Ctrl+F in a text looks for what is selected, Enter goes round, and all are
     d.send(.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } })
     assert d.m.words(name) == "one two one\nthree 1"
 }
+
+test "a regular expression is looked for once that is ticked, and the bar says why one does not read" {
+    let d = Desk.opened([.Go(.Change { at: 0, view: .Plan })])
+    let name = plan_name(d.m.changes[0].id)
+    let at = d.m.paper(name) ?? 0
+    d.m.papers[at].pad.put("one 1\ntwo 22")
+    d.m.update(.Hunt(.Open(name.clone())))
+    d.m.update(.Type { field: .FindText, text: "\\d+" })
+    assert d.m.hunt.found.is_empty()
+    d.show()
+    assert d.click_on(d.m.words_place(name, "find/second/pattern"))
+    assert d.m.hunt.found == [(4, 5), (10, 12)]
+    d.m.update(.Type { field: .FindText, text: "(" })
+    d.show()
+    assert d.m.hunt.found.is_empty() && d.w.rect_of(d.m.words_place(name, "find/refusal")) is .Some(_)
+}

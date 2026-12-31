@@ -5,7 +5,7 @@ fn Model.all_taken(mut m: Model, own: str, shipped: str) -> str {
     let name = m.cabinet.browses[0].name_of("web/a.ts")
     m.papers.retain({ one => one.pad.name != name })
     m.lay_out(name, "", own)
-    m.config.shipped = .Some(shipped.clone())
+    m.lay_shipped(shipped)
     for _i in 0..9 { if m.words(name) != shipped { m.take_shipped(0) } }
     m.words(name).clone()
 }
@@ -24,22 +24,98 @@ test "one of two differences is taken, and one undo brings it back" {
     m.update(.Files(.Focus(.File { path: "web/a.ts" })))
     let name = m.cabinet.browses[0].name_of("web/a.ts")
     m.lay_out(name, "", "one\nb\ntwo\n")
-    m.config.shipped = .Some("1\nb\n2\n")
+    m.lay_shipped("1\nb\n2\n")
     m.update(.Config(.TakeShipped(1)))
     assert m.words(name) == "one\nb\n2\n"
     m.update(.Pad { name: name.clone(), input: .Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } }, room: Room {} })
     assert m.words(name) == "one\nb\ntwo\n"
 }
 
-test "a comparison folds what is the same, and puts a changed line beside what it was" {
-    let left = "1\n2\n3\n4\n5\n6\n7\n8\n9\nold\nz"
-    let right = "1\n2\n3\n4\n5\n6\n7\n8\n9\nnew\nmore\nz"
+test "beside each other the same lines are in the same rows, and in one text what was is above what is" {
+    let left = "1\nold is long\nz\nend"
+    let right = "1\nnew\nmore\nand more\nz"
     let lines = corvi_core.compare_lines(left, right)
-    let rows = compare_rows(lines.view_of(), true)
-    assert rows[0].skipped == 6 && rows.len() == 7
-    assert rows[4].left == .Some("old") && rows[4].right == .Some("new") && rows[4].starts == .Some(0)
-    assert rows[5].left is .None && rows[5].right == .Some("more")
-    assert compare_rows(lines.view_of(), false).len() == 8
+    let lay = compare_lay(lines.view_of(), true, (6, 20))
+    // The line that was takes two rows, beside a new one and an empty one.
+    assert lay.own == [Gap { line: 1, rows: [.Head(0)] }, Gap { line: 2, rows: [.Missing, .Missing] }, Gap { line: 5, rows: [.Head(1), .Missing] }]
+    assert lay.shipped == [Gap { line: 1, rows: [.Head(0)] }, Gap { line: 2, rows: [.Missing, .Missing] }, Gap { line: 3, rows: [.Head(1)] }]
+    assert lay.own_lit == [(1, 3)] && lay.shipped_lit == [(1, 1), (3, 1)]
+    let one = compare_lay(lines.view_of(), false, (6, 20))
+    assert one.own == [Gap { line: 1, rows: [.Head(0), .Words("old is long")] }, Gap { line: 5, rows: [.Head(1), .Words("end")] }]
+}
+
+/// The window on a file that is compared with its built-in.
+priv fn comparing(is_beside: bool) -> (Desk, str) {
+    let d = Desk.opened([])
+    for scene in scenes() { if scene.name == "configuration-compare" { d = Desk.opened(scene.msgs) } }
+    if is_beside { d.m.update(.Flip(.CompareBeside)) }
+    d.show()
+    let name = d.m.compare.name.clone()
+    (d, name)
+}
+
+test "a comparison is typed in, in both layouts, and its lines stay beside each other" {
+    for is_beside in [false, true] {
+        let (d, name) = comparing(is_beside)
+        let at = d.m.paper(name) ?? 99
+        let was = d.m.words(name).clone()
+        assert d.m.papers[at].pad.gaps.len() > 0 && d.m.papers[at].pad.lit.len() > 0
+        assert d.click_on(d.m.words_place(name, "pad"))
+        d.send(.Key { key: .Home, mods: ui.Mods { ctrl: true } })
+        d.send(.Commit { text: "# typed" })
+        d.send(.Key { key: .Enter })
+        assert d.m.words(name) == "# typed\n$was" && d.m.is_unkept(name)
+        assert d.m.papers[at].pad.gaps[0].line == 0 && d.m.papers[at].pad.lit[0].0 == 0
+        if is_beside {
+            let built_in = d.m.paper(SHIPPED) ?? 99
+            for one in [at, built_in] { d.m.papers[one].pad.height = 20.0 }
+            assert d.m.papers[built_in].pad.furthest(Room {}.grid()) == d.m.papers[at].pad.furthest(Room {}.grid())
+            assert d.m.pads_on_screen().len() == 2
+        }
+        // Back in the editor it is the same text, by itself.
+        d.m.update(.Config(.Compare(d.m.config.compared.clone())))
+        d.show()
+        let at = d.m.paper(name) ?? 99
+        assert d.m.papers[at].pad.gaps.is_empty() && d.m.papers[at].pad.lit.is_empty() && d.m.words(name) == "# typed\n$was" && d.m.paper(SHIPPED) is .None
+    }
+}
+
+test "the two sides of a comparison go up and down together, and the built-in is only read" {
+    let (d, name) = comparing(true)
+    let at = d.m.paper(name) ?? 99
+    let built_in = d.m.paper(SHIPPED) ?? 99
+    for one in [at, built_in] { d.m.papers[one].pad.height = 60.0 }
+    for (one, other) in [(built_in, at), (at, built_in)] {
+        d.m.papers[one].pad.top = d.m.papers[one].pad.top + 20.0
+        assert d.m.lay_compare() && d.m.papers[one].pad.top == d.m.papers[other].pad.top
+        assert !d.m.lay_compare()
+    }
+    let was = d.m.words(SHIPPED).clone()
+    assert d.click_on(d.m.words_place(SHIPPED, "pad"))
+    d.send(.Commit { text: "x" })
+    assert d.m.words(SHIPPED) == was
+}
+
+test "the button at a difference takes the built-in's lines, and there is one way round them all" {
+    let (d, name) = comparing(false)
+    let at = d.m.paper(name) ?? 99
+    let n = d.m.papers[at].pad.heads().len()
+    assert n > 0
+    let first = d.m.papers[at].pad.caret
+    for _ in 0..n { d.m.update(.Config(.ToDifference { is_back: false })) }
+    assert d.m.papers[at].pad.caret == first
+    d.show()
+    assert d.click_on(d.m.words_place(name, "pad/take-0/take"))
+    assert d.m.papers[at].pad.heads().len() == n - 1
+}
+
+test "finding in a comparison has its bar above both sides" {
+    let (d, name) = comparing(true)
+    for one in [name.clone(), SHIPPED.clone()] {
+        d.m.update(.Hunt(.Open(one.clone())))
+        d.show()
+        assert d.w.rect_of(d.m.words_place(one, hunt_field())) is .Some(_)
+    }
 }
 
 test "a checkout with an old actions folder says so, and has it split" {

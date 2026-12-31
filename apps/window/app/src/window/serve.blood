@@ -211,6 +211,10 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     m.shelf.now = std.sys.Clock.wall()
     let s = Session { live: Live { m: move m }, presence: Presence { id: corvi_base.new_id() } }
     for i in 0..s.live.m.faces.len() { r.font(ui.FACE_USER + i.to_u8(), s.live.m.faces[i]) }
+    if std.os.macos() {
+        s.live.family = corvi_core.family_of(s.live.m.text(.MonoFont))
+        if !s.live.family.is_empty() { for (face, family, weight) in faces_of(s.live.family) { r.font(face, family, weight) } }
+    }
     s.live.m.now_ns = r.now_ns()
     let has_opened = false
     let has_started = false

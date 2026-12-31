@@ -97,7 +97,7 @@ priv fn remote_facts(m: Model, p: Palette, workspace: str, remote: Option<corvi_
         v.row("does", ui.Box {}) { mut v => button(mut v, p, "share", "Share…", .Plain, .Project(.AskShare)) }
         return
     }
-    clipped(mut v, "url", it.url, 12.0, ui.FACE_MONO, p.text)
+    clipped(mut v, "url", it.url, 12.0, p.mono, p.text)
     if !is_used {
         prose(mut v, "none", "Git knows this repository, and Corvi neither pushes to it nor asks it for news.", 12.5, p.muted)
         v.row("does", ui.Box {}) { mut v => button(mut v, p, "share", "Share…", .Plain, .Project(.AskShare)) }
@@ -194,7 +194,7 @@ priv fn schedule_row(m: Model, p: Palette, s: corvi_api.Schedule, machine: str, 
         if standing is .Broken { prose(mut v, "problem", "${s.id} does not run: ${s.problem}. Correct it in its file.", 12.5, p.error) }
         else {
             prose(mut v, "when", when_told(m, s, machine), 12.5, p.muted)
-            clipped(mut v, "file", s.id, 12.0, ui.FACE_MONO, p.faint)
+            clipped(mut v, "file", s.id, 12.0, p.mono, p.faint)
         }
         if is_shown { to_approve(m, p, s, mut v) }
         if s.runs.len() == 0 {
@@ -229,8 +229,8 @@ fn text_to_approve(p: Palette, before: str, content: str, mut v: ui.View<Msg>) {
             if i + 1 == lines.len() && line.is_empty() { continue }
             let (mark, color) = match side { .Both => (" ", if is_known { p.muted } else { p.text }), .Left => ("−", p.error), .Right => ("+", p.ok) }
             v.row_ix(i, ui.Box { gap: 8.0 }) { mut v =>
-                if is_known { say(mut v, "mark", mark, 12.5, ui.FACE_MONO, color) }
-                let mono = v.style(ink(12.5, ui.FACE_MONO, color))
+                if is_known { say(mut v, "mark", mark, 12.5, p.mono, color) }
+                let mono = v.style(ink(12.5, p.mono, color))
                 let shown = corvi_core.plainly(line)
                 v.text_box("line", if shown.is_empty() { " " } else { shown }, .Fill, .Hug, mono)
             }
@@ -327,7 +327,7 @@ priv fn orchestrated(p: Palette, key: str, at: u64, id: str, title: str, state: 
         pill(mut v, "state", if is_cooling { "cooling down" } else { state.clone() }, agent_color(state, p))
         if is_yours { pill(mut v, "yours", "yours", p.muted) }
         clipped(mut v, "title", title, 13.0, ui.FACE_REGULAR, p.text)
-        say(mut v, "id", corvi_core.plain(id), 11.5, ui.FACE_MONO, p.faint)
+        say(mut v, "id", corvi_core.plain(id), 11.5, p.mono, p.faint)
     }
 }
 

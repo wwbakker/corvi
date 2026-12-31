@@ -61,21 +61,23 @@ pub fn Pad.put_on_top(mut p: Pad, line: u64) { if line < p.starts.len() { p.top 
 /// Where a row is, from the top of the pad.
 priv fn Pad.y_of(p: Pad, grid: Grid, row: u64) -> f32 { PAD_EDGE_Y + row.to_f32() * grid.h - p.top }
 
-/// Paint what shows of a text, with `found` marked, each `size` bytes long.
-pub fn paint_pad<Msg>(pad: Pad, p: Palette, grid: Grid, hint: str, found: [u64], size: u64, mut v: ui.View<Msg>) {
+/// Paint what shows of a text, with `found` marked.
+pub fn paint_pad<Msg>(pad: Pad, p: Palette, grid: Grid, hint: str, found: [(u64, u64)], mut v: ui.View<Msg>) {
     let left = pad.margin(grid)
     let first = (pad.top / grid.h).floor().to_u64()
     let last = first + (pad.height / grid.h).to_u64() + 2
     let (from, to) = pad.selection()
     let (from_row, from_col) = pad.spot(from)
     let (to_row, to_col) = pad.spot(to)
-    let font = ui.Font.sized(PAD_PT, ui.FACE_MONO)
-    for at in found {
+    let font = ui.Font.sized(PAD_PT, p.mono)
+    paint_gaps(pad, p, grid, left, font, (first, last), mut v)
+    for (at, end_at) in found {
         let (row, col) = pad.spot(at)
         if row > last { break }
-        let (end, until) = pad.spot(at + size)
+        let (end, until) = pad.spot(end_at)
         for r in row..end + 1 {
-            if r < first { continue }
+            if r < first || pad.is_gap(r) { continue }
+            if r > last { break }
             let x0 = if r == row { col } else { 0 }
             let x1 = if r == end { until } else { pad.width_of_row(r) }
             if x1 > x0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: left + x0.to_f32() * grid.w, y: pad.y_of(grid, r), w: (x1 - x0).to_f32() * grid.w, h: grid.h }, fill: tint(p.warn, 0.32) }) }
@@ -83,7 +85,7 @@ pub fn paint_pad<Msg>(pad: Pad, p: Palette, grid: Grid, hint: str, found: [u64],
     }
     if from != to {
         for row in from_row..to_row + 1 {
-            if row < first || row > last { continue }
+            if row < first || row > last || pad.is_gap(row) { continue }
             let x0 = if row == from_row { from_col } else { 0 }
             let x1 = if row == to_row { to_col } else { pad.width_of_row(row) + 1 }
             if x1 <= x0 { continue }
@@ -98,6 +100,19 @@ pub fn paint_pad<Msg>(pad: Pad, p: Palette, grid: Grid, hint: str, found: [u64],
         paint_line(pad, line, p, grid, left, font, mut v)
         line += 1
     }
+    for (start, end, is_error) in pad.marks {
+        // They are found anew before the text is drawn again; one that is past its end is of the text before.
+        if start >= end || end > pad.text.len() { continue }
+        let (row, col) = pad.spot(start)
+        let (end_row, until) = pad.spot(end)
+        for r in row..end_row + 1 {
+            if r < first || pad.is_gap(r) { continue }
+            if r > last { break }
+            let x0 = if r == row { col } else { 0 }
+            let x1 = if r == end_row { until } else { pad.width_of_row(r) }
+            if x1 > x0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: left + x0.to_f32() * grid.w, y: pad.y_of(grid, r) + grid.h - 3.0, w: (x1 - x0).to_f32() * grid.w, h: 2.0 }, fill: if is_error { p.error } else { p.muted } }) }
+        }
+    }
     let (row, col) = if pad.caret == from { (from_row, from_col) } else { (to_row, to_col) }
     let x = left + col.to_f32() * grid.w
     if !pad.composing.is_empty() {
@@ -108,6 +123,45 @@ pub fn paint_pad<Msg>(pad: Pad, p: Palette, grid: Grid, hint: str, found: [u64],
         let (tall, start) = thumb_of(pad.height, far, pad.top)
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: pad.width - 8.0, y: start, w: 5.0, h: tall }, fill: thumb_ink(p, pad.bar_grip is .Some(_)), radius: 2.5 })
     }
+}
+
+/// Paint what is between the lines, and the ground of the lines that are lit.
+priv fn paint_gaps<Msg>(pad: Pad, p: Palette, grid: Grid, left: f32, font: ui.Font, shown: (u64, u64), mut v: ui.View<Msg>) {
+    let (first, last) = shown
+    for (from, count) in pad.lit {
+        for line in from..from + count {
+            if line >= pad.line_count() || pad.rows[line] > last { break }
+            let rows = wraps(pad.line(line), pad.cols).len()
+            if pad.rows[line] + rows < first { continue }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: pad.y_of(grid, pad.rows[line]), w: pad.width, h: grid.h * rows.to_f32() }, fill: tint(tone_color(pad.lit_tone, p), 0.13) })
+        }
+    }
+    for i in 0..pad.gaps.len() {
+        let start = pad.gap_row(i)
+        for k in 0..pad.gaps[i].rows.len() {
+            let row = start + k
+            if row < first || row > last { continue }
+            let area = ui.Rect { x: 0.0, y: pad.y_of(grid, row), w: pad.width, h: grid.h }
+            match pad.gaps[i].rows[k] {
+                .Head(_) => {}
+                .Missing => { let _ = v.paint_rect(ui.PaintRect { at: area, fill: p.raise }) }
+                .Words(text) => {
+                    let _ = v.paint_rect(ui.PaintRect { at: area, fill: tint(p.error, 0.13) })
+                    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect { x: left, y: area.y, w: 2000.0, h: grid.h }, color: p.error, font })
+                }
+            }
+        }
+    }
+}
+
+/// How far from its top each difference that shows starts, by its number.
+pub fn Pad.heads_shown(p: Pad, grid: Grid) -> Vec<(u64, f32)> {
+    let out: Vec<(u64, f32)> = []
+    for (nth, row, _) in p.heads() {
+        let y = p.y_of(grid, row)
+        if y >= 0.0 && y < p.height { out.push((nth, y)) }
+    }
+    out
 }
 
 priv fn paint_line<Msg>(pad: Pad, line: u64, p: Palette, grid: Grid, left: f32, font: ui.Font, mut v: ui.View<Msg>) {

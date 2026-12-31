@@ -16,7 +16,7 @@ priv fn reading(text: str) -> Desk {
 priv fn laid(pieces: [corvi_core.Piece], width: f32) -> Vec<str> {
     let v = ui.View.new<Msg>(64, 800.0, 600.0)
     let out: Vec<str> = []
-    for line in lay_words(mut v, pieces, width, 13.5, false) {
+    for line in lay_words(mut v, Look.Dusk.palette(hues_of(.None)), pieces, width, 13.5, false) {
         let all = ""
         for one in line { all.push(if one.is_strong { "<${one.text}>" } else { one.text.clone() }) }
         out.push(all)

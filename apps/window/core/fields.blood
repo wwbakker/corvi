@@ -136,7 +136,7 @@ pub const FIELDS: [FieldSpec; 78] = [
         about: "The model passed to the harness. An id the harness does not know fails at first launch, not here — model catalogs change."
     }
     FieldSpec {
-        of: "harness", name: "effort", kind: "choice", fallback: "the harness profile's own default", choices: "off minimal low medium high xhigh max"
+        of: "harness", name: "effort", kind: "choice", is_open: true, fallback: "the harness profile's own default", choices: "off minimal low medium high xhigh max"
         about: "How hard the harness thinks, mapped to the harness's own setting. A level a harness does not take is a warning on the profile."
     }
     FieldSpec {
@@ -188,7 +188,7 @@ pub const FIELDS: [FieldSpec; 78] = [
         about: "The model passed to the harness. An id the harness does not know fails at first launch, not here — model catalogs change."
     }
     FieldSpec {
-        of: "subagent", name: "effort", kind: "choice", fallback: "the harness profile's own default", choices: "off minimal low medium high xhigh max"
+        of: "subagent", name: "effort", kind: "choice", is_open: true, fallback: "the harness profile's own default", choices: "off minimal low medium high xhigh max"
         about: "How hard the harness thinks, mapped to the harness's own setting. A level a harness does not take is a warning on the profile."
     }
     FieldSpec {

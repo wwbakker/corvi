@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -19,4 +19,14 @@ test.each(PARTS)("%s does not know the window", (part) => {
   const text = readFileSync(join(import.meta.dir, "../app/src", part), "utf8");
   const code = text.split("\n").filter((line) => !line.trimStart().startsWith("//"));
   expect(code.filter((line) => /\bModel\b/.test(line))).toEqual([]);
+});
+
+/** On macOS the chosen monospace font is a face of its own, so what names Blood's would not be written in it. */
+test("the monospace font is the theme's", () => {
+  const root = join(import.meta.dir, "..");
+  const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(
+    (path) => /(^|\/)src\/.*\.blood$/.test(path) && !path.endsWith("_tests.blood"),
+  );
+  const naming = files.filter((path) => readFileSync(join(root, path), "utf8").includes("ui.FACE_MONO"));
+  expect(naming.sort()).toEqual(["app/src/window/model.blood", "look/src/theme.blood"]);
 });

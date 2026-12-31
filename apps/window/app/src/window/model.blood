@@ -292,6 +292,7 @@ pub enum Msg {
     Reason(ReasonDeed)
     /// Something typed or pointed at a text that is edited.
     Hunt(HuntDeed)
+    Fields(FieldDeed)
     /// Look for something in the terminal in front.
     Find(FindDeed)
     Pad { name: str, input: PadInput, room: Room }
@@ -417,6 +418,9 @@ pub struct Model {
     note_of: str = ""
     note_due: Option<u64> = Option.None
     hunt: Hunt = Hunt {}
+    compare: Compared = Compared {}
+    marked: Marked = Marked {}
+    offering: Offering = Offering {}
     /// When what is read again by the clock was last, by what it makes old.
     beats: Map<corvi_core.Topic, u64> = Map.new()
     /// Whether the window has a server of its own, and can begin again with the version that was installed.
@@ -454,6 +458,8 @@ pub struct Model {
     reach: corvi_core.Reach = corvi_core.Reach.Looking
     /// Font files for bold, italic, and both. Without all three a terminal has one face, as Blood has by itself.
     faces: Vec<str> = []
+    /// `CHOSEN` once the font that was chosen is there. Only on macOS: on Linux the system's monospace font is made that one.
+    mono: u8 = ui.FACE_MONO
     icon_font: IconFont = IconFont {}
     consoles: Vec<Console> = []
     cell: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
@@ -860,6 +866,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Pad { name, input, room } => m.write_on(name, input, room)
         .PadMenu { name, x, y, room, from } => m.hang_pad(name, x, y, room, from)
         .Hunt(deed) => m.hunt_deed(deed)
+        .Fields(deed) => m.field_deed(deed)
         .Find(deed) => m.find_deed(deed)
         .SettlePaper { name, is_mine } => m.settle_paper(name, is_mine)
         .Tell(text) => {

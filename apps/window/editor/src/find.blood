@@ -9,6 +9,8 @@ pub enum HuntDeed {
     Go { is_back: bool, cell: f32 }
     Case
     Words
+    /// Read what is looked for as a regular expression, or as the words it is.
+    Pattern
     Replace { cell: f32 }
     ReplaceAll
 }
@@ -19,8 +21,14 @@ pub struct Hunt {
     pub paper: str = ""
     pub is_case: bool = false
     pub is_words: bool = false
-    pub found: Vec<u64> = []
-    pub size: u64 = 0
+    pub is_pattern: bool = false
+    /// From where to where each one is.
+    pub found: Vec<(u64, u64)> = []
+    /// Why the regular expression does not read; empty when it does.
+    pub refusal: str = ""
+    pattern: Option<regex.Matcher> = Option.None
+    /// The words or the pattern as they were typed.
+    words: str = ""
     /// What `found` is of: it is looked for again when one of these is another.
     key: str = ""
 }
@@ -29,8 +37,8 @@ priv fn low(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
 priv fn is_letter(b: u8) -> bool { b >= 0x80 || b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
 
 /// Where these words are in a text; none lies over another.
-fn found_in(text: str, words: str, is_case: bool, is_words: bool) -> Vec<u64> {
-    let out: Vec<u64> = []
+fn found_in(text: str, words: str, is_case: bool, is_words: bool) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
     let n = words.len()
     if n == 0 || n > text.len() { return out }
     let first = if is_case { words.byte(0) } else { low(words.byte(0)) }
@@ -47,25 +55,51 @@ fn found_in(text: str, words: str, is_case: bool, is_words: bool) -> Vec<u64> {
             if at > 0 && is_letter(text.byte(at - 1)) && is_letter(text.byte(at)) { is_same = false }
             if at + n < text.len() && is_letter(text.byte(at + n)) && is_letter(text.byte(at + n - 1)) { is_same = false }
         }
-        if is_same { out.push(at) }
+        if is_same { out.push((at, at + n)) }
         at += if is_same { n } else { 1 }
     }
     out
 }
 
+/// Read a regular expression: `^` and `$` are the ends of a line. What it finds takes time by the size of the text alone,
+/// whatever is typed, since it is looked for on the thread that draws.
+priv fn pattern_of(words: str, is_case: bool, is_words: bool) -> regex.Matcher fails { regex.Refused } {
+    regex.Matcher.compile("${if is_case { "(?m)" } else { "(?mi)" }}$words", regex.CompileOptions { word: is_words })?
+}
+
+/// Where a pattern is in a text. One without a letter is left out: there is nothing to select. The first way it reads is
+/// taken and not the longest, as the groups of a replacement are.
+priv fn matches_in(text: str, pattern: regex.Matcher) -> Vec<(u64, u64)> {
+    let all = regex.pike_find_all_bytes(pattern, std.bytes.of_str(text).view_of())
+    let out: Vec<(u64, u64)> = []
+    for i in 0..all.len() { if all[i].lo < all[i].hi { out.push((all[i].lo, all[i].hi)) } }
+    out
+}
+
 /// Look again when the text or the words are others.
 pub fn Hunt.look(mut h: Hunt, pad: Pad, words: str) {
-    let key = "${pad.revision} ${h.is_case} ${h.is_words} $words"
+    let key = "${pad.revision} ${h.is_case} ${h.is_words} ${h.is_pattern} $words"
     if key == h.key { return }
-    h.found = found_in(pad.text, words, h.is_case, h.is_words)
-    h.size = words.len()
     h.key = key
+    h.words = words.clone()
+    h.refusal = ""
+    h.pattern = .None
+    h.found = []
+    if !h.is_pattern { h.found = found_in(pad.text, words, h.is_case, h.is_words) } else if !words.is_empty() {
+        match try pattern_of(words, h.is_case, h.is_words) {
+            .Ok(it) => {
+                h.found = matches_in(pad.text, it)
+                h.pattern = .Some(move it)
+            }
+            .Err(e) => h.refusal = e.why.clone()
+        }
+    }
 }
 
 /// Which of those found is the selection of its text.
 pub fn Hunt.chosen(h: Hunt, pad: Pad) -> Option<u64> {
-    let (from, to) = pad.selection()
-    for i in 0..h.found.len() { if h.found[i] == from && from + h.size == to { return .Some(i) } }
+    let selected = pad.selection()
+    for i in 0..h.found.len() { if h.found[i] == selected { return .Some(i) } }
     .None
 }
 
@@ -75,18 +109,61 @@ pub fn Hunt.go(h: Hunt, mut pad: Pad, is_back: bool, cell: f32) {
     if n == 0 { return }
     let (from, to) = pad.selection()
     let next = if is_back { h.found[n - 1] } else { h.found[0] }
-    if is_back { for one in h.found { if one + h.size <= from { next = one } } }
-    else { for i in 0..n { if h.found[n - 1 - i] >= to { next = h.found[n - 1 - i] } } }
-    pad.anchor = next
-    pad.caret = next + h.size
+    if is_back { for one in h.found { if one.1 <= from { next = one } } }
+    else { for i in 0..n { if h.found[n - 1 - i].0 >= to { next = h.found[n - 1 - i] } } }
+    pad.anchor = next.0
+    pad.caret = next.1
     pad.show_caret(Room { cell }.grid())
+}
+
+/// What takes the place of one that was found. For a regular expression `$1` and `${name}` in `with` are its groups, `$$` is a
+/// dollar, and `\n` and `\t` are a new line and a tab.
+priv fn Hunt.instead(h: Hunt, text: str, i: u64, with: str) -> str {
+    let .Some(pattern) = h.pattern else { return with.clone() }
+    let .Some(groups) = pattern.captures_at(text, h.found[i].0) else { return with.clone() }
+    let out = ""
+    let at: u64 = 0
+    while at < with.len() {
+        let (said, size) = h.meant(with, at, text, groups) ?? (with[at..with.next_grapheme(at)].clone(), with.next_grapheme(at) - at)
+        out.push(said)
+        at += size
+    }
+    out
+}
+
+/// What a sign in a replacement stands for, and how long the sign is; nothing when it only stands for itself. That is also so
+/// for a group that the pattern does not have: a price in a replacement is not taken away.
+priv fn Hunt.meant(h: Hunt, with: str, at: u64, text: str, groups: regex.Captures) -> Option<(str, u64)> {
+    if at + 1 >= with.len() { return .None }
+    let next = with.byte(at + 1)
+    if with.byte(at) == '\\' { return match next { 'n' => .Some(("\n", 2)), 't' => .Some(("\t", 2)), '\\' => .Some(("\\", 2)), _ => .None } }
+    if with.byte(at) != '$' { return .None }
+    if next == '$' { return .Some(("$$", 2)) }
+    let is_braced = next == '{'
+    let from = if is_braced { at + 2 } else { at + 1 }
+    let to = from
+    while to < with.len() && (if is_braced { with.byte(to) != '}' } else { with.byte(to) >= '0' && with.byte(to) <= '9' }) { to += 1 }
+    if to == from || (is_braced && to == with.len()) { return .None }
+    let name = with[from..to].clone()
+    let size = to - at + (if is_braced { 1 } else { 0 })
+    let place: Option<(u64, u64)> = .None
+    let number: Option<u64> = try name.parse_u64()
+    if number is .Some(n) {
+        if n >= groups.len() { return .None }
+        place = groups.group(n)
+    } else {
+        if !h.words.contains("(?<$name>") && !h.words.contains("(?P<$name>") { return .None }
+        place = groups.named(name)
+    }
+    // A group that took no part in this one is empty.
+    .Some((if place is .Some((a, b)) { text[a..b].clone() } else { "" }, size))
 }
 
 /// Put `with` in the place of the one that is selected. False when none is, or the text cannot be changed.
 pub fn Hunt.replace(h: Hunt, mut pad: Pad, with: str, ns: u64) -> bool {
     let .Some(i) = h.chosen(pad) else { return false }
     if pad.is_read_only { return false }
-    pad.change(h.found[i], h.found[i] + h.size, with, ns, false)
+    pad.change(h.found[i].0, h.found[i].1, h.instead(pad.text, i, with), ns, false)
     true
 }
 
@@ -96,10 +173,10 @@ pub fn Hunt.replace_all(h: Hunt, mut pad: Pad, with: str, ns: u64) -> bool {
     if n == 0 || pad.is_read_only { return false }
     let out = ""
     for i in 0..n {
-        out.push(with)
-        if i + 1 < n { out.push(pad.text[h.found[i] + h.size..h.found[i + 1]]) }
+        out.push(h.instead(pad.text, i, with))
+        if i + 1 < n { out.push(pad.text[h.found[i].1..h.found[i + 1].0]) }
     }
-    pad.change(h.found[0], h.found[n - 1] + h.size, out, ns, false)
+    pad.change(h.found[0].0, h.found[n - 1].1, out, ns, false)
     true
 }
 

@@ -5,6 +5,8 @@ namespace corvi_desktop
 pub struct Palette {
     /// The text cursor, when that is not the text's own colour: while it is off.
     pub caret: Option<ui.Color> = Option.None
+    /// The face of all that is monospace: the system's, or the font that was chosen where Blood has to be told of one.
+    pub mono: u8 = ui.FACE_MONO
     pub bg: ui.Color
     pub surface: ui.Color
     /// Menus and dialogs lie over other text, so they are not see-through.

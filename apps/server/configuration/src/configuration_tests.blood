@@ -178,3 +178,21 @@ test "a query says which records it reads and how its results are shown" {
     }
     assert read_query("---\nlabel: a\ninput: command\n---\n") is .Err(_)
 }
+
+test "what a harness cannot do is said with the field first, where the window's editor looks for it" {
+    let section = Section { mode: "none" }
+    let fields = ProfileFields { effort: "ultra", enabled_models: .Some([]), instructions: .Some(""), extensions: section.clone(), skills: section.clone(), packages: section.clone(), mcp: section.clone() }
+    let n: u64 = 0
+    for harness in harnesses() { for one in warnings_for(harness, fields) {
+        n += 1
+        assert one.message.starts_with("${one.field} ")
+    } }
+    assert n > 0
+}
+
+test "the window's editor finds nothing wrong with a file that Corvi ships" {
+    for (path, text) in SHIPPED {
+        let .Some(kind) = kind_of(path) else { assert false; return }
+        std.test.assert_eq(path, corvi_core.field_marks(kind.word(), text).map { it => it.why.clone() }, [])
+    }
+}

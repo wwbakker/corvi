@@ -542,7 +542,7 @@ priv fn devices_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     labelled(mut v, p, "code", "Pairing code", "On the other device, open Corvi's address and type the code. It works once.") { mut v =>
         if m.prefs.code is .Some(it) {
             v.row("made", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                say(mut v, "code", it.code, 22.0, ui.FACE_MONO, p.text)
+                say(mut v, "code", it.code, 22.0, p.mono, p.text)
                 button(mut v, p, "copy", "Copy", .Plain, .Setting(.CopyCode))
                 say(mut v, "until", "until ${m.shelf.zone.second(it.expires_at)}", 12.5, ui.FACE_REGULAR, p.muted)
             }
@@ -584,7 +584,7 @@ fn directory_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Choose a directory")
     v.col("walk", ui.Box { gap: 8.0 }) { mut v => disk_view(m, p, 300.0, mut v) }
     let at = m.disk.cursor.clone()
-    if !at.is_empty() { clipped(mut v, "chosen", at, 12.5, ui.FACE_MONO, p.muted) }
+    if !at.is_empty() { clipped(mut v, "chosen", at, 12.5, p.mono, p.muted) }
     actions(m, mut v, p, "Use this directory", if at.is_empty() { .Off } else { .Primary }, .Disk(.Use))
 }
 
@@ -619,7 +619,6 @@ fn appearance(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let key = if std.os.macos() { "Command" } else { "Ctrl" }
     prose(mut v, "keys", "$key with + and − changes the terminal's text while you type in one, and the interface elsewhere. $key with 0 makes it 100% again.", 12.5, p.muted)
     opening_row(m, p, mut v)
-    if std.os.macos() { return }
     labelled(mut v, p, "font", "Monospace font", "For the terminals, code and patches. It applies the next time the window opens.") { mut v => entry(m, mut v, p, .MonoFont, "entry", "Monospace font", "the system's", .Fixed(34.0)) }
 }
 

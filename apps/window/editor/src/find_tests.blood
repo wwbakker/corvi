@@ -2,9 +2,84 @@ namespace corvi_desktop
 
 test "words are found in any case, in their own case, and as whole words" {
     let text = "Tab tables, tab; stab é Tab"
-    assert found_in(text, "tab", false, false) == [0, 4, 12, 18, 25]
-    assert found_in(text, "Tab", true, false) == [0, 25]
-    assert found_in(text, "tab", false, true) == [0, 12, 25]
-    assert found_in("aaaa", "aa", false, false) == [0, 2]
+    assert found_in(text, "tab", false, false) == [(0, 3), (4, 7), (12, 15), (18, 21), (25, 28)]
+    assert found_in(text, "Tab", true, false) == [(0, 3), (25, 28)]
+    assert found_in(text, "tab", false, true) == [(0, 3), (12, 15), (25, 28)]
+    assert found_in("aaaa", "aa", false, false) == [(0, 2), (2, 4)]
     assert found_in("ab", "", false, false).len() == 0 && found_in("ab", "abc", false, false).len() == 0
+}
+
+priv fn hunted(text: str, words: str) -> (Pad, Hunt) {
+    let pad = Pad.of("a", "", text)
+    let h = Hunt { is_pattern: true }
+    h.look(pad, words)
+    (pad, h)
+}
+
+test "a regular expression finds by line, in any case or its own, and as whole words" {
+    let (pad, h) = hunted("Tab one\ntable\nmy tab", "^t.b")
+    assert h.found == [(0, 3), (8, 11)] && h.refusal.is_empty()
+    h.is_case = true
+    h.look(pad, "^t.b")
+    assert h.found == [(8, 11)]
+    h.is_case = false
+    h.is_words = true
+    h.look(pad, "t.b")
+    assert h.found == [(0, 3), (17, 20)]
+    // One that also reads as nothing gives only what there is to select.
+    let (_, some) = hunted("abb a", "b*")
+    assert some.found == [(1, 3)]
+}
+
+test "a regular expression that does not read says why, and finds nothing" {
+    for words in ["(a", "a)b(c", "(?<=a)b", "[z-a]"] {
+        let (_, h) = hunted("abc", words)
+        assert h.found.is_empty() && !h.refusal.is_empty()
+    }
+    let (pad, h) = hunted("a(b", "(b")
+    h.is_pattern = false
+    h.look(pad, "(b")
+    assert h.found == [(1, 3)] && h.refusal.is_empty()
+}
+
+test "a replacement takes the groups of what was found, and all are one change" {
+    let text = "one=1\ntwo=22"
+    let (pad, h) = hunted(text, "(\\w+)=(?P<n>\\d+)")
+    let with = "$${n}: $$1$$$$\\n"
+    assert h.replace_all(mut pad, with, 0)
+    assert pad.text == "1: one$$\n\n22: two$$\n"
+    let _ = pad.take(.Key { key: .Char { ch: 'z' }, mods: ui.Mods { ctrl: true } }, 0, GRID)
+    assert pad.text == text
+    h.look(pad, "(\\w+)=(?P<n>\\d+)")
+    h.go(mut pad, false, 10.0)
+    assert h.replace(mut pad, "$$2", 0) && pad.text == "1\ntwo=22"
+    // What was looked for as words is replaced by words.
+    let plain = Pad.of("a", "", "x")
+    let words = Hunt {}
+    words.look(plain, "x")
+    assert words.replace_all(mut plain, "$$1\\n", 0) && plain.text == "$$1\\n"
+}
+
+test "a group is taken also before a letter, and what names no group stays as it is written" {
+    for (with, said) in [
+        ("$$1x", "ax ax"), ("$$1_id", "a_id a_id"), ("$${1}x", "ax ax"), ("$$2$$1", "ba ba"), ("$$0!", "ab! ab!"), ("$${second}-", "b- b-")
+        ("$$5.00", "$$5.00 $$5.00"), ("$$HOME", "$$HOME $$HOME"), ("$${gone}", "$${gone} $${gone}"), ("$${1", "$${1 $${1"), ("$$", "$$ $$"), ("$$$$1", "$$1 $$1"), ("\\\\n", "\\n \\n"), ("\\d", "\\d \\d")
+    ] {
+        let (pad, h) = hunted("ab ab", "(a)(?P<second>b)")
+        assert h.replace_all(mut pad, with, 0)
+        std.test.assert_eq(with, pad.text, said)
+    }
+    let (tag, sought) = hunted("a <title> b", "<title>")
+    assert sought.replace_all(mut tag, "$${title}", 0) && tag.text == "a $${title} b"
+    let (short, named) = hunted("ab", "(?<x>a)b")
+    assert named.replace_all(mut short, "$${x}", 0) && short.text == "a"
+    // One of the pattern that took no part is empty.
+    let (pad, h) = hunted("ac", "a(b)?c")
+    assert h.replace_all(mut pad, "[$$1]", 0) && pad.text == "[]"
+}
+
+test "a replacement is of the same words as were found, when a pattern reads in two ways" {
+    let (pad, h) = hunted("ab ab", "(a|ab)")
+    assert h.found == [(0, 1), (3, 4)]
+    assert h.replace_all(mut pad, "<$$1>", 0) && pad.text == "<a>b <a>b"
 }

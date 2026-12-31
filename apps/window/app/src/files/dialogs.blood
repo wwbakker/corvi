@@ -35,7 +35,7 @@ fn delete_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         v.col("which", ui.Box { gap: 2.0 }) { mut v =>
             for i in 0..n {
                 if i == 8 { say(mut v, "more", "and ${n - 8} more", 12.0, ui.FACE_REGULAR, p.muted) }
-                if i < 8 { v.row_ix(i, ui.Box {}) { mut v => clipped(mut v, "path", m.cabinet.work.deleting[i], 12.0, ui.FACE_MONO, p.text) } }
+                if i < 8 { v.row_ix(i, ui.Box {}) { mut v => clipped(mut v, "path", m.cabinet.work.deleting[i], 12.0, p.mono, p.text) } }
             }
         }
     }
@@ -48,7 +48,7 @@ fn delete_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
                     if i == 12 { break }
                     let why = match it.lost[i].reason { "modified" => "with edits that are not staged", "untracked" => "untracked", "ignored" => "ignored by git", _ => "not in git" }
                     v.row_ix(i, ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                        clipped(mut v, "path", it.lost[i].path, 12.0, ui.FACE_MONO, p.text)
+                        clipped(mut v, "path", it.lost[i].path, 12.0, p.mono, p.text)
                         say(mut v, "why", why, 11.5, ui.FACE_REGULAR, p.warn)
                     }
                 }
@@ -126,7 +126,7 @@ fn shelve_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     if m.cabinet.git.large is .Some(large) {
         prose(mut v, "large", "That is ${corvi_core.size_of(large.patch_bytes ?? 0)} of changes, which is usually build output that should be ignored. The biggest files:", 13.0, p.text)
         for i in 0..large.largest.len() {
-            v.row_at("biggest", i, ui.Box {}) { mut v => clipped(mut v, "text", "${large.largest[i].path} (${corvi_core.size_of(large.largest[i].bytes)})", 12.0, ui.FACE_MONO, p.muted) }
+            v.row_at("biggest", i, ui.Box {}) { mut v => clipped(mut v, "text", "${large.largest[i].path} (${corvi_core.size_of(large.largest[i].bytes)})", 12.0, p.mono, p.muted) }
         }
     }
     actions(m, mut v, p, if m.cabinet.git.is_busy { "Shelving…" } else if m.cabinet.git.large is .Some(_) { "Shelve anyway" } else { "Shelve" }, if m.cabinet.git.is_busy { .Off } else { .Primary }, .Files(.ShelveAway))
