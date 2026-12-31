@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { access, readFile, stat } from "node:fs/promises";
+import { access, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { testTempDir } from "@corvi/test-support/temp";
 
 const PLUGIN = join(import.meta.dir, "..");
 /** The events that `corvi hook` gives a meaning to, and how long it may take, as its own code says. */
@@ -51,6 +52,8 @@ test("the plugin folder is a Claude Code plugin whose hooks are the events the r
   for (const [event, groups] of Object.entries(reporterHooks)) {
     expect(groups.flatMap((group) => group.hooks.map((hook) => hook.command))).toEqual([
       `sh "\${CLAUDE_PLUGIN_ROOT}/bin/hook" ${event}`,
+      // It readies the shell of the Bash tool, beside the reporter.
+      ...(event === "SessionStart" ? [`sh "\${CLAUDE_PLUGIN_ROOT}/bin/shell-env"`] : []),
     ]);
   }
   // A stop relays a subagent's turn, retrying for at most its budget before it leaves the turn to
@@ -61,7 +64,7 @@ test("the plugin folder is a Claude Code plugin whose hooks are the events the r
     const [timeout] = hooks.hooks[event]!.flatMap((group) => group.hooks.map((hook) => hook.timeout));
     expect(timeout! * 1000).toBeGreaterThanOrEqual(BUDGET_MS + 5_000);
   }
-  for (const script of ["hook", "ask-user-question", "own-subagents"]) {
+  for (const script of ["hook", "ask-user-question", "own-subagents", "shell-env"]) {
     await access(join(dir, "bin", script));
     // Executable as committed, so a direct run works too; the hooks call it through `sh` anyway.
     expect((await stat(join(dir, "bin", script))).mode & 0o111).not.toBe(0);
@@ -118,6 +121,68 @@ test("Claude's own subagents are denied only where the workflow delegates to Cor
   expect(await ownSubagents({ CORVI_SESSION_ID: "pane-1" })).toBeUndefined();
   expect(await ownSubagents({ CORVI_SUBAGENTS: "corvi" })).toBeUndefined();
   expect(await ownSubagents({ ...pane, CORVI_SUBAGENT_ID: "sub-1" })).toBeUndefined();
+});
+
+/** What `shell-env` leaves in the file that Claude Code runs before each command, in a pane with this environment. */
+const shellEnv = async (folder: string, env: Record<string, string>): Promise<string> => {
+  const file = join(folder, "claude-env");
+  await writeFile(file, "export OF_ANOTHER_HOOK=1\n");
+  const hook = Bun.spawn(["sh", join(PLUGIN, "bin", "shell-env")], {
+    env: { PATH: process.env.PATH ?? "", CLAUDE_ENV_FILE: file, ...env },
+    stdin: "ignore",
+  });
+  expect(await hook.exited).toBe(0);
+  return readFile(file, "utf8");
+};
+
+for (const shell of ["bash", "zsh"]) {
+  // `ls` is an alias of what reads its stdin, as eza does without a path, and the stdin stays open, as it
+  // does under Claude Code for a command with a heredoc.
+  test.skipIf(Bun.which(shell) === null)(
+    `in ${shell} a command of the agent waits for no input, and its ls is the real one`,
+    async () => {
+      const folder = await testTempDir("shell-env");
+      try {
+        const code = await shellEnv(folder, { CORVI_SESSION_ID: "pane-1", CORVI_SUBAGENT_ID: "sub-1" });
+        const command = "ls; cat; echo $OF_ANOTHER_HOOK; cat <<E\nheredoc\nE";
+        const run = Bun.spawn(
+          [
+            shell,
+            "-c",
+            `${shell === "bash" ? "shopt -s expand_aliases" : ":"}\nalias ls=cat\n${code}\neval "$COMMAND"`,
+          ],
+          {
+            cwd: folder,
+            // zsh would find your own `.zshenv` without a HOME.
+            env: { PATH: process.env.PATH ?? "", HOME: folder, COMMAND: command },
+            stdin: "pipe",
+            stdout: "pipe",
+            // One that hangs is ended, and then has no exit code of its own.
+            timeout: 20_000,
+          },
+        );
+        const out = await new Response(run.stdout).text();
+        await run.exited;
+        expect([run.exitCode, out]).toEqual([0, "claude-env\n1\nheredoc\n"]);
+      } finally {
+        await rm(folder, { recursive: true, force: true });
+      }
+    },
+    45_000,
+  );
+}
+
+test("the shell of a Claude outside a Corvi pane stays as it is", async () => {
+  const folder = await testTempDir("shell-env");
+  try {
+    expect(await shellEnv(folder, {})).toBe("export OF_ANOTHER_HOOK=1\n");
+    // A Claude Code that names no file: nothing to do, and no error.
+    expect(await shellEnv(folder, { CORVI_SESSION_ID: "pane-1", CLAUDE_ENV_FILE: "" })).toBe(
+      "export OF_ANOTHER_HOOK=1\n",
+    );
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test("the plugin carries Corvi's MCP server: corvi mcp, from the pane's own PATH", async () => {
