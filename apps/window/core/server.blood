@@ -241,7 +241,10 @@ pub fn Server.answered(mut s: Server, what: Resource, of: str, status: u64, body
     }
     if status == 200 {
         try { s.store(what, of, body, is_old, mut out)? } catch {
-            std.json.Bad { .. } => s.problem = "Corvi answers in a way this window does not know. Is one of them older?"
+            std.json.Bad { .. } => {
+                s.problem = "Corvi answers in a way this window does not know. Is one of them older?"
+                if of.is_empty() { s.refused.push(what) }
+            }
         }
     } else if status != 0 && of.is_empty() {
         s.refused.push(what)

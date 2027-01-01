@@ -54,12 +54,16 @@ fn Model.seek(mut m: Model, change: str) {
         m.notice = "${m.source_name(source)} does not answer, so that change cannot be opened now."
         return
     }
+    // The page from before a restart does not come over what you ask for now.
+    m.returns_to = .None
     m.forget(change_path(change))
     m.sought = .Some(Sought { change: change.clone() })
 }
 
 fn Model.change_sought(mut m: Model, change: str, status: u64, body: str) {
     if m.change_to_return() == .Some(change.clone()) {
+        // No answer: it is asked again once the server is heard.
+        if status == 0 { return }
         if status == 200 { m.sought = .Some(Sought { change: change.clone(), is_told: true }) } else { m.returns_to = .None }
         return
     }

@@ -134,15 +134,17 @@ test "a page on another computer is waited for while that is looked for, and not
     }
 }
 
-test "changes that this computer's server refuses to tell are not waited for" {
-    let m = returning_to("{\"name\":\"change\",\"of\":\"a\",\"view\":\"Files\",\"workspace\":\"oss\"}")
-    let s = corvi_core.Server {}
-    let out: Vec<corvi_core.Command> = []
-    s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"oss\",\"name\":\"Open\"}]}", mut out)
-    s.answered(.Changes, "", 500, "", mut out)
-    m.adopt(s)
-    m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
-    assert m.screen == .Project { at: 0, view: .Overview }
+test "changes that this computer's server refuses to tell, or tells in a way that is not known, are not waited for" {
+    for (status, body) in [(500u64, ""), (200, "{\"of\":\"a later version\"}")] {
+        let m = returning_to("{\"name\":\"change\",\"of\":\"a\",\"view\":\"Files\",\"workspace\":\"oss\"}")
+        let s = corvi_core.Server {}
+        let out: Vec<corvi_core.Command> = []
+        s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"oss\",\"name\":\"Open\"}]}", mut out)
+        s.answered(.Changes, "", status, body, mut out)
+        m.adopt(s)
+        m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
+        assert m.screen == .Project { at: 0, view: .Overview }
+    }
 }
 
 test "a view that the window does not know opens the page as it does by itself" {
@@ -191,4 +193,28 @@ test "a change that ended is asked for by its id, and returned to when its serve
         assert !m.is_arriving && m.returns_to is .None && m.sought is .None && m.past.is_empty() && m.notice.is_empty()
         if is_back { assert m.screen is .Change { at, view: .Files } && m.changes[at].id == "done" } else { assert m.screen == .Project { at: 0, view: .Overview } }
     }
+}
+
+/// A window that waits for the change it was on, which ended.
+priv fn waits_for_ended() -> Model {
+    let m = returning_to("{\"name\":\"change\",\"of\":\"done\",\"view\":\"Files\",\"workspace\":\"oss\"}")
+    m.adopt(server(""))
+    m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
+    m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
+    m.follow_ended()
+    m
+}
+
+test "a server that goes away before it says what became of the change is no refusal" {
+    let m = waits_for_ended()
+    m.granted(.Sought { change: "done" }, 0, "")
+    m.adopt(server(""))
+    assert m.is_arriving && m.change_to_return() == .Some("done")
+}
+
+test "a change that you ask for comes before the page from before the restart" {
+    let m = waits_for_ended()
+    m.seek("other")
+    m.granted(.Sought { change: "done" }, 200, "{}")
+    assert m.returns_to is .None && m.sought is .Some(it) && it.change == "other" && !it.is_told
 }
