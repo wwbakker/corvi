@@ -586,7 +586,8 @@ priv fn Model.placed_one(mut m: Model, from: str, kind: Placing, status: u64, bo
             if is_within(one, from) { m.cabinet.browses[b].open[i] = "$to${one[from.len()..one.len()]}" }
         }
     }
-    if is_ignored { m.notice = "Git ignores $to there, so the tree does not list it." }
+    let keeps_history = m.cabinet.browses[b].mounts[mount].root.tag == "project"
+    if is_ignored { m.notice = "Git ignores $to there, so the tree does not list it${if keeps_history { ", and the project's history does not keep it" } else { "" }}." }
     else if is_folder && !m.cabinet.browses[b].mounts[mount].root.repo.is_empty() { m.notice = "$to is made. Git lists a folder once there is a file in it." }
 }
 

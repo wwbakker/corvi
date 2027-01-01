@@ -298,9 +298,9 @@ test("a project is made, listed and shown, and a change is made in it", async ()
   await Bun.write(ignore, "*.tmp\n");
   await git(folder, "config", "core.excludesFile", ignore);
   expect((await run(["project", "show", "the-shop"])).out).not.toContain("left out:");
-  for (const name of [1, 2, 3, 4, 5, 6]) await Bun.write(join(folder, `${name}.tmp`), "");
+  for (const name of [1, 2, 3, 4, 5, 6, 7, 8, 9]) await Bun.write(join(folder, `${name}.tmp`), "");
   expect((await run(["project", "show", "the-shop"])).out).toMatch(
-    /^left out: {5}1\.tmp, 2\.tmp, 3\.tmp, 4\.tmp, 5\.tmp and 1 more, which --json lists \(/m,
+    /^left out: {5}1\.tmp, 2\.tmp, .*, 8\.tmp, 1 more \(all: corvi project show the-shop --workspace main --json\); the user's own git ignore file/m,
   );
   // Git does not say what is left out, and all the rest.
   await standIn(
