@@ -235,3 +235,18 @@ test "the editor finds nothing wrong with a file that Corvi ships" {
     }
     assert count > 10
 }
+
+test "what is about a configuration file is beside it, and under it where there is no room" {
+    for (file, about) in [("prompts/sharpen-plan.prompt.md", "docs"), ("pi-bare.harness.md", "resolved"), ("principles/plain-files.decision.md", "reasons")] {
+        let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Files(.Focus(.File { path: "Default workspace/$file" })), .Config(.Mode(0))])
+        for (width, is_beside) in [(660.0f32, true), (659.0, false)] {
+            d.m.shown_room = Room { w: width, h: 700.0 }
+            d.show()
+            let panes = d.m.shown_area().child("panes")
+            let (.Some(own), .Some(other)) = (d.w.rect_of(panes.child("own")), d.w.rect_of(panes.child(about))) else { std.test.assert_eq("$file is drawn", false, true); return }
+            std.test.assert_eq("$file at $width", (other.x > own.x + own.w, other.y > own.y + own.h), (is_beside, !is_beside))
+            std.test.assert_eq("$file has room for its form at $width", own.w >= 300.0, true)
+            if !is_beside { std.test.assert_eq("$file has the whole width, and so has what is about it", own.w == other.w && (own.h - other.h).abs() < 1.0, true) }
+        }
+    }
+}

@@ -118,7 +118,7 @@ test "the page beside a project's terminal goes away and comes back" {
     d.m = on_web(.Overview)
     d.show()
     assert d.click("body/page/work/views/Overview")
-    assert d.m.split is .TerminalOnly && d.w.rect_of(panes_area().child("view")) is .None
+    assert d.m.split_now() is .TerminalOnly && d.w.rect_of(panes_area().child("view")) is .None
     assert d.click("body/page/work/views/Overview")
     assert d.m.split_of(d.m.strip().view_of()) is .Both && d.w.rect_of(panes_area().child("view")) is .Some(_)
 }
@@ -144,7 +144,9 @@ priv fn with_shared_edit() -> (Model, str) {
 
 test "a file of the workspace is edited beside the project's terminal, and is the same one from another project" {
     let (m, name) = with_shared_edit()
-    assert m.strip_names() == "p1 " && m.split_of(m.strip().view_of()) is .Both && m.is_unkept(name)
+    m.habits.window = Room { w: 1920.0, h: 840.0 }
+    assert m.split_of(m.strip().view_of()) is .Both
+    assert m.strip_names() == "p1 " && m.is_unkept(name)
     // It is on that page too, so nothing asks about it.
     m.update(.Go(.Project { at: 0, view: .Files }))
     assert m.dialog() is .None && m.open_project() == .Some(0)

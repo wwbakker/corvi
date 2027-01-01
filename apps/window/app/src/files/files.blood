@@ -2,6 +2,8 @@
 namespace corvi_desktop
 
 const LIST_W: f32 = 250.0
+/// The least width in which files are of use: the list, its edge, and about 60 columns of a file.
+const LEAST_FILES: f32 = LIST_W + 490.0
 
 /// A change's Files view: what git says or the tree on the left, and what is picked in it on the right.
 fn files_view(m: Model, p: Palette, mut v: ui.View<Msg>) {

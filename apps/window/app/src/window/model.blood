@@ -160,6 +160,8 @@ pub enum Msg {
     Flip(Flag)
     Wear(Look)
     Arrange(Split)
+    /// Share the page between its terminal and its view by the room that there is.
+    ArrangeByRoom
     /// Bring this terminal of the open change to the front.
     Terminal(u64)
     CloseTerminal(u64)
@@ -304,7 +306,8 @@ pub struct Model {
     hung_was: ui.Id = ui.Id.none()
     typed: Typed = Typed {}
     over: OpenDialog = OpenDialog {}
-    split: Split = Split.Both
+    /// How you chose to share the page between its terminal and its view. Without a choice the room decides (`Model.split_now`).
+    split: Option<Split> = Option.None
     notice: str = ""
     /// What an agent could not start without, while the notice says so.
     lacking: Option<Lacking> = Option.None
@@ -519,9 +522,6 @@ pub fn Model.open_questions(m: Model) -> u64 {
 /// Whether quitting has something to ask first.
 fn Model.asks_to_quit(m: Model) -> bool { !m.unsaved().is_empty() || !m.drafts().is_empty() || m.live_terminals() > 0 }
 
-/// Whether this is a view of files, which takes the whole page.
-priv fn Screen.is_files(s: Screen) -> bool { s is .Change { view: .Files, .. } }
-
 /// Whether both have the same row of terminals.
 priv fn Screen.shares_terminals(s: Screen, with: Screen) -> bool {
     match s {
@@ -565,7 +565,6 @@ fn Model.arrive(mut m: Model, to: Screen) {
     m.is_arriving = false
     m.returns_to = .None
     let is_same = m.screen.shares_terminals(to)
-    let was_files = m.screen.is_files()
     let was_level = m.level_of(m.screen)
     m.keep_split()
     let kept = m.split_kept(to)
@@ -585,14 +584,10 @@ fn Model.arrive(mut m: Model, to: Screen) {
     // Another page brings its own terminal to the front.
     if to is .Change { .. } | .Project { .. } && !is_same {
         if front is .Some(at) { m.terminal = at }
-        m.split = .Both
     }
-    // Files takes the whole page, and the terminals come back after it.
-    if to.is_files() { m.split = .ViewOnly } else if was_files { m.split = .Both }
-    // Another view of the same change shows itself, also when only the terminal was on screen.
-    if m.split is .TerminalOnly { m.split = .Both }
-    // One that comes back is as it was left.
-    if kept is .Some(split) && !is_same { m.split = split }
+    // One that comes back is as it was left. Another view of the same page shows itself, also when only the terminal was on
+    // screen, and has the page to itself when you chose that.
+    if !is_same { m.split = kept } else if !(m.split is .Some(.ViewOnly)) { m.split = .None }
 }
 
 fn Model.settle(mut m: Model) {
@@ -746,7 +741,8 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.look = look
             m.dress()
         }
-        .Arrange(split) => m.split = split
+        .Arrange(split) => m.split = .Some(split)
+        .ArrangeByRoom => m.split = .None
         .Terminal(at) => {
             m.terminal = at
             m.show_terminal()

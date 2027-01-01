@@ -5,6 +5,8 @@ namespace corvi_desktop
 priv const SIDE_W: f32 = 330.0
 /// From this width on, the drawing has room enough beside the fields.
 priv const BESIDE_W: f32 = 680.0
+/// The least width in which a workflow is of use: a column of steps with its ways back, and the fields.
+const LEAST_BENCH: f32 = SIDE_W + 390.0
 
 fn bench_view(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let .Some(flow) = m.bench.flow.clone() else { return }
