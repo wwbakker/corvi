@@ -45,6 +45,8 @@ The rules of what may be done, which are the server's, and putting an installed 
 ## Invariants
 
 - Nothing that takes time is done on the thread that draws.
+- The window is drawn after a message of a person or a timer, and otherwise only when the loop asks for it: a connection that says
+  something [wakes the loop and draws nothing](../../docs/principles/decisions/window-watches-its-connections.decision.md).
 - Without a server the window is over a made-up one (`app/src/sample`), for the pictures and the tests. It gets the window's
   requests and answers them in the server's JSON, so there is one way through the window and no page knows which it has. A
   page that reads something new gets its answer there; a test fails while a screen's question has none.

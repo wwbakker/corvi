@@ -189,8 +189,14 @@ test "the step's menu finishes it by each way out, jumps, and puts the workflow 
     m.update(.Pick { choice: .Step, option: 2 })
     m.update(.Pick { choice: .Step, option: 3 })
     assert m.sent() == "POST /changes/a/workflow/operations {\"operation\":{\"op\":\"done\",\"outcome\":\"again\",\"note\":\"Look at the names.\"},\"by\":\"user\"}\nPOST /changes/a/workflow/operations {\"operation\":{\"op\":\"jump\",\"step\":\"plan\"},\"by\":\"user\"}\nPOST /changes/a/workflow/operations {\"operation\":{\"op\":\"active\",\"on\":false},\"by\":\"user\"}\n"
-    m.granted(.Flow { change: "a" }, 409, "{\"error\":\"It moved.\",\"reason\":\"invalid\"}")
+    m.granted(.FlowSent { change: "a" }, 409, "{\"error\":\"It moved.\",\"reason\":\"invalid\"}")
     assert m.notice == "It moved."
+    // It is another by now, so it is read again.
+    m.follow()
+    assert m.sent().contains("GET /changes/a/workflow \n")
+    m.granted(.Flow { change: "a" }, 500, "{\"error\":\"It cannot be read.\"}")
+    m.follow()
+    assert m.notice == "It cannot be read." && m.sent() == ""
 }
 
 test "a change without a workflow offers the templates" {

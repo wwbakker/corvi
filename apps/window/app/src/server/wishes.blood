@@ -35,6 +35,8 @@ pub enum Then {
     /// Where every change is in its workflow, one change's workflow, and what a change without one can start with.
     Pointers
     Flow { change: str }
+    /// Something was done to the workflow of a change; the answer is the workflow as it is then.
+    FlowSent { change: str }
     Templates { change: str }
     /// What the menu of a change or a project runs, by whose it is, and what came of it.
     Scripts { whose: str }
@@ -227,8 +229,10 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Kept { name } => m.kept(name, status, body)
         .Answers { change } => m.answers_sent(change, status, body)
         .Entry | .EntrySaved | .EntryMade { .. } | .EntryMarked | .EntryMerged | .Commented | .Converted | .EntryPicture { .. } => m.entry_heard(then, status, body)
-        .Flow { .. } => {
-            if is_good { m.shelve(then, body) } else {
+        // What could not be read is not old by that: it would be read again without end.
+        .Flow { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
+        .FlowSent { change } => {
+            if is_good { m.shelve(.Flow { change: change.clone() }, body) } else {
                 m.notice = corvi_core.refusal_of(status, body)
                 m.outdate(.Changes)
             }

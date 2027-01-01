@@ -448,7 +448,7 @@ priv fn Model.shelve_entry(mut m: Model, one: corvi_api.FeedbackEntry) { for i i
 fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     if then is .EntryPicture { path } {
-        if is_good { m.have_picture(path, body) } else if status == 0 { m.forget(path) }
+        if is_good { m.have_picture(path, body) }
         return
     }
     m.triage.is_busy = false
