@@ -88,7 +88,7 @@ test "a subagent is opened, closed and told to go on from the dashboard" {
     m.update(.Talks(.Call { id: "r-1", call: .Open }))
     assert m.sent() == "POST /changes/a/subagents/r-1/open \n"
     m.granted(.Talks(.Called(.Open)), 200, "{}")
-    assert m.split is .TerminalOnly
+    assert m.split_now() is .TerminalOnly
     // A window that came or went is news of the subagents.
     m.follow()
     assert m.sent().contains("/subagents ")

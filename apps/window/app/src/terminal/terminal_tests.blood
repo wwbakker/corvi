@@ -333,7 +333,7 @@ test "a terminal of another change that ends leaves the one on screen alone" {
     d.m.hear(.Ended { id: behind })
     d.room()
     assert d.m.terminals[d.m.terminal].serial == shown
-    assert d.m.split == .TerminalOnly
+    assert d.m.split_now() == .TerminalOnly
     let .Some(at) = d.m.front() else { assert false; return }
     assert d.m.consoles[at].serial == shown
 }

@@ -145,7 +145,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if !hung.is_empty() && msg is .CloseMenu | .CloseDialog | .Hang(_) | .Toggle(_) { cmds.focus(m.hung_was) }
     let asked = m.asks_to_paste()
     // Typing goes into the terminal that is on the page you go to.
-    let is_going = msg is .Go(.Change { .. } | .Project { .. }) | .Arrange(_)
+    let is_going = msg is .Go(.Change { .. } | .Project { .. }) | .Arrange(_) | .ArrangeByRoom
     // And into the one that came to the front.
     if m.runs() && msg is .Terminal(_) | .OpenTerminal(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear) | .Find(.Close) { cmds.focus(m.pane_area()) }
     if msg is .Go(.NewIdea) | .NewIdeaIn(_) | .NewIdeaOf(_) | .NewIdeaHere | .Carry(.NewChange) { cmds.focus(idea_field()) }

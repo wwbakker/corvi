@@ -225,10 +225,6 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> Need
         is_fit = true
     }
     if s.show_pictures(mut slot) { is_fit = true }
-    if slot.session.scene.rect_of(panes_area()) is .Some(rect) && rect.w != s.m.habits.panes_w {
-        s.m.habits.panes_w = rect.w
-        is_fit = true
-    }
     if slot.session.scene.rect_of(s.m.shown_area()) is .Some(rect) && (rect.w != s.m.shown_room.w || rect.h != s.m.shown_room.h) {
         s.m.shown_room = Room { w: rect.w, h: rect.h }
         is_fit = true

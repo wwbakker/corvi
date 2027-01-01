@@ -176,7 +176,7 @@ form each used; **Move, leave them** leaves them pointing to the old name, marke
 **Copy to…**, in the menu of a file or a folder, copies it to the place you pick, a project or a workspace, under the same path. A file that
 does not read is marked with why, as is one whose references do not resolve.
 
-A file opens in an editor with its fields' documentation beside it, and what is wrong with it above. **Form**, **Text** and, for a file that is prose,
+A file opens in an editor with its fields' documentation beside it, or under it where there is little room, and what is wrong with it above. **Form**, **Text** and, for a file that is prose,
 [**View**](interface.md#reading-markdown) switch between views of the same draft. The form
 rewrites only the field you change: your comments, the order of the keys and any key Corvi does not
 read stay as written, and choosing a field's default removes it from the file. A workflow template opens
@@ -556,7 +556,7 @@ A profile that should leave them out says so with `instructions:` (an empty stri
 and `mcp: { mode: none }`.
 
 Every Corvi pane gets a generated agent directory (`PI_CODING_AGENT_DIR`), regenerated on launch
-and when a profile file is saved. The resolved view beside the editor shows the chain, every
+and when a profile file is saved. The resolved view beside or under the editor shows the chain, every
 item's effective state and origin, and any warnings; the same plan writes the directory the pane
 starts with.
 

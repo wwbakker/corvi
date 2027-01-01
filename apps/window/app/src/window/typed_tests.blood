@@ -100,6 +100,17 @@ test "what is typed while the first terminal is on its way does not go into the 
     assert d.m.dialog() is .None && d.w.focused() != plan
 }
 
+test "the terminal has the keyboard when its view is put away and when that is brought back" {
+    for control in ["views/Plan", "behind/sheet/panes/view/view-head/size"] {
+        let d = Desk.typing_beside_shells()
+        for _ in 0..2 {
+            assert d.click("body/page/work/$control")
+            d.settle_caps()
+        }
+        assert d.m.split_now() is .Both && d.w.focused() == d.m.pane_area()
+    }
+}
+
 test "the agent that the tray leads to has the keyboard, also when its page was there already" {
     let d = Desk.typing_beside_shells()
     d.settle_caps()
