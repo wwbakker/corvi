@@ -41,7 +41,7 @@ const LIBRARIES = ["wayland-client", "xcb", "xkbcommon", "freetype2", "harfbuzz"
 const canBuild =
   process.platform !== "linux" || spawnSync("pkg-config", ["--exists", ...LIBRARIES]).status === 0;
 
-test("the window's types and lints are right", async () => {
+test("the window's types are right", async () => {
   expect(await checks("--check")).toContain("ok: check");
 }, 240_000);
 
@@ -110,12 +110,6 @@ test("code that Blood refuses is said before any test is started", async () => {
       said: expect.stringContaining("check is refused"),
       asked: ["pkg", "check"],
     });
-});
-
-test("`bun run test:window` lints before all tests, and not before those with a name", async () => {
-  const accepted = ["pkg", "check"];
-  expect((await askedOfBlood(accepted, ["--verify"])).asked).toEqual(["pkg", "check", "lint"]);
-  expect((await askedOfBlood(accepted, ["--verify", "a name"])).asked).toEqual(["pkg", "check", "test"]);
 });
 
 test("the window is written for the Blood that Corvi runs", () => {

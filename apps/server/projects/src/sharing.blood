@@ -194,7 +194,7 @@ pub fn leave_remote(project: Project) needs { Desk, corvi_base.Commands } fails 
 /// What came with an imported project that can tell this computer what to do.
 pub struct Brought { scripts: Vec<str>, profiles: Vec<str> }
 
-fn brought_in(folder: str) -> Brought needs { corvi_base.Commands, std.sys.Fs } {
+fn brought_in(folder: str) -> Brought needs { corvi_base.Commands } {
     let all = Brought { scripts: [], profiles: [] }
     for path in corvi_git.all_tracked(folder) {
         if path.ends_with(".script.md") || path.ends_with(".query.md") { all.scripts.push(path.clone()) }

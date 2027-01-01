@@ -354,7 +354,7 @@ fn Office.screen(office: Office, session: Session, above: u64) -> corvi_api.Term
     screen
 }
 
-fn Office.hear(office: Office, mut board: Board, report: Report) needs { Trade, corvi_settings.Settings } fails { corvi_base.Refusal } {
+fn Office.hear(office: Office, mut board: Board, report: Report) needs { Trade } fails { corvi_base.Refusal } {
     let sessions = office.lead.sessions()?
     let name = "${report.session}#${report.incarnation}"
     let session = find_session(sessions, report.session) ?? fail corvi_base.wrong("no such terminal: $name")

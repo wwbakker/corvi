@@ -1,7 +1,7 @@
 /// The window's loop over made-up work: what is on screen behaves as in one over a server, and nothing else is there.
 namespace corvi_desktop
 
-pub fn run_made_up(title: str, move m: Model) -> Ended needs { ui.WindowHost, Buttons, ui.desktop.Host } {
+pub fn run_made_up(title: str, move m: Model) -> Ended needs { ui.WindowHost, Buttons } {
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     m.take_off()

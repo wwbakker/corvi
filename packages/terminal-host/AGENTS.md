@@ -8,7 +8,7 @@ The process that owns the ptys and outlives the server, and its wire protocol. I
   `host.blood` is the loop and the sessions; `request`, `osc`, `jobs` and `ring` are rules without I/O, each
   with its `*_tests.blood`. What is in it is its identity: `hostBuildId` hashes all but the tests.
 - `src/node/build.ts`: `bun run build:host` puts the program in `out/<build id>/`, and `bun run test:host`
-  runs its checks, lints and tests. `@corvi/blood` gets the compiler.
+  runs its types and tests. `@corvi/blood` gets the compiler.
 - `@corvi/terminal-host/protocol`: the wire protocol's types. The host has its own reading of them (`request.blood`,
   `session.blood`): change both.
 - `@corvi/terminal-host/node/host-client`, `@corvi/terminal-host/node/host-identity`: a client of the socket for tests and

@@ -147,25 +147,39 @@ export const withInstallSettings = async <Result>(work: () => Promise<Result>): 
   }
 };
 
-/** Run Blood in `cwd`. It fails with what Blood said, which a `quiet` one says nowhere else, except that Blood compiles
- * without its caches: that works, but takes the full time on every build. `inside` is a command that runs the compiler
- * given after it, such as a sandbox with a library the build needs. */
-export const runBlood = async (
-  args: readonly string[],
-  options: {
-    readonly cwd: string;
-    readonly env?: NodeJS.ProcessEnv;
-    readonly quiet?: boolean;
-    readonly inside?: readonly string[];
-  },
-): Promise<void> => {
+type BloodOptions = {
+  readonly cwd: string;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly quiet?: boolean;
+  readonly inside?: readonly string[];
+};
+
+const ask = async (args: readonly string[], options: BloodOptions): Promise<string> => {
   const compiler = existsSync(installed()) ? installed() : await downloaded();
-  const said = await run([...(options.inside ?? []), compiler, ...args], {
+  return run([...(options.inside ?? []), compiler, ...args], {
     ...options,
     // By name: a newer Blood refuses a checkout that names an old one, unless it is told to trust it.
     // Without the time zone: for another one Blood links the same program again, over one that may be running.
     env: { ...(options.env ?? process.env), BLOOD_TOOLCHAIN: BLOOD_VERSION, TZ: undefined },
   });
+};
+
+/** Run Blood in `cwd`. It fails with what Blood said, which a `quiet` one says nowhere else, except that Blood compiles
+ * without its caches: that works, but takes the full time on every build. `inside` is a command that runs the compiler
+ * given after it, such as a sandbox with a library the build needs. */
+export const runBlood = async (args: readonly string[], options: BloodOptions): Promise<void> => {
+  const said = await ask(args, options);
   const slow = said.split("\n").find((line) => line.includes("compiler caches disabled"));
   if (slow !== undefined) console.error(slow);
+};
+
+/** Lint all packages of the workspace or package in `cwd`. It fails with what Blood found, also when that is only advice, which
+ * Blood itself lets pass: advice that fails nothing piles up, and hides the warning that does. A rule that is not worth
+ * fixing everywhere is off, in `blood-lint.json`. */
+export const lintBlood = async (cwd: string): Promise<void> => {
+  await ask(["pkg", "fetch"], { cwd, quiet: true });
+  // A slot of its own, since two runs in one stop each other.
+  const said = await ask(["lint", "--slot", "lint"], { cwd, quiet: true });
+  const advice = said.split("\n").filter((line) => line.includes(" advice lint["));
+  if (advice.length > 0) throw new Refusal(`blood lint has advice, which fails here\n${advice.join("\n")}`);
 };

@@ -99,7 +99,7 @@ fn missing_of(query: corvi_configuration.Query, workspace: str) -> Vec<str> need
 fn millis_since(at: str) -> u64 needs { std.sys.Clock } { ((seconds_between(at, corvi_base.now_text()) ?? 1_000_000.0) * 1000.0).to_u64() }
 
 /// A query as the page shows it. One that has to run is asked for, and shows meanwhile what it said before.
-fn query_view(project: corvi_projects.Project, asked: Asked, lens: Lens) -> corvi_api.InsightQuery needs { corvi_changes.Changes, corvi_settings.Settings, Looks, std.sys.Clock, std.sys.Fs } {
+fn query_view(project: corvi_projects.Project, asked: Asked, lens: Lens) -> corvi_api.InsightQuery needs { corvi_settings.Settings, Looks, std.sys.Clock, std.sys.Fs } {
     let file = asked.file
     let revision = corvi_changes.revision_of(file.text)
     let view = corvi_api.InsightQuery {
@@ -155,7 +155,7 @@ fn offered_beside(all: [Asked]) -> Vec<corvi_api.InsightOffer> {
 struct Graphs { queries: Vec<corvi_api.InsightQuery>, offered: Vec<corvi_api.InsightOffer>, gap: str }
 
 /// The queries of a project by their labels, those that it could have, and what could not be read.
-fn graphs_of(project: corvi_projects.Project, lens: Lens) -> Graphs needs { corvi_changes.Changes, corvi_settings.Settings, Looks, std.sys.Clock, std.sys.Fs } {
+fn graphs_of(project: corvi_projects.Project, lens: Lens) -> Graphs needs { corvi_settings.Settings, Looks, std.sys.Clock, std.sys.Fs } {
     let (all, gap) = all_asked(project)
     let views: Vec<corvi_api.InsightQuery> = []
     for asked in all {

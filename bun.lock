@@ -115,6 +115,7 @@
       "name": "@corvi/scripts-suite",
       "version": "0.0.0",
       "devDependencies": {
+        "@corvi/blood": "workspace:*",
         "@corvi/server": "workspace:*",
         "@corvi/terminal-host": "workspace:*",
         "@corvi/test-support": "workspace:*",

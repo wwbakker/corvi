@@ -21,7 +21,7 @@ pub fn realm_of(root: Root) -> Option<corvi_configuration.Realm>
 
 /// Copies one file that Corvi ships into a workspace or a project, or all that it does not have yet. Answers which.
 pub fn copy_builtins(root: Root, file: Option<str>) -> Vec<str>
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let refused = corvi_base.wrong("built-in files are copied into a workspace or a project")
     if !(root is .Workspace { .. } || root is .Project { .. }) { fail refused }
     let realm = realm_of(root)? ?? fail refused
@@ -72,7 +72,7 @@ pub fn move_configuration(root: Root, from: str, to: str, by_git: bool, is_rewri
 struct Shop { folder: str, label: str }
 
 /// Where programs keep skills of their own: on this computer, and in the repositories that are worked on here.
-fn shops_of(realm: corvi_configuration.Realm) -> Vec<Shop> needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+fn shops_of(realm: corvi_configuration.Realm) -> Vec<Shop> needs { corvi_changes.Changes, corvi_settings.Settings } {
     let all: Vec<Shop> = []
     if realm.of == .Shipped { return all }
     let places = corvi_settings.Settings.places()
@@ -124,7 +124,7 @@ pub fn importable_skills(root: Root) -> corvi_api.ImportableSkills needs { corvi
 
 /// Copies skills into a folder of the configuration, each a folder and a name in it. All of them can go there, or none does.
 pub fn import_skills(root: Root, into: str, skills: [(str, str)]) -> Vec<str>
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let into = relative(into)?
     let refused = corvi_base.wrong("skills are copied into the configuration of a workspace or a project, or a checkout's .corvi/")
     let realm = realm_of(root)? ?? fail refused

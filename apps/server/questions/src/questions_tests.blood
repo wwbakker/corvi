@@ -123,7 +123,7 @@ test "an agent waited until the answer that it went on with" {
     let _ = unread.answer([choice(2, "query")], LATER)?
     std.test.assert_eq("answered", unread.waits(), [Wait { from: NOW, to: LATER }])
     let read = unread.clone()
-    let _ = unread.answer([choice(2, "ask")], last.clone())?
+    let _ = unread.answer([choice(2, "ask")], last)?
     std.test.assert_eq("answered again before it was read", unread.waits(), [Wait { from: NOW, to: last.clone() }])
     let _ = read.read_inbox(.None, LATER)
     let _ = read.answer([choice(2, "ask")], last)?

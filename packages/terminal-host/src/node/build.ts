@@ -2,7 +2,7 @@
  * Builds the terminal host, whose code is in Blood (`host/`).
  *
  *   bun run build:host         # the program, in packages/terminal-host/out; at once when it is there
- *   bun run build:host --test  # its checks, lints and tests instead
+ *   bun run build:host --test  # its types and tests instead
  *
  * `@corvi/blood` finds or downloads the compiler. Clang has to be there.
  */
@@ -54,7 +54,6 @@ const build = async (): Promise<void> => {
 const test = async (): Promise<void> => {
   await prepare();
   await blood(["check"], false);
-  await blood(["lint"], false);
   await blood(["test"], false);
   // Once more as the program runs, with every use of memory watched. What a seed drives runs only in Blood's own way.
   await blood(["test", "--asan", "--skip-tag", "seeded"], false);
