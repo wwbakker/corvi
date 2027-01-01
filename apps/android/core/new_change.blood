@@ -101,12 +101,9 @@ fn NewChange.choose(mut f: NewChange, workspace: str, project: Option<corvi_api.
     f.load_workspace(mut out)
 }
 
-/// Open the form for a change in this project, or else in the one that was used last. What was typed in it is kept, and
-/// then only a project that is asked for takes its place.
-fn Model.begin_change(mut m: Model, project: Option<Owner>, mut out: Vec<Command>) {
-    let is_free = !m.form.is_begun() && m.form.has_given()
-    let wanted = if project is .Some(_) { project.clone() } else if is_free { m.last_project() } else { Option<Owner>.None }
-    if wanted is .Some(.Project { workspace, id }) { m.form.place(workspace, m.find_project(workspace, id)) }
+/// Open the form for a change in this project. What was typed in it is kept.
+fn Model.begin_change_in(mut m: Model, project: Owner, mut out: Vec<Command>) {
+    if project is .Project { workspace, id } { m.form.place(workspace, m.find_project(workspace, id)) }
     m.open_form(mut out)
 }
 

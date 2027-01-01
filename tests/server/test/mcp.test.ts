@@ -118,6 +118,16 @@ test("a call can name another change, and makes one", async () => {
     expect(made.isError ?? false).toBe(false);
     expect(await corvi.file("changes", "MCP-2", "PLAN.md")).toContain("# Go");
     expect(textOf(await mcp.call("change", { operation: "show", change: "MCP-2" }))).toContain("Another");
+    // A model hears that a list is short, in the words of the tool.
+    const lines = textOf(await mcp.call("change", { operation: "list", limit: 1 })).split("\n");
+    expect(lines).toEqual([
+      expect.stringContaining("MCP-2"),
+      "left out: 1 over the limit (raise it for more)",
+    ]);
+    const events = textOf(await mcp.call("setup", { operation: "events.list", limit: 1, everything: true }));
+    expect(events).toEndWith(
+      "\nleft out: older events (limit gives up to 500, kind and project narrow the list)",
+    );
   });
 });
 

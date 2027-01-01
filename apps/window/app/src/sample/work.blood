@@ -172,6 +172,16 @@ fn sample_record(one: corvi_api.ProjectRecord) -> str {
     "---\ntitle: ${one.title}\nrepositories:\n$repositories---\n\n# ${one.title}\n\n$about\n\n- Every page is captured in every theme before a release.\n- What was tried and dropped is in notes/."
 }
 
+const SAMPLE_QUESTION: str = "Which surfaces should the capture walk cover first?
+
+The walk of `scripts/screens/catalog.ts` takes **four minutes** for every page, and it runs on each push:
+
+- a page of its own is only looked at by its own change
+- `theme.css` is shared by all of them, so a change of it can move any page
+
+See [how a capture works](https://example.com/capture).
+"
+
 priv fn asked(change: str, title: str, header: str, question: str, options: [(str, str)]) -> corvi_api.AskingChange {
     let all: Vec<corvi_api.QuestionOption> = []
     for (label, description) in options { all.push(corvi_api.QuestionOption { label: label.clone(), description: description.clone(), recommended: if all.is_empty() { .Some(true) } else { .None } }) }
@@ -189,7 +199,7 @@ fn sample_questions() -> corvi_api.QuestionsOverview {
     ])
     blocked.stale = [corvi_api.AgentWindow { id: "@9", label: "claude" }]
     corvi_api.QuestionsOverview { changes: [
-        asked("PROJ-140", "A visual check for the whole interface", "Scope", "Which surfaces should the capture walk cover first?", [
+        asked("PROJ-140", "A visual check for the whole interface", "Scope", SAMPLE_QUESTION, [
             ("Every page", "The whole catalog on each run: slower, and nothing is missed."), ("Changed pages only", "Faster, but a shared stylesheet can slip through.")
         ])
         quiet("PROJ-152", "Offer dark and light screenshots", "no-workflow")

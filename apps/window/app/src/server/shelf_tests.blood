@@ -47,8 +47,8 @@ test "two pages that ask the same for something else both get their answer, and 
 }
 
 /// Every place there is one of. A new one goes here too: the compiler asks for it only in `two_of`.
-const SINGLES: [Single; 13] = [
-    .Templates, .Cards, .Checkouts, .Progress, .Recent, .IdeaProfiles, .Shelves, .Insights, .Runs, .Sessions, .Session, .Subagents, .Resolved
+const SINGLES: [Single; 12] = [
+    .Templates, .Cards, .Checkouts, .Progress, .IdeaProfiles, .Shelves, .Insights, .Runs, .Sessions, .Session, .Subagents, .Resolved
 ]
 
 /// Two answers that take each other's place.
@@ -58,7 +58,6 @@ priv fn two_of(what: Single) -> (Then, Then) {
         .Cards => (.Cards { change: "a" }, .Cards { change: "b" })
         .Checkouts => (.Checkouts { change: "a" }, .Checkouts { change: "b" })
         .Progress => (.Progress { change: "a" }, .Progress { change: "b" })
-        .Recent => (.Recent { path: "/1" }, .Recent { path: "/2" })
         .IdeaProfiles => (.IdeaProfiles { path: "/1" }, .IdeaProfiles { path: "/2" })
         .Shelves => (.Shelves { change: "a" }, .Shelves { change: "b" })
         .Insights => (.Insights(.All { key: "k", path: "/1" }), .Insights(.All { key: "k", path: "/2" }))
@@ -87,13 +86,13 @@ test "what takes the place of something else is asked for again when it comes ba
 
 test "an answer that comes after something else was asked for in its place is left out" {
     let m = real()
-    let said = "{\"entries\":[{\"path\":\"/r/web\",\"name\":\"web\",\"isRepo\":true}]}"
-    m.want("/a", .Never, .Recent { path: "/a" })
-    m.want("/b", .Never, .Recent { path: "/b" })
-    m.granted(.Recent { path: "/a" }, 200, said)
-    assert m.shelf.recent.is_empty()
-    m.granted(.Recent { path: "/b" }, 200, said)
-    assert m.shelf.recent.len() == 1
+    let said = "[{\"repositoryId\":\"web\",\"directoryName\":\"web\",\"state\":\"Active\",\"checkout\":{}}]"
+    m.want("/a", .Never, .Checkouts { change: "a" })
+    m.want("/b", .Never, .Checkouts { change: "b" })
+    m.granted(.Checkouts { change: "a" }, 200, said)
+    assert m.shelf.checkouts.is_empty()
+    m.granted(.Checkouts { change: "b" }, 200, said)
+    assert m.shelf.checkouts.len() == 1
 }
 
 test "a change that is opened again has its subagents and its shelves again" {

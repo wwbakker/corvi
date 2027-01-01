@@ -3,7 +3,8 @@ corvi — control a change from the command line
 
 usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
 
-  change list                         every change
+  change list [--all] [--state Ideation|Implementation|Verification|Blocked|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
+                                      the changes that are not completed or cancelled, newest first
   change create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>] [--start-agent]
                                       make a new idea, then print the next steps
   change show                         this change's record
@@ -90,8 +91,8 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
 
   feedback create <description> [--kind issue|improvement|idea] [--details <details>] [--tags <tags>] [--images <images>]
                                       log an issue, improvement or idea for this workspace
-  feedback list [--status open|done|dismissed] [--kind issue|improvement|idea] [--tag <tag>] [--source agent|user] [--search <search>]
-                                      list feedback entries in this workspace, newest first
+  feedback list [--all] [--status open|done|dismissed] [--kind issue|improvement|idea] [--tag <tag>] [--source agent|user] [--search <search>] [--limit <limit>]
+                                      list the open feedback entries in this workspace, newest first
   feedback get <id>                   show one feedback entry in full
   feedback update <id> [--description <description>] [--kind issue|improvement|idea] [--details <details>] [--tags <tags>]
                                       edit a feedback entry's description, kind, details or tags
@@ -149,7 +150,8 @@ corvi change — this change's record and lifecycle
 
 usage: corvi change <command> [args]
 
-  list                                every change
+  list [--all] [--state Ideation|Implementation|Verification|Blocked|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
+                                      the changes that are not completed or cancelled, newest first
   create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>] [--start-agent]
                                       make a new idea, then print the next steps
   show                                this change's record
@@ -342,8 +344,8 @@ usage: corvi feedback <command> [args]
 
   create <description> [--kind issue|improvement|idea] [--details <details>] [--tags <tags>] [--images <images>]
                                       log an issue, improvement or idea for this workspace
-  list [--status open|done|dismissed] [--kind issue|improvement|idea] [--tag <tag>] [--source agent|user] [--search <search>]
-                                      list feedback entries in this workspace, newest first
+  list [--all] [--status open|done|dismissed] [--kind issue|improvement|idea] [--tag <tag>] [--source agent|user] [--search <search>] [--limit <limit>]
+                                      list the open feedback entries in this workspace, newest first
   get <id>                            show one feedback entry in full
   update <id> [--description <description>] [--kind issue|improvement|idea] [--details <details>] [--tags <tags>]
                                       edit a feedback entry's description, kind, details or tags
@@ -374,9 +376,10 @@ working on your recommendations. The questions are JSON, from --from <file> or s
                  { "label": "Postgres", "description": "A server to run." }] }]
 
 One to four questions, two to four options each, exactly one recommended. A header is a short label,
-at most 12 characters. The user answers on Corvi's Questions page. An answer that differs from
-your recommendation is announced after a later command's output; 'inbox read' prints the unread
-answers and marks them read.
+at most 12 characters. The question is Markdown: say in its first paragraph, in one line, what is
+asked, as a folded question shows only that. The user answers in the change's Questions view or on
+Corvi's Questions page. An answer that differs from your recommendation is announced after a later
+command's output; 'inbox read' prints the unread answers and marks them read.
 
 
 === orchestrator

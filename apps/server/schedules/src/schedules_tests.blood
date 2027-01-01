@@ -190,10 +190,15 @@ test "what a schedule names has to be there, on, and for where it runs" {
             for (text, problem) in [
                 ("---\nlabel: Deps\nenabled: false\n---\nx", "\"Deps\" is turned off in its file"), ("---\nlabel: Deps\n---\n", "\"Deps\" has nothing in it to run")
                 ("---\nlabel: Deps\nphases: [Verification]\n---\nx", "\"Deps\" is for a change: have one made for each run"), (prompt("x"), "")
+                ("---\nlabel: Deps\nusableIn: [change]\n---\nx", "\"Deps\" is for a change: have one made for each run"), ("---\nlabel: Deps\nusableIn: [project]\n---\nx", "")
             ] {
                 bench.save("deps.prompt.md", text)?
                 std.test.assert_eq("what is wrong", mismatch(project, a_record("Deps"), find_target(sight_of(project), named)?), problem)
             }
+            bench.save("deps.prompt.md", "---\nlabel: Deps\nusableIn: [project]\n---\nx")?
+            let in_change = Record { change: .Some(corvi_api.ScheduleChange { repositories: [] }), ..a_record("Deps") }
+            std.test.assert_eq("for a project", mismatch(project, in_change, find_target(sight_of(project), named)?), "\"Deps\" is for a project: have it run there, and not in a change")
+            bench.save("deps.prompt.md", prompt("x"))?
             let elsewhere = Record { change: .Some(corvi_api.ScheduleChange { repositories: ["git@example.com:a/b.git"] }), ..a_record("Deps") }
             std.test.assert_eq("not of the project", why(try check(project, elsewhere, find_target(sight_of(project), named)?)), "git@example.com:a/b.git is not a repository of Shop")
         }

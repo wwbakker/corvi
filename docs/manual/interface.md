@@ -32,8 +32,8 @@ that wait, and its [schedules](#schedules) that need approval. The red one count
 folded, the numbers count its changes too, as they do on a folded **Projectless**, and a folded workspace counts everything in it.
 
 Below the tree are the pages about all of your work: **Change archive** has the finished changes, **Azure DevOps** is there when a
-workspace uses it, **Leftovers** lists the directories that finished or abandoned changes left in the changes root and is there only
-while there are any, **Feedback** and **Questions** are of all open projects, and **Events** lists [what happened](#events).
+workspace uses it, **Leftovers** lists the directories that finished or abandoned changes left in the changes root or in the
+archive and is there only while there are any, **Feedback** and **Questions** are of all open projects, and **Events** lists [what happened](#events).
 **Questions** has the number of [questions](#questions) you have not answered.
 
 **New change** on **Change archive** starts one in the project you used last. You can pick another project, or none, in the wizard.
@@ -54,12 +54,14 @@ In a narrow window the name comes first: the branch of a change goes, or the wor
 project is an icon alone. In the narrowest the words of the step
 and the state are cut off too, and the icon of the page goes.
 
-Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dashboard**, **Files**)
-open beside its terminal, and clicking a view's button again hides it. The arrows at the bottom of the column
-are Back and Forward, also with `Ctrl+Space` and then `N` or `M`. Resting the pointer on any button that is only an icon says
-what it is; at the bottom of the column also its keys. Coming back to a change lands on the view you last had open
-there, or on its terminal alone when you had put the view away, until the app restarts. Leaving a page or exiting Corvi with unsaved edits asks first
-([saving settings](configuration.md#saving-settings)).
+Selecting a change opens its **Plan**, or its **Questions** while one waits for your answer. Its views (**Plan**,
+**Workflow**, **Dashboard**, **Files**, **Questions**) open beside its terminal, and clicking a view's button again
+hides it. The arrows at the bottom of the column are Back and Forward, also with `Ctrl+Space` and then `N` or `M`.
+Resting the pointer on any button that is only an icon says what it is; at the bottom of the column also its keys.
+Coming back to a change lands on the view you last had open there, or on its terminal alone when you had put the view
+away, until the app restarts; with a question open it lands on that first. A question that comes while you are in the
+change moves nothing: the number on **Questions** says it. Leaving a page or exiting Corvi with unsaved edits asks
+first ([saving settings](configuration.md#saving-settings)).
 
 Arriving at a change or a dashboard never starts a terminal: only **+**, its leader key, or work you
 started does. A window you open becomes the current one; one opened by background work (a script run,
@@ -132,7 +134,7 @@ On a change's page:
 | `S` | **+**, a new terminal |
 | `D` | A terminal of the change, by number; `Shift+F10` opens the menu of the one in front, or of the one you went to with the arrows |
 | `F` | **Maximize** or **Restore** the open view |
-| `G`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, then any others |
+| `G`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, `5` **Questions**, or **Transcripts** of a finished change |
 | `H` onwards | What is in the view, below |
 | `;` | The terminal itself, to type in it; `Escape` does that too when you just came to the change |
 
@@ -142,6 +144,7 @@ On a change's page:
 | **Workflow** | `H` the buttons over it, `J` the drawing and its zoom, `K` the steps catalogue, `L` the properties |
 | **Dashboard** | `H` the notes, `J` the cards |
 | **Files** | `H` the list, with its tabs, buttons, filter and tree; `J` the buttons over the file, `K` the file |
+| **Questions** | `H` the questions |
 | **Transcripts** | `H` the sessions, `J` the conversation |
 
 On the other pages:
@@ -194,9 +197,11 @@ In the filter over a tree, `↓` or `Enter` goes to the first row it leaves.
 
 A new idea and a change's **Repositories…** show the directories under your repositories folder as a tree. A click unfolds a
 row, a repository too, so one that lies inside another is reached like any directory. `Enter`, a double-click or **Add** adds a
-repository, and takes out one that was added. The arrow over the tree starts it one directory up, and a path typed beside
-that starts it anywhere. **Show hidden directories** shows those whose name starts with a dot. The ones used
+repository, and takes out one that was added. **Show hidden directories** shows those whose name starts with a dot. The ones used
 lately are over it: `Alt` and its number adds one.
+
+The field over the tree has the path of the selected directory. Type or paste another one there, and `Enter` starts the tree at it.
+The arrow beside the field selects the directory above, and starts the tree higher when it does not show that one yet.
 
 The terminal's own shortcuts are on its cheat sheet, in the **Actions** menu, and in
 [terminals](terminals.md#keyboard-and-clipboard).
@@ -294,6 +299,8 @@ with no window always shows a view.
   the change's [subagents](subagents.md), with **Open** for a closed one, **Close** for a live one and
   **Continue** for an interrupted turn.
 - **Files** is described in [integrations](integrations.md#files).
+- **Questions** is what the agent asked you about this change, to answer beside its terminal, as on the
+  [Questions page](#questions). The number on it is how many wait for you.
 - A finished change also has its **Transcripts** ([transcripts](changes.md#transcripts)).
 
 The **Actions** menu has its entries in groups, by name in each:
@@ -353,7 +360,7 @@ change in the project, renames or closes it, and has its scripts and prompts.
 - **Schedules**: what Corvi starts by itself in this project ([schedules](#schedules)).
 - **Feedback**: the pickup of this project's marked feedback, which its agent turns into changes
   ([automated pickup](#automated-pickup-and-the-orchestrator)).
-- **Insights**: what the commands of its agents and its CI take, day by day ([insights](#insights)).
+- **Insights**: what the commands of its agents and its CI take, day by day, and what its changes took ([insights](#insights)).
 - **Settings**: the workflow its new changes start on, and the profiles of its terminals and subagents. Each is kept in `PROJECT.md`, and says
   where its value is [from](#settings). Below them are the workflows, prompts, scripts and profiles that count here.
 
@@ -443,7 +450,8 @@ A run is in the project itself, or in a new change:
   terminal of its own, and follows its `notify` and `keepOpen`. The terminal is closed as the next run starts.
 - **In a new change.** With **Make a new change for each run** you choose its repositories and write its plan. Corvi makes the
   change, called after the schedule and the day, with a checkout of each repository, and starts the workflow, the prompt or the
-  script in it. A workflow always gets a change, and so does a prompt or a script with `phases`. Each repository has to be
+  script in it. A workflow always gets a change, and so does a prompt or a script that is offered in changes only. One
+  that is offered in projects only never gets one. Each repository has to be
   on this computer already.
 
 Both start behind what is on screen, and know nothing of earlier runs. The tab links to the terminal and to the changes that
@@ -511,6 +519,16 @@ What is measured is kept on this computer, as files under Corvi's state folder (
   every half hour, and when you open the tab. It goes back 90 days the first time, and leaves you at least half of the requests
   that GitHub allows in an hour, so a busy repository can take a few hours to be complete. A run that is started again more than three
   days after it began is not seen.
+- **What models took** comes from the same sessions of Claude Code and Pi: the tokens of each answer, by model, and those for
+  subagents apart. That includes compacting a conversation. Opencode and Antigravity are not read, so a change that they worked on has no
+  tokens here, or too few. An answer that failed took something that nobody says, and is left out. Amounts of money are not kept.
+- **Steps of workflows** come from the [workflow](changes.md#workflows) of each change, also of finished ones: how long the change was
+  at each step, each time that it was there, and with what outcome it left.
+
+How long a step **waited for you** is only what is written down: a halt before it until you let it go on, a step that is yours, and a question in Corvi that the
+agent stopped for. When an agent waits in its terminal, nothing says so. The step then took that long, and that it waited is not known.
+
+These two have no ranking: the [graphs](#graphs-of-your-own) under it are of them.
 
 Of a command only its name is kept: the program, what it is told to do and the names of its options, such as `bun run test …` or
 `gh pr view …`. Paths, values, texts and variables are not, because they can be secrets.
@@ -519,6 +537,7 @@ Of a command only its name is kept: the program, what it is told to do and the n
   not known. What only passes a result on (`tail`, `grep`) or goes to a folder (`cd`) is not named.
 - Whether a line went well is what its shell said. After a pipe, that is about the last part.
 - A run that was stopped is in the list and does not count in the numbers. Neither does one whose end nobody told.
+- **never started** is a job of the CI that got no runner in time. GitHub calls its workflow failed, but nothing ran, so here it is no failure.
 - **May include waiting for your approval**: the agent wrote down when it asked for the command and not when that began.
 
 #### Graphs of your own
@@ -528,7 +547,8 @@ lines, bars or a table; point at a graph or go through it with `Left` and `Right
 there is no graph, the page says why: the script needs a program that is not here, failed, took longer than 30 seconds, or
 printed something else than results.
 
-Corvi comes with two. A new workspace has them; in another the page offers to **Add** those that are not there.
+Corvi comes with five: how long commands and the CI take, the tokens and the review rounds of each change, and the time that each step
+of a workflow takes. A review round is a review that ended in changes requested, by an agent or by you. A new workspace has them; in another the page offers to **Add** those that are not there.
 
 As with [schedules](#approval), nothing runs before you approved the file as it is, on this computer.
 
@@ -605,7 +625,9 @@ the orchestrator has turned an entry into a change, its mark is fixed.
 
 Marked entries are picked up in a [project](#projects), by any agent of the project that is asked to. **Start** on
 the project's **Feedback** view opens a new one for it: an ordinary terminal of the project, on the project's
-default user harness profile or else the workspace's, with the instructions to pick up feedback. It takes only the entries whose repositories are
+default user harness profile or else the workspace's, on the prompt named
+[`orchestrator`](configuration.md#scripts-and-prompts) of the project or its workspace. **Edit prompt** beside it opens that file, and
+**Pick up feedback as orchestrator** in the project's **Actions** menu opens such an agent too. It takes only the entries whose repositories are
 all in the project's list. An entry that no project covers is
 picked up by nobody, and is tagged **no project** in the list, unless a closed project covers it: **Add to a project…** on the entry puts its
 repositories in a project, or in a new one. One
@@ -655,18 +677,21 @@ its file; see [workflows](changes.md#questions)): the agent posts them, each wit
 and the one it recommends, and keeps working on its recommendations instead of stopping in its
 terminal.
 
-The page lists the active changes, each with its project, those with something to answer first. Under each
-are its questions: the options with the agent's recommendation selected, and a field for an answer
-in your own words. Nothing is sent while you choose. **Send answers** sends the change's answers
-together: an open question you did not touch confirms its recommendation, and an answered one is
-sent again only if you moved its selection. Confirming a recommendation tells the agent nothing,
-since it changes nothing for it. An answer that differs is put in the agent's inbox: its next
-Corvi tool call ends with a line saying so, and an agent that has stopped and sits at its prompt is
-given that line as a new turn, so it picks the answer up and redoes what it changes. Corvi types
-the line into a Claude Code or agy window; pi and opencode take it from Corvi's extension, which
+The page lists the active changes, each with its project, those with something to answer first. Under each are its
+questions: the options with the agent's recommendation selected, and a field for an answer in your own words. Nothing
+is sent while you choose. **Send answers** sends the change's answers together, here and in the change's own
+**Questions** view: an open question you did not touch confirms its recommendation, and an answered one is sent again
+only if you moved its selection. Confirming a recommendation tells the agent nothing, since it changes nothing for it.
+An answer that differs is put in the agent's inbox: its next Corvi tool call ends with a line saying so, and an agent
+that has stopped and sits at its prompt is given that line as a new turn, so it picks the answer up and redoes what it
+changes. Corvi types the line into a Claude Code or agy window; pi and opencode take it from Corvi's extension, which
 waits for it (`corvi inbox next`). You can answer again later: the agent is told when the answer differs from the last
-one it read, or from its recommendation when it read none. So an answer you take back before the agent read it tells it
-nothing. A question the agent took back reads **withdrawn** and cannot be answered.
+one it read, or from its recommendation when it read none. So an answer you take back before the agent read it tells
+it nothing. A question the agent took back reads **withdrawn** and cannot be answered.
+
+A question is drawn [as Markdown reads](#reading-markdown). Drag over it to select a part, click twice for a word or
+three times for a paragraph, and copy that with `Ctrl+C`. A right-click has **Copy question** too, which copies all of
+it as Markdown; `Shift+F10` opens that menu when the question has the keyboard.
 
 A few questions are ones the agent cannot go on without, such as permission to go past a limit its
 workflow step sets. It asks them to wait for, and stops: such a question reads **the agent has
@@ -698,7 +723,8 @@ server. An agent that reports its status only through the terminal's own escape 
 
 `corvi events list` prints the same: in a change's terminal that change's events, in a project's
 its workspace's, and elsewhere everything. `--everything` lifts that limit, `--change` names another
-change, `--project` (with `--workspace`) a project and its changes, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the events as data.
+change, `--project` (with `--workspace`) a project and its changes, `--kind` (repeatable) and `--limit` (100 when not given, 500 at most) narrow it, and `--json` prints the events as data.
+When there are older ones, the last line says so.
 
 Which events also notify you is a setting: see [notifications](terminals.md#attention-notifications).
 

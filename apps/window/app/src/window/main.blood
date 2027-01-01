@@ -33,7 +33,7 @@ pub fn main() -> u8 {
         m.trying = start.trying ?? ""
         // The lists of windows tell it from the Corvi that is used.
         let title = if m.trying.is_empty() { TITLE.clone() } else { "$TITLE (trying ${m.trying})" }
-        m.place_hung()
+        m.draw_ahead()
         let _ = m.lay_compare()
         let _ = m.mark_fields()
         // The library presses keys of its own while it renders without a window, which a picture should not show.
@@ -157,17 +157,20 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Fields(.Ask { .. } | .Take(_) | .ToMark(_)) { cmds.focus(m.words_place(m.marked.name, "pad")) }
     if msg is .Hunt(.Close) { cmds.focus(m.words_place(m.hunt.paper, "pad")) }
     // The menu of a text gives the keyboard to that text afterwards, wherever you typed before it.
-    let pad: Option<ui.Id> = if msg is .PadMenu { name, .. } { .Some(m.words_place(name, "pad")) } else { .None }
+    let pad: Option<ui.Id> = match msg {
+        .PadMenu { name, .. } => .Some(m.words_place(name, "pad")), .Words(.Menu { key, .. }) => m.keys_of_words(key), _ => .None
+    }
     let had_dialog = m.dialog is .Some(_)
     let is_carried = msg is .Carry(_)
     let had_bench = m.dialog == .Some(.Bench)
     // Coming to a page is not for its repositories alone.
-    let was_browsing = m.is_browsing() || msg is .Go(_) | .NewIdeaIn(_) | .NewIdeaOf(_) | .NewIdeaHere | .Carry(.NewChange) | .Back | .Forward
+    let was_browsing = [m.is_browsing(.Page), m.is_browsing(.Dialog)]
+    let is_coming = msg is .Go(_) | .NewIdeaIn(_) | .NewIdeaOf(_) | .NewIdeaHere | .Carry(.NewChange) | .Back | .Forward
     let is_to_agent = msg is .Machine(.ShowWaiting) && m.waiting().questions == 0 && m.waiting().agents > 0
     // A row that was clicked may go away; the tree it is in stays.
     let is_in_files = msg is .Files(.Into | .Unfold(_) | .Pick { .. } | .Focus(.File { .. }))
     let is_at_files = msg is .Go(.Project { view: .Files, .. } | .Workspace { view: .Files, .. })
-    let is_on_disk = msg is .Disk(.Into | .Press(_) | .Twice(_) | .Take(_) | .Go(_))
+    let is_on_disk = msg is .Disk(.Into | .Press(_) | .Twice(_) | .Take(_) | .Go(_) | .Up)
     // A button of the bar gives the keyboard back to its field.
     let finds = msg is .Press(.OpenFind) | .Pointed(.Find) | .Find(.Go { .. } | .Case)
     m.update(move msg)
@@ -179,7 +182,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     }
     if (is_going || is_to_agent && m.dialog is .None) && m.runs() && m.shows_terminal() { cmds.focus(m.pane_area()) }
     if is_in_files || (is_at_files && !m.shows_terminal()) { cmds.focus(m.tree_keys()) }
-    if is_on_disk || (!was_browsing && m.is_browsing()) { cmds.focus(m.disk_keys()) }
+    let front = m.top_layer()
+    if is_on_disk || (!is_coming && !was_browsing[front.slot()] && m.is_browsing(front)) { cmds.focus(m.disk_keys(front)) }
     if finds && m.finds() { cmds.focus(m.find_field()) }
     if m.hung is .Some(it) && it.menu.key != hung {
         if pad is .Some(id) { m.hung_was = id } else if hung.is_empty() { m.hung_was = m.before_menu() }

@@ -55,3 +55,22 @@ fn Reading.phases(mut reading: Reading) -> Vec<str> {
     }
     names
 }
+
+/// Some of these words in a list, or none when it is left out.
+fn Reading.choices(mut reading: Reading, name: str, choices: [str], said: str) -> Vec<str> {
+    let sent = corvi_base.field(reading.fields, name) ?? return []
+    let names = corvi_base.texts_in(sent)
+    if sent is .List { .. } && !names.is_empty() && names.len() == corvi_base.items_in(sent).len() && names.all({ it => choices.any({ one => one == it }) }) { return names }
+    reading.reasons.push("$name: $said")
+    []
+}
+
+/// Where a file can be used. One with phases is for changes, unless it says otherwise: a project is in no phase.
+fn Reading.usable_in(mut reading: Reading, phases: [str]) -> UsableIn {
+    let places = reading.choices("usableIn", ["change", "project"], "must be a list of change, project or the two of them")
+    if places.is_empty() { return if phases.is_empty() { .Both } else { .Change } }
+    if !places.contains("project") { return .Change }
+    if places.contains("change") { return .Both }
+    if !phases.is_empty() { reading.reasons.push("phases: a project is in no phase, and usableIn names only project") }
+    .Project
+}

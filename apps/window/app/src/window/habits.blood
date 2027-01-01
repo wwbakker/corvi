@@ -64,8 +64,9 @@ struct Habitual {
     buttons: Room = Room {}
 }
 
-/// How far Blood scales a window.
-fn most_interface() -> u64 { if std.os.macos() { 200 } else { 160 } }
+/// How large the interface gets, in percent. Since 0.0.29 Blood goes to 200 on Linux too, but 150 is enough there: the user was
+/// asked on 2027-01-01, so a new Blood is no reason to raise it.
+fn most_interface() -> u64 { if std.os.macos() { 200 } else { 150 } }
 
 priv fn within(x: f32, least: f32, most: f32) -> f32 { if x < least { least } else if x > most { most } else { x } }
 
@@ -170,8 +171,11 @@ fn Model.recall_start(mut m: Model) { m.flags[Flag.StartAgent.slot()] = m.habits
 
 fn Model.remember_start(mut m: Model) { m.habits.start_agent.insert(m.idea_workspace(), m.has(.StartAgent)) }
 
-/// The view a change opens on: the one it had last.
-fn Model.view_kept(m: Model, at: u64) -> ChangeView { m.habits.views.get(m.changes[at].id) ?? ChangeView.Plan }
+/// The view a change opens on: its questions while one waits for you, and otherwise the one it had last.
+fn Model.view_kept(m: Model, at: u64) -> ChangeView { m.first_view(at, m.habits.views.get(m.changes[at].id) ?? ChangeView.Plan) }
+
+/// The questions of a change while one waits for you, and otherwise this view.
+fn Model.first_view(m: Model, at: u64, otherwise: ChangeView) -> ChangeView { if m.waits_of_change(at).questions > 0 { .Questions } else { otherwise } }
 
 fn Model.project_view_kept(m: Model, at: u64) -> ProjectView { m.habits.project_views.get(m.project_key(at)) ?? ProjectView.Overview }
 
@@ -182,7 +186,8 @@ fn Model.project_key(m: Model, at: u64) -> str { "${m.projects[at].workspace}/${
 /// This is what is open now.
 fn Model.keep_view(mut m: Model) {
     if m.screen is .Change { at, view } && at < m.changes.len() {
-        m.habits.views.insert(m.changes[at].id.clone(), view)
+        // Its questions are open because they wait. Once they are answered it is as you had it before.
+        if !(view is .Questions) { m.habits.views.insert(m.changes[at].id.clone(), view) }
         if m.project_of(at) is .Some(project) { m.use_project(project) }
     }
     if m.screen is .Project { at, view } && at < m.projects.len() {
@@ -204,6 +209,8 @@ priv fn Model.split_key(m: Model, s: Screen) -> str {
 /// This is how the page is shared now.
 fn Model.keep_split(mut m: Model) {
     let key = m.split_key(m.screen)
+    // Its questions brought the view back beside the terminal, and not you.
+    if m.screen is .Change { view: .Questions, .. } && m.split is .Both && (m.habits.splits.get(key) ?? .Both) is .TerminalOnly { return }
     if !key.is_empty() { m.habits.splits.insert(key, m.split) }
 }
 
@@ -215,7 +222,11 @@ fn Model.split_kept(m: Model, to: Screen) -> Option<Split> {
         _ => return .None
     }
     let key = m.split_key(to)
-    for (one, split) in m.habits.splits.entries() { if one == key { return .Some(split) } }
+    for (one, split) in m.habits.splits.entries() {
+        if one != key { continue }
+        // Behind its terminal alone you would not see that it has questions.
+        return .Some(if to is .Change { view: .Questions, .. } && split is .TerminalOnly { .Both } else { split })
+    }
     .None
 }
 

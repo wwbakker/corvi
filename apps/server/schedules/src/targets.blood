@@ -9,7 +9,7 @@ enum Does { Prompt { it: corvi_configuration.Prompt }, Script { it: corvi_config
 /// One of them, as it was read. `text` is all that would run, which is what an approval is for: of a workflow with its steps
 /// written out, so that a step that changes needs another one too.
 @derive(Eq, Show)
-struct Target { file: corvi_configuration.ConfigFile, label: str, does: Does, text: str, is_on: bool = true, needs_change: bool = false }
+struct Target { file: corvi_configuration.ConfigFile, label: str, does: Does, text: str, is_on: bool = true, needs_change: bool = false, needs_project: bool = false }
 
 fn Target.name(target: Target) -> corvi_api.ScheduleTarget { corvi_api.ScheduleTarget { kind: target.file.kind.word(), key: target.file.key() } }
 
@@ -40,8 +40,7 @@ fn sight_of(project: corvi_projects.Project) -> corvi_configuration.Known needs 
 
 fn is_startable(known: corvi_configuration.Known, at: u64) -> bool {
     let file = known.files[at]
-    // That one tells an agent to follow the workflow of its change.
-    STARTED.any({ it => it == file.kind }) && !(file.kind == .Prompt && corvi_changes.last_part(file.id) == corvi_scripts.WORKFLOW_PROMPT)
+    STARTED.any({ it => it == file.kind }) && !corvi_scripts.is_for_workflow(file)
 }
 
 fn target_at(known: corvi_configuration.Known, at: u64) -> Target fails { corvi_base.Refusal } {
@@ -50,11 +49,11 @@ fn target_at(known: corvi_configuration.Known, at: u64) -> Target fails { corvi_
     if reasons.is_empty() {
         match file.kind {
             .Prompt => match corvi_configuration.read_prompt(file.text) {
-                .Ok(it) => return Target { label: it.label.clone(), text: file.text.clone(), is_on: it.is_on, needs_change: !it.phases.is_empty(), does: .Prompt { it }, file }
+                .Ok(it) => return Target { label: it.label.clone(), text: file.text.clone(), is_on: it.is_on, needs_change: it.usable_in == .Change, needs_project: it.usable_in == .Project, does: .Prompt { it }, file }
                 .Err(all) => { reasons = all }
             }
             .Script => match corvi_configuration.read_script(file.text) {
-                .Ok(it) => return Target { label: it.label.clone(), text: file.text.clone(), is_on: it.is_on, needs_change: !it.phases.is_empty(), does: .Script { it }, file }
+                .Ok(it) => return Target { label: it.label.clone(), text: file.text.clone(), is_on: it.is_on, needs_change: it.usable_in == .Change, needs_project: it.usable_in == .Project, does: .Script { it }, file }
                 .Err(all) => { reasons = all }
             }
             _ => if known.template(at) is .Some(flow) { return Target { label: known.said[at].label.clone(), text: flow.whole_text(), is_on: !known.said[at].is_off, needs_change: true, does: .Workflow { flow }, file } }
@@ -86,6 +85,7 @@ pub fn offers(project: corvi_projects.Project) -> corvi_api.ScheduleOffers needs
         if !target.is_on || target.is_empty() { continue }
         all.push(corvi_api.ScheduleOffer {
             target: target.name(), label: target.label.clone(), source: target.file.source.word(), file: target.file.relative.clone(), needs_change: if target.needs_change { .Some(true) } else { .None }
+            needs_project: if target.needs_project { .Some(true) } else { .None }
             content: target.text.clone(), content_revision: target.revision(), approved: target.is_approved(project)
         })
     }

@@ -103,7 +103,7 @@ test "the right button asks a text for its menu, unless the settings have the me
     let at = m.paper("plan") ?? 0
     for (settings, has_menu) in [("{}", true), ("{\"effective\":{\"contextMenu\":false}}", false)] {
         m.prefs.view = settings.clone()
-        let e = ui.InputEvent { kind: .Down { button: .Right, clicks: 1 }, x: 5.0, y: 6.0, rect: ui.Rect { x: 100.0, y: 200.0, w: 300.0, h: 400.0 }, mods: PLAIN, time_ns: 0 }
+        let e = ui.InputEvent { kind: .Down { button: .Right, clicks: 1 }, x: 5.0, y: 6.0, rect: ui.Rect { x: 100.0, y: 200.0, w: 300.0, h: 400.0 }, mods: ui.Mods {}, time_ns: 0 }
         let said = heard_on_pad(m, at, move e, 7.8)
         if has_menu {
             assert said is .Send(.PadMenu { name, x, y, from, .. }) && name == "plan" && (x, y) == (5.0, 6.0) && from == .Pointer { x: 105.0, y: 206.0 }

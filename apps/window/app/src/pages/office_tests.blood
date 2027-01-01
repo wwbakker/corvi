@@ -588,6 +588,50 @@ test "what is chosen names a schedule without a title, and what is approved alre
     assert (m.offers_here() ?? return std.test.fail_msg("nothing said")).problem.contains("older") && m.offer_picked() is .None
 }
 
+test "what is for a project alone is kept without a change, whatever the box said before" {
+    let m = with_offers("{\"schedules\":[]}")
+    let pickup = corvi_api.ScheduleOffer { needs_project: .Some(true), ..offer("prompt", "workspace:orchestrator", "Pick up", false, true) }
+    m.office_heard(.Offers { key: OF_WEB }, 200, std.json.encode(corvi_api.ScheduleOffers { offers: [pickup, offer("prompt", "project:deps", "Deps", false, true)] }))
+    m.update(.Project(.AskSchedule("")))
+    m.update(.Pick { choice: .ScheduleTarget, option: 1 })
+    m.update(.Flip(.ScheduleChange))
+    assert m.makes_change()
+    // Whatever the box said for the one before it.
+    m.update(.Pick { choice: .ScheduleTarget, option: 0 })
+    assert !m.makes_change()
+    let _ = m.sent()
+    m.update(.Project(.KeepSchedule))
+    let sent = m.sent()
+    assert sent.contains("workspace:orchestrator") && !sent.contains("\"change\"")
+}
+
+test "Start without its prompt offers to copy it in, and says to press it again" {
+    let m = on_web(.Feedback)
+    m.update(.Project(.StartAgent))
+    std.test.assert_eq("asked", m.sent(), "POST /orchestrator/pickup?workspace=oss&project=web \n")
+    m.granted(.Office(.Started { workspace: "oss" }), 409, "{\"error\":\"no prompt\",\"lacks\":\"orchestrator.prompt.md\"}")
+    assert m.can_copy_in() && !m.office.is_busy && m.office.problem.is_empty()
+    m.update(.Config(.CopyLacking))
+    std.test.assert_eq("copied", m.sent(), "POST /config/builtins?workspace=oss {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"oss\"},\"file\":\"orchestrator.prompt.md\"}\n")
+    m.config_heard(.LackingCopied { file: "orchestrator.prompt.md" }, 200, "{\"copied\":[\"orchestrator.prompt.md\"]}")
+    assert m.notice.ends_with("Press Start again.")
+    // Another reason is told where it was pressed.
+    m.granted(.Office(.Started { workspace: "oss" }), 400, "{\"error\":\"pi is not installed\"}")
+    assert m.office.problem == "pi is not installed" && !m.can_copy_in()
+}
+
+test "the prompt that Start sends is opened where it is, the project's own or the workspace's" {
+    let places: Vec<(str, corvi_api.FileRoot)> = [("workspace:orchestrator", workspace_root("oss")), ("project:orchestrator", corvi_api.FileRoot { tag: "project", workspace: "oss", project: "web" })]
+    for (key, root) in places {
+        let m = on_web(.Feedback)
+        m.config = Config {}
+        m.update(.Project(.EditPrompt(key.clone())))
+        assert m.open_project() == .Some(0) && m.screen is .Project { view: .Files, .. }
+        std.test.assert_eq(key, m.config.awaited_in, corvi_core.root_query(root))
+        assert m.config.awaited == key
+    }
+}
+
 test "a schedule is turned off, approved and deleted by what is on screen" {
     let m = with_offers(one_schedule(deps(), "deps.prompt.md", "of-Deps", false))
     m.update(.Project(.Turn { id: "deps", on: false }))
@@ -700,18 +744,18 @@ test "the suggested repositories are those of the project that is picked, its ow
     assert m.sent().contains("GET /repos/recent?workspace=oss&project=late \n")
     // What was asked for another project comes too late.
     m.granted(.Recent { path: "/repos/recent?project=another" }, 200, "{\"entries\":[{\"path\":\"/r/late\",\"name\":\"late\",\"isRepo\":true}]}")
-    m.granted(.Recent { path: m.shelf.recent_of.clone() }, 200, "{\"entries\":[{\"path\":\"/r/api\",\"name\":\"api\",\"isRepo\":true},{\"path\":\"/r/web\",\"name\":\"web\",\"isRepo\":true}]}")
+    m.granted(.Recent { path: "/repos/recent?workspace=oss&project=late" }, 200, "{\"entries\":[{\"path\":\"/r/api\",\"name\":\"api\",\"isRepo\":true},{\"path\":\"/r/web\",\"name\":\"web\",\"isRepo\":true}]}")
     let paths = ""
-    for one in m.suggested() { paths.push("${one.path} ") }
+    for one in m.suggested(.Page) { paths.push("${one.path} ") }
     assert paths == "/r/web /r/api "
     // Another clone of the project's own is not another repository.
-    m.granted(.Recent { path: m.shelf.recent_of.clone() }, 200, "{\"entries\":[{\"path\":\"/r/api\",\"name\":\"api\",\"isRepo\":true},{\"path\":\"/other/web\",\"name\":\"web\",\"isRepo\":true,\"repository\":\"host/web\"}]}")
-    assert m.suggested().len() == 2 && m.suggested()[0].path == "/r/web"
+    m.granted(.Recent { path: "/repos/recent?workspace=oss&project=late" }, 200, "{\"entries\":[{\"path\":\"/r/api\",\"name\":\"api\",\"isRepo\":true},{\"path\":\"/other/web\",\"name\":\"web\",\"isRepo\":true,\"repository\":\"host/web\"}]}")
+    assert m.suggested(.Page).len() == 2 && m.suggested(.Page)[0].path == "/r/web"
     m.update(.ToggleRepository("/r/web"))
-    assert m.suggested().len() == 1 && m.idea_tabs()[1] == "Repositories · 1"
+    assert m.suggested(.Page).len() == 1 && m.idea_tabs()[1] == "Repositories · 1"
     m.update(.Pick { choice: .IdeaProject, option: 0 })
     m.follow()
-    assert m.sent().contains("GET /repos/recent?workspace=oss \n") && m.suggested().is_empty()
+    assert m.sent().contains("GET /repos/recent?workspace=oss \n") && m.suggested(.Page).is_empty()
 }
 
 test "a repository that is not on the computer is cloned when asked, one at a time" {

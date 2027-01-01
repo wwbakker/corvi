@@ -1,9 +1,16 @@
 /** What the app is built from, and the id that names it. */
 import { createHash } from "node:crypto";
 
-/** What the app is made of, in `apps`: its own package, the part of the API and the icons that it uses, and what says how
+/** What the app is made of, in `apps`: its own package, the part of the API, the icons and the theme that it uses, and what says how
  * Blood builds them. The rest of the API and the window are left out, so that phones are not offered an update for those. */
-export const PARTS = ["android", "api/phone", "window/icons", "workspace.blood", "package.lock"] as const;
+export const PARTS = [
+  "android",
+  "api/phone",
+  "window/icons",
+  "window/theme",
+  "workspace.blood",
+  "package.lock",
+] as const;
 
 /** Files of those that do not end up in the app. */
 const isLeftOut = (path: string): boolean =>

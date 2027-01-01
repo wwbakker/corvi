@@ -33,17 +33,17 @@ test "the page of a project is its own, and Back leads to the tree" {
 
 test "the project that was used last is remembered, and one that is closed or gone never is" {
     let m = ready()
-    assert m.last_project() == Option.Some(OWN_SHOP)
-    assert does(mut m, .OpenProject(SHOP)) == [Command.Remember([SHOP])] && m.last_project() == Option.Some(SHOP)
+    assert m.last_project_in("client") == Option.Some(SHOP)
+    assert does(mut m, .OpenProject(SHOP)) == [Command.Remember([SHOP])]
     // Once more tells the phone nothing new.
     assert does(mut m, .OpenProject(SHOP)).is_empty()
     let (number, payload) = encode(.Remember([SHOP, OWN_SHOP]))
     assert number == 21 && event_of(24, payload.view_of()) == Option.Some(Event.Remembered([SHOP, OWN_SHOP]))
     assert event_of(24, []) == Option.Some(Event.Remembered([]))
     for away in [PUT_AWAY, Owner.Project { workspace: "client", id: "never" }] {
-        assert does(mut m, .OpenProject(away.clone())).is_empty() && m.last_project() == Option.Some(SHOP)
+        assert does(mut m, .OpenProject(away.clone())).is_empty() && m.last_project_in("client") == Option.Some(SHOP)
         let _ = hears(mut m, .Remembered([away.clone()]))
-        assert m.last_project() == Option.Some(OWN_SHOP)
+        assert m.last_project_in("client") == Option.Some(SHOP)
         let _ = hears(mut m, .Remembered([SHOP]))
     }
     // A change in a project is a use of it.
@@ -141,14 +141,14 @@ test "a notification opens the page of its project, also before the list was rea
     let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"own\",\"title\":\"Shop\",\"path\":\"/p\",\"archived\":false,\"revision\":\"a\"}]}"))
     assert m.shown_project() is .None && m.is_settled() && does(mut m, .NewTerminal).is_empty()
     // The project that was used is not forgotten for one that is gone.
-    assert m.last_project() == Option.Some(OWN_SHOP)
+    assert m.last_project_in("own") == Option.Some(OWN_SHOP) && m.last_project_in("client") is .None
 }
 
 test "a notification of a project that was closed since opens its page, where nothing begins" {
     let m = ready()
     assert hears(mut m, .Opened(.Some(PUT_AWAY))).is_empty()
     assert (m.screen is .Project) && m.shown_project() is .Some(p) && p.is_closed && m.is_settled()
-    assert does(mut m, .NewTerminal).is_empty() && m.making is .None && m.last_project() == Option.Some(OWN_SHOP)
+    assert does(mut m, .NewTerminal).is_empty() && m.making is .None && m.last_project_in("client") == Option.Some(SHOP)
     // It is no row of the tree, and closing the one on screen leaves its page there.
     assert !m.tree().contains(.Project(PUT_AWAY)) && m.tree().contains(.Closed { workspace: "client", count: 1 })
     let _ = hears(mut m, .Opened(.Some(SHOP)))

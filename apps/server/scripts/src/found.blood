@@ -13,26 +13,34 @@ struct Found {
     label: str
     target: str
     phases: Vec<str>
+    usable_in: corvi_configuration.UsableIn = .Both
     is_on: bool
 }
 
-/// Whether it is the prompt that tells an agent to follow the workflow of its change.
-fn Found.is_for_workflow(found: Found) -> bool { found.file.kind == .Prompt && corvi_changes.last_part(found.file.id) == WORKFLOW_PROMPT }
+/// Whether it is the prompt that tells an agent to follow the workflow of its change. A project has none.
+pub fn is_for_workflow(file: corvi_configuration.ConfigFile) -> bool { file.kind == .Prompt && corvi_changes.last_part(file.id) == WORKFLOW_PROMPT }
 
-/// A project is in no phase and has no workflow, so what is for those is not for a project.
+/// Whether it is offered in a change in this phase, or in a project when there is none. A project has no workflow, so the
+/// prompt for that is not for a project, whether its file says so or not.
 fn Found.is_offered_in(found: Found, phase: Option<corvi_changes.Phase>) -> bool {
-    if phase is .Some(it) { found.phases.is_empty() || found.phases.contains(it.name()) } else { found.phases.is_empty() && !found.is_for_workflow() }
+    if phase is .Some(it) { found.usable_in != .Project && (found.phases.is_empty() || found.phases.contains(it.name())) } else { found.usable_in != .Change && !is_for_workflow(found.file) }
+}
+
+/// Why it is not offered there.
+fn Found.not_offered(found: Found, phase: Option<corvi_changes.Phase>) -> str {
+    let it = phase ?? return "\"${found.label}\" is for changes, and not for a project"
+    if found.usable_in == .Project { "\"${found.label}\" is for projects, and not for a change" } else { "\"${found.label}\" is not offered in ${it.name()}" }
 }
 
 fn read_file(file: corvi_configuration.ConfigFile) -> Option<Found> {
     if !file.is_readable || file.text.is_empty() { return .None }
     match file.kind {
         .Script => match corvi_configuration.read_script(file.text) {
-            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), phases: it.phases.clone(), is_on: it.is_on, does: .Script { it } })
+            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), phases: it.phases.clone(), usable_in: it.usable_in, is_on: it.is_on, does: .Script { it } })
             .Err(_) => .None
         }
         .Prompt => match corvi_configuration.read_prompt(file.text) {
-            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), phases: it.phases.clone(), is_on: it.is_on, does: .Prompt { it } })
+            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), phases: it.phases.clone(), usable_in: it.usable_in, is_on: it.is_on, does: .Prompt { it } })
             .Err(_) => .None
         }
         _ => .None
@@ -40,13 +48,20 @@ fn read_file(file: corvi_configuration.ConfigFile) -> Option<Found> {
 }
 
 /// What was found, and what could not be read, where there can be more.
-struct Reading { all: Vec<Found>, gap: str = "", is_large: bool = false }
+struct Reading {
+    all: Vec<Found>
+    /// The files of this kind that cannot be used as they are written.
+    wrong: Vec<corvi_configuration.ConfigFile> = []
+    gap: str = ""
+    is_large: bool = false
+}
 
 /// All of one kind in some folders, also those that another one hides.
 fn read_kind(folders: [corvi_configuration.Folder], kind: corvi_configuration.Kind) -> Vec<Found> needs { std.sys.Fs } { look_for(folders, kind).all }
 
 fn look_for(folders: [corvi_configuration.Folder], kind: corvi_configuration.Kind) -> Reading needs { std.sys.Fs } {
     let all: Vec<Found> = []
+    let wrong: Vec<corvi_configuration.ConfigFile> = []
     let gap = ""
     let is_large = false
     for folder in folders {
@@ -57,9 +72,12 @@ fn look_for(folders: [corvi_configuration.Folder], kind: corvi_configuration.Kin
             is_large = there.is_large
         }
         let files = there.files
-        for file in files { if file.kind == kind && read_file(file) is .Some(found) { all.push(found) } }
+        for file in files {
+            if file.kind != kind { continue }
+            if read_file(file) is .Some(found) { all.push(found) } else { wrong.push(file.clone()) }
+        }
     }
-    Reading { all, gap, is_large }
+    Reading { all, wrong, gap, is_large }
 }
 
 fn files_of(all: [Found]) -> Vec<corvi_configuration.ConfigFile> {
@@ -87,7 +105,7 @@ fn named(all: [Found], name: str, noun: str, phase: Option<corvi_changes.Phase>)
         .One { at } => all[at].clone()
     }
     if !found.is_on { fail corvi_base.wrong("\"${found.label}\" is turned off") }
-    if !found.is_offered_in(phase) { fail corvi_base.wrong("\"${found.label}\" is ${if phase is .Some(it) { "not offered in ${it.name()}" } else { "for changes, and not for a project" }}") }
+    if !found.is_offered_in(phase) { fail corvi_base.wrong(found.not_offered(phase)) }
     found
 }
 

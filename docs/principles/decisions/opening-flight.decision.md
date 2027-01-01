@@ -6,9 +6,9 @@ from:
   - id: simplicity
     because: "What is on screen is a function of the time since the first frame, over the window as it is: no splash window, and nothing that is laid out twice."
 context: >
-  The window opens at once, and the server's lists come about 0.7 seconds later: just after a flight of half a second. Blood 0.0.28
+  The window opens at once, and the server's lists come about 0.7 seconds later: just after a flight of half a second. Blood 0.0.29
   cannot say whether the system asks for less motion: when it can, that should leave the flight out.
-reviewed: 2026-12-31
+reviewed: 2027-01-01
 ---
 
 The column and the page come in from the first frame until the raven has landed, by their opacity alone

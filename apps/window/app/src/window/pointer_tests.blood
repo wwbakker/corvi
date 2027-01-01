@@ -151,8 +151,8 @@ priv fn Desk.icons(d: Desk) -> (Vec<ui.Id>, Vec<str>) {
     (move out, move silent)
 }
 
-/// Small, and no icon: two boxes to tick, and a pill with a word in it.
-priv const NO_ICONS: str = "|On|no|20261120.7 on main is newer|"
+/// Small, and no icon: two boxes to tick, the ring before the field that it is about, and a pill with a word in it.
+priv const NO_ICONS: str = "|On|no|Your own answer|20261120.7 on main is newer|"
 
 test "every icon that is a button says what it is, beside itself and inside the window" {
     let wrong: Vec<str> = []
@@ -287,7 +287,7 @@ fn Desk.sweep(mut d: Desk, id: ui.Id, from: f32, to: f32) {
     d.send(.Up { x: r.x + to, y: y + 60.0 })
 }
 
-priv fn Desk.selected(d: Desk) -> (u32, u32) { if d.w.eph.selection is .Some(it) { (it.anchor, it.head) } else { (0, 0) } }
+fn Desk.selected(d: Desk) -> (u32, u32) { if d.w.eph.selection is .Some(it) { (it.anchor, it.head) } else { (0, 0) } }
 
 test "dragging over a field of one line selects, in either direction, and typing replaces that" {
     let d = Desk.opened([.Show(.NewFeedback), .Type { field: .EntryTitle, text: "one two three" }])
@@ -324,11 +324,17 @@ test "a click in a field selects nothing, and typing while it is held is not sel
 priv fn Desk.click_in(mut d: Desk, id: ui.Id, x: f32, times: u64) {
     let Some(r) = d.w.rect_of(id) else { return }
     d.pause()
-    for _i in 0..times { d.click_at(r.x + x, r.y + r.h / 2.0) }
+    for _i in 0..times {
+        d.wait_ms(80)
+        d.click_at(r.x + x, r.y + r.h / 2.0)
+    }
 }
 
 /// Long enough for a click to be the first of its row.
 fn Desk.pause(mut d: Desk) { d.send(.Tick { now_ns: d.w.now_ns + 1_000_000_000 }) }
+
+/// Goes on in time, without a frame. To Blood's field a press at the same moment as the last one is a first click again.
+fn Desk.wait_ms(mut d: Desk, ms: u64) { d.w.input_with(mut d.m, .Tick { now_ns: d.w.now_ns + ms * 1_000_000 }, draw, answer) }
 
 /// Where in a field the cursor comes to stand at this letter, seen from the left: the right half of the letter before it.
 priv fn Desk.place_in(mut d: Desk, id: ui.Id, letter: u32) -> f32 {
@@ -385,6 +391,7 @@ test "a drag after a second click selects by words, in either direction" {
         let Some(r) = d.w.rect_of(id) else { assert false; return }
         let y = r.y + r.h / 2.0
         d.click_in(id, middle, 1)
+        d.wait_ms(80)
         d.send(.Down { x: r.x + middle, y })
         d.send(.Move { x: r.x + to, y })
         assert d.selected() == selected
@@ -398,6 +405,7 @@ test "a drag after a second click selects by words, in either direction" {
 
 /// Press and let go in this place, with no frame until after it, as a tap comes.
 priv fn Desk.tap(mut d: Desk, x: f32, y: f32) {
+    d.wait_ms(80)
     d.w.input_with(mut d.m, .Down { x, y }, draw, answer)
     d.w.input_with(mut d.m, .Up { x, y }, draw, answer)
 }
@@ -436,12 +444,12 @@ priv fn tapped() -> (Desk, ui.Id) {
 
 priv fn Desk.at_once(mut d: Desk, ev: ui.Input) { d.w.input_with(mut d.m, ev, draw, answer) }
 
-test "a second click does not select what came after it in the same frame" {
+test "a second click selects at once, so what is typed in the same frame replaces the word, and a key or a new text ends it" {
     let (typed, _) = tapped()
     typed.at_once(.Commit { text: "2" })
     typed.show()
     typed.send(.Commit { text: "3" })
-    assert typed.m.text(.EntryTitle).contains("23") && typed.m.text(.EntryTitle).len() == 16
+    std.test.assert_eq("typed", typed.m.text(.EntryTitle), "one, 23 three")
     let (moved, _) = tapped()
     moved.at_once(.Key { key: .End })
     moved.show()
@@ -481,20 +489,6 @@ test "a press in another place at the same moment is no drag" {
     assert d.selected() == (0, 0)
 }
 
-test "a move that selects nothing else draws nothing" {
-    let (d, id) = at_description(DESCRIBED)
-    let Some(r) = d.w.rect_of(id) else { assert false; return }
-    let y = r.y + r.h / 2.0
-    d.pause()
-    d.send(.Down { x: r.x + 1.0, y })
-    d.send(.Move { x: r.x + r.w, y })
-    assert d.selected() == (0, 14)
-    d.w.input_with(mut d.m, .Move { x: r.x + r.w - 5.0, y }, draw, answer)
-    assert !d.m.sweep_field(mut d.w)
-    d.w.input_with(mut d.m, .Move { x: r.x + 60.0, y }, draw, answer)
-    assert d.m.sweep_field(mut d.w)
-}
-
 test "a text that is longer than its field is selected where it is seen" {
     let word = "word "
     let text = ""
@@ -518,6 +512,22 @@ test "two clicks that are far apart, in place or in time, select nothing" {
     d.click_in(id, first, 1)
     assert d.selected() == (0, 0)
     let Some(r) = d.w.rect_of(id) else { assert false; return }
+    d.wait_ms(80)
     d.click_at(r.x + last, r.y + r.h / 2.0)
     assert d.selected() == (0, 0)
+}
+
+test "slow clicks are counted by one rule, so a third never selects another word" {
+    // Blood's counter for other controls stops at 400 ms, and that of its field at 450.
+    for apart in [390u64, 425, 440] {
+        let (d, id) = at_description(DESCRIBED)
+        let middle = d.place_in(id, 6)
+        d.pause()
+        for selected in [(0u32, 0u32), (5, 8), (0, 14)] {
+            let Some(r) = d.w.rect_of(id) else { assert false; return }
+            d.click_at(r.x + middle, r.y + r.h / 2.0)
+            assert d.selected() == selected
+            d.wait_ms(apart)
+        }
+    }
 }

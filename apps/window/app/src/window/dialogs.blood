@@ -113,7 +113,7 @@ priv fn new_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     fields(mut v, 0.0) { mut v =>
         labelled(mut v, p, "name", "Title", "") { mut v => entry(m, mut v, p, .ProjectTitle, "entry", "Title", "what it is called", .Fixed(34.0)) }
         if m.workspace_ids.len() > 1 { labelled(mut v, p, "workspace", "Workspace", "") { mut v => select(m, mut v, p, .ProjectWorkspace, .Fill, m.workspaces.view_of()) } }
-        labelled(mut v, p, "about", "Repositories", "Which ones it is about, when it is about any.") { mut v => repository_picker(m, p, false, mut v) }
+        labelled(mut v, p, "about", "Repositories", "Which ones it is about, when it is about any.") { mut v => repository_picker(m, p, .Dialog, false, mut v) }
     }
     actions(m, mut v, p, if m.office.is_busy { "Creating…" } else { "Create project" }, if m.text(.ProjectTitle).trim().is_empty() || m.office.is_busy { .Off } else { .Primary }, .CreateProject)
 }

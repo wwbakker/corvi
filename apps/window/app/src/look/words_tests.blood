@@ -1,0 +1,212 @@
+/// Selecting in words that are only read, on a question.
+namespace corvi_desktop
+
+/// A question that is on screen, and where its words are.
+priv fn Desk.reading(text: str) -> (Desk, ui.Id) {
+    let d = Desk.opened([.Go(.Change { at: 0, view: .Questions })])
+    for one in mut d.m.shelf.questions.changes { if one.id == d.m.changes[0].id { one.questions[0].question = text.clone() } }
+    d.m.unshelve()
+    d.show()
+    let of = d.m.asked_area().child("question ${d.m.questions[0].id}").child("text")
+    (move d, of)
+}
+
+/// Where the first drawn text that says this is, by its left edge and its middle.
+priv fn Desk.spot(d: Desk, of: ui.Id, text: str) -> (f32, f32, f32) {
+    let decl = d.w.slab.v.decl
+    let Some(node) = decl.find(of) else { return (0.0, 0.0, 0.0) }
+    for i in node.to_u64()..decl.end[node.to_u64()].to_u64() {
+        let (at, len) = (decl.text_at[i].to_u64(), decl.text_len[i].to_u64())
+        if len > 0 && std.text.from_utf8_lossy(decl.bytes[at..at + len]).trim() == text && d.w.rect_of(decl.id[i]) is .Some(r) { return (r.x, r.y + r.h / 2.0, r.x + r.w) }
+    }
+    (0.0, 0.0, 0.0)
+}
+
+priv fn Desk.drag_over(mut d: Desk, from: (f32, f32), to: (f32, f32)) {
+    d.send(.Move { x: from.0, y: from.1 })
+    d.send(.Down { x: from.0, y: from.1 })
+    d.send(.Move { x: (from.0 + to.0) / 2.0, y: (from.1 + to.1) / 2.0 })
+    d.send(.Move { x: to.0, y: to.1 })
+    d.send(.Up { x: to.0, y: to.1 })
+}
+
+priv const CTRL: ui.Mods = ui.Mods { cmd: true }
+
+test "a drag selects from letter to letter, over texts and blocks, and Ctrl+C copies it as it reads" {
+    let (d, of) = Desk.reading("Take **one** of `two`?\n\n- first\n- second\n\n```\na\n  b\n```")
+    let (start, end) = (d.spot(of, "Take"), d.spot(of, "two"))
+    assert start.2 > 0.0 && end.2 > 0.0
+    d.drag_over((start.0, start.1), (end.2 + 2.0, end.1))
+    std.test.assert_eq("a line", d.m.selected.text, "Take one of two")
+    assert d.m.copied is .None && d.m.selected.areas.len() == 4 && d.is_there_at(of.child("over"))
+    d.send(.Key { key: .Char { ch: 'c' }, mods: CTRL })
+    assert d.m.copied == .Some("Take one of two")
+    // Back over it from below, from outside the words.
+    let last = d.spot(of, "b")
+    d.drag_over((last.2 + 40.0, last.1), (d.spot(of, "of").0, start.1))
+    std.test.assert_eq("blocks", d.m.selected.text, "of two?\n\n• first\n• second\n\na\n  b")
+    // It lets go: moving on selects nothing more.
+    d.send(.Move { x: start.0, y: start.1 })
+    assert d.m.selected.text.starts_with("of two?")
+    // A press alone selects nothing, and then there is nothing to copy.
+    d.click_at(start.0 + 1.0, start.1)
+    d.m.copied = .None
+    d.send(.Key { key: .Char { ch: 'c' }, mods: CTRL })
+    assert d.m.selected.text.is_empty() && d.m.copied is .None && !d.is_there_at(of.child("over"))
+}
+
+fn Desk.is_there_at(d: Desk, id: ui.Id) -> bool { d.w.rect_of(id) is .Some(_) }
+
+test "a line that was broken to fit is copied as one, also in the middle of a word" {
+    let long = "abcdefghij".repeat(20)
+    let text = "One sentence that is much longer than the room that it has beside the terminal of its change, so it goes on under itself. $long"
+    let (d, _) = Desk.reading(text)
+    d.m.update(.Words(.All(d.key())))
+    d.show()
+    std.test.assert_eq("all", d.m.selected.text, text)
+    assert d.m.selected.runs.len() > 3
+}
+
+priv fn Desk.key(d: Desk) -> str { "question ${d.m.changes[0].id} ${d.m.questions[0].id}" }
+
+test "two clicks select a word, three the block, and with Shift a press goes on from there" {
+    let (d, of) = Desk.reading("Take the first one?\n\nOr not.")
+    let at = d.spot(of, "Take the first one?")
+    let (x, y) = (at.0 + 12.0, at.1)
+    d.click_at(x, y)
+    d.click_at(x, y)
+    std.test.assert_eq("word", d.m.selected.text, "Take")
+    d.click_at(x, y)
+    std.test.assert_eq("block", d.m.selected.text, "Take the first one?")
+    d.m.update(.Words(.Press { key: d.key(), x: at.0, y: at.1, clicks: 2, extends: false }))
+    d.show()
+    let end = d.spot(of, "Or not.")
+    d.m.update(.Words(.Press { key: d.key(), x: end.2, y: end.1, clicks: 1, extends: true }))
+    d.show()
+    std.test.assert_eq("on", d.m.selected.text, "Take the first one?\n\nOr not.")
+}
+
+test "a link in a question still opens, and the terminal does not get the keys of what is selected" {
+    let (d, of) = Desk.reading("See [the page](https://a.example/b) first")
+    let link = d.spot(of, "the page")
+    let before = d.m.opens.len()
+    d.click_at((link.0 + link.2) / 2.0, link.1)
+    assert d.m.opens.len() == before + 1 && d.m.selected.text.is_empty()
+    let words = d.spot(of, "See")
+    d.drag_over((words.0, words.1), (d.spot(of, "first").2, words.1))
+    std.test.assert_eq("around", d.m.selected.text, "See the page first")
+    assert d.w.focused() == of.child("hold")
+}
+
+test "the menu of a question copies what is selected, or all of it as Markdown" {
+    let text = "Take **one**?\n\n- a\n"
+    let (d, of) = Desk.reading(text)
+    let at = d.spot(of, "Take")
+    let pressed = ui.InputEvent { kind: .Down { button: .Right, clicks: 1 }, x: 3.0, y: 4.0, rect: ui.Rect { x: at.0, y: at.1, w: 30.0, h: 40.0 }, mods: ui.Mods {}, time_ns: 0 }
+    let menu = Msg.Words(.Menu { key: d.key(), from: .Pointer { x: at.0 + 3.0, y: at.1 + 4.0 } })
+    assert heard_on_words(pressed, d.key(), false, true) is .Send(sent) && sent == menu && heard_on_words(pressed, d.key(), false, false) is .Pass
+    d.m.update(menu.clone())
+    d.show()
+    assert !d.take("Copy") && d.take("Copy question") && d.m.copied == .Some(text)
+    d.m.update(.Words(.All(d.key())))
+    d.show()
+    d.m.update(menu.clone())
+    d.show()
+    assert d.take("Copy") && d.m.copied == .Some("Take one?\n\n• a")
+    // Another page begins anew.
+    d.m.update(.Go(.Archive))
+    assert d.m.selected.key.is_empty()
+}
+
+test "what is selected stays while the questions scroll, and goes when its words lie otherwise" {
+    let text = "Take the first one?\n\n${"A line of it.\n\n".repeat(60)}"
+    let (d, of) = Desk.reading(text)
+    let at = d.spot(of, "Take the first one?")
+    d.drag_over((at.0, at.1), (at.2 + 2.0, at.1))
+    let Some(before) = d.w.rect_of(of) else { assert false; return }
+    d.send(.Move { x: at.0, y: at.1 + 60.0 })
+    d.send(.Wheel { x: at.0, y: at.1 + 60.0, dy: 33.3, precise: true })
+    let Some(after) = d.w.rect_of(of) else { assert false; return }
+    assert before.y != after.y
+    std.test.assert_eq("kept", d.m.selected.text, "Take the first one?")
+    for one in mut d.m.questions { one.blocks = corvi_core.read_blocks("Other words") }
+    d.show()
+    assert d.m.selected.text.is_empty() && !d.is_there_at(of.child("over"))
+}
+
+test "what is lit ends where the letters end, also after a text that begins with a space" {
+    let (d, of) = Desk.reading("Take `one` two three?")
+    let (code, rest) = (d.spot(of, "one"), d.spot(of, "two three?"))
+    // It is drawn with the space: eleven letters, of which four are up to the end of "two".
+    let letter = (rest.2 - rest.0) / 11.0
+    d.drag_over((code.0, code.1), (rest.0 + letter * 4.0, rest.1))
+    std.test.assert_eq("to the end of two", d.m.selected.text, "one two")
+    let last = d.m.selected.areas[d.m.selected.areas.len() - 1]
+    let Some(all) = d.w.rect_of(of) else { assert false; return }
+    assert (last.right() + all.x - rest.0 - letter * 4.0).abs() < 1.0
+}
+
+test "what the menu selected is copied with Ctrl+C, wherever you typed before" {
+    let (d, of) = Desk.reading("Take **one**?")
+    let cmds = ui.Cmds.new<Msg>()
+    on(mut d.m, .Words(.Menu { key: d.key(), from: .Pointer { x: 800.0, y: 200.0 } }), mut cmds)
+    assert d.m.hung_was == of.child("hold")
+    d.show()
+    assert d.take("Select all") && d.w.focused() == of.child("hold")
+    d.send(.Key { key: .Char { ch: 'c' }, mods: CTRL })
+    assert d.m.copied == .Some("Take one?")
+}
+
+test "the keys lead to the menu of a question" {
+    let (d, of) = Desk.reading("Take **one**?")
+    d.lead_with("h1")
+    assert d.w.focused() == of.child("hold")
+    d.send(.Key { key: .F { n: 10 }, mods: ui.Mods { shift: true } })
+    assert d.take("Copy question") && d.m.copied == .Some("Take **one**?")
+}
+
+test "a letter that is made of several is one, and copied without spaces around it" {
+    let (d, _) = Desk.reading("⚠️ Take **one**, or `two`. 👩‍💻")
+    d.m.update(.Words(.All(d.key())))
+    d.show()
+    std.test.assert_eq("all", d.m.selected.text, "⚠️ Take one, or two. 👩‍💻")
+}
+
+test "a drag that begins on a link selects and does not open it, a click opens it once, and so does Enter" {
+    let (d, of) = Desk.reading("See [the page](https://a.example/b) first")
+    let (link, last) = (d.spot(of, "the page"), d.spot(of, "first"))
+    d.drag_over((link.0 + 1.0, link.1), (last.2, last.1))
+    std.test.assert_eq("from the link", d.m.selected.text, "the page first")
+    assert d.m.opens.is_empty()
+    d.send(.Key { key: .Char { ch: 'c' }, mods: CTRL })
+    assert d.m.copied == .Some("the page first")
+    // Also when it ends on the same link.
+    d.drag_over((link.2 - 1.0, link.1), (link.0 + 1.0, link.1))
+    assert d.m.selected.text == "the page" && d.m.opens.is_empty()
+    d.click_at(link.0 + 20.0, link.1)
+    assert d.m.opens == ["https://a.example/b"] && d.m.selected.text.is_empty()
+    d.send(.Key { key: .Enter })
+    assert d.m.opens.len() == 2
+    // With Shift it goes on from the last press, and no more.
+    let (x, y) = (last.2, last.1)
+    d.m.update(.Words(.Press { key: d.key(), x, y, clicks: 1, extends: false }))
+    d.show()
+    d.m.update(.Words(.Press { key: d.key(), x: link.0 + 1.0, y, clicks: 1, extends: true }))
+    d.m.update(.Words(.LetGoOfLink { url: "https://a.example/b", x: link.0 + 1.0, y }))
+    d.show()
+    assert d.m.opens.len() == 2
+}
+
+test "the words of a document lie on whole points, as Blood cuts letters off that do not" {
+    let (d, of) = Desk.reading("Any page\n\n## Of `my` story\n\n- by *day*\n1. or [night](https://a.example)\n\n| any | body |\n| - | - |\n| by | day |\n\n```ts\nconst any = \"day\";\n```")
+    let decl = d.w.slab.v.decl
+    let Some(node) = decl.find(of) else { assert false; return }
+    let count: u64 = 0
+    for i in node.to_u64()..decl.end[node.to_u64()].to_u64() {
+        if decl.text_len[i].to_u64() == 0 { continue }
+        let Some(r) = d.w.rect_of(decl.id[i]) else { continue }
+        assert r.y == r.y.round() && r.h == r.h.round()
+        count += 1
+    }
+    assert count > 10
+}

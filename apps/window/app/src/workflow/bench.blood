@@ -566,7 +566,7 @@ fn Model.open_config(mut m: Model, key: str) {
         return
     }
     let workspace = m.workspace_here()
-    let project = if key.starts_with("project:") && m.open_change() is .Some(at) { m.changes[at].project.clone() } else { "" }
+    let project = if !key.starts_with("project:") { "" } else if m.open_change() is .Some(at) { m.changes[at].project.clone() } else if m.open_project() is .Some(at) { m.projects[at].id.clone() } else { "" }
     let root = if project.is_empty() { workspace_root(workspace) } else { corvi_api.FileRoot { tag: "project", workspace, project } }
     let Some(to) = m.page_of(root) else { return }
     m.config.awaited = key.clone()

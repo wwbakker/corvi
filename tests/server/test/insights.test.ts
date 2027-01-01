@@ -1,4 +1,4 @@
-/** Insights: what agents ran becomes records, read from the sessions that claude and pi leave. */
+/** Insights: what agents ran, what their models took and the steps of their workflows become records, read from what is there already. */
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { appendFile, chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
@@ -27,6 +27,14 @@ type Stored = {
   commands?: string[];
   background?: boolean;
   mayIncludeWaiting?: boolean;
+  model?: string;
+  tokens?: object;
+  subagent?: string;
+  workflow?: string;
+  step?: string;
+  label?: string;
+  result?: string;
+  waited?: number;
   source?: { agent?: string; session?: string; call?: string; url?: string };
 };
 
@@ -278,6 +286,295 @@ test("a call that nobody saw end is given up a day after its session went quiet"
   ]);
 }, 60_000);
 
+/** An answer of a model over `lines` lines, each a second later and with all of what it took, as claude writes one. */
+const answered = (cwd: string, id: string, seconds: number, lines = 1, more: object = {}): object[] =>
+  Array.from({ length: lines }, (_, line) => ({
+    type: "assistant",
+    sessionId: "S",
+    cwd,
+    timestamp: at(seconds + line),
+    message: {
+      id,
+      role: "assistant",
+      model: "opus",
+      content: [{ type: "text", text: `a secret ${line}` }],
+      usage: {
+        input_tokens: 2,
+        output_tokens: 30,
+        cache_read_input_tokens: 400,
+        cache_creation_input_tokens: 50,
+      },
+    },
+    ...more,
+  }));
+const TOOK = { input: 2, output: 30, cacheRead: 400, cacheWrite: 50 };
+
+test("what models took is recorded once for each answer, apart for subagents", async () => {
+  const dir = await change("TOOK", "took");
+  await corvi.write("changes/TOOK/workflow.yaml", REVIEWED);
+  const reviewer = join(dir, "subagents", "r-1");
+  await corvi.write("changes/TOOK/subagents/r-1/session.json", {
+    id: "r-1",
+    changeId: "TOOK",
+    profile: "workspace:reviewer",
+    label: "Reviewer",
+    harness: "claude",
+    createdBy: "orchestrator",
+    createdAt: at(0),
+  });
+  const write = (path: string, ...rows: object[]): Promise<string> =>
+    corvi.write(path.slice(corvi.root().length + 1), lines(...rows));
+  const main = claudeFile(dir, "took");
+  // It begins before midnight, and the look comes before its last lines.
+  await write(main, ...answered(dir, "over", -2, 2), ...answered("/somewhere/else", "away", 10));
+  // Started again: what was said before is in the new file too.
+  await write(claudeFile(dir, "again"), ...answered(dir, "over", -2, 2), ...answered(dir, "next", 20, 3));
+  await write(join(dir, "transcripts", "claude", "took.jsonl"), ...answered(dir, "copied", 25));
+  // Where a session started says whose it is, also after a `cd`.
+  await write(claudeFile(reviewer, "r"), ...answered(reviewer, "r1", 30), ...answered(dir, "r2", 31));
+  const own = (name: string): string => join(main.slice(0, -".jsonl".length), "subagents", name);
+  // What a session starts is of its change too, wherever the agent was by then.
+  const elsewhere = join(corvi.root(), "changes", "RAN");
+  await write(own("agent-1.jsonl"), ...answered(elsewhere, "s1", 40, 2, { isSidechain: true, agentId: "1" }));
+  const aside = (uuid: string, parentUuid: string | null, more: object): object => ({
+    uuid,
+    parentUuid,
+    sessionId: "S",
+    cwd: "/somewhere/else",
+    timestamp: at(50),
+    isSidechain: true,
+    agentId: "model-calls",
+    ...more,
+  });
+  const call = (more: object): object => ({
+    type: "attachment",
+    attachment: { type: "model_call", source: "compact", ...more },
+  });
+  await write(
+    own("model-calls/calls.jsonl.record"),
+    aside("1", null, call({ sent: { model: "opus" } })),
+    aside("2", "1", { type: "user", message: { role: "user", content: "a secret" } }),
+    aside("3", "2", call({ came: { requestId: "compacted", usage: { input_tokens: 7, output_tokens: 8 } } })),
+  );
+  // An answer that failed took something that nobody knows.
+  const nothing = { input_tokens: 0, output_tokens: 0 };
+  await write(claudeFile(dir, "failed"), {
+    ...answered(dir, "x", 60)[0],
+    message: { id: "failed", model: "<synthetic>", usage: nothing, content: [] },
+  });
+  const usage = { input: 5, output: 6, cacheRead: 0, cacheWrite: 0 };
+  await corvi.write(
+    "pi-agent/sessions/--took--/p.jsonl",
+    lines(
+      { type: "session", version: 3, id: "PT", timestamp: at(0), cwd: dir },
+      {
+        type: "message",
+        id: "e1",
+        timestamp: at(70),
+        message: { role: "assistant", model: "glm", usage, content: [] },
+      },
+      { type: "compaction", id: "e2", timestamp: at(71), summary: "a secret", usage },
+    ),
+  );
+  await corvi.restart();
+  const first = await poll(
+    () => recordsOf("model-call", "TOOK"),
+    (all) => all.length >= 9,
+  );
+  const said = (all: Stored[]): object[] =>
+    all
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(({ id, at: when, model, tokens, subagent }) => ({ id, at: when, model, tokens, subagent }));
+  const one = (id: string, seconds: number, more: object = {}): object => ({
+    id,
+    at: at(seconds),
+    model: "opus",
+    tokens: TOOK,
+    subagent: undefined,
+    ...more,
+  });
+  const all = [
+    one("claude:away", 10),
+    one("claude:compacted", 50, { tokens: { input: 7, output: 8 } }),
+    one("claude:next", 20),
+    one("claude:over", -2),
+    one("claude:r1", 30, { subagent: "workspace:reviewer" }),
+    one("claude:r2", 31, { subagent: "workspace:reviewer" }),
+    one("claude:s1", 40, { subagent: "claude" }),
+    one(`pi:e1:${at(70)}`, 70, { model: "glm", tokens: usage }),
+    one(`pi:e2:${at(71)}`, 71, { model: undefined, tokens: usage }),
+  ];
+  expect(said(first)).toEqual(all);
+  expect(first[0]).toMatchObject({
+    kind: "model-call",
+    workspace: expect.any(String),
+    workflow: "Reviewed",
+    repository: expect.stringContaining("acme/took"),
+    source: { agent: "claude", session: "S" },
+  });
+
+  // The last line of the first answer is of another day, and comes after the look.
+  await writeFile(
+    main,
+    lines(...answered(dir, "over", -2, 2), ...answered("/somewhere/else", "away", 10, 3)),
+  );
+  await appendFile(claudeFile(dir, "again"), lines(...answered(dir, "next", 86_400 + 5, 1)));
+  await appendFile(claudeFile(dir, "again"), lines(...answered(dir, "last", 80)));
+  await corvi.restart();
+  const second = await poll(
+    () => recordsOf("model-call", "TOOK"),
+    (found) => found.length >= 10,
+  );
+  expect(said(second)).toEqual([...all.slice(0, 2), one("claude:last", 80), ...all.slice(2)]);
+
+  // An older Corvi read the sessions for commands only: they are read again, and nothing is there twice.
+  const memory = join(folder(), "read.json");
+  const { reading: _, ...older } = JSON.parse(await readFile(memory, "utf8"));
+  await writeFile(memory, JSON.stringify(older));
+  await rm(join(folder(), "model-call"), { recursive: true });
+  const commands = (await recordsOf("command", "RAN")).length;
+  await corvi.restart();
+  const again = await poll(
+    () => recordsOf("model-call", "TOOK"),
+    (found) => found.length >= 10,
+  );
+  expect(said(again)).toEqual(said(second));
+  expect((await recordsOf("command", "RAN")).length).toBe(commands);
+  for (const name of await readdir(join(folder(), "model-call")))
+    expect(await readFile(join(folder(), "model-call", name), "utf8")).not.toContain("a secret");
+}, 90_000);
+
+const REVIEWED = `label: Reviewed
+start: plan
+steps:
+  - { id: plan, label: Plan }
+  - { id: build, label: Build, halt: true }
+  - { id: review, label: Review, outcomes: [approved, changes-requested] }
+  - { id: finish, label: Finish }
+edges:
+  - { from: plan, to: build }
+  - { from: build, to: review }
+  - { from: review, to: build, outcome: changes-requested }
+  - { from: review, to: finish, outcome: approved }
+  - { from: finish }
+history:
+  - { event: start, step: plan, by: user, at: "${at(0)}" }
+  - { event: done, step: plan, to: build, by: agent, at: "${at(100)}" }
+  - { event: proceed, step: build, by: user, at: "${at(130)}" }
+  - { event: done, step: build, to: review, by: agent, at: "${at(200)}" }
+current: review
+`;
+
+test("each time that a change was at a step is recorded once it left, with what waited for the user", async () => {
+  expect((await api.post("/api/changes", { id: "STEPS", state: "Ideation" })).status).toBe(201);
+  await corvi.write("changes/STEPS/workflow.yaml", REVIEWED);
+  const question = {
+    question: "Go on?",
+    header: "Go on",
+    options: [
+      { label: "Yes", description: "", recommended: true },
+      { label: "No", description: "" },
+    ],
+  };
+  const path = "/api/changes/STEPS";
+  const operate = async (outcome: string): Promise<void> => {
+    const operation = { op: "done", outcome };
+    const done = await api.post(`${path}/workflow/operations`, { operation, by: "agent" });
+    expect(done.status).toBe(200);
+  };
+  const recorded = async (count: number): Promise<Stored[]> => {
+    await corvi.restart();
+    const all = await poll(
+      () => recordsOf("workflow-step", "STEPS"),
+      (found) => found.length >= count,
+    );
+    return all.sort((a, b) => a.at.localeCompare(b.at));
+  };
+  const first = await recorded(2);
+  const common = { kind: "workflow-step", workspace: expect.any(String), change: "STEPS", source: {} };
+  expect(first).toEqual([
+    {
+      ...common,
+      id: `STEPS:plan:${at(0)}`,
+      at: at(0),
+      duration: 100,
+      outcome: "ok",
+      workflow: "Reviewed",
+      step: "plan",
+      label: "Plan",
+    },
+    {
+      ...common,
+      id: `STEPS:build:${at(100)}`,
+      at: at(100),
+      duration: 100,
+      outcome: "ok",
+      workflow: "Reviewed",
+      step: "build",
+      label: "Build",
+      waited: 30,
+    },
+  ]);
+
+  // The review asks something that it stops for, and one thing that it does not.
+  const asked = await api.post(`${path}/questions`, { questions: [{ ...question, wait: true }, question] });
+  expect(asked.status).toBe(201);
+  await Bun.sleep(300);
+  const answers = [{ id: 1, kind: "option", label: "Yes" }];
+  expect((await api.post(`${path}/questions/answers`, { answers })).status).toBe(200);
+  // The agent goes on, and the user thinks again later: that is no waiting.
+  expect((await api.post(`${path}/inbox/read`)).status).toBe(200);
+  await Bun.sleep(1500);
+  const again = [{ id: 1, kind: "option", label: "No" }];
+  expect((await api.post(`${path}/questions/answers`, { answers: again })).status).toBe(200);
+  await operate("changes-requested");
+
+  // While the questions do not read, how long it waited is not known: that is not written down as nothing.
+  const questions = await corvi.file("changes", "STEPS", "questions.json");
+  await corvi.write("changes/STEPS/questions.json", "{");
+  const memory = async (): Promise<{ lookedAt: string; workflows: { change: string }[] }> =>
+    JSON.parse(await readFile(join(folder(), "read.json"), "utf8"));
+  const { lookedAt } = await memory();
+  const missed = async (before: string): Promise<string> => {
+    await corvi.restart();
+    const looked = await poll(memory, (now) => now.lookedAt !== before);
+    expect(looked.workflows.map(({ change: id }) => id)).not.toContain("STEPS");
+    expect(await recordsOf("workflow-step", "STEPS")).toHaveLength(2);
+    return looked.lookedAt;
+  };
+  const then = await missed(lookedAt);
+  await corvi.write("changes/STEPS/questions.json", questions);
+  // Neither is a workflow that does not read one without steps. Root reads it all the same.
+  const workflow = join(corvi.root(), "changes", "STEPS", "workflow.yaml");
+  if (process.getuid?.() !== 0) {
+    await chmod(workflow, 0o000);
+    await missed(then).finally(() => chmod(workflow, 0o600));
+  }
+  const second = await recorded(3);
+  expect(second.slice(0, 2)).toEqual(first);
+  expect(second[2]).toMatchObject({ step: "review", result: "changes-requested", outcome: "ok" });
+  expect(second[2]?.waited).toBeGreaterThanOrEqual(0.3);
+  expect(second[2]?.waited).toBeLessThan((second[2]?.duration ?? 0) - 1.4);
+
+  const proceed = { operation: { op: "proceed" }, by: "user" };
+  expect((await api.post(`${path}/workflow/operations`, proceed)).status).toBe(200);
+  await operate("");
+  await operate("approved");
+  expect((await recorded(5)).map(({ step, result }) => [step, result])).toEqual([
+    ["plan", undefined],
+    ["build", undefined],
+    ["review", "changes-requested"],
+    ["build", undefined],
+    ["review", "approved"],
+  ]);
+
+  // Completing the change is what ends its last step.
+  expect((await api.post(`${path}/complete`, {})).status).toBe(200);
+  const last = await recorded(6);
+  expect(last[5]).toMatchObject({ step: "finish", outcome: "stopped", duration: expect.any(Number) });
+  expect((await recorded(6)).length).toBe(6);
+}, 90_000);
+
 const daysAgo = (days: number, seconds = 0): string =>
   new Date(Date.parse(`${DAY}T12:00:00.000Z`) - days * 86_400_000 + seconds * 1000)
     .toISOString()
@@ -406,6 +703,39 @@ test("the runs of the CI and their jobs are recorded once, with every attempt", 
     `${runs}?per_page=100&page=1`,
     `${runs}/1/attempts/1/jobs?per_page=100&page=1`,
   ]);
+
+  // One that got no runner in time: GitHub cancels the job, gives it the time that it was made, and calls the run failed.
+  const noRunner = {
+    id: 69,
+    name: "test-macos",
+    status: "completed",
+    conclusion: "cancelled",
+    steps: [],
+    runner_name: "",
+    created_at: daysAgo(1),
+    started_at: daysAgo(1),
+    completed_at: daysAgo(1, 900),
+  };
+  const { jobs: ran } = jobs(6, 1) as { jobs: object[] };
+  await list(run(7, 1, { conclusion: "failure" }), run(6, 1, { conclusion: "failure" }), again);
+  await gh.answers(`${runs}/6/attempts/1/jobs`, { out: { jobs: [...ran, noRunner] } });
+  await gh.answers(`${runs}/7/attempts/1/jobs`, {
+    out: { jobs: [{ ...noRunner, id: 79 }, ...(jobs(7, 1, "failure") as { jobs: object[] }).jobs] },
+  });
+  await corvi.restart();
+  const known = async (kind: string, id: string): Promise<Stored | undefined> =>
+    (await all(kind)).find((one) => one.id === `github:github.com/acme/ci:${id}`);
+  expect(
+    await poll(
+      () => known("ci-run", "6:1"),
+      (one) => one !== undefined,
+    ),
+  ).toMatchObject({ outcome: "not-started" });
+  const waited = await known("ci-job", "6:1:69");
+  expect(waited).toMatchObject({ outcome: "not-started", at: daysAgo(1), queued: 900, steps: [] });
+  expect(waited).not.toHaveProperty("duration");
+  // A job did fail in the other.
+  expect(await known("ci-run", "7:1")).toMatchObject({ outcome: "failed" });
 
   // Each page of the jobs of a large run is a request too. Half of a run is none: the next look takes it whole.
   const many = Array.from({ length: 101 }, (_, nth) => ({
@@ -562,13 +892,21 @@ test("a project shows what took the most time, and the runs of it", async () => 
   expect((await api.get("/api/projects/none/insights")).status).toBe(404);
 }, 60_000);
 
+const SHIPPED = [
+  "ci-duration.query.md",
+  "review-rounds.query.md",
+  "time-per-command.query.md",
+  "time-per-step.query.md",
+  "tokens-per-change.query.md",
+];
+type Point = { x: string; value: number | null; series?: string; more?: object };
 type Query = {
   id: string;
   state: string;
   problem?: string;
   revision: string;
   approvedContent?: string;
-  points?: { x: string; value: number | null; series?: string; more?: object }[];
+  points?: Point[];
 };
 
 test("a query script draws a graph once the user approved it, and says why when it does not", async () => {
@@ -620,7 +958,7 @@ test("a query script draws a graph once the user approved it, and says why when 
   // A new workspace has those that Corvi ships.
   const all = async (project = id): Promise<Query[]> =>
     ((await api.get(`/api/projects/${project}/insights`)).body.queries as Query[]).filter(
-      (query) => !/time-per-command|ci-duration/.test(query.id),
+      (query) => !SHIPPED.some((file) => query.id === `workspace:${file}`),
     );
   const one = async (name: string): Promise<Query> => {
     const found = (await all()).find((query) => query.id === name);
@@ -726,7 +1064,7 @@ test("a workspace without the queries that Corvi ships is offered them", async (
   const id = await project("Offered", "https://github.com/acme/offered.git");
   const insights = async (): Promise<{ queries: Query[]; offered: { file: string; label: string }[] }> =>
     (await api.get(`/api/projects/${id}/insights`)).body;
-  const files = ["ci-duration.query.md", "time-per-command.query.md"];
+  const files = SHIPPED;
   const root = { _tag: "workspace", workspace: "default" };
   // A new workspace has them.
   expect((await insights()).offered).toEqual([]);
@@ -744,8 +1082,9 @@ test("a workspace without the queries that Corvi ships is offered them", async (
     `projects/default/${id}/graphs/${files[0]}`,
     "---\nlabel: Ours\ninput: ci-run\n---\ntrue\n",
   );
-  expect((await insights()).offered.map(({ file }) => file)).toEqual([files[1]!]);
-  expect((await api.post("/api/config/builtins", { root, file: files[1] })).status).toBe(200);
+  expect((await insights()).offered.map(({ file }) => file)).toEqual(files.slice(1));
+  for (const file of files.slice(1))
+    expect((await api.post("/api/config/builtins", { root, file })).status).toBe(200);
   const now = await insights();
   expect(now.offered).toEqual([]);
   expect(now.queries.find((query) => query.id === `workspace:${files[1]}`)?.state).toBe("approval");
@@ -765,20 +1104,97 @@ test("the queries that Corvi ships read the records", async () => {
     command(1, "a + b", 9, ours),
   );
   await keep("ci-run", { at: daysAgo(2), duration: 60, outcome: "ok", workflow: "ci.yml", ...ours });
+  const call = (change: string | undefined, days: number, model: string, more: object = {}): object => ({
+    at: daysAgo(days),
+    change,
+    model,
+    tokens: { input: 10, output: 2_000, cacheRead: 3_400_000, cacheWrite: 1_990 },
+    ...ours,
+    ...more,
+  });
+  await keep(
+    "model-call",
+    call("A", 3, "opus"),
+    call("A", 2, "opus", { subagent: "workspace:reviewer" }),
+    call("A", 2, "haiku", { tokens: { output: 5 } }),
+    call("B", 1, "opus", { tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } }),
+    call("D", 5, "opus", { tokens: { output: 999_950 } }),
+    call(undefined, 4, "opus", { model: undefined, tokens: { input: 7 } }),
+  );
+  const step = (change: string, days: number, name: string, duration: number, more: object = {}): object => ({
+    at: daysAgo(days),
+    change,
+    workflow: "Feature",
+    step: name.toLowerCase(),
+    label: name,
+    duration,
+    outcome: "ok",
+    ...ours,
+    ...more,
+  });
+  await keep(
+    "workflow-step",
+    step("A", 5, "Build", 600),
+    step("A", 4, "Review", 100, { result: "changes-requested" }),
+    step("A", 3, "Review", 100, { result: "changes-requested-only-nits" }),
+    step("A", 2, "Review", 130, { result: "approved", waited: 90 }),
+    step("B", 1, "Review", 50, { result: "approved" }),
+    // Left open when the change was completed, and one that was never reviewed.
+    step("B", 1, "Build", 99_999, { outcome: "stopped" }),
+    step("C", 1, "Build", 7_200, { result: "no-changes" }),
+  );
   const all = async (): Promise<Query[]> =>
     ((await api.get(`/api/projects/${id}/insights`)).body.queries as Query[])
-      .filter((query) => /time-per-command|ci-duration/.test(query.id))
+      .filter((query) => SHIPPED.some((file) => query.id === `workspace:${file}`))
       .sort((a, b) => (a.id < b.id ? 1 : -1));
   for (const query of await all())
     await api.post(`/api/projects/${id}/insights/queries/${encodeURIComponent(query.id)}/approve`, {
       revision: query.revision,
     });
   const done = await poll(all, (queries) => queries.every((query) => query.state !== "running"));
+  const row = (x: string, series: string, value: number, more: object): Point => ({
+    x,
+    series,
+    value,
+    more,
+  });
   expect(done.map(({ id: key, state, points }) => [key, state, points])).toEqual([
+    [
+      "workspace:tokens-per-change.query.md",
+      "ready",
+      [
+        row("B", "opus", 2, { input: "1", output: "1", "from cache": "0", subagents: "–" }),
+        row("A", "opus", 6_808_000, {
+          input: "4k",
+          output: "4k",
+          "from cache": "6.8M",
+          subagents: "3.4M",
+        }),
+        row("A", "haiku", 5, { input: "–", output: "5", "from cache": "–", subagents: "–" }),
+        row("no change", "not known", 7, { input: "7", output: "–", "from cache": "–", subagents: "–" }),
+        row("D", "opus", 999_950, { input: "–", output: "1M", "from cache": "–", subagents: "–" }),
+      ],
+    ],
+    [
+      "workspace:time-per-step.query.md",
+      "ready",
+      [
+        row("Build", "Feature", 7_200, { times: "2", "in all": "2.2h", waited: "–" }),
+        row("Review", "Feature", 100, { times: "4", "in all": "6m", waited: "2m" }),
+      ],
+    ],
     [
       "workspace:time-per-command.query.md",
       "ready",
       [{ x: daysAgo(1).slice(0, 10), value: 30, series: "make", more: { runs: "2" } }],
+    ],
+    [
+      "workspace:review-rounds.query.md",
+      "ready",
+      [
+        { x: "A", value: 2, more: { reviews: "3", workflow: "Feature" } },
+        { x: "B", value: 0, more: { reviews: "1", workflow: "Feature" } },
+      ],
     ],
     [
       "workspace:ci-duration.query.md",

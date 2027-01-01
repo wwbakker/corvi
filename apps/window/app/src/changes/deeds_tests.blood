@@ -54,6 +54,15 @@ test "the menu runs scripts and prompts that fit the terminal in front" {
     assert m.notice == "Running “Test” in one."
 }
 
+test "the terminal comes into view for an agent that opened in front, and not for a window behind" {
+    for (front, split) in [("", Split.ViewOnly), (",\"inFront\":true", .Both)] {
+        let m = on_change()
+        m.split = .ViewOnly
+        m.granted(.Ran { label: "Go", is_script: false }, 200, "{\"submitted\":true,\"started\":true$front,\"window\":{\"id\":\"w2\"}}")
+        assert m.split == split && m.notice == "Started a window on “Go”."
+    }
+}
+
 /// The names of the entries, each group after its own name.
 fn Model.menu_told(m: Model) -> str {
     let (out, group) = ("", "")
@@ -145,7 +154,7 @@ test "editing the repositories keeps how the others take part, and leaves the ne
     m.toggle_repository("/r/idea")
     assert m.choose("Repositories…")
     let _ = m.sent()
-    m.update(.Type { field: .RepositoryPath, text: "/r/api" })
+    m.update(.Type { field: .DialogRepositoryPath, text: "/r/api" })
     m.update(.TakeRepository)
     m.update(.PlaceRepository { at: 1, place: 2 })
     m.update(.SaveRepositories)

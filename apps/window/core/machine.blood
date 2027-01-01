@@ -2,8 +2,8 @@
 /// pages of the integrations.
 namespace corvi_core
 
-pub fn leftover_size(l: corvi_api.Leftover) -> str {
-    let kb = l.kilobytes.to_f64()
+pub fn leftover_size(kilobytes: u64) -> str {
+    let kb = kilobytes.to_f64()
     if kb >= 1_048_576.0 {
         let tenths = (kb / 104_857.6).round().to_u64()
         return "${tenths / 10}.${tenths % 10} GB"
@@ -14,9 +14,15 @@ pub fn leftover_size(l: corvi_api.Leftover) -> str {
 /// What to say of git before it goes; empty without any.
 pub fn leftover_warning(l: corvi_api.Leftover) -> str {
     let own: Vec<str> = []
-    for one in l.entries { if !one.git.is_empty() { own.push("${one.name} is a git ${one.git}") } }
-    if own.is_empty() { "" } else { "${std.text.join(own, ", ")}. Anything committed there and not pushed goes with it." }
+    for one in l.entries { if !one.git.is_empty() { own.push("${if one.name == ".git" { "It" } else { one.name.clone() }} is a git ${one.git}") } }
+    if own.is_empty() { return "" }
+    // The commits of a worktree stay in its repository.
+    let lost = if l.entries.any({ it => it.git == "repository" }) { "not committed, or committed and not pushed," } else { "not committed" }
+    "${std.text.join(own, ", ")}. What was $lost there goes with it."
 }
+
+/// Whether it is a folder in that of a change that is done, which itself stays.
+pub fn is_in_a_change(l: corvi_api.Leftover) -> bool { l.name.contains("/") }
 
 pub fn is_power_armed(s: corvi_api.PowerState) -> bool { s.phase == "armed" || s.phase == "counting-down" }
 

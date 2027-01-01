@@ -53,3 +53,18 @@ test "a link leads to the web, a heading or a file" {
     assert leads_to("../b/c.md#top", "docs/a/d.md") == .File("docs/b/c.md") && leads_to("/r.md", "docs/a.md") == .File("r.md")
     assert leads_to("../../../x", "docs/a.md") is .Nowhere && leads_to("javascript:alert(1)", "x") is .Nowhere && leads_to("", "a/b") is .Nowhere
 }
+
+test "the first words of a document are one line without marks" {
+    for (text, words) in [
+        ("Which **one** of `a` and [b](https://b.example)?\n\nMore of it.", "Which one of a and b?"), ("# Which?\n\nWords", "Which?"), ("one\ntwo", "one two")
+        ("- first\n- second", "first"), ("```sh\nls -l\ncd\n```", "ls -l"), ("---\n\nafter", "after"), ("", ""), ("  \n", "")
+    ] { std.test.assert_eq(text, first_words(read_blocks(text)), words) }
+}
+
+test "a block reads without its marks" {
+    let blocks = read_blocks("a  **b** `c`\n\n2. two\n\n| a | b |\n| - | - |\n| 1 | |\n\n```\n\tx\n```\n\n---")
+    let words = [as_it_reads(one) for one in blocks]
+    assert words == ["a b c", "2. two", "a\tb\n1\t", "    x", ""]
+    // A letter can be made of several.
+    assert as_it_reads(read_blocks("⚠️ **a** 👩‍💻  e\u{301}")[0]) == "⚠️ a 👩‍💻 e\u{301}"
+}

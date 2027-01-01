@@ -1,0 +1,23 @@
+/// The themes and the line around a workspace by themselves.
+namespace corvi_desktop
+
+test "only Spaces takes its colours from the change that is open" {
+    let (first, second) = (hues_of(.Some(0)), hues_of(.Some(1)))
+    for look in LOOKS { std.test.assert_eq(look.name(), look.palette(first).nav == look.palette(second).nav, !(look is .Spaces)) }
+    // There are more changes than pairs, and none when no change is open.
+    assert hues_of(.Some(6)).from == first.from && hues_of(.None).from == ULTRAMARINE
+}
+
+test "a line goes from above its workspace to under the last row of it, in whole dots between its corners" {
+    for h in [22.0f32, 23.0, 24.5, 26.0, 46.0, 58.3] {
+        let lines = lines_along([Row { begins: true, above: AROUND, h: 30.0 }, Row { begins: false, above: 0.0, h }, Row { begins: true, above: 26.0, h }])
+        std.test.assert_eq("lines at $h", lines.len(), 2)
+        let wanted: [Line; 2] = [Line { at: 0.0, h: 30.0 + h + 2.0 * AROUND }, Line { at: 56.0 + h, h: h + 2.0 * AROUND }]
+        for i in 0..2u64 {
+            assert (lines[i].at - wanted[i].at).abs() < 0.01
+            assert (lines[i].h - wanted[i].h).abs() <= DOTS / 2.0 + 0.01
+            let dots = (lines[i].h - 2.0 * (AROUND_W + TURN)) / DOTS
+            assert dots >= 1.0 && (dots - dots.round()).abs() < 0.01
+        }
+    }
+}

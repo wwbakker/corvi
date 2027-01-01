@@ -284,7 +284,7 @@ priv fn Model.repository_parts(m: Model, place: str, mut slots: Vec<Option<KeyCa
     slots.push(part(["$place/walk/at", "$place/walk/tools"]))
     slots.push(part(["$place/walk"]))
     let (heads, picked): (Vec<str>, Vec<str>) = ([], [])
-    for at in 0..m.repos[m.hand()].len() {
+    for at in 0..m.repos[m.hand(.Page)].len() {
         heads.push("$place/picked-$at/head")
         picked.push("$place/picked-$at")
     }
@@ -324,6 +324,7 @@ priv fn view_parts(view: ChangeView, mut slots: Vec<Option<KeyCap>>) {
         .Dashboard => slots.append_move([part(["${VIEW_PLACE}/dashboard/cards/notes"]), part(["${VIEW_PLACE}/dashboard"])])
         .Files => slots.append_move([part(["$FILES_PLACE/rail", "$FILES_PLACE/side"]), part(["$FILES_PLACE/shown/head"]), part(["$FILES_PLACE/shown"])])
         .Transcripts => slots.append_move([part(["${VIEW_PLACE}/both/sessions"]), part(["${VIEW_PLACE}/both/talk"])])
+        .Questions => slots.push(part([SHOWN_PLACE]))
     }
 }
 

@@ -587,10 +587,9 @@ fn unsaved_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 
 fn directory_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Choose a directory")
-    fields(mut v, 0.0) { mut v => v.col("walk", ui.Box { gap: 8.0 }) { mut v => disk_view(m, p, 300.0, mut v) } }
-    let at = m.disk.cursor.clone()
-    if !at.is_empty() { clipped(mut v, "chosen", at, 12.5, p.mono, p.muted) }
-    actions(m, mut v, p, "Use this directory", if at.is_empty() { .Off } else { .Primary }, .Disk(.Use))
+    fields(mut v, 0.0) { mut v => v.col("walk", ui.Box { gap: 8.0 }) { mut v => disk_view(m, p, .Dialog, 300.0, mut v) } }
+    let at = m.disk(.Dialog).cursor.clone()
+    actions(m, mut v, p, "Use this directory", if at.is_empty() || m.disk(.Dialog).path_typed() is .Some(_) { .Off } else { .Primary }, .Disk(.Use))
 }
 
 fn appearance(m: Model, p: Palette, mut v: ui.View<Msg>) {

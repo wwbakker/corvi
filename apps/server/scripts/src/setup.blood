@@ -27,7 +27,8 @@ pub fn set_up(stage: Stage, made: [str]) -> Vec<corvi_api.Provision> needs { Ter
                 continue
             }
         }
-        if (try run_found(stage, script, "")) is .Err(refusal) { failures.push(corvi_changes.result_of("scripts", "${script.label}: ${refusal.message()}")) }
+        let .Script { it } = script.does else { continue }
+        if (try run_script(stage, it, script.file, "")) is .Err(refusal) { failures.push(corvi_changes.result_of("scripts", "${script.label}: ${refusal.message()}")) }
     }
     failures
 }

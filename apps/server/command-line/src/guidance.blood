@@ -118,7 +118,7 @@ fn guidance(tool: str, pane: Pane) -> str {
                 "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi"
                 "itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context"
                 "(workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server;"
-                "only description is required for create."
+                "only description is required for create. list gives the open entries; all or a status gives the finished ones."
             ]
             if pane.role is .Project { .. } {
                 lines.append_cloned([

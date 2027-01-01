@@ -110,7 +110,7 @@ fn attend(move guest: Guest) needs { Machine } {
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_changes.OnDisk(shop.books), corvi_changes.InProjects, corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner)
         corvi_projects.Known, corvi_calls.Remembered(shop.memory), corvi_trackers.Linked, Sent(shop.basket), Finding(shop.basket), Outfits, corvi_harnesses.Trusting(shop.trusting)
-        corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InTerminals, InWindows, InPanes, AtTheBell(shop.hallway, shop.basket), corvi_subagents.AtSwitchboard(shop.switchboard), corvi_subagents.OfSubagents, corvi_schedules.OfSchedules, corvi_change_workflow.InLounge(shop.lounge), corvi_orchestrator.InLedger(shop.ledger), AsUser
+        corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InTerminals, InWindows, InPanes, AtTheBell(shop.hallway, shop.basket), corvi_subagents.AtSwitchboard(shop.switchboard), corvi_subagents.OfSubagents, corvi_schedules.OfSchedules, corvi_change_workflow.InLounge(shop.lounge), corvi_orchestrator.InLedger(shop.ledger), AsUser, OnPrompt
         corvi_feedback.OnShelf(shop.shelf), ForEntries
         corvi_projects.Watching(shop.drawer), Carrying(shop.post, shop.saves), Reading(shop.readings)
         corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside, shop.basket), corvi_voice.InBooth(shop.booth, shop.keeper.places)

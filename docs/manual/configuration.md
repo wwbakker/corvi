@@ -197,7 +197,7 @@ type while a save is on its way (**Saving…**) stays, unsaved.
 ### The built-in files
 
 Corvi ships a few files to start with: the **Feature** workflow and its steps, the prompts **Send PLAN.md
-instructions** and **Follow the workflow**, a reviewer subagent, a bare Pi profile and two query scripts. They are the **Built-in**
+instructions**, **Follow the workflow** and **Pick up feedback as orchestrator**, a reviewer subagent, a bare Pi profile and five query scripts. They are the **Built-in**
 folder, read-only. Corvi never uses them from there: a workspace has only its own files, and no reference or
 setting can name a built-in.
 
@@ -212,8 +212,10 @@ Over a workspace's file with the type and the name of a built-in, the editor say
 the one that this Corvi ships. A later version's text never reaches your copy, and Corvi does not announce it. The file's menu has
 **Compare with the built-in** and **Open the built-in**.
 
-An agent that is started on a workflow is sent the prompt named `workflow`. In a workspace without one it does not
-start; the window says so and offers to **Copy it in**.
+An agent that is started on a workflow is sent the prompt named `workflow`, and one that
+[picks up feedback](interface.md#automated-pickup-and-the-orchestrator) the prompt named `orchestrator`. In a workspace without
+that prompt it does not start; the window says so and offers to **Copy it in**. Both are sent whatever `enabled`, `usableIn` and
+`phases` say: those are about the menu and schedules.
 
 **Compare with the built-in** (also a link above the file's editor) has two layouts, and Corvi remembers
 which you chose: **Unified** shows your file with the built-in's lines above the ones you
@@ -234,8 +236,10 @@ an agent (`<name>.prompt.md`). Each is one file: YAML frontmatter for where it g
 the command or the text. The extension says which it is. The change's **Actions** menu lists them; `corvi script list|run` and
 `corvi prompt list|run` (and the agent tools `script` and `prompt`) do the same, in a project's terminal for the project.
 
-A project has the scripts and prompts of its own folder and of its workspace. A file with `phases` is not offered there,
-nor is the `workflow` prompt: a project has neither. A script runs in the project's folder.
+A project has the scripts and prompts of its own folder and of its workspace. `usableIn` lists where a file can be used: in
+changes, in projects themselves, or in both. With `usableIn: [change, project]`, one with `phases` is offered in those phases of a
+change, and in a project. The `workflow` prompt is never offered in a project, which has no workflow. A script of a project runs in
+the project's folder.
 
 A script's fields:
 
@@ -244,6 +248,7 @@ A script's fields:
 | `label` | how the menu names it (required) |
 | `target` | `active` (the shell you are on; the default) or `new` (a window of its own) |
 | `phases` | the change phases it is offered in; every phase when absent |
+| `usableIn` | a list of where it can be used: `[change]`, `[project]` or `[change, project]`. When absent both, or only changes for a file with `phases` |
 | `notify` | `true`, `false` (the default) or `on-failure` |
 | `keepOpen` | keep its window when the command ends |
 | `onCreate` | also run it when a change gets a fresh worktree (`target: new` only) |
@@ -255,9 +260,10 @@ A prompt's fields:
 | --- | --- |
 | `label` | how the menu names it (required) |
 | `target` | `active` (the agent you are on; the default), `agent` (the window an agent runs in) or `new` |
-| `start` | what a started window runs: required for `new`, the fallback for `agent` with none running |
-| `submit` | press Enter after pasting; without it the text waits in the agent's editor |
+| `start` | what a started window runs. For `new` without it, your default agent opens and begins with the text; for `agent` it is the fallback when none is running |
+| `submit` | press Enter after pasting; without it the text waits in the agent's editor. An agent that begins with the text does not wait |
 | `phases` | the change phases it is offered in; every phase when absent |
+| `usableIn` | a list of where it can be used: `[change]`, `[project]` or `[change, project]`. When absent both, or only changes for a file with `phases` |
 | `enabled` | `false` turns it off |
 
 To run a prompt, a script or a workflow at set times, make a [schedule](interface.md#schedules) for it. The fields `cron`,
@@ -266,11 +272,13 @@ To run a prompt, a script or a workflow at set times, make a [schedule](interfac
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
 agent: elsewhere it is faint in the menu, where it says why when you pick it, and the CLI's run is refused.
 
-Corvi ships two prompts. `brief` (**Send PLAN.md instructions**) is offered in Ideation. `workflow`
+Corvi ships three prompts. `brief` (**Send PLAN.md instructions**) is offered in Ideation. `workflow`
 (**Follow the workflow**) is the prompt the workflow step button's first entry pastes, and the
 first prompt of an agent a change starts on its workflow: it tells the agent to read the workflow
 and its current step through Corvi's tools and go on. Sent from the menu (or `corvi prompt run`) on
-a change with no workflow, it is refused: attach one on the **Workflow** tab first.
+a change with no workflow, it is refused: attach one on the **Workflow** tab first. `orchestrator` (**Pick up feedback as
+orchestrator**) is offered in projects, and opens a new agent there. It is what **Start** on the project's **Feedback** view sends
+too, and a [schedule](interface.md#schedules) can start it.
 
 The body is filled with the change's facts when it runs: `{id}`, `{title}`, `{branch}`, `{plan}`
 (the plan file's path), `{state}`, `{dir}` (the change's directory), `{repos}` (the names of its
@@ -283,7 +291,7 @@ it came from, and the change's directory for any other. A script gets them shell
 | `{project_dir}` | the project's folder, the one with `PROJECT.md` |
 | `{project_repos}` | the folder of each of its repositories, or its address when it is not on this computer, with commas between them |
 
-In a project's own terminals the placeholders of a change are all empty. Give a script that must not run there `phases`.
+In a project's own terminals the placeholders of a change are all empty. Give a script that must not run there `usableIn: [change]`.
 
 A script into a new window closes its window when it ends, unless a field says otherwise:
 
@@ -357,7 +365,7 @@ jq -cs 'map(select(.outcome == "failed")) | group_by(.at[:10])[] | {x: .[0].at[:
 | Field | What it is |
 | --- | --- |
 | `label` | The title over the graph. Required |
-| `input` | The records it reads: `command` (a line that an agent ran), `ci-run` or `ci-job`. Required |
+| `input` | The records it reads: `command` (a line that an agent ran), `ci-run`, `ci-job`, `model-call` (an answer of a model to an agent) or `workflow-step` (a time that a change was at a step of its workflow). Required |
 | `since` | Of how many days, such as `90d`; `30d` without it, `400d` at most |
 | `show` | `line`, `bar` or `table` |
 | `unit` | `seconds`, `count` or `percent` (`12.5` is 12.5%) |
@@ -372,13 +380,18 @@ other.
 | --- | --- |
 | `id`, `kind`, `at` | `at` is when it began, in UTC (`2026-12-30T09:15:00Z`) |
 | `duration` | Seconds; not there when it is not known |
-| `outcome` | `ok`, `failed` or `stopped`; not there when it is not known |
+| `outcome` | `ok`, `failed`, `stopped` or `not-started`; not there when it is not known. A `ci-job` is `not-started` when it never got a runner, and so is a `ci-run` in which nothing else went wrong. A step is `stopped` when the change went to another one without finishing it, or was completed during it |
 | `workspace`, `project`, `change`, `repository` | What is known of them |
 | `source` | `agent`, `session` and `call`, or the `url` of a run |
 | `commands` | Of a `command`: the names of what ran in the line. Empty when Corvi could not take it apart |
 | `background`, `loop`, `mayIncludeWaiting` | Of a `command`: `true`, or not there |
 | `workflow`, `branch`, `event`, `attempt` | Of a `ci-run` and a `ci-job` |
-| `job`, `queued`, `steps` | Of a `ci-job`: its name, the seconds that it waited, and the `name`, `duration` and `outcome` of each step |
+| `job`, `queued`, `steps` | Of a `ci-job`: its name, the seconds that it waited for a runner, and the `name`, `duration` and `outcome` of each step |
+| `model`, `tokens` | Of a `model-call`: `tokens` has `input`, `output`, `cacheRead` and `cacheWrite`, each only when the agent's program says it. `input` is without the two of the cache |
+| `subagent` | Of a `model-call` for a subagent: the key of its profile, such as `workspace:reviewer`, or `claude` for one that Claude Code started by itself. When its profile could not be read, it is the name of its folder. Not there for the change's own agent |
+| `workflow` | Of a `model-call` and a `workflow-step`: what the change's workflow is called |
+| `step`, `label`, `result` | Of a `workflow-step`: its id, its name, and the outcome it was finished with, such as `changes-requested` |
+| `waited` | Of a `workflow-step`: the seconds of `duration` that are known to be waiting for you; not there when nothing is known |
 
 It prints one JSON object on each line:
 
@@ -395,7 +408,8 @@ no more than once a minute.
 - It counts in a workspace, for each of its projects, and in a project. In a repository it does nothing, and is marked: each
   change could have another version.
 - It runs only once you [approved](interface.md#graphs-of-your-own) it, as you, on this computer.
-- Corvi ships **How long commands take** (`time-per-command`) and **How long the CI takes** (`ci-duration`), which need
+- Corvi ships **How long commands take** (`time-per-command`), **How long the CI takes** (`ci-duration`), **Tokens per change**
+  (`tokens-per-change`), **Review rounds per change** (`review-rounds`) and **Time per workflow step** (`time-per-step`), which need
   [`jq`](https://jqlang.org). A workspace that was there before them has none: [copy them](#the-built-in-files).
 
 ## Workflow templates and workflow steps

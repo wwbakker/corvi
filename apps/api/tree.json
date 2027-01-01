@@ -132,9 +132,36 @@
       "branch": "elsewhere",
       "workspace": "work",
       "project": "notes"
+    },
+    {
+      "id": "elsewhere-2",
+      "createdAt": "2026-12-07T10:00:00.000Z",
+      "title": "With the same project id",
+      "state": "Implementation",
+      "branch": "elsewhere-2",
+      "workspace": "work",
+      "project": "notes"
     }
   ],
   "terminals": {
+    "elsewhere-2": [
+      {
+        "id": "w7",
+        "index": 0,
+        "label": "zsh",
+        "detail": "",
+        "icon": "terminal",
+        "state": "ok",
+        "busy": true,
+        "agent": false,
+        "working": false,
+        "attention": false,
+        "active": true,
+        "activity": false,
+        "panes": ["p7"],
+        "activePane": "p7"
+      }
+    ],
     "late": [
       {
         "id": "w1",
@@ -320,25 +347,26 @@
   "unfolded": [
     "Personal",
     "- a notebook, 2 stopped",
-    "-- An idea",
-    "- Zebra, 1 stopped",
-    "-- Second of a minute, 1 stopped",
-    "-- First of a minute",
-    "-- Late, 1 stopped, 1 asked",
+    "-- An idea, Ideation",
+    "- Zebra, agent waiting, 1 stopped",
+    "-- Second of a minute, agent resting, Look at it, 1 stopped",
+    "-- First of a minute, Build",
+    "-- Late, agent waiting, Plan, 1 stopped, 1 asked",
     "- no project",
-    "-- untitled, 1 asked",
-    "-- Of a project that is gone",
+    "-- untitled, Implementation, 1 asked",
+    "-- Of a project that is gone, Implementation",
     "- 1 closed",
     "Work",
     "- Notes of work",
-    "-- With the same project id",
+    "-- With the same project id, done",
+    "-- With the same project id (2), terminal working, Implementation",
     "- Quiet, nothing in it",
     "Later, nothing in it"
   ],
   "foldedProjects": [
     "Personal",
     "- a notebook, 2 stopped",
-    "- Zebra, 3 stopped, 1 asked",
+    "- Zebra, agent waiting, 3 stopped, 1 asked",
     "- no project, 1 asked",
     "- 1 closed",
     "Work",

@@ -1,14 +1,16 @@
 # What is specific to macOS, where much is another program: the terminal host's poller, libcurl, AppKit and Metal, looking up
 # processes, and a file system that takes `A` and `a` for one name. All else is tested on Linux alone (ci.yml).
 #
-# Apart from CI, since a macOS runner can take very long to come, and GitHub cancels a job that got none in 15 minutes: a
-# pull request waits for one only when it changes what is specific to macOS. For another branch:
-# `gh workflow run macOS --ref <branch>`.
+# Apart from CI, since a macOS runner can take very long to come, and GitHub cancels a job that got none in 15 minutes,
+# for which it has no setting. So main is tested once a night, with a try each hour until it was: `due` asks for no
+# runner when there is nothing to test. A pull request waits for one only when it changes what is specific to macOS. For
+# another branch: `gh workflow run macOS --ref <branch>`.
 name: macOS
 
 on:
-  push:
-    branches: [main]
+  schedule:
+    # In UTC, all in one day. Not on the hour, when GitHub is busiest and leaves some out.
+    - cron: "23 1-6 * * *"
   pull_request:
     paths:
       - .github/workflows/macos.yml
@@ -33,13 +35,40 @@ on:
 permissions:
   contents: read
 
-# As in ci.yml.
+# As in ci.yml. For main it also makes a try wait for the one before, whose answer it goes by.
 concurrency:
   group: macos-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  due:
+    # Whether main has a commit that was not tested yet. A job that got no runner tested nothing.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/macos-due.ts >> "$GITHUB_OUTPUT"
+
   test-macos:
+    needs: due
+    # Without `!cancelled()` it would be skipped with `due`, which only a schedule has. Who runs a schedule's run again wants
+    # it tested again: without that, a failed one would turn green.
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'schedule' || needs.due.outputs.due == 'yes'
+      || (github.run_attempt > 1 && needs.due.result == 'success')) }}
     runs-on: macos-latest
     timeout-minutes: 30
     env:
@@ -64,8 +93,9 @@ jobs:
             ~/voice-model.bin
           key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-${{ steps.today.outputs.date }}
           restore-keys: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-
-      # Terminals, processes, files and the installer.
-      - run: bun run test packages/terminal-host tests/server/test/hooks tests/server/test/files apps/desktop
+      # Terminals, processes, files and the installer. By this name `scripts/macos-due.ts` knows that main was tested.
+      - name: Test
+        run: bun run test packages/terminal-host tests/server/test/hooks tests/server/test/files apps/desktop
       # The system's libcurl.
       - if: ${{ !cancelled() }}
         run: bun run test apps/server/test/trials -t libcurl

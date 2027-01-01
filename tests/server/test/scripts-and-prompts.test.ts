@@ -217,6 +217,7 @@ test("a prompt that needs an agent finds the one there is, or starts one", async
   await mine("own.prompt", "label: Own\ntarget: new\nstart: claude\nsubmit: true", "Alone");
   const own = (await run(path, "prompts", "workspace:own")).body;
   expect(own.started).toBe(true);
+  expect(own).not.toHaveProperty("inFront");
   expect(own.window.id).not.toBe(agent.window);
 }, 60_000);
 
@@ -306,6 +307,15 @@ test("a project has its own files and its workspace's, but for what belongs to a
   expect(prompts).not.toContain("workspace:workflow");
   expect((await run(path, "scripts", "workspace:phased")).status).toBe(400);
   expect((await run(path, "prompts", "workspace:workflow")).status).toBe(400);
+  // A file can say itself which of the two it is for.
+  await mine("there.prompt", "label: There\nusableIn: [project]", "Well?");
+  await mine("here.prompt", "label: Here\nusableIn: [change]", "Well?");
+  expect(await keys(path, "prompts")).toContain("workspace:there");
+  expect(await keys(path, "prompts")).not.toContain("workspace:here");
+  expect((await run(path, "prompts", "workspace:here")).status).toBe(400);
+  expect(await keys("/api/changes/SP-IN", "prompts")).toContain("workspace:here");
+  expect(await keys("/api/changes/SP-IN", "prompts")).not.toContain("workspace:there");
+  expect((await run("/api/changes/SP-IN", "prompts", "workspace:there")).status).toBe(400);
   // A change sees them when it is in the project, and not otherwise.
   expect(await keys("/api/changes/SP-IN", "scripts")).toContain("project:both");
   expect(await keys("/api/changes/SP-ALONE", "scripts")).toContain("workspace:both");

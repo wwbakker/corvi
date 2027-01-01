@@ -37,7 +37,7 @@ priv fn new_pane(rows: u64, cols: u64) -> ui.terminal.PaneState {
     let pane = ui.terminal.PaneState.with_platform(rows, cols, .Dark, .Other)
     // Blinking would draw frames for as long as a terminal is open.
     pane.cursor_blink_enabled = false
-    pane.set_custom_theme(ui.terminal.Theme { bg: srgb(BG), fg: srgb(TEXT), cursor: srgb(ACCENT), ..ui.terminal.Theme.dark() }, .Dark)
+    pane.set_custom_theme(ui.terminal.Theme { bg: srgb(corvi_desktop.DUSK_BG), fg: srgb(corvi_desktop.DUSK_TEXT), cursor: srgb(corvi_desktop.DUSK_ACCENT), ..ui.terminal.Theme.dark() }, .Dark)
     pane
 }
 

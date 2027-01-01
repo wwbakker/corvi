@@ -139,13 +139,68 @@ fn Model.forget_folded(mut m: Model) {
     m.folded.retain({ one => kept.contains(one) })
 }
 
+// --- What a row says
+
+/// What a terminal does. One in which an agent finished its turn is at rest: it does not wait for you.
+@derive(Copy, Eq, Show)
+pub enum Doing { Resting, Working, Waiting }
+
+@derive(Copy, Eq, Show)
+pub struct Runner { is_agent: bool, doing: Doing }
+
+pub fn runner_of(w: corvi_api.Window) -> Runner {
+    let is_agent = w.icon == "agent"
+    let doing: Doing = if is_agent && w.attention && w.reason == "input" { .Waiting } else if if is_agent { w.state == "ok" } else { w.busy } { .Working } else { .Resting }
+    Runner { is_agent, doing }
+}
+
+/// The one of its terminals that a row shows: an agent before a terminal, and then the one that wants or does the most.
+pub fn Model.busiest(m: Model, owner: Owner) -> Option<Runner> {
+    let best: Option<Runner> = .None
+    let most: u64 = 0
+    if m.windows.get_view(owner.key()) is .Some(windows) {
+        for w in windows {
+            let runner = runner_of(w)
+            let weight: u64 = (if runner.is_agent { 4 } else { 1 }) + (match runner.doing { .Waiting => 2, .Working => 1, .Resting => 0 })
+            if weight > most {
+                most = weight
+                best = .Some(runner)
+            }
+        }
+    }
+    best
+}
+
+/// What its step is called, or its state when it follows no workflow.
+pub fn Model.step_or_state(m: Model, c: corvi_api.Change) -> str {
+    let step = m.step_of(c.id)
+    if step.is_empty() { phase_of(c) } else { step }
+}
+
+/// What tells a change from an earlier one with its title: the number that the server put behind its id. None when no other has that title.
+pub fn Model.number_of(m: Model, c: corvi_api.Change) -> Option<str> {
+    let (name, number) = parted(c.id)?
+    for other in m.changes {
+        if other.id == c.id || change_name(other) != change_name(c) { continue }
+        if other.id == name || (parted(other.id) is .Some(its) && its.0 == name) { return .Some(number) }
+    }
+    .None
+}
+
+/// A name and the number that the server put behind it, which is never 1.
+priv fn parted(id: str) -> Option<(str, str)> {
+    let at = id.rfind("-") ?? return .None
+    let number = id[at + 1..id.len()].clone()
+    if (number.parse_u64() ?? 0) < 2 { .None } else { .Some((id[0..at].clone(), number)) }
+}
+
 // --- What waits in it
 
 /// Whether the workflow of a change is at a step that waits for you, by a halt or because it is yours to do.
 pub fn Model.is_yours(m: Model, change: str) -> bool { m.pointers.get_view(change) is .Some(it) && (it.status == "waiting" || it.is_yours == .Some(true)) }
 
 /// What the step of its workflow is called; empty without one.
-pub fn Model.step_of(m: Model, change: str) -> str {
+priv fn Model.step_of(m: Model, change: str) -> str {
     if m.pointers.get_view(change) is .Some(it) { if it.status == "finished" { "done" } else { it.label.clone() } } else { "" }
 }
 
@@ -203,14 +258,7 @@ fn Model.use_project(mut m: Model, owner: Owner, mut out: Vec<Command>) {
     out.push(.Remember(move used))
 }
 
-/// The one that was used last, or the first while none was.
-pub fn Model.last_project(m: Model) -> Option<Owner> {
-    for one in m.used { if m.is_open_project(one) { return .Some(one.clone()) } }
-    for p in m.projects { if !p.is_closed { return .Some(project_owner(p)) } }
-    .None
-}
-
-/// The same of one workspace.
+/// The project of a workspace that was used last, or the first while none was.
 fn Model.last_project_in(m: Model, workspace: str) -> Option<Owner> {
     for one in m.used { if one is .Project { workspace: of, .. } && of == workspace && m.is_open_project(one) { return .Some(one.clone()) } }
     let all = m.projects_in(workspace)

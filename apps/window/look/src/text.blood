@@ -4,7 +4,7 @@ namespace corvi_desktop
 pub struct Span { pub color: u8, pub text: str }
 
 /// The colour a span's letter stands for.
-fn Palette.span(p: Palette, letter: u8) -> ui.Color {
+priv fn ink_of(p: Palette, letter: u8) -> ui.Color {
     match letter {
         'm' => p.muted, 'f' => p.faint, 'g' => p.ok, 'y' => p.warn, 'r' => p.error, 'i' | 'H' => p.info, 'p' => p.purple
         'o' => rgb(ORANGE), 'a' => p.ok, 'd' => p.error, _ => p.text
@@ -22,7 +22,7 @@ pub fn spans_of(coded: str) -> Vec<Span> {
 pub fn code_line<Msg>(mut v: ui.View<Msg>, p: Palette, at: u64, spans: [Span], pt: f32) {
     v.row_ix(at, ui.Box { h: .Fixed((pt * 1.5).round()), align: .Center }) { mut v =>
         for i in 0..spans.len() {
-            let st = v.style(ink(pt, p.mono, p.span(spans[i].color)))
+            let st = v.style(ink(pt, p.mono, ink_of(p, spans[i].color)))
             v.text("${i}", spans[i].text, st)
         }
     }

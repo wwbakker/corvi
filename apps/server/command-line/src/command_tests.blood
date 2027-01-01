@@ -83,3 +83,22 @@ test "a time is told in words" {
     std.test.assert_eq("times", [duration(5), duration(120), duration(270)], ["5s", "2m", "4m 30s"])
     std.test.assert_eq("line", one_line("a\n\n b\tc"), "a b c")
 }
+
+test "a change is of the workspace that it names, else of the first" {
+    let homes: Vec<str> = [home_of(object([("workspace", str_value(own))]), ["main", "side"]) for own in ["side", "main", "gone", ""]]
+    std.test.assert_eq("homes", homes, ["side", "main", "main", "main"])
+    std.test.assert_eq("none named", home_of(object([]), ["main", "side"]), "main")
+}
+
+test "a list says what it leaves out, and how to get it" {
+    std.test.assert_eq("nothing", left_out(.Shell, 0, 0, "done or dismissed", "all"), "")
+    std.test.assert_eq("finished", left_out(.Shell, 0, 390, "done or dismissed", "all"), "left out: 390 done or dismissed (--all gives them too)")
+    std.test.assert_eq("both", left_out(.Tool, 2, 390, "done or dismissed", "all"), "left out: 2 over the limit (raise it for more), 390 done or dismissed (all: true gives them too)")
+    std.test.assert_eq("older", older_left_out(.Shell, 100, false), "left out: older events (--limit gives up to 500, --kind and --project narrow the list)")
+    // Neither would do anything there.
+    std.test.assert_eq("older of a change", older_left_out(.Tool, 500, true), "left out: older events (kind narrows the list)")
+    let three: Vec<std.json.Value> = [number(1), number(2), number(3)]
+    let counts: Vec<u64> = [Given { all: [("limit", number(limit))] }.limited(three).len() for limit in [1i64, 3, 9]]
+    std.test.assert_eq("limits", counts, [1, 3, 3])
+    std.test.assert_eq("no limit", Given { all: [] }.limited(three).len(), 3u64)
+}

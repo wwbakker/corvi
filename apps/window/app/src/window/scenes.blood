@@ -47,6 +47,7 @@ pub fn scenes() -> Vec<Scene> {
         ] }
         Scene { name: "new-idea-repositories", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .ToggleRepository("/repositories/example-web"), drawn_menu("body/page/behind/sheet/form/side/fields/inside/repositories/picked-0/asks/0 base/button", ["main", "develop", "release/2.4"])] }
         Scene { name: "new-idea-browser", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .Disk(.Press("/repositories/example-web")), .Disk(.Press("/repositories/example-web/packages")), .Disk(.Take("/repositories/example-web/packages/icons"))] }
+        Scene { name: "new-idea-browser-behind", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .Disk(.Press("/repositories/example-web")), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "/repositories/tools", workspace: "default" }), .Disk(.Take("/repositories/tools/release"))] }
         Scene { name: "new-idea-project", msgs: [.Go(.NewIdea), .Show(.IdeaProject)] }
         Scene { name: "new-idea-issue", msgs: [.Go(.NewIdea), .Issue(.Ask { tracker: "jira", is_idea: true })] }
         Scene { name: "change-issue", msgs: [change(.Dashboard), .Issue(.Ask { tracker: "github-issues", is_idea: false })] }
@@ -67,6 +68,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "change-files-new", msgs: files_with([.Files(.Side(true)), .Files(.AskNew { dir: "example-web/docs", is_folder: false })]) }
         Scene { name: "change-files-chosen", msgs: files_with([.Files(.Side(true)), .Files(.Key { key: .Down, mods: ui.Mods {} }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } })]) }
         Scene { name: "change-find", msgs: [change(.Plan), .Arrange(.ViewOnly), .Hunt(.Open(plan_name("PROJ-131"))), .Type { field: .FindText, text: "the" }] }
+        Scene { name: "change-questions", msgs: [.Go(.Change { at: 0, view: .Questions })] }
         // What agents said is kept once a change ended.
         Scene { name: "change-transcripts", msgs: [.Go(.Change { at: 6, view: .Transcripts })] }
         Scene { name: "change-terminal", msgs: [change(.Plan), .Arrange(.TerminalOnly)] }
@@ -86,6 +88,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "configuration-go-to", msgs: configuration_with([.Files(.GoTo)]) }
         Scene { name: "azure-devops", msgs: [.Go(.AzureDevops)] }
         Scene { name: "leftovers", msgs: [.Go(.Leftovers), .Machine(.Unfold("example-api-2f4c"))] }
+        Scene { name: "leftovers-delete", msgs: [.Go(.Leftovers), .Machine(.AskDelete("faster-checkout/example-shop"))] }
         Scene { name: "workspace", msgs: [.Go(.Workspace { at: 0, view: .Projects })] }
         Scene { name: "workspace-settings", msgs: [.Go(.Workspace { at: 0, view: .Settings })] }
         Scene { name: "workspace-settings-ideation", msgs: [.Go(.Workspace { at: 1, view: .Settings }), .Setting(.Page(IDEATION))] }

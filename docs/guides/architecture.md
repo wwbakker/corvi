@@ -50,8 +50,8 @@ the window and the phone app are in one: `apps/workspace.blood`.
 
 ### The window
 
-[Its notes](../../apps/window/AGENTS.md) have its eight packages. `core` is what it knows and decides, without drawing or
-I/O; the others draw. The phone app draws the same icons, of `icons`.
+[Its notes](../../apps/window/AGENTS.md) have its nine packages. `core` is what it knows and decides, without drawing or
+I/O; the others draw. The phone app has the same icons, of `icons`, and the same colours, sky and raven, of `theme`.
 
 ## The API
 

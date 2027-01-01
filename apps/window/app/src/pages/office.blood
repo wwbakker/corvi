@@ -44,7 +44,8 @@ pub enum Paperwork {
     /// It is not used any more, or asked once more.
     Remote { key: str }
     Times { path: str }
-    Started
+    /// An agent was started to pick feedback up in a project of this workspace, or not.
+    Started { workspace: str }
     Status { key: str }
     Overview { workspace: str }
     Settings { workspace: str }
@@ -63,6 +64,8 @@ pub enum ProjectDeed {
     /// The repository that was typed.
     TakeRepository
     StartAgent
+    /// Go to the file with what Start tells the agent, by its key.
+    EditPrompt(str)
     ShowWindow(str)
     ShowChange(str)
     /// Open the dialog of a schedule by its id; empty for a new one.
@@ -268,15 +271,15 @@ fn Model.project_choices(m: Model) -> Vec<Vec<ProjectChoice>> {
 
 /// The repositories to suggest where they are picked, without those that are: the own ones of the new idea's project, then
 /// those used lately.
-fn Model.suggested(m: Model) -> Vec<corvi_api.Directory> {
+fn Model.suggested(m: Model, of: Layer) -> Vec<corvi_api.Directory> {
     let all: Vec<corvi_api.Directory> = []
-    if m.dialog is .None && m.screen is .NewIdea && m.project_at(m.idea_workspace(), m.idea_project()) is .Some(at) {
+    if of is .Page && m.screen is .NewIdea && m.project_at(m.idea_workspace(), m.idea_project()) is .Some(at) {
         for one in m.projects[at].repositories { if !one.path.is_empty() { all.push(corvi_api.Directory { path: one.path.clone(), name: last_part(one.path), is_repo: true, repository: one.id.clone() }) } }
     }
-    for one in m.shelf.recent { all.push(one.clone()) }
+    for one in m.recent(of) { all.push(one.clone()) }
     // By folder and by what it is: two clones are one repository, and a change has each once.
     let seen: Vec<str> = []
-    for picked in m.repos[m.hand()] {
+    for picked in m.repos[m.hand(of)] {
         seen.push(picked.path.clone())
         for one in all { if one.path == picked.path && !one.repository.is_empty() { seen.push(one.repository.clone()) } }
     }
@@ -365,19 +368,6 @@ fn about_name(one: Project) -> str { file_name(project_root(one), PROJECT_FILE) 
 
 priv fn orchestrator_path(under: str, one: Project) -> str { "/orchestrator/$under?workspace=${corvi_core.escaped(one.workspace)}&project=${corvi_core.escaped(one.id)}" }
 
-/// The repositories used lately in a workspace, or in one of its projects.
-fn Model.want_recent(mut m: Model, workspace: str, project: str) {
-    let of: Vec<str> = []
-    if !workspace.is_empty() { of.push("workspace=${corvi_core.escaped(workspace)}") }
-    if !project.is_empty() { of.push("project=${corvi_core.escaped(project)}") }
-    let path = if of.is_empty() { "/repos/recent" } else { "/repos/recent?${std.text.join(of, "&")}" }
-    if m.shelf.recent_of != path {
-        m.shelf.recent_of = path.clone()
-        m.shelf.recent = []
-    }
-    m.want(path, .Changes, .Recent { path: path.clone() })
-}
-
 fn projects_path(workspace: str) -> str { "/projects?workspace=${corvi_core.escaped(workspace)}" }
 
 fn Model.follow_office(mut m: Model) {
@@ -432,7 +422,7 @@ fn Model.project_deed(mut m: Model, deed: ProjectDeed) {
             for i in 0..m.terminals.len() { if m.terminals[i].window == window { return m.update(.Terminal(i)) } }
             m.notice = "That terminal is closed."
         }
-        .ShowChange(id) => if m.place_of(id) is .Some(at) { m.go(.Change { at, view: .Plan }) } else { m.notice = "That change is no longer here." }
+        .ShowChange(id) => if m.place_of(id) is .Some(at) { m.go(.Change { at, view: m.first_view(at, .Plan) }) } else { m.notice = "That change is no longer here." }
         .AskClose(at) => {
             if at >= m.projects.len() { return }
             m.settle()
@@ -531,10 +521,11 @@ priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
             m.write(.RepositoryPath, "")
             m.edit_project(key, .Add(path), false)
         }
+        .EditPrompt(key) => m.open_config(key)
         .StartAgent => {
             m.office.is_busy = true
             m.office.problem = ""
-            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: orchestrator_path("pickup", one) }, then: .Office(.Started) })
+            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: orchestrator_path("pickup", one) }, then: .Office(.Started { workspace: one.workspace.clone() }) })
         }
         .KeepSchedule => m.keep_schedule(at)
         .Turn { id, on } => for s in m.schedules_of(at) {
@@ -791,8 +782,14 @@ fn Model.pick_target(mut m: Model, option: u64) {
     if m.text(.ScheduleTitle).trim().is_empty() { m.write(.ScheduleTitle, one.label) }
 }
 
-/// Whether each run gets a change of its own. What is for a change always has one.
-fn Model.makes_change(m: Model) -> bool { m.has(.ScheduleChange) || (if m.offer_picked() is .Some(one) { one.needs_change ?? false } else { false }) }
+/// Whether each run gets a change of its own. What is for a change always has one, and what is for a project never.
+fn Model.makes_change(m: Model) -> bool {
+    if m.offer_picked() is .Some(one) {
+        if one.needs_change ?? false { return true }
+        if one.needs_project ?? false { return false }
+    }
+    m.has(.ScheduleChange)
+}
 
 /// The version of what it starts that the dialog shows, and that keeping it approves; empty when nothing asks for that.
 fn Model.approves_schedule(m: Model) -> str { if m.offer_picked() is .Some(one) && !one.approved { one.content_revision.clone() } else { "" } }
@@ -1055,9 +1052,13 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             let times = if is_good && (try std.json.decode<corvi_api.ScheduleTimes>(body)) is .Ok(it) { Times { next: it.next.clone() } } else { Times { problem: corvi_core.refusal_of(status, body) } }
             m.office.times.insert(path.clone(), move times)
         }
-        .Started => {
+        .Started { workspace } => {
             m.office.is_busy = false
             if !is_good {
+                if (try std.json.decode<corvi_api.PickupRefusal>(body)) is .Ok(it) {
+                    m.miss_builtin("The agent did not start: the workspace has no ${it.lacks}.", workspace, it.lacks)
+                    return
+                }
                 m.office.problem = corvi_core.refusal_of(status, body)
                 return
             }

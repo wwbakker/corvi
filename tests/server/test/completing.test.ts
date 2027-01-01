@@ -2,7 +2,7 @@
  * and a part that fails leaves the rest where it was. */
 import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Answer } from "../src/api.ts";
 import { changeWith, commit, inPlace, put, worktree } from "../src/checkouts.ts";
@@ -212,4 +212,64 @@ test("a worktree that cancelling cannot remove is in the event log", async () =>
   await git(site, "worktree", "unlock", inChange("CP-5", "site"));
   expect((await api.post("/api/changes/CP-5/cancel", { force: true })).status).toBe(200);
   expect(await notRemoved("CP-5")).toHaveLength(1);
+});
+
+/** A build in a checkout that git does not see, and of which it cannot delete a part. */
+const build = async (id: string): Promise<string> => {
+  await commit(inChange(id, "shop"), { ".gitignore": "build/\n" });
+  const folder = inChange(id, "shop", "build");
+  await mkdir(folder);
+  await writeFile(join(folder, "app.bin"), Buffer.alloc(51 * 1024 * 1024, "x"));
+  await chmod(folder, 0o555);
+  return folder;
+};
+const STAYED = expect.stringMatching(/^shop \(\d+ MB\) stayed in the folder of the change/);
+const archiveStep = async (id: string): Promise<Step | undefined> =>
+  (await progress(id))!.steps.find((step) => step.id === "archive");
+
+test.skipIf(process.getuid?.() === 0)(
+  "a checkout of which git removed only a part is told when completing goes on without it",
+  async () => {
+    await changeWith(api, "CP-HALF", worktree(shop));
+    const folder = await build("CP-HALF");
+    expect((await complete("CP-HALF", { force: true })).status).toBe(500);
+    await chmod(folder, 0o755);
+    // Git does not know the worktree any more, so there is nothing to remove for it.
+    expect(await git(shop, "worktree", "list")).not.toContain("CP-HALF");
+    const done = await complete("CP-HALF", { force: true });
+    expect(done.status).toBe(200);
+    expect(done.body.notes).toContainEqual(STAYED);
+    expect(await archiveStep("CP-HALF")).toMatchObject({ state: "done", detail: STAYED });
+    expect(existsSync(join(corvi.root(), "changes-archive", "CP-HALF", "shop", "build", "app.bin"))).toBe(
+      true,
+    );
+  },
+);
+
+test.skipIf(process.getuid?.() === 0)(
+  "so is one of a repository that was taken out of the change before",
+  async () => {
+    for (const [id, end] of [
+      ["CP-OUT", "complete"],
+      ["CP-OFF", "cancel"],
+    ] as const) {
+      await changeWith(api, id, worktree(shop));
+      const folder = await build(id);
+      const out = await api.post(`/api/changes/${id}/repos`, { checkouts: [], force: true });
+      expect(out.status).toBe(200);
+      await chmod(folder, 0o755);
+      const done = await api.post(`/api/changes/${id}/${end}`, { force: true });
+      expect(done.status).toBe(200);
+      expect(done.body.notes).toContainEqual(STAYED);
+    }
+  },
+);
+
+test("a change that leaves nothing says nothing of it", async () => {
+  await changeWith(api, "CP-CLEAN", worktree(shop));
+  await corvi.write("changes/CP-CLEAN/mockups/a.html", "x");
+  const done = await complete("CP-CLEAN");
+  expect(done.status).toBe(200);
+  expect(done.body.notes.join()).not.toContain("stayed");
+  expect((await archiveStep("CP-CLEAN"))!.detail ?? "").toBe("");
 });

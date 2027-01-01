@@ -1,6 +1,6 @@
-/// The Questions page: every active change with what its agent asked, one of them open at a time. Beside the questions
-/// is what they came out of: the terminal of the agent that asked, or the change's plan. A change whose agent cannot
-/// ask here is listed too and says why.
+/// The questions of agents, in two places. The Questions page has every active change with what its agent asked, one of them
+/// open at a time. Beside the questions is what they came out of: the terminal of the agent that asked, or the change's plan.
+/// A change whose agent cannot ask here is listed too and says why. And a change has its own questions as a view.
 namespace corvi_desktop
 
 /// The page as you left it.
@@ -12,6 +12,8 @@ struct AskedPage {
     /// The servers that said what is asked there; empty is this computer's own.
     read_from: Vec<str> = []
     problem: str = ""
+    /// How wide the questions are, once they were drawn: their words are laid in lines of it.
+    width: f32 = 0.0
 }
 
 @derive(Eq, Show)
@@ -82,6 +84,50 @@ fn Model.card_change(m: Model) -> Option<u64> {
     if m.shows_change(at) { .Some(at) } else { .None }
 }
 
+/// The change whose questions are on screen: the one of the open card, or the one whose page shows them.
+fn Model.asked_change(m: Model) -> Option<u64> {
+    if m.screen is .Change { at, view: .Questions } { return if at < m.changes.len() { .Some(at) } else { .None } }
+    m.card_change()
+}
+
+/// Where those questions are.
+fn Model.asked_area(m: Model) -> ui.Id { if m.screen is .Questions { m.card_body_box().child("asked") } else { under("$SHOWN_PLACE/scroll/inside/asked") } }
+
+priv fn Model.question_keyed(m: Model, key: str) -> Option<u64> {
+    for i in 0..m.questions.len() { if fold_of(m, i) == key { return .Some(i) } }
+    .None
+}
+
+/// The Markdown of a question, by the key of its words.
+fn Model.source_of_words(m: Model, key: str) -> Option<str> { .Some(m.questions[m.question_keyed(key)?].text.clone()) }
+
+/// Where the words of a question are on screen, and its blocks.
+fn Model.place_of_words(m: Model, key: str) -> Option<(ui.Id, Vec<corvi_core.ReadBlock>)> {
+    let at = m.question_keyed(key)?
+    if m.asked_change() != .Some(m.questions[at].change) { return .None }
+    .Some((m.words_of_question(at), m.questions[at].blocks.clone()))
+}
+
+/// What hears the keys for these words.
+fn Model.keys_of_words(m: Model, key: str) -> Option<ui.Id> { .Some(m.words_of_question(m.question_keyed(key)?).child("hold")) }
+
+priv fn Model.words_of_question(m: Model, at: u64) -> ui.Id { m.asked_area().child("question ${m.questions[at].id}").child("text") }
+
+/// Whether this is what takes the pointer for the words of a question.
+fn Model.is_words(m: Model, id: ui.Id) -> bool {
+    for i in 0..m.questions.len() { if m.words_of_question(i).child("hold") == id { return true } }
+    false
+}
+
+/// Look up how wide the questions became. True when they have to be laid in lines again.
+fn Model.fit_asked(mut m: Model, scene: ui.Scene<Msg>) -> bool {
+    if m.asked_change() is .None { return false }
+    let Some(rect) = scene.rect_of(m.asked_area()) else { return false }
+    if rect.w == m.asked.width { return false }
+    m.asked.width = rect.w
+    true
+}
+
 /// The terminal beside the questions: of the agent that asked the newest open one, else the newest one; otherwise the
 /// one the change has in front.
 fn Model.asker_terminal(m: Model) -> Option<u64> {
@@ -105,17 +151,19 @@ fn Model.asker_terminal(m: Model) -> Option<u64> {
     if own.is_empty() { .None } else { .Some(own[0]) }
 }
 
-/// Where the terminal or the plan of the open card is.
-fn Model.card_box(m: Model) -> ui.Id {
+priv fn Model.card_body_box(m: Model) -> ui.Id {
     let id = ui.key("window")
-    for part in ["body", "page", "behind", "sheet", "scroll", "content", "card ${m.asked.card ?? ""}", "body", "beside", "box"] { id = id.child(part) }
+    for part in ["body", "page", "behind", "sheet", "scroll", "content", "card ${m.asked.card ?? ""}", "body"] { id = id.child(part) }
     id
 }
 
-/// Send the answers of the open card together. An untouched open question confirms what its agent recommended; an
+/// Where the terminal or the plan of the open card is.
+fn Model.card_box(m: Model) -> ui.Id { m.card_body_box().child("beside").child("box") }
+
+/// Send the answers of the change on screen together. An untouched open question confirms what its agent recommended; an
 /// answered one is sent when its answer moved. An empty answer of your own holds all of them back.
 fn Model.send_answers(mut m: Model) {
-    let .Some(change) = m.card_change() else { return }
+    let .Some(change) = m.asked_change() else { return }
     if m.is_incomplete(change) || m.asked.is_sending { return }
     let answers: Vec<corvi_api.AnswerInput> = []
     for q in m.questions {
@@ -138,7 +186,10 @@ fn Model.send_answers(mut m: Model) {
 fn Model.answers_sent(mut m: Model, change: str, status: u64, body: str) {
     m.asked.is_sending = false
     if status < 200 || status >= 300 {
-        m.asked.problem = corvi_core.refusal_of(status, body)
+        // Beside the questions of another change it would be about those.
+        let why = corvi_core.refusal_of(status, body)
+        if m.asked_change() is .Some(at) && m.changes[at].id == change { m.asked.problem = why }
+        else { m.notice = "The answers for ${corvi_core.plain(change)} were not sent: $why" }
         return
     }
     m.outdate(.Questions)
@@ -224,22 +275,7 @@ priv fn asking_card(m: Model, p: Palette, one: corvi_api.AskingChange, mut v: ui
 }
 
 priv fn card_body(m: Model, p: Palette, one: corvi_api.AskingChange, at: u64, all: u64, mut v: ui.View<Msg>) {
-    v.col("asked", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-        let (why, stale) = (why_none(one.mode), stale_line(one))
-        if !why.is_empty() { prose(mut v, "why", why, 12.5, p.muted) }
-        if !stale.is_empty() { prose(mut v, "stale", stale, 12.5, p.muted) }
-        if all == 0 {
-            if why.is_empty() { say(mut v, "none", "Its agent has asked nothing yet.", 12.5, ui.FACE_REGULAR, p.muted) }
-            return
-        }
-        // In the order they were asked.
-        let order: Vec<u64> = []
-        for i in 0..m.questions.len() { if m.questions[i].change == at { order.push(i) } }
-        order.sort_by_key({ i => m.questions[i].id })
-        for i in order { asked_question(m, p, i, mut v) }
-        if !m.asked.problem.is_empty() { prose(mut v, "problem", m.asked.problem, 12.5, p.error) }
-        send_row(m, p, at, mut v)
-    }
+    asked_side(m, p, one, at, all, mut v)
     v.col("beside", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
         v.row("tabs", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
             segments(mut v, p, "side", ["Terminal", "Plan"], if m.asked.is_plan { 1 } else { 0 }) { i => Msg.Asked(.Plan(i == 1)) }
@@ -257,6 +293,39 @@ priv fn card_body(m: Model, p: Palette, one: corvi_api.AskingChange, at: u64, al
     }
 }
 
+/// The questions of a change as a view of its page. What they came out of is beside it: its terminals.
+fn change_questions(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let st = v.style(well_style(p))
+    v.col("shown", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("inside", ui.Box { pad: ui.Insets.all(14.0) }) { mut v =>
+                for one in m.shelf.questions.changes { if one.id == m.changes[at].id { return asked_side(m, p, one, at, m.asked_of_change(one.id).1, mut v) } }
+                say(mut v, "none", "Reading…", 12.5, ui.FACE_REGULAR, p.muted)
+            }
+        }
+    }
+}
+
+/// What a change was asked, or why that is nothing, and the button that sends the answers.
+priv fn asked_side(m: Model, p: Palette, one: corvi_api.AskingChange, at: u64, all: u64, mut v: ui.View<Msg>) {
+    v.col("asked", ui.Box { w: .Fill, max_w: READ_WIDTH + 2.0 * QUESTION_EDGE, h: .Hug, gap: 10.0 }) { mut v =>
+        let (why, stale) = (why_none(one.mode), stale_line(one))
+        if !why.is_empty() { prose(mut v, "why", why, 12.5, p.muted) }
+        if !stale.is_empty() { prose(mut v, "stale", stale, 12.5, p.muted) }
+        if all == 0 {
+            if why.is_empty() { say(mut v, "none", "Its agent has asked nothing yet.", 12.5, ui.FACE_REGULAR, p.muted) }
+            return
+        }
+        // In the order they were asked.
+        let order: Vec<u64> = []
+        for i in 0..m.questions.len() { if m.questions[i].change == at { order.push(i) } }
+        order.sort_by_key({ i => m.questions[i].id })
+        for i in order { asked_question(m, p, i, mut v) }
+        if !m.asked.problem.is_empty() { prose(mut v, "problem", m.asked.problem, 12.5, p.error) }
+        send_row(m, p, at, mut v)
+    }
+}
+
 priv fn send_row(m: Model, p: Palette, change: u64, mut v: ui.View<Msg>) {
     let to_send: u64 = 0
     for q in m.questions { if q.change == change && q.is_to_send() { to_send += 1 } }
@@ -269,34 +338,37 @@ priv fn send_row(m: Model, p: Palette, change: u64, mut v: ui.View<Msg>) {
     }
 }
 
+/// Between the frame of a question and what is in it.
+const QUESTION_EDGE: f32 = 13.0
+
 priv fn asked_question(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let q = m.questions[at].clone()
     let key = fold_of(m, at)
     let line = if q.withdrawn { p.line } else if q.sent { p.line } else { tint(p.warn, 0.6) }
     let is_folded = q.folds() && !m.folds.contains(key)
-    let st = v.style(ui.Style { bg: .Some(p.raise), border_w: 1.0, border: .Some(line), radius: 8.0, pad: ui.Insets.xy(12.0, if is_folded { 0.0 } else { 10.0 }), hover_bg: if is_folded { .Some(p.hover) } else { .None } })
+    let st = v.style(ui.Style { bg: .Some(p.raise), border_w: 1.0, border: .Some(line), radius: 8.0, pad: ui.Insets.xy(QUESTION_EDGE, if is_folded { 0.0 } else { 10.0 }), hover_bg: if is_folded { .Some(p.hover) } else { .None } })
     if is_folded {
         let given = if q.withdrawn { "withdrawn" } else { "→ ${if q.chosen < q.options.len() { q.options[q.chosen].label.clone() } else { q.own.clone() }}" }
         v.row("question ${q.id}", ui.Box { h: .Fixed(36.0), gap: 9.0, align: .Center, style: st }) { mut v =>
             v.on_click(.Fold(key))
-            v.describe(0, "${q.text} ${if q.withdrawn { "withdrawn" } else { "answered: ${given[4..given.len()]}" }}")
+            v.describe(0, "${q.line} ${if q.withdrawn { "withdrawn" } else { "answered: ${given[4..given.len()]}" }}")
             glyph(mut v, "chevron", .ChevronRight, 10.0, p.muted)
             say(mut v, "number", "#${q.id}", 12.0, ui.FACE_REGULAR, p.muted)
             pill(mut v, "about", q.header, p.muted)
-            clipped(mut v, "text", q.text, 13.0, ui.FACE_REGULAR, p.text)
+            clipped(mut v, "text", q.line, 13.0, ui.FACE_REGULAR, p.text)
             v.row("given", ui.Box { w: .Hug, max_w: 200.0, h: .Hug }) { mut v => say(mut v, "text", given, 12.5, ui.FACE_REGULAR, if q.withdrawn { p.muted } else { p.info }) }
         }
         return
     }
     v.col("question ${q.id}", ui.Box { gap: 7.0, style: st }) { mut v =>
-        v.row("head", ui.Box { gap: 9.0, align: .Start }) { mut v =>
-            if q.folds() { icon_button(mut v, p, "fold", .ChevronDown, "Fold the question", p.muted, false, .Fold(key)) }
-            pill(mut v, "about", q.header, p.muted)
-            let words = v.style(ink(14.0, ui.FACE_SEMIBOLD, p.text))
-            v.text_box("text", q.text, .Fill, .Hug, words)
-        }
         let state = if q.withdrawn { "withdrawn by the agent" } else if q.sent { "answered" } else if q.waits { "open · the agent has stopped and waits for your answer" } else { "open · the agent is working on its recommendation" }
-        prose(mut v, "state", "#${q.id} · $state", 11.5, if q.waits && !q.sent { p.warn } else { p.muted })
+        v.row("head", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+            if q.folds() { icon_button(mut v, p, "fold", .ChevronDown, "Fold the question", p.muted, false, .Fold(key.clone())) }
+            pill(mut v, "about", q.header, p.muted)
+            prose(mut v, "state", "#${q.id} · $state", 11.5, if q.waits && !q.sent { p.warn } else { p.muted })
+        }
+        let width = if m.asked.width > 0.0 { m.asked.width - 2.0 * QUESTION_EDGE } else { READ_WIDTH }
+        v.stack("text", ui.Box { h: .Hug }) { mut v => blocks_to_select(m, p, key, "The question: ${q.line}", q.blocks.view_of(), if width < 80.0 { 80.0 } else { width }, mut v) }
         let is_off = q.withdrawn || m.asked.is_sending
         for i in 0..q.options.len() {
             asked_option(mut v, p, i, q.chosen == i, q.options[i].label, if is_off { .CloseMenu } else { .Choose { question: at, option: i } }) { mut v =>
@@ -316,7 +388,7 @@ priv fn asked_question(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
                 v.describe(if q.chosen == own { ui.SELECTED } else { 0 }, "Your own answer")
                 option_ring(mut v, p, q.chosen == own)
             }
-            entry_of(mut v, p, "own", "Your own answer to: ${q.text}", "Your own answer", .Fixed(34.0), false, q.own) { move text => Msg.Answer { question: at, text } }
+            entry_of(mut v, p, "own", "Your own answer to: ${q.line}", "Your own answer", .Fixed(34.0), false, q.own) { move text => Msg.Answer { question: at, text } }
         }
     }
 }

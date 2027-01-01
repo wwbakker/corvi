@@ -249,7 +249,7 @@ A workflow says where its agent's questions go: **Questions** in the workflow pr
 to every workflow copied from it. Absent is `harness`: the agent asks in its own terminal and
 waits there, as a harness does unasked. With `corvi` the agent asks through its `inbox` tool
 ([agent tools](install.md#agent-tools)) and keeps working on its own recommendations while you
-answer on the **Questions** page ([interface](interface.md#questions)), so a change can run from
+answer in the change's **Questions** view or on the **Questions** page ([interface](interface.md#questions)), so a change can run from
 plan to pull request without you at the terminal. Only where a step says to stop for you, such as
 **Commit, PR, checks** when a CI job has still found no runner after three re-runs, does the agent
 ask a question to wait for, and stop until you answer it.
@@ -433,10 +433,23 @@ and their results folded away.
 
 ## Left behind
 
-The **Left behind** page lists directories in the changes roots that no longer contain a change
-record. They may hold build output or scratch files. Nothing is deleted automatically.
+The **Leftovers** page lists, with their size:
 
-Deletion refuses a directory that still has `change.json` and leaves the archived copy alone.
+- directories in the changes roots that no longer contain a change record. They may hold build output or scratch files;
+- directories of 50 MB or more in the folder of a finished change that are no part of its record, as
+  `<change>/<directory>`. Part of it are `transcripts`, `subagents`, `shelves`, `extensions`, `feedback-images` and what
+  begins with a dot.
+
+The second kind is mostly a checkout that could not be removed as a whole, because a program still wrote in it or its files
+could not be deleted. Git forgets such a worktree and leaves the files. Completing or cancelling archives them with the
+change, and says so in its result and at the step **archive the change** on the dashboard.
+
+Nothing is deleted automatically. A clone gives its branches to its source repository first, and a
+commit that is on no branch gets one there, `corvi-kept/…`. A clone that git cannot read is not
+deleted: look at it yourself.
+
+Deletion refuses a directory in a changes root that still has `change.json`, and deleting one in a
+finished change leaves the change itself in the archive.
 Repositories and registered worktrees are identified in the confirmation; removed worktrees are
 pruned from Git's registration. Inspect the contents before confirming deletion.
 

@@ -41,10 +41,9 @@ pub struct Shelf {
     /// What the form of a new idea was filled from, and what each workspace offers.
     wizard: corvi_api.Wizard = corvi_api.Wizard {}
     wizards: Map<str, corvi_api.Wizard> = Map.new()
-    recent: Vec<corvi_api.Directory> = []
-    /// What asked for them.
-    recent_of: str = ""
-    /// By the path of a repository.
+    /// The repositories that were used lately, by what asked for them.
+    recent: Map<str, Vec<corvi_api.Directory>> = Map.new()
+    /// The branches of repositories, by what asked for them.
     branches: Map<str, corvi_api.BranchList> = Map.new()
     profiles: Vec<corvi_api.Profile> = []
     /// What the Events page asked of each server last.
@@ -349,7 +348,7 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             m.shelf.wizards.insert(wizard_key(workspace, project), it.clone())
             if m.screen is .NewIdea && workspace == m.idea_workspace() && project == m.idea_project() { m.take_wizard(move it) }
         }
-        .Recent { .. } => if (try std.json.decode<corvi_api.Directories>(body)) is .Ok(it) { m.shelf.recent = move it.entries }
+        .Recent { path } => if (try std.json.decode<corvi_api.Directories>(body)) is .Ok(it) { m.shelf.recent.insert(path.clone(), move it.entries) }
         .IdeaProfiles { .. } => if (try std.json.decode<corvi_api.ProfileList>(body)) is .Ok(it) { m.take_profiles(corvi_core.offered(it.all.view_of(), [])) }
         .Branches { path } => if (try std.json.decode<corvi_api.BranchList>(body)) is .Ok(it) { m.shelf.branches.insert(path.clone(), move it) }
         .Flow { change } => if (try std.json.decode<corvi_core.FlowAnswer>(body)) is .Ok(it) {
@@ -419,8 +418,10 @@ priv fn question_from(q: corvi_api.Question, change: u64, change_id: str, old: [
             own = answer.text.clone()
         } else { for i in 0..options.len() { if options[i].label == answer.label { chosen = i } } }
     }
+    let blocks = corvi_core.read_blocks(q.question)
+    let line = corvi_core.first_words(blocks)
     let out = Question {
-        id: q.id, change, change_id: change_id.clone(), header: q.header.clone(), text: q.question.clone(), options: move options
+        id: q.id, change, change_id: change_id.clone(), header: q.header.clone(), text: q.question.clone(), line: if line.is_empty() { q.header.clone() } else { line }, blocks, options: move options
         chosen, own: own.clone(), sent: q.state != "open", recommended, answered: Given { chosen, own: own.clone() }, waits: q.wait ?? false
         withdrawn: q.state == "withdrawn", asker: if q.asker is .Some(asker) { asker.session.clone() } else { "" }
     }

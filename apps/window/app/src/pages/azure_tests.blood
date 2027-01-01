@@ -105,11 +105,22 @@ test "what a change left behind is deleted after a question that names its git" 
     m.granted(.Machine(.Leftovers), 200, "[{\"name\":\"old one\",\"path\":\"/c/old one\",\"kilobytes\":2200,\"entries\":[{\"name\":\"web\",\"directory\":true,\"git\":\"worktree\"}]}]")
     m.update(.Machine(.AskDelete("old one")))
     let .Some(one) = m.leftover_asked() else { assert false }
-    assert corvi_core.leftover_size(one) == "2 MB" && corvi_core.leftover_warning(one).starts_with("web is a git worktree.")
+    assert corvi_core.leftover_size(one.kilobytes) == "2 MB" && corvi_core.leftover_warning(one).starts_with("web is a git worktree.")
     m.update(.Machine(.Delete))
     assert m.asked_of("DELETE") == ["DELETE /ext/leftovers/list/old%20one?workspace=home"]
     m.granted(.Machine(.Deleted), 409, "{\"error\":\"it is a change again\"}")
     assert m.machine.leftover_problem == "it is a change again" && m.machine.deleting.is_empty()
+}
+
+test "a folder that stayed in a change in the archive is asked for by both names, and the change stays" {
+    let m = with_machine()
+    m.update(.Go(.Leftovers))
+    m.granted(.Machine(.Leftovers), 200, "[{\"name\":\"done/web\",\"path\":\"/a/done/web\",\"kilobytes\":60000,\"entries\":[{\"name\":\".git\",\"directory\":false,\"git\":\"worktree\"}]}]")
+    m.update(.Machine(.AskDelete("done/web")))
+    let .Some(one) = m.leftover_asked() else { assert false }
+    assert corvi_core.is_in_a_change(one) && corvi_core.leftover_warning(one) == "It is a git worktree. What was not committed there goes with it."
+    m.update(.Machine(.Delete))
+    assert m.asked_of("DELETE") == ["DELETE /ext/leftovers/list/done%2Fweb?workspace=home"]
 }
 
 test "the column lists the pages that are there and have something" {

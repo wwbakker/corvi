@@ -22,6 +22,15 @@ priv fn tree_sample() -> TreeSample needs { std.sys.Fs } fails { std.Malformed, 
     std.json.decode<TreeSample>(std.sys.Fs.read_text(path)?)?
 }
 
+priv fn runner_told(runner: Option<Runner>) -> str {
+    let .Some(it) = runner else { return "" }
+    ", ${if it.is_agent { "agent" } else { "terminal" }} ${match it.doing { .Resting => "resting", .Working => "working", .Waiting => "waiting" }}"
+}
+
+priv fn change_told(m: Model, c: corvi_api.Change) -> str {
+    "${change_name(c)}${if m.number_of(c) is .Some(number) { " ($number)" } else { "" }}${runner_told(m.busiest(.Change { id: c.id.clone() }))}, ${m.step_or_state(c)}"
+}
+
 priv fn row_told(name: str, is_empty: bool, waits: Waits) -> str {
     "$name${if is_empty { ", nothing in it" } else { "" }}${if waits.stopped > 0 { ", ${waits.stopped} stopped" } else { "" }}${if waits.questions > 0 { ", ${waits.questions} asked" } else { "" }}"
 }
@@ -30,9 +39,9 @@ priv fn rows_of(m: Model) -> Vec<str> {
     m.tree().map { row =>
         match row {
             .Workspace(id) => row_told(m.workspace_name(id), m.is_empty(row), if m.is_folded(id) { m.waits_of_workspace(id) } else { Waits {} })
-            .Project(owner) => "- ${row_told(m.name_of(owner), m.is_empty(row), m.waits_of_project(owner, m.is_folded(owner.key())))}"
+            .Project(owner) => "- ${row_told("${m.name_of(owner)}${runner_told(m.busiest(owner))}", m.is_empty(row), m.waits_of_project(owner, m.is_folded(owner.key())))}"
             .Loose(id) => "- ${row_told("no project", false, m.waits_of_loose(id, m.is_folded(loose_key(id))))}"
-            .Change(id) => "-- ${row_told(m.name_of(.Change { id: id.clone() }), false, m.waits_of_change(id))}"
+            .Change(id) => if m.find_change(id) is .Some(c) { "-- ${row_told(change_told(m, c), false, m.waits_of_change(id))}" } else { "-- gone" }
             .Closed { count, .. } => "- $count closed"
         }
     }

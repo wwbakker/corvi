@@ -10,12 +10,15 @@
  * only once the job is over, so the names of the failed tests can take a few seconds longer: the failure
  * is printed at once, and the log is waited for LOG_WAIT_MS at most.
  *
- * Exit code: 0 everything passed, 1 something failed, 2 not known (no CI started, the time is up, or
- * `gh` does not work). Needs `gh`, logged in to the repository's host.
+ * A job that never got a runner tested nothing. It is no failure and no pass: the others are waited for, and
+ * then it is named with the command that starts it again.
+ *
+ * Exit code: 0 everything passed, 1 something failed, 2 not known (a job or all of the CI never started, the
+ * time is up, or `gh` does not work). Needs `gh`, logged in to the repository's host.
  */
-import { spawnSync } from "node:child_process";
 import { stripVTControlCharacters } from "node:util";
 import { failedOutright, parseTestLog } from "./ci-flakes.ts";
+import { GREEN, neverStarted, pages, run, type Standing } from "./github.ts";
 
 const POLL_MS = 15_000;
 const LOG_WAIT_MS = 30_000;
@@ -25,17 +28,11 @@ const START_MS = 120_000;
 const MAX_ERRORS = 5;
 
 /** A workflow job, a workflow run that has no job to speak for it, or a check of another GitHub app. */
-export interface Check {
+export interface Check extends Standing {
   readonly name: string;
-  readonly status: string;
-  readonly conclusion: string | null;
   readonly url: string;
-  /** The job's id, which its log is asked by. Only a job has one. */
+  /** The job's id, which its log is asked by. Only a job has one, and tells its steps. */
   readonly jobId?: number;
-  readonly steps?: readonly {
-    readonly name: string;
-    readonly conclusion: string | null;
-  }[];
 }
 
 export interface Failure {
@@ -44,18 +41,17 @@ export interface Failure {
 }
 
 export interface Verdict {
-  readonly state: "none" | "running" | "passed" | "failed";
+  readonly state: "none" | "running" | "passed" | "failed" | "not-started";
   readonly failures: readonly Failure[];
+  readonly notStarted: readonly Check[];
   readonly running: readonly Check[];
 }
-
-const GREEN = new Set(["success", "skipped", "neutral"]);
 
 const isGreen = (check: Check): boolean => check.status === "completed" && GREEN.has(check.conclusion ?? "");
 
 const failureOf = (check: Check): Failure | undefined => {
   // Before the steps: one that may fail (`continue-on-error`) leaves its job green.
-  if (isGreen(check)) return undefined;
+  if (isGreen(check) || neverStarted(check)) return undefined;
   const step = check.steps?.find(({ conclusion }) => conclusion === "failure" || conclusion === "timed_out");
   if (step !== undefined) return { check, reason: `step failed: ${step.name}` };
   if (check.status !== "completed") return undefined;
@@ -100,7 +96,9 @@ export const newestRuns = (runs: readonly RawRun[]): readonly RawRun[] => {
 export const checksOfRun = (workflow: RawRun, jobs: readonly RawJob[]): readonly Check[] => {
   const checks = jobs.map((job) => ({ ...checkOf(job), jobId: job.id, steps: job.steps }));
   const itself = checkOf(workflow);
-  const untold = failureOf(itself) !== undefined && !checks.some((check) => failureOf(check) !== undefined);
+  const untold =
+    failureOf(itself) !== undefined &&
+    !checks.some((check) => failureOf(check) !== undefined || neverStarted(check));
   return checks.length === 0 || untold ? [...checks, itself] : checks;
 };
 
@@ -110,9 +108,12 @@ export const verdictOf = (checks: readonly Check[], workflowsDone: boolean): Ver
   const failures = checks.map(failureOf).filter((failure) => failure !== undefined);
   const failed = new Set(failures.map(({ check }) => check));
   const running = checks.filter((check) => check.status !== "completed" && !failed.has(check));
-  if (failures.length > 0) return { state: "failed", failures, running };
-  if (checks.length === 0) return { state: "none", failures, running };
-  return { state: workflowsDone && running.length === 0 ? "passed" : "running", failures, running };
+  const notStarted = checks.filter(neverStarted);
+  const told = { failures, notStarted, running };
+  if (failures.length > 0) return { state: "failed", ...told };
+  if (checks.length === 0) return { state: "none", ...told };
+  if (!workflowsDone || running.length > 0) return { state: "running", ...told };
+  return { state: notStarted.length > 0 ? "not-started" : "passed", ...told };
 };
 
 /** What a failed job's log says went wrong: the tests that failed, or else its error lines. */
@@ -125,19 +126,6 @@ export const reasonsIn = (log: string): readonly string[] => {
     .filter((line) => line.includes("##[error]"))
     .map((line) => line.slice(line.indexOf("##[error]") + "##[error]".length));
 };
-
-const run = (command: string, args: readonly string[]): string => {
-  const result = spawnSync(command, [...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (result.error !== undefined) throw new Error(`${command}: ${result.error.message}`);
-  if (result.status !== 0) {
-    throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr.trim() || "no output"}`);
-  }
-  return result.stdout;
-};
-
-/** Every page of a list that GitHub's API answers. */
-const pages = <T>(path: string): readonly T[] =>
-  JSON.parse(run("gh", ["api", "--paginate", "--slurp", `repos/{owner}/{repo}/${path}`])) as T[];
 
 const look = (sha: string): Verdict => {
   const runs = newestRuns(
@@ -172,13 +160,21 @@ const logOf = (jobId: number): string | undefined => {
   }
 };
 
-const report = async ({ failures, running }: Verdict): Promise<void> => {
+/** What to say of the jobs that never got a runner. */
+const sayNotStarted = (checks: readonly Check[]): void => {
+  for (const { name, url, jobId } of checks) {
+    console.log(`NOT STARTED  ${name} (it never got a runner, so it tested nothing)\n  ${url}`);
+    if (jobId !== undefined) console.log(`  again: gh run rerun --job ${jobId}`);
+  }
+};
+
+const report = async ({ failures, notStarted, running }: Verdict): Promise<void> => {
   for (const { check, reason } of failures) console.log(`FAILED  ${check.name} (${reason})\n  ${check.url}`);
+  sayNotStarted(notStarted);
   if (running.length > 0) console.log(`not waited for: ${running.map(({ name }) => name).join(", ")}`);
   const end = Date.now() + LOG_WAIT_MS;
   for (const { check } of failures) {
-    // A job that never started, such as one cancelled in the queue, has no steps and never gets a log.
-    if (check.jobId === undefined || !check.steps?.length) continue;
+    if (check.jobId === undefined) continue;
     let log = logOf(check.jobId);
     while (!log && Date.now() < end) {
       await Bun.sleep(3_000);
@@ -230,6 +226,10 @@ const main = async (args: readonly string[]): Promise<number> => {
     if (verdict?.state === "passed") {
       console.log("passed");
       return 0;
+    }
+    if (verdict?.state === "not-started") {
+      sayNotStarted(verdict.notStarted);
+      return 2;
     }
     if (verdict?.state === "none" && Date.now() - start > START_MS) {
       console.error("no CI started for this commit: is it pushed, and does its pull request merge?");

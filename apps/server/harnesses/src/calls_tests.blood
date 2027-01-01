@@ -8,7 +8,8 @@ fn heard(harness: str, lines: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs, 
     corvi_base.write_private(path, "${std.text.join(lines, "\n")}\n")?
     let head = SessionHead {}
     let events: Vec<CallEvent> = []
-    read_calls(SessionFile { harness: harness.clone(), path, size: 0, changed_at: std.time.Timestamp { ns: 0 } }, 0, mut head, mut events)?
+    let answers: Vec<ModelAnswer> = []
+    read_session(SessionFile { harness: harness.clone(), path, size: 0, changed_at: std.time.Timestamp { ns: 0 } }, 0, mut head, mut events, mut answers)?
     let all: Vec<str> = []
     for event in events {
         all.push(match event {
@@ -64,13 +65,85 @@ test "a line without an end is read when it has one" {
         let file = SessionFile { harness: "claude", path: path.clone(), size: 0, changed_at: std.time.Timestamp { ns: 0 } }
         let head = SessionHead {}
         let events: Vec<CallEvent> = []
+        let answers: Vec<ModelAnswer> = []
         corvi_base.write_private(path, "$line\n${line[0..30]}")?
-        let to = read_calls(file, 0, mut head, mut events)?
+        let to = read_session(file, 0, mut head, mut events, mut answers)?
         std.test.assert_eq("the whole line", to, line.len() + 1)
         std.test.assert_eq("heard", events.len(), 1)
         corvi_base.write_private(path, "$line\n$line\n")?
-        std.test.assert_eq("the other", read_calls(file, to, mut head, mut events)?, 2 * (line.len() + 1))
-        std.test.assert_eq("nothing more", read_calls(file, 2 * (line.len() + 1), mut head, mut events)?, 2 * (line.len() + 1))
+        std.test.assert_eq("the other", read_session(file, to, mut head, mut events, mut answers)?, 2 * (line.len() + 1))
+        std.test.assert_eq("nothing more", read_session(file, 2 * (line.len() + 1), mut head, mut events, mut answers)?, 2 * (line.len() + 1))
         std.test.assert_eq("heard both", events.len(), 2)
+    }
+}
+
+fn count_told(of: Option<u64>) -> str { if of is .Some(it) { "$it" } else { "-" } }
+
+/// What answers took, one short text for each.
+fn taken(answers: Vec<ModelAnswer>) -> str {
+    let all: Vec<str> = []
+    for one in answers { all.push("${one.id} ${one.at} ${one.model}${if one.is_for_subagent { " (subagent)" } else { "" }} ${count_told(one.spent.input)}/${count_told(one.spent.output)}/${count_told(one.spent.cache_read)}/${count_told(one.spent.cache_write)}") }
+    std.text.join(all, "; ")
+}
+
+/// The same of a file with these lines, which is read in two looks: the second begins after line `cut`.
+fn answered(harness: str, name: str, lines: Vec<str>, cut: u64) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+    let folder = std.r#test.TempDir.with_prefix("corvi-calls")?
+    defer folder.close_quiet()
+    let path = "${folder.path()}/$name"
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? folder.path())?
+    let file = SessionFile { harness: harness.clone(), path: path.clone(), size: 0, changed_at: std.time.Timestamp { ns: 0 } }
+    let head = SessionHead {}
+    let events: Vec<CallEvent> = []
+    let answers: Vec<ModelAnswer> = []
+    let first = std.slice.to_vec(lines.view_of()[0..cut])
+    corvi_base.write_private(path, if first.is_empty() { "" } else { "${std.text.join(first, "\n")}\n" })?
+    let to = read_session(file, 0, mut head, mut events, mut answers)?
+    corvi_base.write_private(path, "${std.text.join(lines, "\n")}\n")?
+    read_session(file, to, mut head, mut events, mut answers)?
+    taken(answers)
+}
+
+fn claude_line(id: str, at: str, usage: str, more: str) -> str { "{\"type\":\"assistant\",\"timestamp\":\"$at\",\"sessionId\":\"S\",\"cwd\":\"/a\"$more,\"message\":{\"id\":\"$id\",\"model\":\"opus\",\"usage\":{$usage},\"content\":[]}}" }
+
+test "what an answer of claude took is heard once, at its first line" {
+    provide { std.sys.Host } {
+        let full = "\"input_tokens\":3,\"output_tokens\":5,\"cache_read_input_tokens\":70,\"cache_creation_input_tokens\":9"
+        let none = "\"input_tokens\":0,\"output_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0"
+        let lines: Vec<str> = [claude_line("m1", "t1", full, ""), claude_line("m1", "t2", full, ""), claude_line("failed", "t3", none, ""), claude_line("m2", "t4", "\"output_tokens\":1", ",\"isSidechain\":true")]
+        for cut in 0..lines.len() + 1 { std.test.assert_eq("cut after $cut", answered("claude", "s.jsonl", lines, cut)?, "m1 t1 opus 3/5/70/9; m2 t4 opus (subagent) -/1/-/-") }
+        // The result of a tool can have a sum of what a subagent took, which has a file of its own.
+        let sum = "{\"type\":\"user\",\"timestamp\":\"t\",\"cwd\":\"/a\",\"message\":{\"content\":[]},\"toolUseResult\":{\"usage\":{$full}}}"
+        std.test.assert_eq("a sum", answered("claude", "s.jsonl", [sum], 0)?, "")
+    }
+}
+
+fn aside_row(own: str, before: str, type_: str, more: str) -> str { "{\"type\":\"$type_\",\"uuid\":\"$own\",\"parentUuid\":\"$before\",\"timestamp\":\"t\",\"sessionId\":\"S\",\"cwd\":\"/a\",\"isSidechain\":true,\"agentId\":\"model-calls\"$more}" }
+
+fn aside_sent(model: str) -> str { ",\"attachment\":{\"type\":\"model_call\",\"source\":\"compact\",\"sent\":{\"model\":\"$model\"}}" }
+
+fn aside_came(id: str, output: u64) -> str { ",\"attachment\":{\"type\":\"model_call\",\"source\":\"compact\",\"came\":{\"requestId\":\"$id\",\"usage\":{\"input_tokens\":2,\"output_tokens\":$output}}}" }
+
+test "what claude asks beside the conversation is heard, with the model that it asked" {
+    provide { std.sys.Host } {
+        // Two at once.
+        let lines: Vec<str> = [
+            aside_row("a1", "", "attachment", aside_sent("opus")), aside_row("a2", "a1", "user", ",\"message\":{\"content\":\"x\"}"), aside_row("b1", "", "attachment", aside_sent("haiku")), aside_row("b2", "b1", "user", ",\"message\":{\"content\":\"x\"}")
+            aside_row("a3", "a2", "attachment", aside_came("r1", 5)), aside_row("b3", "b2", "attachment", aside_came("r2", 6)), aside_row("c3", "gone", "attachment", aside_came("r3", 7))
+        ]
+        for cut in 0..lines.len() + 1 { std.test.assert_eq("cut after $cut", answered("claude", "subagents/$ASIDES", lines, cut)?, "r1 t opus 2/5/-/-; r2 t haiku 2/6/-/-; r3 t  2/7/-/-") }
+    }
+}
+
+fn pi_usage(output: u64) -> str { "\"usage\":{\"input\":2,\"output\":$output,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":9}" }
+
+test "what an answer of pi took is heard, also that of compacting" {
+    provide { std.sys.Host } {
+        let lines: Vec<str> = [
+            "{\"type\":\"session\",\"id\":\"S\",\"timestamp\":\"t\",\"cwd\":\"/a\"}", "{\"type\":\"message\",\"id\":\"1\",\"timestamp\":\"t1\",\"message\":{\"role\":\"assistant\",\"model\":\"glm\",${pi_usage(5)},\"content\":[]}}"
+            "{\"type\":\"message\",\"id\":\"2\",\"timestamp\":\"t2\",\"message\":{\"role\":\"assistant\",\"model\":\"glm\",\"stopReason\":\"error\",\"usage\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0},\"content\":[]}}"
+            "{\"type\":\"compaction\",\"id\":\"3\",\"timestamp\":\"t3\",\"summary\":\"x\",${pi_usage(7)}}"
+        ]
+        std.test.assert_eq("answers", answered("pi", "s.jsonl", lines, 1)?, "1:t1 t1 glm 2/5/0/0; 3:t3 t3  2/7/0/0")
     }
 }

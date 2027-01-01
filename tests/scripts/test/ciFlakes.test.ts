@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { parseTestLog, summarize, type RunInfo } from "../../../scripts/ci-flakes.ts";
+import { firstOf, parseTestLog, summarize, type RunInfo } from "../../../scripts/ci-flakes.ts";
 
 /**
  * The flake report reads Bun's retry marker, which is the only trace a recovered flake leaves:
@@ -92,6 +92,31 @@ test("a test that failed every attempt is a final failure", () => {
       runIds: [7],
     },
   ]);
+});
+
+test("a run that failed because a job got no runner is not red", () => {
+  const passed = { status: "completed", conclusion: "success", steps: [] };
+  const noRunner = { status: "completed", conclusion: "cancelled", steps: [] };
+  const failed = { ...noRunner, conclusion: "failure", steps: [{ name: "Test", conclusion: "failure" }] };
+  const report = summarize(
+    [[passed, noRunner], [noRunner, failed], [passed], []].map((jobs, id) => ({
+      run: run({ id, conclusion: "failure" }),
+      events: [],
+      jobs,
+    })),
+  );
+  expect(report.notStarted.map(({ id }) => id)).toEqual([0]);
+  expect(report.red.map(({ id }) => id)).toEqual([1, 2, 3]);
+});
+
+test("as many runs as were asked for are read, and none is looked at after those", () => {
+  const seen: number[] = [];
+  const isOdd = (one: number): boolean => {
+    seen.push(one);
+    return one % 2 === 1;
+  };
+  expect(firstOf([2, 1, 4, 3, 5], 2, isOdd)).toEqual([1, 3]);
+  expect(seen).toEqual([2, 1, 4, 3]);
 });
 
 test("the same flake groups across runs, and the summary line is not counted twice", () => {
