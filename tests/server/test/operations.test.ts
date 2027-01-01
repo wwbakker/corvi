@@ -17,6 +17,7 @@ const corvi = suite("suite-operations", {
         name: "Main",
         settings: { orchestratorMaxActive: 5 },
       },
+      { id: "other", name: "Other" },
     ],
     harnessProfileDefaults: { user: "harness:pi" },
   },
@@ -238,6 +239,14 @@ test.concurrent("feedback is written down, sorted out, and becomes a change", as
   expect(await said(["feedback", "list", "--search", "slow", "--status", "open"])).toContain(one);
   await said(["feedback", "set-status", two, "dismissed", "--note", "The same"]);
   await said(["feedback", "delete", two]);
+  // Who gives something up hears which entries wait for it.
+  const four = (await json(["feedback", "create", "To be given up"])).id;
+  expect(await said(["feedback", "set-status", four, "dismissed"])).not.toContain("stuck");
+  await said(["feedback", "set-status", four, "open"]);
+  await said(["feedback", "update", three, "--waits-for", four]);
+  const stuck = `stuck now, for they wait for it: ${three}.`;
+  expect(await said(["feedback", "set-status", four, "dismissed"])).toContain(stuck);
+  expect(await said(["feedback", "delete", four])).toContain(stuck);
   await said(["feedback", "convert", one]);
   expect(JSON.stringify((await api.get("/api/changes")).body)).toContain("It is slow");
 });
@@ -309,7 +318,14 @@ test("what happened is all in the events, and then the change ends", async () =>
   await api.post("/api/changes", { id: "OP-2", state: "Ideation" });
   noted(["change", "complete"]);
   noted(["change", "cancel"]);
-  expect((await run(["--change", "OP-2", "change", "cancel", "--force"])).code).toBe(0);
+  const cancel = ["--change", "OP-2", "change", "cancel", "--force"];
+  const plain = await run(cancel);
+  expect([plain.code, plain.out.includes("stuck")]).toEqual([0, false]);
+  expect((await api.post("/api/changes/OP-2/reopen")).status).toBe(200);
+  const waiting = (await json(["feedback", "create", "After that", "--waits-for", "OP-2"])).id;
+  const draft = { description: "There too", waitsFor: ["OP-2"] };
+  const there = (await api.post("/api/feedback?workspace=other", draft)).body.id;
+  expect((await run(cancel)).out).toContain(`stuck now, for they wait for it: ${waiting}, ${there}.`);
   expect((await api.post("/api/changes/OP-2/reopen")).status).toBe(200);
   expect((await run(["--change", "OP-2", "change", "complete", "--force"])).code).toBe(0);
   const { list } = windowsOf(api, "changes/OP-1");

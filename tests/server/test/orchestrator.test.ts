@@ -95,6 +95,7 @@ test("the queue holds the marked feedback about the project's repositories, olde
     // For a client of before, when a project had an agent of its own for this.
     running: false,
     queued: 2,
+    waiting: 0,
     open: 0,
   });
 });
@@ -208,6 +209,8 @@ test("an entry that waits is refused, and released by itself once the other is c
   const waits = async (): Promise<unknown> =>
     (await status()).queue.find(({ id }: { id: string }) => id === second)?.waits;
   expect(await waits()).toMatchObject([{ id: first, state: "waiting" }]);
+  const counted = (await api.get("/api/orchestrator/overview?workspace=main")).body.projects;
+  expect(counted).toContainEqual(expect.objectContaining({ project: "shop", waiting: 1 }));
   const refused = await start(second);
   expect(refused.status).toBe(409);
   expect(refused.body.error).toContain(`${first} (Lay the floor), which is open`);

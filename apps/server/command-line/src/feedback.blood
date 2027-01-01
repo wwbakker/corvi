@@ -135,7 +135,7 @@ fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs 
             let body: Vec<(str, std.json.Value)> = [("status", str_value(given.text("status") ?? ""))]
             if given.text("note") is .Some(note) { body.push(("note", object(written(context, note)))) }
             let entry = context.send("PATCH", "$one$of", .Some(object(body)), "")?
-            done(entry, "${shown(entry, "id")}: ${shown(entry, "status")}")
+            done(entry, "${shown(entry, "id")}: ${shown(entry, "status")}${if given.text("status") == .Some("dismissed") { left_stuck(context, of, id) } else { "" }}")
         }
         "feedback.merge" => {
             let answer = context.post("$one/merge$of", object([("sources", corvi_base.texts_value(given.words("sources")))]))?
@@ -144,7 +144,7 @@ fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs 
         }
         "feedback.delete" => {
             let answer = context.send("DELETE", "$one$of", .None, "")?
-            done(answer, "deleted feedback ${shown(answer, "deleted")}")
+            done(answer, "deleted feedback ${shown(answer, "deleted")}${left_stuck(context, of, id)}")
         }
         "feedback.convert" => {
             let body = if given.flag("startAgent") { object([("startAgent", corvi_base.flag_value(true))]) } else { object([]) }
@@ -190,6 +190,33 @@ fn wait_text(it: std.json.Value) -> str {
     let title = if is_set(it, "title") { " \"${shown(it, "title")}\"" } else { "" }
     let note = if shown(it, "state") == "stuck" { " (stuck: it holds the entry until that is put right or taken off)" } else { "" }
     "${shown(it, "id")}$title ${shown(it, "why")}$note"
+}
+
+/// A line with the entries that are stuck now that `id` will not be finished; empty when there are none. What was asked is done
+/// by then, so a list that cannot be read is no failure.
+fn left_stuck(context: Context, of: str, id: str) -> str needs { Asking } { stuck_line(entries_read(context, of), id) }
+
+/// The same for a change: entries of every workspace on its server can wait for it.
+fn left_stuck_anywhere(context: Context, id: str) -> str needs { Asking } {
+    let answer = (try context.get("/workspaces")).ok() ?? return ""
+    let all: Vec<corvi_api.FeedbackEntry> = []
+    for it in corvi_base.items_field(answer, "workspaces") {
+        if corvi_base.field(it, "remote").is_none() { all.append_cloned(entries_read(context, query([("workspace", shown(it, "id"))]))) }
+    }
+    stuck_line(all, id)
+}
+
+fn entries_read(context: Context, of: str) -> Vec<corvi_api.FeedbackEntry> needs { Asking } {
+    let all: Vec<corvi_api.FeedbackEntry> = []
+    let answer = (try context.get("/feedback$of")).ok() ?? return all
+    for it in corvi_base.items_field(answer, "entries") { if (try std.json.decode<corvi_api.FeedbackEntry>(std.json.encode(it))) is .Ok(one) { all.push(one) } }
+    all
+}
+
+fn stuck_line(all: [corvi_api.FeedbackEntry], id: str) -> str {
+    let names: Vec<str> = []
+    for one in corvi_api.waiting_on(all, id) { if corvi_api.waits_leading_to(all, one, id).any({ it => it.state == "stuck" }) { names.push(one.id.clone()) } }
+    if names.is_empty() { "" } else { "\nstuck now, for they wait for it: ${std.text.join(names, ", ")}. Change what they wait for, or put this right" }
 }
 
 fn entry_text(entry: std.json.Value) -> str {

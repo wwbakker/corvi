@@ -673,6 +673,9 @@ Each one says how it stands:
 In the list such an entry carries **waits**, or **stuck** in yellow. Entries cannot wait for each other in a circle, neither directly nor through others
 or a merge: saving that is refused. Only the pickup is held: **Convert to change** works on an entry that waits.
 
+An entry that others wait for lists them on its own page. The questions before deleting it and before cancelling its change name those that
+would be stuck, and so do `corvi feedback set-status <id> dismissed`, `corvi feedback delete` and `corvi change cancel`. None of them is refused for it.
+
 `corvi orchestrator queue` says which entries can start and which wait for what, `start` refuses one that waits and says why,
 and `await` answers when one is released or gets stuck.
 

@@ -29,25 +29,36 @@ priv fn kind_tabs(p: Palette, now: str, mut v: ui.View<Msg>, pick: |u64| -> Msg)
     segments_in(mut v, p, "kind", ENTRY_KINDS, colors.view_of(), on, pick)
 }
 
+priv fn filter_menus(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    select(m, mut v, p, .FeedbackKind, .Hug, FEEDBACK_KINDS)
+    select(m, mut v, p, .FeedbackSource, .Hug, FEEDBACK_SOURCES)
+    let tags = m.entry_tags()
+    if !tags.is_empty() {
+        let names: Vec<str> = ["All tags"]
+        let at: u64 = 0
+        for i in 0..tags.len() {
+            names.push(tags[i].clone())
+            if tags[i] == m.triage.tag { at = i + 1 }
+        }
+        menu(m, mut v, p, .FeedbackTag, names[at], p.line, .Hug, names.view_of(), .Some(at))
+    }
+    check(mut v, p, "pickup", "Automated pickup", m.has(.PickupOnly), .Flip(.PickupOnly))
+}
+
+/// The width of the page from which the filters are one row, with a search field that can be used.
+const ROOMY_FILTERS: f32 = 900.0
+/// The same from which a row of the list has room for its tags, comments and owner beside its title.
+const ROOMY_ROW: f32 = 760.0
+
 priv fn entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let is_roomy = m.page_width() >= ROOMY_FILTERS
     v.row("filters", ui.Box { gap: 9.0, align: .Center }) { mut v =>
         entry(m, mut v, p, .FeedbackSearch, "search", "Search", "Search…", .Fixed(30.0))
         let on: u64 = match m.entry_state { .Some(.Open) => 0, .Some(.Done) => 1, .Some(.Dismissed) => 2, .None => 3 }
         segments(mut v, p, "state", ["open", "done", "dismissed", "all"], on) { i => Msg.FeedbackState(if i == 0 { .Some(.Open) } else if i == 1 { .Some(.Done) } else if i == 2 { .Some(.Dismissed) } else { .None }) }
-        select(m, mut v, p, .FeedbackKind, .Hug, FEEDBACK_KINDS)
-        select(m, mut v, p, .FeedbackSource, .Hug, FEEDBACK_SOURCES)
-        let tags = m.entry_tags()
-        if !tags.is_empty() {
-            let names: Vec<str> = ["All tags"]
-            let at: u64 = 0
-            for i in 0..tags.len() {
-                names.push(tags[i].clone())
-                if tags[i] == m.triage.tag { at = i + 1 }
-            }
-            menu(m, mut v, p, .FeedbackTag, names[at], p.line, .Hug, names.view_of(), .Some(at))
-        }
-        check(mut v, p, "pickup", "Automated pickup", m.has(.PickupOnly), .Flip(.PickupOnly))
+        if is_roomy { filter_menus(m, p, mut v) }
     }
+    if !is_roomy { v.row("menus", ui.Box { gap: 9.0, align: .Center }) { mut v => filter_menus(m, p, mut v) } }
     let shown: u64 = 0
     for i in 0..m.shelf.entries.len() {
         if !m.shows_entry(m.shelf.entries[i]) { continue }
@@ -58,9 +69,6 @@ priv fn entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let all = m.shelf.entries.len()
     say(mut v, "count", if all == 0 { "No feedback yet." } else if shown == 0 { "No such feedback." } else { "$shown of $all" }, 12.0, ui.FACE_REGULAR, p.muted)
 }
-
-/// The width of the page from which a row of the list has room for its tags, comments and owner beside its title.
-const ROOMY_ROW: f32 = 760.0
 
 priv fn entry_row(m: Model, p: Palette, at: u64, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
     v.row_ix(at, ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center }) { mut v =>
@@ -131,6 +139,8 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
     labelled(mut v, p, "details", "Details and examples (Markdown)", "") { mut v => v.col("text", ui.Box { h: .Fixed(150.0) }) { mut v => paper_view(m, p, ENTRY_DETAILS, "", mut v) } }
     pickup_part(m, p, one, mut v)
     if corvi_core.can_merge_entry(one) { waits_part(m, p, one, mut v) }
+    let waiters = corvi_api.waiting_on(m.shelf.entries, one.id)
+    if !waiters.is_empty() { waiters_part(m, p, one, waiters, mut v) }
     rule(mut v, "line", p)
     comments_part(m, p, one, mut v)
     rule(mut v, "line-pictures", p)
@@ -209,6 +219,35 @@ priv fn waits_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
         if is_stuck { prose(mut v, "stuck", "The orchestrator does not start this entry while it waits for something that is stuck. Put that right, take it off, or wait for something else.", 12.0, p.warn) }
         else if !all.is_empty() { prose(mut v, "help", "The orchestrator starts this entry only once all of these are finished. Save to apply.", 12.0, p.muted) }
     }
+}
+
+/// The entries that wait for the one on the page, which nobody would think of who puts that aside.
+priv fn waiters_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, waiters: [corvi_api.FeedbackEntry], mut v: ui.View<Msg>) {
+    v.col("waiters", ui.Box { gap: 6.0 }) { mut v =>
+        heading(mut v, "title", "THESE WAIT FOR THIS ENTRY (${waiters.len()})", p.muted)
+        for i in 0..waiters.len() {
+            v.row_at("waiter", i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                let is_finished = !corvi_api.waits_leading_to(m.shelf.entries, waiters[i], one.id).any({ it => it.state != "finished" })
+                if is_finished { pill(mut v, "state", "finished", p.ok) }
+                clipped(mut v, "text", waiters[i].description, 13.0, ui.FACE_REGULAR, p.text)
+                button(mut v, p, "open", "Open entry", .Quiet, .OpenEntry(waiters[i].id.clone()))
+            }
+        }
+        prose(mut v, "help", waiters_help(one), 12.0, p.muted)
+    }
+}
+
+/// What makes them stuck. Of an entry that was merged or became a change, its own status does not count any more.
+fn waiters_help(one: corvi_api.FeedbackEntry) -> str {
+    if !one.merged_into.is_empty() { "They are stuck when this one is deleted, or when the one it was merged into will not be finished." }
+    else if !one.converted_to.is_empty() { "They are stuck when this one is deleted, or its change is cancelled." }
+    else { "They are stuck when this one is dismissed or deleted." }
+}
+
+/// The entries that get stuck when this entry or change will not be finished, in a sentence; empty when none do.
+fn Model.would_be_stuck(m: Model, id: str) -> str {
+    let all = corvi_api.waiting_on(m.shelf.entries, id).map { it => "“${it.description}”" }
+    if all.is_empty() { "" } else { "${if all.len() == 1 { "This entry waits for it and will be stuck" } else { "These entries wait for it and will be stuck" }}: ${std.text.join(all, ", ")}." }
 }
 
 /// The workflows an entry can be picked up with, by their keys. One that is no longer there stays to be seen.
@@ -349,6 +388,8 @@ fn new_feedback(m: Model, p: Palette, mut v: ui.View<Msg>) {
 fn delete_entry(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Delete this entry?")
     prose(mut v, "help", "The entry, its comments and its images are gone for good. Dismissed keeps it out of the way instead.", 13.0, p.muted)
+    let stuck = m.would_be_stuck(m.entry)
+    if !stuck.is_empty() { prose(mut v, "stuck", stuck, 13.0, p.warn) }
     actions(m, mut v, p, "Delete", .Accent, .DeleteEntry)
 }
 

@@ -73,9 +73,31 @@ fn Model.entry_owner(m: Model, e: corvi_api.FeedbackEntry) -> str {
     if m.workspace_ids.len() > 1 { m.workspace_name(e.metadata.workspace) } else { "" }
 }
 
+/// The entries that can wait for something on this server: those of its workspaces.
+fn Model.want_entries_of(mut m: Model, source: str) {
+    for id in m.workspace_ids.clone() { if corvi_core.source_of(id) == source { m.want_entries(id) } }
+}
+
+/// What is not known of those entries, in a sentence; empty once all were read.
+fn Model.unread_entries_of(m: Model, source: str) -> str {
+    let (read, failed) = (0u64, 0u64)
+    let all: u64 = 0
+    for id in m.workspace_ids {
+        if corvi_core.source_of(id) != source { continue }
+        all += 1
+        for one in m.shelf.asked {
+            if !one.is_answered || one.then != (Then.Entries { workspace: id.clone() }) { continue }
+            if one.has_failed { failed += 1 } else { read += 1 }
+        }
+    }
+    if failed > 0 { "Could not look up every feedback entry that may wait for it." } else if read < all { "Looking up which feedback entries wait for it…" } else { "" }
+}
+
+priv fn Model.want_entries(mut m: Model, workspace: str) { m.want("/feedback?workspace=${corvi_core.escaped(workspace)}", .Feedback, .Entries { workspace: workspace.clone() }) }
+
 fn Model.follow_feedback(mut m: Model) {
     for id in m.workspace_ids.clone() {
-        m.want("/feedback?workspace=${corvi_core.escaped(id)}", .Feedback, .Entries { workspace: id.clone() })
+        m.want_entries(id)
         m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() }))
     }
     let Some(one) = m.open_entry() else { return }

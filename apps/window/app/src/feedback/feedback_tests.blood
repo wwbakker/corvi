@@ -542,3 +542,37 @@ test "an entry of another computer names what it waits for as the window does, a
     let (sent, source) = corvi_core.Request { method: "PATCH", path: "/feedback/${corvi_core.escaped(corvi_core.marked("far", "e1"))}", body: std.json.encode(edit) }.routed()
     std.test.assert_eq("to its server", "$source ${sent.path} ${sent.body}", "far /feedback/e1 {\"waitsFor\":[\"e2\",\"a\"]}")
 }
+
+test "deleting an entry and cancelling its change name the entries that would be stuck" {
+    let first = entry_json("e2", ",\"description\":\"Slow too\",\"convertedTo\":\"b\"$PLAIN_ORIGIN")
+    let m = at_feedback("${entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN")},$first")
+    for id in ["e2", "b"] { std.test.assert_eq("of $id", m.would_be_stuck(id), "This entry waits for it and will be stuck: “Slow”.") }
+    for id in ["e1", "a"] { std.test.assert_eq("of $id", m.would_be_stuck(id), "") }
+
+    // One that is done released the other, which is stuck all the same once it is deleted.
+    m.gives("${entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN".replace("\"waiting\"", "\"finished\""))},${entry_json("e2", ",\"description\":\"Slow too\"$PLAIN_ORIGIN").replace("\"open\"", "\"done\"")}")
+    std.test.assert_eq("of one that is done", m.would_be_stuck("e2"), "This entry waits for it and will be stuck: “Slow”.")
+
+    let told = ["", ",\"mergedInto\":\"x\"", ",\"convertedTo\":\"b\""].map { more =>
+        m.gives(entry_json("e1", ",\"description\":\"Slow\"$more$PLAIN_ORIGIN"))
+        waiters_help(m.shelf.entries[0]).contains("dismissed")
+    }
+    assert told == [true, false, false]
+
+    let d = Desk.opened([.Go(.Feedback), .OpenEntry("halted-row")])
+    assert d.is_there_at(place_of("body/page/behind/sheet/scroll/content/waiters"))
+    d.m.update(.Show(.DeleteEntry))
+    d.show()
+    assert d.is_there_at(place_of("dialog/middle/panel/stuck"))
+}
+
+test "the filters of a small window are two rows, and work there" {
+    let d = Desk.opened([.Go(.Feedback)])
+    let all = "body/page/behind/sheet/scroll/content"
+    assert !d.is_there_at(place_of("$all/menus"))
+    d.m.habits.window = Room { w: 760.0, h: 500.0 }
+    d.send(.Resize { width: 760.0, height: 500.0 })
+    assert d.is_there_at(place_of("$all/menus"))
+    assert d.click("$all/menus/menu-32/button")
+    assert d.m.menu_open() == .Some(.FeedbackTag)
+}

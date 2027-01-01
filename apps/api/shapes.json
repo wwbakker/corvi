@@ -1104,6 +1104,7 @@
           "title": "string",
           "running": "boolean",
           "queued": "number",
+          "waiting?": "number",
           "open": "number"
         }
       ],

@@ -100,7 +100,8 @@ fn run_change(name: str, mut context: Context, given: Given) -> Outcome needs { 
         "change.cancel" => {
             let id = context.change()?
             let answer = ask_or_force(context, "/cancel", forced(given))?
-            done(answer, std.text.join(lines_of(["cancelled $id"], corvi_base.texts_in(corvi_base.field(answer, "notes") ?? .Null)), "\n"))
+            let lines = lines_of(["cancelled $id"], corvi_base.texts_in(corvi_base.field(answer, "notes") ?? .Null))
+            done(answer, "${std.text.join(lines, "\n")}${left_stuck_anywhere(context, id)}")
         }
         "change.phase" => {
             let id = context.change()?

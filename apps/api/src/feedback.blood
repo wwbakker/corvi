@@ -165,3 +165,28 @@ pub struct FeedbackConverted {
     /// The built-in file that the workspace would have to have for it.
     @std.Json(rename: "agentLacks", omit_empty) agent_lacks: str = ""
 }
+
+/// What `one` waits for, as far as it leads to the entry or change `id`: by its name, or over an entry that was merged into another
+/// or became a change. What is finished counts too, for that is stuck once it is deleted.
+pub fn waits_leading_to(entries: [FeedbackEntry], one: FeedbackEntry, id: str) -> Vec<FeedbackWait> {
+    one.waits.filter { it => leads_to(entries, it.id, id) }
+}
+
+/// The open entries that name the entry or change `id` as something they wait for, in the order that they have here.
+pub fn waiting_on(entries: [FeedbackEntry], id: str) -> Vec<FeedbackEntry> {
+    let out: Vec<FeedbackEntry> = []
+    for one in entries { if one.status == "open" && !waits_leading_to(entries, one, id).is_empty() { out.push(one.clone()) } }
+    out
+}
+
+fn leads_to(entries: [FeedbackEntry], from: str, id: str) -> bool {
+    let way: Vec<str> = [from.clone()]
+    loop {
+        let at = way[way.len() - 1].clone()
+        if at == id { return true }
+        let found = entries.find_index({ it => it.id == at }) ?? return false
+        let next = if entries[found].merged_into.is_empty() { entries[found].converted_to.clone() } else { entries[found].merged_into.clone() }
+        if next.is_empty() || way.contains(next) { return false }
+        way.push(next)
+    }
+}

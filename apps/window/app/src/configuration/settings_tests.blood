@@ -132,6 +132,14 @@ test "a workspace that is not in the settings gets no field, and one on another 
     m.setting_heard(.View, 200, VIEW.replace("{\"id\":\"b\",", "{\"id\":\"b\",\"remote\":{\"url\":\"u\"},"))
     m.update(.Go(.Workspace { at: 1, view: .Settings }))
     assert m.prefs.is_remote() && m.settings_pages() == [IDEATION] && m.no_fields(IDEATION).contains("on the server that has it")
+    // What its orchestrators do is asked there, and told over all of its projects.
+    m.update(.Setting(.Page(IDEATION)))
+    m.granted(.Office(.Settings { workspace: "b" }), 200, "{\"workspace\":\"b\",\"own\":{},\"effective\":{\"maxActive\":3}}")
+    let project = "\"title\":\"P\",\"running\":false,\"open\":1"
+    m.granted(.Office(.Overview { workspace: "b" }), 200, "{\"workspace\":\"b\",\"maxActive\":3,\"active\":1,\"open\":2,\"freeSlots\":2,\"projects\":[{\"project\":\"p\",\"queued\":2,\"waiting\":1,$project},{\"project\":\"old\",\"queued\":1,$project}],\"uncovered\":[]}")
+    let d = Desk { m, w: ui.Scene.open<Msg>(4096, 1280.0, 840.0), shell: ui.FakeShell {} }
+    d.show()
+    assert d.texts().contains("1 of 3 working · 3 queued, 1 of them waiting for other work")
 }
 
 priv fn Model.sets(mut m: Model, key: [str], value: str) { m.update(.Setting(.Put { path: m.prefs.path(key), value: value.clone() })) }

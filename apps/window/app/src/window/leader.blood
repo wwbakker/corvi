@@ -201,7 +201,7 @@ fn Model.parts(m: Model) -> Vec<KeyCap> {
         .Leftovers => slots = [part([BODY_PLACE])]
         .Feedback => {
             slots = [part(["${PAGE_PLACE}/title-bar"])]
-            if m.open_entry() is .Some(_) { m.entry_parts(mut slots) } else { for one in [part(["${BODY_PLACE}/filters"]), part([BODY_PLACE])] { slots.push(one.clone()) } }
+            if m.open_entry() is .Some(_) { m.entry_parts(mut slots) } else { for one in [part(["${BODY_PLACE}/filters", "${BODY_PLACE}/menus"]), part([BODY_PLACE])] { slots.push(one.clone()) } }
         }
         .Questions => {
             let heads: Vec<str> = []
@@ -366,7 +366,7 @@ priv fn Model.tree_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
 priv fn Model.entry_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
     slots.push(part(["${BODY_PLACE}/head", "${BODY_PLACE}/merged"]))
     slots.push(part(["${BODY_PLACE}/state"]))
-    slots.push(part(["${BODY_PLACE}/description", "${BODY_PLACE}/tags", "${BODY_PLACE}/details", "${BODY_PLACE}/pickup", "${BODY_PLACE}/waits"]))
+    slots.push(part(["${BODY_PLACE}/description", "${BODY_PLACE}/tags", "${BODY_PLACE}/details", "${BODY_PLACE}/pickup", "${BODY_PLACE}/waits", "${BODY_PLACE}/waiters"]))
     let (comments, pictures, picked): (Vec<str>, Vec<str>, Vec<str>) = ([], ["${BODY_PLACE}/pictures-head"], ["${BODY_PLACE}/repositories"])
     if m.open_entry() is .Some(one) {
         for i in 0..one.comments.len() { comments.push("${BODY_PLACE}/comment-$i") }
