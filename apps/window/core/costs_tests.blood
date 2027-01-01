@@ -1,0 +1,148 @@
+/// What the work of a project took: its groups, its filters, and what it is for each change and line.
+namespace corvi_core
+
+priv fn a_change(id: str, model: str, completed_at: str) -> corvi_api.InsightChange {
+    corvi_api.InsightChange { id: id.clone(), title: "The $id", model: model.clone(), harness: "claude", completed_at: completed_at.clone(), is_counted: if completed_at.is_empty() { .None } else { .Some(true) } }
+}
+
+priv fn a_fact(measure: str, day: str, change: Option<u64>, value: f64, part: str) -> corvi_api.InsightFact {
+    corvi_api.InsightFact { measure: measure.clone(), at: if day.is_empty() { "" } else { "2026-12-$day" }, value, change, part: part.clone() }
+}
+
+/// Three changes that were completed and one that was not.
+priv fn some_costs() -> corvi_api.InsightCosts {
+    corvi_api.InsightCosts {
+        days: 30
+        changes: [a_change("a", "large", "2026-12-02T10:00:00.000Z"), a_change("b", "large", "2026-12-04T10:00:00.000Z"), a_change("c", "small", "2026-12-04T11:00:00.000Z"), a_change("d", "small", "")]
+        facts: [
+            a_fact("time", "", .Some(0), 100.0, "Plan"), a_fact("time", "01", .Some(0), 20.0, "Plan"), a_fact("time", "02", .Some(0), 40.0, "Build"), a_fact("time", "04", .Some(1), 300.0, "Build"), a_fact("time", "04", .Some(2), 10.0, "Plan")
+            a_fact("time", "04", .Some(3), 1000.0, "Plan"), a_fact("ci-time", "01", .None, 7.0, "ci.yml"), a_fact("ci-time", "02", .Some(0), 5.0, "ci.yml"), a_fact("lines", "02", .Some(0), 150.0, "added"), a_fact("lines", "02", .Some(0), 50.0, "removed")
+            a_fact("lines", "04", .Some(1), 1000.0, "added"), corvi_api.InsightFact { model: "other", harness: "pi", agent: "reviewer", ..a_fact("tokens", "01", .Some(0), 9.0, "output") }, a_fact("tokens", "01", .Some(0), 1.0, "output")
+        ]
+    }
+}
+
+priv fn rows_told(choice: CostChoice) -> Vec<str> { cost_rows(some_costs(), choice).map { it => "${it.name} ${number_told(it.value)} ${it.changes}" } }
+
+priv fn total_told(choice: CostChoice) -> str { if cost_total(some_costs(), choice) is .Some(it) { "${number_told(it.value)} ${it.changes}" } else { "nothing" } }
+
+test "in all is what the period has, of every change, the most first" {
+    std.test.assert_eq("steps", rows_told(CostChoice { by: "step" }), ["Plan 1,030 3", "Build 340 2"])
+    std.test.assert_eq("models", rows_told(CostChoice { by: "model" }), ["small 1,010 2", "large 360 2"])
+    std.test.assert_eq("total", total_told(CostChoice {}), "1,370 4")
+}
+
+test "per change is the change in the middle of those that were completed, with what it took before the period" {
+    std.test.assert_eq("total", total_told(CostChoice { per: PER_CHANGE }), "160 3")
+    std.test.assert_eq("models", rows_told(CostChoice { per: PER_CHANGE, by: "model" }), ["large 230 2", "small 10 1"])
+    std.test.assert_eq("steps", rows_told(CostChoice { per: PER_CHANGE, by: "step" }), ["Build 170 2", "Plan 65 2"])
+}
+
+test "per line leaves out a change of which the lines are not known, and says so" {
+    let choice = CostChoice { per: PER_LINES, by: BY_CHANGE }
+    std.test.assert_eq("changes", rows_told(choice), ["a 80 1", "b 30 1"])
+    std.test.assert_eq("total", total_told(choice), "55 2")
+    assert cost_unknown(some_costs(), choice) == 1
+    assert cost_unknown(some_costs(), CostChoice { filters: [("model", "large")], ..choice.clone() }) == 0
+    assert cost_unknown(some_costs(), CostChoice { per: PER_CHANGE, measure: "tokens" }) == 2
+    assert cost_unknown(some_costs(), CostChoice {}) == 0
+}
+
+test "filters all have to be so, on whatever they are, and one of another measure does not count" {
+    let cases: Vec<(Vec<(str, str)>, str)> = [([("model", "large")], "360 2"), ([("model", "large"), ("step", "Plan")], "20 1"), ([("change", "d")], "1,000 1"), ([("harness", "pi")], "nothing"), ([("token-kind", "output"), ("change", "a")], "60 1")]
+    for (filters, total) in cases { std.test.assert_eq("total", total_told(CostChoice { filters: filters.clone() }), total) }
+    // Tokens say themselves what they are of, and what does not say so is of its change.
+    std.test.assert_eq("models", rows_told(CostChoice { measure: "tokens", by: "model" }), ["other 9 1", "large 1 1"])
+    std.test.assert_eq("agents", rows_told(CostChoice { measure: "tokens", by: "agent" }), ["reviewer 9 1", " 1 1"])
+}
+
+test "what is of no change is a row of its own, and comes last" {
+    std.test.assert_eq("rows", rows_told(CostChoice { measure: "ci-time", by: BY_CHANGE }), ["a 5 1", " 7 0"])
+    assert cost_name(some_costs(), BY_CHANGE, "") == "No change" && cost_name(some_costs(), BY_CHANGE, "a") == "The a" && cost_name(some_costs(), "model", "") == "Not known"
+}
+
+test "only what differs can be grouped by, and a choice that is not there any more becomes one that is" {
+    let costs = some_costs()
+    std.test.assert_eq("time", groupings(costs, CostChoice {}), ["at", "change", "model", "step"])
+    std.test.assert_eq("of one model", groupings(costs, CostChoice { filters: [("model", "small")] }), ["at", "change"])
+    std.test.assert_eq("tokens", groupings(costs, CostChoice { measure: "tokens" }), ["at", "model", "harness", "agent"])
+    std.test.assert_eq("a step of the CI", CostChoice { measure: "ci-time", by: "step" }.settled(costs), CostChoice { measure: "ci-time" })
+    std.test.assert_eq("lines per line", CostChoice { measure: "lines", per: PER_LINES, split: "model" }.settled(costs), CostChoice { measure: "lines", per: PER_CHANGE })
+    std.test.assert_eq("a split without time", CostChoice { by: "model", split: "step" }.settled(costs), CostChoice { by: "model" })
+}
+
+test "a click goes from a model to its changes, and from a change to its days" {
+    let model = CostChoice { by: "model" }.into("large")
+    std.test.assert_eq("changes", model, CostChoice { by: BY_CHANGE, filters: [("model", "large")] })
+    std.test.assert_eq("days", model.into("a"), CostChoice { by: BY_TIME, filters: [("model", "large"), ("change", "a")] })
+}
+
+priv fn graph_told(graph: CostGraph) -> Vec<str> { graph.points.map { it => "${it.x[8..it.x.len()]} ${it.series} ${if it.value is .Some(value) { number_told(value) } else { "-" }}" } }
+
+test "a day without work took nothing, and one on which no change was completed says nothing" {
+    std.test.assert_eq("in all", graph_told(cost_graph(some_costs(), CostChoice {})), ["01  20", "02  40", "03  0", "04  1,310"])
+    std.test.assert_eq("per change", graph_told(cost_graph(some_costs(), CostChoice { per: PER_CHANGE })), ["02  160", "03  -", "04  155"])
+    std.test.assert_eq("split", graph_told(cost_graph(some_costs(), CostChoice { per: PER_CHANGE, split: "model" })), ["02 large 160", "04 large 300", "04 small 10"])
+}
+
+test "a graph by the hour has the hours between" {
+    let costs = corvi_api.InsightCosts { days: 1, is_hourly: .Some(true), changes: [], facts: [corvi_api.InsightFact { measure: "time", at: "2026-12-01T22:00:00Z", value: 1.0 }, corvi_api.InsightFact { measure: "time", at: "2026-12-02T00:00:00Z", value: 2.0 }] }
+    std.test.assert_eq("hours", graph_told(cost_graph(costs, CostChoice {})), ["01T22:00:00Z  1", "01T23:00:00Z  0", "02T00:00:00Z  2"])
+}
+
+test "a graph has the eight lines with the most, and says how many it leaves out" {
+    let costs = corvi_api.InsightCosts { days: 30, changes: [], facts: [] }
+    for i in 0..10 { costs.facts.push(corvi_api.InsightFact { measure: "tokens", at: "2026-12-01", value: (i + 1).to_f64(), model: "m$i" }) }
+    let graph = cost_graph(costs, CostChoice { measure: "tokens", split: "model" })
+    assert graph.left_out == 2 && graph.points.len() == 8
+    assert graph.points[0].series == "m9" && !graph.points.any({ it => it.series == "m1" })
+}
+
+test "the lines of a graph per change are those of changes that were completed, however much the others took" {
+    let costs = corvi_api.InsightCosts { days: 30, changes: [a_change("x", "", "2026-12-02T10:00:00.000Z"), a_change("y", "", "2026-12-02T10:00:00.000Z")], facts: [a_fact("time", "01", .Some(0), 10.0, "Plan"), a_fact("time", "01", .Some(1), 20.0, "Plan")] }
+    for i in 0..8 {
+        costs.changes.push(a_change("open$i", "", ""))
+        costs.facts.push(a_fact("time", "01", .Some(i + 2), 1000.0, "Plan"))
+    }
+    let graph = cost_graph(costs, CostChoice { per: PER_CHANGE, split: BY_CHANGE })
+    std.test.assert_eq("lines", graph_told(graph), ["02 The y 20", "02 The x 10"])
+    assert graph.left_out == 0 && cost_graph(costs, CostChoice { split: BY_CHANGE }).left_out == 2
+}
+
+test "two changes with one title are two lines" {
+    let costs = some_costs()
+    costs.changes[2].title = "The b"
+    std.test.assert_eq("lines", graph_told(cost_graph(costs, CostChoice { per: PER_CHANGE, split: BY_CHANGE })), ["04 The b (b) 300", "02 The a 160", "04 The b (c) 10"])
+}
+
+test "per line in a repository is of the lines there" {
+    let costs = corvi_api.InsightCosts { days: 30, changes: [a_change("a", "", "2026-12-02T10:00:00.000Z"), a_change("b", "", "2026-12-02T10:00:00.000Z")], facts: [] }
+    for (measure, change, value, repository) in [("ci-time", 0u64, 100.0f64, "one"), ("ci-time", 0, 300.0, "two"), ("lines", 0, 100.0, "one"), ("lines", 0, 900.0, "two"), ("ci-time", 1, 50.0, "two"), ("lines", 1, 50.0, "one")] {
+        costs.facts.push(corvi_api.InsightFact { repository: repository.clone(), ..a_fact(measure, "01", .Some(change), value, "ci.yml") })
+    }
+    let choice = CostChoice { measure: "ci-time", per: PER_LINES }
+    std.test.assert_eq("repositories", cost_rows(costs, CostChoice { by: "repository", ..choice.clone() }).map({ it => "${it.name} ${number_told(it.value)} ${it.changes}" }), ["one 100 1", "two 33.33 1"])
+    // In all of it a change is as large as it is: 400 of 1,000 lines, and 50 of 50.
+    assert cost_total(costs, choice) == .Some(CostRow { name: "", value: 70.0, changes: 2 }) && cost_unknown(costs, choice) == 0
+    let only_two = CostChoice { filters: [("repository", "two")], ..choice.clone() }
+    assert cost_total(costs, only_two) is .Some(it) && it.changes == 1 && it.value > 33.3 && it.value < 33.4
+    assert cost_unknown(costs, only_two) == 1
+    // The second did nothing there, which is known.
+    assert cost_unknown(costs, CostChoice { filters: [("repository", "one")], ..choice.clone() }) == 0
+}
+
+test "per line by repository has what names none, as the time of a change in several, and says what it leaves out" {
+    let costs = corvi_api.InsightCosts { days: 30, changes: [a_change("a", "", "2026-12-02T10:00:00.000Z"), a_change("b", "", "2026-12-02T10:00:00.000Z")], facts: [] }
+    for (measure, change, value, repository) in [("time", 0u64, 1000.0f64, ""), ("lines", 0, 400.0, "one"), ("lines", 0, 600.0, "two"), ("time", 1, 10.0, "one"), ("lines", 1, 100.0, "one"), ("ci-time", 1, 5.0, "two")] {
+        costs.facts.push(corvi_api.InsightFact { repository: repository.clone(), ..a_fact(measure, "01", .Some(change), value, "") })
+    }
+    let choice = CostChoice { per: PER_LINES, by: "repository" }
+    std.test.assert_eq("rows", cost_rows(costs, choice).map({ it => "${it.name} ${number_told(it.value)}" }), ["one 10", " 100"])
+    std.test.assert_eq("lines", graph_told(cost_graph(costs, CostChoice { by: BY_TIME, split: "repository", ..choice.clone() })), ["02 one 10", "02 Not known 100"])
+    assert cost_unknown(costs, choice) == 0
+    let unnamed = choice.into("")
+    std.test.assert_eq("what names none", cost_rows(costs, unnamed).map({ it => "${it.name} ${number_told(it.value)}" }), ["a 100"])
+    assert cost_unknown(costs, unnamed) == 0
+    // The second has no lines in the repository that its CI ran for, and the first has no CI at all.
+    assert cost_rows(costs, CostChoice { measure: "ci-time", ..choice.clone() }).is_empty() && cost_unknown(costs, CostChoice { measure: "ci-time", ..choice.clone() }) == 2
+}

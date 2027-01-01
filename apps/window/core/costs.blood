@@ -1,0 +1,360 @@
+/// What the work of a project took, as a person looks at it: one measure, in all or for each change or line, grouped and filtered by
+/// what it is of. It is worked out from the table that the server made for the period.
+namespace corvi_core
+
+/// The measures, as the server calls them and as they are called here.
+pub const MEASURES: [(str, str); 7] = [
+    ("time", "Time"), ("waiting", "Waiting for you"), ("ci-time", "CI time"), ("tokens", "Tokens"), ("review-rounds", "Review rounds"), ("commits", "Commits"), ("lines", "Lines changed")
+]
+
+pub fn measure_told(measure: str) -> str {
+    for (id, name) in MEASURES { if id == measure { return name.clone() } }
+    measure.clone()
+}
+
+pub const IN_ALL: str = "all"
+pub const PER_CHANGE: str = "change"
+pub const PER_LINES: str = "lines"
+/// So many lines are one unit: what a single line takes is too little to read.
+priv const LINES: f64 = 100.0
+pub const BY_TIME: str = "at"
+pub const BY_CHANGE: str = "change"
+/// What a graph can have, since nobody can tell more apart.
+priv const MOST_SERIES: u64 = 8
+
+/// What is looked at. A filter is something to group by with its value, and all of them have to be so.
+@derive(Eq, Show)
+pub struct CostChoice {
+    measure: str = "time"
+    per: str = "all"
+    by: str = "at"
+    /// The lines that a graph over time has; empty for one.
+    split: str = ""
+    filters: Vec<(str, str)> = []
+}
+
+/// A row: what it is of, its value, and how many changes that is from.
+@derive(Eq, Show)
+pub struct CostRow { name: str, value: f64, changes: u64 }
+
+/// A graph over time, and how many lines it does not have, since they would be too many.
+@derive(Eq, Show)
+pub struct CostGraph { points: Vec<corvi_api.InsightPoint>, left_out: u64 = 0 }
+
+/// What a change itself can say, also without a fact.
+priv fn is_of_change(dimension: str) -> bool { match dimension { "change" | "model" | "harness" | "workflow" => true, _ => false } }
+
+/// What the parts of a measure are, by which it can be grouped; empty when it has none.
+priv fn parts_of(measure: str) -> str {
+    match measure { "time" | "waiting" | "review-rounds" => "step", "ci-time" => "ci-workflow", "tokens" => "token-kind", "lines" => "line-kind", _ => "" }
+}
+
+/// All that a measure can be grouped by, in the order that they are shown.
+priv fn dimensions_of(measure: str) -> Vec<str> {
+    let all: Vec<str> = [BY_TIME, BY_CHANGE, "model", "harness", "repository", "workflow"]
+    if measure == "tokens" { all.push("agent") }
+    let parts = parts_of(measure)
+    if !parts.is_empty() { all.push(parts) }
+    all
+}
+
+/// What something to group by is called. Time goes by the day, or by the hour in a short period.
+pub fn dimension_told(costs: corvi_api.InsightCosts, dimension: str) -> str {
+    match dimension {
+        "at" => if costs.is_hourly == .Some(true) { "Hour" } else { "Day" }, "change" => "Change", "model" => "Model", "harness" => "Harness", "repository" => "Repository", "workflow" => "Workflow", "agent" => "Agent"
+        "step" => "Step", "ci-workflow" => "CI workflow", "token-kind" => "Kind of token", "line-kind" => "Added or removed", _ => dimension.clone()
+    }
+}
+
+/// What a fact is of. What its record did not say is that of its change.
+priv fn value_of(costs: corvi_api.InsightCosts, fact: corvi_api.InsightFact, dimension: str) -> str {
+    let own = match dimension { "model" => fact.model.clone(), "harness" => fact.harness.clone(), "repository" => fact.repository.clone(), "agent" => fact.agent.clone(), "step" | "ci-workflow" | "token-kind" | "line-kind" => fact.part.clone(), _ => "" }
+    if !own.is_empty() { return own }
+    if fact.change is .Some(at) && at < costs.changes.len() { change_value(costs.changes[at], dimension) } else { "" }
+}
+
+priv fn change_value(change: corvi_api.InsightChange, dimension: str) -> str {
+    match dimension { "change" => change.id.clone(), "model" => change.model.clone(), "harness" => change.harness.clone(), "workflow" => change.workflow.clone(), _ => "" }
+}
+
+/// How a value of a dimension is called on the page.
+pub fn cost_name(costs: corvi_api.InsightCosts, dimension: str, value: str) -> str {
+    if value.is_empty() { return match dimension { "change" => "No change", "agent" => "Not a subagent", _ => "Not known" } }
+    if dimension == BY_CHANGE { for one in costs.changes { if one.id == value { return one.title.clone() } } }
+    value.clone()
+}
+
+/// Whether a filter says something about a measure.
+pub fn CostChoice.counts(choice: CostChoice, dimension: str) -> bool { dimensions_of(choice.measure).contains(dimension) }
+
+priv fn CostChoice.takes(choice: CostChoice, costs: corvi_api.InsightCosts, fact: corvi_api.InsightFact) -> bool {
+    if fact.measure != choice.measure { return false }
+    if choice.per == IN_ALL { if fact.at.is_empty() { return false } } else if !is_of_counted(costs, fact) { return false }
+    choice.filters.all({ it => !choice.counts(it.0) || value_of(costs, fact, it.0) == it.1 })
+}
+
+priv fn is_of_counted(costs: corvi_api.InsightCosts, fact: corvi_api.InsightFact) -> bool { if fact.change is .Some(at) { at < costs.changes.len() && costs.changes[at].is_counted == .Some(true) } else { false } }
+
+/// What a measure can be for each of: lines and commits say nothing about each other.
+pub fn pers_of(measure: str) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = [(IN_ALL, "In all"), (PER_CHANGE, "Per change")]
+    if measure != "lines" && measure != "commits" { all.push((PER_LINES, "Per 100 lines")) }
+    all
+}
+
+/// What there is to group by: time, and what differs among what is shown now.
+pub fn groupings(costs: corvi_api.InsightCosts, choice: CostChoice) -> Vec<str> {
+    let all = dimensions_of(choice.measure)
+    let first: Vec<Option<str>> = []
+    let differs: Vec<bool> = []
+    for dimension in all {
+        first.push(.None)
+        differs.push(dimension == BY_TIME)
+    }
+    for fact in costs.facts {
+        if !choice.takes(costs, fact) { continue }
+        for i in 0..all.len() {
+            if differs[i] { continue }
+            let value = value_of(costs, fact, all[i])
+            if first[i] is .Some(one) { differs[i] = one != value } else { first[i] = .Some(value) }
+        }
+    }
+    let out: Vec<str> = []
+    for i in 0..all.len() { if differs[i] { out.push(all[i].clone()) } }
+    out
+}
+
+/// The choice as far as it can be shown: what was picked for another measure or without a filter may not be there now.
+pub fn CostChoice.settled(choice: CostChoice, costs: corvi_api.InsightCosts) -> CostChoice {
+    let out = choice.clone()
+    if !pers_of(out.measure).any({ it => it.0 == out.per }) { out.per = PER_CHANGE }
+    let there = groupings(costs, out)
+    if !there.contains(out.by) { out.by = BY_TIME }
+    if out.by != BY_TIME || out.split == BY_TIME || !there.contains(out.split) { out.split = "" }
+    out
+}
+
+/// What a click on a row leads to: only that, by change, and of one change over time.
+pub fn CostChoice.into(choice: CostChoice, value: str) -> CostChoice {
+    let out = choice.clone()
+    let by = choice.by.clone()
+    out.filters.retain({ it => it.0 != by })
+    out.filters.push((by.clone(), value.clone()))
+    out.by = if by == BY_CHANGE { BY_TIME } else { BY_CHANGE }
+    out.split = ""
+    out
+}
+
+/// The sum of a change in one place.
+priv struct Sum { name: str, split: str, change: Option<u64>, repository: str, value: f64 }
+
+priv struct Cell { name: str, split: str, values: Vec<f64> = [], changes: u64 = 0 }
+
+/// The middle of some numbers.
+priv fn middle(values: Vec<f64>) -> f64 {
+    let sorted = values.clone()
+    sorted.sort()
+    let n = sorted.len()
+    if n == 0 { 0.0 } else if n % 2 == 1 { sorted[n / 2] } else { (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0 }
+}
+
+/// How many lines changes are, each in all and, where that is asked, in each repository. What is not in it is not known.
+priv struct Sizes { is_by_repository: bool, all: Map<str, f64> = Map.new() }
+
+priv fn Sizes.key(sizes: Sizes, change: u64, repository: str) -> str { if sizes.is_by_repository && !repository.is_empty() { "$change\0$repository" } else { "$change" } }
+
+priv fn Sizes.of(sizes: Sizes, change: u64, repository: str) -> f64 { sizes.all.get(sizes.key(change, repository)) ?? 0.0 }
+
+/// What the work in one repository took is divided by the lines there, and not by those of the whole change. What names none, as
+/// the time of a change in several, is of the whole change.
+priv fn sizes_of(costs: corvi_api.InsightCosts, choice: CostChoice, by: str, split: str) -> Sizes {
+    let sizes = Sizes { is_by_repository: by == "repository" || split == "repository" || choice.filters.any({ it => it.0 == "repository" }) }
+    for fact in costs.facts {
+        if fact.measure != "lines" { continue }
+        let Some(at) = fact.change else { continue }
+        sizes.all.insert(sizes.key(at, ""), sizes.of(at, "") + fact.value)
+        if sizes.is_by_repository && !fact.repository.is_empty() { sizes.all.insert(sizes.key(at, fact.repository), sizes.of(at, fact.repository) + fact.value) }
+    }
+    sizes
+}
+
+/// Where on the axis something is: when it was, or for each change when that was completed.
+priv fn moment_in(costs: corvi_api.InsightCosts, choice: CostChoice, fact: corvi_api.InsightFact) -> str {
+    if choice.per == IN_ALL { return fact.at.clone() }
+    let Some(at) = fact.change else { return "" }
+    let done = costs.changes[at].completed_at.clone()
+    if done.len() < 13 || !done.is_char_boundary(10) || !done.is_char_boundary(13) { return "" }
+    if costs.is_hourly == .Some(true) { "${done[0..13]}:00:00Z" } else { done[0..10].clone() }
+}
+
+/// Puts what is shown together by two dimensions; an empty one puts all together.
+priv fn cells_of(costs: corvi_api.InsightCosts, choice: CostChoice, by: str, split: str) -> Vec<Cell> {
+    let sums: Vec<Sum> = []
+    let places: Map<str, u64> = Map.new()
+    for fact in costs.facts {
+        if !choice.takes(costs, fact) { continue }
+        let name = if by == BY_TIME { moment_in(costs, choice, fact) } else if by.is_empty() { "" } else { value_of(costs, fact, by) }
+        if by == BY_TIME && name.is_empty() { continue }
+        let other = if split.is_empty() { "" } else { value_of(costs, fact, split) }
+        let key = "$name\0$other\0${if fact.change is .Some(at) { "$at" } else { "" }}"
+        if (try places.get(key)) is .Ok(at) { sums[at].value += fact.value } else {
+            places.insert(key, sums.len())
+            sums.push(Sum { name, split: other, change: fact.change, repository: fact.repository.clone(), value: fact.value })
+        }
+    }
+    let sizes = sizes_of(costs, choice, by, split)
+    let cells: Vec<Cell> = []
+    let found: Map<str, u64> = Map.new()
+    for sum in sums {
+        let value = sum.value
+        if choice.per == PER_LINES {
+            let Some(at) = sum.change else { continue }
+            let lines = sizes.of(at, sum.repository)
+            if lines <= 0.0 { continue }
+            value = value * LINES / lines
+        }
+        let key = "${sum.name}\0${sum.split}"
+        let at = found.get(key) ?? cells.len()
+        if at == cells.len() {
+            found.insert(key, at)
+            cells.push(Cell { name: sum.name.clone(), split: sum.split.clone() })
+        }
+        cells[at].values.push(value)
+        if sum.change is .Some(_) { cells[at].changes += 1 }
+    }
+    cells
+}
+
+/// What a cell says: all of it together, or the change in the middle.
+priv fn Cell.value(cell: Cell, per: str) -> f64 {
+    if per != IN_ALL { return middle(cell.values) }
+    let sum = 0.0
+    for one in cell.values { sum += one }
+    sum
+}
+
+/// What is shown now as one number; none when there is nothing.
+pub fn cost_total(costs: corvi_api.InsightCosts, choice: CostChoice) -> Option<CostRow> {
+    let cells = cells_of(costs, choice, "", "")
+    if cells.is_empty() { .None } else { .Some(CostRow { name: "", value: cells[0].value(choice.per), changes: cells[0].changes }) }
+}
+
+/// The rows of what is grouped by, the most first and what is not known last.
+pub fn cost_rows(costs: corvi_api.InsightCosts, choice: CostChoice) -> Vec<CostRow> {
+    let rows: Vec<CostRow> = cells_of(costs, choice, choice.by, "").map { it => CostRow { name: it.name.clone(), value: it.value(choice.per), changes: it.changes } }
+    rows.sort_by_key({ it => it.name.clone() })
+    rows.sort_by_key({ it => 0.0 - it.value })
+    let known: Vec<CostRow> = rows.filter { it => !it.name.is_empty() }
+    for one in rows { if one.name.is_empty() { known.push(one.clone()) } }
+    known
+}
+
+/// The changes that were completed in the period and of which this measure, or how many lines they are, is not known.
+pub fn cost_unknown(costs: corvi_api.InsightCosts, choice: CostChoice) -> u64 {
+    if choice.per == IN_ALL { return 0 }
+    let sizes = sizes_of(costs, choice, choice.by, choice.split)
+    let has: Vec<bool> = []
+    let lacks_lines: Vec<bool> = []
+    for _ in costs.changes {
+        has.push(false)
+        lacks_lines.push(false)
+    }
+    for fact in costs.facts {
+        let Some(at) = fact.change else { continue }
+        if fact.measure != choice.measure || at >= has.len() { continue }
+        has[at] = true
+        if choice.per == PER_LINES && choice.takes(costs, fact) && sizes.of(at, fact.repository) <= 0.0 { lacks_lines[at] = true }
+    }
+    let count: u64 = 0
+    for i in 0..costs.changes.len() {
+        let one = costs.changes[i].clone()
+        if one.is_counted != .Some(true) || (has[i] && !lacks_lines[i]) { continue }
+        // Another filter is about the facts, and there are none to ask.
+        if choice.filters.all({ it => !is_of_change(it.0) || change_value(one, it.0) == it.1 }) { count += 1 }
+    }
+    count
+}
+
+/// Every day, or every hour, from the first of these to the last.
+priv fn all_between(places: Vec<str>) -> Vec<str> {
+    let first: Option<i64> = .None
+    let last: i64 = 0
+    for one in places {
+        let at = moment_of(one) ?? continue
+        first = .Some(if first is .Some(it) { std.num.min(it, at) } else { at })
+        last = std.num.max(last, at)
+    }
+    let from = first ?? return []
+    let is_days = places.all({ it => it.len() == 10 })
+    let step = if is_days { DAY } else { DAY / 24 }
+    let all: Vec<str> = []
+    let at = from
+    // No period has more than the hours of a few days, or the days of a year.
+    while at <= last && all.len() < 1000 {
+        let time = std.time.at_offset(std.time.Timestamp { ns: at }, 0)
+        all.push(std.time.format_civil(time, if is_days { "%Y-%m-%d" } else { "%Y-%m-%dT%H:00:00Z" }))
+        at += step
+    }
+    all
+}
+
+/// The lines that there are in a graph: those with the most in it first, and what is not known last.
+priv fn most_first(cells: Vec<Cell>) -> Vec<str> {
+    let all: Vec<(str, f64)> = []
+    let places: Map<str, u64> = Map.new()
+    for cell in cells {
+        let at = places.get(cell.split) ?? all.len()
+        if at == all.len() {
+            places.insert(cell.split.clone(), at)
+            all.push((cell.split.clone(), 0.0))
+        }
+        all[at].1 += cell.value(IN_ALL)
+    }
+    all.sort_by_key({ it => it.0.clone() })
+    all.sort_by_key({ it => if it.0.is_empty() { 1.0 } else { 0.0 - it.1 } })
+    all.map { it => it.0.clone() }
+}
+
+/// The graph over time. A day on which nothing was done took nothing; one on which no change was completed says nothing.
+pub fn cost_graph(costs: corvi_api.InsightCosts, choice: CostChoice) -> CostGraph {
+    let cells = cells_of(costs, choice, BY_TIME, choice.split)
+    let names: Vec<str> = if choice.split.is_empty() { [""] } else { most_first(cells) }
+    let count = names.len()
+    if count > MOST_SERIES { names.truncate(MOST_SERIES) }
+    let is_in_all = choice.per == IN_ALL
+    let places = all_between(cells.map { it => it.name.clone() })
+    let values: Map<str, CostRow> = Map.new()
+    for cell in cells { values.insert("${cell.name}\0${cell.split}", CostRow { name: cell.name.clone(), value: cell.value(choice.per), changes: cell.changes }) }
+    let points: Vec<corvi_api.InsightPoint> = []
+    for name in names {
+        let series = if choice.split.is_empty() { "" } else { cost_name(costs, choice.split, name) }
+        // Two changes can have one title, and are two lines all the same.
+        if names.any({ it => it != name && !choice.split.is_empty() && cost_name(costs, choice.split, it) == series }) { series = "$series ($name)" }
+        for x in places {
+            let point = corvi_api.InsightPoint { x: x.clone(), value: .None, series: series.clone() }
+            if (try values.get("$x\0$name")) is .Ok(it) {
+                point.value = .Some(it.value)
+                if it.changes > 0 { point.more.insert("changes", "${it.changes}") }
+            } else if is_in_all { point.value = .Some(0.0) } else if !choice.split.is_empty() { continue }
+            points.push(point)
+        }
+    }
+    CostGraph { points, left_out: count - names.len() }
+}
+
+/// What the numbers of a measure are.
+pub fn cost_unit(measure: str) -> str { match measure { "time" | "waiting" | "ci-time" => "seconds", "tokens" => "large", _ => "count" } }
+
+/// What a measure is, and what it is not.
+pub fn cost_note(measure: str) -> str {
+    match measure {
+        "time" => "How long changes were at the steps of their workflow, without the time that they are known to have waited for you. An agent that waited in its terminal is in it, since nothing says so."
+        "waiting" => "How long a halt, a step of yours or a question that the agent stopped for waited for you, as far as that was written down."
+        "ci-time" => "The time of all jobs together, also of those that ran beside each other. A job is of the change that its branch was made for."
+        "tokens" => "What models took in Claude Code and Pi, also what came from a cache. Opencode and Antigravity are not read."
+        "review-rounds" => "How often a review of a workflow ended in changes requested."
+        "commits" => "The commits of pull requests, when they were merged on GitHub."
+        "lines" => "Lines added and removed by pull requests, when they were merged on GitHub. Generated files are in it."
+        _ => ""
+    }
+}

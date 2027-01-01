@@ -113,6 +113,9 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "schedule-delete", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskDeleteSchedule("update-dependencies"))] }
         Scene { name: "project-feedback", msgs: [.Go(.Project { at: 1, view: .Feedback })] }
         Scene { name: "project-insights", msgs: [.Go(.Project { at: 1, view: .Insights })] }
+        Scene { name: "project-insights-models", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Cost(.Measure("tokens"))), .Insight(.Cost(.Per("change"))), .Insight(.Cost(.By("model")))] }
+        Scene { name: "project-insights-changes", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Cost(.Per("lines"))), .Insight(.Cost(.By("model"))), .Insight(.Cost(.Into("claude-opus-5-6")))] }
+        Scene { name: "project-insights-lines", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Cost(.Measure("tokens"))), .Insight(.Cost(.Split("model"))), .Insight(.Point { chart: "costs", at: .Some(12) })] }
         Scene { name: "project-insights-runs", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Rank { kind: "command", name: "bun run test" }), .Insight(.Point { chart: "runs", at: .Some(14) })] }
         Scene { name: "project-insights-graph", msgs: [.Go(.Project { at: 2, view: .Insights }), .Insight(.Point { chart: "workspace:time-per-command.query.md", at: .Some(20) })] }
         Scene { name: "feedback", msgs: [.Go(.Feedback)] }

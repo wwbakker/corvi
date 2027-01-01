@@ -9,7 +9,9 @@ const CI_JOB: str = "ci-job"
 const MODEL_CALL: str = "model-call"
 /// One time that the workflow of a change was at a step.
 const WORKFLOW_STEP: str = "workflow-step"
-const KINDS: [str; 5] = [COMMAND, CI_RUN, CI_JOB, MODEL_CALL, WORKFLOW_STEP]
+/// A pull request that was merged.
+const PULL_REQUEST: str = "pull-request"
+const KINDS: [str; 6] = [COMMAND, CI_RUN, CI_JOB, MODEL_CALL, WORKFLOW_STEP, PULL_REQUEST]
 /// Days that are kept: a month can be compared with the same one a year before.
 const KEPT_DAYS: i64 = 400
 const DAY_NS: i64 = 86_400_000_000_000
@@ -86,6 +88,12 @@ struct Record {
     /// The seconds in which something that is written down waited for the user. Left out when nothing did: the agent can have
     /// waited in its terminal.
     @std.Json(omit_empty) waited: Option<f64> = .None
+    /// Of a pull request: its number, the lines that it added and removed, in how many files, and its commits.
+    @std.Json(omit_empty) number: Option<u64> = .None
+    @std.Json(omit_empty) added: Option<u64> = .None
+    @std.Json(omit_empty) removed: Option<u64> = .None
+    @std.Json(omit_empty) files: Option<u64> = .None
+    @std.Json(omit_empty) commits: Option<u64> = .None
 }
 
 fn day_of(at: std.time.Timestamp) -> str { std.time.format_date(std.time.utc(at).date) }

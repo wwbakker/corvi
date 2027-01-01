@@ -19,6 +19,13 @@ fn Lens.takes(lens: Lens, record: Record) -> bool {
     !record.repository.is_empty() && lens.repositories.contains(record.repository)
 }
 
+/// Whether a change is of the project: it names it, or it names none and worked on a repository of it. Two workspaces can each have
+/// a project with one id.
+fn Lens.has(lens: Lens, workspace: str, project: str, repositories: [str]) -> bool {
+    if !project.is_empty() { return project == lens.project && workspace == lens.workspace }
+    repositories.any({ it => lens.repositories.contains(it) })
+}
+
 /// The records of a project from this time on.
 fn records_for(folder: str, kind: str, lens: Lens, from: str) -> Vec<Record> needs { std.sys.Fs } fails { std.sys.IoError } {
     let all = records_since(folder, kind, day_in(from) ?? "")?
@@ -81,6 +88,17 @@ fn ranks_of(kind: str, records: [Record]) -> Vec<corvi_api.InsightRank> {
     ranks
 }
 
+/// Up to so many days a graph goes by the hour: by the day it would say next to nothing.
+const HOURLY_DAYS: u64 = 3
+
+fn is_hourly(days: u64) -> bool { days <= HOURLY_DAYS }
+
+/// The day of a time, or its hour, in UTC; empty when it is no time.
+fn place_in_time(at: str, is_hourly: bool) -> str {
+    let time = (try std.time.parse_rfc3339(at)).ok() ?? return ""
+    if is_hourly { "${corvi_base.time_text(time)[0..13]}:00:00Z" } else { day_of(time) }
+}
+
 fn from_days(days: u64) -> str needs { std.sys.Clock } { corvi_base.time_text(days_before(std.time.Timestamp { ns: std.time.wall_ns() }, days.to_i64())) }
 
 fn cannot_read(error: std.sys.IoError) -> corvi_base.Refusal { corvi_base.broken("could not read the records: ${corvi_base.io_failure(error)}") }
@@ -122,14 +140,14 @@ fn followed_of(folder: str, project: corvi_projects.Project, lens: Lens) -> Vec<
 /// How old the last look at the CI may be when somebody opens the page.
 const OLD_SECONDS: f64 = 120.0
 
-/// The runs of a command or a job, a page at a time, with how they went per day.
+/// The runs of a command or a job, a page at a time, with how they went per day, or per hour in a short period.
 pub fn runs_of(project: corvi_projects.Project, kind: str, name: str, days: u64, before: str) -> corvi_api.InsightRuns needs { Looking } fails { corvi_base.Refusal } {
     if kind != COMMAND && kind != CI_JOB { fail corvi_base.wrong("\"kind\" has to be $COMMAND or $CI_JOB") }
     let folder = folder_of(corvi_settings.Settings.places())
     let records = match (try records_for(folder, kind, lens_of(project), from_days(days))) { .Ok(it) => it, .Err(error) => fail cannot_read(error) }
     records.retain({ it => name_of_record(it) == name })
     let answer = corvi_api.InsightRuns { days: [], runs: [] }
-    for pile in piles_of(records, { it => day_in(it.at) ?? "" }) {
+    for pile in piles_of(records, { it => place_in_time(it.at, is_hourly(days)) }) {
         answer.days.push(corvi_api.InsightDay { day: pile.name.clone(), runs: pile.all.len(), median: median_of(pile.all), slowest: pile.all[pile.all.len() - 1] })
     }
     answer.days.sort_by_key({ it => it.day.clone() })

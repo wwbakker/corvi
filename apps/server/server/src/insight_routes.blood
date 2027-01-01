@@ -4,9 +4,11 @@ namespace corvi_server
 const INSIGHTS: u32 = 670
 const INSIGHT_RUNS: u32 = 671
 const APPROVE_QUERY: u32 = 672
+const INSIGHT_COSTS: u32 = 673
 
-const INSIGHT_PATHS: [(str, str, u32); 3] = [
+const INSIGHT_PATHS: [(str, str, u32); 4] = [
     ("GET", "/api/projects/:id/insights", INSIGHTS), ("GET", "/api/projects/:id/insights/runs", INSIGHT_RUNS), ("POST", "/api/projects/:id/insights/queries/:query/approve", APPROVE_QUERY)
+    ("GET", "/api/projects/:id/insights/costs", INSIGHT_COSTS)
 ]
 
 const USUAL_PERIOD: u64 = 30
@@ -24,6 +26,7 @@ fn answer_insights(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
     let project = corvi_projects.must_find(workspace_asked(ask)?, found.place("id") ?? "")?
     match found.id {
         INSIGHTS => corvi_base.answer_json(200, corvi_insights.insights_of(project, days_asked(ask)?)?)
+        INSIGHT_COSTS => corvi_base.answer_json(200, corvi_insights.costs_of(project, days_asked(ask)?)?)
         INSIGHT_RUNS => corvi_base.answer_json(200, corvi_insights.runs_of(project, ask.query_value("kind") ?? "", ask.query_value("name") ?? "", days_asked(ask)?, ask.query_value("before") ?? "")?)
         _ => corvi_base.answer_json(200, corvi_insights.approve_query(project, found.place("query") ?? "", corvi_base.read_body<corvi_api.InsightApproval>(ask)?.revision)?)
     }

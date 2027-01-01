@@ -108,7 +108,7 @@ fn Then.is_of_workspaces(t: Then) -> bool { t is .Setting(.Saved | .Named { .. }
 
 /// What the window has only one of, whatever it is about: the templates of one change, the cards of one change.
 @derive(Copy, Eq, Hash, Show)
-pub enum Single { Templates, Cards, Checkouts, Progress, IdeaProfiles, Shelves, Insights, Runs, Sessions, Session, Subagents, Reviews, Resolved }
+pub enum Single { Templates, Cards, Checkouts, Progress, IdeaProfiles, Shelves, Insights, Costs, Runs, Sessions, Session, Subagents, Reviews, Resolved }
 
 /// Which of those an answer becomes; none when it is kept by what it is about, or added to what is there. Such a `Then` says what it is
 /// about, so that two of them can be told apart.
@@ -121,6 +121,7 @@ fn Then.single(then: Then) -> Option<Single> {
         .IdeaProfiles { .. } => .Some(.IdeaProfiles)
         .Shelves { .. } => .Some(.Shelves)
         .Insights(.All { .. }) => .Some(.Insights)
+        .Insights(.Costs { .. }) => .Some(.Costs)
         .Insights(.Runs { before, .. }) => if before.is_empty() { .Some(.Runs) } else { .None }
         .Talks(.List { .. }) => .Some(.Sessions)
         .Talks(.One { .. }) => .Some(.Session)

@@ -376,7 +376,7 @@ jq -cs 'map(select(.outcome == "failed")) | group_by(.at[:10])[] | {x: .[0].at[:
 | Field | What it is |
 | --- | --- |
 | `label` | The title over the graph. Required |
-| `input` | The records it reads: `command` (a line that an agent ran), `ci-run`, `ci-job`, `model-call` (an answer of a model to an agent) or `workflow-step` (a time that a change was at a step of its workflow). Required |
+| `input` | The records it reads: `command` (a line that an agent ran), `ci-run`, `ci-job`, `pull-request` (one that was merged), `model-call` (an answer of a model to an agent) or `workflow-step` (a time that a change was at a step of its workflow). Required |
 | `since` | Of how many days, such as `90d`; `30d` without it, `400d` at most |
 | `show` | `line`, `bar` or `table` |
 | `unit` | `seconds`, `count` or `percent` (`12.5` is 12.5%) |
@@ -397,6 +397,7 @@ other.
 | `commands` | Of a `command`: the names of what ran in the line. Empty when Corvi could not take it apart |
 | `background`, `loop`, `mayIncludeWaiting` | Of a `command`: `true`, or not there |
 | `workflow`, `branch`, `event`, `attempt` | Of a `ci-run` and a `ci-job` |
+| `number`, `branch`, `added`, `removed`, `files`, `commits` | Of a `pull-request`: its number and branch, the lines that it added and removed, and how many files and commits it has. Its `at` is when it was merged |
 | `job`, `queued`, `steps` | Of a `ci-job`: its name, the seconds that it waited for a runner, and the `name`, `duration` and `outcome` of each step |
 | `model`, `tokens` | Of a `model-call`: `tokens` has `input`, `output`, `cacheRead` and `cacheWrite`, each only when the agent's program says it. `input` is without the two of the cache |
 | `subagent` | Of a `model-call` for a subagent: the key of its profile, such as `workspace:reviewer`, or `claude` for one that Claude Code started by itself. When its profile could not be read, it is the name of its folder. Not there for the change's own agent |
