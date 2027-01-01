@@ -44,6 +44,7 @@
     "app:uninstall": "bun apps/desktop/src/install.ts uninstall",
     "app:run": "bun apps/window/src/build.ts --run",
     "app:try": "bun apps/window/src/build.ts --try",
+    "trailer": "bun scripts/trailer.ts",
     "build:host": "bun packages/terminal-host/src/node/build.ts",
     "build:corvi": "bun apps/server/src/beside.ts"
   },
@@ -51,7 +52,8 @@
     "@corvi/blood": "workspace:*",
     "@corvi/server": "workspace:*",
     "@corvi/terminal-host": "workspace:*",
-    "@corvi/test-support": "workspace:*"
+    "@corvi/test-support": "workspace:*",
+    "@corvi/window": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",

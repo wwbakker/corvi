@@ -1,0 +1,134 @@
+/// The trailer of Corvi: a film in Blood, made with Bloodshot. `bun run trailer` in Corvi's repository checks and renders it.
+namespace bloodshot.corvi_trailer
+
+/// What is made once, before the first frame.
+struct Film {
+    raven: Raven
+    statue: Statue
+    nest: Nest
+    words: Words
+    dome: bloodshot.Map3D
+    /// How many go through a pixel where the film is in 3D.
+    rays: u32
+}
+
+/// Where each scene begins, in beats. It ends where the next one begins.
+const NEST: u64 = 0
+const EYE: u64 = 18
+const TITLE: u64 = 20
+const TREE: u64 = 30
+const CHANGE: u64 = 38
+const AGENTS: u64 = 54
+const FLOW: u64 = 70
+const WINDOW: u64 = 86
+const FAST: u64 = 102
+const LOCAL: u64 = 118
+const LINK: u64 = 130
+const LAST: u64 = 142
+const END: u64 = 152
+
+/// Where the picture cuts: to each scene, and within the one that shows the window.
+const CUTS: [u64; 14] = [EYE, TITLE, TREE, CHANGE, AGENTS, FLOW, WINDOW, WINDOW + 4, WINDOW + 8, WINDOW + 12, FAST, LOCAL, LINK, LAST]
+
+/// Every word of the film.
+const SAID: [str; 32] = [
+    "CORVI", "A HOME FOR", "EVERY", "CHANGE.", "ONE", "EVERYTHING", "IN IT.", "YOUR AGENTS, AT WORK.", "THEY ASK.", "YOU ANSWER.", "PLAN.", "BUILD.", "REVIEW."
+    "AGAIN.", "UNTIL IT IS GOOD.", "ITS WORKFLOW.", "ITS QUESTIONS.", "ITS FILES.", "ONE WINDOW.", "REWRITTEN", "IN BLOOD.", "IT OPENS", "IT WEIGHS", "0.7 s", "2.6 s"
+    "170 MB", "590 MB", "NO ACCOUNT.", "NO CLOUD.", "YOUR", "MACHINE.", "OPEN SOURCE. MAC AND LINUX."
+]
+
+impl bloodshot.Painter for Film {
+    fn draw(film: Film, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let now = sample.t_ns
+        let rays = film.rays
+        v.stack("film", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(stock(sample.frame))
+            if now < beat(EYE) {
+                let t = since(now, beat(NEST))
+                film.nest.show(mut stage.scene3d, nest_camera(t, 1.0), nest_camera(t + stage.shutter_s, 1.0), hatching(t), rays)
+            } else if now < beat(TITLE) {
+                show_eye(film, mut stage, v, since(now, beat(EYE)))
+            } else if now < beat(TREE) {
+                show_title(film, mut stage, v, since(now, beat(TITLE)), rays)
+            } else if now < beat(CHANGE) {
+                show_tree(film, mut stage, mut v, since(now, beat(TREE)))
+            } else if now < beat(AGENTS) {
+                show_change(film, mut stage, mut v, since(now, beat(CHANGE)))
+            } else if now < beat(FLOW) {
+                show_agents(film, mut stage, mut v, since(now, beat(AGENTS)))
+            } else if now < beat(WINDOW) {
+                show_flow(film, mut stage, mut v, since(now, beat(FLOW)))
+            } else if now < beat(FAST) {
+                show_window(film, mut stage, v, since(now, beat(WINDOW)))
+            } else if now < beat(LOCAL) {
+                show_fast(film, mut stage, mut v, since(now, beat(FAST)))
+            } else if now < beat(LINK) {
+                show_local(film, mut stage, v, since(now, beat(LOCAL)))
+            } else if now < beat(LAST) {
+                show_link(film, mut stage, mut v, since(now, beat(LINK)))
+            } else {
+                let t = since(now, beat(LAST))
+                film.nest.show(mut stage.scene3d, nest_camera(8.0 + t, 1.25), nest_camera(8.0 + t + stage.shutter_s, 1.25), stirring(t), rays)
+            }
+        }
+    }
+}
+
+/// Where the sound is written before the film is put together.
+const SOUND_FILE: str = "target/corvi_trailer.wav"
+
+/// From one time in a scene to another, in seconds.
+priv fn within(scene: u64, from: f32, to: f32) -> bloodshot.Span {
+    bloodshot.Span.new(at_s(scene, from), at_s(scene, to))
+}
+
+priv fn scene(rays: u32) -> bloodshot.Scene<Film> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    if !bloodshot.register_font_file(LOUD_FILE, LOUD) || !bloodshot.register_font_file(MONO_FILE, MONO) {
+        fail bloodshot.Error { kind: bloodshot.ErrorKind.InvalidInput, detail: "a font of the film is missing" }
+    }
+    let icon = read_icon()?
+    let g = bloodshot.Geometry3D {}
+    let film = Film {
+        raven: Raven.flat(icon)?
+        statue: Statue.cast(icon, mut g)?
+        nest: Nest.weave(mut g)
+        words: Words.shape(SAID)?
+        dome: dusk_dome(mut g)?
+        rays
+    }
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Nest")
+    for at in CUTS { seq.seek(beat(at)); let _ = seq.beat("beat $at") }
+    seq.seek(beat(END))
+    bloodshot.write_wav_i16(SOUND_FILE, score())?
+    let images: Vec<bloodshot.ImageSpec> = []
+    for i in 0..PICTURES.len() { images.push(bloodshot.ImageSpec { slot: (i + 1).to_u32(), path: picture_file(i) }) }
+    // What comes from off the screen does so fast, and on purpose.
+    let whips: Vec<bloodshot.Span> = []
+    for i in 0..HOLDS.len() { whips.push(within(CHANGE, landing(i) - 0.35, landing(i) + 0.05)) }
+    whips.push(within(AGENTS, ASKED - 0.3, ASKED + 0.4))
+    let cuts: Vec<u64> = []
+    for at in CUTS { cuts.push(beat(at)) }
+    bloodshot.Scene<Film> {
+        title: "Corvi", duration_ns: beat(END), rig: move film, geometry: move g, tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec { deep: true, ..bloodshot.CanvasSpec.hd1080p60() }
+        audio: [bloodshot.AudioClip.single(SOUND_FILE)], auto_glide: true, cuts, images, whips
+        fonts: [bloodshot.FontSpec { slot: LOUD, spec: LOUD_FILE }, bloodshot.FontSpec { slot: MONO, spec: MONO_FILE }]
+    }
+}
+
+fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        let rays = params.integer(bloodshot.IntParam { name: "rays", domain: .Look, initial: 48, min: 1, max: 256, help: "How many go through a pixel in 3D" })?
+        let .Some(opts) = params.finish()? else { return 0u8 }
+        bloodshot.run_scene_cli(scene(rays.to_u32())?, opts)
+    } catch {
+        e => { std.sys.Stdio.eprintln("the trailer: ${e.detail}"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 { provide { bloodshot.FilmHost } { run(std.os.args()) } }

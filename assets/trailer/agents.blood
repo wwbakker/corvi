@@ -1,0 +1,93 @@
+/// "Your agents, at work. They ask. You answer.": four eggs hatch, and out of each comes a terminal.
+namespace bloodshot.corvi_trailer
+
+priv struct Seat { x: f32, color: u32, says: [str; 3] }
+priv const SEATS: [Seat; 4] = [
+    Seat { x: 132.0, color: LILAC, says: ["read the plan", "edit nest.ts", "42 tests pass"] }
+    Seat { x: 364.0, color: GREEN, says: ["read the plan", "two ways to go", ""] }
+    Seat { x: 596.0, color: 0x4de3d2, says: ["review the work", "one must-fix", "sent it back"] }
+    Seat { x: 828.0, color: ORANGE, says: ["open the pull request", "watch the checks", "all green"] }
+]
+priv const ASKS: u64 = 1
+/// When it asks, and when you answer.
+const ASKED: f32 = 4.0
+const ANSWERED: f32 = 6.5
+
+fn hatched(i: u64) -> f32 { 0.5 + 0.5 * i.to_f32() }
+
+fn show_agents(film: Film, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>, t: f32) {
+    sky(mut stage, view, t, 0.45, 70.0)
+    film.words.say(mut stage, view, t, "YOUR AGENTS, AT WORK.", Say { y: 128.0, size: 92.0, at: 0.0, until: ASKED - 0.35 })
+    film.words.say(mut stage, view, t, "THEY ASK.", Say { x: 486.0, y: 250.0, size: 88.0, align: 0.0, at: ASKED + 0.25, color: ink(YELLOW) })
+    film.words.say(mut stage, view, t, "YOU ANSWER.", Say { x: 486.0, y: 340.0, size: 88.0, align: 0.0, at: ANSWERED, comes: .Slam })
+
+    // The one that asks comes to the front, and the others make room.
+    let front = glide(t, ASKED - 0.25, 0.6)
+    for i in 0..SEATS.len() {
+        let seat = SEATS[i]
+        let born = t - hatched(i)
+        let asks = i == ASKS
+        let aside = if asks { 0.0f32 } else { front * (if i == 0 { -330.0f32 } else { 560.0 }) }
+        let up = bloodshot.type_spring(born, 0.36, 0.6)
+        let x = if asks { between(seat.x, 246.0, front) } else { seat.x + aside }
+        if x < -140.0 || x > W + 140.0 { continue }
+        if born > -0.5 {
+            // The egg, first whole and then in two.
+            stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+            let shake = if born < 0.0 { 0.10 * std.f32.sin(born * 50.0) * (born + 0.5) * 2.0 } else { 0.0 }
+            let egg = Shape { x, y: 452.0 + 150.0 * front, high: 118.0 * bloodshot.type_spring(born + 0.5, 0.3, 0.7), lean: shake, color: ink(seat.color) }
+            if born <= 0.0 { egg.whole(mut stage) } else {
+                egg.part(mut stage, 0.46, 1.0, -0.09)
+                let off = born * 1.5
+                let lid = Shape { x: egg.x + 54.0 * off, y: egg.y - 170.0 * off + 210.0 * off * off, lean: 2.6 * off, alpha: 1.0 - ui.clamp01((born - 0.5) / 0.3), ..egg }
+                if born < 0.8 { lid.part(mut stage, 0.0, 0.46, -0.09) }
+            }
+            stage.layer_end(view)
+        }
+        if born <= 0.0 { continue }
+        let big = if asks { between(1.0, 1.72, front) } else { 1.0f32 }
+        terminal(mut stage, mut view, seat, i, t, x, between(452.0, if asks { between(282.0, 262.0, front) } else { 282.0 }, up), ui.clamp01(up.max(0.02)) * big)
+    }
+}
+
+/// A terminal with its middle at a place. It says its lines one by one.
+priv fn terminal(mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>, seat: Seat, i: u64, t: f32, x: f32, y: f32, size: f32) {
+    let (w, h) = (212.0f32, 168.0f32)
+    let asking = i == ASKS && t >= ASKED && t < ANSWERED
+    let edge = if asking { bloodshot.mix_color(ink(YELLOW), ink(CREAM), 0.5 * bloodshot.impact_push(t - ASKED, 0.5)) } else if i == ASKS && t >= ANSWERED { ink(GREEN) } else { ink(seat.color) }
+    let (l, top) = (x - w / 2.0, y - h / 2.0)
+    // Those that make room leave the screen.
+    stage.bleed_begin(view)
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform { opacity: ui.clamp01((t - hatched(i)) / 0.12), sx: size, sy: size, anchor_x: x, anchor_y: y })
+    box(mut view, "terminal $i", l, top, w, h, bloodshot.PanelSpec { radius: 9.0, fill: ink(0x04051a), border: edge, border_w: if asking { 3.0 } else { 1.6 } })
+    for k in 0..3u32 { disc(mut stage, l + 15.0 + 11.0 * k.to_f32(), top + 14.0, 3.2, edge, if k == 0u32 { 1.0 } else { 0.4 }) }
+    let since_born = t - hatched(i) - 0.15
+    let size_pt: f32 = 13.0
+    for k in 0..seat.says.len() {
+        let all = seat.says[k]
+        let comes = ui.clamp01((since_born - 0.55 * k.to_f32()) / 0.12)
+        let typed = std.num.min<u64>(((since_born - 0.55 * k.to_f32()) * 42.0).max(0.0).to_u64(), all.len)
+        if typed == 0 { continue }
+        let row = top + 34.0 + 23.0 * k.to_f32()
+        let done = typed == all.len && since_born > 0.55 * (k + 1).to_f32()
+        disc(mut stage, l + 17.0, row + 8.5, 3.0, if done { ink(GREEN) } else { edge }, comes)
+        type_mono(mut view, mut stage, "line $i $k", all[0..typed], l + 28.0, row, size_pt, ink(CREAM).with_alpha(comes))
+    }
+    if i == ASKS && t > ASKED {
+        let picked = t >= ANSWERED - 0.25
+        let choices: [str; 2] = ["1  the small fix", "2  the rewrite"]
+        for k in 0..2u64 {
+            let row = top + 88.0 + 30.0 * k.to_f32()
+            // Until you choose, it goes up and down between the two.
+            let on = ((t - ASKED) * 2.0).max(0.0).to_u64() % 2 == k
+            let chosen = picked && k == 0
+            let u = arrive(t, ASKED + 0.1 * k.to_f32(), 0.25)
+            box(mut view, "choice $k", l + 14.0, row, (w - 28.0) * u, 25.0, bloodshot.PanelSpec {
+                radius: 5.0, fill: if chosen { ink(0x1c6b41) } else { ink(0x15173f) }, border: if chosen { ink(GREEN) } else if !picked && on { ink(YELLOW) } else { ink(0x3a3d80) }, border_w: 1.2
+            })
+            if u > 0.95 { type_mono(mut view, mut stage, "choice text $k", choices[k], l + 24.0, row + 3.5, size_pt, ink(CREAM).with_alpha(if picked && k == 1 { 0.45 } else { 1.0 })) }
+        }
+    }
+    stage.layer_end(view)
+    stage.bleed_end(view)
+}

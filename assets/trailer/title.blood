@@ -1,0 +1,79 @@
+/// The title: the raven comes down out of the last light, and its name is there to land on.
+namespace bloodshot.corvi_trailer
+
+/// Dusk all around the raven, by how high it is, in degrees: its light is the sky's, and so are its reflections.
+priv const DOME: [(f32, u32, f32); 7] = [
+    // degrees, colour, how bright
+    (-90.0, 0x0a0418, 0.3), (-1.2, 0x21093a, 0.5), (0.0, 0xfd7b14, 2.6), (3.0, 0xa8360f, 1.5), (9.0, 0x3d1b9a, 1.0)
+    (17.0, 0x0a1499, 0.55), (34.0, 0x030522, 0.5)
+]
+
+fn dusk_dome(mut g: bloodshot.Geometry3D) -> bloodshot.Map3D fails { bloodshot.Error } {
+    let (wide, high) = (256u32, 1024u32)
+    let c = bloodshot.Color2D.zeros(wide, high)
+    for y in 0..high {
+        let up = 90.0 - 180.0 * (y.to_f32() + 0.5) / high.to_f32()
+        let (r, gr, b) = dome_at(up)
+        for x in 0..wide { c.set(x, y, bloodshot.Rgba2D { r, g: gr, b }) }
+    }
+    c.upload_env_hdr(mut g)?
+}
+
+priv fn dome_at(up: f32) -> (f32, f32, f32) {
+    for i in 0..DOME.len() - 1 {
+        let ((a, from, dim), (b, to, bright)) = (DOME[i], DOME[i + 1])
+        if up > b { continue }
+        let u = ui.clamp01((up - a) / (b - a))
+        let c = bloodshot.mix_color(ink(from), ink(to), u)
+        let by = between(dim, bright, u)
+        return (c.r.max(0.0) * by, c.g.max(0.0) * by, c.b.max(0.0) * by)
+    }
+    let c = ink(0x030522)
+    (c.r.max(0.0) * 0.5, c.g.max(0.0) * 0.5, c.b.max(0.0) * 0.5)
+}
+
+/// When the name lands, and the raven on it.
+const NAMED: f32 = 1.0
+
+priv fn title_camera(t: f32) -> bloodshot.Camera3D {
+    let u = arrive(t, 0.0, 2.4)
+    let hit = bloodshot.impact_push(t - NAMED, 0.5)
+    let far = between(2.05, 2.62, u) - 0.06 * (t - NAMED).max(0.0) + 0.05 * hit
+    let around = between(-1.0, -0.42, u) + 0.045 * t
+    let (s, c) = std.f32.sin_cos(around)
+    let aim = v(between(-0.05, 0.0, u), -0.148 + 0.008 * hit, 0.0)
+    let eye = v(aim.x + far * s, aim.y + between(-0.10, -0.06, u), far * c)
+    bloodshot.Camera3D { lens_radius: 0.010, ..bloodshot.Camera3D.photograph(eye, aim, far - 0.05, 0.024, 0.05, 0.0) }
+}
+
+fn show_title(film: Film, mut stage: bloodshot.Stage, view: ui.View<bloodshot.PreviewMsg>, t: f32, spp: u32) {
+    stage.scene3d.begin_shutter(title_camera(t), title_camera(t + stage.shutter_s), bloodshot.Trace3D {
+        spp, bounces: 5u32, sample_key: .Some(11u64), denoise_passes: 3u32, coverage_filter: 0.62
+        hdri: bloodshot.Environment3D { image: film.dome, linear_filter: true }, exposure: 1.2
+    })
+    // It comes down with its wings up, beats them once as it lands, and folds them.
+    let fall = 1.0 - arrive(t, 0.1, NAMED - 0.05)
+    let beats = 0.22 * std.f32.sin((t - 0.1) * 11.0) * (1.0 - glide(t, NAMED - 0.1, 0.7))
+    let spread = between(1.0, 0.0, glide(t, NAMED + 0.3, 1.1)) * (1.0 + beats)
+    let at = bloodshot.Transform3D.at(v(0.30 * fall, 0.62 * fall - 0.012 * bloodshot.impact_push(t - NAMED, 0.4), 0.0)).rotated_about(v(0.0, 0.0, 1.0), 0.35 * fall)
+    film.statue.place(mut stage.scene3d, at, spread)
+    let aim = v(0.0, 0.0, 0.0)
+    let card = film.nest.card
+    // The sun has just gone behind it; the sky is above; and one light goes over the enamel.
+    stage.scene3d.aimed_silk(card, bloodshot.AimedSilk { position: v(1.9, -0.1, -2.0), target: aim, width: 2.4, height: 1.0, flux: v(190.0, 74.0, 18.0) })
+    stage.scene3d.aimed_silk(card, bloodshot.AimedSilk { position: v(-2.6, 1.6, 2.2), target: aim, width: 2.4, height: 1.6, flux: v(122.0, 86.0, 46.0) })
+    let sweep = between(-3.6, 5.2, glide(t, 0.9, 2.2))
+    stage.scene3d.aimed_silk(card, bloodshot.AimedSilk { position: v(sweep, 0.6, 2.4), target: aim, width: 0.45, height: 2.4, flux: v(26.0, 23.0, 20.0) })
+    film.words.say(mut stage, view, t, "CORVI", Say { y: 506.0, size: 212.0, at: NAMED - 0.10, comes: .Slam })
+}
+
+/// Before the title it is dark, and an eye opens in it.
+fn show_eye(film: Film, mut stage: bloodshot.Stage, view: ui.View<bloodshot.PreviewMsg>, t: f32) {
+    plain(mut stage, view, ink(0x010108))
+    let lids = arrive(t, 0.12, 0.22) * (1.0 - bloodshot.impact_push(t - 0.55, 0.22))
+    if lids > 0.02 {
+        stage.layer_begin(view, bloodshot.gpu.LayerTransform { anchor_x: 480.0, anchor_y: 262.0, sy: lids })
+        film.raven.draw_eye(mut stage, 480.0, 262.0, 2300.0, ink(ORANGE))
+        stage.layer_end(view)
+    }
+}

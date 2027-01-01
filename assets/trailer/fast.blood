@@ -1,0 +1,76 @@
+/// "Rewritten in Blood": Corvi races the Corvi it was, in the time that each really takes to open.
+namespace bloodshot.corvi_trailer
+
+/// From `docs/principles/decisions/corvi-in-blood.decision.md`, in seconds and in MB: as it was, and as it is.
+const OPENS: (f32, f32) = (2.6, 0.7)
+const MEMORY: (f32, f32) = (590.0, 170.0)
+/// When the race begins, and when the bars of the memory come: not before the slower one is there and its time is read.
+const RACE: f32 = 2.0
+const WEIGHED: f32 = 6.0
+/// What weighs this much does not hang there for long.
+const FALLS: f32 = 7.3
+
+priv const LEFT: f32 = 300.0
+priv const LONG: f32 = 590.0
+
+fn show_fast(film: Film, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>, t: f32) {
+    plain(mut stage, view, ink(0x04041a))
+    let up = arrive(t, RACE - 0.5, 0.45)
+    film.words.say(mut stage, view, t, "REWRITTEN", Say { y: between(262.0, 262.0 - 560.0, up), size: 190.0, at: 0.0, comes: .Slam })
+    film.words.say(mut stage, view, t, "IN BLOOD.", Say { y: between(430.0, 430.0 - 560.0, up), size: 190.0, at: 0.5, comes: .Slam, color: ink(0xff2a3c) })
+    if t < RACE - 0.4 { return }
+
+    film.words.say(mut stage, view, t, "IT OPENS", Say { x: 56.0, y: 128.0, size: 84.0, align: 0.0, at: RACE - 0.35, until: WEIGHED - 0.4 })
+    film.words.say(mut stage, view, t, "IT WEIGHS", Say { x: 56.0, y: 128.0, size: 84.0, align: 0.0, at: WEIGHED - 0.1 })
+    let weighs = t >= WEIGHED - 0.25
+    let rows: [(f32, f32, str, u32); 2] = [
+        (214.0, if weighs { MEMORY.1 } else { OPENS.1 }, "in Blood", ORANGE), (354.0, if weighs { MEMORY.0 } else { OPENS.0 }, "in TypeScript", 0x3d4080)
+    ]
+    // Behind the bars: the one that falls goes over it.
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+    type_mono(mut view, mut stage, "measured", "289 changes, one Linux computer, 2026-12-28", LEFT, 486.0, 15.0, ink(0xcfceff).with_alpha(arrive(t, RACE, 0.4)))
+    stage.layer_end(view)
+    let size: f32 = 62.0
+    let heavy = Say { x: LEFT + 12.0, y: 423.0, size, align: 0.0 }
+    for i in 0..rows.len() {
+        let (y, much, name, color) = rows[i]
+        let most = if weighs { MEMORY.0 } else { OPENS.0 }
+        // The race is in real time: each second of it is one second of the film.
+        let now = if weighs { much * arrive(t, WEIGHED, 0.5) } else { (t - RACE).max(0.0).min(much) }
+        let arrived = if weighs { WEIGHED + 0.3 } else { RACE + much }
+        let hit = bloodshot.impact_push(t - arrived, 0.4)
+        let (drop, tilt) = if i == 1 { falling(t) } else { (0.0f32, 0.0f32) }
+        if i == 1 { stage.bleed_begin(view) }
+        stage.layer_begin(view, bloodshot.gpu.LayerTransform { ty: drop, rotate_deg: tilt, anchor_x: LEFT, anchor_y: y, opacity: if weighs { ui.clamp01((t - WEIGHED + 0.25) / 0.15) } else { ui.clamp01((t - RACE + 0.4) / 0.15) * (1.0 - ui.clamp01((t - WEIGHED + 0.5) / 0.2)) } })
+        block(mut stage, LEFT, y, LONG, 92.0, ink(0x0c0d33), 1.0)
+        block(mut stage, LEFT, y - 2.0 * hit, LONG * now / most, 92.0 + 4.0 * hit, bloodshot.mix_color(ink(color), ink(CREAM), 0.15 * hit), 1.0)
+        let small: f32 = 21.0
+        type_mono(mut view, mut stage, "racer $i", name, LEFT - 20.0 - name.len.to_f32() * small * MONO_WIDE, y + 32.0, small, ink(CREAM))
+        // What it weighs goes down with it.
+        if i == 1 && t >= FALLS { film.words.put(mut stage, "590 MB", heavy) }
+        stage.layer_end(view)
+        if i == 1 { stage.bleed_end(view) }
+        // The bird that races sits on the end of its bar; the old one is only a shadow.
+        if !weighs && t < WEIGHED - 0.5 {
+            stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+            let runs = t > RACE && t < arrived
+            let lands = arrive(t, arrived, 0.2)
+            film.raven.draw(mut stage, Pose {
+                x: LEFT + LONG * now / most + 6.0, y: y + (if runs { 24.0f32 } else { between(24.0, 46.0 - 9.0 * hit, lands) }), size: 82.0, to_right: true
+                lean: if runs { -0.75 } else { -0.75 * (1.0 - lands) * (if t > RACE { 1.0f32 } else { 0.0 }) }, legs: if runs { 0.3 } else { 1.0 }
+                wing: if runs { flap(t, if i == 0 { 0.14 } else { 0.5 }) } else { 1.0 }, flat: if i == 0 { .None } else { .Some(ink(0x6e72b8)) }
+            })
+            stage.layer_end(view)
+        }
+    }
+    film.words.say(mut stage, view, t, "0.7 s", Say { x: LEFT + 16.0, y: 283.0, size, align: 0.0, at: RACE + OPENS.1, until: WEIGHED - 0.5, color: ink(NIGHT) })
+    film.words.say(mut stage, view, t, "2.6 s", Say { x: LEFT + 16.0, y: 423.0, size, align: 0.0, at: RACE + OPENS.0, until: WEIGHED - 0.5 })
+    film.words.say(mut stage, view, t, "170 MB", Say { x: LEFT + 12.0, y: 283.0, size, align: 0.0, at: WEIGHED + 0.1, color: ink(NIGHT) })
+    if t < FALLS { film.words.say(mut stage, view, t, "590 MB", Say { at: WEIGHED + 0.1, ..heavy }) }
+}
+
+/// How far down it is, and how far it hangs over, in degrees: one end gives first.
+priv fn falling(t: f32) -> (f32, f32) {
+    let s = (t - FALLS).max(0.0)
+    (1500.0 * (s - 0.3).max(0.0) * (s - 0.3).max(0.0), 9.0 * arrive(s, 0.0, 0.25) + 30.0 * (s - 0.3).max(0.0))
+}

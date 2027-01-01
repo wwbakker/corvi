@@ -1,0 +1,176 @@
+/// The raven of Corvi's icon, from `assets/icon.svg` itself: flat, as the icon has it, and as a thing of metal and enamel.
+namespace bloodshot.corvi_trailer
+
+const ICON_FILE: str = "src/examples/studies/corvi_trailer/icon.svg"
+
+/// One flat triangle, with its square from -0.5 to 0.5, and which of its edges another triangle has too.
+@derive(Copy) priv struct Facet { at: [f32; 6], shared: u32 }
+
+struct Raven { priv body: Vec<Facet>, priv wing: Vec<Facet>, priv eye: Vec<Facet> }
+
+/// How a flat raven is held.
+@derive(Copy)
+struct Pose {
+    x: f32
+    y: f32
+    size: f32
+    /// In radians: more lifts its tail.
+    lean: f32 = 0.0
+    /// 1 folds its wing along its back, and -1 raises it.
+    wing: f32 = 1.0
+    legs: f32 = 1.0
+    /// It looks to the left, unless this is true.
+    to_right: bool = false
+    alpha: f32 = 1.0
+    /// All of it in one colour, for a silhouette.
+    flat: Option<ui.Color> = Option.None
+}
+
+/// Where its wing and its legs begin, from the middle of its square.
+priv const SHOULDER: f32 = -0.276
+priv const HIP: f32 = 0.2
+
+/// Which part of the raven a path of the icon is. The first path is the ground of the icon.
+@derive(Copy, Eq)
+priv enum Part { Ground, Body, Wing, Eye }
+priv fn part_of(doc: bloodshot.SvgDocument, i: u64) -> Part {
+    let Some(fill) = doc.paths[i].fill else { return .Ground }
+    if i == 0 { return .Ground }
+    if fill.r > 0.5 { .Body } else if fill.b > 0.5 { .Wing } else { .Eye }
+}
+
+fn read_icon() -> bloodshot.SvgDocument needs { std.sys.Fs } fails { bloodshot.Error } {
+    let Some(text): Option<str> = try std.sys.Fs.read_text(ICON_FILE) else {
+        fail bloodshot.Error { kind: bloodshot.ErrorKind.InvalidInput, detail: "${ICON_FILE} could not be read" }
+    }
+    // It begins with a comment, which the parser refuses.
+    let Some(from): Option<u64> = try text.find("<svg") else {
+        fail bloodshot.Error { kind: bloodshot.ErrorKind.InvalidInput, detail: "${ICON_FILE} is no drawing" }
+    }
+    bloodshot.parse_svg(text[from..])?
+}
+
+fn Raven.flat(doc: bloodshot.SvgDocument) -> Raven fails { bloodshot.Error } {
+    let it = Raven { body: [], wing: [], eye: [] }
+    for i in 0..doc.paths.len() {
+        let part = part_of(doc, i)
+        if part == .Ground { continue }
+        for one in facets(doc.paths[i].triangulate(0.6)?) {
+            match part { .Body => it.body.push(one), .Wing => it.wing.push(one), .Eye => it.eye.push(one), .Ground => {} }
+        }
+    }
+    it
+}
+
+priv fn facets(from: bloodshot.SvgTriangles) -> Vec<Facet> {
+    let out: Vec<Facet> = []
+    let n = from.indices.len() / 3
+    for i in 0..n {
+        let corner: [u32; 3] = [from.indices[i * 3], from.indices[i * 3 + 1], from.indices[i * 3 + 2]]
+        let at: [f32; 6] = [0.0; 6]
+        for k in 0..3u64 {
+            let p = from.vertices[corner[k].to_u64()]
+            at[k * 2] = p.x / 1024.0 - 0.5
+            at[k * 2 + 1] = p.y / 1024.0 - 0.5
+        }
+        let shared = 0u32
+        let marks: [u32; 3] = [ui.engine.TRI_SHARP_AB, ui.engine.TRI_SHARP_BC, ui.engine.TRI_SHARP_CA]
+        for k in 0..3u64 { if is_shared(from, n, i, corner[k], corner[(k + 1) % 3]) { shared = shared | marks[k] } }
+        out.push(Facet { at, shared })
+    }
+    out
+}
+
+priv fn is_shared(from: bloodshot.SvgTriangles, n: u64, but: u64, a: u32, b: u32) -> bool {
+    for i in 0..n {
+        if i == but { continue }
+        let hits = 0u32
+        for k in 0..3u64 { if from.indices[i * 3 + k] == a || from.indices[i * 3 + k] == b { hits += 1u32 } }
+        if hits == 2u32 { return true }
+    }
+    false
+}
+
+/// Draw it, in the layer that is open.
+fn Raven.draw(r: Raven, mut stage: bloodshot.Stage, p: Pose) {
+    paint(mut stage, r.body.view_of(), p, HIP, p.legs, p.flat ?? ink(ORANGE))
+    paint(mut stage, r.wing.view_of(), p, SHOULDER, p.wing, p.flat ?? ink(ULTRAMARINE))
+    if p.flat.is_none() { paint(mut stage, r.eye.view_of(), p, HIP, 1.0, ink(0x000000)) }
+}
+
+/// What is below `joint` is `reach` as long: so a wing beats, and legs are drawn in.
+priv fn paint(mut stage: bloodshot.Stage, shape: [Facet], p: Pose, joint: f32, reach: f32, color: ui.Color) {
+    let (s, c) = std.f32.sin_cos(p.lean)
+    let side: f32 = if p.to_right { -1.0 } else { 1.0 }
+    for one in shape {
+        let q: [f32; 6] = [0.0; 6]
+        for k in 0..3u64 {
+            let x = one.at[k * 2]
+            let y = if one.at[k * 2 + 1] > joint { joint + (one.at[k * 2 + 1] - joint) * reach } else { one.at[k * 2 + 1] }
+            q[k * 2] = p.x + (x * c - y * s) * p.size * side
+            q[k * 2 + 1] = p.y + (x * s + y * c) * p.size
+        }
+        stage.tri(ui.engine.tri_solid(q[0], q[1], q[2], q[3], q[4], q[5], color, p.alpha, ui.engine.NO_CLIP, one.shared))
+    }
+}
+
+/// The beat of a wing at a time: down slowly, and up fast.
+fn flap(t: f32, each: f32) -> f32 {
+    let u = t / each - (t / each).floor()
+    if u < 0.62 { between(-0.75, 1.0, glide(u, 0.0, 0.62)) } else { between(1.0, -0.75, glide(u, 0.62, 0.38)) }
+}
+
+/// The raven as a thing: its body and its eye, and a wing that is there on both sides.
+@derive(Copy)
+struct Statue { body: bloodshot.MeshId, wing: bloodshot.MeshId, eye: bloodshot.MeshId }
+
+/// It is one unit high and wide, around the middle of the icon.
+fn Statue.cast(doc: bloodshot.SvgDocument, mut g: bloodshot.Geometry3D) -> Statue fails { bloodshot.Error } {
+    Statue {
+        body: g.add(cast_part(doc, .Body, 0.11, 0.016)?)
+        wing: g.add(cast_part(doc, .Wing, 0.034, 0.010)?)
+        eye: g.add(cast_part(doc, .Eye, 0.118, 0.002)?)
+    }
+}
+
+priv fn cast_part(doc: bloodshot.SvgDocument, part: Part, depth: f32, bevel: f32) -> bloodshot.Mesh3D fails { bloodshot.Error } {
+    let only = bloodshot.SvgDocument { view_box: doc.view_box, paths: [] }
+    for i in 0..doc.paths.len() { if part_of(doc, i) == part { only.paths.push(doc.paths[i].clone()) } }
+    only.to_mesh(bloodshot.SvgMeshOptions {
+        tolerance: 0.5, scale: 1.0 / 1024.0
+        extrude: .Some(bloodshot.ExtrudeOptions { depth, bevel, bevel_segments: 3u32 })
+    })?
+}
+
+fn enamel(rgb: u32) -> bloodshot.Material3D {
+    let c = ink(rgb)
+    bloodshot.Material3D {
+        albedo: v(c.r.max(0.0), c.g.max(0.0), c.b.max(0.0)), roughness: 0.42, clearcoat: 0.45, coat_roughness: 0.14
+    }
+}
+
+/// Its wings are lifted from the shoulder, and turn away from the body on the line from there down its back.
+priv const HINGE: bloodshot.V3 = bloodshot.V3 { x: -0.12, y: 0.21, z: 0.0 }
+priv const ALONG: bloodshot.V3 = bloodshot.V3 { x: 0.62, y: -0.78, z: 0.0 }
+
+/// Put it in the scene. `spread` is how far its wings are open: at 0 they lie along its sides, and at 1 they are stretched out behind it.
+fn Statue.place(it: Statue, mut s: bloodshot.Scene3D, at: bloodshot.Transform3D, spread: f32) {
+    s.instance(it.body, at, enamel(ORANGE))
+    s.instance(it.eye, at, bloodshot.Material3D { albedo: v(0.002, 0.002, 0.003), roughness: 0.08, clearcoat: 1.0 })
+    for side in [1.0f32, -1.0] {
+        let out = bloodshot.Transform3D.at(v(0.0, 0.0, side * 0.078))
+        // The far one is a little higher, so that both are seen.
+        let lift = spread * (if side > 0.0 { 0.95f32 } else { 1.3 })
+        let up = bloodshot.Transform3D.at(HINGE).rotated_about(v(0.0, 0.0, 1.0), lift)
+        let hinge = bloodshot.Transform3D.compose(up, bloodshot.Transform3D.at(v(0.0, 0.0, 0.0)).rotated_about(ALONG, -side * (0.10 + 0.45 * spread)))
+        let back = bloodshot.Transform3D.at(HINGE.mul(-1.0))
+        let turned = bloodshot.Transform3D.compose(out, bloodshot.Transform3D.compose(hinge, back))
+        s.instance(it.wing, bloodshot.Transform3D.compose(at, turned), enamel(ULTRAMARINE))
+    }
+}
+
+/// Only its eye, with its middle at a place.
+fn Raven.draw_eye(r: Raven, mut stage: bloodshot.Stage, x: f32, y: f32, size: f32, color: ui.Color) {
+    // The eye is up and left of the middle of its square.
+    paint(mut stage, r.eye.view_of(), Pose { x: x + 0.198 * size, y: y + 0.315 * size, size }, HIP, 1.0, color)
+}

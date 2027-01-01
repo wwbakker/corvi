@@ -1,0 +1,96 @@
+/// "Plan. Build. Review. Again.": the raven flies a workflow, and is sent back once.
+namespace bloodshot.corvi_trailer
+
+priv const STOPS: [(f32, str); 4] = [(126.0, "plan"), (362.0, "implement"), (598.0, "review"), (834.0, "pull request")]
+priv const ROW: f32 = 372.0
+/// Where it lands and when: it is at the review twice.
+const FLIGHTS: [(u64, f32); 6] = [(0, 0.5), (1, 1.5), (2, 2.5), (1, 4.0), (2, 5.0), (3, 6.0)]
+const REFUSED: f32 = 3.0
+const AGAIN: f32 = 3.5
+
+fn show_flow(film: Film, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>, t: f32) {
+    sky(mut stage, view, t, between(0.35, 1.0, glide(t, 6.0, 0.7)), between(90.0, 30.0, glide(t, 6.0, 1.2)))
+    let words: [(str, f32, f32); 3] = [("PLAN.", 0.0, 0.5), ("BUILD.", 0.0, 1.5), ("REVIEW.", 0.0, 2.5)]
+    let wide: f32 = 34.0 * 2.0
+    for one in words { wide += film.words.width(one.0, 106.0) }
+    let x = (W - wide) / 2.0
+    for one in words {
+        film.words.say(mut stage, view, t, one.0, Say { x, y: 170.0, size: 106.0, align: 0.0, at: one.2, until: AGAIN - 0.13, comes: .Slam })
+        x += film.words.width(one.0, 106.0) + 34.0
+    }
+    film.words.say(mut stage, view, t, "AGAIN.", Say { y: 192.0, size: 178.0, at: AGAIN, until: 4.75, comes: .Slam, color: ink(YELLOW) })
+    film.words.say(mut stage, view, t, "UNTIL IT IS GOOD.", Say { y: 186.0, size: 140.0, at: 5.0, color: ink(CREAM) })
+
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+    for i in 0..3u64 {
+        let u = glide(t, FLIGHTS[i].1 - 0.1 + 0.2, 0.6)
+        line(mut stage, pt(STOPS[i].0 + 92.0, ROW), pt(between(STOPS[i].0 + 92.0, STOPS[i + 1].0 - 96.0, u), ROW), 3.0, ink(LILAC), 0.8)
+        let tip = STOPS[i + 1].0 - 94.0
+        if u > 0.97 { stage.fill_polygon([pt(tip, ROW), pt(tip - 11.0, ROW - 7.0), pt(tip - 11.0, ROW + 7.0)], ink(LILAC), 0.9) }
+    }
+    // The way back goes under them.
+    let back = Bow { from: pt(STOPS[2].0, ROW + 36.0), by: pt((STOPS[1].0 + STOPS[2].0) / 2.0, ROW + 150.0), to: pt(STOPS[1].0, ROW + 40.0) }
+    back.draw(mut stage, glide(t, REFUSED, 0.6), (4.0, 4.0), 22, ink(YELLOW), 1.0)
+    if t > REFUSED + 0.55 { stage.fill_polygon([pt(STOPS[1].0 - 3.0, ROW + 33.0), pt(STOPS[1].0 + 12.0, ROW + 44.0), pt(STOPS[1].0 - 6.0, ROW + 51.0)], ink(YELLOW), 1.0) }
+    stage.layer_end(view)
+
+    for i in 0..STOPS.len() { stop(mut stage, mut view, i, t) }
+    fly(film, mut stage, view, t)
+}
+
+/// What a step is at a time: nothing yet, at work, refused, or done.
+priv fn color_of(i: u64, t: f32) -> ui.Color {
+    let last: f32 = -1.0
+    for one in FLIGHTS { if one.0 == i && t >= one.1 { last = one.1 } }
+    if last < 0.0 { return ink(0x4a4d94) }
+    if i == 2 && t >= REFUSED && t < 5.0 { return ink(RED) }
+    let done = if i == 2 && t >= 5.0 { 5.5f32 } else if i == 3 { 6.5 } else { last + 0.85 }
+    bloodshot.mix_color(ink(ORANGE), ink(GREEN), arrive(t, done, 0.2))
+}
+
+priv fn stop(mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>, i: u64, t: f32) {
+    let (x, name) = STOPS[i]
+    let u = bloodshot.type_spring(t - 0.08 * i.to_f32(), 0.3, 0.7)
+    if u < 0.02 { return }
+    let shake = if i == 2 { 9.0 * std.f32.sin((t - REFUSED) * 42.0) * bloodshot.impact_push(t - REFUSED, 0.5) } else { 0.0f32 }
+    let dip: f32 = 0.0
+    for one in FLIGHTS { if one.0 == i { dip += 7.0 * bloodshot.impact_push(t - one.1, 0.35) } }
+    let color = color_of(i, t)
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform { opacity: ui.clamp01((t - 0.08 * i.to_f32()) / 0.15), tx: shake, ty: dip, sx: u, sy: u, anchor_x: x, anchor_y: ROW })
+    box(mut view, "stop $i", x - 90.0, ROW - 32.0, 180.0, 64.0, bloodshot.PanelSpec { radius: 12.0, fill: ink(0x070926), border: color, border_w: 2.6 })
+    let size: f32 = 19.0
+    let long = name.len.to_f32() * size * MONO_WIDE
+    type_mono(mut view, mut stage, "stop name $i", name, x - long / 2.0, ROW - size * 0.72, size, ink(CREAM))
+    stage.layer_end(view)
+}
+
+priv fn fly(film: Film, mut stage: bloodshot.Stage, view: ui.View<bloodshot.PreviewMsg>, t: f32) {
+    let size: f32 = 92.0
+    // Its feet are this far under its middle.
+    let feet = 0.435 * size
+    let from = pt(-90.0, 150.0)
+    let left: f32 = 0.0
+    for one in FLIGHTS {
+        let to = pt(STOPS[one.0].0, ROW - 33.0 - feet)
+        if t < one.1 {
+            let start = (one.1 - 0.5).max(left)
+            let u = glide(t, start, one.1 - start)
+            let high = ((to.x - from.x).abs() * 0.34).max(60.0)
+            let at = Bow { from, by: pt((from.x + to.x) / 2.0, from.y.min(to.y) - high), to }.at(u)
+            let air = (u * 6.0).min(1.0).min((1.0 - u) * 5.0)
+            stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+            film.raven.draw(mut stage, Pose { x: at.x, y: at.y, size, to_right: to.x > from.x, lean: -0.6 * air, legs: 1.0 - 0.8 * air, wing: between(1.0, flap(t, 0.25), air) })
+            stage.layer_end(view)
+            return
+        }
+        from = to
+        left = one.1
+    }
+    // At the end of it all it is pleased with itself.
+    let proud = ui.clamp01((t - 6.5) * 20.0)
+    let hop = proud * std.f32.sin((t - 6.5) * 2.0 * std.f32.PI).abs()
+    let sunk = 5.0 * bloodshot.impact_push(t - left, 0.35) - 20.0 * hop
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+    film.raven.draw(mut stage, Pose { x: from.x, y: from.y + sunk, size, to_right: true, wing: 1.0 - 1.5 * hop })
+    stage.layer_end(view)
+}

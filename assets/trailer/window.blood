@@ -1,0 +1,60 @@
+/// Corvi itself: pictures of its window with made-up work in it, which `bun run trailer` takes before it makes the film.
+namespace bloodshot.corvi_trailer
+
+/// The pictures, in the order they are shown. Each has the slot after that of the one before it, from 1.
+const PICTURES: [str; 4] = ["change-workflow", "change-questions", "change-files", "project-insights-graph"]
+fn picture_file(i: u64) -> str { "src/examples/studies/corvi_trailer/shots/${PICTURES[i]}.png" }
+
+/// A place in a picture, from 0 to 1, and how large the picture is there: 1 fits the screen.
+@derive(Copy) priv struct Look { x: f32, y: f32, near: f32, turn: f32 }
+/// Each is shown for two seconds, and the camera goes from the first of these to the second.
+/// Not far up or down: lines of text that race past are flashes.
+priv const LOOKS: [(Look, Look); 4] = [
+    (Look { x: 0.5, y: 0.5, near: 0.86, turn: 0.16 }, Look { x: 0.66, y: 0.44, near: 1.9, turn: 0.0 })
+    (Look { x: 0.70, y: 0.355, near: 2.2, turn: -0.10 }, Look { x: 0.76, y: 0.36, near: 2.0, turn: 0.0 })
+    (Look { x: 0.24, y: 0.16, near: 2.5, turn: 0.10 }, Look { x: 0.42, y: 0.24, near: 2.0, turn: 0.0 })
+    (Look { x: 0.60, y: 0.30, near: 2.1, turn: -0.08 }, Look { x: 0.5, y: 0.5, near: 0.9, turn: 0.0 })
+]
+priv const NAMES: [str; 4] = ["ITS WORKFLOW.", "ITS QUESTIONS.", "ITS FILES.", "ONE WINDOW."]
+
+fn show_window(film: Film, mut stage: bloodshot.Stage, view: ui.View<bloodshot.PreviewMsg>, t: f32) {
+    sky(mut stage, view, t, 0.6, 90.0)
+    let i = std.num.min<u64>((t / 2.0).max(0.0).to_u64(), PICTURES.len() - 1)
+    let here = t - 2.0 * i.to_f32()
+    let (a, b) = LOOKS[i]
+    // It goes fast at first, and never quite stops.
+    let u = 0.86 * arrive(here, 0.0, 1.0) + 0.07 * here
+    let (x, y, near, turn) = (between(a.x, b.x, u), between(a.y, b.y, u), between(a.near, b.near, u), between(a.turn, b.turn, u))
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+    tilted(mut stage, near, turn, x, y)
+    stage.image((i + 1).to_u32(), ui.Rect.new(0.0, 0.0, W, H), 1.0)
+    stage.layer_end(view)
+
+    // The words have a ground of their own, for the window is full of words. It stays at a cut: what goes and comes
+    // back that fast is a flash.
+    let name = NAMES[i]
+    let size: f32 = 96.0
+    let wide = film.words.width(name, size)
+    let before = if i == 0 { -84.0 } else { film.words.width(NAMES[i - 1], size) }
+    let strip = between(before, wide, arrive(here, if i == 0 { 0.12 } else { 0.0 }, 0.3)) + 84.0
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+    block(mut stage, 0.0, 406.0, strip, 100.0, ink(ORANGE), 1.0)
+    stage.layer_end(view)
+    film.words.say(mut stage, view, here, name, Say { x: 50.0, y: 490.0, size, align: 0.0, at: 0.16, color: ink(NIGHT) })
+}
+
+/// Hang what is in the layer on a wall that is turned a little, with a place of it in the middle of the screen.
+priv fn tilted(mut stage: bloodshot.Stage, near: f32, turn: f32, x: f32, y: f32) {
+    let (s, c) = std.f32.sin_cos(turn)
+    let far: f32 = 1500.0
+    let corner: [ui.canvas.Pt; 4] = [pt(0.0, 0.0); 4]
+    let of: [(f32, f32); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    for k in 0..4u64 {
+        let (px, py) = ((of[k].0 - x) * W * near, (of[k].1 - y) * H * near)
+        let depth = far / (far + px * s)
+        corner[k] = pt(W / 2.0 + px * c * depth, H / 2.0 + py * depth)
+    }
+    // The effect counts in pixels, and there are two to a point.
+    for k in 0..4u64 { corner[k] = pt(corner[k].x * 2.0, corner[k].y * 2.0) }
+    stage.layer_effect(bloodshot.gpu.LayerEffect.corner_pin(ui.Rect.new(0.0, 0.0, W * 2.0, H * 2.0), corner))
+}
