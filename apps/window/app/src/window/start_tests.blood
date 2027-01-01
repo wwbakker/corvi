@@ -10,7 +10,7 @@ priv fn refused(args: [str]) -> (u8, str) {
 
 test "without arguments it is Corvi" {
     let start = read_start([])?
-    assert start == (Start { server: .None, memory: .None, drawn: false, screen: .None, look: .None, list: false, trying: .None, keeper: 0, headless_render: .None, frames: .None, size: .None })
+    assert start == (Start { server: .None, memory: .None, drawn: false, screen: .None, look: .None, list: false, another: false, trying: .None, keeper: 0, headless_render: .None, frames: .None, size: .None })
     assert !start.is_drawn()
 }
 
@@ -23,6 +23,7 @@ test "what the scripts of the checkout start it with is read" {
     assert !tried.is_drawn()
     assert read_start(["--drawn", "--trying", "my-branch"])?.is_drawn()
     assert read_start(["--list"])?.list
+    assert read_start(["--another"])?.another
     let picture = read_start(["--look", "dusk", "--screen", "project", "--headless-render", "/tmp/project.png", "--frames", "3"])?
     assert picture.screen == .Some("project")
     assert picture.is_drawn()
@@ -33,7 +34,7 @@ test "help is an answer, and names every option" {
     for flag in ["--help", "-h"] {
         let (code, said) = refused([flag.clone()])
         assert code == 0
-        for option in ["--server", "--memory", "--drawn", "--screen", "--look", "--list", "--trying", "--keeper", "--headless-render", "--frames", "--size"] {
+        for option in ["--server", "--memory", "--drawn", "--screen", "--look", "--list", "--another", "--trying", "--keeper", "--headless-render", "--frames", "--size"] {
             assert said.contains(option)
         }
         for (look, _) in LOOK_IDS { assert said.contains(look) }

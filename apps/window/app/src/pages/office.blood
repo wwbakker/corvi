@@ -133,12 +133,16 @@ pub struct Office {
     /// The project of the new idea, by its key, while it is closed. Or its workspace, by its id, when the projects of that were not read
     /// yet: then it is for the one that was used last there.
     idea_waits: str = ""
+    /// The repositories that the idea got from its project, as they were then.
+    idea_given: Vec<corvi_api.CheckoutSpec> = []
     /// What came with the project that was imported last.
     imported: Option<corvi_api.ProjectImported> = .None
     /// Counts the dialogs that ask a remote, which can take long: an answer is for the dialog that asked, and no later one.
     turn: u64 = 0
     /// The workspaces whose projects were read.
     read: Vec<str> = []
+    /// Those where that was refused. Without an answer it is read once its server is there.
+    unread: Vec<str> = []
 }
 
 // --- Which project
@@ -303,7 +307,7 @@ fn Model.pick_project(mut m: Model, id: str) {
 priv fn Model.settle_idea(mut m: Model, workspace: str) {
     m.office.idea_waits = ""
     let .Some(at) = m.last_project_in(workspace) else { return }
-    if m.has_given_repositories() { m.repos[0] = idea_specs(m.projects[at]) }
+    m.give_repositories(.Some(at))
     m.pick_project(m.projects[at].id.clone())
     m.unfold_idea()
 }
@@ -328,7 +332,14 @@ priv fn idea_specs(one: Project) -> Vec<corvi_api.CheckoutSpec> {
 
 /// Whether the idea has only the repositories that its project gave it, and no choice of yours.
 fn Model.has_given_repositories(m: Model) -> bool {
-    m.repos[0].is_empty() || m.project_at(m.idea_workspace(), m.idea_project()) is .Some(at) && m.repos[0] == idea_specs(m.projects[at])
+    m.repos[0].is_empty() || m.repos[0] == m.office.idea_given
+}
+
+/// The idea gets the repositories of this project, unless you chose some.
+priv fn Model.give_repositories(mut m: Model, project: Option<u64>) {
+    if !m.has_given_repositories() { return }
+    m.office.idea_given = if project is .Some(at) { idea_specs(m.projects[at]) } else { [] }
+    m.repos[0] = m.office.idea_given.clone()
 }
 
 /// Start an idea in this project. One that is not on the computer is left out of its repositories.
@@ -340,7 +351,7 @@ fn Model.idea_in(mut m: Model, project: u64) {
 /// Start an idea in this workspace, and in this project of it or in none. One that was begun keeps what you chose for it.
 fn Model.start_idea(mut m: Model, workspace: u64, project: Option<u64>) {
     if workspace >= m.workspace_ids.len() { return }
-    if m.has_given_repositories() { m.repos[0] = if project is .Some(at) { idea_specs(m.projects[at]) } else { [] } }
+    m.give_repositories(project)
     m.pick(.IdeaWorkspace, workspace)
     if project is .Some(at) { m.pick_project(m.projects[at].id.clone()) }
     m.open_idea()
@@ -907,9 +918,10 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
     match what {
         // The workspace may be gone since it was asked.
         .Listed { workspace } => if is_good && m.workspace_ids.contains(workspace) && (try std.json.decode<corvi_api.ProjectList>(body)) is .Ok(it) {
+            m.office.unread.retain({ one => one != workspace })
             if !m.office.read.contains(workspace) { m.office.read.push(workspace.clone()) }
             m.adopt_projects(workspace, it.projects.view_of())
-        }
+        } else if status != 0 && !m.office.unread.contains(workspace) { m.office.unread.push(workspace.clone()) }
         .Made => {
             m.office.is_busy = false
             let Ok(it) = try std.json.decode<corvi_api.ProjectRecord>(body) else {

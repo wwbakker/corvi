@@ -2,12 +2,14 @@
 namespace corvi_desktop
 
 const TITLE: str = "Corvi"
+/// How long a window that only just started may take to answer another start.
+const OPENS_WITHIN_NS: u64 = 5_000_000_000
 
 priv fn ignore(mut _m: Model, move _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.sys.ProcSys, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, Buttons, corvi_tray.MenuBarSys, std.os.Libc } {
-        // Before all else: only what is asked for right may open a window, or bring back the one in the tray.
+        // Before all else: only what is asked for right may open a window, or bring the one that is open forward.
         let start = try { read_start(std.os.args())? } catch { usage => return cli.report(usage) }
         if start.list {
             for scene in scenes() { std.sys.Stdio.write_out("${scene.name}\n") ?? return 1 }
@@ -18,9 +20,13 @@ pub fn main() -> u8 {
         let is_named = start.server.is_some()
         let is_drawn = start.is_drawn()
         let places = corvi_base.places_of(std.sys.Env.vars())
-        if !is_drawn && !is_named && is_brought_back(places) { return 0 }
         // A server that was named is one to try things on: the window leaves nothing behind then.
         let memory = start.memory.clone() ?? (if is_named { "" } else { "${places.state}/corvi-window" })
+        let path = if memory.is_empty() { "" } else { "$memory/window.json" }
+        // A window that begins again is wanted itself, also beside another one. It is the same process as before.
+        let begins_again = Keeper.at(path).kept.page is .Some(page) && page.process == .Some(std.sys.Process.pid().to_u64())
+        let is_one_enough = !is_drawn && !is_named && !start.another && !begins_again
+        if is_one_enough && is_brought_back(places, 0) { return 0 }
         if !is_drawn { arrange_fonts(beside.window, places, memory) }
         let m = if is_drawn { Model.opened() } else { Model.empty() }
         if start.headless_render.is_some() { m.habits.window = size_in(start.size ?? "") ?? Room { w: OPENS_AT.w, h: OPENS_AT.h } }
@@ -55,7 +61,11 @@ pub fn main() -> u8 {
                 }
             }
         }
-        let path = if memory.is_empty() { "" } else { "$memory/window.json" }
+        // When Corvi is started twice, the server of the first window can be there before that window is.
+        if is_one_enough && !served.is_own && is_brought_back(places, OPENS_WITHIN_NS) {
+            served.end()
+            return 0
+        }
         match run_served(title, move m, move served, path) {
             .Unopened => 2
             .Closed => 0

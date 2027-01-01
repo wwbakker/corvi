@@ -123,7 +123,7 @@ priv fn Session.tend_icon(mut s: Session, mut r: ui.app.Runner<ui.app.Main, Msg>
         if deed_of(heard) is .Some(msg) { let _ = r.send(mut s, ui.app.MAIN, msg, { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
         // Another version was installed meanwhile, and Corvi was started to have that.
         let is_old = heard is .Recalled && served.beside.window != (std.sys.Process.self_path() ?? "")
-        if is_old && s.live.m.unsaved().is_empty() { s.live.m.wants_restart = true } else if s.live.m.comes_forward(heard) { s.live.m.wants_front = true }
+        if is_old && s.live.m.loses_nothing() { s.live.m.wants_restart = true } else if s.live.m.comes_forward(heard) { s.live.m.wants_front = true }
         s.live.is_unsettled = true
     }
     // A window that others look after, or that nobody could bring back, is closed as any other.
@@ -421,6 +421,6 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     }
     // What changed in the last moment is kept too.
     s.finish(mut calls, mut feeds)
-    keeper.keep(s.live.m.habits_now())
+    keeper.keep(if s.live.m.wants_restart { s.live.m.habits_to_return(std.sys.Process.pid()) } else { s.live.m.habits_now() })
     if !has_opened { .Unopened } else if s.live.m.wants_restart { .Restart } else { .Closed }
 }

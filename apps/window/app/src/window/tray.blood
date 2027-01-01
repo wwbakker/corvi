@@ -58,7 +58,7 @@ fn Model.show_waiting(mut m: Model) {
 fn Model.tray_face(m: Model, title: str) -> corvi_tray.Face {
     let rows = m.tray_rows()
     let wants_you = rows.any({ row => row.id == WAITING_ROW })
-    corvi_tray.Face { title: title.clone(), icon: "corvi", rows, is_away: m.is_away, wants_you }
+    corvi_tray.Face { title: title.clone(), icon: "corvi", rows, can_come: m.is_away || m.can_come_forward, wants_you }
 }
 
 fn Model.tray_rows(m: Model) -> Vec<corvi_tray.Row> {
@@ -110,16 +110,35 @@ fn Model.put_away(mut m: Model) {
     m.is_away = true
 }
 
-/// Brings back the window of a Corvi that runs already and is only in the tray. True when it did, and there is nothing to start.
-fn is_brought_back(places: corvi_base.Places) -> bool needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
+/// Whether the window can begin again as the version that was installed meanwhile, and nobody misses anything.
+fn Model.loses_nothing(m: Model) -> bool { m.unsaved().is_empty() && m.dialog is .None && m.drafts().is_empty() }
+
+/// Brings the window of a Corvi that runs already to the user, from the tray or from behind others. True when it did, and there is
+/// nothing to start. Where the desktop cannot bring one forward, only a window in the tray comes. A window that does not answer yet is
+/// asked again for as long as `within_ns`.
+fn is_brought_back(places: corvi_base.Places, within_ns: u64) -> bool needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
     // macOS starts no second one: it tells the first (`menubar.m`).
     if std.os.macos() { return false }
     let address = places.variable("DBUS_SESSION_BUS_ADDRESS") ?? return false
-    for (port, _) in corvi_base.servers_in(places) {
-        let window = corvi_base.keeper_of(places, port)
-        if window > 0 && window <= std.u32.MAX.to_u64() && corvi_tray.bring_back(address, window.to_u32()) { return true }
+    let until = std.sys.Clock.now() + within_ns
+    // One that begins again has no server for a moment, and stays the same process.
+    let silent: Vec<u64> = []
+    loop {
+        for (port, server) in corvi_base.servers_in(places) {
+            let window = corvi_base.keeper_of(places, port)
+            // A server without a window, or whose window is closed.
+            if window == 0 || window == server || window > std.u32.MAX.to_u64() || !corvi_base.is_running(window) { continue }
+            match corvi_tray.bring_back(address, window.to_u32()) {
+                .Some(true) => return true
+                .Some(false) => silent.retain({ one => one != window })
+                .None => if !silent.contains(window) { silent.push(window) }
+            }
+        }
+        let is_awaited = false
+        for one in silent { if corvi_base.is_running(one) { is_awaited = true } }
+        if !is_awaited || std.sys.Clock.now() >= until { return false }
+        std.sys.Clock.sleep(std.time.millis(LOOK_AGAIN_MS.to_i64()))
     }
-    false
 }
 
 fn tray_icon(places: corvi_base.Places) -> corvi_tray.Icon needs { std.sys.Process } {

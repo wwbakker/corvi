@@ -42,13 +42,29 @@ pub struct Habits {
     @std.Json(omit_empty) terminal_kind: str
     @std.Json(omit_empty) terminal_profile: str
     @std.Json(omit_empty) terminal_place: str
+    /// The page to go back to. It is there only from a restart until the window that came of it has read it.
+    @std.Json(omit_empty) page: Option<KeptPage>
+}
+
+/// A page of the window, by names that the next window knows too.
+@derive(std.Json, Eq, Show)
+pub struct KeptPage {
+    name: str
+    /// The change, the project with its workspace before it, or the workspace that it is of.
+    @std.Json(omit_empty) of: str
+    /// Which of its views, or which page of the settings.
+    @std.Json(omit_empty) view: str
+    /// The workspace whose lists have it.
+    @std.Json(omit_empty) workspace: str
+    /// The process that begins again, which it does as itself on Linux.
+    @std.Json(omit_empty) process: Option<u64>
 }
 
 pub fn Habits.nothing() -> Habits {
     Habits {
         theme: "", terminal_text: .None, interface_size: .None, mono_font: "", column: .None, list: .None, terminal_share: .None, catalogue: .None, list_hidden: .None
         docs_hidden: .None, compare_beside: .None, as_page: .None, opening_ms: .None, update_seen: "", last_project: "", last_projects: .None, folded: .None, start_agent: .None, convert_agent: .None, pickup_workflow: .None, terminal_kind: ""
-        terminal_profile: "", terminal_place: ""
+        terminal_profile: "", terminal_place: "", page: .None
     }
 }
 

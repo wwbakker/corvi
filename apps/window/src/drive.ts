@@ -25,8 +25,9 @@
  * What it is used on has to be named. `--try` is this checkout on a sandbox server of its own, which goes when the steps
  * are done; with `--drawn` it is over made-up data, with something on every page. Or a server, one made to try things on
  * (`bun run sandbox:server`): every step is really done there, publishing included. Or a home folder that an app was
- * installed in to try it, whose window starts its own server: `HOME=<folder> bun run app:install`, and then
- * `--home <folder>` here. It needs `sway`, `wtype`, `grim` and `wl-copy`. With `dbus-daemon` the desktop has a bus of its own, on
+ * installed in to try it, whose window starts its own server:
+ * `env -u XDG_DATA_HOME -u XDG_STATE_HOME HOME=<folder> bun run app:install`, and then `--home <folder>` here. With those two the
+ * programs would go over your own Corvi, whatever `HOME` is. It needs `sway`, `wtype`, `grim` and `wl-copy`. With `dbus-daemon` the desktop has a bus of its own, on
  * which `run gdbus call --session …` finds the window's icon in the tray, and which starts no programs; without, it has none. Never yours.
  *
  * `--try --far` gives the sandbox a second server, whose workspace is in the column as one of another computer. `--try --far <commit>`

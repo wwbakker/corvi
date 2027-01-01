@@ -84,17 +84,23 @@ fi
 exec "$APP/corvi" "$@"
 `;
 
-/** Its class is the window's application id, by which the desktop knows whose window it is. */
-const desktopEntry = (): string => `[Desktop Entry]
+/** Its class is the window's application id, by which the desktop knows whose window it is. Starting it again brings the open
+ * window forward, so another one is an action of its own. */
+export const desktopEntry = (command: string): string => `[Desktop Entry]
 Type=Application
 Name=${PRODUCT}
 Comment=A local dashboard for a change: worktrees, pull requests, tickets and builds
-Exec="${LAUNCHER}" start
+Exec="${command}" start
 Icon=${ID}
 Terminal=false
 Categories=Development;IDE;
 StartupWMClass=${ID}
 StartupNotify=true
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New window
+Exec="${command}" start --another
 `;
 
 /** Replaced whole: a shell reads a script while it runs it. */
@@ -129,7 +135,7 @@ export async function leaveNote(): Promise<void> {
 export async function install(parts: readonly string[]): Promise<void> {
   await placeParts(parts, APP);
   await place(LAUNCHER, launcher(APP), 0o755);
-  await place(ENTRY, desktopEntry(), 0o644);
+  await place(ENTRY, desktopEntry(LAUNCHER), 0o644);
   const drawn = await icons();
   console.log(`installed: ${ENTRY}`);
   console.log(`  launcher: ${LAUNCHER}`);

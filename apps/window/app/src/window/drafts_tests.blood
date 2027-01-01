@@ -1,0 +1,125 @@
+/// What was begun in the window, when that ends.
+namespace corvi_desktop
+
+/// A window with each kind of work that can be begun, and what it is called.
+priv fn begun() -> Vec<(Model, str)> {
+    let idea = at_feedback("")
+    idea.update(.Go(.NewIdea))
+    idea.update(.Type { field: .IdeaTitle, text: "Faster search" })
+    idea.update(.Go(.Events))
+    let entry = at_feedback("")
+    entry.update(.Show(.NewFeedback))
+    entry.update(.Type { field: .EntryTitle, text: "It hangs" })
+    entry.update(.CloseDialog)
+    let edits = at_feedback(entry_json("e1", ",\"description\":\"It hangs\"$PLAIN_ORIGIN"))
+    edits.update(.OpenEntry("e1"))
+    let comment = edits.clone()
+    edits.triage.form[EntryPart.Description.slot()] = "It hangs at once"
+    if comment.paper(ENTRY_COMMENT) is .Some(at) { comment.papers[at].pad.put("I saw it too") }
+    [(idea, "a new idea"), (entry, "new feedback"), (edits, "changes to a feedback entry"), (comment, "a comment")]
+}
+
+priv fn ends() -> Vec<Msg> { [.CloseWindow, .Quit, .Machine(.Exit), .Machine(.BeginAgain)] }
+
+test "what ends the window asks about work that was begun in it" {
+    for (m, name) in begun() {
+        std.test.assert_eq("begun", m.drafts(), [name.clone()])
+        assert m.asks_to_quit() && !m.loses_nothing()
+        for end in ends() {
+            let it = m.clone()
+            it.update(end.clone())
+            assert it.dialog == .Some(.Unsaved) && !it.wants_close && !it.wants_restart
+            it.update(.CloseDialog)
+            assert it.dialog is .None && !it.wants_close && !it.wants_restart
+            std.test.assert_eq("still begun", it.drafts(), [name.clone()])
+            // It is asked again the next time.
+            it.update(end.clone())
+            assert it.dialog == .Some(.Unsaved)
+            it.update(.Setting(.DiscardAndLeave))
+            assert it.wants_restart == (end is .Machine(.BeginAgain)) && it.wants_close == !it.wants_restart && it.dialog is .None
+        }
+    }
+}
+
+test "other pages and the tray keep what was begun, and do not ask" {
+    for (from, name) in begun() {
+        let m = from.clone()
+        m.update(.Go(.Leftovers))
+        assert m.screen is .Leftovers && m.dialog is .None
+        m.stays = true
+        m.update(.CloseWindow)
+        assert m.is_away && m.dialog is .None && !m.wants_close
+        // Exit in the tray's menu asks, and has to be seen for that.
+        m.update(.Machine(.Exit))
+        assert m.dialog == .Some(.Unsaved) && m.wants_front && !m.wants_close
+        std.test.assert_eq("kept", m.drafts(), [name.clone()])
+    }
+}
+
+test "who stays at the question about terminals has what was begun, and is asked about it again" {
+    for (from, name) in begun() {
+        let m = from.clone()
+        m.machine_heard(.Host, 200, "{\"running\":true,\"identity\":null,\"stale\":[],\"sessions\":{\"live\":2,\"working\":0}}")
+        m.update(.Machine(.Exit))
+        m.update(.Setting(.DiscardAndLeave))
+        assert m.dialog == .Some(.Exit) && !m.wants_close
+        m.update(.CloseDialog)
+        std.test.assert_eq("kept", m.drafts(), [name.clone()])
+        m.update(.Machine(.Exit))
+        assert m.dialog == .Some(.Unsaved)
+        m.update(.Setting(.DiscardAndLeave))
+        m.update(.Machine(.ExitAndLeave))
+        assert m.wants_close
+    }
+}
+
+test "settings are asked about first, and what was begun after that" {
+    let m = Model.opened()
+    m.update(.Go(.NewIdea))
+    m.update(.Type { field: .IdeaTitle, text: "Faster search" })
+    m.update(.Go(.Settings { page: 1 }))
+    m.update(.Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }))
+    m.update(.Machine(.BeginAgain))
+    assert m.dialog == .Some(.Unsaved) && m.unsaved() == "Unsaved settings"
+    m.update(.Setting(.DiscardAndLeave))
+    assert m.dialog == .Some(.Unsaved) && m.unsaved().is_empty() && !m.wants_restart
+    m.update(.Setting(.DiscardAndLeave))
+    assert m.wants_restart
+}
+
+test "a window in which nothing was begun ends at once" {
+    for end in ends() {
+        let m = at_feedback("")
+        m.update(end.clone())
+        assert m.drafts().is_empty() && m.dialog is .None && (m.wants_close || m.wants_restart)
+    }
+}
+
+test "what was begun is listed in words" {
+    assert listed_in_words(["a"]) == "a" && listed_in_words(["a", "b"]) == "a and b" && listed_in_words(["a", "b", "c"]) == "a, b and c"
+}
+
+test "an idea that only its template and its project filled in is not begun" {
+    for plan in ["# ", "# Title\n\nWhy:\n", "# Title\r\n\r\nWhy:\r\n"] {
+        let m = Model.opened()
+        let at = m.last_project() ?? 0
+        m.idea_in(at)
+        m.take_wizard(corvi_api.Wizard { plan: plan.clone() })
+        assert m.idea_plan() == plan.replace("\r\n", "\n") && !m.repos[0].is_empty()
+        std.test.assert_eq("untouched", m.drafts(), [])
+        // The project gets others meanwhile: those of the idea are still the ones it was given.
+        m.projects[at].repositories = []
+        std.test.assert_eq("with another project", m.drafts(), [])
+        let end = m.clone()
+        end.update(.Machine(.BeginAgain))
+        assert end.wants_restart && end.dialog is .None
+        let chosen = m.clone()
+        chosen.repos[0].push(corvi_api.CheckoutSpec { path: "/code/mine" })
+        std.test.assert_eq("a repository of yours", chosen.drafts(), ["a new idea"])
+        let named = m.clone()
+        named.update(.Type { field: .IdeaBranch, text: "mine" })
+        std.test.assert_eq("a branch of yours", named.drafts(), ["a new idea"])
+        if m.paper("idea") is .Some(it) { m.papers[it].pad.put("${plan}Faster search") }
+        std.test.assert_eq("a plan of yours", m.drafts(), ["a new idea"])
+    }
+}
