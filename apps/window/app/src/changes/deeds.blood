@@ -487,6 +487,12 @@ fn end_change_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
     title(mut v, p, name)
     prose(mut v, "help", about, 13.0, p.muted)
+    if m.asking.ending is .Cancel {
+        let stuck = m.would_be_stuck(m.asking.change)
+        if !stuck.is_empty() { prose(mut v, "stuck", stuck, 13.0, p.warn) }
+        let unread = m.unread_entries_of(corvi_core.source_of(m.asking.change))
+        if !unread.is_empty() { prose(mut v, "unread", unread, 13.0, p.muted) }
+    }
     if m.asking.hurdle is .Some(hurdle) {
         if hurdle.to_merge.len() > 0 {
             let names: Vec<str> = []

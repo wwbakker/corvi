@@ -2,8 +2,9 @@
 namespace corvi_feedback
 
 /// Keeps a new entry, with copies of these pictures or not at all.
-pub fn create(draft: Draft, images: [str]) -> Entry needs { Entries, corvi_event_log.EventLog, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn create(draft: Draft, images: [str]) -> Entry needs { Entries, corvi_changes.Changes, corvi_event_log.EventLog, std.sys.Fs } fails { corvi_base.Refusal } {
     for path in images { must_be_file(path)? }
+    must_be_something(draft.workspace, clean_words(draft.waits_for))?
     let entry = Entries.create(draft)?
     for path in images {
         match (try Entries.add_image(draft.workspace, entry.it.id, path, .File { path: path.clone() })) {
@@ -28,7 +29,12 @@ fn must_be_file(path: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
 }
 
 /// Changes what `body` names. With a note, which says why, the entry has to get a status too.
-pub fn edit(workspace: str, id: str, sent: corvi_api.FeedbackPatch, body: std.json.Value, note: Option<Remark>) -> Entry needs { Entries } fails { corvi_base.Refusal } {
+pub fn edit(workspace: str, id: str, sent: corvi_api.FeedbackPatch, body: std.json.Value, note: Option<Remark>) -> Entry needs { Entries, corvi_changes.Changes } fails { corvi_base.Refusal } {
+    if sent.waits_for is .Some(ids) {
+        // One that is gone may stay in the list while another is added or taken out.
+        let known = Entries.find(workspace, id)?.it.waits_for
+        must_be_something(workspace, clean_words(ids).filter { it => !known.contains(it) })?
+    }
     let note = note ?? return Entries.edit(workspace, id, { entry => try edited(entry, sent, body) })?
     let word = sent.status ?? fail corvi_base.wrong("a note needs the status it explains")
     Entries.remark(workspace, id, note, .Some(word_of<corvi_api.FeedbackStatus>("status", word)?), { entry => try edited(entry, sent, body) })?

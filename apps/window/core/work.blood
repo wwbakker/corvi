@@ -34,6 +34,18 @@ pub fn entry_says(e: corvi_api.FeedbackEntry, search: str) -> bool {
 /// Whether it can take part in a merge: it is no change yet, and was not merged before.
 pub fn can_merge_entry(e: corvi_api.FeedbackEntry) -> bool { e.converted_to.is_empty() && e.merged_into.is_empty() }
 
+/// Whether the orchestrator may not start it yet, for something that it waits for.
+pub fn is_waiting(e: corvi_api.FeedbackEntry) -> bool { e.waits.any({ it => it.state != "finished" }) }
+
+pub fn waiting_in(queue: [corvi_api.FeedbackEntry]) -> u64 {
+    let found: u64 = 0
+    for one in queue { if is_waiting(one) { found += 1 } }
+    found
+}
+
+/// Whether something that it waits for will not be finished, so that it waits until somebody looks.
+pub fn is_stuck(e: corvi_api.FeedbackEntry) -> bool { e.waits.any({ it => it.state == "stuck" }) }
+
 /// Tags as they are typed, each once.
 pub fn tags_in(typed: str) -> Vec<str> {
     let out: Vec<str> = []

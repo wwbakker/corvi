@@ -213,6 +213,9 @@ line goes to stderr, and the value has only what is listed: a script that wants 
 The tools for agents do the same. The changes and the feedback of a closed project are in no list, and `--project`
 refuses a closed one.
 
+A flag that takes a list, which the help shows with `…` behind it, can be there more than once: `--tags ui --tags git`. Of any other the
+last one counts.
+
 `--change` defaults to `CORVI_CHANGE_ID` — which the app sets in every pane of a change's
 session — and then to the nearest `change.json` at or above the working directory.
 
@@ -269,7 +272,8 @@ same checks, each tool with an `operation` field:
   files, the harnesses and the workspaces.
 - `feedback`: create, list, inspect, update, comment on, set status (with an optional `note` saying
   why), merge, delete and convert workspace feedback entries (also on the command line as
-  `corvi feedback <create|list|get|update|comment|set-status|merge|delete|convert>`).
+  `corvi feedback <create|list|get|update|comment|set-status|merge|delete|convert>`). An entry can
+  [wait for](interface.md#entries-that-wait) other entries and changes (`waitsFor`, `--waits-for`).
   Requires a change context (`CORVI_CHANGE_ID`, `--change` or a `change.json`); context metadata
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.

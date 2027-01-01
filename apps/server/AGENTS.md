@@ -31,7 +31,8 @@ one program.
   the rules. An agent hears of an answer through `Bells`: a request that waits for it (`wait_for_notice`), or a turn that
   is typed into its terminal (`tell`, an errand).
 - `feedback/`: entries with their pictures, a file each. Everything that writes one does it through `Entries`, one after
-  another. `convert.blood` makes a change of one, and asks workflows and agents for the rest through `Starts`.
+  another. `convert.blood` makes a change of one, and asks workflows and agents for the rest through `Starts`. `waiting.blood`
+  says how what an entry waits for stands; that is worked out at each look and not stored.
 - `scripts/` (`corvi_scripts`): the scripts and prompts of a change: which it is offered, what is filled in, and in which
   terminal one runs. `setup` runs those for new checkouts.
 - `change-workflow/` (`corvi_change_workflow`): the workflow of a change. `moves` has the rules, `workflow` reads and

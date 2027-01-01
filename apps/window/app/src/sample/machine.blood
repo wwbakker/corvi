@@ -94,7 +94,7 @@ fn sample_overview(workspace: str) -> corvi_api.OrchestratorOverview {
     if workspace != "default" { return out }
     out.active = 1
     out.open = 1
-    out.projects = [corvi_api.OrchestratorProject { project: "the-interface", title: "The interface", queued: 2, open: 1 }]
+    out.projects = [corvi_api.OrchestratorProject { project: "the-interface", title: "The interface", queued: 2, waiting: .Some(1), open: 1 }]
     out
 }
 

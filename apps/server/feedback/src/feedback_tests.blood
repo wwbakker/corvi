@@ -51,7 +51,7 @@ layer Asking(asked: std.sync.Shared<std.sync.Mutex<Vec<str>>>): Starts {
 fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
 
 /// An edit as a client sends it.
-fn sent_edit(workspace: str, id: str, body: str, note: Option<Remark>) -> Entry needs { Entries } fails { corvi_base.Refusal } {
+fn sent_edit(workspace: str, id: str, body: str, note: Option<Remark>) -> Entry needs { Entries, corvi_changes.Changes } fails { corvi_base.Refusal } {
     edit(workspace, id, corvi_base.read_sent<corvi_api.FeedbackPatch>(body, ["details", "pickup"])?, json(body), note)?
 }
 
@@ -72,7 +72,7 @@ test "an id has the shape of one" {
 }
 
 test "tags and repositories are kept once, and what no change could have is refused" {
-    assert clean_tags([" ui ", "ui", "", "speed"]) == ["ui", "speed"]
+    assert clean_words([" ui ", "ui", "", "speed"]) == ["ui", "speed"]
     let twice = clean_repositories([repository("/a"), repository(" /b "), json("{\"path\":\"/a\",\"location\":\"original\",\"branch\":{\"kind\":\"current\"}}"), repository(" ")])?
     assert twice.map({ it => path_of(it) }) == ["/a", "/b"] && corvi_base.text_field(twice[0], "location") == .Some("original")
     std.test.assert_eq("both", why(try clean_repositories([json("{\"path\":\"/a\",\"location\":\"new\",\"branch\":{\"kind\":\"current\"}}")])), "/a: a new worktree cannot use the branch a source checkout has checked out")
@@ -85,7 +85,7 @@ test "entries list in the order they were written, and each write is kept" {
         defer folder.close_quiet()
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
-        provide { corvi_settings.Kept(bench.keeper), OnShelf(bench.shelf) } {
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), OnShelf(bench.shelf) } {
             let made: Vec<str> = []
             for i in 0..5 { made.push(Entries.create(said("$i"))?.it.id.clone()) }
             made.reverse()
@@ -122,7 +122,7 @@ test "an edit changes what it names, and a mark for the orchestrator needs what 
         defer folder.close_quiet()
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
-        provide { corvi_settings.Kept(bench.keeper), OnShelf(bench.shelf) } {
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), OnShelf(bench.shelf) } {
             let id = Entries.create(Draft { workspace: "alpha", description: "Before", details: "Long", source: .Agent, author: Author { agent: "pi" } })?.it.id
             let after = sent_edit("alpha", id, "{\"description\":\" After \",\"details\":null,\"tags\":[\"b\",\"b\"],\"metadata\":{\"agent\":\" \",\"machine\":\"other\",\"workspace\":\"beta\"}}", .None)?
             assert after.it.description == "After" && after.it.details.is_empty() && corvi_base.field(after.record, "details") is .None
@@ -157,7 +157,7 @@ test "a merge gathers what the others say, and writes nothing when it is refused
         defer folder.close_quiet()
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
-        provide { corvi_settings.Kept(bench.keeper), OnShelf(bench.shelf) } {
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), OnShelf(bench.shelf) } {
             let target = Entries.create(Draft { workspace: "alpha", description: "Slow", tags: ["speed"] })?.it.id
             let source = Entries.create(Draft { workspace: "alpha", description: "Also slow", details: "In the list.", tags: ["list", "speed"], repositories: [corvi_api.CheckoutSpec { path: "/a" }] })?.it.id
             for id in [target.clone(), source.clone()] { let _ = Entries.add_image("alpha", id, "x/shot.png", .Bytes { bytes: std.slice.to_vec(std.bytes.of_str(id)) })? }
@@ -253,6 +253,126 @@ test "an entry becomes one change, which has its workflow, and only the orchestr
             assert picked.change.id == "feedback" && picked.change.project == "own" && picked.entry.it.pickup.is_some()
             assert bench.asked.with_mutex { mut all => all.clone() } == ["fix-it:", "fix-it-2:gone"]
             assert why(try sent_edit("alpha", third, "{\"pickup\":null}", .None)).contains("is already the change feedback")
+        }
+    }
+}
+
+/// An entry of which only matters what it waits for, and what else its file says.
+fn node(id: str, waits_for: str, more: str = "") -> Entry fails { corvi_base.Refusal } {
+    read_entry(json("{\"id\":\"$id\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"$id\",\"tags\":[],\"images\":[],\"waitsFor\":[$waits_for],\"metadata\":{\"workspace\":\"alpha\",\"repositories\":[]},\"createdAt\":\"T1\",\"updatedAt\":\"T1\"$more}"))?
+}
+
+fn leading(all: [Entry], ids: Vec<str>, back: str) -> str { leads_back(ids, [back.clone()], { id => if all.find_index({ it => it.it.id == id }) is .Some(at) { .Some(all[at].clone()) } else { .None } }) ?? "no" }
+
+test "whether waiting leads back is seen through others, through merges, and in a circle of others" {
+    let all: Vec<Entry> = [
+        node("a", "\"b\"")?, node("b", "\"c\", \"gone\"")?, node("c", "")?, node("into-c", "", ",\"mergedInto\":\"c\"")?, node("by-merge", "\"into-c\"")?
+        node("started", "\"c\"", ",\"convertedTo\":\"CHANGE\"")?, node("x", "\"y\"")?, node("y", "\"x\"")?, node("m", "", ",\"mergedInto\":\"n\"")?, node("n", "", ",\"mergedInto\":\"m\"")?
+    ]
+    std.test.assert_eq("itself", leading(all, ["c"], "c"), "c")
+    std.test.assert_eq("directly", leading(all, ["b"], "c"), "b")
+    std.test.assert_eq("over another", leading(all, ["x", "a"], "c"), "a")
+    std.test.assert_eq("merged into it", leading(all, ["into-c"], "c"), "c")
+    std.test.assert_eq("for what was merged into it", leading(all, ["by-merge"], "c"), "by-merge")
+    std.test.assert_eq("one that is started waits for nothing", leading(all, ["started"], "c"), "no")
+    std.test.assert_eq("circles that somebody wrote", leading(all, ["x", "m"], "c"), "no")
+    std.test.assert_eq("the other way", leading(all, ["c"], "a"), "no")
+}
+
+/// What an entry waits for, each as its state and why.
+fn waits(id: str) -> Vec<str> needs { Entries, corvi_changes.Changes } fails { corvi_base.Refusal } { Entries.find("alpha", id)?.waits().map { it => "${it.state}: ${it.why}" } }
+
+fn put_change(root: str, id: str, state: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$root/changes/$id")?
+    write("$root/changes/$id/change.json", "{\"id\":\"$id\",\"branch\":\"$id\",\"title\":\"About $id\",\"state\":\"$state\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"formatVersion\":3,\"checkouts\":[]}")?
+}
+
+test "what an entry waits for is finished, still to be done, or stuck, and never finished because it cannot be read" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        let bench = Bench.open(root)?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), OnShelf(bench.shelf) } {
+            let other = Entries.create(said("Other"))?.it.id
+            let id = Entries.create(Draft { waits_for: [" $other ", other.clone()], ..said("Later") })?.it.id
+            std.test.assert_eq("open", waits(id)?, ["waiting: is open"])
+            std.test.assert_eq("its title", Entries.find("alpha", id)?.waits()[0].title, "Other")
+            for (status, told) in [("done", "finished: is done"), ("dismissed", "stuck: was dismissed"), ("open", "waiting: is open")] {
+                let _ = sent_edit("alpha", other, "{\"status\":\"$status\"}", .None)?
+                std.test.assert_eq(status, waits(id)?, [told.clone()])
+            }
+
+            put_change(root, "SHOP-1", "Implementation")?
+            std.test.assert_eq("a change", sent_edit("alpha", id, "{\"waitsFor\":[\"SHOP-1\"]}", .None)?.waits(), [corvi_api.FeedbackWait { id: "SHOP-1", title: "About SHOP-1", state: WAITING, why: "is not completed" }])
+            for (state, told) in [("Completed", "finished: is completed"), ("Cancelled", "stuck: was cancelled"), ("Verification", "waiting: is not completed"), ("Nonsense", "stuck: cannot be read")] {
+                put_change(root, "SHOP-1", state)?
+                std.test.assert_eq(state, waits(id)?, [told.clone()])
+            }
+            std.sys.Fs.remove_tree("$root/changes/SHOP-1")?
+            std.test.assert_eq("gone", waits(id)?, ["stuck: is gone"])
+
+            // An entry that became a change is as far as that is.
+            let _ = sent_edit("alpha", id, "{\"waitsFor\":[\"SHOP-1\",\"$other\"]}", .None)?
+            let _ = Entries.edit("alpha", other, { it => .Ok(with_text(corvi_base.with_field(it.record, "status", corvi_base.text_value(DONE)), "convertedTo", "SHOP-2")) })?
+            for (state, told) in [("Verification", "waiting: became the change SHOP-2, which is not completed"), ("Completed", "finished: became the change SHOP-2, which is completed"), ("Cancelled", "stuck: became the change SHOP-2, which was cancelled")] {
+                put_change(root, "SHOP-2", state)?
+                std.test.assert_eq(state, waits(id)?[1], told)
+            }
+            assert Entries.find("alpha", other)?.waits().is_empty()
+            write("$root/data/alpha/feedback/$other.json", "{ no")?
+            std.test.assert_eq("no entry that reads", waits(id)?[1], "stuck: cannot be read")
+        }
+    }
+}
+
+test "a wait that cannot be is refused, and a merge takes all of them along" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), corvi_changes.InProjects, corvi_event_log.Written(bench.writing), AnyProject, OnShelf(bench.shelf) } {
+            let all: Vec<str> = []
+            for name in ["a", "b", "c", "d", "e"] { all.push(Entries.create(said(name))?.it.id.clone()) }
+            let (a, b, c, d, e) = (all[0].clone(), all[1].clone(), all[2].clone(), all[3].clone(), all[4].clone())
+            assert why(try create(Draft { waits_for: ["NOTHING"], ..said("x") }, [])).starts_with("nothing to wait for is called NOTHING") && Entries.all("alpha")?.len() == 5
+            assert why(try sent_edit("alpha", a, "{\"waitsFor\":[\"NOTHING\"]}", .None)).starts_with("nothing to wait for is called NOTHING")
+            std.test.assert_eq("itself", why(try sent_edit("alpha", a, "{\"waitsFor\":[\"$a\"]}", .None)), "feedback $a cannot wait for itself")
+            let _ = sent_edit("alpha", a, "{\"waitsFor\":[\"$b\"]}", .None)?
+            let _ = sent_edit("alpha", b, "{\"waitsFor\":[\"$c\"]}", .None)?
+            std.test.assert_eq("a circle", why(try sent_edit("alpha", c, "{\"waitsFor\":[\"$d\",\"$a\"]}", .None)), "feedback $c cannot wait for $a: that waits for $c already, itself or through others")
+            // With a note too, which is another way to write it.
+            assert (try sent_edit("alpha", c, "{\"status\":\"open\",\"waitsFor\":[\"$a\"]}", .Some(Remark { text: "x" }))) is .Err(_)
+            assert Entries.find("alpha", c)?.it.waits_for.is_empty()
+
+            // c would be waited for by b, for which a waits.
+            assert why(try Entries.merge("alpha", a, [c.clone()])).contains("would wait for itself: it would wait for $b,")
+            assert Entries.find("alpha", c)?.it.status == OPEN
+            // What a and b waited for of each other goes, and the rest stays.
+            let _ = sent_edit("alpha", a, "{\"waitsFor\":[\"$b\",\"$d\"]}", .None)?
+            let _ = sent_edit("alpha", e, "{\"waitsFor\":[\"$b\"]}", .None)?
+            assert Entries.merge("alpha", a, [b.clone()])?.it.waits_for == [d.clone(), c.clone()] && Entries.find("alpha", b)?.it.waits_for.is_empty()
+            std.test.assert_eq("who waited for it", waits(e)?, ["waiting: was merged into $a, which is open"])
+            std.test.assert_eq("a circle by it", why(try sent_edit("alpha", a, "{\"waitsFor\":[\"$e\"]}", .None)), "feedback $a cannot wait for $e: that waits for $a already, itself or through others")
+            std.test.assert_eq("merged", why(try sent_edit("alpha", b, "{\"waitsFor\":[\"$d\"]}", .None)), "feedback $b was merged into $a: have that one wait instead")
+
+            // One that is gone can stay in the list while the rest of it is changed, and is taken out like any other.
+            Entries.delete("alpha", d)?
+            let _ = sent_edit("alpha", a, "{\"waitsFor\":[\"$d\"]}", .None)?
+            std.test.assert_eq("deleted", waits(a)?, ["stuck: is gone"])
+            let free = sent_edit("alpha", a, "{\"waitsFor\":[]}", .None)?
+            assert free.it.waits_for.is_empty() && corvi_base.field(free.record, "waitsFor") is .None
+
+            // Of a circle that somebody wrote by hand any part can be taken out first.
+            let (x, y) = (Entries.create(said("x"))?.it.id.clone(), Entries.create(said("y"))?.it.id.clone())
+            let _ = sent_edit("alpha", x, "{\"waitsFor\":[\"$y\",\"$a\"]}", .None)?
+            let written = corvi_base.with_field(Entries.find("alpha", y)?.record, "waitsFor", corvi_base.texts_value([x.clone()]))
+            write("${folder.path()}/data/alpha/feedback/$y.json", std.json.encode(written))?
+            std.test.assert_eq("the rest of it", sent_edit("alpha", x, "{\"waitsFor\":[\"$y\"]}", .None)?.it.waits_for, [y.clone()])
+            assert (try sent_edit("alpha", x, "{\"waitsFor\":[\"$y\",\"$e\"]}", .None)) is .Ok(_)
+            assert sent_edit("alpha", x, "{\"waitsFor\":[]}", .None)?.it.waits_for.is_empty()
         }
     }
 }

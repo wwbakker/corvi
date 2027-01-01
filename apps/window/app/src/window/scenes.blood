@@ -114,6 +114,8 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "feedback", msgs: [.Go(.Feedback)] }
         Scene { name: "feedback-entry", msgs: [.Go(.Feedback), .OpenEntry("halted-row")] }
         Scene { name: "feedback-merge", msgs: [.Go(.Feedback), .OpenEntry("diff-plus"), .Triage(.AskMerge), .Triage(.PickMerge("halted-row"))] }
+        Scene { name: "feedback-stuck", msgs: [.Go(.Feedback), .OpenEntry("renamed-branch")] }
+        Scene { name: "feedback-waits", msgs: [.Go(.Feedback), .OpenEntry("renamed-branch"), .Triage(.AskWaits)] }
         Scene { name: "questions", msgs: [.Go(.Questions)] }
         Scene { name: "events", msgs: [.Go(.Events)] }
         Scene { name: "settings", msgs: [.Go(.Settings { page: APPEARANCE })] }

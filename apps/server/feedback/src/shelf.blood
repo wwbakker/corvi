@@ -79,6 +79,21 @@ fn save_edited(folder: str, record: std.json.Value) -> Entry needs { std.sys.Clo
     save(folder, corvi_base.with_field(record, "updatedAt", corvi_base.text_value(if last > now { last } else { now })))?
 }
 
+/// Saves what was made of an entry, unless it would wait for itself then. Whoever calls it has the lock, so that two edits
+/// do not close a circle together.
+fn save_over(folder: str, before: Entry, record: std.json.Value) -> Entry needs { std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let id = before.it.id.clone()
+    let waits_for = corvi_base.texts_in(corvi_base.field(record, "waitsFor") ?? .Null)
+    // Only what is new can close one. In a circle that somebody wrote by hand each part can be taken out, in any order.
+    let added = waits_for.filter { it => !before.it.waits_for.contains(it) }
+    if !added.is_empty() {
+        if leads_back(added, [id.clone()], { it => (try read_at(folder, it)).ok() }) is .Some(first) {
+            fail corvi_base.wrong(if first == id { "feedback $id cannot wait for itself" } else { "feedback $id cannot wait for $first: that waits for $id already, itself or through others" })
+        }
+    }
+    save_edited(folder, record)?
+}
+
 fn now() -> std.time.Timestamp needs { std.sys.Clock } { std.time.Timestamp { ns: std.time.wall_ns() } }
 
 /// Where a picture of an entry is. A name that somebody wrote into the file by hand is never a path.
@@ -122,7 +137,10 @@ pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sy
 
     fn edit(workspace: str, id: str, edit: |Entry| -> Result<std.json.Value, corvi_base.Refusal>) -> Entry fails { corvi_base.Refusal } {
         let folder = folder_of(workspace)?
-        shelf.held.with_mutex { _ => save_edited(folder, edit(read_at(folder, id)?)?)? }
+        shelf.held.with_mutex { _ =>
+            let entry = read_at(folder, id)?
+            save_over(folder, entry, edit(entry)?)?
+        }
     }
 
     fn remark(workspace: str, id: str, remark: Remark, status: Option<corvi_api.FeedbackStatus>, edit: |Entry| -> Result<std.json.Value, corvi_base.Refusal>) -> Entry fails { corvi_base.Refusal } {
@@ -130,7 +148,7 @@ pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sy
         shelf.held.with_mutex { _ =>
             let entry = read_at(folder, id)?
             let at = now()
-            save_edited(folder, with_remark(entry, edit(entry)?, remark, status, new_id(at)?, corvi_base.time_text(at))?)?
+            save_over(folder, entry, with_remark(entry, edit(entry)?, remark, status, new_id(at)?, corvi_base.time_text(at))?)?
         }
     }
 
@@ -172,15 +190,26 @@ pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sy
             for source in sources { all.push(read_at(folder, source)?) }
             can_merge(target, held.taken.contains("$workspace/$id"))?
             for one in all { can_merge(one, held.taken.contains("$workspace/${one.it.id}"))? }
+            let both: Vec<str> = [id.clone()]
+            let named = target.it.waits_for.clone()
+            for one in all {
+                both.push(one.it.id.clone())
+                named.append_cloned(one.it.waits_for)
+            }
+            // What they wait for of each other is in the one that is left.
+            let waits_for = clean_words(named).filter { it => !both.contains(followed(it, { it => (try read_at(folder, it)).ok() })) }
+            if leads_back(waits_for, both, { it => (try read_at(folder, it)).ok() }) is .Some(first) {
+                fail corvi_base.wrong("merged, feedback $id would wait for itself: it would wait for $first, which waits for one of these. Take that off first")
+            }
             // What is refused is refused before a picture is copied.
-            let _ = merged(target, all, [])?
+            let _ = merged(target, all, [], waits_for)?
             let images = target.it.images.clone()
             for one in all { for name in one.it.images { images.push(corvi_base.keep_copy("$folder/$id", name, image_path(workspace, one, name)?)?) } }
             // First the target. When this is cut off, a source is still open whose text is in the target too, and
             // nothing is lost.
-            let entry = save_edited(folder, merged(target, all, images)?)?
+            let entry = save_edited(folder, merged(target, all, images, waits_for)?)?
             for one in all {
-                let record = corvi_base.with_field(corvi_base.without_field(one.record, "pickup"), "status", value_of(corvi_api.FeedbackStatus.Done))
+                let record = corvi_base.with_field(with_waits(corvi_base.without_field(one.record, "pickup"), []), "status", value_of(corvi_api.FeedbackStatus.Done))
                 let _ = save_edited(folder, corvi_base.with_field(record, "mergedInto", corvi_base.text_value(id)))?
             }
             entry

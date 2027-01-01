@@ -42,6 +42,30 @@ fn Model.entry_projects(m: Model, e: corvi_api.FeedbackEntry) -> Vec<u64> {
     out
 }
 
+/// What else an entry can wait for: the open entries of its workspace, and the changes on its server that are not finished, each
+/// with its name. With a search only those that say it.
+fn Model.waitable(m: Model, e: corvi_api.FeedbackEntry, search: str) -> Vec<(str, str)> {
+    let words = search.trim().lower()
+    let out: Vec<(str, str)> = []
+    for one in m.shelf.entries {
+        if one.id == e.id || one.metadata.workspace != e.metadata.workspace || one.status != "open" || !corvi_core.can_merge_entry(one) { continue }
+        if corvi_core.entry_says(one, search) { out.push((one.id.clone(), one.description.clone())) }
+    }
+    for one in m.changes {
+        if one.phase.is_over() || corvi_core.source_of(one.id) != corvi_core.source_of(e.metadata.workspace) { continue }
+        if words.is_empty() || one.title.lower().contains(words) || corvi_core.plain(one.id).lower().contains(words) { out.push((one.id.clone(), one.title.clone())) }
+    }
+    out
+}
+
+/// How something stands that the form says the entry waits for. What was added and is not saved has no standing yet.
+fn Model.wait_shown(m: Model, e: corvi_api.FeedbackEntry, id: str) -> corvi_api.FeedbackWait {
+    for one in e.waits { if one.id == id { return one.clone() } }
+    let title = ""
+    for (known, name) in m.waitable(e, "") { if known == id { title = name.clone() } }
+    corvi_api.FeedbackWait { id: id.clone(), title, state: "", why: "is not saved yet" }
+}
+
 /// Whose an entry is, where the list has those of everything: its projects, or its workspace when there are several of those.
 fn Model.entry_owner(m: Model, e: corvi_api.FeedbackEntry) -> str {
     let names = m.entry_projects(e).map { at => m.project_name(at) }
@@ -49,9 +73,31 @@ fn Model.entry_owner(m: Model, e: corvi_api.FeedbackEntry) -> str {
     if m.workspace_ids.len() > 1 { m.workspace_name(e.metadata.workspace) } else { "" }
 }
 
+/// The entries that can wait for something on this server: those of its workspaces.
+fn Model.want_entries_of(mut m: Model, source: str) {
+    for id in m.workspace_ids.clone() { if corvi_core.source_of(id) == source { m.want_entries(id) } }
+}
+
+/// What is not known of those entries, in a sentence; empty once all were read.
+fn Model.unread_entries_of(m: Model, source: str) -> str {
+    let (read, failed) = (0u64, 0u64)
+    let all: u64 = 0
+    for id in m.workspace_ids {
+        if corvi_core.source_of(id) != source { continue }
+        all += 1
+        for one in m.shelf.asked {
+            if !one.is_answered || one.then != (Then.Entries { workspace: id.clone() }) { continue }
+            if one.has_failed { failed += 1 } else { read += 1 }
+        }
+    }
+    if failed > 0 { "Could not look up every feedback entry that may wait for it." } else if read < all { "Looking up which feedback entries wait for it…" } else { "" }
+}
+
+priv fn Model.want_entries(mut m: Model, workspace: str) { m.want("/feedback?workspace=${corvi_core.escaped(workspace)}", .Feedback, .Entries { workspace: workspace.clone() }) }
+
 fn Model.follow_feedback(mut m: Model) {
     for id in m.workspace_ids.clone() {
-        m.want("/feedback?workspace=${corvi_core.escaped(id)}", .Feedback, .Entries { workspace: id.clone() })
+        m.want_entries(id)
         m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() }))
     }
     let Some(one) = m.open_entry() else { return }
@@ -166,11 +212,18 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
         .Tag(tag) => {
             m.triage.tag = move tag
         }
+        .AskWaits => {
+            m.settle()
+            m.triage.problem = ""
+            m.write(.OtherSearch, "")
+            m.dialog = .Some(.EntryWaits)
+        }
+        .Wait(id) => m.triage.toggle_wait(id)
         .AskMerge => {
             m.settle()
             m.triage.merging = []
             m.triage.problem = ""
-            m.write(.MergeSearch, "")
+            m.write(.OtherSearch, "")
             m.dialog = .Some(.MergeEntries)
         }
         .PickMerge(id) => m.triage.pick_merge(id)
@@ -383,6 +436,8 @@ fn Model.name_entry(m: Model, mut one: corvi_api.FeedbackEntry) {
     one.id = m.known_as(one.id)
     one.converted_to = m.known_as(one.converted_to)
     one.merged_into = m.known_as(one.merged_into)
+    for id in mut one.waits_for { id = m.known_as(id) }
+    for wait in mut one.waits { wait.id = m.known_as(wait.id) }
     one.metadata.change = m.known_as(one.metadata.change)
     one.metadata.workspace = m.known_as(one.metadata.workspace)
 }

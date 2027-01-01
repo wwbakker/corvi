@@ -49,6 +49,19 @@ pub struct FeedbackOrigin {
 @derive(std.Json, Eq, Show)
 pub struct FeedbackPickup { workflow: str }
 
+/// How something stands that an entry waits for.
+@derive(std.Json, Eq, Show)
+pub struct FeedbackWait {
+    /// As the entry names it.
+    id: str
+    /// Empty when there is nothing of that name any more.
+    @std.Json(omit_empty) title: str = ""
+    /// "waiting", "finished", or "stuck" when it will not be finished: then somebody has to look.
+    state: str
+    /// What is the matter with it, as words that follow its name: "is open".
+    why: str
+}
+
 @derive(std.Json, Eq, Show)
 pub struct FeedbackEntry {
     id: str
@@ -68,6 +81,10 @@ pub struct FeedbackEntry {
     @std.Json(rename: "convertedTo", omit_empty) converted_to: str = ""
     @std.Json(omit_empty) pickup: Option<FeedbackPickup> = .None
     @std.Json(rename: "mergedInto", omit_empty) merged_into: str = ""
+    /// The entries and changes that have to be finished before the orchestrator may start it, by their ids.
+    @std.Json(rename: "waitsFor", omit_empty) waits_for: Vec<str> = []
+    /// How each of those stands now. Only in answers.
+    @std.Json(omit_empty) waits: Vec<FeedbackWait> = []
     @std.Json(rename: "createdAt") created_at: str
     @std.Json(rename: "updatedAt") updated_at: str
 }
@@ -81,6 +98,7 @@ pub struct NewFeedback {
     @std.Json(omit_empty) kind: Option<FeedbackKind> = .None
     @std.Json(omit_empty) details: str = ""
     @std.Json(omit_empty) tags: Vec<str> = []
+    @std.Json(rename: "waitsFor", omit_empty) waits_for: Vec<str> = []
     /// The change it was written in, which has the workspace and the repositories.
     @std.Json(omit_empty) change: str = ""
     /// In place of those of the change.
@@ -122,6 +140,8 @@ pub struct FeedbackPatch {
     @std.Json(omit_empty) tags: Option<Vec<str>> = .None
     @std.Json(omit_empty) metadata: Option<FeedbackOriginPatch> = .None
     @std.Json(omit_empty) pickup: Option<Option<FeedbackPickup>> = .None
+    /// All that it waits for from now on; nothing with an empty list.
+    @std.Json(rename: "waitsFor", omit_empty) waits_for: Option<Vec<str>> = .None
 }
 
 @derive(std.Json, Eq, Show)
@@ -144,4 +164,29 @@ pub struct FeedbackConverted {
     @std.Json(rename: "agentProblem", omit_empty) agent_problem: str = ""
     /// The built-in file that the workspace would have to have for it.
     @std.Json(rename: "agentLacks", omit_empty) agent_lacks: str = ""
+}
+
+/// What `one` waits for, as far as it leads to the entry or change `id`: by its name, or over an entry that was merged into another
+/// or became a change. What is finished counts too, for that is stuck once it is deleted.
+pub fn waits_leading_to(entries: [FeedbackEntry], one: FeedbackEntry, id: str) -> Vec<FeedbackWait> {
+    one.waits.filter { it => leads_to(entries, it.id, id) }
+}
+
+/// The open entries that name the entry or change `id` as something they wait for, in the order that they have here.
+pub fn waiting_on(entries: [FeedbackEntry], id: str) -> Vec<FeedbackEntry> {
+    let out: Vec<FeedbackEntry> = []
+    for one in entries { if one.status == "open" && !waits_leading_to(entries, one, id).is_empty() { out.push(one.clone()) } }
+    out
+}
+
+fn leads_to(entries: [FeedbackEntry], from: str, id: str) -> bool {
+    let way: Vec<str> = [from.clone()]
+    loop {
+        let at = way[way.len() - 1].clone()
+        if at == id { return true }
+        let found = entries.find_index({ it => it.id == at }) ?? return false
+        let next = if entries[found].merged_into.is_empty() { entries[found].converted_to.clone() } else { entries[found].merged_into.clone() }
+        if next.is_empty() || way.contains(next) { return false }
+        way.push(next)
+    }
 }

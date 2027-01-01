@@ -40,6 +40,7 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                     .RenameTerminal => rename_terminal(m, p, mut v)
                     .DeleteEntry => delete_entry(m, p, mut v)
                     .MergeEntries => merge_entries(m, p, mut v)
+                    .EntryWaits => entry_waits(m, p, mut v)
                     .CoverEntry => cover_entry(m, p, mut v)
                     .EntryPicture => entry_picture(m, p, mut v)
                     .Rename => rename_dialog(m, p, mut v)
