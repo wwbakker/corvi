@@ -314,6 +314,18 @@ test "what is held back changes the page, and is not asked for again at each tur
     assert sent.len() > 0 && of_own == NOTHING
 }
 
+test "a question whose server went away before it was sent has failed, and no other one" {
+    let s = two_servers()
+    let m = both()
+    for source in ["", "acme"] { m.want(corvi_core.asked_of(source, "/workflow-pointers"), .Changes, .Pointers) }
+    let out: Vec<corvi_core.Command> = []
+    s.heard("", corvi_core.News { name: "availability", data: acme(false, 2) }, mut out)
+    m.adopt(s)
+    let (sent, _) = m.take_wishes()
+    assert sent.len() == 1
+    std.test.assert_eq("failed", m.shelf.asked.map({ one => one.has_failed }), [false, true])
+}
+
 test "a terminal out of sight does not wake the window while its server does not answer" {
     let s = two_servers()
     let m = both()

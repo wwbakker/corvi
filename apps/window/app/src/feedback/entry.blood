@@ -549,8 +549,6 @@ fn Model.name_entry(m: Model, mut one: corvi_api.FeedbackEntry) {
 fn Model.entries_read(mut m: Model, workspace: str, is_whole: bool, body: str) {
     // The workspace may be gone since it was asked.
     if !m.workspace_ids.contains(workspace) { return }
-    // There was news since all of them were asked for, and the open ones that were read after it are newer.
-    if is_whole && !m.shelf.asked.any({ one => one.then == (Then.AllEntries { workspace: workspace.clone() }) }) { return }
     let Ok(it) = try std.json.decode<corvi_api.FeedbackList>(body) else { return }
     for one in mut it.entries {
         m.name_entry(mut one)

@@ -183,9 +183,17 @@ test "a save looks for what is there already in the workspace of its change" {
     m.changes[0].workspace = 1
     m.update(.Bench(.Ask(.Save { step: "", steps: [] })))
     let root = corvi_core.root_query(workspace_root("other"))
+    m.follow()
     assert m.sent().contains("GET /config/index?$root&")
     let there = corvi_api.ConfigFile { path: "mine.workflow.yaml", kind: "workflow", id: "mine", key: "workspace:mine" }
-    m.config_heard(.Index { of: root }, 200, std.json.encode(corvi_api.ConfigIndex { files: [there] }))
+    // The files are others before the answer came: that one is left out, and they are looked for again.
+    let asked: Then = .Config(.Index { of: root.clone() })
+    let old = m.standing(asked)
+    m.outdate(.Files)
+    m.follow()
+    assert m.sent().contains("GET /config/index?$root&")
+    assert !m.answered(asked, old, 200, std.json.encode(corvi_api.ConfigIndex { files: [] })) && m.there_already("workflow") is .None
+    m.hears(asked, 200, std.json.encode(corvi_api.ConfigIndex { files: [there] }))
     assert m.replaces("workflow", "mine") is .Some(_) && m.replaces("workflow", "yours") is .None
     m.update(.Type { field: .FlowId, text: "mine" })
     m.update(.Bench(.Do))

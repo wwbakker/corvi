@@ -120,16 +120,16 @@ test "the question before cancelling reads which entries wait for the change, an
     assert asked.contains("GET /feedback?workspace=default&finished=0 ") && asked.contains("GET /feedback?workspace=oss&finished=0 ")
     d.show()
     assert d.texts().contains("Looking up which feedback entries wait for it…")
-    d.m.granted(.Entries { workspace: "default" }, 200, "{\"entries\":[]}")
+    d.m.hears(.Entries { workspace: "default" }, 200, "{\"entries\":[]}")
     let waiting = "{\"id\":\"e\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"Later\",\"tags\":[],\"images\":[],\"waits\":[{\"id\":\"a\",\"state\":\"waiting\",\"why\":\"is not completed\"}],\"metadata\":{\"workspace\":\"oss\",\"repositories\":[]},\"createdAt\":\"x\",\"updatedAt\":\"x\"}"
-    d.m.granted(.Entries { workspace: "oss" }, 200, "{\"entries\":[$waiting]}")
+    d.m.hears(.Entries { workspace: "oss" }, 200, "{\"entries\":[$waiting]}")
     d.show()
     std.test.assert_eq("named", d.texts().contains("This entry waits for it and will be stuck: “Later”."), true)
-    d.m.granted(.Entries { workspace: "oss" }, 200, "{\"entries\":[]}")
+    d.m.hears(.Entries { workspace: "oss" }, 200, "{\"entries\":[]}")
     d.show()
     assert !d.is_there_at(place_of("dialog/middle/panel/stuck")) && !d.is_there_at(place_of("dialog/middle/panel/unread"))
     // Nobody waits is not the same as nobody could say.
-    d.m.granted(.Entries { workspace: "oss" }, 500, "{\"error\":\"no\"}")
+    d.m.hears(.Entries { workspace: "oss" }, 500, "{\"error\":\"no\"}")
     d.show()
     assert d.texts().contains("Could not look up every feedback entry that may wait for it.")
 }
@@ -223,20 +223,20 @@ test "the dashboard reads its cards again as time goes by, and a completion each
     let m = on_change()
     m.follow()
     assert m.sent().contains("GET /changes/a/cards \n")
-    m.granted(.Cards { change: "a" }, 200, "[{\"name\":\"git\",\"title\":\"Local changes\",\"perRepo\":true,\"column\":\"right\"},{\"name\":\"jira\",\"title\":\"Jira\",\"perRepo\":false,\"column\":\"right\"}]")
+    m.hears(.Cards { change: "a" }, 200, "[{\"name\":\"git\",\"title\":\"Local changes\",\"perRepo\":true,\"column\":\"right\"},{\"name\":\"jira\",\"title\":\"Jira\",\"perRepo\":false,\"column\":\"right\"}]")
     m.follow()
     assert m.sent() == "GET /changes/a/cards/git/items?path=%2Fr%2Fweb \nGET /changes/a/cards/jira \n"
     m.now_ns = 1_000_000_000
     m.poll()
     m.follow()
     assert m.sent() == ""
-    m.granted(.CardRows { key: "a git /r/web" }, 200, "{\"items\":[]}")
-    m.granted(.Progress { change: "a" }, 200, "null")
+    m.hears(.CardRows { key: "a git /r/web" }, 200, "{\"items\":[]}")
+    m.hears(.Progress { change: "a" }, 200, "null")
     m.now_ns = 15_000_000_000
     m.poll()
     m.follow()
     assert m.sent().contains("/cards/git/items")
-    m.granted(.Progress { change: "a" }, 200, "null")
+    m.hears(.Progress { change: "a" }, 200, "null")
     m.at_work.push("a")
     m.now_ns += 1_000_000_000
     m.poll()

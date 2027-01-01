@@ -36,6 +36,20 @@ test "what cannot be read is said, beside what was read before" {
     assert to_send(m.reviews.has.threads.view_of()) == [corvi_api.ThreadSeen { id: "T1", revision: "r1" }] && to_send(m.reviews.has.threads[1..2]) == [corvi_api.ThreadSeen { id: "T2", revision: "r2" }]
 }
 
+test "the threads of the change that you left are not put on the dashboard of the next" {
+    let m = on_dashboard("[{\"name\":\"github\",\"title\":\"GitHub\",\"perRepo\":true}]")
+    let of_a: Then = .Reviews(.Read { change: "a" })
+    let left = m.standing(of_a)
+    let s = corvi_core.Server {}
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Verification\",\"createdAt\":\"x\"},{\"id\":\"b\",\"title\":\"B\",\"state\":\"Verification\",\"createdAt\":\"x\"}]", mut out)
+    m.adopt(s)
+    m.update(.Go(.Change { at: m.place_of("b") ?? 9, view: .Dashboard }))
+    m.follow()
+    assert left is .Some(_) && !m.answered(of_a, left, 200, TWO_THREADS)
+    assert m.reviews.change == "b" && m.reviews.has.threads.is_empty()
+}
+
 test "the Corvi of another computer that does not know of review threads gives no card" {
     let m = on_dashboard("[{\"name\":\"github\",\"title\":\"GitHub\",\"perRepo\":true}]")
     m.granted(.Reviews(.Read { change: "a" }), 404, "{\"error\":\"no such route: /api/changes/a/review-threads\"}")
