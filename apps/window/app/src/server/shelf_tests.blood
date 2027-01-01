@@ -167,7 +167,7 @@ test "events are asked for by group and change, page by page, and lead to their 
     m.update(.Pick { choice: .EventSource, option: 9 })
     m.update(.Pick { choice: .EventChange, option: 1 })
     m.follow()
-    assert m.sent() == "GET /event-log?limit=200&kind=server.started&kind=migration.failed&change=a \n"
+    assert m.sent() == "GET /event-log?limit=200&kind=server.started&kind=history.failed&kind=migration.failed&change=a \n"
     m.update(.OpenEvent(0))
     assert m.open_change() == .Some(0) && m.terminals[m.terminal].window == "w2"
 }

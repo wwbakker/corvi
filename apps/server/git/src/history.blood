@@ -4,6 +4,8 @@ namespace corvi_git
 /// How git ends when it gives up by itself, as where no repository is. It does so in a broken one too, which counts as none here:
 /// making it one again does no harm, or tells what is wrong.
 const GAVE_UP: u64 = 128
+/// How many files a commit names.
+const NAMED: u64 = 20
 
 /// Whether the folder is the top of a checkout of its own, whatever links lead to it. A git that was stopped or did not start has
 /// not said no.
@@ -35,3 +37,20 @@ pub fn latest(folder: str) -> Option<Commit> needs { corvi_base.Commands } {
 
 /// Every file that differs from the last commit.
 pub fn uncommitted(folder: str) -> Vec<corvi_api.ChangedFile> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } { changed_files(folder)? }
+
+/// The message of a commit: the file, or how many and which.
+pub fn message_for(files: [corvi_api.ChangedFile]) -> str {
+    if files.len() == 1 { return "Update ${files[0].path}" }
+    let lines: Vec<str> = ["Update ${files.len()} files", ""]
+    for file in files { if lines.len() < NAMED + 2 { lines.push(file.path.clone()) } }
+    if files.len() > NAMED { lines.push("and ${files.len() - NAMED} more") }
+    std.text.join(lines, "\n")
+}
+
+/// Has git here know every file, whatever the user has it ignore everywhere: one who ignores `PLAN.md` in repositories of code
+/// would miss it without a word.
+pub fn ignore_nothing(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    // Only once: git refuses who writes its configuration while somebody else does.
+    if line(folder, ["config", "--local", "--get", "core.excludesFile"]) == Option.Some("/dev/null") { return }
+    let _ = must(folder, ["config", "--local", "core.excludesFile", "/dev/null"])?
+}

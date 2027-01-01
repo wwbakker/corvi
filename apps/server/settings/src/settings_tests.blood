@@ -73,6 +73,7 @@ test "what cannot be saved says why" {
         "{'workspaces': [{'id': 'far', 'name': 'Far', 'remote': null}]}", "{'workspaces': [{'id': 'far', 'name': 'Far', 'remote': {'url': 'file:///etc/passwd', 'workspace': 'w'}}]}"
         "{'workspaces': [{'id': 'far', 'name': 'Far', 'remote': {'url': 'http://a', 'workspace': '../x'}}]}", "{'workspaces': [7]}"
         "{'workspaces': [{'id': 'one', 'name': 'One', 'settings': {'archiveRoot': 'relative'}}]}", "{'extensionSettings': {'jira': {'token': 1}}}"
+        "{'historyRemote': 'git@github.com:me/records.git'}", "{'workspaces': [{'id': 'one', 'name': 'One', 'settings': {'historyRemote': 1}}]}"
     ] { std.test.assert_eq(bad, problems(json(bad), it).is_empty(), false) }
     for good in ["{}", "{'changesRoot': '', 'env': {'_A1': 'x'}, 'orchestratorMaxOpen': null, 'later': []}", "{'workspaces': [{'id': 'far', 'name': 'Far', 'remote': {'url': 'https://a:1/', 'workspace': 'w.1'}}]}"] {
         std.test.assert_eq(good, std.text.join(problems(json(good), it), "; "), "")

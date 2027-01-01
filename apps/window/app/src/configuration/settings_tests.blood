@@ -483,3 +483,9 @@ test "the harnesses are those of the workspace on screen, and so is why they are
     assert m.prefs.harnesses.get_view(m.prefs.saved_scope()) is .Some(all) && all.note == "of all"
     assert (m.prefs.harnesses_problems.get("a") ?? "?").is_empty()
 }
+
+test "only a workspace has a backup of its history" {
+    let label = "Backup of plans, answers and feedback"
+    assert !Desk.opened([.Go(.Settings { page: LOCATIONS })]).texts().contains(label)
+    assert Desk.opened([.Go(.Workspace { at: 0, view: .Settings })]).texts().contains(label)
+}

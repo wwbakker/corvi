@@ -1,0 +1,63 @@
+/// The copy of a history elsewhere: a repository that the user names for the workspace. Everything that is committed is pushed there.
+/// Nothing is taken in and nothing is pushed over what is there, as it is the backup of this computer alone.
+namespace corvi_history
+
+/// The setting of a workspace with the address.
+const REMOTE: str = "historyRemote"
+
+/// How often one that did not take it is tried again, in paces.
+const AGAIN: u64 = 5
+
+/// Where a workspace wants its history; empty for nowhere. Only its own settings count, because two cannot share one.
+fn wanted(settings: std.json.Value) -> str { (corvi_base.text_field(settings, REMOTE) ?? "").trim().clone() }
+
+/// The same as it is at this moment; empty for a workspace that is gone too.
+fn wanted_now(workspace: str) -> str needs { corvi_settings.Settings } {
+    for one in corvi_settings.Settings.now().workspaces { if one.id == workspace { return wanted(one.own()) } }
+    ""
+}
+
+/// Without what is there instead, which can have a password in it.
+fn no_address(workspace: str) -> corvi_base.Refusal { corvi_base.wrong("the $REMOTE of $workspace is not the address of a repository") }
+
+/// Refuses settings with an address that is none, or with one that two workspaces have.
+pub fn check_remotes(settings: std.json.Value) fails { corvi_base.Refusal } {
+    let seen: Vec<str> = []
+    for one in corvi_base.items_field(settings, "workspaces") {
+        let text = wanted(corvi_base.field(one, "settings") ?? .Null)
+        if text.is_empty() { continue }
+        let address = corvi_git.read_address(text) ?? fail no_address(corvi_base.text_field(one, "id") ?? "")
+        if seen.contains(address.id) { fail corvi_base.wrong("$REMOTE: two workspaces have ${address.url}, and each needs a repository of its own") }
+        seen.push(address.id.clone())
+    }
+}
+
+/// Pushes what is not there yet. The user can take the address away while files are copied or the remote is asked: that is looked at
+/// right before anything goes out.
+fn back_up(workspace: str, folder: str, pace: u64) needs { Keeping } fails { corvi_base.Refusal } {
+    let text = wanted_now(workspace)
+    if text.is_empty() || !is_there(folder) { return }
+    // Git would else answer for a repository around it, and that one would go out.
+    if !corvi_git.is_top(folder)? || corvi_git.head(folder).is_none() { return }
+    let address = corvi_git.read_address(text) ?? fail no_address(workspace)
+    // Without one nothing is committed either, which was told.
+    let branch = corvi_git.branch(folder) ?? return
+    let is_new = corvi_git.origin_as_set(folder) != address.url
+    if !is_new && corvi_git.counts(folder, "HEAD...refs/remotes/origin/$branch") is .Some(found) && found.0 == 0 { return }
+    let failed = "no backup of $workspace"
+    // Asked at the first try as well: the next ones count from that.
+    let is_due = corvi_changes.Changes.is_due(failed, AGAIN * pace)
+    if corvi_changes.Changes.remembered(failed) == address.url && !is_due { return }
+    corvi_changes.Changes.remember(failed, address.url)
+    provide { corvi_base.InEnvironment(corvi_settings.Settings.now().workspace(workspace).scope.env) } {
+        if is_new {
+            if !corvi_git.can_go_on_at(folder, address.url, branch)? {
+                fail corvi_base.conflict("${address.url} has commits already that are not of this history. Take an empty repository")
+            }
+            corvi_git.set_origin(folder, address.url)?
+        }
+        if wanted_now(workspace) != text { return }
+        corvi_git.push_origin(folder, branch)?
+    }
+    corvi_changes.Changes.remember(failed, "")
+}

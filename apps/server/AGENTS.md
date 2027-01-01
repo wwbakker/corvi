@@ -61,6 +61,9 @@ one program.
   another compares it with bash on random lines.
   `figures.blood` counts for the page, and `queries.blood` runs the query scripts that the user approved. Who wants a look says so to
   `Looks`; the look is an errand on threads of its own.
+- `history/` (`corvi_history`): the history of a workspace's records. `history.blood` copies the files it names to a folder with a
+  repository of its own, where nothing is ever taken out, and commits; `backup.blood` pushes that where the workspace says
+  ([why](../../docs/principles/decisions/records-have-a-history.decision.md)). The history of a project is in `projects/`.
 - `command-line/` (`corvi_command`): the `corvi` command and `corvi mcp`. Each operation is written down once, in the
   table of its group, and the arguments, the help and the tools for agents are made from that.
 - `hooks/` (`corvi_hooks`): what runs inside Claude Code and Antigravity. `corvi hook <agent> <event>` notes what the

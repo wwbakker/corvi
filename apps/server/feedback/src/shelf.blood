@@ -43,7 +43,8 @@ pub fn Shelf.release(move shelf: Shelf) {
     std.sync.Shared.release_mutex(move held)
 }
 
-fn folder_of(workspace: str) -> str needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+/// Where the entries of a workspace are.
+pub fn folder_of(workspace: str) -> str needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
     if !corvi_base.is_path_segment(workspace) { fail corvi_base.wrong("not a workspace id: $workspace") }
     "${corvi_settings.Settings.places().workspaces_data}/$workspace/feedback"
 }

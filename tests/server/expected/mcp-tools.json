@@ -538,7 +538,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",
@@ -1712,7 +1712,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",

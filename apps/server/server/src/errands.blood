@@ -9,6 +9,10 @@ pub enum Errand {
     Share { workspace: str, project: str }
     /// Commits what the user saved in one project.
     Keep { workspace: str, project: str }
+    /// Keeps what is new in the records of a workspace.
+    KeepRecords { workspace: str }
+    /// Pushes what was kept of them to where the user said.
+    BackUpRecords { workspace: str }
     /// Runs the schedules that are due.
     LookAtSchedules
     /// Makes records of what agents ran since the last look.
@@ -90,6 +94,8 @@ fn run_errands(shop: Shop, basket: Basket) needs { Machine } {
                 .LookAtProjects => corvi_projects.look_at_all()
                 .Share { workspace, project } => corvi_projects.share_now(workspace, project)
                 .Keep { workspace, project } => corvi_projects.keep_now(workspace, project)
+                .KeepRecords { workspace } => corvi_history.keep_records(workspace)
+                .BackUpRecords { workspace } => corvi_history.back_up_records(workspace, corvi_projects.pace_in(corvi_settings.Settings.places()))
                 .LookAtSchedules => corvi_schedules.look_at_all(shop.diary)
                 .LookAtSessions => if (try corvi_insights.look_at_sessions()) is .Err(error) { corvi_base.complain("could not record what agents ran: ${corvi_base.io_failure(error)}") }
                 .LookAtRuns => if (try corvi_insights.look_at_runs()) is .Err(error) { corvi_base.complain("could not record what the CI did: ${corvi_base.io_failure(error)}") }
