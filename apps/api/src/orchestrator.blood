@@ -52,6 +52,8 @@ pub struct OrchestratorProject {
     /// Always false. No agent is a project's orchestrator any more, and a client of before that needs the field.
     running: bool = false
     queued: u64
+    /// How many of those wait for other entries or changes. Not from an older server.
+    @std.Json(omit_empty) waiting: Option<u64> = .None
     open: u64
 }
 

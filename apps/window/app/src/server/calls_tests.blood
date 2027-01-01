@@ -169,19 +169,20 @@ priv fn far_titles(s: Session) -> Vec<str> {
     out
 }
 
-/// Take in what comes until the second server is there or is not, and all that was asked is answered. The first one looks for it
-/// every half minute at the least.
+/// Take in what comes until the second server is there or is not, and all that was asked is answered. It gives up after about 20
+/// seconds, well within the limit of the test, so that a failure says which wait it was.
 priv fn hears_far(mut s: Session, mut calls: Calls, mut told: Vec<Told>, is_there: bool) -> bool needs { std.sys.Clock, std.sys.Net } {
-    for _ in 0..4_000 {
+    for _ in 0..2_000 {
         let _ = calls.turn(mut told)
         let _ = s.take_in(mut calls, std.mem.take(mut told))
-        if s.server.reach is .Here && s.server.answers("far") == is_there && s.server.reading.len() == 0 { return true }
+        if s.server.reach is .Here && s.server.answers("far") == is_there && s.server.reading.len() == 0 && !calls.is_changing() { return true }
         rest()
     }
     false
 }
 
 @tag("server")
+@timeout(ms: 90_000)
 test "a workspace on another real server is read, keeps what it had while that is away, and is read again" {
     provide { std.sys.Host } {
         let .Some(url) = std.sys.Env.var("BLOOD_CORVI_URL") else { assert false; return }
@@ -203,7 +204,11 @@ test "a workspace on another real server is read, keeps what it had while that i
         // Without what it had, only another read can bring it.
         for one in mut s.server.remotes { one.changes = [] }
         assert turn_far("--back")
+        // The longer it was away, the longer the first server rests between two looks: up to half a minute. So ask, as Retry now does.
+        s.live.m.look_for("far")
+        for wish in std.mem.take(mut s.live.m.wishes) { calls.start(wish.request, .Wish(wish.then.clone()), mut told) }
         assert hears_far(mut s, mut calls, mut told, true)
+        std.test.assert_eq("asked", s.live.m.notice, "")
         std.test.assert_eq("read again", far_titles(s), ["A change on the far server"])
         calls.close()
     }

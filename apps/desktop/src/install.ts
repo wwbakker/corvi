@@ -11,6 +11,8 @@
  * from stay as they are.
  */
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { askedOf, USAGE } from "./asked.ts";
 import { sh } from "./exec.ts";
@@ -58,9 +60,10 @@ async function build(): Promise<readonly string[]> {
     return giveUp(`Corvi cannot be built without:\n  ${lacking.join("\n  ")}\nSee docs/manual/install.md`);
   }
   console.log("building Corvi, which takes a few minutes the first time…");
-  // Only now: before `bun install` this package may not be there.
+  // Only now: before `bun install` these packages may not be there.
+  const { withInstallSettings } = await import("@corvi/blood/node/blood");
   const { buildParts } = await import("@corvi/window/node/parts");
-  return buildParts().catch((failure: unknown) => {
+  return withInstallSettings(buildParts).catch((failure: unknown) => {
     console.error(failure instanceof Error ? failure.message : failure);
     return giveUp("Corvi could not be built; what was installed is as it was");
   });
@@ -100,5 +103,12 @@ if (asked.to === "install") {
       relaunch: into === undefined,
     });
   } else await (await import("./linux.ts")).install(parts);
-} else if (isMac) await (await import("./mac.ts")).uninstall();
-else await (await import("./linux.ts")).uninstall();
+} else {
+  if (isMac) await (await import("./mac.ts")).uninstall();
+  else await (await import("./linux.ts")).uninstall();
+  const { INSTALL_CACHE } = await import("@corvi/blood/node/blood");
+  if (existsSync(INSTALL_CACHE)) {
+    await rm(INSTALL_CACHE, { recursive: true });
+    console.log(`removed: ${INSTALL_CACHE}`);
+  }
+}

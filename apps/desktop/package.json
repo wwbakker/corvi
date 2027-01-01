@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@corvi/blood": "workspace:*",
     "@corvi/window": "workspace:*"
   },
   "devDependencies": {

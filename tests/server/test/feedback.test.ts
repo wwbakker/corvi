@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
+import type { Answer } from "../src/api.ts";
 import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
@@ -401,6 +402,73 @@ test("a deleted entry is gone with its images", async () => {
   expect(existsSync(join(folder(), id))).toBe(false);
   await stream.next(({ event }) => event === "feedback", before);
   expect((await api.delete(`/api/feedback/${id}`)).status).toBe(404);
+});
+
+test("an entry says how all that it waits for stands, whatever happens to that", async () => {
+  const first = await add({ description: "First" });
+  const second = await add({ description: "Second", waitsFor: [first.id] });
+  expect(second.waitsFor).toEqual([first.id]);
+  const waits = async (): Promise<unknown> => (await api.get(`/api/feedback/${second.id}`)).body.waits;
+  const open = { id: first.id, title: "First", state: "waiting", why: "is open" };
+  expect(second.waits).toEqual([open]);
+  const edit = (id: string, patch: object): Promise<Answer> => api.patch(`/api/feedback/${id}`, patch);
+  await edit(first.id, { status: "dismissed" });
+  expect(await waits()).toMatchObject([{ state: "stuck", why: "was dismissed" }]);
+  await edit(first.id, { status: "open" });
+  expect(await waits()).toEqual([open]);
+
+  // The change that is made of it counts from then on, also when it is cancelled and taken up again.
+  const { changeId } = (await api.post(`/api/feedback/${first.id}/convert`)).body;
+  expect(await waits()).toMatchObject([{ state: "waiting", why: expect.stringContaining(changeId) }]);
+  expect((await api.post(`/api/changes/${changeId}/cancel`, { force: true })).status).toBe(200);
+  expect(await waits()).toMatchObject([{ state: "stuck", why: expect.stringContaining("was cancelled") }]);
+  expect((await api.post(`/api/changes/${changeId}/reopen`)).status).toBe(200);
+  expect(await waits()).toMatchObject([{ state: "waiting" }]);
+  expect((await api.post(`/api/changes/${changeId}/complete`, { force: true })).status).toBe(200);
+  expect(await waits()).toMatchObject([{ state: "finished", why: expect.stringContaining("is completed") }]);
+
+  expect((await api.delete(`/api/feedback/${first.id}`)).status).toBe(200);
+  expect(await waits()).toEqual([{ id: first.id, state: "stuck", why: "is gone" }]);
+  // In the list too, and only the ids are kept.
+  const listed = (await api.get("/api/feedback")).body.entries.find(
+    ({ id }: { id: string }) => id === second.id,
+  );
+  expect(listed.waits).toMatchObject([{ state: "stuck" }]);
+  const cleared = (await edit(second.id, { waitsFor: [] })).body;
+  expect(cleared).not.toHaveProperty("waitsFor");
+  expect(cleared).not.toHaveProperty("waits");
+});
+
+test("a wait for nothing, for itself or in a circle is refused, and a merge takes waits along", async () => {
+  const made: string[] = [];
+  for (const description of ["One", "Two", "Three"]) made.push((await add({ description })).id);
+  const [one, two, three] = made as [string, string, string];
+  const wait = async (id: string, ...waitsFor: string[]): Promise<number> =>
+    (await api.patch(`/api/feedback/${id}`, { waitsFor })).status;
+  expect((await api.post("/api/feedback", { description: "x", waitsFor: ["nothing"] })).status).toBe(400);
+  expect(await wait(one, "nothing")).toBe(400);
+  expect(await wait(one, one)).toBe(400);
+  expect(await wait(one, two)).toBe(200);
+  expect(await wait(two, three)).toBe(200);
+  expect(await wait(three, one)).toBe(400);
+  const merge = (id: string, source: string): Promise<Answer> =>
+    api.post(`/api/feedback/${id}/merge`, { sources: [source] });
+  // One waits for two, and two would then wait for one.
+  expect((await merge(one, three)).status).toBe(400);
+  const { entry } = (await merge(two, three)).body;
+  expect(entry).not.toHaveProperty("waitsFor");
+  expect((await api.get(`/api/feedback/${one}`)).body.waits).toMatchObject([{ id: two, state: "waiting" }]);
+  const four = await add({ description: "Four", waitsFor: [three] });
+  expect(four.waits).toMatchObject([{ why: `was merged into ${two}, which is open` }]);
+});
+
+test("two edits at once do not close a circle together", async () => {
+  const [one, two] = [await add({ description: "One" }), await add({ description: "Two" })];
+  const answers = await Promise.all([
+    api.patch(`/api/feedback/${one.id}`, { waitsFor: [two.id] }),
+    api.patch(`/api/feedback/${two.id}`, { waitsFor: [one.id] }),
+  ]);
+  expect(answers.map(({ status }) => status).sort()).toEqual([200, 400]);
 });
 
 test("the entries are still there after a restart", async () => {

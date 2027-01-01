@@ -1,0 +1,105 @@
+/// What an entry waits for before the orchestrator may start it: other entries, and changes, by their ids. Only the ids are
+/// kept. How each stands is worked out whenever somebody asks, so it is right after a reopen, a cancel or an edit by hand.
+namespace corvi_feedback
+
+const WAITING: str = "waiting"
+pub const FINISHED: str = "finished"
+/// It was given up or is gone, or nobody can tell, for it does not read. It holds the entry all the same: an agent would build on
+/// work that is not there.
+pub const STUCK: str = "stuck"
+
+/// How a thing stands, with words that follow its name.
+struct Standing { state: str, why: str }
+
+fn standing(state: str, why: str) -> Standing { Standing { state: state.clone(), why: why.clone() } }
+
+/// How all that an entry waits for stands. One that became a change or was merged waits for nothing any more.
+pub fn Entry.waits(entry: Entry) -> Vec<corvi_api.FeedbackWait> needs { Entries, corvi_changes.Changes } {
+    let all: Vec<corvi_api.FeedbackWait> = []
+    if !entry.it.converted_to.is_empty() || !entry.it.merged_into.is_empty() { return all }
+    for id in entry.it.waits_for { all.push(look_at(entry.it.metadata.workspace, id)) }
+    all
+}
+
+fn look_at(workspace: str, id: str) -> corvi_api.FeedbackWait needs { Entries, corvi_changes.Changes } {
+    let (title, found) = match (try Entries.find(workspace, id)) {
+        .Ok(entry) => (title_of(entry), entry_standing(workspace, entry, [id.clone()]))
+        .Err(.Missing { .. }) => change_standing(id)
+        .Err(_) => ("", standing(STUCK, "cannot be read"))
+    }
+    corvi_api.FeedbackWait { id: id.clone(), title, state: found.state, why: found.why }
+}
+
+/// `seen` are the entries that led here by merges, which somebody could have written in a circle by hand.
+fn entry_standing(workspace: str, entry: Entry, seen: [str]) -> Standing needs { Entries, corvi_changes.Changes } {
+    let into = entry.it.merged_into.clone()
+    if !into.is_empty() {
+        let way = std.slice.to_vec(seen)
+        if way.contains(into) { return standing(STUCK, "was merged into itself") }
+        way.push(into.clone())
+        let next = match (try Entries.find(workspace, into)) {
+            .Ok(target) => entry_standing(workspace, target, way)
+            .Err(.Missing { .. }) => standing(STUCK, "is gone")
+            .Err(_) => standing(STUCK, "cannot be read")
+        }
+        return standing(next.state, "was merged into $into, which ${next.why}")
+    }
+    if !entry.it.converted_to.is_empty() {
+        let (_, change) = change_standing(entry.it.converted_to)
+        return standing(change.state, "became the change ${entry.it.converted_to}, which ${change.why}")
+    }
+    if entry.it.status == OPEN { standing(WAITING, "is open") } else if entry.it.status == DONE { standing(FINISHED, "is done") } else { standing(STUCK, "was dismissed") }
+}
+
+/// The name of a change too, which is empty when there is none.
+fn change_standing(id: str) -> (str, Standing) needs { corvi_changes.Changes } {
+    match (try corvi_changes.Changes.find(id)) {
+        .Ok(.Some(change)) => {
+            let now = if change.phase == .Cancelled { standing(STUCK, "was cancelled") } else if change.is_finished() { standing(FINISHED, "is completed") } else { standing(WAITING, "is not completed") }
+            (change.name(), now)
+        }
+        .Ok(.None) => ("", standing(STUCK, "is gone"))
+        .Err(_) => ("", standing(STUCK, "cannot be read"))
+    }
+}
+
+/// Refuses an id that is of no entry and of no change.
+fn must_be_something(workspace: str, ids: [str]) needs { Entries, corvi_changes.Changes } fails { corvi_base.Refusal } {
+    for id in ids {
+        match (try Entries.find(workspace, id)) {
+            .Ok(_) => {}
+            .Err(.Missing { .. }) => if corvi_changes.Changes.find(id)?.is_none() { fail corvi_base.wrong("nothing to wait for is called $id: there is no such feedback entry in this workspace, and no such change") }
+            .Err(refusal) => fail refusal
+        }
+    }
+}
+
+/// The entry that has what this one said: itself, or the one it was merged into.
+fn followed(id: str, read: |str| -> Option<Entry>) -> str {
+    let way: Vec<str> = [id.clone()]
+    loop {
+        let at = way[way.len() - 1].clone()
+        let entry = read(at) ?? return at
+        if entry.it.merged_into.is_empty() || way.contains(entry.it.merged_into) { return at }
+        way.push(entry.it.merged_into.clone())
+    }
+}
+
+/// The first of `ids` that waits for one of `back`, or is one, by whatever way. An entry that is done or dismissed counts,
+/// for it can be opened again; one that became a change does not, and one that does not read leads nowhere.
+fn leads_back(ids: [str], back: [str], read: |str| -> Option<Entry>) -> Option<str> {
+    for first in ids {
+        let seen: Vec<str> = []
+        let next: Vec<str> = [first.clone()]
+        while !next.is_empty() {
+            let named = next.pop() ?? break
+            let id = followed(named, read)
+            if back.find_index({ it => it == id }).is_some() { return .Some(if named == first { id } else { first.clone() }) }
+            if seen.contains(id) { continue }
+            seen.push(id.clone())
+            let entry = read(id) ?? continue
+            if entry.it.converted_to.is_empty() { next.append_cloned(entry.it.waits_for) }
+        }
+    }
+    .None
+}

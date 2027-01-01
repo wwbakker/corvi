@@ -141,7 +141,8 @@ fn synopsis(operation: Operation) -> str {
         }
         let name = dashed(field.key)
         let value = if field.kind == .Flag { "" } else if field.values.is_empty() { " <$name>" } else { " ${std.text.join(field.values, "|")}" }
-        parts.push(if field.is_needed { "--$name$value" } else { "[--$name$value]" })
+        let more = if field.kind == .Words { "…" } else { "" }
+        parts.push(if field.is_needed { "--$name$value$more" } else { "[--$name$value]$more" })
     }
     std.text.join(parts, " ")
 }

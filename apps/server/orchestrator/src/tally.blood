@@ -1,5 +1,5 @@
-/// Counting: which entries wait, which changes were started from one, and how many more may be. Nothing of it is stored:
-/// an entry that is marked and open waits, and one that is marked and became a change was started by an orchestrator.
+/// Counting: which entries are queued, which changes were started from one, and how many more may be. Nothing of it is stored:
+/// an entry that is marked and open is queued, and one that is marked and became a change was started by an orchestrator.
 namespace corvi_orchestrator
 
 /// What is seen of an open change.
@@ -114,7 +114,10 @@ fn Clocks.text(clocks: Clocks, at: Option<u64>) -> str {
 /// A name for all that an orchestrator could act on. A change that begins or ends cooling down has its slot all the same.
 fn revision(status: corvi_api.OrchestratorStatus) -> str {
     let words: Vec<str> = ["${status.most_active}", if status.most_open is .Some(most) { "$most" } else { "-" }, "${status.cooldown}", "${status.open}"]
-    for one in status.queue { words.push("${one.id} ${one.updated_at}") }
+    for one in status.queue {
+        words.push("${one.id} ${one.updated_at}")
+        for wait in one.waits { words.push("${wait.id} ${wait.state}") }
+    }
     for one in status.changes { words.push("${one.id} ${one.state}") }
     for one in status.others { words.push("other ${one.id}") }
     corvi_changes.revision_of(std.text.join(words, "\n"))
@@ -139,6 +142,20 @@ fn Reading.status(reading: Reading, project: corvi_projects.Project, now_ms: u64
     status
 }
 
+/// What an entry still waits for; empty when that is nothing. What is stuck holds it too, until somebody puts that right or
+/// takes it off: the change would be built on work that is not there.
+fn held_by(entry: corvi_api.FeedbackEntry) -> str {
+    let all: Vec<str> = []
+    let is_stuck = false
+    for one in entry.waits {
+        if one.state == corvi_feedback.FINISHED { continue }
+        if one.state == corvi_feedback.STUCK { is_stuck = true }
+        all.push("${one.id}${if one.title.is_empty() { "" } else { " (${one.title})" }}, which ${one.why}")
+    }
+    if all.is_empty() { return "" }
+    "feedback ${entry.id} waits for ${std.text.join(all, "; and for ")}${if is_stuck { ". That does not come right by itself: put it right, or take it off what the entry waits for" } else { "" }}"
+}
+
 /// Why this entry cannot be started now; empty when it can. An orchestrator may leave a slot free, but never takes one that
 /// is not there.
 fn obstacle(status: corvi_api.OrchestratorStatus, project: corvi_projects.Project, entry: corvi_api.FeedbackEntry) -> str {
@@ -149,6 +166,8 @@ fn obstacle(status: corvi_api.OrchestratorStatus, project: corvi_projects.Projec
     if entry.metadata.repositories.is_empty() { return "feedback $id names no repository: a change made from it would have nothing to work in" }
     let others = foreign(project, entry)
     if !others.is_empty() { return "feedback $id is also about ${std.text.join(others, ", ")}, which the project ${project.id} does not have" }
+    let held = held_by(entry)
+    if !held.is_empty() { return held }
     if status.free > 0 { return "" }
     if status.active < status.most_active {
         return "no free slot: ${status.open} of ${status.most_open ?? status.open} changes started by orchestrators are still open. One has to be completed or cancelled first"

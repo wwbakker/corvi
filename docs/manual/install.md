@@ -76,7 +76,9 @@ These wait for [Blood's UI library](../principles/decisions/library-gaps-wait-fo
 - On Linux, Chinese, Japanese and Korean show as boxes.
 - Screen readers do not see it on Linux, and input methods do not work under Wayland.
 
-In a terminal on Linux most emoji have one colour: Corvi draws those of two columns itself.
+Emoji in a terminal on Linux have their colours when a font with pictures of them is installed, such as Noto Color Emoji. Without
+one, or with a version that has them as outlines (COLRv1), Corvi draws most of them itself, in one colour. A font that you install
+counts from the next time the window opens.
 
 ## Remote access
 
@@ -213,6 +215,9 @@ line goes to stderr, and the value has only what is listed: a script that wants 
 The tools for agents do the same. The changes and the feedback of a closed project are in no list, and `--project`
 refuses a closed one.
 
+A flag that takes a list, which the help shows with `…` behind it, can be there more than once: `--tags ui --tags git`. Of any other the
+last one counts.
+
 `--change` defaults to `CORVI_CHANGE_ID` — which the app sets in every pane of a change's
 session — and then to the nearest `change.json` at or above the working directory.
 
@@ -269,7 +274,8 @@ same checks, each tool with an `operation` field:
   files, the harnesses and the workspaces.
 - `feedback`: create, list, inspect, update, comment on, set status (with an optional `note` saying
   why), merge, delete and convert workspace feedback entries (also on the command line as
-  `corvi feedback <create|list|get|update|comment|set-status|merge|delete|convert>`).
+  `corvi feedback <create|list|get|update|comment|set-status|merge|delete|convert>`). An entry can
+  [wait for](interface.md#entries-that-wait) other entries and changes (`waitsFor`, `--waits-for`).
   Requires a change context (`CORVI_CHANGE_ID`, `--change` or a `change.json`); context metadata
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.
@@ -325,7 +331,9 @@ the update dialog, or click it away — the same version never asks twice.
 
 The dialog lists the commits since the current version, each linking to its page on GitHub, and
 **Update now** runs the update with a step plan: pull, install, and replace the app
-bundle while the app runs on. With a paired device, and the tools for it on this computer, it also builds the
+bundle while the app runs on. Mostly that takes less than a minute. It takes longer when a new version of Corvi's compiler comes
+along, or the first time you install from another worktree, since everything is built again then. With a paired device, and the
+tools for it on this computer, it also builds the
 [Android app](#on-an-android-phone). Uncommitted changes or unpushed commits in the checkout refuse
 the update with the reason in place of the button: Corvi never merges or rebases its own
 checkout. A run that stops half way says where it stopped, and **Try again** picks up what is left;
@@ -334,6 +342,10 @@ to use the new version — the terminals (host sessions) survive the restart. Un
 runs the old code, also for the changes it creates, so the update icon stays yellow and opens the
 dialog with **Restart now** again. The terminal host keeps running the code it
 started with, and is [yours to restart](terminals.md#sessions-and-attachment).
+
+What an install built is kept in `~/.cache/corvi/install` for the next one, apart from what agents build in their worktrees. It
+takes about 1 GB, and at most about 4 GB when you install from several worktrees. Uninstalling removes it, and so can you: the
+next update takes longer then.
 
 ### Installing from another worktree
 

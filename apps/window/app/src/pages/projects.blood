@@ -367,7 +367,7 @@ priv fn orchestrator(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let key = m.windows_key(.Project(at))
     let most: Option<u64> = if m.office.statuses.get_view(key) is .Some(it) { .Some(it.most_active) } else { .None }
     v.row("state", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-        if m.office.statuses.get_view(key) is .Some(it) { clipped(mut v, "slots", corvi_core.slots_told(it.active, it.most_active, it.open, it.most_open, it.queue.len()), 13.0, ui.FACE_REGULAR, p.text) } else { clipped(mut v, "slots", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
+        if m.office.statuses.get_view(key) is .Some(it) { clipped(mut v, "slots", corvi_core.slots_told(it.active, it.most_active, it.open, it.most_open, it.queue.len(), corvi_core.waiting_in(it.queue)), 13.0, ui.FACE_REGULAR, p.text) } else { clipped(mut v, "slots", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
         if m.office.statuses.get_view(key) is .Some(it) && !it.prompt.is_empty() { button(mut v, p, "prompt", "Edit prompt", .Plain, .Project(.EditPrompt(it.prompt.clone()))) }
         button(mut v, p, "start", if m.office.is_busy { "Starting…" } else { "Start" }, if m.office.is_busy { .Off } else { .Accent }, .Project(.StartAgent))
     }
@@ -411,8 +411,12 @@ fn orchestrator_settings(m: Model, p: Palette, workspace: str, mut v: ui.View<Ms
     prose(mut v, "help", "How many changes the orchestrators of these projects start from marked feedback. The projects share these numbers.", 13.0, p.muted)
     if m.office.overviews.get_view(workspace) is .Some(now) {
         let queued: u64 = 0
-        for one in now.projects { queued += one.queued }
-        say(mut v, "slots", corvi_core.slots_told(now.active, now.most_active, now.open, now.most_open, queued), 13.0, ui.FACE_REGULAR, p.text)
+        let held: u64 = 0
+        for one in now.projects {
+            queued += one.queued
+            held += one.waiting ?? 0
+        }
+        say(mut v, "slots", corvi_core.slots_told(now.active, now.most_active, now.open, now.most_open, queued, held), 13.0, ui.FACE_REGULAR, p.text)
     }
     let is_typed = false
     v.row("settings", ui.Box { gap: 12.0 }) { mut v =>

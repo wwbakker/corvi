@@ -682,6 +682,7 @@
       "kind?": { "=": ["issue", "improvement", "idea"] },
       "details?": "string",
       "tags?": ["string"],
+      "waitsFor?": ["string"],
       "change?": "string",
       "repositories?": ["CheckoutSpec"],
       "session?": "Asker",
@@ -702,8 +703,16 @@
       "pickup?": "FeedbackPickup",
       "comments?": ["FeedbackComment"],
       "mergedInto?": "string",
+      "waitsFor?": ["string"],
+      "waits?": ["FeedbackWait"],
       "createdAt": "string",
       "updatedAt": "string"
+    },
+    "FeedbackWait": {
+      "id": "string",
+      "title?": "string",
+      "state": { "=": ["waiting", "finished", "stuck"] },
+      "why": "string"
     },
     "FeedbackList": { "entries": ["FeedbackEntry"] },
     "FeedbackMerge": { "sources": ["string"] },
@@ -735,7 +744,8 @@
       "details?": { "|": ["string", "null"] },
       "tags?": ["string"],
       "metadata?": "FeedbackOriginPatch",
-      "pickup?": { "|": ["FeedbackPickup", "null"] }
+      "pickup?": { "|": ["FeedbackPickup", "null"] },
+      "waitsFor?": ["string"]
     },
     "FileChange": {
       "path": "string",
@@ -1094,6 +1104,7 @@
           "title": "string",
           "running": "boolean",
           "queued": "number",
+          "waiting?": "number",
           "open": "number"
         }
       ],

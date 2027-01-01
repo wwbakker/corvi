@@ -103,7 +103,7 @@ fn create_entry(ask: corvi_web.Ask) -> corvi_feedback.Entry
     for one in corvi_base.items_field(corvi_base.object_body(ask)?, "repositories") { let _ = corvi_changes.read_checkout(one)? }
     let named = if sent.change.trim().is_empty() { asked_word(ask, "change") } else { sent.change.trim().clone() }
     let draft = corvi_feedback.Draft {
-        workspace: asked_word(ask, "workspace"), description: sent.description, source: sent.source, kind: sent.kind, details: sent.details, tags: sent.tags, change: named.clone(), author: author_of(sent.session)
+        workspace: asked_word(ask, "workspace"), description: sent.description, source: sent.source, kind: sent.kind, details: sent.details, tags: sent.tags, waits_for: sent.waits_for, change: named.clone(), author: author_of(sent.session)
     }
     if named.is_empty() { draft.author.harness = "" } else {
         let change = corvi_changes.must_find(named)?

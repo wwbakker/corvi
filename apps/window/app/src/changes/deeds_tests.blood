@@ -110,6 +110,30 @@ test "a change that is not ready is completed only when every reason is agreed t
     assert m.sent() == ""
 }
 
+test "the question before cancelling reads which entries wait for the change, and names them" {
+    let d = Desk { m: on_change(), w: ui.Scene.open<Msg>(4096, 1280.0, 840.0), shell: ui.FakeShell {} }
+    d.m.follow()
+    assert !d.m.sent().contains("GET /feedback?")
+    assert d.m.choose("Cancel change…")
+    d.m.follow()
+    let asked = d.m.sent()
+    assert asked.contains("GET /feedback?workspace=default ") && asked.contains("GET /feedback?workspace=oss ")
+    d.show()
+    assert d.texts().contains("Looking up which feedback entries wait for it…")
+    d.m.granted(.Entries { workspace: "default" }, 200, "{\"entries\":[]}")
+    let waiting = "{\"id\":\"e\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"Later\",\"tags\":[],\"images\":[],\"waits\":[{\"id\":\"a\",\"state\":\"waiting\",\"why\":\"is not completed\"}],\"metadata\":{\"workspace\":\"oss\",\"repositories\":[]},\"createdAt\":\"x\",\"updatedAt\":\"x\"}"
+    d.m.granted(.Entries { workspace: "oss" }, 200, "{\"entries\":[$waiting]}")
+    d.show()
+    std.test.assert_eq("named", d.texts().contains("This entry waits for it and will be stuck: “Later”."), true)
+    d.m.granted(.Entries { workspace: "oss" }, 200, "{\"entries\":[]}")
+    d.show()
+    assert !d.is_there_at(place_of("dialog/middle/panel/stuck")) && !d.is_there_at(place_of("dialog/middle/panel/unread"))
+    // Nobody waits is not the same as nobody could say.
+    d.m.granted(.Entries { workspace: "oss" }, 500, "{\"error\":\"no\"}")
+    d.show()
+    assert d.texts().contains("Could not look up every feedback entry that may wait for it.")
+}
+
 test "cancelling says what it does first, and asks once more for what only this change has" {
     let m = on_change()
     assert m.choose("Cancel change…")

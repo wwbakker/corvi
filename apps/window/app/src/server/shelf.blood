@@ -2,8 +2,8 @@
 /// news makes that old, and then it is asked for once more.
 namespace corvi_desktop
 
-/// Something a page needs, what makes it old, what its answer is for, and whether that came.
-struct Asked { path: str, topic: corvi_core.Topic, then: Then, is_answered: bool = false }
+/// Something a page needs, what makes it old, what its answer is for, and whether that came or was a refusal.
+struct Asked { path: str, topic: corvi_core.Topic, then: Then, is_answered: bool = false, has_failed: bool = false }
 
 /// What a change can start its workflow from and add to it, and the names a block of it can have.
 struct Library { change: str, has: corvi_api.FlowLibrary }
@@ -104,6 +104,8 @@ fn Model.outdate_answered(mut m: Model, topic: corvi_core.Topic) { m.shelf.asked
 fn Model.outdate_from(mut m: Model, source: str, topic: corvi_core.Topic) {
     m.shelf.asked.retain({ one => one.topic != topic || corvi_core.source_in(one.path) != source })
     if topic.is_of_agents() { m.outdate_from(source, .Agents) }
+    // What an entry waits for can be a change, or have become one.
+    if topic is .Changes && m.shelf.entries.any({ one => !one.waits_for.is_empty() }) { m.outdate_from(source, .Feedback) }
 }
 
 /// A subagent is a window and a record.
@@ -238,6 +240,7 @@ fn Model.follow(mut m: Model) {
     for c in m.changes.clone() { if !c.phase.is_over() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
     m.follow_repositories()
     m.follow_branches()
+    if m.dialog == .Some(.EndChange) && m.asking.ending is .Cancel { m.want_entries_of(corvi_core.source_of(m.asking.change)) }
     if m.dialog == .Some(.NewFeedback) { m.want_wizard(m.new_entry_workspace(), "") }
     match m.screen {
         .Change { at, view } => {

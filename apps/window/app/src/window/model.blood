@@ -30,7 +30,7 @@ const LAYERS: [Layer; 2] = [.Page, .Dialog]
 
 fn Layer.slot(of: Layer) -> u64 { if of is .Page { 0 } else { 1 } }
 
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, DeleteSchedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, Rename, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, DeleteSchedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, Rename, DeleteEntry, MergeEntries, EntryWaits, CoverEntry, EntryPicture, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
 /// How a change's page is divided over its terminals and the open view.
 @derive(Copy, Eq, Show) pub enum Split { Both, TerminalOnly, ViewOnly }
@@ -102,7 +102,8 @@ pub enum Field {
     TerminalName
     FeedbackSearch
     SettingsFilter
-    MergeSearch
+    /// Of the entries to merge, or of what an entry can wait for.
+    OtherSearch
     /// Of the workspace, the project or the change that is renamed.
     NewName
     RepositoryPath
@@ -139,7 +140,7 @@ fn Field.slot(f: Field) -> u64 {
         .IdeaTitle => 0, .TerminalName => 1, .IdeaId => 2, .IdeaBranch => 3
         .ProjectTitle => 4, .EntryTitle => 5, .MonoFont => 6, .EntryTags => 7, .ShelfName => 8
         .FeedbackSearch => 9, .SettingsFilter => 10, .DeviceName => 11
-        .MergeSearch => 14, .NewName => 15, .RepositoryPath => 16
+        .OtherSearch => 14, .NewName => 15, .RepositoryPath => 16
         .FileName => 17, .FileFilter => 18, .FileQuery => 19
         .ScheduleTitle => 20, .ScheduleTime => 21, .ScheduleDay => 22, .ScheduleCron => 23, .IssueTitle => 24
         .OrchestratorActive => 25, .OrchestratorOpen => 26, .OrchestratorCooldown => 27, .PipelineBranch => 28, .PairingCode => 29, .ReasonFilter => 30, .FlowId => 31

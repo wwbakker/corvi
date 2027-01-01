@@ -58,8 +58,11 @@ const change = async (id: string, name: string): Promise<string> => {
   return join(corvi.root(), "changes", id);
 };
 
-/** A time of today, so many seconds into it. */
-const DAY = new Date().toISOString().slice(0, 10);
+const dayOf = (time: number): string => new Date(time).toISOString().slice(0, 10);
+const TODAY = dayOf(Date.now());
+/** Yesterday: just after midnight, a time of today can still have to come. */
+const DAY = dayOf(Date.now() - 86_400_000);
+/** A time of that day, so many seconds into it. */
 const at = (seconds: number): string =>
   new Date(Date.parse(`${DAY}T00:00:00.000Z`) + seconds * 1000).toISOString();
 
@@ -517,6 +520,7 @@ test("each time that a change was at a step is recorded once it left, with what 
   ]);
 
   // The review asks something that it stops for, and one thing that it does not.
+  const from = Date.now();
   const asked = await api.post(`${path}/questions`, { questions: [{ ...question, wait: true }, question] });
   expect(asked.status).toBe(201);
   await Bun.sleep(300);
@@ -524,6 +528,7 @@ test("each time that a change was at a step is recorded once it left, with what 
   expect((await api.post(`${path}/questions/answers`, { answers })).status).toBe(200);
   // The agent goes on, and the user thinks again later: that is no waiting.
   expect((await api.post(`${path}/inbox/read`)).status).toBe(200);
+  const stopped = (Date.now() - from) / 1000;
   await Bun.sleep(1500);
   const again = [{ id: 1, kind: "option", label: "No" }];
   expect((await api.post(`${path}/questions/answers`, { answers: again })).status).toBe(200);
@@ -554,7 +559,7 @@ test("each time that a change was at a step is recorded once it left, with what 
   expect(second.slice(0, 2)).toEqual(first);
   expect(second[2]).toMatchObject({ step: "review", result: "changes-requested", outcome: "ok" });
   expect(second[2]?.waited).toBeGreaterThanOrEqual(0.3);
-  expect(second[2]?.waited).toBeLessThan((second[2]?.duration ?? 0) - 1.4);
+  expect(second[2]?.waited).toBeLessThanOrEqual(stopped);
 
   const proceed = { operation: { op: "proceed" }, by: "user" };
   expect((await api.post(`${path}/workflow/operations`, proceed)).status).toBe(200);
@@ -576,7 +581,7 @@ test("each time that a change was at a step is recorded once it left, with what 
 }, 90_000);
 
 const daysAgo = (days: number, seconds = 0): string =>
-  new Date(Date.parse(`${DAY}T12:00:00.000Z`) - days * 86_400_000 + seconds * 1000)
+  new Date(Date.parse(`${TODAY}T12:00:00.000Z`) - days * 86_400_000 + seconds * 1000)
     .toISOString()
     .replace(".000", "");
 

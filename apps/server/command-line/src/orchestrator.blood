@@ -1,10 +1,10 @@
-/// Picking feedback up for a project: what waits, what was started, and starting the next.
+/// Picking feedback up for a project: what is queued, what was started, and starting the next.
 namespace corvi_command
 
 fn orchestrator_operations() -> Vec<Operation> {
     [
         Operation {
-            name: "orchestrator.queue", words: "orchestrator queue", tool: "orchestrator", is_of_change: false, summary: "the entries marked for automated pickup that are still waiting, oldest first"
+            name: "orchestrator.queue", words: "orchestrator queue", tool: "orchestrator", is_of_change: false, summary: "the entries marked for automated pickup that are not started yet, oldest first: which can start, and which wait for what"
             takes: [
                 text("project", "the project whose orchestrator it is, by its id (default: the pane's own project)")
                 text("workspace", "the project's workspace, by its id (default: the pane's own, else the default workspace)")
@@ -18,7 +18,7 @@ fn orchestrator_operations() -> Vec<Operation> {
             ]
         }
         Operation {
-            name: "orchestrator.start", words: "orchestrator start", tool: "orchestrator", is_of_change: false, summary: "turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free"
+            name: "orchestrator.start", words: "orchestrator start", tool: "orchestrator", is_of_change: false, summary: "turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free or the entry still waits for another"
             takes: [
                 text("entry", "the feedback entry's id, as queue prints it").filled().needed()
                 text("project", "the project whose orchestrator it is, by its id (default: the pane's own project)")
@@ -27,7 +27,7 @@ fn orchestrator_operations() -> Vec<Operation> {
             places: ["entry"]
         }
         Operation {
-            name: "orchestrator.await", words: "orchestrator await", tool: "orchestrator", is_of_change: false, summary: "block until the status changes (a slot frees, a change settles, the queue changes); answers timeout after five minutes"
+            name: "orchestrator.await", words: "orchestrator await", tool: "orchestrator", is_of_change: false, summary: "block until the status changes (a slot frees, a change settles, the queue changes, what an entry waits for is finished); answers timeout after five minutes"
             takes: [
                 text("since", "the revision of the status you last read: answers at once when it is already different (default: wait for a change from now)")
                 text("project", "the project whose orchestrator it is, by its id (default: the pane's own project)")
@@ -89,13 +89,17 @@ fn run_orchestrator(name: str, mut context: Context, given: Given) -> Outcome ne
 fn queue_line(entry: std.json.Value) -> str {
     let workflow = shown(corvi_base.field(entry, "pickup") ?? .Null, "workflow")
     let repositories = repositories_of(corvi_base.field(entry, "metadata") ?? .Null)
-    "${shown(entry, "id")}\t${shown(entry, "kind")}\tworkflow=$workflow\trepositories=$repositories\t${shown(entry, "description")}${tags_of(entry)}"
+    let waits = unfinished(entry)
+    let state = if waits.is_empty() { "can start" } else { "waits for ${std.text.join([wait_text(it) for it in waits], "; ")}" }
+    "${shown(entry, "id")}\t$state\t${shown(entry, "kind")}\tworkflow=$workflow\trepositories=$repositories\t${shown(entry, "description")}${tags_of(entry)}"
 }
 
 fn status_text(status: std.json.Value) -> str {
     let open = if is_set(status, "maxOpen") { ", ${shown(status, "open")} of ${shown(status, "maxOpen")} open" } else { "" }
-    let queued = corvi_base.items_field(status, "queue").len()
-    let lines: Vec<str> = ["${shown(status, "active")} of ${shown(status, "maxActive")} working$open, ${shown(status, "freeSlots")} free; $queued queued (revision ${shown(status, "revision")})"]
+    let queue = corvi_base.items_field(status, "queue")
+    let waiting = queue.filter({ it => !unfinished(it).is_empty() }).len()
+    let queued = "${queue.len()} queued${if waiting == 0 { "" } else { ", $waiting of them waiting for other work" }}"
+    let lines: Vec<str> = ["${shown(status, "active")} of ${shown(status, "maxActive")} working$open, ${shown(status, "freeSlots")} free; $queued (revision ${shown(status, "revision")})"]
     for it in corvi_base.items_field(status, "changes") { lines.push("${shown(it, "changeId")}\t${shown(it, "state")}${cooling(it)}\t${shown(it, "title")}") }
     for it in corvi_base.items_field(status, "others") { lines.push("${shown(it, "changeId")}\tworking${cooling(it)}, not started by this orchestrator\t${shown(it, "title")}") }
     std.text.join(lines, "\n")

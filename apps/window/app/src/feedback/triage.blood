@@ -4,16 +4,16 @@ namespace corvi_desktop
 
 /// What you can edit of an entry. `EntryPart.slot` is its place in the form.
 @derive(Copy, Eq, Show)
-pub enum EntryPart { Description, Kind, Tags, Details, Pickup, Machine, Change, Harness, Agent, Session, Repositories }
+pub enum EntryPart { Description, Kind, Tags, Details, Pickup, Machine, Change, Harness, Agent, Session, Repositories, WaitsFor }
 
-const ENTRY_PARTS: [(EntryPart, str); 11] = [
+const ENTRY_PARTS: [(EntryPart, str); 12] = [
     (.Description, "Description"), (.Kind, "Kind"), (.Tags, "Tags"), (.Details, "Details"), (.Pickup, "Automated pickup"), (.Machine, "Machine"), (.Change, "Change")
-    (.Harness, "Harness"), (.Agent, "Agent"), (.Session, "Session"), (.Repositories, "Repositories")
+    (.Harness, "Harness"), (.Agent, "Agent"), (.Session, "Session"), (.Repositories, "Repositories"), (.WaitsFor, "Waits for")
 ]
 
 fn EntryPart.slot(part: EntryPart) -> u64 {
     match part {
-        .Description => 0, .Kind => 1, .Tags => 2, .Details => 3, .Pickup => 4, .Machine => 5, .Change => 6, .Harness => 7, .Agent => 8, .Session => 9, .Repositories => 10
+        .Description => 0, .Kind => 1, .Tags => 2, .Details => 3, .Pickup => 4, .Machine => 5, .Change => 6, .Harness => 7, .Agent => 8, .Session => 9, .Repositories => 10, .WaitsFor => 11
     }
 }
 
@@ -27,6 +27,9 @@ pub enum TriageDeed {
     TakeTheirs
     /// Only the entries with this tag; empty for all.
     Tag(str)
+    /// Choose what the entry waits for, and add or take out one of those.
+    AskWaits
+    Wait(str)
     AskMerge
     PickMerge(str)
     Merge
@@ -123,7 +126,21 @@ fn value_of(e: corvi_api.FeedbackEntry, part: EntryPart) -> str {
         .Agent => e.metadata.agent.clone()
         .Session => e.metadata.session.clone()
         .Repositories => std.json.encode(e.metadata.repositories)
+        .WaitsFor => std.text.join(e.waits_for, "\n")
     }
+}
+
+/// What the form says that the entry waits for, by their ids: one on each line.
+fn Triage.waits(t: Triage) -> Vec<str> {
+    let out: Vec<str> = []
+    if EntryPart.WaitsFor.slot() < t.form.len() { for id in t.form[EntryPart.WaitsFor.slot()].split("\n") { if !id.is_empty() { out.push(id.clone()) } } }
+    out
+}
+
+fn Triage.toggle_wait(mut t: Triage, id: str) {
+    let all = t.waits()
+    if all.contains(id) { all.retain({ one => one != id }) } else { all.push(id.clone()) }
+    t.write(.WaitsFor, std.text.join(all, "\n"))
 }
 
 /// A part as it would be stored: what differs only in spaces is the same.
@@ -164,8 +181,9 @@ fn Triage.unsaved(t: Triage, one: corvi_api.FeedbackEntry, typed: [str]) -> Vec<
     let out: Vec<EntryPart> = []
     if t.of != one.id { return out }
     for (part, _) in ENTRY_PARTS {
-        // The mark is settled once the entry is a change.
+        // The mark is settled once the entry is a change, and so is what it waits for, or when it is in another one.
         if part is .Pickup && !one.converted_to.is_empty() { continue }
+        if part is .WaitsFor && !corvi_core.can_merge_entry(one) { continue }
         if stored(part, typed[part.slot()]) != stored(part, value_of(one, part)) { out.push(part) }
     }
     out
@@ -236,6 +254,7 @@ fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: [str], reposi
             .Agent => origin.agent = or_out(text)
             .Session => origin.session = or_out(text)
             .Repositories => origin.repositories = .Some(repositories.clone())
+            .WaitsFor => edit.waits_for = .Some(t.waits())
         }
         parts.push((part, raw))
     }

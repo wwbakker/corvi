@@ -7,6 +7,8 @@ pub struct IconFont {
     pub icons: Option<corvi_core.Symbols> = Option.None
     /// The plain symbols, such as arrows and ticks, that the window brings (`fonts/README.md`).
     pub marks: Option<corvi_core.Symbols> = Option.None
+    /// What the system has in colour. A symbol of two columns is left to it then.
+    pub coloured: corvi_core.Coloured = corvi_core.Coloured.Nothing
 }
 
 /// How wide each of the plain symbols is, in the font they come from.
@@ -41,12 +43,14 @@ priv fn learn(mut pane: ui.terminal.PaneState, cp: u32, outline: [u8], em: u32, 
 
 /// Paint the plain symbols in what shows out of our own font. A terminal draws outlines for private characters
 /// only, so its picture gets one of those for each. What is copied or searched comes from the terminal itself.
-pub fn Console.paint_marks(mut c: Console, font: corvi_core.Symbols) {
+pub fn Console.paint_marks(mut c: Console, fonts: IconFont) {
+    let .Some(font) = fonts.marks else { return }
     let is_new = false
     for row in c.pane.snap.rows {
         for run in row.runs {
             if !run.pinned { continue }
-            for mark in marks_in(run.text, font) {
+            for mark in marks_in(run.text, font, fonts.coloured) {
+                if !mark.is_ours { continue }
                 let own = own_of(mark.cp)
                 if c.pane.term.sink.glyphs.contains(own) { continue }
                 let .Some(outline) = font.outline(mark.cp) else { continue }
@@ -64,12 +68,19 @@ pub fn Console.paint_marks(mut c: Console, font: corvi_core.Symbols) {
         let has_wide = false
         for run in mut c.pane.snap.rows[i].runs {
             if !run.pinned { continue }
-            let marks = marks_in(run.text, font)
+            let marks = marks_in(run.text, font, fonts.coloured)
             let text = ""
             let done: u64 = 0
             for mark in marks {
                 text.push(run.text[done..mark.from])
-                text.push(letter_of(own_of(mark.cp)))
+                if mark.is_ours { text.push(letter_of(own_of(mark.cp))) } else {
+                    let first = letter_of(mark.cp)
+                    let rest = run.text[mark.from + first.len()..mark.to]
+                    text.push(first)
+                    // Without this Blood takes one of these from the terminal's own font when that has it too, in one colour.
+                    if mark.cp < ALWAYS_PICTURES && !rest.starts_with(letter_of(AS_PICTURE)) { text.push(letter_of(AS_PICTURE)) }
+                    text.push(rest)
+                }
                 done = mark.to
             }
             if done > 0 {
@@ -93,11 +104,18 @@ pub fn Console.paint_marks(mut c: Console, font: corvi_core.Symbols) {
 
 /// A symbol in a text, from one byte to another. With what belongs to it: a colour of skin, or others that it is joined to.
 @derive(Copy, Eq, Show)
-struct Mark { from: u64, to: u64, cp: u32, is_wide: bool }
+struct Mark {
+    from: u64
+    to: u64
+    cp: u32
+    is_wide: bool
+    /// Painted out of our font. Another one is in the system's font with colours.
+    is_ours: bool
+}
 
-/// The symbols in a text that are painted out of our font. A narrow one that is made a picture (U+FE0F) or joined to
-/// another stays what it is, and so do those of two columns on a Mac, which has them in colour.
-fn marks_in(text: str, font: corvi_core.Symbols) -> Vec<Mark> {
+/// The symbols in a text that are painted out of our font, and those of two columns that are in the system's font with colours. A
+/// narrow one that is made a picture or joined to another stays what it is, and so does all that a Mac has in colour.
+fn marks_in(text: str, font: corvi_core.Symbols, coloured: corvi_core.Coloured) -> Vec<Mark> {
     let out: Vec<Mark> = []
     let letters = corvi_core.Letters {}
     let from: u64 = 0
@@ -108,12 +126,19 @@ fn marks_in(text: str, font: corvi_core.Symbols) -> Vec<Mark> {
         let .Some(cp) = letters.take(byte) else { continue }
         let last = out.len()
         let follows = last > 0 && out[last - 1].to == from
-        if is_joined || cp == 0xFE0F || cp == JOINER || is_skin(cp) {
+        if is_joined || cp == AS_PICTURE || cp == JOINER || is_skin(cp) {
             // It belongs to the one before it, also where that one is not ours to paint.
             if follows && out[last - 1].is_wide { out[last - 1].to = to } else if follows { out.truncate(last - 1) }
-        } else if is_mark(cp) && font.outline(cp) is .Some(_) {
+        } else if cp == AS_TEXT {
+            // It is asked for in one colour.
+            if follows && !out[last - 1].is_ours {
+                if font.outline(out[last - 1].cp) is .Some(_) { out[last - 1].is_ours = true } else { out.truncate(last - 1) }
+            }
+        } else if is_mark(cp) {
             let is_wide = ui.tokens.cluster_width_with(text, from, to, .Unicode) == 2
-            if !is_wide || !std.os.macos() { out.push(Mark { from, to, cp, is_wide }) }
+            let is_ours = !is_wide || !coloured.has(cp)
+            let is_kept = if is_ours { font.outline(cp) is .Some(_) } else { coloured is .Of { .. } }
+            if is_kept { out.push(Mark { from, to, cp, is_wide, is_ours }) }
         }
         is_joined = cp == JOINER
         from = to
@@ -122,6 +147,11 @@ fn marks_in(text: str, font: corvi_core.Symbols) -> Vec<Mark> {
 }
 
 const JOINER: u32 = 0x200D
+/// After a symbol, these ask for it as a picture with colours, or as text.
+const AS_PICTURE: u32 = 0xFE0F
+const AS_TEXT: u32 = 0xFE0E
+/// From here on Blood looks in the font with colours first, for every symbol.
+const ALWAYS_PICTURES: u32 = 0x1F300
 
 priv fn is_skin(cp: u32) -> bool { cp >= 0x1F3FB && cp <= 0x1F3FF }
 priv fn is_mark(cp: u32) -> bool { (cp >= 0x2190 && cp <= 0x2BFF) || (cp >= 0x1F000 && cp <= 0x1FBFF) }

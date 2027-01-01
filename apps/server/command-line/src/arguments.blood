@@ -1,7 +1,7 @@
 /// The words after `corvi`, and what they ask.
 namespace corvi_command
 
-/// A flag without a value is a switch, or misses it.
+/// A flag without a value is a switch, or misses it. One that is there twice is twice in `flags`.
 @derive(Eq, Show)
 struct Arguments { words: Vec<str> = [], flags: Vec<(str, Option<str>)> = [] }
 
@@ -51,33 +51,23 @@ fn read_arguments(given: [str]) -> Arguments {
         if word.contains("=") {
             let parts = word.split_once("=") ?? continue
             let name = parts.before[2..].clone()
-            all.set(name, .Some(parts.after.clone()))
+            all.flags.push((name, .Some(parts.after.clone())))
             continue
         }
         let name = word[2..].clone()
         if at < given.len() && !given[at].starts_with("-") && takes_value(name) == .Some(true) {
-            all.set(name, .Some(given[at].clone()))
+            all.flags.push((name, .Some(given[at].clone())))
             at += 1
-        } else { all.set(name, .None) }
+        } else { all.flags.push((name, .None)) }
     }
     all
 }
 
-/// The last one counts.
-fn Arguments.set(mut all: Arguments, name: str, value: Option<str>) {
-    for i in 0..all.flags.len() {
-        if all.flags[i].0 == name {
-            all.flags[i].1 = value.clone()
-            return
-        }
-    }
-    all.flags.push((name.clone(), value.clone()))
-}
-
-/// `.Some(.None)` for one without a value.
+/// `.Some(.None)` for one without a value. The last one counts.
 fn Arguments.flag(all: Arguments, name: str) -> Option<Option<str>> {
-    for (key, value) in all.flags { if key == name { return .Some(value.clone()) } }
-    .None
+    let last: Option<Option<str>> = .None
+    for (key, value) in all.flags { if key == name { last = .Some(value.clone()) } }
+    last
 }
 
 fn Arguments.value(all: Arguments, name: str) -> str { (all.flag(name) ?? .None) ?? "" }
@@ -130,7 +120,18 @@ fn given_to(operation: Operation, count: u64, arguments: Arguments) -> Vec<(str,
         let field = found ?? fail mistake("${operation.words} does not take --$flag — ${accepted(operation)}")
         // Said now, before a word that is left over is taken for something else.
         if value.is_none() && field.kind != .Flag { fail mistake("${operation.words} needs --$flag: ${field.about}") }
-        raw.push((field.key.clone(), read_as(field, value ?? "true")))
+        let read = read_as(field, value ?? "true")
+        if raw.find_index({ it => it.0 == field.key }) is .Some(at) {
+            // A list has a word for each time its flag is there. Of any other the last one counts.
+            if field.kind == .Words {
+                let words = corvi_base.texts_in(raw[at].1)
+                words.append_cloned(corvi_base.texts_in(read))
+                read = corvi_base.texts_value(words)
+            }
+            raw[at] = (field.key.clone(), read)
+            continue
+        }
+        raw.push((field.key.clone(), read))
     }
     let rest = std.slice.to_vec(arguments.words[count..])
     for key in operation.places {

@@ -156,9 +156,9 @@ pub fn Timing.told(t: Timing) -> str {
 // --- The orchestrator
 
 /// "1 of 3 working · 2 queued", with "4 of 5 open" when the open changes have a cap.
-pub fn slots_told(active: u64, most_active: u64, open: u64, most_open: Option<u64>, queued: u64) -> str {
+pub fn slots_told(active: u64, most_active: u64, open: u64, most_open: Option<u64>, queued: u64, held: u64) -> str {
     let opened = if most_open is .Some(most) { " · $open of $most open" } else { "" }
-    "$active of $most_active working$opened · $queued queued"
+    "$active of $most_active working$opened · $queued queued${if held == 0 { "" } else { ", $held of them waiting for other work" }}"
 }
 
 /// A setting as it is typed: empty goes back to the global one, which is none. The outer none is no value the setting takes.
