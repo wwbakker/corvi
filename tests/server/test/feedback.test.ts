@@ -93,6 +93,40 @@ test("the list is filtered by status, kind, source, tag and text", async () => {
     expect((await api.get(`/api/feedback?${wrong}`)).status).toBe(400);
 });
 
+test("finished entries are left out when a client asks for that, and it is told how many", async () => {
+  const list = async (query: string): Promise<{ ids: string[]; leftOut?: number }> => {
+    const { entries, leftOut } = (await api.get(`/api/feedback?workspace=beta${query}`)).body;
+    return { ids: entries.map(({ id }: { id: string }) => id).sort(), leftOut };
+  };
+  const before = await list("&finished=0");
+  const made: string[] = [];
+  for (const [description, tag] of [
+    ["Stays", "left"],
+    ["Done", "left"],
+    ["Dismissed", "left"],
+    ["Other", "else"],
+  ])
+    made.push((await add({ description, tags: [tag] }, "?workspace=beta")).id);
+  const [stays, done, dismissed, other] = made as [string, string, string, string];
+  const mark = (id: string, status: string): Promise<Answer> =>
+    api.patch(`/api/feedback/${id}?workspace=beta`, { status });
+  await mark(done, "done");
+  await mark(dismissed, "dismissed");
+  await mark(other, "done");
+  expect(await list("&finished=0")).toEqual({
+    ids: [...before.ids, stays].sort(),
+    leftOut: before.leftOut! + 3,
+  });
+  // Those that do not fit the rest of the question are not among the ones it left out.
+  expect(await list("&finished=0&tag=left")).toEqual({ ids: [stays], leftOut: 2 });
+  expect(await list("&finished=0&q=dismissed")).toEqual({ ids: [], leftOut: 1 });
+  const all = await list("");
+  expect(all.ids).toEqual(expect.arrayContaining(made));
+  expect(all.leftOut).toBeUndefined();
+  await mark(done, "open");
+  expect(await list("&finished=0&tag=left")).toEqual({ ids: [stays, done].sort(), leftOut: 1 });
+});
+
 test("what no entry can be made of is refused, and nothing is stored", async () => {
   const before = await readdir(folder());
   for (const body of [
@@ -409,7 +443,7 @@ test("an entry says how all that it waits for stands, whatever happens to that",
   const second = await add({ description: "Second", waitsFor: [first.id] });
   expect(second.waitsFor).toEqual([first.id]);
   const waits = async (): Promise<unknown> => (await api.get(`/api/feedback/${second.id}`)).body.waits;
-  const open = { id: first.id, title: "First", state: "waiting", why: "is open" };
+  const open = { id: first.id, title: "First", state: "waiting", why: "is open", kind: "entry" };
   expect(second.waits).toEqual([open]);
   const edit = (id: string, patch: object): Promise<Answer> => api.patch(`/api/feedback/${id}`, patch);
   await edit(first.id, { status: "dismissed" });
@@ -419,7 +453,9 @@ test("an entry says how all that it waits for stands, whatever happens to that",
 
   // The change that is made of it counts from then on, also when it is cancelled and taken up again.
   const { changeId } = (await api.post(`/api/feedback/${first.id}/convert`)).body;
-  expect(await waits()).toMatchObject([{ state: "waiting", why: expect.stringContaining(changeId) }]);
+  expect(await waits()).toMatchObject([
+    { state: "waiting", why: expect.stringContaining(changeId), leadsTo: [changeId] },
+  ]);
   expect((await api.post(`/api/changes/${changeId}/cancel`, { force: true })).status).toBe(200);
   expect(await waits()).toMatchObject([{ state: "stuck", why: expect.stringContaining("was cancelled") }]);
   expect((await api.post(`/api/changes/${changeId}/reopen`)).status).toBe(200);
@@ -459,7 +495,14 @@ test("a wait for nothing, for itself or in a circle is refused, and a merge take
   expect(entry).not.toHaveProperty("waitsFor");
   expect((await api.get(`/api/feedback/${one}`)).body.waits).toMatchObject([{ id: two, state: "waiting" }]);
   const four = await add({ description: "Four", waitsFor: [three] });
-  expect(four.waits).toMatchObject([{ why: `was merged into ${two}, which is open` }]);
+  expect(four.waits).toMatchObject([{ why: `was merged into ${two}, which is open`, leadsTo: [two] }]);
+  const { changeId } = (await api.post(`/api/feedback/${two}/convert`)).body;
+  expect((await api.get(`/api/feedback/${four.id}`)).body.waits).toMatchObject([
+    { id: three, kind: "entry", leadsTo: [two, changeId] },
+  ]);
+  const five = await add({ description: "Five", waitsFor: [changeId] });
+  expect(five.waits).toMatchObject([{ id: changeId, kind: "change" }]);
+  expect(five.waits[0]).not.toHaveProperty("leadsTo");
 });
 
 test("two edits at once do not close a circle together", async () => {

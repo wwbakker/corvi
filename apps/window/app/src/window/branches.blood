@@ -378,10 +378,10 @@ priv fn draft(m: Model, p: Palette, h: f32, mut v: ui.View<Msg>) {
     }
 }
 
-/// What tells a change from an earlier one, when another has its title.
+/// What tells a change from another that is not finished either and has its title.
 fn Model.number_of_change(m: Model, at: u64) -> Option<str> {
     let twins: Vec<str> = []
-    for i in 0..m.changes.len() { if i != at && m.changes[i].title == m.changes[at].title { twins.push(m.changes[i].id.clone()) } }
+    for i in 0..m.changes.len() { if i != at && !m.changes[i].phase.is_over() && m.changes[i].title == m.changes[at].title { twins.push(m.changes[i].id.clone()) } }
     corvi_core.number_behind(m.changes[at].id, twins)
 }
 

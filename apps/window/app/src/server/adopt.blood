@@ -39,12 +39,13 @@ priv fn Model.called(m: Model, s: Screen) -> str {
 }
 
 /// The menus with the changes or projects of the lists themselves, after a first option that is none of them.
-priv const PICKED_BY_NAME: [Choice; 3] = [.EventChange, .EventProject, .ChangeProject]
+priv const PICKED_BY_NAME: [Choice; 4] = [.EventChange, .EventProject, .ChangeProject, .EntryChange]
 
 priv fn Model.names_in(m: Model, choice: Choice) -> Vec<str> {
     match choice {
         .EventChange => m.event_changes().map({ at => m.changes[at].id.clone() })
         .EventProject => m.event_projects().map({ at => m.project_key(at) })
+        .EntryChange => m.entry_changes().map({ at => m.changes[at].id.clone() })
         _ => m.movable_to().map({ at => m.project_key(at) })
     }
 }
@@ -182,6 +183,9 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
         })
     }
     m.changes = move changes
+    m.left = server.left()
+    m.knows_ended = if server.knows_ended("") { [""] } else { [] }
+    for w in server.workspaces { if server.knows_ended(w.id) { m.knows_ended.push(w.id.clone()) } }
     m.windows = move windows
     m.see_sources(server)
     m.workspaces = []
@@ -196,6 +200,7 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     let kept = m.workspace_ids.clone()
     m.projects.retain({ one => kept.contains(one.workspace) })
     m.shelf.entries.retain({ one => kept.contains(one.metadata.workspace) })
+    m.shelf.all_read.retain({ one => kept.contains(one) })
     // One that comes back is read again, and is not empty until then.
     for id in before { if !kept.contains(id) { m.forget(projects_path(id)) } }
     m.office.read.retain({ one => kept.contains(one) })
@@ -211,6 +216,7 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
             m.leave_out(steps, was_passing)
         }
     }
+    m.arrive_at_sought()
     m.sweep()
 }
 

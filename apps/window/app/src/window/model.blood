@@ -370,6 +370,10 @@ pub struct Model {
     workspace_ids: Vec<str> = []
     /// Those whose changes were read, so that none is really none.
     knows_changes: Vec<str> = []
+    /// The servers whose ended changes were read, and the changes that are open no more, of which it is asked what they are now.
+    knows_ended: Vec<str> = []
+    left: Vec<str> = []
+    sought: Option<Sought> = Option.None
     /// The workspaces that live on another computer, and whose answer is being taken in; empty for this one's.
     sources: Vec<Source> = []
     hearing: str = ""
@@ -411,8 +415,9 @@ pub struct Model {
     plans: Vec<Plan> = []
     shelf: Shelf = Shelf {}
     events: Vec<Event> = []
-    /// The feedback entry that is open, by its id.
+    /// The feedback entry that is open, by its id, and its workspace.
     entry: str = ""
+    entry_in: str = ""
     bench: Bench = Bench.empty()
     /// Workflows of changes with edits on their way to the server.
     flow_drafts: Vec<FlowDraft> = []
@@ -587,6 +592,7 @@ priv fn Screen.shares_terminals(s: Screen, with: Screen) -> bool {
 /// Leave the open menu and dialog, and go somewhere.
 fn Model.go(mut m: Model, to: Screen) {
     m.settle()
+    m.sought = .None
     if to == m.screen { return }
     m.past.push(m.screen)
     m.future = []
@@ -955,6 +961,7 @@ priv fn Model.open_event(mut m: Model, at: u64) {
     if at >= m.events.len() { return }
     let event = m.events[at].clone()
     let .Some(change) = m.place_of(event.change) else {
+        if m.seeks_ended(event.change) { return }
         // Without a change it is about a project, and what is said of schedules is where they are.
         if m.project_at(event.workspace, event.project) is .Some(project) { m.go(.Project { at: project, view: if event.kind.starts_with("schedule.") { .Schedules } else { .Overview } }) }
         m.open_terminal(event.window)

@@ -578,6 +578,7 @@ with its workspace. One that only closed projects cover is not in it. It is filt
 with a search box (text anywhere in the id, description, details, tags or comments, case ignored),
 filters for status (`open`, `done`, `dismissed`, `all`), kind, tag and source (`agent` or `user`),
 and a checkbox that keeps only the entries marked for automated pickup.
+A search of the `open` ones says how many finished entries it did not search; **Search all** searches those too.
 
 Selecting a row opens its detail panel, where every field — including auto-filled metadata
 (machine, change, harness, agent, session), the repositories and attached images — can be edited.

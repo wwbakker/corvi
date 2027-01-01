@@ -716,9 +716,11 @@
       "id": "string",
       "title?": "string",
       "state": { "=": ["waiting", "finished", "stuck"] },
-      "why": "string"
+      "why": "string",
+      "kind?": { "=": ["entry", "change"] },
+      "leadsTo?": ["string"]
     },
-    "FeedbackList": { "entries": ["FeedbackEntry"] },
+    "FeedbackList": { "entries": ["FeedbackEntry"], "leftOut?": "number" },
     "FeedbackMerge": { "sources": ["string"] },
     "FeedbackMerged": { "entry": "FeedbackEntry", "merged": ["string"] },
     "FeedbackOrigin": {

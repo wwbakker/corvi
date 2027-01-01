@@ -305,7 +305,7 @@ test "what an entry waits for is finished, still to be done, or stuck, and never
             }
 
             put_change(root, "SHOP-1", "Implementation")?
-            std.test.assert_eq("a change", sent_edit("alpha", id, "{\"waitsFor\":[\"SHOP-1\"]}", .None)?.waits(), [corvi_api.FeedbackWait { id: "SHOP-1", title: "About SHOP-1", state: WAITING, why: "is not completed" }])
+            std.test.assert_eq("a change", sent_edit("alpha", id, "{\"waitsFor\":[\"SHOP-1\"]}", .None)?.waits(), [corvi_api.FeedbackWait { id: "SHOP-1", title: "About SHOP-1", state: WAITING, why: "is not completed", kind: "change" }])
             for (state, told) in [("Completed", "finished: is completed"), ("Cancelled", "stuck: was cancelled"), ("Verification", "waiting: is not completed"), ("Nonsense", "stuck: cannot be read")] {
                 put_change(root, "SHOP-1", state)?
                 std.test.assert_eq(state, waits(id)?, [told.clone()])

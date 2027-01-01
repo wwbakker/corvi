@@ -111,7 +111,7 @@ const PAGES: str = "body/column/pages"
 /// The button of a menu that a key can open.
 fn Model.menu_button(m: Model, choice: Choice) -> ui.Id { under(m.menu_place(choice)).child(choice_key(choice)).child("button") }
 
-/// Where the menu that is open is drawn, for those a key can open.
+/// Where the menu that is open is drawn, for those whose options `options_of` lists.
 priv fn Model.menu_place(m: Model, choice: Choice) -> str {
     match choice {
         .Step | .Phase | .Actions => "body/page/head/header"
@@ -119,13 +119,16 @@ priv fn Model.menu_place(m: Model, choice: Choice) -> str {
         .IdeaHarness => "$FIELDS_OF_IDEA/harnesses/left/harness"
         .IdeaSubagents => "$FIELDS_OF_IDEA/harnesses/right/subagents"
         .IdeaWorkflow => "$FIELDS_OF_IDEA/workflow"
+        .EventChange => "$BODY_PLACE/filters"
+        .EntryChange => "dialog/middle/panel/fields/inside/more/change"
         _ => ""
     }
 }
 
 const FIELDS_OF_IDEA: str = "body/page/behind/sheet/form/side/fields/inside"
 
-/// What the menus of the column, a change's header and the new idea offer.
+/// What the menus of the column, a change's header and the new idea offer, and those with changes, of which more can be read
+/// while they are open.
 fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
     let names: Vec<str> = []
     match choice {
@@ -141,6 +144,14 @@ fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
         .IdeaWorkflow => {
             names.push("None")
             for one in m.shelf.wizard.workflows { names.push(one.label.clone()) }
+        }
+        .EventChange => {
+            names.push("All changes")
+            for at in m.event_changes() { names.push(corvi_core.plain(m.changes[at].id)) }
+        }
+        .EntryChange => {
+            names.push("No change")
+            for at in m.entry_changes() { names.push("${m.changes[at].title} (${corvi_core.plain(m.changes[at].id)})") }
         }
         _ => {}
     }
