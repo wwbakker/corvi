@@ -15,6 +15,7 @@ reviewed: 2027-01-01
 | --- | --- | --- |
 | Take files that are dropped, on any system | Blood only reserves the name, and refuses every drop under Wayland | #166, #12239, #12699, #13153 |
 | Chinese, Japanese and Korean on Linux | It has one font to fall back on, without those letters. The boxes were accepted on 2026-12-29 | #2861 |
+| Emoji on Linux with a font of outlines (COLRv1), as Fedora has | It takes the font, and draws each of its emoji as nothing. In a terminal Corvi draws most of them itself | #14519 |
 | Screen readers on Linux | Its adapter is not finished, and is off | #173 |
 | Input methods under Wayland | The package lacks the generated files of the protocol | #174 |
 
