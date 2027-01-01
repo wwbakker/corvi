@@ -62,7 +62,7 @@ priv fn returning_to(page: str) -> Model {
 }
 
 test "a page that is gone leaves the window at the project that was used last" {
-    for page in ["{\"name\":\"change\",\"of\":\"gone\",\"view\":\"Files\",\"workspace\":\"oss\"}", "{\"name\":\"project\",\"of\":\"project/oss/gone\",\"workspace\":\"oss\"}", "{\"name\":\"workspace\",\"of\":\"gone\",\"workspace\":\"gone\"}", "{\"name\":\"of a later version\"}"] {
+    for page in ["{\"name\":\"project\",\"of\":\"project/oss/gone\",\"workspace\":\"oss\"}", "{\"name\":\"workspace\",\"of\":\"gone\",\"workspace\":\"gone\"}", "{\"name\":\"of a later version\"}"] {
         let m = returning_to(page)
         m.adopt(server(""))
         m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
@@ -173,4 +173,22 @@ test "an idea is in the project that was used last again" {
     let next = m.begun_again()
     next.reads_all()
     assert next.screen is .NewIdea && next.idea_workspace() == "oss" && next.idea_project() == "api"
+}
+
+test "a change that ended is asked for by its id, and returned to when its server has it" {
+    let ended = "{\"id\":\"done\",\"title\":\"Done\",\"state\":\"Completed\",\"createdAt\":\"x\",\"workspace\":\"oss\"}"
+    for (status, body, is_back) in [(200u64, ended.clone(), true), (200, ended.replace("Completed", "Implementation"), false), (404, "{}", false), (500, "{}", false)] {
+        let m = returning_to("{\"name\":\"change\",\"of\":\"done\",\"view\":\"Files\",\"workspace\":\"oss\"}")
+        let s = server("")
+        m.adopt(s)
+        m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
+        m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
+        m.follow_ended()
+        assert m.is_arriving && m.wishes.any({ one => one.then == (Then.Sought { change: "done" }) })
+        m.granted(.Sought { change: "done" }, status, body)
+        keep_changes(mut s, .Sought { change: "done" }, status, body)
+        m.adopt(s)
+        assert !m.is_arriving && m.returns_to is .None && m.sought is .None && m.past.is_empty() && m.notice.is_empty()
+        if is_back { assert m.screen is .Change { at, view: .Files } && m.changes[at].id == "done" } else { assert m.screen == .Project { at: 0, view: .Overview } }
+    }
 }

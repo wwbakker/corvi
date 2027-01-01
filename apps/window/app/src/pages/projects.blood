@@ -127,8 +127,10 @@ priv fn project_changes(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     ended.sort_by({ a, b => m.changes[b].finished.cmp(m.changes[a].finished) })
     v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("changes", ui.Box { gap: 14.0 }) { mut v =>
-            if open.is_empty() && ended.is_empty() { say(mut v, "none", "No change belongs to this project yet.", 13.0, ui.FACE_REGULAR, p.muted) }
+            let unread = m.unread_ended()
+            if open.is_empty() && ended.is_empty() && unread.is_empty() { say(mut v, "none", "No change belongs to this project yet.", 13.0, ui.FACE_REGULAR, p.muted) }
             for (key, title, all) in [("open", "Unfinished", open), ("ended", "Finished", ended)] {
+                if key == "ended" && !unread.is_empty() { prose(mut v, "unread", unread, 13.0, p.muted) }
                 if all.is_empty() { continue }
                 v.col(key, ui.Box { gap: 4.0 }) { mut v =>
                     say(mut v, "title", title, 12.0, ui.FACE_REGULAR, p.muted)

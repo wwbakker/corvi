@@ -59,7 +59,7 @@ test "news that comes while an answer is on its way is read once more" {
     s.heard("", News { name: "changes" }, mut out)
     assert out.len() == 0
     s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"createdAt\":\"x\"}]", mut out)
-    assert out == [Command.Read { what: .Changes, of: "" }] && s.changes[0].id == "a"
+    assert out == [Command.Read { what: .Changes, of: "" }] && s.known.all[0].id == "a"
 }
 
 test "a server that went away is looked for, less often as it stays away" {
@@ -77,7 +77,7 @@ test "an answer the window does not understand keeps what was there" {
     let out: Vec<Command> = []
     s.answered(.Changes, "", 200, "[{\"id\":\"kept\",\"createdAt\":\"x\"}]", mut out)
     s.answered(.Changes, "", 200, "{\"error\":1}", mut out)
-    assert s.changes.len() == 1 && !s.problem.is_empty()
+    assert s.known.all.len() == 1 && !s.problem.is_empty()
 }
 
 test "times are shown as they were here, also from before the clocks changed" {

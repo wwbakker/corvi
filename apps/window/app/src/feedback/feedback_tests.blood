@@ -435,6 +435,10 @@ test "the list says what each entry is, and is narrowed by its tags" {
 test "a picture is shown large with a click, and Escape closes it" {
     let d = Desk.opened([.Go(.Feedback)])
     d.m.shelf.entries[0].images = ["a.png"]
+    // It is read again when it is opened.
+    let .Some(s) = std.mem.take(mut d.m.sample) else { assert false; return }
+    for one in mut s.entries { one.images = ["a.png"] }
+    d.m.sample = .Some(move s)
     d.m.update(.OpenEntry(d.m.shelf.entries[0].id.clone()))
     d.show()
     assert d.click("body/page/behind/sheet/scroll/content/pictures-0/picture-0/frame")
@@ -477,7 +481,7 @@ test "the feedback of every workspace is in one list, the newest first" {
     m.workspaces = ["Default", "Open"]
     m.follow()
     let asked = m.sent()
-    assert asked.contains("GET /feedback?workspace=default ") && asked.contains("GET /feedback?workspace=oss ")
+    assert asked.contains("GET /feedback?workspace=default&finished=0 ") && asked.contains("GET /feedback?workspace=oss&finished=0 ")
     let theirs = entry_json("second", ",\"description\":\"Two\",\"metadata\":{\"workspace\":\"oss\",\"repositories\":[]}").replace("\"createdAt\":\"x\"", "\"createdAt\":\"2026-01-02\"")
     m.granted(.Entries { workspace: "oss" }, 200, "{\"entries\":[$theirs]}")
     assert m.shown_ids() == "second first "
@@ -540,7 +544,7 @@ priv fn asks_again(entry: str) -> bool {
     let _ = m.sent()
     m.outdate_from("", .Changes)
     m.follow()
-    m.sent().contains("GET /feedback?workspace=default ")
+    m.sent().contains("GET /feedback?workspace=default&finished=0 ")
 }
 
 test "news of changes reads the entries again while one waits" {
@@ -550,17 +554,19 @@ test "news of changes reads the entries again while one waits" {
 test "an entry of another computer names what it waits for as the window does, and its server as it does" {
     let m = at_feedback("")
     m.hearing = "far"
-    let one = (try std.json.decode<corvi_api.FeedbackEntry>(entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN"))).ok() ?? corvi_api.FeedbackEntry { id: "", kind: "", status: "", source: "", description: "", tags: [], images: [], metadata: corvi_api.FeedbackOrigin { workspace: "", repositories: [] }, created_at: "", updated_at: "" }
+    let one = (try std.json.decode<corvi_api.FeedbackEntry>(entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN".replace("\"why\"", "\"leadsTo\":[\"b\"],\"why\"")))).ok() ?? corvi_api.FeedbackEntry { id: "", kind: "", status: "", source: "", description: "", tags: [], images: [], metadata: corvi_api.FeedbackOrigin { workspace: "", repositories: [] }, created_at: "", updated_at: "" }
     m.name_entry(mut one)
     assert one.waits_for == [corvi_core.marked("far", "e2")] && one.waits[0].id == corvi_core.marked("far", "e2")
+    m.shelf.entries = [one.clone()]
+    for id in ["e2", "b"] { std.test.assert_eq("of $id", m.would_be_stuck(corvi_core.marked("far", id)), "This entry waits for it and will be stuck: “Slow”.") }
     let edit = corvi_api.FeedbackPatch { waits_for: .Some([one.waits_for[0].clone(), corvi_core.marked("far", "a")]) }
     let (sent, source) = corvi_core.Request { method: "PATCH", path: "/feedback/${corvi_core.escaped(corvi_core.marked("far", "e1"))}", body: std.json.encode(edit) }.routed()
     std.test.assert_eq("to its server", "$source ${sent.path} ${sent.body}", "far /feedback/e1 {\"waitsFor\":[\"e2\",\"a\"]}")
 }
 
 test "deleting an entry and cancelling its change name the entries that would be stuck" {
-    let first = entry_json("e2", ",\"description\":\"Slow too\",\"convertedTo\":\"b\"$PLAIN_ORIGIN")
-    let m = at_feedback("${entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN")},$first")
+    // The entry that became a change is finished, and not among those that were read.
+    let m = at_feedback(entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN".replace("\"why\"", "\"leadsTo\":[\"b\"],\"why\"")))
     for id in ["e2", "b"] { std.test.assert_eq("of $id", m.would_be_stuck(id), "This entry waits for it and will be stuck: “Slow”.") }
     for id in ["e1", "a"] { std.test.assert_eq("of $id", m.would_be_stuck(id), "") }
 
@@ -590,4 +596,130 @@ test "the filters of a small window are two rows, and work there" {
     assert d.is_there_at(place_of("$all/menus"))
     assert d.click("$all/menus/menu-32/button")
     assert d.m.menu_open() == .Some(.FeedbackTag)
+}
+
+/// The open entries of the workspace, and how many finished ones were left out.
+priv fn Model.gives_open(mut m: Model, entries: str, left_out: u64) { m.granted(.Entries { workspace: "default" }, 200, "{\"entries\":[$entries],\"leftOut\":$left_out}") }
+
+priv fn finished_entry(id: str, title: str) -> str { entry_json(id, ",\"description\":\"$title\"$PLAIN_ORIGIN").replace("\"open\"", "\"done\"") }
+
+test "the page asks for the open entries, and for all of them once finished ones are to be seen" {
+    let first = entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")
+    let m = at_feedback("")
+    m.outdate(.Feedback)
+    m.follow()
+    let asked = m.sent()
+    assert asked.contains("GET /feedback?workspace=default&finished=0 ") && !asked.contains("GET /feedback?workspace=default ")
+    m.shelf.all_read = []
+    m.gives_open(first, 2)
+    std.test.assert_eq("before", m.entry_counts(), (3u64, 2u64))
+    assert m.unread_finished().is_empty()
+    for state in [Option.Some(EntryState.Done), .Some(.Dismissed), .None] {
+        m.update(.FeedbackState(state))
+        m.follow()
+        std.test.assert_eq("asked once", m.sent().contains("GET /feedback?workspace=default "), state == .Some(.Done))
+    }
+    assert m.unread_finished() == "Reading the finished entries…"
+    m.granted(.AllEntries { workspace: "default" }, 500, "{\"error\":\"no\"}")
+    assert m.unread_finished().starts_with("Could not read the finished entries of ")
+    m.granted(.AllEntries { workspace: "default" }, 200, "{\"entries\":[$first,${finished_entry("e2", "Old and slow")},${finished_entry("e3", "Older")}]}")
+    std.test.assert_eq("after", m.entry_counts(), (3u64, 2u64))
+    assert m.unread_finished().is_empty() && m.shown_ids() == "e1 e2 e3 "
+    m.update(.Type { field: .FeedbackSearch, text: "slow" })
+    assert m.shown_ids() == "e1 e2 "
+    // News of the open ones takes nothing away from the others, and an entry that was deleted goes.
+    m.gives_open("", 2)
+    assert m.shown_ids() == "e2 "
+    std.test.assert_eq("without the open one", m.entry_counts(), (2u64, 2u64))
+}
+
+test "an older server says all entries at once, and nothing is missing then" {
+    let m = at_feedback("${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},${finished_entry("e2", "Old")}")
+    m.update(.FeedbackState(.None))
+    assert m.unread_finished().is_empty() && m.shown_ids() == "e1 e2 "
+    std.test.assert_eq("counted", m.entry_counts(), (2u64, 1u64))
+}
+
+test "a search of the open entries says how many it left out, and searches those with a click" {
+    let d = Desk.opened([.Go(.Feedback), .Type { field: .FeedbackSearch, text: "sound" }])
+    let all = "body/page/behind/sheet/scroll/content"
+    assert d.texts().contains("2 finished entries were not searched.")
+    assert d.click("$all/rest/all")
+    assert d.m.entry_state is .None && d.m.shown_ids() == "done-sound " && !d.is_there_at(place_of("$all/rest"))
+}
+
+test "an entry that is finished while it is open stays on the page, with what you typed" {
+    let slow = entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")
+    let m = at_feedback(slow)
+    m.update(.OpenEntry("e1"))
+    m.follow()
+    assert m.sent().contains("GET /feedback/e1?workspace=default ")
+    m.update(.Triage(.Write { part: .Tags, text: "ui" }))
+    // Somebody else finished it: it is not in the list, until it is read by itself.
+    m.gives_open("", 1)
+    assert m.open_entry() is .Some(_) && m.unsaved_parts() == [.Tags]
+    m.granted(.EntryRead { entry: "e1" }, 200, finished_entry("e1", "Slow"))
+    m.gives_open("", 1)
+    let Some(one) = m.open_entry() else { assert false; return }
+    assert one.status == "done" && m.unsaved_parts() == [.Tags]
+    std.test.assert_eq("counted once", m.entry_counts(), (1u64, 1u64))
+    // A failure says nothing of it, and one that is gone leads back to the list.
+    m.granted(.EntryRead { entry: "e1" }, 502, "")
+    assert m.entry == "e1"
+    m.granted(.EntryRead { entry: "e1" }, 404, "{\"error\":\"no feedback e1\"}")
+    assert m.entry.is_empty() && m.notice == "That entry is no longer here."
+}
+
+test "an entry leads to a finished one that was not read" {
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"mergedInto\":\"e7\"$PLAIN_ORIGIN"))
+    m.update(.OpenEntry("e1"))
+    m.update(.OpenEntry("e7"))
+    m.follow()
+    assert m.entry == "e7" && m.open_entry() is .None && m.sent().contains("GET /feedback/e7?workspace=default ")
+    m.granted(.EntryRead { entry: "e7" }, 200, finished_entry("e7", "Fast"))
+    let Some(one) = m.open_entry() else { assert false; return }
+    assert one.description == "Fast" && m.typed_part(.Description) == "Fast"
+}
+
+test "a search for entries to merge reads the finished ones too" {
+    let m = at_feedback("")
+    m.shelf.all_read = []
+    m.gives_open(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"), 1)
+    m.update(.OpenEntry("e1"))
+    m.update(.Triage(.AskMerge))
+    m.follow()
+    assert !m.sent().contains("GET /feedback?workspace=default ") && m.unread_finished().is_empty()
+    m.update(.Type { field: .OtherSearch, text: "old" })
+    m.follow()
+    assert m.sent().contains("GET /feedback?workspace=default ") && !m.unread_finished().is_empty()
+    m.granted(.AllEntries { workspace: "default" }, 200, "{\"entries\":[${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},${finished_entry("e2", "Old")}]}")
+    assert m.unread_finished().is_empty() && m.mergeable().len() == 1
+}
+
+test "the tag that is picked stays in the menu when no entry that was read has it" {
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    m.triage.tag = "ui"
+    std.test.assert_eq("tags", m.entry_tags(), ["ui"])
+}
+
+test "all entries that come after newer open ones do not open a finished one again" {
+    let first = entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")
+    let m = at_feedback(first)
+    m.update(.FeedbackState(.None))
+    m.follow()
+    m.update(.FeedbackState(.Some(.Open)))
+    m.outdate(.Feedback)
+    m.follow()
+    m.gives_open("", 1)
+    m.granted(.AllEntries { workspace: "default" }, 200, "{\"entries\":[$first]}")
+    std.test.assert_eq("counted", m.entry_counts(), (1u64, 1u64))
+    assert m.shown_ids().is_empty()
+}
+
+test "an entry on a computer that does not answer is not said to be read" {
+    let d = Desk.opened([.Go(.Feedback)])
+    d.m.sources.push(Source { id: "far", name: "Far", is_there: false, why: "" })
+    d.m.entry = corvi_core.marked("far", "e1")
+    d.show()
+    assert d.texts().any({ it => it.ends_with("does not answer, so this entry cannot be read now.") })
 }

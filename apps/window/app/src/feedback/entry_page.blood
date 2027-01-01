@@ -9,10 +9,19 @@ fn feedback_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
         sheet(mut v, p) { mut v =>
             v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
                 card(mut v, p, "content") { mut v =>
-                    if m.open_entry() is .Some(one) { entry_page(m, p, one, mut v) } else { entries(m, p, mut v) }
+                    if m.open_entry() is .Some(one) { entry_page(m, p, one, mut v) } else if m.entry.is_empty() { entries(m, p, mut v) } else { entry_to_come(m, p, mut v) }
                 }
             }
         }
+    }
+}
+
+/// It was opened from another one and is not read yet.
+priv fn entry_to_come(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { h: .Fixed(32.0), gap: 9.0, align: .Center }) { mut v =>
+        icon_button(mut v, p, "back", .Back, "All feedback", p.muted, false, .OpenEntry(""))
+        let source = corvi_core.source_of(m.entry)
+        say(mut v, "reading", if m.answers(source) { "Reading the entry…" } else { "${m.source_name(source)} does not answer, so this entry cannot be read now." }, 13.0, ui.FACE_REGULAR, p.muted)
     }
 }
 
@@ -66,8 +75,16 @@ priv fn entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
         shown += 1
         entry_row(m, p, i, m.shelf.entries[i], mut v)
     }
-    let all = m.shelf.entries.len()
-    say(mut v, "count", if all == 0 { "No feedback yet." } else if shown == 0 { "No such feedback." } else { "$shown of $all" }, 12.0, ui.FACE_REGULAR, p.muted)
+    let (all, finished) = m.entry_counts()
+    let unread = m.unread_finished()
+    if all == 0 || shown > 0 || unread.is_empty() { say(mut v, "count", if all == 0 { "No feedback yet." } else if shown == 0 { "No such feedback." } else { "$shown of $all" }, 12.0, ui.FACE_REGULAR, p.muted) }
+    if !unread.is_empty() { prose(mut v, "unread", unread, 12.0, p.muted) }
+    if m.entry_state is .Some(.Open) && finished > 0 && !m.text(.FeedbackSearch).trim().is_empty() {
+        v.row("rest", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
+            say(mut v, "text", if finished == 1 { "1 finished entry was not searched." } else { "$finished finished entries were not searched." }, 12.0, ui.FACE_REGULAR, p.muted)
+            button(mut v, p, "all", "Search all", .Plain, .FeedbackState(.None))
+        }
+    }
 }
 
 priv fn entry_row(m: Model, p: Palette, at: u64, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
@@ -114,7 +131,7 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
         if corvi_core.can_merge_entry(one) { button(mut v, p, "merge", "Merge into this…", quiet, .Triage(.AskMerge)) }
         if is_change {
             if m.place_of(one.converted_to) is .Some(at) { button(mut v, p, "open", "Open change ${corvi_core.plain(one.converted_to)}", .Primary, .Go(.Change { at, view: m.first_view(at, .Plan) })) }
-            else { say(mut v, "became", "Became the change ${corvi_core.plain(one.converted_to)}", 12.5, ui.FACE_REGULAR, p.muted) }
+            else { button(mut v, p, "open", "Open change ${corvi_core.plain(one.converted_to)}", .Primary, .Project(.ShowChange(one.converted_to.clone()))) }
         } else if !is_merged {
             check(mut v, p, "agent", "Start agent", m.has(.ConvertAgent), .Flip(.ConvertAgent))
             button(mut v, p, "convert", if m.has(.ConvertAgent) { "Convert and start agent" } else { "Convert to change" }, if m.triage.is_busy { .Off } else { .Primary }, .ConvertEntry)
@@ -211,8 +228,9 @@ priv fn waits_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
             v.row_at("wait", i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
                 if !it.state.is_empty() { pill(mut v, "state", it.state, if it.state == "stuck" { p.warn } else if it.state == "finished" { p.ok } else { p.muted }) }
                 clipped(mut v, "text", "$name  ·  ${it.why}", 13.0, ui.FACE_REGULAR, p.text)
-                if m.shelf.entries.any({ other => other.id == it.id }) { button(mut v, p, "open", "Open entry", .Quiet, .OpenEntry(it.id.clone())) }
+                if it.kind == "entry" || m.shelf.entries.any({ other => other.id == it.id }) { button(mut v, p, "open", "Open entry", .Quiet, .OpenEntry(it.id.clone())) }
                 else if m.place_of(it.id) is .Some(at) { button(mut v, p, "open", "Open change", .Quiet, .Go(.Change { at, view: m.first_view(at, .Plan) })) }
+                else if it.kind == "change" { button(mut v, p, "open", "Open change", .Quiet, .Project(.ShowChange(it.id.clone()))) }
                 icon_button(mut v, p, "drop", .Close, "Do not wait for $name", p.muted, false, .Triage(.Wait(it.id.clone())))
             }
         }
@@ -227,7 +245,7 @@ priv fn waiters_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, waiters
         heading(mut v, "title", "THESE WAIT FOR THIS ENTRY (${waiters.len()})", p.muted)
         for i in 0..waiters.len() {
             v.row_at("waiter", i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
-                let is_finished = !corvi_api.waits_leading_to(m.shelf.entries, waiters[i], one.id).any({ it => it.state != "finished" })
+                let is_finished = !corvi_api.waits_leading_to(waiters[i], one.id).any({ it => it.state != "finished" })
                 if is_finished { pill(mut v, "state", "finished", p.ok) }
                 clipped(mut v, "text", waiters[i].description, 13.0, ui.FACE_REGULAR, p.text)
                 button(mut v, p, "open", "Open entry", .Quiet, .OpenEntry(waiters[i].id.clone()))
@@ -347,10 +365,7 @@ fn new_feedback(m: Model, p: Palette, mut v: ui.View<Msg>) {
         labelled(mut v, p, "details", "Details and examples (Markdown)", "") { mut v => v.col("text", ui.Box { h: .Fixed(92.0) }) { mut v => paper_view(m, p, NEW_DETAILS, "Optional", mut v) } }
         v.row("more", ui.Box { gap: 12.0 }) { mut v =>
             labelled(mut v, p, "change", "Change", "") { mut v =>
-                let names: Vec<str> = ["No change"]
-                for i in m.entry_changes() { names.push("${m.changes[i].title} (${corvi_core.plain(m.changes[i].id)})") }
-                let on = m.picked(.EntryChange)
-                menu(m, mut v, p, .EntryChange, names[if on < names.len() { on } else { 0 }], p.line, .Fill, names.view_of(), .Some(on))
+                select(m, mut v, p, .EntryChange, .Fill, m.options_of(.EntryChange).view_of())
             }
             labelled(mut v, p, "tags", "Tags", "") { mut v => entry(m, mut v, p, .EntryTags, "entry", "Tags", "comma-separated", .Fixed(32.0)) }
         }
@@ -414,7 +429,9 @@ fn merge_entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
     fields(mut v, 300.0) { mut v =>
         v.col("entries", ui.Box {}) { mut v =>
             let found = m.mergeable()
-            if found.is_empty() { prose(mut v, "none", if m.text(.OtherSearch).trim().is_empty() { "No other open entries to merge." } else { "No entries match." }, 13.0, p.muted) }
+            let unread = m.unread_finished()
+            if !unread.is_empty() { prose(mut v, "unread", unread, 13.0, p.muted) }
+            else if found.is_empty() { prose(mut v, "none", if m.text(.OtherSearch).trim().is_empty() { "No other open entries to merge." } else { "No entries match." }, 13.0, p.muted) }
             for i in found {
                 let one = m.shelf.entries[i].clone()
                 let state = if one.status == "open" { "" } else { " · ${one.status}" }

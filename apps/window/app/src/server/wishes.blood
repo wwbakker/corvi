@@ -20,8 +20,13 @@ pub enum Then {
     Answers { change: str }
     /// Of the events of a server with this address, the newest or those before them.
     Events { path: str, is_more: bool }
-    /// The feedback of a workspace, and one entry of it that was written.
+    /// The changes of a server that ended too, and what became of one change.
+    EndedChanges { source: str }
+    Sought { change: str }
+    /// The open feedback of a workspace, all of it, one entry as it is now, and one that was written.
     Entries { workspace: str }
+    AllEntries { workspace: str }
+    EntryRead { entry: str }
     Entry
     EntrySaved
     EntryMade { is_picture: bool }
@@ -253,7 +258,9 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Provisioned { is_new } => m.provisioned(is_new, status, body)
         // What a click on a row did is told; what was only read again fails quietly.
         .Card { .. } | .CardRows { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
-        .Questions | .Events { .. } | .Entries { .. } | .Pointers | .Templates { .. } | .Scripts { .. } | .Prompts { .. } | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
+        .Sought { change } => m.change_sought(change, status, body)
+        .EntryRead { entry } => m.entry_read(entry, status, body)
+        .Questions | .Events { .. } | .Entries { .. } | .AllEntries { .. } | .Pointers | .Templates { .. } | .Scripts { .. } | .Prompts { .. } | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
         | .Summary { .. } | .Wizard { .. } | .Recent { .. } | .IdeaProfiles { .. } | .Branches { .. } => if is_good { m.shelve(then, body) }
         .Listing { .. } | .Opened { .. } | .Local { .. } | .Patch { .. } | .Shelves { .. } | .AllFiles { .. } | .Placed { .. } | .Assessed { .. } | .Removed { .. } | .Committed | .Pushed
         | .ShelvedAway | .ShelfBack { .. } | .ShelfGone { .. } => m.filed(then, status, body)
@@ -270,6 +277,8 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Azure(errand) => m.azure_heard(errand, status, body)
         .Attached { serial } => m.attached(serial, status, body)
         .Told | .Windows { .. } => if !is_good { m.notice = corvi_core.refusal_of(status, body) }
+        // `keep_changes` has them; that it failed is said where they are shown.
+        .EndedChanges { .. } => {}
         .Nothing => {}
     }
 }

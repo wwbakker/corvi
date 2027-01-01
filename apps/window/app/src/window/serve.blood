@@ -67,6 +67,7 @@ fn Session.take_in(mut s: Session, mut calls: Calls, move told: Vec<Told>) -> bo
                     s.live.m.granted(then, status, body)
                     if then.is_of_workspaces() && status == 200 { for what in [corvi_core.Resource.Workspaces, .Changes, .Availability] { s.server.read(what, "", mut commands) } }
                     if then is .Windows { whose } && status == 200 { s.server.heard_windows(whose, body) }
+                    keep_changes(mut s.server, then, status, body)
                     is_new = true
                 }
                 .Answer { what, of, status, body } => {

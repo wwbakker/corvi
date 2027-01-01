@@ -85,7 +85,12 @@ test "a run opens what its agent said, else its change, else its page on GitHub"
             "talk" => assert m.screen == .Change { at: 0, view: .Transcripts } && m.talks.open == "claude/x.jsonl"
             "change" => assert m.screen is .Change { at: 0, .. } && m.talks.open.is_empty()
             "web" => assert m.opens == ["https://github.com/x"]
-            _ => assert m.screen is .Project { .. } && !m.notice.is_empty()
+            _ => {
+                // It may have ended, so its server is asked.
+                assert m.screen is .Project { .. } && m.notice.is_empty()
+                m.granted(.Sought { change: "gone" }, 404, "{}")
+                assert m.screen is .Project { .. } && m.notice == GONE
+            }
         }
     }
 }

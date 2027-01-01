@@ -266,7 +266,7 @@ test "a new idea takes typing at once, and Enter starts the next line" {
     d.send(.Commit { text: "Because." })
     assert d.m.idea_plan() == "# Search\nBecause."
     assert d.click("body/page/title-bar/create")
-    assert d.m.changes[d.m.changes.len() - 1].title == "Search"
+    assert d.m.changes.any({ one => one.title == "Search" })
 }
 
 test "a theme is worn at once" {
@@ -286,7 +286,7 @@ test "Enter on a button of the new idea presses it, and in another field adds no
     d.w.input_with(mut d.m, .Focus { id: place_of("body/page/title-bar/create") }, draw, answer)
     d.send(.Key { key: .Enter })
     assert d.m.idea_plan().is_empty()
-    assert d.m.changes[d.m.changes.len() - 1].title == "Search"
+    assert d.m.changes.any({ one => one.title == "Search" })
 }
 
 test "a click on another view brings the panel back with it" {

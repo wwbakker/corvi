@@ -204,8 +204,8 @@ corvi prompt run review --change PROJ-1
 Every command takes `--json` and then prints one JSON value on success or a JSON error envelope
 on failure. The exit code says what happened without reading the text: `0` success, `1` failure,
 `2` usage (also with no server running), `3` no server answered (or none owned the change), `4` the server refused the request,
-`5` an await ended because a window was lost, or a turn was interrupted or failed, `6` an await waited its
-whole `--wait-seconds` with nothing settled — it lists how each subagent stands; await again.
+`5` an await ended because a window was lost, a turn was interrupted or failed, or checks cannot become green by waiting, `6` an
+await waited its whole `--wait-seconds` with nothing settled — it lists how each subagent or pull request stands; await again.
 
 `corvi change list` and `corvi feedback list` give what is still open, newest first: changes that are not completed or
 cancelled, and open entries. `--all` gives the finished ones too, `--limit <n>` only the first `n`, and `--state`,
@@ -266,6 +266,7 @@ same checks, each tool with an `operation` field:
   ([workflows](changes.md#workflows)).
 - `subagent`: delegating to [subagents](subagents.md). Not offered in a pane of a change whose workflow
   said `subagents: harness` or `none` when the pane opened ([workflows](changes.md#subagents)).
+- `checks`: [waiting for the checks](integrations.md#waiting-for-checks) of the change's pull requests on GitHub.
 - `script`: list the change's scripts and run one.
 - `prompt`: list the change's prompts and send one.
 - `terminal`: the change's terminal windows, to read — `list` them, and `screen` for what one shows as

@@ -48,16 +48,17 @@ fn entry_of(id: str, more: str) -> Option<FeedbackEntry> {
     (try std.json.decode<FeedbackEntry>("{\"id\":\"$id\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"$id\",\"tags\":[],\"images\":[],\"metadata\":{\"workspace\":\"w\",\"repositories\":[]},\"createdAt\":\"T1\",\"updatedAt\":\"T1\"$more}")).ok()
 }
 
-fn waiting_entry(id: str, of: str, state: str) -> Option<FeedbackEntry> { entry_of(id, ",\"waits\":[{\"id\":\"$of\",\"state\":\"$state\",\"why\":\"x\"}]") }
+/// `over` is what the thing it waits for went on in.
+fn waiting_entry(id: str, of: str, state: str, over: [str]) -> Option<FeedbackEntry> { entry_of(id, ",\"waits\":[{\"id\":\"$of\",\"state\":\"$state\",\"why\":\"x\",\"leadsTo\":${std.json.encode(std.slice.to_vec(over))}}]") }
 
-test "who waits for something is found by its name, and over what was merged or became a change" {
+test "who waits for something is found in the open entries alone, by its name and over what was merged or became a change" {
     let all: Vec<FeedbackEntry> = []
     for one in [
-        entry_of("a", ",\"convertedTo\":\"CHANGE\""), entry_of("merged", ",\"mergedInto\":\"a\""), entry_of("x", ",\"mergedInto\":\"y\""), entry_of("y", ",\"mergedInto\":\"x\"")
-        waiting_entry("direct", "a", "waiting"), waiting_entry("over", "merged", "stuck"), waiting_entry("had", "a", "finished"), waiting_entry("round", "x", "stuck"), waiting_entry("change", "CHANGE", "waiting"), waiting_entry("closed", "a", "stuck")
+        waiting_entry("direct", "a", "waiting", ["CHANGE"]), waiting_entry("over", "merged", "stuck", ["a", "CHANGE"]), waiting_entry("had", "a", "finished", ["CHANGE"]), waiting_entry("round", "x", "stuck", ["y"])
+        waiting_entry("change", "CHANGE", "waiting", []), waiting_entry("closed", "a", "stuck", ["CHANGE"])
     ] { if one is .Some(it) { all.push(it.clone()) } }
-    std.test.assert_eq("all read", all.len(), 10u64)
-    all[9].status = "dismissed"
+    std.test.assert_eq("all read", all.len(), 6u64)
+    all[5].status = "dismissed"
     let names = [std.text.join(waiting_on(all, id).map { it => it.id.clone() }, " ") for id in ["a", "CHANGE", "merged", "nothing"]]
     std.test.assert_eq("entry, change, merged, nothing", std.text.join(names, ", "), "direct over had, direct over had change, over, ")
 }

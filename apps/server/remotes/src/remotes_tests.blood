@@ -69,8 +69,8 @@ test "what a browser says of this Corvi stays here" {
 }
 
 test "only reads that wait for news may take long" {
-    for path in ["/api/orchestrator/await", "/api/changes/A/inbox/next", "/api/changes/A/subagents/await", "/api/changes/A/subagents/one/next"] { assert may_wait(path) }
-    for path in ["/api/changes", "/api/changes/A/inbox", "/api/changes/A/inbox/1/next", "/api/changes/A/scripts/next"] { assert !may_wait(path) }
+    for path in ["/api/orchestrator/await", "/api/changes/A/inbox/next", "/api/changes/A/checks/await", "/api/changes/A/subagents/await", "/api/changes/A/subagents/one/next"] { assert may_wait(path) }
+    for path in ["/api/changes", "/api/changes/A/inbox", "/api/changes/A/inbox/1/next", "/api/changes/A/scripts/next", "/api/changes/A/checks"] { assert !may_wait(path) }
 }
 
 fn at(url: str) -> Option<(bool, u16, str, str)> {

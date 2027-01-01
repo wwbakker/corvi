@@ -8,8 +8,8 @@ pub const FINISHED: str = "finished"
 /// work that is not there.
 pub const STUCK: str = "stuck"
 
-/// How a thing stands, with words that follow its name.
-struct Standing { state: str, why: str }
+/// How a thing stands, with words that follow its name, and the ids of what it went on in.
+struct Standing { state: str, why: str, leads_to: Vec<str> = [] }
 
 fn standing(state: str, why: str) -> Standing { Standing { state: state.clone(), why: why.clone() } }
 
@@ -22,12 +22,15 @@ pub fn Entry.waits(entry: Entry) -> Vec<corvi_api.FeedbackWait> needs { Entries,
 }
 
 fn look_at(workspace: str, id: str) -> corvi_api.FeedbackWait needs { Entries, corvi_changes.Changes } {
-    let (title, found) = match (try Entries.find(workspace, id)) {
-        .Ok(entry) => (title_of(entry), entry_standing(workspace, entry, [id.clone()]))
-        .Err(.Missing { .. }) => change_standing(id)
-        .Err(_) => ("", standing(STUCK, "cannot be read"))
+    let (kind, title, found) = match (try Entries.find(workspace, id)) {
+        .Ok(entry) => ("entry", title_of(entry), entry_standing(workspace, entry, [id.clone()]))
+        .Err(.Missing { .. }) => {
+            let (name, change) = change_standing(id)
+            (if name.is_empty() { "" } else { "change" }, name, change)
+        }
+        .Err(_) => ("entry", "", standing(STUCK, "cannot be read"))
     }
-    corvi_api.FeedbackWait { id: id.clone(), title, state: found.state, why: found.why }
+    corvi_api.FeedbackWait { id: id.clone(), title, state: found.state, why: found.why, kind: kind.clone(), leads_to: found.leads_to }
 }
 
 /// `seen` are the entries that led here by merges, which somebody could have written in a circle by hand.
@@ -42,11 +45,13 @@ fn entry_standing(workspace: str, entry: Entry, seen: [str]) -> Standing needs {
             .Err(.Missing { .. }) => standing(STUCK, "is gone")
             .Err(_) => standing(STUCK, "cannot be read")
         }
-        return standing(next.state, "was merged into $into, which ${next.why}")
+        let leads_to: Vec<str> = [into.clone()]
+        leads_to.append_cloned(next.leads_to)
+        return Standing { state: next.state, why: "was merged into $into, which ${next.why}", leads_to }
     }
     if !entry.it.converted_to.is_empty() {
         let (_, change) = change_standing(entry.it.converted_to)
-        return standing(change.state, "became the change ${entry.it.converted_to}, which ${change.why}")
+        return Standing { state: change.state, why: "became the change ${entry.it.converted_to}, which ${change.why}", leads_to: [entry.it.converted_to.clone()] }
     }
     if entry.it.status == OPEN { standing(WAITING, "is open") } else if entry.it.status == DONE { standing(FINISHED, "is done") } else { standing(STUCK, "was dismissed") }
 }

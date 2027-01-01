@@ -1,0 +1,95 @@
+/// The changes that ended: the window asks for them where they are shown, and for one of them by its id.
+namespace corvi_desktop
+
+/// A change to go to, which is not known here yet.
+struct Sought { change: str, is_told: bool = false }
+
+/// Changes are kept with what else is known of their server. This is what an answer to a wish says of them.
+fn keep_changes(mut server: corvi_core.Server, then: Then, status: u64, body: str) {
+    if then is .EndedChanges { source } && status == 200 { server.heard_ended(source, body) }
+    if then is .Sought { change } { server.heard_change(change, status, body) }
+}
+
+/// The servers whose ended changes are on screen, or can be picked there.
+fn Model.shows_ended_of(m: Model) -> Vec<str> {
+    let every: Vec<str> = [""]
+    for one in m.sources { every.push(one.id.clone()) }
+    if m.menu_open() == .Some(.EntryChange) { return every }
+    match m.screen {
+        // Nothing was opened yet: this page is only where the window starts.
+        .Archive => if m.is_arriving { [] } else { every }
+        // They are in its menu, and an event is told from the same one of another workspace by its change.
+        .Events => every
+        // The projects it offers first are those with the most changes lately.
+        .NewIdea => [corvi_core.source_of(m.idea_workspace())]
+        .Project { at, view } => if at < m.projects.len() && (view is .Changes || view is .Insights && m.insights.runs is .Some(_)) { [corvi_core.source_of(m.projects[at].workspace)] } else { [] }
+        _ => []
+    }
+}
+
+fn Model.follow_ended(mut m: Model) {
+    for source in m.shows_ended_of() { m.want(corvi_core.asked_of(source, "/changes"), .Changes, .EndedChanges { source: source.clone() }) }
+    let asked = m.left.clone()
+    if m.sought is .Some(it) { asked.push(it.change.clone()) }
+    if m.change_to_return() is .Some(change) { asked.push(change) }
+    for change in asked { m.want(change_path(change), .Changes, .Sought { change: change.clone() }) }
+}
+
+/// What is not known of the changes that ended on the servers on screen, in a sentence; empty once all were read.
+fn Model.unread_ended(m: Model) -> str {
+    let is_reading = false
+    for source in m.shows_ended_of() {
+        if m.knows_ended.contains(source) { continue }
+        if !m.answers(source) { return "${m.source_name(source)} does not answer: the changes that ended there are not in this list." }
+        if m.shelf.asked.any({ one => one.is_answered && one.then == (Then.EndedChanges { source: source.clone() }) }) { return "Could not read the changes that ended${if source.is_empty() { "" } else { " in ${m.source_name(source)}" }}." }
+        is_reading = true
+    }
+    if is_reading { "Reading the changes that ended…" } else { "" }
+}
+
+/// Go to a change that is not known here: it may have ended, so its server is asked.
+fn Model.seek(mut m: Model, change: str) {
+    let source = corvi_core.source_of(change)
+    if !m.answers(source) {
+        m.notice = "${m.source_name(source)} does not answer, so that change cannot be opened now."
+        return
+    }
+    m.forget(change_path(change))
+    m.sought = .Some(Sought { change: change.clone() })
+}
+
+fn Model.change_sought(mut m: Model, change: str, status: u64, body: str) {
+    if m.change_to_return() == .Some(change.clone()) {
+        if status == 200 { m.sought = .Some(Sought { change: change.clone(), is_told: true }) } else { m.returns_to = .None }
+        return
+    }
+    let .Some(it) = m.sought else { return }
+    if it.change != change { return }
+    if status == 200 {
+        m.sought = .Some(Sought { change: change.clone(), is_told: true })
+        return
+    }
+    m.sought = .None
+    m.notice = if status == 404 { GONE.clone() } else { corvi_core.refusal_of(status, body) }
+}
+
+const GONE: str = "That change is no longer here."
+const NOT_SHOWN: str = "That change is not shown here. Its project may be closed."
+
+/// A change that is not known here may have ended: it is sought as long as those were not read. False when it is not to be found.
+fn Model.seeks_ended(mut m: Model, change: str) -> bool {
+    if change.is_empty() || m.knows_ended.contains(corvi_core.source_of(change)) { return false }
+    m.seek(change)
+    true
+}
+
+/// Its server said what it is, and the lists are made of that.
+fn Model.arrive_at_sought(mut m: Model) {
+    let .Some(it) = m.sought.clone() else { return }
+    if !it.is_told { return }
+    m.sought = .None
+    if m.place_of(it.change) is .Some(at) && m.shows_change(at) {
+        let to: Screen = .Change { at, view: m.view_kept(at) }
+        if !m.is_held(.Go(to)) { m.go(to) }
+    } else { m.notice = NOT_SHOWN.clone() }
+}

@@ -20,10 +20,26 @@ fn Model.awaits_list_of(m: Model, kept: corvi_core.KeptPage) -> bool {
     let id = kept.workspace.clone()
     if !m.workspace_ids.contains(id) || m.whereabouts(id) is .Unavailable { return false }
     match kept.name {
-        "change" => m.awaits_changes.contains(id)
+        "change" => m.awaits_changes.contains(id) || m.change_to_return() is .Some(_)
         "project" => !m.office.read.contains(id) && !m.office.unread.contains(id)
         _ => false
     }
+}
+
+/// The change to go back to when it is not among those that are read at first: it may have ended, and is asked for by its id.
+fn Model.change_to_return(m: Model) -> Option<str> {
+    let .Some(kept) = m.returns_to else { return .None }
+    if kept.name != "change" || !m.knows_changes.contains(kept.workspace) || m.place_of(kept.of) is .Some(_) { return .None }
+    .Some(kept.of.clone())
+}
+
+/// The lists have what its server said of it. When it is still not in them, it is waited for no more.
+fn Model.settle_return(mut m: Model) {
+    let .Some(it) = m.sought.clone() else { return }
+    let .Some(kept) = m.returns_to.clone() else { return }
+    if !it.is_told || kept.name != "change" || it.change != kept.of { return }
+    m.sought = .None
+    if m.place_of(kept.of) is .None { m.returns_to = .None }
 }
 
 /// The views by the names that their tabs have. One with another name in the next version opens as the page does by itself.

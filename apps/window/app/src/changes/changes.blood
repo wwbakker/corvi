@@ -11,8 +11,10 @@ fn archive_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
         ended.insert(at, i) ?? continue
     }
     titled(m, mut v, p, "Change archive", { mut v => button(mut v, p, "new", "New change", .Plain, .NewIdeaHere) }) { mut v =>
+        let unread = m.unread_ended()
+        if !unread.is_empty() { prose(mut v, "unread", unread, 13.0, p.muted) }
         if ended.is_empty() {
-            say(mut v, "none", "No change has ended yet.", 13.0, ui.FACE_REGULAR, p.muted)
+            if unread.is_empty() { say(mut v, "none", "No change has ended yet.", 13.0, ui.FACE_REGULAR, p.muted) }
             return
         }
         let all = v.style(ui.Style { pad: ui.Insets.all(6.0), ..card_style(p) })

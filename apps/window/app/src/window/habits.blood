@@ -282,7 +282,7 @@ priv fn Model.show_called(mut m: Model, n: corvi_api.Notice) {
         m.update(.OpenTerminal(window))
         return
     } }
-    if !n.change.is_empty() { if m.place_of(n.change) is .Some(at) { m.update(.Go(.Change { at, view: m.view_kept(at) })) } } else if m.project_at(n.workspace, n.project) is .Some(at) {
+    if !n.change.is_empty() { if m.place_of(n.change) is .Some(at) { m.update(.Go(.Change { at, view: m.view_kept(at) })) } else { m.seek(n.change) } } else if m.project_at(n.workspace, n.project) is .Some(at) {
         // It is approved where the schedules are.
         m.update(.Go(.Project { at, view: if n.kind == "schedule.approval" { .Schedules } else { m.project_view_kept(at) } }))
     }

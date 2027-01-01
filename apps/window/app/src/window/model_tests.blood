@@ -150,7 +150,7 @@ test "a started terminal is in front, and closing it returns to the one before" 
 
 test "an idea is named by its plan's heading, and opens" {
     let m = after([.Go(.NewIdea), written("Hello\n# Faster, please"), .CreateIdea])
-    let last = m.changes.len() - 1
+    let last = m.place_of("faster-please") ?? 0
     assert m.screen == .Change { at: last, view: .Plan }
     assert m.changes[last].title == "Faster, please"
     assert m.changes[last].id == "faster-please"

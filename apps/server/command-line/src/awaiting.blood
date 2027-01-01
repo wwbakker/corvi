@@ -1,4 +1,4 @@
-/// Waiting for subagents.
+/// Waiting, for subagents and for what else takes long.
 namespace corvi_command
 
 /// The longest that the server holds one request.
@@ -9,33 +9,58 @@ const SHELL_WAIT: u64 = 300
 /// A server that answers sooner than it was asked is not asked again right away.
 const AGAIN_MS: u64 = 1_000
 
-/// A long wait is several requests. It ends when something settled or when the time is up, and in between a server that
-/// starts again is found again: nothing happens to the subagents meanwhile.
-fn await_subagents(mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
-    let wait = if given.whole("waitSeconds") is .Some(seconds) { seconds.to_u64() } else if context.face == .Shell { SHELL_WAIT } else { LONGEST_WAIT }
+/// What a wait ended with.
+struct Waited { answer: std.json.Value, wait: u64, took_ms: u64 }
+
+fn Waited.how_long(waited: Waited) -> str { if waited.wait == 0 { "timeout (checked now)" } else { "timeout after ${duration((waited.took_ms + 500) / 1_000)}" } }
+
+/// How many seconds to wait.
+fn wait_asked(context: Context, given: Given) -> u64 {
+    if given.whole("waitSeconds") is .Some(seconds) { seconds.to_u64() } else if context.face == .Shell { SHELL_WAIT } else { LONGEST_WAIT }
+}
+
+/// How to wait longer, for who did not wait as long as can be.
+fn longer_hint(context: Context, wait: u64) -> str {
+    if wait >= LONGEST_WAIT { return "" }
+    if context.face != .Shell { return " (waitSeconds sets how long, up to $LONGEST_WAIT)" }
+    " (--wait-seconds sets how long, up to $LONGEST_WAIT; run it in a background shell when that is longer than your shell allows)"
+}
+
+/// A long wait is several requests. It ends when there is an answer after which `goes_on` is false or when the time is up, and
+/// in between a server that starts again is found again: nothing happens meanwhile to what is waited for. `wanted` is the
+/// query but for how long it waits.
+fn Context.wait_for(mut context: Context, path: str, wanted: str, wait: u64, what: str, again: str, goes_on: |std.json.Value| -> bool) -> Waited needs { Asking } fails { Failure } {
     let began = corvi_web.now_ms()
     let until = began + wait * 1_000
-    let path = "${context.of_change("/subagents/await")?}${wanted(given)}"
-    let again = await_again(context, given)
-    let result: std.json.Value = .Null
+    let answer: std.json.Value = .Null
     loop {
         let asked = corvi_web.now_ms()
         let last = left(until) + 500 < 1_000
-        result = context.keep_asking(until, "how the subagents stand; they may well still be working", again, { ms => "${path}wait=${std.num.min((ms + 500) / 1_000, PARK_SECONDS)}" })?
-        if last || shown(result, "status") != "timeout" || corvi_base.items_field(result, "subagents").is_empty() || context.is_stopped() { break }
+        answer = context.keep_asking(until, what, again, { ms => "$path${wanted}wait=${std.num.min((ms + 500) / 1_000, PARK_SECONDS)}" })?
+        if last || !goes_on(answer) || context.is_stopped() { break }
         let taken = corvi_web.now_ms() - asked
         let floor = AGAIN_MS.saturating_sub(taken)
         if left(until) <= floor + 1 { break }
         context.pause(floor)
         if context.is_stopped() { break }
     }
+    Waited { answer, wait, took_ms: corvi_web.now_ms() - began }
+}
+
+fn await_subagents(mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let wait = wait_asked(context, given)
+    let again = await_again(context, given)
+    let waited = context.wait_for(context.of_change("/subagents/await")?, wanted(given), wait, "how the subagents stand; they may well still be working", again, { it =>
+        shown(it, "status") == "timeout" && !corvi_base.items_field(it, "subagents").is_empty()
+    })?
+    let result = waited.answer.clone()
     let status = shown(result, "status")
     let subagents = corvi_base.items_field(result, "subagents")
     let outcomes = corvi_base.items_field(result, "outcomes")
     let lines: Vec<str> = []
     for outcome in outcomes { lines.push(outcome_line(context, outcome, subagents)) }
     if outcomes.is_empty() {
-        lines.push(if status == "timeout" { timeout_line(context, again, wait, corvi_web.now_ms() - began, subagents) } else { status.clone() })
+        lines.push(if status == "timeout" { timeout_line(context, again, waited, subagents) } else { status.clone() })
         for it in subagents { lines.push(standing_line(context, it)) }
         for late in corvi_base.items_field(result, "overdue") { lines.push(late_line(context, shown(late, "id"), late)) }
     } else if given.whole("turn") is .Some(turn) {
@@ -70,13 +95,9 @@ fn await_again(context: Context, given: Given) -> str {
     context.face.call("subagent.await", all)
 }
 
-fn timeout_line(context: Context, again: str, wait: u64, waited_ms: u64, subagents: [std.json.Value]) -> str {
+fn timeout_line(context: Context, again: str, waited: Waited, subagents: [std.json.Value]) -> str {
     if subagents.is_empty() { return "timeout: no subagents to wait for" }
-    let how = if wait == 0 { "timeout (checked now)" } else { "timeout after ${duration((waited_ms + 500) / 1_000)}" }
-    let advice = if context.face == .Shell { "; run it in a background shell when that is longer than your shell allows" } else { "" }
-    let field = if context.face == .Shell { "--wait-seconds" } else { "waitSeconds" }
-    let longer = if wait < LONGEST_WAIT { " ($field sets how long, up to $LONGEST_WAIT$advice)" } else { "" }
-    "$how: nothing settled. Call $again again to keep waiting$longer."
+    "${waited.how_long()}: nothing settled. Call $again again to keep waiting${longer_hint(context, waited.wait)}."
 }
 
 fn outcome_line(context: Context, outcome: std.json.Value, subagents: [std.json.Value]) -> str {
