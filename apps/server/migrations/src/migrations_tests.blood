@@ -279,7 +279,7 @@ test "a workflow moves the ticket before the step that did so by its phase, and 
     let next = workflow_without_phases(text, { it => began(it) }) ?? ""
     let read = corvi_flow.flow_in(next, "own")
     std.test.assert_eq("reads", read.reasons, [])
-    std.test.assert_eq("steps", read.flow.steps.map { it => "${it.id} ${it.kind} ${it.run}".trim().clone() }, ["a agent", "start-ticket action start-ticket", "b agent", "c agent"])
+    std.test.assert_eq("steps", read.flow.steps.map { it => "${it.id} ${it.doer()} ${it.action}".trim().clone() }, ["a agent", "start-ticket action start-ticket", "b agent", "c agent"])
     std.test.assert_eq("ways", read.flow.edges.map { it => "${it.from}-${it.outcome}->${it.to}" }, ["a-->start-ticket", "c-again->start-ticket", "start-ticket-ok->b", "start-ticket-failed->b"])
     assert next.contains("label: Own # mine\nstart: a\n") && next.contains("  # first\n") && read.flow.check().errors.is_empty()
     std.test.assert_eq("again", workflow_without_phases(next, { it => began(it) }), .Some(next.clone()))

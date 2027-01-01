@@ -215,6 +215,24 @@ priv fn is_read_before(b: Area, a: Area) -> bool {
 
 priv fn Desk.area_of(d: Desk, id: ui.Id) -> Option<Area> { if d.w.rect_of(id) is .Some(r) { .Some(Area { x: r.x, y: r.y, w: r.w, h: r.h }) } else { .None } }
 
+/// What scrolls the control, if something does.
+priv fn Desk.scroller_of(d: Desk, id: ui.Id) -> Option<ui.Id> {
+    let at = d.w.slab.v.decl.parent[d.w.slab.v.decl.find(id)?.to_u64()]
+    while at != ui.NO_NODE {
+        if d.w.slab.v.decl.kind[at.to_u64()] is .Scroll { return .Some(d.w.slab.v.decl.id[at.to_u64()]) }
+        at = d.w.slab.v.decl.parent[at.to_u64()]
+    }
+    .None
+}
+
+/// Where the control is for who compares it with one that is elsewhere: what is scrolled away is at the edge of what scrolls it.
+priv fn Desk.sight_of(d: Desk, id: ui.Id, own: Area) -> Area {
+    let .Some(list) = d.scroller_of(id) else { return own }
+    let .Some(sight) = d.area_of(list) else { return own }
+    let (top, bottom) = (own.y.max(sight.y).min(sight.y + sight.h), (own.y + own.h).min(sight.y + sight.h).max(sight.y))
+    Area { y: top, h: bottom - top, ..own }
+}
+
 test "along each row of the keyboard the keys go as the controls are read" {
     let wrong: Vec<str> = []
     let count: u64 = 0
@@ -231,11 +249,15 @@ test "along each row of the keyboard the keys go as the controls are read" {
                     if one.key != key { continue }
                     let area = d.area_of(one.id)
                     if one.deed is .Number(items) {
-                        let before: Option<Area> = .None
+                        let before: Option<(ui.Id, Area)> = .None
                         for i in 0..items.len() {
                             let .Some(own) = d.area_of(items[i].id) else { continue }
-                            if before is .Some(it) && is_read_before(own, it) { wrong.push("${d.m.screen} $key ${i + 1}") }
-                            before = .Some(own)
+                            if before is .Some((id, it)) {
+                                let is_beside = d.scroller_of(id) == d.scroller_of(items[i].id)
+                                let is_wrong = if is_beside { is_read_before(own, it) } else { is_read_before(d.sight_of(items[i].id, own), d.sight_of(id, it)) }
+                                if is_wrong { wrong.push("${d.m.screen} $key ${i + 1}") }
+                            }
+                            before = .Some((items[i].id, own))
                             if area is .None { area = .Some(own) }
                         }
                     }

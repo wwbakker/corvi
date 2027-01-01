@@ -151,7 +151,7 @@ test "a merge that fails stops completing, and doing it again goes on from there
             assert !corvi_git.has_branch(paths[0], "C-1")?
             let again = provide { Merging("") } { try complete(ended, true) }
             assert message_of(again) == "cannot complete: already completed"
-            assert message_of(try reopen(ended)) == "change C-1 is completed: only a cancelled change can be reopened"
+            assert message_of(try reopen(ended, { _, made => made.results.clone() })) == "change C-1 is completed: only a cancelled change can be reopened"
         }
     }
 }
@@ -192,11 +192,17 @@ test "cancelling puts work aside and keeps commits, asks first, and reopening ta
             assert cancelled.folder == "$root/archive/X-1" && cancelled.state == .Cancelled && message_of(try begin_work("X-1")) == "X-1 is cancelled: its work is over" && !is_at("${cancelled.folder}/app")
             assert shelves(cancelled)?.len() == 1 && shelves(cancelled)?[0].reason == "cancel"
 
-            let reopened = reopen(cancelled)?
+            let reopened = reopen(cancelled, { change, made =>
+                // Nobody works in it before this is done.
+                let is_there = corvi_base.read_if_there("$place/b.txt") ?? .None
+                assert is_between(change) && is_there == .Some("mine\n")
+                made.results.clone()
+            })?
+            assert !is_between(reopened.change)
             assert reopened.change.state == .Open && reopened.change.started_at == change.started_at && reopened.change.completed_at.is_empty() && reopened.change.folder == "$root/changes/X-1"
             assert corvi_base.read_if_there("$place/a.txt")? == .Some("changed\n") && corvi_base.read_if_there("$place/b.txt")? == .Some("mine\n")
             assert shelves(reopened.change)?.is_empty()
-            assert message_of(try reopen(reopened.change)) == "change X-1 is open: there is nothing to reopen"
+            assert message_of(try reopen(reopened.change, { _, made => made.results.clone() })) == "change X-1 is open: there is nothing to reopen"
         }
     }
 }

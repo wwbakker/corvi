@@ -504,7 +504,7 @@ test("a script that is the first step of its workflow waits for what sets the ch
   await script("look", "", "test -e ready");
   await corvi.write(
     "workspaces/alpha/looked.workflow.yaml",
-    "label: Looked\nsteps:\n  - { id: look, label: Look, kind: script, run: look }\n  - { id: after, label: After }\nedges:\n  - { from: look, to: after }\n",
+    "label: Looked\nsteps:\n  - { id: look, label: Look, script: look }\n  - { id: after, label: After }\nedges:\n  - { from: look, to: after }\n",
   );
   const path = await repository(corvi.root(), "prepared");
   const metadata = { repositories: [{ path, location: "new", branch: { kind: "change" } }] };

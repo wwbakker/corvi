@@ -35,9 +35,8 @@ fn sample_flow(now: u64) -> corvi_flow.Flow {
     // One of them has checks that Corvi runs, and they failed.
     let is_failed = STEPS[now].id == "commit-pr-checks"
     if is_failed {
-        steps[now].kind = "script"
         steps[now].label = "Run the checks"
-        steps[now].run = "run-the-checks"
+        steps[now].script = "run-the-checks"
         steps[now].instructions = "What the pull request is checked with."
         history.push(corvi_flow.FlowEvent { at: "2026-11-20T14:30:00Z", by: "corvi", event: "run", step: STEPS[now].id })
         history.push(corvi_flow.FlowEvent { at: "2026-11-20T14:36:00Z", by: "corvi", event: "failed", step: STEPS[now].id, note: "it ended with exit code 1" })
@@ -48,17 +47,35 @@ fn sample_flow(now: u64) -> corvi_flow.Flow {
     }
 }
 
-/// What a change can add to its workflow.
-fn sample_tools() -> Vec<corvi_api.FlowTool> {
+/// The workflow steps or the prompts that a change can make a step of.
+fn sample_tools(kind: str) -> Vec<corvi_api.FlowTool> {
     let out: Vec<corvi_api.FlowTool> = []
     for one in CONFIGURATION {
-        if corvi_core.kind_of(one.path) != "step" { continue }
-        let (step, _) = corvi_flow.step_in(one.text)
+        if corvi_core.kind_of(one.path) != kind { continue }
         let id = corvi_core.identity_of(last_part(one.path))
-        out.push(corvi_api.FlowTool { key: "workspace:$id", id, label: step.label.clone(), kind: step.kind.clone(), run: step.run.clone(), halt: step.halt, outcomes: step.outcomes.clone(), instructions: step.instructions.clone() })
+        // One of the prompts has mistakes in it, and nothing offers that one.
+        if id == "half-written" || (kind == "prompt" && !corvi_flow.suits_step(kind, id, one.text)) { continue }
+        let tool = corvi_api.FlowTool { key: "workspace:$id", id: id.clone(), label: corvi_text.json_text(corvi_text.front_of(one.text) ?? "{}", ["label"]) ?? id.clone(), kind: "agent", halt: false, instructions: corvi_text.body_of(one.text), source: "workspace" }
+        if kind == "prompt" { tool.prompt = id } else {
+            let (step, _) = corvi_flow.step_in(one.text)
+            tool.kind = step.kind.clone()
+            tool.halt = step.halt
+            tool.outcomes = step.outcomes.clone()
+        }
+        out.push(tool)
     }
     out
 }
+
+/// What of the scripts of a change a step can run.
+fn sample_scripted(all: [corvi_api.Runnable]) -> Vec<corvi_api.FlowTool> {
+    all.map { it =>
+        let id = last_part(it.key.replace(":", "/")).clone()
+        corvi_api.FlowTool { key: it.key.clone(), script: id.clone(), id, label: it.label.clone(), kind: "agent", halt: false, instructions: "", source: it.source.clone() }
+    }
+}
+
+fn sample_actions() -> Vec<corvi_api.FlowTool> { corvi_flow.action_steps().map { it => corvi_api.FlowTool { key: it.id.clone(), id: it.id.clone(), label: it.label.clone(), kind: it.kind.clone(), action: it.action.clone(), halt: false, instructions: "" } } }
 
 const SAMPLE_PLAN: str = "# What this change is for
 

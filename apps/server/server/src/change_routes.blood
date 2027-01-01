@@ -228,20 +228,12 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
         }
         _ => {
             must_run(change)?
-            let reopened = match (try corvi_changes.reopen(change)) {
-                .Ok(reopened) => reopened
-                .Err(refusal) => {
-                    // It can be open all the same, without all that was put aside.
-                    if corvi_changes.Changes.find(change.id)? is .Some(now) { if !now.is_finished() { corvi_change_workflow.resume(now) } }
-                    fail refusal
-                }
-            }
-            corvi_base.News.announce("changes")
-            let provision = set_up_after(reopened.change, reopened.provision)
-            // After what makes the checkouts ready: a script that a step runs waits for that.
-            corvi_change_workflow.resume(reopened.change)
+            let reopened = corvi_changes.reopen(change, { change, made =>
+                corvi_base.News.announce("changes")
+                set_up_after(change, made)
+            })?
             corvi_base.answer_json(200, corvi_api.ChangeReopened {
-                change: reopened.change.view(), provision, refresh: reopened.provision.refresh.clone(), restored: reopened.restored.clone()
+                change: reopened.change.view(), provision: reopened.provision.results.clone(), refresh: reopened.provision.refresh.clone(), restored: reopened.restored.clone()
             })
         }
     }

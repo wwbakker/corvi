@@ -80,7 +80,7 @@ fn flow_files(known: Known) -> (Vec<corvi_flow.FlowFile>, Vec<u64>) {
     let places: Vec<u64> = []
     for i in 0..known.files.len() {
         let file = known.files[i]
-        if (file.kind != .Workflow && file.kind != .Step) || !file.is_readable { continue }
+        if !corvi_flow.FLOW_KINDS.any({ it => it == file.kind.word() }) || !file.is_readable { continue }
         places.push(i)
         all.push(corvi_flow.FlowFile {
             key: file.key(), path: file.relative.clone(), kind: file.kind.word(), id: file.id.clone(), source: file.source.word(), origin: file.origin.clone(), label: "", text: file.text.clone(), is_on: true
@@ -94,7 +94,15 @@ fn Known.weigh_workflows(mut known: Known) {
     let (files, places) = flow_files(known)
     for i in 0..files.len() {
         let at = places[i]
-        if known.files[at].kind != .Workflow || known.said[at].read == .Nothing { continue }
+        if known.said[at].read == .Nothing { continue }
+        if known.files[at].kind == .Step {
+            let (_, reasons) = corvi_flow.flow_step(files, i)
+            for one in reasons {
+                known.said[at].add_problem(one)
+                known.said[at].unresolved.push(one.clone())
+            }
+        }
+        if known.files[at].kind != .Workflow { continue }
         let read = corvi_flow.flow_in(files[i].text, files[i].id)
         let filled = corvi_flow.flow_filled(files, i, read.flow.clone(), [i])
         for gap in filled.gaps {
@@ -126,6 +134,13 @@ pub fn Known.template(known: Known, at: u64) -> Option<corvi_flow.Flow> {
         return .Some(whole)
     }
     .None
+}
+
+/// A workflow step with the text of its prompt in it.
+pub fn Known.step(known: Known, at: u64) -> corvi_flow.FlowStep {
+    let (files, places) = flow_files(known)
+    for i in 0..files.len() { if places[i] == at { return corvi_flow.flow_step(files, i).0.clone() } }
+    corvi_flow.step_in(known.files[at].text).0.clone()
 }
 
 /// Looks at what profiles are based on, and whether their harness can be used in the workspace; any when it is empty.

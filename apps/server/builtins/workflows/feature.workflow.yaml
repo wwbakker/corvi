@@ -1,10 +1,10 @@
 label: Feature
 start: plan
-# Each step names a workflow step file (`<step>.step.md`): what it does is that file's. A step may
-# also be written out in full (label, kind, run, instructions) instead.
+# A step can name a workflow step file (`<step>.step.md`): what it does is that file's. Or it says so
+# itself: `instructions`, or a `prompt`, a `script` or an `action` by its name.
 steps:
   - { id: plan, step: plan, position: { x: 0, y: 0 } }
-  - { id: start-ticket, step: start-ticket, position: { x: 0, y: 160 } }
+  - { id: start-ticket, label: Start the ticket, action: start-ticket, position: { x: 0, y: 160 } }
   - { id: implement, step: implement, position: { x: 0, y: 320 } }
   - { id: review, step: agent-review, position: { x: 0, y: 480 } }
 edges:

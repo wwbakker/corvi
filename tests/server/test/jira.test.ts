@@ -181,7 +181,7 @@ test("the ticket can be another one, but not of a finished change", async () => 
 const TICKETED = `label: Ticketed
 steps:
   - { id: plan, label: Plan }
-  - { id: ticket, label: Start the ticket, kind: action, run: start-ticket }
+  - { id: ticket, label: Start the ticket, action: start-ticket }
   - { id: build, label: Build }
   - { id: later, label: Later }
 edges:

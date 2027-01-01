@@ -115,15 +115,17 @@ priv fn step_marks(b: Bench, p: Palette, flow: corvi_flow.Flow, step: corvi_flow
     if step.halt { out.push(("halt", p.warn)) }
     if !step.workflow.is_empty() { out.push(("workflow ${step.workflow}", p.info)) }
     else if !step.step.is_empty() && b.is_template { out.push(("↗ ${step.step}", p.info)) }
-    else if b.is_template { out.push(("copy", p.muted)) }
-    if step.is_run() { out.push((step.run.clone(), p.muted)) }
+    else if b.is_template && step.prompt.is_empty() { out.push(("copy", p.muted)) }
+    if !step.script.is_empty() { out.push((step.script.clone(), p.muted)) }
+    if b.reads_prompt(step) && step.step.is_empty() { out.push(("↗ ${step.prompt}", p.info)) }
     out
 }
 
-/// Who does a step, as an icon.
+/// What a step does, as an icon.
 pub fn step_icon(step: corvi_flow.FlowStep) -> Icon {
     if !step.workflow.is_empty() { return .Workflow }
-    match step.kind { "user" => .User, "script" => .Script, "action" => .Ci, _ => .Agent }
+    if !step.prompt.is_empty() { return .Prompt }
+    match step.doer() { "user" => .User, "script" => .Script, "action" => .Ci, _ => .Agent }
 }
 
 priv fn step_box<Msg>(b: Bench, p: Palette, flow: corvi_flow.Flow, map: BenchMap, i: u64, mut v: ui.View<Msg>) {

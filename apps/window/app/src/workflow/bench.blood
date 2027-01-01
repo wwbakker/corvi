@@ -58,21 +58,15 @@ fn Model.lay_bench(mut m: Model) {
         m.bench.insides = corvi_flow.Insides { all: [] }
         m.bench.flow = .Some(flow)
         m.bench.tools = [empty_tool()]
-        let steps = if m.library_of(id) is .Some(library) { library.steps } else { [] }
-        m.bench.scripts = if m.library_of(id) is .Some(library) { scripts_named(library.scripts.map { it => (it.key.clone(), it.label.clone()) }) } else { [] }
-        for one in steps {
-            m.bench.tools.push(BenchTool { key: one.key.clone(), inner: .None, step: corvi_flow.FlowStep {
-                id: one.id.clone(), step: if one.name.is_empty() { one.id.clone() } else { one.name.clone() }, label: one.label.clone(), kind: one.kind.clone(), run: one.run.clone(), halt: one.halt, outcomes: one.outcomes.clone()
-                instructions: one.instructions.clone(), position: corvi_flow.Position { x: 0.0, y: 0.0 }
-            } })
-        }
+        let library = m.library_of(id)
+        m.bench.has_tools = library.is_some()
+        if library is .Some(it) { for (rack, all) in [(Rack.Steps, it.steps), (.Actions, it.actions), (.Prompts, it.prompts), (.Scripts, it.scripts)] { for one in all { m.bench.tools.push(tool_from(rack, one)) } } }
     } else if m.template_on_screen() is .Some((b, path)) {
         m.bench_for(m.cabinet.browses[b].name_of(path), path, true, m.cabinet.browses[b].is_locked(path))
         let says = "$path ${m.config.round}\n${m.words(m.bench.of)}"
         if !m.bench.is_laid(says) {
             let (files, at) = m.template_files(b, path)
             if files.len() > 0 { m.bench.lay(files, at) }
-            m.bench.scripts = m.scripts_seen(b, path)
         }
     } else {
         m.papers.retain({ one => !one.pad.name.starts_with("bench ") })
@@ -90,15 +84,13 @@ priv fn Model.bench_for(mut m: Model, of: str, path: str, is_template: bool, is_
     m.bench.is_locked = is_locked
 }
 
-/// The scripts that a step of an open template can run.
-priv fn Model.scripts_seen(m: Model, b: u64, path: str) -> Vec<(str, str)> {
-    let .Some((i, _)) = m.cabinet.browses[b].spot(path) else { return [] }
-    let all: Vec<(str, str)> = []
-    for from in m.seen_from(b, i) {
-        let .Some(index) = m.config.indexes.get_view(from) else { continue }
-        for one in index.files { if one.kind == "script" && one.enabled != .Some(false) && one.problems.is_empty() { all.push((one.key.clone(), one.label.clone())) } }
-    }
-    scripts_named(all)
+/// What the server says can be added to the workflow of a change.
+priv fn tool_from(rack: Rack, one: corvi_api.FlowTool) -> BenchTool {
+    let name = if one.name.is_empty() { one.id.clone() } else { one.name.clone() }
+    BenchTool { key: tool_key(rack, one.key), inner: .None, rack, place: place_called(one.source, one.source_label), step: corvi_flow.FlowStep {
+        id: one.id.clone(), step: if rack == .Steps { name } else { "" }, label: one.label.clone(), kind: one.kind.clone(), prompt: one.prompt.clone(), script: one.script.clone(), action: one.action.clone(), halt: one.halt
+        outcomes: one.outcomes.clone(), instructions: one.instructions.clone(), position: corvi_flow.Position { x: 0.0, y: 0.0 }
+    } }
 }
 
 /// The files an open template sees, and its own place among them, with the text as it is written now.
@@ -139,7 +131,7 @@ priv fn Model.lay_words(mut m: Model) {
             .Steps(_) => if m.bench.step() is .Some(step) && step.workflow.is_empty() {
                 what = "step ${step.id}"
                 says = step.instructions.clone()
-                if m.bench.points(step) { is_locked = true }
+                if m.bench.points(step) || m.bench.reads_prompt(step) { is_locked = true }
             }
             .Tool(key) => if m.bench.tool(key) is .Some(at) && m.bench.tools[at].inner is .None {
                 what = "tool $key"
@@ -192,7 +184,6 @@ priv fn Model.edit_flow(mut m: Model, given: corvi_flow.Flow, is_typing: bool) -
         m.lay_bench()
         return true
     }
-    if m.bench.flow is .Some(was) { flow.keep_start(was) }
     let errors = flow.check().errors
     if errors.len() > 0 {
         m.bench.refusal = std.text.join(errors, "; ")
@@ -374,6 +365,7 @@ priv fn Model.bench_errand(mut m: Model, given: corvi_flow.Flow, deed: BenchDeed
         .Jump(id) => m.operate(corvi_api.FlowOperation { op: "jump", step: id.clone() })
         .Do => m.answer_bench(given)
         .OpenFile { kind, reference } => m.open_flow_file(kind, reference)
+        .ActionKey { from, key } => m.bench.picked = action_beside(m.bench, from, key)
         .Agent { waiting } => m.tell_agent(waiting)
         _ => {}
     }
@@ -421,6 +413,7 @@ fn Model.ask_bench(mut m: Model, ask: BenchAsk) {
             return
         }
     }
+    if ask is .Action { step } && m.bench.flow is .Some(flow) && flow.place(step) is .Some(at) { m.bench.picked = if m.bench.action_of(flow.steps[at]) is .Some(now) { now.key } else { "" } }
     if ask is .Save { step, steps } {
         let template = if m.bench.flow is .Some(flow) { flow.template.clone() } else { "" }
         m.write(.FlowId, if !step.is_empty() { step.clone() } else if steps.len() > 0 { steps[0].clone() } else if template.is_empty() { "my-workflow" } else { last_part(template) })
@@ -486,6 +479,10 @@ priv fn Model.answer_bench(mut m: Model, given: corvi_flow.Flow) {
             m.settle()
             flow.join(from, to, m.bench.outcome, m.bench.other, !m.bench.points(flow.steps[at]))
             let _ = m.edit_flow(flow, false)
+        }
+        .Action { step } => {
+            m.settle()
+            let _ = m.edit_flow(m.bench.with_action(flow, step, m.bench.picked).0, false)
         }
         .Save { step, steps } => m.save_for_others(flow, step, steps)
     }

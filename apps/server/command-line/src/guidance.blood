@@ -85,7 +85,7 @@ fn guidance(tool: str, pane: Pane) -> str {
             "and profiles, and the configured workspaces. These files are written in the window, in the Files of a project or a workspace,"
             "or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is"
             "copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: …"
-            "}`) and then takes its label, kind, run, halt and instructions from that file; a step without `step` is written"
+            "}`) and then takes its label, action, halt and instructions from that file; a step without `step` is written"
             "out in full. A change's own workflow is under the workflow tool, not here."
         ]
         "inbox" => [

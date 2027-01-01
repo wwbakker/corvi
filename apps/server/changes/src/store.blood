@@ -18,6 +18,7 @@ pub shareable service Changes {
     /// Takes something for oneself, by name; false when somebody has it.
     fn begin(name: str) -> bool;
     fn done_with(name: str);
+    fn is_taken(name: str) -> bool;
     /// Whether this was not done for so long; who hears so does it now.
     fn is_due(name: str, every_ms: u64) -> bool;
     /// What was found out before, by name, until the server stops; `""` for nothing.
@@ -101,9 +102,15 @@ pub fn wait_for(name: str) needs { Changes, std.sys.Clock } { while !Changes.beg
 /// What is taken by whoever works on the checkouts of a change. Two at once would fight over git's locks.
 fn checkouts_of(change: Change) -> str { "checkouts:${change.id}" }
 
+fn ending_of(change: Change) -> str { "ending:${change.id}" }
+
+/// Whether the change is being completed, cancelled or reopened. Its checkouts are not all there then, though its record can
+/// say that it is open.
+pub fn is_between(change: Change) -> bool needs { Changes } { Changes.is_taken(ending_of(change)) }
+
 /// What is taken by completing, cancelling or reopening.
 fn begin_ending(change: Change) -> str needs { Changes } fails { corvi_base.Refusal } {
-    let name = "ending:${change.id}"
+    let name = ending_of(change)
     if !Changes.begin(name) { fail corvi_base.conflict("change ${change.id} already has an operation in progress") }
     name
 }
@@ -257,6 +264,8 @@ pub layer OnDisk(books: Books): Changes needs { corvi_settings.Settings, std.sys
             true
         }
     }
+
+    fn is_taken(name: str) -> bool { books.held.with_mutex { mut held => held.busy.contains(name) } }
 
     fn is_due(name: str, every_ms: u64) -> bool {
         let now = corvi_web.now_ms()

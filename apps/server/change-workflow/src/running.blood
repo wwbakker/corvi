@@ -28,16 +28,13 @@ pub fn is_at_corvis_step(change: corvi_changes.Change) -> bool needs { std.sys.F
 /// Has Corvi do the step that a workflow is at, when that is one for it.
 fn see_to(change: str, flow: corvi_flow.Flow) needs { Starts } { if is_corvis(flow) { Starts.see_to(change) } }
 
-/// Has Corvi go on with the workflow of a change that is open again.
-pub fn resume(change: corvi_changes.Change) needs { Starts, std.sys.Fs } { if flow_of(change) is .Some(flow) { see_to(change.id, flow) } }
-
 /// Waits until the actions are done that a workflow came to. A script can take long, and is not waited for.
 pub fn wait_for_actions(change: corvi_changes.Change) needs { Starts, std.sys.Clock, std.sys.Fs } {
     let until = corvi_web.now_ms() + ACTION_MS
     while Starts.is_seen_to(change.id) && corvi_web.now_ms() < until {
         let flow = flow_of(change) ?? return
         let step = step_at(flow, flow.current) ?? return
-        if is_corvis(flow) && step.kind == "script" { return }
+        if is_corvis(flow) && !step.script.is_empty() { return }
         std.sys.Clock.sleep(std.time.millis(GLANCE_MS))
     }
 }
@@ -87,14 +84,14 @@ fn begin_run(change: corvi_changes.Change, step: corvi_flow.FlowStep) -> (Going,
 
 /// Has a run begin that is written down.
 fn run_now(change: corvi_changes.Change, step: corvi_flow.FlowStep, mark: str) -> Going needs { Running, corvi_base.News, std.sys.Clock, std.sys.Stdio } {
-    if step.kind == "action" {
-        return match (try Actions.act(change, step.run)) {
+    if !step.action.is_empty() {
+        return match (try Actions.act(change, step.action)) {
             .Ok(said) => .Ended { is_good: true, note: said }
             .Err(refusal) => failed(refusal.message())
         }
     }
     let stage = stage_of(change)
-    let found = match (try corvi_scripts.script_for_step(stage, step.run)) {
+    let found = match (try corvi_scripts.script_for_step(stage, step.script)) {
         .Ok(found) => found
         .Err(refusal) => return failed(refusal.message())
     }
@@ -117,7 +114,7 @@ fn window_of_run(change: str, flow: corvi_flow.Flow) -> str needs { corvi_termin
 
 /// How the run is getting on that began before, by what the terminals say.
 fn how_it_goes(change: corvi_changes.Change, step: corvi_flow.FlowStep, mark: str) -> Going needs { corvi_terminals.Terminals } {
-    if step.kind == "action" { return failed("Corvi stopped while it did this, so it is not known whether it was done") }
+    if !step.action.is_empty() { return failed("Corvi stopped while it did this, so it is not known whether it was done") }
     // Without the terminals nobody knows. They are asked again.
     let sessions = (try corvi_terminals.Terminals.sessions()).ok() ?? return .Runs
     if run_in(sessions, change.id, mark) is .Some(session) {
@@ -134,6 +131,8 @@ const MOVED_ON: str = "the workflow moved on meanwhile"
 fn do_step(id: str, is_late: bool) -> bool needs { Running, corvi_base.News, std.sys.Clock, std.sys.Stdio } fails { corvi_base.Refusal } {
     let change = corvi_changes.Changes.find(id)? ?? return false
     if change.is_finished() { return false }
+    // Looked at after its record: what is being reopened says early that it is open.
+    if corvi_changes.is_between(change) { return true }
     let env = workspace_of(change).scope.env.clone()
     provide { corvi_base.InEnvironment(env) } {
         // Steps follow each other at once, until one takes its time. The rules let no circle of them through.
@@ -146,7 +145,7 @@ fn do_step(id: str, is_late: bool) -> bool needs { Running, corvi_base.News, std
             }
             if !is_corvis(flow) { return false }
             let step = step_at(flow, flow.current) ?? return false
-            if !is_run_begun(flow) && step.kind == "script" && !is_late && !is_set_up(change.id) { return true }
+            if !is_run_begun(flow) && !step.script.is_empty() && !is_late && !is_set_up(change.id) { return true }
             let (going, mark) = if is_run_begun(flow) { (how_it_goes(change, step, mark_of(flow)), mark_of(flow)) } else { begin_run(change, step)? }
             if going is .Runs || going is .Moved { return true }
             let before = flow.clone()

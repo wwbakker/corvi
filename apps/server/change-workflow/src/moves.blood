@@ -186,12 +186,10 @@ fn with_halt(flow: corvi_flow.Flow, id: str, is_on: bool, actor: Actor) -> corvi
 
 /// Copies a step in. After a step with one way out it comes in between, and that way keeps its outcome. After one that
 /// ends the workflow it is next. Without `after` it stands alone until it is connected.
-fn added(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, file: str, after: str) -> corvi_flow.Flow fails { Stop } {
+fn added(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, after: str) -> corvi_flow.Flow fails { Stop } {
     let out = flow.clone()
     let own = step.clone()
-    own.id = flow.fresh_id(file)
-    // It remembers its file, so that a template made of this workflow can point there.
-    own.step = if can_name_file(file) { file.clone() } else { "" }
+    own.id = flow.fresh_id(step.id)
     if after.is_empty() {
         let lowest = 0.0 - ROW
         for one in flow.steps { if one.position.y > lowest { lowest = one.position.y } }
@@ -217,43 +215,12 @@ fn added(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, file: str, after: str
     checked(out)?
 }
 
-/// Where a step leads, when that is the same by every way out of it: a step, or `""` for the end.
-fn only_next(flow: corvi_flow.Flow, id: str) -> Option<str> {
-    let ways = flow.ways(id)
-    if ways.is_empty() { return .None }
-    let to = flow.edges[ways[0]].to.clone()
-    if ways.any({ it => flow.edges[it].to != to }) { .None } else { .Some(to) }
-}
-
 /// Takes a step out. What led to it leads on to where it led, when that is one place.
 fn removed(flow: corvi_flow.Flow, id: str) -> corvi_flow.Flow fails { Stop } {
     let step = step_at(flow, id) ?? fail no_step(id)
     if flow.current == id { fail stop("invalid", "\"${step.label}\" is the current step: jump elsewhere first") }
-    let ways = flow.ways(id)
-    let bridge = only_next(flow, id).filter({ it => it != id })
     let out = flow.clone()
-    out.steps.retain({ it => it.id != id })
-    out.edges = []
-    for edge in flow.edges {
-        if edge.from == id { continue }
-        let kept = edge.clone()
-        if edge.to == id {
-            let to = bridge ?? continue
-            if to == edge.from { continue }
-            kept.to = to.clone()
-        }
-        out.edges.push(kept)
-    }
-    if flow.start == id && !out.steps.is_empty() {
-        out.start = out.steps[0].id.clone()
-        for at in ways {
-            let to = flow.edges[at].to.clone()
-            if !to.is_empty() && to != id {
-                out.start = to
-                break
-            }
-        }
-    }
+    out.remove_steps([id.clone()])
     checked(out)?
 }
 

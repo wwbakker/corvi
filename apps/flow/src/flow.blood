@@ -13,10 +13,13 @@ pub struct FlowStep {
     @std.Json(omit_empty) workflow: str = ""
     @std.Json(omit_empty) block: str = ""
     label: str
-    /// Who does it: "agent", or "user" when only you finish it. Corvi does a "script" and an "action".
+    /// Who finishes it: "agent", or "user" when only you do.
     kind: str
-    /// The script or the action that Corvi runs for it.
-    @std.Json(omit_empty) run: str = ""
+    /// What it does, when that is not only what its instructions say: the prompt that those are from, or the script or the
+    /// action that Corvi does it with. One of them at most.
+    @std.Json(omit_empty) prompt: str = ""
+    @std.Json(omit_empty) script: str = ""
+    @std.Json(omit_empty) action: str = ""
     halt: bool
     @std.Json(omit_empty) outcomes: Vec<str>
     instructions: str
@@ -26,30 +29,38 @@ pub struct FlowStep {
 /// What Corvi can do for a step without a script, and what that is called.
 pub const ACTIONS: [(str, str); 1] = [("start-ticket", "Start the ticket")]
 
+/// A step for each of them.
+pub fn action_steps() -> Vec<FlowStep> {
+    ACTIONS.map { it => FlowStep { id: it.0.clone(), label: it.1.clone(), kind: "agent", action: it.0.clone(), halt: false, outcomes: [], instructions: "", position: Position { x: 0.0, y: 0.0 } } }
+}
+
 /// How a step ends that Corvi does.
 pub const OK: str = "ok"
 pub const FAILED: str = "failed"
 
-priv fn runs(kind: str) -> bool { kind == "script" || kind == "action" }
-
 /// Whether Corvi does this step itself.
-pub fn FlowStep.is_run(s: FlowStep) -> bool { runs(s.kind) }
+pub fn FlowStep.is_run(s: FlowStep) -> bool { !s.script.is_empty() || !s.action.is_empty() }
+
+/// Who or what does it, in a word: "agent", "user", "script" or "action".
+pub fn FlowStep.doer(s: FlowStep) -> str { if !s.script.is_empty() { "script" } else if !s.action.is_empty() { "action" } else { s.kind.clone() } }
 
 /// The outcomes that a step has without a way out for each: the ones it lists, or how everything ends that Corvi runs.
 pub fn FlowStep.listed(s: FlowStep) -> Vec<str> { if s.is_run() { [OK, FAILED] } else { s.outcomes.clone() } }
 
-/// What is wrong with what a step says of who does it; nothing when all is well.
+/// What is wrong with what a step says that it does; nothing when all is well.
 pub fn FlowStep.misfits(s: FlowStep, at: str) -> Vec<str> {
-    if !s.is_run() { return if s.run.is_empty() { [] } else { ["${at}run: only a step of kind script or action runs something"] } }
     let reasons: Vec<str> = []
-    if s.run.is_empty() { reasons.push("${at}run: required, ${if s.kind == "script" { "the name of a script" } else { "the name of an action" }}") }
-    else if s.kind == "action" && !ACTIONS.any({ it => it.0 == s.run }) { reasons.push("${at}run: no action \"${s.run}\" (there is ${std.text.join(ACTIONS.map { it => it.0.clone() }, ", ")})") }
-    if !s.outcomes.is_empty() { reasons.push("${at}outcomes: Corvi ends this step itself, with $OK or $FAILED") }
+    let named: Vec<str> = []
+    for (name, value) in [("prompt", s.prompt.clone()), ("script", s.script.clone()), ("action", s.action.clone())] { if !value.is_empty() { named.push(name.clone()) } }
+    if named.len() > 1 { reasons.push("$at${named[1]}: not together with ${named[0]}, as a step does one thing") }
+    if named.len() > 0 && s.kind == "user" { reasons.push("${at}kind: user does not go with ${named[0]}") }
+    if !s.action.is_empty() && !ACTIONS.any({ it => it.0 == s.action }) { reasons.push("${at}action: no action \"${s.action}\" (there is ${std.text.join(ACTIONS.map { it => it.0.clone() }, ", ")})") }
+    if s.is_run() && !s.outcomes.is_empty() { reasons.push("${at}outcomes: Corvi ends this step itself, with $OK or $FAILED") }
     reasons
 }
 
-pub const KINDS: [str; 4] = ["agent", "user", "script", "action"]
-pub const KINDS_TOLD: str = "agent, user, script or action"
+pub const KINDS: [str; 2] = ["agent", "user"]
+pub const KINDS_TOLD: str = "agent or user"
 
 /// Steps that were copied in together from another template.
 @derive(std.Json, Eq, Show)

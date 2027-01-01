@@ -68,7 +68,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   workflow jump <step>                move the current step by hand (halts do not apply)
   workflow halt <step> <halt>         turn a step's halt (stop before entering it) on or off
   workflow add <template> [--after <after>]
-                                      copy a workflow step into this workflow, optionally right after a step
+                                      add a step to this workflow, optionally right after another: a copy of a workflow step, an action, or a step of a prompt or a script
   workflow remove <step>              take a step out (its ways in reconnect to its one way out; the start moves to the step after it)
   workflow connect <from> [<to>] [--outcome <outcome>]
                                       add an edge between two steps (or from a step to the end)
@@ -79,7 +79,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   workflow export                     the workflow's file, as YAML
   workflow import [--from <file>] [--revision <revision>]
                                       replace the workflow's file whole (the history is kept)
-  workflow library                    the workflow templates this change can attach and the workflow steps it can add
+  workflow library                    the workflow templates this change can attach, and what it can add as a step
   workflow attach <template>          give this change a workflow, copied from a workflow template
   workflow detach [--force]           take the workflow off this change; its history goes with it
   workflow on                         turn the workflow back on, where it was: follow it again
@@ -184,7 +184,7 @@ usage: corvi workflow <command> [args]
   proceed                             release a halt, once the user said continue
   jump <step>                         move the current step by hand (halts do not apply)
   halt <step> <halt>                  turn a step's halt (stop before entering it) on or off
-  add <template> [--after <after>]    copy a workflow step into this workflow, optionally right after a step
+  add <template> [--after <after>]    add a step to this workflow, optionally right after another: a copy of a workflow step, an action, or a step of a prompt or a script
   remove <step>                       take a step out (its ways in reconnect to its one way out; the start moves to the step after it)
   connect <from> [<to>] [--outcome <outcome>]
                                       add an edge between two steps (or from a step to the end)
@@ -195,7 +195,7 @@ usage: corvi workflow <command> [args]
   export                              the workflow's file, as YAML
   import [--from <file>] [--revision <revision>]
                                       replace the workflow's file whole (the history is kept)
-  library                             the workflow templates this change can attach and the workflow steps it can add
+  library                             the workflow templates this change can attach, and what it can add as a step
   attach <template>                   give this change a workflow, copied from a workflow template
   detach [--force]                    take the workflow off this change; its history goes with it
   on                                  turn the workflow back on, where it was: follow it again

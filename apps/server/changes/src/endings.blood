@@ -290,8 +290,9 @@ fn remove_cancelled(change: Change, checkout: Checkout, accepted: [Reason], mut 
 
 pub struct Reopened { change: Change, provision: Provision, restored: Vec<corvi_api.Restored> }
 
-/// Makes a cancelled change open again, with its checkouts and what was put aside of them.
-pub fn reopen(seen: Change) -> Reopened
+/// Makes a cancelled change open again, with its checkouts and what was put aside of them. `set_up` makes those ready, and
+/// answers what there is to say about them: until that is done nobody works in the change.
+pub fn reopen(seen: Change, set_up: |Change, Provision| -> Vec<corvi_api.Provision>) -> Reopened
     needs {
         Changes, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
@@ -313,5 +314,6 @@ pub fn reopen(seen: Change) -> Reopened
         provision_now(reopened, .None)?
     }
     let restored = restore(reopened)?
+    provision.results = set_up(reopened, provision)
     Reopened { change: reopened, provision, restored }
 }

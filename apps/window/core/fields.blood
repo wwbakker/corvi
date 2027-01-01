@@ -2,7 +2,7 @@
 /// `corvi_configuration` and the packages of each kind.
 namespace corvi_core
 
-pub const FIELDS: [FieldSpec; 71] = [
+pub const FIELDS: [FieldSpec; 73] = [
     FieldSpec {
         of: "script", name: "label", kind: "text", is_required: true, note: "free text"
         about: "How the menu names it."
@@ -204,12 +204,20 @@ pub const FIELDS: [FieldSpec; 71] = [
         about: "What the step is called on the canvas, in the step button and in the agent's guide."
     }
     FieldSpec {
-        of: "step", name: "kind", kind: "choice", fallback: "agent", choices: "agent user script action"
-        about: "Who does the step: the agent or the user (`agent`), only the user (`user`), or Corvi, which runs a `script` or an `action` when the workflow comes here. `run` says which."
+        of: "step", name: "kind", kind: "choice", fallback: "agent", choices: "agent user"
+        about: "Who finishes the step: the agent or the user (`agent`), or only the user (`user`). Corvi finishes a step with a `script` or an `action` itself."
     }
     FieldSpec {
-        of: "step", name: "run", kind: "text", note: "a script's name, or start-ticket"
-        about: "What Corvi runs for a step of kind `script` or `action`: the name, path or key of a script, or an action. `start-ticket` moves the change's ticket to its start status, once. The step ends with `ok` or `failed`; without a way out for `failed` the workflow waits for the user."
+        of: "step", name: "prompt", kind: "text", note: "a prompt's name"
+        about: "The prompt that the instructions are from, by its name, path or key. The step has none of its own then. A step does one thing: `prompt`, `script` or `action`, or what is written below."
+    }
+    FieldSpec {
+        of: "step", name: "script", kind: "text", note: "a script's name"
+        about: "The script that Corvi runs when the workflow comes here, by its name, path or key. The step ends with `ok` or `failed`; without a way out for `failed` the workflow waits for the user then."
+    }
+    FieldSpec {
+        of: "step", name: "action", kind: "choice", fallback: "none", choices: "start-ticket"
+        about: "What Corvi does itself when the workflow comes here. `start-ticket` moves the change's ticket to its start status, once. It ends as a script does."
     }
     FieldSpec {
         of: "step", name: "halt", kind: "toggle", fallback: "false"

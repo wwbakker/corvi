@@ -425,10 +425,17 @@ no more than once a minute.
 
 A change's [workflow](changes.md#workflows) is copied from a **workflow template**, a YAML file of
 steps and the edges between them, and its catalogue offers **workflow steps**, Markdown files with
-YAML frontmatter (`label`, `kind: agent|user|script|action`, `run`, `halt`, `outcomes`, `enabled`) and the step's instructions as the
-body. Corvi does a step of kind `script` or `action` [itself](changes.md#steps-that-corvi-does): `run` names the script, as
-`corvi script run` does, or the action, of which there is one, `start-ticket`. It lists no outcomes: they are `ok` and `failed`, and an edge without an
-`outcome` takes only `ok`. `outcomes` (`[approved, changes-requested]`;
+YAML frontmatter (`label`, `kind: agent|user`, `prompt`, `script`, `action`, `halt`, `outcomes`, `enabled`) and the step's instructions as the
+body. With `kind: user` only the user finishes it. Instead of instructions a step can name one thing that it does:
+
+| Field | What the step does |
+| --- | --- |
+| `prompt: <name>` | Has the text of that [prompt](#scripts-and-prompts) as its instructions |
+| `script: <name>` | Corvi runs that [script](#scripts-and-prompts), as `corvi script run` does |
+| `action: start-ticket` | Corvi moves the change's ticket to its start status, once |
+
+Corvi does the last two [itself](changes.md#steps-that-corvi-does). Such a step lists no outcomes: they are `ok` and `failed`, and an edge without an
+`outcome` takes only `ok`. For any other, `outcomes` (`[approved, changes-requested]`;
 optional) are the results the step can finish with: the instructions say when to pick which, and
 each workflow says where they lead.
 Placeholders such as `{plan}` and `{id}` in instructions are filled when the agent reads them.
@@ -436,10 +443,10 @@ Placeholders such as `{plan}` and `{id}` in instructions are filled when the age
 A template's step usually points to a workflow step file rather than copying it:
 `{ id: review, step: agent-review, position: { x: 0, y: 320 } }` is the step file `agent-review`,
 under the template's own id `review`. Such a step takes nothing else from the template — its
-label, kind, `run`, halt, outcomes and instructions are the file's, as the most specific scope has it — so
+label, action, halt, outcomes and instructions are the file's, as the most specific scope has it — so
 editing the step file changes every template that points to it. A step written out in full
-(`label`, `kind`, `instructions`, … with no `step`) is the template's own. A template whose step
-file is missing is not offered to changes; attaching it by name, and its editor, say which file.
+(`label`, `instructions` or a `prompt`, … with no `step`) is the template's own. A template whose step
+file or prompt is missing is not offered to changes; attaching it by name, and its editor, say which file.
 
 An edge says where one of its step's outcomes leads: `{ from: review, to: implement, outcome:
 changes-requested }`. Without `to` it ends the workflow. Several outcomes can lead to the same step or

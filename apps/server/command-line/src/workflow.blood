@@ -43,9 +43,9 @@ fn workflow_operations() -> Vec<Operation> {
             places: ["step", "halt"]
         }
         Operation {
-            name: "workflow.add", words: "workflow add", tool: "workflow", summary: "copy a workflow step into this workflow, optionally right after a step"
+            name: "workflow.add", words: "workflow add", tool: "workflow", summary: "add a step to this workflow, optionally right after another: a copy of a workflow step, an action, or a step of a prompt or a script"
             takes: [
-                text("template", "the workflow step to copy, by id or key (workflow library lists them)").filled().needed()
+                text("template", "the workflow step, the action, the prompt or the script, by its name or key (workflow library lists them)").filled().needed()
                 text("after", "the step it goes after: spliced into that step's one way out")
             ]
             places: ["template"]
@@ -95,7 +95,7 @@ fn workflow_operations() -> Vec<Operation> {
             text: "content"
         }
         Operation {
-            name: "workflow.library", words: "workflow library", tool: "workflow", summary: "the workflow templates this change can attach and the workflow steps it can add"
+            name: "workflow.library", words: "workflow library", tool: "workflow", summary: "the workflow templates this change can attach, and what it can add as a step"
         }
         Operation {
             name: "workflow.attach", words: "workflow attach", tool: "workflow", summary: "give this change a workflow, copied from a workflow template"
@@ -310,7 +310,12 @@ fn library(context: Context) -> Outcome needs { Asking } fails { Failure } {
     lines.push("steps:")
     for one in corvi_base.items_field(library, "steps") {
         let halts = if corvi_base.flag_field(one, "halt") == .Some(true) { ", halts" } else { "" }
-        lines.push("  ${shown(one, "key")}\t${shown(one, "label")} (${shown(one, "kind")}$halts)")
+        let doer = if !shown(one, "script").is_empty() { "script" } else if !shown(one, "action").is_empty() { "action" } else { shown(one, "kind") }
+        lines.push("  ${shown(one, "key")}\t${shown(one, "label")} ($doer$halts)")
+    }
+    for list in ["actions", "prompts", "scripts"] {
+        lines.push("$list:")
+        for one in corvi_base.items_field(library, list) { lines.push("  ${shown(one, "key")}\t${shown(one, "label")}") }
     }
     done(library, std.text.join(lines, "\n"))
 }

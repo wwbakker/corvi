@@ -125,10 +125,10 @@ pub fn Flow.check(f: Flow) -> FlowCheck {
             warnings.push("the outcome \"$outcome\" of \"${step.id}\" is not connected")
         }
     }
-    for step in f.steps { if step.workflow.is_empty() && step.kind == "agent" && step.instructions.is_empty() { warnings.push("\"${step.id}\" is an agent step with no instructions") } }
+    for step in f.steps { if step.workflow.is_empty() && step.doer() == "agent" && step.instructions.is_empty() { warnings.push("\"${step.id}\" is an agent step with no instructions") } }
     if f.subagents == "none" {
         for step in f.steps {
-            if step.kind == "agent" && delegates(step.instructions) {
+            if step.doer() == "agent" && delegates(step.instructions) {
                 warnings.push("\"${step.id}\" delegates to a Corvi subagent, but the workflow says subagents: none: the agent does that part itself")
             }
         }
@@ -204,10 +204,42 @@ pub fn Flow.add_step(mut f: Flow, step: FlowStep, x: f64, y: f64) -> str {
     id
 }
 
-/// Delete steps with the ways to and from them. A template's start stays named, for its check to tell.
+/// Where a step leads without these, which it is one of: a step, or nothing for the end. None when that is not one place.
+pub fn Flow.only_next(f: Flow, id: str, without: [str]) -> Option<str> {
+    let path: Vec<str> = [id.clone()]
+    let found: Option<str> = .None
+    let at: u64 = 0
+    while at < path.len() {
+        let ways = f.ways(path[at])
+        if ways.is_empty() { return .None }
+        for i in ways {
+            let to = f.edges[i].to.clone()
+            if without.any({ it => it == to }) {
+                if !path.contains(to) { path.push(to) }
+            } else if found is .Some(other) { if other != to { return .None } } else { found = .Some(to) }
+        }
+        at += 1
+    }
+    found
+}
+
+/// Delete steps. What led to one leads on to where it led, when that is one place, and goes with it when it is not. The
+/// workflow starts at what comes after when its start is deleted.
 pub fn Flow.remove_steps(mut f: Flow, ids: Vec<str>) {
-    f.steps.retain({ one => !ids.contains(one.id) })
-    f.edges.retain({ one => !ids.contains(one.from) && !ids.contains(one.to) })
+    let was = f.clone()
+    f.steps.retain({ it => !ids.contains(it.id) })
+    f.edges = []
+    for edge in was.edges {
+        if ids.contains(edge.from) { continue }
+        let kept = edge.clone()
+        if ids.contains(edge.to) {
+            let to = was.only_next(edge.to, ids) ?? continue
+            if to == edge.from { continue }
+            kept.to = to.clone()
+        }
+        f.edges.push(kept)
+    }
+    f.keep_start(was)
 }
 
 /// The outcomes a step's ways out choose from: the ones it lists or, for a block, the ones its workflow ends with. None
@@ -305,9 +337,9 @@ pub fn Flow.rename_step(mut f: Flow, from: str, to: str) {
     }
 }
 
-/// A change's workflow always has a start: after a delete it is the nearest step along the ways out of the old one, or
-/// else the first there is. `was` is the workflow before the edit.
-pub fn Flow.keep_start(mut f: Flow, was: Flow) {
+/// After a delete the start is the nearest step along the ways out of the old one, or else the first there is. `was` is the
+/// workflow before it.
+priv fn Flow.keep_start(mut f: Flow, was: Flow) {
     let path: Vec<str> = [f.start.clone()]
     let at: u64 = 0
     while at < path.len() {

@@ -34,20 +34,23 @@ pub struct FlowTemplate {
     @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
 }
 
-/// A workflow step file, as the steps to add offer it.
+/// A step that can be added: one of a workflow step file, or of a prompt or a script alone.
 @derive(std.Json, Eq, Show)
 pub struct FlowTool {
     key: str
     id: str
-    /// How a step that is added from it names the file. An older server does not say.
+    /// How a step that is added from it names that file. An older server does not say.
     name: str = ""
     label: str
     kind: str
     halt: bool
-    @std.Json(omit_empty) run: str = ""
+    @std.Json(omit_empty) prompt: str = ""
+    @std.Json(omit_empty) script: str = ""
+    @std.Json(omit_empty) action: str = ""
     @std.Json(omit_empty) outcomes: Vec<str> = []
     instructions: str
-    source: str = ""
+    /// Where its file is. An action has none.
+    @std.Json(omit_empty) source: str = ""
     @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
 }
 
@@ -57,8 +60,10 @@ pub struct FlowLibrary {
     steps: Vec<FlowTool> = []
     /// The keys of every template a block can name.
     @std.Json(omit_empty) nameable: Vec<str> = []
-    /// What a step of the change can run.
-    @std.Json(omit_empty) scripts: Vec<Runnable> = []
+    /// What a step can do besides: what Corvi does itself, its instructions from a prompt, or a script that Corvi runs.
+    @std.Json(omit_empty) actions: Vec<FlowTool> = []
+    @std.Json(omit_empty) prompts: Vec<FlowTool> = []
+    @std.Json(omit_empty) scripts: Vec<FlowTool> = []
     workspace: str = ""
 }
 

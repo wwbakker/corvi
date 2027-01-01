@@ -194,11 +194,11 @@ The **Workflow** tab draws the steps as a graph, the current one outlined: green
 yellow when the workflow is halted before it, waiting for you. A finished step carries a ✓ and how often.
 
 - **Add a step** by dragging one from the **Steps catalogue** onto the drawing; **New** is an empty one. Select a
-  step to edit it under the catalogue, in **Step properties**: its name, id, who does it, halt, instructions and
+  step to edit it under the catalogue, in **Step properties**: its name, id, [action](#what-a-step-does), halt, instructions and
   outcomes. With nothing selected they are the **Workflow properties**. Drag the line between the two to size them.
 - **Connect** by dragging from the dot under a step to another step or to **End**; dragging from
   **Start** sets where the workflow begins. **Delete** removes the selected step or connection, after
-  asking. The step the workflow is at cannot be deleted. Ctrl-, ⌘- or Shift-click steps, or draw a box
+  asking. What led to a deleted step leads on to where it led, when that is one place. The step the workflow is at cannot be deleted. Ctrl-, ⌘- or Shift-click steps, or draw a box
   around them with Shift held, to delete several together.
 - A step's **outcomes** are the results it can finish with (`approved`, `changes-requested`). Each arrow
   takes one of them, or **any outcome**. An outcome without an arrow is marked, and the step cannot be
@@ -231,12 +231,25 @@ on stops the workflow on arrival: the status is *waiting* until you say continue
 button, or tell the agent, which runs `workflow proceed`). Turning a halt off releases the
 workflow if it is waiting there; a jump ignores halts.
 
+### What a step does
+
+A step has one **Action**. Click it in the step's properties to choose another:
+
+- **Written instructions**: what you write in the step is done by the agent, or by you.
+- **Your turn**: only you can finish the step, and the agent waits for you.
+- **A prompt**: the instructions are from one of your [prompts](configuration.md#scripts-and-prompts). A change gets the text, which you can edit
+  there. A template points to the file, so a change in the prompt changes every template that uses it.
+- **A script** or **Start the ticket**: [Corvi does it](#steps-that-corvi-does).
+
+The prompts and scripts are those of the change's workspace, its project and its repositories (`.corvi/`), the same as in its
+**Actions** menu, and each says where it is from. They are in the catalogue too: drag one onto the drawing for a step that does only that.
+
 ### Steps that Corvi does
 
-Not every step needs an agent or you. **Who does it**, in the step's properties, also offers Corvi itself:
+Not every step needs an agent or you. Two [actions](#what-a-step-does) are done by Corvi itself:
 
-- **A script**: one of the change's [scripts](configuration.md#scripts-and-prompts), such as the tests. It runs in a window of its
-  own, from the change's directory. Exit code 0 is `ok`, any other is `failed`, and so is a window that was closed.
+- **A script**, such as the tests. It runs in a window of its own, from the change's directory. Exit code 0 is `ok`, any other is
+  `failed`, and so is a window that was closed.
 - **Start the ticket**: the [work begins](#creating-an-idea), which moves the change's ticket to its start status. It is `ok` too when there is no ticket,
   or when the work began before.
 

@@ -4,6 +4,8 @@ namespace corvi_change_workflow
 /// The longest that an agent waits: a script need never end.
 const LONGEST_MS: u64 = 600_000
 const LOOK_NS: u64 = 500_000_000
+/// How often all changes are looked at. That reads their files, which are small.
+const FIND_MS: u64 = 10_000
 
 /// What the harnesses do about it.
 pub shareable service Agents {
@@ -130,9 +132,9 @@ pub layer InLounge(lounge: Lounge): Starts needs { corvi_base.News, std.sys.Cloc
     }
 }
 
-/// Looks now and then whether whoever waits can start, and sees to the steps that Corvi does, until the server stops. It has
-/// a thread of its own.
-pub fn Lounge.attend(lounge: Lounge) needs { Running, corvi_base.News, std.sys.Clock, std.sys.Stdio } {
+/// Looks for the changes whose workflow is at a step that Corvi does. Whoever moves a workflow says so itself, and then it is
+/// seen to at once. This finds what nobody said: the server was not there, the change is open again, or its file was written by hand.
+fn Lounge.find_steps(lounge: Lounge) needs { corvi_base.News, corvi_changes.Changes, std.sys.Clock, std.sys.Fs } {
     for change in corvi_changes.Changes.all() {
         if change.is_finished() { continue }
         let has_work = match read_of(change) {
@@ -141,15 +143,24 @@ pub fn Lounge.attend(lounge: Lounge) needs { Running, corvi_base.News, std.sys.C
             // It can be at such a step, and is known once somebody put it right.
             .Unreadable { .. } => true
         }
-        if has_work { lounge.busy.with_mutex { mut busy => busy.push(Busy { change: change.id.clone(), since: corvi_web.now_ms() }) } }
+        let since = corvi_web.now_ms()
+        if has_work { lounge.busy.with_mutex { mut busy => if !busy.any({ it => it.change == change.id }) { busy.push(Busy { change: change.id.clone(), since }) } } }
     }
-    let _ = lounge.call()
-    while (lounge.calls.with { all => try all.recv() }) is .Ok(_) {
-        while !lounge.held.with_mutex({ mut held => held.is_empty() }) || !lounge.busy.with_mutex({ mut busy => busy.is_empty() }) {
-            lounge.see_to_steps()
-            lounge.look({ change => is_set_up(change) }, { change, held => try open(change, held.work, held.is_behind) })
-            if (lounge.calls.with { all => all.recv_timeout(LOOK_NS) }) is .Err(.Closed) { return }
+}
+
+/// Looks now and then whether whoever waits can start, and sees to the steps that Corvi does, until the server stops. It has
+/// a thread of its own.
+pub fn Lounge.attend(lounge: Lounge) needs { Running, corvi_base.News, std.sys.Clock, std.sys.Stdio } {
+    let found_at: u64 = 0
+    while true {
+        if corvi_web.now_ms() >= found_at + FIND_MS {
+            lounge.find_steps()
+            found_at = corvi_web.now_ms()
         }
+        lounge.see_to_steps()
+        lounge.look({ change => is_set_up(change) }, { change, held => try open(change, held.work, held.is_behind) })
+        let is_idle = lounge.held.with_mutex({ mut held => held.is_empty() }) && lounge.busy.with_mutex({ mut busy => busy.is_empty() })
+        if (lounge.calls.with { all => all.recv_timeout(if is_idle { FIND_MS * 1_000_000 } else { LOOK_NS }) }) is .Err(.Closed) { return }
     }
 }
 

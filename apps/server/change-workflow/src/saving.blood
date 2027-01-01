@@ -66,7 +66,7 @@ fn has_same(one: [str], other: [str]) -> bool { one.len() == other.len() && one.
 
 /// Whether a step still says what its file says.
 fn is_as_file(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, file: corvi_flow.FlowStep) -> bool {
-    if step.label != file.label || step.kind != file.kind || step.halt != file.halt || step.run != file.run || step.instructions.trim() != file.instructions.trim() { return false }
+    if step.label != file.label || step.kind != file.kind || step.halt != file.halt || step.prompt != file.prompt || step.script != file.script || step.action != file.action || step.instructions.trim() != file.instructions.trim() { return false }
     // A file that lists none leaves the names to the ways out.
     if file.outcomes.is_empty() { return step.outcomes.all({ outcome => flow.edges.any({ it => it.from == step.id && it.outcome == outcome }) }) }
     has_same(step.outcomes, file.outcomes)
@@ -82,17 +82,34 @@ fn seen_from(known: corvi_configuration.Known, folder: corvi_configuration.Folde
     }
 }
 
-/// How a template on a shelf names the step file that the change names so. The key of a repository's file has the name of the
+/// Whether a template on a shelf can point to this file as one of this kind.
+fn is_seen(known: corvi_configuration.Known, folder: corvi_configuration.Folder, workspace: str, kind: corvi_configuration.Kind, at: u64) -> bool {
+    known.files[at].kind == kind && known.counts(at) && seen_from(known, folder, workspace, at)
+}
+
+/// How a template on a shelf names the file that the change names so. The key of a repository's file has the name of the
 /// checkout in it, which can be another elsewhere, so the repository's own templates do without where they can.
-fn pointer_from(known: corvi_configuration.Known, folder: corvi_configuration.Folder, workspace: str, name: str) -> str {
+fn pointer_from(known: corvi_configuration.Known, folder: corvi_configuration.Folder, workspace: str, kind: corvi_configuration.Kind, name: str) -> str {
     if corvi_flow.Pointing.read(name).of != "repository" { return name.clone() }
-    let found = corvi_configuration.match_in(known.files, name, .None, { at => is_step(known, at) && seen_from(known, folder, workspace, at) })
+    let found = corvi_configuration.match_in(known.files, name, .None, { at => is_seen(known, folder, workspace, kind, at) })
     let at = if found is .One { at } { at } else { return name.clone() }
     let file = known.files[at]
     let viewer = corvi_configuration.Viewer { source: folder.source, origin: folder.origin.clone() }
     corvi_flow.shortest_name(file.id, file.key(), { it =>
-        corvi_configuration.match_in(known.files, it, .Some(viewer.clone()), { one => is_step(known, one) && seen_from(known, folder, workspace, one) }) == .One { at }
+        corvi_configuration.match_in(known.files, it, .Some(viewer.clone()), { one => is_seen(known, folder, workspace, kind, one) }) == .One { at }
     }) ?? name.clone()
+}
+
+/// A step of a change as a file on a shelf has it. It names its prompt only when its instructions are still those of it, and
+/// has them itself when they are not.
+fn step_for(step: corvi_flow.FlowStep, known: corvi_configuration.Known, folder: corvi_configuration.Folder, workspace: str) -> corvi_flow.FlowStep {
+    let own = step.clone()
+    if !step.script.is_empty() { own.script = pointer_from(known, folder, workspace, .Script, step.script) }
+    if step.prompt.is_empty() { return own }
+    let found = corvi_configuration.match_in(known.files, step.prompt, .None, { at => is_seen(known, folder, workspace, .Prompt, at) })
+    let is_same = if found is .One { at } { corvi_text.body_of(known.files[at].text).trim() == step.instructions.trim() } else { false }
+    own.prompt = if is_same { pointer_from(known, folder, workspace, .Prompt, step.prompt) } else { "" }
+    own
 }
 
 /// The template that a workflow is saved as. A block or a step that still says what its file says points to that file,
@@ -108,20 +125,23 @@ fn template_of(flow: corvi_flow.Flow, known: corvi_configuration.Known, folder: 
             let inner = known.template(at) ?? continue
             // It would contain itself.
             if inner.blocks.any({ it => is_itself.contains(it.workflow) }) { continue }
-            for i in 0..inner.steps.len() { inner.steps[i].step = pointer_from(known, folder, workspace, inner.steps[i].step.clone()) }
+            for i in 0..inner.steps.len() { inner.steps[i].step = pointer_from(known, folder, workspace, .Step, inner.steps[i].step.clone()) }
             insides.all.push((block.workflow.clone(), inner))
         }
     }
     // A block is the same as its template only when their steps name their files alike.
     let named = flow.clone()
-    for i in 0..named.steps.len() { named.steps[i].step = pointer_from(known, folder, workspace, flow.steps[i].step) }
+    for i in 0..named.steps.len() { named.steps[i].step = pointer_from(known, folder, workspace, .Step, flow.steps[i].step) }
     let out = named.collapse(insides)
     for i in 0..out.steps.len() {
         let step = out.steps[i].clone()
-        if step.step.is_empty() { continue }
-        let found = corvi_configuration.match_in(known.files, step.step, .None, { at => is_step(known, at) && seen_from(known, folder, workspace, at) })
-        let is_same = if found is .One { at } { is_as_file(out, step, step_in(known, at)) } else { false }
-        if !is_same { out.steps[i].step = "" }
+        if step.step.is_empty() {
+            out.steps[i] = step_for(step, known, folder, workspace)
+            continue
+        }
+        let found = corvi_configuration.match_in(known.files, step.step, .None, { at => is_seen(known, folder, workspace, .Step, at) })
+        let is_same = if found is .One { at } { is_as_file(out, step, known.step(at)) } else { false }
+        if !is_same { out.steps[i] = step_for(corvi_flow.FlowStep { step: "", ..step.clone() }, known, folder, workspace) }
     }
     out
 }
@@ -150,7 +170,7 @@ pub fn save_as(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> corv
     } else {
         let step = step_at(flow, save.step) ?? fail corvi_base.wrong("no step \"${save.step}\"")
         if spot.is_there && !can_overwrite { fail corvi_base.conflict("a workflow step \"${save.id}\" already exists there: every template that points to it would change — overwrite it, or pick another id") }
-        corvi_files.write(shelf.root, relative_in(shelf.folder, spot), step.file_text())?
+        corvi_files.write(shelf.root, relative_in(shelf.folder, spot), step_for(step, library_of(change), shelf.folder, workspace_of(change).id).file_text())?
     }
     let known = library_of(change)
     if !save.step.is_empty() && !change.is_finished() { remember_file(change, save.step, name_of_saved(known, spot))? }
@@ -160,7 +180,7 @@ pub fn save_as(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> corv
 
 /// How a change names a step file that was saved. One in another workspace is not among the files that the change sees.
 fn name_of_saved(known: corvi_configuration.Known, spot: Spot) -> str {
-    for at in 0..known.files.len() { if is_step(known, at) && known.files[at].key() == spot.key { return name_of_step(known, at) } }
+    for at in 0..known.files.len() { if is_step(known, at) && known.files[at].key() == spot.key { return name_in(known, at) } }
     spot.id.clone()
 }
 

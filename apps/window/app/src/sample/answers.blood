@@ -194,7 +194,7 @@ priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
         }
         "summary" => .Some(std.json.encode(corvi_api.ChangeSummary { facts: one.says.clone(), state: one.builds.clone() }))
         "workflow" => if q.part(3) == "library" {
-            .Some(std.json.encode(corvi_api.FlowLibrary { templates: [corvi_api.FlowTemplate { key: "workspace:feature", label: "Feature" }], steps: sample_tools(), scripts: sample_scripts(), nameable: ["workspace:feature"], workspace: one.change.workspace.clone() }))
+            .Some(std.json.encode(corvi_api.FlowLibrary { templates: [corvi_api.FlowTemplate { key: "workspace:feature", label: "Feature" }], steps: sample_tools("step"), actions: sample_actions(), prompts: sample_tools("prompt"), scripts: sample_scripted(sample_scripts()), nameable: ["workspace:feature"], workspace: one.change.workspace.clone() }))
         } else { .Some(s.flow_answer(id)) }
         "checkouts" => {
             let all: Vec<corvi_api.CheckoutFacts> = []

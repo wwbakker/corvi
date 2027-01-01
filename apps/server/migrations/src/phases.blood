@@ -84,7 +84,7 @@ fn workflow_without_phases(text: str, moves_ticket: |str| -> bool) -> Option<str
     let start = old_start.clone()
     let first = if old_start.is_empty() && !was.is_empty() { word(was[0], "id") } else { old_start.clone() }
     let all = was.filter { it => !word(it, "id").is_empty() && moves_ticket(it) }
-    let ids = if was.any({ it => word(it, "run") == "start-ticket" }) { [] } else { first_of(all.map { it => word(it, "id") }, first, ways) }
+    let ids = if was.any({ it => word(it, "action") == "start-ticket" }) { [] } else { first_of(all.map { it => word(it, "id") }, first, ways) }
     let beginnings = all.filter { it => ids.contains(word(it, "id")) }
     for step in was {
         let id = word(step, "id")
@@ -95,7 +95,7 @@ fn workflow_without_phases(text: str, moves_ticket: |str| -> bool) -> Option<str
             let all = was.clone()
             all.append_cloned(now)
             let own = ticket_id(all)
-            let fields: Vec<(str, str)> = [("id", std.json.encode(own)), ("label", "\"Start the ticket\""), ("kind", "\"action\""), ("run", "\"start-ticket\"")]
+            let fields: Vec<(str, str)> = [("id", std.json.encode(own)), ("label", "\"Start the ticket\""), ("action", "\"start-ticket\"")]
             if row_of(next) is .Some(y) { fields.push(("position", corvi_text.json_at(at_row(next, y - ROW), ["position"]) ?? "{}")) }
             now.push(corvi_text.json_object(fields))
             edges = edges.map { it => if word(it, "to") == id { corvi_text.json_put(it, ["to"], .Some(std.json.encode(own))) } else { it.clone() } }
@@ -144,7 +144,7 @@ fn file_without_phases(file: corvi_configuration.ConfigFile) -> Option<str> {
 
 /// What Corvi could not take the phases out of, for who has to do it by hand.
 fn left(path: str, why: str) -> Report {
-    Report { title: "A file still names phases, which do nothing any more", detail: "$path was left as it is: $why. Take `phase` and `phases` out of it. Where a ticket has to move along, add a step with `kind: action` and `run: start-ticket`." }
+    Report { title: "A file still names phases, which do nothing any more", detail: "$path was left as it is: $why. Take `phase` and `phases` out of it. Where a ticket has to move along, add a step with `action: start-ticket`." }
 }
 
 /// What Corvi could not look into.
@@ -189,7 +189,7 @@ fn rewrite_workflow(path: str, files: [corvi_configuration.ConfigFile], viewer: 
     if is_told {
         reports.push(Report {
             title: "A workflow no longer moves the ticket of its change"
-            detail: "$path: none of its steps had the phase Implementation. Add a step with `kind: action` and `run: start-ticket` where the work begins."
+            detail: "$path: none of its steps had the phase Implementation. Add a step with `action: start-ticket` where the work begins."
         })
     }
 }

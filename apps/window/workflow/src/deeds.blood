@@ -31,6 +31,10 @@ pub enum BenchDeed {
     Do
     PickOutcome { text: str, is_other: bool }
     TypeOutcome { text: str, is_other: bool }
+    /// Choose what the step does, by its key; and with that be done. An arrow goes to another one.
+    PickAction(str)
+    TakeAction(str)
+    ActionKey { from: str, key: ui.KeyIn }
     Add(str)
     /// Take one in hand; it moves with the pointer, and is added where it is let go over the drawing.
     Lift { key: str, at: Spot }
@@ -144,7 +148,12 @@ pub fn Bench.heard(mut b: Bench, given: corvi_flow.Flow, deed: BenchDeed) -> Ben
             let to = map.under(at.x - b.corner.x, at.y - b.corner.y)
             return b.add(flow, key, Spot { x: to.x - NODE_W / 2.0, y: to.y - NODE_H / 2.0 })
         }
-        .Halt(_) | .Jump(_) | .Do | .OpenFile { .. } | .Agent { .. } => return .Else(deed.clone())
+        .PickAction(key) => b.picked = key.clone()
+        .TakeAction(key) => {
+            b.picked = key.clone()
+            return .Else(.Do)
+        }
+        .Halt(_) | .Jump(_) | .Do | .OpenFile { .. } | .Agent { .. } | .ActionKey { .. } => return .Else(deed.clone())
     }
     .Nothing
 }
@@ -281,6 +290,7 @@ pub fn Bench.menu(b: Bench, flow: corvi_flow.Flow) -> Vec<(str, BenchDeed)> {
         out.push(("Connect to End", .Join { from: id.clone(), to: "" }))
         out.push(("Duplicate", .Double(id.clone())))
     }
+    if can_edit && step.workflow.is_empty() && !points { out.push(("Change what it does…", .Ask(.Action { step: id.clone() }))) }
     if step.workflow.is_empty() && !points && (can_edit || !b.is_template) { out.push(("Save to the catalogue…", .Ask(.Save { step: id.clone(), steps: [] }))) }
     if can_edit { out.push(("Delete the step…", .Ask(.Cut(.Steps([id]))))) }
     out
@@ -347,21 +357,8 @@ priv fn Bench.set_part(mut b: Bench, flow: corvi_flow.Flow, name: str, value: st
         _ => {
             let .Some(step) = b.step() else { return .Nothing }
             let .Some(at) = next.place(step.id) else { return .Nothing }
-            match name {
-                "step label" => next.steps[at].label = value.clone()
-                "doer" => {
-                    let cut = value.find(" ") ?? value.len()
-                    next.steps[at].kind = value[0..cut].clone()
-                    next.steps[at].run = value[cut..value.len()].trim().clone()
-                    // Those have outcomes of their own, and what led out of it by another name does not fit them.
-                    if next.steps[at].is_run() {
-                        next.steps[at].outcomes = []
-                        let id = next.steps[at].id.clone()
-                        next.edges.retain({ it => it.from != id || it.outcome.is_empty() || next.steps[at].listed().contains(it.outcome) })
-                    }
-                }
-                _ => return .Nothing
-            }
+            if name != "step label" { return .Nothing }
+            next.steps[at].label = value.clone()
         }
     }
     .Edit { flow: next, is_typing, then: .Nothing }

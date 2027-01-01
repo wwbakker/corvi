@@ -29,8 +29,8 @@ fn run_by_steps(files: [corvi_configuration.ConfigFile]) -> Vec<u64> {
             _ => []
         }
         for step in steps {
-            if step.kind != "script" { continue }
-            if corvi_configuration.match_in(files, step.run, .None, { it => files[it].kind == .Script }) is .One { at } { if !found.contains(at) { found.push(at) } }
+            if step.script.is_empty() { continue }
+            if corvi_configuration.match_in(files, step.script, .None, { it => files[it].kind == .Script }) is .One { at } { if !found.contains(at) { found.push(at) } }
         }
     }
     found

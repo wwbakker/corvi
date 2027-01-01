@@ -105,7 +105,8 @@ test "a delete asks first, and never takes the step the workflow is at" {
     m.update(.Bench(.Key(.Delete)))
     assert m.dialog() == .Some(.Bench) && m.ways_drawn() == "a-->b b--> "
     m.update(.Bench(.Do))
-    assert m.dialog() is .None && m.ways_drawn() == "" && m.bench.chosen is .Nothing
+    // What led to it leads on to where it led.
+    assert m.dialog() is .None && m.ways_drawn() == "a--> " && m.bench.chosen is .Nothing
 }
 
 test "a step's new id waits for the end of the typing, and must be free" {
@@ -137,25 +138,150 @@ test "what is typed beside the drawing is sent when the typing stops" {
     assert m.sent().contains("X Do a.") && m.words(name) == "X Do a."
 }
 
-test "who does a step is chosen, and its ways out are then those of Corvi" {
+/// On a workflow with a step that has a prompt and one that has a script to choose from.
+priv fn on_choosing() -> Model {
     let m = on_flow()
+    m.follow()
+    let one = "\"label\":\"Look\",\"kind\":\"agent\",\"halt\":false"
+    m.granted(.Templates { change: "a" }, 200, "{\"templates\":[],\"steps\":[],\"actions\":[{\"key\":\"start-ticket\",\"id\":\"start-ticket\",$one,\"action\":\"start-ticket\",\"instructions\":\"\"}],\"prompts\":[{\"key\":\"workspace:look\",\"id\":\"look\",$one,\"prompt\":\"look\",\"instructions\":\"Look at it.\",\"source\":\"workspace\"}],\"scripts\":[{\"key\":\"repository:shop:look\",\"id\":\"look\",$one,\"script\":\"look\",\"instructions\":\"\",\"source\":\"repository\",\"sourceLabel\":\"shop\"}],\"workspace\":\"w\"}")
+    m.lay_form()
     m.update(.Bench(.Choose(.Steps(["b"]))))
-    m.bench.scripts = [("test", "Test")]
-    let .Some(step) = m.bench.step() else { assert false; return }
-    std.test.assert_eq("offered", m.bench.doers(step).map { it => it.0.clone() }, ["agent", "user", "action start-ticket", "script test"])
-    m.update(.Bench(.Set { name: "doer", value: "script test" }))
-    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
-    assert flow.steps[1].kind == "script" && flow.steps[1].run == "test" && flow.steps[1].outcomes.is_empty()
-    for edge in flow.edges { if edge.from == "b" { assert edge.outcome.is_empty() || edge.outcome == "ok" || edge.outcome == "failed" } }
+    m.update(.Bench(.Ask(.Action { step: "b" })))
+    m
+}
+
+priv fn Model.step_b(m: Model) -> corvi_flow.FlowStep {
+    if m.bench.flow is .Some(flow) && flow.place("b") is .Some(at) { flow.steps[at].clone() } else { empty_tool().step }
+}
+
+test "what a step does is chosen out of all that it can do, and its ways out are then those of Corvi" {
+    let m = on_choosing()
+    std.test.assert_eq("offered", m.bench.actions().map { it => "${it.key} (${it.place})" }, ["written (for the agent, or you)", "user (only you finish it)", "action start-ticket (Corvi does it)", "prompt workspace:look (workspace)", "script repository:shop:look (shop)"])
+    assert m.dialog() == .Some(.Bench) && m.bench.picked == WRITTEN
+    // Only the button does it.
+    m.update(.Bench(.PickAction("script repository:shop:look")))
+    assert m.step_b().script.is_empty()
+    m.update(.Bench(.Do))
+    assert m.dialog() is .None && m.step_b().script == "look" && m.step_b().outcomes.is_empty()
+    if m.bench.flow is .Some(flow) { for edge in flow.edges { if edge.from == "b" { assert edge.outcome.is_empty() || edge.outcome == "ok" || edge.outcome == "failed" } } }
     m.now_ns += KEEP_NS
     m.poll()
-    assert m.sent().contains("\\\"run\\\":\\\"test\\\"")
-    // A script that is not here stays what the step has, and can be read.
-    m.bench.scripts = []
-    let .Some(now) = m.bench.step() else { assert false; return }
-    assert m.bench.doers(now).any { it => it.0 == "script test" && it.1.contains("not here") }
-    m.update(.Bench(.Set { name: "doer", value: "user" }))
-    assert m.bench.flow is .Some(flow) && flow.steps[1].kind == "user" && flow.steps[1].run.is_empty()
+    assert m.sent().contains("\\\"script\\\":\\\"look\\\"")
+    m.update(.Bench(.Ask(.Action { step: "b" })))
+    assert m.bench.picked == "script repository:shop:look"
+    m.update(.Bench(.TakeAction(YOURS)))
+    assert m.dialog() is .None && m.step_b().kind == "user" && m.step_b().script.is_empty()
+}
+
+test "a prompt gives a step of a change its text, and what was written there is told to go" {
+    let m = on_choosing()
+    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
+    let (_, lost) = m.bench.with_action(flow, "b", "prompt workspace:look")
+    std.test.assert_eq("lost", lost, "The instructions that are written in this step are replaced.")
+    m.update(.Bench(.TakeAction("prompt workspace:look")))
+    assert m.step_b().prompt == "look" && m.step_b().instructions == "Look at it." && m.words(m.bench_words()) == "Look at it."
+    // It is still there, so nothing is lost when the step does something else.
+    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
+    let (next, lost) = m.bench.with_action(flow, "b", "script repository:shop:look")
+    let .Some(at) = next.place("b") else { assert false; return }
+    assert lost.is_empty() && next.steps[at].instructions.is_empty()
+    // Its text stays when it becomes your own.
+    let (own, _) = m.bench.with_action(flow, "b", WRITTEN)
+    assert own.steps[at].prompt.is_empty() && own.steps[at].instructions == "Look at it."
+}
+
+test "what was changed of a prompt's text is back when the prompt is chosen again" {
+    let m = on_choosing()
+    m.update(.Bench(.TakeAction("prompt workspace:look")))
+    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
+    let .Some(at) = flow.place("b") else { assert false; return }
+    flow.steps[at].instructions = "Look twice."
+    let (next, lost) = m.bench.with_action(flow, "b", "prompt workspace:look")
+    assert !lost.is_empty() && next.steps[at].instructions == "Look at it." && next.steps[at].prompt == "look"
+}
+
+test "what a step names is found by its name, its path and its key" {
+    let m = on_choosing()
+    let step = m.step_b()
+    for (prompt, script, key) in [("look", "", "prompt workspace:look"), ("workspace:look", "", "prompt workspace:look"), ("", "look", "script repository:shop:look"), ("", "repository:shop:look", "script repository:shop:look"), ("", "other/look", "")] {
+        let one = corvi_flow.FlowStep { prompt: prompt.clone(), script: script.clone(), ..step.clone() }
+        std.test.assert_eq("$prompt$script", if m.bench.action_of(one) is .Some(it) { it.key } else { "" }, key)
+    }
+}
+
+test "of a script that two checkouts have is said that one is to be chosen" {
+    let m = on_choosing()
+    let step = corvi_flow.FlowStep { script: "look", ..m.step_b() }
+    assert !m.bench.has_several(step)
+    let .Some(at) = m.bench.tools.find_index({ it => it.key == "script repository:shop:look" }) else { assert false; return }
+    m.bench.tools.push(BenchTool { key: "script repository:office:look", step: m.bench.tools[at].step.clone(), inner: .None, rack: .Scripts, place: "office" })
+    assert m.bench.has_several(step) && m.bench.action_of(step) is .None
+    assert !m.bench.has_several(corvi_flow.FlowStep { script: "repository:shop:look", ..step.clone() })
+}
+
+test "a deleted step with two ways on takes its lines along" {
+    let m = on_flow()
+    m.granted(.Flow { change: "a" }, 200, DRAWN.replace("{\"from\":\"b\"}", "{\"from\":\"b\",\"outcome\":\"good\"},{\"from\":\"b\",\"to\":\"c\",\"outcome\":\"bad\"}"))
+    m.lay_form()
+    std.test.assert_eq("before", m.ways_drawn(), "a-->b b-good-> b-bad->c ")
+    m.update(.Bench(.Choose(.Steps(["b"]))))
+    m.update(.Bench(.Key(.Delete)))
+    m.update(.Bench(.Do))
+    std.test.assert_eq("after", m.ways_drawn(), "")
+    assert m.dialog() is .None
+}
+
+test "a step of a template points to the prompt that is chosen, and to a script that is not seen" {
+    let m = on_template()
+    m.update(.Bench(.Choose(.Steps(["notes"]))))
+    m.update(.Bench(.Ask(.Action { step: "notes" })))
+    m.update(.Bench(.TakeAction("prompt workspace:prompts/sharpen-plan")))
+    let text = m.words(m.bench.of)
+    assert text.contains("prompt: sharpen-plan") && !text.contains("Say what is new")
+    m.lay_form()
+    // It is shown here, and written in its own file.
+    assert m.bench.step() is .Some(step) && !step.instructions.is_empty() && m.bench.reads_prompt(step) && m.bench.problems.is_empty()
+    for name in ["prompts/sharpen-plan", "workspace:prompts/sharpen-plan"] {
+        m.rewrite(m.bench.of.clone(), text.replace("prompt: sharpen-plan", "prompt: $name"))
+        m.lay_form()
+        assert m.bench.step() is .Some(step) && m.bench.action_of(step) is .Some(it) && it.key == "prompt workspace:prompts/sharpen-plan"
+    }
+    m.rewrite(m.bench.of.clone(), text.replace("prompt: sharpen-plan", "script: only-in-a-checkout"))
+    m.lay_form()
+    assert m.bench.problems.is_empty() && m.bench.step() is .Some(step) && m.bench.action_of(step) is .None && m.bench.gap("notes").is_empty()
+}
+
+test "a script with other ways out says which lines go" {
+    let m = on_choosing()
+    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
+    flow.edges = [corvi_flow.FlowEdge { from: "b", to: "a", outcome: "again" }, corvi_flow.FlowEdge { from: "b", to: "", outcome: "ok" }]
+    let .Some(at) = flow.place("b") else { assert false; return }
+    flow.steps[at].outcomes = ["again", "ok"]
+    let (next, lost) = m.bench.with_action(flow, "b", "action start-ticket")
+    std.test.assert_eq("lost", lost, "It ends with ok or failed then, and no longer with again: the line for that goes.")
+    assert next.edges.len() == 1 && next.edges[0].outcome == "ok"
+}
+
+test "the arrows go over what a step can do, and Enter takes it" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["review"])))])
+    for one in d.w.routing.displayed.tabs {
+        let id = ui.Id { bits: one.owner.key }
+        if !said_name(d.w, id).starts_with("Change what it does, now Written instructions") { continue }
+        assert d.click_on(id)
+        break
+    }
+    assert d.m.dialog() == .Some(.Bench)
+    std.test.assert_eq("picked", d.m.bench.picked, WRITTEN)
+    assert d.w.rect_of(action_place(d.m.bench, WRITTEN)) is .Some(_)
+    assert d.w.focused() == action_place(d.m.bench, WRITTEN)
+    for (key, to) in [(ui.KeyIn.Right, YOURS), (.Right, "action start-ticket"), (.Down, "prompt workspace:summarise-changes"), (.Down, "script workspace:clean-the-build"), (.Left, "script workspace:run-the-checks"), (.Up, "prompt workspace:sharpen-plan")] {
+        d.send(.Key { key })
+        std.test.assert_eq("where $key goes", d.m.bench.picked, to)
+        assert d.w.focused() == action_place(d.m.bench, to)
+    }
+    assert d.click_on(action_place(d.m.bench, "script workspace:run-the-checks")) && d.m.bench.picked == "script workspace:run-the-checks" && d.m.dialog() == .Some(.Bench)
+    d.send(.Key { key: .Enter })
+    assert d.m.dialog() is .None && d.m.bench.step() is .Some(step) && step.script == "run-the-checks"
 }
 
 test "a script that failed is told over the drawing, and runs again with a click" {

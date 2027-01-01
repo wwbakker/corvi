@@ -12,6 +12,8 @@ reviewed: 2027-01-01
 
 | Decision | Reason and boundary |
 | --- | --- |
+| A step has one action, which its file names by its own key: `prompt`, `script` or `action`, or instructions | Who does it follows from that. A kind beside a name were two fields that could say different things. |
+| A prompt goes to the change as text, and a script stays a name | The text can be edited in the change, as of a step file. A script is approved as its file is. |
 | The run is written in the workflow's history before it begins | A server that stops in between does not run it twice. It can then not have run at all, which is told as a failure. |
 | The ways out are `ok` and `failed`, and no others | They are all that an exit code says. A step that has to choose is one for an agent. |
 | Without a way out for `failed` the workflow waits for the user | Going on would hide it, and trying again by itself could go on for ever. |

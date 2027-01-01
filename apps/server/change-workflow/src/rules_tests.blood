@@ -76,7 +76,7 @@ test "a file that does not read says of every field what is wrong" {
 status: running, waiting or finished
 active: true or false
 steps[0].id: \"a b\" is not a name Corvi can use (letters, digits, . _ -)
-steps[0].kind: agent, user, script or action
+steps[0].kind: agent or user
 steps[0].halt: true or false
 steps[0].outcomes: \"x\" is listed twice
 steps[1]: a change's workflow holds the whole step (label, instructions): \"step: plan\" alone is a template's reference
@@ -160,16 +160,16 @@ test "without the halt that it waits at a workflow goes on, and a jump does not 
     std.test.assert_eq("goes on", "${flow.status} ${flow.history[flow.history.len() - 1].event} ${flow.steps[3].halt}", "running proceed false")
 }
 
-fn file() -> corvi_flow.FlowStep { corvi_flow.step_in("---\nlabel: Second review\nhalt: true\n---\nLook again.\n").0.clone() }
+fn file(name: str) -> corvi_flow.FlowStep { corvi_flow.FlowStep { id: name.clone(), step: name.clone(), ..corvi_flow.step_in("---\nlabel: Second review\nhalt: true\n---\nLook again.\n").0.clone() } }
 
 test "a step that is added after another comes in between" {
-    let flow = added(start(FEATURE), file(), "review", "plan")?
+    let flow = added(start(FEATURE), file("review"), "plan")?
     std.test.assert_eq("ways", edges(flow), "implement>review review>implement:changes-requested review>human:approved human>implement:changes-requested human>:approved plan>review-2 review-2>implement")
     let step = flow.steps[flow.steps.len() - 1].clone()
     std.test.assert_eq("it knows its file", "${step.id} ${step.step} ${step.label} ${step.halt} ${step.instructions}", "review-2 review Second review true Look again.")
     assert step.position.y == 140.0 && flow.steps[1].position.y == 280.0
-    std.test.assert_eq("several ways", told(try added(start(FEATURE), file(), "x", "review")), "invalid: \"Review\" has several ways out: add the step without \"after\" and connect it")
-    let alone = added(start(FEATURE), file(), "team/Code review", "")?
+    std.test.assert_eq("several ways", told(try added(start(FEATURE), file("x"), "review")), "invalid: \"Review\" has several ways out: add the step without \"after\" and connect it")
+    let alone = added(start(FEATURE), file("team/Code review"), "")?
     let last = alone.steps[4].clone()
     std.test.assert_eq("alone", "${last.id} ${last.step}", "step team/Code review")
     assert last.position.y == 560.0
@@ -183,7 +183,7 @@ test "a step that is taken out leaves its ways connected" {
 }
 
 test "a step that Corvi does and that is taken out leads on when both its ways go to one place" {
-    let flow = start("start: a\nsteps:\n  - { id: a, label: A }\n  - { id: t, label: T, kind: action, run: start-ticket }\n  - { id: b, label: B }\nedges:\n  - { from: a, to: t }\n  - { from: t, to: b, outcome: ok }\n  - { from: t, to: b, outcome: failed }\n")
+    let flow = start("start: a\nsteps:\n  - { id: a, label: A }\n  - { id: t, label: T, action: start-ticket }\n  - { id: b, label: B }\nedges:\n  - { from: a, to: t }\n  - { from: t, to: b, outcome: ok }\n  - { from: t, to: b, outcome: failed }\n")
     std.test.assert_eq("joined", edges(after(flow, [Operation.Remove { step: "t" }])?), "a>b")
 }
 
@@ -344,7 +344,7 @@ test "an operation of a client is read with every field in its place" {
     }
 }
 
-const WITH_RUNS: str = "label: Runs\nsteps:\n  - { id: work, label: Work, instructions: Do it. }\n  - { id: tests, label: Tests, kind: script, run: all-tests }\n  - { id: ship, label: Ship, kind: action, run: start-ticket }\n  - { id: look, label: Look, kind: user }\nedges:\n  - { from: work, to: tests }\n  - { from: tests, to: ship }\n  - { from: ship, to: look, outcome: ok }\n  - { from: ship, to: work, outcome: failed }\n"
+const WITH_RUNS: str = "label: Runs\nsteps:\n  - { id: work, label: Work, instructions: Do it. }\n  - { id: tests, label: Tests, script: all-tests }\n  - { id: ship, label: Ship, action: start-ticket }\n  - { id: look, label: Look, kind: user }\nedges:\n  - { from: work, to: tests }\n  - { from: tests, to: ship }\n  - { from: ship, to: look, outcome: ok }\n  - { from: ship, to: work, outcome: failed }\n"
 
 test "what Corvi ran goes on by how it ended, and without a way for a failure it waits for the user" {
     let there = after(start(WITH_RUNS), [done("")])?

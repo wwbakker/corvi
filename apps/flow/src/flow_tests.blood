@@ -34,7 +34,7 @@ test "a template reads, and what does not read is told" {
     assert read.flow.label == "Feature" && read.flow.start == "plan" && read.flow.steps[1].step == "review" && read.flow.steps[1].position.y == 160.0
     assert ways_told(read.flow) == "plan-->review review-again->plan review-good->"
     let bad = flow_in("steps:\n  - label: x\n    kind: robot\n  - id: b\n    step: plan\n    label: Mine\nsubagents: many\n", "b").reasons
-    assert std.text.join(bad, "\n") == "subagents: corvi, harness or none\nsteps[0].id: required\nsteps[0].kind: agent, user, script or action\nsteps[1].label: not allowed with step (it comes from the workflow step \"plan\")"
+    assert std.text.join(bad, "\n") == "subagents: corvi, harness or none\nsteps[0].id: required\nsteps[0].kind: agent or user\nsteps[1].label: not allowed with step (it comes from the workflow step \"plan\")"
     assert flow_in("- a\n", "b").reasons.len() == 1
 }
 
@@ -74,13 +74,38 @@ test "a renamed step keeps its ways, and a deleted start hands over to the next"
     f.current = "a"
     f.rename_step("a", "first")
     assert f.start == "first" && f.current == "first" && ways_told(f) == "first-->b b-->c"
-    let was = f.clone()
     f.remove_steps(["first"])
-    f.keep_start(was)
     assert f.start == "b" && ways_told(f) == "b-->c"
     assert f.add_step(own_step("c", 0.0), 12.4, 9.6) == "c-2"
     assert f.steps[2].position == Position { x: 12.0, y: 10.0 }
     assert f.fresh_id("workspace:team/plan") == "plan"
+}
+
+test "what led to a deleted step leads on to where it led, when that is one place" {
+    let f = chain(["a", "b", "c", "d"])
+    f.edges[1].outcome = "ok"
+    f.edges.push(FlowEdge { from: "b", to: "c", outcome: "failed" })
+    f.edges[0].outcome = "good"
+    let all = f.clone()
+    f.remove_steps(["b"])
+    std.test.assert_eq("both ways went to one step", ways_told(f), "a-good->c c-->d")
+    f.remove_steps(["c", "d"])
+    std.test.assert_eq("nothing after it", ways_told(f), "")
+    all.edges[3].to = "d"
+    all.remove_steps(["b"])
+    std.test.assert_eq("two places", ways_told(all), "c-->d")
+    // One that leads back to what came before it leaves no step that leads to itself.
+    let round = chain(["a", "b"])
+    round.edges.push(FlowEdge { from: "b", to: "a", outcome: "" })
+    round.remove_steps(["b"])
+    std.test.assert_eq("round", ways_told(round), "")
+    // Several go at once, in whatever order they were chosen.
+    for ids in [["b", "c"], ["c", "b"]] {
+        let several = chain(["a", "b", "c", "d"])
+        several.edges.push(FlowEdge { from: "b", to: "d", outcome: "late" })
+        several.remove_steps([ids[0].clone(), ids[1].clone()])
+        std.test.assert_eq("several", ways_told(several), "a-->d")
+    }
 }
 
 test "steps become a block of their own, and written out again they say the same" {
@@ -100,6 +125,22 @@ test "steps become a block of their own, and written out again they say the same
     // Two ways in are not one block.
     f.edges.push(FlowEdge { from: "d", to: "c", outcome: "" })
     assert f.extract(["b", "c"], names).reasons == ["connections lead into the chosen steps at \"b\" and \"c\": a block has one way in"]
+}
+
+test "a prompt has the instructions of the steps that name it, in a template and in a step file" {
+    let graph = "steps:\n  - { id: look, label: Look, prompt: look, halt: true }\n  - { id: again, step: again }\n  - { id: gone, prompt: gone }\n"
+    let files: Vec<FlowFile> = [
+        file("workspace:mine", "workflow", graph), file("workspace:look", "prompt", "---\nlabel: Look\n---\nLook at {plan}.\n")
+        file("workspace:again", "step", "---\nlabel: Again\nprompt: look\noutcomes: [good, bad]\n---\n"), file("workspace:look", "script", "---\nlabel: Look\n---\nls\n")
+    ]
+    let flow = flow_in(graph, "mine").flow.clone()
+    let filled = flow_filled(files, 0, flow.clone(), [0u64])
+    std.test.assert_eq("filled", filled.flow.steps.map { it => "${it.id}: ${it.instructions}" }, ["look: Look at {plan}.", "again: Look at {plan}.", "gone: "])
+    std.test.assert_eq("gaps", filled.gaps.map { it => it.reason.clone() }, ["steps[2].prompt: no prompt \"gone\""])
+    // The text stays the prompt's in a template, and a change gets it.
+    assert filled.flow.put_in(graph, "mine") == graph && !filled.flow.template_text().contains("Look at")
+    assert filled.flow.whole_text().contains("Look at {plan}.")
+    std.test.assert_eq("for a change", ["---\nlabel: A\n---\n", "---\nlabel: A\nusableIn: [change, project]\n---\n", "---\nlabel: A\nusableIn: [project]\n---\n"].map { it => suits_step("prompt", "a", it) }, [true, true, false])
 }
 
 test "references read what their own place sees, and one that names nothing says so" {
@@ -154,17 +195,24 @@ test "an edit writes only what changed, and the whole of it reads the same" {
     let step = FlowStep { id: "", label: "Look: well", kind: "user", halt: true, outcomes: ["good", "bad"], instructions: "Look.", position: Position { x: 0.0, y: 0.0 } }
     let (back, reasons) = step_in(step.file_text())
     assert reasons.is_empty() && back == step
-    let run = FlowStep { kind: "script", run: "team/tests", outcomes: [], instructions: "", ..step.clone() }
+    let run = FlowStep { kind: "agent", script: "team/tests", outcomes: [], instructions: "", ..step.clone() }
     let (back, reasons) = step_in(run.file_text())
-    assert reasons.is_empty() && back == run
+    assert reasons.is_empty() && back == run && !run.file_text().contains("kind")
+    // A prompt has the text, so the file of the step has not.
+    let asks = FlowStep { kind: "agent", prompt: "look", ..step.clone() }
+    let (back, reasons) = step_in(asks.file_text())
+    assert reasons.is_empty() && back == FlowStep { instructions: "", ..asks.clone() }
 }
 
 test "a step that Corvi does says what it runs, and ends ok or failed" {
-    let bad = flow_in("steps:\n  - { id: a, kind: script }\n  - { id: b, kind: action, run: fly }\n  - { id: c, run: tests }\n  - { id: d, kind: script, run: tests, outcomes: [good] }\n", "b").reasons
-    std.test.assert_eq("refused", std.text.join(bad, "\n"), "steps[0].run: required, the name of a script\nsteps[1].run: no action \"fly\" (there is start-ticket)\nsteps[2].run: only a step of kind script or action runs something\nsteps[3].outcomes: Corvi ends this step itself, with ok or failed")
+    let bad = flow_in("steps:\n  - { id: a, script: tests, prompt: look }\n  - { id: b, action: fly }\n  - { id: c, kind: user, script: tests }\n  - { id: d, script: tests, outcomes: [good] }\n  - { id: e, kind: script }\n  - { id: f, prompt: look, instructions: Look. }\n", "b").reasons
+    std.test.assert_eq("refused", bad, [
+        "steps[0].script: not together with prompt, as a step does one thing", "steps[1].action: no action \"fly\" (there is start-ticket)"
+        "steps[2].kind: user does not go with script", "steps[3].outcomes: Corvi ends this step itself, with ok or failed", "steps[4].kind: agent or user"
+        "steps[5].prompt: the instructions are those of the prompt, so the step has none of its own"
+    ])
     let f = chain(["work", "tests", "done"])
-    f.steps[1].kind = "script"
-    f.steps[1].run = "tests"
+    f.steps[1].script = "tests"
     f.steps[1].instructions = ""
     assert f.check().errors.is_empty() && f.check().warnings.is_empty()
     std.test.assert_eq("without a way", f.unconnected(f.steps[1], .None), ["failed"])
@@ -178,8 +226,7 @@ test "a step that Corvi does says what it runs, and ends ok or failed" {
 test "steps that Corvi does cannot go round without anybody in between" {
     let f = chain(["a", "b", "work"])
     for i in 0..2 {
-        f.steps[i].kind = "script"
-        f.steps[i].run = "tests"
+        f.steps[i].script = "tests"
     }
     f.edges[1].outcome = "ok"
     f.edges.push(FlowEdge { from: "b", to: "a", outcome: "failed" })

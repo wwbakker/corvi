@@ -219,14 +219,44 @@ priv fn step_fields(m: Model, p: Palette, flow: corvi_flow.Flow, step: corvi_flo
     labelled(mut v, p, "id", "Id", "") { mut v => kept_entry(m, p, flow, "id", "Id of the step", "", step.id, mut v) }
     if is_block { if m.bench.insides.of(step) is .Some(inner) { flow_contents(p, inner, mut v) } }
     else {
-        labelled(mut v, p, "kind", "Who does it", if step.is_run() { "Corvi runs it when the workflow comes here. ok and failed are its ways out. Without one for failed, the workflow waits for you then." } else { "" }) { mut v =>
-            bench_select(m, p, "doer", doer_of(step), m.bench.doers(step), is_locked, mut v)
-        }
+        labelled(mut v, p, "action", "Action", if step.is_run() { "Corvi runs it when the workflow comes here. ok and failed are its ways out. Without one for failed, the workflow waits for you then." } else { "" }) { mut v => action_card(m, p, step, is_locked, mut v) }
         check(mut v, p, "halt", "Halt before it until you say continue", step.halt, if is_locked { .CloseMenu } else { .Bench(.Halt(step.id.clone())) })
         if !step.is_run() { step_outcomes(m, p, flow, step, points, is_locked, mut v) }
-        words_field(m, p, if step.is_run() { "What it is for" } else { "Instructions" }, if step.is_run() { "For who reads the workflow." } else { "What to do, and when it is done." }, 280.0, mut v)
+        words_field(m, p, if step.is_run() { "What it is for" } else { "Instructions" }, if step.is_run() { "For who reads the workflow." } else { "What to do, and when it is done." }, if step.is_run() { 110.0 } else { 280.0 }, mut v)
     }
     ways_out(m, p, flow, step, mut v)
+}
+
+/// What a step does, and where that is from: a click opens all that it can do.
+priv fn action_card(m: Model, p: Palette, step: corvi_flow.FlowStep, is_locked: bool, mut v: ui.View<Msg>) {
+    let now = m.bench.action_of(step)
+    let named = if !step.prompt.is_empty() { step.prompt.clone() } else if !step.script.is_empty() { step.script.clone() } else { step.action.clone() }
+    let name = if now is .Some(it) { it.step.label } else { named }
+    let gap = m.bench.gap(step.id)
+    // A step of a change has the text of its prompt itself.
+    let is_missing = !step.prompt.is_empty() && !gap.is_empty()
+    // A script is looked for when it runs. That can be in a change whose repositories have it, which a template does not see,
+    // and in a change it can be one that is hidden here.
+    let has_several = m.bench.has_several(step)
+    let is_unseen = now is .None && m.bench.has_tools && !step.script.is_empty()
+    let what = if !step.prompt.is_empty() { "prompt" } else if !step.script.is_empty() { "script" } else { "" }
+    let is_changed = !step.prompt.is_empty() && now is .Some(it) && it.step.instructions.trim() != step.instructions.trim()
+    let place = if is_missing { "not here: choose another, or add the prompt" } else if has_several { "several scripts are called this: choose one" } else if is_unseen { "script, looked for when it runs" } else if now is .Some(it) { if what.is_empty() { it.place } else { "$what · ${it.place}${if is_changed { ", changed here" } else { "" }}" } } else { what.clone() }
+    let st = v.style(ui.Style { bg: .Some(p.raise), hover_bg: .Some(if is_locked { p.raise } else { p.hover }), border_w: 1.0, border: .Some(if is_missing { p.error } else { p.line }), radius: 8.0, pad: ui.Insets.xy(10.0, 0.0) })
+    v.row("card", ui.Box { w: .Fill, h: .Fixed(46.0), gap: 9.0, align: .Center, style: st }) { mut v =>
+        if !is_locked { v.on_click(.Bench(.Ask(.Action { step: step.id.clone() }))) }
+        v.describe(0, if is_locked { "$name, $place" } else { "Change what it does, now $name, $place" })
+        glyph(mut v, "icon", step_icon(step), 17.0, p.text)
+        v.col("words", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+            clipped(mut v, "name", name, 12.5, ui.FACE_REGULAR, p.text)
+            clipped(mut v, "place", place, 11.0, ui.FACE_REGULAR, if is_missing { p.error } else if has_several { p.warn } else { p.muted })
+        }
+        if !is_locked { say(mut v, "change", "Change…", 12.0, ui.FACE_REGULAR, p.accent) }
+    }
+    if !gap.is_empty() && !m.bench.points(step) { prose(mut v, "gap", gap, 12.0, p.error) }
+    if m.bench.is_template && !m.bench.points(step) && !what.is_empty() && !is_missing && !is_unseen {
+        v.row("file", ui.Box {}) { mut v => button(mut v, p, "open", "Edit the $what", .Plain, .Bench(.OpenFile { kind: what.clone(), reference: if step.prompt.is_empty() { step.script.clone() } else { step.prompt.clone() } })) }
+    }
 }
 
 priv fn step_outcomes(m: Model, p: Palette, flow: corvi_flow.Flow, step: corvi_flow.FlowStep, points: bool, is_locked: bool, mut v: ui.View<Msg>) {
@@ -319,15 +349,15 @@ priv fn way_fields(m: Model, p: Palette, flow: corvi_flow.Flow, at: u64, mut v: 
 priv fn toolbox(m: Model, p: Palette, mut v: ui.View<Msg>) {
     if m.bench.tools.is_empty() { return prose(mut v, "none", "Nothing to add was found.", 12.5, p.muted) }
     prose(mut v, "help", if m.bench.is_template { "Drag one onto the drawing: this template then points to its file." } else { "Drag one onto the drawing to add a copy, then edit the copy." }, 12.0, p.muted)
-    for blocks in [false, true] {
+    for (rack, name) in [(Rack.Steps, ""), (.Actions, ""), (.Prompts, "PROMPTS"), (.Scripts, "SCRIPTS"), (.Blocks, "WHOLE WORKFLOWS, AS A BLOCK")] {
         let is_first = true
         for i in 0..m.bench.tools.len() {
             let one = m.bench.tools[i].step.clone()
-            if (m.bench.tools[i].inner is .Some(_)) != blocks { continue }
-            if is_first && blocks { heading(mut v, "whole", "WHOLE WORKFLOWS, AS A BLOCK", p.muted) }
+            if m.bench.tools[i].rack != rack { continue }
+            if is_first && !name.is_empty() { heading(mut v, "rack-$name", name, p.muted) }
             is_first = false
             let key = m.bench.tools[i].key.clone()
-            tool_row(p, one, key, blocks, m.bench.chosen == .Tool(key.clone()), m.bench.is_carrying(), i, mut v)
+            tool_row(p, one, key, rack == .Blocks, m.bench.chosen == .Tool(key.clone()), m.bench.is_carrying(), i, mut v)
         }
     }
 }
@@ -359,10 +389,11 @@ priv fn tool_shown(m: Model, p: Palette, i: u64, mut v: ui.View<Msg>) {
     say(mut v, "tool-key", m.bench.tools[i].key, 11.0, p.mono, p.muted)
     v.row("tool-add", ui.Box {}) { mut v => button(mut v, p, "add", "Add to the workflow", .Primary, .Bench(.Add(m.bench.tools[i].key.clone()))) }
     if m.bench.tools[i].inner is .Some(inner) { return flow_contents(p, inner, mut v) }
-    let facts: Vec<str> = [if step.is_run() { "Done by Corvi: the ${step.kind} ${step.run}" } else { "Finished by ${if step.kind == "user" { "only the user" } else { "the agent or the user" }}" }]
+    let facts: Vec<str> = [if step.is_run() { "Corvi does it: the ${step.doer()} ${step.script}${step.action}" } else { "Finished by ${if step.kind == "user" { "only the user" } else { "the agent or the user" }}" }]
     if step.halt { facts.push("halts before it") }
     if step.outcomes.len() > 0 { facts.push("outcomes ${std.text.join(step.outcomes, ", ")}") }
     prose(mut v, "tool-facts", "${std.text.join(facts, "; ")}.", 12.0, p.muted)
+    if step.is_run() && step.instructions.is_empty() { return }
     words_field(m, p, "Instructions", "", 280.0, mut v)
 }
 
@@ -385,7 +416,8 @@ fn bench_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         .Cut(.All) => detach_question(m, p, mut v)
         .Cut(cut) => {
             let (what, why): (str, str) = match cut {
-                .Steps(ids) => if ids.len() == 1 { ("Delete “${flow.name_of(ids[0])}”?", "The lines to and from it go with it.") } else { ("Delete ${ids.len()} steps?", "The lines to and from them go with them.") }
+                .Steps(ids) => if ids.len() > 1 { ("Delete ${ids.len()} steps?", "What leads to them leads on to what comes after, where that is one place. Their other lines go with them.") }
+                    else { ("Delete “${flow.name_of(ids[0])}”?", if flow.only_next(ids[0], ids) is .Some(to) { "What leads to it leads on to ${if to.is_empty() { "the end" } else { "“${flow.name_of(to)}”" }} then." } else { "The lines to and from it go with it." }) }
                 .Way(at) => if at < flow.edges.len() { ("Delete the way out from “${flow.name_of(flow.edges[at].from)}” to ${flow.full_name(flow.edges[at].to)}?", "") } else { ("Delete the way out?", "") }
                 .Outcome { step, outcome } => ("Delete the outcome “$outcome” of “${flow.name_of(step)}”?", "The line that takes it goes with it.")
                 .All => ("", "")
@@ -409,8 +441,89 @@ fn bench_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
             if problem.len() > 1 { prose(mut v, "problem", problem, 13.0, p.error) }
             actions(m, mut v, p, "Connect", if problem.is_empty() { .Primary } else { .Off }, .Bench(.Do))
         }
+        .Action { step } => action_dialog(m, p, flow, step, mut v)
         .Save { step, steps } => save_dialog(m, p, step, steps, mut v)
     }
+}
+
+/// How many of what a step can do are beside each other.
+priv const ACTIONS_ACROSS: u64 = 3
+
+/// What a step can do in rows, each by its place in the list, with the name over the first row of a group.
+priv fn action_rows(all: [BenchTool]) -> Vec<(str, Vec<u64>)> {
+    let out: Vec<(str, Vec<u64>)> = []
+    for name in ["", "Prompts", "Scripts"] {
+        let own: Vec<u64> = []
+        for i in 0..all.len() { if name == (match all[i].rack { .Prompts => "Prompts", .Scripts => "Scripts", _ => "" }) { own.push(i) } }
+        let from: u64 = 0
+        while from < own.len() {
+            let to = if from + ACTIONS_ACROSS < own.len() { from + ACTIONS_ACROSS } else { own.len() }
+            out.push((if from == 0 { name.clone() } else { "" }, own[from..to].to_vec()))
+            from = to
+        }
+    }
+    out
+}
+
+/// The one an arrow goes to.
+fn action_beside(b: Bench, from: str, key: ui.KeyIn) -> str {
+    let all = b.actions()
+    let at: u64 = 0
+    for i in 0..all.len() { if all[i].key == from { at = i } }
+    all[tile_beside(action_rows(all).map { it => it.1.clone() }, at, key)].key.clone()
+}
+
+/// Where one of them is in the dialog.
+fn action_place(b: Bench, key: str) -> ui.Id {
+    let id = ui.key("window")
+    for part in ["dialog", "middle", "panel", "fields", "inside", "actions"] { id = id.child(part) }
+    let all = b.actions()
+    let rows = action_rows(all)
+    for r in 0..rows.len() { for i in rows[r].1 { if all[i].key == key { return id.child("row-$r").child(key) } } }
+    id.child("row-0").child(WRITTEN)
+}
+
+/// What a step does when it does this, and what goes with what it did.
+priv fn action_told(b: Bench, one: BenchTool) -> str {
+    if one.key == WRITTEN { return "You write in the step what has to be done. The agent does it, or you." }
+    if one.key == YOURS { return "You write in the step what you have to do. The workflow waits until you finish it." }
+    if one.rack == .Prompts { return if b.is_template { "The instructions are those of this prompt file: a change there changes this template." } else { "The text of this prompt becomes the instructions of the step. You can change it here." } }
+    if one.rack == .Scripts { return "Corvi runs this script in a window of its own when the workflow comes here, and goes on when it ends." }
+    if one.step.action == "start-ticket" { return "Corvi moves the ticket of the change to its start status, once. Without a ticket it goes on." }
+    ""
+}
+
+priv fn action_dialog(m: Model, p: Palette, flow: corvi_flow.Flow, step: str, mut v: ui.View<Msg>) {
+    title(mut v, p, "What “${flow.name_of(step)}” does")
+    let all = m.bench.actions()
+    fields(mut v, 0.0) { mut v =>
+        v.col("actions", ui.Box { gap: 6.0, pad: ui.Insets { left: 0.0, top: 1.0, right: 0.0, bottom: 1.0, specified: true } }) { mut v =>
+            let rows = action_rows(all)
+            for r in 0..rows.len() {
+                let (name, own) = rows[r]
+                if !name.is_empty() { v.row("head-$r", ui.Box { h: .Fixed(22.0), align: .End }) { mut v => heading(mut v, "name", name.upper(), p.muted) } }
+                v.row("row-$r", ui.Box { gap: 6.0 }) { mut v =>
+                    for i in own {
+                        let key = all[i].key.clone()
+                        let one = Tile { key: key.clone(), icon: step_icon(all[i].step), name: all[i].step.label.clone(), place: .Some(all[i].place.clone()), is_on: key == m.bench.picked }
+                        tile(p, one, action_place(m.bench, key), .Bench(.PickAction(key.clone())), .Bench(.TakeAction(key.clone())), { to => .Bench(.ActionKey { from: key.clone(), key: to }) }, mut v)
+                    }
+                    for i in own.len()..ACTIONS_ACROSS { v.spacer("none$i", .Fill, .Fixed(1.0)) }
+                }
+            }
+        }
+    }
+    let is_chosen = false
+    for one in all {
+        if one.key != m.bench.picked { continue }
+        is_chosen = true
+        prose(mut v, "told", action_told(m.bench, one), 12.5, p.muted)
+        let (_, lost) = m.bench.with_action(flow, step, one.key)
+        if !lost.is_empty() { prose(mut v, "lost", lost, 12.5, p.warn) }
+    }
+    if !is_chosen { prose(mut v, "told", "What it names now is not here.", 12.5, p.muted) }
+    if !m.bench.has_tools { prose(mut v, "reading", "The prompts and scripts are being read…", 12.5, p.muted) }
+    actions(m, mut v, p, "Use this", if is_chosen { .Primary } else { .Off }, .Bench(.Do))
 }
 
 priv fn detach_question(m: Model, p: Palette, mut v: ui.View<Msg>) {
@@ -435,7 +548,7 @@ priv fn save_dialog(m: Model, p: Palette, step: str, steps: Vec<str>, mut v: ui.
     let kind = if step.is_empty() { "workflow" } else { "step" }
     let place = if m.bench.is_template { "the same place as this template" } else { "this change's workspace" }
     title(mut v, p, if !step.is_empty() { "Save to the workflow steps" } else if steps.len() > 0 { "Make a template of these steps" } else { "Save as a workflow template" })
-    prose(mut v, "help", if !step.is_empty() { "Its name, who does it, its halt, its outcomes and its instructions become a workflow step in $place, which every workflow can have." }
+    prose(mut v, "help", if !step.is_empty() { "Its name, what it does, its halt, its outcomes and its instructions become a workflow step in $place, which every workflow can have." }
         else if steps.len() > 0 { "The ${steps.len()} steps become a workflow template in $place, and one block here that points to it." }
         else { "The steps and the lines between them are saved in $place; where this change is in them is not." }, 13.0, p.muted)
     labelled(mut v, p, "id", if step.is_empty() { "Template id" } else { "Workflow step id" }, "") { mut v => entry(m, mut v, p, .FlowId, "entry", "Id", "", .Fixed(34.0)) }

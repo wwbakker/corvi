@@ -19,7 +19,7 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                 overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 12.0, pad: ui.Insets.all(20.0)
                 shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.6
             })
-            v.col("panel", ui.Box { w: .Fixed(if dialog is .Issues | .Repositories | .NewFeedback | .EntryPicture | .NewTerminal { 780.0 } else if dialog is .NameFile && m.asks_kind() { 640.0 } else { 560.0 }), max_h: std.f32.max(m.window_height() - BESIDE_DIALOG, 200.0), gap: 14.0, style: st }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(if dialog is .Issues | .Repositories | .NewFeedback | .EntryPicture | .NewTerminal { 780.0 } else if (dialog is .NameFile && m.asks_kind()) || (dialog is .Bench && m.bench.ask is .Action { .. }) { 640.0 } else { 560.0 }), max_h: std.f32.max(m.window_height() - BESIDE_DIALOG, 200.0), gap: 14.0, style: st }) { mut v =>
                 v.cursor(.Pointer)
                 v.describe_dialog()
                 match dialog {

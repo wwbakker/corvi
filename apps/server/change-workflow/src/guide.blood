@@ -102,11 +102,11 @@ fn overview(flow: corvi_flow.Flow, facts: [(str, str)]) -> str {
     }
     lines.push("Steps:")
     for step in flow.steps {
-        let marks: Vec<str> = ["${step.kind} step"]
+        let marks: Vec<str> = ["${step.doer()} step"]
         if !step.block.is_empty() { marks.push("in block ${step.block}") }
         if step.id == flow.start { marks.push("start") }
         if step.halt { marks.push("halts before entering") }
-        if step.is_run() { marks.push("done by Corvi: ${step.run}") }
+        if step.is_run() { marks.push("done by Corvi: ${step.script}${step.action}") }
         let count = visits(flow, step.id)
         lines.push("${if step.id == flow.current { "> " } else { "  " }}${step.id}: \"${step.label}\" (${std.text.join(marks, ", ")})${if count > 0 { " — done $count×" } else { "" }}")
         lines.push(ways_out(flow, step, "      "))
@@ -162,7 +162,7 @@ fn step_guide(flow: corvi_flow.Flow, facts: [(str, str)], runs: [corvi_scripts.S
     let step = step_at(flow, flow.current) ?? return "The current step \"${flow.current}\" is not in the workflow."
     let lines: Vec<str> = []
     if !flow.active { for line in IS_OFF { lines.push(line.clone()) } }
-    lines.push("Current step: \"${step.label}\" (${step.id}, ${step.kind} step)")
+    lines.push("Current step: \"${step.label}\" (${step.id}, ${step.doer()} step)")
     if !flow.active { return "${std.text.join(lines, "\n")}\n\nWorkflow overview: `workflow show`." }
     if arrival(flow) is .Some(event) {
         lines.push("Arrived from \"${flow.name_of(event.step)}\"${if event.outcome.is_empty() { "" } else { " via ${event.outcome}" }}${if event.note.is_empty() { "." } else { ": ${event.note}" }}")
@@ -175,7 +175,7 @@ fn step_guide(flow: corvi_flow.Flow, facts: [(str, str)], runs: [corvi_scripts.S
         return "${std.text.join(lines, "\n")}\n\nHALTED: the workflow stops before this step. Stop and wait for the user. When they say\ncontinue, call `workflow proceed`: it answers with this step's instructions."
     }
     if step.is_run() {
-        let what = if step.kind == "action" { "the action ${step.run}" } else { "the script ${step.run}${if window.is_empty() { "" } else { " in window $window" }}" }
+        let what = if step.script.is_empty() { "the action ${step.action}" } else { "the script ${step.script}${if window.is_empty() { "" } else { " in window $window" }}" }
         lines.append_cloned(["", "Corvi does this step itself: it runs $what. Do not do it yourself."])
         if !step.instructions.is_empty() { lines.append_cloned(["", "About this step:", indented(corvi_scripts.fill(step.instructions, facts, .Person), "  ")]) }
         lines.append_cloned(["", "Ways out:", ways_out(flow, step, "  "), "", "Call `workflow await`: it answers with the next step that is yours."])
