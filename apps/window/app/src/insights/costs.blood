@@ -1,0 +1,263 @@
+/// What the work of a project took: one measure, which is grouped, filtered and divided with a click. The server sends the table of a
+/// period, and nothing is asked for while one looks around in it.
+namespace corvi_desktop
+
+/// The card, among what is unfolded and shown as a table.
+const COSTS: str = "costs"
+priv const LABEL_W: f32 = 62.0
+priv const OPEN_W: f32 = 54.0
+
+@derive(Eq, Show)
+pub enum CostDeed {
+    Measure(str)
+    Per(str)
+    By(str)
+    /// The lines of the graph; empty for one.
+    Split(str)
+    /// Only this row, and on to what is in it.
+    Into(str)
+    /// Take away the filter on this.
+    Without(str)
+    Open(str)
+}
+
+priv fn Model.costs_page(m: Model, at: u64) -> str { "${insights_path(m.projects[at], "/costs")}?days=${m.insights.days}&${whose(m.projects[at])}" }
+
+priv fn Model.costs_asked(m: Model) -> str { if m.last_asked(.Costs) is .Some(.Insights(.Costs { path, .. })) { path.clone() } else { "" } }
+
+/// Why there is no table of what is picked now.
+fn Model.costs_problem(m: Model, at: u64) -> str { if m.costs_asked() == m.costs_page(at) { m.insights.costs_problem.clone() } else { "" } }
+
+fn Model.follow_costs(mut m: Model, at: u64) {
+    let path = m.costs_page(at)
+    if m.costs_asked() != path { m.insights.costs_problem = "" }
+    m.want(path, .Insights, .Insights(.Costs { key: m.windows_key(.Project(at)), path: path.clone() }))
+}
+
+/// Reads the table again when it could not be read.
+fn Model.again_costs(mut m: Model) {
+    if !m.insights.costs_problem.is_empty() { m.forget(m.costs_asked()) }
+    m.insights.costs_problem = ""
+}
+
+fn Model.costs_heard(mut m: Model, key: str, status: u64, body: str) {
+    if status >= 200 && status < 300 && (try std.json.decode<corvi_api.InsightCosts>(body)) is .Ok(it) {
+        for one in mut it.changes { one.id = m.known_as(one.id) }
+        m.insights.costs.insert(key.clone(), move it)
+        m.insights.costs_problem = ""
+    } else { m.insights.costs_problem = why_unread(status, body) }
+}
+
+/// What was picked for a project.
+fn Model.cost_choice(m: Model, at: u64) -> corvi_core.CostChoice { m.insights.choices.get(m.windows_key(.Project(at))) ?? corvi_core.CostChoice {} }
+
+fn Model.cost_deed(mut m: Model, at: u64, deed: CostDeed) {
+    let key = m.windows_key(.Project(at))
+    let Some(costs) = m.insights.costs.get_view(key) else { return }
+    let picked = m.cost_choice(at)
+    // What is on screen is what somebody clicked in.
+    let seen = picked.settled(costs)
+    match deed {
+        .Open(id) => return m.open_cost(id)
+        // What the other measure does not have is there again with the next one.
+        .Measure(name) => picked.measure = name.clone()
+        .Per(name) => picked.per = name.clone()
+        .By(name) => picked.by = name.clone()
+        .Split(name) => picked.split = name.clone()
+        .Into(name) => picked = seen.into(name)
+        .Without(name) => picked.filters.retain({ it => it.0 != name })
+    }
+    m.insights.choices.insert(key, picked)
+    m.insights.pointed = .None
+}
+
+priv fn Model.open_cost(mut m: Model, id: str) {
+    if m.place_of(id) is .Some(at) { m.go(.Change { at, view: m.view_kept(at) }) } else if !m.seeks_ended(id) { m.notice = GONE.clone() }
+}
+
+/// What fits beside each other, by how wide each is: the places of a row after the other.
+fn rows_within(widths: [f32], w: f32) -> Vec<Vec<u64>> {
+    let rows: Vec<Vec<u64>> = [[]]
+    let used: f32 = 0.0
+    for i in 0..widths.len() {
+        if used > 0.0 && used + widths[i] > w {
+            rows.push([])
+            used = 0.0
+        }
+        let last = rows.len() - 1
+        rows[last].push(i)
+        used += widths[i]
+    }
+    rows
+}
+
+/// A line of the card: what it is about, and the buttons of which one is on, on as many lines as they need.
+priv fn pick(p: Palette, key: str, label: str, names: [str], on: u64, w: f32, mut v: ui.View<Msg>, choose: |u64| -> CostDeed) {
+    let widths: Vec<f32> = []
+    for name in names { widths.push(v.measure_text(name, ui.Font.sized(12.5, ui.FACE_REGULAR)) + 23.0) }
+    let rows = rows_within(widths, w - LABEL_W - 10.0)
+    v.row(key, ui.Box { gap: 10.0 }) { mut v =>
+        v.row("about", ui.Box { w: .Fixed(LABEL_W), h: .Fixed(28.0), align: .Center }) { mut v => say(mut v, "label", label, 12.0, ui.FACE_REGULAR, p.muted) }
+        v.col("rows", ui.Box { gap: 4.0 }) { mut v =>
+            for r in 0..rows.len() {
+                let own: Vec<str> = []
+                for i in rows[r] { own.push(names[i].clone()) }
+                let first = if rows[r].is_empty() { 0 } else { rows[r][0] }
+                v.row_ix(r, ui.Box {}) { mut v => segments(mut v, p, "of", own, if on >= first { on - first } else { own.len() }) { i => Msg.Insight(.Cost(choose(first + i))) } }
+            }
+        }
+    }
+}
+
+priv fn place_among(all: [str], one: str) -> u64 {
+    for i in 0..all.len() { if all[i] == one { return i } }
+    all.len()
+}
+
+/// The filters, each with what takes it away.
+priv fn filters_row(p: Palette, costs: corvi_api.InsightCosts, choice: corvi_core.CostChoice, w: f32, mut v: ui.View<Msg>) {
+    let labels: Vec<str> = []
+    let widths: Vec<f32> = []
+    for (dimension, value) in choice.filters {
+        let label = "${corvi_core.dimension_told(costs, dimension)}: ${shortened(corvi_core.cost_name(costs, dimension, value), 40)}${if choice.counts(dimension) { "" } else { " (does not count here)" }}  ×"
+        widths.push(v.measure_text(label, ui.Font.sized(13.0, ui.FACE_REGULAR)) + 34.0)
+        labels.push(label)
+    }
+    let rows = rows_within(widths, w - LABEL_W - 10.0)
+    v.row("filters", ui.Box { gap: 10.0 }) { mut v =>
+        v.row("about", ui.Box { w: .Fixed(LABEL_W), h: .Fixed(28.0), align: .Center }) { mut v => say(mut v, "label", "Only", 12.0, ui.FACE_REGULAR, p.muted) }
+        v.col("rows", ui.Box { gap: 4.0 }) { mut v => for r in 0..rows.len() { v.row_ix(r, ui.Box { gap: 8.0 }) { mut v =>
+            for i in rows[r] {
+                let (dimension, value) = choice.filters[i].clone()
+                button(mut v, p, dimension, labels[i], .Plain, .Insight(.Cost(.Without(dimension.clone()))))
+                v.describe(0, "Not only ${corvi_core.dimension_told(costs, dimension)}: ${corvi_core.cost_name(costs, dimension, value)}")
+            }
+        } } }
+    }
+}
+
+priv fn changes_told(count: u64) -> str { if count == 1 { "1 change" } else { "${corvi_core.number_told(count.to_f64())} changes" } }
+
+/// What is shown in one number.
+priv fn total_told(costs: corvi_api.InsightCosts, choice: corvi_core.CostChoice) -> str {
+    let it = corvi_core.cost_total(costs, choice) ?? return ""
+    let value = corvi_core.value_told(it.value, corvi_core.cost_unit(choice.measure))
+    if choice.per == corvi_core.IN_ALL { return if it.changes == 0 { value } else { "$value · ${changes_told(it.changes)}" } }
+    "$value ${if choice.per == corvi_core.PER_LINES { "per 100 lines" } else { "per change" }} · ${if it.changes == 1 { "1 change" } else { "the median of ${changes_told(it.changes)}" }}"
+}
+
+fn costs_card(m: Model, p: Palette, at: u64, w: f32, mut v: ui.View<Msg>) {
+    let problem = m.costs_problem(at)
+    let found = m.insights.costs.get_view(m.windows_key(.Project(at)))
+    card(mut v, p, COSTS) { mut v =>
+        let Some(costs) = found else {
+            clipped(mut v, "title", "What the work takes", 14.0, ui.FACE_SEMIBOLD, p.text)
+            if problem.is_empty() { say(mut v, "none", "Reading…", 12.5, ui.FACE_REGULAR, p.muted) } else { unread(p, "What the work took is missing: $problem", mut v) }
+            return
+        }
+        let choice = m.cost_choice(at).settled(costs)
+        let is_wide = w >= 560.0
+        v.row("head", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            clipped(mut v, "title", "What the work takes", 14.0, ui.FACE_SEMIBOLD, p.text)
+            if is_wide { say(mut v, "total", total_told(costs, choice), 13.0, ui.FACE_SEMIBOLD, p.text) }
+        }
+        // Beside the title there is no room for it.
+        if !is_wide { prose(mut v, "total", total_told(costs, choice), 13.0, p.text) }
+        if !problem.is_empty() { v.col("unread", ui.Box { gap: 6.0 }) { mut v => unread(p, "${if costs.days == m.insights.days { "This is not up to date" } else { "This is still of the last ${costs.days} days" }}: $problem", mut v) } }
+        let (measures, measure_names): (Vec<str>, Vec<str>) = ([], [])
+        for (id, name) in corvi_core.MEASURES {
+            measures.push(id.clone())
+            measure_names.push(name.clone())
+        }
+        pick(p, "show", "Show", measure_names, place_among(measures, choice.measure), w, mut v) { i => .Measure(measures[i].clone()) }
+        let pers = corvi_core.pers_of(choice.measure)
+        pick(p, "per", "Count", pers.map { it => it.1.clone() }, place_among(pers.map { it => it.0.clone() }, choice.per), w, mut v) { i => .Per(pers[i].0.clone()) }
+        let groups = corvi_core.groupings(costs, choice)
+        pick(p, "by", "By", groups.map { it => corvi_core.dimension_told(costs, it) }, place_among(groups, choice.by), w, mut v) { i => .By(groups[i].clone()) }
+        if choice.by == corvi_core.BY_TIME && groups.len() > 1 {
+            let splits: Vec<str> = groups.map { it => if it == corvi_core.BY_TIME { "" } else { it.clone() } }
+            pick(p, "split", "Split by", splits.map { it => if it.is_empty() { "Nothing" } else { corvi_core.dimension_told(costs, it) } }, place_among(splits, choice.split), w, mut v) { i => .Split(splits[i].clone()) }
+        }
+        if !choice.filters.is_empty() { filters_row(p, costs, choice, w, mut v) }
+        if choice.by == corvi_core.BY_TIME { cost_graph(m, p, costs, choice, w, mut v) } else { cost_table(m, p, costs, choice, w, mut v) }
+        let said: Vec<str> = []
+        let unknown = corvi_core.cost_unknown(costs, choice)
+        if unknown > 0 {
+            let what = "${corvi_core.measure_told(choice.measure)}${if choice.per == corvi_core.PER_LINES { " or lines" } else { "" }}"
+            said.push("Left out: ${changes_told(unknown)} of which this is not known ($what).")
+        }
+        if choice.per != corvi_core.IN_ALL { said.push("A change counts when it was completed in this period, with all that it took, also before.") }
+        said.push(corvi_core.cost_note(choice.measure))
+        if choice.measure != "tokens" && (["model", "harness"].any({ it => it == choice.by || it == choice.split }) || choice.filters.any({ it => it.0 == "model" || it.0 == "harness" })) { said.push("All of a change is of the model and the harness that wrote the most in it.") }
+        prose(mut v, "note", std.text.join(said, " "), 12.0, p.muted)
+    }
+}
+
+priv fn nothing_told(choice: corvi_core.CostChoice) -> str { if choice.per == corvi_core.IN_ALL { "Nothing of this was measured in this period." } else { "No change was completed in this period of which this is known." } }
+
+priv fn cost_graph(m: Model, p: Palette, costs: corvi_api.InsightCosts, choice: corvi_core.CostChoice, w: f32, mut v: ui.View<Msg>) {
+    let graph = corvi_core.cost_graph(costs, choice)
+    if graph.points.is_empty() { return prose(mut v, "nothing", nothing_told(choice), 12.5, p.muted) }
+    let unit = corvi_core.cost_unit(choice.measure)
+    let named = corvi_core.measure_told(choice.measure)
+    let when = if costs.is_hourly == .Some(true) { "hour" } else { "day" }
+    let title = if choice.per == corvi_core.IN_ALL { "$named of each $when" } else { "$named of the median change, by the $when that it was completed" }
+    let points = here(m, graph.points)
+    v.col("graph", ui.Box { gap: 8.0 }) { mut v =>
+        graph_head(m, p, COSTS, title, mut v)
+        if m.insights.tables.contains(COSTS) { numbers_table(p, points, unit, mut v) } else { chart(m, p, COSTS, named, points, if choice.split.is_empty() { "bar" } else { "line" }, unit, named, w, mut v) }
+        if graph.left_out > 0 { prose(mut v, "left-out", "These are the eight with the most. ${graph.left_out} more are not in the graph.", 12.0, p.muted) }
+    }
+}
+
+/// Points at the hours that the clock here shows. Days are those of UTC.
+fn here(m: Model, points: Vec<corvi_api.InsightPoint>) -> Vec<corvi_api.InsightPoint> {
+    points.map { it => if it.x.len() > 10 { corvi_api.InsightPoint { x: m.shelf.zone.on_clock(it.x), ..it.clone() } } else { it.clone() } }
+}
+
+/// The rows of a group, each with a click to what is in it.
+priv fn cost_table(m: Model, p: Palette, costs: corvi_api.InsightCosts, choice: corvi_core.CostChoice, w: f32, mut v: ui.View<Msg>) {
+    let rows = corvi_core.cost_rows(costs, choice)
+    if rows.is_empty() { return prose(mut v, "nothing", nothing_told(choice), 12.5, p.muted) }
+    let unit = corvi_core.cost_unit(choice.measure)
+    let is_of_changes = choice.by == corvi_core.BY_CHANGE
+    let most: f64 = 0.0
+    for one in rows { most = most.max(one.value) }
+    let count = rows.len()
+    let is_whole = m.insights.whole.contains(COSTS)
+    if count > TOP_RANKS && !is_whole { rows.truncate(TOP_RANKS) }
+    let own_w = if is_of_changes { w - OPEN_W } else { w }
+    v.col("rows", ui.Box { gap: 4.0 }) { mut v =>
+        v.row("names", ui.Box { h: .Fixed(20.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+            clipped(mut v, "by", corvi_core.dimension_told(costs, choice.by), 12.0, ui.FACE_REGULAR, p.muted)
+            if !is_of_changes { figure(mut v, "changes", "Changes", ui.FACE_REGULAR, p.muted) }
+            figure(mut v, "value", if choice.per == corvi_core.PER_LINES && is_of_changes { "100 lines" } else if choice.per == corvi_core.IN_ALL || is_of_changes { "Total" } else { "Median" }, ui.FACE_REGULAR, p.muted)
+            if is_of_changes { v.spacer("open", .Fixed(OPEN_W - 12.0), .Fixed(0.0)) }
+        }
+        for i in 0..rows.len() {
+            let one = rows[i].clone()
+            let name = corvi_core.cost_name(costs, choice.by, one.name)
+            let value = corvi_core.value_told(one.value, unit)
+            v.row_ix(i, ui.Box {}) { mut v =>
+                let st = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 6.0 })
+                v.col("row", ui.Box { gap: 3.0, style: st, pad: ui.Insets { left: 6.0, top: 0.0, right: 6.0, bottom: 4.0, specified: true } }) { mut v =>
+                    v.on_click(.Insight(.Cost(.Into(one.name.clone()))))
+                    v.describe(0, "Only $name: $value${if is_of_changes { "" } else { ", ${changes_told(one.changes)}" }}")
+                    v.row("numbers", ui.Box { h: .Fixed(24.0), gap: 12.0, align: .Center }) { mut v =>
+                        clipped(mut v, "name", corvi_core.plainly(name), 12.5, ui.FACE_REGULAR, if one.name.is_empty() { p.muted } else { p.text })
+                        if !is_of_changes { figure(mut v, "changes", corvi_core.number_told(one.changes.to_f64()), ui.FACE_REGULAR, p.text) }
+                        figure(mut v, "value", value, ui.FACE_SEMIBOLD, p.text)
+                    }
+                    let part = if most > 0.0 { (one.value / most).to_f32() } else { 0.0 }
+                    let bar = v.style(ui.Style { bg: .Some(series_color(0)), radius: 1.5 })
+                    v.rect("bar", ui.Box { w: .Fixed(((own_w - 12.0) * part).max(2.0)), h: .Fixed(3.0), style: bar })
+                }
+                if is_of_changes && !one.name.is_empty() {
+                    button(mut v, p, "open", "Open", .Quiet, .Insight(.Cost(.Open(one.name.clone()))))
+                    v.describe(0, "Open $name")
+                }
+            }
+        }
+        if count > TOP_RANKS { v.row("more", ui.Box {}) { mut v => button(mut v, p, "all", if is_whole { "Show the top $TOP_RANKS" } else { "Show all $count" }, .Quiet, .Insight(.Whole(COSTS))) } }
+    }
+}

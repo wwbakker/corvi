@@ -304,7 +304,7 @@ priv fn Sample.read_projects(s: Sample, q: Query) -> Option<str> {
         }
         "schedules" => .Some(std.json.encode(if q.part(1) == "the-interface" { corvi_api.ScheduleList { schedules: s.schedules.clone(), setup_scripts: sample_setup(), suggested: sample_suggestion(s.schedules) } } else { corvi_api.ScheduleList { suggested: sample_suggestion(s.schedules) } }))
         "schedule-offers" => .Some(std.json.encode(corvi_api.ScheduleOffers { offers: sample_offers() }))
-        "insights" => .Some(if q.part(3) == "runs" { std.json.encode(sample_runs(q.get("kind"))) } else { std.json.encode(sample_insights(q.part(1), (try std.num.parse_u64(q.get("days"))).ok() ?? 30)) })
+        "insights" => .Some(if q.part(3) == "runs" { std.json.encode(sample_runs(q.get("kind"))) } else if q.part(3) == "costs" { std.json.encode(sample_costs((try std.num.parse_u64(q.get("days"))).ok() ?? 30)) } else { std.json.encode(sample_insights(q.part(1), (try std.num.parse_u64(q.get("days"))).ok() ?? 30)) })
         "harness-profiles" => .Some(offered_profiles())
         "harness-sessions" => .Some("[]")
         "scripts" => .Some(std.json.encode(sample_scripts()))

@@ -534,8 +534,12 @@ test "the insights of a project are read with clicks and keys" {
     let insights = "$shown/scroll/insights"
     assert d.click("$insights/does/period/90 days")
     assert d.m.insights.days == 90
+    for (days, name) in PERIODS {
+        assert d.click("$insights/does/period/$name")
+        assert d.m.insights.days == days
+    }
 
-    d.lead_with("H1")
+    d.lead_with("H3")
     assert d.m.insights.days == 7
     d.send(.Key { key: .Space, mods: ui.Mods { cmd: true } })
 
@@ -577,6 +581,52 @@ test "the insights of a project are read with clicks and keys" {
     assert other.m.sent().contains("POST /config/builtins?workspace=default {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"default\"},\"file\":\"ci-duration.query.md\"}")
 }
 
+/// A button of the card with what the work took, in the line with this key.
+priv fn cost_button(key: str, name: str) -> ui.Id { place_of("$SHOWN_PLACE/scroll/insights/costs/$key/rows").index(0).child("of").child(name) }
+
+test "what the work took is looked through with clicks, from a model to its changes and one of them, and back" {
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Insights })])
+    d.send(.Resize { width: 1280.0, height: 4000.0 })
+    let card = "$SHOWN_PLACE/scroll/insights/costs"
+    assert d.click_on(cost_button("show", "Tokens"))
+    assert d.click_on(cost_button("per", "Per change"))
+    assert d.click_on(cost_button("by", "Model"))
+    let first = place_of("$card/rows").index(0)
+    assert d.w.rect_of(first.child("open")) is .None
+    assert d.click_on(first.child("row"))
+    let choice = d.m.cost_choice(1)
+    assert choice.measure == "tokens" && choice.per == "change" && choice.by == "change" && choice.filters.len() == 1 && choice.filters[0].0 == "model"
+    assert d.click_on(first.child("row"))
+    // Of one change there is its time.
+    assert d.m.cost_choice(1).by == "at" && d.m.cost_choice(1).filters.len() == 2
+    assert d.w.rect_of(place_of("$card/graph/chart")) is .Some(_)
+    // The filters stay for what else one wants to know of it.
+    assert d.click_on(cost_button("show", "CI time"))
+    assert d.m.cost_choice(1).filters.len() == 2
+    let filters = place_of("$card/filters/rows").index(0)
+    assert d.click_on(filters.child("model"))
+    assert d.click_on(filters.child("change"))
+    assert d.m.cost_choice(1).filters.is_empty() && d.w.rect_of(filters) is .None
+    // And with the keys.
+    d.lead_with("J1")
+    assert d.m.cost_choice(1).measure == "time"
+    // Another project has its own.
+    assert d.m.cost_choice(2) == corvi_core.CostChoice {}
+    assert d.click_on(cost_button("by", "Change"))
+    // One that is not completed yet is only in all of it.
+    assert d.click_on(cost_button("per", "In all"))
+    let Some(costs) = d.m.insights.costs.get_view(d.m.windows_key(.Project(1))) else { assert false; return }
+    let rows = corvi_core.cost_rows(costs, d.m.cost_choice(1)).map { it => it.name.clone() }
+    let at: u64 = 0
+    while rows[at] != "PROJ-131" { at += 1 }
+    d.m.update(.Insight(.Whole(COSTS)))
+    d.show()
+    let open = place_of("$card/rows").index(at).child("open")
+    assert said_name(d.w, open) == "Open Screenshot every page"
+    assert d.click_on(open)
+    assert d.m.screen is .Change { at, .. } && d.m.changes[at].id == "PROJ-131"
+}
+
 test "insights that could not be read are read again with a click or a key" {
     let d = Desk.opened([.Go(.Project { at: 1, view: .Insights }), .Insight(.Rank { kind: "command", name: "bun run test" })])
     d.send(.Resize { width: 1280.0, height: 4000.0 })
@@ -593,10 +643,10 @@ test "insights that could not be read are read again with a click or a key" {
     d.show()
     assert d.click_on(again_runs)
     assert d.m.insights.runs_problem.is_empty() && d.m.insights.runs is .Some(_)
-    // After the four periods.
+    // After the six periods.
     d.m.insights.problem = "too late"
     d.show()
-    d.lead_with("H5")
+    d.lead_with("H7")
     assert d.m.insights.problem.is_empty()
 }
 

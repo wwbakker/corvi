@@ -66,6 +66,7 @@ priv fn two_of(what: Single) -> (Then, Then) {
         .Session => (.Talks(.One { change: "a", id: "1" }), .Talks(.One { change: "a", id: "2" }))
         .Subagents => (.Talks(.Subagents { change: "a" }), .Talks(.Subagents { change: "b" }))
         .Reviews => (.Reviews(.Read { change: "a" }), .Reviews(.Read { change: "b" }))
+        .Costs => (.Insights(.Costs { key: "a", path: "a" }), .Insights(.Costs { key: "b", path: "b" }))
         .Resolved => (.Config(.Resolved { change: "a" }), .Config(.Resolved { change: "b" }))
     }
 }

@@ -5,7 +5,7 @@ namespace corvi_configuration
 pub const MOST_DAYS: u64 = 400
 const USUAL_DAYS: u64 = 30
 /// The kinds of records, as `corvi_insights` makes them.
-const INPUTS_TOLD: str = "command, ci-run, ci-job, model-call or workflow-step"
+const INPUTS_TOLD: str = "command, ci-run, ci-job, model-call, workflow-step or pull-request"
 
 @derive(Eq, Show)
 pub struct Query {
@@ -47,7 +47,7 @@ pub fn read_query(text: str) -> Result<Query, Vec<str>> {
     let reading = Reading { fields: fields_of(text) ?? return .Err([UNREADABLE]) }
     let label = reading.label()
     if !reading.has("input") { reading.reasons.push("input: required: $INPUTS_TOLD") }
-    let input = reading.choice("input", ["command", "ci-run", "ci-job", "model-call", "workflow-step"], "must be $INPUTS_TOLD")
+    let input = reading.choice("input", ["command", "ci-run", "ci-job", "model-call", "workflow-step", "pull-request"], "must be $INPUTS_TOLD")
     let since = reading.text("since", "a number of days, such as 30d")
     let days = if since.is_empty() { USUAL_DAYS } else { days_in(since) ?? 0 }
     if days == 0 { reading.reasons.push("since: a number of days up to ${MOST_DAYS}d, such as 30d") }

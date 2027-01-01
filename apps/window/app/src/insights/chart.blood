@@ -19,7 +19,7 @@ priv const STROKES: u64 = 240
 priv const TABLE_ROWS: u64 = 200
 priv const TIP_W: f32 = 320.0
 
-priv fn series_color(at: u64) -> ui.Color { rgb(SERIES[at % SERIES.len()]) }
+fn series_color(at: u64) -> ui.Color { rgb(SERIES[at % SERIES.len()]) }
 
 priv fn letters(size: f32, align: ui.TextAlign) -> ui.Font { ui.Font { align, ..ui.Font.sized(size, ui.FACE_REGULAR) } }
 
@@ -94,18 +94,7 @@ priv fn values_at(plot: corvi_core.Plot, points: [corvi_api.InsightPoint], at: u
 
 priv fn legend(p: Palette, plot: corvi_core.Plot, w: f32, mut v: ui.View<Msg>) {
     // As many beside each other as fit.
-    let rows: Vec<Vec<u64>> = [[]]
-    let used: f32 = 0.0
-    for i in 0..plot.series.len() {
-        let own = shortened(plot.series[i].name, 40).len().to_f32() * 6.6 + 34.0
-        if used > 0.0 && used + own > w {
-            rows.push([])
-            used = 0.0
-        }
-        let last = rows.len() - 1
-        rows[last].push(i)
-        used += own
-    }
+    let rows = rows_within(plot.series.map { it => shortened(it.name, 40).len().to_f32() * 6.6 + 34.0 }, w)
     v.col("legend", ui.Box { gap: 4.0 }) { mut v =>
         for r in 0..rows.len() { v.row_ix(r, ui.Box { gap: 14.0, align: .Center }) { mut v =>
             for i in rows[r] { v.row_at("one", i, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>

@@ -1,0 +1,93 @@
+namespace corvi_insights
+
+const SHOP: str = "github.com/acme/shop"
+const FROM: str = "2026-03-10T00:00:00.000Z"
+
+fn on_day(day: u64) -> str { "2026-03-${if day < 10 { "0" } else { "" }}${day}T10:30:00.000Z" }
+
+fn measured_on(kind: str, day: u64, change: str) -> Record { Record { id: "$kind-$day-$change", kind: kind.clone(), at: on_day(day), change: change.clone(), repository: SHOP.clone() } }
+
+fn a_step(day: u64, change: str, label: str, seconds: f64, result: str) -> Record {
+    Record { duration: .Some(seconds), workflow: "Feature", step: label.lower(), label: label.clone(), result: result.clone(), outcome: "ok", ..measured_on(WORKFLOW_STEP, day, change) }
+}
+
+fn an_answer(day: u64, change: str, model: str, output: u64, subagent: str) -> Record {
+    Record { model: model.clone(), subagent: subagent.clone(), source: Source { agent: "claude" }, tokens: .Some(Tokens { input: .Some(5), output: .Some(output) }), ..measured_on(MODEL_CALL, day, change) }
+}
+
+fn a_job(day: u64, repository: str, branch: str, seconds: f64) -> Record {
+    Record { duration: .Some(seconds), outcome: "ok", branch: branch.clone(), workflow: "ci.yml", job: "test", repository: repository.clone(), ..measured_on(CI_JOB, day, "") }
+}
+
+fn a_subject(id: str, completed_at: str) -> Subject { Subject { id: id.clone(), title: id.clone(), completed_at: completed_at.clone(), branches: [Claim { repository: SHOP.clone(), branch: id.clone() }] } }
+
+/// The facts of a measure, one on each line.
+fn facts_told(table: corvi_api.InsightCosts, measure: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for one in table.facts {
+        if one.measure != measure { continue }
+        let words: Vec<str> = [if one.at.is_empty() { "before" } else { one.at.clone() }, if one.change is .Some(at) { table.changes[at].id.clone() } else { "no change" }]
+        for word in [one.model.clone(), one.agent.clone(), one.part.clone()] { if !word.is_empty() { words.push(word.clone()) } }
+        words.push("${one.value.round().to_u64()}")
+        all.push(std.text.join(words, " "))
+    }
+    all
+}
+
+test "what is the same is one sum, and waiting for the user is no time of the work" {
+    let steps: Vec<Record> = [Record { waited: .Some(40.0), ..a_step(11, "a", "Plan", 100.0, "") }, a_step(11, "a", "Plan", 30.0, ""), a_step(12, "a", "Plan", 7.0, ""), a_step(11, "b", "Plan", 9.0, "")]
+    steps.push(Record { duration: .None, ..a_step(11, "a", "Plan", 1.0, "") })
+    let table = table_of(Measured { steps }, [a_subject("a", ""), a_subject("b", "")], FROM, 30)
+    std.test.assert_eq("time", facts_told(table, TIME), ["2026-03-11 a Plan 90", "2026-03-12 a Plan 7", "2026-03-11 b Plan 9"])
+    std.test.assert_eq("waiting", facts_told(table, WAITING), ["2026-03-11 a Plan 40"])
+}
+
+test "a review that approved is a known 0, and a step without an outcome of a review is none" {
+    let table = table_of(Measured { steps: [a_step(11, "a", "Review", 1.0, "approved"), a_step(11, "b", "Review", 1.0, "changes-requested-only-low-and-nits"), a_step(12, "b", "Plan", 1.0, "")] }, [], FROM, 30)
+    std.test.assert_eq("rounds", facts_told(table, REVIEW_ROUNDS), ["2026-03-11 a Review 0", "2026-03-11 b Review 1"])
+}
+
+test "a period of a few days is told by the hour" {
+    let table = table_of(Measured { steps: [a_step(11, "a", "Plan", 5.0, "")] }, [], FROM, 3)
+    std.test.assert_eq("hour", facts_told(table, TIME), ["2026-03-11T10:00:00Z a Plan 5"])
+    std.test.assert_eq("said", table.is_hourly, .Some(true))
+}
+
+test "a change that was completed in the period has what it took before it, and no other has" {
+    let steps: Vec<Record> = [a_step(5, "done", "Plan", 1.0, ""), a_step(6, "done", "Plan", 2.0, ""), a_step(11, "done", "Plan", 4.0, ""), a_step(5, "open", "Plan", 8.0, ""), a_step(5, "earlier", "Plan", 16.0, "")]
+    let table = table_of(Measured { steps }, [a_subject("done", on_day(11)), a_subject("open", ""), a_subject("earlier", on_day(6))], FROM, 30)
+    std.test.assert_eq("facts", facts_told(table, TIME), ["before done Plan 3", "2026-03-11 done Plan 4"])
+    std.test.assert_eq("changes", table.changes.map({ it => "${it.id} ${it.is_counted == .Some(true)}" }), ["done true"])
+}
+
+test "a change of another project on the same repository has its CI here, and is not one to count by" {
+    let jobs: Vec<Record> = [a_job(5, SHOP, "theirs", 1.0), a_job(11, SHOP, "theirs", 2.0), a_job(5, SHOP, "ours", 4.0)]
+    let table = table_of(Measured { jobs }, [Subject { is_ours: false, ..a_subject("theirs", on_day(12)) }, a_subject("ours", on_day(12))], FROM, 30)
+    std.test.assert_eq("jobs", facts_told(table, CI_TIME), ["2026-03-11 theirs ci.yml 2", "before ours ci.yml 4"])
+    std.test.assert_eq("changes", table.changes.map({ it => "${it.id} ${it.is_counted == .Some(true)}" }), ["theirs false", "ours true"])
+}
+
+test "the CI is of the change that its branch was made for, in the same repository" {
+    let pulls: Vec<Record> = [Record { number: .Some(7), branch: "a", added: .Some(10), removed: .Some(3), commits: .Some(2), ..measured_on(PULL_REQUEST, 12, "") }]
+    let jobs: Vec<Record> = [a_job(11, SHOP, "a", 1.0), a_job(11, SHOP, "refs/pull/7/head", 2.0), a_job(11, SHOP, "refs/pull/8/head", 4.0), a_job(11, SHOP, "main", 8.0), a_job(11, "github.com/acme/other", "a", 16.0)]
+    jobs.push(Record { outcome: corvi_trackers.github.NOT_STARTED.clone(), ..a_job(11, SHOP, "a", 32.0) })
+    // A later change that only used the branch of another.
+    let guest = Subject { branches: [Claim { repository: SHOP.clone(), branch: "a", is_own: false }, Claim { repository: SHOP.clone(), branch: "main", is_own: false }], ..a_subject("guest", "") }
+    let table = table_of(Measured { jobs, pulls }, [a_subject("a", ""), guest], FROM, 30)
+    std.test.assert_eq("jobs", facts_told(table, CI_TIME), ["2026-03-11 a ci.yml 3", "2026-03-11 no change ci.yml 4", "2026-03-11 guest ci.yml 8", "2026-03-11 no change ci.yml 16"])
+    std.test.assert_eq("lines", facts_told(table, LINES), ["2026-03-12 a added 10", "2026-03-12 a removed 3"])
+    std.test.assert_eq("commits", facts_told(table, COMMITS), ["2026-03-12 a 2"])
+}
+
+test "a change is of the model that wrote the most as its own agent, and tokens are of the one that took them" {
+    let answers: Vec<Record> = [an_answer(11, "a", "small", 10, ""), an_answer(11, "a", "large", 30, ""), an_answer(11, "a", "other", 900, "reviewer"), an_answer(5, "a", "small", 500, "")]
+    let table = table_of(Measured { answers, steps: [a_step(11, "b", "Plan", 1.0, "")] }, [], FROM, 30)
+    std.test.assert_eq("main", table.changes.map({ it => "${it.id} ${it.model} ${it.harness} ${it.workflow}" }), ["b   Feature", "a large claude "])
+    std.test.assert_eq("output", facts_told(table, TOKENS).filter({ it => it.contains("output") }), ["2026-03-11 a small output 10", "2026-03-11 a large output 30", "2026-03-11 a other reviewer output 900"])
+}
+
+test "a change is of the project that it names in its workspace, and else of one with its repository" {
+    let lens = Lens { workspace: "default", project: "twin", repositories: [SHOP.clone()] }
+    assert lens.has("default", "twin", []) && !lens.has("side", "twin", [SHOP.clone()]) && !lens.has("default", "other", [SHOP.clone()])
+    assert lens.has("default", "", [SHOP.clone()]) && !lens.has("default", "", ["github.com/acme/other"])
+}

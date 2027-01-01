@@ -19,6 +19,9 @@ priv fn Zone.told(z: Zone, iso: str, pattern: str) -> str {
 /// `2026-12-28 01:03`
 pub fn Zone.minute(z: Zone, iso: str) -> str { z.told(iso, "%Y-%m-%d %H:%M") }
 
+/// The same time as the clock here shows it, in the form that the axis of a graph reads.
+pub fn Zone.on_clock(z: Zone, iso: str) -> str { z.told(iso, "%Y-%m-%dT%H:%M:00Z") }
+
 /// The minute it was so many days before now, in the words of `minute`: the later of two of those is the larger text.
 pub fn Zone.days_before(z: Zone, now: std.time.Timestamp, days: i64) -> str {
     let time = std.time.Timestamp { ns: now.ns - days * 86_400_000_000_000 }

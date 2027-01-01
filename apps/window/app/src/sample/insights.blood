@@ -68,3 +68,38 @@ fn sample_runs(kind: str) -> corvi_api.InsightRuns {
         corvi_api.InsightRun { id: "4", at: "${sample_day(1)}T15:20:00Z", outcome: "", agent: "claude" }
     ] }
 }
+
+/// What a made-up team of agents took: a change every day or two, by three models.
+fn sample_costs(days: u64) -> corvi_api.InsightCosts {
+    let costs = corvi_api.InsightCosts { days, is_hourly: if days <= 3 { .Some(true) } else { .None }, changes: [], facts: [] }
+    let names = ["Faster search", "Dark theme", "Export to CSV", "Fix the flaky login", "Keyboard shortcuts", "Smaller images", "Undo in the editor", "Offline mode", "Translate the emails", "Clean up the API", "Charts on the dashboard", "Sort by date", "Drag and drop", "Screenshot every page"]
+    let models = ["claude-opus-5-6", "claude-sonnet-5-6", "gemini-4-neon"]
+    for i in 0..names.len() {
+        let before = 26 - i * 2
+        if before >= days && before > 1 { continue }
+        let at = if days <= 3 { "${sample_day(before)}T${8 + i % 3}:00:00Z".replace("T8", "T08").replace("T9", "T09") } else { sample_day(before) }
+        let (model, harness) = (models[i * 5 % 3].clone(), if i * 5 % 3 == 2 { "pi" } else { "claude" })
+        let place = costs.changes.len()
+        // The last one is there, and not completed yet.
+        let is_done = i + 1 < names.len()
+        costs.changes.push(corvi_api.InsightChange {
+            id: if is_done { names[i].lower().replace(" ", "-") } else { "PROJ-131" }, title: names[i].clone(), is_counted: if is_done { .Some(true) } else { .None }, completed_at: if is_done { "${sample_day(before)}T${10 + i % 3}:30:00.000Z" } else { "" }
+            model: model.clone(), harness: harness.clone(), workflow: "Feature"
+        })
+        let base = corvi_api.InsightFact { measure: "time", at, value: 0.0, change: .Some(place), repository: "github.com/example/example-web" }
+        for (k, step) in [(1u64, "Plan"), (2, "Implement"), (3, "Agent review")] { costs.facts.push(corvi_api.InsightFact { value: wave(i * 3 + k, 240.0, 2800.0), part: step.clone(), ..base.clone() }) }
+        costs.facts.push(corvi_api.InsightFact { measure: "waiting", value: wave(i, 30.0, 900.0), part: "Plan", ..base.clone() })
+        costs.facts.push(corvi_api.InsightFact { measure: "review-rounds", value: (i * 7 % 4).to_f64(), part: "Agent review", ..base.clone() })
+        costs.facts.push(corvi_api.InsightFact { measure: "ci-time", value: wave(i + 2, 600.0, 4000.0), part: "ci.yml", ..base.clone() })
+        for (kind, least, most) in [("new input", 40_000.0f64, 300_000.0f64), ("from the cache", 4_000_000.0, 60_000_000.0), ("output", 20_000.0, 240_000.0)] {
+            costs.facts.push(corvi_api.InsightFact { measure: "tokens", value: wave(i + least.to_u64() % 7, least, most).round(), model: model.clone(), harness: harness.clone(), part: kind.clone(), ..base.clone() })
+        }
+        costs.facts.push(corvi_api.InsightFact { measure: "tokens", value: wave(i, 100_000.0, 900_000.0).round(), model: "claude-haiku-5-5", harness: "claude", agent: "reviewer", part: "output", ..base.clone() })
+        // Of some it is not known how large they are.
+        if !is_done || i % 5 == 4 { continue }
+        costs.facts.push(corvi_api.InsightFact { measure: "commits", value: (1 + i % 5).to_f64(), ..base.clone() })
+        for (part, least, most) in [("added", 60.0f64, 1400.0f64), ("removed", 5.0, 500.0)] { costs.facts.push(corvi_api.InsightFact { measure: "lines", value: wave(i + 1, least, most).round(), part: part.clone(), ..base.clone() }) }
+    }
+    costs.facts.push(corvi_api.InsightFact { measure: "ci-time", at: if days <= 3 { "${sample_day(1)}T10:00:00Z" } else { sample_day(1) }, value: 2400.0, repository: "github.com/example/example-web", part: "release.yml" })
+    costs
+}

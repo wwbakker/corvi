@@ -21,6 +21,7 @@ fn insights_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             let under = if found is .Some(it) { " Under this is still what was read of the last ${it.days} days." } else { "" }
             unread(p, "The insights of the last ${m.insights.days} days are ${if found is .Some(it) && it.days == m.insights.days { "not up to date" } else { "missing" }}: $problem$under", mut v)
         } }
+        costs_card(m, p, at, w, mut v)
         let .Some(it) = found else {
             if problem.is_empty() { say(mut v, "none", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
             return
@@ -37,7 +38,7 @@ fn insights_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
 }
 
 /// What is missing and why, with a button that reads it again.
-priv fn unread(p: Palette, why: str, mut v: ui.View<Msg>) {
+fn unread(p: Palette, why: str, mut v: ui.View<Msg>) {
     prose(mut v, "why", why, 12.5, p.warn)
     v.row("does", ui.Box {}) { mut v => button(mut v, p, "again", "Try again", .Plain, .Insight(.Again)) }
 }
@@ -128,9 +129,10 @@ priv fn runs_view(m: Model, p: Palette, at: u64, rank: corvi_api.InsightRank, w:
             points.push(point)
         }
     }
+    points = here(m, points)
     v.col("detail", ui.Box { gap: 8.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 10.0, specified: true } }) { mut v =>
         if !points.is_empty() {
-            graph_head(m, p, "runs", "Median and slowest of each day", mut v)
+            graph_head(m, p, "runs", "Median and slowest of each ${if points.any({ it => it.x.len() > 10 }) { "hour" } else { "day" }}", mut v)
             if m.insights.tables.contains("runs") { numbers_table(p, points.view_of(), "seconds", mut v) } else { chart(m, p, "runs", rank.name, points.view_of(), "line", "seconds", "median", w, mut v) }
         }
         v.col("runs", ui.Box {}) { mut v => for i in 0..it.runs.len() { v.row_ix(i, ui.Box {}) { mut v => run_row(m, p, it.runs[i], w, mut v) } } }
@@ -139,7 +141,7 @@ priv fn runs_view(m: Model, p: Palette, at: u64, rank: corvi_api.InsightRank, w:
 }
 
 /// What is over a graph: its name, and the button that makes it a table.
-priv fn graph_head(m: Model, p: Palette, key: str, title: str, mut v: ui.View<Msg>) {
+fn graph_head(m: Model, p: Palette, key: str, title: str, mut v: ui.View<Msg>) {
     v.row("graph-head", ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center }) { mut v =>
         clipped(mut v, "title", title, 12.5, ui.FACE_REGULAR, p.muted)
         button(mut v, p, "table", if m.insights.tables.contains(key) { "As a graph" } else { "As a table" }, .Quiet, .Insight(.Table(key.clone())))

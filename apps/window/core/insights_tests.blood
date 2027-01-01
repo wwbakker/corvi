@@ -3,12 +3,21 @@ namespace corvi_core
 
 priv fn at(x: str, value: Option<f64>, series: str) -> corvi_api.InsightPoint { corvi_api.InsightPoint { x: x.clone(), value, series: series.clone() } }
 
+test "an axis of many hours has round ones" {
+    let plot = plot_of([corvi_api.InsightPoint { x: "a", value: .Some(0.0) }, corvi_api.InsightPoint { x: "b", value: .Some(1_000_000.0) }], "seconds", true)
+    assert plot.ticks.map { it => value_told(it, "seconds") } == ["0s", "100h", "200h", "300h"]
+}
+
 test "seconds and numbers are told as a person says them" {
     for (value, said) in [(0.0f64, "0s"), (0.04, "0s"), (3.44, "3.4s"), (9.97, "10s"), (59.4, "59s"), (59.6, "1m"), (125.0, "2m 05s"), (3600.0, "1h"), (4350.0, "1h 13m"), (7199.9, "2h"), (1_116_792.0, "310h 13m")] {
         std.test.assert_eq("seconds", seconds_told(value), said)
     }
     for (value, said) in [(0.0f64, "0"), (0.25, "0.25"), (0.5, "0.5"), (12_345.0, "12,345"), (1_000_000.0, "1,000,000"), (-3.0, "−3"), (999.999, "1,000")] { std.test.assert_eq("a number", number_told(value), said) }
     assert value_told(12.5, "percent") == "12.5%" && value_told(90.0, "seconds") == "1m 30s" && value_told(90.0, "count") == "90"
+}
+
+test "a large number is told by its size" {
+    for (value, said) in [(0.0f64, "0"), (950.0, "950"), (999.99, "1k"), (12_345.0, "12.3k"), (999_960.0, "1M"), (8_798_815_313.0, "8.8B"), (-4_500_000.0, "−4.5M")] { std.test.assert_eq("large", large_told(value), said) }
 }
 
 test "days are as far apart as they are, in their order, and a series keeps its place by its name" {
