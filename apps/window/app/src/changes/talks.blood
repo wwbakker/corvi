@@ -115,13 +115,13 @@ fn Model.talk_deed(mut m: Model, deed: TalkDeed) {
 fn Model.talk_heard(mut m: Model, talk: Talk, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     match talk {
-        .List { change } => if change == m.talks.change {
+        .List { .. } => {
             if is_good && (try std.json.decode<Vec<corvi_api.TranscriptSummary>>(body)) is .Ok(it) {
                 if m.talks.open.is_empty() && it.len() > 0 { m.talks.open = it[0].id.clone() }
                 m.talks.list = .Some(move it)
             } else if status != 0 { m.talks.problem = corvi_core.refusal_of(status, body) }
         }
-        .One { change, id } => if change == m.talks.change && id == m.talks.open {
+        .One { .. } => {
             if is_good && (try std.json.decode<corvi_api.Transcript>(body)) is .Ok(it) {
                 m.talks.entries = move it.entries
                 m.talks.is_read = true

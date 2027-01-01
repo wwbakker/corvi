@@ -11,6 +11,26 @@ test "all that a screen reads is in the made-up work" {
     }
 }
 
+/// What is asked only once, as something opens, is not asked again when its answer is left out. This is of messages: what hears an answer
+/// must not ask such a question either.
+test "what has the number of a question is asked by `follow`, and not by what hears a message" {
+    let once: Vec<str> = []
+    for scene in scenes() {
+        let m = Model.opened()
+        for msg in scene.msgs {
+            // Without it nothing is asked or answered after the message yet.
+            let sample = std.mem.take(mut m.sample)
+            // A question that stands would not be asked again.
+            m.outdate_all("")
+            m.update(msg.clone())
+            for wish in m.wishes { if wish.number is .Some(_) { once.push("${scene.name}: ${wish.request.path}") } }
+            m.sample = move sample
+            m.be_answered()
+        }
+    }
+    std.test.assert_eq("asked by a message: ${std.text.join(once, ", ")}", once.len(), 0)
+}
+
 /// An answer that fails would otherwise bring the same question again, without end.
 test "a screen stops asking when its questions fail, and without an answer asks again once the server is heard" {
     let restless: Vec<str> = []

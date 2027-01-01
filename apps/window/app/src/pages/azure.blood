@@ -29,6 +29,8 @@ pub struct Deploying {
 pub struct Azure {
     listing: Option<corvi_api.AzureServices> = Option.None
     problem: str = ""
+    /// Why Azure DevOps itself did not say it the last time. What is on screen is then what the server kept.
+    unfresh: str = ""
     /// The one that was picked, and the one that was read.
     picked: str = ""
     workspace: str = ""
@@ -51,7 +53,8 @@ pub enum AzureDeed {
 
 @derive(Eq, Show)
 pub enum AzureErrand {
-    List
+    /// Of Azure DevOps itself, or what the server keeps of it.
+    List { is_fresh: bool }
     Held { service: str }
     Main { service: str }
     Versions { service: str }
@@ -96,6 +99,8 @@ priv fn target_query(target: Option<corvi_api.DeployTarget>) -> str {
 
 priv fn Model.read_azure_again(mut m: Model) { for topic in [corvi_core.Topic.AzureNow, .Azure, .AzureWatch] { m.outdate(topic) } }
 
+priv fn fresh_listing(workspace: str) -> str { in_workspace(workspace, AZURE, "refresh=1") }
+
 /// The first read of everything is of Azure DevOps itself; those after it are of what the server keeps.
 fn Model.follow_azure(mut m: Model) {
     let workspace = m.azure_workspace()
@@ -103,9 +108,12 @@ fn Model.follow_azure(mut m: Model) {
         m.azure = Azure { picked: m.azure.picked.clone(), workspace: workspace.clone(), out: m.azure.out }
         m.read_azure_again()
     }
-    m.want_azure(in_workspace(m.azure_workspace(), AZURE, "refresh=1"), .AzureNow, .List)
+    m.want_azure(fresh_listing(workspace), .AzureNow, .List { is_fresh: true })
+    // Also when the fresh one brought nothing at all: that is tried again when this is read.
+    if m.azure.listing is .Some(_) || !m.azure.unfresh.is_empty() {
+        m.want_azure(in_workspace(m.azure_workspace(), AZURE, ""), .Azure, .List { is_fresh: false })
+    }
     let .Some(listing) = m.azure.listing else { return }
-    m.want_azure(in_workspace(m.azure_workspace(), AZURE, ""), .Azure, .List)
     for is_main in [false, true] {
         for one in listing.services {
             if is_main && !corvi_core.service_has_main(one) { continue }
@@ -213,16 +221,25 @@ priv fn Model.deploy_branch(m: Model) -> str {
 }
 
 /// A read that `want_azure` counted is not out any more.
-fn Azure.count_back(mut a: Azure, errand: AzureErrand) { if errand is .List | .Held { .. } | .Main { .. } && a.out > 0 { a.out -= 1 } }
+fn Azure.count_back(mut a: Azure, errand: AzureErrand) { if errand is .List { .. } | .Held { .. } | .Main { .. } && a.out > 0 { a.out -= 1 } }
 
 fn Model.azure_heard(mut m: Model, errand: AzureErrand, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     let trouble = if is_good { "" } else { corvi_core.refusal_of(status, body) }
     match errand {
-        .List => {
-            m.azure.problem = trouble
-            if is_good && (try std.json.decode<corvi_api.AzureServices>(body)) is .Ok(it) {
-                m.azure.problem = it.error.clone()
+        .List { is_fresh } => {
+            let found: Option<corvi_api.AzureServices> = if is_good { (try std.json.decode<corvi_api.AzureServices>(body)).ok() } else { .None }
+            let why = if found is .Some(it) { it.error.clone() } else { trouble }
+            if is_fresh { m.azure.unfresh = why.clone() }
+            // It is tried again as often as the page reads what is kept.
+            else if !m.azure.unfresh.is_empty() {
+                let path = fresh_listing(m.azure.workspace)
+                m.shelf.asked.retain({ one => one.path != path || !one.is_answered })
+            }
+            // It says nothing of the services that are there: what is kept does.
+            if is_fresh && !why.is_empty() && m.azure.listing is .Some(_) { return }
+            m.azure.problem = why
+            if found is .Some(it) {
                 // One that failed does not say its target, which is no other one: what is kept of that still answers.
                 if it.target is .None && m.azure.listing is .Some(before) { it.target = before.target.clone() }
                 // The same name in another project is another service.
@@ -272,19 +289,23 @@ fn Model.azure_heard(mut m: Model, errand: AzureErrand, status: u64, body: str) 
 
 // --- On screen
 
+/// Why what is there is not of now, or why there is nothing.
+fn Azure.trouble(a: Azure) -> str { if a.unfresh.is_empty() { a.problem.clone() } else { a.unfresh.clone() } }
+
 fn azure_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     titled(m, mut v, p, "Azure DevOps", { mut v =>
         let names = m.azure_workspaces().map { it => m.workspace_name(it) }
         if names.len() > 1 { select(m, mut v, p, .AzureWorkspace, .Hug, names.view_of()) }
         icon_button(mut v, p, "refresh", .Refresh, "Refresh", if m.azure.out > 0 { p.warn } else { p.nav_muted }, false, .Azure(.Refresh))
     }) { mut v =>
-        if !m.azure.problem.is_empty() { prose(mut v, "problem", m.azure.problem, 13.0, p.error) }
+        let problem = m.azure.trouble()
+        if !problem.is_empty() { prose(mut v, "problem", problem, 13.0, p.error) }
         let .Some(listing) = m.azure.listing else {
-            if m.azure.problem.is_empty() { say(mut v, "reading", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
+            if problem.is_empty() { say(mut v, "reading", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
             return
         }
         if listing.services.len() == 0 {
-            if m.azure.problem.is_empty() { say(mut v, "none", "No deploy pipelines found.", 13.0, ui.FACE_REGULAR, p.muted) }
+            if problem.is_empty() { say(mut v, "none", "No deploy pipelines found.", 13.0, ui.FACE_REGULAR, p.muted) }
             return
         }
         let st = v.style(ui.Style { pad: ui.Insets.xy(14.0, 6.0), ..card_style(p) })
