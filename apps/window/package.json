@@ -7,7 +7,8 @@
     "build": "bun src/build.ts"
   },
   "exports": {
-    "./node/parts": "./src/parts.ts"
+    "./node/parts": "./src/parts.ts",
+    "./node/wgpu": "./src/wgpu.ts"
   },
   "dependencies": {
     "@corvi/blood": "workspace:*",

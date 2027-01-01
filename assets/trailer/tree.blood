@@ -1,0 +1,63 @@
+/// "A home for every change": a tree with nests, and eggs in them, as Corvi's own list of work has it.
+namespace bloodshot.corvi_trailer
+
+priv const SPOTS: [(f32, f32, f32); 3] = [(566.0, 330.0, 118.0), (742.0, 214.0, 132.0), (872.0, 352.0, 104.0)]
+priv const BARK: u32 = 0x120528
+/// Eggs in the colours that Corvi gives the states of a change: which nest, where in it, and when.
+priv const LAID: [(u64, f32, u32, f32); 7] = [
+    (1, -0.22, LILAC, 1.5), (0, -0.14, 0x4de3d2, 1.75), (1, 0.02, GREEN, 2.0), (2, 0.0, YELLOW, 2.25), (0, 0.16, 0xc58bff, 2.5), (1, 0.25, ORANGE, 2.75)
+    (2, 0.26, LILAC, 3.0)
+]
+
+fn show_tree(film: Film, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>, t: f32) {
+    sky(mut stage, view, t, 0.8 * arrive(t, 0.0, 0.8), 60.0 * (1.0 - arrive(t, 0.0, 1.2)))
+    let near = 1.0 + 0.012 * t
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform { sx: near, sy: near, anchor_x: 720.0, anchor_y: H })
+    let grown = arrive(t, 0.0, 0.7)
+    let bark = ink(BARK)
+    Bow { from: pt(716.0, 560.0), by: pt(742.0, 430.0), to: pt(722.0, 330.0) }.draw(mut stage, grown * 1.0, (54.0, 30.0), 14, bark, 1.0)
+    let limbs: [(Bow, f32); 5] = [
+        (Bow { from: pt(728.0, 420.0), by: pt(640.0, 400.0), to: pt(540.0, 352.0) }, 24.0), (Bow { from: pt(722.0, 340.0), by: pt(716.0, 280.0), to: pt(752.0, 236.0) }, 26.0)
+        (Bow { from: pt(728.0, 400.0), by: pt(800.0, 400.0), to: pt(906.0, 368.0) }, 20.0), (Bow { from: pt(722.0, 350.0), by: pt(660.0, 270.0), to: pt(640.0, 150.0) }, 15.0)
+        (Bow { from: pt(728.0, 350.0), by: pt(810.0, 290.0), to: pt(860.0, 170.0) }, 15.0)
+    ]
+    for i in 0..limbs.len() {
+        let (bow, wide) = limbs[i]
+        bow.draw(mut stage, glide(t, 0.42 + 0.08 * i.to_f32(), 0.8), (wide, 4.0), 16, bark, 1.0)
+        // Twigs, a little later than what they grow on.
+        for k in 0..6u32 {
+            let u = 0.35 + 0.11 * k.to_f32()
+            let root = bow.at(u)
+            let way = -std.f32.PI / 2.0 + (chance(k, 40u32 + i.to_u32()) - 0.5) * 2.2
+            let long = 26.0 + 46.0 * chance(k, 60u32 + i.to_u32())
+            let (s, c) = std.f32.sin_cos(way)
+            let tip = pt(root.x + c * long, root.y + s * long)
+            Bow { from: root, by: pt(root.x + c * long * 0.5 + 6.0, root.y + s * long * 0.5), to: tip }.draw(mut stage, glide(t, 1.0 + 0.05 * k.to_f32(), 0.7), (5.0, 1.2), 5, bark, 1.0)
+        }
+    }
+    for one in LAID {
+        let (nest, x, color, at) = one
+        let u = bloodshot.type_spring(t - at, 0.34, 0.55)
+        if u <= 0.01 { continue }
+        let (nx, ny, wide) = SPOTS[nest]
+        Shape { x: nx + x * wide, y: ny - 8.0 + 12.0 * (1.0 - u), high: 46.0 * u, lean: x * 0.5, color: ink(color) }.whole(mut stage)
+    }
+    for i in 0..SPOTS.len() {
+        let (x, y, wide) = SPOTS[i]
+        let u = arrive(t, 0.95 + 0.12 * i.to_f32(), 0.5)
+        if u > 0.01 { nest_front(mut stage, x, y, wide * u, 100u32 * (i.to_u32() + 1u32), 1.0) }
+    }
+    stage.layer_end(view)
+
+    film.words.say(mut stage, view, t, "A HOME FOR", Say { x: 56.0, y: 196.0, size: 92.0, align: 0.0, at: 0.05 })
+    film.words.say(mut stage, view, t, "EVERY", Say { x: 56.0, y: 290.0, size: 118.0, align: 0.0, at: 0.5, color: ink(EMBER) })
+    film.words.say(mut stage, view, t, "CHANGE.", Say { x: 56.0, y: 390.0, size: 118.0, align: 0.0, at: 0.75, color: ink(EMBER) })
+
+    // It was there first, of course.
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+    let u = glide(t, 0.9, 1.5)
+    let down = Bow { from: pt(-60.0, 40.0), by: pt(480.0, 10.0), to: pt(872.0, 142.0) }.at(u)
+    let sits = glide(t, 2.1, 0.35)
+    film.raven.draw(mut stage, Pose { x: down.x, y: down.y, size: 74.0, to_right: t < 2.3, lean: between(-0.62, 0.0, sits), legs: sits, wing: between(flap(t, 0.36), 1.0, sits) })
+    stage.layer_end(view)
+}

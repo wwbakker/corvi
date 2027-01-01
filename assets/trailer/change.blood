@@ -1,0 +1,92 @@
+/// "One change. Everything in it.": what belongs to a change comes from all sides, and fills an egg.
+namespace bloodshot.corvi_trailer
+
+/// From the bottom of the egg up: what it is, its colour, and whether it comes from the left.
+priv const HOLDS: [(str, u32, bool); 6] = [
+    ("repositories", 0x2b39ff, false), ("worktrees", 0x4f2cc6, true), ("terminals", 0x7a2eb6, false), ("ticket", 0xa32a68, true), ("builds", 0xf0603a, false)
+    ("pull requests", ORANGE, true)
+]
+priv const EGG_X: f32 = 742.0
+priv const EGG_Y: f32 = 272.0
+priv const EGG_H: f32 = 430.0
+
+fn show_change(film: Film, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>, t: f32) {
+    sky(mut stage, view, t, 0.28, 90.0)
+
+    // It is hit by each thing that comes, and hops when it is whole.
+    let push: f32 = 0.0
+    for i in 0..HOLDS.len() { push += (if HOLDS[i].2 { 7.0f32 } else { -7.0 }) * bloodshot.impact_push(t - landing(i), 0.35) }
+    // Whole, it does not stay still: something is in it.
+    let stirs: f32 = 0.0
+    for i in 0..STIRRED.len() { stirs += (if i % 2 == 0 { 0.07f32 } else { -0.07 }) * bloodshot.impact_ring(t - STIRRED[i], 0.45) }
+    let hop = bloodshot.impact_push(t - WHOLE, 0.7)
+    let egg = Shape { x: EGG_X + push, y: EGG_Y - 26.0 * hop, lean: stirs, high: EGG_H * bloodshot.type_spring(t - 0.5, 0.4, 0.62), color: ink(0x0d0b3a) }
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+    Shape { high: egg.high + 10.0 * egg.high / EGG_H, color: ink(CREAM), ..egg }.part(mut stage, 0.0, 1.0, 0.0)
+    egg.part(mut stage, 0.0, 1.0, 0.0)
+    stage.layer_end(view)
+
+    stage.bleed_begin(view)
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+    for i in 0..HOLDS.len() { strip(mut stage, egg, i, t) }
+    stage.layer_end(view)
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+    for i in 0..HOLDS.len() {
+        let (name, _, from_left) = HOLDS[i]
+        // The upper two strips are too light for light letters.
+        let letters = if i >= 4 { ink(NIGHT) } else { ink(CREAM) }
+        let u = arrival(i, t)
+        if u <= 0.0 { continue }
+        let (top, under) = band(i)
+        let away = (1.0 - u) * (if from_left { -760.0f32 } else { 420.0 })
+        let size: f32 = 21.0
+        let x = egg.x - name.len.to_f32() * size * MONO_WIDE / 2.0 + away
+        let gone = 1.0 - ui.clamp01((t - whole_at((top + under) / 2.0)) / 0.2)
+        type_mono(mut view, mut stage, name, name, x, egg.y + ((top + under) / 2.0 - 0.5) * egg.high - size * 0.72, size, letters.with_alpha(gone))
+    }
+    stage.layer_end(view)
+    stage.bleed_end(view)
+    // And then it is an egg as any other: the shell closes from the bottom up.
+    if t > CLOSES {
+        stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+        Shape { high: egg.high + 10.0, color: ink(CREAM), ..egg }.part(mut stage, 1.0 - arrive(t, CLOSES, 0.45), 1.0, 0.0)
+        stage.layer_end(view)
+    }
+    film.words.say(mut stage, view, t, "ONE", Say { x: 56.0, y: 250.0, size: 150.0, align: 0.0, at: 0.0, until: CLOSES - 0.05, comes: .Slam })
+    film.words.say(mut stage, view, t, "CHANGE.", Say { x: 56.0, y: 378.0, size: 150.0, align: 0.0, at: 0.25, until: CLOSES, comes: .Slam, color: ink(EMBER) })
+    film.words.say(mut stage, view, t, "EVERYTHING", Say { x: 56.0, y: 268.0, size: 104.0, align: 0.0, at: WHOLE })
+    film.words.say(mut stage, view, t, "IN IT.", Say { x: 56.0, y: 366.0, size: 104.0, align: 0.0, at: WHOLE + 0.2, color: ink(EMBER) })
+}
+
+/// When it is an egg as any other, and when its shell begins to close.
+const WHOLE: f32 = 5.5
+priv const CLOSES: f32 = WHOLE - 0.1
+const STIRRED: [f32; 3] = [6.5, 7.0, 7.5]
+/// Each lands on a beat.
+fn landing(i: u64) -> f32 { 2.0 + 0.5 * i.to_f32() }
+priv fn arrival(i: u64, t: f32) -> f32 { ui.clamp01((t - landing(i) + 0.30) / 0.30).pow(1.6) }
+priv fn whole_at(down: f32) -> f32 { CLOSES + 0.16 * (1.0 - down) }
+
+priv fn band(i: u64) -> (f32, f32) {
+    let each = 0.90 / HOLDS.len().to_f32()
+    let under = 0.965 - each * i.to_f32()
+    (under - each + 0.010, under)
+}
+
+/// A strip comes in straight, and takes the shape of the egg as it gets there.
+priv fn strip(mut stage: bloodshot.Stage, egg: Shape, i: u64, t: f32) {
+    let u = arrival(i, t)
+    if u <= 0.0 { return }
+    let (_, color, from_left) = HOLDS[i]
+    let (top, under) = band(i)
+    let fits = ui.clamp01((u - 0.6) / 0.4)
+    let away = (1.0 - u) * (if from_left { -760.0f32 } else { 420.0 }) / egg.high
+    let rows = 8u64
+    let flash = bloodshot.impact_push(t - landing(i), 0.3)
+    let c = bloodshot.mix_color(ink(color), ink(CREAM), 0.05 * flash)
+    for k in 0..rows {
+        let (y0, y1) = (between(top, under, k.to_f32() / rows.to_f32()), between(top, under, (k + 1).to_f32() / rows.to_f32()))
+        let (w0, w1) = (between(0.34, egg_half(y0) - 0.012, fits), between(0.34, egg_half(y1) - 0.012, fits))
+        stage.fill_quad_gradient([egg.point(away - w0, y0), egg.point(away + w0, y0), egg.point(away + w1, y1), egg.point(away - w1, y1)], [c, c, c, c], 1.0)
+    }
+}

@@ -5,3 +5,4 @@ node_modules
 .test-run-result
 .offload/
 packages/terminal-host/out/
+assets/trailer/out/

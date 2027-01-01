@@ -1,0 +1,274 @@
+/// What the film sounds like: all of it is made here, from no recording. Every sound is at the time of what it belongs to.
+namespace bloodshot.corvi_trailer
+
+/// Its bars begin a second later than the film, so that each scene and the title begin on the first beat of one.
+priv const UPBEAT: u64 = 2
+/// The bar that begins at a beat of the film.
+priv fn bar(at: u64) -> u32 { ((at - UPBEAT) / 4 + 1).to_u32() }
+
+fn score() -> audio.Buffer {
+    let track = audio.sfx.Track.new(beat(END), audio.SR)
+    track.mix_buffer(music().bounce_raw(audio.KitBank.empty()), beat(UPBEAT), -1.0)
+    sounds(mut track)
+    let out = track.master_clean(-15.5, -1.5)
+    // It begins and ends in silence.
+    let many = out.frames()
+    let (soft, last) = (480u64, (1.5 * audio.SR.to_f64()).to_u64())
+    for i in 0..many {
+        let level = (i.to_f32() / soft.to_f32()).min(1.0) * ((many - 1 - i).to_f32() / last.to_f32()).min(1.0)
+        out.samples[2 * i] *= level
+        out.samples[2 * i + 1] *= level
+    }
+    out
+}
+
+priv fn music() -> audio.Score {
+    let sc = audio.Score.new(audio.Groove.straight(BPM), audio.Key.d_minor(), beat(END) - beat(UPBEAT))
+    // A time of the film, in the time of the music.
+    let (kit, sub, glass) = (audio.Rack.braun_kit(), audio.Rack.warm_analog_sub(), audio.Rack.glass_fm_pluck())
+    sc.space(2.6, 18.0, 0.45, 0.8)
+
+    // Night: two low tones that hardly move, and one that comes closer.
+    for one in [(0u64, 38.0f32, 0.34f32), (0, 45.0, 0.22), (8, 50.0, 0.20), (12, 53.0, 0.18)] {
+        sc.glass(audio.GlassSpec { rack: glass, at_ns: beat(one.0), midi: one.1, vel: one.2, attack_ms: 1800.0, decay_mul: 9.0, detune_cents: 7.0 })
+    }
+    sc.swell(audio.SwellCue { end_ns: beat(EYE - UPBEAT), len_ns: beat(4), midi: 50.0, gain_db: -9.0, breath: 0.6 })
+
+    // The title.
+    let named = beat(TITLE + 2 - UPBEAT)
+    sc.swell(audio.SwellCue { end_ns: named, len_ns: beat(2), midi: 62.0, gain_db: -7.0, breath: 0.35 })
+    sc.boom(audio.BoomSpec { at_ns: named, midi: 26.0, vel: 1.2, decay_ms: 2200.0 })
+    sc.braam(audio.BraamSpec { at_ns: named, dur_ns: beat(5), midi: 38.0, vel: 0.30, swell_ms: 420.0, dissonant_st: 7.0, grit: 0.35 })
+    chord(mut sc, named, 1, 0.62)
+    chord(mut sc, named + beat(4), 6, 0.6)
+    sc.boom(audio.BoomSpec { at_ns: named + beat(4), midi: 34.0, vel: 0.7, decay_ms: 1500.0 })
+    sc.riser_ns(audio.Rack.tension_riser(), named + beat(5), beat(TREE - UPBEAT), -14.0)
+    sc.boom(audio.BoomSpec { at_ns: beat(TREE - UPBEAT), midi: 38.0, vel: 0.7, decay_ms: 700.0 })
+
+    // The tree: it gets going.
+    let (tree, change, agents, flow, window, fast, local, link) = (bar(TREE), bar(CHANGE), bar(AGENTS), bar(FLOW), bar(WINDOW), bar(FAST), bar(LOCAL), bar(LINK))
+    sc.pluck(glass, tree, tree + 1, "1.3.5.8.5.3.5.3.", "7.5.6.8.6.5.6.5.", 4)
+    sc.drums(kit, .ClosedHat, tree, tree + 1, "..x...x...x...x.", "..5...5...5...6.")
+    sc.drums(kit, .Kick, tree, tree + 1, "x.......x.......", "9.......8.......")
+
+    // One change, and the agents: the whole band, but for the two bars in which they ask.
+    for part in [(change, change + 2), (agents, agents + 1), (flow, flow), (flow + 2, flow + 3), (window, window + 3)] {
+        groove(mut sc, kit, sub, part.0, part.1)
+    }
+    // What is missing at the end of it is what the hits of the picture fill.
+    sc.drums(kit, .Kick, change + 3, change + 3, "x.......x...x.x.", "9.......8...6.8.")
+    line_of(mut sc, glass, change, [1, 1, 6, 7])
+    line_of(mut sc, glass, agents, [1, 6])
+    sc.pluck(glass, agents + 2, agents + 2, "1.......2.......", "7.......7.......", 5)
+    sc.drums(kit, .Rim, agents + 2, agents + 3, "....x.......x...", "....5.......5...")
+    sc.bass(sub, agents + 2, agents + 2, "1~~~~~~~~~~~~~~~", "6...............", 1, 0.0)
+    sc.drums(kit, .Kick, agents + 3, agents + 3, "....x...x...x.xx", "....9...8...8.79")
+    sc.drums(kit, .Clap, agents + 3, agents + 3, "........x.....xx", "........8.....68")
+    sc.bass(sub, agents + 3, agents + 3, "....1~1.1.1.5.7.", "....9.6.8.6.7.7.", 1, 0.0)
+    line_of(mut sc, glass, flow, [1])
+    // It is refused: the music stops short, and begins again with it.
+    sc.drums(kit, .Kick, flow + 1, flow + 1, "x...x...........", "9...9...........")
+    sc.bass(sub, flow + 1, flow + 1, "1.1.1.1.........", "8.6.8.6.........", 1, 0.0)
+    line_of(mut sc, glass, flow + 2, [6, 7])
+    line_of(mut sc, glass, window, [1, 6, 3, 7])
+    for i in 0..4u64 { chord(mut sc, beat(WINDOW + 4 * i - UPBEAT), [1i32, 6, 3, 7][i], 0.5) }
+
+    // Blood: two blows, and then a race.
+    for i in 0..2u64 {
+        sc.boom(audio.BoomSpec { at_ns: beat(FAST + i - UPBEAT), midi: 26.0 + 1.0 * i.to_f32(), vel: 1.15, decay_ms: 900.0 })
+        sc.braam(audio.BraamSpec { at_ns: beat(FAST + i - UPBEAT), dur_ns: beat(if i == 0 { 1 } else { 3 }), midi: 38.0 + i.to_f32(), vel: 0.34, swell_ms: 60.0, dissonant_st: 12.0 })
+    }
+    sc.drums(kit, .ClosedHat, fast + 1, fast + 1, "xxxxxxxxxxxxxxxx", "8465746584657465")
+    sc.bass(sub, fast + 1, fast + 1, "1111111111111111", "9575857595758575", 1, 0.0)
+    sc.drums(kit, .Kick, fast + 1, fast + 1, "x...x...x...x...", "9...8...8...8...")
+    // The one is there, and a clock ticks for the other.
+    sc.drums(kit, .Rim, fast + 2, fast + 2, "x...x...x.......", "7...6...6.......")
+    sc.drums(kit, .Kick, fast + 2, fast + 2, "............x.x.", "............7.8.")
+    sc.bass(sub, fast + 2, fast + 2, "............1.5.", "............7.7.", 1, 0.0)
+    groove(mut sc, kit, sub, fast + 3, fast + 3)
+    line_of(mut sc, glass, fast + 3, [1])
+
+    // No account, no cloud: half as fast, until it is carried off.
+    sc.drums(kit, .Kick, local, local + 1, "x.........x.....", "9.........7.....")
+    sc.drums(kit, .Clap, local, local + 1, "........x.......", "........8.......")
+    sc.drums(kit, .ClosedHat, local, local + 1, "x.x.x.x.x.x.x.x.", "6.4.5.4.6.4.5.4.")
+    sc.bass(sub, local, local + 1, "1~~~~~~~6~~~7~~~", "8.......7...7...", 1, 20.0)
+    line_of(mut sc, glass, local, [1, 6])
+    for one in [(8u64, 7i32), (9, 1)] {
+        sc.boom(audio.BoomSpec { at_ns: beat(LOCAL + one.0 - UPBEAT), midi: 26.0, vel: 1.1, decay_ms: 1300.0 })
+        chord(mut sc, beat(LOCAL + one.0 - UPBEAT), one.1, 0.62)
+    }
+
+    // The address, and the raven that takes its place.
+    sc.pluck(glass, link, link + 1, "1...5...3...5...", "6...5...5...5...", 4)
+    sc.bass(sub, link, link + 1, "1~~~~~~~~~~~~~~~", "6...............", 1, 0.0)
+    let sits = beat(LINK + 7 - UPBEAT)
+    sc.swell(audio.SwellCue { end_ns: sits, len_ns: beat(2), midi: 62.0, gain_db: -10.0, breath: 0.3 })
+    sc.boom(audio.BoomSpec { at_ns: sits, midi: 26.0, vel: 1.0, decay_ms: 2000.0 })
+    chord(mut sc, sits, 1, 0.66)
+
+    // And night again.
+    for one in [(0u64, 38.0f32, 0.30f32), (0, 45.0, 0.20), (5, 51.0, 0.15)] {
+        sc.glass(audio.GlassSpec { rack: glass, at_ns: beat(LAST + one.0 - UPBEAT), midi: one.1, vel: one.2, attack_ms: 1200.0, decay_mul: 7.0, detune_cents: 7.0 })
+    }
+    sc.tail_fade(beat(END - 2 - UPBEAT))
+    sc
+}
+
+priv fn groove(mut sc: audio.Score, kit: audio.Rack, sub: audio.Rack, from: u32, to: u32) {
+    sc.drums(kit, .Kick, from, to, "x...x...x...x...", "9...8...9...8...")
+    sc.drums(kit, .Clap, from, to, "....x.......x...", "....8.......8...")
+    sc.drums(kit, .ClosedHat, from, to, "x.xxx.x.x.xxx.x.", "4.73.57.4.73.57.")
+    sc.drums(kit, .OpenHat, from, to, "..............x.", "..............5.")
+    sc.bass(sub, from, to, "1.1..1.1..1.5.7.", "9.6..8.6..8.7.7.", 1, 0.0)
+}
+
+/// An arpeggio for each bar, on a degree of D minor.
+priv fn line_of(mut sc: audio.Score, glass: audio.Rack, from: u32, degrees: [i32]) {
+    for i in 0..degrees.len {
+        let at = from + i.to_u32()
+        let steps = match degrees[i] { 6 => "6.8.3.8.6.8.3.1.", 7 => "7.4.2.4.7.4.2.4.", 3 => "3.5.7.5.3.5.7.5.", _ => "1.3.5.8.5.3.5.7." }
+        sc.pluck(glass, at, at, steps, "7.5.6.7.6.5.6.5.", 4)
+    }
+}
+
+priv fn chord(mut sc: audio.Score, at: u64, degree: i32, vel: f32) {
+    sc.pluck_chord_ns(audio.Rack.glass_fm_pluck().room(0.8), at, audio.Chord.open_studio(sc.key, degree, 3), vel, 9.0)
+}
+
+/// What is seen, heard.
+priv fn sounds(mut tr: audio.sfx.Track) {
+    // The cursor, each time that it lights up, and what knocks from within.
+    for i in 0..8u64 { tr.add_harmonic_tick(i.to_f64() + 0.02, 880.0, 0.1, -30.0) }
+    for i in 0..KNOCKS.len() {
+        let at = at_s(NEST, KNOCKS[i])
+        tr.strike(at, .Wood, 170.0 - 12.0 * i.to_f64(), 160.0, 0.35, 0.0, 0.5)
+        if i > 0 { tr.clack(at + bloodshot.ms(12), 4u32 + i.to_u32(), 110.0, 0.05, 0.22) }
+    }
+    tr.add_anticipation_riser(9.0, 1.1, -15.0)
+    tr.clack(at_s(NEST, 7.95), 9u32, 420.0, 0.0, 0.3)
+    tr.add_harmonic_tick(9.12, 1318.0, 0.0, -20.0)
+    tr.sweep(at_s(TITLE, 0.1), 900.0, 300.0, 1500.0, 1.6, 0.5, 0.0, 0.22)
+    tr.add_cinema_impact(beat_at(TITLE, NAMED.to_f64()), 0.8, -5.0)
+    caw(mut tr, at_s(TITLE, 1.9), 1.0, -9.0)
+
+    // Eggs are laid.
+    for i in 0..LAID.len() { tr.chime(at_s(TREE, LAID[i].3), [587.0f64, 698.0, 880.0, 1047.0, 1175.0, 1397.0, 1760.0][i], 260.0, 0.3, (LAID[i].1 * 2.0), 0.16) }
+
+    for i in 0..2u64 { tr.add_cinema_impact(beat_at(CHANGE, 0.25 * i.to_f64()), 1.0 + 0.2 * i.to_f64(), -8.0) }
+    for i in 0..HOLDS.len() {
+        let at = at_s(CHANGE, landing(i))
+        let side: f32 = if HOLDS[i].2 { -0.6 } else { 0.6 }
+        tr.sweep(at - bloodshot.ms(260), 260.0, 500.0, 2600.0, 1.8, side, side * 0.3, 0.16)
+        tr.sub_lock(at, 150.0, 62.0, 140.0, 0.4)
+        tr.strike(at, .Glass, [294.0f64, 349.0, 440.0, 523.0, 587.0, 698.0][i], 420.0, 0.5, side * 0.3, 0.3)
+    }
+    tr.add_cinema_impact(beat_at(CHANGE, WHOLE.to_f64()), 1.3, -7.0)
+    for at in STIRRED { tr.strike(at_s(CHANGE, at), .Wood, 165.0, 140.0, 0.35, 0.3, 0.42) }
+
+    for i in 0..SEATS.len() {
+        let pan = (SEATS[i].x - W / 2.0) / W * 1.2
+        let at = at_s(AGENTS, hatched(i))
+        tr.clack(at, 6u32, 120.0, pan, 0.34)
+        tr.strike(at, .Glass, [587.0f64, 698.0, 880.0, 1175.0][i], 300.0, 0.6, pan, 0.22)
+        for k in 0..9u64 { tr.key_tick(at + bloodshot.ms(170 + 62 * k), pan, 0.13) }
+    }
+    tr.chime(at_s(AGENTS, ASKED), 880.0, 340.0, 0.4, -0.3, 0.34)
+    tr.chime(at_s(AGENTS, ASKED + 0.17), 1175.0, 620.0, 0.4, -0.3, 0.34)
+    for k in 1..5u64 { tr.key_tick(at_s(AGENTS, ASKED) + beat(k), -0.3, 0.2) }
+    tr.key_tick(at_s(AGENTS, ANSWERED - 0.25), -0.3, 0.6)
+    tr.add_cinema_impact(beat_at(AGENTS, ANSWERED.to_f64()), 1.2, -7.0)
+
+    for i in 0..FLIGHTS.len() {
+        let at = at_s(FLOW, FLIGHTS[i].1)
+        let pan = (STOPS[FLIGHTS[i].0].0 - W / 2.0) / W * 1.2
+        flaps(mut tr, at - bloodshot.ms(480), 2, pan)
+        tr.strike(at, .Wood, 230.0, 90.0, 0.5, pan, 0.4)
+        tr.chime(at, [587.0f64, 698.0, 880.0, 698.0, 880.0, 1175.0][i], 300.0, 0.3, pan, 0.22)
+    }
+    // Refused.
+    tr.sub_lock(at_s(FLOW, REFUSED), 220.0, 70.0, 420.0, 0.5)
+    tr.glide_tone(at_s(FLOW, REFUSED), 380.0, 330.0, 196.0, 0.2, 0.0, 0.3)
+    tr.add_cinema_impact(beat_at(FLOW, AGAIN.to_f64()), 1.0, -6.0)
+    tr.add_anticipation_riser(at_s(WINDOW, 0.0).to_f64() / 1.0e9, 0.5, -16.0)
+
+    for i in 0..PICTURES.len() {
+        let at = at_s(WINDOW, 2.0 * i.to_f32())
+        tr.sweep(at, 420.0, 2800.0, 420.0, 1.5, if i % 2 == 0 { -0.5 } else { 0.5 }, 0.0, 0.24)
+        tr.sub_lock(at, 130.0, 48.0, 200.0, 0.35)
+    }
+
+    for i in 0..2u64 { tr.add_cinema_impact(beat_at(FAST, 0.5 * i.to_f64()), 0.7, -4.0) }
+    tr.sweep(at_s(FAST, RACE - 0.5), 420.0, 400.0, 2600.0, 1.6, 0.0, 0.0, 0.2)
+    flaps(mut tr, at_s(FAST, RACE), 5, 0.0)
+    tr.chime(at_s(FAST, RACE + OPENS.1), 1175.0, 700.0, 0.5, 0.0, 0.5)
+    tr.sub_lock(at_s(FAST, RACE + OPENS.1), 170.0, 60.0, 160.0, 0.4)
+    tr.strike(at_s(FAST, RACE + OPENS.0), .Wood, 120.0, 240.0, 0.3, 0.2, 0.55)
+    tr.add_cinema_impact(beat_at(FAST, WEIGHED.to_f64() + 0.25), 0.8, -7.0)
+
+    tr.strike(at_s(FAST, FALLS), .Metal, 190.0, 380.0, 0.5, 0.2, 0.4)
+    tr.glide_tone(at_s(FAST, FALLS + 0.3), 620.0, 420.0, 70.0, 0.2, 0.1, 0.22)
+
+    tr.add_cinema_impact(beat_at(LOCAL, 0.0), 1.0, -7.0)
+    tr.add_cinema_impact(beat_at(LOCAL, CLOUDLESS.to_f64()), 1.0, -7.0)
+    flaps(mut tr, at_s(LOCAL, CLOUDLESS), 3, 0.5)
+    tr.glide_tone(at_s(LOCAL, LIFTS), 900.0, 240.0, 980.0, 0.4, 0.9, 0.16)
+    flaps(mut tr, at_s(LOCAL, LIFTS), 6, 0.6)
+    caw(mut tr, at_s(LOCAL, LIFTS + 0.12), 1.12, -13.0)
+
+    for n in 1..ADDRESS.len + 1 {
+        let at = at_s(LINK, TYPED + n.to_f32() / TYPES)
+        tr.key_tick(at, -0.2 + 0.4 * n.to_f32() / ADDRESS.len.to_f32(), 0.28 + 0.12 * chance(n.to_u32(), 90u32).to_f64())
+    }
+    flaps(mut tr, at_s(LINK, SITS - 1.2), 4, 0.3)
+    tr.add_cinema_impact(beat_at(LINK, SITS.to_f64()), 0.9, -7.0)
+    caw(mut tr, at_s(LINK, SITS + 0.5), 1.0, -11.0)
+    caw(mut tr, at_s(LINK, SITS + 0.95), 0.94, -13.0)
+
+    for i in 0..5u64 { tr.add_harmonic_tick(beat_at(LAST, i.to_f64()), 880.0, 0.1, -30.0) }
+    tr.strike(at_s(LAST, STIRS), .Wood, 150.0, 170.0, 0.35, 0.0, 0.5)
+    tr.strike(at_s(LAST, STIRS + 0.5), .Wood, 138.0, 170.0, 0.35, 0.0, 0.55)
+    tr.clack(at_s(LAST, STIRS + 0.52), 6u32, 130.0, 0.05, 0.28)
+}
+
+/// So many seconds after a beat, in seconds of the film.
+priv fn beat_at(from: u64, s: f64) -> f64 { beat(from).to_f64() / 1.0e9 + s }
+
+/// Wings: soft beats of air.
+priv fn flaps(mut tr: audio.sfx.Track, at: u64, many: u64, pan: f32) {
+    for i in 0..many { tr.sweep(at + bloodshot.ms(210 * i), 150.0, 700.0, 210.0, 1.1, pan, pan, 0.2) }
+}
+
+/// A raven calls: a hoarse buzz that falls a little, through the hollows of its throat.
+priv fn caw(mut tr: audio.sfx.Track, at: u64, high: f64, level_db: f32) {
+    let rate = 48000.0
+    let many = (0.40 * rate).to_u64()
+    let out = audio.Buffer.silent(audio.SR, many)
+    let hollows: [(f64, f64, f64); 4] = [(880.0, 7.0, 0.9), (1450.0, 8.0, 1.0), (2250.0, 9.0, 0.55), (3300.0, 8.0, 0.25)]
+    let low: [f64; 4] = [0.0; 4]
+    let band: [f64; 4] = [0.0; 4]
+    let (phase, rough) = (0.0f64, 0.0f64)
+    for i in 0..many {
+        let u = i.to_f64() / many.to_f64()
+        let noise = (chance(i.to_u32(), 77u32) * 2.0 - 1.0).to_f64()
+        let hz = 345.0 * high * (1.0 + 0.10 * std.f64.sin(std.f64.PI * u) - 0.16 * u) * (1.0 + 0.05 * noise)
+        phase += hz / rate
+        phase -= phase.floor()
+        rough += 71.0 / rate
+        rough -= rough.floor()
+        let buzz = (1.0 - 2.0 * phase) * (1.0 - 0.55 * rough) + 0.38 * noise
+        let open = (u / 0.06).min(1.0) * ((1.0 - u) / 0.30).min(1.0)
+        let sum = 0.0f64
+        for k in 0..4u64 {
+            let (at_hz, narrow, loud) = hollows[k]
+            let f = 2.0 * std.f64.sin(std.f64.PI * at_hz * high / rate)
+            low[k] += f * band[k]
+            band[k] += f * (buzz - low[k] - band[k] / narrow)
+            sum += band[k] * loud / narrow
+        }
+        let s = (std.f64.tanh(sum * 2.4) * open * 0.8).to_f32()
+        out.samples[2 * i] = s
+        out.samples[2 * i + 1] = s
+    }
+    tr.mix_buffer(out, at, level_db)
+}

@@ -1,0 +1,129 @@
+/// The flat shapes of the film. All are triangles, drawn in the order they are asked for, in the layer that is open.
+namespace bloodshot.corvi_trailer
+
+fn block(mut stage: bloodshot.Stage, x: f32, y: f32, w: f32, h: f32, color: ui.Color, alpha: f32) {
+    stage.fill_polygon([pt(x, y), pt(x + w, y), pt(x + w, y + h), pt(x, y + h)], color, alpha)
+}
+
+fn disc(mut stage: bloodshot.Stage, x: f32, y: f32, r: f32, color: ui.Color, alpha: f32) {
+    if r <= 0.0 { return }
+    let edge: [ui.canvas.Pt; 32] = [pt(0.0, 0.0); 32]
+    for k in 0..32u64 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() / 16.0 * std.f32.PI)
+        edge[k] = pt(x + r * c, y + r * s)
+    }
+    stage.fill_polygon(edge, color, alpha)
+}
+
+fn line(mut stage: bloodshot.Stage, a: ui.canvas.Pt, b: ui.canvas.Pt, wide: f32, color: ui.Color, alpha: f32) {
+    let (dx, dy) = (b.x - a.x, b.y - a.y)
+    let long = (dx * dx + dy * dy).sqrt()
+    if long < 0.01 { return }
+    let (nx, ny) = (-dy / long * wide / 2.0, dx / long * wide / 2.0)
+    stage.fill_polygon([pt(a.x + nx, a.y + ny), pt(b.x + nx, b.y + ny), pt(b.x - nx, b.y - ny), pt(a.x - nx, a.y - ny)], color, alpha)
+}
+
+/// A bow from one place to another, which bends towards a third.
+@derive(Copy)
+struct Bow { from: ui.canvas.Pt, by: ui.canvas.Pt, to: ui.canvas.Pt }
+
+fn Bow.at(b: Bow, u: f32) -> ui.canvas.Pt {
+    let w = 1.0 - u
+    pt(w * w * b.from.x + 2.0 * w * u * b.by.x + u * u * b.to.x, w * w * b.from.y + 2.0 * w * u * b.by.y + u * u * b.to.y)
+}
+
+/// What is square to it at a place, of length 1.
+priv fn Bow.side(b: Bow, u: f32) -> ui.canvas.Pt {
+    let (a, z) = (b.at((u - 0.01).max(0.0)), b.at((u + 0.01).min(1.0)))
+    let long = ((z.x - a.x) * (z.x - a.x) + (z.y - a.y) * (z.y - a.y)).sqrt().max(0.0001)
+    pt(-(z.y - a.y) / long, (z.x - a.x) / long)
+}
+
+/// Draw the first part of a bow, which goes from one width to another.
+fn Bow.draw(b: Bow, mut stage: bloodshot.Stage, upto: f32, wide: (f32, f32), steps: u64, color: ui.Color, alpha: f32) {
+    if upto <= 0.0 { return }
+    for k in 0..steps {
+        let (u0, u1) = (k.to_f32() / steps.to_f32() * upto, (k + 1).to_f32() / steps.to_f32() * upto)
+        let (p0, p1) = (b.at(u0), b.at(u1))
+        let (n0, n1) = (b.side(u0), b.side(u1))
+        let (w0, w1) = (between(wide.0, wide.1, u0) / 2.0, between(wide.0, wide.1, u1) / 2.0)
+        stage.fill_quad_gradient([
+            pt(p0.x + n0.x * w0, p0.y + n0.y * w0), pt(p1.x + n1.x * w1, p1.y + n1.y * w1)
+            pt(p1.x - n1.x * w1, p1.y - n1.y * w1), pt(p0.x - n0.x * w0, p0.y - n0.y * w0)
+        ], [color, color, color, color], alpha)
+    }
+}
+
+/// Half the width of an egg of height 1, from its top at 0 to its bottom at 1.
+fn egg_half(down: f32) -> f32 {
+    let s = 1.0 - 2.0 * ui.clamp01(down)
+    0.39 * (1.0 - s * s).max(0.0).sqrt() * (1.0 - 0.17 * s - 0.04 * s * s)
+}
+
+/// A flat egg: where its middle is, how high it is, and how far it leans, in radians.
+@derive(Copy)
+struct Shape { x: f32, y: f32, high: f32, lean: f32 = 0.0, color: ui.Color, alpha: f32 = 1.0 }
+
+fn Shape.point(e: Shape, x: f32, y: f32) -> ui.canvas.Pt {
+    // It rocks on its bottom.
+    let (s, c) = std.f32.sin_cos(e.lean)
+    let (px, py) = (x * e.high, (y - 1.0) * e.high)
+    pt(e.x + px * c - py * s, e.y + e.high / 2.0 + px * s + py * c)
+}
+
+priv fn row_at(from: f32, to: f32, u: f32) -> f32 {
+    let (a, b) = (std.f32.acos(1.0 - 2.0 * ui.clamp01(from)), std.f32.acos(1.0 - 2.0 * ui.clamp01(to)))
+    (1.0 - std.f32.cos(between(a, b, u))) / 2.0
+}
+
+/// The egg from one height to another, as a whole or with teeth at the one edge that is not an end of it.
+fn Shape.part(e: Shape, mut stage: bloodshot.Stage, from: f32, to: f32, teeth: f32) {
+    let rows = 26u64
+    let dark = bloodshot.mix_color(e.color, ink(0x1a0836), 0.42)
+    for k in 0..rows {
+        // Its ends are the roundest, so the rows are closest there.
+        let (y0, y1) = (row_at(from, to, k.to_f32() / rows.to_f32()), row_at(from, to, (k + 1).to_f32() / rows.to_f32()))
+        let (w0, w1) = (egg_half(y0), egg_half(y1))
+        // Light falls on it from the upper left.
+        let s0 = bloodshot.mix_color(e.color, dark, ui.clamp01(0.25 + 0.75 * y0))
+        let s1 = bloodshot.mix_color(e.color, dark, ui.clamp01(0.25 + 0.75 * y1))
+        stage.fill_quad_gradient([e.point(-w0, y0), e.point(0.30 * w0, y0), e.point(0.30 * w1, y1), e.point(-w1, y1)], [e.color, e.color, e.color, e.color], e.alpha)
+        stage.fill_quad_gradient([e.point(0.30 * w0, y0), e.point(w0, y0), e.point(w1, y1), e.point(0.30 * w1, y1)], [e.color, s0, s1, e.color], e.alpha)
+    }
+    if teeth == 0.0 { return }
+    let edge = if from <= 0.0 { to } else { from }
+    let half = egg_half(edge)
+    let many = 7u64
+    for k in 0..many {
+        let (a, b) = (between(-half, half, k.to_f32() / many.to_f32()), between(-half, half, (k + 1).to_f32() / many.to_f32()))
+        let shade = if k < 5 { e.color } else { bloodshot.mix_color(e.color, dark, 0.6) }
+        stage.fill_polygon([e.point(a, edge), e.point((a + b) / 2.0, edge + teeth), e.point(b, edge)], shade, e.alpha)
+    }
+}
+
+fn Shape.whole(e: Shape, mut stage: bloodshot.Stage) { e.part(mut stage, 0.0, 1.0, 0.0) }
+
+/// A nest, seen from the side: its rim is at a place, and what is in it is drawn before this.
+fn nest_front(mut stage: bloodshot.Stage, x: f32, y: f32, wide: f32, seed: u32, alpha: f32) {
+    for i in 0..18u32 {
+        let c = chance(i, seed)
+        let (l, r) = (-0.5 + 0.10 * chance(i, seed + 1u32), 0.5 - 0.10 * chance(i, seed + 2u32))
+        let (yl, yr) = (0.13 * (chance(i, seed + 3u32) - 0.35), 0.13 * (chance(i, seed + 4u32) - 0.35))
+        let deep = 0.12 + 0.46 * (i.to_f32() / 18.0)
+        let color = if i % 6u32 == 1u32 { ink(ULTRAMARINE) } else if i % 6u32 == 4u32 { ink(ORANGE) } else { bloodshot.mix_color(ink(0x0b0618), ink(0x2e1a4a), c) }
+        let bow = Bow { from: pt(x + l * wide, y + yl * wide), by: pt(x + 0.3 * (c - 0.5) * wide, y + deep * 1.5 * wide), to: pt(x + r * wide, y + yr * wide) }
+        bow.draw(mut stage, 1.0, (0.022 * wide, 0.030 * wide), 9, color, alpha)
+    }
+}
+
+/// What a computer says, in its own typeface. It is on top of boxes that are drawn with `box`, and under all flat shapes of its layer.
+fn type_mono(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, x: f32, y: f32, size: f32, color: ui.Color) {
+    if text.len == 0 { return }
+    bloodshot.draw_text(mut view, mut stage, key, text, bloodshot.TextSpec { x, y, size_pt: size, face: MONO, ink: color })
+}
+/// A letter of it is this wide, for a size of 1.
+const MONO_WIDE: f32 = 0.6
+
+fn box(mut view: ui.View<bloodshot.PreviewMsg>, key: str, x: f32, y: f32, w: f32, h: f32, how: bloodshot.PanelSpec) {
+    let _ = bloodshot.draw_panel(mut view, key, ui.Rect.new(x, y, w, h), how)
+}

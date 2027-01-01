@@ -1,0 +1,193 @@
+/// What every scene shares: the clock, the colours of Dusk, and how words come and go.
+namespace bloodshot.corvi_trailer
+
+/// Every cut and every hit is on this: half a second a beat, two seconds a bar.
+const BPM: f64 = 120.0
+fn beat(n: u64) -> u64 { bloodshot.BeatGrid.new(BPM).beat_ns(n) }
+
+const W: f32 = 960.0
+const H: f32 = 540.0
+
+const ORANGE: u32 = 0xfd6701
+/// The same orange, lighter: for words, which have to be read on the sky.
+const EMBER: u32 = 0xff7a1c
+const ULTRAMARINE: u32 = 0x0019fc
+const CREAM: u32 = 0xfff0dc
+const NIGHT: u32 = 0x030522
+const GREEN: u32 = 0x3ddc84
+const YELLOW: u32 = 0xffc53d
+const RED: u32 = 0xff5470
+const LILAC: u32 = 0xa9a8ff
+
+fn ink(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+fn veil(rgb: u32, alpha: f32) -> ui.Color { ui.Color.from_rgb(rgb, alpha) }
+fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+/// So many seconds after a beat, as a time of the film.
+fn at_s(from: u64, s: f32) -> u64 { beat(from) + (s.to_f64() * 1.0e9).to_u64() }
+
+/// Seconds since a time in the film: negative before it.
+fn since(t_ns: u64, from_ns: u64) -> f32 {
+    if t_ns >= from_ns { (t_ns - from_ns).to_f32() / 1.0e9 } else { -((from_ns - t_ns).to_f32() / 1.0e9) }
+}
+
+/// How far a move is that starts at `from` and takes `long`, in seconds: 0 before it and 1 after, and it lands softly.
+fn arrive(t: f32, from: f32, long: f32) -> f32 { bloodshot.ease_at(bloodshot.Ease.snap(), ui.clamp01((t - from) / long)) }
+/// The same, slow at both ends.
+fn glide(t: f32, from: f32, long: f32) -> f32 { bloodshot.ease_at(bloodshot.Ease.CubicInOut, ui.clamp01((t - from) / long)) }
+/// The same, ever faster until it is there.
+fn rush(t: f32, from: f32, long: f32) -> f32 { bloodshot.ease_at(bloodshot.Ease.CubicIn, ui.clamp01((t - from) / long)) }
+fn between(a: f32, b: f32, u: f32) -> f32 { a + (b - a) * u }
+
+/// Dusk, as Corvi's own theme has it (`apps/window/theme/src/sky.blood`).
+@derive(Copy) priv struct Stop { at: f32, color: u32 }
+priv const DUSK: [Stop; 5] = [
+    Stop { at: 0.0, color: 0x030522 }, Stop { at: 0.34, color: 0x0a1499 }, Stop { at: 0.6, color: 0x3d1b9a }
+    Stop { at: 0.86, color: 0xa8360f }, Stop { at: 1.0, color: 0xfd7b14 }
+]
+priv const RIDGE: [(f32, f32); 9] = [
+    (0.0, 0.6), (0.1, 0.35), (0.22, 0.52), (0.35, 0.2), (0.48, 0.45), (0.6, 0.3), (0.72, 0.5), (0.85, 0.25), (1.0, 0.45)
+]
+
+/// The sky, and the hills before it. `dusk` is how much of its light there is: at 0 it is night. `low` moves the hills down.
+fn sky(mut stage: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, t: f32, dusk: f32, low: f32) {
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
+    for i in 0..DUSK.len() - 1 {
+        let (a, b) = (DUSK[i], DUSK[i + 1])
+        let top = bloodshot.mix_color(ink(NIGHT), ink(a.color), dusk)
+        let under = bloodshot.mix_color(ink(NIGHT), ink(b.color), dusk)
+        stage.fill_quad_gradient([pt(0.0, a.at * H), pt(W, a.at * H), pt(W, b.at * H), pt(0.0, b.at * H)], [top, top, under, under])
+    }
+    // The stars: each in its own place, and of its own brightness, which breathes.
+    for i in 0..70u32 {
+        let (x, y) = (chance(i, 1u32) * W, chance(i, 2u32).pow(1.4) * H * 0.62)
+        let glow = 0.25 + 0.55 * chance(i, 3u32) + 0.15 * std.f32.sin(t * (0.6 + chance(i, 4u32)) + i.to_f32())
+        let r = 0.45 + 0.6 * chance(i, 5u32)
+        stage.fill_polygon([pt(x - r, y), pt(x, y - r), pt(x + r, y), pt(x, y + r)], ink(CREAM), glow * (1.0 - y / H))
+    }
+    let hills = bloodshot.mix_color(ink(0x01020f), ink(0x21093a), dusk)
+    let top = H - 130.0 + low
+    for i in 0..RIDGE.len() - 1 {
+        let ((x0, y0), (x1, y1)) = (RIDGE[i], RIDGE[i + 1])
+        stage.fill_polygon([pt(x0 * W, top + y0 * 130.0), pt(x1 * W, top + y1 * 130.0), pt(x1 * W, H + low.max(0.0)), pt(x0 * W, H + low.max(0.0))], hills, 1.0)
+    }
+    stage.layer_end(v)
+}
+
+/// One colour behind everything.
+fn plain(mut stage: bloodshot.Stage, view: ui.View<bloodshot.PreviewMsg>, color: ui.Color) {
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+    stage.fill_polygon([pt(0.0, 0.0), pt(W, 0.0), pt(W, H), pt(0.0, H)], color, 1.0)
+    stage.layer_end(view)
+}
+
+/// A number from 0 to 1 that is always the same for the same two.
+fn chance(i: u32, of: u32) -> f32 {
+    let x = i.wrapping_mul(374761393u32).wrapping_add(of.wrapping_mul(668265263u32)).wrapping_add(97u32)
+    let y = (x ^ (x >> 13u32)).wrapping_mul(1274126177u32)
+    ((y ^ (y >> 16u32)) % 100003u32).to_f32() / 100003.0
+}
+
+/// The typeface of the words, and that of what a computer says.
+const LOUD: u8 = 16u8
+const MONO: u8 = 17u8
+const LOUD_FILE: str = "src/examples/studies/corvi_trailer/fonts/BarlowCondensed-ExtraBold.ttf"
+const MONO_FILE: str = "assets/fonts/ibm-plex-mono-400.ttf"
+
+/// Each word of the film is shaped once, before the first frame.
+struct Words { shaped: Vec<Word> }
+priv struct Word { text: str, line: bloodshot.DisplayLine }
+/// As large as the largest word is: what is enlarged shows that its curves are made of lines.
+priv const SHAPED: f32 = 400.0
+
+fn Words.shape(texts: [str]) -> Words needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    let shaped: Vec<Word> = []
+    for text in texts {
+        let face = bloodshot.DisplayFace { slot: LOUD, size_pt: SHAPED, tracking_em: 0.005, hang_leading: true }
+        shaped.push(Word { text: text.clone(), line: bloodshot.DisplayLine.shape(text, face)? })
+    }
+    Words { shaped }
+}
+
+/// How words come.
+@derive(Copy, Eq)
+enum Comes {
+    /// Letter by letter out of their own line.
+    Rise
+    /// As one body, from close to the camera: for a hit.
+    Slam
+}
+
+/// Words on the screen: where, how large, and when they come and go, in seconds.
+@derive(Copy)
+struct Say {
+    x: f32 = 480.0
+    /// Their baseline.
+    y: f32 = 290.0
+    size: f32 = 120.0
+    align: f32 = 0.5
+    color: ui.Color = ui.Color.from_rgb(CREAM, 1.0)
+    at: f32 = 0.0
+    until: f32 = 1000.0
+    comes: Comes = Comes.Rise
+}
+
+fn Words.say(w: Words, mut stage: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, t: f32, text: str, how: Say) {
+    if t <= how.at || t >= how.until + 0.5 { return }
+    for i in 0..w.shaped.len() {
+        if w.shaped[i].text != text { continue }
+        let spot = bloodshot.DisplaySpot { x: how.x, y: how.y, align: how.align, scale: how.size / SHAPED, ink: how.color }
+        let gone: Option<f32> = if t > how.until { .Some(t - how.until) } else { .None }
+        match how.comes {
+            .Rise => {
+                let rise = bloodshot.MaskedRise { since_s: t - how.at, exit_s: gone, gap_s: 0.016, response_s: 0.42, out_response_s: 0.3, lean: 0.10 }
+                rise.draw(mut stage, v, w.shaped[i].line, spot)
+            }
+            .Slam => {
+                let land = bloodshot.WordLanding { since_s: t - how.at, gap_s: 0.0, response_s: 0.22, from_scale: 1.9 }
+                let fade = 1.0 - ui.clamp01((t - how.until) / 0.12)
+                let near = 1.0 - ui.clamp01((t - how.at) / 0.16)
+                // So close to the camera, its ends are off the screen.
+                stage.bleed_begin(v)
+                stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: fade, blur_px: 20.0 * near * near })
+                w.shaped[i].line.draw_with(mut stage, spot) { k, n => land.pose(k, n, how.size) }
+                stage.layer_end(v)
+                stage.bleed_end(v)
+            }
+        }
+        return
+    }
+    // Not in `SAID`: a film without one of its words is not made.
+    assert w.has(text)
+}
+
+/// Words at rest in the layer that is open, for what moves as one with other things.
+fn Words.put(w: Words, mut stage: bloodshot.Stage, text: str, how: Say) {
+    for i in 0..w.shaped.len() {
+        if w.shaped[i].text != text { continue }
+        w.shaped[i].line.draw(mut stage, bloodshot.DisplaySpot { x: how.x, y: how.y, align: how.align, scale: how.size / SHAPED, ink: how.color })
+        return
+    }
+    // Not in `SAID`: a film without one of its words is not made.
+    assert w.has(text)
+}
+
+priv fn Words.has(w: Words, text: str) -> bool {
+    for one in w.shaped { if one.text == text { return true } }
+    false
+}
+
+/// How wide words are at a size.
+fn Words.width(w: Words, text: str, size: f32) -> f32 {
+    for i in 0..w.shaped.len() { if w.shaped[i].text == text { return w.shaped[i].line.width_pt * size / SHAPED } }
+    0.0
+}
+
+/// The film stock: a soft glow around what is bright, darker corners, and a grain that is new in every frame.
+fn stock(frame: u64) -> bloodshot.gpu.CinemaGrade {
+    bloodshot.gpu.CinemaGrade {
+        bloom_threshold: 0.62, bloom_radius_px: 34.0, bloom_intensity: 0.26, vignette: 0.22
+        grain: 0.018, log_contrast: 1.02
+    }.with_grain_frame(frame, 0)
+}

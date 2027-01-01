@@ -1,0 +1,41 @@
+/// Where to get it, typed at a prompt, and the raven takes its place in the icon.
+namespace bloodshot.corvi_trailer
+
+priv const ADDRESS: str = "github.com/wwbakker/corvi"
+const TYPED: f32 = 1.0
+/// So many letters in a second.
+const TYPES: f32 = 16.0
+const SITS: f32 = 3.5
+
+fn letters_typed(t: f32) -> u64 { std.num.min<u64>(((t - TYPED) * TYPES).max(0.0).to_u64(), ADDRESS.len) }
+
+fn show_link(film: Film, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>, t: f32) {
+    plain(mut stage, view, ink(0x02030f))
+    let size: f32 = 38.0
+    let n = letters_typed(t)
+    let wide = (ADDRESS.len + 2).to_f32() * size * MONO_WIDE
+    let (x, y) = ((W - wide) / 2.0, 350.0f32)
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform { opacity: arrive(t, 0.1, 0.3) })
+    type_mono(mut view, mut stage, "prompt", ">", x, y, size, ink(ORANGE))
+    type_mono(mut view, mut stage, "address", ADDRESS[0..n], x + 2.0 * size * MONO_WIDE, y, size, ink(CREAM).with_alpha(ui.clamp01((t - TYPED) * 8.0)))
+    let typing = t > TYPED && n < ADDRESS.len
+    if typing || t - t.floor() < 0.5 { block(mut stage, x + (2 + n).to_f32() * size * MONO_WIDE + 2.0, y + 5.0, size * MONO_WIDE - 3.0, size * 1.06, ink(ORANGE), 1.0) }
+    stage.layer_end(view)
+
+    // The icon waits, empty, until it comes.
+    let (ix, iy, side) = (480.0f32, 196.0f32, 196.0f32)
+    let here = arrive(t, 0.1, 0.3)
+    let hit = bloodshot.impact_push(t - SITS, 0.4)
+    stage.layer_begin(view, bloodshot.gpu.LayerTransform { opacity: here, ty: 5.0 * hit, sx: 1.0 + 0.03 * hit, sy: 1.0 - 0.03 * hit, anchor_x: ix, anchor_y: iy + side / 2.0 })
+    box(mut view, "icon", ix - side / 2.0, iy - side / 2.0, side, side, bloodshot.PanelSpec { radius: 43.0, fill: ink(0x000000), border: veil(LILAC, 0.75), border_w: 2.0 })
+    stage.layer_end(view)
+    let u = glide(t, SITS - 1.3, 1.3)
+    if u > 0.0 {
+        let at = Bow { from: pt(1040.0, 20.0), by: pt(660.0, -30.0), to: pt(ix, iy) }.at(u)
+        let air = (1.0 - u) * 5.0
+        stage.layer_begin(view, bloodshot.gpu.LayerTransform {})
+        film.raven.draw(mut stage, Pose { x: at.x, y: at.y + 5.0 * hit, size: between(120.0, side, u), lean: -0.55 * air.min(1.0), legs: 1.0 - 0.8 * air.min(1.0), wing: between(1.0, flap(t, 0.3), air.min(1.0)) })
+        stage.layer_end(view)
+    }
+    film.words.say(mut stage, view, t, "OPEN SOURCE. MAC AND LINUX.", Say { y: 476.0, size: 50.0, at: 4.0, color: ink(LILAC) })
+}

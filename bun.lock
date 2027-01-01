@@ -9,6 +9,7 @@
         "@corvi/server": "workspace:*",
         "@corvi/terminal-host": "workspace:*",
         "@corvi/test-support": "workspace:*",
+        "@corvi/window": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.5.0",
