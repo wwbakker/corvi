@@ -37,15 +37,15 @@ test "the bird that opens the drawer says so" {
 test "a terminal and a view take turns when there is no room for both" {
     let d = Desk.narrow([.Go(.Change { at: 2, view: .Plan })])
     let own = d.m.terminals_of(.Change(2))
-    assert d.m.split_of(own.view_of()) is .ViewOnly && d.m.split is .Both
+    assert d.m.split_of(own.view_of()) is .ViewOnly && d.m.split is .None
     assert d.w.rect_of(panes_area().child("terminal")) is .None
     d.m.update(.Terminal(own[1]))
     d.show()
-    assert d.m.terminal == own[1] && d.m.split is .TerminalOnly
+    assert d.m.terminal == own[1] && d.m.split_now() is .TerminalOnly
     assert d.click("body/page/work/views/Workflow")
     assert d.m.split_of(own.view_of()) is .ViewOnly
     assert d.click("body/page/work/behind/sheet/panes/view/view-head/size")
-    assert d.m.split is .TerminalOnly
+    assert d.m.split_now() is .TerminalOnly
     // Wide again, a view has the terminal beside it.
     d.m.update(.Go(.Change { at: 2, view: .Plan }))
     d.m.habits.window = Room { w: 1280.0, h: 840.0 }
@@ -122,6 +122,107 @@ test "a window that gets another size is drawn again, and one that only gets the
     assert s.sees(.Some(ui.WindowInfo { w: 1280.0, h: 840.0 })) == NOTHING
     assert s.sees(.Some(ui.WindowInfo { w: 1280.0, h: 840.0, focused: true })) == AGAIN && s.m.habits.is_focused
     assert s.sees(.Some(ui.WindowInfo { w: 700.0, h: 840.0, focused: true })) == DRAW_AND_LOOK && s.m.is_narrow()
+}
+
+/// The window on this page, which has a terminal, in a window of this width.
+priv fn Desk.shared(to: Screen, width: f32) -> Desk {
+    let d = Desk.opened([.Go(to)])
+    if d.m.strip().is_empty() && to is .Project { at, .. } { d.m.terminals.push(Terminal { owner: .Project(at), name: "Shell", agent: false }) }
+    d.resize(width)
+    d
+}
+
+/// Lay out in a window of this width.
+priv fn Desk.resize(mut d: Desk, width: f32) {
+    d.m.habits.window = Room { w: width, h: 840.0 }
+    d.send(.Resize { width, height: 840.0 })
+}
+
+priv fn Desk.width_of(d: Desk, part: str) -> f32 { if d.w.rect_of(panes_area().child(part)) is .Some(it) { it.w } else { 0.0 } }
+
+/// Every view that has a terminal beside it, and the least width in which it is of use.
+priv const SHARED_VIEWS: [(Screen, f32); 13] = [
+    (Screen.Change { at: 2, view: .Plan }, 400.0), (.Change { at: 2, view: .Workflow }, 720.0), (.Change { at: 2, view: .Dashboard }, 400.0)
+    (.Change { at: 2, view: .Files }, 740.0), (.Change { at: 2, view: .Transcripts }, 660.0), (.Change { at: 2, view: .Questions }, 400.0)
+    (.Project { at: 0, view: .Overview }, 400.0), (.Project { at: 0, view: .Changes }, 400.0), (.Project { at: 0, view: .Files }, 740.0)
+    (.Project { at: 0, view: .Schedules }, 400.0), (.Project { at: 0, view: .Feedback }, 400.0), (.Project { at: 0, view: .Insights }, 700.0)
+    (.Project { at: 0, view: .Settings }, 560.0)
+]
+
+test "a view is beside the terminal from the width on in which both are of use, and both have that width then" {
+    for (screen, least) in SHARED_VIEWS {
+        // The column and its edge, what is around both, and the terminal.
+        let limit = 224.0 + 6.0 + 112.0 + 400.0 + least
+        let d = Desk.shared(screen, limit)
+        std.test.assert_eq("$screen has a terminal", d.m.strip().is_empty(), false)
+        std.test.assert_eq("$screen at its limit", (d.width_of("terminal").round(), d.width_of("view").round()), (400.0, least))
+        d.resize(limit - 1.0)
+        std.test.assert_eq("$screen under it", d.m.split_now(), Split.ViewOnly)
+        std.test.assert_eq("$screen has the page", d.width_of("terminal"), 0.0)
+        d.resize(1920.0)
+        std.test.assert_eq("$screen in a large window", d.m.split_now(), Split.Both)
+    }
+}
+
+test "a terminal that is asked for is beside the view when both fit, and has the page otherwise" {
+    for (width, split) in [(1280.0f32, Split.TerminalOnly), (1920.0, .Both)] {
+        let d = Desk.shared(.Change { at: 2, view: .Files }, width)
+        d.m.update(.Arrange(.ViewOnly))
+        d.m.update(.Terminal(d.m.strip()[1]))
+        std.test.assert_eq("at $width", d.m.split_now(), split)
+    }
+}
+
+test "what does not fit is beside the terminal when you choose so, until another view is opened" {
+    let d = Desk.shared(.Change { at: 2, view: .Files }, 1280.0)
+    std.test.assert_eq("the button", d.m.terminal_back(), "Show the terminal too")
+    assert d.click("body/page/work/behind/sheet/panes/view/view-head/size")
+    assert d.m.split_now() is .Both && d.width_of("terminal") > 0.0
+    // A terminal that is picked now changes nothing about it.
+    d.m.update(.Terminal(d.m.strip()[1]))
+    assert d.m.split_now() is .Both
+    assert d.click("body/page/work/views/Workflow")
+    assert d.m.split_now() is .ViewOnly
+}
+
+test "a project's files are not put beside the terminal where their tree leaves no room for a file" {
+    for (width, split) in [(1191.0f32, Split.TerminalOnly), (1192.0, .Both)] {
+        let d = Desk.shared(.Project { at: 2, view: .Files }, width)
+        assert d.click("body/page/work/behind/sheet/panes/view/view-head/size")
+        std.test.assert_eq("at $width", d.m.split_now(), split)
+        // A drag of the tree does not take the terminal away under the pointer, nor bring it.
+        for list in [170.0f32, 560.0] {
+            d.m.widen(.List, list)
+            std.test.assert_eq("at $width with a tree of $list", d.m.split_now(), split)
+        }
+    }
+}
+
+test "a view that had the page for a while goes by the room again" {
+    let d = Desk.shared(.Change { at: 2, view: .Plan }, 1280.0)
+    for split in [Split.ViewOnly, .Both] {
+        assert d.click("body/page/work/behind/sheet/panes/view/view-head/size")
+        std.test.assert_eq("after a press", d.m.split_now(), split)
+    }
+    d.resize(1000.0)
+    std.test.assert_eq("in a smaller window", d.m.split_now(), Split.ViewOnly)
+}
+
+test "the edge between a terminal and a view stops at the least width of both, and what you chose before is kept" {
+    // There are 1200 for both here, of which the workflow needs 720 and the terminal 400. Each: what was chosen, how far the
+    // pointer goes, what is chosen then, and how wide the terminal is drawn.
+    let drags: [(f32, f32, f32, f32); 6] = [
+        (50.0, 0.0, 50.0, 480.0), (50.0, 300.0, 50.0, 480.0), (36.0, 300.0, 40.0, 480.0), (36.0, -300.0, 400.0 / 12.0, 400.0)
+        (20.0, 0.0, 20.0, 400.0), (50.0, -60.0, 35.0, 420.0)
+    ]
+    for (before, by, chosen, drawn) in drags {
+        let d = Desk.shared(.Change { at: 2, view: .Workflow }, 1542.0)
+        d.m.widen(.Terminal, before)
+        d.m.update(.Habit(.Drag { edge: .Terminal, by: 0.0, is_start: true }))
+        d.m.update(.Habit(.Drag { edge: .Terminal, by, is_start: false }))
+        d.show()
+        std.test.assert_eq("$before moved by $by", ((d.m.habits.share * 10.0).round(), d.width_of("terminal").round()), ((chosen * 10.0).round(), drawn))
+    }
 }
 
 /// How wide the column is in a window of this width.

@@ -136,7 +136,7 @@ fn Model.talk_heard(mut m: Model, talk: Talk, status: u64, body: str) {
             m.outdate(.Agents)
             if !is_good { m.notice = corvi_core.refusal_of(status, body) }
             // Its window is in front on the server: the terminal shows it.
-            else if call is .Open { m.split = .TerminalOnly }
+            else if call is .Open { m.split = .Some(.TerminalOnly) }
         }
     }
 }

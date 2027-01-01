@@ -105,8 +105,8 @@ bun run sandbox:server --stop <root>                # ends it, from anywhere
 It runs until it is stopped: start it in the background, never in a shell with a time limit. **Never test with the installed
 app**, and never let a server from a checkout use its files.
 
-In a picture of another size the text of an editor is still wrapped for the usual one, which only a real window does again: use
-`drive.ts` to look at that.
+A picture is drawn once, and nothing in it is measured. So in one of another size the text of an editor is still wrapped for the usual one, and
+what goes under a file where there is little room is still beside it. Use `drive.ts` to look at those.
 
 The pictures of the manual (`docs/images`) are some of those that `--shots` makes. Take them again when they are wrong, and
 look at them before you commit them.
