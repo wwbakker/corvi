@@ -188,3 +188,71 @@ test "nothing is lost of what the schedules of this computer were, also when a f
         std.test.assert_eq("with what was set aside", corvi_base.text_field(object_at("$schedules/shop/open.json")? ?? .Null, "since"), .Some("2026-01-02T09:00:00.000Z"))
     }
 }
+
+test "only what an older version left goes from the state folder" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-old-state")?
+        defer temp.close_quiet()
+        let (state, kept) = ("${temp.path()}/state", "${temp.path()}/kept")
+        for one in ["$state/client", "$state/app-dev", "$state/claude-reporter", "$state/sandboxes/shop/home", "$state/containers/w-1/home", kept.clone()] { std.sys.Fs.make_dir_all(one)? }
+        for path in [
+            "client/app.js", "app-dev/main.cjs", "theme-bg", "terminal-snapshots.json", "machine-pools.json", "corvi-app-4000.pid", "corvi-app-4100.pid", "sandboxes/shop/home/auth.json"
+            "corvi-app-4000.json", "corvi-app-.pid", "corvi-app-x1.pid", "host.sock.pid", "terminal-windows.json", "claude-reporter/a-1.pid", "log", "not-known"
+        ] { std.sys.write_text("$state/$path", "x")? }
+        std.sys.write_text("$state/unused-images.json", quoted("{'corvi-environment:a1':1,'corvi-environment:b2':2}"))?
+        // What is reached by a link loses the link, and stays: a folder that somebody put elsewhere, and what a home linked to.
+        std.sys.write_text("$kept/mine.txt", "x")?
+        for link in ["client-chunks", "containers/w-1/home/work"] { std.sys.Fs.symlink(kept, "$state/$link")? }
+
+        let reports: Vec<Report> = []
+        clean_state(state, mut reports)?
+        let left: Vec<str> = ["claude-reporter", "corvi-app-.pid", "corvi-app-4000.json", "corvi-app-x1.pid", "host.sock.pid", "log", "not-known", "terminal-windows.json"]
+        std.test.assert_eq("left", corvi_base.names_in(state)?, left)
+        std.test.assert_eq("elsewhere", corvi_base.names_in(kept)?, ["mine.txt"])
+        std.test.assert_eq("told", reports.map { it => "${it.detail.split(". ")[0]}. ${it.detail.split(". ")[1]}" }, ["$state/sandboxes is gone. It had shop", "$state/containers is gone. It had w-1", "Nothing uses them any more. Remove them with podman, or with docker when that is what you had: podman rmi corvi-environment:a1 corvi-environment:b2"])
+
+        clean_state(state, mut reports)?
+        std.test.assert_eq("a second time", (corvi_base.names_in(state)?, reports.len()), (left, 3))
+    }
+}
+
+fn set_mode(path: str, mode: str) needs { std.sys.Process } {
+    let command = std.sys.command("chmod")
+    for word in [mode.clone(), path.clone()] { command.args.push(word.clone()) }
+    let _ = try std.sys.Process.run_status(command)
+}
+
+test "a home that cannot be deleted is told, and the rest goes on" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-old-state")?
+        defer temp.close_quiet()
+        let state = temp.path()
+        for one in ["$state/sandboxes/cart", "$state/sandboxes/shop", "$state/containers/w-1"] { std.sys.Fs.make_dir_all(one)? }
+        std.sys.write_text("$state/sandboxes/shop/mine.txt", "x")?
+        // As the module cache of Go is.
+        set_mode("$state/sandboxes/shop", "555")
+        // The superuser can write there all the same.
+        let is_superuser = (try std.sys.write_text("$state/sandboxes/shop/probe", "x")) is .Ok(_)
+        std.sys.write_text("$state/unused-images.json", quoted("{'corvi-environment:a1':1}"))?
+        let reports: Vec<Report> = []
+        clean_state(state, mut reports)?
+        if is_superuser { return }
+        set_mode("$state/sandboxes/shop", "755")
+        std.test.assert_eq("left", corvi_base.names_in(state)?, ["sandboxes"])
+        assert reports.len() == 3 && reports[0].title.ends_with("could not all be deleted") && reports[0].detail.starts_with("$state/sandboxes: ") && reports[0].detail.contains(". It had cart, shop. Left: ")
+    }
+}
+
+test "homes that are somewhere else by a link stay there, and are told" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-old-state")?
+        defer temp.close_quiet()
+        let (state, disk) = ("${temp.path()}/state", "${temp.path()}/disk")
+        for one in [state.clone(), "$disk/shop"] { std.sys.Fs.make_dir_all(one)? }
+        std.sys.Fs.symlink(disk, "$state/sandboxes")?
+        let reports: Vec<Report> = []
+        clean_state(state, mut reports)?
+        std.test.assert_eq("left", (corvi_base.names_in(state)?.len(), corvi_base.names_in(disk)?), (0, ["shop"]))
+        assert reports.len() == 1 && reports[0].detail.starts_with("$state/sandboxes led to $disk, which is still there.")
+    }
+}

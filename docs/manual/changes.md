@@ -491,7 +491,7 @@ deleted: look at it yourself.
 
 Deletion refuses a directory in a changes root that still has `change.json`, and deleting one in a
 finished change leaves the change itself in the archive.
-Repositories and registered worktrees are identified in the confirmation; removed worktrees are
+Repositories and registered worktrees are identified in the confirmation, also those deeper in the directory; removed worktrees are
 pruned from Git's registration. Inspect the contents before confirming deletion.
 
 ## Other actions
