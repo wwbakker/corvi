@@ -2119,6 +2119,7 @@
     "FlowTool": {
       "key": "string",
       "id": "string",
+      "step?": "string",
       "name": "string",
       "label": "string",
       "kind": { "=": ["agent", "user"] },
@@ -2130,6 +2131,7 @@
       "fromAny": "boolean",
       "outcomes?": ["string"],
       "instructions": "string",
+      "position": "Position",
       "source?": "ConfigFileSource",
       "sourceLabel?": "string"
     },

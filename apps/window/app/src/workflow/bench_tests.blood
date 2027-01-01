@@ -769,7 +769,7 @@ test "a step that every step can go to is told why, from its menu and from the s
 
 test "the colour of a step is picked beside it, and is on its card" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["plan"])))])
-    let colors = "$SIDE/about/rest/inside/color/colors"
+    let colors = "$SIDE/about/body/rest/inside/color/colors"
     let card = "$GRAPH/canvas/middle/steps/color-plan"
     assert d.is_there("$colors/red") && d.is_there(card)
     assert d.click("$colors/red")
@@ -780,7 +780,7 @@ test "the colour of a step is picked beside it, and is on its card" {
     assert d.m.bench.step() is .Some(none) && none.color.is_empty()
     d.m.update(.Bench(.Set { name: "from any", value: "yes" }))
     d.show()
-    assert !d.is_there("$SIDE/about/rest/inside/goes-back") && d.m.bench.step() is .Some(any) && any.from_any
+    assert !d.is_there("$SIDE/about/body/rest/inside/goes-back") && d.m.bench.step() is .Some(any) && any.from_any
 }
 
 test "a step is added to the block that is chosen, or that the chosen step is in" {
@@ -819,4 +819,28 @@ test "what is said over the drawing lets the pointer through, and the zoom does 
     // A click there is one on the ground of the drawing.
     d.click_at(tall.x + 5.0, tall.y + 5.0)
     assert d.m.bench.chosen is .Nothing && d.m.bench.refusal.is_empty()
+}
+
+test "what is beside the drawing shows that it scrolls, wherever the pointer is" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["implement"])))])
+    d.send(.Move { x: 4.0, y: 300.0 })
+    d.show()
+    let about = d.m.bench_area(["side", "about", "body", "rest"])
+    assert !(d.m.bar is .Some(it) && it.of == about)
+    std.test.assert_eq("standing", d.m.standing.len(), 1)
+    assert d.is_there("$SIDE/about/body/bar")
+    // The little that happened fits.
+    assert !d.is_there("$SIDE/history/body/bar")
+    std.test.assert_eq("only that one", d.m.standing.map { it => it.of.bits }, [about.bits])
+    assert d.m.standing[0].top == 0.0
+    // It goes along with what scrolls.
+    d.m.push = .Some((about, 50.0))
+    d.show()
+    d.pause()
+    assert (d.m.standing[0].top - 50.0).abs() < 1.0
+    // Under the pointer is the one that is dragged, and not both.
+    let .Some(r) = d.w.rect_of(about) else { assert false; return }
+    d.send(.Move { x: r.x + 20.0, y: r.y + 20.0 })
+    d.show()
+    assert d.m.bar is .Some(it) && it.of == about && !d.is_there("$SIDE/about/body/bar")
 }

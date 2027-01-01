@@ -298,6 +298,8 @@ pub struct Model {
     blink: Blink = Blink {}
     /// The scrollbar of what the pointer is over, and where it was dragged to.
     bar: Option<Bar> = Option.None
+    /// Those that are shown wherever the pointer is, of what does not look as if it scrolls.
+    standing: Vec<Bar> = []
     /// The control of which the pointer is on a part that is not pressed: a text's own scrollbar, or the ground of a drawing.
     plain_part: ui.Id = ui.Id.none()
     /// What has to be scrolled, and how far down.

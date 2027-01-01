@@ -66,7 +66,9 @@ fn has_same(one: [str], other: [str]) -> bool { one.len() == other.len() && one.
 
 /// Whether a step still says what its file says.
 fn is_as_file(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, file: corvi_flow.FlowStep) -> bool {
-    if step.label != file.label || step.kind != file.kind || step.halt != file.halt || step.color != file.color || step.from_any != file.from_any || step.prompt != file.prompt || step.script != file.script || step.action != file.action || step.instructions.trim() != file.instructions.trim() { return false }
+    // A file says nothing of where a step is, and how the outcomes compare is below.
+    let same = corvi_flow.FlowStep { id: step.id.clone(), step: step.step.clone(), block: step.block.clone(), position: step.position.clone(), outcomes: step.outcomes.clone(), instructions: file.instructions.trim().clone(), ..file.clone() }
+    if same != (corvi_flow.FlowStep { instructions: step.instructions.trim().clone(), ..step.clone() }) { return false }
     // A file that lists none leaves the names to the ways out.
     if file.outcomes.is_empty() { return step.outcomes.all({ outcome => flow.edges.any({ it => it.from == step.id && it.outcome == outcome }) }) }
     has_same(step.outcomes, file.outcomes)
@@ -149,7 +151,7 @@ fn template_of(flow: corvi_flow.Flow, known: corvi_configuration.Known, folder: 
 fn relative_in(folder: corvi_configuration.Folder, spot: Spot) -> str { "${folder.prefix}${spot.relative}" }
 
 /// Saves it, and answers its key with the library as it is then.
-pub fn save_as(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> corvi_api.FlowSaved needs { Desk, corvi_changes.Projects } fails { corvi_base.Refusal } {
+pub fn save_as(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> corvi_flow.FlowSaved needs { Desk, corvi_changes.Projects } fails { corvi_base.Refusal } {
     check_scope(save)?
     let can_overwrite = save.overwrite ?? false
     let flow = existing(corvi_changes.read_file(change, FILE))?
@@ -175,7 +177,7 @@ pub fn save_as(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> corv
     let known = library_of(change)
     if !save.step.is_empty() && !change.is_finished() { remember_file(change, save.step, name_of_saved(known, spot))? }
     corvi_base.News.announce("changes")
-    corvi_api.FlowSaved { key: spot.key.clone(), library: library_in(known, workspace_of(change).id) }
+    corvi_flow.FlowSaved { key: spot.key.clone(), library: library_in(known, workspace_of(change).id) }
 }
 
 /// How a change names a step file that was saved. One in another workspace is not among the files that the change sees.

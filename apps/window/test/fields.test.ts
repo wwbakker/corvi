@@ -76,8 +76,10 @@ test("a form has every field and every choice that the server reads", () => {
   expect(profile).toEqual(shown("harness"));
   expect(profile).toEqual(shown("subagent"));
   // A step's file is read by the window and the server with the same code.
-  const step = [...read("flow/src/files.blood").matchAll(/^priv fn step_(?:fields|names)\(.*?^\}/gms)].join();
-  const inStep = [...step.matchAll(/\(json, (?:&?\[)?"(\w+)"/g)].map(([, name]) => name!);
+  const step = [
+    ...read("flow/src/reading.blood").matchAll(/^priv fn Reading\.(?:said|outcomes)\(.*?^\}/gms),
+  ].join();
+  const inStep = [...step.matchAll(/\((?:raw|step), "(\w+)"/g)].map(([, name]) => name!);
   expect([...new Set(["label", "enabled", ...inStep])].sort()).toEqual(Object.keys(shown("step")).sort());
   expect(without(asked("principle"), "from", "id", "because")).toEqual(shown("principle"));
   expect(without(asked("principle"), "priority", "id", "because")).toEqual(shown("decision"));

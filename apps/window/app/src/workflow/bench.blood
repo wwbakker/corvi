@@ -85,12 +85,9 @@ priv fn Model.bench_for(mut m: Model, of: str, path: str, is_template: bool, is_
 }
 
 /// What the server says can be added to the workflow of a change.
-priv fn tool_from(rack: Rack, one: corvi_api.FlowTool) -> BenchTool {
-    let name = if one.name.is_empty() { one.id.clone() } else { one.name.clone() }
-    BenchTool { key: tool_key(rack, one.key), inner: .None, rack, place: if rack == .Actions { CORVIS } else { place_called(one.source, one.source_label) }, step: corvi_flow.FlowStep {
-        id: one.id.clone(), step: if rack == .Steps { name } else { "" }, label: one.label.clone(), kind: one.kind.clone(), prompt: one.prompt.clone(), script: one.script.clone(), action: one.action.clone(), halt: one.halt, color: one.color.clone(), from_any: one.from_any
-        outcomes: one.outcomes.clone(), instructions: one.instructions.clone(), position: corvi_flow.Position { x: 0.0, y: 0.0 }
-    } }
+priv fn tool_from(rack: Rack, one: corvi_flow.FlowTool) -> BenchTool {
+    let step = corvi_flow.FlowStep { step: if rack != .Steps { "" } else if one.name.is_empty() { one.step.id.clone() } else { one.name.clone() }, ..one.step.clone() }
+    BenchTool { key: tool_key(rack, one.key), inner: .None, rack, place: if rack == .Actions { CORVIS } else { place_called(one.source, one.source_label) }, step }
 }
 
 /// The files an open template sees, and its own place among them, with the text as it is written now.
@@ -256,7 +253,7 @@ fn Model.bench_heard(mut m: Model, errand: BenchErrand, status: u64, body: str) 
         }
         .Saved { change } => {
             if !m.save_heard(change, status, body) { return }
-            if (try std.json.decode<corvi_api.FlowSaved>(body)) is .Ok(it) {
+            if (try std.json.decode<corvi_flow.FlowSaved>(body)) is .Ok(it) {
                 m.notice = "Saved as ${it.key}."
                 if !m.is_late(.Templates { change: change.clone() }) { m.shelf.library = .Some(Library { change: change.clone(), has: move it.library }) }
             }

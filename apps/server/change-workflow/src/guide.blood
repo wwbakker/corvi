@@ -111,7 +111,7 @@ fn overview(flow: corvi_flow.Flow, facts: [(str, str)]) -> str {
         if !step.block.is_empty() { marks.push("in block ${step.block}") }
         if step.id == flow.start { marks.push("start") }
         if step.halt { marks.push("halts before entering") }
-        if step.from_any { marks.push("every step can go here") }
+        if step.from_any { marks.push("any step can go here") }
         if step.is_run() { marks.push("done by Corvi: ${step.script}${step.action}") }
         let count = visits(flow, step.id)
         lines.push("${if step.id == flow.current { "> " } else { "  " }}${step.id}: \"${step.label}\" (${std.text.join(marks, ", ")})${if count > 0 { " — done $count×" } else { "" }}")

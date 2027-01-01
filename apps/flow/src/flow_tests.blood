@@ -10,7 +10,7 @@ priv fn file(key: str, kind: str, text: str) -> FlowFile {
 
 /// A step written out in full.
 priv fn own_step(id: str, y: f64) -> FlowStep {
-    FlowStep { id: id.clone(), label: id.clone(), kind: "agent", halt: false, outcomes: [], instructions: "Do it.", position: Position { x: 0.0, y } }
+    FlowStep { id: id.clone(), label: id.clone(), instructions: "Do it.", position: Position { x: 0.0, y } }
 }
 
 priv fn chain(ids: [str]) -> Flow {
@@ -315,4 +315,49 @@ test "scripts that go back to what led to them cannot go round without anybody i
     f.steps[0].halt = false
     f.steps[0].script = ""
     assert f.check().errors.is_empty()
+}
+
+test "a step says the same in a file of its own, in a template and in a change" {
+    // Each field that a step has to say, with something that is not what it is without.
+    let all: [FlowStep; 3] = [
+        FlowStep { id: "a", label: "A step", kind: "user", halt: true, color: "red", from_any: true, outcomes: ["good", "bad"], instructions: "Do it.\n\nWell.", position: Position { x: 20.0, y: 40.0 } }
+        FlowStep { id: "b", label: "B", script: "tests", color: "green", position: Position { x: 0.0, y: 180.0 } }
+        FlowStep { id: "c", label: "C", action: "start-ticket", halt: true, position: Position { x: 0.0, y: 320.0 } }
+    ]
+    for step in all {
+        let (own, reasons) = step_in(step.file_text())
+        std.test.assert_eq("reasons", reasons, [])
+        std.test.assert_eq("its own file", FlowStep { id: step.id.clone(), position: step.position.clone(), ..own }, step)
+        let flow = Flow { steps: [step.clone()], ..chain([step.id.clone()]) }
+        let template = flow_in(flow.template_text(), "f")
+        std.test.assert_eq("a template", (template.reasons.clone(), template.flow.steps.clone()), ([], [step.clone()]))
+        flow.current = step.id.clone()
+        flow.status = "running"
+        let change = change_flow_in(flow.file_text())
+        std.test.assert_eq("a change", (change.reasons.clone(), change.flow.steps.clone()), ([], [step.clone()]))
+        // Where it points to a file, that file says all of it.
+        let pointer = Flow { steps: [FlowStep { id: step.id.clone(), label: "", step: "own", position: step.position.clone() }], ..chain([step.id.clone()]) }
+        let filled = flow_filled([file("workspace:f", "workflow", ""), file("workspace:own", "step", step.file_text())], 0, pointer, [0]).flow
+        std.test.assert_eq("pointed to", filled.steps[0], FlowStep { step: "own", ..step.clone() })
+    }
+}
+
+test "a step that can be added is said as one object, which an older server and window read too" {
+    let tool = FlowTool { key: "workspace:a", name: "a", step: FlowStep { id: "a", label: "A", color: "red" }, source: "workspace" }
+    let json = std.json.encode(tool)
+    for (name, value) in [("key", "workspace:a"), ("id", "a"), ("label", "A"), ("kind", "agent"), ("color", "red")] { std.test.assert_eq(name, corvi_text.json_text(json, [name.clone()]), .Some(value.clone())) }
+    std.test.assert_eq("and back", std.json.decode<FlowTool>(json)?, tool)
+    let older = std.json.decode<FlowTool>("{\"key\":\"k\",\"id\":\"a\",\"label\":\"A\",\"kind\":\"agent\",\"halt\":false,\"instructions\":\"Do it.\"}")?
+    assert older.step.id == "a" && older.step.instructions == "Do it." && older.name.is_empty()
+}
+
+test "a template says what of it is no text, no name and no list" {
+    let read = flow_in("label: [a]\nsteps:\n  - { id: a, label: { x: 1 }, halt: \"true\" }\n  - { id: b, halt: maybe }\nedges: no\n", "f")
+    std.test.assert_eq("reasons", read.reasons, ["label: a string", "steps[0].label: a string", "steps[1].halt: true or false", "edges: a list"])
+    assert read.flow.steps[0].halt
+    // Between quotes the spaces around a word do not count, and nothing is as if it was not said.
+    let quoted = flow_in("questions: \" corvi\"\nsteps:\n  - { id: a, kind: \"user \", halt: \" true \", fromAny: \"\" }\n", "f")
+    std.test.assert_eq("quoted", quoted.reasons, [])
+    let step = quoted.flow.steps[0].clone()
+    assert quoted.flow.questions == "corvi" && step.kind == "user" && step.halt && !step.from_any
 }

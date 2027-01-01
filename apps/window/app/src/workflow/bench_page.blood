@@ -60,7 +60,7 @@ priv fn add_over(p: Palette, mut v: ui.View<Msg>) {
         let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(p.panel), radius: 6.0 })
         v.row("box", ui.Box { w: .Hug, h: .Hug, style: st }) { mut v =>
             v.cursor(.Pointer)
-            button(mut v, p, "add", "+ Add step", .Plain, .Bench(.Ask(.Add)))
+            button(mut v, p, "add", "+ Add step", .Primary, .Bench(.Ask(.Add)))
         }
     }
 }
@@ -102,7 +102,7 @@ priv fn beside(m: Model, p: Palette, flow: corvi_flow.Flow, mut v: ui.View<Msg>)
         .Way(_) => "Way out properties"
         .Steps(_) => "Step properties"
     }
-    side_panel(p, "about", name, .Fill, mut v) { mut v =>
+    side_panel(m, p, "about", name, .Fill, mut v) { mut v =>
         match m.bench.chosen.clone() {
             .Way(at) => way_fields(m, p, flow, at, mut v)
             .Block(id) => block_fields(m, p, flow, id, mut v)
@@ -118,18 +118,25 @@ priv fn beside(m: Model, p: Palette, flow: corvi_flow.Flow, mut v: ui.View<Msg>)
     }
     // Until the side was measured, both are as high.
     let room = m.bench.side_h - EDGE_H
-    side_panel(p, "history", "History", if room > 0.0 { .Fixed(room * m.habits.history / 100.0) } else { .Fill }, mut v) { mut v => flow_history(m, p, flow, mut v) }
+    side_panel(m, p, "history", "History", if room > 0.0 { .Fixed(room * m.habits.history / 100.0) } else { .Fill }, mut v) { mut v => flow_history(m, p, flow, mut v) }
 }
 
 priv const EDGE_H: f32 = 14.0
 
-/// One of the two beside the drawing: its name, and under it what scrolls.
-priv fn side_panel(p: Palette, key: str, name: str, h: ui.Sizing, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+/// The two beside the drawing.
+const SIDE_CARDS: [str; 2] = ["about", "history"]
+
+/// One of them: its name, and under it what scrolls.
+priv fn side_panel(m: Model, p: Palette, key: str, name: str, h: ui.Sizing, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
     let st = v.style(ui.Style { clip_children: true, pad: ui.Insets { left: 14.0, top: 10.0, right: 4.0, bottom: 0.0, specified: true }, ..card_style(p) })
     v.col(key, ui.Box { w: .Fill, h, gap: 8.0, style: st }) { mut v =>
         heading(mut v, "name", name.upper(), p.muted)
-        v.scroll("rest", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("inside", ui.Box { gap: 12.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 10.0, bottom: 14.0, specified: true } }) { mut v => body(mut v) }
+        v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let of = v.scope_id().child("rest")
+            v.scroll("rest", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("inside", ui.Box { gap: 12.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 10.0, bottom: 14.0, specified: true } }) { mut v => body(mut v) }
+            }
+            standing_bar(m, p, of, mut v)
         }
     }
 }
@@ -242,7 +249,7 @@ priv fn step_fields(m: Model, p: Palette, flow: corvi_flow.Flow, step: corvi_flo
     else {
         labelled(mut v, p, "action", "Action", if step.is_run() { "Corvi runs it when the workflow comes here. ok and failed are its ways out. Without one for failed, the workflow waits for you then." } else { "" }) { mut v => action_card(m, p, step, is_locked, mut v) }
         labelled(mut v, p, "color", "Colour", "Of its label in the list of changes, and here in the drawing.") { mut v => color_choice(p, step.color, is_locked, mut v) }
-        check(mut v, p, "from-any", "Every step can go here", step.from_any, if is_locked { .CloseMenu } else { .Bench(.Set { name: "from any", value: if step.from_any { "" } else { "yes" } }) })
+        check(mut v, p, "from-any", "Any step can go here", step.from_any, if is_locked { .CloseMenu } else { .Bench(.Set { name: "from any", value: if step.from_any { "" } else { "yes" } }) })
         if step.from_any && flow.ways(step.id).is_empty() { prose(mut v, "goes-back", "It has no way out, so finishing it goes back to the step that was left for it.", 12.0, p.muted) }
         check(mut v, p, "halt", "Halt before it until you say continue", step.halt, if is_locked { .CloseMenu } else { .Bench(.Halt(step.id.clone())) })
         if !step.is_run() { step_outcomes(m, p, flow, step, points, is_locked, mut v) }

@@ -235,7 +235,7 @@ workflow if it is waiting there; a jump ignores halts.
 
 ### A step that every step can go to
 
-Some work can come up anywhere, such as being blocked. With **Every step can go here** in its properties (`fromAny: true` in its file) a step
+Some work can come up anywhere, such as being blocked. With **Any step can go here** in its properties (`fromAny: true` in its file) a step
 needs no arrow that leads to it. An agent reads at each of its own steps that it can go there, when that is for (the first paragraph of the
 step's instructions), and how: `workflow jump <step> "<why>"`. You go there from the step button or the step's menu, which ask you why. Who does the step reads that.
 

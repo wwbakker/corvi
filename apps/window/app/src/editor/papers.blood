@@ -311,7 +311,7 @@ fn Model.pads_on_screen(m: Model) -> Vec<(str, ui.Id)> {
     let part = m.bench_words()
     if !part.is_empty() && m.has_bench() {
         let path = m.bench_path()
-        for one in ["side", "about", "rest", "inside", "text"] { path.push(one.clone()) }
+        for one in ["side", "about", "body", "rest", "inside", "text"] { path.push(one.clone()) }
         out.push((part, paper_area(path.view_of())))
         return out
     }

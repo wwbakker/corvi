@@ -54,7 +54,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { cp, link, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { type AddressInfo, createServer } from "node:net";
+import { createServer } from "node:net";
 import { delimiter, join, resolve } from "node:path";
 import { besideIn, buildCorvi, CORVI } from "@corvi/server/node/beside";
 import { withoutPaneVariables } from "@corvi/test-support/isolation";
@@ -420,14 +420,21 @@ const isSeeded = async (url: string): Promise<boolean> => {
   throw new Error(`looking for ${SEEDED} failed: ${response.status} ${await response.text()}`);
 };
 
-const freePort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const probe = createServer().once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as AddressInfo;
-      probe.close(() => resolve(port));
-    });
+const isFree = (port: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const probe = createServer().once("error", () => resolve(false));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
   });
+
+/** A port for a root to keep. It is under those that Linux (from 32768) and macOS (from 49152) give to whoever
+ * asks for any: one of them could be another program's by the next start, and a paired device looks for it there. */
+const portToKeep = async (): Promise<number> => {
+  for (let tries = 0; tries < 100; tries++) {
+    const port = 20_000 + Math.floor(Math.random() * 12_768);
+    if (await isFree(port)) return port;
+  }
+  throw new Error("--remote failed: no free port found between 20000 and 32767");
+};
 
 /** Asks the server at `url`, for the option `flag`. */
 const asking =
@@ -449,7 +456,7 @@ const openRemote = async (url: string): Promise<{ readonly port: number; readonl
   const ask = asking("--remote", url);
   const { file } = (await ask("/api/settings", "GET")) as Settings;
   // A device that was paired with a kept root knows its address.
-  const port = file.remoteAccess?.port ?? (await freePort());
+  const port = file.remoteAccess?.port ?? (await portToKeep());
   const { remoteAccessStatus } = (await ask("/api/settings", "PUT", {
     ...file,
     remoteAccess: { enabled: true, port },

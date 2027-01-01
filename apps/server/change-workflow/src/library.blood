@@ -36,11 +36,11 @@ fn name_in(known: corvi_configuration.Known, at: u64) -> str {
 fn step_of_file(known: corvi_configuration.Known, at: u64) -> corvi_flow.FlowStep {
     let file = known.files[at]
     let name = name_in(known, at)
-    if file.kind == .Step { return corvi_flow.FlowStep { id: file.id.clone(), step: if can_name_file(name) { name.clone() } else { "" }, ..known.step(at) } }
+    if file.kind == .Step { return corvi_flow.FlowStep { id: file.id.clone(), step: if corvi_flow.can_name_file(name) { name.clone() } else { "" }, ..known.step(at) } }
     let is_prompt = file.kind == .Prompt
     corvi_flow.FlowStep {
-        id: file.id.clone(), label: known.said[at].label.clone(), kind: "agent", prompt: if is_prompt { name.clone() } else { "" }, script: if is_prompt { "" } else { name.clone() }, halt: false, outcomes: []
-        instructions: if is_prompt { corvi_text.body_of(file.text) } else { "" }, position: corvi_flow.Position { x: 0.0, y: 0.0 }
+        id: file.id.clone(), label: known.said[at].label.clone(), prompt: if is_prompt { name.clone() } else { "" }, script: if is_prompt { "" } else { name.clone() }
+        instructions: if is_prompt { corvi_text.body_of(file.text) } else { "" }
     }
 }
 
@@ -62,24 +62,17 @@ fn summary(known: corvi_configuration.Known, at: u64) -> corvi_api.FlowTemplate 
     corvi_api.FlowTemplate { key: file.key(), id: file.id.clone(), label: known.said[at].label.clone(), source: file.source.word(), source_label: file.origin_name() }
 }
 
-fn tool(step: corvi_flow.FlowStep, key: str, name: str) -> corvi_api.FlowTool {
-    corvi_api.FlowTool {
-        key: key.clone(), id: step.id.clone(), name: name.clone(), label: step.label.clone(), kind: step.kind.clone(), prompt: step.prompt.clone(), script: step.script.clone(), action: step.action.clone()
-        halt: step.halt, color: step.color.clone(), from_any: step.from_any, outcomes: step.outcomes.clone(), instructions: step.instructions.clone()
-    }
-}
-
 /// A file as what it is added as.
-fn tool_of(known: corvi_configuration.Known, at: u64) -> corvi_api.FlowTool {
+fn tool_of(known: corvi_configuration.Known, at: u64) -> corvi_flow.FlowTool {
     let file = known.files[at]
-    corvi_api.FlowTool { source: file.source.word(), source_label: file.origin_name(), ..tool(step_of_file(known, at), file.key(), name_in(known, at)) }
+    corvi_flow.FlowTool { key: file.key(), name: name_in(known, at), step: step_of_file(known, at), source: file.source.word(), source_label: file.origin_name() }
 }
 
-fn library_in(known: corvi_configuration.Known, workspace: str) -> corvi_api.FlowLibrary {
+fn library_in(known: corvi_configuration.Known, workspace: str) -> corvi_flow.FlowLibrary {
     let nameable: Vec<str> = []
     for at in 0..known.files.len() { if known.files[at].kind == .Workflow && known.counts(at) { nameable.push(known.files[at].key()) } }
-    corvi_api.FlowLibrary {
-        templates: offered_templates(known).map { it => summary(known, it) }, steps: offered_steps(known).map { at => tool_of(known, at) }, actions: corvi_flow.action_steps().map { it => tool(it, it.id, it.id) }, prompts: offered_for_steps(known, .Prompt).map { at => tool_of(known, at) }
+    corvi_flow.FlowLibrary {
+        templates: offered_templates(known).map { it => summary(known, it) }, steps: offered_steps(known).map { at => tool_of(known, at) }, actions: corvi_flow.action_steps().map { it => corvi_flow.FlowTool { key: it.id.clone(), name: it.id.clone(), step: it.clone() } }, prompts: offered_for_steps(known, .Prompt).map { at => tool_of(known, at) }
         scripts: offered_for_steps(known, .Script).map { at => tool_of(known, at) }, nameable, workspace: workspace.clone()
     }
 }
@@ -87,7 +80,7 @@ fn library_in(known: corvi_configuration.Known, workspace: str) -> corvi_api.Flo
 fn workspace_of(change: corvi_changes.Change) -> corvi_settings.Workspace needs { corvi_settings.Settings } { corvi_settings.Settings.now().workspace(change.workspace).clone() }
 
 /// What a change can attach, and the steps that it can add.
-pub fn library(change: corvi_changes.Change) -> corvi_api.FlowLibrary needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+pub fn library(change: corvi_changes.Change) -> corvi_flow.FlowLibrary needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
     library_in(library_of(change), workspace_of(change).id)
 }
 

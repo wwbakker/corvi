@@ -161,7 +161,7 @@ pub fn tool_key(rack: Rack, key: str) -> str { match rack { .Actions => "action 
 pub fn place_called(source: str, origin: str) -> str { if source == "builtin" { "Corvi" } else if source == "repository" && !origin.is_empty() { origin.clone() } else { source.clone() } }
 
 fn bare_step(id: str, label: str, kind: str) -> corvi_flow.FlowStep {
-    corvi_flow.FlowStep { id: id.clone(), label: label.clone(), kind: kind.clone(), halt: false, outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 } }
+    corvi_flow.FlowStep { id: id.clone(), label: label.clone(), kind: kind.clone() }
 }
 
 // --- What a step does

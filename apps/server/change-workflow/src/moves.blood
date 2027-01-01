@@ -198,18 +198,18 @@ fn added(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, after: str) -> corvi_
     let own = step.clone()
     own.id = flow.fresh_id(step.id)
     if after.is_empty() {
-        let lowest = 0.0 - ROW
+        let lowest = 0.0 - corvi_flow.ROW
         for one in flow.steps { if one.position.y > lowest { lowest = one.position.y } }
-        own.position = corvi_flow.Position { x: 0.0, y: lowest + ROW }
+        own.position = corvi_flow.Position { x: 0.0, y: lowest + corvi_flow.ROW }
         out.steps.push(own)
         return checked(out)?
     }
     let anchor = step_at(flow, after) ?? fail no_step(after)
     let ways = flow.ways(after)
     if ways.len() > 1 { fail stop("invalid", "\"${anchor.label}\" has several ways out: add the step without \"after\" and connect it") }
-    own.position = corvi_flow.Position { x: anchor.position.x, y: anchor.position.y + ROW }
+    own.position = corvi_flow.Position { x: anchor.position.x, y: anchor.position.y + corvi_flow.ROW }
     // What is below goes down a row.
-    for i in 0..out.steps.len() { if out.steps[i].position.x == anchor.position.x && out.steps[i].position.y > anchor.position.y { out.steps[i].position.y += ROW } }
+    for i in 0..out.steps.len() { if out.steps[i].position.x == anchor.position.x && out.steps[i].position.y > anchor.position.y { out.steps[i].position.y += corvi_flow.ROW } }
     if ways.is_empty() { out.edges.push(corvi_flow.FlowEdge { from: after.clone(), to: own.id.clone(), outcome: "" }) } else {
         let way = flow.edges[ways[0]].clone()
         let next = step_at(flow, way.to)
@@ -359,7 +359,7 @@ fn marks_before(flow: corvi_flow.Flow, step: str) -> Vec<str> {
 /// Writes down that Corvi begins what the step runs, before it does: so it never runs twice.
 fn run_begun(flow: corvi_flow.Flow, at: str) -> corvi_flow.Flow {
     let out = flow.clone()
-    out.history.push(corvi_flow.FlowEvent { event: "run", step: flow.current.clone(), by: CORVI, at: at.clone() })
+    out.history.push(corvi_flow.FlowEvent { event: "run", step: flow.current.clone(), by: corvi_flow.CORVI, at: at.clone() })
     out
 }
 
@@ -367,7 +367,7 @@ fn run_begun(flow: corvi_flow.Flow, at: str) -> corvi_flow.Flow {
 fn run_held(flow: corvi_flow.Flow, why: str, at: str) -> corvi_flow.Flow {
     let out = flow.clone()
     out.status = "waiting"
-    out.history.push(corvi_flow.FlowEvent { event: "failed", step: flow.current.clone(), note: why.trim().clone(), by: CORVI, at: at.clone() })
+    out.history.push(corvi_flow.FlowEvent { event: "failed", step: flow.current.clone(), note: why.trim().clone(), by: corvi_flow.CORVI, at: at.clone() })
     out
 }
 
@@ -377,7 +377,7 @@ fn run_ended(flow: corvi_flow.Flow, is_good: bool, note: str, at: str) -> corvi_
     let edge = run_way(flow, step, is_good)
     if edge.is_none() && !is_good { return run_held(flow, note, at) }
     if edge.is_none() && !flow.ways(step.id).is_empty() { return run_held(flow, "it went well, but ${corvi_flow.OK} leads nowhere: connect it", at) }
-    match (try gone(flow, step, Way { outcome: if is_good { corvi_flow.OK } else { corvi_flow.FAILED }, edge }, note, Actor { by: CORVI, at: at.clone() })) {
+    match (try gone(flow, step, Way { outcome: if is_good { corvi_flow.OK } else { corvi_flow.FAILED }, edge }, note, Actor { by: corvi_flow.CORVI, at: at.clone() })) {
         .Ok(next) => next
         // The step that was left for it is gone: who looks has to see that.
         .Err(why) => run_held(flow, "it went well, but ${why.message}", at)

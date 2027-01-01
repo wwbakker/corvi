@@ -13,7 +13,7 @@ steps:
     }
   - { id: implement, step: implement, position: { x: 0, y: 320 } }
   - { id: review, step: agent-review, position: { x: 0, y: 480 } }
-  # Every step can go to this one, and it goes back to the step that it was at.
+  # Any step can go to this one, and it goes back to the step that it was at.
   - { id: blocked, step: blocked, position: { x: -280, y: 320 } }
 edges:
   - { from: plan, to: start-ticket }

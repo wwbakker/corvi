@@ -90,7 +90,7 @@ test "a step names its prompt as long as its instructions are those of it" {
         }
         let seen = added(flow, step_named(known, "see")?, "")?
         assert saved(seen, known, shop, "mine").steps[2].prompt == "see" && saved(seen, known, home, "mine").steps[2].prompt.is_empty()
-        std.test.assert_eq("offered", library_in(known, "home").scripts.map { it => "${it.name} ${it.script} ${it.source_label}" }, ["tests tests shop"])
+        std.test.assert_eq("offered", library_in(known, "home").scripts.map { it => "${it.name} ${it.step.script} ${it.source_label}" }, ["tests tests shop"])
     }
 }
 

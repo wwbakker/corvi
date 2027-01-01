@@ -438,8 +438,9 @@ test("a kept --root starts again with its change and what was written to it", as
 
     const third = await startSandbox(["--root", root, "--remote"]);
     try {
-      // A device that was paired finds it where it was.
-      expect(port).toBeNumber();
+      // A device that was paired finds it where it was. It is no port that the system gives to who asks for any, which
+      // another program could have by now.
+      expect(port).toBeWithin(20_000, 32_768);
       expect(await remotePort(third.url)).toBe(port);
       const change: unknown = await (await fetch(`${third.url}/api/changes/sandbox`)).json();
       expect(change).toMatchObject({ id: "sandbox", title });
