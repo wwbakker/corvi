@@ -163,8 +163,9 @@ priv fn Model.open_run(mut m: Model, run: corvi_api.InsightRun) {
             m.turn_talks_to(run.change)
             m.open_talk(run.transcript)
         }
+    } else if m.seeks_ended(run.change) {
     } else if !run.url.is_empty() { m.update(.OpenUrl(run.url.clone())) }
-    else { m.notice = "That change is no longer here." }
+    else { m.notice = GONE.clone() }
 }
 
 fn Model.insight_heard(mut m: Model, what: Insight, status: u64, body: str) {

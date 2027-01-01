@@ -172,6 +172,8 @@ test "events and commands cross to the shell and back" {
     assert number == 2
     assert std.bytes.load_u32_le(payload.view_of(), 0) == 3
     assert std.text.from_utf8_lossy(payload.view_of()[4..payload.len()]) == "/api/questions?workspace=*"
+    let (_, changes) = encode(.Read(.Changes))
+    assert std.text.from_utf8_lossy(changes.view_of()[4..changes.len()]) == "/api/changes?finished=0"
 }
 
 priv fn on_socket(mut m: Model, move event: SocketEvent) -> Vec<Command> {

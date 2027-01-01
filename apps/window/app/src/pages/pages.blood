@@ -7,9 +7,7 @@ fn events_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
             let sources: Vec<str> = ["All events"]
             for group in corvi_core.event_groups() { sources.push(group.name.clone()) }
             select(m, mut v, p, .EventSource, .Hug, sources.view_of())
-            let names: Vec<str> = ["All changes"]
-            for at in m.event_changes() { names.push(corvi_core.plain(m.changes[at].id)) }
-            select(m, mut v, p, .EventChange, .Hug, names.view_of())
+            select(m, mut v, p, .EventChange, .Hug, m.options_of(.EventChange).view_of())
             let projects: Vec<str> = ["All projects"]
             for at in m.event_projects() { projects.push(m.project_label(at)) }
             select(m, mut v, p, .EventProject, .Hug, projects.view_of())

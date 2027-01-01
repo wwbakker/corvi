@@ -73,11 +73,11 @@ test "a real server says what there is, and that it changed" {
                     .Answer { what, of, status, body } => server.answered(what, of, status, body, mut commands)
                 }
             }
-            if server.changes.len() > 0 && server.workspaces.len() > 0 && server.windows.len() > 0 && server.reading.len() == 0 { break }
+            if server.known.all.len() > 0 && server.workspaces.len() > 0 && server.windows.len() > 0 && server.reading.len() == 0 { break }
             rest()
         }
         assert server.reach is .Here && server.problem == ""
-        assert server.changes.len() > 0 && server.workspaces.len() > 0 && server.windows.len() > 0
+        assert server.known.all.len() > 0 && server.workspaces.len() > 0 && server.windows.len() > 0
         calls.close()
     }
 }
@@ -165,7 +165,7 @@ priv fn turn_far(way: str) -> bool needs { std.sys.Env, std.sys.Process } {
 /// The titles of what is known of the changes on the second server.
 priv fn far_titles(s: Session) -> Vec<str> {
     let out: Vec<str> = []
-    for one in s.server.remotes { if one.id == "far" { for change in one.changes { out.push(change.title.clone()) } } }
+    for one in s.server.remotes { if one.id == "far" { for change in one.known.all { out.push(change.title.clone()) } } }
     out
 }
 
@@ -202,7 +202,7 @@ test "a workspace on another real server is read, keeps what it had while that i
         assert hears_far(mut s, mut calls, mut told, false)
         std.test.assert_eq("kept", far_titles(s), ["A change on the far server"])
         // Without what it had, only another read can bring it.
-        for one in mut s.server.remotes { one.changes = [] }
+        for one in mut s.server.remotes { one.known.all = [] }
         assert turn_far("--back")
         // The longer it was away, the longer the first server rests between two looks: up to half a minute. So ask, as Retry now does.
         s.live.m.look_for("far")

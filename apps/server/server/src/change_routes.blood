@@ -50,6 +50,9 @@ const CHANGE_PATHS: [(str, str, u32); 32] = [
     ("GET", "/api/changes/:id/config/index", CHANGE_CONFIGURATION)
 ]
 
+/// Whether a list is to have what is finished too. A client that wants only what is open says so, for an older one does not know that.
+fn with_finished(ask: corvi_web.Ask) -> bool { ask.query_value("finished") != .Some("0") }
+
 fn asked(ask: corvi_web.Ask, name: str) -> str fails { corvi_base.Refusal } {
     let value = ask.query_value(name) ?? ""
     if value.is_empty() { fail corvi_base.wrong("$name required") }
@@ -71,7 +74,10 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
         corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     match found.id {
-        CHANGES => return corvi_base.answer_json(200, shown_changes().map { it => it.view() })
+        CHANGES => {
+            let has_finished = with_finished(ask)
+            return corvi_base.answer_json(200, shown_changes().filter { it => has_finished || !it.is_finished() }.map { it => it.view() })
+        }
         IDENTITY => return corvi_base.answer_json(200, corvi_api.Identity { changes: corvi_changes.Changes.all().map { it => it.id.clone() } })
         BROWSE => return corvi_base.answer_json(200, corvi_changes.browse(ask.query_value("workspace") ?? "", ask.query_value("path"), ask.query_value("hidden") == .Some("1"))?)
         RECENT => return corvi_base.answer_json(200, corvi_changes.recent_repositories(ask.query_value("workspace") ?? "", ask.query_value("project") ?? ""))

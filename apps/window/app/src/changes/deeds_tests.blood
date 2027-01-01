@@ -117,7 +117,7 @@ test "the question before cancelling reads which entries wait for the change, an
     assert d.m.choose("Cancel change…")
     d.m.follow()
     let asked = d.m.sent()
-    assert asked.contains("GET /feedback?workspace=default ") && asked.contains("GET /feedback?workspace=oss ")
+    assert asked.contains("GET /feedback?workspace=default&finished=0 ") && asked.contains("GET /feedback?workspace=oss&finished=0 ")
     d.show()
     assert d.texts().contains("Looking up which feedback entries wait for it…")
     d.m.granted(.Entries { workspace: "default" }, 200, "{\"entries\":[]}")

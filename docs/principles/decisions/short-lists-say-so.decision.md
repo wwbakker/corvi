@@ -15,5 +15,6 @@ reviewed: 2026-12-31
 nothing is said of the others. With `--json` the value is as short, and the line is on stderr, so that a program still
 reads one value.
 
-The command leaves them out, not the server: the window filters for itself, and the command has to count what it hides.
+The command leaves them out itself, as it has to count what it hides by state, by status and by `--limit`. The window asks the
+server to ([finished-when-shown](finished-when-shown.decision.md)).
 What the server leaves out itself, the changes and feedback of closed projects, is not counted.

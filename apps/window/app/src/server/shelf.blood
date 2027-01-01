@@ -15,6 +15,9 @@ pub struct Shelf {
     events: Map<str, Vec<corvi_api.LoggedEvent>> = Map.new()
     older: Map<str, str> = Map.new()
     entries: Vec<corvi_api.FeedbackEntry> = []
+    /// How many finished ones a workspace has, where only its open ones were read last; and the workspaces of which all were read once.
+    left_out: Map<str, u64> = Map.new()
+    all_read: Vec<str> = []
     pointers: Map<str, corvi_api.FlowPointer> = Map.new()
     /// The workflow of a change by its id; none when it has none.
     flows: Vec<(str, Option<corvi_flow.Flow>)> = []
@@ -234,6 +237,7 @@ fn Model.follow(mut m: Model) {
     for source in m.answering() { m.want(corvi_core.asked_of(source, "/questions?workspace=*"), .Questions, .Questions) }
     m.follow_office()
     m.follow_machine()
+    m.follow_ended()
     m.want("/settings", .Never, .Setting(.View))
     if m.dialog == .Some(.Deploy) { m.follow_deploy() }
     // The column says of each change how its builds do; the overview says the rest of it too.
@@ -317,17 +321,7 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             }
             m.shelf.events.insert(m.hearing.clone(), move all)
         }
-        // The workspace may be gone since it was asked.
-        .Entries { workspace } => if m.workspace_ids.contains(workspace) && (try std.json.decode<corvi_api.FeedbackList>(body)) is .Ok(it) {
-            m.shelf.entries.retain({ one => one.metadata.workspace != workspace })
-            for one in mut it.entries {
-                m.name_entry(mut one)
-                one.metadata.workspace = workspace.clone()
-                m.shelf.entries.push(one.clone())
-            }
-            m.shelf.entries.sort_by({ a, b => b.created_at.cmp(a.created_at) })
-            m.follow_entry()
-        }
+        .Entries { workspace } | .AllEntries { workspace } => m.entries_read(workspace, then is .AllEntries { .. }, body)
         .Pointers => if (try std.json.decode<Map<str, corvi_api.FlowPointer>>(body)) is .Ok(it) {
             // A change whose workflow was taken away is not in it.
             let all: Map<str, corvi_api.FlowPointer> = Map.new()

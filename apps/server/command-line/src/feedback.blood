@@ -215,7 +215,7 @@ fn entries_read(context: Context, of: str) -> Vec<corvi_api.FeedbackEntry> needs
 
 fn stuck_line(all: [corvi_api.FeedbackEntry], id: str) -> str {
     let names: Vec<str> = []
-    for one in corvi_api.waiting_on(all, id) { if corvi_api.waits_leading_to(all, one, id).any({ it => it.state == "stuck" }) { names.push(one.id.clone()) } }
+    for one in corvi_api.waiting_on(all, id) { if corvi_api.waits_leading_to(one, id).any({ it => it.state == "stuck" }) { names.push(one.id.clone()) } }
     if names.is_empty() { "" } else { "\nstuck now, for they wait for it: ${std.text.join(names, ", ")}. Change what they wait for, or put this right" }
 }
 

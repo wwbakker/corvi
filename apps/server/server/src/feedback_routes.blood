@@ -115,18 +115,21 @@ fn create_entry(ask: corvi_web.Ask) -> corvi_feedback.Entry
     corvi_feedback.create(draft, sent.images)?
 }
 
-/// The entries of a workspace, or those of them with all that is asked for.
+/// The entries of a workspace, or those of them with all that is asked for. With `finished=0` it says how many of those it left out.
 fn list_entries(workspace: str, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_feedback.Entries, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let (status, kind, source, tag, text) = (asked_word(ask, "status"), asked_word(ask, "kind"), asked_word(ask, "source"), asked_word(ask, "tag"), asked_word(ask, "q"))
     if !status.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackStatus>("status", status)? }
     if !kind.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackKind>("kind", kind)? }
     if !source.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackSource>("source", source)? }
+    let has_finished = with_finished(ask)
     let all: Vec<corvi_api.FeedbackEntry> = []
+    let left_out: u64 = 0
     for entry in corvi_orchestrator.without_closed(workspace, corvi_feedback.Entries.all(workspace)?) {
         let is_wanted = (status.is_empty() || status == entry.it.status) && (kind.is_empty() || kind == entry.it.kind) && (source.is_empty() || source == entry.it.source)
-        if is_wanted && (tag.is_empty() || entry.it.tags.contains(tag)) && (text.is_empty() || entry.says(text)) { all.push(entry.view()) }
+        if !is_wanted || !(tag.is_empty() || entry.it.tags.contains(tag)) || !(text.is_empty() || entry.says(text)) { continue }
+        if has_finished || entry.it.status == "open" { all.push(entry.view()) } else { left_out += 1 }
     }
-    corvi_base.answer_json(200, corvi_api.FeedbackList { entries: all })
+    corvi_base.answer_json(200, corvi_api.FeedbackList { entries: all, left_out: if has_finished { .None } else { .Some(left_out) } })
 }
 
 /// A picture is anyone's file. So it is shown as what its name says, and nothing in it runs.

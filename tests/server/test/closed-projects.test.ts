@@ -97,6 +97,8 @@ test("closing hides a project with its changes, questions and feedback, and open
     questions: 0,
     feedback: ["About nothing"],
   });
+  // It is not finished, so nobody is told that it was left out for that.
+  expect((await api.get("/api/feedback?workspace=main&finished=0")).body.leftOut).toBe(0);
   // It is still in the list, and each thing in it is found by its id.
   expect((await api.get("/api/projects")).body.projects).toContainEqual(
     expect.objectContaining({ id: "shop", archived: true }),
