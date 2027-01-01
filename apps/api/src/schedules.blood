@@ -89,6 +89,15 @@ pub struct SetupScript {
     @std.Json(omit_empty) problem: str = ""
 }
 
+/// A prompt that Corvi ships to be run at set times, and that no schedule of the project starts yet.
+@derive(std.Json, Eq, Show)
+pub struct ScheduleSuggestion {
+    target: ScheduleTarget
+    label: str
+    /// The built-in file to copy into the workspace first; empty when the target is there.
+    @std.Json(omit_empty) copy: str = ""
+}
+
 /// What runs by itself in a project.
 @derive(std.Json, Eq, Show)
 pub struct ScheduleList {
@@ -96,6 +105,7 @@ pub struct ScheduleList {
     @std.Json(omit_empty) problem: str = ""
     schedules: Vec<Schedule> = []
     @std.Json(rename: "setupScripts") setup_scripts: Vec<SetupScript> = []
+    @std.Json(omit_empty) suggested: Option<ScheduleSuggestion> = .None
 }
 
 /// Something that a schedule of a project can start.

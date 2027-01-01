@@ -92,3 +92,30 @@ pub fn offers(project: corvi_projects.Project) -> corvi_api.ScheduleOffers needs
     all.sort_by_key({ it => "${it.target.kind}\0${it.label.lower()}\0${it.target.key}" })
     corvi_api.ScheduleOffers { problem: if known.gaps.is_empty() { "" } else { known.gaps[0].clone() }, offers: all }
 }
+
+/// What Corvi ships to be run at set times.
+const SUGGESTED: str = "improve-development.prompt.md"
+
+/// The prompt that Corvi proposes a schedule for. None once a schedule of the project names it, and none when the user turned
+/// its file off.
+fn suggestion(project: corvi_projects.Project, known: corvi_configuration.Known, schedules: [corvi_api.Schedule]) -> Option<corvi_api.ScheduleSuggestion> {
+    // What was not read can be the very file, or a schedule of it.
+    if project.is_closed || !known.gaps.is_empty() || schedules.any({ it => it.target is .None }) { return .None }
+    for shipped in corvi_configuration.shipped_files() {
+        if shipped.relative != SUGGESTED { continue }
+        let copied = corvi_api.ScheduleTarget { kind: shipped.kind.word(), key: "workspace:${shipped.id}" }
+        let names: Vec<str> = [copied.key.clone()]
+        for file in known.files { if corvi_configuration.is_twin(file, shipped) { names.push(file.key()) } }
+        if schedules.any({ it => if it.target is .Some(target) { target.kind == copied.kind && names.contains(target.key) } else { false } }) { return .None }
+        let there = corvi_configuration.most_specific(known.files, { at => corvi_configuration.is_twin(known.files[at], shipped) })
+        if there.is_empty() {
+            let prompt = corvi_configuration.read_prompt(shipped.text).ok()?
+            return .Some(corvi_api.ScheduleSuggestion { target: copied, label: prompt.label, copy: shipped.relative.clone() })
+        }
+        for at in there {
+            let target = (try target_at(known, at)).ok() ?? continue
+            if target.is_on && !target.is_empty() { return .Some(corvi_api.ScheduleSuggestion { target: target.name(), label: target.label.clone() }) }
+        }
+    }
+    .None
+}

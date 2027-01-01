@@ -50,7 +50,7 @@ pub fn list(project: corvi_projects.Project) -> corvi_api.ScheduleList needs { A
     let list = corvi_api.ScheduleList { problem: setup.gap.clone(), setup_scripts: setup.all.map { it => setup_view(project, it) } }
     match (try shelf.ids()) {
         .Ok(ids) => {
-            let known = if ids.is_empty() { corvi_configuration.read_all([]) } else { sight_of(project) }
+            let known = sight_of(project)
             for id in ids {
                 match (try shelf.read(id)) {
                     .Ok(.Some(record)) => list.schedules.push(view(project, id, record, known))
@@ -58,6 +58,7 @@ pub fn list(project: corvi_projects.Project) -> corvi_api.ScheduleList needs { A
                     .Err(refusal) => list.schedules.push(corvi_api.Schedule { id: id.clone(), title: id.clone(), cron: "", enabled: false, revision: "", problem: refusal.message() })
                 }
             }
+            list.suggested = suggestion(project, known, list.schedules)
         }
         .Err(refusal) => { list.problem = refusal.message() }
     }

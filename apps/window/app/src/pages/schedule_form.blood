@@ -66,8 +66,9 @@ fn ScheduleForm.makes_change(f: ScheduleForm, offers: [corvi_api.ScheduleOffer])
 /// The version of what it starts that the dialog shows, and that keeping it approves; empty when nothing asks for that.
 fn ScheduleForm.approves(f: ScheduleForm, offers: [corvi_api.ScheduleOffer]) -> str { if f.offer(offers) is .Some(one) && !one.approved { one.content_revision.clone() } else { "" } }
 
+/// A new one not before what it starts was read: nobody has seen yet what they would approve.
 fn ScheduleForm.can_keep(f: ScheduleForm, offers: [corvi_api.ScheduleOffer]) -> bool {
-    !f.is_busy && !f.title.trim().is_empty() && f.target is .Some(_) && (!f.makes_change(offers) || !f.repositories.is_empty())
+    (f.schedule is .Some(_) || f.offer(offers) is .Some(_)) && !f.is_busy && !f.title.trim().is_empty() && f.target is .Some(_) && (!f.makes_change(offers) || !f.repositories.is_empty())
 }
 
 fn ScheduleForm.does(mut f: ScheduleForm, move deed: ScheduleDeed, offers: [corvi_api.ScheduleOffer]) {

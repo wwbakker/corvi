@@ -114,6 +114,8 @@ pub enum ConfigErrand {
     BuiltinCopied { file: str, to: corvi_api.FileRoot }
     LackingCopied { file: str }
     QueryCopied
+    /// The prompt that Corvi suggests for a schedule was copied in: its dialog comes next, in the project with this key.
+    SuggestionCopied { key: str, suggested: corvi_api.ScheduleSuggestion }
     BuiltinsCopied { name: str }
 }
 
@@ -471,6 +473,11 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         .QueryCopied => {
             for one in [corvi_core.Topic.Files, .Local, .Insights] { m.outdate(one) }
             if !is_good { m.notice = corvi_core.refusal_of(status, body) }
+        }
+        .SuggestionCopied { key, suggested } => {
+            m.office.is_copying = false
+            for one in [corvi_core.Topic.Files, .Local, .Projects] { m.outdate(one) }
+            if is_good { m.schedule_copied(key, suggested) } else { m.notice = corvi_core.refusal_of(status, body) }
         }
         .BuiltinsCopied { name } => {
             m.outdate(.Files)

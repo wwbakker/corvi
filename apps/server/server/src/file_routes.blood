@@ -17,10 +17,10 @@ const FILE_PATHS: [(str, str, u32); 9] = [
     ("GET", "/api/files/deletion", ASSESS_FILE), ("DELETE", "/api/files", DELETE_FILE)
 ]
 
-/// Tells everybody that files changed; who shows a project listens for its projects too.
+/// Tells everybody that files changed. Who shows a project listens for projects, and it uses the files of its workspace too.
 fn announce_files(root: corvi_files.Root) needs { corvi_base.News, corvi_changes.Errands } {
     corvi_base.News.announce("changes")
-    if root is .Project { .. } { corvi_base.News.announce("projects") }
+    if root is .Project { .. } | .Workspace { .. } { corvi_base.News.announce("projects") }
     if !(root is .Change { .. }) { corvi_changes.Errands.make_harnesses_again() }
 }
 

@@ -106,6 +106,8 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "project-terminals", msgs: project_terminals() }
         Scene { name: "project-new-terminal", msgs: [.Go(.Project { at: 1, view: .Overview }), .Show(.NewTerminal)] }
         Scene { name: "project-schedules", msgs: [.Go(.Project { at: 1, view: .Schedules })] }
+        Scene { name: "project-schedules-suggested", msgs: [.Go(.Project { at: 0, view: .Schedules })] }
+        Scene { name: "schedule-suggested", msgs: [.Go(.Project { at: 0, view: .Schedules }), .Project(.TakeSuggestion)] }
         Scene { name: "schedule", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))] }
         Scene { name: "schedule-workflow", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Schedule(.Target(2))] }
         Scene { name: "schedule-delete", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskDeleteSchedule("update-dependencies"))] }

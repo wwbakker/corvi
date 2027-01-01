@@ -229,6 +229,36 @@ test "a workflow is approved with its steps written out, so another step needs a
     }
 }
 
+fn a_schedule_of(key: str) -> corvi_api.Schedule {
+    corvi_api.Schedule { id: "s", title: "S", cron: "", enabled: true, revision: "", target: .Some(corvi_api.ScheduleTarget { kind: "prompt", key: key.clone() }) }
+}
+
+fn suggested_beside(project: corvi_projects.Project, schedules: [corvi_api.Schedule]) -> str needs { corvi_settings.Settings, std.sys.Fs } {
+    if suggestion(project, sight_of(project), schedules) is .Some(it) { "${it.target.key} ${it.copy}" } else { "nothing" }
+}
+
+test "what Corvi ships to run at set times is suggested until a schedule starts it or its file is off" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), corvi_base.Telling(bench.room), Noted(bench.titles) } {
+            let project = corvi_projects.must_find("default", "shop")?
+            std.test.assert_eq("not there", suggested_beside(project, [a_schedule_of("project:deps")]), "workspace:improve-development $SUGGESTED")
+            // One whose file is gone says so itself.
+            std.test.assert_eq("gone", suggested_beside(project, [a_schedule_of("workspace:improve-development")]), "nothing")
+            std.test.assert_eq("one that does not read", suggested_beside(project, [corvi_api.Schedule { target: .None, ..a_schedule_of("") }]), "nothing")
+            bench.save("improve-development.prompt.md", "---\nlabel: Ours\n---\nImprove.\n")?
+            std.test.assert_eq("there", suggested_beside(project, []), "project:improve-development ")
+            std.test.assert_eq("scheduled", suggested_beside(project, [a_schedule_of("project:improve-development")]), "nothing")
+            bench.save("improve-development.prompt.md", "---\nlabel: Ours\nenabled: false\n---\nImprove.\n")?
+            std.test.assert_eq("off", suggested_beside(project, []), "nothing")
+            std.test.assert_eq("closed", suggestion(corvi_projects.Project { is_closed: true, ..project.clone() }, corvi_configuration.read_all([]), []), .None)
+        }
+    }
+}
+
 test "a workflow of the workspace is approved for each project, which can have steps of its own in it" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("corvi-schedules")?

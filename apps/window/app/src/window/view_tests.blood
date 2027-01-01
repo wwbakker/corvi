@@ -451,6 +451,17 @@ test "the dialog of a schedule offers a change for what can have one, and not fo
     }
 }
 
+test "a project's Schedules suggest what Corvi ships for that, until a schedule starts it" {
+    // One without schedules, where it is in sight.
+    let d = Desk.opened([.Go(.Project { at: 0, view: .Schedules })])
+    let place = "$SHOWN_PLACE/scroll/schedules/suggested/does/take"
+    assert d.click(place) && d.m.dialog() == .Some(.Schedule)
+    assert d.is_there("dialog/middle/panel/fields/inside/text") && d.is_there("dialog/middle/panel/told")
+    assert d.click("dialog/middle/panel/actions/do") && d.m.dialog() is .None
+    d.show()
+    assert !d.is_there(place)
+}
+
 test "a project's Feedback leads to the prompt that Start sends, when the server says which it is" {
     let d = Desk.opened([.Go(.Project { at: 1, view: .Feedback })])
     let place = "$SHOWN_PLACE/scroll/orchestrator/state"

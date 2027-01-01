@@ -1527,7 +1527,8 @@
     "ScheduleList": {
       "problem?": "string",
       "schedules": ["Schedule"],
-      "setupScripts": ["SetupScript"]
+      "setupScripts": ["SetupScript"],
+      "suggested?": "ScheduleSuggestion"
     },
     "ScheduleOffer": {
       "target": "ScheduleTarget",
@@ -1550,6 +1551,7 @@
       "changes?": ["string"],
       "detail?": "string"
     },
+    "ScheduleSuggestion": { "target": "ScheduleTarget", "label": "string", "copy?": "string" },
     "ScheduleTarget": { "kind": { "=": ["prompt", "script", "workflow"] }, "key": "string" },
     "ScheduleTimes": { "next": ["string"] },
     "ScheduleUpdate": {
