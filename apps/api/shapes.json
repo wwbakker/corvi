@@ -689,6 +689,7 @@
       "details?": "string",
       "tags?": ["string"],
       "waitsFor?": ["string"],
+      "project?": "string",
       "change?": "string",
       "repositories?": ["CheckoutSpec"],
       "session?": "Asker",
@@ -705,6 +706,7 @@
       "tags": ["string"],
       "images": ["string"],
       "metadata": "FeedbackOrigin",
+      "project?": "string",
       "convertedTo?": "string",
       "pickup?": "FeedbackPickup",
       "comments?": ["FeedbackComment"],
@@ -752,6 +754,7 @@
       "details?": { "|": ["string", "null"] },
       "tags?": ["string"],
       "metadata?": "FeedbackOriginPatch",
+      "project?": "string",
       "pickup?": { "|": ["FeedbackPickup", "null"] },
       "waitsFor?": ["string"]
     },

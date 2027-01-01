@@ -6,6 +6,9 @@ test "an entry of a newer Corvi, with words and fields that this one does not kn
     let comment = "{\"id\":\"c\",\"source\":\"robot\",\"text\":\"Hm\",\"status\":\"parked\",\"createdAt\":\"T2\"}"
     let entry = std.json.decode<FeedbackEntry>("{\"id\":\"e\",\"kind\":\"wish\",\"status\":\"parked\",\"source\":\"robot\",\"weight\":[1],\"description\":\"Slow\",\"tags\":[],\"images\":[],\"comments\":[$comment],$origin,\"createdAt\":\"T1\",\"updatedAt\":\"T1\"}")?
     assert entry.kind == "wish" && entry.status == "parked" && entry.comments[0].status == "parked"
+    // And one of an older Corvi says no project.
+    assert entry.project.is_empty() && !std.json.encode(entry).contains("\"project\"")
+    assert std.json.decode<FeedbackPatch>("{}")?.project is .None
     assert entry.metadata.repositories[0].location == "elsewhere" && entry.metadata.repositories[0].branch.kind == "borrowed"
 }
 

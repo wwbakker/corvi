@@ -18,6 +18,13 @@ fn Model.workspace_here(m: Model) -> str {
     if project is .Some(at) { m.projects[at].workspace.clone() } else { m.workspace_id(0) }
 }
 
+/// The project you are in, or else the one that was used last.
+fn Model.project_here(m: Model) -> Option<u64> {
+    let own = if m.open_change() is .Some(at) { m.project_of(at) } else { m.open_project() }
+    if own is .Some(at) && !m.projects[at].is_closed { return own }
+    if m.open_change() is .Some(_) || m.open_workspace() is .Some(_) { m.last_project_in(m.workspace_here()) } else { m.last_project() }
+}
+
 /// Whether the new idea has something in it that you wrote or chose.
 fn Model.has_idea_begun(m: Model) -> bool {
     for field in [Field.IdeaTitle, .IdeaId, .IdeaBranch] { if !m.text(field).trim().is_empty() { return true } }

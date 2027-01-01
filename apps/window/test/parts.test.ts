@@ -15,6 +15,7 @@ const PARTS = [
   "configuration/moving.blood",
   "pages/schedule_form.blood",
   "terminal/terminal_form.blood",
+  "window/filled_in.blood",
 ];
 
 test.each(PARTS)("%s does not know the window", (part) => {

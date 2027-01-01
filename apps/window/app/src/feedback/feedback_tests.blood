@@ -21,11 +21,39 @@ priv fn entry_json(id: str, more: str) -> str {
     "{\"id\":\"$id\",\"kind\":\"issue\",\"status\":\"open\",\"source\":\"agent\",\"tags\":[],\"images\":[],\"createdAt\":\"x\",\"updatedAt\":\"x\"$more}"
 }
 
+/// A project with these repositories, each as its name and where it is on this computer; an empty path is nowhere.
+priv fn project_json(workspace: str, id: str, repositories: [(str, str)]) -> str {
+    let all: Vec<str> = []
+    for (name, path) in repositories { all.push("{\"id\":\"host/$name\",\"url\":\"https://host/$name\",${if path.is_empty() { "\"problem\":\"not here\"" } else { "\"path\":\"$path\"" }}}") }
+    "{\"id\":\"$id\",\"workspace\":\"$workspace\",\"path\":\"/p\",\"title\":\"The $id\",\"repositories\":[],\"repositoryInfo\":[${std.text.join(all, ",")}],\"archived\":false,\"revision\":\"r1\"}"
+}
+
+priv fn Model.has_projects(mut m: Model, workspace: str, projects: Vec<str>) { m.granted(.Office(.Listed { workspace: workspace.clone() }), 200, "{\"projects\":[${std.text.join(projects, ",")}]}") }
+
+/// The paths of the repositories of the new entry, and those that are suggested for it.
+priv fn Model.new_paths(m: Model) -> str { std.text.join(m.triage.new_repositories.map({ it => it.path.clone() }), " ") }
+priv fn Model.suggested_paths(m: Model, of: Layer) -> str { std.text.join(m.suggested(of).map({ it => it.path.clone() }), " ") }
+
+priv fn Model.paths_of_entry(m: Model) -> str { std.text.join(m.triage.repositories.map({ it => it.path.clone() }), " ") }
+
+/// Pick what the new entry is for, by the key of the project.
+priv fn Model.pick_for(mut m: Model, key: str) {
+    let all = m.open_projects()
+    for i in 0..all.len() { if m.project_key(all[i]) == key { m.update(.Pick { choice: .EntryProject, option: i + 1 }) } }
+}
+
+/// The project that the new entry is for, and its change.
+priv fn Model.new_is_for(m: Model) -> str {
+    let change = if m.entry_change() is .Some(at) { m.changes[at].id.clone() } else { "" }
+    "${m.new_entry_workspace()}/${m.new_entry_project()} $change"
+}
+
 const PLAIN_ORIGIN: str = ",\"metadata\":{\"workspace\":\"default\",\"repositories\":[]}"
 
 test "a new entry goes with its change's repositories, and its pictures follow it" {
     let m = at_feedback("")
     m.changes[0].specs = [corvi_api.CheckoutSpec { path: "/r/web", location: "original", branch: corvi_api.CheckoutBranch { kind: "current" }, base: "origin/next" }]
+    m.has_projects("default", [project_json("default", "shop", [])])
     m.update(.Go(.Change { at: 0, view: .Plan }))
     m.update(.Show(.NewFeedback))
     // The change on screen is not picked by itself.
@@ -45,7 +73,7 @@ test "a new entry goes with its change's repositories, and its pictures follow i
     assert m.triage.enclosed.len() == 2 && m.triage.enclosed[1].name != "a.png"
     m.update(.Triage(.DropPicture(m.triage.enclosed[1].name.clone())))
     m.update(.AddFeedback)
-    std.test.assert_eq("made", m.sent(), "POST /feedback {\"description\":\"Slow\",\"source\":\"user\",\"kind\":\"issue\",\"details\":\"It blinks\",\"tags\":[\"ui\",\"list\"],\"change\":\"a\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"origin/next\"}]}\n")
+    std.test.assert_eq("made", m.sent(), "POST /feedback?workspace=default {\"description\":\"Slow\",\"source\":\"user\",\"kind\":\"issue\",\"details\":\"It blinks\",\"tags\":[\"ui\",\"list\"],\"project\":\"shop\",\"change\":\"a\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"origin/next\"}]}\n")
     // Refused, it stays to be sent again.
     m.granted(.EntryMade { is_picture: false }, 400, "{\"error\":\"no such change\"}")
     assert m.dialog() == .Some(.NewFeedback) && m.triage.problem == "no such change"
@@ -71,8 +99,9 @@ const USUAL_FEATURE: str = ",\"defaultWorkflow\":\"feature\""
 priv fn at_new_entry(workflows: str) -> Model {
     let m = at_feedback("")
     m.changes[0].specs = [corvi_api.CheckoutSpec { path: "/r/web" }]
+    m.has_projects("default", [project_json("default", "shop", [])])
     m.update(.Show(.NewFeedback))
-    m.granted(.Wizard { workspace: "default", project: "" }, 200, workflows)
+    m.granted(.Wizard { workspace: "default", project: "shop" }, 200, workflows)
     m.update(.Type { field: .EntryTitle, text: "Slow" })
     let _ = m.sent()
     m
@@ -90,7 +119,7 @@ test "a new entry is marked for automated pickup once its pictures are there, on
     m.update(.Pick { choice: .EntryChange, option: 1 })
     m.take_entry_picture("a.png", [1])
     m.update(.AddFeedback)
-    assert m.triage.problem.is_empty() && m.sent().starts_with("POST /feedback {\"description\":\"Slow\"")
+    assert m.triage.problem.is_empty() && m.sent().starts_with("POST /feedback?workspace=default {\"description\":\"Slow\"")
     m.granted(.EntryMade { is_picture: false }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
     assert m.sent().starts_with("POST /feedback/e9/images?workspace=default&name=a.png ")
     m.granted(.EntryMade { is_picture: true }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
@@ -120,11 +149,11 @@ test "a new entry that is not to be picked up gets no mark, and the one after it
     assert m.triage.takes_up
 }
 
-test "an entry that is there is marked with a workflow of its own workspace, whatever change is picked after it" {
+test "an entry that is there is marked with a workflow of its own project, whatever is picked after it" {
     let m = at_new_entry(TWO_WORKFLOWS)
     m.workspace_ids.push("other")
-    m.changes[1].workspace = 1
-    m.granted(.Wizard { workspace: "other", project: "" }, 200, TWO_WORKFLOWS.replace("workspace:feature", "workspace:other"))
+    m.has_projects("other", [project_json("other", "docs", [])])
+    m.granted(.Wizard { workspace: "other", project: "docs" }, 200, TWO_WORKFLOWS.replace("workspace:feature", "workspace:other"))
     m.update(.Pick { choice: .EntryChange, option: 1 })
     m.update(.AddFeedback)
     let _ = m.sent()
@@ -132,7 +161,8 @@ test "an entry that is there is marked with a workflow of its own workspace, wha
     let mark = m.sent()
     m.granted(.EntryMarked, 400, "{\"error\":\"no\"}")
     m.update(.ToggleRepository("/r/api"))
-    m.update(.Pick { choice: .EntryChange, option: 2 })
+    m.pick_for("other/docs")
+    assert m.new_is_for() == "default/shop "
     m.update(.AddFeedback)
     std.test.assert_eq("again", m.sent(), mark)
 }
@@ -164,16 +194,17 @@ test "a new entry without a usual workflow asks for one" {
 
 test "an entry has its workflows also when a new idea asked for them first, and the other way around" {
     let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
-    m.update(.Go(.NewIdea))
+    m.has_projects("default", [project_json("default", "shop", [])])
+    m.update(.NewIdeaHere)
     m.follow()
-    assert m.sent().contains("GET /wizard?workspace=default ")
-    m.granted(.Wizard { workspace: "default", project: "" }, 200, TWO_WORKFLOWS)
+    assert m.sent().contains("GET /wizard?workspace=default&project=shop ")
+    m.granted(.Wizard { workspace: "default", project: "shop" }, 200, TWO_WORKFLOWS)
     m.update(.Show(.NewFeedback))
     m.follow()
     assert !m.sent().contains("/wizard") && m.new_entry_workflow() == "workspace:feature"
     let other = at_new_entry(TWO_WORKFLOWS)
     other.update(.CloseDialog)
-    other.update(.Go(.NewIdea))
+    other.update(.NewIdeaHere)
     other.follow()
     assert other.picked(.IdeaWorkflow) == 1
 }
@@ -227,7 +258,7 @@ test "a field that both sides edited says so, and gives up yours when you want" 
 }
 
 test "a mark for pickup needs a workflow and a repository, and remembers the workflow" {
-    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"project\":\"shop\"$PLAIN_ORIGIN"))
     m.update(.OpenEntry("e1"))
     m.update(.Triage(.Mark(true)))
     m.update(.Triage(.Save))
@@ -353,24 +384,6 @@ test "an agent that starts while you look elsewhere leaves you there" {
     assert away.screen is .Questions && away.entry.is_empty()
 }
 
-test "an entry that nobody picks up can have its repositories put in a project" {
-    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}},{\"path\":\"/r/api\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}"))
-    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
-    m.granted(.Office(.Overview { workspace: "default" }), 200, "{\"workspace\":\"default\",\"maxActive\":1,\"active\":0,\"open\":0,\"freeSlots\":1,\"projects\":[],\"uncovered\":[\"e1\"]}")
-    m.update(.OpenEntry("e1"))
-    assert m.is_uncovered(m.shelf.entries[0])
-    m.update(.Triage(.AskCover))
-    m.update(.Triage(.Cover))
-    assert m.sent().is_empty()
-    m.update(.Pick { choice: .ChangeProject, option: 1 })
-    m.update(.Triage(.Cover))
-    assert m.dialog() is .None && m.sent() == "GET /projects/shop?workspace=default \n"
-    m.granted(.Office(.Read { key: "project/default/shop", edit: .AddAll(["/r/api"]), is_again: false }), 200, "{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}")
-    std.test.assert_eq("covered", m.sent(), "PATCH /projects/shop?workspace=default {\"revision\":\"r1\",\"repositories\":[\"https://host/web\",\"/r/api\"]}\n")
-    m.update(.Triage(.CoverWithNew))
-    assert m.dialog() == .Some(.NewProject) && m.over.picked.len() == 2
-}
-
 test "the pictures of the open entry all stay, and older ones go" {
     let names: Vec<str> = []
     for i in 0..30 { names.push("\"$i.png\"") }
@@ -447,32 +460,281 @@ test "a picture is shown large with a click, and Escape closes it" {
     assert d.m.dialog() is .None
 }
 
-test "an entry about another clone of a project's repository is that project's" {
-    let entry = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/elsewhere/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"repository\":\"host/web\"}]}")
-    let m = at_feedback(entry)
-    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
-    m.update(.OpenEntry("e1"))
-    assert m.open_entry() is .Some(_) && m.uncovered_by(0).is_empty()
-}
-
 priv fn Model.shown_ids(m: Model) -> str {
     let out = ""
     for one in m.shelf.entries { if m.shows_entry(one) { out.push("${one.id} ") } }
     out
 }
 
-test "each entry says the projects that have all of its repositories, or else its workspace" {
-    let web = "{\"path\":\"/elsewhere/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"repository\":\"host/web\"}"
-    let api = web.replace("web", "api")
+test "each entry says its project, or else its workspace, and the list is narrowed to those of one or of none" {
     let all: Vec<str> = []
-    for (id, repositories) in [("own", web.clone()), ("both", "$web,$api"), ("none", "")] { all.push(entry_json(id, ",\"description\":\"$id\",\"metadata\":{\"workspace\":\"default\",\"repositories\":[$repositories]}")) }
+    for (id, project) in [("own", "shop"), ("gone", "lost"), ("none", "")] { all.push(entry_json(id, ",\"description\":\"$id\",\"project\":\"$project\"$PLAIN_ORIGIN")) }
+    all.push(entry_json("over", ",\"description\":\"over\"$PLAIN_ORIGIN").replace("\"open\"", "\"done\""))
     let m = at_feedback(std.text.join(all, ","))
     m.workspace_ids = ["default", "oss"]
     m.workspaces = ["Default", "Open"]
-    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
+    m.entry_state = .None
+    // What is not read yet is not called gone.
+    assert std.text.join(m.shelf.entries.filter({ it => m.lacks_project(it) }).map({ it => it.id.clone() }), " ") == "none"
+    m.has_projects("default", [project_json("default", "shop", []), project_json("default", "empty", [])])
     let told = ""
-    for one in m.shelf.entries { told.push("${one.id}: ${m.entry_owner(one)}, ") }
-    std.test.assert_eq("owners", told, "own: Shop, both: Default, none: Default, ")
+    for one in m.shelf.entries { told.push("${one.id}: ${m.entry_owner(one)}${if m.lacks_project(one) { "!" } else { "" }}, ") }
+    assert told == "own: The shop, gone: Default!, none: Default!, over: Default, "
+    assert std.text.join(m.project_filters().map({ it => it.0.clone() }), ", ") == "All projects, The empty, The shop, No project"
+    for (option, shown) in [(1u64, ""), (2, "own "), (3, "gone none over "), (0, "own gone none over ")] {
+        m.update(.Pick { choice: .FeedbackProject, option })
+        assert m.shown_ids() == shown
+    }
+    // The page of a project leads to them, also while an entry is open.
+    m.update(.OpenEntry("none"))
+    m.update(.Go(.Project { at: 0, view: .Feedback }))
+    // What narrowed the list before would leave some of them out.
+    m.triage.tag = "ui"
+    m.update(.Type { field: .FeedbackSearch, text: "nothing" })
+    m.update(.Pick { choice: .FeedbackKind, option: 1 })
+    m.update(.Flip(.PickupOnly))
+    m.update(.Triage(.OfProject("default/shop")))
+    assert m.screen is .Feedback && m.entry.is_empty() && m.shown_ids() == "own "
+    for one in mut m.projects { one.is_closed = true }
+    assert m.shown_ids() == "own gone none "
+}
+
+/// What a new entry that is begun on this page is for.
+priv fn Model.starts_from(mut m: Model, from: Screen) -> str {
+    m.update(.Go(from))
+    m.update(.Show(.NewFeedback))
+    let out = m.new_is_for()
+    m.update(.CloseDialog)
+    out
+}
+
+priv fn Model.starts_in(mut m: Model, workspace: str, id: str) -> str { m.starts_from(.Project { at: m.project_at(workspace, id) ?? 0, view: .Feedback }) }
+
+test "a new entry is for the project you are in, or else the one that was used last" {
+    let m = at_feedback("")
+    m.workspace_ids.push("other")
+    m.has_projects("default", [project_json("default", "shop", []), project_json("default", "office", [])])
+    m.has_projects("other", [project_json("other", "docs", [])])
+    assert m.starts_in("default", "office") == "default/office "
+    assert m.starts_from(.Feedback) == "default/office "
+    assert m.starts_in("other", "docs") == "other/docs "
+    // A change in no project is still of its workspace.
+    assert m.starts_from(.Change { at: 0, view: .Plan }) == "default/office "
+    m.changes[0].project = "shop"
+    assert m.starts_from(.Change { at: 0, view: .Plan }) == "default/shop "
+    // One that was begun stays where it is.
+    m.update(.Show(.NewFeedback))
+    m.update(.Type { field: .EntryTitle, text: "Slow" })
+    m.update(.CloseDialog)
+    assert m.starts_in("other", "docs") == "default/shop "
+}
+
+test "a project fills in its one repository, and never over what you chose" {
+    let m = at_feedback("")
+    m.has_projects("default", [
+        project_json("default", "one", [("web", "/r/web")]), project_json("default", "other", [("api", "/r/api")]), project_json("default", "two", [("web", "/r/web"), ("docs", "/r/docs")])
+        project_json("default", "away", [("queue", "")]), project_json("default", "half", [("web", "/r/web"), ("queue", "")])
+    ])
+    m.update(.Go(.Project { at: m.project_at("default", "one") ?? 0, view: .Feedback }))
+    m.update(.Show(.NewFeedback))
+    assert m.new_paths() == "/r/web"
+    for (id, paths, offered) in [("other", "/r/api", ""), ("two", "", "/r/web /r/docs"), ("away", "", ""), ("half", "", "/r/web"), ("one", "/r/web", "")] {
+        m.pick_for("default/$id")
+        assert m.new_paths() == paths
+        assert m.suggested_paths(.Dialog) == offered
+    }
+    m.update(.ToggleRepository("/r/own"))
+    m.pick_for("default/other")
+    assert m.new_paths() == "/r/web /r/own"
+    assert m.new_is_for() == "default/other "
+}
+
+test "a change that is picked says the project too, and goes when that is in another workspace" {
+    let m = at_feedback("")
+    m.workspace_ids.push("other")
+    m.has_projects("default", [project_json("default", "one", [("web", "/r/web")]), project_json("default", "two", [])])
+    m.has_projects("other", [project_json("other", "docs", [("docs", "/r/docs")])])
+    m.changes[0].specs = [corvi_api.CheckoutSpec { path: "/r/api" }]
+    m.changes[0].project = "two"
+    m.changes.push(Change { id: "there", workspace: 1, project: "docs", ..m.changes[1].clone() })
+    m.update(.Show(.NewFeedback))
+    m.pick_for("default/one")
+    assert m.options_of(.EntryChange).len() == 3u64
+    m.update(.Pick { choice: .EntryChange, option: 1 })
+    assert m.new_is_for() == "default/two a"
+    assert m.new_paths() == "/r/api"
+    // One without a project or repositories is about the project that is picked.
+    m.pick_for("default/one")
+    assert m.new_is_for() == "default/one a"
+    assert m.new_paths() == "/r/web"
+    m.update(.Pick { choice: .EntryChange, option: 2 })
+    assert "${m.new_is_for()} ${m.new_paths()}" == "default/one b /r/web"
+    m.pick_for("other/docs")
+    assert "${m.new_is_for()}${m.new_paths()}" == "other/docs /r/docs"
+    m.update(.Pick { choice: .EntryChange, option: 1 })
+    assert m.new_is_for() == "other/docs there"
+}
+
+test "what a new entry is for stays picked when the lists are read again" {
+    let m = at_feedback("")
+    m.has_projects("default", [project_json("default", "one", []), project_json("default", "two", [])])
+    m.update(.Show(.NewFeedback))
+    m.pick_for("default/two")
+    m.update(.Pick { choice: .EntryChange, option: 2 })
+    m.has_projects("default", [project_json("default", "new", []), project_json("default", "one", []), project_json("default", "two", [])])
+    assert m.new_is_for() == "default/two b"
+    m.update(.Type { field: .EntryTitle, text: "Slow" })
+    // Closed meanwhile, there is none to add it to.
+    m.has_projects("default", [project_json("default", "one", [])])
+    m.update(.AddFeedback)
+    assert !m.has_entry_project() && m.sent().is_empty()
+}
+
+test "an entry goes to another project, with the one repository of that when it had none of its own" {
+    let repositories = "\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"repository\":\"host/web\"}]"
+    let given = PLAIN_ORIGIN.replace("\"repositories\":[]", repositories)
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"project\":\"one\"$given"))
+    m.has_projects("default", [project_json("default", "one", [("web", "/r/web")]), project_json("default", "other", [("api", "/r/api")]), project_json("default", "two", [("web", "/r/web"), ("docs", "/r/docs")])])
+    m.update(.OpenEntry("e1"))
+    // Which of two it is about is not known, so the one that it has stays.
+    m.update(.Triage(.Write { part: .Project, text: "two" }))
+    assert m.paths_of_entry() == "/r/web" && m.unsaved_parts() == [.Project]
+    m.update(.Triage(.Write { part: .Project, text: "one" }))
+    assert m.unsaved_parts().is_empty()
+    m.update(.Triage(.Write { part: .Project, text: "other" }))
+    assert m.paths_of_entry() == "/r/api" && m.unsaved_parts() == [.Project, .Repositories]
+    let _ = m.sent()
+    m.update(.Triage(.Save))
+    let asked = m.sent()
+    assert asked.contains("\"project\":\"other\"") && asked.contains("\"repositories\":[{\"path\":\"/r/api\"")
+    // Elsewhere it went to a third one meanwhile.
+    m.granted(.EntrySaved, 409, "{\"error\":\"no\"}")
+    m.gives(entry_json("e1", ",\"description\":\"Slow\",\"project\":\"two\"$given"))
+    assert m.conflicts() == [.Project]
+    m.update(.Triage(.TakeTheirs))
+    assert m.typed_part(.Project) == "two"
+}
+
+test "what the form of an entry filled in goes with the project it came from" {
+    let web = PLAIN_ORIGIN.replace("\"repositories\":[]", "\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]")
+    // Each project that is picked, one after another, with what the entry is about then.
+    let routes: Vec<(str, str, Vec<(str, str)>)> = [
+        ("two", PLAIN_ORIGIN, [("other", "/r/api"), ("two", "")]), ("one", web, [("two", "/r/web"), ("other", "/r/api"), ("two", "/r/web"), ("one", "/r/web")]), ("", PLAIN_ORIGIN, [("one", "/r/web"), ("other", "/r/api"), ("two", "")])
+    ]
+    for (project, origin, picks) in routes {
+        let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"project\":\"$project\"$origin"))
+        m.has_projects("default", [project_json("default", "one", [("web", "/r/web")]), project_json("default", "other", [("api", "/r/api")]), project_json("default", "two", [("web", "/r/web"), ("docs", "/r/docs")])])
+        m.update(.OpenEntry("e1"))
+        for (id, paths) in picks {
+            m.update(.Triage(.Write { part: .Project, text: id.clone() }))
+            std.test.assert_eq("from $project to $id", m.paths_of_entry(), paths)
+        }
+        // What you chose yourself stays.
+        m.update(.ToggleRepository("/r/own"))
+        let chosen = m.paths_of_entry()
+        m.update(.Triage(.Write { part: .Project, text: "other" }))
+        std.test.assert_eq("chosen in $project", m.paths_of_entry(), chosen)
+    }
+}
+
+test "a new entry says that no project is open only when that is known" {
+    let m = Model.empty()
+    std.test.assert_eq("nothing yet", m.why_no_project(), ("The projects are still being read.", false))
+    m.workspace_ids = ["default", "oss"]
+    m.workspaces = ["Default", "Open"]
+    m.has_projects("default", [])
+    std.test.assert_eq("one read", m.why_no_project(), ("The projects are still being read.", false))
+    m.granted(.Office(.Listed { workspace: "oss" }), 500, "{}")
+    std.test.assert_eq("one refused", m.why_no_project(), ("Feedback is for a project, and those of Open could not be read.", true))
+    m.has_projects("oss", [])
+    std.test.assert_eq("both read", m.why_no_project(), ("Feedback is for a project, and none is open.", true))
+    // A server that does not answer was not read.
+    m.workspace_ids.push(corvi_core.marked("far", "default"))
+    m.workspaces.push("Far (Unavailable)")
+    m.sources.push(Source { id: "far", name: "Far", is_there: false, why: "" })
+    std.test.assert_eq("one away", m.why_no_project(), ("Feedback is for a project, and those of Far (Unavailable) could not be read.", true))
+}
+
+test "a repository that you took out of an entry does not come back with another project" {
+    let web = PLAIN_ORIGIN.replace("\"repositories\":[]", "\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]")
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"project\":\"one\"$web"))
+    m.has_projects("default", [project_json("default", "one", [("web", "/r/web")]), project_json("default", "other", [("api", "/r/api")]), project_json("default", "two", [("web", "/r/web"), ("docs", "/r/docs")])])
+    m.update(.OpenEntry("e1"))
+    m.update(.ToggleRepository("/r/web"))
+    for (id, paths) in [("other", "/r/api"), ("two", ""), ("one", "")] {
+        m.update(.Triage(.Write { part: .Project, text: id.clone() }))
+        std.test.assert_eq("to $id", m.paths_of_entry(), paths)
+    }
+}
+
+/// An entry of a project, about the repository at a path or about none.
+priv fn entry_about(project: str, path: str) -> str {
+    let repositories = if path.is_empty() { "" } else { "{\"path\":\"$path\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}" }
+    let origin = PLAIN_ORIGIN.replace("\"repositories\":[]", "\"repositories\":[$repositories]")
+    entry_json("e1", ",\"description\":\"Slow\",\"project\":\"$project\"$origin")
+}
+
+test "what an entry has on the server is what another project puts back, also after a save and after news" {
+    let moved = entry_about("other", "/r/api")
+    // Where the entry was, whether you took its repository out, what the server says after you moved it to `other`, whether that is the
+    // answer to a save, and what is picked then.
+    let routes: Vec<(str, str, bool, str, bool, Vec<(str, str)>)> = [
+        ("one", "/r/web", false, moved.clone(), true, [("other", "/r/api"), ("two", "/r/api"), ("other", "/r/api")]),
+        ("two", "", false, moved.clone(), true, [("two", "/r/api"), ("one", "/r/web"), ("two", "/r/api")]),
+        ("one", "/r/web", true, moved.clone(), true, [("two", "/r/api"), ("other", "/r/api")]),
+        ("one", "/r/web", false, entry_about("one", "/r/new"), false, [("one", "/r/new")]),
+        ("two", "", false, entry_about("two", "/r/new"), false, [("two", "/r/new")]),
+        ("one", "/r/web", true, entry_about("one", "/r/new"), false, [("one", "")])
+    ]
+    for i in 0..routes.len() {
+        let (project, path, takes_out, now, is_saved, picks) = routes[i].clone()
+        let m = at_feedback(entry_about(project, path))
+        m.has_projects("default", [project_json("default", "one", [("web", "/r/web")]), project_json("default", "other", [("api", "/r/api")]), project_json("default", "two", [("web", "/r/web"), ("docs", "/r/docs")])])
+        m.update(.OpenEntry("e1"))
+        if takes_out { m.update(.ToggleRepository(path)) }
+        m.update(.Triage(.Write { part: .Project, text: "other" }))
+        std.test.assert_eq("moved, $i", m.paths_of_entry(), "/r/api")
+        if is_saved {
+            m.update(.Triage(.Save))
+            m.granted(.EntrySaved, 200, now)
+            std.test.assert_eq("saved, $i", m.unsaved_parts().len(), 0)
+        } else { m.gives(now) }
+        for (id, paths) in picks {
+            m.update(.Triage(.Write { part: .Project, text: id.clone() }))
+            std.test.assert_eq("to $id, $i", m.paths_of_entry(), paths)
+        }
+    }
+}
+
+test "a repository that you took out stays out until what an entry has is what the form says" {
+    // The answer to a save without the repositories, and news of an entry that was moved elsewhere as it was here.
+    for (now, paths) in [(entry_about("one", "/r/web"), ""), (entry_about("other", "/r/api"), "/r/api")] {
+        let m = at_feedback(entry_about("one", "/r/web"))
+        m.has_projects("default", [project_json("default", "one", [("web", "/r/web")]), project_json("default", "other", [("api", "/r/api")]), project_json("default", "two", [("web", "/r/web"), ("docs", "/r/docs")])])
+        m.update(.OpenEntry("e1"))
+        let is_saved = paths.is_empty()
+        if is_saved {
+            m.update(.Triage(.Write { part: .Description, text: "Slower" }))
+            m.update(.Triage(.Save))
+        }
+        m.update(.ToggleRepository("/r/web"))
+        m.update(.Triage(.Write { part: .Project, text: "other" }))
+        if is_saved { m.granted(.EntrySaved, 200, now.replace("Slow", "Slower")) } else { m.gives(now) }
+        m.update(.Triage(.Write { part: .Project, text: "two" }))
+        std.test.assert_eq("saved: $is_saved", m.paths_of_entry(), paths)
+    }
+}
+
+test "an entry without a project is not marked, and one that was marked before can be edited" {
+    let origin = PLAIN_ORIGIN.replace("\"repositories\":[]", "\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]")
+    for (pickup, is_sent) in [("", false), (",\"pickup\":{\"workflow\":\"workspace:fix\"}", true)] {
+        let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$pickup$origin"))
+        m.update(.OpenEntry("e1"))
+        if !is_sent { m.update(.Triage(.Write { part: .Pickup, text: "workspace:fix" })) }
+        m.update(.Triage(.Write { part: .Description, text: "Slower" }))
+        m.update(.Triage(.Save))
+        assert m.sent().contains("PATCH") == is_sent && m.triage.problem.contains("needs a project") == !is_sent
+    }
 }
 
 test "the feedback of every workspace is in one list, the newest first" {

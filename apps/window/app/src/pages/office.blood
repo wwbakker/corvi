@@ -10,7 +10,6 @@ pub enum ProjectEdit {
     Close { can_end: bool }
     Open
     Add(str)
-    AddAll(Vec<str>)
     Drop(str)
     /// What it chooses for itself; empty for what its workspace says.
     Choose { what: ProjectDefault, value: str }
@@ -128,7 +127,7 @@ pub struct Office {
     /// yet: then it is for the one that was used last there.
     idea_waits: str = ""
     /// The repositories that the idea got from its project, as they were then.
-    idea_given: Vec<corvi_api.CheckoutSpec> = []
+    idea_given: FilledIn = FilledIn {}
     /// What came with the project that was imported last.
     imported: Option<corvi_api.ProjectImported> = .None
     /// The workspaces whose projects were read.
@@ -265,11 +264,21 @@ fn Model.project_choices(m: Model) -> Vec<Vec<ProjectChoice>> {
     rows
 }
 
-/// The repositories to suggest where they are picked, without those that are: the own ones of the new idea's project, then
+/// The project of the new idea or the feedback that repositories are picked for.
+priv fn Model.project_picked_for(m: Model, of: Layer) -> Option<u64> {
+    if of is .Dialog { return if m.dialog() is .Some(.NewFeedback) { m.entry_project() } else { .None } }
+    match m.screen {
+        .NewIdea => m.project_at(m.idea_workspace(), m.idea_project())
+        .Feedback => if m.open_entry() is .Some(one) { m.project_at(one.metadata.workspace, m.form_project()) } else { .None }
+        _ => .None
+    }
+}
+
+/// The repositories to suggest where they are picked, without those that are: the own ones of the project it is for, then
 /// those used lately.
 fn Model.suggested(m: Model, of: Layer) -> Vec<corvi_api.Directory> {
     let all: Vec<corvi_api.Directory> = []
-    if of is .Page && m.screen is .NewIdea && m.project_at(m.idea_workspace(), m.idea_project()) is .Some(at) {
+    if m.project_picked_for(of) is .Some(at) {
         for one in m.projects[at].repositories { if !one.path.is_empty() { all.push(corvi_api.Directory { path: one.path.clone(), name: last_part(one.path), is_repo: true, repository: one.id.clone() }) } }
     }
     for one in m.recent(of) { all.push(one.clone()) }
@@ -315,8 +324,8 @@ fn Model.keep_idea_project(mut m: Model, id: str) {
     if m.picked(.IdeaProject) > 0 { m.office.idea_waits = "" }
 }
 
-/// The repositories that an idea in this project starts with.
-priv fn idea_specs(one: Project) -> Vec<corvi_api.CheckoutSpec> {
+/// The repositories that an idea in this project starts with, of those that this computer has.
+fn idea_specs(one: Project) -> Vec<corvi_api.CheckoutSpec> {
     let out: Vec<corvi_api.CheckoutSpec> = []
     for it in one.repositories { if !it.path.is_empty() { out.push(corvi_api.CheckoutSpec { path: it.path.clone() }) } }
     out
@@ -324,14 +333,13 @@ priv fn idea_specs(one: Project) -> Vec<corvi_api.CheckoutSpec> {
 
 /// Whether the idea has only the repositories that its project gave it, and no choice of yours.
 fn Model.has_given_repositories(m: Model) -> bool {
-    m.idea_repositories.is_empty() || m.idea_repositories == m.office.idea_given
+    m.office.idea_given.is_all(m.idea_repositories.view_of())
 }
 
 /// The idea gets the repositories of this project, unless you chose some.
 priv fn Model.give_repositories(mut m: Model, project: Option<u64>) {
-    if !m.has_given_repositories() { return }
-    m.office.idea_given = if project is .Some(at) { idea_specs(m.projects[at]) } else { [] }
-    m.idea_repositories = m.office.idea_given.clone()
+    let specs = if project is .Some(at) { idea_specs(m.projects[at]) } else { [] }
+    m.office.idea_given.give(mut m.idea_repositories, move specs, Stored {})
 }
 
 /// Start an idea in this project. One that is not on the computer is left out of its repositories.
@@ -651,11 +659,8 @@ priv fn Model.move_change(mut m: Model) {
     m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: change_path(m.changes[at].id), body }, then: .Office(.Moved) })
 }
 
-/// The projects to pick from for the change in the dialog, or else for the entry of feedback that is open.
-fn Model.movable_to(m: Model) -> Vec<u64> {
-    if m.dialog() is .Some(.ChangeProject) { return if m.open_change() is .Some(at) { m.projects_in(m.workspace_id(m.changes[at].workspace)) } else { [] } }
-    if m.open_entry() is .Some(one) { m.projects_in(one.metadata.workspace) } else { [] }
-}
+/// The projects to pick from for the open change.
+fn Model.movable_to(m: Model) -> Vec<u64> { if m.open_change() is .Some(at) { m.projects_in(m.workspace_id(m.changes[at].workspace)) } else { [] } }
 
 /// The dialog in which a change goes to another project, on the one it is in.
 fn Model.ask_project(mut m: Model, at: u64) {
@@ -919,10 +924,6 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
                 }
                 .Add(path) => if there.any({ one => corvi_core.is_repository_in(one, path, "") }) { return } else {
                     all.push(path.clone())
-                    update.repositories = .Some(move all)
-                }
-                .AddAll(paths) => {
-                    for path in paths { if !there.any({ one => corvi_core.is_repository_in(one, path, "") }) { all.push(path.clone()) } }
                     update.repositories = .Some(move all)
                 }
                 .Drop(url) => {

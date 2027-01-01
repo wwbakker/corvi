@@ -397,8 +397,9 @@ priv fn orchestrator(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             orchestrated(p, "other", i, one.id, one.title, "working", !one.cooling_until.is_empty(), true, mut v)
         }
     }
-    let help = "Mark feedback entries about this project's repositories for automated pickup, then press Start, or ask an agent of this project that runs already. An agent opens as one of its terminals and turns the entries into changes of this project, each on its workflow with an agent of its own. Close the terminal to stop it: the changes it started go on. It keeps at most ${if most is .Some(n) { "$n" } else { "a few" }} working at a time in the workspace."
+    let help = "Mark feedback entries of this project for automated pickup, then press Start, or ask an agent of this project that runs already. An agent opens as one of its terminals and turns the entries into changes of this project, each on its workflow with an agent of its own. Close the terminal to stop it: the changes it started go on. It keeps at most ${if most is .Some(n) { "$n" } else { "a few" }} working at a time in the workspace."
     prose(mut v, "help", help, 13.0, p.muted)
+    v.row("entries", ui.Box {}) { mut v => button(mut v, p, "all", "All feedback of this project", .Plain, .Triage(.OfProject(m.project_key(at)))) }
 }
 
 /// A change that holds a slot, or waits for you.

@@ -1,5 +1,5 @@
-/** Feedback: ideas and issues kept per workspace, one file each, until one becomes a change. */
-import { expect, test } from "bun:test";
+/** Feedback: ideas and issues of a project, one file each, until one becomes a change. */
+import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,20 +13,32 @@ const corvi = suite("suite-feedback", {
     workspaces: [
       { id: "alpha", name: "Alpha" },
       { id: "beta", name: "Beta" },
+      { id: "gamma", name: "Gamma" },
+      { id: "bare", name: "Without projects" },
     ],
   },
 });
 const { api } = corvi;
+
+/** Make a project, and answer its id. */
+const project = async (workspace: string, title: string, repositories: string[] = []): Promise<string> => {
+  const made = await api.post(`/api/projects?workspace=${workspace}`, { title, repositories });
+  expect(made.status).toBe(201);
+  return made.body.id as string;
+};
+beforeAll(async () => {
+  for (const workspace of ["alpha", "beta"]) await project(workspace, "Main");
+});
 
 const folder = (workspace = "alpha"): string => join(corvi.root(), "workspaces-data", workspace, "feedback");
 const stored = (id: string, workspace = "alpha"): Promise<any> =>
   // eslint-disable-line @typescript-eslint/no-explicit-any
   corvi.json("workspaces-data", workspace, "feedback", `${id}.json`);
 
-/** Add an entry and answer it as the server does. */
+/** Add an entry, to the project "main" unless it says another, and answer it as the server does. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const add = async (body: object, query = ""): Promise<any> => {
-  const made = await api.post(`/api/feedback${query}`, body);
+  const made = await api.post(`/api/feedback${query}`, { project: "main", ...body });
   expect(made.status).toBe(201);
   return made.body;
 };
@@ -47,6 +59,7 @@ test("a new entry is one readable file in its workspace, and answered as it is s
     tags: ["ui"],
     images: [],
     comments: [],
+    project: "main",
     metadata: { workspace: "alpha", repositories: [] },
   });
   expect(entry.metadata.machine).toBeTruthy();
@@ -136,8 +149,9 @@ test("what no entry can be made of is refused, and nothing is stored", async () 
     { description: "x", imagePaths: ["not/absolute.png"] },
     { description: "x", imagePaths: [join(corvi.root(), "nothing.png")] },
     { description: "x", repositories: [{ path: "" }] },
+    { description: "x", project: "nothing" },
   ])
-    expect((await api.post("/api/feedback", body)).status).toBe(400);
+    expect((await api.post("/api/feedback", { project: "main", ...body })).status).toBe(400);
   expect((await api.post("/api/feedback", { description: "x", change: "NOPE" })).status).toBe(404);
   expect(await readdir(folder())).toEqual(before);
 });
@@ -154,6 +168,68 @@ test("an entry made from a change takes the change's workspace and repositories"
   const none = await add({ description: "In general", change: "FB-1", repositories: [] });
   expect(none.metadata.repositories).toEqual([]);
   expect((await api.get("/api/feedback?change=NOPE")).status).toBe(404);
+});
+
+test("a new entry is for the project it names, else its change's, else the only one with its repositories", async () => {
+  const at = "?workspace=gamma";
+  const [shop, tools, stray] = [
+    await repositoryWithRemote(corvi.root(), "g-shop"),
+    await repositoryWithRemote(corvi.root(), "g-tools"),
+    await repository(corvi.root(), "g-stray"),
+  ] as const;
+  await project("gamma", "Shop", [shop]);
+  await project("gamma", "Everything", [shop, tools]);
+  await project("gamma", "Put away", [tools]);
+  expect((await api.patch(`/api/projects/put-away${at}`, { archived: true })).status).toBe(200);
+  const specs = (...paths: string[]): object[] =>
+    paths.map((path) => ({ path, location: "new", branch: { kind: "change" } }));
+  const change = { title: "One", state: "Ideation", workspace: "gamma", checkouts: specs(tools) };
+  for (const more of [{ id: "G-IN", project: "shop" }, { id: "G-OUT" }])
+    expect((await api.post("/api/changes", { ...change, ...more })).status).toBe(201);
+
+  const made = (body: object): Promise<Answer> =>
+    api.post(`/api/feedback${at}`, { description: "x", ...body });
+  const projectOf = async (body: object): Promise<string> => (await made(body)).body.project;
+  expect(await projectOf({ project: " shop ", change: "G-OUT" })).toBe("shop");
+  // The project of the change, whatever its repositories are.
+  expect(await projectOf({ change: "G-IN" })).toBe("shop");
+  // That one is in none, and of the open projects only this one has its repository.
+  expect(await projectOf({ change: "G-OUT" })).toBe("everything");
+  expect(await projectOf({ repositories: specs(shop, tools) })).toBe("everything");
+  // Two have it, none has it, and it says nothing.
+  for (const repositories of [specs(shop), specs(stray), specs(tools, stray), []]) {
+    const refused = await made({ repositories });
+    expect(refused.status).toBe(400);
+    // What an agent can name then.
+    expect(refused.body.error).toContain("everything, shop");
+  }
+  expect((await made({ project: "put-away" })).status).toBe(400);
+  expect((await api.post("/api/feedback?workspace=bare", { description: "x" })).status).toBe(400);
+
+  // The list of one project, and never an empty one for a project that is not there.
+  const listed = (await api.get(`/api/feedback${at}&project=shop`)).body.entries;
+  expect(listed.map((entry: { project: string }) => entry.project)).toEqual(["shop", "shop"]);
+  expect((await api.get(`/api/feedback${at}&project=nothing`)).status).toBe(404);
+  expect((await api.get(`/api/feedback${at}&project=put-away`)).status).toBe(400);
+});
+
+test("an entry goes to another project, and not out of all of them", async () => {
+  await project("alpha", "Second");
+  const entry = await add({ description: "To be moved" });
+  const edit = (patch: object): Promise<Answer> => api.patch(`/api/feedback/${entry.id}`, patch);
+  expect((await edit({ project: "second" })).body.project).toBe("second");
+  for (const wrong of ["", null, "nothing"]) expect((await edit({ project: wrong })).status).toBe(400);
+  expect((await stored(entry.id)).project).toBe("second");
+  // Merged, the target stays where it is.
+  const other = await add({ description: "The same" });
+  const merged = await api.post(`/api/feedback/${entry.id}/merge`, { sources: [other.id] });
+  expect(merged.body.entry.project).toBe("second");
+
+  // A project that was closed meanwhile takes no change, and the entry stays as it is.
+  expect((await api.patch("/api/projects/second", { archived: true })).status).toBe(200);
+  expect((await edit({ tags: ["kept"] })).body).toMatchObject({ project: "second", tags: ["kept"] });
+  expect((await api.post(`/api/feedback/${entry.id}/convert`)).status).toBe(400);
+  expect((await api.get(`/api/feedback/${entry.id}`)).body.status).toBe("open");
 });
 
 test("an edit changes what it names, and an empty value takes a field out", async () => {
@@ -334,7 +410,7 @@ test("an entry becomes a change whose plan says all that the entry said", async 
   expect((await stored(entry.id)).convertedTo).toBe(changeId);
 
   const change = (await api.get(`/api/changes/${changeId}`)).body;
-  expect(change).toMatchObject({ title: "Darker colours", state: "Ideation" });
+  expect(change).toMatchObject({ title: "Darker colours", state: "Ideation", project: "main" });
   const plan = await corvi.file("changes", changeId, "PLAN.md");
   expect(plan).toStartWith("# Darker colours\n");
   for (const part of [
@@ -343,6 +419,7 @@ test("an entry becomes a change whose plan says all that the entry said", async 
     "See the picture.",
     "## Comments",
     "Yes please",
+    "- Project: main",
     "## Images",
     "![night.png](feedback-images/night.png)",
   ])
@@ -438,6 +515,20 @@ test("a deleted entry is gone with its images", async () => {
   expect((await api.delete(`/api/feedback/${id}`)).status).toBe(404);
 });
 
+test("an entry of before they had a project can still be edited, and becomes a change in none", async () => {
+  const path = await repository(corvi.root(), "older");
+  const { project: _, ...old } = await add({
+    description: "From before",
+    repositories: [{ path, location: "new", branch: { kind: "change" } }],
+  });
+  await corvi.write(`workspaces-data/alpha/feedback/${old.id}.json`, old);
+  const edit = (patch: object): Promise<Answer> => api.patch(`/api/feedback/${old.id}`, patch);
+  expect((await edit({ status: "dismissed" })).body).not.toHaveProperty("project");
+  expect((await edit({ status: "open", pickup: { workflow: "feature" } })).status).toBe(400);
+  const { changeId } = (await api.post(`/api/feedback/${old.id}/convert`)).body;
+  expect((await api.get(`/api/changes/${changeId}`)).body).not.toHaveProperty("project");
+});
+
 test("an entry says how all that it waits for stands, whatever happens to that", async () => {
   const first = await add({ description: "First" });
   const second = await add({ description: "Second", waitsFor: [first.id] });
@@ -481,7 +572,9 @@ test("a wait for nothing, for itself or in a circle is refused, and a merge take
   const [one, two, three] = made as [string, string, string];
   const wait = async (id: string, ...waitsFor: string[]): Promise<number> =>
     (await api.patch(`/api/feedback/${id}`, { waitsFor })).status;
-  expect((await api.post("/api/feedback", { description: "x", waitsFor: ["nothing"] })).status).toBe(400);
+  expect(
+    (await api.post("/api/feedback", { description: "x", project: "main", waitsFor: ["nothing"] })).status,
+  ).toBe(400);
   expect(await wait(one, "nothing")).toBe(400);
   expect(await wait(one, one)).toBe(400);
   expect(await wait(one, two)).toBe(200);

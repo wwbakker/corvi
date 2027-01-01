@@ -505,7 +505,7 @@ test "a repository is added to what the record holds now, and once more when it 
 
 test "an older Corvi keeps the repositories that it names" {
     let old = "{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[\"/r/one\",\"/r/two\"],\"archived\":false,\"revision\":\"r1\"}"
-    for (edit, after) in [(ProjectEdit.Add("/r/api"), "\"/r/one\",\"/r/two\",\"/r/api\""), (.AddAll(["/r/two", "/r/api"]), "\"/r/one\",\"/r/two\",\"/r/api\""), (.Drop("/r/one"), "\"/r/two\"")] {
+    for (edit, after) in [(ProjectEdit.Add("/r/api"), "\"/r/one\",\"/r/two\",\"/r/api\""), (.Drop("/r/one"), "\"/r/two\"")] {
         let m = on_web(.Overview)
         m.granted(.Office(.Read { key: "project/oss/web", edit: edit.clone(), is_again: false }), 200, old)
         std.test.assert_eq("edited", m.sent(), "PATCH /projects/web?workspace=oss {\"revision\":\"r1\",\"repositories\":[$after]}\n")

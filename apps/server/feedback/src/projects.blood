@@ -1,0 +1,35 @@
+/// Which project an entry is for. It names one, and nothing else decides who picks it up or where its change goes.
+namespace corvi_feedback
+
+/// Refuses a project that is not there, or is closed. It is the request that names it.
+fn must_take_work(workspace: str, project: str) needs { corvi_changes.Projects } fails { corvi_base.Refusal } {
+    if (try corvi_changes.Projects.check(workspace, project)) is .Err(refusal) { fail corvi_base.wrong(refusal.message()) }
+}
+
+/// The project of a new entry: the one that it names, else that of the change it was written in, else the only open one that has
+/// all of its repositories.
+fn project_for(draft: Draft) -> str needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let named = if draft.project.trim().is_empty() { project_of_change(draft)? } else { draft.project.trim().clone() }
+    if !named.is_empty() {
+        must_take_work(draft.workspace, named)?
+        return named
+    }
+    let open = corvi_changes.Projects.of(draft.workspace).filter { it => !corvi_settings.Settings.now().is_closed(draft.workspace, it.id) }
+    if open.is_empty() { fail corvi_base.wrong("feedback needs a project, and this workspace has no open one: make or open a project first") }
+    let having = open.filter { it => has_all(it, draft.repositories) }
+    if having.len() == 1 { return having[0].id.clone() }
+    fail corvi_base.wrong("feedback needs a project: name the one that it is for, which is one of ${std.text.join(open.map { it => it.id.clone() }, ", ")}")
+}
+
+/// Empty when the change is in none, or in one that is gone or of another workspace.
+fn project_of_change(draft: Draft) -> str needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    if draft.change.is_empty() { return "" }
+    let project = corvi_changes.project_of(corvi_changes.must_find(draft.change)?) ?? return ""
+    if project.workspace == draft.workspace { project.id.clone() } else { "" }
+}
+
+/// Whether a project has each of these repositories, wherever they were cloned. None of them is not all.
+fn has_all(project: corvi_changes.ProjectFacts, repositories: [corvi_api.CheckoutSpec]) -> bool needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let own = project.repositories.map { it => corvi_changes.identity_of(it) }
+    !repositories.is_empty() && !identified(repositories).any({ it => !own.contains(it.repository) })
+}

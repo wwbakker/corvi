@@ -42,19 +42,6 @@ fn oldest_first(entries: Vec<corvi_api.FeedbackEntry>) -> Vec<corvi_api.Feedback
     all
 }
 
-/// The folders of the repositories of an entry that a project does not have. Both say which repositories they are about, see
-/// `known`, and a folder is only compared when it is one without an address.
-fn foreign(project: corvi_projects.Project, entry: corvi_api.FeedbackEntry) -> Vec<str> {
-    let all: Vec<str> = []
-    for one in entry.metadata.repositories {
-        let path = std.path.normalize(one.path)
-        if !project.repositories.contains(if one.repository.is_empty() { path } else { one.repository }) { all.push(path) }
-    }
-    all
-}
-
-fn covers(project: corvi_projects.Project, entry: corvi_api.FeedbackEntry) -> bool { !entry.metadata.repositories.is_empty() && foreign(project, entry).is_empty() }
-
 /// A change that was started from an entry.
 struct Started { change: corvi_api.OrchestratedChange, project: str }
 
@@ -128,7 +115,7 @@ fn Reading.status(reading: Reading, project: corvi_projects.Project, now_ms: u64
     let tally = reading.tally(now_ms)
     let status = corvi_api.OrchestratorStatus {
         workspace: reading.workspace.clone(), project: project.id.clone(), most_active: reading.most_active, active: tally.active, most_open: reading.most_open, open: tally.open, cooldown: reading.cooldown, free: tally.free
-        queue: oldest_first(reading.entries.filter { it => is_queued(it) && covers(project, it) }), changes: [], others: []
+        queue: oldest_first(reading.entries.filter { it => is_queued(it) && it.project == project.id }), changes: [], others: []
     }
     for one in tally.started {
         if one.project == project.id {
@@ -164,8 +151,7 @@ fn obstacle(status: corvi_api.OrchestratorStatus, project: corvi_projects.Projec
     if entry.pickup.is_none() { return "feedback $id is not marked for automated pickup" }
     if entry.status != corvi_feedback.OPEN { return "feedback $id is ${if entry.status == corvi_feedback.DONE { "done" } else { "dismissed" }}" }
     if entry.metadata.repositories.is_empty() { return "feedback $id names no repository: a change made from it would have nothing to work in" }
-    let others = foreign(project, entry)
-    if !others.is_empty() { return "feedback $id is also about ${std.text.join(others, ", ")}, which the project ${project.id} does not have" }
+    if entry.project != project.id { return "feedback $id is ${if entry.project.is_empty() { "in no project: give it one first" } else { "for the project ${entry.project}, and not for ${project.id}" }}" }
     let held = held_by(entry)
     if !held.is_empty() { return held }
     if status.free > 0 { return "" }

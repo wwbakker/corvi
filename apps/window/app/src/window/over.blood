@@ -2,7 +2,7 @@
 /// that nothing of an earlier dialog is left.
 namespace corvi_desktop
 
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, DeleteSchedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, Rename, DeleteEntry, MergeEntries, EntryWaits, CoverEntry, EntryPicture, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, DeleteSchedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, Rename, DeleteEntry, MergeEntries, EntryWaits, EntryPicture, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
 pub struct OpenDialog {
     dialog: Option<Dialog> = Option.None

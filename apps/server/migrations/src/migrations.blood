@@ -6,12 +6,13 @@ namespace corvi_migrations
 @derive(Eq, Show)
 pub struct Report { title: str, detail: str }
 
-const NAMES: [str; 15] = [
+const NAMES: [str; 16] = [
     "2026-12-18-scripts-and-prompts", "2026-12-22-change-harness-profiles", "2026-12-22-feedback-repositories"
     "2026-12-22-harness-profile-defaults", "2026-12-22-notes-into-extension", "2026-12-25-without-workers"
     "2026-12-29-builtins-into-workspaces", "2026-12-29-secrets-apart", "2026-12-29-without-standing-agent"
     "2026-12-29-project-repositories", "2026-12-29-schedules-into-prompts", "2026-12-30-closed-projects"
     "2026-12-31-schedules-apart", "2026-12-31-runs-not-started", "2027-01-01-state-of-older-versions"
+    "2027-01-01-feedback-projects"
 ]
 
 /// Settings of when Corvi could run work in containers and on other computers.
@@ -87,6 +88,10 @@ fn run(name: str, file: std.json.Value, places: corvi_places.Places, mut reports
         }
         "2027-01-01-state-of-older-versions" => {
             clean_state(places.state, mut reports)?
+            file.clone()
+        }
+        "2027-01-01-feedback-projects" => {
+            projects_for_feedback(config, places, mut reports)?
             file.clone()
         }
         _ => {

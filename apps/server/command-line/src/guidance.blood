@@ -16,7 +16,7 @@ fn guidance(tool: str, pane: Pane) -> str {
         }
         "orchestrator" => [
             "Picking up feedback, which any agent of a project can do: do it only when you are asked to. Feedback entries the"
-            "user marked for automated pickup are in a queue: those about this project's repositories only. Each becomes a"
+            "user marked for automated pickup are in a queue: those of this project only. Each becomes a"
             "change of this project that follows its workflow, worked by an agent of its own. Only a few may be working at"
             "once (the cap, which the workspace's other projects share), and the server refuses a start beyond it. The loop:"
             "status (the cap, the free slots, the changes you started) and queue (which entries can start, and which wait for what);"
@@ -133,7 +133,9 @@ fn guidance(tool: str, pane: Pane) -> str {
                 "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi"
                 "itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context"
                 "(workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server;"
-                "only description is required for create. list gives the open entries; all or a status gives the finished ones."
+                "only description is required for create. Every entry is for one project, which decides who picks it up and where its"
+                "change goes: say which with project when it is about another one than this pane's, and when create asks for it. list"
+                "gives the open entries of all projects of the workspace; all or a status gives the finished ones."
             ]
             if pane.role is .Project { .. } {
                 lines.append_cloned([

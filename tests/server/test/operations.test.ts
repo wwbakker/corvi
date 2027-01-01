@@ -236,7 +236,8 @@ test.concurrent("a subagent is made, asked, and answers", async () => {
 test.concurrent("feedback is written down, sorted out, and becomes a change", async () => {
   const one = (await json(["feedback", "create", "It is slow", "--kind", "issue", "--tags", "speed"])).id;
   const two = (await json(["feedback", "create", "It is slow too"])).id;
-  await said(["feedback", "update", one, "--details", "Very."]);
+  await said(["feedback", "update", one, "--details", "Very.", "--project", "shop"]);
+  expect(await said(["feedback", "get", one])).toContain("project=shop");
   const three = (await json(["feedback", "create", "It waits", "--waits-for", "OP-1", "--waits-for", two]))
     .id;
   expect(await said(["feedback", "get", three])).toContain(`waits for: ${two} "It is slow too" is open`);
@@ -333,7 +334,8 @@ test("what happened is all in the events, and then the change ends", async () =>
   expect([plain.code, plain.out.includes("stuck")]).toEqual([0, false]);
   expect((await api.post("/api/changes/OP-2/reopen")).status).toBe(200);
   const waiting = (await json(["feedback", "create", "After that", "--waits-for", "OP-2"])).id;
-  const draft = { description: "There too", waitsFor: ["OP-2"] };
+  await api.post("/api/projects?workspace=other", { title: "There" });
+  const draft = { description: "There too", project: "there", waitsFor: ["OP-2"] };
   const there = (await api.post("/api/feedback?workspace=other", draft)).body.id;
   expect((await run(cancel)).out).toContain(`stuck now, for they wait for it: ${waiting}, ${there}.`);
   expect((await api.post("/api/changes/OP-2/reopen")).status).toBe(200);

@@ -1,0 +1,32 @@
+/// The repositories that a form got from a project or a change, and not from you. It knows no window.
+namespace corvi_desktop
+
+pub struct FilledIn {
+    specs: Vec<corvi_api.CheckoutSpec> = []
+    /// You had taken out all that was there, so that does not come back.
+    is_emptied: bool = false
+}
+
+/// What the form is about has these repositories already; none for something new. `usual` are those it would have got from its project.
+pub struct Stored { own: Vec<corvi_api.CheckoutSpec> = [], usual: Vec<corvi_api.CheckoutSpec> = [] }
+
+/// Whether what is picked is no choice of yours.
+fn FilledIn.is_all(f: FilledIn, picked: [corvi_api.CheckoutSpec]) -> bool { picked.is_empty() || are_same(picked, f.specs.view_of()) }
+
+/// These are picked now, unless you chose some. With none, what was filled in goes, and what is stored is back.
+fn FilledIn.give(mut f: FilledIn, mut picked: Vec<corvi_api.CheckoutSpec>, move specs: Vec<corvi_api.CheckoutSpec>, stored: Stored) {
+    let was_given = !f.specs.is_empty() && are_same(picked.view_of(), f.specs.view_of())
+    if !was_given {
+        if !picked.is_empty() && !are_same(picked.view_of(), stored.usual.view_of()) { return }
+        f.is_emptied = picked.is_empty() && !stored.own.is_empty()
+    }
+    if !specs.is_empty() { picked = specs.clone() } else if was_given { picked = if f.is_emptied { [] } else { stored.own.clone() } }
+    f.specs = move specs
+}
+
+/// The server names the repository of a checkout that it knows, which says nothing about what was picked.
+priv fn are_same(a: [corvi_api.CheckoutSpec], b: [corvi_api.CheckoutSpec]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if (corvi_api.CheckoutSpec { repository: "", ..a[i].clone() }) != (corvi_api.CheckoutSpec { repository: "", ..b[i].clone() }) { return false } }
+    true
+}
