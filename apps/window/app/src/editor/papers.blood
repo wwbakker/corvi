@@ -278,6 +278,9 @@ fn pad_box(m: Model, p: Palette, at: u64, hint: str, cell: f32, mut v: ui.View<M
         over(mut v)
     }
     v.on_input { move e => heard_on_pad(m, at, e, cell) }
+    // Its own scrollbar is no text.
+    let is_on_bar = m.pads_on_screen().any({ one => one.0 == m.papers[at].pad.name && one.1.child("pad") == m.plain_part })
+    v.cursor(if is_on_bar { .Default } else { .Text })
     v.describe(0, if hint.is_empty() { "Text" } else { hint.clone() })
 }
 

@@ -174,6 +174,9 @@ pub struct BenchEar { priv map: BenchMap, priv flow: corvi_flow.Flow, priv has_k
 
 pub fn Bench.ear(b: Bench, flow: corvi_flow.Flow, map: BenchMap) -> BenchEar { BenchEar { map: map.clone(), flow: flow.clone(), has_knobs: !b.is_locked, is_held: !(b.grip is .Nothing) } }
 
+/// Whether there is nothing to press at this place of the drawing. What is held is brought anywhere, and only then End is something.
+pub fn BenchEar.is_ground(ear: BenchEar, x: f32, y: f32) -> bool { !ear.is_held && ear.map.hit(ear.flow, ear.map.under(x, y), ear.has_knobs) is .Nothing | .End }
+
 /// What an event on the drawing does to it; none when it is not for the drawing.
 pub fn BenchEar.deed(ear: BenchEar, e: ui.InputEvent) -> Option<BenchDeed> {
     let at = ear.map.under(e.x, e.y)

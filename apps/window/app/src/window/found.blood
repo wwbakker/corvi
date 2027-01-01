@@ -53,7 +53,7 @@ priv fn find_in(scene: ui.Scene<Msg>, place: ui.Id, taken: Vec<ui.Id>, mut items
         let found: Option<CapItem> = .None
         if is_field(scene.slab.v.decl, at) || turns_with_arrows(scene.slab.v.decl, id) { found = .Some(typing_in(id)) }
         else if click_of_node(scene, at) is .Some(msg) {
-            // One that is off does nothing, nor does the ground of a dialog, which has the controls on it.
+            // One that is off does nothing.
             let is_idle = msg is .CloseMenu && !(scene.slab.v.decl.kind[at] is .Button && !is_off(scene.slab.v.decl, at))
             if !is_idle { found = .Some(pressing(id, msg.clone())) }
         }

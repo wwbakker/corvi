@@ -113,12 +113,6 @@ fn Model.keys_of_words(m: Model, key: str) -> Option<ui.Id> { .Some(m.words_of_q
 
 priv fn Model.words_of_question(m: Model, at: u64) -> ui.Id { m.asked_area().child("question ${m.questions[at].id}").child("text") }
 
-/// Whether this is what takes the pointer for the words of a question.
-fn Model.is_words(m: Model, id: ui.Id) -> bool {
-    for i in 0..m.questions.len() { if m.words_of_question(i).child("hold") == id { return true } }
-    false
-}
-
 /// Look up how wide the questions became. True when they have to be laid in lines again.
 fn Model.fit_asked(mut m: Model, scene: ui.Scene<Msg>) -> bool {
     if m.asked_change() is .None { return false }

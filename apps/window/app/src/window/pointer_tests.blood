@@ -222,19 +222,91 @@ test "the pointer says what is under it" {
         (tab.x + 10.0, tab.y + 10.0, .Pointer), (r.x + 100.0, r.y - 6.0, .Default)
     ] {
         d.send(.Move { x, y })
-        std.test.assert_eq("at $x $y", d.m.pointer_shape(d.w), shape)
+        std.test.assert_eq("at $x $y", d.w.cursor(), shape)
     }
     // A text that fits has no scrollbar to point at.
     let (at, _, _) = d.pad_on_screen()
     d.m.papers[at].pad = Pad.of(d.m.papers[at].pad.name, "", "a")
     d.show()
     d.send(.Move { x: r.x + r.w - 4.0, y: r.y + 100.0 })
-    assert d.m.pointer_shape(d.w) == .Text
+    assert d.w.cursor() == .Text
     d.m.update(.Show(.NewFeedback))
     d.show()
     let .Some(field) = d.w.rect_of(scrolled_field("description")) else { assert false; return }
     d.send(.Move { x: field.x + 10.0, y: field.y + 10.0 })
-    assert d.m.pointer_shape(d.w) == .Text
+    assert d.w.cursor() == .Text
+}
+
+/// Point there without drawing again, which is enough for the shape: every control of every screen would take too long otherwise.
+priv fn Desk.shape_at(mut d: Desk, x: f32, y: f32) -> ui.PointerCursor {
+    d.w.eph.pointer = .Hovers
+    d.w.eph.pointer_x = x
+    d.w.eph.pointer_y = y
+    d.w.cursor()
+}
+
+/// The controls on screen with the plain pointer, and what only listens with a hand.
+priv fn Desk.misshapen(mut d: Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    let seen: Vec<u64> = []
+    // The drawing of a workflow is one group with steps that are pressed: it has a test of its own.
+    if d.m.has_bench() { seen.push(d.m.bench_area(DRAWING).bits) }
+    for row in 0..70u64 { for col in 0..107u64 {
+        let (x, y) = (col.to_f32() * 12.0 + 2.0, row.to_f32() * 12.0 + 2.0)
+        let Some(hit) = d.w.pick(.Control, x, y) else { continue }
+        let key = hit.target.owner.key
+        if seen.contains(key) { continue }
+        seen.push(key)
+        // What only listens is a group, or told to nobody: the ground of a tree or a dialog, a chart, a scrollbar.
+        let it = d.w.a11y.node(ui.Id { bits: key })
+        let is_ground = it is .None || it is .Some(one) && one.role == .Group
+        let shape = d.shape_at(x, y)
+        if shape == (if is_ground { .Pointer } else { .Default }) { out.push("at $x $y: $shape, ground $is_ground") }
+    } }
+    assert !seen.is_empty()
+    out
+}
+
+/// Blood shows the shape that a control says, or the plain one where none does. What lies over the window says it for its own controls.
+test "whatever can be pressed has a shape of its own, on every screen, and what it stands on has no hand" {
+    let wrong: Vec<str> = []
+    for scene in scenes() {
+        let d = Desk.opened(scene.msgs)
+        for one in d.misshapen() { wrong.push("${scene.name} $one") }
+    }
+    // A chart before the pointer came to it: in the pictures it is read already.
+    let chart = Desk.opened([.Go(.Project { at: 2, view: .Insights })])
+    for one in chart.misshapen() { wrong.push("a chart $one") }
+    if !wrong.is_empty() { std.test.fail_msg("${std.text.join(wrong, "\n")}") }
+}
+
+test "the ground of a tree and of a dialog has the plain pointer, and a dialog stays when that is clicked" {
+    // The room below the rows of a tree hears keys, and is not pressed.
+    let files = Desk.at_files()
+    let Some(tree) = files.w.rect_of(files.m.tree_keys()) else { assert false; return }
+    for (y, shape) in [(tree.y + 14.0, ui.PointerCursor.Pointer), (tree.y + tree.h - 6.0, .Default)] {
+        files.send(.Move { x: tree.x + 40.0, y })
+        std.test.assert_eq("at $y", files.w.cursor(), shape)
+    }
+    let d = Desk.opened([.Show(.NewTerminal)])
+    let Some(panel) = d.w.rect_of(place_of("dialog/middle/panel")) else { assert false; return }
+    for (x, y) in [(panel.x + 6.0, panel.y + 6.0), (4.0, 4.0)] {
+        d.send(.Move { x, y })
+        std.test.assert_eq("at $x $y", d.w.cursor(), ui.PointerCursor.Default)
+    }
+    // Only beside the dialog a click closes it.
+    d.click_at(panel.x + 6.0, panel.y + 6.0)
+    assert d.m.dialog() == .Some(.NewTerminal)
+    // The keys stay the dialog's too.
+    d.send(.Key { key: .Tab })
+    assert !d.w.focused().is_none() && d.m.dialog() == .Some(.NewTerminal)
+    d.click_at(panel.x + 6.0, panel.y + 6.0)
+    d.send(.Key { key: .Escape })
+    assert d.m.dialog() is .None
+    d.m.update(.Show(.NewTerminal))
+    d.show()
+    d.click_at(4.0, 4.0)
+    assert d.m.dialog() is .None
 }
 
 test "a tab that is dragged shows where it will go, and one that is brought back stays" {

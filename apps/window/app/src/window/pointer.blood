@@ -1,4 +1,5 @@
-/// What the pointer shows, and the scrollbar of the part it is over. Blood draws neither by itself.
+/// The scrollbar of the part the pointer is over, which Blood does not draw by itself. What the pointer looks like is said where each control
+/// is drawn, with `View.cursor`: Blood sets it before each wait, over what anybody else set.
 namespace corvi_desktop
 
 /// The bar beside what is scrolled, in the window's own points.
@@ -67,6 +68,29 @@ fn Model.find_bar(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     !is_same || was_moved
 }
 
+/// Find whether the pointer is on a part of a control that is not pressed. True when it has to be drawn again.
+fn Model.find_plain_part(mut m: Model, scene: ui.Scene<Msg>) -> bool {
+    let was = m.plain_part
+    m.plain_part = if m.has_plain_part(scene) is .Some(id) { id } else { ui.Id.none() }
+    m.plain_part != was
+}
+
+priv fn Model.has_plain_part(m: Model, scene: ui.Scene<Msg>) -> Option<ui.Id> {
+    if scene.eph.pointer is .Away { return .None }
+    let hit = scene.pick(.Control, scene.eph.pointer_x, scene.eph.pointer_y)?
+    let id = ui.Id { bits: hit.target.owner.key }
+    let r = scene.rect_of(id)?
+    let (x, y) = (scene.eph.pointer_x - r.x, scene.eph.pointer_y - r.y)
+    if m.has_bench() && id == m.bench_area(DRAWING) {
+        let flow = m.bench.flow?
+        return if m.bench.ear(flow, m.bench.shape(flow)).is_ground(x, y) { .Some(id) } else { .None }
+    }
+    for (name, area) in m.pads_on_screen() {
+        if area.child("pad") == id && m.papers[m.paper(name)?].pad.is_on_bar(x, Room {}.grid()) { return .Some(id) }
+    }
+    .None
+}
+
 fn bar_over(p: Palette, it: Bar, mut v: ui.View<Msg>) {
     let layer = v.style(ui.Style { overlay: true, blocks_input: false })
     v.col("bar", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: it.area.right() - BAR_W, top: it.area.y, right: 0.0, bottom: 0.0, specified: true }, style: layer }) { mut v =>
@@ -83,37 +107,6 @@ fn bar_over(p: Palette, it: Bar, mut v: ui.View<Msg>) {
         } }
         v.decorative()
     }
-}
-
-// --- The shape
-
-/// What the pointer looks like where it is now.
-fn Model.pointer_shape(m: Model, scene: ui.Scene<Msg>) -> ui.PointerCursor {
-    for (one, shape) in m.edges() { if scene.eph.drag is .Some(held) && held.owner.key == one.bits { return shape } }
-    if scene.eph.pointer is .Away { return .Default }
-    let (x, y) = (scene.eph.pointer_x, scene.eph.pointer_y)
-    let .Some(hit) = scene.pick(.Control, x, y) else { return .Default }
-    let id = ui.Id { bits: hit.target.owner.key }
-    for (one, shape) in m.edges() { if one == id { return shape } }
-    if scene.a11y.node(id) is .Some(it) && it.role == .TextField { return .Text }
-    if id == m.pane_area() { return if m.front() is .Some(at) && m.consoles[at].pane.hover is .Some(_) { .Pointer } else { .Text } }
-    for (name, area) in m.pads_on_screen() {
-        if id != area.child("pad") { continue }
-        let .Some(r) = scene.rect_of(id) else { return .Text }
-        // Its own scrollbar is no text.
-        return if m.paper(name) is .Some(at) && m.papers[at].pad.is_on_bar(x - r.x, Room {}.grid()) { .Default } else { .Text }
-    }
-    if m.is_words(id) { return .Text }
-    // What is only listened to is no button.
-    if scene.hovered() == id { .Pointer } else { .Default }
-}
-
-/// The edges between parts of the window that can be dragged.
-priv fn Model.edges(m: Model) -> Vec<(ui.Id, ui.PointerCursor)> {
-    let out: Vec<(ui.Id, ui.PointerCursor)> = []
-    for one in [under("body/column-edge"), panes_area().child("edge"), under("body/page/behind/sheet/content/files/edge"), panes_area().child("view").child("files").child("edge")] { out.push((one, .ResizeEW)) }
-    out.push((m.bench_area(["side", "edge"]), .ResizeNS))
-    out
 }
 
 /// What only scrolls or points, and a key like Alt, leaves the cursor in its rhythm.

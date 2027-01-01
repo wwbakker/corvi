@@ -443,6 +443,32 @@ test "the real pointer drags a step on the drawing" {
     assert d.m.bench.chosen == .Steps(["plan"])
 }
 
+test "the drawing has the hand over what is pressed, and not over its ground" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
+    let drawing = d.m.bench_area(DRAWING)
+    let Some(r) = d.w.rect_of(drawing) else { assert false; return }
+    let Some(step) = d.w.rect_of(drawing.child("step-plan").child("box")) else { assert false; return }
+    let over = (step.x + 30.0, step.y + 12.0)
+    let beside = (r.x + 3.0, step.y + 12.0)
+    // The half of its knob that is outside the step.
+    let knob = (step.x + step.w / 2.0, step.y + step.h + 4.0)
+    for ((x, y), shape) in [(beside, ui.PointerCursor.Default), (over, .Pointer), (beside, .Default), (knob, .Pointer)] {
+        d.send(.Move { x, y })
+        std.test.assert_eq("at $x $y", d.w.cursor(), shape)
+    }
+    // A press on End, which is further down, does what one on the ground does.
+    let Some(end) = d.w.rect_of(drawing.child("end").child("box")) else { assert false; return }
+    let Some(flow) = d.m.bench.flow.clone() else { assert false; return }
+    let ear = d.m.bench.ear(flow, d.m.bench.shape(flow))
+    assert ear.is_ground(end.x - r.x + end.w / 2.0, end.y - r.y + end.h / 2.0) && !ear.is_ground(over.0 - r.x, over.1 - r.y)
+    // A step that is held keeps it, wherever it is brought.
+    d.send(.Move { x: over.0, y: over.1 })
+    d.send(.Down { x: over.0, y: over.1 })
+    d.send(.Move { x: beside.0, y: beside.1 })
+    assert d.w.cursor() == .Pointer
+    d.send(.Up { x: beside.0, y: beside.1 })
+}
+
 test "the ground of the drawing is held to scroll it" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
     d.m.bench.room = ui.Size { w: 700.0, h: 300.0 }
@@ -498,8 +524,12 @@ test "the catalogue stays over the properties, and the edge between them is drag
     let x = edge.x + 20.0
     let y = edge.y + edge.h / 2.0
     d.send(.Move { x, y })
-    assert d.m.pointer_shape(d.w) == .ResizeNS
+    assert d.w.cursor() == .ResizeNS
     d.send(.Down { x, y })
+    d.send(.Move { x, y: y + 60.0 })
+    // Also where the edge is not under it.
+    d.send(.Move { x: 10.0, y: y + 60.0 })
+    assert d.w.cursor() == .ResizeNS
     d.send(.Move { x, y: y + 60.0 })
     d.send(.Up { x, y: y + 60.0 })
     let .Some(after) = d.w.rect_of(place_of("$SIDE/catalogue")) else { assert false; return }

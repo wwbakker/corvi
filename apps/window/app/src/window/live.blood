@@ -253,7 +253,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> Need
             s.m.bench.side_h = rect.h
             is_fit = true
         }
-        if slot.session.scene.rect_of(s.m.bench_area(["graph", "canvas", "middle", "steps"])) is .Some(rect) { s.m.bench.corner = Spot { x: rect.x, y: rect.y } }
+        if slot.session.scene.rect_of(s.m.bench_area(DRAWING)) is .Some(rect) { s.m.bench.corner = Spot { x: rect.x, y: rect.y } }
     }
     let of = slot.session.scene.focused()
     let is_typing = s.m.habits.is_focused && (slot.session.scene.field_route(of) is .Some(_) || s.m.papers.any({ one => one.pad.has_focus && !one.pad.is_read_only }))
@@ -261,8 +261,8 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> Need
     if s.m.find_hung(mut slot.session.scene) { is_fit = true }
     if s.m.find_cursors(mut slot.session.scene) { is_fit = true }
     if s.m.find_bar(mut slot.session.scene) { is_fit = true }
+    if s.m.find_plain_part(slot.session.scene) { is_fit = true }
     if s.m.take_path(mut slot.session.scene) { is_fit = true }
-    let _ = slot.sh.set_cursor(s.m.pointer_shape(slot.session.scene))
     if s.m.find_caps(slot.session.scene) { is_fit = true }
     if s.m.find_tip(slot.session.scene) { is_fit = true }
     if s.m.find_offering(slot.session.scene) { is_fit = true }

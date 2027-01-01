@@ -41,6 +41,10 @@ test "an address in a terminal opens and copies from its menu" {
         assert false
         return
     }
+    d.send(.Move { x: at.x + 40.0, y: at.y + 80.0 })
+    assert d.w.cursor() == .Text
+    d.send(.Move { x: at.x + 40.0, y: at.y + 16.0 })
+    assert d.w.cursor() == .Pointer
     d.right_click(at.x + 40.0, at.y + 16.0)
     assert d.m.pointed is .Some(it) && it.url == "https://example.com/a"
     assert d.take("Open in the browser") && d.m.opens == ["https://example.com/a"]
@@ -119,13 +123,13 @@ test "over the bar that finds only its field has the cursor of a text" {
     // The pane's own bar, which is at most 400 wide and 34 high, is under it.
     assert bar.w >= std.f32.min(400.0, pane.w - 20.0) && bar.h >= 34.0 && (pane.x + pane.w - bar.x - bar.w - 10.0).abs() < 1.5
     d.send(.Move { x: field.x + 20.0, y: field.y + 10.0 })
-    assert d.m.pointer_shape(d.w) == .Text
+    assert d.w.cursor() == .Text
     d.send(.Move { x: bar.x + 12.0, y: bar.y + 18.0 })
-    assert d.m.pointer_shape(d.w) == .Default
+    assert d.w.cursor() == .Default
     d.send(.Move { x: next.x + 10.0, y: next.y + 10.0 })
-    assert d.m.pointer_shape(d.w) == .Pointer
+    assert d.w.cursor() == .Pointer
     d.send(.Move { x: pane.x + 40.0, y: pane.y + pane.h - 20.0 })
-    assert d.m.pointer_shape(d.w) == .Text
+    assert d.w.cursor() == .Text
 }
 
 test "in a narrow terminal the bar that finds still has its field" {

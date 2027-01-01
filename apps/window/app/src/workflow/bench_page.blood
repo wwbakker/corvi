@@ -56,6 +56,7 @@ priv fn zoom_over(p: Palette, map: BenchMap, mut v: ui.View<Msg>) {
     v.col("tools", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, style: layer }) { mut v =>
         let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 7.0, pad: ui.Insets.all(2.0) })
         v.row("zoom", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center, style: st }) { mut v =>
+            v.cursor(.Pointer)
             button(mut v, p, "smaller", "−", .Quiet, .Bench(.Zoom { larger: false }))
             say(mut v, "now", "${(map.zoom * 100.0).round().to_u64()}%", 11.5, ui.FACE_REGULAR, p.muted)
             button(mut v, p, "larger", "+", .Quiet, .Bench(.Zoom { larger: true }))
@@ -63,11 +64,15 @@ priv fn zoom_over(p: Palette, map: BenchMap, mut v: ui.View<Msg>) {
     }
 }
 
+/// The control that is the drawing, from the bench down.
+const DRAWING: [str; 4] = ["graph", "canvas", "middle", "steps"]
+
 priv fn drawing(m: Model, p: Palette, flow: corvi_flow.Flow, map: BenchMap, mut v: ui.View<Msg>) {
     v.stack("middle", ui.Box { w: .Fixed(map.all.w * map.zoom), h: .Fixed(map.all.h * map.zoom) }) { mut v =>
         paint_bench(m.bench, p, flow, map, mut v)
         let ear = m.bench.ear(flow, map)
         v.on_input { move e => if ear.deed(e) is .Some(deed) { .Send(.Bench(deed)) } else if e.kind is .Mods { .Send(.Touched) } else { .Pass } }
+        v.cursor(if m.plain_part == m.bench_area(DRAWING) { .Default } else { .Pointer })
         v.describe(0, "The steps of ${flow.label}")
         carried_step(m.bench, p, map, mut v)
     }

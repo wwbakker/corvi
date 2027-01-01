@@ -176,9 +176,11 @@ fn new_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
             kind_card(mut v, p, name, about, if form.by_key { "${i + 1}" } else { "" }, NEW_KINDS[i], form.kind == NEW_KINDS[i])
             let own = NEW_KINDS[i]
             v.on_input { move e => if e.kind is .Down { button: .Left, clicks: 2 } { .Send(.Opening(.Start(own))) } else { heard_by_choices(e) } }
+            v.cursor(.Pointer)
         }
     }
     v.on_input { move e => heard_by_choices(e) }
+    v.cursor(.Default)
     v.describe(0, "What to open")
     let session = form.new_session()
     let open: Option<(u64, str)> = if session is .Some(one) { m.session_open_in(one) } else { .None }
