@@ -213,7 +213,7 @@ priv fn closing_there() -> (Model, Paperwork) {
     m.changes[1].project = "shop"
     let _ = m.goes_out()
     m.update(.Project(.AskClose(0)))
-    assert m.dialog == .Some(.CloseProject)
+    assert m.dialog() == .Some(.CloseProject)
     m.update(.Project(.EndAndClose))
     let key = m.windows_key(.Project(0))
     (m, .Edited { key, edit: .Close { can_end: true }, is_again: false })
@@ -283,7 +283,7 @@ test "the questions of every server are known" {
 test "a new idea is made where its workspace lives" {
     let m = both()
     m.go(.NewIdea)
-    m.picks[Choice.IdeaWorkspace.slot()] = 1
+    m.picks.insert(.IdeaWorkspace, 1)
     m.write(.IdeaTitle, "Far")
     m.follow()
     let asked = m.goes_out()

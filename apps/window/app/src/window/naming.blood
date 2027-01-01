@@ -26,7 +26,7 @@ fn Model.ask_name(mut m: Model) {
     m.renaming = .Some(what)
     m.renamed_from = name.clone()
     m.write(.NewName, name)
-    m.dialog = .Some(.Rename)
+    m.open_dialog(.Rename)
     m.field_clip = .Some(.All)
 }
 
@@ -34,7 +34,7 @@ fn Model.rename(mut m: Model) {
     let name = m.text(.NewName).trim()
     let .Some(what) = m.renaming.clone() else { return }
     if name.is_empty() { return }
-    m.dialog = .None
+    m.close_dialog()
     if name == m.renamed_from { return }
     match what {
         .Change(id) => m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: change_path(id), body: std.json.encode(corvi_api.ChangePatch { title: .Some(name) }) }, then: .Told })

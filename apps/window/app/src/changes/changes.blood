@@ -42,7 +42,7 @@ fn Model.can_create(m: Model) -> bool { !m.idea_id().is_empty() && !m.is_making 
 
 fn idea_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     page_box(m, mut v) { mut v =>
-        if m.can_create() && m.dialog is .None { confirms(mut v, .CreateIdea) }
+        if m.can_create() && m.dialog() is .None { confirms(mut v, .CreateIdea) }
         title_bar(m, mut v, p, "New idea") { mut v =>
             button(mut v, p, "create", if m.is_making { "Creating…" } else { "Create idea" }, if m.can_create() { .Primary } else { .Off }, .CreateIdea)
             button(mut v, p, "discard", "Discard", .Plain, .DiscardIdea)
@@ -71,7 +71,7 @@ fn Model.title_hint(m: Model) -> str { if m.idea_name().is_empty() { "named by t
 
 /// What is beside the new idea's plan. How many repositories take part is seen from the other tab too.
 fn Model.idea_tabs(m: Model) -> [str; 2] {
-    let count = m.repos[0].len()
+    let count = m.idea_repositories.len()
     ["Idea", if count == 0 { "Repositories" } else { "Repositories · $count" }]
 }
 

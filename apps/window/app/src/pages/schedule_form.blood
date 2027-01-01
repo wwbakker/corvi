@@ -1,0 +1,125 @@
+/// The dialog of a schedule: what it starts, when, and in which change. The dialog that asks to delete one has it too. It knows no
+/// window: what can be started is given to it, and what it wants done outside itself is a `WindowAsk`.
+namespace corvi_desktop
+
+pub struct ScheduleForm {
+    /// The schedule as it was when the dialog opened; none for a new one.
+    schedule: Option<corvi_api.Schedule> = .None
+    target: Option<corvi_api.ScheduleTarget> = .None
+    title: str = ""
+    timing: corvi_core.Timing = corvi_core.Timing {}
+    /// It waits while the workspace has as many changes working as it may.
+    waits: bool = false
+    /// Each run gets a change of its own, where what it starts leaves that open; and the repositories of that change, by their addresses.
+    wants_change: bool = false
+    repositories: Vec<str> = []
+    /// Why the last try failed.
+    problem: str = ""
+    is_busy: bool = false
+}
+
+/// What a click or a key changes in it.
+@derive(Eq, Show)
+pub enum ScheduleDeed {
+    /// What it starts, and how it repeats: by their places in the lists.
+    Target(u64)
+    Repeat(u64)
+    Title(str)
+    Weekday(u64)
+    MonthDay(str)
+    Time(str)
+    Cron(str)
+    Waits
+    WantsChange
+    /// Take a repository into the change that each run gets, or out of it.
+    Repository(str)
+}
+
+/// The form of a schedule, or of a new one in a project with these repositories.
+fn schedule_form(schedule: Option<corvi_api.Schedule>, repositories: Vec<str>) -> ScheduleForm {
+    let .Some(one) = schedule else { return ScheduleForm { repositories: repositories.clone() } }
+    ScheduleForm {
+        schedule: .Some(one.clone()), target: one.target.clone(), title: one.title.clone(), timing: corvi_core.timing_of(one.cron), waits: one.waits ?? false
+        wants_change: one.change is .Some(_), repositories: if one.change is .Some(change) { change.repositories.clone() } else { repositories.clone() }
+    }
+}
+
+fn schedule_path(one: Project, id: str, under: str) -> str {
+    "/projects/${corvi_core.escaped(one.id)}/schedules/${corvi_core.escaped(id)}$under?workspace=${corvi_core.escaped(one.workspace)}"
+}
+
+/// What it starts, unless that cannot be started any more.
+fn ScheduleForm.offer(f: ScheduleForm, offers: [corvi_api.ScheduleOffer]) -> Option<corvi_api.ScheduleOffer> {
+    for one in offers { if f.target == .Some(one.target.clone()) { return .Some(one.clone()) } }
+    .None
+}
+
+/// Whether each run gets a change of its own. What is for a change always has one, and what is for a project never.
+fn ScheduleForm.makes_change(f: ScheduleForm, offers: [corvi_api.ScheduleOffer]) -> bool {
+    if f.offer(offers) is .Some(one) {
+        if one.needs_change ?? false { return true }
+        if one.needs_project ?? false { return false }
+    }
+    f.wants_change
+}
+
+/// The version of what it starts that the dialog shows, and that keeping it approves; empty when nothing asks for that.
+fn ScheduleForm.approves(f: ScheduleForm, offers: [corvi_api.ScheduleOffer]) -> str { if f.offer(offers) is .Some(one) && !one.approved { one.content_revision.clone() } else { "" } }
+
+fn ScheduleForm.can_keep(f: ScheduleForm, offers: [corvi_api.ScheduleOffer]) -> bool {
+    !f.is_busy && !f.title.trim().is_empty() && f.target is .Some(_) && (!f.makes_change(offers) || !f.repositories.is_empty())
+}
+
+fn ScheduleForm.does(mut f: ScheduleForm, move deed: ScheduleDeed, offers: [corvi_api.ScheduleOffer]) {
+    match move deed {
+        .Target(at) => if at < offers.len() {
+            f.target = .Some(offers[at].target.clone())
+            if f.title.trim().is_empty() { f.title = offers[at].label.clone() }
+        }
+        .Repeat(at) => if at < corvi_core.REPEATS.len() {
+            // The expression starts as what the pickers said.
+            if corvi_core.REPEATS[at] is .Cron { f.timing.cron = f.timing.expression() }
+            f.timing.repeat = corvi_core.REPEATS[at]
+        }
+        .Title(text) => f.title = move text
+        .Weekday(at) => f.timing.weekday = at
+        .MonthDay(text) => f.timing.month_day = move text
+        .Time(text) => f.timing.time = move text
+        .Cron(text) => f.timing.cron = move text
+        .Waits => f.waits = !f.waits
+        .WantsChange => f.wants_change = !f.wants_change
+        .Repository(url) => if f.repositories.contains(url) { f.repositories.retain({ one => one != url }) } else { f.repositories.push(move url) }
+    }
+}
+
+/// Keep it in this project, with the plan that is written for its changes.
+fn ScheduleForm.keep(mut f: ScheduleForm, project: Project, offers: [corvi_api.ScheduleOffer], plan: str, move then: Then, mut out: Vec<WindowAsk>) {
+    if !f.can_keep(offers) { return }
+    let Some(target) = f.target.clone() else { return }
+    let (title, cron, approve) = (f.title.trim().clone(), f.timing.expression(), f.approves(offers))
+    let change: Option<corvi_api.ScheduleChange> = if f.makes_change(offers) { .Some(corvi_api.ScheduleChange { repositories: f.repositories.clone(), plan: plan.clone() }) } else { .None }
+    f.is_busy = true
+    f.problem = ""
+    if f.schedule is .Some(s) {
+        let body = std.json.encode(corvi_api.ScheduleUpdate { revision: s.revision.clone(), title: .Some(title), cron: .Some(cron), target: .Some(target), change: change.clone(), waits: .Some(f.waits), approve })
+        // Left out, it would stay.
+        if change is .None { body = "${body[0..body.len() - 1]},\"change\":null}" }
+        out.push(sent("PATCH", schedule_path(project, s.id, ""), body, move then))
+    } else {
+        let body = std.json.encode(corvi_api.ScheduleCreate { title, cron, target, change, waits: f.waits, approve })
+        out.push(sent("POST", "/projects/${corvi_core.escaped(project.id)}/schedules?workspace=${corvi_core.escaped(project.workspace)}", body, move then))
+    }
+}
+
+fn ScheduleForm.delete(mut f: ScheduleForm, project: Project, move then: Then, mut out: Vec<WindowAsk>) {
+    let .Some(s) = f.schedule.clone() else { return }
+    if f.is_busy { return }
+    f.is_busy = true
+    f.problem = ""
+    out.push(sent("DELETE", schedule_path(project, s.id, ""), "", move then))
+}
+
+fn ScheduleForm.refused(mut f: ScheduleForm, why: str) {
+    f.is_busy = false
+    f.problem = why.clone()
+}

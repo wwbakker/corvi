@@ -69,7 +69,7 @@ priv fn find_in(scene: ui.Scene<Msg>, place: ui.Id, taken: Vec<ui.Id>, mut items
 
 priv fn Model.find_parts(m: Model, scene: ui.Scene<Msg>) -> Vec<FoundPart> {
     let found: Vec<FoundPart> = []
-    if m.dialog is .Some(_) {
+    if m.dialog() is .Some(_) {
         let items: Vec<CapItem> = []
         find_in(scene, under("dialog/middle/panel"), [], mut items)
         found.push(FoundPart { key: DIALOG_PART, items })

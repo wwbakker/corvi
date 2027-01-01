@@ -34,7 +34,7 @@ test "a click on a kind chooses it, and you go on with the name" {
     d.keys("greet")
     d.send(.Key { key: .Enter })
     let b = d.m.browse() ?? 99
-    assert d.m.dialog is .None && d.m.cabinet.browses[b].focus == .File { path: "Default workspace/greet.prompt.md" }
+    assert d.m.dialog() is .None && d.m.cabinet.browses[b].focus == .File { path: "Default workspace/greet.prompt.md" }
 }
 
 test "the arrows go from the name to the kinds, through their groups and back" {
@@ -77,13 +77,13 @@ test "Enter on a kind chooses that one and goes on with the name, and makes noth
         d.send(.Key { key: .Up })
         assert d.w.focused() == kind_place(1)
         d.send(.Key { key: .Enter })
-        assert d.m.dialog == .Some(.NameFile) && d.m.picked(.NewKind) == 1 && d.w.focused() == dialog_field("name")
+        assert d.m.dialog() == .Some(.NameFile) && d.m.picked(.NewKind) == 1 && d.w.focused() == dialog_field("name")
         // Tab goes to another without choosing it.
         d.send(.Key { key: .Up })
         d.send(.Key { key: .Tab })
         assert d.w.focused() == kind_place(2) && d.m.picked(.NewKind) == 1
         d.send(.Key { key: .Enter })
-        assert d.m.dialog == .Some(.NameFile) && d.m.picked(.NewKind) == 2 && d.w.focused() == dialog_field("name")
+        assert d.m.dialog() == .Some(.NameFile) && d.m.picked(.NewKind) == 2 && d.w.focused() == dialog_field("name")
     }
 }
 
@@ -93,7 +93,7 @@ priv fn Desk.made(mut d: Desk) -> str {
     let (file, content) = d.m.new_of_kind(name)
     d.send(.Key { key: .Enter })
     let b = d.m.browse() ?? 99
-    let is_open = d.m.dialog is .None && d.m.cabinet.browses[b].focus == .File { path: "Default workspace/$file" }
+    let is_open = d.m.dialog() is .None && d.m.cabinet.browses[b].focus == .File { path: "Default workspace/$file" }
     "$file ${content.split("\n")[if content.starts_with("---") { 1 } else { 0 }]} $is_open"
 }
 
@@ -145,7 +145,7 @@ test "a skill has its icon in the tree, on its folder and on its file" {
 
 test "a project's settings open the grid with the kind they are about" {
     let d = Desk.opened([.Go(.Project { at: 1, view: .Settings }), .Config(.New("script"))])
-    assert d.m.dialog == .Some(.NameFile) && KINDS_TO_MAKE[d.m.picked(.NewKind)].kind == "script"
+    assert d.m.dialog() == .Some(.NameFile) && KINDS_TO_MAKE[d.m.picked(.NewKind)].kind == "script"
     assert d.w.rect_of(kind_place(kind_at("script"))) is .Some(_)
 }
 
@@ -156,7 +156,7 @@ test "there are no kinds to choose for a folder, another name or a file in a cha
         [.Go(.Change { at: 2, view: .Files }), .Files(.AskNew { dir: "example-web", is_folder: false })]
     ] {
         let d = Desk.opened(msgs)
-        assert d.m.dialog == .Some(.NameFile) && d.w.rect_of(dialog_field("name")) is .Some(_)
+        assert d.m.dialog() == .Some(.NameFile) && d.w.rect_of(dialog_field("name")) is .Some(_)
         assert d.w.rect_of(kind_place(0)) is .None
     }
 }
@@ -197,7 +197,7 @@ test "a decision that follows from another has no kind to choose" {
     let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Files(.Focus(.File { path: "Default workspace/principles/plain-files.decision.md" }))])
     d.m.update(.Reason(.AddChild))
     d.show()
-    assert d.m.dialog == .Some(.NameFile) && d.m.config.child_of is .Some(_) && d.w.rect_of(dialog_field("name")) is .Some(_)
+    assert d.m.dialog() == .Some(.NameFile) && d.m.config.child_of is .Some(_) && d.w.rect_of(dialog_field("name")) is .Some(_)
     assert d.w.rect_of(kind_place(0)) is .None
 }
 

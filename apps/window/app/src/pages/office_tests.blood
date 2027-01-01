@@ -147,24 +147,24 @@ test "a file of the workspace is edited beside the project's terminal, and is th
     assert m.strip_names() == "p1 " && m.split_of(m.strip().view_of()) is .Both && m.is_unkept(name)
     // It is on that page too, so nothing asks about it.
     m.update(.Go(.Project { at: 0, view: .Files }))
-    assert m.dialog is .None && m.open_project() == .Some(0)
+    assert m.dialog() is .None && m.open_project() == .Some(0)
     m.follow()
     m.update(.Files(.Focus(.File { path: "Open/brief.prompt.md" })))
     assert m.cabinet.browses[m.browse() ?? 99].shown() == name && m.words(name) == "Now: Say it.\n"
     m.update(.Go(.Workspace { at: 1, view: .Projects }))
-    assert m.dialog is .None
+    assert m.dialog() is .None
     // Another workspace does not have it.
     m.update(.Go(.Workspace { at: 0, view: .Projects }))
-    assert m.dialog == .Some(.Unsaved) && m.open_workspace() == .Some(1)
+    assert m.dialog() == .Some(.Unsaved) && m.open_workspace() == .Some(1)
 }
 
 test "closing a project asks about an unsaved file of it first, and closing another one does not" {
     let (m, name) = with_shared_edit()
     m.update(.Project(.AskClose(1)))
-    assert m.dialog == .Some(.Unsaved) && m.is_unkept(name)
+    assert m.dialog() == .Some(.Unsaved) && m.is_unkept(name)
     let (n, _) = with_shared_edit()
     n.update(.Project(.AskClose(0)))
-    assert n.dialog != .Some(.Unsaved)
+    assert n.dialog() != .Some(.Unsaved)
 }
 
 test "a file that is copied elsewhere opens there, but not when that leaves unsaved work" {
@@ -174,7 +174,7 @@ test "a file that is copied elsewhere opens there, but not when that leaves unsa
     m.carry_file(b, "Open/brief.prompt.md", 1, "brief.prompt.md", home, "brief.prompt.md", false)
     m.config_heard(.CarryRead { file: "brief.prompt.md", to: "brief.prompt.md" }, 200, std.json.encode(corvi_api.FileContent { tag: "Text", text: "Say it.\n", revision: "r1", bytes: 8 }))
     m.config_heard(.CarryMade, 200, "{\"file\":\"brief.prompt.md\"}")
-    assert m.open_project() == .Some(1) && m.dialog is .None && m.notice == "brief.prompt.md is copied to Home." && !m.cabinet.work.is_busy
+    assert m.open_project() == .Some(1) && m.dialog() is .None && m.notice == "brief.prompt.md is copied to Home." && !m.cabinet.work.is_busy
 }
 
 test "a notice of another project asks about unsaved work first, also from the desktop" {
@@ -184,7 +184,7 @@ test "a notice of another project asks about unsaved work first, also from the d
     m.call("", told)
     let Some(it) = m.habits.called.clone() else { assert false; return }
     m.answer_call(corvi_core.notice_key(it))
-    assert m.dialog == .Some(.Unsaved) && m.open_project() == .Some(1) && m.is_unkept(name)
+    assert m.dialog() == .Some(.Unsaved) && m.open_project() == .Some(1) && m.is_unkept(name)
     m.update(.Setting(.DiscardAndLeave))
     assert m.screen == .Project { at: 0, view: .Schedules }
 }
@@ -534,45 +534,45 @@ priv fn deps() -> corvi_api.ScheduleTarget { corvi_api.ScheduleTarget { kind: "p
 test "a schedule is edited in pickers, and kept with what the dialog holds" {
     let m = with_offers(one_schedule(deps(), "deps.prompt.md", "of-Deps", true))
     m.update(.Project(.AskSchedule("deps")))
-    assert m.timing().told() == "Every weekday at 07:30" && !m.makes_change()
+    assert m.over.schedule.timing.told() == "Every weekday at 07:30" && !m.over.schedule.makes_change(m.offers_here().view_of())
     m.follow()
     std.test.assert_eq("asked", m.sent(), "GET /schedules/next?cron=30%207%20%2A%20%2A%201-5 \nGET /projects/web/schedule-offers?workspace=oss \n")
     // The expression starts as what the pickers said.
-    m.update(.Pick { choice: .ScheduleRepeat, option: 4 })
-    assert m.text(.ScheduleCron) == "30 7 * * 1-5"
+    m.update(.Schedule(.Repeat(4)))
+    assert m.over.schedule.timing.cron == "30 7 * * 1-5"
     m.update(.Project(.KeepSchedule))
     let head = "PATCH /projects/web/schedules/deps?workspace=oss {\"revision\":\"s1\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"target\":{\"kind\":\"prompt\",\"key\":\"project:deps\"}"
     std.test.assert_eq("without a change", m.sent(), "$head,\"waitForSlot\":false,\"change\":null}\n")
-    m.granted(.Office(.ScheduleKept), 400, "{\"error\":\"no such time\"}")
-    assert m.dialog == .Some(.Schedule) && m.office.problem == "no such time" && !m.office.is_busy
+    m.granted(.Office(.ScheduleKept { turn: m.over.turn, is_deleted: false }), 400, "{\"error\":\"no such time\"}")
+    assert m.dialog() == .Some(.Schedule) && m.over.schedule.problem == "no such time" && !m.over.schedule.is_busy
     // What another window kept meanwhile is not written over: the server compares with the version that this dialog began from.
     m.office_heard(.Schedules { key: OF_WEB }, 200, one_schedule(deps(), "deps.prompt.md", "of-Deps", true).replace("\"s1\"", "\"s2\""))
-    m.update(.Flip(.ScheduleChange))
+    m.update(.Schedule(.WantsChange))
     let _ = m.sent()
     m.update(.Project(.KeepSchedule))
     std.test.assert_eq("with a change", m.sent(), "$head,\"change\":{\"repositories\":[\"https://host/web\"]},\"waitForSlot\":false}\n")
-    m.granted(.Office(.ScheduleKept), 200, "{}")
-    assert m.dialog is .None
+    m.granted(.Office(.ScheduleKept { turn: m.over.turn, is_deleted: false }), 200, "{}")
+    assert m.dialog() is .None
 }
 
 test "a new schedule needs something to start and a title, and approves the version that it shows" {
     let m = on_web(.Schedules)
     // Not before the list was read.
     m.update(.Project(.AskSchedule("")))
-    assert m.dialog is .None
+    assert m.dialog() is .None
     m = with_offers("{\"schedules\":[],\"setupScripts\":[]}")
     m.update(.Project(.AskSchedule("")))
-    m.update(.Type { field: .ScheduleTitle, text: "Weekly" })
+    m.update(.Schedule(.Title("Weekly")))
     let _ = m.sent()
     m.update(.Project(.KeepSchedule))
     assert m.sent() == ""
-    m.update(.Pick { choice: .ScheduleTarget, option: 1 })
+    m.update(.Schedule(.Target(1)))
     // A workflow is for a change, whatever the box says, and a change needs a repository.
-    assert m.makes_change() && m.approves_schedule() == "of-Tidy"
-    m.update(.Project(.PickRepository("https://host/web")))
+    assert m.over.schedule.makes_change(m.offers_here().view_of()) && m.over.schedule.approves(m.offers_here().view_of()) == "of-Tidy"
+    m.update(.Schedule(.Repository("https://host/web")))
     m.update(.Project(.KeepSchedule))
     assert m.sent() == ""
-    m.update(.Project(.PickRepository("https://host/web")))
+    m.update(.Schedule(.Repository("https://host/web")))
     m.write_on("schedule", .Text("Sweep"), Room { w: 500.0, h: 200.0 })
     m.update(.Project(.KeepSchedule))
     std.test.assert_eq("made", m.sent(), "POST /projects/web/schedules?workspace=oss {\"title\":\"Weekly\",\"cron\":\"0 9 * * 1\",\"target\":{\"kind\":\"workflow\",\"key\":\"workspace:tidy\"},\"change\":{\"repositories\":[\"https://host/web\"],\"plan\":\"Sweep\"},\"waitForSlot\":false,\"approve\":\"of-Tidy\"}\n")
@@ -581,11 +581,11 @@ test "a new schedule needs something to start and a title, and approves the vers
 test "what is chosen names a schedule without a title, and what is approved already is not approved again" {
     let m = with_offers("{\"schedules\":[]}")
     m.update(.Project(.AskSchedule("")))
-    m.update(.Pick { choice: .ScheduleTarget, option: 0 })
-    assert m.text(.ScheduleTitle) == "Deps" && m.approves_schedule().is_empty()
+    m.update(.Schedule(.Target(0)))
+    assert m.over.schedule.title == "Deps" && m.over.schedule.approves(m.offers_here().view_of()).is_empty()
     // An older Corvi has no such question.
     m.office_heard(.Offers { key: OF_WEB }, 404, "{\"error\":\"not found\"}")
-    assert (m.offers_here() ?? return std.test.fail_msg("nothing said")).problem.contains("older") && m.offer_picked() is .None
+    assert (m.known_offers() ?? return std.test.fail_msg("nothing said")).problem.contains("older") && m.over.schedule.offer(m.offers_here().view_of()) is .None
 }
 
 test "what is for a project alone is kept without a change, whatever the box said before" {
@@ -593,12 +593,12 @@ test "what is for a project alone is kept without a change, whatever the box sai
     let pickup = corvi_api.ScheduleOffer { needs_project: .Some(true), ..offer("prompt", "workspace:orchestrator", "Pick up", false, true) }
     m.office_heard(.Offers { key: OF_WEB }, 200, std.json.encode(corvi_api.ScheduleOffers { offers: [pickup, offer("prompt", "project:deps", "Deps", false, true)] }))
     m.update(.Project(.AskSchedule("")))
-    m.update(.Pick { choice: .ScheduleTarget, option: 1 })
-    m.update(.Flip(.ScheduleChange))
-    assert m.makes_change()
+    m.update(.Schedule(.Target(1)))
+    m.update(.Schedule(.WantsChange))
+    assert m.over.schedule.makes_change(m.offers_here().view_of())
     // Whatever the box said for the one before it.
-    m.update(.Pick { choice: .ScheduleTarget, option: 0 })
-    assert !m.makes_change()
+    m.update(.Schedule(.Target(0)))
+    assert !m.over.schedule.makes_change(m.offers_here().view_of())
     let _ = m.sent()
     m.update(.Project(.KeepSchedule))
     let sent = m.sent()
@@ -640,11 +640,11 @@ test "a schedule is turned off, approved and deleted by what is on screen" {
     m.update(.Project(.Approve { target: deps(), revision: "s0" }))
     std.test.assert_eq("approved", m.sent(), "POST /projects/web/schedule-approvals?workspace=oss {\"target\":{\"kind\":\"prompt\",\"key\":\"project:deps\"},\"revision\":\"s0\"}\n")
     m.update(.Project(.AskDeleteSchedule("deps")))
-    assert m.dialog == .Some(.DeleteSchedule) && m.sent() == ""
+    assert m.dialog() == .Some(.DeleteSchedule) && m.sent() == ""
     m.update(.Project(.DeleteSchedule))
     std.test.assert_eq("deleted", m.sent(), "DELETE /projects/web/schedules/deps?workspace=oss \n")
-    m.granted(.Office(.ScheduleKept), 200, "{\"deleted\":\"deps\"}")
-    assert m.dialog is .None
+    m.granted(.Office(.ScheduleKept { turn: m.over.turn, is_deleted: true }), 200, "{\"deleted\":\"deps\"}")
+    assert m.dialog() is .None
 }
 
 test "a change goes to another project of its workspace, and out of one" {
@@ -667,7 +667,7 @@ test "an idea that starts in a project has its workspace and repositories, and a
     let m = with_web()
     m.update(.NewIdeaIn(0))
     assert m.screen == .NewIdea && m.idea_workspace() == "oss" && m.idea_project() == "web"
-    assert m.repos[0].len() == 1 && m.repos[0][0].path == "/r/web"
+    assert m.idea_repositories.len() == 1 && m.idea_repositories[0].path == "/r/web"
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")},${record_of("api", "Api", "")}]}")
     assert m.idea_project() == "web"
     m.update(.Pick { choice: .IdeaWorkspace, option: 0 })
@@ -729,7 +729,7 @@ test "the projects that are used most this month have a button, and another is p
     std.test.assert_eq("at first", choices_of(m), "No project* Late New Old Other… ")
     m.update(.Show(.IdeaProject))
     m.update(.Pick { choice: .IdeaProject, option: 2 })
-    assert m.dialog is .None && m.idea_project() == "never"
+    assert m.dialog() is .None && m.idea_project() == "never"
     std.test.assert_eq("picked", choices_of(m), "No project Late New Never* Other… ")
     // With no more than three there is nothing else to pick from.
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("new", "New", "")}]}")
@@ -770,7 +770,7 @@ test "a repository that is not on the computer is cloned when asked, one at a ti
     assert m.notice == "in the way" && m.office.cloning.is_empty()
     // An idea in the project cannot start on a repository that is not there.
     m.update(.NewIdeaIn(0))
-    assert m.repos[0].is_empty()
+    assert m.idea_repositories.is_empty()
 }
 
 const SHARED: str = "{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[],\"archived\":false,\"revision\":\"r1\",\"history\":{\"uncommitted\":0,\"remote\":{\"url\":\"file:///r/web.git\",\"shared\":true,\"ahead\":0,\"behind\":0}}}"
@@ -779,17 +779,17 @@ test "a project is shared where the user typed, and why not is told in the dialo
     let m = on_web(.Overview)
     let _ = m.sent()
     m.update(.Project(.AskShare))
-    assert m.dialog == .Some(.ShareProject) && m.text(.ProjectAddress).is_empty()
+    assert m.dialog() == .Some(.ShareProject) && m.text(.ProjectAddress).is_empty()
     // Without an address there is nothing to do.
     m.update(.Project(.Share))
     m.update(.Type { field: .ProjectAddress, text: " /r/web.git " })
     m.update(.Project(.Share))
     m.update(.Project(.Share))
     assert m.sent() == "PUT /projects/web/remote?workspace=oss {\"url\":\"/r/web.git\"}\n"
-    m.granted(.Office(.Shared { key: "project/oss/web", turn: m.office.turn }), 409, "{\"error\":\"not of this project\"}")
-    assert m.dialog == .Some(.ShareProject) && m.office.problem == "not of this project" && !m.office.is_busy
-    m.granted(.Office(.Shared { key: "project/oss/web", turn: m.office.turn }), 200, SHARED)
-    assert m.dialog is .None && (m.remote_of(0) is .Some(it) && it.shared)
+    m.granted(.Office(.Shared { key: "project/oss/web", turn: m.over.turn }), 409, "{\"error\":\"not of this project\"}")
+    assert m.dialog() == .Some(.ShareProject) && m.office.problem == "not of this project" && !m.office.is_busy
+    m.granted(.Office(.Shared { key: "project/oss/web", turn: m.over.turn }), 200, SHARED)
+    assert m.dialog() is .None && (m.remote_of(0) is .Some(it) && it.shared)
     let _ = m.sent()
     m.update(.Project(.CheckRemote))
     m.update(.Project(.LeaveRemote))
@@ -813,19 +813,19 @@ test "an imported project is shown with what came with it" {
     // Whoever closed the dialog is told, and stays where they are.
     let away = m.clone()
     away.update(.CloseDialog)
-    away.granted(.Office(.Imported { turn: m.office.turn }), 201, answer)
-    assert away.dialog is .None && away.notice.contains("is imported") && away.notice.contains("1 script.") && away.screen == m.screen
+    away.granted(.Office(.Imported { turn: m.over.turn }), 201, answer)
+    assert away.dialog() is .None && away.notice.contains("is imported") && away.notice.contains("1 script.") && away.screen == m.screen
     // The dialog of another one is not taken for the one that asked.
     let next = m.clone()
     next.update(.Show(.ImportProject))
     next.update(.Type { field: .ProjectAddress, text: "git@host:me/shop.git" })
     next.update(.Project(.Import))
-    next.granted(.Office(.Imported { turn: m.office.turn }), 400, "{\"error\":\"no PROJECT.md\"}")
-    assert next.dialog == .Some(.ImportProject) && next.office.problem.is_empty() && next.office.is_busy && next.notice.contains("no PROJECT.md")
-    m.granted(.Office(.Imported { turn: m.office.turn }), 400, "{\"error\":\"no PROJECT.md\"}")
-    assert m.dialog == .Some(.ImportProject) && m.office.problem == "no PROJECT.md"
-    m.granted(.Office(.Imported { turn: m.office.turn }), 201, answer)
-    assert m.dialog == .Some(.ImportedProject) && m.projects.len() == 2
+    next.granted(.Office(.Imported { turn: m.over.turn }), 400, "{\"error\":\"no PROJECT.md\"}")
+    assert next.dialog() == .Some(.ImportProject) && next.office.problem.is_empty() && next.office.is_busy && next.notice.contains("no PROJECT.md")
+    m.granted(.Office(.Imported { turn: m.over.turn }), 400, "{\"error\":\"no PROJECT.md\"}")
+    assert m.dialog() == .Some(.ImportProject) && m.office.problem == "no PROJECT.md"
+    m.granted(.Office(.Imported { turn: m.over.turn }), 201, answer)
+    assert m.dialog() == .Some(.ImportedProject) && m.projects.len() == 2
     let at = m.project_at("oss", "api") ?? 99
     assert m.screen == .Project { at, view: .Overview }
     assert m.office.imported is .Some(it) && it.scripts == ["a.script.md"]
@@ -838,7 +838,7 @@ test "the terminal to merge in is of the project that is open" {
     m.habits.terminal_kind = "agent"
     m.habits.project = m.project_key(0)
     m.update(.Project(.OpenShell))
-    assert m.dialog == .Some(.NewTerminal) && m.opening.kind is .Shell && m.open_owner() == .Some(.Project(1))
+    assert m.dialog() == .Some(.NewTerminal) && m.over.terminal.kind is .Shell && m.open_owner() == .Some(.Project(1))
 }
 
 test "how a remote stands is told in words" {
@@ -902,5 +902,23 @@ test "an idea that begins before the projects are read is for the one used last,
         m.office_heard(.Listed { workspace: "oss" }, 200, projects)
         std.test.assert_eq("its project", m.idea_project(), if is_chosen { "" } else { "web" })
         assert m.idea_name() == "Search" && m.tree().contains(.Draft)
+    }
+}
+
+test "a schedule that is refused after its dialog was closed says so, and one that is kept leaves the next dialog open" {
+    for (is_deleted, said) in [(false, "The schedule was not saved: no such time"), (true, "The schedule was not deleted: no such time")] {
+        let m = with_offers(one_schedule(deps(), "deps.prompt.md", "of-Deps", true))
+        m.update(.Project(if is_deleted { .AskDeleteSchedule("deps") } else { .AskSchedule("deps") }))
+        let _ = m.sent()
+        m.update(.Project(if is_deleted { .DeleteSchedule } else { .KeepSchedule }))
+        assert m.over.schedule.is_busy && m.sent().contains("/schedules/deps?")
+        let turn = m.over.turn
+        m.update(.CloseDialog)
+        m.update(.Project(.AskSchedule("")))
+        m.granted(.Office(.ScheduleKept { turn, is_deleted }), 200, "{}")
+        assert m.dialog() == .Some(.Schedule) && m.notice.is_empty()
+        m.granted(.Office(.ScheduleKept { turn, is_deleted }), 400, "{\"error\":\"no such time\"}")
+        std.test.assert_eq("told", m.notice, said)
+        assert m.over.schedule.problem.is_empty()
     }
 }

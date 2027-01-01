@@ -77,7 +77,7 @@ fn Model.kind_asked(m: Model) -> u64 {
 /// Choose a kind for the new file. A name that says another one says it no longer.
 fn Model.choose_kind(mut m: Model, at: u64) {
     let is_new = m.kind_asked() != at
-    m.picks[Choice.NewKind.slot()] = at
+    m.picks.insert(.NewKind, at)
     let name = m.text(.FileName).trim()
     if is_new && !m.kind_said(name).0.is_empty() { m.write(.FileName, if last_part(name) == "SKILL.md" { parent_of(name) } else { corvi_core.identity_of(name) }) }
 }

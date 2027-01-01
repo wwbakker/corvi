@@ -470,7 +470,7 @@ test "a second click that the keyboard left does not select when it is back" {
     let (closed, there) = tapped()
     closed.at_once(.Key { key: .Escape })
     closed.show()
-    assert closed.m.dialog is .None
+    assert closed.m.dialog() is .None
     closed.m.update(.Show(.NewFeedback))
     closed.show()
     closed.send(.Focus { id: there })

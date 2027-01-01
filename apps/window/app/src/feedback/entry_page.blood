@@ -111,7 +111,7 @@ priv fn entry_row(m: Model, p: Palette, at: u64, one: corvi_api.FeedbackEntry, m
 
 /// A part of the form that is one line of text.
 priv fn part_line(m: Model, p: Palette, part: EntryPart, key: str, hint: str, mut v: ui.View<Msg>) {
-    let (_, label) = ENTRY_PARTS[part.slot()]
+    let label = part.label()
     labelled(mut v, p, key, label, "") { mut v => entry_of(mut v, p, "entry", label, hint, .Fixed(32.0), false, m.typed_part(part)) { move text => Msg.Triage(.Write { part, text }) } }
 }
 
@@ -181,7 +181,7 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
     let conflicts = m.conflicts()
     if !conflicts.is_empty() {
         let names: Vec<str> = []
-        for part in conflicts { names.push(ENTRY_PARTS[part.slot()].1.clone()) }
+        for part in conflicts { names.push(part.label()) }
         let st = v.style(ui.Style { bg: .Some(tint(p.warn, 0.14)), radius: 6.0, pad: ui.Insets.xy(12.0, 8.0) })
         v.row("conflict", ui.Box { gap: 10.0, align: .Center, style: st }) { mut v =>
             prose(mut v, "text", "Changed elsewhere while you were editing: ${std.text.join(names, ", ")}. Saving replaces that with your version.", 12.5, p.text)

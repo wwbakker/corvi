@@ -78,10 +78,10 @@ test "the settings of a workspace are on its page, and leaving them with edits a
     assert !pages.contains(CONTEXTS) && !pages.contains(DEVICES) && !pages.contains(APPEARANCE) && pages.contains(EXTENSIONS)
     m.update(.Setting(.Page(IDEATION)))
     m.sets(["defaultWorkflow"], "\"fix\"")
-    assert m.unsaved() == "Unsaved settings" && m.dialog is .None
+    assert m.unsaved() == "Unsaved settings" && m.dialog() is .None
     for away in [Screen.Workspace { at: 1, view: .Projects }, .Workspace { at: 0, view: .Settings }, .Settings { page: LOCATIONS }, .Events] {
         m.update(.Go(away))
-        assert m.dialog == .Some(.Unsaved) && m.screen == .Workspace { at: 1, view: .Settings }
+        assert m.dialog() == .Some(.Unsaved) && m.screen == .Workspace { at: 1, view: .Settings }
         m.update(.CloseDialog)
     }
     m.update(.Go(.Settings { page: LOCATIONS }))
@@ -91,7 +91,7 @@ test "the settings of a workspace are on its page, and leaving them with edits a
     m.update(.Back)
     assert m.prefs.scope == .Some(1) && m.open_settings() == .Some(IDEATION)
     m.update(.Go(.Events))
-    assert m.prefs.scope is .None && m.dialog is .None
+    assert m.prefs.scope is .None && m.dialog() is .None
 }
 
 test "a file that is opened from the settings of a workspace asks about edits too, and so does closing the window from any page" {
@@ -99,28 +99,28 @@ test "a file that is opened from the settings of a workspace asks about edits to
     let root = corvi_api.FileRoot { tag: "workspace", workspace: m.workspace_id(1) }
     m.sets(["defaultWorkflow"], "\"fix\"")
     m.update(.Config(.Open { root: root.clone(), path: "a.prompt.md" }))
-    assert m.dialog == .Some(.Unsaved) && m.screen == .Workspace { at: 1, view: .Settings } && m.prefs.is_dirty()
+    assert m.dialog() == .Some(.Unsaved) && m.screen == .Workspace { at: 1, view: .Settings } && m.prefs.is_dirty()
     m.update(.CloseDialog)
     // However you came to another page, the edits are there and not forgotten.
     m.go(.Events)
     assert m.unsaved() == "Unsaved settings"
     m.update(.CloseWindow)
-    assert m.dialog == .Some(.Unsaved)
+    assert m.dialog() == .Some(.Unsaved)
     // There it can be saved or left behind as well.
     let _ = m.sent()
     m.update(.Setting(.SaveAndLeave))
     assert m.sent().contains("PUT /settings")
     m.setting_heard(.Saved, 400, "{\"error\":\"no\"}")
-    assert m.dialog is .None && m.notice == "no" && m.prefs.is_dirty()
+    assert m.dialog() is .None && m.notice == "no" && m.prefs.is_dirty()
     m.update(.CloseWindow)
     m.update(.Setting(.DiscardAndLeave))
-    assert m.dialog != .Some(.Unsaved) && !m.prefs.is_dirty() && m.unsaved().is_empty()
-    m.dialog = .None
+    assert m.dialog() != .Some(.Unsaved) && !m.prefs.is_dirty() && m.unsaved().is_empty()
+    m.close_dialog()
     m.go(.Workspace { at: 1, view: .Settings })
     m.sets(["defaultWorkflow"], "\"fix\"")
     m.update(.Config(.Open { root, path: "a.prompt.md" }))
     m.update(.Setting(.DiscardAndLeave))
-    assert m.screen == .Workspace { at: 1, view: .Files } && m.dialog is .None && !m.prefs.is_dirty()
+    assert m.screen == .Workspace { at: 1, view: .Files } && m.dialog() is .None && !m.prefs.is_dirty()
 }
 
 test "a workspace that is not in the settings gets no field, and one on another server only what is asked there" {
@@ -181,16 +181,16 @@ test "leaving with edits asks first, and the answer decides" {
     m.sets(["changesRoot"], "\"~/x\"")
     // Another page of Settings is not away.
     m.update(.Go(.Settings { page: 4 }))
-    assert m.dialog is .None
+    assert m.dialog() is .None
     m.update(.Go(.Events))
-    assert m.dialog == .Some(.Unsaved) && m.screen == .Settings { page: 4 }
+    assert m.dialog() == .Some(.Unsaved) && m.screen == .Settings { page: 4 }
     m.update(.CloseDialog)
     assert m.prefs.is_dirty()
     m.update(.Go(.Events))
     m.update(.Setting(.SaveAndLeave))
     assert m.screen == .Settings { page: 4 }
     m.setting_heard(.Saved, 200, VIEW.replace("~/all", "~/x"))
-    assert m.screen == .Events && m.dialog is .None
+    assert m.screen == .Events && m.dialog() is .None
     m.update(.Back)
     m.sets(["changesRoot"], "\"~/y\"")
     m.update(.Forward)
@@ -203,7 +203,7 @@ test "closing the window and beginning again ask first too" {
         let m = on_settings(LOCATIONS)
         m.sets(["changesRoot"], "\"~/x\"")
         m.update(leaving.clone())
-        assert m.dialog == .Some(.Unsaved) && !m.wants_close && !m.wants_restart
+        assert m.dialog() == .Some(.Unsaved) && !m.wants_close && !m.wants_restart
         m.update(.CloseDialog)
         assert m.prefs.is_dirty() && !m.wants_close && !m.wants_restart
         m.update(leaving.clone())
@@ -211,7 +211,7 @@ test "closing the window and beginning again ask first too" {
         // It is not on the disk yet, and stays open when it does not get there.
         assert !m.wants_close && !m.wants_restart
         m.setting_heard(.Saved, 400, "{\"error\":\"no such directory\"}")
-        assert !m.wants_close && !m.wants_restart && m.dialog is .None && m.prefs.problem == "no such directory"
+        assert !m.wants_close && !m.wants_restart && m.dialog() is .None && m.prefs.problem == "no such directory"
         m.update(leaving.clone())
         m.update(.Setting(.SaveAndLeave))
         m.setting_heard(.Saved, 200, VIEW.replace("~/all", "~/x"))
@@ -299,9 +299,9 @@ test "a workspace that another server has leaves its own settings, and a name co
     assert n.sent().is_empty() && n.prefs.problem.contains("B is there twice")
     // On the way out too: the dialog would hide why.
     n.update(.Go(.Events))
-    assert n.dialog == .Some(.Unsaved)
+    assert n.dialog() == .Some(.Unsaved)
     n.update(.Setting(.SaveAndLeave))
-    assert n.sent().is_empty() && n.dialog is .None && n.screen == .Settings { page: 4 } && n.prefs.leaving is .None
+    assert n.sent().is_empty() && n.dialog() is .None && n.screen == .Settings { page: 4 } && n.prefs.leaving is .None
     n.update(.Setting(.Variable { at: 0, name: "", value: "1" }))
     n.update(.Setting(.Variable { at: 1, name: "", value: "2" }))
     n.update(.Setting(.Save))

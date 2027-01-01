@@ -34,8 +34,8 @@ const READ_WIDTH: f32 = 760.0
 fn Model.read_deed(mut m: Model, deed: ReadDeed) {
     match deed {
         .Turn => if m.reads_or_writes() {
-            m.flags[Flag.PlanAsPage.slot()] = !m.has(.PlanAsPage)
-            if m.has(.PlanAsPage) { m.flags[Flag.AsForm.slot()] = false }
+            m.flags.insert(.PlanAsPage, !m.has(.PlanAsPage))
+            if m.has(.PlanAsPage) { m.flags.insert(.AsForm, false) }
         }
         .Heading(name) => for i in 0..m.reading.blocks.len() {
             if m.reading.blocks[i].kind is .Heading { name: own, .. } && own == name { m.reading.goal = .Some(i) }
@@ -46,7 +46,7 @@ fn Model.read_deed(mut m: Model, deed: ReadDeed) {
 
 /// Whether what is on screen is a document with both an Edit and a View.
 fn Model.reads_or_writes(m: Model) -> bool {
-    if m.dialog is .Some(_) { return false }
+    if m.dialog() is .Some(_) { return false }
     match m.screen {
         .Change { view: .Plan, .. } | .Project { view: .Overview, .. } => true
         .Questions => m.asked.is_plan && m.card_change() is .Some(_)

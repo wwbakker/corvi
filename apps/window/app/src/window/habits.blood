@@ -154,7 +154,7 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
     if h.list is .Some(w) { m.widen(.List, w.to_f32()) }
     if h.terminal_share is .Some(part) { m.widen(.Terminal, part.to_f32()) }
     if h.catalogue is .Some(part) { m.widen(.Catalogue, part.to_f32()) }
-    for (flag, on) in [(Flag.HideList, h.list_hidden), (.HideDocs, h.docs_hidden), (.CompareBeside, h.compare_beside), (.PlanAsPage, h.as_page)] { m.flags[flag.slot()] = on ?? false }
+    for (flag, on) in [(Flag.HideList, h.list_hidden), (.HideDocs, h.docs_hidden), (.CompareBeside, h.compare_beside), (.PlanAsPage, h.as_page)] { m.flags.insert(flag, on ?? false) }
     m.machine.update_seen = h.update_seen.clone()
     m.habits.folded = h.folded.clone() ?? []
     m.habits.project = h.last_project.clone()
@@ -170,7 +170,7 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
 priv fn within_whole(x: u64, least: u64, most: u64) -> u64 { if x < least { least } else if x > most { most } else { x } }
 
 /// Whether an idea starts an agent is remembered for its workspace.
-fn Model.recall_start(mut m: Model) { m.flags[Flag.StartAgent.slot()] = m.habits.start_agent.get(m.idea_workspace()) ?? false }
+fn Model.recall_start(mut m: Model) { m.flags.insert(.StartAgent, m.habits.start_agent.get(m.idea_workspace()) ?? false) }
 
 fn Model.remember_start(mut m: Model) { m.habits.start_agent.insert(m.idea_workspace(), m.has(.StartAgent)) }
 
@@ -276,7 +276,7 @@ fn Model.called_from(m: Model, n: corvi_api.Notice) -> str {
 
 priv fn Model.show_called(mut m: Model, n: corvi_api.Notice) {
     m.update(.CloseMenu)
-    m.dialog = .None
+    m.close_dialog()
     let window = corvi_core.notice_opens(n)
     for t in m.terminals { if !window.is_empty() && t.window == window {
         m.update(.OpenTerminal(window))

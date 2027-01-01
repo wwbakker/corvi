@@ -25,9 +25,9 @@ fn Model.follow_branches(mut m: Model) {
     for of in LAYERS {
         let Some(workspace) = m.recent_workspace(of) else { continue }
         // What a project is about has no branches.
-        let is_project = if of is .Dialog { m.dialog is .Some(.NewProject) } else { m.screen is .Project { .. } }
+        let is_project = if of is .Dialog { m.dialog() is .Some(.NewProject) } else { m.screen is .Project { .. } }
         if is_project { continue }
-        for one in m.repos[m.hand(of)].clone() {
+        for one in m.repositories_in(of).to_owned() {
             let path = branches_path(workspace, one.path)
             m.want(path, .Changes, .Branches { path: path.clone() })
         }
@@ -35,15 +35,15 @@ fn Model.follow_branches(mut m: Model) {
 }
 
 fn Model.branch_deed(mut m: Model, move deed: BranchDeed) {
-    let hand = m.hand(m.top_layer())
+    let of = m.top_layer()
     match move deed {
-        .Kind { at, kind } => if at < m.repos[hand].len() {
-            let name = if kind == "existing" { m.usual_branch(m.top_layer(), m.repos[hand][at].path) } else { "" }
-            m.repos[hand][at].branch = corvi_api.CheckoutBranch { kind, name }
+        .Kind { at, kind } => if at < m.repositories_in(of).len() {
+            let name = if kind == "existing" { m.usual_branch(of, m.repositories_in(of)[at].path) } else { "" }
+            m.edit_repository(of, at) { mut one => one.branch = corvi_api.CheckoutBranch { kind: kind.clone(), name: name.clone() } }
         }
-        .Name { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].branch = corvi_api.CheckoutBranch { kind: "existing", name } }
-        .Base { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].base = move name }
-        .Target { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].target = move name }
+        .Name { at, name } => m.edit_repository(of, at) { mut one => one.branch = corvi_api.CheckoutBranch { kind: "existing", name: name.clone() } }
+        .Base { at, name } => m.edit_repository(of, at) { mut one => one.base = name.clone() }
+        .Target { at, name } => m.edit_repository(of, at) { mut one => one.target = name.clone() }
     }
 }
 
@@ -54,16 +54,16 @@ priv fn Model.usual_branch(m: Model, of: Layer, path: str) -> str {
 
 /// Where the checkout of a repository is. Only one that is worked on in place can stay on the branch it has.
 fn Model.place_repository(mut m: Model, at: u64, place: u64) {
-    let hand = m.hand(m.top_layer())
-    if at >= m.repos[hand].len() { return }
-    m.repos[hand][at].location = if place == 2 { "original" } else { "new" }
-    m.repos[hand][at].kind = if place == 1 { "clone" } else { "" }
-    if place != 2 && m.repos[hand][at].branch.kind == "current" { m.repos[hand][at].branch = corvi_api.CheckoutBranch {} }
+    m.edit_repository(m.top_layer(), at) { mut one =>
+        one.location = if place == 2 { "original" } else { "new" }
+        one.kind = if place == 1 { "clone" } else { "" }
+        if place != 2 && one.branch.kind == "current" { one.branch = corvi_api.CheckoutBranch {} }
+    }
 }
 
 /// A repository that was picked, with what is asked of it.
 fn repository_row(m: Model, p: Palette, of: Layer, at: u64, mut v: ui.View<Msg>) {
-    let one = m.repos[m.hand(of)][at].clone()
+    let one = m.repositories_in(of)[at].clone()
     let st = v.style(ui.Style { bg: .Some(p.raise), border_w: 1.0, border: .Some(p.line), radius: 8.0, pad: ui.Insets.all(10.0) })
     v.col("picked-$at", ui.Box { gap: 10.0, style: st }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
@@ -89,7 +89,7 @@ fn list_ask(key: str, label: str, options: Vec<(str, str)>, now: str, make: |mov
 
 /// What is asked of the branches of a repository that was picked.
 fn Model.branch_asks(m: Model, of: Layer, at: u64) -> Vec<ListAsk> {
-    let one = m.repos[m.hand(of)][at].clone()
+    let one = m.repositories_in(of)[at].clone()
     let kinds: Vec<(str, str)> = [("change", "New branch")]
     if one.location == "original" { kinds.push(("current", "Current branch")) }
     kinds.push(("existing", "Existing branch"))
@@ -134,7 +134,7 @@ priv fn asked_one(m: Model, p: Palette, of: Layer, ask: ListAsk, mut v: ui.View<
 
 fn Model.is_picked(m: Model, of: Layer, path: str) -> bool {
     if of is .Page && m.open_project() is .Some(at) { return m.projects[at].repositories.any({ it => corvi_core.is_repository_in(it, path, "") }) }
-    for one in m.repos[m.hand(of)] { if one.path == path { return true } }
+    for one in m.repositories_in(of) { if one.path == path { return true } }
     false
 }
 
@@ -153,9 +153,10 @@ fn Model.taking(m: Model, of: Layer, path: str) -> Msg {
 fn repository_finder(m: Model, p: Palette, of: Layer, workspace: str, move add: Msg, mut v: ui.View<Msg>) {
     if m.is_looking(of) { return v.col("walk", ui.Box { gap: 6.0 }) { mut v => disk_view(m, p, of, 236.0, mut v) } }
     v.row("other", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        let is_project = if of is .Dialog { m.dialog is .Some(.NewProject) } else { m.open_project().is_some() }
-        entry(m, mut v, p, path_field(of), "entry", "Another repository", if is_project { "the path or address of another" } else { "the path of another repository" }, .Fixed(32.0))
-        button(mut v, p, "add", "Add", if m.text(path_field(of)).trim().is_empty() { .Off } else { .Plain }, move add)
+        let is_project = if of is .Dialog { m.dialog() is .Some(.NewProject) } else { m.open_project().is_some() }
+        let hint = if is_project { "the path or address of another" } else { "the path of another repository" }
+        entry_of(mut v, p, "entry", "Another repository", hint, .Fixed(32.0), false, m.finder(of).typed) { move text => Msg.Disk(.Repository(text)) }
+        button(mut v, p, "add", "Add", if m.finder(of).typed.trim().is_empty() { .Off } else { .Plain }, move add)
         button(mut v, p, "browse", "Browse…", .Plain, .Disk(.Open { destination: .Repository, from: "", workspace: workspace.clone() }))
     }
 }

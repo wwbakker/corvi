@@ -29,11 +29,11 @@ test "a new entry goes with its change's repositories, and its pictures follow i
     m.update(.Go(.Change { at: 0, view: .Plan }))
     m.update(.Show(.NewFeedback))
     // The change on screen is not picked by itself.
-    assert m.picked(.EntryChange) == 0 && m.repos[3].is_empty()
+    assert m.picked(.EntryChange) == 0 && m.triage.new_repositories.is_empty()
     m.update(.Pick { choice: .EntryChange, option: 1 })
-    assert m.repos[3].len() == 1 && m.repos[3][0].location == "new" && m.repos[3][0].branch.kind == "change"
+    assert m.triage.new_repositories.len() == 1 && m.triage.new_repositories[0].location == "new" && m.triage.new_repositories[0].branch.kind == "change"
     m.update(.Pick { choice: .EntryChange, option: 0 })
-    assert m.repos[3].is_empty()
+    assert m.triage.new_repositories.is_empty()
     m.update(.Pick { choice: .EntryChange, option: 1 })
     m.update(.Triage(.TakeUp(false)))
     m.update(.Type { field: .EntryTitle, text: " Slow " })
@@ -48,20 +48,20 @@ test "a new entry goes with its change's repositories, and its pictures follow i
     std.test.assert_eq("made", m.sent(), "POST /feedback {\"description\":\"Slow\",\"source\":\"user\",\"kind\":\"issue\",\"details\":\"It blinks\",\"tags\":[\"ui\",\"list\"],\"change\":\"a\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"origin/next\"}]}\n")
     // Refused, it stays to be sent again.
     m.granted(.EntryMade { is_picture: false }, 400, "{\"error\":\"no such change\"}")
-    assert m.dialog == .Some(.NewFeedback) && m.triage.problem == "no such change"
+    assert m.dialog() == .Some(.NewFeedback) && m.triage.problem == "no such change"
     m.update(.AddFeedback)
     let _ = m.sent()
     m.granted(.EntryMade { is_picture: false }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
     let wish = m.wishes[0].clone()
     std.test.assert_eq("picture", wish.request.path, "/feedback/e9/images?workspace=default&name=a.png")
-    assert wish.request.data.len() == 2 && m.dialog is .Some(_)
+    assert wish.request.data.len() == 2 && m.dialog() is .Some(_)
     // A picture that was refused is all that is sent once more.
     m.granted(wish.then, 413, "{\"error\":\"too large\"}")
     m.wishes = []
     m.update(.AddFeedback)
     assert m.wishes.len() == 1 && m.wishes[0].request.path == wish.request.path
     m.granted(wish.then, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
-    assert m.dialog is .None && m.text(.EntryTitle).is_empty() && m.repos[3].is_empty() && m.open_change() == .Some(0)
+    assert m.dialog() is .None && m.text(.EntryTitle).is_empty() && m.triage.new_repositories.is_empty() && m.open_change() == .Some(0)
 }
 
 const TWO_WORKFLOWS: str = "{\"plan\":\"\",\"workflows\":[{\"id\":\"feature\",\"key\":\"workspace:feature\",\"label\":\"Feature\"},{\"id\":\"fix\",\"key\":\"workspace:fix\",\"label\":\"Fix\"}]$USUAL_FEATURE}"
@@ -98,11 +98,11 @@ test "a new entry is marked for automated pickup once its pictures are there, on
     std.test.assert_eq("mark", m.sent(), mark)
     // Refused, only the mark is sent once more.
     m.granted(.EntryMarked, 400, "{\"error\":\"no\"}")
-    assert m.dialog == .Some(.NewFeedback) && m.triage.problem == "no"
+    assert m.dialog() == .Some(.NewFeedback) && m.triage.problem == "no"
     m.update(.AddFeedback)
     std.test.assert_eq("again", m.sent(), mark)
     m.granted(.EntryMarked, 200, entry_json("e9", PICKED_UP))
-    assert m.dialog is .None
+    assert m.dialog() is .None
     // The next one proposes it, also in the next window, and is on again.
     let next = at_new_entry(TWO_WORKFLOWS)
     next.recall(m.habits_now())
@@ -115,7 +115,7 @@ test "a new entry that is not to be picked up gets no mark, and the one after it
     m.update(.AddFeedback)
     let _ = m.sent()
     m.granted(.EntryMade { is_picture: false }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
-    assert m.dialog is .None && !m.sent().contains("PATCH")
+    assert m.dialog() is .None && !m.sent().contains("PATCH")
     m.update(.Show(.NewFeedback))
     assert m.triage.takes_up
 }
@@ -151,7 +151,7 @@ test "what was wrong with the mark is gone once the entry is not to be marked" {
     assert m.triage.problem == "no"
     m.update(.Triage(.TakeUp(false)))
     m.update(.AddFeedback)
-    assert m.dialog is .None && m.triage.problem.is_empty()
+    assert m.dialog() is .None && m.triage.problem.is_empty()
 }
 
 test "a new entry without a usual workflow asks for one" {
@@ -236,7 +236,7 @@ test "a mark for pickup needs a workflow and a repository, and remembers the wor
     m.update(.Triage(.Save))
     assert m.triage.problem.contains("needs a repository") && m.sent().is_empty()
     m.update(.ToggleRepository("/r/web"))
-    assert m.repos[2].len() == 1
+    assert m.triage.repositories.len() == 1
     m.update(.Triage(.Save))
     std.test.assert_eq("marked", m.sent(), "PATCH /feedback/e1?workspace=default {\"metadata\":{\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]},\"pickup\":{\"workflow\":\"workspace:feature\"}}\n")
     let marked = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"workspace:feature\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}")
@@ -275,7 +275,7 @@ test "an entry is commented, marked, merged, turned into a change and deleted" {
     m.update(.Triage(.Merge))
     std.test.assert_eq("merge", m.sent(), "POST /feedback/e1/merge?workspace=default {\"sources\":[\"e2\"]}\n")
     m.granted(.EntryMerged, 200, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"merged\":[\"e2\"]}")
-    assert m.dialog is .None
+    assert m.dialog() is .None
     m.update(.Flip(.ConvertAgent))
     m.update(.ConvertEntry)
     std.test.assert_eq("convert", m.sent(), "POST /feedback/e1/convert?workspace=default {\"startAgent\":true}\n")
@@ -325,7 +325,7 @@ test "an entry that became a change stays open over what closing it would lose" 
     let (asking, _) = at_converting()
     asking.update(.Show(.NewFeedback))
     asking.granted(.Converted, 201, started)
-    assert asking.entry == "e1" && asking.dialog == .Some(.NewFeedback)
+    assert asking.entry == "e1" && asking.dialog() == .Some(.NewFeedback)
 }
 
 test "a mark for pickup that you took off does not keep an entry that became a change" {
@@ -364,11 +364,11 @@ test "an entry that nobody picks up can have its repositories put in a project" 
     assert m.sent().is_empty()
     m.update(.Pick { choice: .ChangeProject, option: 1 })
     m.update(.Triage(.Cover))
-    assert m.dialog is .None && m.sent() == "GET /projects/shop?workspace=default \n"
+    assert m.dialog() is .None && m.sent() == "GET /projects/shop?workspace=default \n"
     m.granted(.Office(.Read { key: "project/default/shop", edit: .AddAll(["/r/api"]), is_again: false }), 200, "{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}")
     std.test.assert_eq("covered", m.sent(), "PATCH /projects/shop?workspace=default {\"revision\":\"r1\",\"repositories\":[\"https://host/web\",\"/r/api\"]}\n")
     m.update(.Triage(.CoverWithNew))
-    assert m.dialog == .Some(.NewProject) && m.repos[1].len() == 2
+    assert m.dialog() == .Some(.NewProject) && m.over.picked.len() == 2
 }
 
 test "the pictures of the open entry all stay, and older ones go" {
@@ -414,7 +414,7 @@ test "a picture that is too large is made smaller, each point the mean of those 
 test "the list says what each entry is, and is narrowed by its tags" {
     let d = Desk.opened([.Go(.Feedback)])
     let all = "body/page/behind/sheet/scroll/content"
-    assert d.click("$all/filters/menu-32/button")
+    assert d.click("$all/filters/Choice.FeedbackTag/button")
     assert d.m.menu_open() == .Some(.FeedbackTag)
     d.send(.Key { key: .Escape })
     d.m.update(.Pick { choice: .FeedbackTag, option: 2 })
@@ -442,9 +442,9 @@ test "a picture is shown large with a click, and Escape closes it" {
     d.m.update(.OpenEntry(d.m.shelf.entries[0].id.clone()))
     d.show()
     assert d.click("body/page/behind/sheet/scroll/content/pictures-0/picture-0/frame")
-    assert d.m.dialog == .Some(.EntryPicture)
+    assert d.m.dialog() == .Some(.EntryPicture)
     d.send(.Key { key: .Escape })
-    assert d.m.dialog is .None
+    assert d.m.dialog() is .None
 }
 
 test "an entry about another clone of a project's repository is that project's" {
@@ -502,7 +502,7 @@ test "what an entry waits for is chosen from open work, and saved with the rest 
     m.update(.OpenEntry("e1"))
     assert corvi_core.is_waiting(m.shelf.entries[0]) && !corvi_core.is_stuck(m.shelf.entries[0])
     m.update(.Triage(.AskWaits))
-    assert m.dialog == .Some(.EntryWaits)
+    assert m.dialog() == .Some(.EntryWaits)
     let names = m.waitable(m.shelf.entries[0], "").map { it => it.0.clone() }
     std.test.assert_eq("open work of its workspace", std.text.join(names, " "), "e2 a")
     std.test.assert_eq("searched", m.waitable(m.shelf.entries[0], "TOO").len(), 1u64)
@@ -594,7 +594,7 @@ test "the filters of a small window are two rows, and work there" {
     d.m.habits.window = Room { w: 760.0, h: 500.0 }
     d.send(.Resize { width: 760.0, height: 500.0 })
     assert d.is_there_at(place_of("$all/menus"))
-    assert d.click("$all/menus/menu-32/button")
+    assert d.click("$all/menus/Choice.FeedbackTag/button")
     assert d.m.menu_open() == .Some(.FeedbackTag)
 }
 

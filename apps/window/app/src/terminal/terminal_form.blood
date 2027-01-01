@@ -1,0 +1,121 @@
+/// The dialog of a new terminal, and that of a change's harness profiles: what each offers, and what is picked there. They know no
+/// window: what has a session open, or was used the last time, is told to them.
+namespace corvi_desktop
+
+@derive(Copy, Eq, Show) pub enum NewKind { Shell, Agent }
+
+pub struct TerminalForm {
+    kind: NewKind = NewKind.Shell
+    /// Opened with a key, so it shows its keys.
+    by_key: bool = false
+    /// Where it starts, by the place in the list.
+    place: u64 = 0
+    profiles: corvi_api.Profiles = corvi_api.Profiles {}
+    /// The profile that is picked, from 1; the default for 0.
+    profile: u64 = 0
+    sessions: Vec<corvi_api.HarnessSession> = []
+    /// The session that goes on, from 1; a new one for 0.
+    session: u64 = 0
+    /// The sessions were read, and could not be.
+    is_read: bool = false
+    is_bad: bool = false
+    problem: str = ""
+}
+
+pub struct ProfilesForm {
+    profiles: corvi_api.Profiles = corvi_api.Profiles {}
+    /// What is picked for the shells of the change, and for its subagents, from 1; the default for 0.
+    shells: u64 = 0
+    subagents: u64 = 0
+}
+
+/// The place of a profile among these, from 1; 0 when it is not there.
+priv fn place_of_profile(all: [corvi_api.Profile], key: str) -> u64 {
+    for i in 0..all.len() { if all[i].key == key { return i + 1 } }
+    0
+}
+
+// --- A new terminal
+
+/// Its profiles came: the one of the last time is picked, when it is still offered.
+fn TerminalForm.take_profiles(mut f: TerminalForm, move profiles: corvi_api.Profiles, last: str) {
+    f.profiles = move profiles
+    f.profile = place_of_profile(f.profiles.all.view_of(), last)
+}
+
+/// The profile that runs when none is picked.
+fn TerminalForm.default_profile(f: TerminalForm) -> str {
+    let chosen = f.profiles.selection.clone()
+    if chosen.user_profile.is_empty() { chosen.user_default.clone() } else { chosen.user_profile.clone() }
+}
+
+/// The profile that is picked; empty when it is not known yet.
+fn TerminalForm.new_profile(f: TerminalForm) -> str {
+    if f.profile > 0 && f.profile <= f.profiles.all.len() { f.profiles.all[f.profile - 1].key.clone() } else { f.default_profile() }
+}
+
+priv fn TerminalForm.profile_called(f: TerminalForm, key: str) -> Option<corvi_api.Profile> {
+    for one in f.profiles.all { if one.key == key { return .Some(one.clone()) } }
+    .None
+}
+
+priv fn TerminalForm.runs_harness(f: TerminalForm, key: str, harness: str) -> bool { if f.profile_called(key) is .Some(one) { one.harness == harness && one.problem.is_empty() } else { false } }
+
+/// The place in the list of the profile a session goes on with: the picked one when it runs the same program, else the
+/// default, else that program's own.
+priv fn TerminalForm.profile_for(f: TerminalForm, harness: str) -> Option<u64> {
+    if f.runs_harness(f.new_profile(), harness) { return .Some(f.profile) }
+    if f.runs_harness(f.default_profile(), harness) { return .Some(0) }
+    for i in 0..f.profiles.all.len() { if f.profiles.all[i].key == "harness:$harness" && f.runs_harness(f.profiles.all[i].key, harness) { return .Some(i + 1) } }
+    for i in 0..f.profiles.all.len() { if f.runs_harness(f.profiles.all[i].key, harness) { return .Some(i + 1) } }
+    .None
+}
+
+/// The session that goes on, when one does.
+fn TerminalForm.new_session(f: TerminalForm) -> Option<corvi_api.HarnessSession> {
+    if f.kind is .Agent && f.session > 0 && f.session <= f.sessions.len() { .Some(f.sessions[f.session - 1].clone()) } else { .None }
+}
+
+/// Pick a profile that can go on with the picked session. One that is open in a terminal is shown there, and needs none.
+fn TerminalForm.suit_session(mut f: TerminalForm, is_open: bool) {
+    f.problem = ""
+    let .Some(one) = f.new_session() else { return }
+    if is_open || f.profiles.all.is_empty() { return }
+    if f.profile_for(one.harness) is .Some(profile) { f.profile = profile } else { f.problem = "No harness profile runs ${one.harness}." }
+}
+
+fn TerminalForm.pick_kind(mut f: TerminalForm, kind: NewKind) {
+    f.kind = kind
+    f.problem = ""
+    if !(kind is .Agent) { f.session = 0 }
+}
+
+fn TerminalForm.pick_session(mut f: TerminalForm, at: u64) {
+    f.kind = .Agent
+    f.session = at
+}
+
+/// Why the profile that is picked cannot start anything, or the session cannot go on; empty when there is nothing to say.
+fn TerminalForm.trouble(f: TerminalForm) -> str {
+    if !f.problem.is_empty() { return f.problem.clone() }
+    if f.kind is .Agent && f.profile_called(f.new_profile()) is .Some(one) { one.problem.clone() } else { "" }
+}
+
+/// Whether what the dialog shows can be started. `is_open` says that a terminal has the picked session.
+fn TerminalForm.can_start(f: TerminalForm, is_open: bool) -> bool {
+    if f.kind is .Shell { return true }
+    if f.new_session() is .Some(one) { return is_open || f.runs_harness(f.new_profile(), one.harness) }
+    if f.profile_called(f.new_profile()) is .Some(profile) { profile.problem.is_empty() } else { !f.new_profile().is_empty() }
+}
+
+// --- The harness profiles of a change
+
+/// They came: what the change has now is what is picked.
+fn ProfilesForm.take(mut f: ProfilesForm, move profiles: corvi_api.Profiles, shells: str, subagents: str) {
+    f.profiles = move profiles
+    f.shells = place_of_profile(f.profiles.all.view_of(), shells)
+    f.subagents = place_of_profile(f.profiles.all.view_of(), subagents)
+}
+
+/// The profile at a place that was picked; none for the default.
+fn ProfilesForm.key_at(f: ProfilesForm, place: u64) -> Option<str> { if place > 0 && place <= f.profiles.all.len() { .Some(f.profiles.all[place - 1].key.clone()) } else { .None } }

@@ -26,7 +26,7 @@ priv fn led_away(pages: [Vec<Msg>]) -> (Vec<str>, u64) {
     let pressed: Vec<ui.Id> = []
     for msgs in pages {
         let before = Desk.tall(msgs)
-        assert !before.m.unsaved().is_empty() && before.m.dialog is .None
+        assert !before.m.unsaved().is_empty() && before.m.dialog() is .None
         for id in before.controls() {
             if pressed.contains(id) { continue }
             pressed.push(id)
@@ -40,7 +40,7 @@ priv fn led_away(pages: [Vec<Msg>]) -> (Vec<str>, u64) {
                     if before.m.forgets(further.m) { astray.push("$name, $at in its menu") }
                 }
             }
-            if after.m.screen != before.m.screen || after.m.dialog is .Some(_) || after.m.hung is .Some(_) { continue }
+            if after.m.screen != before.m.screen || after.m.dialog() is .Some(_) || after.m.hung is .Some(_) { continue }
             for inner in after.controls() {
                 if pressed.contains(inner) || before.controls().contains(inner) { continue }
                 pressed.push(inner)
@@ -75,7 +75,7 @@ priv fn Desk.tall(msgs: [Msg]) -> Desk {
 }
 
 /// Whether what came after this is another page, where the edits are not and nothing asks about them.
-priv fn Model.forgets(m: Model, after: Model) -> bool { m.is_away(after.screen) && after.dialog != .Some(.Unsaved) }
+priv fn Model.forgets(m: Model, after: Model) -> bool { m.is_away(after.screen) && after.dialog() != .Some(.Unsaved) }
 
 priv fn asks_everywhere(pages: [Vec<Msg>]) needs { std.test.Asserts } {
     let (astray, count) = led_away(pages)

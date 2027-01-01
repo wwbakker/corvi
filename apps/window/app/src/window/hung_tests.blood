@@ -39,8 +39,8 @@ test "a menu opens over the page, and moves nothing on it" {
 
 test "the keyboard goes through a menu, and back to where it was" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
-    d.m.leader.was = place_of("body/page/head/header/menu-1/button")
-    assert d.click("body/page/head/header/menu-1")
+    d.m.leader.was = place_of("body/page/head/header/Choice.Step/button")
+    assert d.click("body/page/head/header/Choice.Step")
     assert d.w.focused() == hung_keys()
     d.send(.Key { key: .Home })
     d.send(.Key { key: .Down })
@@ -53,12 +53,12 @@ test "the keyboard goes through a menu, and back to where it was" {
 
 test "Escape closes a menu in a dialog, and then the dialog" {
     let d = Desk.opened([.Show(.NewFeedback)])
-    assert d.click("dialog/middle/panel/fields/inside/more/change/menu-14/button")
-    assert d.m.hangs("menu-14")
+    assert d.click("dialog/middle/panel/fields/inside/more/change/Choice.EntryChange/button")
+    assert d.m.hangs("Choice.EntryChange")
     d.send(.Key { key: .Escape })
-    assert d.m.hung is .None && d.m.dialog is .Some(_)
+    assert d.m.hung is .None && d.m.dialog() is .Some(_)
     d.send(.Key { key: .Escape })
-    assert d.m.dialog is .None
+    assert d.m.dialog() is .None
 }
 
 test "a list that is longer than the window scrolls to what the keys are at" {

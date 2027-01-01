@@ -10,7 +10,7 @@ fn bench_view(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let .Some(flow) = m.bench.flow.clone() else { return }
     if m.bench.width < BESIDE_W { v.col("bench", ui.Box { w: .Fill, h: .Fill, gap: 14.0 }) { mut v => bench_parts(m, p, flow, .Fill, mut v) } }
     else { v.row("bench", ui.Box { w: .Fill, h: .Fill, gap: 14.0 }) { mut v => bench_parts(m, p, flow, .Fixed(SIDE_W), mut v) } }
-    if m.dialog is .None && m.bench.typing.len() > 0 && !m.bench.typing.ends_with("label") { v.key(.Enter, ui.Mods {}, .Bench(.Keep(m.bench.typing.clone()))) }
+    if m.dialog() is .None && m.bench.typing.len() > 0 && !m.bench.typing.ends_with("label") { v.key(.Enter, ui.Mods {}, .Bench(.Keep(m.bench.typing.clone()))) }
 }
 
 priv fn bench_parts(m: Model, p: Palette, flow: corvi_flow.Flow, side_w: ui.Sizing, mut v: ui.View<Msg>) {

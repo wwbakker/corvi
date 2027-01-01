@@ -28,15 +28,11 @@ pub enum Screen {
 
 const LAYERS: [Layer; 2] = [.Page, .Dialog]
 
-fn Layer.slot(of: Layer) -> u64 { if of is .Page { 0 } else { 1 } }
-
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, DeleteSchedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, Rename, DeleteEntry, MergeEntries, EntryWaits, CoverEntry, EntryPicture, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
-
 /// How a change's page is divided over its terminals and the open view.
 @derive(Copy, Eq, Show) pub enum Split { Both, TerminalOnly, ViewOnly }
 
-/// Every menu and select. `Choice.slot` is its place in `Model.picks`.
-@derive(Copy, Eq, Show)
+/// Every menu and select that the window itself remembers.
+@derive(Copy, Eq, Hash, Show)
 pub enum Choice {
     AzureWorkspace
     Step
@@ -55,17 +51,9 @@ pub enum Choice {
     IdeaWorkflow
     EntryKind
     EntryChange
-    TerminalKind
-    TerminalPlace
-    TerminalSession
     FlowTemplate
     ProjectWorkspace
     ChangeProject
-    ScheduleTarget
-    ScheduleRepeat
-    ScheduleWeekday
-    ShellProfile
-    SubagentProfile
     PipelineBranch
     /// The folder of Corvi the app is installed from.
     Worktree
@@ -75,21 +63,8 @@ pub enum Choice {
     NewKind
 }
 
-const CHOICES: u64 = 34
-
-fn Choice.slot(c: Choice) -> u64 {
-    match c {
-        .AzureWorkspace => 0, .Step => 1, .Phase => 2, .Actions => 3
-        .EventSource => 4, .EventChange => 5, .FeedbackKind => 6, .FeedbackSource => 7
-        .IdeaWorkspace => 8, .IdeaProject => 9, .IdeaHarness => 10, .IdeaSubagents => 11, .IdeaWorkflow => 12
-        .EntryKind => 13, .EntryChange => 14, .TerminalKind => 15, .TerminalPlace => 16, .EventProject => 27
-        .PipelineBranch => 18, .Worktree => 19, .Phone => 20, .TerminalSession => 21, .FlowTemplate => 22
-        .ProjectWorkspace => 23, .ChangeProject => 24, .ScheduleRepeat => 25, .ScheduleWeekday => 26, .ShellProfile => 28, .SubagentProfile => 29, .NewKind => 31, .FeedbackTag => 32, .ScheduleTarget => 33
-    }
-}
-
-/// Every text field. `Field.slot` is its place in `Model.texts`.
-@derive(Copy, Eq, Show)
+/// Every text field that the window itself remembers.
+@derive(Copy, Eq, Hash, Show)
 pub enum Field {
     IdeaTitle
     IdeaId
@@ -106,17 +81,10 @@ pub enum Field {
     OtherSearch
     /// Of the workspace, the project or the change that is renamed.
     NewName
-    RepositoryPath
-    /// The same in a dialog, over a page that may ask for one too.
-    DialogRepositoryPath
     FileName
     FileFilter
     FileQuery
     ShelfName
-    ScheduleTitle
-    ScheduleTime
-    ScheduleDay
-    ScheduleCron
     OrchestratorActive
     OrchestratorOpen
     OrchestratorCooldown
@@ -133,23 +101,8 @@ pub enum Field {
     ReplaceText
 }
 
-const FIELDS: u64 = 35
-
-fn Field.slot(f: Field) -> u64 {
-    match f {
-        .IdeaTitle => 0, .TerminalName => 1, .IdeaId => 2, .IdeaBranch => 3
-        .ProjectTitle => 4, .EntryTitle => 5, .MonoFont => 6, .EntryTags => 7, .ShelfName => 8
-        .FeedbackSearch => 9, .SettingsFilter => 10, .DeviceName => 11
-        .OtherSearch => 14, .NewName => 15, .RepositoryPath => 16
-        .FileName => 17, .FileFilter => 18, .FileQuery => 19
-        .ScheduleTitle => 20, .ScheduleTime => 21, .ScheduleDay => 22, .ScheduleCron => 23, .IssueTitle => 24
-        .OrchestratorActive => 25, .OrchestratorOpen => 26, .OrchestratorCooldown => 27, .PipelineBranch => 28, .PairingCode => 29, .ReasonFilter => 30, .FlowId => 31
-        .IssueFilter => 32, .FindText => 12, .ReplaceText => 13, .ProjectAddress => 33, .DialogRepositoryPath => 34
-    }
-}
-
-/// Every switch, checkbox and fold. `Flag.slot` is its place in `Model.flags`.
-@derive(Copy, Eq, Show)
+/// Every switch, checkbox and fold.
+@derive(Copy, Eq, Hash, Show)
 pub enum Flag {
     /// Read the plan as a page, rather than as its text.
     PlanAsPage
@@ -165,10 +118,6 @@ pub enum Flag {
     FieldsBeside
     /// Leave the installed extensions as they are when the app is installed from a folder.
     LeaveExtensions
-    /// A schedule waits while the workspace has as many changes working as it may.
-    ScheduleWaits
-    /// Each run of it gets a change of its own.
-    ScheduleChange
     StartAgent
     /// The same for a change that is made of feedback.
     ConvertAgent
@@ -176,16 +125,6 @@ pub enum Flag {
     HideList
     /// A file and the built-in it hides are next to each other, rather than one text.
     CompareBeside
-}
-
-const FLAGS: u64 = 14
-
-fn Flag.slot(f: Flag) -> u64 {
-    match f {
-        .PlanAsPage => 0, .HideList => 1, .PickupOnly => 2, .CompareBeside => 3, .AsForm => 4
-        .HideDocs => 5, .LeaveExtensions => 6, .ConvertAgent => 7, .StartAgent => 8
-        .ScheduleWaits => 9, .FieldsBeside => 10, .FlowAsText => 11, .IdeaRepositories => 12, .ScheduleChange => 13
-    }
 }
 
 @derive(Eq, Show)
@@ -251,6 +190,7 @@ pub enum Msg {
     NewIdeaOf(u64)
     CreateProject
     Project(ProjectDeed)
+    Schedule(ScheduleDeed)
     Insight(InsightDeed)
     Talks(TalkDeed)
     Reviews(ReviewDeed)
@@ -360,14 +300,15 @@ pub struct Model {
     /// What had the keyboard before it opened.
     hung_was: ui.Id = ui.Id.none()
     typed: Typed = Typed {}
-    dialog: Option<Dialog> = Option.None
+    over: OpenDialog = OpenDialog {}
     split: Split = Split.Both
     notice: str = ""
     /// What an agent could not start without, while the notice says so.
     lacking: Option<Lacking> = Option.None
-    picks: Vec<u64> = []
-    texts: Vec<str> = []
-    flags: Vec<bool> = []
+    /// What is not in these is the first option, an empty text, and off.
+    picks: Map<Choice, u64> = Map.new()
+    texts: Map<Field, str> = Map.new()
+    flags: Map<Flag, bool> = Map.new()
     changes: Vec<Change> = []
     workspaces: Vec<str> = []
     /// By the ids of the window, as every id here: one of another server is marked with it.
@@ -413,8 +354,8 @@ pub struct Model {
     machine: Machine = Machine {}
     azure: Azure = Azure {}
     prefs: Preferences = Preferences {}
-    /// The tree of the disk of the page, and that of the dialog.
-    disks: Vec<Disk> = [Disk {}, Disk {}]
+    /// Where the page looks for a repository. A dialog has its own.
+    finder: Finder = Finder {}
     wishes: Vec<Wish> = []
     plans: Vec<Plan> = []
     shelf: Shelf = Shelf {}
@@ -435,8 +376,8 @@ pub struct Model {
     /// Changes that are being completed or cancelled now.
     at_work: Vec<str> = []
     asking: Asking = Asking {}
-    /// The repositories picked for the new idea, in the dialog of a change, for the open feedback entry, and for a new one.
-    repos: Vec<Vec<corvi_api.CheckoutSpec>> = [[], [], [], []]
+    /// The repositories picked for the new idea.
+    idea_repositories: Vec<corvi_api.CheckoutSpec> = []
     /// The issues the new idea is about, one of a tracker; and the dialog they are picked in.
     idea_issues: Vec<Linked> = []
     tracking: Tracking = Tracking {}
@@ -478,11 +419,8 @@ pub struct Model {
     asked: AskedPage = AskedPage {}
     /// What is selected of words that are only read.
     selected: SelectedWords = SelectedWords {}
-    opening: Opening = Opening {}
     /// Corvi is opening, and this is how far it is.
     flight: Option<Flight> = Option.None
-    profiles: corvi_api.Profiles = corvi_api.Profiles {}
-    sessions: Vec<corvi_api.HarnessSession> = []
     leader: Leader = Leader {}
     tip: Tip = Tip {}
     habits: Habitual = Habitual {}
@@ -527,11 +465,8 @@ pub fn Model.opened() -> Model {
 /// The window before any server has said something.
 pub fn Model.empty() -> Model {
     let m = Model { entry_state: .Some(.Open) }
-    for _ in 0..CHOICES { m.picks.push(0) }
     // Any file, whose name can say its kind too.
-    m.picks[Choice.NewKind.slot()] = kind_at("")
-    for _ in 0..FIELDS { m.texts.push("") }
-    for _ in 0..FLAGS { m.flags.push(false) }
+    m.picks.insert(.NewKind, kind_at(""))
     m
 }
 
@@ -540,11 +475,11 @@ pub fn Model.picked(m: Model, c: Choice) -> u64 {
     match c {
         // What these are about is held by its id.
         .AzureWorkspace => m.azure_option()
-        _ => m.picks[c.slot()]
+        _ => m.picks.lookup(c) ?? 0
     }
 }
-pub fn Model.text(m: Model, f: Field) -> view str from { m } { m.texts[f.slot()] }
-pub fn Model.has(m: Model, f: Flag) -> bool { m.flags[f.slot()] }
+pub fn Model.text(m: Model, f: Field) -> view str from { m } { if m.texts.get_view(f) is .Some(text) { text } else { "" } }
+pub fn Model.has(m: Model, f: Flag) -> bool { m.flags.lookup(f) ?? false }
 
 /// The open change, when a change is what is on screen.
 pub fn Model.open_change(m: Model) -> Option<u64> {
@@ -632,7 +567,7 @@ fn Model.arrive(mut m: Model, to: Screen) {
     m.keep_split()
     let kept = m.split_kept(to)
     let front = m.front_of(to)
-    if to != m.screen { m.disks[Layer.Page.slot()].destination = .None }
+    if to != m.screen { m.finder = m.finder.next() }
     m.screen = to
     m.keep_view()
     // What is on this page is only of use when it is of now.
@@ -661,12 +596,11 @@ fn Model.settle(mut m: Model) {
     m.pointed = .None
     m.let_down()
     m.drawer = false
-    m.dialog = .None
-    m.end_dialog_picking()
+    m.close_dialog()
     m.notice = ""
 }
 
-fn Model.write(mut m: Model, f: Field, move text: str) { m.texts[f.slot()] = move text }
+fn Model.write(mut m: Model, f: Field, move text: str) { m.texts.insert(f, move text) }
 
 /// What a menu's option does, besides being remembered.
 fn Model.pick(mut m: Model, choice: Choice, option: u64) {
@@ -686,21 +620,15 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
         .AzureWorkspace => m.pick_azure(option)
         // The projects are those of the workspace.
         .IdeaWorkspace => {
-            m.picks[choice.slot()] = option
-            m.picks[Choice.IdeaProject.slot()] = 0
+            m.picks.insert(choice, option)
+            m.picks.insert(.IdeaProject, 0)
             m.office.idea_waits = ""
             m.recall_start()
         }
         .IdeaProject => {
-            m.picks[choice.slot()] = option
+            m.picks.insert(choice, option)
             m.office.idea_waits = ""
-            if m.dialog is .Some(.IdeaProject) { m.dialog = .None }
-        }
-        .ScheduleTarget => m.pick_target(option)
-        .ScheduleRepeat => {
-            // The expression starts as what the pickers said.
-            if corvi_core.REPEATS[option] is .Cron { m.write(.ScheduleCron, m.timing().expression()) }
-            m.picks[choice.slot()] = option
+            if m.dialog() is .Some(.IdeaProject) { m.close_dialog() }
         }
         .FeedbackTag => {
             let tags = m.entry_tags()
@@ -708,7 +636,7 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
         }
         .EntryChange => m.pick_entry_change(option)
         .NewKind => m.choose_kind(option)
-        _ => m.picks[choice.slot()] = option
+        _ => m.picks.insert(choice, option)
     }
 }
 
@@ -764,7 +692,6 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Pick { choice, option } => {
             m.pick(choice, option)
             if choice is .IdeaWorkspace | .IdeaProject { m.unfold_idea() }
-            if m.dialog == .Some(.NewTerminal) { m.suit_session() }
         }
         .Carry(deed) => m.carry(deed)
         .CloseMenu => {
@@ -773,18 +700,16 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         }
         .Show(dialog) => {
             m.settle()
-            m.dialog = .Some(dialog)
+            m.open_dialog(dialog)
             if dialog is .NewTerminal { m.begin_terminal() }
             if dialog is .NewFeedback { m.begin_feedback() }
             if dialog is .NewProject | .ImportProject {
-                m.repos[1] = []
                 m.write(.ProjectAddress, "")
-                m.office.turn += 1
                 m.office.problem = ""
                 m.office.is_busy = false
                 // It starts in the workspace that is worked in.
                 let workspace = m.workspace_here()
-                for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == workspace { m.picks[Choice.ProjectWorkspace.slot()] = i } }
+                for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == workspace { m.picks.insert(.ProjectWorkspace, i) } }
             }
         }
         // Escape closes the menu a dialog has open before the dialog.
@@ -795,8 +720,8 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             if !m.wants_close { m.wants_front = true }
         }
         .CloseDialog => if m.hung is .Some(_) { m.let_down() } else {
-            if m.dialog == .Some(.Unsaved) { m.stay() }
-            m.dialog = .None
+            if m.dialog() == .Some(.Unsaved) { m.stay() }
+            m.close_dialog()
             m.cabinet.work.queue = .None
         }
         .Type { field, text } => {
@@ -805,7 +730,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.look()
         }
         .Flip(flag) => {
-            m.flags[flag.slot()] = !m.has(flag)
+            m.flags.insert(flag, !m.has(flag))
             if flag is .StartAgent { m.remember_start() }
             if flag is .ConvertAgent { m.remember_convert() }
             m.notice = ""
@@ -824,7 +749,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.settle()
             m.ending = m.terminals[at].window.clone()
             m.write(.TerminalName, m.terminals[at].name.clone())
-            m.dialog = .Some(.RenameTerminal)
+            m.open_dialog(.RenameTerminal)
             m.field_clip = .Some(.All)
         }
         .RenameTerminal => m.rename_window()
@@ -857,6 +782,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         }
         .CreateProject => m.post_project()
         .Project(deed) => m.project_deed(deed)
+        .Schedule(deed) => m.schedule_deed(move deed)
         .Insight(deed) => m.insight_deed(deed)
         .Talks(deed) => m.talk_deed(deed)
         .Reviews(deed) => m.review_deed(deed)
@@ -948,7 +874,7 @@ pub fn Model.idea_name(m: Model) -> str {
 }
 
 fn Model.clear_idea(mut m: Model) {
-    m.repos[0] = []
+    m.idea_repositories = []
     m.office.idea_given = []
     m.idea_issues = []
     m.office.idea_waits = ""
@@ -956,8 +882,8 @@ fn Model.clear_idea(mut m: Model) {
     m.shelf.wizard = corvi_api.Wizard {}
     m.shelf.asked.retain({ one => !one.path.starts_with("/wizard") })
     for f in [Field.IdeaTitle, .IdeaId, .IdeaBranch] { m.write(f, "") }
-    for c in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] { m.picks[c.slot()] = 0 }
-    m.flags[Flag.IdeaRepositories.slot()] = false
+    for c in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] { m.picks.insert(c, 0) }
+    m.flags.insert(.IdeaRepositories, false)
     m.papers.retain({ one => one.pad.name != "idea" })
     m.recall_start()
 }

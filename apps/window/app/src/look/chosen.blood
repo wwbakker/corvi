@@ -36,16 +36,32 @@ fn button_width(label: str, mut v: ui.View<Msg>) -> f32 { v.measure_text(label, 
 fn menu(
     m: Model, mut v: ui.View<Msg>, p: Palette, choice: Choice, label: str, edge: ui.Color, w: ui.Sizing, options: [str], on: Option<u64>,
 ) {
-    // The button's width is said, and not taken from what is in it.
-    let own: ui.Sizing = if w is .Hug { .Fixed(menu_width(label, mut v)) } else { w }
     let key = choice_key(choice)
-    v.stack(key, ui.Box { w: own, h: .Fixed(30.0) }) { mut v =>
-        let from = HungFrom.Control(v.scope_id().child("button"))
+    menu_under(m, mut v, p, key, label, edge, w) { from =>
         // Some of them the model can list by itself, also for a key that opens one.
-        let msg: Msg = if m.options_of(choice).is_empty() { .Hang(Hung { key: key.clone(), from, items: choice_items(choice, options, on), choice: .Some(choice) }) } else { .Toggle(choice) }
-        menu_button(mut v, p, label, edge, m.hangs(key), move msg)
+        if m.options_of(choice).is_empty() { Msg.Hang(Hung { key: key.clone(), from, items: choice_items(choice, options, on), choice: .Some(choice) }) } else { .Toggle(choice) }
     }
 }
+
+/// The button of a menu, which `opens` it from there.
+priv fn menu_under(m: Model, mut v: ui.View<Msg>, p: Palette, key: str, label: str, edge: ui.Color, w: ui.Sizing, opens: |HungFrom| -> Msg) {
+    // The button's width is said, and not taken from what is in it.
+    let own: ui.Sizing = if w is .Hug { .Fixed(menu_width(label, mut v)) } else { w }
+    v.stack(key, ui.Box { w: own, h: .Fixed(30.0) }) { mut v => menu_button(mut v, p, label, edge, m.hangs(key), opens(.Control(v.scope_id().child("button")))) }
+}
+
+/// A select of a part that keeps by itself what was picked: `pick` is what taking an option does. No other menu that is drawn with it
+/// has its `key`, which says whose menu is open.
+fn select_of(m: Model, mut v: ui.View<Msg>, p: Palette, key: str, label: str, options: [str], on: Option<u64>, pick: |u64| -> Msg) {
+    menu_under(m, mut v, p, key, label, p.line, .Fill) { from =>
+        let items: Vec<HungItem> = []
+        for i in 0..options.len() { items.push(HungItem { name: options[i].clone(), msg: pick(i), is_on: on == .Some(i) }) }
+        Msg.Hang(Hung { key: key.clone(), from, items })
+    }
+}
+
+/// The option at a place, or the first when there is none there.
+fn option_at(options: [str], at: u64) -> str { options[if at < options.len() { at } else { 0 }].clone() }
 
 /// The button of what can be done with the open change or project.
 fn actions_menu(m: Model, mut v: ui.View<Msg>, p: Palette) {
@@ -57,5 +73,5 @@ fn actions_menu(m: Model, mut v: ui.View<Msg>, p: Palette) {
 /// A select: a menu that shows what was picked.
 fn select(m: Model, mut v: ui.View<Msg>, p: Palette, choice: Choice, w: ui.Sizing, options: [str]) {
     let at = m.picked(choice)
-    menu(m, mut v, p, choice, options[if at < options.len() { at } else { 0 }], p.line, w, options, .Some(at))
+    menu(m, mut v, p, choice, option_at(options, at), p.line, w, options, .Some(at))
 }

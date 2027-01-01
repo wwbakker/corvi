@@ -13,12 +13,26 @@ const PARTS = [
   "files/placing.blood",
   "feedback/triage.blood",
   "configuration/moving.blood",
+  "pages/schedule_form.blood",
+  "terminal/terminal_form.blood",
 ];
 
 test.each(PARTS)("%s does not know the window", (part) => {
   const text = readFileSync(join(import.meta.dir, "../app/src", part), "utf8");
   const code = text.split("\n").filter((line) => !line.trimStart().startsWith("//"));
   expect(code.filter((line) => /\bModel\b/.test(line))).toEqual([]);
+});
+
+/** What a dialog keeps is gone with it because opening and closing one each put a whole new state in place, which nobody else may do. */
+test("only one file opens and closes a dialog", () => {
+  const source = join(import.meta.dir, "../app/src");
+  const files = readdirSync(source, { recursive: true, encoding: "utf8" }).filter((path) =>
+    path.endsWith(".blood"),
+  );
+  const putting = files.filter((path) =>
+    /\.over(\.(dialog|turn))? = /.test(readFileSync(join(source, path), "utf8")),
+  );
+  expect(putting).toEqual(["window/over.blood"]);
 });
 
 /** On macOS the chosen monospace font is a face of its own, so what names Blood's would not be written in it. */

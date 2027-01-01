@@ -20,7 +20,7 @@ fn settings_save(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let can_save = m.prefs.is_dirty() && !m.prefs.is_saving
     if m.says_saved() { say(mut v, "saved", SAVED, SAVED_PT, ui.FACE_REGULAR, p.nav_muted) }
     button(mut v, p, "save", m.save_word(), if can_save { .Primary } else { .Off }, .Setting(.Save))
-    if m.dialog is .None { confirm_save(mut v, can_save) }
+    if m.dialog() is .None { confirm_save(mut v, can_save) }
 }
 
 priv const SAVED: str = "saved"

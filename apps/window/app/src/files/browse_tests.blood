@@ -66,9 +66,9 @@ test "a file is made, renamed with what is open, copied into a checkout, and del
     m.update(.Files(.Name))
     assert m.sent() == "POST /files/create {\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"},\"file\":\"src/b.ts\",\"kind\":\"file\"}\n"
     m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false } }, 409, "{\"error\":\"There is one.\"}")
-    assert m.dialog == .Some(.NameFile) && m.cabinet.work.problem == "There is one."
+    assert m.dialog() == .Some(.NameFile) && m.cabinet.work.problem == "There is one."
     m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false } }, 200, "{\"file\":\"src/b.ts\"}")
-    assert m.dialog is .None && m.cabinet.browses[0].focus == .File { path: "web/src/b.ts" } && m.cabinet.browses[0].is_open("web/src")
+    assert m.dialog() is .None && m.cabinet.browses[0].focus == .File { path: "web/src/b.ts" } && m.cabinet.browses[0].is_open("web/src")
     m.update(.Files(.AskRename("web/src")))
     assert m.text(.FileName) == "src"
     m.update(.Type { field: .FileName, text: "lib" })
@@ -93,7 +93,7 @@ test "records of a change and its checkouts stay where they are" {
     assert b.is_locked("change.json") && b.is_locked("web") && b.is_locked("shelves/x.patch") && b.is_closed("shelves")
     assert !b.is_locked("web/change.json") && !b.is_locked("PLAN.md") && !b.is_closed("")
     m.update(.Files(.AskRename("change.json")))
-    assert m.dialog is .None
+    assert m.dialog() is .None
 }
 
 test "files that git did not name are listed with why, until it answers again" {
@@ -210,7 +210,7 @@ test "a file is found by a few letters over the whole change" {
     m.granted(.AllFiles { of: m.cabinet.browses[0].mounts[1].root.clone() }, 200, "{\"files\":[\"PLAN.md\"],\"truncated\":false}")
     m.update(.Type { field: .FileQuery, text: "sts" })
     m.update(.Files(.OpenFound(.None)))
-    assert m.dialog is .None && m.cabinet.browses[0].focus == .File { path: "web/src/server.ts" }
+    assert m.dialog() is .None && m.cabinet.browses[0].focus == .File { path: "web/src/server.ts" }
 }
 
 test "a commit takes what is staged, and each repository is told of by itself" {
@@ -223,9 +223,9 @@ test "a commit takes what is staged, and each repository is told of by itself" {
     m.update(.Files(.Commit))
     assert m.sent() == "POST /ext/review/changes/a/commit {\"message\":\"a A\",\"files\":{\"/r/web\":[\"a.ts\",\"b.ts\"]}}\n"
     m.granted(.Committed, 200, "[{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":false,\"error\":\"no name\"}]")
-    assert m.dialog == .Some(.Commit) && m.cabinet.git.results[0].error == "no name"
+    assert m.dialog() == .Some(.Commit) && m.cabinet.git.results[0].error == "no name"
     m.granted(.Committed, 200, "[{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":true,\"hash\":\"abc\"}]")
-    assert m.dialog is .None && m.notice == "Committed web: abc."
+    assert m.dialog() is .None && m.notice == "Committed web: abc."
     m.update(.Files(.Push))
     assert m.sent() == "POST /ext/review/changes/a/push {\"repos\":[\"/r/web\"]}\n"
 }
@@ -253,7 +253,7 @@ test "a shelf that is too large is asked about once more, and one is applied" {
     assert m.sent() == "POST /ext/review/changes/a/shelves {\"repository\":\"web\",\"allowLarge\":true}\n"
     let shelf = "{\"id\":\"web/1\",\"repository\":\"web\",\"name\":\"later\",\"reason\":\"manual\",\"createdAt\":\"x\",\"base\":\"b\",\"files\":[],\"patchBytes\":5}"
     m.granted(.ShelvedAway, 200, "{\"_tag\":\"Shelved\",\"shelf\":$shelf}")
-    assert m.dialog is .None && m.notice == "web: 0 files shelved as “later”."
+    assert m.dialog() is .None && m.notice == "web: 0 files shelved as “later”."
     m.granted(.Shelves { change: "a" }, 200, "[$shelf]")
     m.update(.Files(.Unshelve("web/1")))
     m.granted(.ShelfBack { id: "web/1" }, 200, "{\"_tag\":\"Applied\"}")

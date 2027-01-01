@@ -508,7 +508,7 @@ fn Model.is_held(mut m: Model, msg: Msg) -> bool {
     if !leaves { return false }
     m.settle()
     m.prefs.leaving = .Some(msg.clone())
-    m.dialog = .Some(.Unsaved)
+    m.open_dialog(.Unsaved)
     // Nobody sees the question otherwise.
     if m.is_away || msg is .Quit { m.wants_front = true }
     true
@@ -541,7 +541,7 @@ priv fn Model.ask_setting(mut m: Model, method: str, path: str, move body: str, 
 priv fn Model.refuse_save(mut m: Model, why: str) {
     m.prefs.problem = why.clone()
     if m.level_of(m.screen) is .None { m.notice = why.clone() }
-    if m.dialog == .Some(.Unsaved) { m.dialog = .None }
+    if m.dialog() == .Some(.Unsaved) { m.close_dialog() }
     m.stay()
 }
 
@@ -566,7 +566,7 @@ priv fn Model.save_settings(mut m: Model) {
 
 fn Model.leave_now(mut m: Model) {
     let .Some(msg) = std.mem.replace(mut m.prefs.leaving, .None) else { return }
-    m.dialog = .None
+    m.close_dialog()
     m.update(move msg)
 }
 
