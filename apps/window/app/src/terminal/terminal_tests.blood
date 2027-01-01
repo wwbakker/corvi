@@ -218,6 +218,21 @@ test "a lost connection is made again after a while, and a terminal shown elsewh
     assert d.m.asks.len() == 1 && d.m.link_in_front() == .Some(.Joined)
 }
 
+test "a terminal out of sight that lost its connection is connected again in time" {
+    let d = Desk.with_shell()
+    let id = session_of(d.m.terminals[d.m.terminal].serial)
+    d.m.terminals.push(Terminal { owner: .Change(2), name: "more", agent: false, serial: 99, window: "w99", pane: "p99" })
+    d.m.update(.Terminal(d.m.terminals.len() - 1))
+    d.room()
+    d.m.asks = []
+    d.m.now_ns = 1_000
+    d.m.hear(.Dropped { id: id.clone() })
+    let .Some(due) = d.m.next_tick() else { assert false; return }
+    assert due <= 500_001_000
+    d.m.tick(500_001_000)
+    assert d.m.asks.any({ ask => ask is .Join { .. } })
+}
+
 test "a screen that comes again replaces what was there" {
     let d = Desk.with_shell()
     d.prints("old")
@@ -242,6 +257,39 @@ test "each tab has a terminal of its own, which goes on while it is out of sight
     d.room()
     assert d.m.consoles.len() == 2
     assert d.m.front() == .Some(0)
+}
+
+test "what a terminal out of sight prints changes nothing on the page, and is there when you go to it" {
+    let d = Desk.with_shell()
+    let first = d.m.terminal
+    let id = session_of(d.m.terminals[first].serial)
+    d.m.terminals.push(Terminal { owner: .Change(2), name: "more", agent: false, serial: 99, window: "w99", pane: "p99" })
+    d.m.update(.Terminal(d.m.terminals.len() - 1))
+    d.room()
+    d.m.refresh()
+    let _ = d.m.take_stale()
+    d.m.asks = []
+    assert !d.m.hear_all([.Printed { id: id.clone(), data: bytes_in(std.bytes.of_str("behind").view_of()) }])
+    d.m.refresh()
+    assert !d.m.take_stale()
+    d.m.update(.Terminal(first))
+    d.room()
+    assert d.row(0) == "behind"
+    assert !d.m.asks.any({ ask => ask is .Join { .. } })
+    // In front it is another picture, though the page around it stays the same.
+    let _ = d.m.take_stale()
+    assert !d.m.hear_all([.Printed { id: id.clone(), data: bytes_in(std.bytes.of_str(" and before").view_of()) }])
+    d.m.refresh()
+    assert d.m.take_stale()
+}
+
+test "what else is heard of a terminal can change the page, also of one out of sight" {
+    let d = Desk.with_shell()
+    let printed = Said.Printed { id: "elsewhere", data: [] }
+    for said in [Said.Ended { id: "elsewhere" }, .Screen { id: "elsewhere", data: "" }, .Detached { id: "elsewhere" }, .Dropped { id: "elsewhere" }] {
+        assert d.m.hear_all([printed.clone(), said.clone(), printed.clone()])
+    }
+    assert !d.m.hear_all([])
 }
 
 test "without a server the terminals are painted, and nothing is asked" {

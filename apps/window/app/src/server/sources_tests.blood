@@ -28,8 +28,8 @@ priv fn both() -> Model {
 /// What goes over the connections, as the servers get it.
 priv fn Model.goes_out(mut m: Model) -> str {
     let out = ""
-    for wish in std.mem.take(mut m.wishes) {
-        if m.is_kept_back(wish) { continue }
+    let (wishes, _) = m.take_wishes()
+    for wish in wishes {
         let (request, source) = wish.request.routed()
         out.push("${request.method} ${corvi_core.api_of(source)}${request.path} ${request.body}\n")
     }
@@ -291,6 +291,46 @@ test "a new idea is made where its workspace lives" {
     m.update(.CreateIdea)
     let out = m.goes_out()
     assert out.contains("POST /remote/acme/api/changes ") && out.contains("\"workspace\":\"main\"")
+}
+
+test "what is held back changes the page, and is not asked for again at each turn" {
+    let s = two_servers()
+    let m = both()
+    m.go(.Change { at: 1, view: .Plan })
+    let out: Vec<corvi_core.Command> = []
+    s.heard("", corvi_core.News { name: "availability", data: acme(false, 2) }, mut out)
+    m.adopt(s)
+    m.set_phase(1, .Verification)
+    let (_, has_held) = m.take_wishes()
+    assert has_held && m.notice == "Acme is unavailable: nothing was sent."
+    // What the page itself wants is held back once, or the window would be drawn without end.
+    m.follow()
+    let _ = m.take_wishes()
+    m.follow()
+    let (_, has_held_again) = m.take_wishes()
+    assert !has_held_again
+    m.set_phase(0, .Verification)
+    let (sent, has_held_own) = m.take_wishes()
+    assert sent.len() > 0 && !has_held_own
+}
+
+test "a terminal out of sight does not wake the window while its server does not answer" {
+    let s = two_servers()
+    let m = both()
+    assert m.terminals.len() == 1 && m.front() is .None
+    let serial = m.terminals[0].serial
+    m.consoles.push(Console.of(serial, fresh_pane(PaneLook { palette: m.palette(), cell: m.cell, pt: 13.0, has_faces: false }, 24, 80)))
+    m.hear(.Dropped { id: session_of(serial) })
+    assert m.next_tick() is .Some(_)
+    let out: Vec<corvi_core.Command> = []
+    s.heard("", corvi_core.News { name: "availability", data: acme(false, 2) }, mut out)
+    m.adopt(s)
+    assert m.next_tick() is .None
+    s.heard("", corvi_core.News { name: "availability", data: acme(true, 3) }, mut out)
+    m.adopt(s)
+    assert m.next_tick() is .Some(_)
+    m.tick(10_000_000_000)
+    assert m.asks.any({ ask => ask is .Join { .. } })
 }
 
 test "nothing is sent to a server that does not answer, and the window says so" {

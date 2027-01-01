@@ -6,8 +6,8 @@ struct Session {
     live: Live
     presence: Presence
     server: corvi_core.Server = corvi_core.Server {}
-    /// The connections to watch.
-    handles: Vec<i32> = []
+    /// It was time for something, which the loop does after the window was drawn for that.
+    is_due: bool = false
     /// When to open the news again, while nothing listens to it.
     listen_ns: Option<u64> = Option.None
     /// When to read once more what another server did not tell.
@@ -214,6 +214,8 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     let icon = tray_icon(served.places)
     defer icon.close()
     m.can_come_forward = std.os.macos() || !raise_command(served.places, std.sys.Process.pid()).is_empty()
+    let watches = Watches {}
+    defer watches.close()
     let keeper = Keeper.at(memory)
     m.recall(keeper.kept)
     m.take_off()
@@ -243,7 +245,6 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             shell.on_close(.CloseWindow)
             // Without this it ends at once.
             if s.live.m.asks_to_quit() { shell.on_quit(.Quit) }
-            for fd in s.handles { shell.fd(fd, .Listen) }
             if s.live.m.next_tick() is .Some(deadline) { shell.at("terminal", deadline, .Wake) }
             if s.live.m.blink.next(s.live.m.now_ns) is .Some(deadline) { shell.at("cursor", deadline, .Wake) }
             if s.live.m.next_tip() is .Some(deadline) { shell.at("tip", deadline, .Wake) }
@@ -259,7 +260,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         { _id, s, mut v => draw(s.live.m, mut v) },
         { mut s, move msg, mut cmds =>
             s.live.m.now_ns = ui.WindowHost.now_ns()
-            if !(msg is .Listen | .Wake) {
+            if msg is .Wake { s.is_due = true } else {
                 s.live.is_unsettled = true
                 // A pointer is also told of when something over it goes away: its trace says whether it moved.
                 if !(msg is .Press(.PointerMove { .. })) { s.presence.touch(s.live.m.now_ns) }
@@ -272,10 +273,16 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         if !has_opened && !r.is_open(ui.app.MAIN) { return .Unopened }
         has_opened = true
         if s.live.m.wants_restart || s.live.m.wants_close { break }
+        // Nothing below is drawn by itself: what changes the page has to say so.
+        if std.mem.take(mut s.is_due) { r.invalidate(ui.app.MAIN) }
         s.live.m.tick(r.now_ns())
         if s.live.m.blink.turn(s.live.m.now_ns) { r.invalidate(ui.app.MAIN) }
         s.live.m.poll()
-        for url in std.mem.take(mut s.live.m.opens) { if !outside.open(url) { s.live.m.notice = "The address could not be opened: $url" } }
+        for url in std.mem.take(mut s.live.m.opens) {
+            if outside.open(url) { continue }
+            s.live.m.notice = "The address could not be opened: $url"
+            r.invalidate(ui.app.MAIN)
+        }
         let told: Vec<Told> = []
         if !has_started {
             has_started = true
@@ -309,6 +316,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             served.answered()
             s.live.m.can_restart = served.is_own
             s.live.m.can_restart_server = served.can_restart()
+            r.invalidate(ui.app.MAIN)
         }
         if is_told {
             s.live.m.adopt(s.server)
@@ -317,7 +325,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         }
         let said: Vec<Said> = []
         if feeds.turn(mut said) { has_more = true }
-        for one in said { s.live.m.hear(one) }
+        if s.live.m.hear_all(said) { r.invalidate(ui.app.MAIN) }
         s.live.m.refresh()
         let window = r.window(ui.app.MAIN)
         if s.live.sees(window) { r.invalidate(ui.app.MAIN) }
@@ -351,7 +359,10 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             s.live.is_unsettled = true
         }
         else if !s.live.m.triage.is_awaiting { s.live.m.paste_found(copied.view_of(), std.mem.take(mut outside.is_bare)) }
-        if std.mem.take(mut outside.picture) is .Some(picture) { s.live.m.attach(picture) }
+        if std.mem.take(mut outside.picture) is .Some(picture) {
+            s.live.m.attach(picture)
+            r.invalidate(ui.app.MAIN)
+        }
         s.ask_ns = if outside.is_waiting(s.live.m.now_ns) { .Some(s.live.m.now_ns + ASK_NS) } else { .None }
         keeper.turn(s.live.m.habits_now(), s.live.m.now_ns)
         s.keep_ns = keeper.due_ns
@@ -363,7 +374,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         let has_changed = s.live.look(mut slot)
         s.presence.look(trace_of(slot.session.scene), s.live.m.now_ns)
         s.live.m.refresh()
-        if has_changed || said.len() > 0 || s.live.m.take_stale() { slot.session.invalidate() }
+        if has_changed || s.live.m.take_stale() { slot.session.invalidate() }
         r.restore_slot(at, move slot)
         let has_joined = false
         let refused: Vec<Said> = []
@@ -371,16 +382,19 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             if ask is .Join { .. } { has_joined = true }
             feeds.ask(ask, mut refused)
         }
-        for one in refused { s.live.m.hear(one) }
+        if s.live.m.hear_all(refused) { r.invalidate(ui.app.MAIN) }
         s.live.m.shelf.now = std.sys.Clock.wall()
         s.tell_presence(s.live.m.habits.is_focused)
         s.live.m.follow()
         let unheard: Vec<Told> = []
-        for wish in std.mem.take(mut s.live.m.wishes) { if !s.live.m.is_kept_back(wish) { calls.start(wish.request, .Wish(wish.then.clone()), mut unheard) } }
+        let (wishes, has_held) = s.live.m.take_wishes()
+        if has_held { r.invalidate(ui.app.MAIN) }
+        for wish in wishes { calls.start(wish.request, .Wish(wish.then.clone()), mut unheard) }
         if calls.turn(mut unheard) { has_more = true }
         if s.take_in(mut calls, move unheard) {
             s.live.m.adopt(s.server)
             r.invalidate(ui.app.MAIN)
+            s.live.is_unsettled = true
         }
         if has_joined { let _ = r.send(mut s, ui.app.MAIN, .TypeHere, { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
         if s.live.m.is_look_due() { let _ = r.send(mut s, ui.app.MAIN, .Leader(.Looked), { mut s, move msg, mut cmds => on(mut s.live.m, move msg, mut cmds) }) }
@@ -388,12 +402,17 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         // What was asked now goes out now.
         let late: Vec<Said> = []
         if feeds.turn(mut late) { has_more = true }
-        for one in late { s.live.m.hear(one) }
+        if s.live.m.hear_all(late) { r.invalidate(ui.app.MAIN) }
         if late.len() > 0 { s.live.is_unsettled = true }
-        s.live.is_behind = calls.is_behind() || feeds.is_behind()
-        s.handles = calls.handles()
-        s.handles.append_move(feeds.handles())
-        s.handles.append_move(icon.handles())
+        let handles = calls.handles()
+        handles.append_move(feeds.handles())
+        handles.append_move(icon.handles())
+        let is_watching = false
+        if r.find_slot(ui.app.MAIN) is .Some(place) { if r.take_slot(place) is .Some(own) {
+            is_watching = watches.renew(own.sh, handles)
+            r.restore_slot(place, move own)
+        } }
+        s.live.is_behind = !is_watching || calls.is_behind() || feeds.is_behind()
         if s.live.is_unsettled || has_changed || has_more {
             s.live.is_unsettled = false
             r.wake_now()

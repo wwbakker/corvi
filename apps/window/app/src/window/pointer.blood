@@ -119,7 +119,7 @@ priv fn Model.edges(m: Model) -> Vec<(ui.Id, ui.PointerCursor)> {
 /// What only scrolls or points, and a key like Alt, leaves the cursor in its rhythm.
 fn Model.is_only_pointing(m: Model, msg: Msg) -> bool {
     match msg {
-        .Listen | .Wake | .Touched | .Bar(_) | .CarryTab(_) | .Scroll { .. } | .Words(.Drag { .. } | .LetGo) => true
+        .Wake | .Touched | .Bar(_) | .CarryTab(_) | .Scroll { .. } | .Words(.Drag { .. } | .LetGo) => true
         .Press(input) => input is .PointerMove { .. } | .PointerUp { .. } | .Mouse(_)
         .Pad { name, input, room } => {
             let Some(at) = m.paper(name) else { return false }

@@ -11,6 +11,39 @@ test "all that a screen reads is in the made-up work" {
     }
 }
 
+/// An answer that fails would otherwise bring the same question again, without end.
+test "a screen stops asking when its questions fail, and without an answer asks again once the server is heard" {
+    let restless: Vec<str> = []
+    let failures: [u64; 2] = [0, 500]
+    for status in failures { for scene in scenes() {
+        let m = Model.opened()
+        for msg in scene.msgs { m.update(msg.clone()) }
+        for one in mut m.shelf.entries { one.images = ["a.png"] }
+        m.sample = .None
+        m.outdate_all("")
+        let asked: Vec<str> = []
+        let rounds: u64 = 0
+        loop {
+            m.follow()
+            let wishes = std.mem.take(mut m.wishes)
+            if wishes.is_empty() { break }
+            if rounds == 0 { for wish in wishes { asked.push(wish.request.path.clone()) } }
+            rounds += 1
+            if rounds == 10 {
+                for wish in wishes { restless.push("$status, ${scene.name}: ${wish.request.path}") }
+                break
+            }
+            for wish in wishes { m.granted(wish.then, status, "") }
+        }
+        // What was refused can be off the page by now.
+        if status != 0 { continue }
+        m.outdate_all("")
+        m.follow()
+        for path in asked { assert m.wishes.any({ wish => wish.request.path == path }) }
+    } }
+    if !restless.is_empty() { std.test.fail_msg("asked without end:\n${std.text.join(restless, "\n")}") }
+}
+
 test "what the made-up work cannot do is said" {
     let m = Model.opened()
     m.update(.Go(.Change { at: 2, view: .Dashboard }))

@@ -371,6 +371,21 @@ test "an entry that nobody picks up can have its repositories put in a project" 
     assert m.dialog == .Some(.NewProject) && m.repos[1].len() == 2
 }
 
+test "the pictures of the open entry all stay, and older ones go" {
+    let names: Vec<str> = []
+    for i in 0..30 { names.push("\"$i.png\"") }
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN").replace("\"images\":[]", "\"images\":[${std.text.join(names, ",")}]"))
+    m.have_picture("/feedback/e0/images/a.png?workspace=default", "AAAA")
+    m.update(.OpenEntry("e1"))
+    for i in 0..30 { m.have_picture("/feedback/e1/images/$i.png?workspace=default", "AAAA") }
+    assert m.picture_too_many() == .Some(0)
+    let _ = m.cabinet.pictures.remove(0)?
+    assert m.picture_too_many() is .None
+    m.update(.Go(.Questions))
+    m.entry = ""
+    assert m.picture_too_many() == .Some(0)
+}
+
 test "its pictures are asked for once, and what is copied goes to what is on screen" {
     let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN").replace("\"images\":[]", "\"images\":[\"a.png\"]"))
     m.update(.OpenEntry("e1"))

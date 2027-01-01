@@ -1047,8 +1047,8 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             m.outdate(.Projects)
         }
         .Times { path } => {
-            // No answer at all is asked for again.
-            if status == 0 { return m.forget(path) }
+            // Without an answer it is asked for again once the server is heard.
+            if status == 0 { return }
             let times = if is_good && (try std.json.decode<corvi_api.ScheduleTimes>(body)) is .Ok(it) { Times { next: it.next.clone() } } else { Times { problem: corvi_core.refusal_of(status, body) } }
             m.office.times.insert(path.clone(), move times)
         }

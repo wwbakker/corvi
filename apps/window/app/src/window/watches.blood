@@ -1,0 +1,21 @@
+/// What wakes the window's loop when a connection has something to say.
+namespace corvi_desktop
+
+/// The connections that are watched. Each watch lasts one turn of the loop: Blood keeps a connection that is watched, also once it was closed
+/// here, and the next one often gets the same descriptor. A watch that stayed would wake the loop for ever, and nobody would hear the new one.
+///
+/// `Shell.fd` of the library has that too, and sends a message, for which it draws the whole window.
+struct Watches { priv all: Vec<ui.FdWake> = [] }
+
+/// Watch these from now on, and nothing else. False when one of them cannot be: then the loop has to look by itself.
+fn Watches.renew(mut w: Watches, window: ui.Window, handles: Vec<i32>) -> bool needs { ui.WindowHost } {
+    w.close()
+    let has_all = true
+    for fd in handles { if window.watch_fd(fd) is .Some(wake) { w.all.push(wake) } else { has_all = false } }
+    has_all
+}
+
+fn Watches.close(mut w: Watches) needs { ui.WindowHost } {
+    for wake in mut w.all { wake.close() }
+    w.all = []
+}
