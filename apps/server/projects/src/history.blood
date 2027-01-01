@@ -338,9 +338,16 @@ pub fn history_of(project: Project) -> corvi_api.ProjectHistory needs { Desk, co
         let latest: Option<corvi_api.ProjectCommit> = if corvi_git.latest(folder) is .Some(it) { .Some(corvi_api.ProjectCommit { hash: it.hash, subject: it.subject, at: it.at }) } else { .None }
         let remote = remote_of(folder)
         if !patience.silence().is_empty() { return not_known(folder, patience.silence()) }
-        // The one that can be slow comes last: without it the rest is known.
+        // Those that can be slow come last: without them the rest is known.
         match (try corvi_git.uncommitted(folder)) {
-            .Ok(files) => corvi_api.ProjectHistory { latest, remote, uncommitted: files.len(), problem: if files.is_empty() { "" } else { Desk.watched(folder).problem.clone() } }
+            .Ok(files) => {
+                let history = corvi_api.ProjectHistory { latest, remote, uncommitted: files.len(), problem: if files.is_empty() { "" } else { Desk.watched(folder).problem.clone() } }
+                match (try corvi_git.left_out_by_user(folder)) {
+                    .Ok(left_out) => history.left_out = left_out
+                    .Err(refusal) => history.left_out_problem = refusal.message()
+                }
+                history
+            }
             .Err(refusal) => {
                 // A damaged repository has no last commit to tell either, which is not the same as none.
                 if latest is .None { return not_known(folder, refusal.message()) }

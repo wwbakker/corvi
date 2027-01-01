@@ -106,7 +106,9 @@ fn guidance(tool: str, pane: Pane) -> str {
                 "folder is kept: documentation, notes, anything that must outlast this session. Corvi commits it for you once it"
                 "has been quiet for a minute, so do not commit it yourself. When the user shares the project, Corvi pushes every"
                 "commit too, with all that was ever in it: never write a password, a key or another secret here. Files that are"
-                "not worth keeping go in .gitignore."
+                "not worth keeping go in .gitignore. The user's own git ignore file can keep a file out as well, such as a PLAN.md,"
+                "and then it is not kept: show names those as left out. To have one kept, add it to .gitignore here with a ! before"
+                "it."
             ] } else { [] }
             lines.append_cloned([
                 "A project is a long-lived folder of a workspace, beside its changes: list them, show one for its folder and read"

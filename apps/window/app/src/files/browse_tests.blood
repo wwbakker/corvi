@@ -213,6 +213,20 @@ test "a file is found by a few letters over the whole change" {
     assert m.dialog() is .None && m.cabinet.browses[0].focus == .File { path: "web/src/server.ts" }
 }
 
+test "of a file that git ignores it is told that the tree has it not, and in a project the history neither" {
+    let told = ["Git ignores web/b.log there, so the tree does not list it.", "Git ignores web/b.log there, so the tree does not list it, and the project's history does not keep it."]
+    let roots = [corvi_api.FileRoot { tag: "checkout", change: "a", repo: "/r/web" }, corvi_api.FileRoot { tag: "project", workspace: "oss", project: "web" }]
+    for i in 0..2 {
+        let m = on_files()
+        m.cabinet.browses[0].mounts[0].root = roots[i].clone()
+        m.update(.Files(.AskNew { dir: "web", is_folder: false }))
+        m.update(.Type { field: .FileName, text: "b.log" })
+        m.update(.Files(.Name))
+        m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false } }, 200, "{\"file\":\"b.log\",\"ignored\":true}")
+        std.test.assert_eq(roots[i].tag, m.notice, told[i])
+    }
+}
+
 test "a commit takes what is staged, and each repository is told of by itself" {
     let m = on_files()
     m.granted(.Local { change: "a", repo: "/r/web" }, 200, STATUS)
