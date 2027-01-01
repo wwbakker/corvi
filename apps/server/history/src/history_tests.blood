@@ -1,0 +1,21 @@
+/// Which settings a history can be backed up with. What is kept and pushed is tested from the outside.
+namespace corvi_history
+
+/// Why settings with these addresses, one for each workspace, are refused; empty when they are not.
+fn refused(addresses: [str]) -> str {
+    let all: Vec<std.json.Value> = []
+    for one in addresses { all.push(corvi_base.object_of([("settings", corvi_base.object_of([(REMOTE, corvi_base.text_value(one))]))])) }
+    match (try check_remotes(corvi_base.object_of([("workspaces", corvi_base.list_of(all))]))) {
+        .Ok(_) => ""
+        .Err(refusal) => refusal.message()
+    }
+}
+
+test "each workspace has a repository of its own, by an address that is one" {
+    std.test.assert_eq("none", refused(["", " "]), "")
+    std.test.assert_eq("two", refused(["git@github.com:me/home.git", "git@github.com:me/work.git"]), "")
+    // What is there instead can have a password in it.
+    assert refused(["me:secret@host:records"]).contains("is not the address of a repository") && !refused(["me:secret@host:records"]).contains("secret")
+    // The same one, written in two ways.
+    assert refused(["git@github.com:me/home.git", "https://github.com/me/home"]).contains("two workspaces")
+}

@@ -8,8 +8,6 @@ const USUAL_PACE_MS: u64 = 60_000
 const LONGEST: u64 = 10
 /// A new file over this is not committed: a history keeps it for good.
 const MOST_BYTES: u64 = 52_428_800
-/// How many files a commit names.
-const NAMED: u64 = 20
 
 /// What was seen of a folder's files that are not committed.
 @derive(Eq, Show)
@@ -205,15 +203,6 @@ fn looks_of(folder: str, files: [corvi_api.ChangedFile]) -> str needs { std.sys.
     std.text.join(all, "\n")
 }
 
-/// The message of a commit: the file, or how many and which.
-fn message_for(files: [corvi_api.ChangedFile]) -> str {
-    if files.len() == 1 { return "Update ${files[0].path}" }
-    let lines: Vec<str> = ["Update ${files.len()} files", ""]
-    for file in files { if lines.len() < NAMED + 2 { lines.push(file.path.clone()) } }
-    if files.len() > NAMED { lines.push("and ${files.len() - NAMED} more") }
-    std.text.join(lines, "\n")
-}
-
 /// Commits all there is, or answers why not.
 fn commit(folder: str, message: str) -> str needs { Desk, corvi_base.Commands, std.sys.Fs } { Desk.alone(folder, { => commit_now(folder, "", message) }) }
 
@@ -229,7 +218,7 @@ fn commit_now(folder: str, path: str, message: str) -> str needs { corvi_base.Co
             let names = large.map { it => "${it.path} (${it.bytes / 1_048_576} MB)" }
             return "${std.text.join(names, ", ")} is too large to keep in the history: move it away or add it to .gitignore"
         }
-        let words = if message.is_empty() { message_for(files) } else { message.clone() }
+        let words = if message.is_empty() { corvi_git.message_for(files) } else { message.clone() }
         if path.is_empty() { let _ = corvi_git.commit_all(folder, words, "Corvi", "corvi@localhost")? } else { corvi_git.commit_one(folder, path, words, "Corvi", "corvi@localhost")? }
         ""
     }
@@ -298,7 +287,7 @@ fn look_at(folder: str, now: u64, pace: u64) -> bool needs { Desk, corvi_base.Co
         .Ok(files) => {
             after = Watched { is_unanswered, ..before.after(looks_of(folder, files), now) }
             if after.is_due(now, pace) {
-                after = Watched { problem: commit(folder, message_for(files)), ..after }
+                after = Watched { problem: commit(folder, corvi_git.message_for(files)), ..after }
                 if after.problem.is_empty() {
                     after = Watched { folder: folder.clone() }
                     // What is new goes out now.

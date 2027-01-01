@@ -154,7 +154,9 @@ fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     match found.id {
         SETTINGS => corvi_base.answer_json(200, corvi_settings.settings_view(SecondPort.status().view()))
         SAVE_SETTINGS => {
-            corvi_settings.save(corvi_base.object_body(ask)?)?
+            let next = corvi_base.object_body(ask)?
+            corvi_history.check_remotes(next)?
+            corvi_settings.save(next)?
             SecondPort.apply(true)
             corvi_remotes.Remotes.apply()
             corvi_base.answer_json(200, corvi_settings.settings_view(SecondPort.status().view()))

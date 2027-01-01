@@ -702,7 +702,8 @@ minutes ends it, with exit 3 and the call that awaits again.
 
 Entries are stored on the machine that hosts the workspace, one JSON file per entry with its images
 in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/feedback/<id>.json` (and
-`<id>/`). A remote workspace's feedback lives on, and is served by, that remote server.
+`<id>/`). A remote workspace's feedback lives on, and is served by, that remote server. An entry you delete stays in the
+[history of the workspace](changes.md#earlier-versions-of-plans-and-answers).
 
 ## Questions
 

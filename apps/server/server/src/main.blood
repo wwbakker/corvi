@@ -28,9 +28,9 @@ struct Shop {
     books: corvi_changes.Books
     drawer: corvi_projects.Drawer
     basket: Basket
-    /// What asks the remotes of projects. They can take long, and no other errand waits for them.
+    /// What asks the remotes of projects, and pushes the records of workspaces. They can take long, and no other errand waits for them.
     post: Basket
-    /// What commits the files that the user saved in projects. Git can hang in one of them, and no other errand waits for that.
+    /// What commits the files that the user saved in projects, and the records of workspaces. Git can hang in one of them, and no other errand waits for that.
     saves: Basket
     /// What goes through the sessions of agents and asks for the runs of the CI, which can take long as well.
     readings: Basket
@@ -388,6 +388,10 @@ fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
         if corvi_web.now_ms() >= projects_at {
             projects_at = corvi_web.now_ms() + pace
             shop.basket.add(.LookAtProjects)
+            for workspace in corvi_history.workspaces_kept() {
+                shop.saves.add(.KeepRecords { workspace: workspace.clone() })
+                shop.post.add(.BackUpRecords { workspace: workspace.clone() })
+            }
         }
         if corvi_web.now_ms() >= schedules_at {
             schedules_at = corvi_web.now_ms() + SCHEDULES_MS

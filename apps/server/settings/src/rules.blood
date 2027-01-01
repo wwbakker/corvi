@@ -5,12 +5,13 @@ namespace corvi_settings
 pub const MASK: str = "********"
 
 /// What kind of value each setting has.
-const KINDS: [(str, str); 19] = [
+const KINDS: [(str, str); 20] = [
     ("changesRoot", "text"), ("archiveRoot", "text"), ("repositoriesDirectory", "text"), ("notificationSound", "flag"), ("notifications", "texts by name")
     ("contextMenu", "flag"), ("terminalLinkClick", "text"), ("pageLinkClick", "text"), ("planTemplate", "text"), ("defaultWorkflow", "text")
     ("harnessProfileDefaults", "texts by name"), ("orchestratorMaxActive", "number from 1"), ("orchestratorMaxOpen", "number from 1")
     ("orchestratorCooldownSeconds", "number from 0"), ("worktreeCopy", "list of texts")
     ("extensions", "list of texts"), ("extensionSettings", "settings by extension"), ("disabledHarnesses", "list of texts"), ("env", "texts by name")
+    ("historyRemote", "text")
 ]
 
 /// What only the whole file has. The lists among them are read one by one, so that a wrong item costs only itself.
@@ -86,6 +87,7 @@ pub fn is_web_address(text: str) -> bool {
 pub fn problems(next: std.json.Value, places: corvi_base.Places) -> Vec<str> {
     if !next.is_object() { return ["the settings have to be a JSON object"] }
     let found = scope_problems(next, places)
+    if !(corvi_base.text_field(next, "historyRemote") ?? "").is_empty() { found.push("historyRemote is for one workspace: each needs a repository of its own") }
     if corvi_base.field(next, "remoteAccess").is_some() && remote_access_in(next).is_none() { found.push("remoteAccess must name a port between 1 and 65535") }
     if corvi_base.field(next, MACHINE) is .Some(name) { if !(name is .Str { .. }) || machine_in(next).contains("\n") { found.push("$MACHINE has to be a name for this computer") } }
     let seen: Vec<str> = []

@@ -631,6 +631,7 @@
         "schedule.skipped",
         "schedule.failed",
         "server.started",
+        "history.failed",
         "migration.failed"
       ]
     },
@@ -1661,6 +1662,7 @@
               "extensions?": ["string"],
               "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
               "disabledHarnesses?": ["string"],
+              "historyRemote?": "string",
               "env?": { "*": "string" }
             },
             "remote?": { "url": "string", "workspace": "string", "token?": "string" }
@@ -2108,6 +2110,7 @@
             "extensions?": ["string"],
             "extensionSettings?": { "*": { "*": { "|": ["string", ["string"]] } } },
             "disabledHarnesses?": ["string"],
+            "historyRemote?": "string",
             "env?": { "*": "string" }
           },
           "remote?": { "url": "string", "workspace": "string", "token?": "string" }
