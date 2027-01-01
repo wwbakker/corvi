@@ -33,6 +33,20 @@ Both on a copy of the same files with 289 changes, on one Linux computer (2026-1
 | Until the list of changes is shown | 2.6 s | 0.7 s |
 | Memory of all processes | 590 MB | 170 MB |
 
+These are first starts: `~/.cache` was empty each time, also of what the driver of the graphics card keeps there. The time is from the start of
+the program until its picture stayed the same. The memory is the PSS of the window, the server and all else that Corvi started.
+
+`bun run measure` measures Corvi in the same way, but over made-up work, so its figures are not for a comparison with those of Electron. On the
+same computer, on 2027-01-01 (`40e36dfd`), with 289 changes of which 10 are open, as the middle of five starts:
+
+| | Until the list of changes is shown | Memory |
+| --- | --- | --- |
+| First start | 0.59 s | 152 MB |
+| Later start | 0.32 s | 100 MB |
+| Later start, with [the opening animation](opening-flight.decision.md) | 0.64 s | 100 MB |
+
+The first version in Blood (`2b9f78dc`) had 0.58 s and 147 MB, and 0.31 s and 97 MB, there on that day.
+
 ## Outside Blood
 
 pi and opencode load TypeScript, so their plugins stay that. Android gives some things only to Java, and

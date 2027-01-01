@@ -111,6 +111,20 @@ In a picture of another size the text of an editor is still wrapped for the usua
 The pictures of the manual (`docs/images`) are some of those that `--shots` makes. Take them again when they are wrong, and
 look at them before you commit them.
 
+## Measuring how Corvi opens
+
+```sh
+bun run measure                    # how long this checkout takes to open, and its memory then
+bun run measure --app <folder>     # the same of programs that are built already, in one folder as an installer puts them
+```
+
+Use it when a change is about the start, the memory, or what is read when the window opens. Compare with the version before it, on the
+same computer and the same day: run the same command in a temporary worktree of that. It opens Corvi on a desktop that nobody sees, over made-up work, on
+Linux, and takes about two minutes. The header of `apps/window/src/measure.ts` says what the figures are. No test holds Corvi to
+them: they depend on the computer and on what else it does. A version from before this command (2027-01-01) has to be built into
+a folder for `--app`, with its own `buildParts` and `placeParts` (`apps/window/src/parts.ts`). The figures that Corvi tells of itself are in
+[a decision](../principles/decisions/corvi-in-blood.decision.md#measured), with their date.
+
 ## Live agent trials
 
 A live trial runs a real agent in a change of a sandbox. That gives claude and pi folders for their configuration in its own
