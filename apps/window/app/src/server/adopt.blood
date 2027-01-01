@@ -215,6 +215,7 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     // One that comes back is read again, and is not empty until then.
     for id in before { if !kept.contains(id) { m.forget(projects_path(id)) } }
     m.office.read.retain({ one => kept.contains(one) })
+    m.office.unread.retain({ one => kept.contains(one) })
     m.awaits_changes = []
     for w in server.workspaces {
         let source = corvi_core.workspace_source(w)

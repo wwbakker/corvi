@@ -884,7 +884,7 @@ pub fn Model.idea_name(m: Model) -> str {
 
 fn Model.clear_idea(mut m: Model) {
     m.idea_repositories = []
-    m.office.idea_given = []
+    m.office.idea_given = FilledIn {}
     m.idea_issues = []
     m.office.idea_waits = ""
     // The form reads its template again.

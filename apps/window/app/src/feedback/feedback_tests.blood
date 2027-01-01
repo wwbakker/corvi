@@ -637,6 +637,94 @@ test "what the form of an entry filled in goes with the project it came from" {
     }
 }
 
+test "a new entry says that no project is open only when that is known" {
+    let m = Model.empty()
+    std.test.assert_eq("nothing yet", m.why_no_project(), ("The projects are still being read.", false))
+    m.workspace_ids = ["default", "oss"]
+    m.workspaces = ["Default", "Open"]
+    m.has_projects("default", [])
+    std.test.assert_eq("one read", m.why_no_project(), ("The projects are still being read.", false))
+    m.granted(.Office(.Listed { workspace: "oss" }), 500, "{}")
+    std.test.assert_eq("one refused", m.why_no_project(), ("Feedback is for a project, and those of Open could not be read.", true))
+    m.has_projects("oss", [])
+    std.test.assert_eq("both read", m.why_no_project(), ("Feedback is for a project, and none is open.", true))
+    // A server that does not answer was not read.
+    m.workspace_ids.push(corvi_core.marked("far", "default"))
+    m.workspaces.push("Far (Unavailable)")
+    m.sources.push(Source { id: "far", name: "Far", is_there: false, why: "" })
+    std.test.assert_eq("one away", m.why_no_project(), ("Feedback is for a project, and those of Far (Unavailable) could not be read.", true))
+}
+
+test "a repository that you took out of an entry does not come back with another project" {
+    let web = PLAIN_ORIGIN.replace("\"repositories\":[]", "\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]")
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"project\":\"one\"$web"))
+    m.has_projects("default", [project_json("default", "one", [("web", "/r/web")]), project_json("default", "other", [("api", "/r/api")]), project_json("default", "two", [("web", "/r/web"), ("docs", "/r/docs")])])
+    m.update(.OpenEntry("e1"))
+    m.update(.ToggleRepository("/r/web"))
+    for (id, paths) in [("other", "/r/api"), ("two", ""), ("one", "")] {
+        m.update(.Triage(.Write { part: .Project, text: id.clone() }))
+        std.test.assert_eq("to $id", m.paths_of_entry(), paths)
+    }
+}
+
+/// An entry of a project, about the repository at a path or about none.
+priv fn entry_about(project: str, path: str) -> str {
+    let repositories = if path.is_empty() { "" } else { "{\"path\":\"$path\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}" }
+    let origin = PLAIN_ORIGIN.replace("\"repositories\":[]", "\"repositories\":[$repositories]")
+    entry_json("e1", ",\"description\":\"Slow\",\"project\":\"$project\"$origin")
+}
+
+test "what an entry has on the server is what another project puts back, also after a save and after news" {
+    let moved = entry_about("other", "/r/api")
+    // Where the entry was, whether you took its repository out, what the server says after you moved it to `other`, whether that is the
+    // answer to a save, and what is picked then.
+    let routes: Vec<(str, str, bool, str, bool, Vec<(str, str)>)> = [
+        ("one", "/r/web", false, moved.clone(), true, [("other", "/r/api"), ("two", "/r/api"), ("other", "/r/api")]),
+        ("two", "", false, moved.clone(), true, [("two", "/r/api"), ("one", "/r/web"), ("two", "/r/api")]),
+        ("one", "/r/web", true, moved.clone(), true, [("two", "/r/api"), ("other", "/r/api")]),
+        ("one", "/r/web", false, entry_about("one", "/r/new"), false, [("one", "/r/new")]),
+        ("two", "", false, entry_about("two", "/r/new"), false, [("two", "/r/new")]),
+        ("one", "/r/web", true, entry_about("one", "/r/new"), false, [("one", "")])
+    ]
+    for i in 0..routes.len() {
+        let (project, path, takes_out, now, is_saved, picks) = routes[i].clone()
+        let m = at_feedback(entry_about(project, path))
+        m.has_projects("default", [project_json("default", "one", [("web", "/r/web")]), project_json("default", "other", [("api", "/r/api")]), project_json("default", "two", [("web", "/r/web"), ("docs", "/r/docs")])])
+        m.update(.OpenEntry("e1"))
+        if takes_out { m.update(.ToggleRepository(path)) }
+        m.update(.Triage(.Write { part: .Project, text: "other" }))
+        std.test.assert_eq("moved, $i", m.paths_of_entry(), "/r/api")
+        if is_saved {
+            m.update(.Triage(.Save))
+            m.granted(.EntrySaved, 200, now)
+            std.test.assert_eq("saved, $i", m.unsaved_parts().len(), 0)
+        } else { m.gives(now) }
+        for (id, paths) in picks {
+            m.update(.Triage(.Write { part: .Project, text: id.clone() }))
+            std.test.assert_eq("to $id, $i", m.paths_of_entry(), paths)
+        }
+    }
+}
+
+test "a repository that you took out stays out until what an entry has is what the form says" {
+    // The answer to a save without the repositories, and news of an entry that was moved elsewhere as it was here.
+    for (now, paths) in [(entry_about("one", "/r/web"), ""), (entry_about("other", "/r/api"), "/r/api")] {
+        let m = at_feedback(entry_about("one", "/r/web"))
+        m.has_projects("default", [project_json("default", "one", [("web", "/r/web")]), project_json("default", "other", [("api", "/r/api")]), project_json("default", "two", [("web", "/r/web"), ("docs", "/r/docs")])])
+        m.update(.OpenEntry("e1"))
+        let is_saved = paths.is_empty()
+        if is_saved {
+            m.update(.Triage(.Write { part: .Description, text: "Slower" }))
+            m.update(.Triage(.Save))
+        }
+        m.update(.ToggleRepository("/r/web"))
+        m.update(.Triage(.Write { part: .Project, text: "other" }))
+        if is_saved { m.granted(.EntrySaved, 200, now.replace("Slow", "Slower")) } else { m.gives(now) }
+        m.update(.Triage(.Write { part: .Project, text: "two" }))
+        std.test.assert_eq("saved: $is_saved", m.paths_of_entry(), paths)
+    }
+}
+
 test "an entry without a project is not marked, and one that was marked before can be edited" {
     let origin = PLAIN_ORIGIN.replace("\"repositories\":[]", "\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]")
     for (pickup, is_sent) in [("", false), (",\"pickup\":{\"workflow\":\"workspace:fix\"}", true)] {

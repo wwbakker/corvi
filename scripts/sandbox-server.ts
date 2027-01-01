@@ -394,10 +394,13 @@ const followWishes = async (root: string, far: FarSandbox, isEnding: () => boole
   while (!isEnding()) {
     const [wanted, question] = (await readFile(wantedFile(root), "utf8").catch(() => "")).split(" ");
     if ((wanted === "away" || wanted === "back") && question !== undefined) {
+      // For who reads the log of a test that waited too long: it says how far this came.
+      console.error(`sandbox:server: turning the second server ${wanted === "away" ? "off" : "on"}`);
       const answer = await (wanted === "away" ? far.leave() : far.comeBack()).then(
         () => wanted,
         (error: unknown) => (error instanceof Error ? error.message : String(error)),
       );
+      console.error(`sandbox:server: the second server: ${answer}`);
       // One that ends meanwhile removes the root.
       if (!isEnding()) {
         // First, since who gets the answer may ask again at once.

@@ -127,7 +127,7 @@ pub struct Office {
     /// yet: then it is for the one that was used last there.
     idea_waits: str = ""
     /// The repositories that the idea got from its project, as they were then.
-    idea_given: Vec<corvi_api.CheckoutSpec> = []
+    idea_given: FilledIn = FilledIn {}
     /// What came with the project that was imported last.
     imported: Option<corvi_api.ProjectImported> = .None
     /// The workspaces whose projects were read.
@@ -333,14 +333,13 @@ fn idea_specs(one: Project) -> Vec<corvi_api.CheckoutSpec> {
 
 /// Whether the idea has only the repositories that its project gave it, and no choice of yours.
 fn Model.has_given_repositories(m: Model) -> bool {
-    m.idea_repositories.is_empty() || m.idea_repositories == m.office.idea_given
+    m.office.idea_given.is_all(m.idea_repositories.view_of())
 }
 
 /// The idea gets the repositories of this project, unless you chose some.
 priv fn Model.give_repositories(mut m: Model, project: Option<u64>) {
-    if !m.has_given_repositories() { return }
-    m.office.idea_given = if project is .Some(at) { idea_specs(m.projects[at]) } else { [] }
-    m.idea_repositories = m.office.idea_given.clone()
+    let specs = if project is .Some(at) { idea_specs(m.projects[at]) } else { [] }
+    m.office.idea_given.give(mut m.idea_repositories, move specs, Stored {})
 }
 
 /// Start an idea in this project. One that is not on the computer is left out of its repositories.

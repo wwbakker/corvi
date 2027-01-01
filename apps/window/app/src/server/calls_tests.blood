@@ -169,10 +169,13 @@ priv fn far_titles(s: Session) -> Vec<str> {
     out
 }
 
-/// Take in what comes until the second server is there or is not, and all that was asked is answered. It gives up after about 20
-/// seconds, well within the limit of the test, so that a failure says which wait it was.
+const HEARD_NS: u64 = 20_000_000_000
+
+/// Take in what comes until the second server is there or is not, and all that was asked is answered. It gives up after
+/// `HEARD_NS`, so that a failure says which wait it was: three of them and twice the limit of the script (`BACK_MS`) are within that of the test.
 priv fn hears_far(mut s: Session, mut calls: Calls, mut told: Vec<Told>, is_there: bool) -> bool needs { std.sys.Clock, std.sys.Net } {
-    for _ in 0..2_000 {
+    let until = std.sys.Clock.now() + HEARD_NS
+    while std.sys.Clock.now() < until {
         let _ = calls.turn(mut told)
         let _ = s.take_in(mut calls, std.mem.take(mut told))
         if s.server.reach is .Here && s.server.answers("far") == is_there && s.server.reading.len() == 0 && !calls.is_changing() { return true }
@@ -182,7 +185,7 @@ priv fn hears_far(mut s: Session, mut calls: Calls, mut told: Vec<Told>, is_ther
 }
 
 @tag("server")
-@timeout(ms: 90_000)
+@timeout(ms: 250_000)
 test "a workspace on another real server is read, keeps what it had while that is away, and is read again" {
     provide { std.sys.Host } {
         let .Some(url) = std.sys.Env.var("BLOOD_CORVI_URL") else { assert false; return }

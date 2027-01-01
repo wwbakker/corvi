@@ -69,10 +69,10 @@ pub struct Triage {
     /// The repositories picked for the entry, and for a new one.
     repositories: Vec<corvi_api.CheckoutSpec> = []
     /// What the form of the open entry filled in from the project that was picked.
-    filled: Vec<corvi_api.CheckoutSpec> = []
+    filled: FilledIn = FilledIn {}
     new_repositories: Vec<corvi_api.CheckoutSpec> = []
     /// Those that the new one got from the project or the change that was picked last.
-    given: Vec<corvi_api.CheckoutSpec> = []
+    given: FilledIn = FilledIn {}
     /// What goes with the new entry; and that entry with its workspace and project, once it is there and the rest is not.
     enclosed: Vec<Enclosed> = []
     made: str = ""
@@ -164,7 +164,7 @@ fn Triage.begin(mut t: Triage, one: corvi_api.FeedbackEntry) {
     t.base = Map.new()
     t.sent = []
     t.repositories = one.metadata.repositories.clone()
-    t.filled = []
+    t.filled = FilledIn {}
     t.workflow = if one.pickup is .Some(it) { it.workflow.clone() } else { "" }
     for part in ENTRY_PARTS {
         t.form.insert(part, value_of(one, part))
@@ -183,6 +183,7 @@ fn Triage.catch_up(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<Entry
         let is_now = own == stored(part, now)
         if !is_now && own != stored(part, part_in(t.base, part)) { continue }
         if !is_now { out.push(part) }
+        if part is .Repositories { t.filled.is_emptied = false }
         t.base.insert(part, now)
     }
     out
@@ -226,11 +227,7 @@ fn Triage.mark(mut t: Triage, on: bool, last: str, workflows: [corvi_api.Workflo
 fn has_workflow(workflows: [corvi_api.WorkflowChoice], key: str) -> bool { workflows.any({ it => it.key == key }) }
 
 /// A new entry has these repositories now, unless you chose some.
-fn Triage.give(mut t: Triage, move specs: Vec<corvi_api.CheckoutSpec>) {
-    if !t.new_repositories.is_empty() && t.new_repositories != t.given { return }
-    t.new_repositories = specs.clone()
-    t.given = move specs
-}
+fn Triage.give(mut t: Triage, move specs: Vec<corvi_api.CheckoutSpec>) { t.given.give(mut t.new_repositories, move specs, Stored {}) }
 
 /// Why an entry cannot be marked for automated pickup; empty when it can.
 fn pickup_problem(workflow: str, has_repository: bool) -> str {
@@ -290,6 +287,7 @@ fn Triage.saved(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPar
     let out: Vec<EntryPart> = []
     if t.of != one.id { return out }
     for (part, raw) in std.mem.take(mut t.sent) {
+        if part is .Repositories { t.filled.is_emptied = false }
         t.base.insert(part, value_of(one, part))
         if part_in(typed, part) == raw { out.push(part) }
     }

@@ -182,12 +182,9 @@ fn Model.form_project(m: Model) -> str {
 priv fn Model.move_entry(mut m: Model, id: str) {
     let Some(one) = m.open_entry() else { return }
     m.triage.write(.Project, id.clone())
-    let now = m.triage.repositories.map { it => corvi_api.CheckoutSpec { repository: "", ..it.clone() } }
-    let is_filled = !now.is_empty() && now == m.triage.filled
-    if !now.is_empty() && !is_filled && now != m.only_repository(m.project_at(one.metadata.workspace, one.project)) { return }
+    let stored = Stored { own: one.metadata.repositories.clone(), usual: m.only_repository(m.project_at(one.metadata.workspace, one.project)) }
     let to = if id == one.project { [] } else { m.only_repository(m.project_at(one.metadata.workspace, id)) }
-    if !to.is_empty() { m.triage.repositories = to.clone() } else if is_filled { m.triage.repositories = one.metadata.repositories.clone() }
-    m.triage.filled = move to
+    m.triage.filled.give(mut m.triage.repositories, move to, stored)
 }
 
 /// The repository of a project, as work in it starts with it. None when it has several, for then you pick, or when this computer does not have it.
@@ -399,6 +396,19 @@ priv fn Model.put_entry_project(mut m: Model, option: u64) {
     m.pick_again(.EntryChange, change)
 }
 
+/// Why a new entry has no project to pick from, and whether one can be made: then those of some workspace were read.
+fn Model.why_no_project(m: Model) -> (str, bool) {
+    let missing: Vec<str> = []
+    for id in m.workspace_ids {
+        if m.office.read.contains(id) { continue }
+        if m.answers(corvi_core.source_of(id)) && !m.office.unread.contains(id) { return ("The projects are still being read.", false) }
+        missing.push(m.workspace_name(id))
+    }
+    if m.workspace_ids.is_empty() { return ("The projects are still being read.", false) }
+    if missing.is_empty() { return ("Feedback is for a project, and none is open.", true) }
+    ("Feedback is for a project, and those of ${std.text.join(missing, ", ")} could not be read.", missing.len() < m.workspace_ids.len())
+}
+
 fn Model.pick_entry_project(mut m: Model, option: u64) {
     if option == m.picked(.EntryProject) { return }
     m.put_entry_project(option)
@@ -457,7 +467,7 @@ fn Model.clear_entry(mut m: Model) {
     m.papers.retain({ one => one.pad.name != NEW_DETAILS })
     for c in [Choice.EntryKind, .EntryProject, .EntryChange] { m.picks.insert(c, 0) }
     m.triage.new_repositories = []
-    m.triage.given = []
+    m.triage.given = FilledIn {}
     m.triage.enclosed = []
     m.triage.made = ""
     m.triage.made_in = ""

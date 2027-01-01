@@ -397,9 +397,10 @@ fn new_feedback(m: Model, p: Palette, mut v: ui.View<Msg>) {
         let projects: Vec<str> = ["Choose a project…"]
         for at in m.open_projects() { projects.push(m.project_name(at)) }
         if projects.len() == 1 {
+            let (why, can_make) = m.why_no_project()
             v.row("none", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-                prose(mut v, "text", "Feedback is for a project, and none is open.", 13.0, p.warn)
-                button(mut v, p, "new", "New project…", .Plain, .Show(.NewProject))
+                prose(mut v, "text", why, 13.0, p.warn)
+                if can_make { button(mut v, p, "new", "New project…", .Plain, .Show(.NewProject)) }
             }
         }
         v.row("more", ui.Box { gap: 12.0 }) { mut v =>
