@@ -225,16 +225,21 @@ priv fn costs_path(days: u64) -> str { "/projects/web/insights/costs?days=$days&
 
 priv fn costs_said(days: u64) -> str { "{\"days\":$days,\"changes\":[],\"facts\":[{\"measure\":\"time\",\"at\":\"2026-12-01\",\"value\":$days}]}" }
 
-priv fn Model.costs_answered(mut m: Model, days: u64, status: u64, body: str) { m.granted(.Insights(.Costs { key: m.windows_key(.Project(0)), path: costs_path(days) }), status, body) }
+priv fn Model.costs_then(m: Model, days: u64) -> Then { .Insights(.Costs { key: m.windows_key(.Project(0)), path: costs_path(days) }) }
+
+priv fn Model.costs_answered(mut m: Model, days: u64, status: u64, body: str) { m.hears(m.costs_then(days), status, body) }
 
 test "what the work took is asked for with its period, and stays while it is read again or cannot be" {
     let (m, _) = on_make()
     m.costs_answered(30, 200, costs_said(30))
+    m.update(.Insight(.Again))
+    m.follow()
+    let left = m.standing(m.costs_then(30))
     m.update(.Insight(.Period(1)))
     m.follow()
     assert_asked(mut m, "GET ${costs_path(1)}")
     // Of the period that was left.
-    m.costs_answered(30, 504, "{\"error\":\"too late\"}")
+    assert left is .Some(_) && !m.answered(m.costs_then(30), left, 504, "{\"error\":\"too late\"}")
     assert m.costs_problem(0).is_empty()
     m.costs_answered(1, 504, "{\"error\":\"too late\"}")
     assert m.costs_problem(0) == "too late."
