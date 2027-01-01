@@ -82,12 +82,12 @@ fn toast(p: Palette, key: str, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> 
 
 /// The edge of the column, to drag.
 priv fn column_edge(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { bg: .Some(p.nav), opacity: m.column_shown() })
+    let st = v.style(ui.Style { bg: .Some(p.nav), opacity: m.parts_shown() })
     v.stack("column-edge", ui.Box { w: .Fixed(COLUMN_EDGE), h: .Fill, style: st }) { mut v => edge_to_drag(mut v, .Column, "Resize the column") }
 }
 
 priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { bg: .Some(p.nav), opacity: m.column_shown() })
+    let st = v.style(ui.Style { bg: .Some(p.nav), opacity: m.parts_shown() })
     v.col("column", ui.Box { w: .Fixed(m.column_width()), h: .Fill, style: st }) { mut v =>
         let brand = v.style(ui.Style { pad: ui.Insets { left: m.past_buttons(0.0, BESIDE_COLUMN + 4.0), top: 0.0, right: BESIDE_COLUMN + 4.0, bottom: 0.0, specified: true } })
         v.row("brand", ui.Box { h: .Fixed(52.0), gap: 10.0, align: .Center, style: brand }) { mut v =>
@@ -158,7 +158,7 @@ priv fn page(m: Model, p: Palette, mut v: ui.View<Msg>) {
 
 /// What every page is in.
 fn page_box(m: Model, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
-    let st = v.style(ui.Style { opacity: m.page_shown() })
+    let st = v.style(ui.Style { opacity: m.parts_shown() })
     v.col("page", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v => body(mut v) }
 }
 
