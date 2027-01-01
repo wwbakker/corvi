@@ -2,10 +2,18 @@
 /// deleted without losing work.
 namespace corvi_changes
 
-/// What git makes of a folder: "worktree" when it is one of a repository elsewhere, "repository" when it is one itself.
+/// What git makes of a folder: "worktree" when it is one of a repository elsewhere, "repository" when it has the only
+/// copy of its commits. Empty for a submodule of a clone, which is part of that clone, and for an empty `.git`, which some tools make as a mark.
 fn git_kind(folder: str) -> str needs { std.sys.Fs } {
     let stat = (try std.sys.Fs.stat("$folder/.git")).ok() ?? return ""
-    if stat.kind == .Dir { "repository" } else { "worktree" }
+    if stat.kind == .Dir { return if (try std.sys.Fs.list_lossless("$folder/.git")) is .Ok(it) && it.entries.is_empty() && it.invalid.is_empty() { "" } else { "repository" } }
+    if repository_of(folder).is_some() { return "worktree" }
+    let part = part_of(folder) ?? return "worktree"
+    // A submodule of a worktree: git deletes its commits with what it keeps of that worktree.
+    if part.contains("/worktrees/") && part.contains("/modules/") { return "repository" }
+    let clone = part[0..part.find("/.git/modules/") ?? return "worktree"]
+    let real = (try std.sys.Fs.resolve(folder)).ok() ?? folder.clone()
+    if real.starts_with("$clone/") { "" } else { "worktree" }
 }
 
 /// The names in a folder with whether each is a folder itself, and not a link to one.
@@ -18,7 +26,7 @@ fn entries_of(folder: str) -> Vec<(str, bool)> needs { std.sys.Fs } {
     all
 }
 
-/// The checkouts somewhere in a folder, by their paths from there. It looks through no link, and into no checkout but the folder itself.
+/// The checkouts somewhere in a folder, by their paths from there. It looks through no link.
 /// What it cannot look through can have a checkout with commits of its own, so it fails on that.
 fn checkouts_in(folder: str) -> Vec<str> needs { std.sys.Fs } fails { corvi_base.Refusal } {
     let found: Vec<str> = []
@@ -35,7 +43,8 @@ fn checkouts_in(folder: str) -> Vec<str> needs { std.sys.Fs } fails { corvi_base
         for entry in all.entries {
             if entry.kind != .Dir || entry.name == ".git" { continue }
             let path = "$inside${entry.name}"
-            if git_kind("$folder/$path").is_empty() { ahead.push("$path/") } else { found.push(path) }
+            if !git_kind("$folder/$path").is_empty() { found.push(path.clone()) }
+            ahead.push("$path/")
         }
     }
     found.sort()
@@ -218,8 +227,11 @@ pub fn remove_leftover(name: str) needs { Changes, corvi_base.Commands, corvi_se
     // Somebody else was first.
     if there.is_empty() { return }
     let folder = there[0].clone()
+    let stat = (try std.sys.Fs.lstat(folder)).ok() ?? return
+    if stat.kind != .Dir { fail corvi_base.wrong("$name is not a folder") }
     let repositories: Vec<str> = []
     for inner in checkouts_to_take_out(folder, name)? { take_out_of_git("$folder/$inner", "$name/$inner", mut repositories)? }
+    take_out_of_git(folder, name, mut repositories)?
     delete_folder(folder, repositories)?
 }
 
@@ -245,9 +257,18 @@ fn remove_stray(id: str, name: str) needs { Changes, corvi_base.Commands, corvi_
     delete_folder(folder, repositories)?
 }
 
+/// In the order in which nothing is lost. A clone that goes takes along what is in it, and the repository of a worktree can be one of these
+/// clones: so the worktrees, and then the clones, the deepest first.
 fn checkouts_to_take_out(folder: str, told: str) -> Vec<str> needs { std.sys.Fs } fails { corvi_base.Refusal } {
     match (try checkouts_in(folder)) {
-        .Ok(found) => found
+        .Ok(found) => {
+            let ordered: Vec<str> = found.filter { it => git_kind("$folder/$it") == "worktree" }
+            for i in 0..found.len() {
+                let path = found[found.len() - 1 - i].clone()
+                if !ordered.contains(path) { ordered.push(path) }
+            }
+            ordered
+        }
         .Err(refusal) => fail corvi_base.wrong("$told: ${refusal.message()}")
     }
 }
@@ -258,7 +279,8 @@ fn take_out_of_git(path: str, told: str, mut repositories: Vec<str>) needs { cor
     match git_kind(path) {
         "repository" => {
             let given: Result<(), corvi_base.Refusal> = try {
-                // One that Corvi did not clone has nobody to give its commits to.
+                // One that Corvi did not clone has nobody to give its commits to, and neither has a submodule.
+                if (try std.sys.Fs.stat("$path/.git")) is .Ok(it) && it.kind != .Dir { return }
                 if corvi_git.is_own_clone(path)? { corvi_git.remove_clone(path)? }
             }
             if given is .Err(refusal) { fail corvi_base.wrong("$told: ${refusal.message()}") }
@@ -274,7 +296,7 @@ fn take_out_of_git(path: str, told: str, mut repositories: Vec<str>) needs { cor
 }
 
 fn delete_folder(folder: str, repositories: [str]) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
-    if !has_entry(folder) { return }
+    // A clone that gave its commits away took the folder along. That is as good.
     if (try std.sys.Fs.remove_tree(folder)) is .Err(error) { fail corvi_base.broken("could not delete $folder: ${corvi_base.io_failure(error)}") }
     // Until it forgets a worktree that is gone, git does not make another there.
     for repository in repositories { let _ = corvi_base.Commands.run(corvi_base.Order { words: ["git", "worktree", "prune"], folder: repository.clone() }) }
