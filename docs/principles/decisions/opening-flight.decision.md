@@ -6,9 +6,9 @@ from:
   - id: simplicity
     because: "What is on screen is a function of the time since the first frame, over the window as it is: no splash window, and nothing that is laid out twice."
 context: >
-  The window opens at once, and the server's lists come about 0.7 seconds later. Blood 0.0.28 cannot say whether the system
+  The window opens at once, and the server's lists come about 0.7 seconds later. Blood 0.0.29 cannot say whether the system
   asks for less motion: when it can, that should leave the flight out.
-reviewed: 2026-12-30
+reviewed: 2027-01-01
 ---
 
 The parts come in by their opacity alone (`apps/window/app/src/window/flight.blood`). A size or a scale that changes would lay the

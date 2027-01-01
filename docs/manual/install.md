@@ -73,9 +73,10 @@ A terminal is live in one window at a time.
 These wait for [Blood's UI library](../principles/decisions/library-gaps-wait-for-blood.decision.md):
 
 - Dropping a file on a terminal does nothing. Copy and paste it, or type the path.
-- The interface goes up to 150% on Linux, and to 200% on macOS.
-- On Linux, Chinese, Japanese and Korean show as boxes, and emoji in a terminal have no colour.
+- On Linux, Chinese, Japanese and Korean show as boxes.
 - Screen readers do not see it on Linux, and input methods do not work under Wayland.
+
+In a terminal on Linux most emoji have one colour: Corvi draws those of two columns itself.
 
 ## Remote access
 

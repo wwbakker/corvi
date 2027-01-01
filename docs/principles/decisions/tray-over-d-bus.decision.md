@@ -6,9 +6,9 @@ from:
   - id: simplicity
     because: "The window is hidden and not closed, so nothing has to be handed over. A few kinds of messages over a socket need no library."
 context: >
-  Blood 0.0.28 has no tray, no menu bar and no D-Bus, but it can hide a window. No program that comes with a desktop shows an icon with a
+  Blood 0.0.29 has no tray, no menu bar and no D-Bus, but it can hide a window. No program that comes with a desktop shows an icon with a
   menu for another one, as `notify-send` shows a notification. libdbus would be one more thing to install before an update can be built.
-reviewed: 2026-12-30
+reviewed: 2027-01-01
 ---
 
 | Decision | Reason and boundary |

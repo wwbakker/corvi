@@ -188,6 +188,21 @@ test "a click in the path that is not quite still selects all of it, and a drag 
     }
 }
 
+test "more clicks in the path select as in every field, after the first one that selects all of it" {
+    let field = place_of("$PICKER/walk/at/path/in/field")
+    for apart in [120u64, 425] {
+        let d = on_repositories()
+        d.m.update(.Disk(.Press("/repositories/archive")))
+        d.show()
+        for selected in [(0u32, 21u32), (1, 13), (0, 21)] {
+            let Some(r) = d.w.rect_of(field) else { assert false; return }
+            d.wait_ms(apart)
+            d.click_at(r.x + 40.0, r.y + r.h / 2.0)
+            assert d.selected() == selected
+        }
+    }
+}
+
 test "a pointer that goes away right after a click in the path did not drag over it" {
     let d = on_repositories()
     let field = place_of("$PICKER/walk/at/path/in/field")

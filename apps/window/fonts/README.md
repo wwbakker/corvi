@@ -1,8 +1,9 @@
 # Corvi Symbols
 
 The arrows, marks and shapes that programs print in a terminal, such as `⏵`, `✻` and `⎿`. Few monospace fonts have them,
-and on Linux Blood looks for a missing character in one other font only. With this font the window draws them itself, and
-the same on every platform. Only a Mac has those of two columns itself, in colour.
+and on Linux Blood looks for a missing character in one other font only, and for an emoji in one with colours. With this
+font the window draws them itself, and the same on every platform. Those of two columns are left to the system on a Mac
+only, which has them in colour.
 
 They come from [Iosevka Term](https://github.com/be5invis/Iosevka) (as patched by Nerd Fonts v3.5.1) and
 [Noto Sans Symbols 2](https://github.com/notofonts/symbols), and those of two columns, such as `✅`, from

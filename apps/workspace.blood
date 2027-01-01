@@ -7,7 +7,7 @@
 /// - `android`: the phone app: `core` has its rules, `app` the screens and the library that Android loads.
 /// - `api`: the shapes that all of them share; `api/phone` has those that the phone app uses too.
 Workspace {
-    toolchain: "0.0.28"
+    toolchain: "0.0.29"
     members: [
         "api", "api/phone",
         "android/core", "android/app",
