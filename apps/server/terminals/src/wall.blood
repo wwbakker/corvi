@@ -325,7 +325,8 @@ fn Wall.hire(wall: Wall) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.s
 
 fn Wall.is_closing(wall: Wall) -> bool { wall.held.with_mutex { mut held => held.is_closing } }
 
-/// Nobody follows it any more. Unless it ended, its client can come back for it.
+/// Nobody follows it any more. Unless it ended, its client can come back for it: its connection ends without a word, since
+/// `detached` would say that another client has the terminal, and then it does not come back by itself.
 fn Wall.loosen(wall: Wall, key: str) {
     let viewer: Option<corvi_web.Postbox> = wall.held.with_mutex { mut held =>
         let at = held.at(key) ?? return .None
@@ -333,7 +334,7 @@ fn Wall.loosen(wall: Wall, key: str) {
         held.panes[at].phase = .Loose
         std.mem.replace(mut held.panes[at].viewer, .None)
     }
-    let_go(move viewer, .Some("detached"))
+    let_go(move viewer, .None)
 }
 
 /// Takes in what the host says of a terminal. True when that was its end.
@@ -408,7 +409,8 @@ fn Wall.wait_for_viewer(wall: Wall, key: str) needs { std.sys.Clock } {
 // --- looking ---------------------------------------------------------------------------------------------------------
 
 /// Gives a client the screen, and from then on all that is printed. It takes the place of another one. Answers its number,
-/// and whether the program has to draw again.
+/// and whether the program has to draw again. When nobody follows the terminal any more, the client is let go before it gets
+/// a screen that would stay as it is, and comes back.
 fn Wall.show(wall: Wall, session: Session, cols: u64, rows: u64, move post: corvi_web.Postbox) -> (u64, bool) {
     let key = session.key()
     let (before, number, has_gap): (Option<corvi_web.Postbox>, u64, bool) = wall.held.with_mutex { mut held =>
@@ -417,11 +419,16 @@ fn Wall.show(wall: Wall, session: Session, cols: u64, rows: u64, move post: corv
         let at = match held.at(key) {
             .Some(at) => at
             .None => {
-                let_go(.Some(move post), .Some("detached"))
+                let_go(.Some(move post), .None)
                 return (.None, number, false)
             }
         }
+        // Also when the client is let go: the program gets this size in any case.
         held.panes[at].resize(cols, rows)
+        if held.panes[at].phase is .Loose {
+            let_go(.Some(move post), .None)
+            return (.None, number, false)
+        }
         let drawn = if held.panes[at].received == 0 { "" } else { held.panes[at].drawn() }
         let first = corvi_base.object_of([
             ("type", corvi_base.text_value(if drawn.is_empty() { "reset" } else { "snapshot" })), ("sessionId", corvi_base.text_value(session.id)), ("incarnation", std.json.Value.from_u64(session.incarnation))
