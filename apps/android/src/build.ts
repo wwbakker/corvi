@@ -25,7 +25,7 @@ import { copyFile, cp, mkdir, readFile, readdir, rename, rm, writeFile } from "n
 import { homedir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
 
-import { bloodRefusal, runBlood } from "@corvi/blood/node/blood";
+import { bloodRefusal, installSettings, runBlood } from "@corvi/blood/node/blood";
 import { idOf, inputsOf, PARTS } from "./inputs.ts";
 import { phonesOf, refusalOf } from "./phones.ts";
 
@@ -149,8 +149,10 @@ const lockedPackage = async (name: string): Promise<string> => {
   const entry = lock.split("LockedDep {").find((text) => text.includes(`name: "${name}"`));
   const hash = entry === undefined ? undefined : /hash: "blake3:([0-9a-f]+)"/.exec(entry)?.[1];
   if (hash === undefined) throw new Error(`package.lock pins no ${name}`);
-  const cache = process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache");
-  const directory = join(cache, "blood", "v1", "pkgs", hash);
+  const cache =
+    environment["BLOOD_CACHE_DIR"] ??
+    join(environment["XDG_CACHE_HOME"] ?? join(homedir(), ".cache"), "blood");
+  const directory = join(cache, "v1", "pkgs", hash);
   if (!existsSync(directory)) throw new Error(`${name} is not in Blood's cache: ${directory}`);
   return directory;
 };
@@ -436,7 +438,11 @@ const main = async (args: readonly string[]): Promise<void> => {
   }
   const debug = args.includes("--debug");
   const directory = valueOf("--offer");
-  if (directory !== undefined) return offer(directory, { id: await readId(debug), debug });
+  if (directory !== undefined) {
+    // It is a step of an update.
+    Object.assign(environment, installSettings(environment));
+    return offer(directory, { id: await readId(debug), debug });
+  }
   const apk = valueOf("--built") ?? (await build({ id: await readId(debug), debug }));
   console.log(apk);
   if (args.includes("--install")) await install(apk, valueOf("--serial"));

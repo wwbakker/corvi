@@ -5,7 +5,8 @@
 The [Blood](https://github.com/anomalyco/blood) compiler that Corvi's Blood code is built with: its one version,
 the checksums of its downloads, finding or fetching it, and running it.
 
-- `@corvi/blood/node/blood`: `runBlood`, and `bloodRefusal` for a computer that can have none.
+- `@corvi/blood/node/blood`: `runBlood`, `bloodRefusal` for a computer that can have none, and `installSettings` and `withInstallSettings`, with which an
+  [install builds apart](../../docs/principles/decisions/installs-build-apart.decision.md).
 - `src/node/main.ts`: the same from a shell or CI, in the directory it is called from:
   `bun ../../../packages/blood/src/node/main.ts test`.
 

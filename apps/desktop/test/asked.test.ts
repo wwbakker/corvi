@@ -71,3 +71,29 @@ test("the installer itself removes nothing for who asks for help, or for somethi
     await rm(home, { recursive: true, force: true });
   }
 });
+
+test("uninstalling removes what installs built, and not the compiler beside it", async () => {
+  const home = await testTempDir("installer");
+  const [built, compiler] = ["install/objs", "blood"].map((name) => join(home, ".cache/corvi", name));
+  try {
+    for (const folder of [built, compiler]) await mkdir(String(folder), { recursive: true });
+    const { status, stdout } = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL("../src/install.ts", import.meta.url)), "uninstall"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: home,
+          XDG_DATA_HOME: join(home, "data"),
+          XDG_STATE_HOME: join(home, "state"),
+        },
+      },
+    );
+    expect(status).toBe(0);
+    expect(stdout).toContain(`removed: ${join(home, ".cache/corvi/install")}\n`);
+    expect([existsSync(dirname(String(built))), existsSync(String(compiler))]).toEqual([false, true]);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});

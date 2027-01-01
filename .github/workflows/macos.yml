@@ -93,9 +93,9 @@ jobs:
             ~/voice-model.bin
           key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-${{ steps.today.outputs.date }}
           restore-keys: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}-
-      # Terminals, processes, files and the installer. By this name `scripts/macos-due.ts` knows that main was tested.
+      # The compiler, terminals, processes, files and the installer. By this name `scripts/macos-due.ts` knows that main was tested.
       - name: Test
-        run: bun run test packages/terminal-host tests/server/test/hooks tests/server/test/files apps/desktop
+        run: bun run test packages/blood packages/terminal-host tests/server/test/hooks tests/server/test/files apps/desktop
       # The system's libcurl.
       - if: ${{ !cancelled() }}
         run: bun run test apps/server/test/trials -t libcurl

@@ -1,10 +1,16 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BLOOD_VERSION, bloodRefusal } from "@corvi/blood/node/blood";
+import {
+  BLOOD_VERSION,
+  bloodRefusal,
+  INSTALL_CACHE,
+  installSettings,
+  runBlood,
+} from "@corvi/blood/node/blood";
 import { testTempDir } from "@corvi/test-support/temp";
 import { until } from "@corvi/test-support/wait";
 
@@ -137,6 +143,47 @@ test("a download that is not the pinned file is refused and not kept", async () 
   expect(err).toContain("is not the file it should be: its SHA-256 is ");
   expect(cached).toBe(false);
 });
+
+test("an install has a cache of its own with a limit, and leaves one that the user chose as it is", () => {
+  expect(installSettings({})).toEqual({ BLOOD_CACHE_DIR: INSTALL_CACHE, BLOOD_CACHE_MAX_GB: "4" });
+  expect(installSettings({ BLOOD_CACHE_DIR: "/elsewhere" })).toEqual({});
+  expect(installSettings({ BLOOD_CACHE_MAX_GB: "off" })).toEqual({
+    BLOOD_CACHE_DIR: INSTALL_CACHE,
+    BLOOD_CACHE_MAX_GB: "off",
+  });
+});
+
+test("the settings of an install end with its build, also one that fails", async () => {
+  const script = `const { withInstallSettings } = await import(${JSON.stringify(new URL("../src/node/blood.ts", import.meta.url).href)});
+    const now = () => [process.env.BLOOD_CACHE_DIR?.replace(process.env.HOME, "~"), process.env.BLOOD_CACHE_MAX_GB].join(" ");
+    console.log(await withInstallSettings(async () => now()), "then", now());
+    process.env.BLOOD_CACHE_MAX_GB = "7";
+    await withInstallSettings(async () => { throw new Error(now()); }).catch(({ message }) => console.log(message, "then", now()));`;
+  expect(await blood([], ["-e", script])).toMatchObject({
+    code: 0,
+    out: "~/.cache/corvi/install 4 then  \n~/.cache/corvi/install 7 then  7\n",
+    err: "",
+  });
+});
+
+// Blood does not document this. One that no longer heeds it would make updates slow again, and nothing else would say so.
+test("the pinned Blood keeps what it builds in the cache of an install", async () => {
+  const folder = await testTempDir("blood");
+  const [cache, source] = [join(folder, "cache"), join(folder, "tiny")];
+  try {
+    mkdirSync(join(source, "src"), { recursive: true });
+    writeFileSync(join(source, "package.blood"), 'Package { name: "tiny" }\n');
+    writeFileSync(join(source, "src", "main.blood"), "namespace tiny\n\npub fn main() -> u8 { 0 }\n");
+    await runBlood(["build", "tiny.main", "-o", join(folder, "program")], {
+      cwd: source,
+      quiet: true,
+      env: { ...process.env, ...installSettings({}), BLOOD_CACHE_DIR: cache },
+    });
+    expect(readdirSync(cache)).toEqual(expect.arrayContaining(["objs", "v1"]));
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 60_000);
 
 test("the computers Corvi supports can have Blood", () => {
   expect(bloodRefusal()).toBeUndefined();
