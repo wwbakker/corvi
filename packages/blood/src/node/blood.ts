@@ -120,6 +120,33 @@ const downloaded = async (): Promise<string> => {
   return compiler;
 };
 
+/** Where an install of Corvi keeps what it built, to be quick the next time. Removing it only makes the next install slow. */
+export const INSTALL_CACHE = join(homedir(), ".cache", "corvi", "install");
+
+/** What Blood's environment has besides in an install, for which somebody waits. Otherwise every build of this user shares one
+ * cache that drops its oldest above a limit, and agents that build in other worktrees push out what the install before built.
+ * What `env` sets of it stays, and a cache that it names gets no limit from here. No guide of Blood has these variables: a test holds the pinned one to the folder. */
+export const installSettings = (env: NodeJS.ProcessEnv): Readonly<Record<string, string>> => {
+  // The limit goes with the folder: on a cache that the user chose it would remove what is theirs.
+  if (env["BLOOD_CACHE_DIR"] !== undefined) return {};
+  return { BLOOD_CACHE_DIR: INSTALL_CACHE, BLOOD_CACHE_MAX_GB: env["BLOOD_CACHE_MAX_GB"] ?? "4" };
+};
+
+/** Do `work` with these settings in the environment of this process, for what starts programs of its own. They are gone after it: an
+ * app that is opened next would hand them to its terminals, and agents would build in the cache of installs. */
+export const withInstallSettings = async <Result>(work: () => Promise<Result>): Promise<Result> => {
+  const settings = installSettings(process.env);
+  const before = Object.keys(settings).map((name) => [name, process.env[name]] as const);
+  Object.assign(process.env, settings);
+  try {
+    return await work();
+  } finally {
+    for (const [name, value] of before)
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+  }
+};
+
 /** Run Blood in `cwd`. It fails with what Blood said, which a `quiet` one says nowhere else, except that Blood compiles
  * without its caches: that works, but takes the full time on every build. `inside` is a command that runs the compiler
  * given after it, such as a sandbox with a library the build needs. */

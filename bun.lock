@@ -31,6 +31,7 @@
       "name": "@corvi/desktop",
       "version": "0.0.0",
       "dependencies": {
+        "@corvi/blood": "workspace:*",
         "@corvi/window": "workspace:*",
       },
       "devDependencies": {

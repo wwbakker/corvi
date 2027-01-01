@@ -325,7 +325,9 @@ the update dialog, or click it away — the same version never asks twice.
 
 The dialog lists the commits since the current version, each linking to its page on GitHub, and
 **Update now** runs the update with a step plan: pull, install, and replace the app
-bundle while the app runs on. With a paired device, and the tools for it on this computer, it also builds the
+bundle while the app runs on. Mostly that takes less than a minute. It takes longer when a new version of Corvi's compiler comes
+along, or the first time you install from another worktree, since everything is built again then. With a paired device, and the
+tools for it on this computer, it also builds the
 [Android app](#on-an-android-phone). Uncommitted changes or unpushed commits in the checkout refuse
 the update with the reason in place of the button: Corvi never merges or rebases its own
 checkout. A run that stops half way says where it stopped, and **Try again** picks up what is left;
@@ -334,6 +336,10 @@ to use the new version — the terminals (host sessions) survive the restart. Un
 runs the old code, also for the changes it creates, so the update icon stays yellow and opens the
 dialog with **Restart now** again. The terminal host keeps running the code it
 started with, and is [yours to restart](terminals.md#sessions-and-attachment).
+
+What an install built is kept in `~/.cache/corvi/install` for the next one, apart from what agents build in their worktrees. It
+takes about 1 GB, and at most about 4 GB when you install from several worktrees. Uninstalling removes it, and so can you: the
+next update takes longer then.
 
 ### Installing from another worktree
 
