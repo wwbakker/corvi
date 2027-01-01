@@ -18,7 +18,7 @@ pub fn run_made_up(title: str, move m: Model) -> Ended needs { ui.WindowHost, Bu
         },
         { _id, s, mut v => draw(s.m, mut v) },
         { mut s, move msg, mut cmds =>
-            if !(msg is .Wake) { s.is_unsettled = true }
+            if !(msg is .Wake) { s.asked = AGAIN }
             s.m.now_ns = ui.WindowHost.now_ns()
             if !s.m.is_only_pointing(msg) { s.m.blink.wake(s.m.now_ns) }
             on(mut s.m, move msg, mut cmds)
@@ -28,19 +28,18 @@ pub fn run_made_up(title: str, move m: Model) -> Ended needs { ui.WindowHost, Bu
         has_opened = true
         if s.m.wants_close { break }
         s.m.now_ns = r.now_ns()
-        if s.m.blink.turn(s.m.now_ns) { r.invalidate(ui.app.MAIN) }
-        let window = r.window(ui.app.MAIN)
-        if s.sees(window) { r.invalidate(ui.app.MAIN) }
-        let Some(at) = r.find_slot(ui.app.MAIN) else { continue }
+        let needs: Vec<Need> = [std.mem.replace(mut s.asked, NOTHING)]
+        needs.push(DRAW.when(s.m.blink.turn(s.m.now_ns)))
+        needs.push(s.sees(r.window(ui.app.MAIN)))
+        let Some(at) = r.find_slot(ui.app.MAIN) else {
+            s.asked = decide(needs)
+            continue
+        }
         let Some(slot) = r.take_slot(at) else { continue }
-        let has_changed = s.look(mut slot)
-        if has_changed { slot.session.invalidate() }
+        needs.push(s.look(mut slot))
         r.restore_slot(at, move slot)
         if s.m.is_look_due() { let _ = r.send(mut s, ui.app.MAIN, .Leader(.Looked), { mut s, move msg, mut cmds => on(mut s.m, move msg, mut cmds) }) }
-        if s.is_unsettled || has_changed {
-            s.is_unsettled = false
-            r.wake_now()
-        }
+        decide(needs).ask_of(mut r)
     }
     if has_opened { .Closed } else { .Unopened }
 }

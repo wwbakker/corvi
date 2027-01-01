@@ -1,0 +1,39 @@
+/// What a turn of the window's loop needs after it: to draw, to come again at once, or to sleep until something happens.
+namespace corvi_desktop
+
+/// What one part of a turn answers. Every part that can change the page says so with this, and `decide` puts the answers together.
+@derive(Copy, Eq, Show)
+struct Need {
+    /// The page is different from what was drawn.
+    draws: bool = false
+    /// The loop does not sleep first: there is more to read, or what is drawn now has a place that has to be looked at.
+    again: bool = false
+}
+
+const NOTHING: Need = Need {}
+const DRAW: Need = Need { draws: true }
+const AGAIN: Need = Need { again: true }
+/// What is drawn now gets a place, and something may follow from that.
+const DRAW_AND_LOOK: Need = Need { draws: true, again: true }
+
+fn Need.and(one: Need, other: Need) -> Need { Need { draws: one.draws || other.draws, again: one.again || other.again } }
+
+/// This need when it is so, and otherwise none.
+fn Need.when(need: Need, is_so: bool) -> Need { if is_so { need } else { NOTHING } }
+
+/// What the turn as a whole needs, from what its parts answered.
+fn decide(needs: [Need]) -> Need {
+    let all = NOTHING
+    for one in needs { all = all.and(one) }
+    all
+}
+
+/// What a message asks of the turn after it. A timer does its work in that turn, after the window was drawn for its message. What anything
+/// else changed is looked at once it was drawn.
+fn asked_by(msg: Msg) -> Need { if msg is .Wake { DRAW } else { AGAIN } }
+
+/// Have the loop do it. In a turn only this has the window drawn again, or keeps the loop from sleeping.
+fn Need.ask_of(need: Need, mut r: ui.app.Runner<ui.app.Main, Msg>) {
+    if need.draws { r.invalidate(ui.app.MAIN) }
+    if need.again { r.wake_now() }
+}

@@ -12,10 +12,12 @@ context: >
 reviewed: 2027-01-01
 ---
 
-The watches are in `apps/window/app/src/window/watches.blood`, and the loop is in `serve.blood` beside it.
+The watches are in `apps/window/app/src/window/watches.blood`, the loop is in `serve.blood` beside it, and what it does after a turn is decided in
+`turn.blood`.
 
 ## Rules
 
-- What the loop changes on the page outside a message asks for a redraw itself: nothing else draws it.
+- Each part of a turn answers with a `Need` whether it has to be drawn, and whether the loop comes again at once. `decide` in `turn.blood` puts
+  them together, and nothing else in the window draws it outside a message.
 - What is printed in a terminal draws the window only when that terminal is in front.
 - No `Shell.fd` in the window.

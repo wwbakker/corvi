@@ -301,17 +301,17 @@ test "what is held back changes the page, and is not asked for again at each tur
     s.heard("", corvi_core.News { name: "availability", data: acme(false, 2) }, mut out)
     m.adopt(s)
     m.set_phase(1, .Verification)
-    let (_, has_held) = m.take_wishes()
-    assert has_held && m.notice == "Acme is unavailable: nothing was sent."
+    let (_, of_held) = m.take_wishes()
+    assert of_held == DRAW && m.notice == "Acme is unavailable: nothing was sent."
     // What the page itself wants is held back once, or the window would be drawn without end.
     m.follow()
     let _ = m.take_wishes()
     m.follow()
-    let (_, has_held_again) = m.take_wishes()
-    assert !has_held_again
+    let (_, of_held_again) = m.take_wishes()
+    assert of_held_again == NOTHING
     m.set_phase(0, .Verification)
-    let (sent, has_held_own) = m.take_wishes()
-    assert sent.len() > 0 && !has_held_own
+    let (sent, of_own) = m.take_wishes()
+    assert sent.len() > 0 && of_own == NOTHING
 }
 
 test "a terminal out of sight does not wake the window while its server does not answer" {

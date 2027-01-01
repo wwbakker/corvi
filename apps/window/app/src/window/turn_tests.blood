@@ -1,0 +1,89 @@
+/// What has the window drawn again, and what does not: each part's own answer, put together as the loop does it.
+namespace corvi_desktop
+
+priv fn printed(id: str, text: str) -> Said { .Printed { id: id.clone(), data: bytes_in(std.bytes.of_str(text).view_of()) } }
+
+/// What the loop needs after it heard this of the terminals.
+priv fn Desk.heard(mut d: Desk, said: Vec<Said>) -> Need {
+    let of_page = d.m.hear_all(said)
+    d.m.refresh()
+    decide([of_page, d.m.take_stale()])
+}
+
+/// A window with two terminals that run, and the id of each: the one in front, and the one out of sight.
+priv fn Desk.with_two() -> (Desk, str, str) {
+    let d = Desk.with_shell()
+    let behind = session_of(d.m.terminals[d.m.terminal].serial)
+    d.m.terminals.push(Terminal { owner: .Change(2), name: "more", agent: false, serial: 99, window: "w99", pane: "p99" })
+    d.m.update(.Terminal(d.m.terminals.len() - 1))
+    d.room()
+    let _ = d.heard([])
+    (d, session_of(99), behind)
+}
+
+test "a turn needs what one of its parts needs, and nothing when none does" {
+    assert decide([]) == NOTHING
+    assert decide([NOTHING, NOTHING]) == NOTHING
+    assert decide([NOTHING, DRAW, NOTHING]) == DRAW
+    assert decide([AGAIN, NOTHING]) == AGAIN
+    assert decide([AGAIN, DRAW]) == DRAW_AND_LOOK
+    assert decide([DRAW_AND_LOOK, NOTHING]) == DRAW_AND_LOOK
+    assert DRAW.when(true) == DRAW
+    assert DRAW.when(false) == NOTHING
+}
+
+test "output of a terminal that is not on screen does not draw the window, and that of the one in front does" {
+    let (d, front, behind) = Desk.with_two()
+    assert d.heard([]) == NOTHING
+    assert d.heard([printed(behind, "out of sight")]) == NOTHING
+    assert d.heard([printed(front, "in front")]) == DRAW
+    assert d.heard([printed(behind, "both"), printed(front, "both")]) == DRAW
+    // It is drawn once for that.
+    assert d.heard([]) == NOTHING
+}
+
+test "a terminal that ends or is lost draws the window, also out of sight" {
+    for which in 0..3u64 {
+        let (d, _front, behind) = Desk.with_two()
+        let said: Said = match which { 0 => .Ended { id: behind }, 1 => .Detached { id: behind }, _ => .Dropped { id: behind } }
+        assert d.heard([move said]) == DRAW
+    }
+}
+
+test "a timer draws the window, and what anybody did is looked at once it was drawn" {
+    assert asked_by(.Wake) == DRAW
+    for msg in [Msg.Touched, .CloseMenu, .Press(.OpenFind), .Go(.NewIdea)] { assert asked_by(msg) == AGAIN }
+}
+
+test "the loop wakes by itself only for what waits for a time, each under its own name" {
+    let s = Session { live: Live { m: Model.empty() }, presence: Presence { id: "w" } }
+    s.live.m.now_ns = 1_000
+    // A window that is left alone still reads anew what the server does not tell of.
+    let poll = ("poll", s.live.m.next_poll() ?? 0)
+    assert s.wakes() == [poll.clone()]
+    s.live.is_behind = true
+    assert s.wakes() == [poll.clone(), ("server", 1_000 + RETRY_NS)]
+    s.live.is_behind = false
+    s.listen_ns = .Some(1)
+    s.again_ns = .Some(2)
+    s.keep_ns = .Some(3)
+    s.ask_ns = .Some(4)
+    s.renew_ns = .Some(5)
+    s.next_ns = .Some(6)
+    // Those that have passed hide none of those after them.
+    assert s.wakes() == [move poll, ("news", 1), ("again", 2), ("memory", 3), ("desktop", 4), ("renew", 5), ("next", 6)]
+}
+
+test "the loop wakes for the cursors, for a tip, and to connect a terminal again" {
+    let (d, _front, behind) = Desk.with_two()
+    let s = Session { live: Live { m: d.m.clone() }, presence: Presence { id: "w" } }
+    s.live.m.now_ns = 2_000
+    s.live.m.hear(.Dropped { id: behind })
+    s.live.m.blink = Blink {}
+    s.live.m.blink.watch(ui.key("a field"), true, 2_000)
+    s.live.m.tip = Tip { on: ui.key("an icon"), since: 1_500 }
+    let wakes = s.wakes()
+    assert wakes.contains(("terminal", s.live.m.next_tick() ?? 0))
+    assert wakes.contains(("cursor", 2_000 + BLINK_NS))
+    assert wakes.contains(("tip", 1_500 + TIP_NS))
+}
