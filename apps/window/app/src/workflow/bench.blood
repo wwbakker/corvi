@@ -371,7 +371,7 @@ priv fn Model.tell_agent(mut m: Model, waiting: str) {
     let at = m.open_change() ?? return
     let change = m.changes[at].id.clone()
     m.wishes.push(Wish {
-        request: corvi_core.Request { method: "POST", path: "${change_path(change)}/workflow/agent", body: std.json.encode(corvi_api.WaitingAgent { waiting: waiting.clone() }) }, then: .Flow { change }
+        request: corvi_core.Request { method: "POST", path: "${change_path(change)}/workflow/agent", body: std.json.encode(corvi_api.WaitingAgent { waiting: waiting.clone() }) }, then: .FlowSent { change }
     })
 }
 
@@ -380,7 +380,7 @@ priv fn Model.detach_flow(mut m: Model) {
     let at = m.open_change() ?? return
     let change = m.changes[at].id.clone()
     m.flow_drafts.retain({ one => one.change != change })
-    m.wishes.push(Wish { request: corvi_core.Request { method: "DELETE", path: "${change_path(change)}/workflow", body: "" }, then: .Flow { change } })
+    m.wishes.push(Wish { request: corvi_core.Request { method: "DELETE", path: "${change_path(change)}/workflow", body: "" }, then: .FlowSent { change } })
 }
 
 /// The menu of what was clicked with the other button, where that is in the drawing.

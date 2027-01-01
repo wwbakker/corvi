@@ -276,17 +276,19 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
     is_fit || has_pictures || s.m.asks.len() != asked
 }
 
-/// Which picture to let go of: files are shown one at a time, and the pictures of feedback several, but smaller.
+/// Which picture to let go of: files are shown one at a time, and the pictures of feedback several, but smaller. Those of the
+/// entry that is open stay, however many: they would be asked for again at once.
 fn Model.picture_too_many(m: Model) -> Option<u64> {
+    let kept: Vec<str> = if m.open_entry() is .Some(one) { one.images.map { name => picture_path(one, name) } } else { [] }
     for (is_small, most) in [(false, 6u64), (true, 24)] {
         let count: u64 = 0
         let first: Option<u64> = .None
         for i in 0..m.cabinet.pictures.len() {
             if m.cabinet.pictures[i].is_of_feedback() != is_small { continue }
             count += 1
-            if first is .None { first = .Some(i) }
+            if first is .None && !kept.contains(m.cabinet.pictures[i].name) { first = .Some(i) }
         }
-        if count > most { return first }
+        if count > most && first is .Some(_) { return first }
     }
     .None
 }

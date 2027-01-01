@@ -447,7 +447,7 @@ fn Model.operate(mut m: Model, operation: corvi_api.FlowOperation) {
 fn Model.operate_on(mut m: Model, id: str, operation: corvi_api.FlowOperation) {
     m.wishes.push(Wish {
         request: corvi_core.Request { method: "POST", path: "${change_path(id)}/workflow/operations", body: std.json.encode(corvi_api.FlowRequest { operation: operation.clone(), by: "user" }) }
-        then: .Flow { change: id.clone() }
+        then: .FlowSent { change: id.clone() }
     })
 }
 
@@ -464,7 +464,7 @@ fn Model.attach_flow(mut m: Model) {
     if picked >= library.templates.len() { return }
     m.wishes.push(Wish {
         request: corvi_core.Request { method: "POST", path: "${change_path(id)}/workflow/attach", body: std.json.encode(corvi_api.FlowAttach { template: library.templates[picked].key.clone() }) }
-        then: .Flow { change: id }
+        then: .FlowSent { change: id }
     })
 }
 
