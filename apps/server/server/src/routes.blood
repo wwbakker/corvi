@@ -85,7 +85,7 @@ layer Front(table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>): corvi_
         let place = table.with_mutex { mut all => corvi_web.find_path(all, method, path) }
         let found = match place {
             .Found { found } => found
-            .Nowhere => return .Answer { answer: corvi_base.missing("no such route: $path").answer() }
+            .Nowhere => return .Answer { answer: corvi_base.missing("${corvi_base.NO_ROUTE}$path").answer() }
             .WrongMethod { allowed } => {
                 return .Answer { answer: corvi_base.answer_json(405, corvi_api.Refusal { error: "$path does not take $method" }).with("allow", std.text.join(allowed, ", ")) }
             }
