@@ -76,7 +76,9 @@ These wait for [Blood's UI library](../principles/decisions/library-gaps-wait-fo
 - On Linux, Chinese, Japanese and Korean show as boxes.
 - Screen readers do not see it on Linux, and input methods do not work under Wayland.
 
-In a terminal on Linux most emoji have one colour: Corvi draws those of two columns itself.
+Emoji in a terminal on Linux have their colours when a font with pictures of them is installed, such as Noto Color Emoji. Without
+one, or with a version that has them as outlines (COLRv1), Corvi draws most of them itself, in one colour. A font that you install
+counts from the next time the window opens.
 
 ## Remote access
 

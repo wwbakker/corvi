@@ -68,6 +68,42 @@ pub fn Symbols.outline(s: Symbols, letter: u32) -> Option<[u8]> {
     .None
 }
 
+/// The characters that the system draws in colour by itself.
+@derive(Eq, Show)
+pub enum Coloured {
+    Nothing
+    /// The system finds a font for each, as macOS does.
+    Anything
+    /// Those of its one font with colours: groups of characters, from the first to the last.
+    Of { groups: Vec<(u32, u32)> }
+}
+
+pub fn Coloured.has(c: Coloured, letter: u32) -> bool {
+    match c { .Nothing => false, .Anything => true, .Of { groups } => groups.any({ one => one.0 <= letter && letter <= one.1 }) }
+}
+
+/// What to ask Fontconfig about a font, for `coloured_in`.
+pub const COLOURED: str = "%{color} %{outline} %{charset}"
+
+/// What a font has in colour, by Fontconfig's answer: `True False 2a 30-39 1f300-1f321`. Nothing when it is one of outlines: FreeType
+/// draws those of Noto Color Emoji (COLRv1) as nothing at all, and says no word of it.
+pub fn coloured_in(told: str) -> Coloured {
+    let Ok(letters) = try told.strip_prefix("True False ") else { return .Nothing }
+    let groups: Vec<(u32, u32)> = []
+    for group in letters.trim().split(" ") {
+        let ends: Vec<u32> = []
+        for end in group.split("-") {
+            let read: Option<u64> = try std.num.parse_u64_radix(end, 16)
+            let .Some(letter) = read else { return .Nothing }
+            if letter > 0x10FFFF { return .Nothing }
+            ends.push(letter.to_u32())
+        }
+        if ends.len() > 2 { return .Nothing }
+        groups.push((ends[0], ends[ends.len() - 1]))
+    }
+    .Of { groups }
+}
+
 /// Finds the characters of a stream of text that comes in pieces, which may end halfway a character.
 @derive(Copy, Eq, Show)
 pub struct Letters { cp: u32 = 0, left: u32 = 0 }

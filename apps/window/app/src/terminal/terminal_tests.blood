@@ -342,7 +342,6 @@ test "the symbols that agents print are painted out of our own font, and copied 
 }
 
 test "a symbol of two columns is painted in two, with all that is joined to it as one" {
-    if std.os.macos() { return }
     provide { std.sys.Host } {
         let d = Desk.with_shell()
         let Ok(data) = try std.sys.Fs.read("../fonts/CorviSymbols.ttf") else { assert false; return }
@@ -355,5 +354,24 @@ test "a symbol of two columns is painted in two, with all that is joined to it a
         // The row that did not change keeps it when another is printed.
         d.prints("\r\nx⭐")
         assert d.m.consoles[0].pane.snap_wide_pua == [1, 4, 0x100000001] && d.row(1) == "x\u{102B50}"
+    }
+}
+
+test "a symbol that the system has in colour stays what it is, and is asked for as a picture" {
+    provide { std.sys.Host } {
+        let d = Desk.with_shell()
+        let Ok(data) = try std.sys.Fs.read("../fonts/CorviSymbols.ttf") else { assert false; return }
+        d.m.icon_font.marks = corvi_core.Symbols.of(move data)
+        d.m.icon_font.coloured = .Of { groups: [(0x26A1, 0x26A1), (0x270B, 0x270B), (0x1F300, 0x1F9FF)] }
+        d.prints("a⚡b👍🏽c✅⏵✋🏽⚡\u{FE0F}")
+        let shown = "a⚡\u{FE0F}b👍🏽c\u{102705}\u{1023F5}✋\u{FE0F}🏽⚡\u{FE0F}"
+        std.test.assert_eq("shown", d.row(0), shown)
+        d.m.paint_marks()
+        std.test.assert_eq("painted again", d.row(0), shown)
+        assert d.m.consoles[0].pane.snap_wide_pua == [1, 4, 7, 10, 12]
+        d.m.pointed = .Some(Pointed { is_terminal: true, url: "" })
+        d.m.update(.Pointed(.SelectAll))
+        d.m.press(.Copy)
+        assert d.m.copied is .Some(text) && text.contains("a⚡b👍🏽c✅⏵✋🏽⚡")
     }
 }

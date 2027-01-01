@@ -91,3 +91,10 @@ fn Model.find_faces(mut m: Model) -> bool needs { std.sys.Process } {
     let own = told_by(["fc-match", "--format=%{file}", "monospace"])
     !own.is_empty() && told_by(["fc-match", "--format=%{file}", "monospace:charset=$ICON"]) == own
 }
+
+/// Which emoji the system has in colour. The question is the first that Blood itself asks, so its font is the one that is drawn with. When
+/// Blood would go on to other names, this answers that there are none, and the terminal has them in one colour.
+fn coloured_here() -> corvi_core.Coloured needs { std.sys.Process } {
+    if std.os.macos() { return .Anything }
+    corvi_core.coloured_in(told_by(["fc-match", "--format=${corvi_core.COLOURED}", "emoji:color=true"]))
+}

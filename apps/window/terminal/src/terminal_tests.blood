@@ -5,9 +5,34 @@ test "a symbol that is part of a joined one is not painted by itself" {
     provide { std.sys.Host } {
         let Ok(data) = try std.sys.Fs.read("../fonts/CorviSymbols.ttf") else { assert false; return }
         let .Some(font) = corvi_core.Symbols.of(move data) else { assert false; return }
-        for text in ["❤️\u{200D}🔥", "⛓\u{200D}💥", "☝🏽", "✔️"] { std.test.assert_eq(text, marks_in(text, font).len(), 0) }
-        assert marks_in("✔ ☝", font).len() == 2
-        if !std.os.macos() { assert marks_in("👩\u{200D}🚀🔥", font).len() == 2 }
+        for text in ["❤️\u{200D}🔥", "⛓\u{200D}💥", "☝🏽", "✔️"] {
+            for coloured in [corvi_core.Coloured.Nothing, .Anything, .Of { groups: [(0x26A1, 0x26A1), (0x1F300, 0x1FAFF)] }] {
+                std.test.assert_eq(text, marks_in(text, font, coloured).len(), 0)
+            }
+        }
+        assert marks_in("✔ ☝", font, .Nothing).len() == 2
+        assert marks_in("👩\u{200D}🚀🔥", font, .Nothing).len() == 2
+    }
+}
+
+/// The symbols that are painted out of our own font, one after the other.
+priv fn painted(text: str, font: corvi_core.Symbols, coloured: corvi_core.Coloured) -> str {
+    let out = ""
+    for mark in marks_in(text, font, coloured) { if mark.is_ours { out.push(text[mark.from..mark.to]) } }
+    out
+}
+
+test "a symbol of two columns is left to the system where that has it in colour" {
+    provide { std.sys.Host } {
+        let Ok(data) = try std.sys.Fs.read("../fonts/CorviSymbols.ttf") else { assert false; return }
+        let .Some(font) = corvi_core.Symbols.of(move data) else { assert false; return }
+        let text = "⏵ ✅ ☰ 👍🏽 👩\u{200D}🚀 🫠 ⎿"
+        let some = corvi_core.Coloured.Of { groups: [(0x2705, 0x2705), (0x1F300, 0x1F9FF)] }
+        std.test.assert_eq("no colours", painted(text, font, .Nothing), "⏵✅☰👍🏽👩\u{200D}🚀🫠⎿")
+        // A trigram is no emoji, and the last one is newer than that font.
+        std.test.assert_eq("a font with colours", painted(text, font, some), "⏵☰🫠⎿")
+        std.test.assert_eq("a Mac", painted(text, font, .Anything), "⏵⎿")
+        std.test.assert_eq("asked for as text", painted("✅\u{FE0E}", font, some), "✅")
     }
 }
 
