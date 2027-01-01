@@ -90,6 +90,8 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         }
         prose(mut v, "history", corvi_core.history_told(history, m.shelf.now), 12.0, p.muted)
         if !history.problem.is_empty() { prose(mut v, "uncommitted", "Not committed: ${history.problem}", 12.0, p.error) }
+        let left_out = corvi_core.left_out_told(history)
+        if !left_out.is_empty() { prose(mut v, "left-out", left_out, 12.0, p.muted) }
         if !is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, one.workspace, remote, mut v) } }
     }
 }

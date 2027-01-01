@@ -23,3 +23,14 @@ test "a Corvi from before addresses and approvals is read too" {
     let list = std.json.decode<corvi_api.ScheduleList>("{\"schedules\":[{\"id\":\"deps\",\"file\":\"deps.schedule.md\",\"title\":\"Deps\",\"cron\":\"0 9 * * 1\",\"enabled\":true,\"text\":\"Update.\",\"revision\":\"r1\",\"runs\":[]}]}")?
     assert standing_of(list.schedules[0]) is .Older && list.setup_scripts.is_empty()
 }
+
+fn told_of_left_out(paths: Vec<str>) -> str { left_out_told(corvi_api.ProjectHistory { left_out: paths.clone() }) }
+
+test "what the user's own ignore file keeps out is named, five at most" {
+    std.test.assert_eq("none", told_of_left_out([]), "")
+    std.test.assert_eq("one", told_of_left_out(["PLAN.md"]), "Not in the history, because your own git ignore file names it: PLAN.md. To keep it, add it to the project's .gitignore with a ! before it.")
+    std.test.assert_eq("two", told_of_left_out(["PLAN.md", "tmp/"]), "Not in the history, because your own git ignore file names them: PLAN.md, tmp/. To keep one, add it to the project's .gitignore with a ! before it.")
+    std.test.assert_eq("not known", left_out_told(corvi_api.ProjectHistory { left_out_problem: "it hangs" }), "Git does not say what your own git ignore file keeps out of the history: it hangs")
+    assert told_of_left_out(["1", "2", "3", "4", "5"]).contains(": 1, 2, 3, 4, 5. To")
+    assert told_of_left_out(["1", "2", "3", "4", "5", "6", "7"]).contains(": 1, 2, 3, 4, 5 and 2 more. To")
+}

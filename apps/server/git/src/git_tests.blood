@@ -96,6 +96,38 @@ test "a worktree has its own branch, and is removed with it once that landed" {
     }
 }
 
+test "what only the user's own ignore file keeps out is told, and nothing else" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let app = with_remote(folder.path())?
+            for name in ["notes/deep", "node_modules/x", "kept"] { std.sys.Fs.make_dir_all("$app/$name")? }
+            assert left_out_by_user(app)?.is_empty()
+            write(app, ".gitignore", "*.secret\n*.log\n")?
+            write(app, "mine.secret", "x")?
+            assert left_out_by_user(app)?.is_empty()
+
+            write(folder.path(), "ignore", "PLAN.md\nnode_modules/\n*.log\na.txt\n")?
+            let _ = must(app, ["config", "core.excludesFile", "${folder.path()}/ignore"])?
+            write(app, "kept/.gitignore", "!PLAN.md\n")?
+            // `both.log` is named by both files, and `a.txt` is in the history.
+            for name in ["PLAN.md", "notes/deep/PLAN.md", "notes/deep/a \"b\".log", "notes/one.md", "node_modules/x/1", "kept/PLAN.md", "both.log"] { write(app, name, "x")? }
+            assert left_out_by_user(app)? == ["PLAN.md", "node_modules/", "notes/deep/PLAN.md"]
+            write(app, ".gitignore", "*.secret\n")?
+            assert left_out_by_user(app)? == ["PLAN.md", "both.log", "node_modules/", "notes/deep/PLAN.md", "notes/deep/a \"b\".log"]
+            // A folder that the repository keeps out from within as well is not for the user's file to give back.
+            write(app, "node_modules/.gitignore", "*\n")?
+            assert !left_out_by_user(app)?.contains("node_modules/")
+            write(app, "node_modules/.gitignore", "x/\n")?
+            assert left_out_by_user(app)?.contains("node_modules/")
+            assert (try left_out_by_user(folder.path())) is .Err(_)
+        }
+    }
+}
+
 test "a clone is its source's equal, and gives its branches back" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("corvi-git")?

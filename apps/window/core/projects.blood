@@ -71,6 +71,21 @@ pub fn history_told(h: corvi_api.ProjectHistory, now: std.time.Timestamp) -> str
     if h.uncommitted == 0 { last } else { "$last · ${h.uncommitted} ${if h.uncommitted == 1 { "file" } else { "files" }} to commit" }
 }
 
+/// How many of the files that are left out are named.
+const NAMED: u64 = 5
+
+/// What the user's own git ignore file keeps out of the history, and how to keep it after all, or that this is not known; empty for
+/// nothing.
+pub fn left_out_told(h: corvi_api.ProjectHistory) -> str {
+    if !h.left_out_problem.is_empty() { return "Git does not say what your own git ignore file keeps out of the history: ${h.left_out_problem}" }
+    if h.left_out.is_empty() { return "" }
+    let named: Vec<str> = []
+    for path in h.left_out { if named.len() < NAMED { named.push(path.clone()) } }
+    let more = if h.left_out.len() > NAMED { " and ${h.left_out.len() - NAMED} more" } else { "" }
+    let (them, one) = if h.left_out.len() == 1 { ("it", "it") } else { ("them", "one") }
+    "Not in the history, because your own git ignore file names $them: ${std.text.join(named, ", ")}$more. To keep $one, add it to the project's .gitignore with a ! before it."
+}
+
 // --- Schedules
 
 @derive(Copy, Eq, Show) pub enum Repeat { Day, Weekday, Week, Month, Cron }

@@ -24,6 +24,11 @@ pub struct ProjectHistory {
     @std.Json(omit_empty) latest: Option<ProjectCommit> = .None
     uncommitted: u64 = 0
     @std.Json(omit_empty) problem: str = ""
+    /// What is not in it because the user's own git ignore file names it, and no `.gitignore` of the project: paths, and folders
+    /// with a slash at their end.
+    @std.Json(rename: "leftOut", omit_empty) left_out: Vec<str> = []
+    /// Why that is not known; empty when it is, and from an older Corvi.
+    @std.Json(rename: "leftOutProblem", omit_empty) left_out_problem: str = ""
     @std.Json(omit_empty) remote: Option<ProjectRemote> = .None
     /// Whether git gave no answer: `problem` says why, and the rest says nothing.
     @std.Json(omit_empty) unknown: Option<bool> = .None
