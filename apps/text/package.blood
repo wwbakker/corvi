@@ -1,0 +1,7 @@
+/// JSON and YAML as text: read, and edited in place, so that what nobody asked about stays as it was written. It knows nothing of
+/// Corvi, and does no I/O.
+Package {
+    name: "corvi_text"
+    src: "src"
+    deps: [Dep { name: "yaml", source: .Blood }]
+}

@@ -22,7 +22,7 @@ pub struct Visit {
     outcome: str = ""
 }
 
-fn arriving(flow: corvi_core.Flow, id: str, at: str) -> Visit {
+fn arriving(flow: corvi_flow.Flow, id: str, at: str) -> Visit {
     match step_at(flow, id) {
         .Some(step) => Visit { step: id.clone(), label: step.label.clone(), is_yours: step.kind == "user", from: at.clone() }
         .None => Visit { step: id.clone(), from: at.clone() }
@@ -30,7 +30,7 @@ fn arriving(flow: corvi_core.Flow, id: str, at: str) -> Visit {
 }
 
 /// All visits, the oldest first. The last one has no end while the workflow is at a step.
-pub fn visits_of(flow: corvi_core.Flow) -> Vec<Visit> {
+pub fn visits_of(flow: corvi_flow.Flow) -> Vec<Visit> {
     let all: Vec<Visit> = []
     let now: Option<Visit> = .None
     for event in flow.history {

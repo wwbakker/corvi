@@ -38,18 +38,18 @@ fn Model.lay_form(mut m: Model) {
         return
     }
     let text = m.words(name)
-    let .Some(fields) = corvi_core.front_of(text) else { return }
+    let .Some(fields) = corvi_text.front_of(text) else { return }
     let .Some(at) = m.paper(name) else { return }
     let is_read_only = m.papers[at].pad.is_read_only
     for i in corvi_core.fields_of(kind) {
         let spec = corvi_core.FIELDS[i]
         if spec.kind != "body" && !spec.is_long { continue }
-        let says = if spec.kind == "body" { corvi_core.body_of(text) } else { corvi_core.json_text(fields, [spec.name.clone()]) ?? "" }
+        let says = if spec.kind == "body" { corvi_text.body_of(text) } else { corvi_text.json_text(fields, [spec.name.clone()]) ?? "" }
         m.lay_part(part_name(spec.name, name), if spec.kind != "body" { "" } else if corvi_core.is_code(kind) { "bash" } else { "markdown" }, says, is_read_only)
     }
     if kind != "decision" { return }
-    let links = corvi_core.json_members(corvi_core.json_at(fields, ["from"]) ?? "[]")
-    for i in 0..links.len() { m.lay_part(part_name("because $i", name), "", corvi_core.json_text(links[i].1, ["because"]) ?? "", is_read_only) }
+    let links = corvi_text.json_members(corvi_text.json_at(fields, ["from"]) ?? "[]")
+    for i in 0..links.len() { m.lay_part(part_name("because $i", name), "", corvi_text.json_text(links[i].1, ["because"]) ?? "", is_read_only) }
 }
 
 fn Model.lay_part(mut m: Model, own: str, language: str, says: str, is_read_only: bool) {
@@ -70,14 +70,14 @@ fn Model.part_typed(mut m: Model, part: str) {
     let typed = m.words(part)
     let text = m.words(name)
     if is_why {
-        let links = corvi_core.json_at(corvi_core.front_of(text) ?? "{}", ["from"]) ?? "[]"
-        if corvi_core.front_put(text, "from", .Some(corvi_core.json_put(links, [field[8..field.len()].clone(), "because"], .Some(std.json.encode(typed))))) is .Some(it) { m.rewrite(name, it) }
+        let links = corvi_text.json_at(corvi_text.front_of(text) ?? "{}", ["from"]) ?? "[]"
+        if corvi_text.front_put(text, "from", .Some(corvi_text.json_put(links, [field[8..field.len()].clone(), "because"], .Some(std.json.encode(typed))))) is .Some(it) { m.rewrite(name, it) }
         return
     }
     let is_body = field == "body"
-    if is_body && corvi_core.body_of(text) == typed.trim() { return }
-    let next = if is_body { Option.Some(corvi_core.body_put(text, typed)) }
-    else { corvi_core.front_put(text, field, if typed.is_empty() { .None } else { .Some(std.json.encode(typed)) }) }
+    if is_body && corvi_text.body_of(text) == typed.trim() { return }
+    let next = if is_body { Option.Some(corvi_text.body_put(text, typed)) }
+    else { corvi_text.front_put(text, field, if typed.is_empty() { .None } else { .Some(std.json.encode(typed)) }) }
     if next is .Some(it) { m.rewrite(name, it) }
 }
 

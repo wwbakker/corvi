@@ -65,7 +65,7 @@ fn spot_in(files: [corvi_configuration.ConfigFile], folder: corvi_configuration.
 fn has_same(one: [str], other: [str]) -> bool { one.len() == other.len() && one.all({ it => other.any({ same => same == it }) }) }
 
 /// Whether a step still says what its file says.
-fn is_as_file(flow: corvi_core.Flow, step: corvi_core.FlowStep, file: corvi_core.FlowStep) -> bool {
+fn is_as_file(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, file: corvi_flow.FlowStep) -> bool {
     if step.label != file.label || step.kind != file.kind || step.halt != file.halt || step.phase != file.phase || step.instructions.trim() != file.instructions.trim() { return false }
     // A file that lists none leaves the names to the ways out.
     if file.outcomes.is_empty() { return step.outcomes.all({ outcome => flow.edges.any({ it => it.from == step.id && it.outcome == outcome }) }) }
@@ -85,20 +85,20 @@ fn seen_from(known: corvi_configuration.Known, folder: corvi_configuration.Folde
 /// How a template on a shelf names the step file that the change names so. The key of a repository's file has the name of the
 /// checkout in it, which can be another elsewhere, so the repository's own templates do without where they can.
 fn pointer_from(known: corvi_configuration.Known, folder: corvi_configuration.Folder, workspace: str, name: str) -> str {
-    if corvi_core.Pointing.read(name).of != "repository" { return name.clone() }
+    if corvi_flow.Pointing.read(name).of != "repository" { return name.clone() }
     let found = corvi_configuration.match_in(known.files, name, .None, { at => is_step(known, at) && seen_from(known, folder, workspace, at) })
     let at = if found is .One { at } { at } else { return name.clone() }
     let file = known.files[at]
     let viewer = corvi_configuration.Viewer { source: folder.source, origin: folder.origin.clone() }
-    corvi_core.shortest_name(file.id, file.key(), { it =>
+    corvi_flow.shortest_name(file.id, file.key(), { it =>
         corvi_configuration.match_in(known.files, it, .Some(viewer.clone()), { one => is_step(known, one) && seen_from(known, folder, workspace, one) }) == .One { at }
     }) ?? name.clone()
 }
 
 /// The template that a workflow is saved as. A block or a step that still says what its file says points to that file,
 /// and everything else is written out.
-fn template_of(flow: corvi_core.Flow, known: corvi_configuration.Known, folder: corvi_configuration.Folder, workspace: str, spot: Spot, name: str) -> corvi_core.Flow {
-    let insides = corvi_core.Insides { all: [] }
+fn template_of(flow: corvi_flow.Flow, known: corvi_configuration.Known, folder: corvi_configuration.Folder, workspace: str, spot: Spot, name: str) -> corvi_flow.Flow {
+    let insides = corvi_flow.Insides { all: [] }
     let is_itself: Vec<str> = [name.clone(), spot.id.clone(), spot.key.clone()]
     for block in flow.blocks {
         if is_itself.contains(block.workflow) { continue }

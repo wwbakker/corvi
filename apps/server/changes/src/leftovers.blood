@@ -75,7 +75,7 @@ fn strays_in(folder: str, is_wanted: |str| -> bool) -> Vec<str> needs { std.sys.
 /// What stays in the folder of a change that ends, for a person; empty when nothing does.
 fn told_of_strays(change: Change) -> str needs { corvi_base.Commands, std.sys.Fs } {
     let names: Vec<str> = strays_in(change.folder, { path => is_large(path) }).map { name =>
-        "$name (${corvi_core.leftover_size(kilobytes_of("${change.folder}/$name"))})"
+        "$name (${corvi_api.leftover_size(kilobytes_of("${change.folder}/$name"))})"
     }
     if names.is_empty() { "" } else { "${std.text.join(names, ", ")} stayed in the folder of the change (see Leftovers)" }
 }

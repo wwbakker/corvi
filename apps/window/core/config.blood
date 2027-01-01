@@ -8,15 +8,9 @@ pub const FILE_KINDS: [(str, str, str); 9] = [
     ("principle", ".principle.md", "design principle"), ("decision", ".decision.md", "design decision")
 ]
 
-fn last_name(path: str) -> str {
-    let from: u64 = 0
-    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1 } }
-    path[from..path.len()].clone()
-}
-
 /// What kind of file a path is, by its name; "skill" for the file a skill opens as, and empty for any other.
 pub fn kind_of(path: str) -> str {
-    let name = last_name(path)
+    let name = corvi_flow.last_name(path)
     for (kind, ending, _) in FILE_KINDS { if name.len() > ending.len() && name.ends_with(ending) { return kind.clone() } }
     if name == "SKILL.md" && path.contains("/") { "skill" } else { "" }
 }

@@ -1,4 +1,5 @@
-/// What Corvi's server and its clients say to each other: the shapes and the words, and nothing that does anything.
+/// What Corvi's server and its clients say to each other: the shapes, and the words that both use
+/// for them. It reads and changes nothing.
 /// What the phone app uses of it is in `phone`.
 Package {
     name: "corvi_api"

@@ -1,4 +1,4 @@
-namespace corvi_core
+namespace corvi_flow
 
 priv const GRAPH: str = "label: Feature\nstart: plan\n# What each step does is its file's.\nsteps:\n  - { id: plan, step: plan, position: { x: 0, y: 0 } }\n  - { id: review, step: review, position: { x: 0, y: 160 } }\nedges:\n  - { from: plan, to: review }\n  - { from: review, to: plan, outcome: again }\n  - { from: review, outcome: good }\n"
 
@@ -177,7 +177,7 @@ test "the workflow of a change is written with where it is, and reads as it was"
     flow.current = "review"
     flow.status = "waiting"
     flow.steps[0].instructions = "One\n\n  two \x07 three"
-    let json = yaml_json(flow.file_text()) ?? "no"
-    assert json_text(json, ["current"]) == .Some("review") && json_text(json, ["status"]) == .Some("waiting")
-    assert json_text(json, ["steps", "0", "instructions"]) == .Some("One\n\n  two \x07 three")
+    let json = corvi_text.yaml_json(flow.file_text()) ?? "no"
+    assert corvi_text.json_text(json, ["current"]) == .Some("review") && corvi_text.json_text(json, ["status"]) == .Some("waiting")
+    assert corvi_text.json_text(json, ["steps", "0", "instructions"]) == .Some("One\n\n  two \x07 three")
 }

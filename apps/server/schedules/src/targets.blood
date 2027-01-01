@@ -4,7 +4,7 @@ namespace corvi_schedules
 const STARTED: [corvi_configuration.Kind; 3] = [.Prompt, .Script, .Workflow]
 
 @derive(Eq, Show)
-enum Does { Prompt { it: corvi_configuration.Prompt }, Script { it: corvi_configuration.Script }, Workflow { flow: corvi_core.Flow } }
+enum Does { Prompt { it: corvi_configuration.Prompt }, Script { it: corvi_configuration.Script }, Workflow { flow: corvi_flow.Flow } }
 
 /// One of them, as it was read. `text` is all that would run, which is what an approval is for: of a workflow with its steps
 /// written out, so that a step that changes needs another one too.

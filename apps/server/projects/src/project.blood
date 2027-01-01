@@ -206,7 +206,7 @@ fn with_profile(text: str, whose: str, name: str) -> Option<str> {
     if !name.is_empty() { now.push((whose.clone(), corvi_base.text_value(name))) }
     if now.is_empty() { return corvi_configuration.with_front(text, PROFILES, .None) }
     let written: Option<str> = if name.is_empty() { .None } else { .Some(corvi_base.text_value(name).encode()) }
-    if corvi_core.front_put_under(text, PROFILES, whose, written) is .Some(next) { return .Some(next) }
+    if corvi_text.front_put_under(text, PROFILES, whose, written) is .Some(next) { return .Some(next) }
     corvi_configuration.with_front(text, PROFILES, .Some(corvi_base.object_of(now)))
 }
 

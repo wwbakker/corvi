@@ -17,7 +17,7 @@ pub struct Offers { from: u64, all: Vec<Offer> }
 /// The fields at the top of a file and where they start; of a workflow that is all of it.
 fn yaml_of(kind: str, text: str) -> Option<(str, u64)> {
     if kind == "workflow" { return .Some((text.clone(), 0)) }
-    let parts = parts_of(text)?
+    let parts = corvi_text.parts_of(text)?
     .Some((parts.fields, 4))
 }
 
@@ -49,7 +49,7 @@ pub fn field_marks(kind: str, text: str) -> Vec<Mark> {
         let (from, to) = rest_of_line(fields, e.offset)
         return [Mark { from: base + from, to: base + to, why: e.msg.clone(), is_error: true }]
     }
-    let json = yaml_json(fields) ?? return []
+    let json = corvi_text.yaml_json(fields) ?? return []
     let out: Vec<Mark> = []
     if json != "null" && !json.starts_with("{") {
         let (from, to) = rest_of_line(fields, 0)
@@ -59,11 +59,11 @@ pub fn field_marks(kind: str, text: str) -> Vec<Mark> {
     let lines = fields.split("\n")
     let starts = starts_of(lines)
     for i in 0..lines.len() {
-        let name = key_of(lines[i]) ?? continue
+        let name = corvi_text.key_of(lines[i]) ?? continue
         let start = base + starts[i]
         let after = lines[i].find(":") ?? continue
         // Fields in braces have no lines of their own.
-        let value = json_at(json, [name.clone()]) ?? continue
+        let value = corvi_text.json_at(json, [name.clone()]) ?? continue
         let .Some(at) = spec_of(kind, name) else {
             out.push(Mark { from: start, to: start + after, why: "$name is not a field that Corvi reads here.", is_error: false })
             continue
@@ -75,10 +75,10 @@ pub fn field_marks(kind: str, text: str) -> Vec<Mark> {
         }
         let values = values_of(spec)
         if values.is_empty() { continue }
-        let end = if field_lines(lines, name) is .Some((_, to)) { base + starts[to] - 1 } else { start + lines[i].len() }
+        let end = if corvi_text.field_lines(lines, name) is .Some((_, to)) { base + starts[to] - 1 } else { start + lines[i].len() }
         // A value on lines of its own is said to be wrong at the name.
         let own = lines[i][after + 1..lines[i].len()]
-        let word = own[0..own.len() - remark_of(lines[i]).len()].trim()
+        let word = own[0..own.len() - corvi_text.remark_of(lines[i]).len()].trim()
         let (from, to) = if word.is_empty() { (start, start + after) } else { value_place(text, start + after + 1, word) }
         let one_of = std.text.join(values, ", ")
         if spec.kind == "choices" {
@@ -87,22 +87,22 @@ pub fn field_marks(kind: str, text: str) -> Vec<Mark> {
                 continue
             }
             let seen = start + after + 1
-            for (_, raw) in json_members(value) {
-                let item = json_text(raw, []) ?? raw
+            for (_, raw) in corvi_text.json_members(value) {
+                let item = corvi_text.json_text(raw, []) ?? raw
                 let (a, b) = word_place(text, seen, end, item) ?? (from, to)
                 if b > seen { seen = b }
                 if !values.contains(item) { out.push(Mark { from: a, to: b, why: "$item is not one of $one_of.", is_error: true }) }
             }
             continue
         }
-        let said = if value.starts_with("\"") { json_text(value, []) ?? "" } else { value.clone() }
+        let said = if value.starts_with("\"") { corvi_text.json_text(value, []) ?? "" } else { value.clone() }
         let is_flag = said == "true" || said == "false"
         if !values.contains(said) { out.push(Mark { from, to, why: if value.starts_with("[") || value.starts_with("{") { "$name is one of $one_of." } else { "$said is not one of $one_of." }, is_error: !spec.is_open || value.starts_with("[") || value.starts_with("{") }) }
         else if is_flag && value.starts_with("\"") { out.push(Mark { from, to, why: "Write $said without quotes.", is_error: true }) }
     }
     for i in fields_of(kind) {
         let spec = FIELDS[i]
-        if spec.is_required && spec.kind != "body" && json_at(json, [spec.name.clone()]) is .None { out.push(Mark { from: 0, to: 3, why: "${spec.name} is required.", is_error: true }) }
+        if spec.is_required && spec.kind != "body" && corvi_text.json_at(json, [spec.name.clone()]) is .None { out.push(Mark { from: 0, to: 3, why: "${spec.name} is required.", is_error: true }) }
     }
     out
 }
@@ -156,11 +156,11 @@ pub fn said_marks(kind: str, text: str, said: [str], is_error: bool, own: [Mark]
     let starts = starts_of(lines)
     for one in said {
         let way = way_in(one) ?? continue
-        let .Some((line, _)) = field_lines(lines, way[0]) else { continue }
+        let .Some((line, _)) = corvi_text.field_lines(lines, way[0]) else { continue }
         let field = (starts[line], starts[line] + lines[line].len())
-        let place = yaml_place(fields, way)
+        let place = corvi_text.yaml_place(fields, way)
         // Of an item that lacks something, or is wrong as a whole, it is the name.
-        if place.is_none() && way.len() > 1 { place = yaml_place(fields, [way[0].clone(), way[1].clone(), "id"]) }
+        if place.is_none() && way.len() > 1 { place = corvi_text.yaml_place(fields, [way[0].clone(), way[1].clone(), "id"]) }
         let (from, to) = place ?? field
         let (first, last) = if way.len() == 1 { field } else { (from, to) }
         if own.any({ mark => (mark.is_error || !is_error) && mark.from >= base + first && mark.from <= base + last }) { continue }
@@ -192,7 +192,7 @@ pub fn field_offers(kind: str, text: str, at: u64, is_asked: bool) -> Option<Off
         let all: Vec<Offer> = []
         for i in fields_of(kind) {
             let spec = FIELDS[i]
-            if spec.kind == "body" || field_lines(lines, spec.name) is .Some(_) { continue }
+            if spec.kind == "body" || corvi_text.field_lines(lines, spec.name) is .Some(_) { continue }
             let detail = if spec.is_required { "required" } else if spec.fallback.is_empty() { "" } else { "default: ${spec.fallback}" }
             all.push(Offer { label: spec.name.clone(), detail, about: spec.about.clone(), apply: "${spec.name}: " })
         }
@@ -201,7 +201,7 @@ pub fn field_offers(kind: str, text: str, at: u64, is_asked: bool) -> Option<Off
     // A value: after the name of its field, or after a dash under it.
     let lead = fields[start..from].clone()
     let is_item = lead.trim() == "-" && lead.ends_with(" ")
-    let named = if is_item { owner_of(fields[0..start]) } else { key_of(lead) }
+    let named = if is_item { owner_of(fields[0..start]) } else { corvi_text.key_of(lead) }
     let name = named?
     let spec = FIELDS[spec_of(kind, name)?]
     let values = values_of(spec)
@@ -238,7 +238,7 @@ priv fn owner_of(above: str) -> Option<str> {
     let lines = above.split("\n")
     for i in 0..lines.len() {
         let line = lines[lines.len() - 1 - i].clone()
-        if key_of(line) is .Some(name) { return .Some(name) }
+        if corvi_text.key_of(line) is .Some(name) { return .Some(name) }
         if !line.is_empty() && !line.starts_with(" ") && !line.starts_with("-") && !line.starts_with("#") { return .None }
     }
     .None

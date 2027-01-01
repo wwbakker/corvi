@@ -1,5 +1,5 @@
 /// Reading and writing the fields of configuration files.
-namespace corvi_core
+namespace corvi_text
 
 test "yaml reads as JSON" {
     let text = "# A remark\nlabel: Say hello\ncount: 3\nzero: 012\non: true\nnone:\nquoted: \"true\"\nlist: [a, \"b c\"]\nsteps:\n  - { id: plan, position: { x: 0, y: -160 } }\nlong: |\n  one\n\n  two\n"
@@ -59,13 +59,6 @@ test "the text under the fields" {
 test "a workflow is turned off at its top" {
     std.test.assert_eq("yaml_put", yaml_put("# About it\nlabel: A\n", "enabled", .Some("false"), true) ?? "no", "# About it\nenabled: false\nlabel: A\n")
     std.test.assert_eq("yaml_put", yaml_put("enabled: false\nlabel: A\n", "enabled", .None, true) ?? "no", "label: A\n")
-}
-
-test "two texts beside each other" {
-    let marks = ""
-    for (side, line) in compare_lines("a\nb\nc\nd\n", "a\nx\nc\nd\ne\n") { marks.push("${match side { .Both => "=", .Left => "-", .Right => "+" }}$line ") }
-    assert marks == "=a -b +x =c =d +e = "
-    assert compare_lines("same", "same").len() == 1 && compare_lines("", "a\nb").len() == 3
 }
 
 test "one text deep in a file is changed where it stands" {

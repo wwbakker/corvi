@@ -71,9 +71,12 @@ one program.
   `app.blood` has all of their paths and commands. What builds in the checkout goes through its `Workshop`, one at a time, so
   that setting voice up is there too (`speech.blood`). `voice/`: speech for clients, by the program of `speech/`, and which
   models there are.
-- `../api` (`corvi_api`): the types of the API, which the server writes its answers with and its clients read them with. It
-  does nothing. `../api/phone` (`corvi_phone_api`) has the ones that the phone app uses too, in the same namespace: a package that
+- `../api` (`corvi_api`): the types of the API, which the server writes its answers with and its clients read them with,
+  and the words that both use for them (`leftover_size`). `../api/phone` (`corvi_phone_api`) has the ones that the phone app uses too, in the same namespace: a package that
   uses one names it as well.
+- `../text` (`corvi_text`) and `../flow` (`corvi_flow`): what the window uses too, and belongs to neither. `text` reads JSON and YAML and edits
+  them in place (`front_put`, `yaml_set`, `json_put`), so that the rest of a file stays as it was written, and knows nothing of Corvi. `flow` has
+  a workflow (`Flow`) with its rules and its files, and how one configuration file names another (`Pointing`). Neither does I/O.
 - `trials/`: small programs that prove what the server stands on, for a new version of Blood or another system: `fields`
   (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and
   WebSockets of many at once).
@@ -84,7 +87,7 @@ one program.
 - `speech/`: `whisper-stream`, which `scripts/voice-setup.ts` builds (`src/speech.ts`), for a user or for `updates/`, and `voice/` starts.
   `dictation.blood` is all of it that needs no whisper.cpp.
 
-The Blood workspace is `apps/workspace.blood`, with the packages of the window, the phone app and the API: only packages of one workspace share code.
+The Blood workspace is `apps/workspace.blood`, with the packages of the window, the phone app, the API and what is shared: only packages of one workspace share code.
 
 ## Invariants
 

@@ -7,7 +7,7 @@ priv fn set_at(x: f32, y: f32) -> ui.Box {
 }
 
 /// The steps, their frames and the ways between them, `map.zoom` times as large.
-pub fn paint_bench<Msg>(b: Bench, p: Palette, flow: corvi_core.Flow, map: BenchMap, mut v: ui.View<Msg>) {
+pub fn paint_bench<Msg>(b: Bench, p: Palette, flow: corvi_flow.Flow, map: BenchMap, mut v: ui.View<Msg>) {
     let w = map.all.w * map.zoom
     let h = map.all.h * map.zoom
     v.stack("steps", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
@@ -70,7 +70,7 @@ priv fn draw_roads(b: Bench, p: Palette, map: BenchMap, mut c: ui.canvas.Ctx) {
 }
 
 /// The way that is being drawn, over the steps: to the pointer, or as it will run once it is let go over a step.
-priv fn draw_way(b: Bench, p: Palette, flow: corvi_core.Flow, map: BenchMap, to: Option<(Road, str)>, mut c: ui.canvas.Ctx) {
+priv fn draw_way(b: Bench, p: Palette, flow: corvi_flow.Flow, map: BenchMap, to: Option<(Road, str)>, mut c: ui.canvas.Ctx) {
     if to is .Some((road, _)) { return draw_road(map, road, p.accent, 2.4, mut c) }
     let .Way { from, at } = b.grip else { return }
     let start = map.start
@@ -87,7 +87,7 @@ priv fn end_box<Msg>(p: Palette, key: str, name: str, at: Area, zoom: f32, color
     }
 }
 
-priv fn block_frame<Msg>(b: Bench, p: Palette, flow: corvi_core.Flow, map: BenchMap, i: u64, mut v: ui.View<Msg>) {
+priv fn block_frame<Msg>(b: Bench, p: Palette, flow: corvi_flow.Flow, map: BenchMap, i: u64, mut v: ui.View<Msg>) {
     let one = flow.blocks[map.frames[i].block].clone()
     let at = map.shown(map.frames[i].area)
     let is_on = b.chosen == .Block(one.id.clone())
@@ -98,14 +98,14 @@ priv fn block_frame<Msg>(b: Bench, p: Palette, flow: corvi_core.Flow, map: Bench
 }
 
 /// How often a step was finished.
-priv fn times_done(flow: corvi_core.Flow, step: str) -> u64 {
+priv fn times_done(flow: corvi_flow.Flow, step: str) -> u64 {
     let count: u64 = 0
     for one in flow.history { if one.event == "done" && one.step == step { count += 1 } }
     count
 }
 
 /// What is said of a step under its name, and in which colour.
-priv fn step_marks(b: Bench, p: Palette, flow: corvi_core.Flow, step: corvi_core.FlowStep) -> Vec<(str, ui.Color)> {
+priv fn step_marks(b: Bench, p: Palette, flow: corvi_flow.Flow, step: corvi_flow.FlowStep) -> Vec<(str, ui.Color)> {
     let out: Vec<(str, ui.Color)> = []
     if !b.is_template {
         if step.id == flow.current && flow.status != "finished" { out.push((if flow.status == "waiting" { "waits for you" } else { "now" }, if flow.status == "waiting" { p.warn } else { p.ok })) }
@@ -120,7 +120,7 @@ priv fn step_marks(b: Bench, p: Palette, flow: corvi_core.Flow, step: corvi_core
     out
 }
 
-priv fn step_box<Msg>(b: Bench, p: Palette, flow: corvi_core.Flow, map: BenchMap, i: u64, mut v: ui.View<Msg>) {
+priv fn step_box<Msg>(b: Bench, p: Palette, flow: corvi_flow.Flow, map: BenchMap, i: u64, mut v: ui.View<Msg>) {
     let step = flow.steps[i].clone()
     let at = map.shown(map.steps[i])
     let z = map.zoom
@@ -170,9 +170,9 @@ pub fn carried_step<Msg>(b: Bench, p: Palette, map: BenchMap, mut v: ui.View<Msg
 }
 
 /// What an event on the drawing is read with.
-pub struct BenchEar { priv map: BenchMap, priv flow: corvi_core.Flow, priv has_knobs: bool, priv is_held: bool }
+pub struct BenchEar { priv map: BenchMap, priv flow: corvi_flow.Flow, priv has_knobs: bool, priv is_held: bool }
 
-pub fn Bench.ear(b: Bench, flow: corvi_core.Flow, map: BenchMap) -> BenchEar { BenchEar { map: map.clone(), flow: flow.clone(), has_knobs: !b.is_locked, is_held: !(b.grip is .Nothing) } }
+pub fn Bench.ear(b: Bench, flow: corvi_flow.Flow, map: BenchMap) -> BenchEar { BenchEar { map: map.clone(), flow: flow.clone(), has_knobs: !b.is_locked, is_held: !(b.grip is .Nothing) } }
 
 /// What an event on the drawing does to it; none when it is not for the drawing.
 pub fn BenchEar.deed(ear: BenchEar, e: ui.InputEvent) -> Option<BenchDeed> {

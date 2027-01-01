@@ -59,30 +59,30 @@ fn said_of(file: ConfigFile) -> Said {
         }
         .Harness | .Subagent => match read_profile(file.text, file.kind == .Subagent) { .Ok(it) => Said { label: it.label.clone(), is_off: !it.is_on, read: .AProfile { it } }, .Err(reasons) => wrong(reasons) }
         .Step => {
-            let (step, reasons) = corvi_core.step_in(file.text)
+            let (step, reasons) = corvi_flow.step_in(file.text)
             if !reasons.is_empty() { return wrong(reasons) }
             Said { read: .Else, label: step.label.clone(), is_off: corvi_base.flag_field(fields_of(file.text) ?? .Null, "enabled") == .Some(false) }
         }
         // What it points to is looked at when all files are known.
         .Workflow => {
-            let read = corvi_core.flow_in(file.text, file.id)
+            let read = corvi_flow.flow_in(file.text, file.id)
             if !read.reasons.is_empty() { return wrong(read.reasons.clone()) }
-            let json = corvi_core.yaml_json(file.text) ?? "{}"
-            Said { read: .Else, label: read.flow.label.clone(), is_off: corvi_core.json_at(json, ["enabled"]) == .Some("false") }
+            let json = corvi_text.yaml_json(file.text) ?? "{}"
+            Said { read: .Else, label: read.flow.label.clone(), is_off: corvi_text.json_at(json, ["enabled"]) == .Some("false") }
         }
         .Principle | .Decision => match read_principle(file.text) { .Ok(it) => Said { label: it.summary.clone(), read: .APrinciple { it } }, .Err(reasons) => wrong(reasons) }
     }
 }
 
-/// The files in the words of the window, which reads workflows in the same way. Their places are in the second list.
-fn flow_files(known: Known) -> (Vec<corvi_core.FlowFile>, Vec<u64>) {
-    let all: Vec<corvi_core.FlowFile> = []
+/// The files as `corvi_flow` takes them. Their places are in the second list.
+fn flow_files(known: Known) -> (Vec<corvi_flow.FlowFile>, Vec<u64>) {
+    let all: Vec<corvi_flow.FlowFile> = []
     let places: Vec<u64> = []
     for i in 0..known.files.len() {
         let file = known.files[i]
         if (file.kind != .Workflow && file.kind != .Step) || !file.is_readable { continue }
         places.push(i)
-        all.push(corvi_core.FlowFile {
+        all.push(corvi_flow.FlowFile {
             key: file.key(), path: file.relative.clone(), kind: file.kind.word(), id: file.id.clone(), source: file.source.word(), origin: file.origin.clone(), label: "", text: file.text.clone(), is_on: true
         })
     }
@@ -95,8 +95,8 @@ fn Known.weigh_workflows(mut known: Known) {
     for i in 0..files.len() {
         let at = places[i]
         if known.files[at].kind != .Workflow || known.said[at].read == .Nothing { continue }
-        let read = corvi_core.flow_in(files[i].text, files[i].id)
-        let filled = corvi_core.flow_filled(files, i, read.flow.clone(), [i])
+        let read = corvi_flow.flow_in(files[i].text, files[i].id)
+        let filled = corvi_flow.flow_filled(files, i, read.flow.clone(), [i])
         for gap in filled.gaps {
             known.said[at].add_problem(gap.reason)
             known.said[at].unresolved.push(gap.reason.clone())
@@ -105,7 +105,7 @@ fn Known.weigh_workflows(mut known: Known) {
         let check = filled.flow.check()
         if check.errors.is_empty() {
             let (whole, misfits) = filled.flow.expand(filled.insides, "")
-            check = if misfits.is_empty() { whole.check() } else { corvi_core.FlowCheck { errors: misfits, warnings: [] } }
+            check = if misfits.is_empty() { whole.check() } else { corvi_flow.FlowCheck { errors: misfits, warnings: [] } }
         }
         for one in check.errors { known.said[at].add_problem(one) }
         for one in check.warnings { known.said[at].add_warning(one) }
@@ -116,12 +116,12 @@ fn Known.weigh_workflows(mut known: Known) {
 pub fn Known.is_usable(known: Known, at: u64) -> bool { known.counts(at) && known.said[at].problems.is_empty() }
 
 /// A template with the content of everything it points to written out; none when it cannot be used.
-pub fn Known.template(known: Known, at: u64) -> Option<corvi_core.Flow> {
+pub fn Known.template(known: Known, at: u64) -> Option<corvi_flow.Flow> {
     if known.files[at].kind != .Workflow || !known.is_usable(at) { return .None }
     let (files, places) = flow_files(known)
     for i in 0..files.len() {
         if places[i] != at { continue }
-        let filled = corvi_core.flow_filled(files, i, corvi_core.flow_in(files[i].text, files[i].id).flow.clone(), [i])
+        let filled = corvi_flow.flow_filled(files, i, corvi_flow.flow_in(files[i].text, files[i].id).flow.clone(), [i])
         let (whole, _) = filled.flow.expand(filled.insides, "")
         return .Some(whole)
     }

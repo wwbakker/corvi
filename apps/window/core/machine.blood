@@ -2,15 +2,6 @@
 /// pages of the integrations.
 namespace corvi_core
 
-pub fn leftover_size(kilobytes: u64) -> str {
-    let kb = kilobytes.to_f64()
-    if kb >= 1_048_576.0 {
-        let tenths = (kb / 104_857.6).round().to_u64()
-        return "${tenths / 10}.${tenths % 10} GB"
-    }
-    if kb >= 1024.0 { "${(kb / 1024.0).round().to_u64()} MB" } else { "${kb.round().to_u64()} kB" }
-}
-
 /// What to say of git before it goes; empty without any.
 pub fn leftover_warning(l: corvi_api.Leftover) -> str {
     let own: Vec<str> = []
@@ -155,11 +146,11 @@ pub struct HostAge {
 /// None when it is this Corvi's own, or when there is none.
 pub fn host_age_in(body: str) -> Option<HostAge> {
     let age = HostAge { kinds: [], told: [] }
-    for (_, one) in json_members(json_at(body, ["stale"]) ?? "[]") {
-        let kind = json_text(one, ["kind"]) ?? ""
+    for (_, one) in corvi_text.json_members(corvi_text.json_at(body, ["stale"]) ?? "[]") {
+        let kind = corvi_text.json_text(one, ["kind"]) ?? ""
         // The protocol is a number.
-        let theirs = json_text(one, ["theirs"]) ?? json_at(one, ["theirs"]) ?? ""
-        let ours = json_text(one, ["ours"]) ?? json_at(one, ["ours"]) ?? ""
+        let theirs = corvi_text.json_text(one, ["theirs"]) ?? corvi_text.json_at(one, ["theirs"]) ?? ""
+        let ours = corvi_text.json_text(one, ["ours"]) ?? corvi_text.json_at(one, ["ours"]) ?? ""
         age.told.push(match kind {
             "checkout" => "It was started from $theirs. This Corvi runs from $ours."
             "build" => "It runs build $theirs. This Corvi is build $ours."

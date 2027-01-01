@@ -105,7 +105,7 @@ test "what a change left behind is deleted after a question that names its git" 
     m.granted(.Machine(.Leftovers), 200, "[{\"name\":\"old one\",\"path\":\"/c/old one\",\"kilobytes\":2200,\"entries\":[{\"name\":\"web\",\"directory\":true,\"git\":\"worktree\"}]}]")
     m.update(.Machine(.AskDelete("old one")))
     let .Some(one) = m.leftover_asked() else { assert false }
-    assert corvi_core.leftover_size(one.kilobytes) == "2 MB" && corvi_core.leftover_warning(one).starts_with("web is a git worktree.")
+    assert corvi_api.leftover_size(one.kilobytes) == "2 MB" && corvi_core.leftover_warning(one).starts_with("web is a git worktree.")
     m.update(.Machine(.Delete))
     assert m.asked_of("DELETE") == ["DELETE /ext/leftovers/list/old%20one?workspace=home"]
     m.granted(.Machine(.Deleted), 409, "{\"error\":\"it is a change again\"}")

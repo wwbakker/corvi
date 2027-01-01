@@ -1,0 +1,19 @@
+namespace corvi_text
+
+const FILE: str = "{\"env\":{\"A\":\"1\"},\"later\":{\"x\":[1,2.50]},\"workspaces\":[{\"id\":\"a\"},{\"id\":\"b\",\"settings\":{\"changesRoot\":\"~/b\"}}]}"
+
+test "a text of JSON is read by path" {
+    assert json_text(FILE, ["workspaces", "1", "settings", "changesRoot"]) == .Some("~/b")
+    assert json_at(FILE, ["workspaces", "2"]) is .None && json_at(FILE, ["env", "A", "x"]) is .None && json_text(FILE, ["env"]) is .None
+    assert json_members(FILE).len() == 3
+    assert json_at("no JSON", ["a"]) is .None
+}
+
+test "an edit leaves the rest of the text as it was" {
+    assert json_put(FILE, ["env", "A"], .Some("\"1\"")) == FILE
+    let edited = json_put(FILE, ["workspaces", "0", "settings", "env", "say \"x\""], .Some("true"))
+    assert edited == FILE.replace("{\"id\":\"a\"}", "{\"id\":\"a\",\"settings\":{\"env\":{\"say \\\"x\\\"\":true}}}")
+    assert json_put(edited, ["workspaces", "0"], .None) == "{\"env\":{\"A\":\"1\"},\"later\":{\"x\":[1,2.50]},\"workspaces\":[{\"id\":\"b\",\"settings\":{\"changesRoot\":\"~/b\"}}]}"
+    assert json_put(FILE, ["nothing", "here"], .None) == FILE
+    assert json_put("{\"workspaces\":[]}", ["workspaces", "0"], .Some("{}")) == "{\"workspaces\":[{}]}"
+}

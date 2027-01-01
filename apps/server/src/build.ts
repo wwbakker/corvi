@@ -7,16 +7,13 @@
  *
  * `@corvi/blood` finds or downloads the compiler. Clang has to be there, and the development files of libcurl.
  */
-import { relative } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { Refusal } from "@corvi/blood/node/blood";
-import { blood, buildProgram, prepare, WORKSPACE } from "./program.ts";
+import { blood, buildProgram, prepare } from "./program.ts";
 
-/** The window's reader of YAML, which this uses too. */
-const CORE = fileURLToPath(new URL("../../window/core", import.meta.url));
+/** What the server shares with the window, which belongs to neither. */
+const SHARED = ["api", "text", "flow"];
 const OWN = [
-  "api",
+  ...SHARED,
   "api/phone",
   ...[
     "base",
@@ -93,10 +90,10 @@ const TESTED = [
 
 const test = async (): Promise<void> => {
   await prepare();
-  for (const verb of ["check", "lint"]) await blood([verb, ...OWN, relative(WORKSPACE, CORE)], false);
+  for (const verb of ["check", "lint"]) await blood([verb, ...OWN], false);
   // As the programs run, with every use of memory watched. What a seed drives runs only in Blood's own way.
-  await blood(["test", "api", ...TESTED, "--asan", "--skip-tag", "seeded"], false);
-  await blood(["test", "api", ...TESTED, "--tag", "seeded"], false);
+  await blood(["test", ...SHARED, ...TESTED, "--asan", "--skip-tag", "seeded"], false);
+  await blood(["test", ...SHARED, ...TESTED, "--tag", "seeded"], false);
   // Without whisper.cpp, which only `bun run voice:setup` builds: these tests are about what surrounds it.
   await blood(["test", "server/speech", "--engine", "vm"], false);
 };

@@ -39,7 +39,7 @@ pub struct Viewer { source: Source, origin: str }
 pub fn ConfigFile.viewer(file: ConfigFile) -> Viewer { Viewer { source: file.source, origin: file.origin.clone() } }
 
 /// What a reference says without where the file comes from.
-pub fn without_source(reference: str) -> str { corvi_core.Pointing.read(reference).rest }
+pub fn without_source(reference: str) -> str { corvi_flow.Pointing.read(reference).rest }
 
 /// How specific a source is: more hides less.
 fn Source.rank(source: Source) -> u64 { match source { .Repository => 3, .Project => 2, .Workspace => 1, .Shipped => 0 } }
@@ -64,7 +64,7 @@ pub enum Match { None, One { at: u64 }, Several { all: Vec<u64> } }
 /// Looks a reference up among the files that `counts` says yes to. Those of repositories come first, then the project's, and
 /// then the workspace's.
 pub fn match_in(files: [ConfigFile], reference: str, viewer: Option<Viewer>, counts: |u64| -> bool) -> Match {
-    let pointing = corvi_core.Pointing.read(reference)
+    let pointing = corvi_flow.Pointing.read(reference)
     let from = if viewer is .Some(who) { (who.source.word(), who.origin.clone()) } else { ("", "") }
     let fits: Vec<(str, u64)> = []
     for i in 0..files.len() {
@@ -91,7 +91,7 @@ pub fn match_problem(files: [ConfigFile], what: str, reference: str, found: Matc
 /// The reference for a file that has a new id, in the way it was written, as long as that still names it.
 fn rewritten(reference: str, to: str, target: ConfigFile, names_it: |str| -> bool) -> str {
     let key = key_of(target.source, target.origin, to)
-    if !corvi_core.Pointing.read(reference).of.is_empty() { return key }
+    if !corvi_flow.Pointing.read(reference).of.is_empty() { return key }
     let name = corvi_changes.last_part(to)
     if !reference.contains("/") && names_it(name) { return name }
     if names_it(to) { to.clone() } else { key }

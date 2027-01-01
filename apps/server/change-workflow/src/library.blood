@@ -18,15 +18,15 @@ fn offered_steps(known: corvi_configuration.Known) -> Vec<u64> {
     corvi_configuration.most_specific(known.files, { at => is_step(known, at) }).filter({ at => !known.said[at].is_off })
 }
 
-fn step_in(known: corvi_configuration.Known, at: u64) -> corvi_core.FlowStep {
-    let (step, _) = corvi_core.step_in(known.files[at].text)
+fn step_in(known: corvi_configuration.Known, at: u64) -> corvi_flow.FlowStep {
+    let (step, _) = corvi_flow.step_in(known.files[at].text)
     step
 }
 
 /// How a change names a step file: by the shortest name that finds it alone. Its id when none does.
 fn name_of_step(known: corvi_configuration.Known, at: u64) -> str {
     let file = known.files[at]
-    corvi_core.shortest_name(file.id, file.key(), { name => corvi_configuration.match_in(known.files, name, .None, { it => is_step(known, it) }) == .One { at } }) ?? file.id.clone()
+    corvi_flow.shortest_name(file.id, file.key(), { name => corvi_configuration.match_in(known.files, name, .None, { it => is_step(known, it) }) == .One { at } }) ?? file.id.clone()
 }
 
 fn ids_of(known: corvi_configuration.Known, all: [u64]) -> str {

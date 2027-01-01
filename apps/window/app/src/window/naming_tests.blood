@@ -72,8 +72,8 @@ test "settings that are edited and not saved stay, with the new name" {
     m.prefs.put(["env"], "{\"A\":\"2\"}")
     let after = AS_SAVED.replace("\"Open source\"", "\"Ours\"")
     m.setting_heard(.Named { id: "open-source", name: "Ours" }, 200, after)
-    std.test.assert_eq("the edit", corvi_core.json_at(m.prefs.draft, ["env"]), Option.Some("{\"A\":\"2\"}"))
-    std.test.assert_eq("the name", corvi_core.json_text(m.prefs.draft, ["workspaces", "1", "name"]), Option.Some("Ours"))
+    std.test.assert_eq("the edit", corvi_text.json_at(m.prefs.draft, ["env"]), Option.Some("{\"A\":\"2\"}"))
+    std.test.assert_eq("the name", corvi_text.json_text(m.prefs.draft, ["workspaces", "1", "name"]), Option.Some("Ours"))
     assert m.prefs.is_dirty()
     // Without edits they are as the server has them.
     m.prefs.draft = m.prefs.file()

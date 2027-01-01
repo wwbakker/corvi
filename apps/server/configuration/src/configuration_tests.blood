@@ -228,21 +228,13 @@ test "a checkout's file for projects alone is told that nothing offers it" {
     std.test.assert_eq("for a change", warned_in(.Repository, "change"), [])
 }
 
-test "the window's editor finds nothing wrong with a file that Corvi ships" {
-    for (path, text) in SHIPPED {
-        let .Some(kind) = kind_of(path) else { assert false; return }
-        std.test.assert_eq(path, corvi_core.field_marks(kind.word(), text).map { it => it.why.clone() }, [])
-    }
-}
-
 priv fn made_file(kind: Kind, source: Source, origin: str, id: str, text: str) -> ConfigFile {
     ConfigFile { kind, id: id.clone(), relative: id.clone(), source, origin: origin.clone(), text: text.clone() }
 }
 
-test "every name that the window offers finds that one file here" {
-    for (field, kind, other, text) in [
-        ("---\nbasedOnHarnessProfile: \n---\n", "harness", Kind.Harness, "label: A"), ("---\nfrom:\n  - id: \n---\n", "decision", Kind.Principle, "summary: A")
-    ] {
+/// The window offers names by this, for the files that have a label.
+test "the shortest name for a file finds that one file here" {
+    for (other, text) in [(Kind.Harness, "label: A"), (.Principle, "summary: A")] {
         let kinds: Vec<Kind> = [if other == .Harness { .Harness } else { .Decision }, other]
         let files: Vec<ConfigFile> = []
         for (source, origin, id) in [
@@ -253,17 +245,15 @@ test "every name that the window offers finds that one file here" {
         files.push(made_file(kinds[0], .Project, "", "only", "---\n$text\nreviewed: soon\nharness: [a]\n---\n"))
         let known = Known { files: files.clone(), said: files.map { it => said_of(it) }, skills: [] }
         assert !known.counts(files.len() - 1)
-        let shown: Vec<corvi_api.ConfigFile> = []
-        for at in 0..files.len() { shown.push(known.entry(at, "", [], [])) }
+        for at in 0..files.len() { std.test.assert_eq("a label", known.entry(at, "", [], []).label.is_empty(), !known.counts(at)) }
+        let there = files[0..files.len() - 1].to_vec()
+        let keys = there.map { it => it.key() }
         let n: u64 = 0
         for (source, origin) in [(Source.Workspace, ""), (Source.Project, ""), (Source.Repository, "shop"), (Source.Repository, "site")] {
-            let place = corvi_core.name_place(kind, field, field.len() - 5) ?? { assert false; return }
-            let found = place.offers(shown, corvi_core.Writer { key: "", source: source.word(), origin: origin.clone() }) ?? { assert false; return }
-            for one in found.all {
+            for at in 0..there.len() {
+                let name = corvi_flow.shortest_to(at, keys, (source.word(), origin.clone())) ?? continue
                 n += 1
-                let .One { at } = known.named(kinds, one.label, .Some(Viewer { source, origin: origin.clone() })) else { std.test.assert_eq("finds one", one.label, ""); return }
-                let whose = if files[at].origin.is_empty() { files[at].source.word() } else { "repository ${files[at].origin}" }
-                assert one.detail.ends_with(whose) && (files[at].id == one.label || one.label.ends_with(corvi_changes.last_part(files[at].id)))
+                std.test.assert_eq(name, known.named(kinds, name, .Some(Viewer { source, origin: origin.clone() })), Match.One { at })
             }
         }
         assert n > files.len() * 3

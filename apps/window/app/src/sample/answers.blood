@@ -6,7 +6,7 @@ pub struct Sample {
     /// What the window reads whole: the workspaces, the changes and the terminals.
     server: corvi_core.Server = corvi_core.Server {}
     made: Vec<MadeChange> = []
-    flows: Map<str, corvi_core.Flow> = Map.new()
+    flows: Map<str, corvi_flow.Flow> = Map.new()
     notes: Map<str, str> = Map.new()
     projects: Vec<corvi_api.ProjectRecord> = []
     questions: corvi_api.QuestionsOverview = corvi_api.QuestionsOverview { changes: [] }
@@ -167,9 +167,9 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
 }
 
 priv fn Sample.flow_answer(s: Sample, change: str) -> str {
-    let flow: Option<corvi_core.Flow> = .None
+    let flow: Option<corvi_flow.Flow> = .None
     if s.flows.get_view(change) is .Some(found) { flow = .Some(found.to_owned()) }
-    std.json.encode(corvi_core.FlowAnswer { workflow: move flow, revision: "1", problems: [] })
+    std.json.encode(corvi_flow.FlowAnswer { workflow: move flow, revision: "1", problems: [] })
 }
 
 priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
@@ -444,15 +444,15 @@ priv fn Sample.change_remote(mut s: Sample, method: str, q: Query, body: str) ->
 /// The files of a project are not on any disk here, so no more of its record is changed than what the window shows of it.
 priv fn Sample.change_project(mut s: Sample, q: Query, body: str) -> Option<str> {
     let sent = (try std.json.decode<corvi_api.ProjectUpdate>(body)).ok()?
-    let members = corvi_core.json_members(body)
+    let members = corvi_text.json_members(body)
     for one in mut s.projects {
         if one.id != q.part(1) || one.workspace != q.get("workspace") { continue }
         if sent.is_closed is .Some(is_closed) { one.is_closed = is_closed }
         if sent.title is .Some(title) { one.title = title.clone() }
-        if members.any({ it => it.0 == "defaultWorkflow" }) { one.workflow = corvi_core.json_text(body, ["defaultWorkflow"]) ?? "" }
+        if members.any({ it => it.0 == "defaultWorkflow" }) { one.workflow = corvi_text.json_text(body, ["defaultWorkflow"]) ?? "" }
         let own = one.profiles.clone() ?? corvi_api.ProjectProfiles {}
-        for (whose, _) in corvi_core.json_members(corvi_core.json_at(body, ["harnessProfileDefaults"]) ?? "{}") {
-            let name = corvi_core.json_text(body, ["harnessProfileDefaults", whose.clone()]) ?? ""
+        for (whose, _) in corvi_text.json_members(corvi_text.json_at(body, ["harnessProfileDefaults"]) ?? "{}") {
+            let name = corvi_text.json_text(body, ["harnessProfileDefaults", whose.clone()]) ?? ""
             if whose == "user" { own.user = name.clone() } else { own.subagents = name.clone() }
         }
         one.profiles = .Some(own)
@@ -495,7 +495,7 @@ priv fn Sample.keep_schedule(mut s: Sample, id: str, body: str) -> Option<str> {
         one.title = it.title ?? one.title.clone()
         one.cron = it.cron ?? one.cron.clone()
         if it.target is .Some(target) && offered(target) is .Some(offer) { one = corvi_api.Schedule { change: one.change.clone(), waits: one.waits, runs: one.runs.clone(), next: one.next.clone(), enabled: one.enabled, ..sample_schedule(id, one.title, one.cron, offer) } }
-        if it.change is .Some(change) { one.change = .Some(change.clone()) } else if corvi_core.json_at(body, ["change"]) is .Some(_) { one.change = .None }
+        if it.change is .Some(change) { one.change = .Some(change.clone()) } else if corvi_text.json_at(body, ["change"]) is .Some(_) { one.change = .None }
         if it.waits is .Some(waits) { one.waits = .Some(waits) }
         if it.enabled is .Some(enabled) { one.enabled = enabled }
         if !it.approve.is_empty() { one.approved = true }
@@ -519,7 +519,7 @@ priv fn Sample.make_entry(mut s: Sample, body: str) -> Option<str> {
     let it = (try std.json.decode<corvi_api.NewFeedback>(body)).ok() ?? return .None
     s.count += 1
     let one = corvi_api.FeedbackEntry {
-        id: "new-${s.count}", description: it.description.clone(), kind: corvi_core.json_text(body, ["kind"]) ?? "idea", status: "open", source: "user", details: it.details.clone(), tags: it.tags.clone(), images: []
+        id: "new-${s.count}", description: it.description.clone(), kind: corvi_text.json_text(body, ["kind"]) ?? "idea", status: "open", source: "user", details: it.details.clone(), tags: it.tags.clone(), images: []
         metadata: corvi_api.FeedbackOrigin { workspace: "default", change: it.change.clone(), repositories: it.repositories ?? [] }, created_at: SAMPLE_NOW, updated_at: SAMPLE_NOW
     }
     let all: Vec<corvi_api.FeedbackEntry> = [one.clone()]

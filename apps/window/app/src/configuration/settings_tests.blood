@@ -231,7 +231,7 @@ test "an integration that is off here has no settings here" {
     let m = on_settings(EXTENSIONS)
     m.update(.Setting(.Scope(.Some(1))))
     m.update(.Setting(.Extension { name: "jira", on: false }))
-    assert corvi_core.json_texts(m.prefs.draft, ["workspaces", "1", "settings", "extensions"]) == .Some(["git"])
+    assert corvi_text.json_texts(m.prefs.draft, ["workspaces", "1", "settings", "extensions"]) == .Some(["git"])
     assert m.prefs.extensions_in(.Some(0)).len() == 2
     m.update(.Setting(.Extension { name: "jira", on: true }))
     assert !m.prefs.is_dirty()
@@ -269,9 +269,9 @@ test "a context is added and taken away, and the plan template is typed on its p
 test "only a port is a port" {
     let m = on_settings(LOCATIONS)
     m.update(.Setting(.Port("70000")))
-    assert m.prefs.port == .Some("70000") && corvi_core.json_at(m.prefs.draft, ["remoteAccess"]) is .None
+    assert m.prefs.port == .Some("70000") && corvi_text.json_at(m.prefs.draft, ["remoteAccess"]) is .None
     m.update(.Setting(.Port("7000")))
-    assert corvi_core.json_at(m.prefs.draft, ["remoteAccess"]) == .Some("{\"enabled\":false,\"port\":7000}")
+    assert corvi_text.json_at(m.prefs.draft, ["remoteAccess"]) == .Some("{\"enabled\":false,\"port\":7000}")
 }
 
 test "a workspace that another server has leaves its own settings, and a name counts once" {
@@ -279,8 +279,8 @@ test "a workspace that another server has leaves its own settings, and a name co
     m.update(.Setting(.Scope(.Some(1))))
     m.sets(["env"], "{\"A\":\"1\"}")
     m.update(.Setting(.HostElsewhere))
-    assert corvi_core.json_at(m.prefs.draft, ["workspaces", "1", "settings"]) is .None && m.prefs.is_remote()
-    assert corvi_core.json_text(m.prefs.draft, ["workspaces", "1", "remote", "workspace"]) == .Some(m.prefs.scope_id())
+    assert corvi_text.json_at(m.prefs.draft, ["workspaces", "1", "settings"]) is .None && m.prefs.is_remote()
+    assert corvi_text.json_text(m.prefs.draft, ["workspaces", "1", "remote", "workspace"]) == .Some(m.prefs.scope_id())
     let n = on_settings(4)
     n.update(.Setting(.AddVariable))
     n.update(.Setting(.Variable { at: 0, name: "B", value: "1" }))
@@ -317,7 +317,7 @@ test "a new workspace gets what Corvi ships once it is saved, unless you said no
     let _ = m.sent()
     m.update(.Setting(.Save))
     assert !m.sent().contains("/config/builtins")
-    m.setting_heard(.Saved, 200, corvi_core.json_put(m.prefs.view, ["file"], .Some(m.prefs.sent.clone())))
+    m.setting_heard(.Saved, 200, corvi_text.json_put(m.prefs.view, ["file"], .Some(m.prefs.sent.clone())))
     let asked = m.sent()
     assert asked.contains("POST /config/builtins?workspace=full {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"full\"}}\n") && !asked.contains("workspace=bare")
     m.config_heard(.BuiltinsCopied { name: "Full" }, 500, "{\"error\":\"The disk is full.\"}")
@@ -359,7 +359,7 @@ test "a no to the built-in files goes with the workspace that it was said of" {
     m.adds("two")
     m.update(.Setting(.WithBuiltins(false)))
     let _ = m.sent()
-    m.setting_heard(.Saved, 200, corvi_core.json_put(m.prefs.view, ["file"], .Some(m.prefs.sent.clone())))
+    m.setting_heard(.Saved, 200, corvi_text.json_put(m.prefs.view, ["file"], .Some(m.prefs.sent.clone())))
     let asked = m.sent()
     assert asked.contains("POST /config/builtins?workspace=one ") && !asked.contains("workspace=two")
     m.update(.Setting(.Save))

@@ -43,7 +43,7 @@ pub enum BenchAsk {
 }
 
 /// Something that can be added: a workflow step, or a whole workflow as a block.
-pub struct BenchTool { pub key: str, pub step: corvi_core.FlowStep, pub inner: Option<corvi_core.Flow> }
+pub struct BenchTool { pub key: str, pub step: corvi_flow.FlowStep, pub inner: Option<corvi_flow.Flow> }
 
 /// What follows once a file that a template points to was made.
 @derive(Eq, Show)
@@ -56,9 +56,9 @@ pub struct Bench {
     pub is_template: bool = false
     pub is_locked: bool = false
     /// As it is drawn: a template with what its files say filled in. None when its text does not read.
-    pub flow: Option<corvi_core.Flow> = Option.None
-    pub insides: corvi_core.Insides = corvi_core.Insides { all: [] }
-    pub gaps: Vec<corvi_core.Gap> = []
+    pub flow: Option<corvi_flow.Flow> = Option.None
+    pub insides: corvi_flow.Insides = corvi_flow.Insides { all: [] }
+    pub gaps: Vec<corvi_flow.Gap> = []
     pub problems: Vec<str> = []
     pub warnings: Vec<str> = []
     pub tools: Vec<BenchTool> = []
@@ -109,15 +109,15 @@ pub fn Bench.is_laid(mut b: Bench, says: str) -> bool {
 }
 
 /// Draw a template of these files, with what the others say filled in.
-pub fn Bench.lay(mut b: Bench, files: Vec<corvi_core.FlowFile>, at: u64) {
-    let read = corvi_core.flow_in(files[at].text, files[at].id)
+pub fn Bench.lay(mut b: Bench, files: Vec<corvi_flow.FlowFile>, at: u64) {
+    let read = corvi_flow.flow_in(files[at].text, files[at].id)
     b.problems = read.reasons.clone()
     b.warnings = []
     if read.reasons.len() > 0 {
         b.flow = .None
         return
     }
-    let filled = corvi_core.flow_filled(files, at, read.flow.clone(), [at])
+    let filled = corvi_flow.flow_filled(files, at, read.flow.clone(), [at])
     let problems: Vec<str> = []
     for one in filled.gaps { problems.push(one.reason.clone()) }
     for one in filled.flow.check().errors { problems.push(one.clone()) }
@@ -127,7 +127,7 @@ pub fn Bench.lay(mut b: Bench, files: Vec<corvi_core.FlowFile>, at: u64) {
     if problems.is_empty() { b.warnings = whole.check().warnings }
     b.problems = problems
     b.gaps = filled.gaps.clone()
-    b.insides = corvi_core.Insides { all: filled.insides.all.clone() }
+    b.insides = corvi_flow.Insides { all: filled.insides.all.clone() }
     b.flow = .Some(filled.flow.clone())
     b.tools = tools_of(files, at)
 }
@@ -144,30 +144,30 @@ pub fn Bench.clear(mut b: Bench) {
 
 /// A step with nothing in it yet, to start from.
 pub fn empty_tool() -> BenchTool {
-    BenchTool { key: "new", inner: .None, step: corvi_core.FlowStep { id: "new", label: "New", kind: "agent", halt: false, phase: "", outcomes: [], instructions: "", position: corvi_core.Position { x: 0.0, y: 0.0 } } }
+    BenchTool { key: "new", inner: .None, step: corvi_flow.FlowStep { id: "new", label: "New", kind: "agent", halt: false, phase: "", outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 } } }
 }
 
 /// An empty step, and what a template can point to, by the shortest name each has there.
-priv fn tools_of(files: Vec<corvi_core.FlowFile>, at: u64) -> Vec<BenchTool> {
+priv fn tools_of(files: Vec<corvi_flow.FlowFile>, at: u64) -> Vec<BenchTool> {
     let out: Vec<BenchTool> = [empty_tool()]
     for i in 0..files.len() {
         if !files[i].is_on || i == at { continue }
         let kind = files[i].kind.clone()
-        let reference = corvi_core.flow_reference(files, at, i)
+        let reference = corvi_flow.flow_reference(files, at, i)
         // Hidden by another of the same name, or another repository's.
-        if corvi_core.flow_named(files, at, kind, reference) != .Some(i) { continue }
+        if corvi_flow.flow_named(files, at, kind, reference) != .Some(i) { continue }
         if kind == "step" {
-            let (step, wrong) = corvi_core.step_in(files[i].text)
+            let (step, wrong) = corvi_flow.step_in(files[i].text)
             if wrong.len() > 0 { continue }
             step.id = reference.clone()
             step.step = reference
             out.push(BenchTool { key: files[i].key.clone(), step, inner: .None })
             continue
         }
-        let (inner, wrong) = corvi_core.flow_inside(files, at, reference, [at])
+        let (inner, wrong) = corvi_flow.flow_inside(files, at, reference, [at])
         if wrong.len() > 0 { continue }
-        out.push(BenchTool { key: files[i].key.clone(), inner: .Some(inner.clone()), step: corvi_core.FlowStep {
-            id: reference.clone(), workflow: reference, label: inner.label.clone(), kind: "agent", halt: false, phase: "", outcomes: [], instructions: "", position: corvi_core.Position { x: 0.0, y: 0.0 }
+        out.push(BenchTool { key: files[i].key.clone(), inner: .Some(inner.clone()), step: corvi_flow.FlowStep {
+            id: reference.clone(), workflow: reference, label: inner.label.clone(), kind: "agent", halt: false, phase: "", outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 }
         } })
     }
     out
@@ -203,7 +203,7 @@ pub fn Bench.pick_out(mut b: Bench, what: Chosen) {
 fn Bench.is_chosen(b: Bench, id: str) -> bool { b.chosen is .Steps(ids) && ids.contains(id) }
 
 /// The one step that is chosen.
-pub fn Bench.step(b: Bench) -> Option<corvi_core.FlowStep> {
+pub fn Bench.step(b: Bench) -> Option<corvi_flow.FlowStep> {
     if b.chosen is .Steps(ids) && ids.len() == 1 && b.flow is .Some(flow) && flow.place(ids[0]) is .Some(at) { .Some(flow.steps[at].clone()) } else { .None }
 }
 
@@ -213,7 +213,7 @@ pub fn Bench.tool(b: Bench, key: str) -> Option<u64> {
 }
 
 /// Whether what a step does is said by a file it points to.
-pub fn Bench.points(b: Bench, step: corvi_core.FlowStep) -> bool { b.is_template && (!step.step.is_empty() || !step.workflow.is_empty()) }
+pub fn Bench.points(b: Bench, step: corvi_flow.FlowStep) -> bool { b.is_template && (!step.step.is_empty() || !step.workflow.is_empty()) }
 
 pub fn Bench.gap(b: Bench, step: str) -> str {
     for one in b.gaps { if one.step == step { return one.why.clone() } }
@@ -228,7 +228,7 @@ pub fn Bench.stays(b: Bench, ids: Vec<str>) -> str {
 // --- How it is on screen
 
 /// The drawing as it is on screen: no wider than its room.
-pub fn Bench.shape(b: Bench, flow: corvi_core.Flow) -> BenchMap {
+pub fn Bench.shape(b: Bench, flow: corvi_flow.Flow) -> BenchMap {
     let map = bench_map(flow, b.insides, Moved { ids: [], dx: 0.0, dy: 0.0 })
     let fits = if b.room.w > 40.0 { (b.room.w - 4.0) / map.all.w } else { 1.0 }
     map.zoom = if b.zoom < fits { b.zoom } else { fits }
@@ -251,7 +251,7 @@ pub fn Bench.shape(b: Bench, flow: corvi_core.Flow) -> BenchMap {
 fn Bench.held_with(b: Bench, id: str) -> Vec<str> { if b.is_chosen(id) && b.chosen is .Steps(ids) { ids.clone() } else { [id.clone()] } }
 
 /// The way that is being drawn as it would run if it was let go here, and the step it would lead to, or End without a name.
-fn Bench.way_to_be(b: Bench, given: corvi_core.Flow, map: BenchMap) -> Option<(Road, str)> {
+fn Bench.way_to_be(b: Bench, given: corvi_flow.Flow, map: BenchMap) -> Option<(Road, str)> {
     let .Way { from, at } = b.grip else { return .None }
     let to = match map.hit(given, at, true) {
         .Step(id) => id
@@ -263,7 +263,7 @@ fn Bench.way_to_be(b: Bench, given: corvi_core.Flow, map: BenchMap) -> Option<(R
     let way: Option<u64> = .None
     if from.is_empty() { flow.start = to.clone() } else {
         way = .Some(flow.edges.len())
-        flow.edges.push(corvi_core.FlowEdge { from: from.clone(), to: to.clone(), outcome: "" })
+        flow.edges.push(corvi_flow.FlowEdge { from: from.clone(), to: to.clone(), outcome: "" })
     }
     for road in bench_map(flow, b.insides, Moved { ids: [], dx: 0.0, dy: 0.0 }).roads {
         if road.way != way { continue }
