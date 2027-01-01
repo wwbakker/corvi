@@ -1,0 +1,48 @@
+/// The address where an agent waits for the checks of its pull requests.
+namespace corvi_server
+
+const AWAIT_CHECKS: u32 = 565
+
+const CHECK_PATHS: [(str, str, u32); 1] = [("GET", "/api/changes/:id/checks/await", AWAIT_CHECKS)]
+
+/// How long a request waits at most. A client asks again, before its own patience ends.
+const CHECKS_WAIT_MS: u64 = 240_000
+
+/// Holds a request until the checks of a change have ended, or one went wrong.
+fn attend_checks(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi_web.Reply
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    let answer: Result<corvi_web.Answer, corvi_base.Refusal> = try {
+        let change = corvi_changes.must_find(found.place("id") ?? "")?
+        let scope = corvi_settings.Settings.now().workspace(change.workspace).scope.clone()
+        if !scope.has_extension("github") { fail corvi_base.conflict("the workspace of ${change.id} does not use GitHub") }
+        let checkouts = checkouts_asked(change, visit.ask.query_values("repository"))?
+        let wait = number_asked(visit.ask, "wait", 0, "wait needs a whole, non-negative number")?
+        let patience = if wait is .Some(seconds) { std.num.min(seconds, CHECKS_WAIT_MS / 1_000) * 1_000 } else { CHECKS_WAIT_MS }
+        let waits_for_all = visit.ask.query_value("all") == .Some("1")
+        provide { corvi_base.InEnvironment(scope.env.clone()) } {
+            corvi_base.answer_json(200, await_checks(mut visit, change, checkouts, waits_for_all, corvi_web.now_ms() + patience))
+        }
+    }
+    .Answer { answer: match answer { .Ok(it) => it, .Err(refusal) => refusal.answer() } }
+}
+
+/// The checkouts with these names; all of them without a name.
+fn checkouts_asked(change: corvi_changes.Change, names: [str]) -> Vec<corvi_changes.Checkout> fails { corvi_base.Refusal } {
+    for name in names { if !change.checkouts.any({ it => it.name() == name }) { fail corvi_base.missing("${change.id} has no repository $name") } }
+    change.checkouts.filter { it => names.is_empty() || names.any { name => name == it.name() } }
+}
+
+fn await_checks(mut visit: corvi_web.Visit, change: corvi_changes.Change, checkouts: [corvi_changes.Checkout], waits_for_all: bool, until: u64) -> corvi_api.ChecksAwaited
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    let watches: Vec<corvi_trackers.github.Watch> = std.slice.to_vec(checkouts).map { it => corvi_trackers.github.watch(change, it) }
+    loop {
+        let pace = corvi_trackers.github.checks_pace(corvi_settings.Settings.now().workspace(change.workspace).id)
+        let all: Vec<corvi_trackers.github.Standing> = []
+        for watch in mut watches { all.push(watch.look(pace)) }
+        let status = corvi_trackers.github.ending(all, waits_for_all)
+        let now = corvi_web.now_ms()
+        if status.is_some() || now >= until || visit.next_news(std.num.min(until, now + pace)) is .Over {
+            return corvi_api.ChecksAwaited { status: status ?? "timeout", pulls: all.map { it => it.told.clone() } }
+        }
+    }
+}

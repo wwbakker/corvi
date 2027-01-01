@@ -60,7 +60,17 @@ const said = async (args: readonly string[], options: Options = {}): Promise<str
 const json = async (args: readonly string[], options: Options = {}): Promise<any> =>
   JSON.parse(await said([...args, "--json"], options));
 
-const GROUPS = ["change", "workflow", "script", "prompt", "terminal", "subagent", "setup", "harness"];
+const GROUPS = [
+  "change",
+  "workflow",
+  "script",
+  "prompt",
+  "terminal",
+  "subagent",
+  "checks",
+  "setup",
+  "harness",
+];
 const MORE = ["workspace", "feedback", "inbox", "orchestrator", "project", "events", "status"];
 /** The commands a group's help lists. */
 const commandsIn = (group: string, help: string): string[] =>
@@ -351,5 +361,9 @@ test("what happened is all in the events, and then the change ends", async () =>
 
 test("no operation is left out", () => {
   // What needs GitHub, and the long poll of an agent's own extension, are in the tests of review threads and questions.
-  expect(known.filter((name) => !used.has(name))).toEqual(["change review-threads", "inbox next"]);
+  expect(known.filter((name) => !used.has(name))).toEqual([
+    "change review-threads",
+    "checks await",
+    "inbox next",
+  ]);
 });

@@ -1,0 +1,203 @@
+namespace corvi_trackers.github
+
+/// When all was seen here, and long after everything began.
+const NOW: u64 = 1_000_000_000
+
+fn green(name: str) -> Stands { Stands { name: name.clone(), url: "https://example.com/$name", status: "completed", conclusion: "success", job: "7", steps: .Some([StepStands { name: "build", conclusion: "success" }]), runner: "one" } }
+
+fn ended(name: str, conclusion: str) -> Stands {
+    let it = green(name)
+    it.conclusion = conclusion.clone()
+    it
+}
+
+fn going(name: str, status: str) -> Stands {
+    let it = green(name)
+    it.status = status.clone()
+    it.conclusion = ""
+    it.steps = .Some([])
+    it.runner = ""
+    it
+}
+
+fn without_runner(name: str) -> Stands {
+    let it = ended(name, "cancelled")
+    it.steps = .Some([])
+    it.runner = ""
+    it
+}
+
+fn run_itself(status: str, conclusion: str) -> Stands { Stands { name: "CI", url: "https://example.com/run", status: status.clone(), conclusion: conclusion.clone() } }
+
+fn seen_with(checks: Vec<Stands>, are_over: bool) -> Seen { Seen { at: NOW, state: "OPEN", head: "abc", mergeable: "MERGEABLE", checks: checks.clone(), runs: 1, are_runs_over: are_over, began: 1_000 } }
+
+/// That of the usual pace.
+fn usual() -> Patience { patience_of(PACE_MS) }
+
+fn state_of(checks: Vec<Stands>, are_over: bool) -> str { seen_with(checks, are_over).stands(usual(), 1_000, 0) }
+
+fn names(all: [corvi_api.CheckTold]) -> Vec<str> { std.slice.to_vec(all).map { it => it.name.clone() } }
+
+test "one failed job decides it while another has not begun" {
+    let checks: Vec<Stands> = [green("lint"), ended("e2e", "failure"), going("mac", "queued")]
+    let verdict = verdict_on(checks)
+    std.test.assert_eq("state", state_of(checks, false), "failed")
+    std.test.assert_eq("failed", verdict.failed.map { it => "${it.name}: ${it.reason} ${it.job}" }, ["e2e: failure 7"])
+    std.test.assert_eq("running", names(verdict.running), ["mac"])
+}
+
+test "a job has failed from its first failed step, while it still cleans up" {
+    let job = going("tests", "in_progress")
+    job.steps = .Some([StepStands { name: "install", conclusion: "success" }, StepStands { name: "run the tests", conclusion: "failure" }, StepStands { name: "upload", conclusion: "" }])
+    let verdict = verdict_on([job, going("mac", "queued")])
+    std.test.assert_eq("why", verdict.failed.map { it => it.reason.clone() }, ["step failed: run the tests"])
+    std.test.assert_eq("it is not waited for as well", names(verdict.running), ["mac"])
+    // One that may fail leaves its job green.
+    let green_all_the_same = green("tests")
+    green_all_the_same.steps = .Some([StepStands { name: "optional", conclusion: "failure" }])
+    std.test.assert_eq("optional", state_of([green_all_the_same], true), "passed")
+}
+
+test "however a job ended, it failed when it is not green" {
+    for conclusion in ["cancelled", "timed_out", "startup_failure", "action_required", "stale", ""] { std.test.assert_eq(conclusion, state_of([ended("a", conclusion)], true), "failed") }
+    for conclusion in ["success", "skipped", "neutral"] { std.test.assert_eq(conclusion, state_of([ended("a", conclusion)], true), "passed") }
+}
+
+test "a run is named only when none of its jobs says how it stands" {
+    let failed = run_itself("completed", "failure")
+    std.test.assert_eq("its job says so", checks_of_run(failed, [ended("e2e", "failure")]).map { it => it.name.clone() }, ["e2e"])
+    std.test.assert_eq("no job says so", checks_of_run(failed, [green("e2e")]).map { it => it.name.clone() }, ["e2e", "CI"])
+    std.test.assert_eq("a file that cannot be read", state_of(checks_of_run(run_itself("completed", "startup_failure"), []), true), "failed")
+    std.test.assert_eq("no jobs yet", state_of(checks_of_run(run_itself("queued", ""), []), false), "running")
+}
+
+test "a job that got no runner tested nothing, and speaks for its run" {
+    let checks = checks_of_run(run_itself("completed", "failure"), [green("e2e"), without_runner("mac")])
+    std.test.assert_eq("checks", checks.map { it => it.name.clone() }, ["e2e", "mac"])
+    std.test.assert_eq("state", state_of(checks, true), "not-started")
+    std.test.assert_eq("told", names(verdict_on(checks).not_started), ["mac"])
+    // The others can still fail, and that is what counts then.
+    let more = checks.clone()
+    more.push(going("linux", "in_progress"))
+    std.test.assert_eq("others go on", state_of(more, false), "running")
+    more.push(ended("lint", "failure"))
+    std.test.assert_eq("another failed", state_of(more, false), "failed")
+    // It had one, and was stopped before its first step.
+    let stopped = without_runner("mac")
+    stopped.runner = "mac 1"
+    std.test.assert_eq("had a runner", state_of([stopped], true), "failed")
+}
+
+test "a run that is over is believed over its list of jobs" {
+    let late = going("e2e", "in_progress")
+    std.test.assert_eq("green", state_of(checks_of_run(run_itself("completed", "success"), [green("lint"), late.clone()]), true), "passed")
+    std.test.assert_eq("red, and the list does not say why", names(verdict_on(checks_of_run(run_itself("completed", "failure"), [green("lint"), late])).failed), ["CI"])
+}
+
+test "a newer run of a workflow replaces the one before it, for each event" {
+    let run = a_run(1, 10, "pull_request")
+    let all = [run, a_run(3, 10, "pull_request"), a_run(2, 10, "pull_request"), a_run(4, 10, "push"), a_run(5, 11, "pull_request")]
+    std.test.assert_eq("runs", newest_runs(all).map { it => it.id }, [3u64, 4, 5])
+}
+
+fn a_run(id: u64, workflow: u64, event: str) -> RunStands { RunStands { id, attempt: 1, workflow, event: event.clone(), made: 0, itself: run_itself("completed", "success") } }
+
+test "nothing has passed before all that a push starts can be there" {
+    std.test.assert_eq("a job that needs another is not listed yet", state_of([green("a")], false), "running")
+    let fresh = seen_with([green("a")], true)
+    fresh.began = NOW - usual().settle + 1
+    std.test.assert_eq("right after the push", fresh.stands(usual(), NOW, 0), "running")
+    fresh.began = NOW - usual().settle
+    std.test.assert_eq("a little later", fresh.stands(usual(), NOW, 0), "passed")
+    // Later nothing else is known: another look has to say that it is still so.
+    fresh.began = NOW - 1
+    std.test.assert_eq("an old look", fresh.stands(usual(), 0, 0), "running")
+    // Without a run nobody knows when it began, but for when it was first seen.
+    let others = seen_with([green("another app")], true)
+    others.runs = 0
+    others.began = 0
+    std.test.assert_eq("only another app, at first", others.stands(usual(), NOW, 0), "running")
+    std.test.assert_eq("only another app", others.stands(usual(), NOW - usual().start, 0), "passed")
+}
+
+test "a commit without checks has not passed" {
+    let none = seen_with([], true)
+    none.runs = 0
+    std.test.assert_eq("at first", none.stands(usual(), NOW, 0), "running")
+    std.test.assert_eq("for long", none.stands(usual(), NOW - usual().start, 0), "no-checks")
+}
+
+test "what cannot merge has not passed, whatever ran" {
+    let seen = seen_with([green("scanner")], true)
+    seen.mergeable = "CONFLICTING"
+    std.test.assert_eq("conflicts", seen.stands(usual(), 1_000, 0), "conflicts")
+    seen.mergeable = "UNKNOWN"
+    std.test.assert_eq("GitHub still finds out", seen.stands(usual(), 1_000, NOW), "running")
+    std.test.assert_eq("it does not say", seen.stands(usual(), 1_000, NOW - usual().merge), "passed")
+    for (state, stands) in [("MERGED", "merged"), ("CLOSED", "none")] {
+        seen.state = state.clone()
+        std.test.assert_eq(state, seen.stands(usual(), 1_000, 0), stands.clone())
+    }
+}
+
+fn standing(state: str, is_over: bool) -> Standing { Standing { told: corvi_api.PullChecks { repository: "shop", state: state.clone() }, is_over } }
+
+test "a wait ends with the first that went wrong, or with the last" {
+    let (good, runs, bad, bad_and_runs) = (standing("passed", true), standing("running", false), standing("failed", true), standing("failed", false))
+    std.test.assert_eq("one goes on", ending([good.clone(), runs.clone()], false), .None)
+    std.test.assert_eq("one failed", ending([bad_and_runs.clone(), runs.clone()], false), .Some("failed"))
+    std.test.assert_eq("all are wanted", [ending([bad_and_runs, good.clone()], true), ending([bad.clone(), runs], true), ending([bad, good.clone()], true)], [Option<str>.None, .None, .Some("failed")])
+    std.test.assert_eq("without a pull request", [ending([good, standing("none", true)], false), ending([standing("none", true), standing("merged", true)], false), ending([], false)], [Option.Some("passed"), .Some("none"), .Some("none")])
+    for state in ["not-started", "conflicts", "no-checks", "unknown"] { std.test.assert_eq(state, ending([standing(state, true)], false), .Some("failed")) }
+    std.test.assert_eq("GitHub may answer again", ending([standing("unknown", false)], false), .None)
+}
+
+test "the checks of other apps are read from the pull request, and those of a workflow are not" {
+    let rollup = corvi_base.items_in(corvi_trackers.read_json(
+        "[{\"name\":\"test\",\"workflowName\":\"CI\",\"status\":\"IN_PROGRESS\",\"conclusion\":\"\",\"detailsUrl\":\"https://github.com/acme/shop/actions/runs/4/job/5\"},{\"name\":\"scan\",\"workflowName\":\"\",\"status\":\"COMPLETED\",\"conclusion\":\"FAILURE\",\"detailsUrl\":\"https://a\",\"startedAt\":\"2026-01-01T00:00:00Z\"},{\"name\":\"scan\",\"workflowName\":\"\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\",\"detailsUrl\":\"https://a\",\"startedAt\":\"2026-01-02T00:00:00Z\"},{\"context\":\"jenkins\",\"state\":\"PENDING\",\"targetUrl\":\"https://b\"},{\"context\":\"azure\",\"state\":\"ERROR\",\"targetUrl\":\"javascript:1\"}]"
+    ))
+    let verdict = verdict_on(others_in(rollup, true))
+    std.test.assert_eq("running", names(verdict.running), ["jenkins"])
+    std.test.assert_eq("failed", verdict.failed.map { it => "${it.name} ${it.reason} ${it.url}" }, ["azure error "])
+}
+
+fn other(name: str, more: str) -> str { "{\"name\":\"$name\",\"status\":\"COMPLETED\",$more}" }
+
+fn others_told(items: Vec<str>) -> Vec<str> {
+    others_in(corvi_base.items_in(corvi_trackers.read_json("[${std.text.join(items, ",")}]")), true).map { it => "${it.name} ${if it.is_over() { it.conclusion.clone() } else { it.status.clone() }}" }
+}
+
+test "a check that a workflow made itself counts, and its jobs are told by its run" {
+    let made = other("lint", "\"workflowName\":\"CI\",\"conclusion\":\"FAILURE\",\"detailsUrl\":\"https://github.com/acme/shop/runs/5\"")
+    let job = other("test", "\"workflowName\":\"CI\",\"conclusion\":\"FAILURE\",\"detailsUrl\":\"https://github.com/acme/shop/actions/runs/4/job/5\"")
+    std.test.assert_eq("checks", others_told([made.clone(), job]), ["lint failure"])
+    // The workflow runs again, and this is of the time before.
+    assert others_in(corvi_base.items_in(corvi_trackers.read_json("[$made]")), false).is_empty()
+    let of_another = made.replace("CI", "Docs").replace("FAILURE", "SUCCESS")
+    std.test.assert_eq("of two workflows", others_told([made, of_another]), ["lint failure", "lint success"])
+}
+
+test "a check and a status of one name are two, and one that begins again is the last" {
+    let check = other("build", "\"conclusion\":\"SUCCESS\",\"startedAt\":\"2026-01-02T00:00:00Z\"")
+    let status = "{\"context\":\"build\",\"state\":\"FAILURE\",\"startedAt\":\"2026-01-01T00:00:00Z\"}"
+    std.test.assert_eq("two", others_told([status, check.clone()]), ["build failure", "build success"])
+    let again = "{\"name\":\"build\",\"status\":\"QUEUED\",\"conclusion\":\"\",\"startedAt\":\"0001-01-01T00:00:00Z\"}"
+    std.test.assert_eq("again", others_told([check.clone(), again.clone()]), ["build queued"])
+    std.test.assert_eq("in another order", others_told([again, check]), ["build queued"])
+}
+
+test "all that is waited for gets its usual time, and none of it longer with a slow pace" {
+    std.test.assert_eq("usual", usual(), Patience { start: 120_000, settle: 30_000, merge: 60_000, failing: 60_000 })
+    std.test.assert_eq("slow", patience_of(SLOW_PACE_MS), usual())
+}
+
+test "what GitHub did not say is no empty list" {
+    for text in ["", "{}", "{\"jobs\":null}"] { assert (try must_list(corvi_trackers.read_json(text), "jobs")) is .Err(_) }
+    assert must_list(corvi_trackers.read_json("{\"jobs\":[]}"), "jobs")?.is_empty()
+}
+
+fn pace_at(core: u64, graphql: u64) -> u64 { pace_with(corvi_trackers.read_json("{\"resources\":{\"core\":{\"limit\":5000,\"remaining\":$core},\"graphql\":{\"limit\":5000,\"remaining\":$graphql}}}")) }
+
+test "GitHub is asked less often once half of the requests are gone" {
+    std.test.assert_eq("paces", [pace_at(5_000, 2_500), pace_at(2_499, 5_000), pace_at(5_000, 0), pace_with(.Null)], [PACE_MS, SLOW_PACE_MS, SLOW_PACE_MS, PACE_MS])
+}

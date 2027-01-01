@@ -67,6 +67,27 @@ after the card last read it is not sent: the card then shows the reply first.
 An agent can read the same threads by itself, with `change review-threads` ([agent tools](install.md#agent-tools)). Answering and
 resolving a thread is done on GitHub.
 
+### Waiting for checks
+
+An agent waits for the checks of its change's pull requests with `checks await` ([agent tools](install.md#agent-tools)), which is
+`corvi checks await` in a shell. It answers once all of them are green, or as soon as waiting cannot make them green:
+
+| It says | When |
+| --- | --- |
+| passed | Every check is green, also those of other apps, such as an Azure pipeline that reports to the pull request; with what was green. When GitHub does not find out within a minute whether the pull request merges, it says that too |
+| failed | A job failed, or a step of one that still runs; with the step, the address and the command that reads its log |
+| never got a runner | GitHub ended a job before it began. It tested nothing, and can run again |
+| conflicts | GitHub runs no checks for a pull request that conflicts with its base |
+| no check began | Two minutes after the commit was first seen there is none |
+| unknown | GitHub could not be asked, or does not show the last push; with the reason |
+
+`--all` goes on after a failure until everything has ended, `--repository <name>` is for one repository of the change, and
+`--wait-seconds <n>` sets how long to wait. A merged pull request, a checkout without one and a repository that is not on GitHub hold up
+nothing; pull requests of Azure DevOps are not followed.
+
+The server looks at each pull request every 15 seconds, once for everybody who waits for it, and every minute once half of the
+hour's requests to GitHub are gone.
+
 ### Stacks and issues
 
 When supported by the repository, stacked pull requests show their stack position. Creating a

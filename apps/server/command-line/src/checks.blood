@@ -1,0 +1,107 @@
+/// Waiting for the checks of the pull requests of a change.
+namespace corvi_command
+
+/// How many checks are named that need nothing done.
+const MOST_NAMED: u64 = 8
+
+fn check_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "checks.await", words: "checks await", tool: "checks", is_for_projects: false
+            summary: "wait until the checks of the change's pull requests have ended, or one of them went wrong: which jobs failed or never started, and where they are; a timeout lists what still runs"
+            takes: [
+                words("repository", "the repositories whose pull requests to wait for (none: every repository of the change)").filled().of_each("the repository's name, as repository list prints it")
+                flag("all", "true to wait until all checks have ended, also after one failed: a job can only run again once its run is over")
+                whole("waitSeconds", "how long to wait in seconds, 0 to 1800 (0: report how they stand now); 300 on the command line and 1800 as a tool when not given", 0, 1800)
+            ]
+            places: ["repository"], aliases: [("repositories", "repository")]
+        }
+    ]
+}
+
+fn run_checks(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    if name != "checks.await" { fail unknown(name) }
+    let wait = wait_asked(context, given)
+    let again = checks_again(context, given)
+    let waited = context.wait_for(context.of_change("/checks/await")?, checks_wanted(given), wait, "how the checks stand; they go on without it", again, { it => shown(it, "status") == "timeout" })?
+    let status = shown(waited.answer, "status")
+    let lines: Vec<str> = [match status {
+        "passed" => "passed: every check is green"
+        "failed" => "failed: waiting longer does not make this green"
+        "none" => "none: no pull request to wait for"
+        "timeout" => "${waited.how_long()}: the checks go on. Call $again again to keep waiting${longer_hint(context, wait)}."
+        other => other.clone()
+    }]
+    for pull in corvi_base.items_field(waited.answer, "pulls") { lines.push(pull_text(context.face, given.flag("all"), pull)) }
+    Outcome { value: waited.answer, text: std.text.join(lines, "\n"), code: match status { "passed" => 0, "timeout" => TIMEOUT, _ => LOST } }
+}
+
+fn checks_wanted(given: Given) -> str {
+    let out = "?"
+    for name in given.words("repository") { out.push("repository=${encoded(name)}&") }
+    if given.flag("all") { out.push("all=1&") }
+    out
+}
+
+/// The call that goes on waiting for the same.
+fn checks_again(context: Context, given: Given) -> str {
+    let all: Vec<(str, std.json.Value)> = []
+    if !given.words("repository").is_empty() { all.push(("repository", corvi_base.texts_value(given.words("repository")))) }
+    if given.flag("all") { all.push(("all", corvi_base.flag_value(true))) }
+    if (given.whole("waitSeconds") ?? 0) > 0 { all.push(("waitSeconds", given.value("waitSeconds") ?? .Null)) }
+    context.face.call("checks.await", all)
+}
+
+/// A pull request with its checks: what to do about those that went wrong, and the names of the others.
+fn pull_text(face: Face, waits_for_all: bool, pull: std.json.Value) -> str {
+    let state = shown(pull, "state")
+    let number = shown(pull, "pull")
+    let commit = shown(pull, "commit")
+    let problem = shown(pull, "problem")
+    let what = match state {
+        "not-started" => "a job never got a runner, so it tested nothing"
+        "conflicts" => "it conflicts with its base, so GitHub runs no checks for it: merge the base, resolve and push"
+        "no-checks" => "no check began for this commit: does a workflow run for this pull request?"
+        other => other.clone()
+    }
+    let head = "${shown(pull, "repository")}${if number.is_empty() { "" } else { " #$number" }}: $what${if problem.is_empty() { "" } else { " ($problem)" }}"
+    let lines: Vec<str> = ["", head]
+    if !shown(pull, "url").is_empty() { lines.push("  ${shown(pull, "url")}${if commit.is_empty() { "" } else { " at ${commit[0..std.num.min(commit.len(), 8)]}" }}") }
+    if corvi_base.field(pull, "unpushed").is_some() { lines.push("  commits of the checkout that are not pushed, and not checked: ${shown(pull, "unpushed")}") }
+    let home = shown(pull, "home")
+    for check in corvi_base.items_field(pull, "failed") {
+        lines.append_cloned(check_lines("FAILED", check))
+        if !shown(check, "job").is_empty() { lines.push("    its log, once the job is over: ${log_command(home, shown(check, "job"))}") }
+    }
+    for check in corvi_base.items_field(pull, "notStarted") {
+        lines.append_cloned(check_lines("NEVER STARTED", check))
+        if !shown(check, "job").is_empty() { lines.push("    run it again, once its run is over: gh run rerun --job ${shown(check, "job")} -R $home") }
+    }
+    let passed = corvi_base.texts_in(corvi_base.field(pull, "passed") ?? .Null)
+    if !passed.is_empty() { lines.push("  green: ${some_named(passed)}") }
+    let running = corvi_base.items_field(pull, "running")
+    if !running.is_empty() {
+        lines.push("  still going on: ${some_named(running.map { it => "${shown(it, "name")} (${shown(it, "reason")})" })}")
+        if state == "failed" && !waits_for_all { lines.push("  to wait for those too, such as before a job is run again: ${face.call("checks.await", [("all", corvi_base.flag_value(true))])}") }
+    }
+    std.text.join(lines, "\n")
+}
+
+fn some_named(names: [str]) -> str {
+    let first = std.slice.to_vec(names[0..std.num.min(names.len(), MOST_NAMED)])
+    "${std.text.join(first, ", ")}${if names.len() > MOST_NAMED { ", ${names.len() - MOST_NAMED} more" } else { "" }}"
+}
+
+fn check_lines(word: str, check: std.json.Value) -> Vec<str> {
+    let reason = shown(check, "reason")
+    let lines: Vec<str> = ["  $word  ${shown(check, "name")}${if reason.is_empty() { "" } else { " ($reason)" }}"]
+    if !shown(check, "url").is_empty() { lines.push("    ${shown(check, "url")}") }
+    lines
+}
+
+/// `gh run view --log` has no log before the whole run is over, and `gh api` refuses one with colors unless it is told.
+fn log_command(home: str, job: str) -> str {
+    let slash = home.find("/") ?? 0
+    let host = home[0..slash]
+    "gh api --allow-escape-sequences${if host == "github.com" { "" } else { " --hostname $host" }} repos/${home[std.num.min(slash + 1, home.len())..home.len()]}/actions/jobs/$job/logs"
+}

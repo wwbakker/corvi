@@ -18,6 +18,7 @@
     "POST /api/changes/:id/cards/:card/actions/:action": "CardItems",
     "GET /api/changes/:id/cards/:card/items": "CardItems",
     "GET /api/changes/:id/checkouts": ["CheckoutFacts"],
+    "GET /api/changes/:id/checks/await": "ChecksAwaited",
     "POST /api/changes/:id/complete": "ChangeCompleted",
     "GET /api/changes/:id/completion": "Completion",
     "GET /api/changes/:id/completion/progress": { "|": ["CompletionProgress", "null"] },
@@ -1416,6 +1417,37 @@
       "unsafe?": { "kind": "string", "text": "string" }
     },
     "ReposRequest": { "checkouts": ["CheckoutSpec"], "force?": "boolean" },
+    "CheckTold": { "name": "string", "url?": "string", "reason?": "string", "job?": "string" },
+    "ChecksAwaited": {
+      "status": { "=": ["passed", "failed", "none", "timeout"] },
+      "pulls": ["PullChecks"]
+    },
+    "PullChecks": {
+      "repository": "string",
+      "pull?": "number",
+      "url?": "string",
+      "home?": "string",
+      "state": {
+        "=": [
+          "passed",
+          "failed",
+          "not-started",
+          "conflicts",
+          "no-checks",
+          "running",
+          "merged",
+          "none",
+          "unknown"
+        ]
+      },
+      "commit?": "string",
+      "passed?": ["string"],
+      "failed?": ["CheckTold"],
+      "notStarted?": ["CheckTold"],
+      "running?": ["CheckTold"],
+      "problem?": "string",
+      "unpushed?": "number"
+    },
     "CheckoutFacts": {
       "repositoryId": "string",
       "directoryName": "string",
