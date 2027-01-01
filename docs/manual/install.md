@@ -47,9 +47,9 @@ there when you open it again. A server that crashes is started again.
 
 An installed Corvi runs by itself, but [updates](#updates) itself from the repository that it was installed from: leave
 that where it is, or install again after moving it. On macOS, `app:install` quits an app that
-runs and opens the new one. On Linux one that runs goes on, and the next start is the new one, also when Corvi was only in the tray (with
-unsaved edits it comes back as it was). The terminal host is left
-running, so your shells survive it.
+runs and opens the new one. On Linux one that runs goes on, and the next start makes it the new one, on the page that you were on. With
+unsaved edits, an open dialog, or an idea or feedback that you began, the window comes to the front as it was, and the
+start after that is the new one. The terminal host is left running, so your shells survive it.
 
 The app takes its environment from your login shell, so it finds the tools and variables that you have there. If an integration
 works in a terminal but not in the app, look at what that shell sets.
@@ -340,7 +340,7 @@ tools for it on this computer, it also builds the
 the update with the reason in place of the button: Corvi never merges or rebases its own
 checkout. A run that stops half way says where it stopped, and **Try again** picks up what is left;
 the update icon stays yellow until then. When the steps are done, **Restart now** restarts the app
-to use the new version — the terminals (host sessions) survive the restart. Until then the server
+to use the new version, on the page you were on — the terminals (host sessions) survive the restart. Until then the server
 runs the old code, also for the changes it creates, so the update icon stays yellow and opens the
 dialog with **Restart now** again. The terminal host keeps running the code it
 started with, and is [yours to restart](terminals.md#sessions-and-attachment).

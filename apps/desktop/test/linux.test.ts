@@ -5,7 +5,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { testTempDir } from "@corvi/test-support/temp";
-import { launcher, waitingIcon } from "../src/linux.ts";
+import { desktopEntry, launcher, waitingIcon } from "../src/linux.ts";
 
 test("the icon for what waits is the usual one with a dot over it", () => {
   const own = readFileSync(new URL("../../../assets/icon.svg", import.meta.url), "utf8");
@@ -13,6 +13,17 @@ test("the icon for what waits is the usual one with a dot over it", () => {
   expect(waiting.match(/<circle /g)).toHaveLength(1);
   expect(waiting.trimEnd()).toEndWith("/></svg>");
   expect(waiting.replace(/<circle [^>]*>/, "").trimEnd()).toBe(own.trimEnd());
+});
+
+test("the desktop's launcher starts Corvi, and has an action for another window", () => {
+  const [entry, action] = desktopEntry("/home/me/.local/bin/corvi").split("\n\n");
+  expect(entry).toContain('\nExec="/home/me/.local/bin/corvi" start\n');
+  expect(entry).toContain("\nActions=new-window;");
+  expect(action?.trimEnd().split("\n")).toEqual([
+    "[Desktop Action new-window]",
+    "Name=New window",
+    'Exec="/home/me/.local/bin/corvi" start --another',
+  ]);
 });
 
 test("`corvi start` opens the window with the options after it, and every other command goes to corvi", async () => {

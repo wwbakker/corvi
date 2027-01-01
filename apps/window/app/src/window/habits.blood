@@ -136,12 +136,15 @@ fn Model.habits_now(m: Model) -> corvi_core.Habits {
         pickup_workflow: if m.habits.pickup_workflow.len() == 0 { .None } else { .Some(m.habits.pickup_workflow.clone()) }
         terminal_kind: m.habits.terminal_kind.clone(), terminal_profile: m.habits.terminal_profile.clone()
         terminal_place: m.habits.terminal_place.clone()
+        // Only a restart keeps it (`Model.habits_to_return`).
+        page: .None
     }
 }
 
 /// Be as the window was the last time.
 fn Model.recall(mut m: Model, h: corvi_core.Habits) {
     m.is_arriving = true
+    m.returns_to = h.page.clone()
     if look_named(h.theme) is .Some(look) { m.update(.Wear(look)) }
     m.terminal_pt = within_whole(h.terminal_text ?? corvi_core.TERMINAL_TEXT, 8, 32)
     m.habits.interface_size = corvi_core.interface_of(h.interface_size ?? 100, most_interface())

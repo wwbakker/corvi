@@ -161,6 +161,15 @@ fn Model.follow_entry(mut m: Model) {
 
 fn Model.unsaved_parts(m: Model) -> Vec<EntryPart> { if m.open_entry() is .Some(one) { m.triage.unsaved(one, m.typed_parts()) } else { [] } }
 
+/// Whether the open entry has edits that are not saved, or a comment that is not posted.
+priv fn Model.has_entry_edits(m: Model) -> bool { !m.unsaved_parts().is_empty() || !m.words(ENTRY_COMMENT).trim().is_empty() }
+
+/// Whether a new entry was begun. Closing its dialog keeps it.
+priv fn Model.has_new_entry(m: Model) -> bool { !(m.text(.EntryTitle).trim().is_empty() && m.words(NEW_DETAILS).trim().is_empty() && m.triage.enclosed.is_empty()) }
+
+/// Whether there is feedback that only this window has.
+fn Model.has_feedback_begun(m: Model) -> bool { m.has_entry_edits() || m.has_new_entry() }
+
 fn Model.conflicts(m: Model) -> Vec<EntryPart> { if m.open_entry() is .Some(one) { m.triage.conflicts(one, m.typed_parts()) } else { [] } }
 
 fn Model.save_open_entry(mut m: Model) {
@@ -303,8 +312,7 @@ fn Model.convert_entry(mut m: Model) {
 /// An agent takes up the change that this entry became, so the list is back for the next one. The entry stays when closing it
 /// would lose something: edits, a comment that is not posted, or what a dialog asks. The agent may wait for the change's setup.
 priv fn Model.hand_over(mut m: Model, id: str, change: str) {
-    let is_in_use = m.dialog is .Some(_) || !m.unsaved_parts().is_empty() || !m.words(ENTRY_COMMENT).trim().is_empty()
-    if m.entry == id && !is_in_use { m.turn_to_entry("") }
+    if m.entry == id && m.dialog is .None && !m.has_entry_edits() { m.turn_to_entry("") }
     m.notice = "The change ${corvi_core.plain(change)} is made. Its agent starts once the change is set up."
 }
 
@@ -359,7 +367,7 @@ fn Model.begin_feedback(mut m: Model) {
     m.triage.problem = ""
     m.triage.is_busy = false
     m.lay_out(NEW_DETAILS, "markdown", "")
-    if !(m.text(.EntryTitle).trim().is_empty() && m.words(NEW_DETAILS).trim().is_empty() && m.triage.enclosed.is_empty()) { return }
+    if m.has_new_entry() { return }
     m.clear_entry()
     m.lay_out(NEW_DETAILS, "markdown", "")
 }

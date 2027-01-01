@@ -339,6 +339,10 @@ pub struct Model {
     screen: Screen = Screen.Archive
     /// Nothing was opened yet: the project that was used last is, once the projects are read.
     is_arriving: bool = false
+    /// The page that was open before a restart, until it is known whether it is still there.
+    returns_to: Option<corvi_core.KeptPage> = Option.None
+    /// The workspaces whose changes are still to be read. One where that failed is not among them.
+    awaits_changes: Vec<str> = []
     /// What is tried in this window, when it is there for that: a branch. Such a window says so.
     trying: str = ""
     past: Vec<Screen> = []
@@ -612,9 +616,10 @@ fn Model.home(m: Model) -> Screen {
     if m.workspace_ids.is_empty() { .Archive } else { m.projects_page(m.workspace_ids[0]) }
 }
 
-priv fn Model.arrive(mut m: Model, to: Screen) {
+fn Model.arrive(mut m: Model, to: Screen) {
     let to = m.open_page(to)
     m.is_arriving = false
+    m.returns_to = .None
     let is_same = m.screen.shares_terminals(to)
     let was_files = m.screen.is_files()
     let was_level = m.level_of(m.screen)

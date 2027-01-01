@@ -17,6 +17,8 @@ struct Start {
     look: Option<str>
     @cli.Command(help: "Print the names of the screens, and end")
     list: bool
+    @cli.Command(help: "Open another window beside one that is open, instead of bringing that to the front")
+    another: bool
     @cli.Command(value_name: "branch", help: "Say in the title that this branch is tried")
     trying: Option<str>
     @cli.Command(value_name: "process", default: "0", help: "The process that starts the server of --server again when it gets SIGUSR2")

@@ -139,6 +139,8 @@ pub struct Office {
     turn: u64 = 0
     /// The workspaces whose projects were read.
     read: Vec<str> = []
+    /// Those where that was refused. Without an answer it is read once its server is there.
+    unread: Vec<str> = []
 }
 
 // --- Which project
@@ -907,9 +909,10 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
     match what {
         // The workspace may be gone since it was asked.
         .Listed { workspace } => if is_good && m.workspace_ids.contains(workspace) && (try std.json.decode<corvi_api.ProjectList>(body)) is .Ok(it) {
+            m.office.unread.retain({ one => one != workspace })
             if !m.office.read.contains(workspace) { m.office.read.push(workspace.clone()) }
             m.adopt_projects(workspace, it.projects.view_of())
-        }
+        } else if status != 0 && !m.office.unread.contains(workspace) { m.office.unread.push(workspace.clone()) }
         .Made => {
             m.office.is_busy = false
             let Ok(it) = try std.json.decode<corvi_api.ProjectRecord>(body) else {

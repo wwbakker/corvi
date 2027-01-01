@@ -62,6 +62,8 @@ pub struct Server {
     reading: Vec<Reading> = []
     /// What another server was asked and did not tell. No news may come that has it read again.
     failed: Vec<(Resource, str)> = []
+    /// What this computer's own server refused to tell. News has it read again.
+    refused: Vec<Resource> = []
     tries: u64 = 0
 }
 
@@ -72,6 +74,7 @@ pub fn Server.start(mut s: Server, mut out: Vec<Command>) { out.push(.Listen { a
 /// Read this, or once more when it is being read already: that answer may be from before the change.
 pub fn Server.read(mut s: Server, what: Resource, of: str, mut out: Vec<Command>) {
     s.failed.retain({ it => it.0 != what || it.1 != of })
+    if of.is_empty() { s.refused.retain({ it => it != what }) }
     for one in mut s.reading {
         if one.what == what && one.of == of {
             one.is_old = true
@@ -189,7 +192,10 @@ pub fn Server.answered(mut s: Server, what: Resource, of: str, status: u64, body
         try { s.store(what, of, body, is_old, mut out)? } catch {
             std.json.Bad { .. } => s.problem = "Corvi answers in a way this window does not know. Is one of them older?"
         }
-    } else if status != 0 && of.is_empty() { s.problem = "Corvi could not say what its ${what.path()[1..what.path().len()]} are ($status)." }
+    } else if status != 0 && of.is_empty() {
+        s.refused.push(what)
+        s.problem = "Corvi could not say what its ${what.path()[1..what.path().len()]} are ($status)."
+    }
     if status != 200 && !of.is_empty() { s.failed.push((what, of.clone())) }
     if is_old { s.read(what, of, mut out) }
 }
@@ -273,6 +279,9 @@ pub fn Server.knows_changes(s: Server, source: str) -> bool {
     for one in s.remotes.view_of() { if one.id == source { return one.has_changes } }
     false
 }
+
+/// Whether the last read of this failed.
+pub fn Server.has_failed(s: Server, what: Resource, source: str) -> bool { source.is_empty() && s.refused.contains(what) || s.failed.any({ it => it.0 == what && it.1 == source }) }
 
 /// The changes of every server.
 pub fn Server.all_changes(s: Server) -> Vec<corvi_api.Change> {
