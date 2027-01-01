@@ -21,3 +21,5 @@ The watches are in `apps/window/app/src/window/watches.blood`, the loop is in `s
   them together, and nothing else in the window draws it outside a message.
 - What is printed in a terminal draws the window only when that terminal is in front.
 - No `Shell.fd` in the window.
+- A time after which the loop only has to look at something, such as whether a notification was clicked, is in `Session.sleeps`: the loop
+  sleeps no longer than that, which sends no message. `Shell.at` is for a time after which the page is another one.

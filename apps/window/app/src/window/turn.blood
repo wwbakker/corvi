@@ -28,8 +28,8 @@ fn decide(needs: [Need]) -> Need {
     all
 }
 
-/// What a message asks of the turn after it. A timer does its work in that turn, after the window was drawn for its message. What anything
-/// else changed is looked at once it was drawn.
+/// What a message asks of the turn after it. A timer of `Session.wakes` does its work in that turn, after the window was drawn for its message.
+/// What anything else changed is looked at once it was drawn.
 fn asked_by(msg: Msg) -> Need { if msg is .Wake { DRAW } else { AGAIN } }
 
 /// Have the loop do it. In a turn only this has the window drawn again, or keeps the loop from sleeping.
