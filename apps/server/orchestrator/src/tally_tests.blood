@@ -80,3 +80,24 @@ test "a repository is the same one wherever it was cloned" {
     about.metadata.repositories.push(one("/r/web", "github.com/other/web"))
     std.test.assert_eq("another of that name", foreign(project, about), ["/r/web"])
 }
+
+fn wait(id: str, state: str, why: str) -> corvi_api.FeedbackWait { corvi_api.FeedbackWait { id: id.clone(), title: if why == "is gone" { "" } else { "About $id" }, state: state.clone(), why: why.clone() } }
+
+fn queued(one: corvi_api.FeedbackEntry) -> corvi_api.OrchestratorStatus { reading([one.clone()], []).status(shop(), 0) }
+
+test "an entry that waits stays queued, is not started, and its release is news" {
+    let held = entry("web", "", ["/r/web"])
+    held.waits = [wait("a", corvi_feedback.FINISHED, "is done"), wait("b", "waiting", "is open")]
+    let before = queued(held)
+    std.test.assert_eq("queued", before.queue.len(), 1u64)
+    std.test.assert_eq("why", obstacle(before, shop(), held), "feedback web waits for b (About b), which is open")
+    // How far it is says nothing about whether the entry can start.
+    held.waits[1].why = "became the change B, which is not completed"
+    std.test.assert_eq("no news", queued(held).revision, before.revision)
+    held.waits[1] = wait("b", corvi_feedback.STUCK, "is gone")
+    std.test.assert_eq("stuck is news", queued(held).revision == before.revision, false)
+    std.test.assert_eq("what to do", obstacle(queued(held), shop(), held), "feedback web waits for b, which is gone. That does not come right by itself: put it right, or take it off what the entry waits for")
+    held.waits[1] = wait("b", corvi_feedback.FINISHED, "is done")
+    std.test.assert_eq("released is news", queued(held).revision == before.revision, false)
+    std.test.assert_eq("it can start", obstacle(queued(held), shop(), held), "")
+}

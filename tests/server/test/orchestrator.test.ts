@@ -200,6 +200,44 @@ test("the number of open changes has a limit of its own", async () => {
   expect(await status()).toMatchObject({ open: 1, queue: [], changes: [{ changeId: "fix-the-cart" }] });
 });
 
+test("an entry that waits is refused, and released by itself once the other is completed", async () => {
+  await settings({ maxActive: 9 });
+  const first = await feedback("Lay the floor");
+  const second = await feedback("Paint the wall");
+  expect((await api.patch(`/api/feedback/${second}`, { waitsFor: [first] })).status).toBe(200);
+  const waits = async (): Promise<unknown> =>
+    (await status()).queue.find(({ id }: { id: string }) => id === second)?.waits;
+  expect(await waits()).toMatchObject([{ id: first, state: "waiting" }]);
+  const refused = await start(second);
+  expect(refused.status).toBe(409);
+  expect(refused.body.error).toContain(`${first} (Lay the floor), which is open`);
+
+  const { changeId } = (await start(first)).body;
+  await agentOf(`changes/${changeId}`);
+  expect((await start(second)).status).toBe(409);
+  // Held until something happens: a cancel is news too, for then somebody has to look.
+  const ended = async (state: string, end: () => Promise<Answer>): Promise<void> => {
+    const { revision } = await status();
+    const held = api.get(`/api/orchestrator/await${project}&since=${revision}`);
+    expect((await end()).status).toBe(200);
+    expect((await held).body.outcome).toBe("changed");
+    expect(await waits()).toMatchObject([{ state }]);
+  };
+  await ended("stuck", () => api.post(`/api/changes/${changeId}/cancel`, { force: true }));
+  const stuck = await start(second);
+  expect(stuck.status).toBe(409);
+  expect(stuck.body.error).toContain("was cancelled. That does not come right by itself");
+  await ended("waiting", () => api.post(`/api/changes/${changeId}/reopen`));
+  // Without a repository there is no pull request to merge first.
+  const without = { checkouts: [], force: true };
+  expect((await api.post(`/api/changes/${changeId}/repos`, without)).status).toBe(200);
+  await ended("finished", () => api.post(`/api/changes/${changeId}/complete`, { force: true }));
+  const started = await start(second);
+  expect(started.status).toBe(201);
+  await agentOf(`changes/${started.body.changeId}`);
+  await settings({ maxActive: null });
+});
+
 test("settings are the workspace's own over the defaults, and null takes one back", async () => {
   const read = async (workspace: string): Promise<Answer["body"]> =>
     (await api.get(`/api/orchestrator/settings?workspace=${workspace}`)).body;

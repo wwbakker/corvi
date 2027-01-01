@@ -41,6 +41,12 @@ test "what cannot be is refused with what can" {
     std.test.assert_eq("one subagent", refused.contains("turn"), true)
 }
 
+test "a list has a word for each time its flag is there" {
+    let operation = named("feedback.update") ?? fail unknown("feedback.update")
+    let given = given_to(operation, 2, read_arguments(split("feedback update e1 --waits-for a --tags x --waits-for=b")))?
+    std.test.assert_eq("lists", given, [("waitsFor", corvi_base.texts_value(["a", "b"])), ("tags", corvi_base.texts_value(["x"])), ("id", corvi_base.text_value("e1"))])
+}
+
 test "a whole number can be written in more than one way" {
     let turn = (named("subagent.await") ?? fail unknown("subagent.await")).field("turn") ?? fail mistake("no turn")
     std.test.assert_eq("numbers", [whole_in(read_as(turn, word)) for word in ["3", "03", "3.0", "3e2", "0"]], [Option.Some(3i64), .Some(3), .Some(3), .Some(300), .Some(0)])

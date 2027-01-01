@@ -226,6 +226,12 @@ test.concurrent("feedback is written down, sorted out, and becomes a change", as
   const one = (await json(["feedback", "create", "It is slow", "--kind", "issue", "--tags", "speed"])).id;
   const two = (await json(["feedback", "create", "It is slow too"])).id;
   await said(["feedback", "update", one, "--details", "Very."]);
+  const three = (await json(["feedback", "create", "It waits", "--waits-for", "OP-1", "--waits-for", two]))
+    .id;
+  expect(await said(["feedback", "get", three])).toContain(`waits for: ${two} "It is slow too" is open`);
+  expect(await said(["feedback", "list", "--search", "waits"])).toContain(`(waits for OP-1, ${two})`);
+  await said(["feedback", "update", three, "--waits-for", ""]);
+  expect(await said(["feedback", "get", three])).not.toContain("waits for:");
   await said(["feedback", "comment", one, "Since when?"]);
   await said(["feedback", "merge", one, two]);
   expect(await said(["feedback", "get", one])).toContain("Since when?");
@@ -285,7 +291,14 @@ test.concurrent("a project has its schedules and its queue", async () => {
   const { id } = (await api.post("/api/feedback", { description: "Pick me", repositories })).body;
   await api.patch(`/api/feedback/${id}`, { pickup: { workflow: "feature" } });
   const about = ["--project", "shop"];
-  expect(await said(["orchestrator", "queue", ...about])).toContain("Pick me");
+  expect(await said(["orchestrator", "queue", ...about])).toMatch(/\tcan start\t.*Pick me/);
+  await api.patch(`/api/feedback/${id}`, { waitsFor: ["OP-1"] });
+  expect(await said(["orchestrator", "queue", ...about])).toMatch(
+    /\twaits for OP-1 "A day" is not comp.*Pick me/,
+  );
+  expect(await said(["orchestrator", "status", ...about])).toContain("1 queued, 1 of them waiting for other");
+  expect((await run(["orchestrator", "start", id, ...about])).code).toBe(4);
+  await api.patch(`/api/feedback/${id}`, { waitsFor: [] });
   await said(["orchestrator", "start", id, ...about]);
   expect(await said(["orchestrator", "status", ...about])).toContain("Pick me");
   noted(["orchestrator", "await"]);

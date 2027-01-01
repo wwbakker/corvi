@@ -366,7 +366,7 @@ priv fn Model.tree_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
 priv fn Model.entry_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
     slots.push(part(["${BODY_PLACE}/head", "${BODY_PLACE}/merged"]))
     slots.push(part(["${BODY_PLACE}/state"]))
-    slots.push(part(["${BODY_PLACE}/description", "${BODY_PLACE}/tags", "${BODY_PLACE}/details", "${BODY_PLACE}/pickup"]))
+    slots.push(part(["${BODY_PLACE}/description", "${BODY_PLACE}/tags", "${BODY_PLACE}/details", "${BODY_PLACE}/pickup", "${BODY_PLACE}/waits"]))
     let (comments, pictures, picked): (Vec<str>, Vec<str>, Vec<str>) = ([], ["${BODY_PLACE}/pictures-head"], ["${BODY_PLACE}/repositories"])
     if m.open_entry() is .Some(one) {
         for i in 0..one.comments.len() { comments.push("${BODY_PLACE}/comment-$i") }

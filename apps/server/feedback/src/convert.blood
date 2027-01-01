@@ -41,7 +41,7 @@ fn plan_of(entry: Entry) -> str {
     text.push("## Context\n\n")
     for (name, value) in [
         ("Kind", it.kind.clone()), ("Reported by", it.source.clone()), ("Reported at", it.created_at.clone()), ("Workspace", from.workspace), ("Machine", from.machine), ("Change", from.change)
-        ("Repositories", std.text.join(paths, ", ")), ("Harness", from.harness), ("Agent", from.agent), ("Session", from.session), ("Tags", std.text.join(it.tags, ", ")), ("Feedback entry", it.id.clone())
+        ("Repositories", std.text.join(paths, ", ")), ("Harness", from.harness), ("Agent", from.agent), ("Session", from.session), ("Tags", std.text.join(it.tags, ", ")), ("Waited for", std.text.join(it.waits_for, ", ")), ("Feedback entry", it.id.clone())
     ] { if !value.is_empty() { text.push("- $name: $value\n") } }
     if !it.comments.is_empty() {
         text.push("\n## Comments\n\n")

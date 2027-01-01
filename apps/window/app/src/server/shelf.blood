@@ -104,6 +104,8 @@ fn Model.outdate_answered(mut m: Model, topic: corvi_core.Topic) { m.shelf.asked
 fn Model.outdate_from(mut m: Model, source: str, topic: corvi_core.Topic) {
     m.shelf.asked.retain({ one => one.topic != topic || corvi_core.source_in(one.path) != source })
     if topic.is_of_agents() { m.outdate_from(source, .Agents) }
+    // What an entry waits for can be a change, or have become one.
+    if topic is .Changes && m.shelf.entries.any({ one => !one.waits_for.is_empty() }) { m.outdate_from(source, .Feedback) }
 }
 
 /// A subagent is a window and a record.

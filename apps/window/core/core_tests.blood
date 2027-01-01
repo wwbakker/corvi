@@ -127,8 +127,8 @@ test "an orchestrator's setting is a number, or empty for the global one" {
     assert setting_typed(" 4 ", 1) == .Some(.Some(4))
     assert setting_typed("", 1) == .Some(.None)
     for typed in ["0", "-1", "two", "1.5"] { assert setting_typed(typed, 1) is .None }
-    assert slots_told(1, 3, 4, .None, 2) == "1 of 3 working · 2 queued"
-    assert slots_told(1, 3, 4, .Some(5), 2) == "1 of 3 working · 4 of 5 open · 2 queued"
+    assert slots_told(1, 3, 4, .None, 2, 0) == "1 of 3 working · 2 queued"
+    assert slots_told(1, 3, 4, .Some(5), 2, 1) == "1 of 3 working · 4 of 5 open · 2 queued, 1 of them waiting for other work"
 }
 
 test "what keeps a schedule from running is said, and what it runs" {

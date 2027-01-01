@@ -472,3 +472,73 @@ test "the feedback of every workspace is in one list, the newest first" {
     m.granted(.Entries { workspace: "gone" }, 200, "{\"entries\":[$theirs]}")
     assert m.shown_ids() == "second "
 }
+
+const WAITING_ORIGIN: str = ",\"description\":\"Slow\",\"waitsFor\":[\"e2\"],\"waits\":[{\"id\":\"e2\",\"title\":\"Slow too\",\"state\":\"waiting\",\"why\":\"is open\"}]"
+
+test "what an entry waits for is chosen from open work, and saved with the rest of it" {
+    let others = "${entry_json("e2", ",\"description\":\"Slow too\"$PLAIN_ORIGIN")},${entry_json("e3", ",\"description\":\"Old\"$PLAIN_ORIGIN").replace("\"open\"", "\"done\"")},${entry_json("e4", ",\"description\":\"There\"$PLAIN_ORIGIN")}"
+    let m = at_feedback("${entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN")},$others")
+    for one in mut m.shelf.entries { if one.id == "e4" { one.metadata.workspace = "oss" } }
+    m.changes[1].phase = .Completed
+    m.update(.OpenEntry("e1"))
+    assert corvi_core.is_waiting(m.shelf.entries[0]) && !corvi_core.is_stuck(m.shelf.entries[0])
+    m.update(.Triage(.AskWaits))
+    assert m.dialog == .Some(.EntryWaits)
+    let names = m.waitable(m.shelf.entries[0], "").map { it => it.0.clone() }
+    std.test.assert_eq("open work of its workspace", std.text.join(names, " "), "e2 a")
+    std.test.assert_eq("searched", m.waitable(m.shelf.entries[0], "TOO").len(), 1u64)
+    m.update(.Triage(.Wait("a")))
+    std.test.assert_eq("added", m.triage.waits(), ["e2", "a"])
+    std.test.assert_eq("without a standing", m.wait_shown(m.shelf.entries[0], "a"), corvi_api.FeedbackWait { id: "a", title: "A", state: "", why: "is not saved yet" })
+    m.update(.CloseDialog)
+    assert m.unsaved_parts() == [.WaitsFor]
+    m.update(.Triage(.Save))
+    std.test.assert_eq("saved", m.sent(), "PATCH /feedback/e1?workspace=default {\"waitsFor\":[\"e2\",\"a\"]}\n")
+    // A circle is the server's to find, and what was picked stays to be changed.
+    m.granted(.EntrySaved, 400, "{\"error\":\"feedback e1 cannot wait for a\"}")
+    assert m.triage.problem == "feedback e1 cannot wait for a" && m.triage.waits().len() == 2
+    m.update(.Triage(.Wait("a")))
+    assert m.unsaved_parts().is_empty()
+    m.update(.Triage(.Wait("e2")))
+    m.update(.Triage(.Save))
+    std.test.assert_eq("cleared", m.sent(), "PATCH /feedback/e1?workspace=default {\"waitsFor\":[]}\n")
+}
+
+test "a wait that changes elsewhere is a conflict only when you edited it" {
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    m.update(.OpenEntry("e1"))
+    m.gives(entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN"))
+    m.follow_entry()
+    assert m.triage.waits() == ["e2"] && m.conflicts().is_empty()
+    m.update(.Triage(.Wait("a")))
+    m.gives(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    m.follow_entry()
+    assert m.conflicts() == [.WaitsFor]
+    m.update(.Triage(.TakeTheirs))
+    assert m.triage.waits().is_empty() && m.conflicts().is_empty()
+}
+
+/// Whether the entries are read again after news of changes, with this one there.
+priv fn asks_again(entry: str) -> bool {
+    let m = at_feedback(entry)
+    m.follow()
+    let _ = m.sent()
+    m.outdate_from("", .Changes)
+    m.follow()
+    m.sent().contains("GET /feedback?workspace=default ")
+}
+
+test "news of changes reads the entries again while one waits" {
+    assert asks_again(entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN")) && !asks_again(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+}
+
+test "an entry of another computer names what it waits for as the window does, and its server as it does" {
+    let m = at_feedback("")
+    m.hearing = "far"
+    let one = (try std.json.decode<corvi_api.FeedbackEntry>(entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN"))).ok() ?? corvi_api.FeedbackEntry { id: "", kind: "", status: "", source: "", description: "", tags: [], images: [], metadata: corvi_api.FeedbackOrigin { workspace: "", repositories: [] }, created_at: "", updated_at: "" }
+    m.name_entry(mut one)
+    assert one.waits_for == [corvi_core.marked("far", "e2")] && one.waits[0].id == corvi_core.marked("far", "e2")
+    let edit = corvi_api.FeedbackPatch { waits_for: .Some([one.waits_for[0].clone(), corvi_core.marked("far", "a")]) }
+    let (sent, source) = corvi_core.Request { method: "PATCH", path: "/feedback/${corvi_core.escaped(corvi_core.marked("far", "e1"))}", body: std.json.encode(edit) }.routed()
+    std.test.assert_eq("to its server", "$source ${sent.path} ${sent.body}", "far /feedback/e1 {\"waitsFor\":[\"e2\",\"a\"]}")
+}

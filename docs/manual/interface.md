@@ -595,7 +595,8 @@ part of its change's `PLAN.md`.
 in the dialog (it lists the open entries; a search reaches the rest). The entry merged into keeps its
 description, kind and status, and takes in each other entry's description and details (as a
 "Merged from" section), its tags, the repositories it lacks, copies of its images and its comments;
-when it is not marked for automated pickup itself, it takes the first mark among them. The entries
+when it is not marked for automated pickup itself, it takes the first mark among them. It [waits for](#entries-that-wait) what any
+of them waited for. The entries
 merged in become `done`, say **Merged into** with a link to it, and lose their pickup mark; their
 own files stay. An entry that is already a change, or already merged, takes no part in a merge.
 `corvi feedback merge <target> <source…>` does the same.
@@ -640,8 +641,8 @@ first, and for each entry it starts: the entry becomes a change of the project (
 makes it), the change gets the entry's workflow, and an agent is started in it on the "Follow the
 workflow" prompt, with the change's own harness profile. Before it starts anything, it
 merges the queued entries that report the same thing into one (and open entries that duplicate a queued
-one into that one), so each becomes one change. It decides the order, holds back entries that would edit
-the same code (saying why in a comment on the entry), and runs a large refactor alone. What a later
+one into that one), so each becomes one change. It decides the order, lets an entry that would edit
+the same code as another [wait for](#entries-that-wait) that one (a comment can say why), and runs a large refactor alone. What a later
 session must know, it writes in the project's folder.
 
 At most `orchestratorMaxActive` changes (3 unless set) have an agent working at once, counting a change
@@ -652,6 +653,30 @@ the next entry can start, after a cooldown (`orchestratorCooldownSeconds`, 60 un
 time to answer. For a minute after the server starts, an agent it has not heard from yet counts as
 working. The view shows these counts and the changes the orchestrator started. **Settings** on the page of the workspace edits the caps and the cooldown
 ([settings](configuration.md#workflow-templates-and-workflow-steps)).
+
+#### Entries that wait
+
+An entry can wait for other entries of its workspace and for changes on the same server. The orchestrator cannot start it
+until all of them are finished, and then it can without anybody touching the entry. **Wait for…** under **Waits for** in the detail
+panel picks them from the open entries and the changes that are not finished, `×` takes one off, and **Save changes** applies it. On the
+command line that is `corvi feedback update <id> --waits-for <id>`, with the flag once for each; it sets the whole list, and
+an empty one (`--waits-for ""`) clears it.
+
+Each one says how it stands:
+
+- **finished**: a change that is completed, or an entry that is done. An entry that became a change is finished once that change is
+  completed, and one that was merged into another once that other is.
+- **waiting**: not finished yet. Reopening a change makes what waits for it wait again.
+- **stuck**: the change was cancelled, the entry was dismissed, or it is gone or cannot be read. The entry stays held until somebody
+  puts that right, takes this one off or picks something else: whether the work still makes sense without it is not for Corvi to say.
+
+In the list such an entry carries **waits**, or **stuck** in yellow. Entries cannot wait for each other in a circle, neither directly nor through others
+or a merge: saving that is refused. Only the pickup is held: **Convert to change** works on an entry that waits.
+
+`corvi orchestrator queue` says which entries can start and which wait for what, `start` refuses one that waits and says why,
+and `await` answers when one is released or gets stuck.
+
+#### While it works
 
 It does not reach into a running change: a change that waits is yours to answer. The agent itself is one like any
 other: it notifies you when it is done or needs your input, and

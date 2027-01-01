@@ -94,9 +94,9 @@ fn rule_broken(operation: Operation, given: Given, face: Face) -> Option<str> {
         } else if given.has("turn") && (given.words("ids").len() != 1 || given.flag("all")) {
             .Some("subagent await ${face.field(operation, "turn")} waits for one named subagent")
         } else { .None }
-        "feedback.update" => if given.has("description") || given.has("kind") || given.has("details") || given.has("tags") { .None } else {
-            let names = [face.field(operation, key) for key in ["description", "kind", "details", "tags"]]
-            .Some("nothing to update — pass at least one of ${names[0]}, ${names[1]}, ${names[2]} or ${names[3]}")
+        "feedback.update" => if given.has("description") || given.has("kind") || given.has("details") || given.has("tags") || given.has("waitsFor") { .None } else {
+            let names = [face.field(operation, key) for key in ["description", "kind", "details", "tags", "waitsFor"]]
+            .Some("nothing to update — pass at least one of ${std.text.join(names, ", ")}")
         }
         "feedback.merge" => if given.words("sources").is_empty() { .Some("feedback merge needs at least one entry in ${face.field(operation, "sources")}") } else { .None }
         "inbox.ask" => questions_problem(given)

@@ -10,6 +10,7 @@ fn feedback_operations() -> Vec<Operation> {
                 text("kind", "issue, improvement or idea (default: issue)").one_of(["issue", "improvement", "idea"])
                 text("details", "optional Markdown: examples, failing commands, error output or snippets")
                 words("tags", "optional free-form tags")
+                words("waitsFor", "the entries and changes, by id, that have to be finished before an orchestrator may start this one")
                 words("images", "optional local file paths of screenshots or images to copy in")
             ]
             places: ["description"]
@@ -34,18 +35,19 @@ fn feedback_operations() -> Vec<Operation> {
             places: ["id"]
         }
         Operation {
-            name: "feedback.update", words: "feedback update", tool: "feedback", summary: "edit a feedback entry's description, kind, details or tags"
+            name: "feedback.update", words: "feedback update", tool: "feedback", summary: "edit a feedback entry's description, kind, details, tags or what it waits for"
             takes: [
                 text("id", "the feedback entry's id").filled().needed()
                 text("description", "the updated short statement")
                 text("kind", "issue, improvement or idea").one_of(["issue", "improvement", "idea"])
                 text("details", "the updated Markdown details (empty string clears)")
                 words("tags", "the updated list of tags")
+                words("waitsFor", "the updated list of what has to be finished before an orchestrator may start it: ids of entries and changes (empty clears)")
             ]
             places: ["id"]
         }
         Operation {
-            name: "feedback.comment", words: "feedback comment", tool: "feedback", summary: "add a comment to a feedback entry: what you found, why it waits, a reply"
+            name: "feedback.comment", words: "feedback comment", tool: "feedback", summary: "add a comment to a feedback entry: what you found, why it waits for another, a reply"
             takes: [
                 text("id", "the feedback entry's id").filled().needed()
                 text("text", "the comment").filled().needed()
@@ -101,7 +103,7 @@ fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs 
             let body: Vec<(str, std.json.Value)> = [("description", str_value(given.text("description") ?? "")), ("source", str_value("agent"))]
             // From a change, the server knows the rest. An agent of a project writes for its workspace.
             if context.role is .Change { id } { body.push(("change", str_value(id))) }
-            for key in ["kind", "details", "tags"] { if given.value(key) is .Some(value) { body.push((key.clone(), value.clone())) } }
+            for key in ["kind", "details", "tags", "waitsFor"] { if given.value(key) is .Some(value) { body.push((key.clone(), value.clone())) } }
             if session_of(context.places) is .Some(session) { body.push(("session", session.clone())) }
             if given.has("images") { body.push(("imagePaths", corvi_base.texts_value(given.words("images").map { it => context.path(it) }))) }
             let entry = context.post("/feedback$of", object(body))?
@@ -120,7 +122,7 @@ fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs 
         }
         "feedback.update" => {
             let body: Vec<(str, std.json.Value)> = []
-            for key in ["description", "kind", "details", "tags"] { if given.value(key) is .Some(value) { body.push((key.clone(), value.clone())) } }
+            for key in ["description", "kind", "details", "tags", "waitsFor"] { if given.value(key) is .Some(value) { body.push((key.clone(), value.clone())) } }
             if given.text("details") == .Some("") { body = body.map { it => if it.0 == "details" { ("details", std.json.Value.Null) } else { it.clone() } } }
             let entry = context.send("PATCH", "$one$of", .Some(object(body)), "")?
             done(entry, "updated feedback ${shown(entry, "id")}")
@@ -171,7 +173,23 @@ fn tags_of(entry: std.json.Value) -> str {
 
 fn entry_line(entry: std.json.Value) -> str {
     let went = if is_set(entry, "convertedTo") { " -> ${shown(entry, "convertedTo")}" } else if is_set(entry, "mergedInto") { " (merged into ${shown(entry, "mergedInto")})" } else { "" }
-    "${shown(entry, "id")}\t${shown(entry, "status")}\t${shown(entry, "kind")}\t${shown(entry, "source")}\t${shown(entry, "description")}${tags_of(entry)}$went"
+    "${shown(entry, "id")}\t${shown(entry, "status")}\t${shown(entry, "kind")}\t${shown(entry, "source")}\t${shown(entry, "description")}${tags_of(entry)}$went${held_of(entry)}"
+}
+
+/// What an open entry still waits for, in brackets; empty when that is nothing.
+fn held_of(entry: std.json.Value) -> str {
+    let all = [shown(it, "id") for it in unfinished(entry)]
+    if all.is_empty() || shown(entry, "status") != "open" { "" } else { " (waits for ${std.text.join(all, ", ")})" }
+}
+
+/// What an entry waits for that is not finished.
+fn unfinished(entry: std.json.Value) -> Vec<std.json.Value> { corvi_base.items_field(entry, "waits").filter { it => shown(it, "state") != "finished" } }
+
+/// Something that is waited for, with how it stands.
+fn wait_text(it: std.json.Value) -> str {
+    let title = if is_set(it, "title") { " \"${shown(it, "title")}\"" } else { "" }
+    let note = if shown(it, "state") == "stuck" { " (stuck: it holds the entry until that is put right or taken off)" } else { "" }
+    "${shown(it, "id")}$title ${shown(it, "why")}$note"
 }
 
 fn entry_text(entry: std.json.Value) -> str {
@@ -190,6 +208,7 @@ fn entry_text(entry: std.json.Value) -> str {
     if !images.is_empty() { lines.push("images: ${std.text.join(images, ", ")}") }
     if is_set(entry, "convertedTo") { lines.push("converted to: ${shown(entry, "convertedTo")}") }
     if is_set(entry, "mergedInto") { lines.push("merged into: ${shown(entry, "mergedInto")}") }
+    for it in corvi_base.items_field(entry, "waits") { lines.push("waits for: ${wait_text(it)}") }
     let comments = corvi_base.items_field(entry, "comments")
     if !comments.is_empty() { lines.append_cloned(["", "comments:"]) }
     for it in comments {

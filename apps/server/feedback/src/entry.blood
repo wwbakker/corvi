@@ -22,6 +22,7 @@ pub struct Draft {
     kind: Option<corvi_api.FeedbackKind> = .None
     details: str = ""
     tags: Vec<str> = []
+    waits_for: Vec<str> = []
     change: str = ""
     repositories: Vec<corvi_api.CheckoutSpec> = []
     author: Author = Author {}
@@ -90,11 +91,11 @@ fn new_id(at: std.time.Timestamp) -> str needs { std.sys.Clock, std.sys.Random }
     id
 }
 
-/// Without spaces around them, without empty ones, and each once.
-fn clean_tags(tags: [str]) -> Vec<str> {
+/// Words such as tags, without spaces around them, without empty ones, and each once.
+fn clean_words(words: [str]) -> Vec<str> {
     let all: Vec<str> = []
-    for tag in tags {
-        let clean = tag.trim().clone()
+    for word in words {
+        let clean = word.trim().clone()
         if !clean.is_empty() && !all.contains(clean) { all.push(clean) }
     }
     all
@@ -121,9 +122,11 @@ fn clean_repositories(values: [std.json.Value]) -> Vec<std.json.Value> fails { c
     all
 }
 
-/// An entry for who asks for it. It says of each repository which one it is, so that nobody compares folders.
-pub fn Entry.view(entry: Entry) -> corvi_api.FeedbackEntry needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+/// An entry for who asks for it. It says of each repository which one it is, so that nobody compares folders, and how
+/// what it waits for stands.
+pub fn Entry.view(entry: Entry) -> corvi_api.FeedbackEntry needs { Entries, corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
     let view = entry.it.clone()
+    view.waits = entry.waits()
     view.metadata.repositories = identified(view.metadata.repositories)
     view
 }
@@ -145,12 +148,12 @@ fn record_of(draft: Draft, machine: str, id: str, now: str) -> std.json.Value fa
     let record = value_of(corvi_api.FeedbackEntry {
         // An agent tells what went wrong. A person has an idea more often.
         id: id.clone(), kind: word_in(draft.kind ?? (if draft.source == .Agent { corvi_api.FeedbackKind.Issue } else { corvi_api.FeedbackKind.Idea })), status: OPEN, source: word_in(draft.source)
-        description, details: draft.details.trim().clone(), tags: clean_tags(draft.tags), images: []
+        description, details: draft.details.trim().clone(), tags: clean_words(draft.tags), images: []
         metadata: corvi_api.FeedbackOrigin {
             workspace: draft.workspace.clone(), machine: machine.clone(), change: draft.change.clone(), repositories: []
             harness: draft.author.harness.clone(), agent: draft.author.agent.clone(), session: draft.author.session.clone()
         }
-        created_at: now.clone(), updated_at: now.clone()
+        waits_for: clean_words(draft.waits_for), created_at: now.clone(), updated_at: now.clone()
     })
     with_repositories(record, clean_repositories(draft.repositories.map { it => value_of(it) })?)
 }
@@ -193,7 +196,7 @@ fn edited(entry: Entry, sent: corvi_api.FeedbackPatch, body: std.json.Value) -> 
     if sent.kind is .Some(word) { record = corvi_base.with_field(record, "kind", value_of(word_of<corvi_api.FeedbackKind>("kind", word.trim())?)) }
     if sent.status is .Some(word) { record = corvi_base.with_field(record, "status", value_of(word_of<corvi_api.FeedbackStatus>("status", word.trim())?)) }
     if corvi_base.cleared(sent.details, body, "details") is .Some(text) { record = with_text(record, "details", text) }
-    if sent.tags is .Some(tags) { record = corvi_base.with_field(record, "tags", corvi_base.texts_value(clean_tags(tags))) }
+    if sent.tags is .Some(tags) { record = corvi_base.with_field(record, "tags", corvi_base.texts_value(clean_words(tags))) }
     if sent.metadata is .Some(about) {
         let origin = corvi_base.field(record, "metadata") ?? .Null
         let said = corvi_base.field(body, "metadata") ?? .Null
@@ -203,7 +206,16 @@ fn edited(entry: Entry, sent: corvi_api.FeedbackPatch, body: std.json.Value) -> 
         ] { if corvi_base.cleared(text, said, key) is .Some(text) { origin = with_text(origin, key, text) } }
         record = corvi_base.with_field(record, "metadata", origin)
     }
+    if sent.waits_for is .Some(ids) {
+        if !entry.it.converted_to.is_empty() { fail corvi_base.wrong(already_change(entry)) }
+        if !entry.it.merged_into.is_empty() { fail corvi_base.wrong("feedback ${entry.it.id} was merged into ${entry.it.merged_into}: have that one wait instead") }
+        record = with_waits(record, clean_words(ids))
+    }
     with_pickup(entry, record, corvi_base.field(body, "pickup"))?
+}
+
+fn with_waits(record: std.json.Value, ids: [str]) -> std.json.Value {
+    if ids.is_empty() { corvi_base.without_field(record, "waitsFor") } else { corvi_base.with_field(record, "waitsFor", corvi_base.texts_value(ids)) }
 }
 
 fn already_change(entry: Entry) -> str { "feedback ${entry.it.id} is already the change ${entry.it.converted_to}" }
@@ -239,8 +251,9 @@ fn merged_section(entry: Entry) -> str {
     "### Merged from ${entry.it.id}\n\n${entry.it.description}$more"
 }
 
-/// The target with what the sources say. It keeps its own description, kind and status. `images` are all it has then.
-fn merged(target: Entry, sources: [Entry], images: [str]) -> std.json.Value fails { corvi_base.Refusal } {
+/// The target with what the sources say. It keeps its own description, kind and status. `images` are all it has then, and
+/// `waits_for` is all it waits for.
+fn merged(target: Entry, sources: [Entry], images: [str], waits_for: [str]) -> std.json.Value fails { corvi_base.Refusal } {
     let details: Vec<str> = if target.it.details.is_empty() { [] } else { [target.it.details.clone()] }
     let tags = target.it.tags.clone()
     let repositories = repositories_in(target.record)
@@ -257,9 +270,9 @@ fn merged(target: Entry, sources: [Entry], images: [str]) -> std.json.Value fail
     if pickup.is_some() && repositories.is_empty() { fail corvi_base.wrong("automated pickup needs a repository") }
     comments.sort_by_key({ it => "${corvi_base.text_field(it, "createdAt") ?? ""} ${corvi_base.text_field(it, "id") ?? ""}" })
     let record = corvi_base.with_field(target.record, "details", corvi_base.text_value(std.text.join(details, "\n\n")))
-    record = corvi_base.with_field(record, "tags", corvi_base.texts_value(clean_tags(tags)))
+    record = corvi_base.with_field(record, "tags", corvi_base.texts_value(clean_words(tags)))
     record = corvi_base.with_field(record, "images", corvi_base.texts_value(images))
     record = corvi_base.with_field(record, "comments", corvi_base.list_of(comments))
-    record = with_repositories(record, repositories)
+    record = with_waits(with_repositories(record, repositories), waits_for)
     if pickup is .Some(mark) { corvi_base.with_field(record, "pickup", mark) } else { record }
 }
