@@ -55,11 +55,12 @@ one program.
   because two servers can share the folder. What nobody clicks on runs only after `corvi_scripts.is_approved` with the
   text that runs, read once.
 - `insights/` (`corvi_insights`): what is measured. `looking.blood` makes records of what agents ran and what their models took, as the harnesses
-  read it from their sessions, `steps.blood` of the steps of workflows, from the history that `change-workflow` keeps, and `runs.blood` of the CI, as the
-  trackers ask for it. Reading more from a session than before needs another `READING`, or what is there already is never read for it. `records.blood` keeps them, a file for each kind and day, and an `id` keeps one
+  read it from their sessions, `steps.blood` of the steps of workflows, from the history that `change-workflow` keeps, and `runs.blood` of the CI and of merged pull requests, as the
+  trackers ask for them. Reading more from a session than before needs another `READING`, or what is there already is never read for it. `records.blood` keeps them, a file for each kind and day, and an `id` keeps one
   that is read twice from being there twice. `forms.blood` names a command without anything in it that can be a secret: a test puts one everywhere, and
   another compares it with bash on random lines.
-  `figures.blood` counts for the page, and `queries.blood` runs the query scripts that the user approved. Who wants a look says so to
+  `figures.blood` counts for the page, `costs.blood` adds up what the work took to one table, which the window groups and divides
+  (`window/core/costs.blood`), and finds the change of a branch for it, and `queries.blood` runs the query scripts that the user approved. Who wants a look says so to
   `Looks`; the look is an errand on threads of its own.
 - `history/` (`corvi_history`): the history of a workspace's records. `history.blood` copies the files it names to a folder with a
   repository of its own, where nothing is ever taken out, and commits; `backup.blood` pushes that where the workspace says

@@ -12,7 +12,7 @@ reviewed: 2026-12-30
 
 | Decision | Reason and boundary |
 | --- | --- |
-| The page ranks commands and jobs without any script | The first question is the same for everybody, and it should not need an approval or `jq`. |
+| The page ranks commands and jobs, and [shows what the work takes](costs-are-one-table.decision.md), without any script | The first questions are the same for everybody, and they should not need an approval or `jq`. What can be picked there is a fixed list. |
 | A script reads its records on its input and prints a line for each point | Every language can do that, and it can be tried in a terminal. |
 | It gets the records of one project and its own period | It cannot show another project's work by mistake. |
 | It counts in a project and a workspace, and not in a checkout | Each change could have another version of it, and one graph has one. |

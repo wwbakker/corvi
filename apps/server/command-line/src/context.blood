@@ -92,12 +92,27 @@ fn Context.send(context: Context, method: str, path: str, body: Option<std.json.
     }
     if !key.is_empty() { call.headers.push(("idempotency-key", key.clone())) }
     let heard = (try corvi_calls.Calls.send_until(call, context.stopped)).ok() ?? fail .Unreached { why: "the server could not be reached" }
-    if !(heard.header("content-type") ?? "").contains("json") {
-        fail .Refused { why: "the server has no $path — it is probably running older code, restart it", status: heard.status, body: .Null }
-    }
     let answer = std.json.Value.parse(heard.body) ?? fail .Refused { why: "the server's answer cannot be read", status: heard.status, body: .Null }
     if heard.is_ok() { return answer }
-    fail .Refused { why: corvi_base.text_field(answer, "error") ?? "request failed: ${heard.status}", status: heard.status, body: answer.clone() }
+    let why = corvi_base.text_field(answer, "error") ?? "request failed: ${heard.status}"
+    if lacks_address(heard.status, why) { fail another_version(context.face, method, path) }
+    fail .Refused { why, status: heard.status, body: answer.clone() }
+}
+
+/// Whether a server answers so because it does not have the address, or not with this method. The command makes its addresses
+/// itself, so that server is another version of Corvi.
+fn lacks_address(status: u16, why: str) -> bool { status == 405 || (status == 404 && why.starts_with(corvi_base.NO_ROUTE)) }
+
+/// A command is a new process of what is installed, so the server is the older one. Tools can have been there before an update,
+/// and are then older than a server that was started after it. The restart is the user's: an agent should not stop Corvi.
+fn another_version(face: Face, method: str, path: str) -> Failure {
+    let lacks = "the Corvi that runs does not know $method /api${path[0..path.find("?") ?? path.len()]}"
+    let restart = "restart Corvi (Restart now in its update dialog, or Exit and open it again)"
+    let why = match face {
+        .Shell => "$lacks. Most likely Corvi was updated and still runs the version before this command: this works once you $restart."
+        .Tool => "$lacks, so it is another version than these tools. Do the same with the corvi command in a shell, which is the version that is installed. If that works, these tools are the older ones until this agent is opened again. If not, ask the user to $restart."
+    }
+    .Own { why, code: REFUSED }
 }
 
 /// Looks where the server went. One that the caller named is never left.

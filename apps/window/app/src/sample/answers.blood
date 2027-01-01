@@ -302,9 +302,9 @@ priv fn Sample.read_projects(s: Sample, q: Query) -> Option<str> {
             for one in s.projects { if one.id == q.part(1) && one.workspace == q.get("workspace") { return .Some(std.json.encode(one)) } }
             .None
         }
-        "schedules" => .Some(std.json.encode(if q.part(1) == "the-interface" { corvi_api.ScheduleList { schedules: s.schedules.clone(), setup_scripts: sample_setup() } } else { corvi_api.ScheduleList {} }))
+        "schedules" => .Some(std.json.encode(if q.part(1) == "the-interface" { corvi_api.ScheduleList { schedules: s.schedules.clone(), setup_scripts: sample_setup(), suggested: sample_suggestion(s.schedules) } } else { corvi_api.ScheduleList { suggested: sample_suggestion(s.schedules) } }))
         "schedule-offers" => .Some(std.json.encode(corvi_api.ScheduleOffers { offers: sample_offers() }))
-        "insights" => .Some(if q.part(3) == "runs" { std.json.encode(sample_runs(q.get("kind"))) } else { std.json.encode(sample_insights(q.part(1), (try std.num.parse_u64(q.get("days"))).ok() ?? 30)) })
+        "insights" => .Some(if q.part(3) == "runs" { std.json.encode(sample_runs(q.get("kind"))) } else if q.part(3) == "costs" { std.json.encode(sample_costs((try std.num.parse_u64(q.get("days"))).ok() ?? 30)) } else { std.json.encode(sample_insights(q.part(1), (try std.num.parse_u64(q.get("days"))).ok() ?? 30)) })
         "harness-profiles" => .Some(offered_profiles())
         "harness-sessions" => .Some("[]")
         "scripts" => .Some(std.json.encode(sample_scripts()))
@@ -645,8 +645,7 @@ fn Model.be_answered(mut m: Model) {
         for wish in wishes {
             let .Some(sample) = std.mem.take(mut m.sample) else { return }
             let (status, body) = sample.answer(wish.request)
-            m.granted(wish.then, status, body)
-            keep_changes(mut sample.server, wish.then, status, body)
+            if m.answered(wish.then, wish.number, status, body) { keep_changes(mut sample.server, wish.then, status, body) }
             m.sample = .Some(move sample)
             // The news of it.
             if wish.request.method != "GET" { for topic in [corvi_core.Topic.Changes, .Windows, .Projects, .Questions, .Feedback] { m.outdate(topic) } }

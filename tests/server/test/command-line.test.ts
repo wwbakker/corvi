@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { corviIn } from "../src/cli.ts";
+import { corviIn, olderCorvi } from "../src/cli.ts";
 import { standIn } from "../src/programs.ts";
 import { git, repository } from "../src/repositories.ts";
 import { startServer, suite } from "../src/suite.ts";
@@ -106,6 +106,26 @@ test("no server is told apart from a server that refuses", async () => {
   expect(refused.out).toBe("");
   expect(JSON.parse(refused.err)).toMatchObject({ status: 404 });
   expect((await run(["change", "create", "CLI-1", "--title", "Again"])).code).toBe(EXIT.refused);
+});
+
+test("a server of before the command is not taken for one that refuses it", async () => {
+  await using older = olderCorvi("CLI-1");
+  const args = ["--server", older.url, "--change", "CLI-1", "checks", "await", "--wait-seconds", "60"];
+  const plain = await run(args);
+  expect(plain).toMatchObject({ code: EXIT.refused, out: "" });
+  expect(plain.err).toContain("does not know GET /api/changes/CLI-1/checks/await. ");
+  expect(plain.err).toContain("restart Corvi");
+  const { error, exitCode } = JSON.parse((await run(["--json", ...args])).err);
+  expect(exitCode).toBe(EXIT.refused);
+  expect(`${error}\n`).toBe(plain.err);
+  // Nor is what it cannot tell of said to be gone.
+  await using half = olderCorvi("CLI-1", {
+    "/api/changes/CLI-1": { id: "CLI-1", title: "A new idea", project: "notes" },
+    "/api/changes/CLI-1/workflow": { workflow: null },
+  });
+  const shown = await run(["--server", half.url, "--change", "CLI-1", "change", "show"]);
+  expect(shown).toMatchObject({ code: EXIT.refused, out: "" });
+  expect(shown.err).toContain("does not know GET /api/projects/notes. ");
 });
 
 test("the server is named by --server or CORVI_URL, whatever the records say", async () => {

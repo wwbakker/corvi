@@ -149,6 +149,7 @@ GET /api/projects/:id/harness-sessions
 POST /api/projects/:id/harness-window
 GET /api/projects/:id/insights
 POST /api/projects/:id/insights/queries/:query/approve
+GET /api/projects/:id/insights/costs
 GET /api/projects/:id/insights/runs
 GET /api/projects/:id/prompts
 POST /api/projects/:id/prompts

@@ -605,6 +605,40 @@ test "what is for a project alone is kept without a change, whatever the box sai
     assert sent.contains("workspace:orchestrator") && !sent.contains("\"change\"")
 }
 
+const IMPROVE: str = "{\"kind\":\"prompt\",\"key\":\"workspace:improve\"}"
+
+test "what Corvi suggests is copied in when it is not there, and its dialog waits for the text" {
+    let m = with_offers("{\"schedules\":[],\"suggested\":{\"target\":$IMPROVE,\"label\":\"Improve\",\"copy\":\"improve.prompt.md\"}}")
+    m.update(.Project(.TakeSuggestion))
+    std.test.assert_eq("copied", m.sent(), "POST /config/builtins?workspace=oss {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"oss\"},\"file\":\"improve.prompt.md\"}\n")
+    // A second one would be refused, over the dialog that the first one opens.
+    m.update(.Project(.TakeSuggestion))
+    assert m.dialog() is .None && m.sent() == ""
+    let suggested = m.suggested_in(0) ?? return std.test.fail_msg("nothing suggested")
+    m.config_heard(.SuggestionCopied { key: OF_WEB, suggested: suggested.clone() }, 409, "{\"error\":\"it is there\"}")
+    assert m.dialog() is .None && m.notice == "it is there" && !m.office.is_copying
+    m.config_heard(.SuggestionCopied { key: OF_WEB, suggested: suggested.clone() }, 200, "{\"copied\":[\"improve.prompt.md\"]}")
+    assert m.dialog() == .Some(.Schedule) && m.over.schedule.title == "Improve" && m.over.schedule.target == .Some(suggested.target.clone())
+    // Nothing is kept that nobody could read: what was known before did not have it.
+    let _ = m.sent()
+    m.update(.Project(.KeepSchedule))
+    assert m.known_offers() is .None && m.sent() == ""
+    m.office_heard(.Offers { key: OF_WEB }, 200, std.json.encode(corvi_api.ScheduleOffers { offers: [offer("prompt", "workspace:improve", "Improve", false, false)] }))
+    m.update(.Project(.KeepSchedule))
+    std.test.assert_eq("made", m.sent(), "POST /projects/web/schedules?workspace=oss {\"title\":\"Improve\",\"cron\":\"0 9 * * 1\",\"target\":$IMPROVE,\"waitForSlot\":false,\"approve\":\"of-Improve\"}\n")
+}
+
+test "what Corvi suggests opens at once when it is there, and not over what somebody went on to" {
+    let m = with_offers("{\"schedules\":[],\"suggested\":{\"target\":$IMPROVE,\"label\":\"Improve\"}}")
+    m.update(.Project(.TakeSuggestion))
+    assert m.dialog() == .Some(.Schedule) && m.over.schedule.title == "Improve" && m.sent() == ""
+    let suggested = m.suggested_in(0) ?? return std.test.fail_msg("nothing suggested")
+    m.update(.CloseDialog)
+    m.go(.Project { at: 0, view: .Overview })
+    m.config_heard(.SuggestionCopied { key: OF_WEB, suggested: suggested.clone() }, 200, "{}")
+    assert m.dialog() is .None
+}
+
 test "Start without its prompt offers to copy it in, and says to press it again" {
     let m = on_web(.Feedback)
     m.update(.Project(.StartAgent))

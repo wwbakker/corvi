@@ -1,8 +1,10 @@
 /** Insights: what agents ran, what their models took and the steps of their workflows become records, read from what is there already. */
 import { expect, test } from "bun:test";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { appendFile, chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { poll } from "@corvi/test-support/wait";
 import { agentStandIn, openAgent } from "../src/agents.ts";
 import { scripted } from "../src/programs.ts";
@@ -35,6 +37,7 @@ type Stored = {
   label?: string;
   result?: string;
   waited?: number;
+  number?: number;
   source?: { agent?: string; session?: string; call?: string; url?: string };
 };
 
@@ -630,6 +633,15 @@ test("the runs of the CI and their jobs are recorded once, with every attempt", 
     gh.answers(`${api_} rate_limit`, { out: { resources: { core: { limit: 5000, remaining } } } });
   const list = (...all: object[]): Promise<void> =>
     gh.answers(`${runs}?per_page=100&page=1`, { out: { workflow_runs: all } });
+  const pulls = `${api_} repos/acme/ci/pulls`;
+  const closed = (page: number, ...all: object[]): Promise<void> =>
+    gh.answers(`${pulls}?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`, { out: all });
+  const pull = (number: number, days: number, merged = true): object => ({
+    number,
+    updated_at: daysAgo(days),
+    merged_at: merged ? daysAgo(days) : null,
+  });
+  await gh.answers(`${pulls}?state=closed`, { err: "HTTP 502", code: 1 });
   const again = run(2, 2, { run_attempt: 2, run_started_at: daysAgo(1) });
   await list(
     run(4, 0, { status: "in_progress", conclusion: null }),
@@ -708,6 +720,68 @@ test("the runs of the CI and their jobs are recorded once, with every attempt", 
     `${runs}?per_page=100&page=1`,
     `${runs}/1/attempts/1/jobs?per_page=100&page=1`,
   ]);
+
+  // Each pull request that was merged, once, with how much it changed. That all runs were read, as an earlier Corvi did, says
+  // nothing of the pull requests: their past is still read.
+  const followed = (await memory()).repositories[0];
+  expect(followed).toMatchObject({ isWhole: true, problem: expect.stringContaining("HTTP 502") });
+  expect(followed.pullsReadAt).toBeUndefined();
+  const whole = (number: number, days: number): object => ({
+    ...pull(number, days),
+    html_url: `https://github.com/acme/ci/pull/${number}`,
+    head: { ref: `branch-${number}` },
+    additions: number * 10,
+    deletions: number,
+    changed_files: 3,
+    commits: 2,
+  });
+  await closed(1, pull(13, 1), pull(12, 2, false), pull(11, 40), pull(10, 100));
+  await gh.answers(`${pulls}/13`, { out: whole(13, 1) });
+  await gh.answers(`${pulls}/11`, { err: "HTTP 500", code: 1 });
+  // There are two requests to make before the rest of the hour is the user's: the list, and the first of them.
+  await left(2502);
+  const beforeLimit = (await gh.calls()).length;
+  const askedPulls = async (from: number): Promise<string[]> =>
+    (await gh.calls()).slice(from).filter((call) => call.startsWith(pulls));
+  const page = `${pulls}?state=closed&sort=updated&direction=desc&per_page=100&page=1`;
+  await corvi.restart();
+  await poll(memory, (known) => known.repositories[0]?.problem?.includes("are left to you"));
+  expect(await askedPulls(beforeLimit)).toEqual([page, `${pulls}/13`]);
+  expect((await all("pull-request")).map(({ number }) => number)).toEqual([13]);
+  expect((await memory()).repositories[0].pullsReadAt).toBeUndefined();
+
+  await left(5000);
+  await corvi.restart();
+  await poll(memory, (known) => known.repositories[0]?.problem?.includes("HTTP 500"));
+  expect((await all("pull-request")).map(({ number }) => number)).toEqual([13]);
+  expect((await memory()).repositories[0].pullsReadAt).toBeUndefined();
+
+  await gh.answers(`${pulls}/11`, { out: whole(11, 40) });
+  const beforePulls = (await gh.calls()).length;
+  await corvi.restart();
+  await poll(memory, (known) => known.repositories[0]?.pullsReadAt !== undefined);
+  expect(await askedPulls(beforePulls)).toEqual([page, `${pulls}/11`]);
+  expect(await all("pull-request")).toEqual([
+    {
+      id: "github:github.com/acme/ci:pull:11",
+      kind: "pull-request",
+      at: daysAgo(40),
+      repository: "github.com/acme/ci",
+      source: { url: "https://github.com/acme/ci/pull/11" },
+      branch: "branch-11",
+      number: 11,
+      added: 110,
+      removed: 11,
+      files: 3,
+      commits: 2,
+    } as Stored,
+    expect.objectContaining({ number: 13 }),
+  ]);
+  const readAt = (await memory()).repositories[0].pullsReadAt;
+  const beforeThird = (await gh.calls()).length;
+  await corvi.restart();
+  await poll(memory, (known) => known.repositories[0]?.pullsReadAt !== readAt);
+  expect(await askedPulls(beforeThird)).toEqual([page]);
 
   // One that got no runner in time: GitHub cancels the job, gives it the time that it was made, and calls the run failed.
   const noRunner = {
@@ -892,9 +966,138 @@ test("a project shows what took the most time, and the runs of it", async () => 
   expect([first.runs.length, second.runs.length, second.older]).toEqual([50, 10, undefined]);
   expect(new Set([...first.runs, ...second.runs].map((run: { id: string }) => run.id)).size).toBe(60);
 
+  // A few days go by the hour.
+  const hours = (await api.get(`${runs.replace("days=7", "days=3")}&kind=command&name=make`)).body.days;
+  expect(hours.map(({ day }: { day: string }) => day)).toEqual(
+    [daysAgo(2), daysAgo(1.5), daysAgo(1)].map((time) => `${time.slice(0, 13)}:00:00Z`),
+  );
+
   expect((await api.get(`/api/projects/${id}/insights?days=0`)).status).toBe(400);
   expect((await api.get(`${runs}&kind=else&name=make`)).status).toBe(400);
   expect((await api.get("/api/projects/none/insights")).status).toBe(404);
+}, 60_000);
+
+test("a project shows what its work took, by change", async () => {
+  await change("COSTLY", "costly");
+  const id = await project("Costs", "https://github.com/acme/costs.git");
+  const ours = { repository: "github.com/acme/costs" };
+  const step = (days: number, name: string, duration: number, more: object = {}): object => ({
+    at: daysAgo(days),
+    duration,
+    change: "COSTLY",
+    workflow: "Feature",
+    step: name.toLowerCase(),
+    label: name,
+    ...ours,
+    ...more,
+  });
+  await keep("workflow-step", step(1, "Plan", 100, { waited: 40 }), step(20, "Plan", 1000));
+  await keep("workflow-step", step(1, "Review", 30, { result: "changes-requested" }));
+  await keep("model-call", {
+    at: daysAgo(1),
+    change: "COSTLY",
+    model: "large",
+    source: { agent: "claude" },
+    tokens: { input: 5, output: 7 },
+    ...ours,
+  });
+  const at = daysAgo(1);
+  await keep("pull-request", { at, number: 3, branch: "b", added: 10, removed: 2, commits: 4, ...ours });
+  await keep("ci-job", {
+    at,
+    duration: 60,
+    outcome: "ok",
+    workflow: "ci.yml",
+    job: "t",
+    branch: "main",
+    ...ours,
+  });
+  // Of another project.
+  await keep("model-call", { at, model: "large", tokens: { output: 9 }, repository: "github.com/acme/else" });
+
+  const costs = (await api.get(`/api/projects/${id}/insights/costs?days=7`)).body;
+  const day = at.slice(0, 10);
+  const work = { at: day, change: 0, ...ours };
+  const tokens = { ...work, measure: "tokens", model: "large", harness: "claude" };
+  expect(costs.changes).toEqual([
+    { id: "COSTLY", title: "COSTLY", model: "large", harness: "claude", workflow: "Feature" },
+  ]);
+  expect(costs.facts).toEqual([
+    { ...work, measure: "time", value: 60, part: "Plan" },
+    { ...work, measure: "waiting", value: 40, part: "Plan" },
+    { ...work, measure: "time", value: 30, part: "Review" },
+    { ...work, measure: "review-rounds", value: 1, part: "Review" },
+    { ...tokens, value: 5, part: "new input" },
+    { ...tokens, value: 7, part: "output" },
+    { measure: "commits", at: day, value: 4, ...ours },
+    { measure: "lines", at: day, value: 10, part: "added", ...ours },
+    { measure: "lines", at: day, value: 2, part: "removed", ...ours },
+    { measure: "ci-time", at: day, value: 60, part: "ci.yml", ...ours },
+  ]);
+  const short = (await api.get(`/api/projects/${id}/insights/costs?days=3`)).body;
+  expect([short.hourly, short.facts[0].at]).toEqual([true, `${at.slice(0, 13)}:00:00Z`]);
+
+  expect((await api.get(`/api/projects/${id}/insights/costs?days=401`)).status).toBe(400);
+  expect((await api.get("/api/projects/none/insights/costs")).status).toBe(404);
+}, 60_000);
+
+test("a change that was completed has all that it took, and only its own project counts by it", async () => {
+  const shared = "https://github.com/acme/shared.git";
+  const [one, two] = [await project("Shared one", shared), await project("Shared two", shared)];
+  await gh.answers("pr list", { out: [] });
+  for (const [id, owner] of [
+    ["SHARED-1", one],
+    ["SHARED-2", two],
+  ]) {
+    const path = await repositoryWithRemote(corvi.root(), id!.toLowerCase());
+    const checkouts = [{ path, location: "new", branch: { kind: "change" } }];
+    const made = await api.post("/api/changes", { id, project: owner, checkouts });
+    expect(made.status).toBe(201);
+    const record = join(corvi.root(), "changes", id!, "change.json");
+    const kept = JSON.parse(await readFile(record, "utf8")) as object;
+    await writeFile(record, JSON.stringify({ ...kept, createdAt: daysAgo(20) }));
+    expect(await api.post(`/api/changes/${id}/complete`, { force: true })).toMatchObject({ status: 200 });
+    // Only now, so that nothing is asked of GitHub.
+    await promisify(execFile)("git", ["-C", path, "remote", "set-url", "origin", shared]);
+  }
+  const ran = (days: number, duration: number, branch: string): object => ({
+    at: daysAgo(days),
+    duration,
+    outcome: "ok",
+    workflow: "ci.yml",
+    job: "test",
+    repository: "github.com/acme/shared",
+    branch,
+  });
+  await keep("ci-job", ran(15, 1000, "SHARED-2"), ran(1, 50, "SHARED-2"), ran(15, 7, "SHARED-1"));
+  // From before the change was made, so of another one with that branch.
+  await keep("ci-job", ran(30, 9999, "SHARED-2"));
+
+  type Costs = { changes: { id: string; counted?: boolean }[]; facts: { at?: string; value: number }[] };
+  const took = async (id: string): Promise<object> => {
+    const { changes, facts } = (await api.get(`/api/projects/${id}/insights/costs?days=7`)).body as Costs;
+    return {
+      changes: changes.map((each) => [each.id, each.counted]),
+      facts: facts.map((fact) => [fact.at === undefined ? "before" : "in it", fact.value]),
+    };
+  };
+  expect(await took(two)).toEqual({
+    changes: [["SHARED-2", true]],
+    facts: [
+      ["before", 1000],
+      ["in it", 50],
+    ],
+  });
+  expect(await took(one)).toEqual({
+    changes: [
+      ["SHARED-1", true],
+      ["SHARED-2", undefined],
+    ],
+    facts: [
+      ["before", 7],
+      ["in it", 50],
+    ],
+  });
 }, 60_000);
 
 const SHIPPED = [

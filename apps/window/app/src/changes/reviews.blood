@@ -61,9 +61,9 @@ priv fn Model.can_send_reviews(m: Model, at: u64) -> bool { !m.reviews.is_sendin
 fn Model.reviews_heard(mut m: Model, news: ReviewNews, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     match news {
-        .Read { change } => {
+        .Read { .. } => {
             // An older Corvi has no such question: its card of GitHub says how many there are, and leads to them.
-            if change != m.reviews.change || status == 0 || status == 404 { return }
+            if status == 0 || status == 404 { return }
             if is_good && (try std.json.decode<corvi_api.ReviewThreads>(body)) is .Ok(it) { m.reviews.has = move it }
             // What was read before stays, with why it is not of now.
             else { m.reviews.has.problems = [corvi_core.refusal_of(status, body)] }

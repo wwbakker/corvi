@@ -34,6 +34,24 @@ export const corviIn =
     return { code, out, err };
   };
 
+/** A Corvi that has one change and the answers that are `known`, and is of before every other address that it is asked for. */
+export const olderCorvi = (
+  change: string,
+  known: Readonly<Record<string, object>> = {},
+): AsyncDisposable & { readonly url: string } => {
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/api/identity") return Response.json({ changeIds: [change] });
+      if (known[pathname] !== undefined) return Response.json(known[pathname]);
+      return Response.json({ error: `no such route: ${pathname}` }, { status: 404 });
+    },
+  });
+  return { url: server.url.origin, [Symbol.asyncDispose]: () => server.stop(true) };
+};
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type McpMessage = {
   readonly id?: number;

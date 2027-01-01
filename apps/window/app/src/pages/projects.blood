@@ -169,11 +169,19 @@ priv fn schedules(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             if all.is_empty() && found.problem.is_empty() { prose(mut v, "none", "No schedules yet. A schedule starts a prompt, a script or a workflow at set times, such as updating the dependencies every Monday, in this project or in a new change. It runs while Corvi does: a time that passed meanwhile is made up for once Corvi is back.", 13.0, p.muted) }
             if !found.problem.is_empty() { prose(mut v, "unread", "There can be more: ${found.problem}", 13.0, p.warn) }
             for i in 0..all.len() { v.row_ix(i, ui.Box {}) { mut v => schedule_row(m, p, at, all[i], mut v) } }
+            if found.suggested is .Some(it) { suggestion(p, it, m.office.is_copying, mut v) }
             if found.setup_scripts.is_empty() { return }
             say(mut v, "setup-title", "Without a click", 14.0, ui.FACE_SEMIBOLD, p.text)
             prose(mut v, "setup-help", "These scripts of the project run when a change of it gets a checkout, or when its workflow comes to a step that runs them.", 13.0, p.muted)
             for i in 0..found.setup_scripts.len() { v.row_at("setup", i, ui.Box {}) { mut v => setup_row(m, p, at, found.setup_scripts[i], mut v) } }
         }
+    }
+}
+
+priv fn suggestion(p: Palette, it: corvi_api.ScheduleSuggestion, is_copying: bool, mut v: ui.View<Msg>) {
+    card(mut v, p, "suggested") { mut v =>
+        prose(mut v, "text", "Corvi comes with a prompt that is made to run at set times, such as once a week: “${it.label}”. You read and approve it before it runs.${if it.copy.is_empty() { "" } else { " It is copied into the workspace first, as a file of yours." }}", 12.5, p.muted)
+        v.row("does", ui.Box {}) { mut v => button(mut v, p, "take", if is_copying { "Copying…" } else { "Schedule it…" }, if is_copying { .Off } else { .Plain }, .Project(.TakeSuggestion)) }
     }
 }
 
@@ -299,7 +307,7 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 names.push(offer_told(offers[i]))
                 if form.target == .Some(offers[i].target.clone()) { at = .Some(i) }
             }
-            let label = if offer is .Some(one) { offer_told(one) } else if form.target is .Some(it) { "${it.key}, which cannot be started now" } else if known is .None { "Reading…" } else { "Choose…" }
+            let label = if offer is .Some(one) { offer_told(one) } else if known is .None { "Reading…" } else if form.target is .Some(it) { "${it.key}, which cannot be started now" } else { "Choose…" }
             select_of(m, mut v, p, "target", label, names.view_of(), at) { i => .Schedule(.Target(i)) }
         }
         if known is .Some(all) {

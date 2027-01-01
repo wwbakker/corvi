@@ -159,7 +159,7 @@ On the other pages:
 | Page | Its keys |
 | --- | --- |
 | **Change archive** | `A` **New change**, `S` the changes |
-| A project | `A`, `S`, `D` and `F` as on a change, with **Actions** after its name and its workspace, and `G` its views. `H` onwards is what is in the view: under **Files** the list, the buttons over the file and the file. On **Insights**, `J` the period, `K` the rankings, `L` the graphs |
+| A project | `A`, `S`, `D` and `F` as on a change, with **Actions** after its name and its workspace, and `G` its views. `H` onwards is what is in the view: under **Files** the list, the buttons over the file and the file. On **Insights**, `H` the period, `J` what the work takes, `K` the rankings, `L` the graphs |
 | A workspace | `A` renames it, `G` its views, `H` onwards what is in the view. On **Settings**, `A` also has **Save**, `H` the filter and the pages, `J` the settings |
 | New idea | `A` creates it, `S` discards it, `D` the plan, `F` **Idea** or **Repositories**. On **Idea**, `G` to `L` go down the form. On **Repositories**, `G` those used lately, `H` what is over the tree, `J` the tree, `K` and `L` what you picked |
 | **Azure DevOps** | `A` the workspace and the button at the top, `S` the services |
@@ -453,6 +453,11 @@ write one first in the [files](configuration.md#the-configuration-files) when it
 runs next and how its last run went. There you turn one off and on, change it with **Edit…**, take it away with **Delete…**, and
 start one with **Run now**, which leaves its own times as they are.
 
+Under the schedules Corvi suggests a prompt that it ships for this,
+[**Improve development speed and quality**](configuration.md#scripts-and-prompts). **Schedule it…** copies it into the workspace when it is
+not there, and opens the dialog filled in, for every Monday at nine. Nothing is scheduled before you have read it and pressed
+**Create and approve**. The suggestion goes once a schedule of the project starts it, or when you [turn its file off](configuration.md#turning-a-file-off).
+
 A run is in the project itself, or in a new change:
 
 - **In the project.** A prompt opens a terminal of the project with a new agent, on the project's default user harness profile or
@@ -516,13 +521,34 @@ its `project` tool.
 
 ### Insights
 
-What does the time go to while agents work, and does it get better? The project's **Insights** tab ranks the commands that
+What does the work of agents take, what does the time go to, and does it get better? The project's **Insights** tab answers that for a
+period that you pick at its top, from a day to a year. Up to 3 days it goes by the hour.
+
+**What the work takes** is one card for many questions, such as how many tokens a change takes with each model:
+
+- **Show** is what you want to know: the time, how long it waited for you, the time of the CI, tokens, review rounds, commits or lines changed.
+- **Count** it in all, per change or per 100 lines changed. The last two are of the changes that were completed in the period, with all that
+  they took, also before it. They are medians, so that one enormous change does not decide them.
+- **By** the day, the change, the model, the harness, the repository, the workflow, or what there is for this measure, such as the step or
+  the kind of token. What is the same for everything is not offered. By the day it is a graph, and **Split by** gives it a line for
+  each model, for example.
+
+Click on a row to see only that: first its changes, and then one change from day to day. What you picked is after **Only**. A click there
+takes it away again, and it stays when you show something else. **Open** goes to the change. Under it is what the numbers are made of,
+and how many changes were left out because something is not known of them.
+
+Only tokens are known for each model. All the rest of a change is of the model and the harness that wrote the most in it. Time is that
+of the steps of a workflow, without what is known to have [waited for you](#what-is-measured). Lines and commits are those of pull
+requests that were merged on GitHub, and lines include files that a program made. What was done in one repository is divided by the lines there.
+
+Under the card the tab ranks the commands that
 agents ran and the jobs of the CI by the time that all of their runs took together, with how often each ran and failed,
 its median and its slowest run. Pick a row to see how it went from day to day, and its runs, the newest first. A click on a
-run opens what the agent said, when its change is finished, and else the change or the run on GitHub. The period, from 7
-days to a year, is over the page.
+run opens what the agent said, when its change is finished, and else the change or the run on GitHub.
 
-What is measured is kept on this computer, as files under Corvi's state folder (`insights/`), for 400 days:
+#### What is measured
+
+It is kept on this computer, as files under Corvi's state folder (`insights/`), for 400 days:
 
 - **Commands of agents** come from the sessions of Claude Code and Pi, also those from before you used this. Corvi reads
   what is new when an agent stops working and when Corvi starts. Only what ran in a change or a project is kept.
@@ -530,6 +556,8 @@ What is measured is kept on this computer, as files under Corvi's state folder (
   every half hour, and when you open the tab. It goes back 90 days the first time, and leaves you at least half of the requests
   that GitHub allows in an hour, so a busy repository can take a few hours to be complete. A run that is started again more than three
   days after it began is not seen.
+- **Pull requests** that were merged come from GitHub at the same moments: how many lines each added and removed, in how many files and commits.
+  A change that was completed just now has none until Corvi looks again.
 - **What models took** comes from the same sessions of Claude Code and Pi: the tokens of each answer, by model, and those for
   subagents apart. That includes compacting a conversation. Opencode and Antigravity are not read, so a change that they worked on has no
   tokens here, or too few. An answer that failed took something that nobody says, and is left out. Amounts of money are not kept.
@@ -539,7 +567,7 @@ What is measured is kept on this computer, as files under Corvi's state folder (
 How long a step **waited for you** is only what is written down: a halt before it until you let it go on, a step that is yours, and a question in Corvi that the
 agent stopped for. When an agent waits in its terminal, nothing says so. The step then took that long, and that it waited is not known.
 
-These two have no ranking: the [graphs](#graphs-of-your-own) under it are of them.
+These have no ranking. They are in the card at the top, and in the [graphs](#graphs-of-your-own) at the bottom.
 
 Of a command only its name is kept: the program, what it is told to do and the names of its options, such as `bun run test …` or
 `gh pr view …`. Paths, values, texts and variables are not, because they can be secrets.

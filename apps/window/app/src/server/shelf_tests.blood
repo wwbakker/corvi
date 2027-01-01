@@ -22,6 +22,20 @@ fn Model.reads(mut m: Model, then: Then, body: str) {
     m.adopt(lists())
 }
 
+/// The number of the question for this that stands, the last one when there are several.
+fn Model.standing(m: Model, then: Then) -> Option<u64> {
+    let found: Option<u64> = .None
+    for one in m.shelf.asked { if one.then == then { found = .Some(one.number) } }
+    found
+}
+
+/// The server answers the question for this that stands. Nobody asked when there is none.
+fn Model.hears(mut m: Model, then: Then, status: u64, body: str) {
+    let number = m.standing(then)
+    assert number is .Some(_)
+    assert m.answered(then, number, status, body)
+}
+
 /// What was asked of the server since the last time.
 fn Model.sent(mut m: Model) -> str {
     let out = ""
@@ -66,6 +80,7 @@ priv fn two_of(what: Single) -> (Then, Then) {
         .Session => (.Talks(.One { change: "a", id: "1" }), .Talks(.One { change: "a", id: "2" }))
         .Subagents => (.Talks(.Subagents { change: "a" }), .Talks(.Subagents { change: "b" }))
         .Reviews => (.Reviews(.Read { change: "a" }), .Reviews(.Read { change: "b" }))
+        .Costs => (.Insights(.Costs { key: "a", path: "a" }), .Insights(.Costs { key: "b", path: "b" }))
         .Resolved => (.Config(.Resolved { change: "a" }), .Config(.Resolved { change: "b" }))
     }
 }
@@ -89,11 +104,48 @@ test "an answer that comes after something else was asked for in its place is le
     let m = real()
     let said = "[{\"repositoryId\":\"web\",\"directoryName\":\"web\",\"state\":\"Active\",\"checkout\":{}}]"
     m.want("/a", .Never, .Checkouts { change: "a" })
+    let first = m.standing(.Checkouts { change: "a" })
     m.want("/b", .Never, .Checkouts { change: "b" })
-    m.granted(.Checkouts { change: "a" }, 200, said)
+    assert !m.answered(.Checkouts { change: "a" }, first, 200, said)
     assert m.shelf.checkouts.is_empty()
-    m.granted(.Checkouts { change: "b" }, 200, said)
+    m.hears(.Checkouts { change: "b" }, 200, said)
     assert m.shelf.checkouts.len() == 1
+}
+
+test "an answer counts only while its question stands, in whatever order the answers come" {
+    let then: Then = .Summary { change: "a" }
+    for is_old_first in [true, false] {
+        let m = real()
+        m.want("/s", .Summaries, then.clone())
+        let old = m.standing(then)
+        m.outdate(.Summaries)
+        // There was news of it, and it is not asked again yet.
+        assert !m.answered(then, old, 200, "{\"facts\":[],\"state\":\"error\"}")
+        m.want("/s", .Summaries, then.clone())
+        let new = m.standing(then)
+        assert new is .Some(_) && new != old
+        for is_old in [is_old_first, !is_old_first] {
+            let taken = m.answered(then, if is_old { old } else { new }, 200, "{\"facts\":[],\"state\":\"${if is_old { "error" } else { "ok" }}\"}")
+            std.test.assert_eq("taken in", taken, !is_old)
+            if is_old && is_old_first { assert !m.shelf.builds.contains("a") && m.shelf.asked.all({ one => !one.is_answered }) }
+        }
+        std.test.assert_eq("shown", m.shelf.builds.get("a") ?? "", "ok")
+    }
+}
+
+test "the answer to an action counts whatever was asked" {
+    let m = real()
+    m.outdate_all("")
+    assert m.answered(.Told, .None, 409, "{\"error\":\"It is finished.\"}") && m.notice == "It is finished."
+}
+
+test "the answer of one server does not answer the question to another" {
+    let m = real()
+    m.sources.push(Source { id: "far", name: "Far", is_there: true })
+    for source in ["", "far"] { m.want(corvi_core.asked_of(source, "/workflow-pointers"), .Changes, .Pointers) }
+    let numbers = m.shelf.asked.map({ one => one.number })
+    assert numbers.len() == 2 && m.answered(.Pointers, .Some(numbers[0]), 500, "")
+    std.test.assert_eq("answered", m.shelf.asked.map({ one => (one.is_answered, one.has_failed) }), [(true, true), (false, false)])
 }
 
 test "a change that is opened again has its subagents and its shelves again" {

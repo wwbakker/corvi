@@ -170,6 +170,7 @@
     "POST /api/projects/:id/prompts": "RunResult",
     "GET /api/projects/:id/insights": "Insights",
     "POST /api/projects/:id/insights/queries/:query/approve": "InsightQuery",
+    "GET /api/projects/:id/insights/costs": "InsightCosts",
     "GET /api/projects/:id/insights/runs": "InsightRuns",
     "GET /api/projects/:id/schedules": "ScheduleList",
     "POST /api/projects/:id/schedules": "Schedule",
@@ -942,7 +943,35 @@
     "InboxUnread": { "unread": "number", "reviewThreads?": "number" },
     "IncomingCommit": { "sha": "string", "subject": "string", "url?": "string" },
     "InsightApproval": { "revision": "string" },
+    "InsightChange": {
+      "id": "string",
+      "title": "string",
+      "counted?": "boolean",
+      "completedAt?": "string",
+      "model?": "string",
+      "harness?": "string",
+      "workflow?": "string"
+    },
+    "InsightCosts": {
+      "days": "number",
+      "hourly?": "boolean",
+      "changes": ["InsightChange"],
+      "facts": ["InsightFact"]
+    },
     "InsightDay": { "day": "string", "runs": "number", "median": "number", "slowest": "number" },
+    "InsightFact": {
+      "measure": {
+        "=": ["time", "waiting", "ci-time", "tokens", "review-rounds", "commits", "lines"]
+      },
+      "at?": "string",
+      "value": "number",
+      "change?": "number",
+      "repository?": "string",
+      "model?": "string",
+      "harness?": "string",
+      "agent?": "string",
+      "part?": "string"
+    },
     "InsightPoint": {
       "x": "string",
       "value": { "|": ["number", "null"] },
@@ -1528,7 +1557,8 @@
     "ScheduleList": {
       "problem?": "string",
       "schedules": ["Schedule"],
-      "setupScripts": ["SetupScript"]
+      "setupScripts": ["SetupScript"],
+      "suggested?": "ScheduleSuggestion"
     },
     "ScheduleOffer": {
       "target": "ScheduleTarget",
@@ -1551,6 +1581,7 @@
       "changes?": ["string"],
       "detail?": "string"
     },
+    "ScheduleSuggestion": { "target": "ScheduleTarget", "label": "string", "copy?": "string" },
     "ScheduleTarget": { "kind": { "=": ["prompt", "script", "workflow"] }, "key": "string" },
     "ScheduleTimes": { "next": ["string"] },
     "ScheduleUpdate": {

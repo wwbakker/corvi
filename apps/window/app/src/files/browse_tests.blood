@@ -168,7 +168,7 @@ test "the clock does not ask again for what has no answer yet" {
         m.follow()
     }
     std.test.assert_eq("without an answer", m.sent(), "")
-    m.granted(.Listing { tree: "change a", dir: "" }, 200, "{\"entries\":[]}")
+    m.hears(.Listing { tree: "change a", dir: "" }, 200, "{\"entries\":[]}")
     m.now_ns += 20_000_000_000
     m.poll()
     m.follow()

@@ -27,10 +27,11 @@ test "a change that ended shows the first of its sessions, a page at a time" {
     assert m.talks.is_read && m.talks.entries.len() == 130
     m.update(.Talks(.Turn(1)))
     // The other one is asked for, and the late answer of the first is not taken for it.
+    let first = m.standing(.Talks(.One { change: "a", id: "pi/one.jsonl" }))
     m.update(.Talks(.Open("pi/two.jsonl")))
     m.follow()
     assert m.sent() == "GET /changes/a/transcript?id=pi%2Ftwo.jsonl \n" && m.talks.page == 0
-    m.granted(.Talks(.One { change: "a", id: "pi/one.jsonl" }), 200, body)
+    assert first is .Some(_) && !m.answered(.Talks(.One { change: "a", id: "pi/one.jsonl" }), first, 200, body)
     assert !m.talks.is_read
     // Back at the first: it is read again.
     m.update(.Talks(.Open("pi/one.jsonl")))
@@ -44,9 +45,13 @@ test "the sessions of a change that is opened again are read again" {
     let out: Vec<corvi_core.Command> = []
     s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Completed\",\"createdAt\":\"x\"},{\"id\":\"b\",\"title\":\"B\",\"state\":\"Completed\",\"createdAt\":\"x\"}]", mut out)
     m.adopt(s)
+    let left: Option<(Then, Option<u64>)> = .None
     for id in ["a", "b", "a"] {
         m.update(.Go(.Change { at: m.place_of(id) ?? 9, view: .Transcripts }))
         m.follow()
+        // The answer about the one before comes late, and is not taken for it.
+        if left is .Some((then, number)) { assert !m.answered(then, number, 200, TWO_SESSIONS) && m.talks.list is .None }
+        left = .Some((.Talks(.List { change: id.clone() }), m.standing(.Talks(.List { change: id.clone() }))))
         assert m.sent().contains("GET /changes/$id/transcripts \n")
         m.granted(.Talks(.List { change: id.clone() }), 200, TWO_SESSIONS)
         m.follow()

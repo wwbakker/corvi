@@ -200,7 +200,8 @@ type while a save is on its way (**Saving…**) stays, unsaved.
 ### The built-in files
 
 Corvi ships a few files to start with: the **Feature** workflow and its steps, the prompts **Send PLAN.md
-instructions**, **Follow the workflow** and **Pick up feedback as orchestrator**, a reviewer subagent, a bare Pi profile and five query scripts. They are the **Built-in**
+instructions**, **Follow the workflow**, **Pick up feedback as orchestrator** and **Improve development speed and quality**, a reviewer
+subagent, a bare Pi profile and five query scripts. They are the **Built-in**
 folder, read-only. Corvi never uses them from there: a workspace has only its own files, and no reference or
 setting can name a built-in.
 
@@ -272,13 +273,20 @@ To run a prompt, a script or a workflow at set times, make a [schedule](interfac
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
 agent: elsewhere it is faint in the menu, where it says why when you pick it, and the CLI's run is refused.
 
-Corvi ships three prompts. `brief` (**Send PLAN.md instructions**) asks an agent to work the plan out with you before it builds anything. `workflow`
+Corvi ships four prompts. `brief` (**Send PLAN.md instructions**) asks an agent to work the plan out with you before it builds anything. `workflow`
 (**Follow the workflow**) is the prompt the workflow step button's first entry pastes, and the
 first prompt of an agent a change starts on its workflow: it tells the agent to read the workflow
 and its current step through Corvi's tools and go on. Sent from the menu (or `corvi prompt run`) on
 a change with no workflow, it is refused: attach one on the **Workflow** tab first. `orchestrator` (**Pick up feedback as
 orchestrator**) is offered in projects, and opens a new agent there. It is what **Start** on the project's **Feedback** view sends
 too, and a [schedule](interface.md#schedules) can start it.
+
+`improve-development` (**Improve development speed and quality**) is offered in projects too, and is made to be
+[scheduled](interface.md#schedules), for instance once a week. Its agent looks in the [insights](interface.md#insights), the histories of
+workflows and the transcripts of the project's changes for what makes the work slow, error-prone or complicated. It chooses five improvements at most, and
+makes a change with an agent of its own for each, no more at once than there are free slots. Where one has a real trade-off, the agent of that
+change asks you before it builds anything. What it found and did goes in `improvements.md` in the project's folder, and the next run
+looks there whether it helped.
 
 The body is filled with the change's facts when it runs: `{id}`, `{title}`, `{branch}`, `{plan}`
 (the plan file's path), `{state}`, `{dir}` (the change's directory), `{repos}` (the names of its
@@ -365,7 +373,7 @@ jq -cs 'map(select(.outcome == "failed")) | group_by(.at[:10])[] | {x: .[0].at[:
 | Field | What it is |
 | --- | --- |
 | `label` | The title over the graph. Required |
-| `input` | The records it reads: `command` (a line that an agent ran), `ci-run`, `ci-job`, `model-call` (an answer of a model to an agent) or `workflow-step` (a time that a change was at a step of its workflow). Required |
+| `input` | The records it reads: `command` (a line that an agent ran), `ci-run`, `ci-job`, `pull-request` (one that was merged), `model-call` (an answer of a model to an agent) or `workflow-step` (a time that a change was at a step of its workflow). Required |
 | `since` | Of how many days, such as `90d`; `30d` without it, `400d` at most |
 | `show` | `line`, `bar` or `table` |
 | `unit` | `seconds`, `count` or `percent` (`12.5` is 12.5%) |
@@ -386,6 +394,7 @@ other.
 | `commands` | Of a `command`: the names of what ran in the line. Empty when Corvi could not take it apart |
 | `background`, `loop`, `mayIncludeWaiting` | Of a `command`: `true`, or not there |
 | `workflow`, `branch`, `event`, `attempt` | Of a `ci-run` and a `ci-job` |
+| `number`, `branch`, `added`, `removed`, `files`, `commits` | Of a `pull-request`: its number and branch, the lines that it added and removed, and how many files and commits it has. Its `at` is when it was merged |
 | `job`, `queued`, `steps` | Of a `ci-job`: its name, the seconds that it waited for a runner, and the `name`, `duration` and `outcome` of each step |
 | `model`, `tokens` | Of a `model-call`: `tokens` has `input`, `output`, `cacheRead` and `cacheWrite`, each only when the agent's program says it. `input` is without the two of the cache |
 | `subagent` | Of a `model-call` for a subagent: the key of its profile, such as `workspace:reviewer`, or `claude` for one that Claude Code started by itself. When its profile could not be read, it is the name of its folder. Not there for the change's own agent |

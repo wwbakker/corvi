@@ -70,6 +70,8 @@ pub enum ProjectDeed {
     ShowChange(str)
     /// Open the dialog of a schedule by its id; empty for a new one.
     AskSchedule(str)
+    /// Open that dialog on what Corvi suggests, which is copied in first when it is not there.
+    TakeSuggestion
     KeepSchedule
     /// Ask first, and then `DeleteSchedule` is the yes.
     AskDeleteSchedule(str)
@@ -117,6 +119,8 @@ pub struct Office {
     is_busy: bool = false
     /// The schedule that is being started by hand.
     starting: str = ""
+    /// What Corvi suggests is being copied in.
+    is_copying: bool = false
     /// The repository that is being cloned, by its address.
     cloning: str = ""
     /// The project that is being closed or opened, or asked about, by its `project_key`.
@@ -449,6 +453,14 @@ fn Model.project_deed(mut m: Model, deed: ProjectDeed) {
             m.edit_project(m.windows_key(.Project(at)), .Open, false)
         }
         .AskSchedule(id) => m.ask_schedule(id)
+        .TakeSuggestion => {
+            let Some(at) = m.open_project() else { return }
+            let Some(it) = m.suggested_in(at) else { return }
+            if it.copy.is_empty() { return m.ask_suggested(it) }
+            if m.office.is_copying { return }
+            m.office.is_copying = true
+            m.copy_builtin(workspace_root(m.projects[at].workspace), it.copy, .SuggestionCopied { key: m.windows_key(.Project(at)), suggested: it.clone() })
+        }
         .AskDeleteSchedule(id) => {
             let Some(at) = m.open_project() else { return }
             for s in m.schedules_of(at) {
@@ -801,6 +813,27 @@ priv fn Model.ask_schedule(mut m: Model, id: str) {
     m.over.schedule = schedule_form(edited, m.projects[at].repositories.map({ it => it.url.clone() }))
     m.papers.retain({ one => one.pad.name != "schedule" })
     m.lay_out("schedule", "markdown", if edited is .Some(one) && one.change is .Some(change) { change.plan.clone() } else { "" })
+}
+
+/// What Corvi suggests to run at set times in this project.
+fn Model.suggested_in(m: Model, at: u64) -> Option<corvi_api.ScheduleSuggestion> {
+    if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(found) { found.suggested.clone() } else { .None }
+}
+
+/// The dialog of a new schedule, on what Corvi suggests.
+priv fn Model.ask_suggested(mut m: Model, it: corvi_api.ScheduleSuggestion) {
+    m.ask_schedule("")
+    if !(m.dialog() is .Some(.Schedule)) { return }
+    m.over.schedule.target = .Some(it.target.clone())
+    m.over.schedule.title = it.label.clone()
+}
+
+/// What Corvi suggests is there now. Who went on to something else meanwhile is left alone, and finds it on the tab.
+fn Model.schedule_copied(mut m: Model, key: str, it: corvi_api.ScheduleSuggestion) {
+    // What was read before does not have it, and the dialog would say that it cannot be started.
+    let _ = m.office.offers.remove(key)
+    if !(m.screen is .Project { view: .Schedules, .. }) || m.dialog() is .Some(_) { return }
+    if m.open_project() is .Some(at) && m.windows_key(.Project(at)) == key { m.ask_suggested(it) }
 }
 
 // --- The orchestrator's settings

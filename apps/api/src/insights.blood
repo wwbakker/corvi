@@ -91,7 +91,51 @@ pub struct Insights {
     @std.Json(omit_empty) problem: str = ""
 }
 
-/// The runs of a day.
+/// A change that something was measured of, with what most of it was done with.
+@derive(std.Json, Eq, Show)
+pub struct InsightChange {
+    id: str
+    title: str
+    /// It was completed in the period, so that all it took is known.
+    @std.Json(rename: "counted", omit_empty) is_counted: Option<bool> = .None
+    @std.Json(rename: "completedAt", omit_empty) completed_at: str = ""
+    /// The model that wrote the most as the change's own agent, and the program that it ran in.
+    @std.Json(omit_empty) model: str = ""
+    @std.Json(omit_empty) harness: str = ""
+    @std.Json(omit_empty) workflow: str = ""
+}
+
+/// A sum of what was measured and is the same in all but its value.
+@derive(std.Json, Eq, Show)
+pub struct InsightFact {
+    /// "time", "waiting" and "ci-time" in seconds, "tokens", "review-rounds", "commits" or "lines".
+    measure: str
+    /// A day, or an hour. Empty for what a change that was completed in the period took before it.
+    @std.Json(omit_empty) at: str = ""
+    value: f64
+    /// Its place among the changes; none for what is of no change.
+    @std.Json(omit_empty) change: Option<u64> = .None
+    @std.Json(omit_empty) repository: str = ""
+    /// Only what the record says itself: for anything else, that of its change counts.
+    @std.Json(omit_empty) model: str = ""
+    @std.Json(omit_empty) harness: str = ""
+    /// The profile of a subagent; empty for the change's own agent.
+    @std.Json(omit_empty) agent: str = ""
+    /// The step, the workflow of the CI, or the kind of tokens or lines.
+    @std.Json(omit_empty) part: str = ""
+}
+
+/// What the work on a project took in a period, as sums to group and filter by.
+@derive(std.Json, Eq, Show)
+pub struct InsightCosts {
+    days: u64
+    /// The period is so short that the sums are of hours.
+    @std.Json(rename: "hourly", omit_empty) is_hourly: Option<bool> = .None
+    changes: Vec<InsightChange>
+    facts: Vec<InsightFact>
+}
+
+/// The runs of a day, or of an hour when the period is short.
 @derive(std.Json, Eq, Show)
 pub struct InsightDay { day: str, runs: u64, median: f64, slowest: f64 }
 

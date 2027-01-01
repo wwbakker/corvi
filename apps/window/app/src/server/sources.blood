@@ -34,7 +34,7 @@ fn Model.is_kept_back(mut m: Model, wish: Wish) -> bool {
     let source = wish.request.source()
     if m.answers(source) { return false }
     m.hearing = source.clone()
-    m.granted(wish.then, 0, "")
+    let _ = m.answered(wish.then, wish.number, 0, "")
     if wish.request.method != "GET" { m.notice = "${m.source_name(source)} is unavailable: nothing was sent." }
     true
 }

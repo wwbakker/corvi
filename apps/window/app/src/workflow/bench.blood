@@ -424,15 +424,14 @@ fn Model.ask_bench(mut m: Model, ask: BenchAsk) {
     if ask is .Save { step, steps } {
         let template = if m.bench.flow is .Some(flow) { flow.template.clone() } else { "" }
         m.write(.FlowId, if !step.is_empty() { step.clone() } else if steps.len() > 0 { steps[0].clone() } else if template.is_empty() { "my-workflow" } else { last_part(template) })
-        m.follow_places()
     }
     m.bench.ask = ask.clone()
     m.open_dialog(.Bench)
 }
 
-/// The files of the workspace that a change's save would replace.
-priv fn Model.follow_places(mut m: Model) {
-    if !m.bench.is_template { m.follow_index(workspace_root(m.workspace_here())) }
+/// The files of the workspace that a change's save would replace, while its dialog is open.
+fn Model.follow_places(mut m: Model) {
+    if m.bench.ask is .Save { .. } && !m.bench.is_template { m.follow_index(workspace_root(m.workspace_here())) }
 }
 
 /// What a save can replace: the id and the name of each file of its kind in the place it goes to. None while that is not

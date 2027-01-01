@@ -347,7 +347,8 @@ checkout. A run that stops half way says where it stopped, and **Try again** pic
 the update icon stays yellow until then. When the steps are done, **Restart now** restarts the app
 to use the new version, on the page you were on — the terminals (host sessions) survive the restart. Until then the server
 runs the old code, also for the changes it creates, so the update icon stays yellow and opens the
-dialog with **Restart now** again. The terminal host keeps running the code it
+dialog with **Restart now** again. A `corvi` command that this server does not know yet says that Corvi has to be restarted. An agent
+that was open during the update keeps the [tools](#agent-tools) of before until you open it again; `corvi` in its shell is the new one. The terminal host keeps running the code it
 started with, and is [yours to restart](terminals.md#sessions-and-attachment).
 
 What an install built is kept in `~/.cache/corvi/install` for the next one, apart from what agents build in their worktrees. It

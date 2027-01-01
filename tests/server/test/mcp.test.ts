@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { waitFor } from "@corvi/test-support/wait";
-import { type Mcp, mcpIn } from "../src/cli.ts";
+import { type Mcp, mcpIn, olderCorvi } from "../src/cli.ts";
 import { suite } from "../src/suite.ts";
 
 const corvi = suite("suite-mcp", {
@@ -149,6 +149,17 @@ test("a mistake is an answer that says what is wrong, not an end", async () => {
     // Null for a field that is left out, as some harnesses send it.
     const nulls = await mcp.call("change", { operation: "show", id: null, title: null });
     expect(nulls.isError ?? false).toBe(false);
+  });
+});
+
+test("a server of another version than the tools is told from a mistake in the call", async () => {
+  await using older = olderCorvi("MCP-1");
+  await inPane({ ...change, CORVI_URL: older.url }, async (mcp) => {
+    await mcp.initialize();
+    const answer = await mcp.call("checks", { operation: "await" });
+    expect(answer.isError).toBe(true);
+    expect(textOf(answer)).toContain("another version than these tools");
+    expect(textOf(answer)).not.toContain("refused");
   });
 });
 

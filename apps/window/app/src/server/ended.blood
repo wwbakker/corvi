@@ -4,7 +4,7 @@ namespace corvi_desktop
 /// A change to go to, which is not known here yet.
 struct Sought { change: str, is_told: bool = false }
 
-/// Changes are kept with what else is known of their server. This is what an answer to a wish says of them.
+/// Changes are kept with what else is known of their server. This is what an answer that counts says of them.
 fn keep_changes(mut server: corvi_core.Server, then: Then, status: u64, body: str) {
     if then is .EndedChanges { source } && status == 200 { server.heard_ended(source, body) }
     if then is .Sought { change } { server.heard_change(change, status, body) }

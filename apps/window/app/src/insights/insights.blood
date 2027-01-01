@@ -2,7 +2,7 @@
 namespace corvi_desktop
 
 /// The periods that the ranking can be of, in days.
-const PERIODS: [(u64, str); 4] = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "Year")]
+const PERIODS: [(u64, str); 6] = [(1, "1 day"), (3, "3 days"), (7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "Year")]
 /// How many of a ranking are shown before all are asked for.
 const TOP_RANKS: u64 = 10
 
@@ -12,6 +12,8 @@ pub enum Insight {
     All { key: str, path: str }
     /// Of a row, from the newest on, or those that come before this one.
     Runs { path: str, before: str }
+    /// What the work took, as a table.
+    Costs { key: str, path: str }
     Approved
 }
 
@@ -36,6 +38,7 @@ pub enum InsightDeed {
     Add(str)
     /// This version of a script was read, and may run by itself.
     Approve { id: str, revision: str }
+    Cost(CostDeed)
 }
 
 pub struct Insights {
@@ -53,11 +56,15 @@ pub struct Insights {
     whole: Vec<str> = []
     pointed: Option<(str, u64)> = .None
     tables: Vec<str> = []
+    /// What the work took and what was picked of it, by project, and why it could not be read the last time.
+    costs: Map<str, corvi_api.InsightCosts> = Map.new()
+    choices: Map<str, corvi_core.CostChoice> = Map.new()
+    costs_problem: str = ""
 }
 
-priv fn insights_path(one: Project, under: str) -> str { "/projects/${corvi_core.escaped(one.id)}/insights$under" }
+fn insights_path(one: Project, under: str) -> str { "/projects/${corvi_core.escaped(one.id)}/insights$under" }
 
-priv fn whose(one: Project) -> str { "workspace=${corvi_core.escaped(one.workspace)}" }
+fn whose(one: Project) -> str { "workspace=${corvi_core.escaped(one.workspace)}" }
 
 /// Where the runs of the unfolded row are.
 priv fn Model.runs_path(m: Model, at: u64) -> str {
@@ -81,6 +88,7 @@ fn Model.follow_insights(mut m: Model, at: u64) {
     let path = m.insights_page(at)
     if m.insights_asked() != path { m.insights.problem = "" }
     m.want(path, .Insights, .Insights(.All { key: m.windows_key(.Project(at)), path: path.clone() }))
+    m.follow_costs(at)
     let runs = m.runs_path(at)
     if runs.is_empty() { return }
     if m.insights.runs_of != runs {
@@ -141,8 +149,10 @@ fn Model.insight_deed(mut m: Model, deed: InsightDeed) {
             if !m.insights.runs_problem.is_empty() { m.forget(m.insights.runs_of.clone()) }
             m.insights.problem = ""
             m.insights.runs_problem = ""
+            m.again_costs()
         }
         .ShowFile { is_shared, path } => m.open_place(if is_shared { workspace_root(one.workspace) } else { project_root(one) }, path)
+        .Cost(deed) => m.cost_deed(at, deed)
         .Add(file) => m.copy_builtin(workspace_root(one.workspace), file, .QueryCopied)
         .Approve { id, revision } => {
             let request = corvi_core.Request { method: "POST", path: "${insights_path(one, "/queries/${corvi_core.escaped(id)}/approve")}?${whose(one)}", body: std.json.encode(corvi_api.InsightApproval { revision: revision.clone() }) }
@@ -194,6 +204,7 @@ fn Model.insight_heard(mut m: Model, what: Insight, status: u64, body: str) {
                 m.insights.runs_problem = ""
             } else if !is_more { m.insights.runs_problem = why_unread(status, body) }
         }
+        .Costs { key, .. } => m.costs_heard(key, status, body)
         .Approved => {
             if !is_good { m.notice = corvi_core.refusal_of(status, body) }
             m.outdate(.Insights)
@@ -202,7 +213,7 @@ fn Model.insight_heard(mut m: Model, what: Insight, status: u64, body: str) {
 }
 
 /// Why there is nothing to show of an answer.
-priv fn why_unread(status: u64, body: str) -> str {
+fn why_unread(status: u64, body: str) -> str {
     if status == 0 { return "Corvi did not answer." }
     if status >= 200 && status < 300 { return "Corvi answered in a way that this window does not know." }
     let why = corvi_core.refusal_of(status, body)
