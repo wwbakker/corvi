@@ -31,8 +31,17 @@ pub fn number_told(value: f64) -> str {
     if rest == 0 { out } else if rest % 10 == 0 { "$out.${rest / 10}" } else { "$out.${two(rest)}" }
 }
 
-/// A value in the unit of its graph: "seconds", "percent", or "count".
-pub fn value_told(value: f64, unit: str) -> str { match unit { "seconds" => seconds_told(value), "percent" => "${number_told(value)}%", _ => number_told(value) } }
+/// A number of which only the size matters: `950`, `12.3k`, `4.5M`, `8.8B`.
+pub fn large_told(value: f64) -> str {
+    for (size, letter) in [(1_000_000_000.0f64, "B"), (1_000_000.0, "M"), (1_000.0, "k")] {
+        // What would be rounded to a thousand of one is one of the next.
+        if value.abs() >= size * 0.99995 { return "${number_told((value / size * 10.0).round() / 10.0)}$letter" }
+    }
+    number_told(value)
+}
+
+/// A value in the unit of its graph: "seconds", "percent", "large" or "count".
+pub fn value_told(value: f64, unit: str) -> str { match unit { "seconds" => seconds_told(value), "percent" => "${number_told(value)}%", "large" => large_told(value), _ => number_told(value) } }
 
 /// The points with one name, each at a place among the `xs`.
 @derive(Eq, Show)
@@ -83,6 +92,8 @@ priv fn moment_of(x: str) -> Option<i64> {
 /// The steps of an axis: round numbers, or for seconds those of a clock.
 priv fn step_for(span: f64, unit: str) -> f64 {
     let least = span / 4.0
+    // Above a day it is hours that are told.
+    if unit == "seconds" && least > 86_400.0 { return step_for(span / 3600.0, "") * 3600.0 }
     if unit == "seconds" { for step in [1.0f64, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0, 10_800.0, 21_600.0, 43_200.0, 86_400.0] { if step >= least && least > 0.5 { return step } } }
     let power: f64 = 1.0
     while power * 10.0 <= least { power *= 10.0 }

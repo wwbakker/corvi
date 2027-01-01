@@ -1,0 +1,211 @@
+/// What the work on a project took, as one small table for a period: sums of records that are the same in all that one can group or
+/// filter by. Who shows it groups, filters and divides it without asking again.
+namespace corvi_insights
+
+const TIME: str = "time"
+const WAITING: str = "waiting"
+const CI_TIME: str = "ci-time"
+const TOKENS: str = "tokens"
+const REVIEW_ROUNDS: str = "review-rounds"
+const COMMITS: str = "commits"
+const LINES: str = "lines"
+
+/// What is known of a change beside its records.
+struct Subject {
+    id: str
+    title: str
+    completed_at: str = ""
+    branches: Vec<Claim> = []
+    /// It is of the project that the table is of. One of another project can have worked on the same repository: what is known here of
+    /// what it took is not all of it, so it is never one to count by.
+    is_ours: bool = true
+}
+
+/// A branch that a change worked on.
+@derive(Eq, Show)
+struct Claim {
+    repository: str
+    branch: str
+    /// It was made for this change, and not for another one before it.
+    is_own: bool = true
+}
+
+/// The records that the table is made of.
+struct Measured { steps: Vec<Record> = [], jobs: Vec<Record> = [], answers: Vec<Record> = [], pulls: Vec<Record> = [] }
+
+/// How much somebody did, by name.
+struct Share { name: str, amount: f64 }
+
+fn add_share(mut shares: Vec<Share>, name: str, amount: f64) {
+    if name.is_empty() { return }
+    for i in 0..shares.len() {
+        if shares[i].name == name {
+            shares[i].amount += amount
+            return
+        }
+    }
+    shares.push(Share { name: name.clone(), amount })
+}
+
+/// The name with the most; empty when there is none.
+fn main_of(shares: [Share]) -> str {
+    let best: Option<u64> = .None
+    for i in 0..shares.len() { if best is .Some(at) && shares[at].amount >= shares[i].amount { continue } else { best = .Some(i) } }
+    if best is .Some(at) { shares[at].name.clone() } else { "" }
+}
+
+/// What a change was worked on with.
+struct Hands { models: Vec<Share> = [], harnesses: Vec<Share> = [], workflows: Vec<Share> = [] }
+
+/// The table while it is made.
+struct Tally {
+    from: str
+    is_hourly: bool
+    subjects: std.Map<str, Subject>
+    /// The ids of changes by repository and branch.
+    by_branch: std.Map<str, str>
+    changes: Vec<corvi_api.InsightChange> = []
+    places: std.Map<str, u64> = std.Map.new()
+    hands: Vec<Hands> = []
+    facts: Vec<corvi_api.InsightFact> = []
+    sums: std.Map<str, u64> = std.Map.new()
+}
+
+fn key_of_branch(repository: str, branch: str) -> str { "$repository\0$branch" }
+
+fn Tally.start(subjects: [Subject], pulls: [Record], from: str, is_hourly: bool) -> Tally {
+    let tally = Tally { from: from.clone(), is_hourly, subjects: std.Map.new(), by_branch: std.Map.new() }
+    for one in subjects { tally.subjects.insert(one.id.clone(), one.clone()) }
+    // Who has the last word comes last: the change that a branch was made for, and not one that only used it.
+    for is_own in [false, true] { for one in subjects { for claim in one.branches { if claim.is_own == is_own { tally.by_branch.insert(key_of_branch(claim.repository, claim.branch), one.id.clone()) } } } }
+    // What GitHub runs by itself for a pull request is on a branch that is called after its number.
+    for pull in pulls {
+        let id = tally.by_branch.get(key_of_branch(pull.repository, pull.branch)) ?? continue
+        let number = pull.number ?? continue
+        for end in ["head", "merge"] { tally.by_branch.insert(key_of_branch(pull.repository, "refs/pull/$number/$end"), id.clone()) }
+    }
+    tally
+}
+
+/// The change of a record: the one that it names, or that of its branch. Empty for none.
+fn Tally.change_of(tally: Tally, record: Record) -> str {
+    if !record.change.is_empty() { record.change.clone() } else if record.branch.is_empty() { "" } else { tally.by_branch.get(key_of_branch(record.repository, record.branch)) ?? "" }
+}
+
+fn Tally.is_counted(tally: Tally, id: str) -> bool { if (try tally.subjects.get(id)) is .Ok(one) { one.is_ours && !one.completed_at.is_empty() && one.completed_at >= tally.from } else { false } }
+
+/// The place of a change in the table. One that is gone is called by its id.
+fn Tally.place(mut tally: Tally, id: str) -> u64 {
+    if (try tally.places.get(id)) is .Ok(at) { return at }
+    let subject = tally.subjects.get(id) ?? Subject { id: id.clone(), title: id.clone() }
+    let at = tally.changes.len()
+    tally.changes.push(corvi_api.InsightChange { id: id.clone(), title: subject.title.clone(), is_counted: if tally.is_counted(id) { .Some(true) } else { .None }, completed_at: subject.completed_at.clone() })
+    tally.hands.push(Hands {})
+    tally.places.insert(id.clone(), at)
+    at
+}
+
+/// Adds to the sum of what is the same. What is from before the period counts only for a change that was completed in it.
+fn Tally.add(mut tally: Tally, record: Record, fact: corvi_api.InsightFact) {
+    let id = tally.change_of(record)
+    let is_before = record.at < tally.from
+    if is_before && !tally.is_counted(id) { return }
+    let one = fact.clone()
+    one.repository = record.repository.clone()
+    one.at = if is_before { "" } else { place_in_time(record.at, tally.is_hourly) }
+    if !id.is_empty() { one.change = .Some(tally.place(id)) }
+    let key = "${one.measure}\0${one.at}\0$id\0${one.repository}\0${one.model}\0${one.harness}\0${one.agent}\0${one.part}"
+    if (try tally.sums.get(key)) is .Ok(at) {
+        tally.facts[at].value += one.value
+        return
+    }
+    tally.sums.insert(key, tally.facts.len())
+    tally.facts.push(one)
+}
+
+/// A review that ended, and whether it was another round: one that asked for changes.
+fn round_of(result: str) -> Option<f64> { if result.starts_with("changes-requested") { .Some(1.0) } else if result.starts_with("approved") { .Some(0.0) } else { .None } }
+
+fn Tally.add_step(mut tally: Tally, record: Record) {
+    let part = if record.label.is_empty() { record.step.clone() } else { record.label.clone() }
+    if record.duration is .Some(seconds) {
+        tally.add(record, corvi_api.InsightFact { measure: TIME, value: (seconds - (record.waited ?? 0.0)).max(0.0), part: part.clone() })
+        if !record.change.is_empty() && (record.at >= tally.from || tally.is_counted(record.change)) {
+            let at = tally.place(record.change)
+            add_share(mut tally.hands[at].workflows, record.workflow, seconds)
+        }
+    }
+    if record.waited is .Some(seconds) { tally.add(record, corvi_api.InsightFact { measure: WAITING, value: seconds, part: part.clone() }) }
+    if round_of(record.result) is .Some(rounds) { tally.add(record, corvi_api.InsightFact { measure: REVIEW_ROUNDS, value: rounds, part }) }
+}
+
+fn Tally.add_answer(mut tally: Tally, record: Record) {
+    let tokens = record.tokens ?? return
+    for (part, amount) in [("new input", tokens.input), ("written to the cache", tokens.cache_write), ("from the cache", tokens.cache_read), ("output", tokens.output)] {
+        let Some(count) = amount else { continue }
+        if count == 0 { continue }
+        tally.add(record, corvi_api.InsightFact { measure: TOKENS, value: count.to_f64(), model: record.model.clone(), harness: record.source.agent.clone(), agent: record.subagent.clone(), part: part.clone() })
+    }
+    if record.change.is_empty() || !record.subagent.is_empty() || (record.at < tally.from && !tally.is_counted(record.change)) { return }
+    let at = tally.place(record.change)
+    let wrote = (tokens.output ?? 0).to_f64()
+    add_share(mut tally.hands[at].models, record.model, wrote)
+    add_share(mut tally.hands[at].harnesses, record.source.agent, wrote)
+}
+
+fn Tally.add_pull(mut tally: Tally, record: Record) {
+    if record.commits is .Some(count) { tally.add(record, corvi_api.InsightFact { measure: COMMITS, value: count.to_f64() }) }
+    for (part, amount) in [("added", record.added), ("removed", record.removed)] { if amount is .Some(count) { tally.add(record, corvi_api.InsightFact { measure: LINES, value: count.to_f64(), part: part.clone() }) } }
+}
+
+/// The table of a period that begins at `from`.
+fn table_of(measured: Measured, subjects: [Subject], from: str, days: u64) -> corvi_api.InsightCosts {
+    let tally = Tally.start(subjects, measured.pulls, from, is_hourly(days))
+    for record in measured.steps { tally.add_step(record) }
+    for record in measured.answers { tally.add_answer(record) }
+    for record in measured.pulls { tally.add_pull(record) }
+    for record in measured.jobs {
+        // All that a job without a runner did was wait.
+        if record.outcome == corvi_trackers.github.NOT_STARTED { continue }
+        if record.duration is .Some(seconds) { tally.add(record, corvi_api.InsightFact { measure: CI_TIME, value: seconds, part: record.workflow.clone() }) }
+    }
+    for i in 0..tally.changes.len() {
+        tally.changes[i].model = main_of(tally.hands[i].models)
+        tally.changes[i].harness = main_of(tally.hands[i].harnesses)
+        tally.changes[i].workflow = main_of(tally.hands[i].workflows)
+    }
+    corvi_api.InsightCosts { days, is_hourly: if is_hourly(days) { .Some(true) } else { .None }, changes: tally.changes, facts: tally.facts }
+}
+
+/// A change with the branches that are known without asking git: what a repository has checked out now says nothing about then.
+fn subject_of(change: corvi_changes.Change) -> Subject needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let branches: Vec<Claim> = []
+    for checkout in change.checkouts {
+        let (branch, is_own) = match checkout.branch { .Own => (change.branch.clone(), true), .Existing { name } => (name.clone(), false), .Current => continue }
+        branches.push(Claim { repository: corvi_changes.identity_of(checkout.path), branch, is_own })
+    }
+    Subject { id: change.id.clone(), title: change.name(), completed_at: if change.phase == .Completed { change.completed_at.clone() } else { "" }, branches }
+}
+
+/// What the work on a project took in the last days. Of a change that was completed in them it has all, also from before.
+pub fn costs_of(project: corvi_projects.Project, days: u64) -> corvi_api.InsightCosts needs { Looking } fails { corvi_base.Refusal } {
+    let folder = folder_of(corvi_settings.Settings.places())
+    let lens = lens_of(project)
+    let from = from_days(days)
+    let subjects: Vec<Subject> = []
+    let earliest = from.clone()
+    let changes = corvi_changes.Changes.all()
+    // The oldest first: when a branch was used again, its newest change has it.
+    changes.reverse()
+    for change in changes {
+        let subject = subject_of(change)
+        let workspace = corvi_settings.Settings.now().workspace(change.workspace).id.clone()
+        subject.is_ours = lens.has(workspace, change.project, subject.branches.map { it => it.repository.clone() })
+        if subject.is_ours && !subject.completed_at.is_empty() && subject.completed_at >= from && !change.created_at.is_empty() && change.created_at < earliest { earliest = change.created_at.clone() }
+        subjects.push(subject)
+    }
+    let read: Result<Measured, std.sys.IoError> = try {
+        Measured { steps: records_for(folder, WORKFLOW_STEP, lens, earliest)?, jobs: records_for(folder, CI_JOB, lens, earliest)?, answers: records_for(folder, MODEL_CALL, lens, earliest)?, pulls: records_for(folder, PULL_REQUEST, lens, earliest)? }
+    }
+    match read { .Ok(it) => table_of(it, subjects, from, days), .Err(error) => fail cannot_read(error) }
+}

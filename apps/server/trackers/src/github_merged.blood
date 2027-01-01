@@ -1,0 +1,45 @@
+/// The pull requests of a repository that were merged, with how much they changed.
+namespace corvi_trackers.github
+
+/// A pull request that is not open any more, as the list has it: without how much it changed.
+pub struct ClosedPull {
+    number: u64
+    updated_at: str
+    /// Empty when it was closed without being merged.
+    merged_at: str
+}
+
+pub struct MergedPull {
+    number: u64
+    branch: str
+    url: str
+    merged_at: str
+    /// None for what GitHub did not say.
+    added: Option<u64>
+    removed: Option<u64>
+    files: Option<u64>
+    commits: Option<u64>
+}
+
+/// A page of the pull requests that are not open, those that something last happened to first, and whether there is another. The
+/// first page is 1.
+pub fn Actions.closed_pulls(actions: Actions, page: u64) -> (Vec<ClosedPull>, bool) needs { Asking } fails { corvi_base.Refusal } {
+    let items = corvi_base.items_in(actions.ask("repos/${actions.name}/pulls?state=closed&sort=updated&direction=desc&per_page=$A_PAGE&page=$page")?)
+    let pulls: Vec<ClosedPull> = []
+    for item in items {
+        let number = corvi_trackers.number_at(item, ["number"]) ?? continue
+        pulls.push(ClosedPull { number, updated_at: corvi_trackers.text_at(item, ["updated_at"]), merged_at: corvi_trackers.text_at(item, ["merged_at"]) })
+    }
+    (pulls, items.len() == A_PAGE)
+}
+
+/// One with how much it changed; none when it was not merged.
+pub fn Actions.merged_pull(actions: Actions, number: u64) -> Option<MergedPull> needs { Asking } fails { corvi_base.Refusal } {
+    let item = actions.ask("repos/${actions.name}/pulls/$number")?
+    let merged_at = corvi_trackers.text_at(item, ["merged_at"])
+    if merged_at.is_empty() { return .None }
+    .Some(MergedPull {
+        number, merged_at, branch: corvi_trackers.text_at(item, ["head", "ref"]), url: corvi_trackers.text_at(item, ["html_url"]), added: corvi_trackers.number_at(item, ["additions"])
+        removed: corvi_trackers.number_at(item, ["deletions"]), files: corvi_trackers.number_at(item, ["changed_files"]), commits: corvi_trackers.number_at(item, ["commits"])
+    })
+}

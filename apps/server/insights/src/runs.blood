@@ -1,5 +1,5 @@
-/// Follows the CI of the repositories of projects: each attempt at a run becomes a record, and each of its jobs. The newest
-/// come first and the past follows, for as long as half of the user's requests are left to them.
+/// Follows the repositories of projects at GitHub: each attempt at a run of the CI becomes a record, each of its jobs, and each pull
+/// request that was merged. The newest come first and the past follows, for as long as half of the user's requests are left to them.
 namespace corvi_insights
 
 const RUNS_MEMORY: str = "runs.json"
@@ -18,6 +18,8 @@ struct Followed {
     @std.Json(rename: "lookedAt", omit_empty) looked_at: str = ""
     /// The past was read to its end once.
     @std.Json(rename: "isWhole") is_whole: bool = false
+    /// When its pull requests were read to the end last.
+    @std.Json(rename: "pullsReadAt", omit_empty) pulls_read_at: str = ""
     /// Why the last look did not come to its end.
     @std.Json(omit_empty) problem: str = ""
 }
@@ -157,6 +159,54 @@ fn read_runs(folder: str, actions: corvi_trackers.github.Actions, repository: st
     }
 }
 
+fn record_of_pull(repository: str, pull: corvi_trackers.github.MergedPull) -> Record {
+    Record {
+        id: pull_id(repository, pull.number), kind: PULL_REQUEST, at: pull.merged_at.clone(), repository: repository.clone(), source: Source { url: pull.url.clone() }, branch: pull.branch.clone()
+        number: .Some(pull.number), added: pull.added, removed: pull.removed, files: pull.files, commits: pull.commits
+    }
+}
+
+fn pull_id(repository: str, number: u64) -> str { "github:$repository:pull:$number" }
+
+/// Reads the pull requests that were merged back to a time, and answers whether it got there. How much one changed takes a request
+/// of its own, and does not change after the merge.
+fn read_pulls(folder: str, actions: corvi_trackers.github.Actions, repository: str, from: str, mut count: u64) -> bool needs { LookingAtRuns } fails { corvi_base.Refusal } {
+    let known: std.Set<str> = std.Set.new()
+    // One can have been merged long before something last happened to it.
+    for record in must_store(move try records_since(folder, PULL_REQUEST, ""))? { known.insert(record.id.clone()) }
+    let budget = Budget {}
+    let page: u64 = 1
+    loop {
+        if !budget.allows(actions)? { return false }
+        let (pulls, has_more) = actions.closed_pulls(page)?
+        let is_over = !has_more
+        let records: Vec<Record> = []
+        // What was found is kept, however this ends.
+        let done: Result<bool, corvi_base.Refusal> = try {
+            let is_allowed = true
+            for pull in pulls {
+                if pull.updated_at < from {
+                    is_over = true
+                    break
+                }
+                if pull.merged_at.is_empty() || known.contains(pull_id(repository, pull.number)) { continue }
+                if !budget.allows(actions)? {
+                    is_allowed = false
+                    break
+                }
+                let whole = actions.merged_pull(pull.number)? ?? continue
+                records.push(record_of_pull(repository, whole))
+                known.insert(pull_id(repository, pull.number))
+            }
+            is_allowed
+        }
+        count += must_store(move try add_records(folder, records, std.time.Timestamp { ns: std.time.wall_ns() }))?
+        if !done? { return false }
+        if is_over { return true }
+        page += 1
+    }
+}
+
 fn must_store<T>(move done: Result<T, std.sys.IoError>) -> T fails { corvi_base.Refusal } {
     match move done {
         .Ok(it) => it
@@ -173,11 +223,23 @@ fn follow_repository(folder: str, actions: corvi_trackers.github.Actions, before
     next.problem = ""
     match (try read_runs(folder, actions, before.repository, corvi_base.time_text(from), mut count)) {
         .Ok(is_done) => {
-            if is_done {
-                next.is_whole = true
-                next.looked_at = corvi_base.time_text(now)
-            } else { next.problem = "More runs follow later: half of this hour's requests to GitHub are left to you." }
+            if !is_done {
+                next.problem = "More runs follow later: half of this hour's requests to GitHub are left to you."
+                return .Some(next)
+            }
+            next.is_whole = true
+            next.looked_at = corvi_base.time_text(now)
         }
+        .Err(.Stopping { .. }) => return .None
+        .Err(refusal) => {
+            next.problem = refusal.message()
+            return .Some(next)
+        }
+    }
+    // A repository that an earlier Corvi followed has all of its runs, and none of its pull requests.
+    let pulls_from = if (try std.time.parse_rfc3339(before.pulls_read_at)) is .Ok(last) { days_before(last, AGAIN_DAYS) } else { days_before(now, PAST_DAYS) }
+    match (try read_pulls(folder, actions, before.repository, corvi_base.time_text(pulls_from), mut count)) {
+        .Ok(is_done) => if is_done { next.pulls_read_at = corvi_base.time_text(now) } else { next.problem = "More pull requests follow later: half of this hour's requests to GitHub are left to you." }
         .Err(.Stopping { .. }) => return .None
         .Err(refusal) => next.problem = refusal.message()
     }

@@ -215,3 +215,44 @@ test "older runs that come after the list began anew are left out, since others 
     m.update(.Insight(.Older))
     assert_asked(mut m, "before=2026-12-03%203")
 }
+
+priv fn costs_path(days: u64) -> str { "/projects/web/insights/costs?days=$days&workspace=oss" }
+
+priv fn costs_said(days: u64) -> str { "{\"days\":$days,\"changes\":[],\"facts\":[{\"measure\":\"time\",\"at\":\"2026-12-01\",\"value\":$days}]}" }
+
+priv fn Model.costs_answered(mut m: Model, days: u64, status: u64, body: str) { m.granted(.Insights(.Costs { key: m.windows_key(.Project(0)), path: costs_path(days) }), status, body) }
+
+test "what the work took is asked for with its period, and stays while it is read again or cannot be" {
+    let (m, _) = on_make()
+    m.costs_answered(30, 200, costs_said(30))
+    m.update(.Insight(.Period(1)))
+    m.follow()
+    assert_asked(mut m, "GET ${costs_path(1)}")
+    // Of the period that was left.
+    m.costs_answered(30, 504, "{\"error\":\"too late\"}")
+    assert m.costs_problem(0).is_empty()
+    m.costs_answered(1, 504, "{\"error\":\"too late\"}")
+    assert m.costs_problem(0) == "too late."
+    assert m.insights.costs.get_view(m.windows_key(.Project(0))) is .Some(it) && it.days == 30
+    m.follow()
+    assert !m.sent().contains("/costs")
+    m.update(.Insight(.Again))
+    m.follow()
+    assert_asked(mut m, "GET ${costs_path(1)}")
+    m.costs_answered(1, 200, costs_said(1))
+    assert m.costs_problem(0).is_empty()
+    assert m.insights.costs.get_view(m.windows_key(.Project(0))) is .Some(it) && it.days == 1
+}
+
+test "what does not fit beside the others goes to the next line, and what is too wide has one of its own" {
+    assert rows_within([40.0, 50.0, 30.0], 100.0) == [[0, 1], [2]]
+    assert rows_within([400.0, 50.0], 100.0) == [[0], [1]]
+    assert rows_within([], 100.0) == [[]]
+}
+
+test "the hours of a graph are those of the clock here, and its days are as they came" {
+    let (m, _) = on_make()
+    m.shelf.zone = corvi_core.Zone { shifts: [(0, 3600)] }
+    let points: Vec<corvi_api.InsightPoint> = [corvi_api.InsightPoint { x: "2026-12-31T23:00:00Z", value: .Some(1.0) }, corvi_api.InsightPoint { x: "2026-12-31", value: .Some(2.0) }]
+    assert here(m, points).map({ it => it.x.clone() }) == ["2027-01-01T00:00:00Z", "2026-12-31"]
+}
