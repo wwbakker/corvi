@@ -4,10 +4,10 @@ namespace corvi_subagents
 const WAITING_MS: u64 = 60_000
 const SILENT_MS: u64 = 120_000
 
-fn set_number(places: corvi_base.Places, name: str) -> Option<u64> { (try std.num.parse_u64(places.set_variable(name) ?? "")).ok() }
+fn set_number(places: corvi_places.Places, name: str) -> Option<u64> { (try std.num.parse_u64(places.set_variable(name) ?? "")).ok() }
 
 /// Tests are less patient.
-fn patience(places: corvi_base.Places) -> Patience { Patience { waiting_ms: set_number(places, "CORVI_REPLY_OVERDUE_MS") ?? WAITING_MS, silent_ms: set_number(places, "CORVI_REPLY_SILENT_MS") ?? SILENT_MS } }
+fn patience(places: corvi_places.Places) -> Patience { Patience { waiting_ms: set_number(places, "CORVI_REPLY_OVERDUE_MS") ?? WAITING_MS, silent_ms: set_number(places, "CORVI_REPLY_SILENT_MS") ?? SILENT_MS } }
 
 fn status_view(status: corvi_terminals.Status) -> corvi_api.AgentStatus {
     corvi_api.AgentStatus { status: if status.is_working { "working" } else { "waiting" }, at: status.at.clone(), message: status.message.clone(), blocked: some_flag(status.is_blocked) }

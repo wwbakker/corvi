@@ -51,7 +51,7 @@ pub fn harness_problem(harness: Harness, workspace: str) -> str needs { corvi_se
 }
 
 /// Where programs keep skills of their own on this computer.
-pub fn own_skill_folders(places: corvi_base.Places) -> Vec<str> {
+pub fn own_skill_folders(places: corvi_places.Places) -> Vec<str> {
     [
         "${places.set_variable("PI_CODING_AGENT_DIR") ?? "${places.home}/.pi/agent"}/skills", "${places.home}/.agents/skills"
         "${places.set_variable("CLAUDE_CONFIG_DIR") ?? "${places.home}/.claude"}/skills"

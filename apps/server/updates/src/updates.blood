@@ -62,14 +62,14 @@ fn Workshop.told(shop: Workshop, status: corvi_api.UpdateStatus) -> corvi_api.Up
     told
 }
 
-fn Workshop.status(shop: Workshop, places: corvi_base.Places) -> corvi_api.UpdateStatus needs { corvi_base.Commands, std.sys.Fs } {
+fn Workshop.status(shop: Workshop, places: corvi_places.Places) -> corvi_api.UpdateStatus needs { corvi_base.Commands, std.sys.Fs } {
     shop.told(status_of(shop.app, shop.app.look(places, false), read_journal(shop.app.journal), shop.checked_at()))
 }
 
 fn Workshop.begin(shop: Workshop, work: Work) { shop.work.with { all => { let _ = all.send(work.clone()) } } }
 
 /// Asks the remote what is new, and tells clients once of each time there is.
-fn Workshop.check(shop: Workshop, places: corvi_base.Places) -> corvi_api.UpdateStatus needs { corvi_base.Commands, corvi_base.News, std.sys.Clock, std.sys.Fs } {
+fn Workshop.check(shop: Workshop, places: corvi_places.Places) -> corvi_api.UpdateStatus needs { corvi_base.Commands, corvi_base.News, std.sys.Clock, std.sys.Fs } {
     let outlook = shop.app.look(places, true)
     let now = corvi_base.now_text()
     let is_news = shop.bench.with_mutex { mut bench =>
@@ -258,7 +258,7 @@ fn whole_path(path: str) -> str fails { corvi_base.Refusal } {
 }
 
 /// The worktree of the app's repository that is at `path`, as git names it. Nothing else is ever built.
-fn App.worktree_at(app: App, places: corvi_base.Places, path: str) -> str needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+fn App.worktree_at(app: App, places: corvi_places.Places, path: str) -> str needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let obstacle = app.obstacle(places)
     if !obstacle.is_empty() { fail corvi_base.wrong(obstacle) }
     let wanted = real_path(path)
@@ -266,7 +266,7 @@ fn App.worktree_at(app: App, places: corvi_base.Places, path: str) -> str needs 
     fail corvi_base.wrong("the selected path is not a worktree of this repository")
 }
 
-fn Workshop.open_trial(shop: Workshop, places: corvi_base.Places, path: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+fn Workshop.open_trial(shop: Workshop, places: corvi_places.Places, path: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let checkout = shop.app.worktree_at(places, path)?
     if !can_be_tried(checkout) { fail corvi_base.wrong("that worktree is from before a Corvi could be tried: it has no $TRY_SCRIPT script") }
     shop.bench.with_mutex { mut bench => bench.trial = .Some(corvi_api.AppTrial { path: checkout.clone(), state: BUILDING }) }
@@ -283,7 +283,7 @@ fn App.check_phone(app: App, serial: str) needs { corvi_base.Commands, std.sys.F
     fail corvi_base.wrong("the phone is not connected")
 }
 
-fn Workshop.open_update(shop: Workshop, places: corvi_base.Places) -> (bool, corvi_api.UpdateStatus)
+fn Workshop.open_update(shop: Workshop, places: corvi_places.Places) -> (bool, corvi_api.UpdateStatus)
     needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let app = shop.app.clone()
     let outlook = app.look(places, true)
@@ -302,7 +302,7 @@ fn Workshop.open_update(shop: Workshop, places: corvi_base.Places) -> (bool, cor
     (true, status_of(app, outlook, .Some(journal), now))
 }
 
-fn Workshop.open_install(shop: Workshop, places: corvi_base.Places, path: str, with_extensions: bool) -> corvi_api.UpdateStatus
+fn Workshop.open_install(shop: Workshop, places: corvi_places.Places, path: str, with_extensions: bool) -> corvi_api.UpdateStatus
     needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let app = shop.app.clone()
     let chosen = app.worktree_at(places, path)?

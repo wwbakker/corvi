@@ -95,7 +95,7 @@ fn packages_in(settings: std.json.Value) -> Vec<Bundle> {
 }
 
 /// Reads what is there. A file that is wrong is told, instead of an agent that lacks something without a word.
-fn read_catalogue(places: corvi_base.Places) -> Catalogue needs { std.sys.Fs, std.sys.Process } fails { corvi_base.Refusal } {
+fn read_catalogue(places: corvi_places.Places) -> Catalogue needs { std.sys.Fs, std.sys.Process } fails { corvi_base.Refusal } {
     let folder = places.set_variable("PI_CODING_AGENT_DIR") ?? "${places.home}/.pi/agent"
     let settings = object_at("$folder/settings.json")?
     let mcp = object_at("$folder/mcp.json")?

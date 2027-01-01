@@ -14,7 +14,7 @@ const SCRIPT_SAYS: str = "voice:setup: "
 fn is_going_on(setup: corvi_api.VoiceSetup) -> bool { setup.state == BUILDING || setup.state == DOWNLOADING }
 
 /// Why this server cannot do it; empty when it can.
-fn App.voice_obstacle(app: App, places: corvi_base.Places) -> str needs { std.sys.Fs } {
+fn App.voice_obstacle(app: App, places: corvi_places.Places) -> str needs { std.sys.Fs } {
     if (try corvi_base.stat_of("${app.root}/$VOICE_SCRIPT")) is .Err(_) { return "Corvi does not run from its checkout" }
     if corvi_base.program_path(places, "bun").is_none() { return "bun must be on PATH" }
     ""
@@ -23,7 +23,7 @@ fn App.voice_obstacle(app: App, places: corvi_base.Places) -> str needs { std.sy
 /// What a request to set it up comes to.
 enum Opening { Begun, Joined, OtherModel { model: str }, Busy }
 
-fn Workshop.open_voice(shop: Workshop, places: corvi_base.Places, model: str, is_named: bool) -> bool needs { std.sys.Fs } fails { corvi_base.Refusal } {
+fn Workshop.open_voice(shop: Workshop, places: corvi_places.Places, model: str, is_named: bool) -> bool needs { std.sys.Fs } fails { corvi_base.Refusal } {
     let obstacle = shop.app.voice_obstacle(places)
     if !obstacle.is_empty() { fail corvi_base.wrong("voice cannot be set up from here: $obstacle") }
     let opening: Opening = shop.bench.with_mutex { mut bench =>

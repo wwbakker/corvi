@@ -27,7 +27,7 @@ struct Watched {
 fn Watched.stays_unanswered(before: Watched, took_ms: u64) -> bool { before.is_unanswered && took_ms >= ANSWER_SECONDS * 1_000 }
 
 /// A test has no minute to wait.
-pub fn pace_in(places: corvi_base.Places) -> u64 { std.num.parse_u64(places.set_variable("CORVI_PROJECTS_MS") ?? "") ?? USUAL_PACE_MS }
+pub fn pace_in(places: corvi_places.Places) -> u64 { std.num.parse_u64(places.set_variable("CORVI_PROJECTS_MS") ?? "") ?? USUAL_PACE_MS }
 
 fn Watched.is_due(watched: Watched, now: u64, pace: u64) -> bool {
     !watched.looks.is_empty() && (now >= watched.since + pace || now >= watched.first + LONGEST * pace)

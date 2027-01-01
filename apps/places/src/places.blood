@@ -1,5 +1,5 @@
-/// Where Corvi keeps its files. Everything here is known when the server starts and stays as it is.
-namespace corvi_base
+/// Where Corvi keeps its files. Everything here is known when a program starts and stays as it is.
+namespace corvi_places
 
 @derive(Eq, Show)
 pub struct Places {
@@ -16,7 +16,7 @@ pub struct Places {
     /// What this computer keeps for each workspace, such as feedback.
     workspaces_data: str
     projects: str
-    /// The environment the server was started with.
+    /// The environment the program was started with.
     environment: Vec<(str, str)>
 }
 
@@ -51,3 +51,11 @@ pub fn places_of(environment: [(str, str)]) -> Places {
 pub fn Places.expand(places: Places, path: str) -> str {
     if path == "~" || path.starts_with("~/") { std.path.normalize("${places.home}${path[1..path.len()]}") } else { path.clone() }
 }
+
+/// The file that the window puts the server's output in.
+pub fn Places.log(places: Places) -> str {
+    places.set_variable("CORVI_SERVER_LOG") ?? (if std.os.macos() { "${places.home}/Library/Logs/corvi.log" } else { places.extensions_log() })
+}
+
+/// The file that an agent's extensions write what goes wrong to. Only macOS has another one for it.
+pub fn Places.extensions_log(places: Places) -> str { "${places.state}/log" }

@@ -80,7 +80,7 @@ fn next_pause(tries: u64) -> u64 needs { std.sys.Clock } { pause_after(tries, st
 enum Delivery { Done, Refused { why: str }, Waits { tries: u64, why: str } }
 
 /// Tells a turn that has just ended, for as long as a hook may take.
-fn Outbox.deliver(outbox: Outbox, key: str, words: Vec<str>, budget_ms: u64, places: corvi_base.Places, log: Log) -> Delivery needs { Telling } fails { std.sys.IoError } {
+fn Outbox.deliver(outbox: Outbox, key: str, words: Vec<str>, budget_ms: u64, places: corvi_places.Places, log: Log) -> Delivery needs { Telling } fails { std.sys.IoError } {
     let now = corvi_base.steady_ms()
     let deadline = now + budget_ms
     // Replies keep their order, so behind others it is the reporter's at once.
@@ -122,7 +122,7 @@ const SAY_EVERY_MS: u64 = 30_000
 struct Courier { outbox: Outbox, tries: u64 = 0, due: u64 = 0, said: u64 = 0 }
 
 /// Tells the oldest turn, when it is time for it. No other overtakes it.
-fn Courier.step(mut courier: Courier, deadline: Option<u64>, places: corvi_base.Places, log: Log) needs { Telling } {
+fn Courier.step(mut courier: Courier, deadline: Option<u64>, places: corvi_places.Places, log: Log) needs { Telling } {
     let now = corvi_base.steady_ms()
     if now < courier.due { return }
     let all = courier.outbox.all(log)
@@ -150,7 +150,7 @@ fn Courier.step(mut courier: Courier, deadline: Option<u64>, places: corvi_base.
 }
 
 /// Goes on until nothing is left, or until `deadline`.
-fn Courier.finish(mut courier: Courier, deadline: u64, places: corvi_base.Places, log: Log) needs { Telling } {
+fn Courier.finish(mut courier: Courier, deadline: u64, places: corvi_places.Places, log: Log) needs { Telling } {
     while corvi_base.steady_ms() < deadline {
         if courier.outbox.all(log).is_empty() { return }
         courier.step(.Some(deadline), places, log)

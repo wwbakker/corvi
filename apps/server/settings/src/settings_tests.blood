@@ -5,10 +5,10 @@ fn quoted(text: str) -> str { text.replace("'", "\"") }
 
 fn json(text: str) -> std.json.Value { std.json.Value.parse(quoted(text)) ?? .Null }
 
-fn places(more: [(str, str)]) -> corvi_base.Places {
+fn places(more: [(str, str)]) -> corvi_places.Places {
     let all: Vec<(str, str)> = [("HOME", "/home/me")]
     for one in more { all.push(one.clone()) }
-    corvi_base.places_of(all)
+    corvi_places.places_of(all)
 }
 
 fn config(text: str) -> Config { read_config(json(text), places([])) }

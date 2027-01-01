@@ -44,7 +44,7 @@ pub struct Scope {
     env: Vec<(str, str)> = []
 }
 
-fn defaults(places: corvi_base.Places) -> Scope {
+fn defaults(places: corvi_places.Places) -> Scope {
     let tooling: Vec<str> = []
     for name in TOOLING { tooling.push(name.clone()) }
     Scope {
@@ -54,7 +54,7 @@ fn defaults(places: corvi_base.Places) -> Scope {
 }
 
 /// An absolute path as it is compared: `~` written out, and no `.`, `..` or slash at its end. `.None` for any other.
-pub fn absolute(places: corvi_base.Places, path: str) -> Option<str> {
+pub fn absolute(places: corvi_places.Places, path: str) -> Option<str> {
     let full = places.expand(path)
     if full.starts_with("/") { .Some(std.path.normalize(full)) } else { .None }
 }
@@ -102,7 +102,7 @@ pub fn is_level(level: str) -> bool {
 }
 
 /// This scope with what `own` says instead. What does not read there is as if it was not said.
-fn Scope.with(scope: Scope, places: corvi_base.Places, own: std.json.Value) -> Scope {
+fn Scope.with(scope: Scope, places: corvi_places.Places, own: std.json.Value) -> Scope {
     let next = scope.clone()
     if corvi_base.text_field(own, "changesRoot") is .Some(it) { if absolute(places, it) is .Some(path) { next.changes_root = path } }
     if corvi_base.text_field(own, "archiveRoot") is .Some(it) { if absolute(places, it) is .Some(path) { next.archive_root = path } }
@@ -144,7 +144,7 @@ fn Scope.with(scope: Scope, places: corvi_base.Places, own: std.json.Value) -> S
 }
 
 /// What the environment decides, which nothing in a file can change.
-fn Scope.with_variables(scope: Scope, places: corvi_base.Places) -> Scope {
+fn Scope.with_variables(scope: Scope, places: corvi_places.Places) -> Scope {
     let next = scope.clone()
     if places.variable("CORVI_ROOT") is .Some(it) { if absolute(places, it) is .Some(path) { next.changes_root = path } }
     if places.variable("CORVI_ARCHIVE_ROOT") is .Some(it) { if absolute(places, it) is .Some(path) { next.archive_root = path } }
@@ -162,7 +162,7 @@ pub fn Scope.has_extension(scope: Scope, name: str) -> bool {
 }
 
 /// What the environment says for a setting of an extension.
-fn decided(places: corvi_base.Places, extension: str, key: str) -> Option<str> {
+fn decided(places: corvi_places.Places, extension: str, key: str) -> Option<str> {
     for one in extensions() {
         if one.name != extension { continue }
         for setting in one.settings { if setting.key == key && !setting.env.is_empty() { return places.variable(setting.env) } }
@@ -171,7 +171,7 @@ fn decided(places: corvi_base.Places, extension: str, key: str) -> Option<str> {
 }
 
 /// One text of an extension's settings; `.None` when it is not set. The environment wins, but for a secret.
-pub fn Scope.extension_text(scope: Scope, places: corvi_base.Places, extension: str, key: str) -> Option<str> {
+pub fn Scope.extension_text(scope: Scope, places: corvi_places.Places, extension: str, key: str) -> Option<str> {
     if decided(places, extension, key) is .Some(it) { return .Some(it) }
     let bag = corvi_base.field(scope.bags, extension) ?? return .None
     let text = corvi_base.text_field(bag, key) ?? return .None
@@ -179,7 +179,7 @@ pub fn Scope.extension_text(scope: Scope, places: corvi_base.Places, extension: 
 }
 
 /// The same for a list, which the environment writes with commas; empty when it is not set.
-pub fn Scope.extension_list(scope: Scope, places: corvi_base.Places, extension: str, key: str) -> Vec<str> {
+pub fn Scope.extension_list(scope: Scope, places: corvi_places.Places, extension: str, key: str) -> Vec<str> {
     if decided(places, extension, key) is .Some(it) {
         let all: Vec<str> = []
         for word in it.split(",") { if !word.trim().is_empty() { all.push(word.trim().clone()) } }

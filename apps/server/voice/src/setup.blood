@@ -18,14 +18,14 @@ fn models() -> Vec<corvi_api.VoiceModel> {
     ]
 }
 
-fn path_in(places: corvi_base.Places, file: str) -> str { "${places.data}/voice/$file" }
+fn path_in(places: corvi_places.Places, file: str) -> str { "${places.data}/voice/$file" }
 
-fn is_ready(places: corvi_base.Places) -> bool needs { std.sys.Fs } {
+fn is_ready(places: corvi_places.Places) -> bool needs { std.sys.Fs } {
     (try corvi_base.stat_of(path_in(places, PROGRAM))) is .Ok(_) && (try corvi_base.stat_of(path_in(places, MODEL))) is .Ok(_)
 }
 
 /// The model that is there; empty when nothing says which it is.
-fn model_there(places: corvi_base.Places) -> str needs { std.sys.Fs } {
+fn model_there(places: corvi_places.Places) -> str needs { std.sys.Fs } {
     if (try corvi_base.stat_of(path_in(places, MODEL))) is .Err(_) { return "" }
     let text = (corvi_base.read_if_there(path_in(places, "setup.json")) ?? .None) ?? return ""
     corvi_base.text_field(std.json.Value.parse(text) ?? .Null, "model") ?? ""
@@ -47,7 +47,7 @@ fn percent_of(model: str, have: u64) -> Option<u64> {
 }
 
 /// How a setup goes, with how much of the model it has by now.
-fn with_percent(places: corvi_base.Places, setup: corvi_api.VoiceSetup) -> corvi_api.VoiceSetup needs { std.sys.Fs } {
+fn with_percent(places: corvi_places.Places, setup: corvi_api.VoiceSetup) -> corvi_api.VoiceSetup needs { std.sys.Fs } {
     let told = setup.clone()
     if setup.state == DOWNLOADING { told.percent = percent_of(setup.model, if (try corvi_base.stat_of(path_in(places, "$MODEL.part"))) is .Ok(it) { it.len } else { 0 }) }
     told

@@ -1,0 +1,8 @@
+/// Where Corvi's folders are, by the environment of whoever asks, and which servers run over them. The server and the window both
+/// go by it. It only reads, and has no network.
+Package {
+    name: "corvi_places"
+    src: "src"
+    caps: [.Fs, .Process]
+    test_caps: [.Clock, .Env, .Net, .Random, .Scheduler, .Stdio]
+}

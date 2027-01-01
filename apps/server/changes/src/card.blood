@@ -14,7 +14,7 @@ const FETCH_SECONDS: u64 = 15
 const FETCH_EVERY_MS: u64 = 300_000
 
 /// Programs that show a folder: the action, what it is called, and the program with its arguments.
-fn openers(places: corvi_base.Places) -> Vec<(str, str, Vec<str>)> needs { std.sys.Fs } {
+fn openers(places: corvi_places.Places) -> Vec<(str, str, Vec<str>)> needs { std.sys.Fs } {
     if std.os.macos() { return [("open-idea", "Open in IntelliJ", ["open", "-a", "IntelliJ IDEA"]), ("open-finder", "Open in Finder", ["open"])] }
     let all: Vec<(str, str, Vec<str>)> = []
     if corvi_base.program_path(places, "idea").is_some() { all.push(("open-idea", "Open in IntelliJ", ["idea"])) }

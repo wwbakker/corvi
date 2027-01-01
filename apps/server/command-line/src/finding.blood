@@ -20,21 +20,13 @@ struct Candidate { url: str, hint: Hint, patience_ms: u64 = PROBE_MS }
 /// Whoever called named it, so nothing else will do.
 fn Candidate.is_named(candidate: Candidate) -> bool { candidate.hint == .Flag || candidate.hint == .Variable }
 
-fn candidates(flag: str, places: corvi_base.Places) -> Vec<Candidate> needs { std.sys.Fs, std.sys.Process } {
+fn candidates(flag: str, places: corvi_places.Places) -> Vec<Candidate> needs { std.sys.Fs, std.sys.Process } {
     let all: Vec<Candidate> = []
     if !flag.is_empty() { add(mut all, Candidate { url: flag.clone(), hint: .Flag, patience_ms: NAMED_PROBE_MS }) }
     if places.set_variable("CORVI_URL") is .Some(url) { add(mut all, Candidate { url: url.clone(), hint: .Variable, patience_ms: NAMED_PROBE_MS }) }
-    let records: Vec<(u64, str)> = []
-    for name in corvi_base.names_in(places.state) ?? [] {
-        if !name.starts_with("corvi-app-") || !name.ends_with(".json") { continue }
-        let record = std.json.Value.parse((corvi_base.read_if_there("${places.state}/$name") ?? .None) ?? "") ?? continue
-        let url = corvi_base.text_field(record, "url") ?? continue
-        if corvi_base.is_running((corvi_base.field(record, "pid") ?? .Null).as_u64() ?? 0) {
-            records.push(((corvi_base.field(record, "port") ?? .Null).as_u64() ?? 0, url))
-        }
+    for server in corvi_places.servers_in(places) {
+        if !server.url.is_empty() { add(mut all, Candidate { url: server.url.clone(), hint: .Record, patience_ms: PATIENT_PROBE_MS }) }
     }
-    records.sort()
-    for (_, url) in records { add(mut all, Candidate { url: url.clone(), hint: .Record, patience_ms: PATIENT_PROBE_MS }) }
     let usual = std.num.parse_u64(places.set_variable("CORVI_PORT") ?? "") ?? USUAL_PORT
     add(mut all, Candidate { url: "http://127.0.0.1:$usual", hint: .Usual })
     all

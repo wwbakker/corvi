@@ -282,7 +282,7 @@ fn is_out_of_reach(context: Context, workflow: std.json.Value) -> bool {
 }
 
 /// Whether this pane asks its user through Corvi.
-fn asks_through_corvi(places: corvi_base.Places) -> bool { places.variable("CORVI_QUESTIONS") == .Some("corvi") }
+fn asks_through_corvi(places: corvi_places.Places) -> bool { places.variable("CORVI_QUESTIONS") == .Some("corvi") }
 
 fn library(context: Context) -> Outcome needs { Asking } fails { Failure } {
     let library = context.get(context.of_change("/workflow/library")?)?

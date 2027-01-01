@@ -3,7 +3,7 @@
 ## Owns
 
 The desktop app's window, in Blood, for macOS and Linux: a client of the server like the phone, which also starts and stops
-the server that it uses. A package uses only the ones that its row names, and of what is shared with the server (`../api`, `../text`, `../flow`) what its
+the server that it uses. A package uses only the ones that its row names, and of what is shared with the server (`../api`, `../text`, `../flow`, `../places`) what its
 manifest names:
 
 | Package | What it is | Uses |
@@ -55,7 +55,7 @@ The rules of what may be done, which are the server's, and putting an installed 
   requests and answers them in the server's JSON, so there is one way through the window and no page knows which it has. A
   page that reads something new gets its answer there; a test fails while a screen's question has none.
 - The types of the API are in `../api` (`corvi_api`), which the server uses too; a workflow, with its rules and its files, is in `../flow`
-  (`corvi_flow`), and the reading and editing of YAML and JSON in `../text` (`corvi_text`). Their tests run with the server's. `test/api.test.ts`
+  (`corvi_flow`), the reading and editing of YAML and JSON in `../text` (`corvi_text`), and where the folders are and which servers run in `../places` (`corvi_places`). Their tests run with the server's. `test/api.test.ts`
   holds the news that the window knows (`Topic` in `core/news.blood`) to `apps/api/shapes.json`.
 - The window finds `corvi` beside itself, starts it and ends it. One that dies is started again.
 - On Linux, helpers of the desktop do what Blood's toolkit does not: `notify-send`, `wl-paste`, `xdg-open`, and `hyprctl` or

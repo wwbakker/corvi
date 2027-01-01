@@ -51,7 +51,7 @@ fn shape_problems(file: std.json.Value) -> Vec<str> {
 
 fn is_variable_name(name: str) -> bool { is_word(name) && !name.contains(".") && !name.contains("-") && !(name.byte(0) >= '0' && name.byte(0) <= '9') }
 
-fn scope_problems(scope: std.json.Value, places: corvi_base.Places) -> Vec<str> {
+fn scope_problems(scope: std.json.Value, places: corvi_places.Places) -> Vec<str> {
     let found = shape_problems(scope)
     for key in PATHS {
         if corvi_base.text_field(scope, key) is .Some(path) { if !path.is_empty() && absolute(places, path).is_none() { found.push("$key must be an absolute path") } }
@@ -84,7 +84,7 @@ pub fn is_web_address(text: str) -> bool {
 }
 
 /// All that is wrong with settings that someone wants to save.
-pub fn problems(next: std.json.Value, places: corvi_base.Places) -> Vec<str> {
+pub fn problems(next: std.json.Value, places: corvi_places.Places) -> Vec<str> {
     if !next.is_object() { return ["the settings have to be a JSON object"] }
     let found = scope_problems(next, places)
     if !(corvi_base.text_field(next, "historyRemote") ?? "").is_empty() { found.push("historyRemote is for one workspace: each needs a repository of its own") }

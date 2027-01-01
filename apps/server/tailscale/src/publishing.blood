@@ -19,15 +19,15 @@ fn first_line(text: str, otherwise: str) -> str {
 }
 
 /// The port that was published, for after a restart: a port that has moved since is still ours.
-fn record_path(places: corvi_base.Places) -> str { "${places.state}/corvi-tailscale.json" }
+fn record_path(places: corvi_places.Places) -> str { "${places.state}/corvi-tailscale.json" }
 
-fn published(places: corvi_base.Places) -> Option<u16> needs { std.sys.Fs } {
+fn published(places: corvi_places.Places) -> Option<u16> needs { std.sys.Fs } {
     let text = (corvi_base.read_if_there(record_path(places)) ?? .None) ?? return .None
     let port = (corvi_base.field(std.json.Value.parse(text) ?? .Null, "port") ?? .Null).as_u64() ?? 0
     if port > 0 && port <= 65_535 { .Some(port.to_u16()) } else { .None }
 }
 
-fn remember(places: corvi_base.Places, port: Option<u16>) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn remember(places: corvi_places.Places, port: Option<u16>) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     if published(places) == port { return }
     let path = record_path(places)
     let done: Result<(), std.sys.IoError> = if port is .Some(port) {
@@ -47,9 +47,9 @@ fn targets() -> Vec<Option<u16>> needs { corvi_base.Commands } fails { corvi_bas
     targets_in((try std.json.Value.parse(ran.out)).ok() ?? fail corvi_base.wrong("tailscale does not say what it serves"))
 }
 
-fn ours(places: corvi_base.Places, port: Port) -> u16 needs { std.sys.Fs } { published(places) ?? port.listening ?? port.wanted }
+fn ours(places: corvi_places.Places, port: Port) -> u16 needs { std.sys.Fs } { published(places) ?? port.listening ?? port.wanted }
 
-pub fn status(places: corvi_base.Places, port: Port) -> corvi_api.TailscaleStatus needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+pub fn status(places: corvi_places.Places, port: Port) -> corvi_api.TailscaleStatus needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let ran = run(["status", "--json"])
     if ran.code == 127 { return corvi_api.TailscaleStatus { available: false, running: false, error: "tailscale is not installed" } }
     let own = own_in(std.json.Value.parse(ran.out) ?? .Null)
@@ -80,7 +80,7 @@ pub fn status(places: corvi_base.Places, port: Port) -> corvi_api.TailscaleStatu
 }
 
 /// Publishes the port that is listened on, unless 443 is for something else.
-pub fn publish(places: corvi_base.Places, port: Port) -> corvi_api.TailscaleStatus needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+pub fn publish(places: corvi_places.Places, port: Port) -> corvi_api.TailscaleStatus needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     let own = port.listening ?? fail corvi_base.wrong("nothing listens for other devices yet: turn that on, and see to its port")
     let now = status(places, port)
     if !now.url.is_empty() { return now }
@@ -92,7 +92,7 @@ pub fn publish(places: corvi_base.Places, port: Port) -> corvi_api.TailscaleStat
 }
 
 /// Takes back what Corvi published. Tailscale can only take back all of 443, so nothing happens when something else is there too.
-pub fn unpublish(places: corvi_base.Places, port: Port) -> corvi_api.TailscaleStatus needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+pub fn unpublish(places: corvi_places.Places, port: Port) -> corvi_api.TailscaleStatus needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     let holder = holder_of(targets()?, ours(places, port))
     if holder is .Shared { others } { fail corvi_base.wrong("port 443 also serves $others: take Corvi away there by hand") }
     if holder == .Ours {
@@ -104,7 +104,7 @@ pub fn unpublish(places: corvi_base.Places, port: Port) -> corvi_api.TailscaleSt
 }
 
 /// What was published moves with the port, and ends with it. It stays as it is when that fails: `status` says why.
-pub fn follow(places: corvi_base.Places, port: Port) needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+pub fn follow(places: corvi_places.Places, port: Port) needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let before = published(places) ?? return
     if port.listening == .Some(before) { return }
     if (try unpublish(places, port)) is .Err(refusal) {

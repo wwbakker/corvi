@@ -62,7 +62,7 @@ fn folder_name(harness: str, folder: str) -> str {
 }
 
 /// The folders that pi can have its sessions in: those of an earlier configuration are still there.
-fn pi_roots(places: corvi_base.Places) -> Vec<str> needs { std.sys.Fs } {
+fn pi_roots(places: corvi_places.Places) -> Vec<str> needs { std.sys.Fs } {
     let agent = placed(places.set_variable("PI_CODING_AGENT_DIR") ?? "~/.pi/agent", "", places.home) ?? ""
     let all: Vec<str> = []
     let settings = (try std.json.Value.parse((corvi_base.read_if_there("$agent/settings.json") ?? .None) ?? "")).ok() ?? .Null
@@ -75,7 +75,7 @@ fn pi_roots(places: corvi_base.Places) -> Vec<str> needs { std.sys.Fs } {
 }
 
 /// The same of claude: that of the usual account, and that of the chosen one.
-fn claude_roots(places: corvi_base.Places) -> Vec<str> needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn claude_roots(places: corvi_places.Places) -> Vec<str> needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let all: Vec<str> = ["${places.set_variable("CLAUDE_CONFIG_DIR") ?? "${places.home}/.claude"}/projects"]
     if claude_folder(places) is .Some(folder) { if !all.contains("$folder/projects") { all.push("$folder/projects") } }
     all
@@ -108,7 +108,7 @@ fn files_of(harness: str, roots: [str], ground: Ground) -> Vec<Kept> needs { std
 struct Listed { id: str, folder: str, title: str, updated_at: str }
 
 /// Asks opencode, in a server that ends with the question. One without a database was never used, and is not started.
-fn ask_opencode(places: corvi_base.Places, folder: str, words: Vec<str>, may_be_cut_off: bool) -> Option<corvi_base.Ran> needs { corvi_base.Commands, std.sys.Fs } {
+fn ask_opencode(places: corvi_places.Places, folder: str, words: Vec<str>, may_be_cut_off: bool) -> Option<corvi_base.Ran> needs { corvi_base.Commands, std.sys.Fs } {
     let database = places.set_variable("OPENCODE_DB") ?? "${places.set_variable("XDG_DATA_HOME") ?? "${places.home}/.local/share"}/opencode/opencode.db"
     if !(std.sys.Fs.exists(database) ?? false) || corvi_base.program_path(places, "opencode").is_none() { return .None }
     let all: Vec<str> = ["opencode"]
@@ -118,7 +118,7 @@ fn ask_opencode(places: corvi_base.Places, folder: str, words: Vec<str>, may_be_
 }
 
 /// The sessions that opencode has of a folder and the folders in it that agents run in. What went wrong is in the notes.
-fn opencode_sessions(places: corvi_base.Places, folder: str, may_be_cut_off: bool, mut notes: Vec<str>) -> Vec<Listed> needs { corvi_base.Commands, std.sys.Fs } {
+fn opencode_sessions(places: corvi_places.Places, folder: str, may_be_cut_off: bool, mut notes: Vec<str>) -> Vec<Listed> needs { corvi_base.Commands, std.sys.Fs } {
     let folders: Vec<str> = [folder.clone()]
     for one in [folder.clone(), "$folder/subagents"] {
         for entry in std.sys.Fs.list(one) ?? [] { if entry.kind == .Dir && entry.name != COPIES && entry.name != "subagents" { folders.push("$one/${entry.name}") } }

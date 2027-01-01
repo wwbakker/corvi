@@ -2,7 +2,7 @@
 namespace corvi_harnesses
 
 /// The folder with the parts of Corvi that run inside harnesses.
-pub fn integrations_of(places: corvi_base.Places) -> str needs { std.sys.Process } {
+pub fn integrations_of(places: corvi_places.Places) -> str needs { std.sys.Process } {
     places.set_variable("CORVI_INTEGRATIONS") ?? "${corvi_terminals.programs_folder(places)}/integrations"
 }
 
@@ -70,4 +70,4 @@ fn hex_of(number: u32) -> str {
 }
 
 /// Where everything is that was made for the harnesses of a change or project.
-pub fn state_folder(places: corvi_base.Places, owner: str) -> str { "${places.state}/harnesses/${safe_segment(owner)}" }
+pub fn state_folder(places: corvi_places.Places, owner: str) -> str { "${places.state}/harnesses/${safe_segment(owner)}" }

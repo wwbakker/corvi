@@ -60,7 +60,7 @@ pub struct Runner {
 const AT_ONCE: u64 = 8
 const USUAL_SECONDS: u64 = 120
 
-pub fn Runner.new(places: Places) -> Runner {
+pub fn Runner.new(places: corvi_places.Places) -> Runner {
     let at_once = std.num.parse_u64(places.set_variable("CORVI_PARALLEL") ?? "") ?? AT_ONCE
     Runner {
         gate: std.sync.Shared.new(std.sync.Semaphore.new(std.num.max(at_once, 1))), in_folder: std.num.max(at_once / 2, 1), corners: std.sync.Shared.new_mutex(Vec.new<Corner>()), environment: environment_for_programs(places.environment)
@@ -328,7 +328,7 @@ pub fn plain(text: str) -> str {
 }
 
 /// Where a program would be started from: the first with its name on PATH that may run.
-pub fn program_path(places: Places, name: str) -> Option<str> needs { std.sys.Fs } {
+pub fn program_path(places: corvi_places.Places, name: str) -> Option<str> needs { std.sys.Fs } {
     program_in(places.variable("PATH") ?? "", name)
 }
 

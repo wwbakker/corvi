@@ -58,7 +58,7 @@ layer Noted(titles: std.sync.Shared<std.sync.Mutex<Vec<str>>>): corvi_event_log.
 struct Bench { root: str, keeper: corvi_settings.Keeper, books: corvi_changes.Books, room: corvi_base.Newsroom, titles: std.sync.Shared<std.sync.Mutex<Vec<str>>> }
 
 fn Bench.open(root: str) -> Bench needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let places = corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_PROJECTS", "$root/projects")])
+    let places = corvi_places.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_PROJECTS", "$root/projects")])
     std.sys.Fs.make_dir_all("$root/config")?
     std.sys.Fs.write("$root/config/config.json", std.bytes.of_str("{}"))?
     std.sys.Fs.make_dir_all("$root/projects/default/shop")?

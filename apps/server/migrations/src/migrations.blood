@@ -17,7 +17,7 @@ const NAMES: [str; 15] = [
 /// Settings of when Corvi could run work in containers and on other computers.
 const OF_WORKERS: [str; 7] = ["machines", "runsOn", "runner", "pools", "poolCooldownSeconds", "containerVariables", "containers"]
 
-fn run(name: str, file: std.json.Value, places: corvi_base.Places, mut reports: Vec<Report>) -> std.json.Value
+fn run(name: str, file: std.json.Value, places: corvi_places.Places, mut reports: Vec<Report>) -> std.json.Value
     needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let config = corvi_settings.read_config(file, places)
     match name {
@@ -100,7 +100,7 @@ fn run(name: str, file: std.json.Value, places: corvi_base.Places, mut reports: 
 
 /// What was archived in its `PROJECT.md` is closed in its workspace. The line stays in the file, which other computers have too:
 /// one that takes it out before their own Corvi read it would open the project there.
-fn with_closed_projects(file: std.json.Value, config: corvi_settings.Config, places: corvi_base.Places) -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError } {
+fn with_closed_projects(file: std.json.Value, config: corvi_settings.Config, places: corvi_places.Places) -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError } {
     let next = file.clone()
     for workspace in config.workspaces {
         if workspace.remote.is_some() { continue }
@@ -155,7 +155,7 @@ fn with_checkouts(entry: std.json.Value) -> std.json.Value {
 }
 
 /// What is remembered of the schedules of each project.
-fn schedule_records(places: corvi_base.Places) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+fn schedule_records(places: corvi_places.Places) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Vec<str> = []
     for workspace in corvi_base.names_in(places.workspaces_data)? {
         let folder = "${places.workspaces_data}/$workspace/schedules"
@@ -180,7 +180,7 @@ fn why_no_address(folder: str, is_repository: bool) -> str needs { corvi_base.Co
 
 /// A project named its repositories by their folders, which mean nothing on another computer. Each becomes the address it
 /// was cloned from. One that has none, or is not there now, stays for the user to put right.
-fn repositories_by_address(folder: str, places: corvi_base.Places, mut reports: Vec<Report>)
+fn repositories_by_address(folder: str, places: corvi_places.Places, mut reports: Vec<Report>)
     needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let path = "$folder/${corvi_configuration.PROJECT}"
     let text = corvi_base.read_if_there(path)? ?? return

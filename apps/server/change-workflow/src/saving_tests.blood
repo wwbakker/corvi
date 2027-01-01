@@ -208,7 +208,7 @@ fn note_begun(path: str, change: corvi_changes.Change, held: Held) -> Result<(),
 struct Bench { keeper: corvi_settings.Keeper, room: corvi_base.Newsroom, books: corvi_changes.Books, lounge: Lounge }
 
 fn Bench.open(root: str, wait: str) -> Bench needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let places = corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_SETUP_WAIT_MS", wait.clone())])
+    let places = corvi_places.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_SETUP_WAIT_MS", wait.clone())])
     std.sys.Fs.make_dir_all("$root/config")?
     std.sys.Fs.write("$root/config/config.json", std.bytes.of_str("{\"changesRoot\":\"$root/changes\",\"archiveRoot\":\"$root/archive\"}"))?
     for (id, state) in [("A", "Ideation"), ("B", "Ideation"), ("C", "Cancelled")] {

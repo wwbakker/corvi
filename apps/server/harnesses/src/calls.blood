@@ -68,7 +68,7 @@ pub enum CallEvent {
 }
 
 /// All files with sessions of claude and pi, those of the subagents of claude with them.
-pub fn session_files(places: corvi_base.Places) -> Vec<SessionFile> needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+pub fn session_files(places: corvi_places.Places) -> Vec<SessionFile> needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let all: Vec<SessionFile> = []
     for root in pi_roots(places) {
         add_files("pi", root, "", mut all)

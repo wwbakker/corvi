@@ -1,0 +1,43 @@
+namespace corvi_places
+
+test "the environment says where the files are" {
+    let usual = places_of([("HOME", "/h")])
+    std.test.assert_eq("config", usual.config, "/h/.config/corvi/config.json")
+    std.test.assert_eq("secrets", usual.secrets, "/h/.config/corvi/secrets.json")
+    std.test.assert_eq("state", usual.state, "/h/.local/state/corvi")
+    std.test.assert_eq("projects", usual.projects, "/h/corvi/projects")
+    std.test.assert_eq("workspaces", usual.workspaces_data, "/h/.local/share/corvi/workspaces")
+    let own = places_of([("HOME", "/h"), ("XDG_STATE_HOME", "/s"), ("CORVI_CONFIG", "/c.json"), ("CORVI_PROJECTS", " ")])
+    std.test.assert_eq("state", own.state, "/s/corvi")
+    std.test.assert_eq("config", own.config, "/c.json")
+    std.test.assert_eq("secrets", own.secrets, "/secrets.json")
+    std.test.assert_eq("projects", own.projects, "/h/corvi/projects")
+    std.test.assert_eq("home", own.expand("~/a/../b"), "/h/b")
+    std.test.assert_eq("somebody else", own.expand("~them/a"), "~them/a")
+}
+
+test "a process that ended runs no more, also when nobody noticed" {
+    assert has_ended("12 (a) b) Z 1 12") && !has_ended("12 (Z) S 1 12") && !has_ended("")
+    provide { std.sys.Host } { assert is_running(std.sys.Process.pid().to_u64()) && !is_running(0) }
+}
+
+test "the servers of a state folder are the ones that run" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-servers")?
+        defer temp.close_quiet()
+        let places = places_of([("HOME", temp.path().clone()), ("XDG_STATE_HOME", temp.path().clone())])
+        std.sys.Fs.make_dir_all(places.state)?
+        let own = std.sys.Process.pid().to_u64()
+        for (name, text) in [("corvi-app-4100.json", "{\"url\":\"http://127.0.0.1:4100/\",\"port\":4100,\"pid\":$own,\"later\":{\"a\":null}}"), ("corvi-app-4000.json", "{\"port\":4000,\"pid\":$own,\"window\":null}"), ("corvi-app-1.json", "{\"port\":1,\"pid\":1073741824}"), ("corvi-app-2.json", "no")] {
+            std.sys.Fs.write("${places.state}/$name", std.bytes.of_str(text))?
+        }
+        let running = servers_in(places)
+        assert running.map { it => it.port } == [4000, 4100] && running.all({ it => it.pid == own && it.window == 0 })
+        std.test.assert_eq("its address", running[1].url, "http://127.0.0.1:4100/")
+        std.test.assert_eq("without one", running[0].url, "")
+        // One that is gone is known too, and one that does not read is not.
+        assert records_in(places).map { it => it.path.clone() } == [record_path(places, 1), record_path(places, 4000), record_path(places, 4100)]
+        std.sys.Fs.write("${places.state}/corvi-app-4200.json", std.bytes.of_str("{\"port\":4200,\"pid\":0,\"window\":7}"))?
+        assert keeper_of(places, 4100) == own && keeper_of(places, 4000) == own && keeper_of(places, 4200) == 7 && keeper_of(places, 2) == 0 && keeper_of(places, 5) == 0
+    }
+}

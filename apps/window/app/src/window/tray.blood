@@ -116,7 +116,7 @@ fn Model.loses_nothing(m: Model) -> bool { m.unsaved().is_empty() && m.dialog() 
 /// Brings the window of a Corvi that runs already to the user, from the tray or from behind others. True when it did, and there is
 /// nothing to start. Where the desktop cannot bring one forward, only a window in the tray comes. A window that does not answer yet is
 /// asked again for as long as `within_ns`.
-fn is_brought_back(places: corvi_base.Places, within_ns: u64) -> bool needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
+fn is_brought_back(places: corvi_places.Places, within_ns: u64) -> bool needs { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } {
     // macOS starts no second one: it tells the first (`menubar.m`).
     if std.os.macos() { return false }
     let address = places.variable("DBUS_SESSION_BUS_ADDRESS") ?? return false
@@ -124,10 +124,10 @@ fn is_brought_back(places: corvi_base.Places, within_ns: u64) -> bool needs { st
     // One that begins again has no server for a moment, and stays the same process.
     let silent: Vec<u64> = []
     loop {
-        for (port, server) in corvi_base.servers_in(places) {
-            let window = corvi_base.keeper_of(places, port)
+        for server in corvi_places.servers_in(places) {
+            let window = server.window
             // A server without a window, or whose window is closed.
-            if window == 0 || window == server || window > std.u32.MAX.to_u64() || !corvi_base.is_running(window) { continue }
+            if window == 0 || window > std.u32.MAX.to_u64() || !corvi_places.is_running(window) { continue }
             match corvi_tray.bring_back(address, window.to_u32()) {
                 .Some(true) => return true
                 .Some(false) => silent.retain({ one => one != window })
@@ -135,12 +135,12 @@ fn is_brought_back(places: corvi_base.Places, within_ns: u64) -> bool needs { st
             }
         }
         let is_awaited = false
-        for one in silent { if corvi_base.is_running(one) { is_awaited = true } }
+        for one in silent { if corvi_places.is_running(one) { is_awaited = true } }
         if !is_awaited || std.sys.Clock.now() >= until { return false }
         std.sys.Clock.sleep(std.time.millis(LOOK_AGAIN_MS.to_i64()))
     }
 }
 
-fn tray_icon(places: corvi_base.Places) -> corvi_tray.Icon needs { std.sys.Process } {
+fn tray_icon(places: corvi_places.Places) -> corvi_tray.Icon needs { std.sys.Process } {
     corvi_tray.Icon.at(if std.os.macos() { "" } else { places.variable("DBUS_SESSION_BUS_ADDRESS") ?? "" }, std.sys.Process.pid())
 }

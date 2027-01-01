@@ -109,7 +109,7 @@ test "what this computer runs becomes a record with its runs and its approval, a
         let folder = std.r#test.TempDir.with_prefix("corvi-apart")?
         defer folder.close_quiet()
         let root = folder.path()
-        let places = corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json"), ("CORVI_PROJECTS", "$root/projects")])
+        let places = corvi_places.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json"), ("CORVI_PROJECTS", "$root/projects")])
         let shop = corvi_changes.ProjectFacts { id: "shop", workspace: "home", title: "Shop", folder: "$root/projects/home/shop" }
         let memories = "${places.workspaces_data}/home/schedules/shop"
         let approvals = "${places.workspaces_data}/home/approvals/shop"
@@ -151,7 +151,7 @@ test "nothing is lost of what the schedules of this computer were, also when a f
         let folder = std.r#test.TempDir.with_prefix("corvi-aside")?
         defer folder.close_quiet()
         let root = folder.path()
-        let places = corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json"), ("CORVI_PROJECTS", "$root/projects")])
+        let places = corvi_places.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json"), ("CORVI_PROJECTS", "$root/projects")])
         let shop = corvi_changes.ProjectFacts { id: "shop", workspace: "home", title: "Shop", folder: "$root/projects/home/shop" }
         let schedules = "${places.workspaces_data}/home/schedules"
         for one in [shop.folder.clone(), "$schedules/shop", "$schedules/away"] { std.sys.Fs.make_dir_all(one)? }

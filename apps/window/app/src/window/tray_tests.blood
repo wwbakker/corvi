@@ -254,7 +254,7 @@ test "Exit asks about unsaved edits first, and about the terminals after that" {
     assert m.dialog() == .Some(.Exit) && !m.wants_close
 }
 
-priv fn desktop_with(name: str) -> corvi_base.Places { corvi_base.places_of([("HOME", "/h"), (name.clone(), "x")]) }
+priv fn desktop_with(name: str) -> corvi_places.Places { corvi_places.places_of([("HOME", "/h"), (name.clone(), "x")]) }
 
 test "a desktop that can bring a window forward is asked to, by the process" {
     assert raise_command(desktop_with("OTHER"), 42).is_empty()

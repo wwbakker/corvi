@@ -38,7 +38,7 @@ fn begin_as(program: str, variables: [(str, str)]) needs { std.sys.Env, std.sys.
 /// Fontconfig reads its environment once, so the program starts itself again with the fonts of the desktop, and with the
 /// monospace font that was chosen: `memory` is the folder with the file that the window wrote for that, or empty. It returns when there
 /// is nothing to arrange.
-fn arrange_fonts(program: str, places: corvi_base.Places, memory: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys } {
+fn arrange_fonts(program: str, places: corvi_places.Places, memory: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys } {
     if std.os.macos() || places.variable(FONTS_BEFORE).is_some() { return }
     let before = places.set_variable(FONTS) ?? ""
     let chosen = "$memory/fonts.conf"
@@ -60,7 +60,7 @@ fn arrange_fonts(program: str, places: corvi_base.Places, memory: str) needs { s
 }
 
 /// The variables without what was arranged.
-fn without_fonts(places: corvi_base.Places) -> Vec<(str, str)> {
+fn without_fonts(places: corvi_places.Places) -> Vec<(str, str)> {
     let .Some(before) = places.variable(FONTS_BEFORE) else { return places.environment.clone() }
     let all = [(name.clone(), value.clone()) for (name, value) in places.environment if name != FONTS && name != FONTS_BEFORE]
     if !before.is_empty() { all.push((FONTS.clone(), before)) }
@@ -69,7 +69,7 @@ fn without_fonts(places: corvi_base.Places) -> Vec<(str, str)> {
 
 /// What to put before a command, for a program that has nothing to do with the fonts of the window. A browser that is started
 /// with them keeps them for as long as it runs.
-fn plainly(places: corvi_base.Places) -> Vec<str> {
+fn plainly(places: corvi_places.Places) -> Vec<str> {
     let .Some(before) = places.variable(FONTS_BEFORE) else { return [] }
     let words: Vec<str> = ["env", "-u", FONTS_BEFORE.clone()]
     if before.is_empty() {

@@ -7,16 +7,8 @@ const LOG_MOST: u64 = 20_000_000
 const LOG_KEPT: u64 = 16_000_000
 const LOG_STEP: u64 = 1_000_000
 
-/// The file that the window puts the server's output in.
-pub fn Places.log(places: Places) -> str {
-    places.set_variable("CORVI_SERVER_LOG") ?? (if std.os.macos() { "${places.home}/Library/Logs/corvi.log" } else { places.extensions_log() })
-}
-
-/// The file that an agent's extensions write what goes wrong to. Only macOS has another one for it.
-pub fn Places.extensions_log(places: Places) -> str { "${places.state}/log" }
-
 /// Keeps the logs from growing without end.
-pub fn trim_logs(places: Places) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+pub fn trim_logs(places: corvi_places.Places) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let all: Vec<str> = [places.log()]
     if !all.contains(places.extensions_log()) { all.push(places.extensions_log()) }
     for path in all { if (try trim_log(path, LOG_MOST, LOG_KEPT)) is .Err(error) { complain("could not shorten the log: ${io_failure(error)}") } }

@@ -9,7 +9,7 @@ const TELL_MS: u64 = 10_000
 /// Where a hook and a reporter write what goes wrong. What they print would be drawn over the agent's screen.
 struct Log { who: str, path: str, whose: str }
 
-fn log_of(who: str, places: corvi_base.Places) -> Log {
+fn log_of(who: str, places: corvi_places.Places) -> Log {
     let whose = places.set_variable("CORVI_SUBAGENT_ID") ?? places.set_variable("CORVI_SESSION_ID") ?? "corvi"
     Log { who: who.clone(), path: places.set_variable("CORVI_LOG") ?? "", whose }
 }
@@ -23,7 +23,7 @@ fn Log.line(log: Log, text: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdi
 }
 
 /// A time in milliseconds out of the environment.
-fn time_setting(places: corvi_base.Places, name: str, usual: u64) -> u64 { std.num.parse_u64((places.set_variable(name) ?? return usual).trim()) ?? usual }
+fn time_setting(places: corvi_places.Places, name: str, usual: u64) -> u64 { std.num.parse_u64((places.set_variable(name) ?? return usual).trim()) ?? usual }
 
 /// What the server was told, and when.
 struct Told {
@@ -42,7 +42,7 @@ fn Told.is_due(told: Told, state: State, now: u64, beat: u64) -> bool {
     now >= told.due && (state.seq != told.seq || (state.status == .Working && beat > 0 && now >= told.at + beat))
 }
 
-fn Told.tell(mut told: Told, state: State, agent: Agent, beat: u64, places: corvi_base.Places, log: Log) needs { Telling } {
+fn Told.tell(mut told: Told, state: State, agent: Agent, beat: u64, places: corvi_places.Places, log: Log) needs { Telling } {
     match (try corvi_command.tell(state.words(agent), places, TELL_MS)) {
         .Ok(_) => {
             if told.failures > 0 { log.line("${log.who}: status published again after ${told.failures} failed") }
@@ -98,7 +98,7 @@ fn Lookout.sees_work(mut lookout: Lookout, state: State, owner: u64) -> bool nee
 }
 
 /// `corvi reporter <agent> <session> <pid>`
-fn report(agent: Agent, session: str, owner: u64, places: corvi_base.Places) needs { Telling } fails { std.sys.IoError } {
+fn report(agent: Agent, session: str, owner: u64, places: corvi_places.Places) needs { Telling } fails { std.sys.IoError } {
     let log = log_of("${agent.name()} reporter", places)
     let desk = Desk.at(agent, places, session, owner)
     let own = std.sys.Process.pid().to_u64()
@@ -122,7 +122,7 @@ fn report(agent: Agent, session: str, owner: u64, places: corvi_base.Places) nee
 }
 
 /// Tells what the hooks write until the agent is gone. Answers false when another reporter took over before that.
-fn follow(desk: Desk, agent: Agent, owner: u64, own: u64, mut couriers: Vec<Courier>, places: corvi_base.Places, log: Log) -> bool needs { Telling } {
+fn follow(desk: Desk, agent: Agent, owner: u64, own: u64, mut couriers: Vec<Courier>, places: corvi_places.Places, log: Log) -> bool needs { Telling } {
     let beat = time_setting(places, "CORVI_STATUS_HEARTBEAT_MS", 20_000)
     let told = Told {}
     let lookout = Lookout {}
@@ -140,7 +140,7 @@ fn follow(desk: Desk, agent: Agent, owner: u64, own: u64, mut couriers: Vec<Cour
         }
         for i in 0..couriers.len() { couriers[i].step(.None, places, log) }
         // After it is told what was written, so that the last words of a session are heard.
-        if !corvi_base.is_running(owner) { break }
+        if !corvi_places.is_running(owner) { break }
         std.sys.Clock.sleep(std.time.millis(TICK_MS))
     }
     if is_replaced(desk, owner, own, log) { return false }

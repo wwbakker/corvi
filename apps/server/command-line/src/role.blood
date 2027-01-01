@@ -5,7 +5,7 @@ namespace corvi_command
 enum Role { Change { id: str }, Project { workspace: str, id: str }, Nobody }
 
 /// The pane this runs in says it with its variables.
-fn pane_role(places: corvi_base.Places) -> Role {
+fn pane_role(places: corvi_places.Places) -> Role {
     if places.set_variable("CORVI_PROJECT_WORKSPACE") is .Some(workspace) {
         if places.set_variable("CORVI_PROJECT_ID") is .Some(id) { return .Project { workspace: workspace.clone(), id: id.clone() } }
     }
@@ -14,7 +14,7 @@ fn pane_role(places: corvi_base.Places) -> Role {
 }
 
 /// The change that is named, else that of the pane, else that of the folder one stands in.
-fn role_of(named: str, places: corvi_base.Places, folder: str) -> Role needs { std.sys.Fs } {
+fn role_of(named: str, places: corvi_places.Places, folder: str) -> Role needs { std.sys.Fs } {
     if !named.is_empty() { return .Change { id: named.clone() } }
     match pane_role(places) {
         .Nobody => if change_above(folder) is .Some(id) { .Change { id: id.clone() } } else { .Nobody }

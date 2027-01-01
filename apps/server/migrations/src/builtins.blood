@@ -151,7 +151,7 @@ fn last_name(id: str) -> str {
     parts[parts.len() - 1].clone()
 }
 
-fn folder_of(workspace: corvi_settings.Workspace, places: corvi_base.Places) -> corvi_configuration.Folder {
+fn folder_of(workspace: corvi_settings.Workspace, places: corvi_places.Places) -> corvi_configuration.Folder {
     corvi_configuration.Folder { source: .Workspace, origin: workspace.id.clone(), origin_label: workspace.name.clone(), path: "${std.path.parent(places.config) ?? "."}/workspaces/${workspace.id}" }
 }
 
@@ -205,7 +205,7 @@ fn own_files(workspace: corvi_settings.Workspace, folder: corvi_configuration.Fo
 }
 
 /// The built-ins that are chosen in all that is about to be converted.
-fn chosen_in(file: std.json.Value, config: corvi_settings.Config, places: corvi_base.Places) -> Chosen needs { std.sys.Fs } fails { std.sys.IoError } {
+fn chosen_in(file: std.json.Value, config: corvi_settings.Config, places: corvi_places.Places) -> Chosen needs { std.sys.Fs } fails { std.sys.IoError } {
     let chosen = Chosen {}
     chosen.note_config(file)
     let owners: Vec<(str, str)> = []
@@ -225,7 +225,7 @@ fn chosen_in(file: std.json.Value, config: corvi_settings.Config, places: corvi_
 }
 
 /// Converts all that names a built-in. Answers the config file.
-fn without_builtins(file: std.json.Value, config: corvi_settings.Config, places: corvi_base.Places, mut reports: Vec<Report>) -> std.json.Value
+fn without_builtins(file: std.json.Value, config: corvi_settings.Config, places: corvi_places.Places, mut reports: Vec<Report>) -> std.json.Value
     needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     // Told before anything is written: when that fails halfway, the next try does not find what is converted already.
     let chosen = chosen_in(file, config, places)?

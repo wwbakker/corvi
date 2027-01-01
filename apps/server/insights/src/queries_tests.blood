@@ -24,7 +24,7 @@ test "a view that read what a query said before a run ended does not have it run
         let folder = std.r#test.TempDir.with_prefix("corvi-insights")?
         defer folder.close_quiet()
         let root = folder.path()
-        let places = corvi_base.places_of([("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"), ("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_PROJECTS", "$root/projects")])
+        let places = corvi_places.places_of([("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"), ("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_PROJECTS", "$root/projects")])
         let keeper = corvi_settings.Keeper.open(places)
         defer corvi_settings.Keeper.release(move keeper)
         let runner = corvi_base.Runner.new(places)

@@ -29,7 +29,7 @@ fn web_page(remote: str) -> Option<str> {
 }
 
 /// Why this server cannot build anything; empty when it can.
-fn App.obstacle(app: App, places: corvi_base.Places) -> str needs { std.sys.Fs } {
+fn App.obstacle(app: App, places: corvi_places.Places) -> str needs { std.sys.Fs } {
     if !app.is_installed { return "not running as the installed app" }
     if corvi_base.program_path(places, "git").is_none() || corvi_base.program_path(places, "bun").is_none() { return "git and bun must be on PATH" }
     ""
@@ -45,7 +45,7 @@ fn App.worktrees(app: App) -> Vec<corvi_api.AppWorktree> needs { corvi_base.Comm
 }
 
 /// Looks at the checkout. With `is_fresh` it asks the remote first; without, this costs nothing.
-fn App.look(app: App, places: corvi_base.Places, is_fresh: bool) -> Outlook needs { corvi_base.Commands, std.sys.Fs } {
+fn App.look(app: App, places: corvi_places.Places, is_fresh: bool) -> Outlook needs { corvi_base.Commands, std.sys.Fs } {
     let obstacle = app.obstacle(places)
     if !obstacle.is_empty() { return Outlook { reason: obstacle } }
     let outlook = Outlook { worktrees: app.worktrees(), linked: app.linked_extensions() }

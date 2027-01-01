@@ -36,13 +36,14 @@ the window and the phone app are in one: `apps/workspace.blood`.
 | --- | --- |
 | Knows nothing of Corvi | `web` (HTTP and WebSockets), `tls`, and `apps/text` (`corvi_text`), JSON and YAML as text |
 | What all of it uses | `base`, `settings`, `calls`, and `apps/api` (`corvi_api`), the types of the API |
-| Shared with the window | `apps/flow` (`corvi_flow`), the rules and the files of a workflow, and how one file names another |
+| Shared with the window | `apps/places` (`corvi_places`), where Corvi's folders are and which servers run, and `apps/flow` (`corvi_flow`), the rules and the files of a workflow, and how one file names another |
 | Subjects | `changes`, `git`, `projects`, `configuration`, `files`, `terminals`, `harnesses`, `questions`, `feedback`, `trackers`, `event-log`, `devices`, `remotes`, `tailscale`, `power`, `voice`, `updates`, `migrations` |
 | Subjects made of others | `scripts`, `change-workflow`, `subagents`, `orchestrator`, `schedules`, `insights`, `history` |
 | Other ways in | `command-line`, `hooks` |
 | The program | `server`: every address and who answers it, and what starts and stops with the server |
 
-- `apps/api`, `apps/text` and `apps/flow` belong to neither the server nor the window, and both use them. They do no I/O.
+- `apps/api`, `apps/text`, `apps/flow` and `apps/places` belong to neither the server nor the window, and both use them. Only
+  `places` does I/O: it reads which servers run.
 - A subject that needs something of one above it, declares a service for it, and the program provides that. So
   `change-workflow` starts agents through its own `Agents`, which `harnesses` fulfils.
 - What several subjects do together, such as completing a change, is in `server`.
@@ -53,7 +54,7 @@ the window and the phone app are in one: `apps/workspace.blood`.
 ### The window
 
 [Its notes](../../apps/window/AGENTS.md) have its nine packages. `core` is what only it knows and decides, without drawing
-or I/O; the others draw. What the server knows too is in `apps/text` and `apps/flow`. The phone app has the same icons, of
+or I/O; the others draw. What the server knows too is in `apps/text`, `apps/flow` and `apps/places`. The phone app has the same icons, of
 `icons`, and the same colours, sky and raven, of `theme`.
 
 ## The API

@@ -8,7 +8,7 @@ struct Bench {
 }
 
 fn Bench.open(root: str) -> Bench needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let places = corvi_base.places_of([("PATH", "/usr/bin:/bin"), ("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json"), ("CORVI_WORKSPACES_DATA", "$root/data")])
+    let places = corvi_places.places_of([("PATH", "/usr/bin:/bin"), ("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json"), ("CORVI_WORKSPACES_DATA", "$root/data")])
     write("$root/config.json", "{\"changesRoot\":\"$root/changes\",\"archiveRoot\":\"$root/archive\"}")?
     Bench {
         root: root.clone(), keeper: corvi_settings.Keeper.open(places), runner: corvi_base.Runner.new(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0)

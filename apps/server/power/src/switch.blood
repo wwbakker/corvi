@@ -110,4 +110,4 @@ fn power_off() -> Vec<str> {
 }
 
 /// How long the countdown takes, in milliseconds.
-pub fn countdown(places: corvi_base.Places) -> u64 { std.num.parse_u64(places.set_variable("CORVI_POWER_COUNTDOWN_MS") ?? "") ?? COUNTDOWN_MS }
+pub fn countdown(places: corvi_places.Places) -> u64 { std.num.parse_u64(places.set_variable("CORVI_POWER_COUNTDOWN_MS") ?? "") ?? COUNTDOWN_MS }

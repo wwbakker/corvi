@@ -137,7 +137,7 @@ fn ask_bash(lines: [str]) -> corvi_base.Ran needs { corvi_base.Commands } {
 }
 
 test "no name has text in it that bash does not run" {
-    let runner = corvi_base.Runner.new(corvi_base.places_of([("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"), ("LC_ALL", "C")]))
+    let runner = corvi_base.Runner.new(corvi_places.places_of([("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"), ("LC_ALL", "C")]))
     defer corvi_base.Runner.release(move runner)
     provide { std.sys.Host, corvi_base.Running(runner) } {
         // The bash of macOS is too old to say which program it did not find.

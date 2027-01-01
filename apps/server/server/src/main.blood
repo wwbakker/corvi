@@ -52,7 +52,7 @@ struct Shop {
     table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>
 }
 
-fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+fn Shop.open(places: corvi_places.Places) -> Shop needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     Shop {
         keeper: corvi_settings.Keeper.open(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0), trusting: std.sync.Shared.new_mutex(0)
         runner: corvi_base.Runner.new(places), books: corvi_changes.Books.new(), drawer: corvi_projects.Drawer.new(), basket: Basket.new(), post: Basket.new(), saves: Basket.new(), readings: Basket.new()
@@ -224,7 +224,7 @@ pub fn main() -> u8 {
     }
 }
 
-fn port_of(places: corvi_base.Places) -> u16 fails { std.sys.IoError } {
+fn port_of(places: corvi_places.Places) -> u16 fails { std.sys.IoError } {
     let text = places.set_variable("CORVI_PORT") ?? return 4000
     let port = std.num.parse_u64(text) ?? 65_536
     if port > 65_535 { fail std.sys.IoError { kind: .Invalid, path: "CORVI_PORT=$text" } }
@@ -233,7 +233,7 @@ fn port_of(places: corvi_base.Places) -> u16 fails { std.sys.IoError } {
 
 fn run() -> u8
     needs { Machine, std.sys.Env, std.sys.Signals } fails { std.sys.IoError } {
-    let places = corvi_base.places_of(std.sys.Env.vars())
+    let places = corvi_places.places_of(std.sys.Env.vars())
     let port = port_of(places)?
     // Before the signals are caught, so that one ends a server that still waits here.
     let .Some(right) = move right_to_serve(places)? else { return 1 }
@@ -285,7 +285,7 @@ fn run() -> u8
             shop.office.log_ended(is_new_log)
             tend(places, signals, shop)
         }
-        let _ = try std.sys.Fs.remove(record_path(places, port))
+        let _ = try std.sys.Fs.remove(corvi_places.record_path(places, port))
         bell.close()
         shop.runner.close()
         shop.basket.close()
@@ -332,12 +332,12 @@ fn are_finished(threads: [std.sys.Thread<()>]) -> bool {
 
 /// Whether the window that started this server is gone without ending it, as one that crashed is. Without a window there is
 /// nothing that it is for.
-fn is_left(places: corvi_base.Places) -> bool needs { std.sys.Fs, std.sys.Process } {
+fn is_left(places: corvi_places.Places) -> bool needs { std.sys.Fs, std.sys.Process } {
     let window = window_of(places)
-    window > 0 && !corvi_base.is_running(window)
+    window > 0 && !corvi_places.is_running(window)
 }
 
-fn window_of(places: corvi_base.Places) -> u64 { std.num.parse_u64(places.set_variable("CORVI_WINDOW") ?? "") ?? 0 }
+fn window_of(places: corvi_places.Places) -> u64 { std.num.parse_u64(places.set_variable("CORVI_WINDOW") ?? "") ?? 0 }
 
 /// How long a server that stops may still be busy with the files.
 const STOPPING_MS: u64 = GRACE_MS + 3_000
@@ -346,7 +346,7 @@ fn give_back(move right: Vec<std.sys.Fs.Lock>) needs { std.sys.Fs } { right.drai
 
 /// The right to write the files of this configuration, which one server has at a time, until its process ends. Another
 /// may share the state folder, as a development server and the app do. It is empty on a disk without locks.
-fn right_to_serve(places: corvi_base.Places) -> Option<Vec<std.sys.Fs.Lock>> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn right_to_serve(places: corvi_places.Places) -> Option<Vec<std.sys.Fs.Lock>> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(places.state)?
     let name = "${places.state}/serves-${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(places.config)))[0..12]}"
     let right: Vec<std.sys.Fs.Lock> = []
@@ -365,7 +365,7 @@ fn right_to_serve(places: corvi_base.Places) -> Option<Vec<std.sys.Fs.Lock>> nee
 }
 
 /// What is done now and then, until a signal ends the server.
-fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
+fn tend(places: corvi_places.Places, signals: std.sys.SignalWatcher, shop: Shop)
     needs { Machine, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_devices.Devices, corvi_event_log.EventLog, corvi_insights.Looks, corvi_remotes.Remotes, corvi_settings.Settings, SecondPort, corvi_terminals.Outfitter, corvi_terminals.PaneRules, std.sys.Process, std.sys.Signals } {
     let forget_at: u64 = 0
     let projects_at: u64 = 0

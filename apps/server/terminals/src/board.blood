@@ -39,7 +39,7 @@ fn Board.text(board: Board) -> str {
 }
 
 /// Writes it down, when it is not what is there.
-fn Board.keep(mut board: Board, places: corvi_base.Places) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn Board.keep(mut board: Board, places: corvi_places.Places) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let text = board.text()
     if text == board.written { return }
     match (try corvi_base.write_private("${places.state}/$BOARD_FILE", text)) {

@@ -36,22 +36,6 @@ test "a time is written to the millisecond" {
     std.test.assert_eq("late", time_text(std.time.Timestamp { ns: 1_767_225_599_999_000_000 }), "2025-12-31T23:59:59.999Z")
 }
 
-test "the environment says where the files are" {
-    let usual = places_of([("HOME", "/h")])
-    std.test.assert_eq("config", usual.config, "/h/.config/corvi/config.json")
-    std.test.assert_eq("secrets", usual.secrets, "/h/.config/corvi/secrets.json")
-    std.test.assert_eq("state", usual.state, "/h/.local/state/corvi")
-    std.test.assert_eq("projects", usual.projects, "/h/corvi/projects")
-    std.test.assert_eq("workspaces", usual.workspaces_data, "/h/.local/share/corvi/workspaces")
-    let own = places_of([("HOME", "/h"), ("XDG_STATE_HOME", "/s"), ("CORVI_CONFIG", "/c.json"), ("CORVI_PROJECTS", " ")])
-    std.test.assert_eq("state", own.state, "/s/corvi")
-    std.test.assert_eq("config", own.config, "/c.json")
-    std.test.assert_eq("secrets", own.secrets, "/secrets.json")
-    std.test.assert_eq("projects", own.projects, "/h/corvi/projects")
-    std.test.assert_eq("home", own.expand("~/a/../b"), "/h/b")
-    std.test.assert_eq("somebody else", own.expand("~them/a"), "~them/a")
-}
-
 test "a file is replaced as a whole" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("corvi-base")?
@@ -85,7 +69,7 @@ test "each refusal has its status" {
 fn order(words: [str]) -> Order { Order { words: std.slice.to_vec(words) } }
 
 test "a program runs, says how it ended, and gets no input" {
-    let runner = Runner.new(places_of([("PATH", "/usr/bin:/bin"), ("CORVI_PORT", "1"), ("A", "1"), ("B", "1"), ("CORVI_CLI_TIMEOUT", "1")]))
+    let runner = Runner.new(corvi_places.places_of([("PATH", "/usr/bin:/bin"), ("CORVI_PORT", "1"), ("A", "1"), ("B", "1"), ("CORVI_CLI_TIMEOUT", "1")]))
     defer Runner.release(move runner)
     provide { std.sys.Host, Running(runner), InEnvironment([("B", "2"), ("C", "2")]) } {
         let ran = Commands.run(Order { words: ["sh", "-c", "cat; pwd; echo \"$$A$$B$$C$$CORVI_PORT\"; echo bad >&2; exit 3"], folder: "/usr", env: [("C", "3")] })
@@ -106,7 +90,7 @@ test "a program runs, says how it ended, and gets no input" {
 }
 
 test "programs that hang in one folder leave places for the others, and who waits there is told in time" {
-    let runner = Runner.new(places_of([("PATH", "/usr/bin:/bin"), ("CORVI_PARALLEL", "4")]))
+    let runner = Runner.new(corvi_places.places_of([("PATH", "/usr/bin:/bin"), ("CORVI_PARALLEL", "4")]))
     defer Runner.release(move runner)
     provide { std.sys.Host, Running(runner) } {
         let link = std.r#test.TempDir.with_prefix("corvi-base")?
@@ -171,7 +155,7 @@ fn close_soon(move runner: Runner) needs { std.sys.Clock } {
 }
 
 test "when the server stops, programs that may be cut off are, and others are not" {
-    let runner = Runner.new(places_of([("PATH", "/usr/bin:/bin")]))
+    let runner = Runner.new(corvi_places.places_of([("PATH", "/usr/bin:/bin")]))
     defer Runner.release(move runner)
     provide { std.sys.Host, std.sys.Threads.Live, Running(runner) } {
         let slow = Order { words: ["sh", "-c", "sleep 20 & echo a; sleep 20"], may_be_cut_off: true }
@@ -221,27 +205,6 @@ test "a file that is given never takes the place of another" {
         assert read_if_there("$folder/shot-3.png")? == .Some("plain") && read_if_there("$folder/shot.png")? == .Some("shot.png")
         assert (try keep_copy(folder, "x", "$folder/nothing")) is .Err(_)
         assert read_if_there("$folder/x")? is .None
-    }
-}
-
-test "a process that ended runs no more, also when nobody noticed" {
-    assert has_ended("12 (a) b) Z 1 12") && !has_ended("12 (Z) S 1 12") && !has_ended("")
-    provide { std.sys.Host } { assert is_running(std.sys.Process.pid().to_u64()) && !is_running(0) }
-}
-
-test "the servers of a state folder are the ones that run" {
-    provide { std.sys.Host } {
-        let temp = std.r#test.TempDir.with_prefix("corvi-servers")?
-        defer temp.close_quiet()
-        let places = places_of([("HOME", temp.path().clone()), ("XDG_STATE_HOME", temp.path().clone())])
-        std.sys.Fs.make_dir_all(places.state)?
-        let own = std.sys.Process.pid().to_u64()
-        for (name, text) in [("corvi-app-4100.json", "{\"port\":4100,\"pid\":$own}"), ("corvi-app-4000.json", "{\"port\":4000,\"pid\":$own}"), ("corvi-app-1.json", "{\"port\":1,\"pid\":0}"), ("corvi-app-2.json", "no")] {
-            std.sys.Fs.write("${places.state}/$name", std.bytes.of_str(text))?
-        }
-        assert servers_in(places) == [(4000, own), (4100, own)]
-        std.sys.Fs.write("${places.state}/corvi-app-4200.json", std.bytes.of_str("{\"port\":4200,\"pid\":0,\"window\":7}"))?
-        assert keeper_of(places, 4100) == own && keeper_of(places, 4200) == 7 && keeper_of(places, 2) == 0 && keeper_of(places, 5) == 0
     }
 }
 

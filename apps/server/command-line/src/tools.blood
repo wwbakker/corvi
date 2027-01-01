@@ -14,7 +14,7 @@ struct Pane {
     project_folder: str = ""
 }
 
-fn Pane.of(role: Role, places: corvi_base.Places) -> Pane {
+fn Pane.of(role: Role, places: corvi_places.Places) -> Pane {
     Pane {
         role: role.clone(), asks: asks_through_corvi(places), subagents: places.variable("CORVI_SUBAGENTS") ?? ""
         project_folder: places.variable("CORVI_CHANGE_PROJECT_DIR") ?? ""
@@ -131,7 +131,7 @@ fn shape(properties: [(str, std.json.Value)], needed: Vec<str>) -> std.json.Valu
 struct Said { text: str, is_failed: bool = false }
 
 /// Runs one call. Whatever goes wrong is an answer that says so, as the command line would.
-fn call_tool(pane: Pane, tool: str, given: std.json.Value, places: corvi_base.Places, folder: str, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> Said needs { Asking } {
+fn call_tool(pane: Pane, tool: str, given: std.json.Value, places: corvi_places.Places, folder: str, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> Said needs { Asking } {
     let own = pane.operations(tool)
     let wanted = corvi_base.text_field(given, "operation") ?? ""
     let found: Option<Operation> = .None
@@ -151,7 +151,7 @@ fn call_tool(pane: Pane, tool: str, given: std.json.Value, places: corvi_base.Pl
     }
 }
 
-fn run_tool(operation: Operation, fields: std.json.Value, places: corvi_base.Places, folder: str, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> str
+fn run_tool(operation: Operation, fields: std.json.Value, places: corvi_places.Places, folder: str, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> str
     needs { Asking } fails { Failure } {
     let command = Face.Tool.command(operation)
     let raw: Vec<(str, std.json.Value)> = []

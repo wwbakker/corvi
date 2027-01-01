@@ -23,7 +23,7 @@ pub struct App {
 @derive(Eq, Show)
 struct Extension { name: str, variable: str, folder: str, file: str }
 
-pub fn app_of(places: corvi_base.Places) -> App needs { std.sys.Clock, std.sys.Fs } {
+pub fn app_of(places: corvi_places.Places) -> App needs { std.sys.Clock, std.sys.Fs } {
     App {
         root: std.sys.Fs.resolve(".") ?? "/", is_installed: places.variable("CORVI_APP_KIND") == .Some("app"), bundle: places.set_variable("CORVI_APP_BUNDLE") ?? ""
         android: "${places.data}/android", journal: "${places.state}/app-update.json", started: corvi_base.clock_ms()
@@ -34,7 +34,7 @@ pub fn app_of(places: corvi_base.Places) -> App needs { std.sys.Clock, std.sys.F
     }
 }
 
-fn extension(places: corvi_base.Places, name: str, variable: str, usual: str, file: str) -> Extension {
+fn extension(places: corvi_places.Places, name: str, variable: str, usual: str, file: str) -> Extension {
     Extension { name: name.clone(), variable: variable.clone(), folder: places.set_variable(variable) ?? "${places.home}/$usual", file: file.clone() }
 }
 

@@ -73,7 +73,7 @@ pub shareable service Looks {
     fn at_query(workspace: str, project: str, id: str);
 }
 
-fn folder_of(places: corvi_base.Places) -> str { "${places.state}/insights" }
+fn folder_of(places: corvi_places.Places) -> str { "${places.state}/insights" }
 
 /// Whether nobody asked yet for the look that comes next; who hears so has it done.
 pub fn wants_look() -> bool needs { corvi_changes.Changes } { corvi_changes.Changes.begin(ASKED) }

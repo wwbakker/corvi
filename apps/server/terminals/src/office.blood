@@ -6,7 +6,7 @@ const SETTLING_MS: u64 = 60_000
 
 /// What is shared by all threads of the server.
 pub struct Office {
-    places: corvi_base.Places
+    places: corvi_places.Places
     lead: Lead
     wall: Wall
     /// Held for as long as something is done to windows. Always taken before the locks of `lead` and `wall`.
@@ -14,7 +14,7 @@ pub struct Office {
     started_at: u64
 }
 
-pub fn Office.open(places: corvi_base.Places) -> Office needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+pub fn Office.open(places: corvi_places.Places) -> Office needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let text = (corvi_base.read_if_there("${places.state}/$BOARD_FILE") ?? .None) ?? ""
     Office { places: places.clone(), lead: Lead.new(places), wall: Wall.new(places), board: std.sync.Shared.new_mutex(board_in(text)), started_at: corvi_web.now_ms() }
 }
