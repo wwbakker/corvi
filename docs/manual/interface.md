@@ -32,8 +32,8 @@ that wait, and its [schedules](#schedules) that need approval. The red one count
 folded, the numbers count its changes too, as they do on a folded **Projectless**, and a folded workspace counts everything in it.
 
 Below the tree are the pages about all of your work: **Change archive** has the finished changes, **Azure DevOps** is there when a
-workspace uses it, **Leftovers** lists the directories that finished or abandoned changes left in the changes root and is there only
-while there are any, **Feedback** and **Questions** are of all open projects, and **Events** lists [what happened](#events).
+workspace uses it, **Leftovers** lists the directories that finished or abandoned changes left in the changes root or in the
+archive and is there only while there are any, **Feedback** and **Questions** are of all open projects, and **Events** lists [what happened](#events).
 **Questions** has the number of [questions](#questions) you have not answered.
 
 **New change** on **Change archive** starts one in the project you used last. You can pick another project, or none, in the wizard.

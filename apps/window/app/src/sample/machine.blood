@@ -3,6 +3,9 @@ namespace corvi_desktop
 
 fn sample_leftovers() -> Vec<corvi_api.Leftover> {
     [corvi_api.Leftover {
+        name: "faster-checkout/example-shop", path: "~/changes-archive/faster-checkout/example-shop", kilobytes: 791_552
+        entries: [corvi_api.LeftoverEntry { name: ".git", directory: false, git: "worktree" }, corvi_api.LeftoverEntry { name: "node_modules", directory: true, git: "" }]
+    }, corvi_api.Leftover {
         name: "example-api-2f4c", path: "~/changes/example-api-2f4c", kilobytes: 8
         entries: [corvi_api.LeftoverEntry { name: "notes.md", directory: false, git: "" }, corvi_api.LeftoverEntry { name: "example-api", directory: true, git: "worktree" }]
     }]
