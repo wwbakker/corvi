@@ -49,6 +49,7 @@ fn sample_offers() -> Vec<corvi_api.ScheduleOffer> {
         sample_offer("script", "project:monthly/licences", "Audit the licences", "monthly/licences.script.md", SAMPLE_AUDIT.replace("./licences.sh", "./fetch.sh\n./licences.sh --all"), false, false)
         sample_offer("workflow", "workspace:tidy-up", "Tidy up", "tidy-up.workflow.yaml", tidy, true, false)
         corvi_api.ScheduleOffer { needs_project: .Some(true), ..sample_offer("prompt", "workspace:prompts/orchestrator", "Pick up feedback as orchestrator", "prompts/orchestrator.prompt.md", SAMPLE_PICKUP, false, true) }
+        corvi_api.ScheduleOffer { needs_project: .Some(true), ..sample_offer("prompt", SAMPLE_IMPROVE, "Improve development speed and quality", "improve-development.prompt.md", "---\nlabel: Improve development speed and quality\ntarget: new\nusableIn: [project]\n---\nFind out what would make work on {project_title} faster, better and simpler, and have the best five improvements made.\n", false, false) }
     ]
 }
 
@@ -71,6 +72,15 @@ fn sample_schedules() -> Vec<corvi_api.Schedule> {
     let gone = sample_schedule("tidy-the-notes", "Tidy the notes", "30 17 * * 1-5", sample_offer("prompt", "project:tidy-notes", "", "", "", false, false))
     gone.problem = "there is no prompt project:tidy-notes"
     [deps, audit, gone]
+}
+
+const SAMPLE_IMPROVE: str = "workspace:improve-development"
+
+/// As the server has it: gone once a schedule starts it.
+fn sample_suggestion(schedules: [corvi_api.Schedule]) -> Option<corvi_api.ScheduleSuggestion> {
+    let target = corvi_api.ScheduleTarget { kind: "prompt", key: SAMPLE_IMPROVE }
+    if schedules.any({ it => it.target == .Some(target.clone()) }) { return .None }
+    .Some(corvi_api.ScheduleSuggestion { target, label: "Improve development speed and quality" })
 }
 
 fn sample_setup() -> Vec<corvi_api.SetupScript> {

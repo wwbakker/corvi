@@ -165,7 +165,15 @@ test("a schedule is made for a file that is there, and runs once that is approve
     runs: [],
   });
   expect(made.body).not.toHaveProperty("next");
-  expect((await api.get(at(id))).body).toEqual({ schedules: [made.body], setupScripts: [] });
+  expect((await api.get(at(id))).body).toEqual({
+    schedules: [made.body],
+    setupScripts: [],
+    // What Corvi ships for this, which a new workspace has already.
+    suggested: {
+      target: { kind: "prompt", key: "workspace:improve-development" },
+      label: "Improve development speed and quality",
+    },
+  });
   // Its file says nothing of it.
   expect(await corvi.file("projects", "alpha", id, "deps.prompt.md")).toBe(text);
 
@@ -421,6 +429,53 @@ test("a run asked for starts an agent on the text, and the next waits until all 
       (open: { id: string }) => open.id,
     );
   await until(windows, [runs[0]?.window ?? ""]);
+}, 60_000);
+
+test("the prompt that Corvi ships to improve how work goes is for a project, and a schedule can start it", async () => {
+  const source = await repositoryWithRemote(corvi.root(), "slow");
+  const id = await project("Slow", "alpha", [source]);
+  const target = { kind: "prompt", key: "workspace:improve-development" };
+  const { offers } = (await api.get(at(id, "alpha", "schedule-offers"))).body;
+  const offer = offers.find((each: { target: Target }) => each.target.key === target.key);
+  expect(offer).toMatchObject({ target, needsProject: true, approved: false });
+  expect(offer).not.toHaveProperty("needsChange");
+  // It is suggested with the file to copy where that is not there, as in a workspace of before it was shipped.
+  const file = "improve-development.prompt.md";
+  const suggested = async (): Promise<unknown> => (await api.get(at(id))).body.suggested;
+  await rm(join(corvi.root(), "workspaces", "alpha", file));
+  expect(await suggested()).toMatchObject({ target, copy: file });
+  const root = { _tag: "workspace", workspace: "alpha" };
+  const stream = await corvi.events();
+  /** A page that shows the schedules reads them again only when it hears of the projects. */
+  const heard = async (act: () => Promise<Answer>): Promise<void> => {
+    const before = stream.received.length;
+    expect((await act()).status).toBe(200);
+    await stream.next(({ event }) => event === "projects", before);
+  };
+  await heard(() => api.post("/api/config/builtins", { root, file }));
+  expect(await suggested()).not.toHaveProperty("copy");
+  // Turned off it is no longer suggested, and turned on it is.
+  const read = async (): Promise<Answer["body"]> =>
+    (await api.get(`/api/files/read?root=workspace&workspace=alpha&file=${file}`)).body;
+  const shipped = await read();
+  const off = shipped.text.replace("target: new", "target: new\nenabled: false");
+  await heard(() => api.put("/api/files/save", { root, file, text: off, baseRevision: shipped.revision }));
+  expect(await suggested()).toBeUndefined();
+  const { revision } = await read();
+  await heard(() => api.put("/api/files/save", { root, file, text: shipped.text, baseRevision: revision }));
+  const made = await api.post(at(id), { title: "Improve", cron: YEARLY, target });
+  expect(made.status).toBe(201);
+  expect(await suggested()).toBeUndefined();
+  await approve(id, made.body);
+
+  const ran = await run(id, made.body.id);
+  expect(ran.status).toBe(200);
+  const agent = await agentIn(corvi.root(), api, ran.body.runs[0].window);
+  const folder = join(corvi.root(), "projects", "alpha", id);
+  for (const part of ['project "Slow" (slow)', folder, `Its repositories: ${source}.`, `--project ${id}`])
+    expect(agent.arguments).toContain(part);
+  // Each placeholder in it is one that a project has.
+  expect(agent.arguments).not.toMatch(/\{\w+\}/);
 }, 60_000);
 
 test("a run can begin with a change, in which a workflow, a prompt or a script starts", async () => {

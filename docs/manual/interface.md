@@ -452,6 +452,11 @@ write one first in the [files](configuration.md#the-configuration-files) when it
 runs next and how its last run went. There you turn one off and on, change it with **Edit…**, take it away with **Delete…**, and
 start one with **Run now**, which leaves its own times as they are.
 
+Under the schedules Corvi suggests a prompt that it ships for this,
+[**Improve development speed and quality**](configuration.md#scripts-and-prompts). **Schedule it…** copies it into the workspace when it is
+not there, and opens the dialog filled in, for every Monday at nine. Nothing is scheduled before you have read it and pressed
+**Create and approve**. The suggestion goes once a schedule of the project starts it, or when you [turn its file off](configuration.md#turning-a-file-off).
+
 A run is in the project itself, or in a new change:
 
 - **In the project.** A prompt opens a terminal of the project with a new agent, on the project's default user harness profile or
