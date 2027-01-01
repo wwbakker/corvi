@@ -59,7 +59,7 @@ test "in a workflow a step and a template have a name, and prose has none" {
 }
 
 priv fn seen(key: str, kind: str, label: str) -> corvi_api.ConfigFile {
-    let id = Pointing.read(key).rest
+    let id = corvi_flow.Pointing.read(key).rest
     corvi_api.ConfigFile { path: id.clone(), kind: kind.clone(), id, key: key.clone(), label: label.clone() }
 }
 

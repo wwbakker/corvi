@@ -165,7 +165,7 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             m.config.field = name.clone()
             let paper = m.cabinet.browses[b].name_of(open)
             if m.cabinet.browses[b].is_locked(open) { return }
-            if corvi_core.front_put(m.words(paper), name, value) is .Some(text) { m.rewrite(paper, text) }
+            if corvi_text.front_put(m.words(paper), name, value) is .Some(text) { m.rewrite(paper, text) }
             else { m.notice = "The fields of this file do not read as they are written: change this one in its text." }
         }
         .Mode(mode) => if m.cabinet.browses[b].config_kind(open) == "workflow" { m.flags[Flag.FlowAsText.slot()] = mode == 1 } else {
@@ -292,7 +292,7 @@ priv fn Model.read_config(mut m: Model, b: u64, path: str, errand: ConfigErrand)
 /// The text of a file that is turned on or off.
 priv fn turned(path: str, text: str, on: bool) -> Option<str> {
     let value: Option<str> = if on { .None } else { .Some("false") }
-    if corvi_core.kind_of(path) == "workflow" { corvi_core.yaml_put(text, "enabled", value, true) } else { corvi_core.front_put(text, "enabled", value) }
+    if corvi_core.kind_of(path) == "workflow" { corvi_text.yaml_put(text, "enabled", value, true) } else { corvi_text.front_put(text, "enabled", value) }
 }
 
 fn skill_key(one: corvi_api.ImportableSkill) -> str { "${one.folder}\n${one.name}" }
@@ -419,7 +419,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.read_config(at, path, .NameRead { path: path.clone(), name: last_part(it.file) })
         }
         .TurnRead { path, on } => m.write_config(path, status, body, turned(path, read_text(body), on), "$path is turned ${if on { "on" } else { "off" }}.")
-        .NameRead { path, name } => m.write_config(path, status, body, corvi_core.front_put(read_text(body), "name", .Some(std.json.encode(name))), "The skill is called $name now.")
+        .NameRead { path, name } => m.write_config(path, status, body, corvi_text.front_put(read_text(body), "name", .Some(std.json.encode(name))), "The skill is called $name now.")
         .Written { said } => {
             m.outdate(.Files)
             m.notice = if is_good { said.clone() } else { corvi_core.refusal_of(status, body) }

@@ -1,14 +1,14 @@
 namespace corvi_change_workflow
 
-fn an_event(event: str, step: str, to: str, outcome: str, at: str) -> corvi_core.FlowEvent {
-    corvi_core.FlowEvent { event: event.clone(), step: step.clone(), to: to.clone(), outcome: outcome.clone(), by: "agent", at: at.clone() }
+fn an_event(event: str, step: str, to: str, outcome: str, at: str) -> corvi_flow.FlowEvent {
+    corvi_flow.FlowEvent { event: event.clone(), step: step.clone(), to: to.clone(), outcome: outcome.clone(), by: "agent", at: at.clone() }
 }
 
-fn a_step(id: str, kind: str) -> corvi_core.FlowStep { corvi_core.FlowStep { id: id.clone(), label: id.upper(), kind: kind.clone(), halt: false, phase: "", outcomes: [], instructions: "", position: corvi_core.Position { x: 0.0, y: 0.0 } } }
+fn a_step(id: str, kind: str) -> corvi_flow.FlowStep { corvi_flow.FlowStep { id: id.clone(), label: id.upper(), kind: kind.clone(), halt: false, phase: "", outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 } } }
 
 /// The visits in a history, one short text for each.
-fn visited(history: Vec<corvi_core.FlowEvent>) -> str {
-    let flow = corvi_core.Flow { label: "Feature", start: "plan", steps: [a_step("plan", "agent"), a_step("review", "agent"), a_step("look", "user")], edges: [], current: "plan", status: "running", active: true, history: history.clone() }
+fn visited(history: Vec<corvi_flow.FlowEvent>) -> str {
+    let flow = corvi_flow.Flow { label: "Feature", start: "plan", steps: [a_step("plan", "agent"), a_step("review", "agent"), a_step("look", "user")], edges: [], current: "plan", status: "running", active: true, history: history.clone() }
     let all: Vec<str> = []
     for visit in visits_of(flow) {
         let released = if visit.released.is_empty() { "" } else { " released ${visit.released}" }
@@ -26,7 +26,7 @@ test "a history is told as visits to steps" {
         start.clone(), an_event("done", "plan", "review", "", "2"), an_event("done", "review", "plan", "changes-requested", "3"), an_event("done", "plan", "review", "", "4"), an_event("done", "review", "", "approved", "5")
     ]), "plan(PLAN) 1-2 done; review(REVIEW) 2-3 done changes-requested; plan(PLAN) 3-4 done; review(REVIEW) 4-5 done approved")
     std.test.assert_eq("a halt, and a step of the user", visited([start.clone(), an_event("done", "plan", "look", "", "2"), an_event("proceed", "look", "", "", "3"), an_event("done", "look", "", "", "4")]), "plan(PLAN) 1-2 done; look(LOOK, yours) 2-4 released 3 done")
-    let halted = corvi_core.Flow { label: "Feature", start: "plan", steps: [a_step("plan", "agent")], edges: [], current: "plan", status: "waiting", active: true, history: [start.clone()] }
+    let halted = corvi_flow.Flow { label: "Feature", start: "plan", steps: [a_step("plan", "agent")], edges: [], current: "plan", status: "waiting", active: true, history: [start.clone()] }
     std.test.assert_eq("halted now", visits_of(halted).map { it => it.is_halted }, [true])
     std.test.assert_eq("a jump", visited([start.clone(), an_event("jump", "review", "", "", "2")]), "plan(PLAN) 1-2 left; review(REVIEW) 2- open")
     std.test.assert_eq("a jump after the end", visited([start.clone(), an_event("done", "plan", "", "", "2"), an_event("jump", "plan", "", "", "9")]), "plan(PLAN) 1-2 done; plan(PLAN) 9- open")

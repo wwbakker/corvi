@@ -103,15 +103,15 @@ pub enum SettingDeed {
 @derive(Eq, Show)
 pub enum SettingErrand { View, Saved, Naming { id: str, name: str }, Named { id: str, name: str }, Choices { of: str }, Harnesses { of: str }, Devices, Code, Revoked, Tailscale, Paired, Voice, VoiceBegun }
 
-fn Preferences.file(f: Preferences) -> str { corvi_core.json_at(f.view, ["file"]) ?? "{}" }
+fn Preferences.file(f: Preferences) -> str { corvi_text.json_at(f.view, ["file"]) ?? "{}" }
 
 fn Preferences.is_dirty(f: Preferences) -> bool { !f.view.is_empty() && f.draft != f.file() }
 
 /// The workspaces of the draft: their ids and names.
 fn Preferences.contexts(f: Preferences) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
-    if corvi_core.json_at(f.draft, ["workspaces"]) is .Some(all) {
-        for (_, one) in corvi_core.json_members(all) { out.push((corvi_core.json_text(one, ["id"]) ?? "", corvi_core.json_text(one, ["name"]) ?? "")) }
+    if corvi_text.json_at(f.draft, ["workspaces"]) is .Some(all) {
+        for (_, one) in corvi_text.json_members(all) { out.push((corvi_text.json_text(one, ["id"]) ?? "", corvi_text.json_text(one, ["name"]) ?? "")) }
     }
     out
 }
@@ -133,8 +133,8 @@ fn Preferences.scope_id(f: Preferences) -> str {
 fn Preferences.saved_scope(f: Preferences) -> str {
     let id = f.scope_id()
     if id.is_empty() { return "" }
-    let known = corvi_core.json_at(f.view, ["effective", "workspaces"]) ?? "[]"
-    for (_, one) in corvi_core.json_members(known) { if corvi_core.json_text(one, ["id"]) == .Some(id.clone()) { return id } }
+    let known = corvi_text.json_at(f.view, ["effective", "workspaces"]) ?? "[]"
+    for (_, one) in corvi_text.json_members(known) { if corvi_text.json_text(one, ["id"]) == .Some(id.clone()) { return id } }
     ""
 }
 
@@ -142,8 +142,8 @@ fn Preferences.saved_scope(f: Preferences) -> str {
 /// that another server has is of no use here.
 priv fn Preferences.has_files_of(f: Preferences, id: str) -> bool {
     for from in [["file", "workspaces"], ["effective", "workspaces"]] {
-        for (_, one) in corvi_core.json_members(corvi_core.json_at(f.view, from) ?? "[]") {
-            if corvi_core.json_text(one, ["id"]) == .Some(id.clone()) && corvi_core.json_at(one, ["remote"]) is .None { return true }
+        for (_, one) in corvi_text.json_members(corvi_text.json_at(f.view, from) ?? "[]") {
+            if corvi_text.json_text(one, ["id"]) == .Some(id.clone()) && corvi_text.json_at(one, ["remote"]) is .None { return true }
         }
     }
     false
@@ -151,8 +151,8 @@ priv fn Preferences.has_files_of(f: Preferences, id: str) -> bool {
 
 /// Whether the workspace at a place of the draft is one that this server makes when the draft is saved.
 priv fn Preferences.is_new_at(f: Preferences, at: u64) -> bool {
-    let id = corvi_core.json_text(f.draft, ["workspaces", "$at", "id"]) ?? ""
-    (id.is_empty() || !f.has_files_of(id)) && corvi_core.json_at(f.draft, ["workspaces", "$at", "remote"]) is .None
+    let id = corvi_text.json_text(f.draft, ["workspaces", "$at", "id"]) ?? ""
+    (id.is_empty() || !f.has_files_of(id)) && corvi_text.json_at(f.draft, ["workspaces", "$at", "remote"]) is .None
 }
 
 /// Whether the workspace on screen is asked about Corvi's built-in files: only a new one is.
@@ -167,7 +167,7 @@ priv fn Preferences.to_fill(f: Preferences) -> Vec<(str, str)> {
 }
 
 /// Whether another server has the workspace on screen: its settings are there.
-fn Preferences.is_remote(f: Preferences) -> bool { f.scope is .Some(at) && corvi_core.json_at(f.draft, ["workspaces", "$at", "remote"]) is .Some(_) }
+fn Preferences.is_remote(f: Preferences) -> bool { f.scope is .Some(at) && corvi_text.json_at(f.draft, ["workspaces", "$at", "remote"]) is .Some(_) }
 
 /// Where a setting of the scope on screen is in the file.
 fn Preferences.path(f: Preferences, key: [str]) -> Vec<str> {
@@ -177,20 +177,20 @@ fn Preferences.path(f: Preferences, key: [str]) -> Vec<str> {
 }
 
 /// What this scope says itself.
-fn Preferences.own(f: Preferences, key: [str]) -> Option<str> { corvi_core.json_at(f.draft, f.path(key).view_of()) }
+fn Preferences.own(f: Preferences, key: [str]) -> Option<str> { corvi_text.json_at(f.draft, f.path(key).view_of()) }
 
 /// What applies when this scope says nothing: for a workspace what is said for all, with the edits.
 fn Preferences.inherited(f: Preferences, key: [str]) -> Option<str> {
-    if f.scope is .Some(_) && corvi_core.json_at(f.draft, [key[0].clone()]) is .Some(_) { return corvi_core.json_at(f.draft, key) }
+    if f.scope is .Some(_) && corvi_text.json_at(f.draft, [key[0].clone()]) is .Some(_) { return corvi_text.json_at(f.draft, key) }
     let path: Vec<str> = ["effective"]
     for part in key { path.push(part.clone()) }
-    corvi_core.json_at(f.view, path.view_of())
+    corvi_text.json_at(f.view, path.view_of())
 }
 
 /// The environment variable that decides instead of the file.
 fn Preferences.lock(f: Preferences, key: [str]) -> Option<str> {
-    if key.len() == 3 { return corvi_core.json_text(f.view, ["overriddenExtensions", key[1].clone(), key[2].clone()]) }
-    corvi_core.json_text(f.view, ["overridden", key[0].clone()])
+    if key.len() == 3 { return corvi_text.json_text(f.view, ["overriddenExtensions", key[1].clone(), key[2].clone()]) }
+    corvi_text.json_text(f.view, ["overridden", key[0].clone()])
 }
 
 // --- Where a value is from
@@ -227,12 +227,12 @@ fn Preferences.above(f: Preferences, level: Level, key: [str]) -> Origin {
         let own: Vec<str> = ["workspaces", "$at", "settings"]
         for part in key { own.push(part.clone()) }
         // What another server says is not known here, whether it is of the workspace or of all of that one.
-        if corvi_core.json_at(f.draft, ["workspaces", "$at", "remote"]) is .Some(_) || corvi_core.json_at(f.draft, own.view_of()) is .Some(_) {
+        if corvi_text.json_at(f.draft, ["workspaces", "$at", "remote"]) is .Some(_) || corvi_text.json_at(f.draft, own.view_of()) is .Some(_) {
             let names = f.scopes()
             return .Workspace(if at < names.len() { names[at].clone() } else { "the workspace" })
         }
     }
-    if !(level is .Corvi) && corvi_core.json_at(f.draft, key) is .Some(_) { .Corvi } else { .Usual }
+    if !(level is .Corvi) && corvi_text.json_at(f.draft, key) is .Some(_) { .Corvi } else { .Usual }
 }
 
 /// Where the value of a setting is from. `says` is whether the level says it itself.
@@ -243,14 +243,14 @@ fn Preferences.origin(f: Preferences, level: Level, key: [str], says: bool) -> O
 
 /// What applies in the workspace at a place of the draft; none when another server says that.
 fn Preferences.said_in(f: Preferences, at: u64, key: [str]) -> Option<str> {
-    if corvi_core.json_at(f.view, ["effective"]) is .None || corvi_core.json_at(f.draft, ["workspaces", "$at", "remote"]) is .Some(_) { return .None }
+    if corvi_text.json_at(f.view, ["effective"]) is .None || corvi_text.json_at(f.draft, ["workspaces", "$at", "remote"]) is .Some(_) { return .None }
     let own: Vec<str> = ["workspaces", "$at", "settings"]
     let all: Vec<str> = ["effective"]
     for part in key {
         own.push(part.clone())
         all.push(part.clone())
     }
-    .Some(words_in(corvi_core.json_at(f.draft, own.view_of())) ?? words_in(corvi_core.json_at(f.draft, key)) ?? words_in(corvi_core.json_at(f.view, all.view_of())) ?? "")
+    .Some(words_in(corvi_text.json_at(f.draft, own.view_of())) ?? words_in(corvi_text.json_at(f.draft, key)) ?? words_in(corvi_text.json_at(f.view, all.view_of())) ?? "")
 }
 
 /// The place in the draft of a workspace. With none in the file there is the one that every installation has. That of another
@@ -263,13 +263,13 @@ fn Preferences.place_of(f: Preferences, workspace: str) -> Option<u64> {
     if all.is_empty() && workspace == "default" { .Some(0) } else { .None }
 }
 
-fn words_in(raw: Option<str>) -> Option<str> { if raw is .Some(it) { corvi_core.json_text(it, []) } else { .None } }
+fn words_in(raw: Option<str>) -> Option<str> { if raw is .Some(it) { corvi_text.json_text(it, []) } else { .None } }
 
 /// The integrations a scope runs: its own choice, else that for all, else every one.
 fn Preferences.extensions_in(f: Preferences, scope: Option<u64>) -> Vec<str> {
-    if scope is .Some(at) && corvi_core.json_texts(f.draft, ["workspaces", "$at", "settings", "extensions"]) is .Some(own) { return own }
-    if corvi_core.json_texts(f.draft, ["extensions"]) is .Some(all) { return all }
-    if corvi_core.json_texts(f.view, ["effective", "extensions"]) is .Some(all) { return all }
+    if scope is .Some(at) && corvi_text.json_texts(f.draft, ["workspaces", "$at", "settings", "extensions"]) is .Some(own) { return own }
+    if corvi_text.json_texts(f.draft, ["extensions"]) is .Some(all) { return all }
+    if corvi_text.json_texts(f.view, ["effective", "extensions"]) is .Some(all) { return all }
     let out: Vec<str> = []
     for one in f.extensions { out.push(one.name.clone()) }
     out
@@ -286,13 +286,13 @@ fn Preferences.pages(f: Preferences) -> Vec<u64> {
 fn Preferences.disabled(f: Preferences) -> Vec<str> {
     let raw = f.own(["disabledHarnesses"]) ?? if f.scope is .None { "[]" } else { f.inherited(["disabledHarnesses"]) ?? "[]" }
     let out: Vec<str> = []
-    for one in corvi_core.json_texts(raw, []) ?? [] { if !one.trim().is_empty() { out.push(one.trim()) } }
+    for one in corvi_text.json_texts(raw, []) ?? [] { if !one.trim().is_empty() { out.push(one.trim()) } }
     out
 }
 
 fn Preferences.variables(f: Preferences) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
-    for (name, raw) in corvi_core.json_members(f.own(["env"]) ?? "{}") { out.push((name.clone(), corvi_core.json_text(raw, []) ?? "")) }
+    for (name, raw) in corvi_text.json_members(f.own(["env"]) ?? "{}") { out.push((name.clone(), corvi_text.json_text(raw, []) ?? "")) }
     out
 }
 
@@ -314,19 +314,19 @@ fn Preferences.other_variables(f: Preferences) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     if f.scope is .None { return out }
     let own = f.variables()
-    for (name, raw) in corvi_core.json_members(f.inherited(["env"]) ?? "{}") {
-        if !own.any({ one => one.0 == name }) { out.push((name.clone(), corvi_core.json_text(raw, []) ?? "")) }
+    for (name, raw) in corvi_text.json_members(f.inherited(["env"]) ?? "{}") {
+        if !own.any({ one => one.0 == name }) { out.push((name.clone(), corvi_text.json_text(raw, []) ?? "")) }
     }
     out
 }
 
 /// A variable that is twice in one environment: the file can hold it once, so the other would be lost.
 priv fn Preferences.named_twice(f: Preferences) -> Option<str> {
-    let all: Vec<str> = [corvi_core.json_at(f.draft, ["env"]) ?? "{}"]
-    for (_, one) in corvi_core.json_members(corvi_core.json_at(f.draft, ["workspaces"]) ?? "[]") { all.push(corvi_core.json_at(one, ["settings", "env"]) ?? "{}") }
+    let all: Vec<str> = [corvi_text.json_at(f.draft, ["env"]) ?? "{}"]
+    for (_, one) in corvi_text.json_members(corvi_text.json_at(f.draft, ["workspaces"]) ?? "[]") { all.push(corvi_text.json_at(one, ["settings", "env"]) ?? "{}") }
     for env in all {
         let seen: Vec<str> = []
-        for (name, _) in corvi_core.json_members(env) {
+        for (name, _) in corvi_text.json_members(env) {
             if seen.contains(name) { return .Some(name.clone()) }
             seen.push(name.clone())
         }
@@ -338,18 +338,18 @@ priv fn Preferences.write_variables(mut f: Preferences, all: [(str, str)]) {
     let members: Vec<(str, str)> = []
     for (name, value) in all { members.push((name.clone(), std.json.encode(value))) }
     let path = f.path(["env"])
-    if members.is_empty() { f.drop(path.view_of()) } else { f.put(path.view_of(), corvi_core.json_object(members.view_of())) }
+    if members.is_empty() { f.drop(path.view_of()) } else { f.put(path.view_of(), corvi_text.json_object(members.view_of())) }
 }
 
 /// Write this in the draft. The workspace every installation has is not in the file until something is said of it.
 fn Preferences.put(mut f: Preferences, path: [str], value: str) {
     f.has_saved = false
     if path[0] == "workspaces" && path.len() > 1 && f.contexts().is_empty() {
-        f.draft = corvi_core.json_put(f.draft, ["workspaces"], .Some("[{\"id\":\"default\",\"name\":\"Default workspace\"}]"))
+        f.draft = corvi_text.json_put(f.draft, ["workspaces"], .Some("[{\"id\":\"default\",\"name\":\"Default workspace\"}]"))
     }
     // Nothing typed where nothing was is no decision.
-    if value == "\"\"" && corvi_core.json_at(f.file(), path) is .None && !path_is_of_context(path) { return f.drop(path) }
-    f.draft = corvi_core.json_put(f.draft, path, .Some(value.clone()))
+    if value == "\"\"" && corvi_text.json_at(f.file(), path) is .None && !path_is_of_context(path) { return f.drop(path) }
+    f.draft = corvi_text.json_put(f.draft, path, .Some(value.clone()))
 }
 
 /// What a workspace is called and where it is, rather than one of its settings.
@@ -358,10 +358,10 @@ priv fn path_is_of_context(path: [str]) -> bool { path[0] == "workspaces" && pat
 /// Take this out of the draft, with what only held it.
 fn Preferences.drop(mut f: Preferences, path: [str]) {
     f.has_saved = false
-    f.draft = corvi_core.json_put(f.draft, path, .None)
+    f.draft = corvi_text.json_put(f.draft, path, .None)
     let last = path.len() - 1
     if last > 0 && path[0] != "workspaces" || last > 3 || last == 3 && path[2] == "settings" {
-        if corvi_core.json_at(f.draft, path[0..last]) == .Some("{}") && corvi_core.json_at(f.file(), path[0..last]) != .Some("{}") { f.drop(path[0..last]) }
+        if corvi_text.json_at(f.draft, path[0..last]) == .Some("{}") && corvi_text.json_at(f.file(), path[0..last]) != .Some("{}") { f.drop(path[0..last]) }
     }
 }
 
@@ -376,7 +376,7 @@ fn Preferences.take_view(mut f: Preferences, body: str, sent: str) {
     let is_kept = f.draft != sent && !f.view.is_empty()
     f.view = body.clone()
     if !is_kept { f.take_file() }
-    f.extensions = std.json.decode<Vec<corvi_api.Extension>>(corvi_core.json_at(body, ["extensions"]) ?? "[]") ?? []
+    f.extensions = std.json.decode<Vec<corvi_api.Extension>>(corvi_text.json_at(body, ["extensions"]) ?? "[]") ?? []
 }
 
 const TEMPLATE: str = "setting template"
@@ -598,8 +598,8 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
         }
         .AddContext => {
             let count = m.prefs.contexts().len()
-            if count == 0 { m.prefs.draft = corvi_core.json_put(m.prefs.draft, ["workspaces"], .Some("[]")) }
-            m.prefs.draft = corvi_core.json_put(m.prefs.draft, ["workspaces", "$count"], .Some("{\"id\":\"\",\"name\":\"\"}"))
+            if count == 0 { m.prefs.draft = corvi_text.json_put(m.prefs.draft, ["workspaces"], .Some("[]")) }
+            m.prefs.draft = corvi_text.json_put(m.prefs.draft, ["workspaces", "$count"], .Some("{\"id\":\"\",\"name\":\"\"}"))
             m.setting_deed(.Scope(.Some(count)))
         }
         .HostElsewhere => if m.prefs.scope is .Some(at) {
@@ -608,7 +608,7 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
             m.prefs.put(["workspaces", "$at", "remote"], "{\"url\":\"\",\"workspace\":${std.json.encode(if id.is_empty() { "default" } else { id })}}")
         }
         .RemoveContext => if m.prefs.scope is .Some(at) {
-            m.prefs.draft = corvi_core.json_put(m.prefs.draft, ["workspaces", "$at"], .None)
+            m.prefs.draft = corvi_text.json_put(m.prefs.draft, ["workspaces", "$at"], .None)
             m.prefs.bare.retain({ one => one != at })
             for i in 0..m.prefs.bare.len() { if m.prefs.bare[i] > at { m.prefs.bare[i] -= 1 } }
             m.setting_deed(.Scope(.None))
@@ -641,7 +641,7 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
             let port = whole_number(text) ?? 0
             if port < 1 || port > 65535 { return }
             m.prefs.port = .None
-            m.prefs.put_remote_access(corvi_core.json_flag(m.prefs.draft, ["remoteAccess", "enabled"]) ?? false, port)
+            m.prefs.put_remote_access(corvi_text.json_flag(m.prefs.draft, ["remoteAccess", "enabled"]) ?? false, port)
         }
         .Save => m.save_settings()
         .SaveAndLeave => if m.is_about_settings() { m.save_settings() } else { m.save_and_leave() }
@@ -672,7 +672,7 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
         .Pair => if m.prefs.scope is .Some(at) {
             m.prefs.is_busy = true
             m.prefs.problem = ""
-            let url = corvi_core.json_text(m.prefs.draft, ["workspaces", "$at", "remote", "url"]) ?? ""
+            let url = corvi_text.json_text(m.prefs.draft, ["workspaces", "$at", "remote", "url"]) ?? ""
             m.ask_setting("POST", "/workspaces/pair-remote", std.json.encode(corvi_api.PairRemote { url, code: m.text(.PairingCode).trim(), name: m.text(.DeviceName).trim() }), .Paired)
         }
         .PickVoice(name) => m.prefs.voice_model = name.clone()
@@ -688,11 +688,11 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
 fn Model.click_does(m: Model, key: str) -> str {
     if m.open_change() is .Some(at) {
         let id = m.workspace_id(m.changes[at].workspace)
-        for (_, one) in corvi_core.json_members(corvi_core.json_at(m.prefs.view, ["effective", "workspaces"]) ?? "[]") {
-            if corvi_core.json_text(one, ["id"]) == .Some(id.clone()) && corvi_core.json_text(one, ["settings", key.clone()]) is .Some(own) { return own }
+        for (_, one) in corvi_text.json_members(corvi_text.json_at(m.prefs.view, ["effective", "workspaces"]) ?? "[]") {
+            if corvi_text.json_text(one, ["id"]) == .Some(id.clone()) && corvi_text.json_text(one, ["settings", key.clone()]) is .Some(own) { return own }
         }
     }
-    corvi_core.json_text(m.prefs.view, ["effective", key.clone()]) ?? "tab"
+    corvi_text.json_text(m.prefs.view, ["effective", key.clone()]) ?? "tab"
 }
 
 fn Preferences.put_remote_access(mut f: Preferences, is_on: bool, port: u64) { f.put(["remoteAccess"], "{\"enabled\":$is_on,\"port\":$port}") }
@@ -719,7 +719,7 @@ priv fn Model.saved_settings(mut m: Model) {
 priv fn Model.outdate_settings(mut m: Model) { for topic in [corvi_core.Topic.Settings, .Changes, .Projects] { m.outdate(topic) } }
 
 /// A number of digits only; none for anything else.
-fn whole_number(text: str) -> Option<u64> { corvi_core.digits(text.trim(), 0) }
+fn whole_number(text: str) -> Option<u64> { corvi_text.digits(text.trim(), 0) }
 
 fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
@@ -744,7 +744,7 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
             m.leave_now()
         }
         .Naming { id, name } => {
-            let file: Option<str> = if is_good { named_in(corvi_core.json_at(body, ["file"]) ?? "{}", id, name) } else { .None }
+            let file: Option<str> = if is_good { named_in(corvi_text.json_at(body, ["file"]) ?? "{}", id, name) } else { .None }
             let .Some(file) = file else {
                 m.notice = if is_good { "The settings do not have this workspace any more." } else { trouble }
                 return m.saved_settings()

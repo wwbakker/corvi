@@ -1,10 +1,10 @@
-/// How one configuration file names another: by its name, its path, or its key. The server finds files by this too.
-namespace corvi_core
+/// How one configuration file names another: by its name, its path, or its key. The server finds files by this, and the window offers names by it.
+namespace corvi_flow
 
-const SOURCES: [str; 4] = ["repository", "project", "workspace", "builtin"]
+pub const SOURCES: [str; 4] = ["repository", "project", "workspace", "builtin"]
 
 /// The parts of a key: `repository:corvi:principles/simplicity`, `workspace:tone`.
-fn key_parts(key: str) -> (str, str) {
+pub fn key_parts(key: str) -> (str, str) {
     let parts = key.split(":")
     if parts.len() > 2 && parts[0] == "repository" { (parts[0].clone(), parts[1].clone()) } else { (parts[0].clone(), "") }
 }
@@ -69,6 +69,13 @@ pub fn shortest_name(id: str, key: str, finds_it: |str| -> bool) -> Option<str> 
 }
 
 /// The shortest reference that finds this one of them alone; none when others hide it from every one.
-fn shortest_to(at: u64, keys: [str], from: (str, str)) -> Option<str> {
+pub fn shortest_to(at: u64, keys: [str], from: (str, str)) -> Option<str> {
     shortest_name(Pointing.read(keys[at]).rest, keys[at], { name => found_by(name, keys, from) == [at] })
+}
+
+/// The name at the end of a path.
+pub fn last_name(path: str) -> str {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1 } }
+    path[from..path.len()].clone()
 }

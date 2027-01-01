@@ -1,6 +1,6 @@
-/// Corvi's configuration files are YAML, or Markdown under a block of it. It is read here as JSON, which the rest of
-/// this window knows already, and written one field at a time: comments, the order and what Corvi does not know stay.
-namespace corvi_core
+/// YAML, also the block of it over a Markdown text. It is read as JSON, for `json.blood`, and written one field at a time:
+/// comments, the order and what the program does not know stay.
+namespace corvi_text
 
 /// The text of YAML as JSON; none when it does not read.
 pub fn yaml_json(text: str) -> Option<str> {
@@ -83,7 +83,7 @@ priv fn yaml_text(text: str, in_flow: bool) -> str {
 }
 
 /// A value of JSON on one line of YAML.
-fn yaml_flow(json: str) -> str {
+pub fn yaml_flow(json: str) -> str {
     if json.starts_with("\"") { return yaml_text(json_text(json, []) ?? "", true) }
     let parts: Vec<str> = []
     if json.starts_with("[") {
@@ -99,7 +99,7 @@ fn yaml_flow(json: str) -> str {
 priv fn has_control(text: str) -> bool { std.bytes.of_str(text).any({ b => b < 0x20 && b != '\n' && b != '\t' || b == 0x7f }) }
 
 /// What comes after `key:`, for a value of JSON: on the same line, or on lines under it.
-fn yaml_block(json: str, indent: u64) -> str {
+pub fn yaml_block(json: str, indent: u64) -> str {
     let room = " ".repeat(indent + 2)
     if json.starts_with("\"") {
         let text = json_text(json, []) ?? ""
@@ -133,7 +133,7 @@ fn yaml_block(json: str, indent: u64) -> str {
 }
 
 /// The name of the field a line starts, when it starts one.
-fn key_of(line: str) -> Option<str> {
+pub fn key_of(line: str) -> Option<str> {
     if line.is_empty() || line.starts_with(" ") || line.starts_with("\t") || line.starts_with("#") || line.starts_with("- ") || line == "-" { return .None }
     let quote = line.byte(0)
     if quote == '"' || quote == '\'' {
@@ -147,7 +147,7 @@ fn key_of(line: str) -> Option<str> {
 }
 
 /// A remark at the end of a line with a value on it.
-fn remark_of(line: str) -> str {
+pub fn remark_of(line: str) -> str {
     let quote: u8 = 0
     let before: u8 = 0
     let i: u64 = 0
@@ -213,7 +213,7 @@ pub fn yaml_put(text: str, name: str, value: Option<str>, is_first: bool) -> Opt
 }
 
 /// Where a field of a text stands: the line it starts on, and the one after its last. Blank lines and remarks after the value are not its own.
-fn field_lines(lines: [str], name: str) -> Option<(u64, u64)> {
+pub fn field_lines(lines: [str], name: str) -> Option<(u64, u64)> {
     let from: Option<u64> = .None
     let to: u64 = 0
     for i in 0..lines.len() {
@@ -230,7 +230,7 @@ fn field_lines(lines: [str], name: str) -> Option<(u64, u64)> {
     if from is .Some(at) { .Some((at, to)) } else { .None }
 }
 
-fn room_of(line: str) -> u64 { line.len() - line.trim_start().len() }
+pub fn room_of(line: str) -> u64 { line.len() - line.trim_start().len() }
 
 /// One item of a list as it is written, with the remarks that stand above it.
 priv struct Item { above: Vec<str> = [], lines: Vec<str> = [] }
@@ -382,7 +382,7 @@ pub fn yaml_set(text: str, path: [str], value: str) -> Option<str> {
 }
 
 /// Where a text in YAML stands, such as the one at `["steps", "0", "step"]`, with the quotes around it.
-fn yaml_place(text: str, path: [str]) -> Option<(u64, u64)> {
+pub fn yaml_place(text: str, path: [str]) -> Option<(u64, u64)> {
     let was = yaml_json(text) ?? return .None
     let old = json_text(was, path) ?? return .None
     if old.is_empty() { return .None }
@@ -408,9 +408,9 @@ fn yaml_place(text: str, path: [str]) -> Option<(u64, u64)> {
 // --- Fields over a text
 
 /// A file in its parts: what is between the lines of dashes, and all that comes after them.
-struct Parts { fields: str, rest: str }
+pub struct Parts { fields: str, rest: str }
 
-fn parts_of(text: str) -> Option<Parts> {
+pub fn parts_of(text: str) -> Option<Parts> {
     // Files from Windows have other line ends. What is written back to one has them again.
     if text.starts_with("---\r\n") { return parts_of(text.replace("\r\n", "\n")) }
     if !text.starts_with("---\n") { return .None }

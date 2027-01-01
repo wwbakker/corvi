@@ -211,3 +211,27 @@ test "a file that was found has the icon that it has in the tree" {
     assert d.m.found_files().len() > 2
     for i in 0..3 { assert d.w.rect_of(found.index(i).child("icon")) is .Some(icon) && d.w.rect_of(found.index(i).child("name")) is .Some(name) && icon.x < name.x }
 }
+
+/// The tests of the window start in its own folder, and others in `apps`.
+priv fn shipped_folder() -> str needs { std.sys.Fs } {
+    let path = "server/builtins"
+    for _ in 0..2 { if !(std.sys.Fs.exists(path) ?? false) { path = "../$path" } }
+    path
+}
+
+test "the editor finds nothing wrong with a file that Corvi ships" {
+    let count: u64 = 0
+    provide { std.sys.Host } {
+        let folder = shipped_folder()
+        for group in std.sys.Fs.list(folder)? {
+            for file in std.sys.Fs.list("$folder/${group.name}")? {
+                let kind = corvi_core.kind_of(file.name)
+                assert !kind.is_empty()
+                let text = std.sys.Fs.read_text("$folder/${group.name}/${file.name}")?
+                std.test.assert_eq(file.name, corvi_core.field_marks(kind, text).map { it => it.why.clone() }, [])
+                count += 1
+            }
+        }
+    }
+    assert count > 10
+}

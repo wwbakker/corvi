@@ -1,0 +1,10 @@
+/// A workflow: its steps and the ways between them, the rules of both, and the files they are read from and written to. Also how
+/// one configuration file names another, since a workflow is made of files that do. It does no I/O.
+Package {
+    name: "corvi_flow"
+    src: "src"
+    deps: [
+        Dep { name: "corvi_api", source: .Path { path: "../api" } }
+        Dep { name: "corvi_text", source: .Path { path: "../text" } }
+    ]
+}

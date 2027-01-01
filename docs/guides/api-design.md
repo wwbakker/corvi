@@ -51,9 +51,10 @@ these shapes. `packages/test-support/src/node/shapes.ts` reads it.
   it as "not said", so the server asks the body as well: `corvi_base.cleared` and `is_null`. Only what
   goes into a file as it was sent, such as a change's repositories, is taken from the raw body.
 - A secret never goes out, also not inside a settings file that a client asks for.
-- The types are structures without methods in `apps/api` (`corvi_api`): what is done with one is a function of who does it. What
-  the phone app uses is in `apps/api/phone`, in the same namespace. Anything else there offers phones an update for nothing.
-- The types of a workflow are in `apps/window/core`, beside its rules.
+- The types are structures without methods in `apps/api` (`corvi_api`): what is done with one is a function of who does it, and
+  only how both the server and a client word one (`leftover_size`) is beside it. What the phone app uses is in `apps/api/phone`,
+  in the same namespace. Anything else there offers phones an update for nothing.
+- The types of a workflow are in `apps/flow` (`corvi_flow`), beside its rules.
 
 News says what changed, and is not a history: a client that was away reads everything again.
 

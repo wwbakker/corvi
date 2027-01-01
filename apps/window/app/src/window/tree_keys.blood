@@ -154,7 +154,7 @@ fn Model.lead_in_tree(mut m: Model, deed: LeaderDeed) -> Option<LeadStep> {
                 if row is .Draft { return .Some(.Do { msg: .Go(.NewIdea), passes: false }) }
                 return .Some(.Select(if is_stop(row) { down_from(rows, .Some(row)) ?? row } else { row }))
             }
-            if corvi_core.digits(text, 0) is .Some(_) { .Some(.Stay) } else { .None }
+            if corvi_text.digits(text, 0) is .Some(_) { .Some(.Stay) } else { .None }
         }
         .Pressed(key) => match key {
             .Up | .Down => {

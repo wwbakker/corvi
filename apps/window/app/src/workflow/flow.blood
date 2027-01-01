@@ -42,7 +42,7 @@ priv fn agent_waits(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     }
 }
 
-fn workflow_view(m: Model, p: Palette, at: u64, flow: corvi_core.Flow, mut v: ui.View<Msg>) {
+fn workflow_view(m: Model, p: Palette, at: u64, flow: corvi_flow.Flow, mut v: ui.View<Msg>) {
     let is_on = flow.active
     let is_over = m.changes[at].phase.is_over()
     let is_done = flow.status == "finished"
@@ -63,7 +63,7 @@ fn workflow_view(m: Model, p: Palette, at: u64, flow: corvi_core.Flow, mut v: ui
 }
 
 /// What happened to the workflow, the last first.
-fn flow_history(m: Model, p: Palette, flow: corvi_core.Flow, mut v: ui.View<Msg>) {
+fn flow_history(m: Model, p: Palette, flow: corvi_flow.Flow, mut v: ui.View<Msg>) {
     if flow.history.is_empty() { prose(mut v, "none", "Nothing happened yet.", 12.5, p.muted) }
     for k in 0..flow.history.len() {
         let i = flow.history.len() - 1 - k

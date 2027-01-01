@@ -61,8 +61,8 @@ fn Chosen.note_windows(mut chosen: Chosen, file: std.json.Value, owners: [(str, 
 
 fn Chosen.note_file(mut chosen: Chosen, workspace: str, file: corvi_configuration.ConfigFile) {
     match file.kind {
-        .Harness | .Subagent => if corvi_core.front_of(file.text) is .Some(json) { chosen.note(workspace, corvi_core.json_text(json, ["basedOnHarnessProfile"]) ?? "") }
-        .Workflow => for step in corvi_core.flow_in(file.text, file.id).flow.steps {
+        .Harness | .Subagent => if corvi_text.front_of(file.text) is .Some(json) { chosen.note(workspace, corvi_text.json_text(json, ["basedOnHarnessProfile"]) ?? "") }
+        .Workflow => for step in corvi_flow.flow_in(file.text, file.id).flow.steps {
             chosen.note(workspace, step.step)
             chosen.note(workspace, step.workflow)
         }
@@ -107,9 +107,9 @@ fn windows_now(file: std.json.Value) -> std.json.Value {
 /// The fields over a profile with the program that it runs in the place of the plain profile that it was based on. `names` are
 /// the harness profiles of its workspace, which come before a built-in of the same name.
 fn profile_now(file: corvi_configuration.ConfigFile, names: [str]) -> str {
-    let json = corvi_core.front_of(file.text) ?? return file.text.clone()
-    let base = (corvi_core.json_text(json, ["basedOnHarnessProfile"]) ?? "").trim().clone()
-    let own = (corvi_core.json_text(json, ["harness"]) ?? "").trim().clone()
+    let json = corvi_text.front_of(file.text) ?? return file.text.clone()
+    let base = (corvi_text.json_text(json, ["basedOnHarnessProfile"]) ?? "").trim().clone()
+    let own = (corvi_text.json_text(json, ["harness"]) ?? "").trim().clone()
     let plain = if base.is_empty() {
         // One with the name of a built-in was based on that, without saying so.
         if file.kind == .Harness && own.is_empty() && is_plain(file.id) { file.id.clone() } else { "" }
@@ -119,23 +119,23 @@ fn profile_now(file: corvi_configuration.ConfigFile, names: [str]) -> str {
     }
     if plain.is_empty() {
         let now = key_now(base)
-        return if now == base { file.text.clone() } else { corvi_core.front_set(file.text, ["basedOnHarnessProfile"], now) ?? file.text.clone() }
+        return if now == base { file.text.clone() } else { corvi_text.front_set(file.text, ["basedOnHarnessProfile"], now) ?? file.text.clone() }
     }
     // Two programs in one profile did not work, and it says why.
     if !own.is_empty() && own != plain { return file.text.clone() }
-    let next = corvi_core.front_put(file.text, "basedOnHarnessProfile", .None) ?? return file.text.clone()
-    if own.is_empty() { corvi_core.front_put(next, "harness", .Some(std.json.encode(plain))) ?? file.text.clone() } else { next }
+    let next = corvi_text.front_put(file.text, "basedOnHarnessProfile", .None) ?? return file.text.clone()
+    if own.is_empty() { corvi_text.front_put(next, "harness", .Some(std.json.encode(plain))) ?? file.text.clone() } else { next }
 }
 
 fn workflow_now(file: corvi_configuration.ConfigFile) -> str {
     let text = file.text.clone()
-    let read = corvi_core.flow_in(file.text, file.id)
+    let read = corvi_flow.flow_in(file.text, file.id)
     if !read.reasons.is_empty() { return text }
     for i in 0..read.flow.steps.len() {
         let step = read.flow.steps[i]
         for (name, was) in [("step", step.step.clone()), ("workflow", step.workflow.clone())] {
             let now = key_now(was)
-            if now != was { text = corvi_core.yaml_set(text, ["steps", "$i", name.clone()], now) ?? text }
+            if now != was { text = corvi_text.yaml_set(text, ["steps", "$i", name.clone()], now) ?? text }
         }
     }
     text
@@ -143,7 +143,7 @@ fn workflow_now(file: corvi_configuration.ConfigFile) -> str {
 
 /// Whether a template points at the empty step. That was a built-in; now the editor has it, and it is no file.
 fn uses_empty_step(file: corvi_configuration.ConfigFile) -> bool {
-    file.kind == .Workflow && corvi_core.flow_in(file.text, file.id).flow.steps.any({ it => it.step == EMPTY_STEP || it.step == "$BUILTIN$EMPTY_STEP" })
+    file.kind == .Workflow && corvi_flow.flow_in(file.text, file.id).flow.steps.any({ it => it.step == EMPTY_STEP || it.step == "$BUILTIN$EMPTY_STEP" })
 }
 
 fn last_name(id: str) -> str {

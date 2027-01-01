@@ -48,7 +48,7 @@ const asked = (kind: keyof typeof READERS): Fields => {
   for (const [, called] of body.matchAll(/reading\.(label|phases)\(\)/g))
     found[called!] = called === "phases" ? `${PHASES} Completed Cancelled` : "";
   for (const [, field, list] of body.matchAll(
-    /(?:reading\.(?:text|flag|choices?|section|has|programs)|corvi_base\.(?:field|text_field|flag_field))\((?:reading\.fields, |fields, |raw, )?"(\w+)"(?:, at)?(?:, (\[[^\]]*\]|modes|corvi_core\.FLOW_PHASES))?/g,
+    /(?:reading\.(?:text|flag|choices?|section|has|programs)|corvi_base\.(?:field|text_field|flag_field))\((?:reading\.fields, |fields, |raw, )?"(\w+)"(?:, at)?(?:, (\[[^\]]*\]|modes|corvi_flow\.FLOW_PHASES))?/g,
   )) {
     const choices =
       list === "modes"
@@ -81,9 +81,7 @@ test("a form has every field and every choice that the server reads", () => {
   expect(without(profile, "phases")).toEqual(shown("harness"));
   expect(profile).toEqual(shown("subagent"));
   // A step's file is read by the window and the server with the same code.
-  const step = [
-    ...read("window/core/flow_files.blood").matchAll(/^priv fn step_(?:fields|names)\(.*?^\}/gms),
-  ].join();
+  const step = [...read("flow/src/files.blood").matchAll(/^priv fn step_(?:fields|names)\(.*?^\}/gms)].join();
   const inStep = [...step.matchAll(/\(json, (?:&?\[)?"(\w+)"/g)].map(([, name]) => name!);
   expect([...new Set(["label", "enabled", ...inStep])].sort()).toEqual(Object.keys(shown("step")).sort());
   expect(without(asked("principle"), "from", "id", "because")).toEqual(shown("principle"));

@@ -13,6 +13,16 @@ pub struct LeftoverEntry {
 @derive(std.Json, Eq, Show)
 pub struct Leftover { name: str, path: str, entries: Vec<LeftoverEntry>, kilobytes: u64 }
 
+/// How large a leftover is, for a person.
+pub fn leftover_size(kilobytes: u64) -> str {
+    let kb = kilobytes.to_f64()
+    if kb >= 1_048_576.0 {
+        let tenths = (kb / 104_857.6).round().to_u64()
+        return "${tenths / 10}.${tenths % 10} GB"
+    }
+    if kb >= 1024.0 { "${(kb / 1024.0).round().to_u64()} MB" } else { "${kb.round().to_u64()} kB" }
+}
+
 @derive(std.Json, Eq, Show)
 pub struct PowerAgent { label: str, working: bool }
 

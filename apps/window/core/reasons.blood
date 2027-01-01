@@ -48,20 +48,20 @@ pub fn reasons_of(files: [corvi_api.ConfigFile], open: str, draft: str) -> Vec<G
 priv fn ground_in(one: corvi_api.ConfigFile, text: str) -> Option<Ground> {
     let summary = summary_in(text)
     if summary.is_empty() { return .None }
-    let fields = front_of(text) ?? "{}"
+    let fields = corvi_text.front_of(text) ?? "{}"
     let from: Vec<Because> = []
-    for (_, link) in json_members(json_at(fields, ["from"]) ?? "[]") {
-        let id = (json_text(link, ["id"]) ?? "").trim()
-        if !id.is_empty() { from.push(Because { id, why: (json_text(link, ["because"]) ?? "").trim() }) }
+    for (_, link) in corvi_text.json_members(corvi_text.json_at(fields, ["from"]) ?? "[]") {
+        let id = (corvi_text.json_text(link, ["id"]) ?? "").trim()
+        if !id.is_empty() { from.push(Because { id, why: (corvi_text.json_text(link, ["because"]) ?? "").trim() }) }
     }
-    let (source, origin) = key_parts(one.key)
+    let (source, origin) = corvi_flow.key_parts(one.key)
     .Some(Ground {
         key: one.key.clone(), path: one.path.clone(), kind: one.kind.clone(), id: one.id.clone(), source, origin, summary
-        priority: whole(json_at(fields, ["priority"]) ?? ""), from, problems: one.problems.clone(), warnings: one.warnings.clone()
+        priority: whole(corvi_text.json_at(fields, ["priority"]) ?? ""), from, problems: one.problems.clone(), warnings: one.warnings.clone()
     })
 }
 
-priv fn summary_in(text: str) -> str { (json_text(front_of(text) ?? "{}", ["summary"]) ?? "").trim() }
+priv fn summary_in(text: str) -> str { (corvi_text.json_text(corvi_text.front_of(text) ?? "{}", ["summary"]) ?? "").trim() }
 
 priv fn whole(text: str) -> Option<i64> {
     let is_below = text.starts_with("-")
@@ -76,11 +76,11 @@ priv fn whole(text: str) -> Option<i64> {
     .Some(if is_below { 0 - n } else { n })
 }
 
-pub fn Ground.name(r: Ground) -> str { last_name(r.id) }
+pub fn Ground.name(r: Ground) -> str { corvi_flow.last_name(r.id) }
 
 /// What a reference in a file of this source names: the most specific place first, by name, by path, or by a key.
 pub fn reason_named(all: [Ground], reference: str, source: str, origin: str) -> Vec<u64> {
-    let p = Pointing.read(reference)
+    let p = corvi_flow.Pointing.read(reference)
     let from = (source.clone(), origin.clone())
     let fits: Vec<(str, u64)> = []
     for one in all { fits.push((one.source.clone(), p.fits(one.id, one.source, one.origin, from))) }

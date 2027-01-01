@@ -155,7 +155,7 @@ priv fn field_head(p: Palette, spec: corvi_core.FieldSpec, mut v: ui.View<Msg>) 
 // --- The form
 
 priv fn form_view(m: Model, p: Palette, kind: str, name: str, is_locked: bool, mut v: ui.View<Msg>) {
-    let .Some(fields) = corvi_core.front_of(m.words(name)) else {
+    let .Some(fields) = corvi_text.front_of(m.words(name)) else {
         prose(mut v, "nothing", "The fields of this file do not read. Switch to Text to fix them; the form comes back when they do.", 13.0, p.muted)
         return
     }
@@ -177,11 +177,11 @@ priv fn form_view(m: Model, p: Palette, kind: str, name: str, is_locked: bool, m
 fn put(name: str, move value: Option<str>, is_locked: bool) -> Msg { if is_locked { .CloseMenu } else { .Config(.Field { name: name.clone(), value: move value }) } }
 
 /// A text as the file has it: quotes only when it is a text.
-priv fn shown_value(raw: Option<str>) -> str { if raw is .Some(it) { if it == "null" { "" } else { corvi_core.json_text(it, []) ?? it.clone() } } else { "" } }
+priv fn shown_value(raw: Option<str>) -> str { if raw is .Some(it) { if it == "null" { "" } else { corvi_text.json_text(it, []) ?? it.clone() } } else { "" } }
 
 priv fn field_control(m: Model, p: Palette, spec: corvi_core.FieldSpec, fields: str, paper: str, is_locked: bool, mut v: ui.View<Msg>) {
     let name = spec.name.clone()
-    let raw = corvi_core.json_at(fields, [name.clone()])
+    let raw = corvi_text.json_at(fields, [name.clone()])
     let hint = if spec.fallback.is_empty() { spec.note.clone() } else { spec.fallback.clone() }
     if spec.kind == "body" || spec.is_long {
         v.col("text", ui.Box { h: .Fixed(if spec.kind == "body" { 320.0 } else { 110.0 }) }) { mut v => paper_view(m, p, part_name(name, paper), hint, mut v) }
@@ -191,13 +191,13 @@ priv fn field_control(m: Model, p: Palette, spec: corvi_core.FieldSpec, fields: 
     if name == "harness" && m.prefs.harnesses.get_view("") is .Some(all) { for one in all.harnesses { harnesses.push(one.id.clone()) } }
     match spec.kind {
         "toggle" => {
-            let usual = if spec.follows.is_empty() { spec.fallback == "true" } else { corvi_core.json_at(fields, [spec.follows.clone()]) == .Some("true") }
+            let usual = if spec.follows.is_empty() { spec.fallback == "true" } else { corvi_text.json_at(fields, [spec.follows.clone()]) == .Some("true") }
             let on = if raw is .Some(it) && (it == "true" || it == "false") { it == "true" } else { usual }
             check(mut v, p, "check", if on { "yes" } else { "no" }, on, put(name, if !on == usual { .None } else { .Some(if on { "false" } else { "true" }) }, is_locked))
         }
         "choice" => choice_control(m, p, name, shown_value(raw), spec.choices.split(" "), if spec.fallback.is_empty() { "(none)" } else { "Default (${spec.fallback})" }, is_locked, [name.clone()], "{}", mut v)
         "choices" => {
-            let chosen = corvi_core.json_texts(raw ?? "[]", []) ?? []
+            let chosen = corvi_text.json_texts(raw ?? "[]", []) ?? []
             let all = spec.choices.split(" ")
             let at: u64 = 0
             while at < all.len() {
@@ -213,18 +213,18 @@ priv fn field_control(m: Model, p: Palette, spec: corvi_core.FieldSpec, fields: 
             }
         }
         "list" => if name == "from" { links_control(m, p, raw ?? "[]", paper, is_locked, mut v) } else {
-            list_control(p, name, corvi_core.json_texts(raw ?? "[]", []) ?? [], spec.note, is_locked, .None, mut v)
+            list_control(p, name, corvi_text.json_texts(raw ?? "[]", []) ?? [], spec.note, is_locked, .None, mut v)
         }
         "section" => {
             let now = raw ?? "{}"
             v.row("mode", ui.Box { gap: 10.0, align: .Center }) { mut v =>
                 say(mut v, "name", "mode", 12.0, ui.FACE_REGULAR, p.muted)
-                choice_control(m, p, "$name mode", corvi_core.json_text(now, ["mode"]) ?? "", spec.choices.split(" "), "inherit", is_locked, [name.clone(), "mode"], now, mut v)
+                choice_control(m, p, "$name mode", corvi_text.json_text(now, ["mode"]) ?? "", spec.choices.split(" "), "inherit", is_locked, [name.clone(), "mode"], now, mut v)
             }
             for part in ["include", "exclude"] {
                 v.col(part, ui.Box { gap: 5.0 }) { mut v =>
                     say(mut v, "name", part, 12.0, ui.FACE_REGULAR, p.muted)
-                    list_control(p, name, corvi_core.json_texts(now, [part.clone()]) ?? [], "a name", is_locked, .Some((now.clone(), part.clone())), mut v)
+                    list_control(p, name, corvi_text.json_texts(now, [part.clone()]) ?? [], "a name", is_locked, .Some((now.clone(), part.clone())), mut v)
                 }
             }
         }
@@ -234,7 +234,7 @@ priv fn field_control(m: Model, p: Palette, spec: corvi_core.FieldSpec, fields: 
                 let is_count = name == "priority" && whole_number(typed) is .Some(_)
                 put(name, if typed.is_empty() { .None } else if is_count { .Some(typed.trim()) } else { .Some(std.json.encode(typed)) }, is_locked)
             }
-            if name == "reviewed" && !is_locked && !shown_value(corvi_core.json_at(fields, ["context"])).is_empty() {
+            if name == "reviewed" && !is_locked && !shown_value(corvi_text.json_at(fields, ["context"])).is_empty() {
                 let today = std.time.format_rfc3339(m.shelf.now)[0..10].clone()
                 v.row("review", ui.Box {}) { mut v => button(mut v, p, "today", "It still holds: reviewed today", .Quiet, put(name, .Some(std.json.encode(today)), false)) }
             }
@@ -244,8 +244,8 @@ priv fn field_control(m: Model, p: Palette, spec: corvi_core.FieldSpec, fields: 
 
 /// A section with one of its parts set, or none when nothing is left in it.
 priv fn section_with(now: str, part: str, value: Option<str>) -> Option<str> {
-    let next = corvi_core.json_put(now, [part.clone()], value)
-    if corvi_core.json_members(next).is_empty() { .None } else { .Some(next) }
+    let next = corvi_text.json_put(now, [part.clone()], value)
+    if corvi_text.json_members(next).is_empty() { .None } else { .Some(next) }
 }
 
 /// A select over the values of a field, or of the mode of a section. Its first option leaves it out.
