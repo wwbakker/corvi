@@ -83,24 +83,24 @@ test "a view that was put away stays away when its change comes back" {
     m.update(.Arrange(.TerminalOnly))
     m.update(.Go(.Archive))
     m.update(.Go(.Change { at: 2, view: m.view_kept(2) }))
-    assert m.split is .TerminalOnly
+    assert m.split_now() is .TerminalOnly
     // Another change is as that one was, and Back is a way to come back too.
     m.update(.Go(.Change { at: 3, view: .Plan }))
-    assert m.split is .Both
+    assert m.split_now() is .Both
     m.update(.Back)
-    assert m.screen == .Change { at: 2, view: .Dashboard } && m.split is .TerminalOnly
+    assert m.screen == .Change { at: 2, view: .Dashboard } && m.split_now() is .TerminalOnly
     // What is asked for by name shows itself.
     m.update(.Go(.Archive))
     m.update(.Go(.Change { at: 2, view: .Plan }))
-    assert m.split is .Both
+    assert m.split_now() is .Both
     // A view that had the page to itself has it again.
     m.update(.Arrange(.ViewOnly))
     m.update(.Go(.Project { at: 0, view: .Schedules }))
     m.update(.Arrange(.TerminalOnly))
     m.update(.Go(.Change { at: 2, view: .Plan }))
-    assert m.split is .ViewOnly
+    assert m.split_now() is .ViewOnly
     m.update(.Go(.Project { at: 0, view: .Schedules }))
-    assert m.split is .TerminalOnly
+    assert m.split_now() is .TerminalOnly
 }
 
 /// An open question of the change at this place.
@@ -116,12 +116,12 @@ test "a change with an open question opens on it, and once it is answered on the
     assert m.view_kept(2) is .Questions && m.view_kept(1) is .Plan && m.page_of_branch(.Change(2)) == .Some(.Change { at: 2, view: .Questions })
     m.update(.Go(.Change { at: 2, view: m.view_kept(2) }))
     // Behind the terminal alone it would not be seen.
-    assert m.split is .Both
+    assert m.split_now() is .Both
     m.update(.Go(.Archive))
     m.questions = [Question { sent: true, ..open_question_of(2) }]
     assert m.view_kept(2) is .Dashboard
     m.update(.Go(.Change { at: 2, view: m.view_kept(2) }))
-    assert m.split is .TerminalOnly
+    assert m.split_now() is .TerminalOnly
 }
 
 test "a change in the tree leads to its questions until they are answered" {

@@ -18,26 +18,80 @@ fn Model.body_width(m: Model) -> ui.Sizing {
     if m.is_narrow() && m.drawer { .Fixed(m.habits.window.w - RAIL + m.column_width() + COLUMN_EDGE) } else { .Fill }
 }
 
-/// Whether a terminal and a view have too little room beside each other.
-fn Model.is_crowded(m: Model) -> bool {
-    let whole = m.habits.window.w
-    if whole <= 0.0 { return false }
-    // The tree is beside the file, and both are the view.
-    let tree = if m.screen is .Project { view: .Files, .. } && !m.has(.HideList) { m.side_w } else { 0.0 }
-    m.page_width() - 112.0 - tree < 600.0
+/// The least width in which a terminal is of use: about 50 columns of its usual text.
+priv const LEAST_TERMINAL: f32 = 400.0
+/// What the strip of views, the sides of the page and the edge to drag take of it.
+priv const AROUND_BOTH: f32 = 112.0
+/// Under this width for both, a terminal and a view are never beside each other.
+priv const CROWDED: f32 = 600.0
+
+/// The least width in which the view of a page is of use. It is the same whatever you drag or hide in the view: the terminal
+/// would come and go under the pointer.
+fn Screen.least_view(s: Screen) -> f32 {
+    match s {
+        .Change { view, .. } => match view {
+            .Plan | .Dashboard | .Questions => 400.0
+            .Transcripts => 660.0
+            .Workflow => LEAST_BENCH
+            .Files => LEAST_FILES
+        }
+        .Project { view, .. } => match view {
+            .Overview | .Changes | .Schedules | .Feedback => 400.0
+            .Insights => 700.0
+            .Settings => 560.0
+            .Files => LEAST_CONFIGURATION
+        }
+        // These have no terminal beside them.
+        _ => 0.0
+    }
 }
 
-fn Model.split_now(m: Model) -> Split { if m.split is .Both && m.is_crowded() { .ViewOnly } else { m.split } }
+/// How much room a terminal and a view have together.
+fn Model.room_for_both(m: Model) -> f32 { m.page_width() - AROUND_BOTH }
+
+/// Whether a terminal and the open view both have their least width beside each other.
+priv fn Model.fits_both(m: Model) -> bool { m.room_for_both() >= m.screen.least_view() + LEAST_TERMINAL }
+
+/// Whether a terminal and a view have too little room beside each other, also for who asks for it.
+fn Model.is_crowded(m: Model) -> bool {
+    if m.habits.window.w <= 0.0 { return false }
+    // The tree is beside the file, and both are the view. It counts for as wide as it is at first, for the same reason as above.
+    let tree = if m.screen is .Project { view: .Files, .. } { LIST_W } else { 0.0 }
+    m.room_for_both() - tree < CROWDED
+}
+
+/// How a page with a terminal is shared: as you chose, and otherwise by the room that there is.
+fn Model.split_now(m: Model) -> Split {
+    let .Some(chosen) = m.split else { return if m.fits_both() { .Both } else { .ViewOnly } }
+    if chosen is .Both && m.is_crowded() { .ViewOnly } else { chosen }
+}
+
+/// The part of the page that the terminal has beside a view, in percent: what you dragged it to, as far as that leaves both
+/// their least width.
+fn Model.terminal_share(m: Model) -> f32 { m.share_drawn(m.habits.share) }
+
+priv fn Model.share_drawn(m: Model, share: f32) -> f32 {
+    if !m.fits_both() { return share }
+    let part = 100.0 / m.room_for_both()
+    share.min(100.0 - m.screen.least_view() * part).max(LEAST_TERMINAL * part)
+}
+
+/// What to keep of a drag to this share. At the most or the least that is drawn here, it is what you chose in a wider window.
+fn Model.share_dragged(m: Model, to: f32) -> f32 {
+    let drawn = m.share_drawn(to)
+    if m.share_drawn(m.habits.chosen) == drawn { m.habits.chosen } else { drawn }
+}
 
 /// The terminal in front is what was asked for.
 fn Model.show_terminal(mut m: Model) {
-    if m.is_crowded() { m.split = .TerminalOnly } else if m.split is .ViewOnly { m.split = .Both }
+    if m.split_now() is .ViewOnly { m.split = if m.fits_both() { .None } else { .Some(.TerminalOnly) } }
 }
 
-/// What the button beside a view's name goes to.
-fn Model.size_after(m: Model, now: Split) -> Split {
-    if !(now is .ViewOnly) { return .ViewOnly }
-    if m.is_crowded() { .TerminalOnly } else { .Both }
+/// What the button beside a view's name does. Both are a choice only where the room does not give them by itself.
+fn Model.size_msg(m: Model, now: Split) -> Msg {
+    if !(now is .ViewOnly) { return .Arrange(.ViewOnly) }
+    if m.is_crowded() { return .Arrange(.TerminalOnly) }
+    if m.fits_both() { .ArrangeByRoom } else { .Arrange(.Both) }
 }
 
 fn Model.terminal_back(m: Model) -> str { if m.is_crowded() { "Show the terminal" } else { "Show the terminal too" } }

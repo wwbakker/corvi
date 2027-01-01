@@ -24,15 +24,14 @@ struct Habitual {
     interface_size: u64 = 100
     opening_ms: u64 = OPENING_MS
     column_w: f32 = 224.0
-    /// Which part of the page a terminal has beside a view, and how wide the page is.
+    /// Which part of the page a terminal has beside a view.
     share: f32 = 50.0
-    panes_w: f32 = 0.0
     /// Which part of the height beside a workflow the catalogue of steps has.
     catalogue: f32 = 45.0
     /// The size of the part whose edge is dragged, from before.
     grip: f32 = 0.0
-    /// How wide the column was to be when that drag began, which a small window does not show.
-    chosen_w: f32 = 0.0
+    /// How large it was to be when that drag began, which a small window does not show.
+    chosen: f32 = 0.0
     /// The project that was used last, by `project_key`.
     project: str = ""
     /// The same by workspace, by its id alone.
@@ -50,7 +49,7 @@ struct Habitual {
     views: Map<str, ChangeView> = Map.new()
     project_views: Map<str, ProjectView> = Map.new()
     workspace_views: Map<str, WorkspaceView> = Map.new()
-    /// How its terminal and its view shared the page then, by `split_key`.
+    /// How you chose to share the page between its terminal and its view then, by `split_key`.
     splits: Map<str, Split> = Map.new()
     /// What the server wants you to know, and what of it is for the desktop.
     called: Option<corvi_api.Notice> = Option.None
@@ -76,16 +75,21 @@ fn Model.habit_deed(mut m: Model, deed: HabitDeed) {
         .Interface(step) => m.habits.interface_size = corvi_core.interface_after(m.habits.interface_size, step, most_interface())
         .Drag { edge, by, is_start } => {
             if is_start {
-                m.habits.chosen_w = m.habits.column_w
-                m.habits.grip = match edge { .Column => m.column_width(), .List => m.side_w, .Terminal => m.habits.share, .Catalogue => m.habits.catalogue }
+                m.habits.chosen = if edge is .Terminal { m.habits.share } else { m.habits.column_w }
+                m.habits.grip = match edge { .Column => m.column_width(), .List => m.side_w, .Terminal => m.terminal_share(), .Catalogue => m.habits.catalogue }
             }
             // These are kept as a part of the whole, which holds when the window gets another size.
-            let whole = match edge { .Terminal => m.habits.panes_w, .Catalogue => m.bench.side_h - EDGE_H, .Column | .List => 100.0 }
+            let whole = match edge { .Terminal => m.room_for_both(), .Catalogue => m.bench.side_h - EDGE_H, .Column | .List => 100.0 }
             if whole <= 0.0 { return }
             let to = m.habits.grip + by * 100.0 / whole
             // At the most that this window has room for, the column keeps the width that you chose in a larger one.
             let most = m.most_column()
-            m.widen(edge, if edge is .Column && to >= most { m.habits.chosen_w.max(most) } else { to })
+            let size = match edge {
+                .Column => if to >= most { m.habits.chosen.max(most) } else { to }
+                .Terminal => m.share_dragged(to)
+                .List | .Catalogue => to
+            }
+            m.widen(edge, size)
         }
         .FoldInTree(key) => m.fold_in_tree(key)
         .OpenCalled => {
@@ -210,28 +214,25 @@ priv fn Model.split_key(m: Model, s: Screen) -> str {
     }
 }
 
-/// This is how the page is shared now.
+/// This is how you chose to share the page.
 fn Model.keep_split(mut m: Model) {
     let key = m.split_key(m.screen)
     // Its questions brought the view back beside the terminal, and not you.
-    if m.screen is .Change { view: .Questions, .. } && m.split is .Both && (m.habits.splits.get(key) ?? .Both) is .TerminalOnly { return }
-    if !key.is_empty() { m.habits.splits.insert(key, m.split) }
+    if m.screen is .Change { view: .Questions, .. } && m.split is .None && (m.habits.splits.get(key) ?? .Both) is .TerminalOnly { return }
+    if key.is_empty() { return }
+    if m.split is .Some(chosen) { m.habits.splits.insert(key, chosen) } else { let _ = m.habits.splits.remove(key) }
 }
 
-/// How a page was shared when it was left; none when another view of it is asked for now.
+/// How you had chosen to share a page when you left it; none when another view of it is asked for now.
 fn Model.split_kept(m: Model, to: Screen) -> Option<Split> {
     match to {
         .Change { at, view } => if at >= m.changes.len() || view != m.view_kept(at) { return .None }
         .Project { at, view } => if at >= m.projects.len() || view != m.project_view_kept(at) { return .None }
         _ => return .None
     }
-    let key = m.split_key(to)
-    for (one, split) in m.habits.splits.entries() {
-        if one != key { continue }
-        // Behind its terminal alone you would not see that it has questions.
-        return .Some(if to is .Change { view: .Questions, .. } && split is .TerminalOnly { .Both } else { split })
-    }
-    .None
+    let .Ok(chosen) = try m.habits.splits.get(m.split_key(to)) else { return .None }
+    // Behind its terminal alone you would not see that it has questions.
+    if to is .Change { view: .Questions, .. } && chosen is .TerminalOnly { .None } else { .Some(chosen) }
 }
 
 // --- Notices

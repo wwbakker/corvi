@@ -55,7 +55,7 @@ project is an icon alone. In the narrowest the words of the step
 and the state are cut off too, and the icon of the page goes.
 
 Selecting a change opens its **Plan**, or its **Questions** while one waits for your answer. Its views (**Plan**,
-**Workflow**, **Dashboard**, **Files**, **Questions**) open beside its terminal, and clicking a view's button again
+**Workflow**, **Dashboard**, **Files**, **Questions**) open beside its terminal [where both fit](#change-views), and clicking a view's button again
 hides it. The arrows at the bottom of the column are Back and Forward, also with `Ctrl+Space` and then `N` or `M`.
 Resting the pointer on any button that is only an icon says what it is; at the bottom of the column also its keys.
 Coming back to a change lands on the view you last had open there, or on its terminal alone when you had put the view
@@ -290,11 +290,14 @@ and applied at once:
 A change's page has its name, id and branch in a title row, with its workflow step, its state and the
 **Actions** menu. Below it are its tabs: **+**, then its terminal windows, in an order you set by dragging.
 
-The views open in a panel beside the terminal, one at a time. Drag the edge between them to resize it.
-**Files** takes the whole page, as does every view when the window is too narrow for both; the shells
-keep running. **Maximize** gives the open view the whole page, and the views you open next too, until you
-**Restore** or hide one. A change
-with no window always shows a view.
+The views open one at a time, beside the terminal when the page has room for both, and otherwise on the whole page; the shells
+keep running. How much room a view needs depends on the view: in a window of 1280 pixels the plan and the dashboard are beside the terminal, while the
+workflow and **Files** have the page, and in one of 1920 each of them is beside it. Clicking a terminal's tab where both do not fit gives
+the terminal the page. Drag the edge between them to resize them; where both fit, it stops before one gets too narrow.
+
+The button beside the view's name gives the open view the whole page, and the views you open next too, until you
+press it again or hide one. Where both do not fit by themselves it puts them beside each other all the same, until you open another view; in a
+very narrow window it goes to the terminal. A change with no window always shows a view. The page of a project works the same.
 
 - **Plan** is `PLAN.md`. **Edit** shows its Markdown source: Tab indents; Escape, then Tab, moves focus on
   instead. **View** shows it [as it reads](#reading-markdown). The text follows the file when an agent or

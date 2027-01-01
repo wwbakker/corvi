@@ -143,9 +143,9 @@ test "a change opens from its row, and its views from the strip" {
     }
     // Another click on the open view leaves the terminal alone, and one more brings the view back.
     assert d.click("body/page/work/views/Plan")
-    assert d.m.split == .TerminalOnly
+    assert d.m.split_now() == .TerminalOnly
     assert d.click("body/page/work/views/Plan")
-    assert d.m.split == .Both
+    assert d.m.split_now() == .Both
 }
 
 test "every view of a project and a workspace opens from the strip" {
@@ -292,17 +292,17 @@ test "Enter on a button of the new idea presses it, and in another field adds no
 
 test "a click on another view brings the panel back with it" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan }), .Arrange(.TerminalOnly)])
-    assert d.click("body/page/work/views/Workflow")
-    assert d.m.screen == .Change { at: 2, view: .Workflow }
-    assert d.m.split == .Both
+    assert d.click("body/page/work/views/Dashboard")
+    assert d.m.screen == .Change { at: 2, view: .Dashboard }
+    assert d.m.split_now() == .Both
 }
 
-test "Files takes the whole page, and the terminal is back after it" {
+test "Files and the workflow take the whole page of a window of the usual size, and the terminal is back after them" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
-    assert d.click("body/page/work/views/Files")
-    assert d.m.split == .ViewOnly
-    assert d.click("body/page/work/views/Workflow")
-    assert d.m.split == .Both
+    for (view, split) in [("Files", Split.ViewOnly), ("Dashboard", .Both), ("Workflow", .ViewOnly), ("Plan", .Both)] {
+        assert d.click("body/page/work/views/$view")
+        std.test.assert_eq(view, d.m.split_now(), split)
+    }
 }
 
 fn Desk.is_there(d: Desk, path: str) -> bool { d.w.rect_of(place_of(path)) is .Some(_) }
