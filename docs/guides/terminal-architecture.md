@@ -47,7 +47,9 @@ that the rest of the server uses. The panes are Blood's own `ui.terminal`, in `a
   the columns of a character alike ([terminal-widths](../principles/decisions/terminal-widths.decision.md)), or a full
   line would wrap differently.
 - What the server sends besides bytes: `snapshot` (the screen), `reset` (an empty one), `exit` (the program ended) and
-  `detached` (another client took over). A client sends bytes for what is typed, and `resize`.
+  `detached` (another client took over, and nothing else). A client sends bytes for what is typed, and `resize`.
+- A connection that ends without `exit` or `detached` was lost, for instance because the server stopped or the host is gone.
+  The client makes it again by itself.
 - One client at a time has a terminal open. The last one that opens it gets it.
 - A client that takes too little is waited for, and then let go: it comes back to the screen as it is then. Meanwhile the
   program waits, as in any terminal.
