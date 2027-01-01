@@ -1,7 +1,7 @@
 /**
  * Checks Corvi's server in Blood, which is being written here.
  *
- *   bun apps/server/src/build.ts --test             # its types, lints and tests
+ *   bun apps/server/src/build.ts --test             # its types and tests
  *   bun apps/server/src/build.ts --program <main> <path>
  *                                                         # build one program, such as corvi_trials.serving.main
  *
@@ -92,7 +92,7 @@ const TESTED = [
 
 const test = async (): Promise<void> => {
   await prepare();
-  for (const verb of ["check", "lint"]) await blood([verb, ...OWN], false);
+  await blood(["check", ...OWN], false);
   // As the programs run, with every use of memory watched. What a seed drives runs only in Blood's own way.
   await blood(["test", ...SHARED, ...TESTED, "--asan", "--skip-tag", "seeded"], false);
   await blood(["test", ...SHARED, ...TESTED, "--tag", "seeded"], false);

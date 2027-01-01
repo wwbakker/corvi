@@ -151,7 +151,7 @@ fn left(path: str, why: str) -> Report {
 fn unread(path: str, why: str) -> Report { Report { title: "A file could not be searched for phases, which do nothing any more", detail: "$path: $why. When it has `phase` or `phases` in it, take them out." } }
 
 /// Writes a file as it is without phases. One that cannot be read whole or written is told, and holds up nothing.
-fn write_without_phases(path: str, next: |str| -> Option<str>, mut reports: Vec<Report>) needs { std.sys.Clock, std.sys.Fs } {
+fn write_without_phases(path: str, next: |str| -> Option<str>, mut reports: Vec<Report>) needs { std.sys.Fs } {
     let bytes = match (try std.sys.Fs.read(path)) {
         .Ok(bytes) => bytes
         .Err(error) => {
@@ -179,7 +179,7 @@ fn write_without_phases(path: str, next: |str| -> Option<str>, mut reports: Vec<
 }
 
 /// Takes the phases out of a workflow, and has it move the ticket where a phase did.
-fn rewrite_workflow(path: str, files: [corvi_configuration.ConfigFile], viewer: Option<corvi_configuration.Viewer>, has_tickets: bool, mut reports: Vec<Report>) needs { std.sys.Clock, std.sys.Fs } {
+fn rewrite_workflow(path: str, files: [corvi_configuration.ConfigFile], viewer: Option<corvi_configuration.Viewer>, has_tickets: bool, mut reports: Vec<Report>) needs { std.sys.Fs } {
     let is_told = false
     write_without_phases(path, { text =>
         let phases = items_in(text, "steps").map { it => phase_of(it, files, viewer) }

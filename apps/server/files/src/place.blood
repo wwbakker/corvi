@@ -34,7 +34,7 @@ fn unmake_way(there: str, path: str) needs { std.sys.Fs } {
 }
 
 /// The place for something new. The folder of a workspace is made with the first file in it.
-fn place_to_fill(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+fn place_to_fill(root: Root) -> Place needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_to_write(root)?
     if !(place.root is .Workspace { .. }) { return place }
     on_disk("the workspace's folder", try std.sys.Fs.make_dir_all(place.folder))?
@@ -60,7 +60,7 @@ pub fn create(root: Root, file: str, is_folder: bool, text: str) -> Placed
 }
 
 /// Writes a file as a whole, whether it is there or not, for its owner alone.
-pub fn write(root: Root, file: str, text: str) needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn write(root: Root, file: str, text: str) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_to_fill(root)?
     let name = relative(file)?
     let is_there = (try std.sys.Fs.lstat("${place.folder}/$name")) is .Ok(_)
@@ -70,7 +70,7 @@ pub fn write(root: Root, file: str, text: str) needs { corvi_base.Commands, corv
 }
 
 /// The place that something goes to: the same, or another one of the same change.
-fn Place.goal(place: Place, to: Option<Root>) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+fn Place.goal(place: Place, to: Option<Root>) -> Place needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let to = to ?? return place.clone()
     if to == place.root { return place.clone() }
     let ours = change_of(place.root)
@@ -94,7 +94,7 @@ struct Trip {
 fn Trip.is_across(trip: Trip) -> bool { trip.place.root != trip.goal.root }
 
 fn trip_of(root: Root, from: str, to: str, to_root: Option<Root>, verb: str) -> Trip
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_to_write(root)?
     let goal = place.goal(to_root)?
     let from = relative(from)?

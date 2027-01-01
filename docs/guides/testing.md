@@ -4,7 +4,7 @@
 
 ```sh
 bun run typecheck
-bun run lint
+bun run lint               # TypeScript and Blood
 bun run format:check       # `bun run format` rewrites; Markdown and Blood are not formatted
 bun run references         # what guides and comments point at is there
 bun run principles --check
@@ -13,6 +13,9 @@ bun run test tests/server feedback   # only the files whose path has one of thes
 bun run test --not=apps/window       # all but the files whose path has this in it
 bun run test tests/server/test/devices -t "a revoked device" --repeat=10
 ```
+
+`bun apps/server/src/build.ts --test` runs only the types and the Blood tests of the server, and `bun run test:window` those of the
+window. Neither lints.
 
 `bun run test` builds the server and the terminal host first, and takes a minute or two: longer when Blood's libraries are
 not built yet. Its last line is the result, which is also in `.test-run-result` with the counts: a pipeline's exit code is
@@ -107,6 +110,20 @@ In a picture of another size the text of an editor is still wrapped for the usua
 
 The pictures of the manual (`docs/images`) are some of those that `--shots` makes. Take them again when they are wrong, and
 look at them before you commit them.
+
+## Measuring how Corvi opens
+
+```sh
+bun run measure                    # how long this checkout takes to open, and its memory then
+bun run measure --app <folder>     # the same of programs that are built already, in one folder as an installer puts them
+```
+
+Use it when a change is about the start, the memory, or what is read when the window opens. Compare with the version before it, on the
+same computer and the same day: run the same command in a temporary worktree of that. It opens Corvi on a desktop that nobody sees, over made-up work, on
+Linux, and takes about two minutes. The header of `apps/window/src/measure.ts` says what the figures are. No test holds Corvi to
+them: they depend on the computer and on what else it does. A version from before this command (2027-01-01) has to be built into
+a folder for `--app`, with its own `buildParts` and `placeParts` (`apps/window/src/parts.ts`). The figures that Corvi tells of itself are in
+[a decision](../principles/decisions/corvi-in-blood.decision.md#measured), with their date.
 
 ## Live agent trials
 

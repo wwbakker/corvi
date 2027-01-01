@@ -23,7 +23,7 @@ pub fn set_up(stage: Stage, made: [str]) -> Vec<corvi_api.Provision> needs { Ter
     let change = stage.of.change ?? return []
     if made.is_empty() { return [] }
     let failures: Vec<corvi_api.Provision> = []
-    let Reading { all, gap, is_large } = look_for(stage.of.folders(), .Script)
+    let Reading { all, gap, is_large, .. } = look_for(stage.of.folders(), .Script)
     if !gap.is_empty() && !is_large { failures.push(corvi_changes.result_of("scripts", "there can be more to run: $gap")) }
     for script in due(all, change, made) {
         let lacks = lacks_approval(stage.of, script)

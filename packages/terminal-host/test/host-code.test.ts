@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-/** The host's own checks: its types, its lints and the tests in `host/src/*_tests.blood`. */
+/** The host's own checks: its types and the tests in `host/src/*_tests.blood`. */
 test("the host's code passes its own checks", async () => {
   const script = fileURLToPath(new URL("../src/node/build.ts", import.meta.url));
   const checks = Bun.spawn(["bun", script, "--test"], { stdout: "pipe", stderr: "pipe" });

@@ -158,7 +158,7 @@ pub fn begin_work(id: str) -> Option<Change>
 /// Applies what a client sent to the change that it saw: a title, a project or the profiles of its agents. `body`
 /// is what `sent` was read from.
 pub fn edit(seen: Change, sent: corvi_api.ChangePatch, body: std.json.Value) -> Change
-    needs { Changes, Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    needs { Changes, Projects, corvi_settings.Settings } fails { corvi_base.Refusal } {
     let record = seen.record.clone()
     let is_edited = false
     if sent.title is .Some(title) {

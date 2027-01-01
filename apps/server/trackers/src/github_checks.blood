@@ -356,7 +356,7 @@ fn Watch.ask(mut watch: Watch, pace: u64) -> Standing needs { corvi_base.Command
     watch.standing(pull, found.head, seen, patience_of(pace))
 }
 
-fn Watch.standing(watch: Watch, pull: Pull, branch: str, seen: Seen, patience: Patience) -> Standing needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings } {
+fn Watch.standing(watch: Watch, pull: Pull, branch: str, seen: Seen, patience: Patience) -> Standing needs { corvi_base.Commands, corvi_calls.Answers } {
     let folder = watch.change.place_of(watch.checkout)
     let pushed = "refs/remotes/origin/$branch"
     let told = watch.about(pull, watch.told("running", ""))

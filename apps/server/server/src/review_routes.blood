@@ -12,7 +12,7 @@ const REVIEW_PATHS: [(str, str, u32); 2] = [
 fn answer_review_threads(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
         corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_changes.Changes, corvi_event_log.EventLog, corvi_questions.Bells, corvi_settings.Settings, corvi_terminals.Terminals
-        std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        std.sys.Clock, std.sys.Fs
     } fails { corvi_base.Refusal } {
     let change = corvi_changes.must_find(found.place("id") ?? "")?
     let scope = corvi_settings.Settings.now().workspace(change.workspace).scope.clone()

@@ -76,7 +76,7 @@ test "a new terminal has the keyboard, however it is started, and not what you t
         let d = Desk.typing_beside_shells()
         d.lead_with("s")
         assert d.m.dialog() == .Some(.NewTerminal) && d.w.focused() == new_choices()
-        d.send(key.clone())
+        d.send(key)
         d.settle_caps()
         assert d.m.dialog() is .None && d.w.focused() == d.m.pane_area()
         // Also after the next dialog, when nothing was typed in between.

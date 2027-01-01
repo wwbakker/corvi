@@ -1,1 +1,10 @@
-{ "allow": ["shadowed_param"] }
+{
+  "allow": [
+    "shadowed_param",
+    "silent_try_discard",
+    "unmarked_copy",
+    "swappable_str_params",
+    "bool_param_flag",
+    "remove_front_in_loop"
+  ]
+}

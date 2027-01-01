@@ -39,8 +39,8 @@ has keys of its own, in `window/tree_keys.blood`. Tests hold every
 control on screen to having a key, and the keys to the order on screen.
 
 `src/` is the TypeScript around it: `build.ts` builds, checks, tests, draws pictures and opens the window to try it (`--try`), `parts.ts` puts all of Corvi's
-programs in one folder for the installer, `drive.ts` uses a real window for a test by hand, and `wgpu.ts` gets the library
-that draws on Linux.
+programs in one folder for the installer, `drive.ts` uses a real window for a test by hand, `measure.ts` measures how long Corvi takes to open and its memory (by the pictures that
+`settling.ts` compares), `desktop.ts` is the desktop that nobody sees for both, and `wgpu.ts` gets the library that draws on Linux.
 
 ## Does not own
 
@@ -64,6 +64,6 @@ The rules of what may be done, which are the server's, and putting an installed 
 
 ## Verification
 
-`bun run test:window` runs its types, lints and tests, and `bun run test:window "<part of a test's name>"` its types and those tests;
+`bun run test:window` runs its types and tests, and `bun run test:window "<part of a test's name>"` its types and those tests;
 on Linux those of the tray need `dbus-run-session`. Look at what you changed too
 ([testing](../../docs/guides/testing.md#looking-at-the-interface)).

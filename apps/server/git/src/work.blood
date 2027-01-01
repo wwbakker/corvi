@@ -136,13 +136,13 @@ pub fn capture(folder: str, patch: str) -> Captured needs { corvi_base.Commands,
     // Git writes the file itself, because a patch without its last end of line does not apply.
     let args: Vec<str> = ["diff"]
     for option in PATCH { args.push(option.clone()) }
-    let _ = must(folder, with_paths(args.clone(), ["--output=$patch", "HEAD", "--"]))?
+    let _ = must(folder, with_paths(args, ["--output=$patch", "HEAD", "--"]))?
     let part = "$patch.part"
     defer { let _ = try std.sys.Fs.remove(part) }
     args.push("--no-index")
     for file in files {
         if file.change != "untracked" { continue }
-        let ran = run(folder, with_paths(args.clone(), ["--output=$part", "--", "/dev/null", file.path.clone()]))
+        let ran = run(folder, with_paths(args, ["--output=$part", "--", "/dev/null", file.path.clone()]))
         if ran.code > 1 { fail corvi_base.wrong(ran.complaint()) }
         let added: Result<(), std.sys.IoError> = try {
             let bytes = std.sys.Fs.read(part)?

@@ -89,7 +89,7 @@ test "a workspace that went and came back is not empty until its projects are re
     alone.workspaces.truncate(1)
     // It goes before there is an answer, and is asked for again.
     m.follow()
-    m.adopt(alone.clone())
+    m.adopt(alone)
     assert !m.shelf.asked.any({ one => one.path == asked })
     m.adopt(two_servers())
     m.changes = []

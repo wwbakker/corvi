@@ -56,7 +56,7 @@ pub fn put(mut all: Vec<(str, std.json.Value)>, key: str, value: std.json.Value)
 
 pub fn object_of(all: [(str, std.json.Value)]) -> std.json.Value {
     let object = std.json.object()
-    for (key, value) in all { object.push(key, value.clone()) }
+    for (key, value) in all { object.push(key, value) }
     object.finish()
 }
 

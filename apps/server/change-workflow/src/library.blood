@@ -87,7 +87,7 @@ fn library_in(known: corvi_configuration.Known, workspace: str) -> corvi_api.Flo
 fn workspace_of(change: corvi_changes.Change) -> corvi_settings.Workspace needs { corvi_settings.Settings } { corvi_settings.Settings.now().workspace(change.workspace).clone() }
 
 /// What a change can attach, and the steps that it can add.
-pub fn library(change: corvi_changes.Change) -> corvi_api.FlowLibrary needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+pub fn library(change: corvi_changes.Change) -> corvi_api.FlowLibrary needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
     library_in(library_of(change), workspace_of(change).id)
 }
 

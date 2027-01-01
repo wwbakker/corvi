@@ -190,7 +190,7 @@ fn why_no_address(folder: str, is_repository: bool) -> str needs { corvi_base.Co
 /// A project named its repositories by their folders, which mean nothing on another computer. Each becomes the address it
 /// was cloned from. One that has none, or is not there now, stays for the user to put right.
 fn repositories_by_address(folder: str, places: corvi_places.Places, mut reports: Vec<Report>)
-    needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    needs { corvi_base.Commands, std.sys.Fs } fails { std.sys.IoError } {
     let path = "$folder/${corvi_configuration.PROJECT}"
     let text = corvi_base.read_if_there(path)? ?? return
     let fields = corvi_configuration.fields_of(text) ?? return

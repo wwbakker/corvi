@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
+    "@corvi/blood": "workspace:*",
     "@corvi/server": "workspace:*",
     "@corvi/terminal-host": "workspace:*",
     "@corvi/test-support": "workspace:*"

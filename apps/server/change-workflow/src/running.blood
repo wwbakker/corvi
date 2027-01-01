@@ -68,7 +68,7 @@ enum Going {
 fn failed(why: str) -> Going { .Ended { is_good: false, note: why.clone() } }
 
 /// Writes down that a run begins, and has it begin. Answers how it is then, and the mark of the run.
-fn begin_run(change: corvi_changes.Change, step: corvi_flow.FlowStep) -> (Going, str) needs { Running, corvi_base.News, std.sys.Clock, std.sys.Stdio } fails { corvi_base.Refusal } {
+fn begin_run(change: corvi_changes.Change, step: corvi_flow.FlowStep) -> (Going, str) needs { Running, corvi_base.News, std.sys.Clock } fails { corvi_base.Refusal } {
     let is_moved = false
     let begun = try rewrite_plainly(change, { text =>
         is_moved = true
@@ -83,7 +83,7 @@ fn begin_run(change: corvi_changes.Change, step: corvi_flow.FlowStep) -> (Going,
 }
 
 /// Has a run begin that is written down.
-fn run_now(change: corvi_changes.Change, step: corvi_flow.FlowStep, mark: str) -> Going needs { Running, corvi_base.News, std.sys.Clock, std.sys.Stdio } {
+fn run_now(change: corvi_changes.Change, step: corvi_flow.FlowStep, mark: str) -> Going needs { Running, std.sys.Clock } {
     if !step.action.is_empty() {
         return match (try Actions.act(change, step.action)) {
             .Ok(said) => .Ended { is_good: true, note: said }
@@ -128,7 +128,7 @@ fn how_it_goes(change: corvi_changes.Change, step: corvi_flow.FlowStep, mark: st
 const MOVED_ON: str = "the workflow moved on meanwhile"
 
 /// Does what there is to do now in the workflow of a change. Answers whether it has to be looked at again.
-fn do_step(id: str, is_late: bool) -> bool needs { Running, corvi_base.News, std.sys.Clock, std.sys.Stdio } fails { corvi_base.Refusal } {
+fn do_step(id: str, is_late: bool) -> bool needs { Running, corvi_base.News, std.sys.Clock } fails { corvi_base.Refusal } {
     let change = corvi_changes.Changes.find(id)? ?? return false
     if change.is_finished() { return false }
     // Looked at after its record: what is being reopened says early that it is open.

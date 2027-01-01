@@ -1,7 +1,7 @@
 namespace corvi_harnesses
 
 /// What a file with these lines says, one short text for each event.
-fn heard(harness: str, lines: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+fn heard(harness: str, lines: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let folder = std.r#test.TempDir.with_prefix("corvi-calls")?
     defer folder.close_quiet()
     let path = "${folder.path()}/s.jsonl"
@@ -87,7 +87,7 @@ fn taken(answers: Vec<ModelAnswer>) -> str {
 }
 
 /// The same of a file with these lines, which is read in two looks: the second begins after line `cut`.
-fn answered(harness: str, name: str, lines: Vec<str>, cut: u64) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+fn answered(harness: str, name: str, lines: Vec<str>, cut: u64) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let folder = std.r#test.TempDir.with_prefix("corvi-calls")?
     defer folder.close_quiet()
     let path = "${folder.path()}/$name"

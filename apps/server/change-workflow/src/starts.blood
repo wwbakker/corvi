@@ -134,7 +134,7 @@ pub layer InLounge(lounge: Lounge): Starts needs { corvi_base.News, std.sys.Cloc
 
 /// Looks for the changes whose workflow is at a step that Corvi does. Whoever moves a workflow says so itself, and then it is
 /// seen to at once. This finds what nobody said: the server was not there, the change is open again, or its file was written by hand.
-fn Lounge.find_steps(lounge: Lounge) needs { corvi_base.News, corvi_changes.Changes, std.sys.Clock, std.sys.Fs } {
+fn Lounge.find_steps(lounge: Lounge) needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } {
     for change in corvi_changes.Changes.all() {
         if change.is_finished() { continue }
         let has_work = match read_of(change) {
