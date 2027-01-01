@@ -21,6 +21,35 @@ test "a process that ended runs no more, also when nobody noticed" {
     provide { std.sys.Host } { assert is_running(std.sys.Process.pid().to_u64()) && !is_running(0) }
 }
 
+/// Whether a process that ended is still there: its parent notices that after this many more questions, and then it is gone.
+fn is_there(unnoticed: std.sync.Shared<std.sync.Atomic<u64>>) -> bool {
+    unnoticed.with { it =>
+        let left = it.load(.Acquire)
+        if left > 0 { it.store(left - 1, .Release) }
+        left > 0
+    }
+}
+
+layer AskedOf(unnoticed: std.sync.Shared<std.sync.Atomic<u64>>): std.sys.Process needs { std.sys.Process } {
+    fn kill(_pid: u64, _sig: i32) fails { std.os.Errno } { if !is_there(unnoticed) { fail std.os.Errno { code: std.os.ESRCH } } }
+    ..
+}
+
+layer ReadOf(unnoticed: std.sync.Shared<std.sync.Atomic<u64>>): std.sys.Fs needs { std.sys.Fs } {
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } { if is_there(unnoticed) { std.bytes.of_str("12 (a) Z 1 12") } else { fail std.sys.io_of(std.os.ENOENT, path) } }
+    ..
+}
+
+test "a process that ended does not run, whenever its parent notices that" {
+    provide { std.sys.Host } {
+        for questions in 0..3u64 {
+            let unnoticed = std.sync.Shared.new(std.sync.Atomic.new(questions))
+            defer std.sync.Shared.release(move unnoticed)
+            provide { AskedOf(unnoticed), ReadOf(unnoticed) } { std.test.assert_eq("noticed after $questions", is_running(12), false) }
+        }
+    }
+}
+
 test "the servers of a state folder are the ones that run" {
     provide { std.sys.Host } {
         let temp = std.r#test.TempDir.with_prefix("corvi-servers")?
