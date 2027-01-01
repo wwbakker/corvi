@@ -16,26 +16,14 @@ pub fn deploy_target_of(s: corvi_api.AzureServices, service: str) -> Option<corv
 
 @derive(Copy, Eq, Show) pub enum Standing { Behind, Current, Ahead, Unknown, Nothing }
 
-/// A part of a version that is all digits, this many of them; none for another. No length for any.
-pub fn digits(part: str, long: u64) -> Option<u64> {
-    if part.is_empty() || part.len() > 18 || (long > 0 && part.len() != long) { return .None }
-    let out: u64 = 0
-    for i in 0..part.len() {
-        let one = part.byte(i)
-        if one < '0' || one > '9' { return .None }
-        out = out * 10 + (one - '0').to_u64()
-    }
-    .Some(out)
-}
-
 /// The kind, the day and the count or time of a version made of those: `20260818.4` or `20261201_145352_119a132`.
 priv fn dated(version: str) -> Option<(u8, u64, u64)> {
     let dots: Vec<str> = []
     for one in version.split(".") { dots.push(one.clone()) }
-    if dots.len() == 2 && digits(dots[0], 8) is .Some(day) && digits(dots[1], 0) is .Some(count) { return .Some((0, day, count)) }
+    if dots.len() == 2 && corvi_text.digits(dots[0], 8) is .Some(day) && corvi_text.digits(dots[1], 0) is .Some(count) { return .Some((0, day, count)) }
     let bars: Vec<str> = []
     for one in version.split("_") { bars.push(one.clone()) }
-    if bars.len() == 3 && digits(bars[0], 8) is .Some(day) && digits(bars[1], 6) is .Some(time) { return .Some((1, day, time)) }
+    if bars.len() == 3 && corvi_text.digits(bars[0], 8) is .Some(day) && corvi_text.digits(bars[1], 6) is .Some(time) { return .Some((1, day, time)) }
     .None
 }
 

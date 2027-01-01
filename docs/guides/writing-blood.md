@@ -54,7 +54,7 @@ failure, above all where something is removed afterwards.
 ## Files
 
 - A file that a user or another version of Corvi can have written is read and written as `std.json.Value`, or edited in
-  its text (`corvi_core.yaml`), so that what this version does not know stays.
+  its text (`corvi_text`), so that what this version does not know stays.
 - Reading a file, changing it and writing it is one operation, in the service that owns the file. Two of them at the same
   time otherwise lose one.
 - `corvi_base.write_with` puts a whole file in place. Never use it on a file that is locked with `flock`: it is another

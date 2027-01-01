@@ -92,7 +92,7 @@ priv fn settings_page(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
         return
     }
     // Those of a workspace on another server are not in this file, but where that server is does stand in it.
-    if page != DEVICES && page != VOICE && (page == CONTEXTS || !m.prefs.is_remote()) { prose(mut v, "intro", "Written to ${corvi_core.json_text(m.prefs.view, ["path"]) ?? ""}, which you can also edit by hand. Saving takes effect at once.", 12.5, p.muted) }
+    if page != DEVICES && page != VOICE && (page == CONTEXTS || !m.prefs.is_remote()) { prose(mut v, "intro", "Written to ${corvi_text.json_text(m.prefs.view, ["path"]) ?? ""}, which you can also edit by hand. Saving takes effect at once.", 12.5, p.muted) }
     if !m.prefs.problem.is_empty() { prose(mut v, "problem", m.prefs.problem, 13.0, p.error) }
     if page == REMOTE { return remote_access(m, p, mut v) }
     if page == DEVICES { return devices_page(m, p, mut v) }
@@ -228,7 +228,7 @@ priv fn number_field(m: Model, p: Palette, key: str, label: str, help: str, fall
 /// Short texts in a row each, in an order that can matter.
 priv fn list_field(m: Model, p: Palette, key: [str], label: str, help: str, hint: str, mut v: ui.View<Msg>) {
     let own = m.prefs.own(key)
-    let all = corvi_core.json_texts(own ?? m.prefs.inherited(key) ?? "[]", []) ?? []
+    let all = corvi_text.json_texts(own ?? m.prefs.inherited(key) ?? "[]", []) ?? []
     let path = m.prefs.path(key)
     let is_locked = m.prefs.lock(key) is .Some(_)
     setting(m, p, key, label, help, mut v) { mut v =>
@@ -281,9 +281,9 @@ priv fn choice_at(path: Vec<str>, value: str) -> Msg { if value.is_empty() { .Se
 priv fn worktrees_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     list_field(m, p, ["worktreeCopy"], "Copied from the repository", "What an IDE and a build tool keep, with the paths in it rewritten to the worktree. Not what a build makes: an old copy of that is worse than none.", ".idea", mut v)
     if m.prefs.scope is .Some(_) || m.prefs.lock(["worktreeCopy"]) is .Some(_) { return }
-    let usual = corvi_core.json_at(m.prefs.view, ["toolingDefault"]) ?? "[]"
+    let usual = corvi_text.json_at(m.prefs.view, ["toolingDefault"]) ?? "[]"
     v.row("usual", ui.Box {}) { mut v =>
-        button(mut v, p, "restore", "Restore the defaults (${std.text.join(corvi_core.json_texts(usual, []) ?? [], " ")})", .Quiet, .Setting(.Put { path: ["worktreeCopy"], value: usual.clone() }))
+        button(mut v, p, "restore", "Restore the defaults (${std.text.join(corvi_text.json_texts(usual, []) ?? [], " ")})", .Quiet, .Setting(.Put { path: ["worktreeCopy"], value: usual.clone() }))
     }
 }
 
@@ -429,7 +429,7 @@ priv fn extension_page(m: Model, p: Palette, one: corvi_api.Extension, mut v: ui
 priv fn context_field(m: Model, p: Palette, key: [str], label: str, help: str, hint: str, mut v: ui.View<Msg>) {
     let path: Vec<str> = ["workspaces", "${m.prefs.scope ?? 0}"]
     for part in key { path.push(part.clone()) }
-    let now = corvi_core.json_text(m.prefs.draft, path.view_of())
+    let now = corvi_text.json_text(m.prefs.draft, path.view_of())
     // Until it is in the file, the workspace every installation has is shown.
     let text = if now is .Some(it) { it.clone() } else if m.prefs.contexts().is_empty() { if key[0] == "id" { "default" } else { "Default workspace" } } else { "" }
     labelled(mut v, p, key[key.len() - 1], label, help) { mut v =>
@@ -458,39 +458,39 @@ priv fn remote_page(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     context_field(m, p, ["remote", "url"], "Remote address", "The other server's address, as its Tailscale serve publishes it.", "https://machine.tailnet.ts.net", mut v)
     context_field(m, p, ["remote", "workspace"], "Remote workspace", "That server's own id for it, not the id above.", "default", mut v)
     context_field(m, p, ["remote", "token"], "Device token", "Kept in a file for secrets on this computer, and covered here. It stays as long as you leave the cover.", "", mut v)
-    let was = corvi_core.json_at(m.prefs.file(), ["workspaces", "$at", "remote"]) ?? ""
-    let now = corvi_core.json_at(m.prefs.draft, ["workspaces", "$at", "remote"]) ?? ""
-    let is_moved = !was.is_empty() && (corvi_core.json_text(was, ["url"]) != corvi_core.json_text(now, ["url"]) || corvi_core.json_text(was, ["workspace"]) != corvi_core.json_text(now, ["workspace"]))
-    if is_moved && corvi_core.json_text(was, ["token"]) is .Some(_) && corvi_core.json_text(was, ["token"]) == corvi_core.json_text(now, ["token"]) {
+    let was = corvi_text.json_at(m.prefs.file(), ["workspaces", "$at", "remote"]) ?? ""
+    let now = corvi_text.json_at(m.prefs.draft, ["workspaces", "$at", "remote"]) ?? ""
+    let is_moved = !was.is_empty() && (corvi_text.json_text(was, ["url"]) != corvi_text.json_text(now, ["url"]) || corvi_text.json_text(was, ["workspace"]) != corvi_text.json_text(now, ["workspace"]))
+    if is_moved && corvi_text.json_text(was, ["token"]) is .Some(_) && corvi_text.json_text(was, ["token"]) == corvi_text.json_text(now, ["token"]) {
         prose(mut v, "moved", "It is another server or workspace now, so the token that is kept is not for it. Saving clears it; pair with that server for one of its own.", 13.0, p.warn)
     }
     labelled(mut v, p, "pair", "Pair with that server", "") { mut v =>
         v.row("row", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             entry(m, mut v, p, .PairingCode, "code", "Pairing code", "its pairing code: Settings › Devices", .Fixed(32.0))
             entry(m, mut v, p, .DeviceName, "name", "This device's name", "this device's name (optional)", .Fixed(32.0))
-            let is_ready = !m.text(.PairingCode).trim().is_empty() && !(corvi_core.json_text(now, ["url"]) ?? "").is_empty() && !m.prefs.is_busy
+            let is_ready = !m.text(.PairingCode).trim().is_empty() && !(corvi_text.json_text(now, ["url"]) ?? "").is_empty() && !m.prefs.is_busy
             button(mut v, p, "do", if m.prefs.is_busy { "Pairing…" } else { "Pair" }, if is_ready { .Primary } else { .Off }, .Setting(.Pair))
         }
     }
     if m.prefs.remotes.len() > 0 {
         let options: Vec<(str, str)> = []
         for one in m.prefs.remotes { options.push((one.id.clone(), "${one.name} (${one.id})")) }
-        let now = corvi_core.json_text(now, ["workspace"]) ?? ""
+        let now = corvi_text.json_text(now, ["workspace"]) ?? ""
         if !options.any({ one => one.0 == now }) { options.insert(0, (now.clone(), "Choose…")) ?? return }
         labelled(mut v, p, "which", "Workspaces on that server", "") { mut v => chooser(m, p, "remote", options.clone(), now, mut v) { value => choice_at(["workspaces", "$at", "remote", "workspace"], value) } }
     }
 }
 
 priv fn remote_access(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let is_on = corvi_core.json_flag(m.prefs.draft, ["remoteAccess", "enabled"]) ?? false
-    let port = whole_number(corvi_core.json_at(m.prefs.draft, ["remoteAccess", "port"]) ?? "") ?? 4110
+    let is_on = corvi_text.json_flag(m.prefs.draft, ["remoteAccess", "enabled"]) ?? false
+    let port = whole_number(corvi_text.json_at(m.prefs.draft, ["remoteAccess", "port"]) ?? "") ?? 4110
     check(mut v, p, "on", "Enable remote access", is_on, .Setting(.Put { path: ["remoteAccess"], value: "{\"enabled\":${!is_on},\"port\":$port}" }))
     prose(mut v, "help", "Your phone, or another Corvi, reaches this one over your own Tailscale network, and nowhere else. Every device is paired first. Off, nothing is reachable, whatever Tailscale publishes.", 13.0, p.muted)
     labelled(mut v, p, "port", "Port", "Only on this computer; Tailscale publishes it. Another port is used once you save.") { mut v =>
         entry_of(mut v, p, "entry", "Port", "4110", .Fixed(32.0), false, m.prefs.port ?? "$port") { move text => Msg.Setting(.Port(move text)) }
     }
-    let is_listening = corvi_core.json_flag(m.prefs.view, ["remoteAccessStatus", "listening"]) ?? false
-    if is_on && !is_listening && !m.prefs.is_dirty() { prose(mut v, "silent", corvi_core.json_text(m.prefs.view, ["remoteAccessStatus", "error"]) ?? "Nothing listens on this port.", 13.0, p.error) }
+    let is_listening = corvi_text.json_flag(m.prefs.view, ["remoteAccessStatus", "listening"]) ?? false
+    if is_on && !is_listening && !m.prefs.is_dirty() { prose(mut v, "silent", corvi_text.json_text(m.prefs.view, ["remoteAccessStatus", "error"]) ?? "Nothing listens on this port.", 13.0, p.error) }
     labelled(mut v, p, "tailscale", "Tailscale", "") { mut v =>
         let .Some(it) = m.prefs.tailscale else { return say(mut v, "reading", "Looking…", 13.0, ui.FACE_REGULAR, p.muted) }
         if !it.available { say(mut v, "none", "Tailscale is not installed on this computer.", 13.0, ui.FACE_REGULAR, p.muted) }
@@ -632,8 +632,8 @@ priv fn opening_row(m: Model, p: Palette, mut v: ui.View<Msg>) {
     labelled(mut v, p, "opening", "Opening animation", "How long the raven flies in when Corvi opens, up to 10 seconds. At 0 there is none. A click or Escape ends it.") { mut v =>
         v.row("row", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             let now = if ms == 0 { "Off" } else { "${ms / 1000}${if ms % 1000 == 0 { "" } else { ".${ms % 1000 / 100}" }} s" }
-            let seconds = ui.kit.SliderSpec { max: LONGEST_OPENING_MS.to_f32() / 1000.0, step: 0.5, width: 240.0 }
-            slider(mut v, p, "length", "Opening animation", ms.to_f32() / 1000.0, now, seconds) { to => .Habit(.Opening((to * 1000.0).round().to_u64())) }
+            let stops = ui.kit.SliderSpec { max: LAST_OPENING_STOP.to_f32(), step: 1.0, width: 240.0 }
+            slider(mut v, p, "length", "Opening animation", opening_stop(ms).to_f32(), now, stops) { to => .Habit(.Opening(opening_length(to.round().to_u64()))) }
             v.row("now", ui.Box { w: .Fixed(38.0) }) { mut v => say(mut v, "text", now, 13.0, ui.FACE_REGULAR, p.text) }
             button(mut v, p, "play", "Play", if ms == 0 { .Off } else { .Plain }, .Habit(.PlayOpening))
         }

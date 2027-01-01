@@ -3,5 +3,12 @@
 Package {
     name: "corvi_core"
     entry: "corvi_core"
-    deps: [Dep { name: "corvi_api", source: .Path { path: "../../api" } }, Dep { name: "corvi_phone_api", source: .Path { path: "../../api/phone" } }, Dep { name: "md", source: .Blood }, Dep { name: "yaml", source: .Blood }]
+    deps: [
+        Dep { name: "corvi_api", source: .Path { path: "../../api" } }
+        Dep { name: "corvi_flow", source: .Path { path: "../../flow" } }
+        Dep { name: "corvi_phone_api", source: .Path { path: "../../api/phone" } }
+        Dep { name: "corvi_text", source: .Path { path: "../../text" } }
+        Dep { name: "md", source: .Blood }
+        Dep { name: "yaml", source: .Blood }
+    ]
 }

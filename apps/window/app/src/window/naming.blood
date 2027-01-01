@@ -45,10 +45,10 @@ fn Model.rename(mut m: Model) {
 
 /// The settings with another name for a workspace; none when they do not have it.
 fn named_in(file: str, id: str, name: str) -> Option<str> {
-    let all = corvi_core.json_members(corvi_core.json_at(file, ["workspaces"]) ?? "[]")
-    for i in 0..all.len() { if corvi_core.json_text(all[i].1, ["id"]) == .Some(id.clone()) { return .Some(corvi_core.json_put(file, ["workspaces", "$i", "name"], .Some(std.json.encode(name)))) } }
+    let all = corvi_text.json_members(corvi_text.json_at(file, ["workspaces"]) ?? "[]")
+    for i in 0..all.len() { if corvi_text.json_text(all[i].1, ["id"]) == .Some(id.clone()) { return .Some(corvi_text.json_put(file, ["workspaces", "$i", "name"], .Some(std.json.encode(name)))) } }
     // The one that every installation has is not in the file until something is said of it.
-    if all.is_empty() && id == "default" { .Some(corvi_core.json_put(file, ["workspaces"], .Some("[{\"id\":\"default\",\"name\":${std.json.encode(name)}}]"))) } else { .None }
+    if all.is_empty() && id == "default" { .Some(corvi_text.json_put(file, ["workspaces"], .Some("[{\"id\":\"default\",\"name\":${std.json.encode(name)}}]"))) } else { .None }
 }
 
 fn rename_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {

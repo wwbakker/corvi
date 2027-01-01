@@ -16,6 +16,7 @@ reviewed: 2026-12-29
 | Packages are by subject, not by kind of code | Changes, repositories, terminals and agents are distinct things. A screen or a first caller does not define one. |
 | Only the program knows all of them | It provides what one needs of another, and does what several do together. |
 | The server, the window and the phone app share one workspace | They use the same types of the API, and the window and the server the same YAML and rules of a workflow. |
+| What the server and the window share is in a package that belongs to neither | A change of what only the window knows then touches nothing that the server is built from. One is left the other way: the window's `app` uses the server's `base`, to find the folders and the processes of a server. |
 | Harnesses and trackers are cases, not plug-ins | There are four and three, all of them ours. A new one is a case that the compiler asks for wherever it matters. |
 
 ## Rules

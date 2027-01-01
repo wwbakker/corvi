@@ -183,3 +183,10 @@ test "the desktop's interface font is a family, without its style and size" {
     let file = interface_file("A & B", "/home/me/fonts.conf")
     assert file.contains("<string>A &amp; B</string>") && file.contains(">/home/me/fonts.conf</include>")
 }
+
+test "two texts beside each other" {
+    let marks = ""
+    for (side, line) in compare_lines("a\nb\nc\nd\n", "a\nx\nc\nd\ne\n") { marks.push("${match side { .Both => "=", .Left => "-", .Right => "+" }}$line ") }
+    assert marks == "=a -b +x =c =d +e = "
+    assert compare_lines("same", "same").len() == 1 && compare_lines("", "a\nb").len() == 3
+}

@@ -64,7 +64,7 @@ struct Actor { by: str, at: str }
 struct Way { outcome: str, edge: Option<u64> }
 
 /// The ways that a step can end. One without any ends the workflow.
-fn ways_of(flow: corvi_core.Flow, step: corvi_core.FlowStep) -> Vec<Way> {
+fn ways_of(flow: corvi_flow.Flow, step: corvi_flow.FlowStep) -> Vec<Way> {
     let edges = flow.ways(step.id)
     if step.outcomes.is_empty() { return edges.map { it => Way { outcome: flow.edges[it].outcome.clone(), edge: .Some(it) } } }
     let only = flow.only_way(step.id)
@@ -77,19 +77,19 @@ fn ways_of(flow: corvi_core.Flow, step: corvi_core.FlowStep) -> Vec<Way> {
     all
 }
 
-fn step_at(flow: corvi_core.Flow, id: str) -> Option<corvi_core.FlowStep> { if flow.place(id) is .Some(at) { .Some(flow.steps[at].clone()) } else { .None } }
+fn step_at(flow: corvi_flow.Flow, id: str) -> Option<corvi_flow.FlowStep> { if flow.place(id) is .Some(at) { .Some(flow.steps[at].clone()) } else { .None } }
 
 /// A workflow just copied from a template with this id.
-fn started(template: corvi_core.Flow, id: str, actor: Actor) -> corvi_core.Flow {
+fn started(template: corvi_flow.Flow, id: str, actor: Actor) -> corvi_flow.Flow {
     let is_halted = if step_at(template, template.start) is .Some(step) { step.halt } else { false }
-    corvi_core.Flow {
+    corvi_flow.Flow {
         template: id.clone(), current: template.start.clone(), status: if is_halted { "waiting" } else { "running" }, active: true
-        history: [corvi_core.FlowEvent { event: "start", step: template.start.clone(), by: actor.by.clone(), at: actor.at.clone() }], ..template.clone()
+        history: [corvi_flow.FlowEvent { event: "start", step: template.start.clone(), by: actor.by.clone(), at: actor.at.clone() }], ..template.clone()
     }
 }
 
 /// An edit is kept only when the workflow can still be followed after it.
-fn checked(flow: corvi_core.Flow) -> corvi_core.Flow fails { Stop } {
+fn checked(flow: corvi_flow.Flow) -> corvi_flow.Flow fails { Stop } {
     let errors = check(flow).errors
     if !errors.is_empty() { fail stop("invalid", std.text.join(errors, "; ")) }
     flow.clone()
@@ -104,7 +104,7 @@ fn joined_outcomes(ways: [Way]) -> str {
 }
 
 /// Which way the current step ends with this outcome, `""` when none is said. No way at all is the end.
-fn chosen_way(flow: corvi_core.Flow, step: corvi_core.FlowStep, outcome: str) -> Option<Way> fails { Stop } {
+fn chosen_way(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, outcome: str) -> Option<Way> fails { Stop } {
     let ways = ways_of(flow, step)
     if outcome.is_empty() {
         if ways.is_empty() { return .None }
@@ -121,7 +121,7 @@ fn chosen_way(flow: corvi_core.Flow, step: corvi_core.FlowStep, outcome: str) ->
     fail stop(if named.is_empty() && !is_elsewhere { "no-outcomes" } else { "unknown-outcome" }, message)
 }
 
-fn finished(flow: corvi_core.Flow, outcome: str, note: str, actor: Actor) -> corvi_core.Flow fails { Stop } {
+fn finished(flow: corvi_flow.Flow, outcome: str, note: str, actor: Actor) -> corvi_flow.Flow fails { Stop } {
     let step = step_at(flow, flow.current) ?? fail stop("invalid", "the current step \"${flow.current}\" is not in the workflow")
     if flow.status == "finished" { fail stop("finished", "the workflow is finished") }
     if !flow.active { fail stop("off", OFF) }
@@ -139,30 +139,30 @@ fn finished(flow: corvi_core.Flow, outcome: str, note: str, actor: Actor) -> cor
         out.current = to.clone()
         out.status = if next.halt { "waiting" } else { "running" }
     }
-    out.history.push(corvi_core.FlowEvent { event: "done", step: step.id.clone(), to, outcome: way.outcome.clone(), note: note.trim().clone(), by: actor.by.clone(), at: actor.at.clone() })
+    out.history.push(corvi_flow.FlowEvent { event: "done", step: step.id.clone(), to, outcome: way.outcome.clone(), note: note.trim().clone(), by: actor.by.clone(), at: actor.at.clone() })
     out
 }
 
-fn proceeded(flow: corvi_core.Flow, actor: Actor) -> corvi_core.Flow fails { Stop } {
+fn proceeded(flow: corvi_flow.Flow, actor: Actor) -> corvi_flow.Flow fails { Stop } {
     if !flow.active { fail stop("off", OFF) }
     if flow.status != "waiting" { fail stop("not-halted", "nothing is halted: the workflow is not waiting") }
     let out = flow.clone()
     out.status = "running"
-    out.history.push(corvi_core.FlowEvent { event: "proceed", step: flow.current.clone(), by: actor.by.clone(), at: actor.at.clone() })
+    out.history.push(corvi_flow.FlowEvent { event: "proceed", step: flow.current.clone(), by: actor.by.clone(), at: actor.at.clone() })
     out
 }
 
 /// Goes where it is told: a halt does not count for who decided already.
-fn jumped(flow: corvi_core.Flow, id: str, actor: Actor) -> corvi_core.Flow fails { Stop } {
+fn jumped(flow: corvi_flow.Flow, id: str, actor: Actor) -> corvi_flow.Flow fails { Stop } {
     if flow.place(id).is_none() { fail no_step(id) }
     let out = flow.clone()
     out.current = id.clone()
     out.status = "running"
-    out.history.push(corvi_core.FlowEvent { event: "jump", step: id.clone(), by: actor.by.clone(), at: actor.at.clone() })
+    out.history.push(corvi_flow.FlowEvent { event: "jump", step: id.clone(), by: actor.by.clone(), at: actor.at.clone() })
     out
 }
 
-fn with_halt(flow: corvi_core.Flow, id: str, is_on: bool, actor: Actor) -> corvi_core.Flow fails { Stop } {
+fn with_halt(flow: corvi_flow.Flow, id: str, is_on: bool, actor: Actor) -> corvi_flow.Flow fails { Stop } {
     let at = flow.place(id) ?? fail no_step(id)
     let out = flow.clone()
     out.steps[at].halt = is_on
@@ -172,7 +172,7 @@ fn with_halt(flow: corvi_core.Flow, id: str, is_on: bool, actor: Actor) -> corvi
 
 /// Copies a step in. After a step with one way out it comes in between, and that way keeps its outcome. After one that
 /// ends the workflow it is next. Without `after` it stands alone until it is connected.
-fn added(flow: corvi_core.Flow, step: corvi_core.FlowStep, file: str, after: str) -> corvi_core.Flow fails { Stop } {
+fn added(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, file: str, after: str) -> corvi_flow.Flow fails { Stop } {
     let out = flow.clone()
     let own = step.clone()
     own.id = flow.fresh_id(file)
@@ -181,30 +181,30 @@ fn added(flow: corvi_core.Flow, step: corvi_core.FlowStep, file: str, after: str
     if after.is_empty() {
         let lowest = 0.0 - ROW
         for one in flow.steps { if one.position.y > lowest { lowest = one.position.y } }
-        own.position = corvi_core.Position { x: 0.0, y: lowest + ROW }
+        own.position = corvi_flow.Position { x: 0.0, y: lowest + ROW }
         out.steps.push(own)
         return checked(out)?
     }
     let anchor = step_at(flow, after) ?? fail no_step(after)
     let ways = flow.ways(after)
     if ways.len() > 1 { fail stop("invalid", "\"${anchor.label}\" has several ways out: add the step without \"after\" and connect it") }
-    own.position = corvi_core.Position { x: anchor.position.x, y: anchor.position.y + ROW }
+    own.position = corvi_flow.Position { x: anchor.position.x, y: anchor.position.y + ROW }
     // What is below goes down a row.
     for i in 0..out.steps.len() { if out.steps[i].position.x == anchor.position.x && out.steps[i].position.y > anchor.position.y { out.steps[i].position.y += ROW } }
-    if ways.is_empty() { out.edges.push(corvi_core.FlowEdge { from: after.clone(), to: own.id.clone(), outcome: "" }) } else {
+    if ways.is_empty() { out.edges.push(corvi_flow.FlowEdge { from: after.clone(), to: own.id.clone(), outcome: "" }) } else {
         let way = flow.edges[ways[0]].clone()
         let next = step_at(flow, way.to)
         if next is .Some(next) { if next.block == anchor.block { own.block = anchor.block.clone() } }
         let _ = try out.edges.remove(ways[0])
-        out.edges.push(corvi_core.FlowEdge { from: after.clone(), to: own.id.clone(), outcome: way.outcome.clone() })
-        out.edges.push(corvi_core.FlowEdge { from: own.id.clone(), to: way.to.clone(), outcome: "" })
+        out.edges.push(corvi_flow.FlowEdge { from: after.clone(), to: own.id.clone(), outcome: way.outcome.clone() })
+        out.edges.push(corvi_flow.FlowEdge { from: own.id.clone(), to: way.to.clone(), outcome: "" })
     }
     out.steps.push(own)
     checked(out)?
 }
 
 /// Takes a step out. What led to it leads on to where its one way out went.
-fn removed(flow: corvi_core.Flow, id: str) -> corvi_core.Flow fails { Stop } {
+fn removed(flow: corvi_flow.Flow, id: str) -> corvi_flow.Flow fails { Stop } {
     let step = step_at(flow, id) ?? fail no_step(id)
     if flow.current == id { fail stop("invalid", "\"${step.label}\" is the current step: jump elsewhere first") }
     let ways = flow.ways(id)
@@ -235,19 +235,19 @@ fn removed(flow: corvi_core.Flow, id: str) -> corvi_core.Flow fails { Stop } {
     checked(out)?
 }
 
-fn connected(flow: corvi_core.Flow, from: str, to: str, outcome: str) -> corvi_core.Flow fails { Stop } {
+fn connected(flow: corvi_flow.Flow, from: str, to: str, outcome: str) -> corvi_flow.Flow fails { Stop } {
     let at = flow.place(from) ?? fail no_step(from)
     if !to.is_empty() && flow.place(to).is_none() { fail no_step(to) }
     let name = outcome.trim().clone()
     let out = flow.clone()
     // A step that lists its outcomes has this one from now on too.
     if !name.is_empty() && !out.steps[at].outcomes.is_empty() && !out.steps[at].outcomes.contains(name) { out.steps[at].outcomes.push(name.clone()) }
-    out.edges.push(corvi_core.FlowEdge { from: from.clone(), to: to.clone(), outcome: name })
+    out.edges.push(corvi_flow.FlowEdge { from: from.clone(), to: to.clone(), outcome: name })
     checked(out)?
 }
 
 /// Takes one edge out: the one to a step, the one with an outcome, or without either the one to the end.
-fn disconnected(flow: corvi_core.Flow, from: str, to: str, outcome: str) -> corvi_core.Flow fails { Stop } {
+fn disconnected(flow: corvi_flow.Flow, from: str, to: str, outcome: str) -> corvi_flow.Flow fails { Stop } {
     let found: Vec<u64> = []
     for at in flow.ways(from) {
         let edge = flow.edges[at].clone()
@@ -267,14 +267,14 @@ fn disconnected(flow: corvi_core.Flow, from: str, to: str, outcome: str) -> corv
     checked(out)?
 }
 
-fn instructed(flow: corvi_core.Flow, id: str, text: str) -> corvi_core.Flow fails { Stop } {
+fn instructed(flow: corvi_flow.Flow, id: str, text: str) -> corvi_flow.Flow fails { Stop } {
     let out = flow.clone()
     if id.is_empty() { out.instructions = text.trim().clone() } else { out.steps[flow.place(id) ?? fail no_step(id)].instructions = text.trim().clone() }
     checked(out)?
 }
 
 /// The workflow after an operation. `Add` needs a file, and is `added`.
-fn moved(flow: corvi_core.Flow, operation: Operation, actor: Actor) -> corvi_core.Flow fails { Stop } {
+fn moved(flow: corvi_flow.Flow, operation: Operation, actor: Actor) -> corvi_flow.Flow fails { Stop } {
     match operation {
         .Done { outcome, note } => finished(flow, outcome, note, actor)?
         .Proceed => proceeded(flow, actor)?
@@ -295,7 +295,7 @@ fn moved(flow: corvi_core.Flow, operation: Operation, actor: Actor) -> corvi_cor
 
 /// A workflow that was edited as a whole. That changes what it says, and not what happened or where it is: only the
 /// operations move it, which know who may do that. A current step that has another name now is found by the new text.
-fn replaced(before: Option<corvi_core.Flow>, next: corvi_core.Flow) -> corvi_core.Flow fails { Stop } {
+fn replaced(before: Option<corvi_flow.Flow>, next: corvi_flow.Flow) -> corvi_flow.Flow fails { Stop } {
     let before = before ?? return checked(next)?
     let is_kept = next.place(before.current).is_some()
     if !is_kept && before.place(next.current).is_some() {
@@ -310,24 +310,24 @@ fn replaced(before: Option<corvi_core.Flow>, next: corvi_core.Flow) -> corvi_cor
 }
 
 /// Whether work on a step began: something moved the workflow there, or let it go on, and it is not halted.
-fn has_arrived(before: corvi_core.Flow, after: corvi_core.Flow) -> bool {
+fn has_arrived(before: corvi_flow.Flow, after: corvi_flow.Flow) -> bool {
     if after.history.len() <= before.history.len() || after.status != "running" || !after.active { return false }
     let last = after.history[after.history.len() - 1].clone()
     last.event == "jump" || last.event == "proceed" || last.event == "done" && !last.to.is_empty()
 }
 
 /// Whether the workflow came to a halt before a step just now.
-fn has_halted(before: corvi_core.Flow, after: corvi_core.Flow) -> bool { after.active && after.status == "waiting" && (before.status != "waiting" || before.current != after.current) }
+fn has_halted(before: corvi_flow.Flow, after: corvi_flow.Flow) -> bool { after.active && after.status == "waiting" && (before.status != "waiting" || before.current != after.current) }
 
 /// How often a step was finished.
-fn visits(flow: corvi_core.Flow, id: str) -> u64 {
+fn visits(flow: corvi_flow.Flow, id: str) -> u64 {
     let count: u64 = 0
     for one in flow.history { if one.event == "done" && one.step == id { count += 1 } }
     count
 }
 
 /// What brought the workflow to the step it is at, also when it halted there first.
-fn arrival(flow: corvi_core.Flow) -> Option<corvi_core.FlowEvent> {
+fn arrival(flow: corvi_flow.Flow) -> Option<corvi_flow.FlowEvent> {
     let at = flow.history.len()
     while at > 0 {
         at -= 1

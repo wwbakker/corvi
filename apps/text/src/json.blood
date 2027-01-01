@@ -1,0 +1,99 @@
+/// A text of JSON that is read and edited in place, by path: what the program does not know stays in it, as it is written.
+namespace corvi_text
+
+/// What is at this path in a text of JSON, as it is written there. A number is a place in a list.
+pub fn json_at(text: str, path: [str]) -> Option<str> {
+    try { std.json.Cursor.new(std.bytes.of_str(text).view_of()).reach(path)? } catch { std.json.Bad { .. } => .None }
+}
+
+priv fn std.json.Cursor.reach(c: std.json.Cursor, path: [str]) -> Option<str> fails { std.json.Bad } {
+    if path.len() == 0 { return .Some(std.text.from_utf8_lossy(c.raw()?)) }
+    let rest = path[1..path.len()]
+    match c.kind()? {
+        .Object => if c.get_field(path[0])? is .Some(under) { under.reach(rest)? } else { .None }
+        .Array => {
+            let .Some(at) = digits(path[0], 0) else { return .None }
+            let n: u64 = 0
+            let all = c
+            while all.next_elem()? is .Some(one) {
+                if n == at { return one.reach(rest)? }
+                n += 1
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// A text at this path; none when there is none, or when it is something else.
+pub fn json_text(text: str, path: [str]) -> Option<str> {
+    let .Some(raw) = json_at(text, path) else { return .None }
+    (try std.json.decode<str>(raw)).ok()
+}
+
+pub fn json_flag(text: str, path: [str]) -> Option<bool> {
+    let .Some(raw) = json_at(text, path) else { return .None }
+    if raw == "true" { .Some(true) } else if raw == "false" { .Some(false) } else { .None }
+}
+
+pub fn json_texts(text: str, path: [str]) -> Option<Vec<str>> {
+    let .Some(raw) = json_at(text, path) else { return .None }
+    (try std.json.decode<Vec<str>>(raw)).ok()
+}
+
+/// The members of an object, or of a list under their places, each as it is written; none of what is no JSON.
+pub fn json_members(text: str) -> Vec<(str, str)> { std.json.Cursor.new(std.bytes.of_str(text).view_of()).members() ?? [] }
+
+priv fn std.json.Cursor.members(c: std.json.Cursor) -> Vec<(str, str)> fails { std.json.Bad } {
+    let out: Vec<(str, str)> = []
+    let all = c
+    match all.kind()? {
+        .Object => while all.next_field()? is .Some(one) { out.push((one.key_str()?, std.text.from_utf8_lossy(one.value.raw()?))) }
+        .Array => while all.next_elem()? is .Some(one) { out.push(("${out.len()}", std.text.from_utf8_lossy(one.raw()?))) }
+        _ => {}
+    }
+    out
+}
+
+pub fn json_object(members: [(str, str)]) -> str {
+    let out = "{"
+    for i in 0..members.len() { out.push("${if i > 0 { "," } else { "" }}${std.json.encode(members[i].0)}:${members[i].1}") }
+    out.push("}")
+    out
+}
+
+pub fn json_list(items: Vec<str>) -> str { "[${std.text.join(items, ",")}]" }
+
+/// The text with this at a path, or without what is there. What is on the way to it is made.
+pub fn json_put(text: str, path: [str], value: Option<str>) -> str {
+    if path.len() == 0 { return if value is .Some(it) { it.clone() } else { "null" } }
+    let is_list = text.starts_with("[")
+    let rest = path[1..path.len()]
+    let out: Vec<(str, str)> = []
+    let is_there = false
+    for (name, raw) in json_members(text) {
+        if name != path[0] {
+            out.push((name.clone(), raw.clone()))
+            continue
+        }
+        is_there = true
+        if rest.len() > 0 { out.push((name.clone(), json_put(raw, rest, value))) } else if value is .Some(it) { out.push((name.clone(), it.clone())) }
+    }
+    if !is_there && value is .Some(_) { out.push((path[0].clone(), json_put("{}", rest, value))) }
+    if !is_list { return json_object(out.view_of()) }
+    let items: Vec<str> = []
+    for (_, raw) in out { items.push(raw.clone()) }
+    json_list(items)
+}
+
+/// The number that a text of only digits is, when it has this many of them; 0 is for any number of them. None for another.
+pub fn digits(part: str, long: u64) -> Option<u64> {
+    if part.is_empty() || part.len() > 18 || (long > 0 && part.len() != long) { return .None }
+    let out: u64 = 0
+    for i in 0..part.len() {
+        let one = part.byte(i)
+        if one < '0' || one > '9' { return .None }
+        out = out * 10 + (one - '0').to_u64()
+    }
+    .Some(out)
+}

@@ -705,7 +705,7 @@ struct ByItself { target: corvi_api.ScheduleTarget, revision: str, is_approved: 
 
 /// Whether a script of a project says that it sets up new checkouts.
 priv fn sets_up(file: str, front: str) -> bool {
-    file.ends_with(".script.md") && corvi_core.json_flag(front, ["onCreate"]) == .Some(true) && corvi_core.json_text(front, ["target"]) == .Some("new")
+    file.ends_with(".script.md") && corvi_text.json_flag(front, ["onCreate"]) == .Some(true) && corvi_text.json_text(front, ["target"]) == .Some("new")
 }
 
 /// What is known of a file of a project that runs by itself: at the times of a schedule, or when a checkout is made.
@@ -727,8 +727,8 @@ fn Model.approves_file(m: Model) -> bool {
     let Some(b) = m.browse() else { return false }
     let name = m.cabinet.browses[b].name_of(m.open_path())
     let text = m.words(name)
-    let front = corvi_core.front_of(text) ?? return false
-    if corvi_core.json_flag(front, ["enabled"]) == .Some(false) { return false }
+    let front = corvi_text.front_of(text) ?? return false
+    if corvi_text.json_flag(front, ["enabled"]) == .Some(false) { return false }
     let known = m.by_itself(at, file)
     // One that says for the first time that it sets up checkouts is in no list yet.
     if known is .None && !sets_up(file, front) { return false }

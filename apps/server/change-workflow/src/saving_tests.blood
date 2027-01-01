@@ -20,17 +20,17 @@ fn put(folder: corvi_configuration.Folder, name: str, text: str) needs { std.sys
 fn plan_file(instructions: str) -> str { "---\nlabel: Plan\n---\n$instructions\n" }
 
 /// The workflow of a change that began with a template.
-fn begun(known: corvi_configuration.Known, id: str) -> corvi_core.Flow fails { corvi_base.Refusal } {
+fn begun(known: corvi_configuration.Known, id: str) -> corvi_flow.Flow fails { corvi_base.Refusal } {
     let at = find_template(known, id)?
     started(known.template(at) ?? fail corvi_base.wrong("not usable"), id, by("user"))
 }
 
-fn saved(flow: corvi_core.Flow, known: corvi_configuration.Known, folder: corvi_configuration.Folder, id: str) -> corvi_core.Flow {
+fn saved(flow: corvi_flow.Flow, known: corvi_configuration.Known, folder: corvi_configuration.Folder, id: str) -> corvi_flow.Flow {
     template_of(flow, known, folder, "home", Spot { relative: "", id: id.clone(), key: corvi_configuration.key_of(folder.source, folder.origin, id), is_there: false }, id)
 }
 
 /// Its steps, each with the file or the template that it points to.
-fn pointers(flow: corvi_core.Flow) -> str {
+fn pointers(flow: corvi_flow.Flow) -> str {
     let all: Vec<str> = []
     for one in flow.steps { all.push("${one.id}${if one.step.is_empty() { "" } else { "=${one.step}" }}${if one.workflow.is_empty() { "" } else { "*${one.workflow}" }}") }
     std.text.join(all, " ")
@@ -91,7 +91,7 @@ test "a block of a repository stays one when a step in it is saved there, whatev
 }
 
 /// The workflow with the step file of this key added at its end, and what the new step remembers.
-fn with_step(flow: corvi_core.Flow, known: corvi_configuration.Known, key: str) -> (corvi_core.Flow, str) fails { Stop, corvi_base.Refusal } {
+fn with_step(flow: corvi_flow.Flow, known: corvi_configuration.Known, key: str) -> (corvi_flow.Flow, str) fails { Stop, corvi_base.Refusal } {
     let at = find_step(known, key)?
     let out = added(flow, step_in(known, at), name_of_step(known, at), "")?
     let name = out.steps[out.steps.len() - 1].step.clone()

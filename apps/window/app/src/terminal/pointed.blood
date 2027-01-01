@@ -21,7 +21,7 @@ pub enum PointedDeed {
 }
 
 /// Whether a right click shows a menu, as the settings say.
-fn Model.has_menus(m: Model) -> bool { corvi_core.json_flag(m.prefs.view, ["effective", "contextMenu"]) ?? true }
+fn Model.has_menus(m: Model) -> bool { corvi_text.json_flag(m.prefs.view, ["effective", "contextMenu"]) ?? true }
 
 /// Offer what can be done with the link that was just drawn.
 fn on_link(m: Model, mut v: ui.View<Msg>, url: str) {

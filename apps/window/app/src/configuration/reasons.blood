@@ -208,18 +208,18 @@ priv fn ground_row(m: Model, p: Palette, row: corvi_core.ReasonRow, is_open: boo
 
 /// What a decision follows from: each link names a principle or a decision, and says why it leads here.
 fn links_control(m: Model, p: Palette, raw: str, paper: str, is_locked: bool, mut v: ui.View<Msg>) {
-    let all = corvi_core.json_members(raw)
+    let all = corvi_text.json_members(raw)
     let own = m.own_ground()
     let source = if own is .Some(at) { (m.config.grounds[at].source.clone(), m.config.grounds[at].origin.clone()) } else { ("workspace", "") }
     for i in 0..all.len() {
-        let id = corvi_core.json_text(all[i].1, ["id"]) ?? ""
+        let id = corvi_text.json_text(all[i].1, ["id"]) ?? ""
         let names = corvi_core.reason_named(m.config.grounds, id, source.0, source.1)
         let st = v.style(ui.Style { border_w: 1.0, border: .Some(p.line), radius: 8.0, pad: ui.Insets.all(9.0) })
         v.col("link-$i", ui.Box { gap: 7.0, style: st }) { mut v =>
             v.row("id", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                entry_of(mut v, p, "entry", "What it follows from, ${i + 1}", "a principle or a decision", .Fixed(32.0), true, id) { move text => put("from", .Some(corvi_core.json_put(raw, ["$i", "id"], .Some(std.json.encode(text)))), is_locked) }
+                entry_of(mut v, p, "entry", "What it follows from, ${i + 1}", "a principle or a decision", .Fixed(32.0), true, id) { move text => put("from", .Some(corvi_text.json_put(raw, ["$i", "id"], .Some(std.json.encode(text)))), is_locked) }
                 if names.len() == 1 { button(mut v, p, "open", "Open", .Quiet, .Reason(.Open(m.config.grounds[names[0]].key.clone()))) }
-                if !is_locked { icon_button(mut v, p, "remove", .Close, "Remove it", p.muted, false, put("from", .Some(corvi_core.json_put(raw, ["$i"], .None)), false)) }
+                if !is_locked { icon_button(mut v, p, "remove", .Close, "Remove it", p.muted, false, put("from", .Some(corvi_text.json_put(raw, ["$i"], .None)), false)) }
             }
             if names.len() == 1 { prose(mut v, "says", m.config.grounds[names[0]].summary, 11.5, p.muted) } else if !is_locked { choices_for(m, p, raw, i, id, names.len() > 1, mut v) }
             v.col("text", ui.Box { h: .Fixed(74.0) }) { mut v => paper_view(m, p, part_name("because $i", paper), "because… why does this follow from it?", mut v) }
@@ -229,7 +229,7 @@ fn links_control(m: Model, p: Palette, raw: str, paper: str, is_locked: bool, mu
     let items: Vec<str> = []
     for (_, one) in all { items.push(one.clone()) }
     items.push("{\"id\":\"\",\"because\":\"\"}")
-    v.row("more", ui.Box {}) { mut v => button(mut v, p, "add", "+ Add what it follows from", .Quiet, put("from", .Some(corvi_core.json_list(items)), false)) }
+    v.row("more", ui.Box {}) { mut v => button(mut v, p, "add", "+ Add what it follows from", .Quiet, put("from", .Some(corvi_text.json_list(items)), false)) }
 }
 
 /// What a half-typed name may mean.
@@ -245,7 +245,7 @@ priv fn choices_for(m: Model, p: Palette, raw: str, link: u64, id: str, is_share
         let reference = corvi_core.reference_to(m.config.grounds, i)
         n += 1
         v.row_ix(n, ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            link_to(mut v, p, "pick", reference, put("from", .Some(corvi_core.json_put(raw, ["$link", "id"], .Some(std.json.encode(reference)))), false))
+            link_to(mut v, p, "pick", reference, put("from", .Some(corvi_text.json_put(raw, ["$link", "id"], .Some(std.json.encode(reference)))), false))
             clipped(mut v, "summary", one.summary, 11.5, ui.FACE_REGULAR, p.faint)
         }
     }

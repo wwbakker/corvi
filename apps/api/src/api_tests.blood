@@ -17,6 +17,10 @@ test "an older Corvi says less of a terminal" {
 /// Why a request is not read; empty when it is.
 fn unread<T: std.Json>(text: str) -> str { match (try std.json.decode<T>(text)) { .Ok(_) => "", .Err(bad) => "$text: ${bad.format()}" } }
 
+test "a size is in the largest unit that fits" {
+    assert leftover_size(900) == "900 kB" && leftover_size(2200) == "2 MB" && leftover_size(1_572_864) == "1.5 GB"
+}
+
 test "a request that says no more than it has to is read" {
     let root = "\"root\":{\"_tag\":\"change\",\"change\":\"A\"}"
     let problems = [

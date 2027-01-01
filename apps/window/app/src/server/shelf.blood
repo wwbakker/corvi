@@ -17,7 +17,7 @@ pub struct Shelf {
     entries: Vec<corvi_api.FeedbackEntry> = []
     pointers: Map<str, corvi_api.FlowPointer> = Map.new()
     /// The workflow of a change by its id; none when it has none.
-    flows: Vec<(str, Option<corvi_core.Flow>)> = []
+    flows: Vec<(str, Option<corvi_flow.Flow>)> = []
     /// What each was read with.
     flow_notes: Map<str, FlowNote> = Map.new()
     /// That of the change it was read for last.
@@ -284,13 +284,13 @@ fn Model.more_events(mut m: Model) {
 }
 
 /// The workflow of a change: none when it was not read yet, and a none in it when the change has none.
-fn Model.flow_known(m: Model, change: str) -> Option<Option<corvi_core.Flow>> {
+fn Model.flow_known(m: Model, change: str) -> Option<Option<corvi_flow.Flow>> {
     for (id, flow) in m.shelf.flows { if id == change { return .Some(flow.clone()) } }
     .None
 }
 
 /// The workflow the change at this place follows.
-fn Model.flow_of(m: Model, at: u64) -> Option<corvi_core.Flow> {
+fn Model.flow_of(m: Model, at: u64) -> Option<corvi_flow.Flow> {
     if at >= m.changes.len() { return .None }
     for one in m.flow_drafts { if one.change == m.changes[at].id { return .Some(one.flow.clone()) } }
     m.flow_known(m.changes[at].id) ?? .None
@@ -354,7 +354,7 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
         .Recent { path } => if (try std.json.decode<corvi_api.Directories>(body)) is .Ok(it) { m.shelf.recent.insert(path.clone(), move it.entries) }
         .IdeaProfiles { .. } => if (try std.json.decode<corvi_api.ProfileList>(body)) is .Ok(it) { m.take_profiles(corvi_core.offered(it.all.view_of(), [])) }
         .Branches { path } => if (try std.json.decode<corvi_api.BranchList>(body)) is .Ok(it) { m.shelf.branches.insert(path.clone(), move it) }
-        .Flow { change } => if (try std.json.decode<corvi_core.FlowAnswer>(body)) is .Ok(it) {
+        .Flow { change } => if (try std.json.decode<corvi_flow.FlowAnswer>(body)) is .Ok(it) {
             m.shelf.flows.retain({ one => one.0 != change })
             m.shelf.flow_notes.insert(change.clone(), FlowNote { revision: it.revision.clone(), problems: it.problems.clone(), warnings: it.warnings.clone(), waits: it.waits == .Some(true) })
             m.shelf.flows.push((change.clone(), move it.workflow))

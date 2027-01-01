@@ -3,19 +3,20 @@
 ## Owns
 
 The desktop app's window, in Blood, for macOS and Linux: a client of the server like the phone, which also starts and stops
-the server that it uses. A package uses only the ones that its row names:
+the server that it uses. A package uses only the ones that its row names, and of what is shared with the server (`../api`, `../text`, `../flow`) what its
+manifest names:
 
 | Package | What it is | Uses |
 | --- | --- | --- |
 | `app` | The window: its pages and dialogs, what it asks the server, and what it does with the desktop | all |
 | `editor` | A text that is edited: its lines, cursor, undo, finding, the rows between its lines that are not of it, what is underlined, and how it is drawn | `look`, `theme` |
-| `workflow` | The drawing of a workflow, and what the pointer and the keys do to it | `look`, `theme`, `icons`, `core` |
+| `workflow` | The drawing of a workflow, and what the pointer and the keys do to it | `look`, `theme`, `icons` |
 | `terminal` | A terminal that runs: its pane, icons and symbols, keys, and connection to the server | `look`, `theme`, `core` |
 | `tray` | The icon and its menu: in the tray of a Linux desktop over D-Bus, in the menu bar of macOS with AppKit. It has a namespace of its own, and knows rows, not what they do | none |
 | `look` | The parts every screen is made of | `theme`, `icons` |
 | `theme` | The colours of each theme, what lies behind everything in it, the raven, and the line around a workspace. The phone app has them from here, so every change of it offers phones an update | none |
 | `icons` | The icons, and how one is drawn. The phone app has them from here, so every change of it offers phones an update | none |
-| `core` | What the window knows and decides, without drawing or I/O: what follows from the server's answers, a workflow's edits, a Markdown file's blocks, what is wrong in a configuration file and what can be written there. The server uses its YAML and its workflow rules too | the types of the API |
+| `core` | What only the window knows and decides, without drawing or I/O: what follows from the server's answers, a Markdown file's blocks, what is wrong in a configuration file and what can be written there | none |
 
 `editor`, `workflow` and `terminal` do not know the window. They keep their own state and answer with what they want done or
 what they heard (`PadAsk`, `BenchSays`, `Said`); `app` does it, and says to the connections what a terminal wants (`Ask`).
@@ -47,7 +48,8 @@ The rules of what may be done, which are the server's, and putting an installed 
 - Without a server the window is over a made-up one (`app/src/sample`), for the pictures and the tests. It gets the window's
   requests and answers them in the server's JSON, so there is one way through the window and no page knows which it has. A
   page that reads something new gets its answer there; a test fails while a screen's question has none.
-- The types of the API are in `../api` (`corvi_api`), which the server uses too; those of a workflow are in `core`. `test/api.test.ts`
+- The types of the API are in `../api` (`corvi_api`), which the server uses too; a workflow, with its rules and its files, is in `../flow`
+  (`corvi_flow`), and the reading and editing of YAML and JSON in `../text` (`corvi_text`). Their tests run with the server's. `test/api.test.ts`
   holds the news that the window knows (`Topic` in `core/news.blood`) to `apps/api/shapes.json`.
 - The window finds `corvi` beside itself, starts it and ends it. One that dies is started again.
 - On Linux, helpers of the desktop do what Blood's toolkit does not: `notify-send`, `wl-paste`, `xdg-open`, and `hyprctl` or

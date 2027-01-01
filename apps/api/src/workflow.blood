@@ -1,4 +1,4 @@
-/// What is asked of a workflow, and the files that one is made of. `corvi_core` has the workflow itself, with its rules.
+/// What is asked of a workflow, and the files that one is made of. `corvi_flow` has the workflow itself, with its rules.
 namespace corvi_api
 
 /// Something you do to a workflow. `op` says what, and with it which of the others count: `done`, `proceed`, `jump`, `halt`,

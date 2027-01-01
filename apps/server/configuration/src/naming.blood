@@ -16,7 +16,7 @@ fn references_in(file: ConfigFile) -> Vec<Written> {
     let all: Vec<Written> = []
     match file.kind {
         .Workflow => {
-            let read = corvi_core.flow_in(file.text, file.id)
+            let read = corvi_flow.flow_in(file.text, file.id)
             if !read.reasons.is_empty() { return all }
             for i in 0..read.flow.steps.len() {
                 let step = read.flow.steps[i]
@@ -298,7 +298,7 @@ fn write_in_file(path: str, kind: Kind, way: [str], value: str) needs { std.sys.
         (real, std.text.from_utf8_lossy(std.sys.Fs.read(real)?), std.sys.Fs.lstat(real)?.mode.to_u32() & 0o777)
     }
     let (real, text, mode) = match read { .Ok(it) => it, .Err(error) => fail corvi_base.broken(corvi_base.io_failure(error)) }
-    let next = (if kind == .Workflow { corvi_core.yaml_set(text, way, value) } else { corvi_core.front_set(text, way, value) }) ?? fail corvi_base.wrong("it no longer reads as it did")
+    let next = (if kind == .Workflow { corvi_text.yaml_set(text, way, value) } else { corvi_text.front_set(text, way, value) }) ?? fail corvi_base.wrong("it no longer reads as it did")
     if (try corvi_base.write_with(real, next, mode)) is .Err(error) { fail corvi_base.broken(corvi_base.io_failure(error)) }
 }
 

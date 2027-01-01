@@ -75,7 +75,7 @@ priv fn down(from: Spot, to: Spot) -> Vec<Spot> {
 /// How wide a name of a way is, about.
 fn name_w(name: str) -> f32 { name.len().to_f32() * 6.2 + 10.0 }
 
-fn bench_map(flow: corvi_core.Flow, insides: corvi_core.Insides, moved: Moved) -> BenchMap {
+fn bench_map(flow: corvi_flow.Flow, insides: corvi_flow.Insides, moved: Moved) -> BenchMap {
     let steps: Vec<Area> = []
     for one in flow.steps {
         let is_moved = moved.ids.contains(one.id)
@@ -108,7 +108,7 @@ fn bench_map(flow: corvi_core.Flow, insides: corvi_core.Insides, moved: Moved) -
     map
 }
 
-priv fn BenchMap.lay_roads(mut b: BenchMap, flow: corvi_core.Flow) {
+priv fn BenchMap.lay_roads(mut b: BenchMap, flow: corvi_flow.Flow) {
     // The lanes that are taken: from where to where, and how far right with the name.
     let taken: Vec<(f32, f32, f32)> = []
     let targets: Vec<str> = [flow.start.clone()]
@@ -156,7 +156,7 @@ priv fn BenchMap.lay_roads(mut b: BenchMap, flow: corvi_core.Flow) {
 }
 
 /// The frames of the blocks around the steps that are in them, the outer ones first. A block without steps has none.
-priv fn BenchMap.frame_blocks(mut b: BenchMap, flow: corvi_core.Flow) {
+priv fn BenchMap.frame_blocks(mut b: BenchMap, flow: corvi_flow.Flow) {
     for i in 0..flow.blocks.len() {
         let area: Option<Area> = .None
         let depth: u64 = 0
@@ -193,7 +193,7 @@ pub enum Under {
 }
 
 /// The innermost block a place is in.
-fn BenchMap.block_at(b: BenchMap, flow: corvi_core.Flow, at: Spot) -> str {
+fn BenchMap.block_at(b: BenchMap, flow: corvi_flow.Flow, at: Spot) -> str {
     let found = ""
     for one in b.frames { if one.area.holds(at) { found = flow.blocks[one.block].id.clone() } }
     found
@@ -214,7 +214,7 @@ priv fn near(at: Spot, a: Spot, b: Spot) -> f32 {
 }
 
 /// What is at a place of the workflow. One that cannot be edited has no knobs.
-fn BenchMap.hit(b: BenchMap, flow: corvi_core.Flow, at: Spot, has_knobs: bool) -> Under {
+fn BenchMap.hit(b: BenchMap, flow: corvi_flow.Flow, at: Spot, has_knobs: bool) -> Under {
     // The one that is drawn last is on top.
     for k in 0..b.steps.len() {
         let i = b.steps.len() - 1 - k

@@ -6,7 +6,7 @@ Package {
     name: "corvi_workflow"
     entry: "corvi_desktop"
     deps: [
-        Dep { name: "corvi_core", source: .Path { path: "../core" } }
+        Dep { name: "corvi_flow", source: .Path { path: "../../flow" } }
         Dep { name: "corvi_icons", source: .Path { path: "../icons" } }
         Dep { name: "corvi_look", source: .Path { path: "../look" } }
         Dep { name: "corvi_theme", source: .Path { path: "../theme" } }

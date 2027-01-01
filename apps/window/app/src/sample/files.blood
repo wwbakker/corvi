@@ -225,8 +225,8 @@ fn index_of(files: [MadeFile], root: corvi_api.FileRoot) -> corvi_api.ConfigInde
         else {
             let builtin: Option<corvi_api.Original> = Option.None
             if root.tag == "workspace" { for other in files { if other.root.tag == "builtin" && other.path == last_part(one.path) { builtin = .Some(corvi_api.Original { key: "builtin:${corvi_core.identity_of(other.path)}", same: other.text == one.text }) } } }
-            let fields = (if kind == "workflow" { corvi_core.yaml_json(one.text) } else { corvi_core.front_of(one.text) }) ?? "{}"
-            out.files.push(corvi_api.ConfigFile { path: one.path.clone(), kind, id: id.clone(), key: "${root.tag}:$id", label: corvi_core.json_text(fields, ["label"]) ?? corvi_core.json_text(fields, ["summary"]) ?? "", builtin, text: .Some(one.text.clone()) })
+            let fields = (if kind == "workflow" { corvi_text.yaml_json(one.text) } else { corvi_text.front_of(one.text) }) ?? "{}"
+            out.files.push(corvi_api.ConfigFile { path: one.path.clone(), kind, id: id.clone(), key: "${root.tag}:$id", label: corvi_text.json_text(fields, ["label"]) ?? corvi_text.json_text(fields, ["summary"]) ?? "", builtin, text: .Some(one.text.clone()) })
         }
     }
     out

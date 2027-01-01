@@ -3,7 +3,7 @@ namespace corvi_desktop
 
 const SKETCH: str = "steps:\n  - {id: a, label: A, kind: agent, position: {x: 0, y: 0}}\n  - {id: b, label: B, kind: agent, position: {x: 0, y: 160}}\n  - {id: c, label: C, kind: user, position: {x: 300, y: 160}}\nedges:\n  - {from: a, to: b}\n  - {from: b}\n"
 
-priv fn drawn() -> Bench { Bench { of: "a", flow: .Some(corvi_core.flow_in(SKETCH, "sketch").flow) } }
+priv fn drawn() -> Bench { Bench { of: "a", flow: .Some(corvi_flow.flow_in(SKETCH, "sketch").flow) } }
 
 test "the pointer finds steps, their dots, ways and frames where they are drawn" {
     let b = drawn()
@@ -30,7 +30,7 @@ test "the pointer finds steps, their dots, ways and frames where they are drawn"
 test "ways around have a lane each, clear of the name of the one before" {
     let b = drawn()
     let .Some(flow) = b.flow.clone() else { assert false; return }
-    flow.edges = [corvi_core.FlowEdge { from: "b", to: "a", outcome: "changes-requested" }, corvi_core.FlowEdge { from: "b", to: "a", outcome: "again" }]
+    flow.edges = [corvi_flow.FlowEdge { from: "b", to: "a", outcome: "changes-requested" }, corvi_flow.FlowEdge { from: "b", to: "a", outcome: "again" }]
     let map = bench_map(flow, b.insides, Moved { ids: [], dx: 0.0, dy: 0.0 })
     let lanes: Vec<Road> = []
     for one in map.roads { if one.is_beside { lanes.push(one.clone()) } }

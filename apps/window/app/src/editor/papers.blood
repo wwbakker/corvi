@@ -320,7 +320,7 @@ fn Model.pads_on_screen(m: Model) -> Vec<(str, ui.Id)> {
         for part in ["panes", "own", "fields", "inside", spec.name.clone(), "text"] { path.push(part.clone()) }
         out.push((part_name(spec.name, name), paper_area(path.view_of())))
     }
-    let links = if kind == "decision" { corvi_core.json_members(corvi_core.json_at(corvi_core.front_of(m.words(name)) ?? "{}", ["from"]) ?? "[]").len() } else { 0 }
+    let links = if kind == "decision" { corvi_text.json_members(corvi_text.json_at(corvi_text.front_of(m.words(name)) ?? "{}", ["from"]) ?? "[]").len() } else { 0 }
     for i in 0..links {
         let path = page.clone()
         for part in ["panes", "own", "fields", "inside", "from", "link-$i", "text"] { path.push(part.clone()) }
