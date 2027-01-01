@@ -3,8 +3,8 @@ namespace corvi_base
 
 /// The log may become this long. Then its oldest lines go, until this is left: a file that is cut to exactly what it may be is
 /// too long again with the next line.
-const LOG_MOST: u64 = 250_000_000
-const LOG_KEPT: u64 = 200_000_000
+const LOG_MOST: u64 = 20_000_000
+const LOG_KEPT: u64 = 16_000_000
 const LOG_STEP: u64 = 1_000_000
 
 /// The file that the window puts the server's output in.

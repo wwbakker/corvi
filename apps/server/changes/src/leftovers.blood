@@ -18,6 +18,30 @@ fn entries_of(folder: str) -> Vec<(str, bool)> needs { std.sys.Fs } {
     all
 }
 
+/// The checkouts somewhere in a folder, by their paths from there. It looks through no link, and into no checkout but the folder itself.
+/// What it cannot look through can have a checkout with commits of its own, so it fails on that.
+fn checkouts_in(folder: str) -> Vec<str> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let found: Vec<str> = []
+    let ahead: Vec<str> = [""]
+    while (try ahead.pop()) is .Ok(inside) {
+        let all = match (try std.sys.Fs.list_lossless("$folder/$inside")) {
+            .Ok(it) => it
+            .Err(error) => if error.kind == .NotFound { continue } else { fail corvi_base.wrong("it is not known what is in it: ${corvi_base.io_failure(error)}") }
+        }
+        for name in all.invalid {
+            let stat = (try std.sys.Fs.stat_os(std.path.OsPath.from_str("$folder/$inside").join(name))).ok() ?? continue
+            if stat.kind == .Dir { fail corvi_base.wrong("$folder/$inside has a folder with a name that is not UTF-8 (${std.text.from_utf8_lossy(name)}): rename it first") }
+        }
+        for entry in all.entries {
+            if entry.kind != .Dir || entry.name == ".git" { continue }
+            let path = "$inside${entry.name}"
+            if git_kind("$folder/$path").is_empty() { ahead.push("$path/") } else { found.push(path) }
+        }
+    }
+    found.sort()
+    found
+}
+
 /// The folders that Corvi puts changes in, each once.
 fn change_roots() -> Vec<str> needs { corvi_settings.Settings } {
     let all: Vec<str> = []
@@ -150,6 +174,10 @@ pub fn leftovers_view() -> Vec<corvi_api.Leftover> needs { Changes, corvi_base.C
             let git = if name == ".git" { git_kind(one.path) } else if directory { git_kind("${one.path}/$name") } else { "" }
             entries.push(corvi_api.LeftoverEntry { name: name.clone(), directory, git })
         }
+        // Where not all can be looked through, deleting it is refused and says why.
+        for path in checkouts_in(one.path) ?? [] {
+            if path.contains("/") { entries.push(corvi_api.LeftoverEntry { name: path.clone(), directory: true, git: git_kind("${one.path}/$path") }) }
+        }
         all.push(corvi_api.Leftover { name: one.name.clone(), path: one.path.clone(), kilobytes: size, entries })
     }
     all
@@ -191,10 +219,7 @@ pub fn remove_leftover(name: str) needs { Changes, corvi_base.Commands, corvi_se
     if there.is_empty() { return }
     let folder = there[0].clone()
     let repositories: Vec<str> = []
-    for (inner, is_folder) in entries_of(folder) {
-        if !is_folder { continue }
-        take_out_of_git("$folder/$inner", "$name/$inner", mut repositories)?
-    }
+    for inner in checkouts_to_take_out(folder, name)? { take_out_of_git("$folder/$inner", "$name/$inner", mut repositories)? }
     delete_folder(folder, repositories)?
 }
 
@@ -215,9 +240,16 @@ fn remove_stray(id: str, name: str) needs { Changes, corvi_base.Commands, corvi_
     let repositories: Vec<str> = []
     // What is in it first: a clone that goes takes everything along. When a later one refuses, the clones before it are gone, and their
     // commits are with their sources.
-    for (inner, is_folder) in entries_of(folder) { if is_folder { take_out_of_git("$folder/$inner", "$id/$name/$inner", mut repositories)? } }
+    for inner in checkouts_to_take_out(folder, "$id/$name")? { take_out_of_git("$folder/$inner", "$id/$name/$inner", mut repositories)? }
     take_out_of_git(folder, "$id/$name", mut repositories)?
     delete_folder(folder, repositories)?
+}
+
+fn checkouts_to_take_out(folder: str, told: str) -> Vec<str> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    match (try checkouts_in(folder)) {
+        .Ok(found) => found
+        .Err(refusal) => fail corvi_base.wrong("$told: ${refusal.message()}")
+    }
 }
 
 /// Has a clone give its commits to its source and go, and adds the repository of a worktree to those that have to forget it, after

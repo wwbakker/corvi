@@ -1,7 +1,7 @@
 /** What lies in the folder of the changes and belongs to none: found, and deleted without losing work. */
 import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, rmdir, symlink, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import type { Answer } from "../src/api.ts";
 import { changeWith, commit, worktree } from "../src/checkouts.ts";
@@ -81,6 +81,23 @@ test.skipIf(process.platform === "darwin")(
   },
 );
 
+// macOS has no such names.
+test.skipIf(process.platform === "darwin")(
+  "a folder that cannot be named is not passed over: a checkout can be in it",
+  async () => {
+    await mkdir(at("UNNAMED", "home"), { recursive: true });
+    const odd = Buffer.concat([Buffer.from(`${at("UNNAMED", "home")}/caf`), Buffer.from([0xe9])]);
+    await mkdir(odd);
+    const refused = await remove("UNNAMED");
+    expect([refused.status, JSON.stringify(refused.body)]).toEqual([
+      400,
+      expect.stringContaining("not UTF-8"),
+    ]);
+    await rmdir(odd);
+    expect((await remove("UNNAMED")).status).toBe(200);
+  },
+);
+
 test("a finished change leaves nothing over", async () => {
   await changeWith(api, "DONE", worktree(shop));
   expect((await api.post("/api/changes/DONE/cancel", {})).status).toBe(200);
@@ -116,6 +133,43 @@ test("a clone in it gives its commits to its repository before it goes", async (
   expect((await remove("CLONE")).status).toBe(200);
   expect(existsSync(at("CLONE"))).toBe(false);
   expect(await git(shop, "log", "-1", "--format=%s", "CLONE")).toBe("only in the clone");
+});
+
+test("a checkout deep in a folder is named and taken care of as one at its top", async () => {
+  const site = await repository(corvi.root(), "deep-site");
+  const clone = at("DEEP", "home", "work", "clone");
+  await git(corvi.root(), "clone", "--quiet", shop, clone);
+  await git(clone, "config", "corvi.source", shop);
+  await git(clone, "switch", "--quiet", "--create", "in-the-deep");
+  await commit(clone, { "work.txt": "work\n" }, "deep in the folder");
+  const tree = at("DEEP", "home", "work", "tree");
+  await git(site, "worktree", "add", "--quiet", "--detach", tree);
+  // What a link leads to is not in the folder.
+  await symlink(shop, at("DEEP", "home", "link"));
+  const [left] = await list();
+  expect(left?.entries).toEqual([
+    { name: "home", directory: true },
+    { name: "home/work/clone", directory: true, git: "repository" },
+    { name: "home/work/tree", directory: true, git: "worktree" },
+  ]);
+
+  await git(clone, "config", "corvi.source", join(corvi.root(), "nowhere"));
+  expect((await remove("DEEP")).status).toBe(400);
+  expect(existsSync(join(clone, "work.txt"))).toBe(true);
+  // As root everything can be read.
+  if (process.getuid?.() !== 0) {
+    const closed = at("DEEP", "home", "closed");
+    await mkdir(closed, { mode: 0o000 });
+    const refused = await remove("DEEP");
+    expect([refused.status, JSON.stringify(refused.body)]).toEqual([400, expect.stringContaining(closed)]);
+    await rmdir(closed);
+  }
+
+  await git(clone, "config", "corvi.source", shop);
+  expect((await remove("DEEP")).status).toBe(200);
+  expect(existsSync(at("DEEP"))).toBe(false);
+  expect(await git(shop, "log", "-1", "--format=%s", "in-the-deep")).toBe("deep in the folder");
+  expect(await git(site, "worktree", "list")).not.toContain("DEEP");
 });
 
 test("a clone that cannot give its commits away stops it, and nothing is deleted", async () => {

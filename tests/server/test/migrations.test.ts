@@ -1,5 +1,6 @@
 /** What an earlier Corvi left behind, converted once when the server starts. */
 import { expect, test } from "bun:test";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { until } from "@corvi/test-support/wait";
 import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
@@ -159,6 +160,9 @@ const corvi = suite("suite-migrations", {
         record("3:1:30", "stopped", STEPS),
       ),
     );
+    for (const path of ["client/app.js", "corvi-app-4100.pid", "sandboxes/shop/home/mine.txt"])
+      await Bun.write(`${root}/state/corvi/${path}`, "x");
+    await Bun.write(`${root}/state/corvi/unused-images.json`, JSON.stringify({ "corvi-environment:a1": 1 }));
     const shopOf = `${root}/projects/home/shop`;
     await Bun.write(`${shopOf}/PROJECT.md`, "---\ntitle: Shop\n---\n");
     const old =
@@ -305,10 +309,12 @@ test("the secrets of the config file are in a file of their own, and in no copy 
 test("what could not be converted is told, once", async () => {
   const told = async (): Promise<{ title: string }[]> =>
     (await api.get("/api/event-log?kind=migration.failed")).body.events;
-  await until(async () => (await told()).length, 9);
+  await until(async () => (await told()).length, 11);
   expect((await told()).map(({ title }) => title).sort()).toEqual([
+    "A folder of an older Corvi is on the Leftovers page",
     "A project's repository is still a folder",
     "A project's repository is still a folder",
+    "Images of when Corvi ran work in containers can still be on this computer",
     'The harness profile "claude" of Away runs only where it is chosen',
     "The schedule braces has words in braces, which are filled in now",
     "The schedule broken was left as it is, and does not run",
@@ -377,6 +383,20 @@ test("a job of the CI that got no runner is told from one that was stopped, and 
   ]);
 });
 
+test("what only an older version used is gone, and the home of a sandbox is left over for the user", async () => {
+  const names = await readdir(join(corvi.root(), "state", "corvi"));
+  for (const old of ["client", "corvi-app-4100.pid", "sandboxes", "unused-images.json"])
+    expect(names).not.toContain(old);
+  expect((await api.get("/api/ext/leftovers/list")).body).toMatchObject([
+    { name: "old-sandbox-shop", entries: [{ name: "home", directory: true }] },
+  ]);
+  expect(await corvi.file("changes/old-sandbox-shop/home/mine.txt")).toBe("x");
+  const { events } = (await api.get("/api/event-log?kind=migration.failed")).body;
+  const told = events.map(({ detail }: { detail?: string }) => detail ?? "").join("\n");
+  expect(told).toContain("podman rmi corvi-environment:a1");
+  expect(told).toContain(join(corvi.root(), "changes", "old-sandbox-shop"));
+});
+
 test("each conversion is written down, so that a second start changes nothing", async () => {
   const config = await corvi.json("config.json");
   expect(config.ownKey).toEqual({ kept: true });
@@ -397,6 +417,7 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-30-closed-projects",
     "2026-12-31-schedules-apart",
     "2026-12-31-runs-not-started",
+    "2027-01-01-state-of-older-versions",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   // The first look at the schedules can still be to come. It turns off what nobody approved, once.
@@ -406,7 +427,7 @@ test("each conversion is written down, so that a second start changes nothing", 
   expect(await read()).toEqual(converted);
   const { events } = (await api.get("/api/event-log?limit=100")).body;
   const kinds = events.map(({ kind }: { kind: string }) => kind);
-  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(9);
+  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(11);
 });
 
 test("notes are the change's own file", async () => {

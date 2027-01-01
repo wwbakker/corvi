@@ -427,7 +427,7 @@ fn leftovers_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
             v.row("head", ui.Box { align: .Center }) { mut v =>
                 say(mut v, "title", "Left behind", 14.0, ui.FACE_SEMIBOLD, p.text)
                 push(mut v)
-                say(mut v, "count", "${list.len()} director${if list.len() == 1 { "y" } else { "ies" }} from changes that are done", 12.0, ui.FACE_REGULAR, p.muted)
+                say(mut v, "count", "${list.len()} director${if list.len() == 1 { "y" } else { "ies" }}", 12.0, ui.FACE_REGULAR, p.muted)
             }
             for i in 0..list.len() { left_row(m, p, list[i], mut v) }
         }
@@ -441,7 +441,7 @@ priv fn left_row(m: Model, p: Palette, one: corvi_api.Leftover, mut v: ui.View<M
         v.row("one", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             icon_button(mut v, p, "fold", if is_open { .ChevronDown } else { .ChevronRight }, "What is in it", p.muted, false, .Machine(.Unfold(one.name.clone())))
             say(mut v, "name", corvi_core.plain(one.name), 13.5, ui.FACE_MEDIUM, p.text)
-            clipped(mut v, "about", "${corvi_api.leftover_size(one.kilobytes)} · ${count_of(one.entries.len(), "item")} · ${one.path}", 12.5, ui.FACE_REGULAR, p.muted)
+            clipped(mut v, "about", "${corvi_api.leftover_size(one.kilobytes)} · ${count_of(one.entries.filter({ it => !it.name.contains("/") }).len(), "item")} · ${one.path}", 12.5, ui.FACE_REGULAR, p.muted)
             button(mut v, p, "delete", if is_going { "Deleting…" } else { "Delete…" }, if is_going { .Off } else { .Plain }, .Machine(.AskDelete(one.name.clone())))
         }
         if !is_open { return }

@@ -440,6 +440,9 @@ The **Leftovers** page lists, with their size:
   `<change>/<directory>`. Part of it are `transcripts`, `subagents`, `shelves`, `extensions`, `feedback-images` and what
   begins with a dot.
 
+`old-sandbox-…` and `old-container-…` are of the first kind: the homes of sandboxes and containers of when Corvi had those, which
+an update moved here once. They can have copies of your logins.
+
 The second kind is mostly a checkout that could not be removed as a whole, because a program still wrote in it or its files
 could not be deleted. Git forgets such a worktree and leaves the files. Completing or cancelling archives them with the
 change, and says so in its result and at the step **archive the change** on the dashboard.
@@ -450,7 +453,7 @@ deleted: look at it yourself.
 
 Deletion refuses a directory in a changes root that still has `change.json`, and deleting one in a
 finished change leaves the change itself in the archive.
-Repositories and registered worktrees are identified in the confirmation; removed worktrees are
+Repositories and registered worktrees are identified in the confirmation, also those deeper in the directory; removed worktrees are
 pruned from Git's registration. Inspect the contents before confirming deletion.
 
 ## Other actions

@@ -7,7 +7,7 @@ fn sample_leftovers() -> Vec<corvi_api.Leftover> {
         entries: [corvi_api.LeftoverEntry { name: ".git", directory: false, git: "worktree" }, corvi_api.LeftoverEntry { name: "node_modules", directory: true, git: "" }]
     }, corvi_api.Leftover {
         name: "example-api-2f4c", path: "~/changes/example-api-2f4c", kilobytes: 8
-        entries: [corvi_api.LeftoverEntry { name: "notes.md", directory: false, git: "" }, corvi_api.LeftoverEntry { name: "example-api", directory: true, git: "worktree" }]
+        entries: [corvi_api.LeftoverEntry { name: "notes.md", directory: false, git: "" }, corvi_api.LeftoverEntry { name: "example-api", directory: true, git: "worktree" }, corvi_api.LeftoverEntry { name: "scratch", directory: true, git: "" }, corvi_api.LeftoverEntry { name: "scratch/tools/example-lib", directory: true, git: "repository" }]
     }]
 }
 
