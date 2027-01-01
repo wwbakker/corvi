@@ -31,6 +31,9 @@ pub fn set_shared(folder: str, is_shared: bool) needs { corvi_base.Commands } fa
     if is_shared { let _ = must(folder, ["config", "--local", SHARED, "true"])? } else if line(folder, ["config", "--local", "--get", SHARED]).is_some() { let _ = must(folder, ["config", "--local", "--unset-all", SHARED])? }
 }
 
+/// Where `origin` leads as it was set here. Git itself answers with what the user has it make of an address.
+pub fn origin_as_set(folder: str) -> str needs { corvi_base.Commands } { line(folder, ["config", "--local", "--get", "remote.origin.url"]) ?? "" }
+
 /// Has `origin` lead there. What was known of the branches of another one goes.
 pub fn set_origin(folder: str, url: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     if remote_url(folder, "origin") == Option.Some(url.clone()) { return }

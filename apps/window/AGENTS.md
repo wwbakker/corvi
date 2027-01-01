@@ -24,9 +24,13 @@ All but `core` and `tray` share the namespace `corvi_desktop`, so a name needs n
 package. The folders of `app/src` are for people: Blood ignores them.
 
 Inside `app` some parts work the same way without being a package: git (`app/src/files/git.blood`), files that are made,
-moved and deleted (`placing.blood`), the tree (`tree.blood`), the directories of the disk (`disk.blood`), a feedback entry (`app/src/feedback/triage.blood`), and moving
-what others name (`app/src/configuration/moving.blood`). Each has a structure of its own with its own methods, never the
+moved and deleted (`placing.blood`), the tree (`tree.blood`), the directories of the disk (`disk.blood`), a feedback entry (`app/src/feedback/triage.blood`), moving
+what others name (`app/src/configuration/moving.blood`), and the dialogs of a schedule (`app/src/pages/schedule_form.blood`) and of a
+new terminal (`app/src/terminal/terminal_form.blood`). Each has a structure of its own with its own methods, never the
 window's `Model`, and answers with `WindowAsk`s, which `Model.do_asked` carries out. `test/parts.test.ts` holds them to that.
+
+What a dialog keeps is in `OpenDialog` (`app/src/window/over.blood`), and gone when it closes: open and close one only with
+`Model.open_dialog` and `Model.close_dialog`. Some dialogs still have fields in `Model`; give a new one its state there.
 
 Every tree goes by `tree.blood` for its keys and `lines.blood` for its rows: change them there, for all of them. The keys that
 `Ctrl+Space` shows on a page are dealt out by `window/leader.blood` in the order of the parts a page gives it (`Model.parts`), and `window/found.blood` finds the controls
@@ -45,6 +49,8 @@ The rules of what may be done, which are the server's, and putting an installed 
 ## Invariants
 
 - Nothing that takes time is done on the thread that draws.
+- The window is drawn after a message of a person or a timer, and otherwise only when a part of the loop's turn answers that it has to be
+  (`Need`, in `app/src/window/turn.blood`): a connection that says something [wakes the loop and draws nothing](../../docs/principles/decisions/window-watches-its-connections.decision.md).
 - Without a server the window is over a made-up one (`app/src/sample`), for the pictures and the tests. It gets the window's
   requests and answers them in the server's JSON, so there is one way through the window and no page knows which it has. A
   page that reads something new gets its answer there; a test fails while a screen's question has none.

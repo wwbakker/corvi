@@ -57,6 +57,16 @@ fn groups() -> Vec<Group> {
             "<checkout>/.corvi/ in any folder. Files are made and edited in the window, in the Files"
             "of a project or a workspace (a checkout's in the change's Files tab), or with your own tools."
         ] }
+        Group { name: "checks", title: "the checks of this change's pull requests on GitHub, to wait for", notes: [
+            "await answers once every pull request of the change is green (exit 0), or once one cannot become so"
+            "by waiting (exit 5): a job failed, never got a runner, the pull request conflicts with its base, or"
+            "no check began. It waits up to --wait-seconds (300 by default, 1800 at most, 0 to check how they stand"
+            "now), then answers timeout (exit 6) with what still runs: await again. With --all it goes on after a"
+            "failure until all have ended, which a job has to wait for before it can run again."
+            ""
+            "The server asks GitHub, once for everybody who waits, so do not poll with gh beside it. Run a long"
+            "await in a background shell where your harness has one, and unpiped: `| tail` ends with its own exit code."
+        ] }
         Group { name: "harness", title: "the programs a pane can run, and the profiles that configure them", notes: [
             "A harness is the program a pane runs; 'harness list' names the ones this server has, the key each"
             "is chosen by (harness:pi), and which can run on its machine (installed, and not turned off in"

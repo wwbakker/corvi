@@ -209,7 +209,7 @@ test "a click beside an open menu closes it, and does nothing else" {
 
 test "an option of a menu is picked with a click, over what lies under it" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
-    assert d.click("body/page/head/header/menu-1")
+    assert d.click("body/page/head/header/Choice.Step")
     assert d.m.menu_open() == .Some(.Step)
     assert d.take("Go to Human review")
     assert d.m.hung is .None
@@ -218,29 +218,29 @@ test "an option of a menu is picked with a click, over what lies under it" {
 
 test "a menu does not move what is beside its button" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
-    let before = d.w.rect_of(place_of("body/page/head/header/menu-2"))
+    let before = d.w.rect_of(place_of("body/page/head/header/Choice.Phase"))
     d.m.update(.Toggle(.Step))
     d.show()
-    assert d.w.rect_of(place_of("body/page/head/header/menu-2")) == before
+    assert d.w.rect_of(place_of("body/page/head/header/Choice.Phase")) == before
 }
 
 test "a dialog keeps clicks from the page, and closes with Escape or beside it" {
     let d = Desk.opened([.Show(.Power)])
     assert d.click("$PAGES/events")
     assert d.m.screen == .Archive
-    assert d.m.dialog is .None
+    assert d.m.dialog() is .None
     d.m.update(.Show(.NewTerminal))
     d.show()
     assert d.click("dialog/middle/panel/title")
-    assert d.m.dialog == .Some(.NewTerminal)
+    assert d.m.dialog() == .Some(.NewTerminal)
     d.send(.Key { key: .Escape })
-    assert d.m.dialog is .None
+    assert d.m.dialog() is .None
 }
 
 test "a project is made by typing and clicking" {
     let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Show(.NewProject)])
     assert d.click("dialog/middle/panel/actions/do")
-    assert d.m.dialog is .Some(_)
+    assert d.m.dialog() is .Some(_)
     assert d.click("dialog/middle/panel/fields/inside/name/entry/field")
     d.send(.Commit { text: "Search" })
     assert d.m.text(.ProjectTitle) == "Search"
@@ -266,7 +266,7 @@ test "a new idea takes typing at once, and Enter starts the next line" {
     d.send(.Commit { text: "Because." })
     assert d.m.idea_plan() == "# Search\nBecause."
     assert d.click("body/page/title-bar/create")
-    assert d.m.changes[d.m.changes.len() - 1].title == "Search"
+    assert d.m.changes.any({ one => one.title == "Search" })
 }
 
 test "a theme is worn at once" {
@@ -286,7 +286,7 @@ test "Enter on a button of the new idea presses it, and in another field adds no
     d.w.input_with(mut d.m, .Focus { id: place_of("body/page/title-bar/create") }, draw, answer)
     d.send(.Key { key: .Enter })
     assert d.m.idea_plan().is_empty()
-    assert d.m.changes[d.m.changes.len() - 1].title == "Search"
+    assert d.m.changes.any({ one => one.title == "Search" })
 }
 
 test "a click on another view brings the panel back with it" {
@@ -325,7 +325,7 @@ test "the new idea has its repositories on a tab of their own, and its plan besi
     assert d.click("$form/side/tabs/Repositories/open")
     assert d.is_there("$form/plan") && !d.is_there("$inside/project") && d.is_there("$inside/repositories")
     assert d.click("$inside/repositories/recent/row-0/recent-0")
-    assert d.m.repos[0].len() == 1 && d.is_there("$form/side/tabs/Repositories · 1/open")
+    assert d.m.idea_repositories.len() == 1 && d.is_there("$form/side/tabs/Repositories · 1/open")
     assert d.click("$form/side/tabs/Idea/open")
     // One click picks a project.
     assert d.click_on(place_of("$inside/project/choices").index(0).child("choice-1")) && !d.m.idea_project().is_empty()
@@ -386,9 +386,9 @@ test "Ctrl+Enter confirms a dialog with a text of several lines, and Enter does 
     let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))])
     assert d.click("dialog/middle/panel/fields/inside/asks/paper/pad")
     d.send(.Key { key: .Enter })
-    assert d.m.dialog == .Some(.Schedule) && d.m.words("schedule").contains("\n")
+    assert d.m.dialog() == .Some(.Schedule) && d.m.words("schedule").contains("\n")
     d.send(.Key { key: .Enter, mods: ui.Mods { ctrl: true } })
-    assert d.m.dialog is .None
+    assert d.m.dialog() is .None
 }
 
 /// The window with this height, and what of the dialog is not in it.
@@ -406,7 +406,7 @@ test "every dialog has its title and its buttons in a low window too, also with 
     let seen: Vec<Dialog> = []
     for scene in scenes() {
         let d = Desk.opened(scene.msgs)
-        let Some(dialog) = d.m.dialog else { continue }
+        let Some(dialog) = d.m.dialog() else { continue }
         seen.push(dialog)
         // A click on a file goes to it: this one has no buttons.
         std.test.assert_eq(scene.name, d.cut_off(500.0), if dialog == .GoToFile { "no actions" } else { "" })
@@ -417,18 +417,18 @@ test "every dialog has its title and its buttons in a low window too, also with 
     let all: Vec<corvi_api.ImportableSkill> = []
     for i in 0..40u64 { all.push(corvi_api.ImportableSkill { name: "skill-$i", folder: "/skills", folder_label: "/skills" }) }
     skills.m.config.skills = .Some(all)
-    skills.m.dialog = .Some(.ImportSkills)
+    skills.m.open_dialog(.ImportSkills)
     std.test.assert_eq("skills", skills.cut_off(500.0), "")
     let sessions = Desk.opened([.Go(.Project { at: 1, view: .Overview }), .Show(.NewTerminal)])
-    for i in 0..10u64 { sessions.m.sessions.push(corvi_api.HarnessSession { harness: "claude", id: "s$i", cwd: "", where_: "", updated_at: "" }) }
+    for i in 0..10u64 { sessions.m.over.terminal.sessions.push(corvi_api.HarnessSession { harness: "claude", id: "s$i", cwd: "", where_: "", updated_at: "" }) }
     std.test.assert_eq("sessions", sessions.cut_off(500.0), "")
     let commit = Desk.opened([.Go(.Change { at: 2, view: .Files }), .Files(.AskCommit)])
     commit.m.cabinet.git.problem = "Not all of it could be committed."
     for i in 0..3u64 { commit.m.cabinet.git.results.push(corvi_api.CommitResult { repo: "/r$i", name: "r$i", ok: false, error: "A hook refused it." }) }
-    assert commit.m.dialog == .Some(.Commit)
+    assert commit.m.dialog() == .Some(.Commit)
     std.test.assert_eq("commit", commit.cut_off(500.0), "")
     let picture = Desk.opened([.Go(.Feedback)])
-    picture.m.dialog = .Some(.EntryPicture)
+    picture.m.open_dialog(.EntryPicture)
     std.test.assert_eq("a picture has no title", picture.cut_off(500.0), "no title")
     let browsing = Desk.opened([.Show(.NewProject), .Disk(.Open { destination: .Repository, from: "", workspace: "default" })])
     std.test.assert_eq("browsing", browsing.cut_off(500.0), "")
@@ -445,7 +445,7 @@ test "the dialog of new feedback stays where it is when repositories are added" 
 test "the dialog of a schedule offers a change for what can have one, and not for what is for a project alone" {
     let boxes = "dialog/middle/panel/fields/inside"
     for (option, is_asked) in [(0u64, true), (3, false)] {
-        let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Pick { choice: .ScheduleTarget, option }])
+        let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Schedule(.Target(option))])
         assert d.is_there("$boxes/waits") && d.is_there("$boxes/makes") == is_asked && d.is_there("$boxes/needs") != is_asked
     }
 }
@@ -480,8 +480,8 @@ test "Edit prompt opens the file that Start sends, the workspace's or the projec
 test "a schedule is approved beside its button, and what is out of sight in its dialog is scrolled to" {
     let begun = Desk.opened([.Go(.Project { at: 1, view: .Schedules })])
     assert begun.click("$SHOWN_PLACE/scroll/schedules/does/new") && begun.w.focused() == scrolled_field("name")
-    let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Pick { choice: .ScheduleTarget, option: 2 }])
-    d.m.office.problem = "Another window saved this schedule. Read it again."
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Schedule(.Target(2))])
+    d.m.over.schedule.problem = "Another window saved this schedule. Read it again."
     std.test.assert_eq("with a problem", d.cut_off(500.0), "")
     assert d.w.rect_of(place_of("dialog/middle/panel/told")) is .Some(told) && told.y >= 0.0 && told.y + told.h <= 500.0
     // It is below what shows, and the button does not move with it.
@@ -495,21 +495,21 @@ test "a schedule is approved beside its button, and what is out of sight in its 
     d.show()
     assert d.w.rect_of(waits) is .Some(it) && it.y >= list.y && it.y + it.h <= list.y + list.h
     assert d.w.rect_of(place_of("dialog/middle/panel/actions/do")) == keep
-    let was = d.m.has(.ScheduleWaits)
-    assert d.click("dialog/middle/panel/fields/inside/waits") && d.m.has(.ScheduleWaits) != was
+    let was = d.m.over.schedule.waits
+    assert d.click("dialog/middle/panel/fields/inside/waits") && d.m.over.schedule.waits != was
 }
 
 test "Escape closes a dialog, also one that was opened with a button and has no field" {
     let d = Desk.opened([.Go(.Settings { page: LOCATIONS })])
     assert d.click("body/page/behind/sheet/content/settings/inside/archiveRoot/row/browse")
-    assert d.m.dialog == .Some(.ChooseDirectory)
+    assert d.m.dialog() == .Some(.ChooseDirectory)
     d.send(.Key { key: .Escape })
-    assert d.m.dialog is .None
+    assert d.m.dialog() is .None
     assert d.click("body/page/behind/sheet/content/settings/inside/archiveRoot/row/browse")
     // A click in the dialog leaves the focus nowhere.
     assert d.click("dialog/middle/panel/fields/inside/walk/tools/hidden")
     d.send(.Key { key: .Escape })
-    assert d.m.dialog is .None
+    assert d.m.dialog() is .None
 }
 
 test "the insights of a project are read with clicks and keys" {

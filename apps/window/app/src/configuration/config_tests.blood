@@ -102,11 +102,11 @@ test "leaving with edits asks, and saves them on the way" {
     let name = m.open_prompt()
     m.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
     m.update(.Go(.Archive))
-    assert m.dialog == .Some(.Unsaved) && m.unsaved() == "Unsaved changes to hello.prompt.md" && m.screen is .Workspace { view: .Files, .. }
+    assert m.dialog() == .Some(.Unsaved) && m.unsaved() == "Unsaved changes to hello.prompt.md" && m.screen is .Workspace { view: .Files, .. }
     m.update(.Setting(.SaveAndLeave))
     assert m.sent().starts_with("PUT /files/save") && m.screen is .Workspace { view: .Files, .. }
     m.granted(.Kept { name }, 200, "{\"revision\":\"r2\"}")
-    assert m.screen is .Archive && m.dialog is .None
+    assert m.screen is .Archive && m.dialog() is .None
     let again = on_config()
     let other = again.open_prompt()
     again.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
@@ -122,7 +122,7 @@ test "every way off the page asks about edits, and so does closing the window fr
         let _ = m.open_prompt()
         m.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
         m.update(msg.clone())
-        assert m.dialog == .Some(.Unsaved) && m.screen is .Workspace { view: .Files, .. } && m.prefs.leaving == .Some(msg.clone())
+        assert m.dialog() == .Some(.Unsaved) && m.screen is .Workspace { view: .Files, .. } && m.prefs.leaving == .Some(msg.clone())
     }
     // The page was left without asking, as when its change is made: the edits are still there to lose.
     let m = on_config()
@@ -130,9 +130,9 @@ test "every way off the page asks about edits, and so does closing the window fr
     m.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
     m.go(.Archive)
     m.update(.Go(.Events))
-    assert m.screen is .Events && m.dialog is .None
+    assert m.screen is .Events && m.dialog() is .None
     m.update(.CloseWindow)
-    assert m.dialog == .Some(.Unsaved) && !m.wants_close
+    assert m.dialog() == .Some(.Unsaved) && !m.wants_close
     m.update(.Setting(.SaveAndLeave))
     assert m.sent().contains("PUT /files/save") && !m.wants_close
     m.granted(.Kept { name }, 200, "{\"revision\":\"r2\"}")
@@ -165,7 +165,7 @@ test "a move asks when other files name what moves, and a skill gets its folder'
     m.update(.Files(.Name))
     assert m.sent() == "GET /config/references?root=workspace&workspace=w&from=skills%2Freview&to=skills%2Fcheck \n"
     m.config_heard(.References, 200, "{\"references\":[{\"holder\":\"file\",\"where\":\"a.harness.md\",\"value\":\"review\",\"rewritten\":\"check\"}]}")
-    assert m.dialog == .Some(.MoveReferences) && m.sent().is_empty()
+    assert m.dialog() == .Some(.MoveReferences) && m.sent().is_empty()
     m.update(.Config(.Move { rewrite: true }))
     assert m.sent() == "POST /config/move?workspace=w {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"w\"},\"from\":\"skills/review\",\"to\":\"skills/check\",\"rewrite\":true}\n"
     m.config_heard(.Moved { from: "Work-own/skills/review", mount: 0 }, 200, "{\"file\":\"skills/check\",\"rewritten\":1}")

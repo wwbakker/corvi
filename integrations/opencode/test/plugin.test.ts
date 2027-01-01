@@ -11,7 +11,7 @@ import { created, delivered, ended, queued, started } from "./events.ts";
 /** The whole plugin as opencode runs it, on a fake opencode and a `corvi` that records its calls. */
 
 let root = "";
-const VARIABLES = ["PATH", "CORVI_SESSION_ID", "OPENCODE_SESSION_ID", "CORVI_SUBAGENT_ID", "CORVI_QUESTIONS"];
+const VARIABLES = ["PATH", "CORVI_SESSION_ID", "OPENCODE_SESSION_ID", "CORVI_SUBAGENT_ID", "CORVI_CHANGE_ID"];
 const saved = new Map(VARIABLES.map((name) => [name, process.env[name]]));
 
 beforeAll(async () => {

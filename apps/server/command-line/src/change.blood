@@ -61,6 +61,9 @@ fn change_operations() -> Vec<Operation> {
             places: ["phase"]
         }
         Operation {
+            name: "change.review-threads", words: "change review-threads", tool: "change", is_for_projects: false, summary: "the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote"
+        }
+        Operation {
             name: "change.repository.list", words: "change repository list", tool: "change", is_for_projects: false, summary: "the change's repositories, with the names remove takes"
         }
         Operation {
@@ -109,6 +112,7 @@ fn run_change(name: str, mut context: Context, given: Given) -> Outcome needs { 
             let answer = context.send("PATCH", context.of_change("")?, .Some(object([("state", str_value(phase))])), "")?
             done(answer, "$id is now ${corvi_base.text_field(answer, "state") ?? phase}")
         }
+        "change.review-threads" => review_threads(context)?
         "change.repository.list" => {
             let all = context.get(context.of_change("/repos")?)?
             let lines = [repository_line(it) for it in corvi_base.items_in(all)]

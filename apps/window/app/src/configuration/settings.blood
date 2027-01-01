@@ -51,6 +51,8 @@ pub struct Preferences {
     filling: Vec<(str, str)> = []
     /// What was to be done when the draft held it up.
     leaving: Option<Msg> = Option.None
+    /// What was begun in the window is not asked about, while that is done.
+    leaves_drafts: bool = false
     /// What can be chosen in a workspace, by its id, and in a project, by its key. Corvi's own is under no name.
     choices: Map<str, Vec<corvi_api.Profile>> = Map.new()
     harnesses: Map<str, corvi_api.Harnesses> = Map.new()
@@ -499,16 +501,25 @@ priv fn Model.is_away_from(m: Model, n: corvi_api.Notice) -> bool {
     if m.project_at(n.workspace, n.project) is .Some(at) { m.is_away(.Project { at, view: .Overview }) } else { false }
 }
 
-/// Whether this would leave unsaved work: then a dialog asks first.
+/// Whether this would leave unsaved work, or end the window with something that was begun in it: then a dialog asks first. The last is
+/// asked when nothing is unsaved any more.
 fn Model.is_held(mut m: Model, msg: Msg) -> bool {
-    if m.unsaved().is_empty() { return false }
-    let leaves = match msg {
+    let leaves = if m.unsaved().is_empty() { m.would_lose_drafts(msg) } else { m.ends_by(msg) || m.leaves_edits(msg) }
+    if !leaves { return false }
+    m.settle()
+    m.prefs.leaving = .Some(msg.clone())
+    m.open_dialog(.Unsaved)
+    // Nobody sees the question otherwise.
+    if m.is_away || msg is .Quit { m.wants_front = true }
+    true
+}
+
+/// Whether this goes to a page without the unsaved work.
+priv fn Model.leaves_edits(m: Model, msg: Msg) -> bool {
+    match msg {
         .Go(to) => m.is_away(to)
         .Back => m.past.len() > 0 && m.is_away(m.past[m.past.len() - 1])
         .Forward => m.future.len() > 0 && m.is_away(m.future[m.future.len() - 1])
-        // One that is only put away keeps its edits.
-        .CloseWindow => !m.stays
-        .Quit | .Machine(.BeginAgain | .Exit) => true
         .NewIdeaHere | .NewIdeaIn(_) | .NewIdeaOf(_) => m.is_away(.NewIdea)
         .Project(.AskClose(at)) => m.open_project() == .Some(at) && m.is_away(.Archive)
         .Project(.ShowChange(_)) => m.is_away(.Archive)
@@ -520,13 +531,6 @@ fn Model.is_held(mut m: Model, msg: Msg) -> bool {
         .Habit(.OpenCalled) => if m.habits.called is .Some(it) { m.is_away_from(it) } else { false }
         _ => false
     }
-    if !leaves { return false }
-    m.settle()
-    m.prefs.leaving = .Some(msg.clone())
-    m.dialog = .Some(.Unsaved)
-    // Nobody sees the question otherwise.
-    if m.is_away || msg is .Quit { m.wants_front = true }
-    true
 }
 
 priv fn Model.ask_setting(mut m: Model, method: str, path: str, move body: str, errand: SettingErrand) {
@@ -537,7 +541,7 @@ priv fn Model.ask_setting(mut m: Model, method: str, path: str, move body: str, 
 priv fn Model.refuse_save(mut m: Model, why: str) {
     m.prefs.problem = why.clone()
     if m.level_of(m.screen) is .None { m.notice = why.clone() }
-    if m.dialog == .Some(.Unsaved) { m.dialog = .None }
+    if m.dialog() == .Some(.Unsaved) { m.close_dialog() }
     m.stay()
 }
 
@@ -562,7 +566,7 @@ priv fn Model.save_settings(mut m: Model) {
 
 fn Model.leave_now(mut m: Model) {
     let .Some(msg) = std.mem.replace(mut m.prefs.leaving, .None) else { return }
-    m.dialog = .None
+    m.close_dialog()
     m.update(move msg)
 }
 
@@ -646,6 +650,7 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
         .Save => m.save_settings()
         .SaveAndLeave => if m.is_about_settings() { m.save_settings() } else { m.save_and_leave() }
         .DiscardAndLeave => {
+            if m.unsaved().is_empty() { return m.leave_drafts() }
             if !m.is_about_settings() { return m.discard_and_leave() }
             m.prefs.take_file()
             m.leave_now()

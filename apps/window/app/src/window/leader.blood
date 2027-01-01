@@ -111,7 +111,7 @@ const PAGES: str = "body/column/pages"
 /// The button of a menu that a key can open.
 fn Model.menu_button(m: Model, choice: Choice) -> ui.Id { under(m.menu_place(choice)).child(choice_key(choice)).child("button") }
 
-/// Where the menu that is open is drawn, for those a key can open.
+/// Where the menu that is open is drawn, for those whose options `options_of` lists.
 priv fn Model.menu_place(m: Model, choice: Choice) -> str {
     match choice {
         .Step | .Phase | .Actions => "body/page/head/header"
@@ -119,13 +119,16 @@ priv fn Model.menu_place(m: Model, choice: Choice) -> str {
         .IdeaHarness => "$FIELDS_OF_IDEA/harnesses/left/harness"
         .IdeaSubagents => "$FIELDS_OF_IDEA/harnesses/right/subagents"
         .IdeaWorkflow => "$FIELDS_OF_IDEA/workflow"
+        .EventChange => "$BODY_PLACE/filters"
+        .EntryChange => "dialog/middle/panel/fields/inside/more/change"
         _ => ""
     }
 }
 
 const FIELDS_OF_IDEA: str = "body/page/behind/sheet/form/side/fields/inside"
 
-/// What the menus of the column, a change's header and the new idea offer.
+/// What the menus of the column, a change's header and the new idea offer, and those with changes, of which more can be read
+/// while they are open.
 fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
     let names: Vec<str> = []
     match choice {
@@ -141,6 +144,14 @@ fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
         .IdeaWorkflow => {
             names.push("None")
             for one in m.shelf.wizard.workflows { names.push(one.label.clone()) }
+        }
+        .EventChange => {
+            names.push("All changes")
+            for at in m.event_changes() { names.push(corvi_core.plain(m.changes[at].id)) }
+        }
+        .EntryChange => {
+            names.push("No change")
+            for at in m.entry_changes() { names.push("${m.changes[at].title} (${corvi_core.plain(m.changes[at].id)})") }
         }
         _ => {}
     }
@@ -284,7 +295,7 @@ priv fn Model.repository_parts(m: Model, place: str, mut slots: Vec<Option<KeyCa
     slots.push(part(["$place/walk/at", "$place/walk/tools"]))
     slots.push(part(["$place/walk"]))
     let (heads, picked): (Vec<str>, Vec<str>) = ([], [])
-    for at in 0..m.repos[m.hand(.Page)].len() {
+    for at in 0..m.repositories_in(.Page).len() {
         heads.push("$place/picked-$at/head")
         picked.push("$place/picked-$at")
     }
@@ -386,7 +397,7 @@ fn Model.numbered(m: Model) -> Option<Vec<CapItem>> {
         for at in 0..it.menu.items.len() { items.push(pressing(hung_item(at), .HungTake(at))) }
         return .Some(items)
     }
-    if m.dialog is .Some(_) { return .Some(m.leader.items_of(DIALOG_PART)) }
+    if m.dialog() is .Some(_) { return .Some(m.leader.items_of(DIALOG_PART)) }
     if m.leader.group.is_empty() || m.leader.group == TREE_KEY { return .None }
     for one in m.caps() { if one.key == m.leader.group && one.deed is .Number(items) { return .Some(items.clone()) } }
     .None
@@ -428,7 +439,7 @@ fn Model.lead(mut m: Model, deed: LeaderDeed) -> LeadStep {
             if numbered is .Some(items) && m.leader.at is .Some(at) {
                 return if at < items.len() && items[at].deed is .Press(.Terminal(terminal)) { m.menu_of_tab(terminal) } else { .Stay }
             }
-            if m.dialog is .Some(_) { .Stay } else { m.menu_of_tab(m.terminal) }
+            if m.dialog() is .Some(_) { .Stay } else { m.menu_of_tab(m.terminal) }
         }
         .Pressed(key) => match key {
             .Escape => .Leave
@@ -520,7 +531,7 @@ fn led(mut m: Model, deed: LeaderDeed, mut cmds: ui.Cmds<Msg>) {
         m.let_down()
         m.leave_group()
         // Half of its keys are on the column.
-        m.drawer = m.is_narrow() && m.dialog is .None
+        m.drawer = m.is_narrow() && m.dialog() is .None
         m.leader = Leader { is_on: true, was: m.leader.was, is_typed_in: m.leader.is_typed_in, turn: m.leader.turn + 1 }
         cmds.focus(leader_layer())
         return
@@ -567,14 +578,14 @@ fn led(mut m: Model, deed: LeaderDeed, mut cmds: ui.Cmds<Msg>) {
 /// Do what a control does, and see whether the mode goes on. It ends where the keyboard went to something you type in, and
 /// where a dialog opened, which has keys of its own.
 fn Model.press_for_leader(mut m: Model, move msg: Msg, passes: bool, mut cmds: ui.Cmds<Msg>) {
-    let had = m.dialog
+    let had = m.dialog()
     if msg is .HungTake(at) { msg = m.take_item(at) ?? return }
     m.leader.is_on = false
     m.leader.is_found = false
     m.leader.turn += 1
     on(mut m, move msg, mut cmds)
-    m.opening.by_key = m.dialog == .Some(.NewTerminal)
-    let is_asked = m.dialog is .Some(_) && m.dialog != had
+    m.over.terminal.by_key = m.dialog() == .Some(.NewTerminal)
+    let is_asked = m.dialog() is .Some(_) && m.dialog() != had
     if is_asked || !(passes || m.hung is .Some(_) || cmds.is_empty()) {
         m.drawer = false
         if cmds.is_empty() { cmds.focus(m.leader.was) }

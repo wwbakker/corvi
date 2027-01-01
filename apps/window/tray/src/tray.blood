@@ -23,8 +23,8 @@ pub struct Face {
     /// Something waits for the user, which the icon shows.
     wants_you: bool = false
     rows: Vec<Row>
-    /// The window is not on screen: starting the program again brings it back.
-    is_away: bool = false
+    /// Starting the program again brings its window to the user, instead of opening another.
+    can_come: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -32,7 +32,7 @@ pub enum Heard {
     /// The icon was clicked.
     Clicked
     Pressed(i32)
-    /// The program was started again while its window was away.
+    /// The program was started again, and its window is wanted instead of another one.
     Recalled
 }
 
@@ -136,21 +136,22 @@ fn Tray.turn(mut tray: Tray, mut has_more: bool) -> Vec<Heard> needs { std.sys.N
     heard
 }
 
-/// Asks the program that runs as this process to bring its window back. False when it is not away, or does not answer.
-pub fn bring_back(address: str, process: u32) -> bool needs { std.os.Libc, std.sys.Clock, std.sys.Net } {
+/// Asks the program that runs as this process to bring its window to the user, and answers whether it does. Nothing when it does not
+/// answer, as one that only just started.
+pub fn bring_back(address: str, process: u32) -> Option<bool> needs { std.os.Libc, std.sys.Clock, std.sys.Net } {
     let bus = match move Bus.open(address) {
         .Some(bus) => move bus
-        .None => return false
+        .None => return .None
     }
     defer bus.close()
     let asked = bus.send(Message { kind: .Call, path: ITEM_PATH, interface: OURS, member: "BringBack", to: name_of(process) })
     for _i in 0..300 {
         let has_more = false
-        for one in bus.turn(mut has_more) { if one.answers == asked { return one.kind == .Answer && one.body == [.Flag(true)] } }
-        if bus.is_over { return false }
+        for one in bus.turn(mut has_more) { if one.answers == asked { return if one.kind == .Answer { .Some(one.body == [.Flag(true)]) } else { .None } } }
+        if bus.is_over { return .None }
         std.sys.Clock.sleep(std.time.millis(5))
     }
-    false
+    .None
 }
 
 priv fn good(move body: Vec<Value>) -> Message { Message { kind: .Answer, is_told: true, body: move body } }
@@ -170,8 +171,8 @@ fn answer_to(call: Message, face: Face, revision: u32, mut heard: Vec<Heard>) ->
         }
     } else if is_item && call.interface == OURS {
         if call.member == "BringBack" {
-            if face.is_away { heard.push(.Recalled) }
-            return good([.Flag(face.is_away)])
+            if face.can_come { heard.push(.Recalled) }
+            return good([.Flag(face.can_come)])
         }
     } else if is_item {
         match call.member {

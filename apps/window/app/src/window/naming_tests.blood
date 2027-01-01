@@ -3,14 +3,14 @@ namespace corvi_desktop
 
 priv fn Desk.rename_to(mut d: Desk, name: str) {
     assert d.click("body/page/head/header/names/title")
-    assert d.m.dialog == .Some(.Rename) && d.w.focused() == dialog_field("name")
+    assert d.m.dialog() == .Some(.Rename) && d.w.focused() == dialog_field("name")
     // What it was called is selected, so typing takes its place.
     let _ = d.m.clip_field(mut d.w)
     d.show()
     d.send(.Commit { text: name.clone() })
     assert d.m.text(.NewName) == name
     d.stroke(.Enter)
-    assert d.m.dialog is .None
+    assert d.m.dialog() is .None
 }
 
 test "a click on the title of a page gives what it is of another name" {
@@ -59,11 +59,11 @@ test "the same name, or none, asks nothing of the server" {
     let m = asking_name()
     m.write(.NewName, "Open source")
     m.update(.Rename)
-    assert m.dialog is .None && m.sent() == ""
+    assert m.dialog() is .None && m.sent() == ""
     m.update(.AskRename)
     m.write(.NewName, "  ")
     m.update(.Rename)
-    assert m.dialog == .Some(.Rename) && m.sent() == ""
+    assert m.dialog() == .Some(.Rename) && m.sent() == ""
 }
 
 test "settings that are edited and not saved stay, with the new name" {

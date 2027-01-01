@@ -1,0 +1,28 @@
+/// The dialog over the page, and what it is busy with. Opening one and closing it each put a whole new `OpenDialog` in place, so
+/// that nothing of an earlier dialog is left.
+namespace corvi_desktop
+
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, DeleteSchedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, Rename, DeleteEntry, MergeEntries, EntryWaits, CoverEntry, EntryPicture, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
+
+pub struct OpenDialog {
+    dialog: Option<Dialog> = Option.None
+    /// Counts what was opened and closed. An answer that is for a dialog has its turn, and one of an earlier turn is not for the one that
+    /// is open now.
+    turn: u64 = 0
+    /// Where a repository or a folder is looked for, and the repositories that were picked.
+    finder: Finder = Finder {}
+    picked: Vec<corvi_api.CheckoutSpec> = []
+    schedule: ScheduleForm = ScheduleForm {}
+    terminal: TerminalForm = TerminalForm {}
+    profiles: ProfilesForm = ProfilesForm {}
+}
+
+/// The dialog that is open.
+pub fn Model.dialog(m: Model) -> Option<Dialog> { m.over.dialog }
+
+/// Open a dialog, in the place of the one that is open. What it begins with is filled in after this.
+fn Model.open_dialog(mut m: Model, dialog: Dialog) { m.over = m.over.next(.Some(dialog)) }
+
+fn Model.close_dialog(mut m: Model) { m.over = m.over.next(.None) }
+
+priv fn OpenDialog.next(d: OpenDialog, dialog: Option<Dialog>) -> OpenDialog { OpenDialog { dialog, turn: d.turn + 1, finder: d.finder.next() } }

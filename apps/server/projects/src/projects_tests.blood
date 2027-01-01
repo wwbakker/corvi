@@ -93,19 +93,6 @@ test "how a project stands is said in a short time, and what git did not say is 
     }
 }
 
-fn named(count: u64) -> Vec<corvi_api.ChangedFile> {
-    let all: Vec<corvi_api.ChangedFile> = []
-    for i in 0..count { all.push(corvi_api.ChangedFile { path: "f$i.md", change: "modified", bytes: 1 }) }
-    all
-}
-
-test "a commit names its files, but not endlessly" {
-    std.test.assert_eq("one", message_for(named(1)), "Update f0.md")
-    std.test.assert_eq("two", message_for(named(2)), "Update 2 files\n\nf0.md\nf1.md")
-    let many = message_for(named(NAMED + 3))
-    assert many.ends_with("f${NAMED - 1}.md\nand 3 more")
-}
-
 /// What a record with these fields says.
 fn record(fields: str) -> Project needs { corvi_settings.Settings } { project_in("home", "shop", "/p/shop", "---\ntitle: Shop\n$fields\n---\n") }
 

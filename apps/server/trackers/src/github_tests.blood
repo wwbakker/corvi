@@ -28,8 +28,8 @@ test "a limit is told from other failures, and which one it is" {
 
 test "a comment waits when somebody else had the last word" {
     let threads = corvi_trackers.read_json("[{\"isResolved\":true},{\"isResolved\":false,\"comments\":{\"nodes\":[{\"author\":{\"login\":\"me\"}}]}},{\"isResolved\":false,\"comments\":{\"nodes\":[{\"author\":{\"login\":\"you\"}}]}}]")
-    assert waiting_threads(corvi_base.items_in(threads), "me") == 1
-    assert waiting_threads(corvi_base.items_in(threads), "") == 2
+    assert waiting_threads(corvi_base.items_in(threads), "me").len() == 1
+    assert waiting_threads(corvi_base.items_in(threads), "").len() == 2
 }
 
 test "the jobs of a build are one row" {
@@ -81,4 +81,42 @@ test "a run and its jobs are read without what was skipped" {
     std.test.assert_eq("its step", job.steps[0].name, "Post Run actions/checkout")
     assert job_in(corvi_trackers.read_json("{\"id\":6,\"status\":\"completed\",\"conclusion\":\"skipped\"}")) is .None && job_in(corvi_trackers.read_json("{\"id\":6,\"status\":\"queued\"}")) is .None
     std.test.assert_eq("no action", without_versions("Mail me@home"), "Mail me@home")
+}
+
+fn pull_seven() -> Pull { Pull { number: 7, title: "A", url: "https://github.com/acme/shop/pull/7", state: "OPEN", review: .None, mergeable: .None, outcomes: .None } }
+
+fn revision_in(text: str) -> str { thread_in(corvi_trackers.read_json(text), "shop", pull_seven()).revision }
+
+test "a thread has its place, and the words of all who wrote in it" {
+    let comment = "{\"author\":{\"login\":\"you\"},\"authorAssociation\":\"NONE\",\"body\":\"Why?\",\"url\":\"https://github.com/acme/shop/pull/7#discussion_r1\",\"createdAt\":\"2026-01-01T00:00:00Z\"}"
+    let gone = "{\"author\":null,\"authorAssociation\":\"FIRST_TIME_CONTRIBUTOR\",\"body\":\"x\",\"url\":\"javascript:1\",\"createdAt\":\"2026-01-02T00:00:00Z\"}"
+    let one = thread_in(corvi_trackers.read_json("{\"id\":\"T1\",\"path\":\"a\\nb.txt\",\"line\":null,\"originalLine\":4,\"isOutdated\":true,\"comments\":{\"totalCount\":5,\"nodes\":[$comment,$gone]}}"), "shop", pull_seven())
+    assert one.path == "a b.txt" && one.line == .Some(4) && one.is_outdated && one.earlier == .Some(3)
+    std.test.assert_eq("its address", one.url, "https://github.com/acme/shop/pull/7#discussion_r1")
+    assert one.comments[0].author == "you" && one.comments[0].association == "outsider" && one.comments[0].text == "Why?"
+    // An edited comment makes another thread of it, and a new line for it does not.
+    let asked = "{\"id\":\"T1\",\"line\":4,\"comments\":{\"totalCount\":1,\"nodes\":[$comment]}}"
+    assert revision_in(asked) == revision_in(asked.replace("\"line\":4", "\"line\":5")) && revision_in(asked) != revision_in(asked.replace("Why?", "Why not?"))
+    assert revision_in(asked) != revision_in(asked.replace("\"totalCount\":1,\"nodes\":[$comment]", "\"totalCount\":2,\"nodes\":[$comment,$gone]"))
+    assert one.comments[1].author == "" && one.comments[1].association == "first-time contributor"
+    let bare = thread_in(corvi_trackers.read_json("{\"id\":\"T2\",\"path\":\"a\",\"line\":2,\"originalLine\":1,\"comments\":{\"totalCount\":1,\"nodes\":[$gone]}}"), "shop", pull_seven())
+    assert bare.line == .Some(2) && !bare.is_outdated && bare.earlier is .None && bare.url == pull_seven().url
+}
+
+test "nothing is hidden in the text of others" {
+    std.test.assert_eq("lines", plain_text("a\r\nb\rc\u{2028}d\te"), "a\nb\nc\nd\te")
+    std.test.assert_eq("keys", plain_text("a\x1b[31mb\x07"), "a[31mb")
+    std.test.assert_eq("unseen", plain_text("a\u{200b}\u{202e}\u{e0041}\u{feff}b"), "ab")
+    for c in ["\u{061c}", "\u{034f}", "\u{115f}", "\u{ffa0}", "\u{2800}", "\u{fe01}", "\u{200c}", "\u{200d}"] { std.test.assert_eq("unseen in Latin", plain_text("a${c}b"), "ab") }
+    for kept in ["é 👩\u{200d}💻", "❤\u{fe0f}\u{200d}🔥 1\u{fe0f}\u{20e3} ©\u{fe0f} ‼\u{fe0f}", "می\u{200c}خواهم"] { std.test.assert_eq("letters of others", plain_text(kept), kept) }
+    std.test.assert_eq("after a letter or a dash", plain_text("a\u{fe0f}b —\u{200c}\u{fe0f}"), "ab —")
+    std.test.assert_eq("in a row", plain_text("💻\u{200d}\u{200c}\u{200d}\u{fe0f}\u{fe0f}"), "💻\u{200d}")
+    let long = plain_text("x".repeat(LONGEST_COMMENT + 1))
+    assert long.starts_with("x".repeat(LONGEST_COMMENT)) && long.ends_with("the rest is on GitHub)")
+    std.test.assert_eq("just fits", plain_text("x".repeat(LONGEST_COMMENT)).len(), LONGEST_COMMENT)
+}
+
+test "a repository that is not on GitHub has no threads, and that is no failure" {
+    assert is_elsewhere(corvi_base.wrong("none of the git remotes configured for this repository point to a known GitHub host."))
+    assert !is_elsewhere(corvi_base.wrong("could not resolve host: github.com"))
 }

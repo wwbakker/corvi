@@ -91,7 +91,8 @@ pub fn Resource.tag(r: Resource) -> u32 {
 
 pub fn Resource.path(r: Resource) -> str {
     match r {
-        .Changes => "/api/changes"
+        // An older server does not know this and says the finished ones too.
+        .Changes => "/api/changes?finished=0"
         .Terminals => "/api/terminals"
         .Questions => "/api/questions?workspace=*"
         .Projects => "/api/projects?workspace=*"

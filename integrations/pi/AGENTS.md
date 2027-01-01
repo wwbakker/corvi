@@ -4,7 +4,7 @@
 
 Corvi's pi extension. It runs inside pi, not inside Corvi; every Corvi pane's generated agent
 directory adds it. It publishes pi's state (`src/agent-state.ts`), registers Corvi's tools
-(`src/mcp.ts`), relays a subagent's turns (`src/turns.ts`) and waits for inbox answers
+(`src/mcp.ts`), relays a subagent's turns (`src/turns.ts`) and waits for news in the inbox
 (`src/inbox.ts`).
 
 - Corvi's tools are registered here rather than in the generated `mcp.json`, so a harness profile

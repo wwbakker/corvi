@@ -29,6 +29,7 @@ fn Model.follow_dashboard(mut m: Model, at: u64) {
     m.want("$of/checkouts", .Changes, .Checkouts { change: id.clone() })
     m.want("$of/completion/progress", .Soon, .Progress { change: id.clone() })
     m.want("$of/cards", .Changes, .Cards { change: id.clone() })
+    m.follow_reviews(at)
     for info in m.shelf.cards.clone() {
         if !info.per_repo { m.want("$of/cards/${info.name}", .Slow, .Card { key: card_key(id, info.name, "") }) }
         else { for spec in m.changes[at].specs.clone() { m.want("$of/cards/${info.name}/items?path=${corvi_core.escaped(spec.path)}", .Slow, .CardRows { key: card_key(id, info.name, spec.path) }) } }
@@ -47,11 +48,11 @@ priv fn Model.rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
 
 fn Model.page_rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
     let second: u64 = 1_000_000_000
-    if m.dialog == .Some(.Deploy) { return if m.azure.deploying.has_running() { [(.AzureBuilds, 10 * second)] } else { [] } }
+    if m.dialog() == .Some(.Deploy) { return if m.azure.deploying.has_running() { [(.AzureBuilds, 10 * second)] } else { [] } }
     // A countdown and an update are looked at while they go.
-    if m.dialog == .Some(.Power) { return [(.Power, if m.machine.power is .Some(it) && it.phase == "counting-down" { second } else { 5 * second })] }
+    if m.dialog() == .Some(.Power) { return [(.Power, if m.machine.power is .Some(it) && it.phase == "counting-down" { second } else { 5 * second })] }
     if m.machine.update is .Some(it) && (corvi_core.is_update_running(it) || corvi_core.is_update_trying(it)) { return [(.Update, second)] }
-    if m.dialog == .Some(.Update) && m.machine.phones is .Some(it) && corvi_core.is_phone_installing(it) { return [(.Phones, second)] }
+    if m.dialog() == .Some(.Update) && m.machine.phones is .Some(it) && corvi_core.is_phone_installing(it) { return [(.Phones, second)] }
     match m.screen {
         // The server tells of each step, and not of what came in meanwhile.
         .Settings { page: VOICE } => if m.prefs.voice is .Some(it) && corvi_core.is_voice_going(it) { [(.Voice, second)] } else { [] }
@@ -136,7 +137,7 @@ fn Model.act_on_card(mut m: Model, move deed: CardDeed) {
     m.settle()
     if !deed.action.confirm.is_empty() && m.card_deed != .Some(deed.clone()) {
         m.card_deed = .Some(move deed)
-        m.dialog = .Some(.CardAction)
+        m.open_dialog(.CardAction)
         return
     }
     m.card_deed = .None
@@ -181,6 +182,7 @@ fn dashboard_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
                 }
             }
             if m.shelf.cards_of != id { return }
+            reviews_card(m, p, at, mut v)
             for info in m.shelf.cards { integration_card(m, p, at, info, mut v) }
         }
     }

@@ -63,7 +63,7 @@ test "the keys of the leader mode bring the drawer" {
 test "a key that opens a dialog puts the drawer away" {
     let d = Desk.narrow([.Go(.Events)])
     d.lead_with("c")
-    assert d.m.dialog == .Some(.Power) && !d.m.leader.is_on && !d.m.drawer
+    assert d.m.dialog() == .Some(.Power) && !d.m.leader.is_on && !d.m.drawer
 }
 
 test "tabs that do not fit are made smaller, the widest first" {
@@ -117,10 +117,11 @@ test "the files of a project have the page to themselves beside a terminal when 
 
 test "a window that gets another size is drawn again, and one that only gets the keyboard is not" {
     let s = Live { m: Model.opened() }
-    assert !s.sees(.None)
-    assert s.sees(.Some(ui.WindowInfo { w: 1280.0, h: 840.0 }))
-    assert !s.sees(.Some(ui.WindowInfo { w: 1280.0, h: 840.0, focused: true })) && s.m.habits.is_focused
-    assert s.sees(.Some(ui.WindowInfo { w: 700.0, h: 840.0, focused: true })) && s.m.is_narrow()
+    assert s.sees(.None) == NOTHING
+    assert s.sees(.Some(ui.WindowInfo { w: 1280.0, h: 840.0 })) == DRAW_AND_LOOK
+    assert s.sees(.Some(ui.WindowInfo { w: 1280.0, h: 840.0 })) == NOTHING
+    assert s.sees(.Some(ui.WindowInfo { w: 1280.0, h: 840.0, focused: true })) == AGAIN && s.m.habits.is_focused
+    assert s.sees(.Some(ui.WindowInfo { w: 700.0, h: 840.0, focused: true })) == DRAW_AND_LOOK && s.m.is_narrow()
 }
 
 /// How wide the column is in a window of this width.

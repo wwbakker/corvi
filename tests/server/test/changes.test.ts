@@ -232,3 +232,13 @@ test("a finished change is read, not written", async () => {
   expect((await api.get("/api/changes/CH-2/plan")).status).toBe(200);
   expect((await api.get("/api/changes")).body.map((change: { id: string }) => change.id)).toContain("CH-2");
 });
+
+test("finished changes are left out when a client asks for that", async () => {
+  const ids = async (path: string): Promise<string[]> =>
+    (await api.get(path)).body.map((change: { id: string }) => change.id);
+  const [all, open] = [await ids("/api/changes"), await ids("/api/changes?finished=0")];
+  expect(all).toContain("CH-2");
+  expect(open).not.toContain("CH-2");
+  expect(open.length).toBeGreaterThan(0);
+  expect((await api.get("/api/changes/CH-2")).body.state).toBe("Cancelled");
+});

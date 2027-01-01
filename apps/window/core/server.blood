@@ -6,9 +6,14 @@ namespace corvi_core
 
 pub const RESOURCES: [Resource; 4] = [.Workspaces, .Changes, .Terminals, .Availability]
 
+/// Of the changes only those that are not finished, which an older server does not know: it says them all. The others
+/// are asked for where they are shown, and heard by `heard_ended`.
 pub fn Resource.path(r: Resource) -> str {
-    match r { .Workspaces => "/workspaces", .Changes => "/changes", .Terminals => "/terminals", .Availability => "/remotes/availability" }
+    match r { .Workspaces => "/workspaces", .Changes => "/changes?finished=0", .Terminals => "/terminals", .Availability => "/remotes/availability" }
 }
+
+/// What it is called in a sentence.
+priv fn Resource.name(r: Resource) -> str { match r { .Workspaces => "workspaces", .Changes => "changes", .Terminals => "terminals", .Availability => "remotes" } }
 
 @derive(Copy, Eq, Show)
 pub enum Reach {
@@ -27,15 +32,64 @@ pub enum Command {
     Listen { after_ms: u64 }
 }
 
+/// The changes that a server told of.
+pub struct Known {
+    /// Those that are not finished come first, as the server has them.
+    all: Vec<corvi_api.Change> = []
+    /// Those that are not finished were read: none is then really none. And the same of those that ended.
+    has_open: bool = false
+    has_ended: bool = false
+    /// The ids of those that were open, and are not among the open ones any more. What became of them is asked by their ids, and
+    /// until then they stay as they were.
+    left: Vec<str> = []
+}
+
+pub fn has_ended(change: corvi_api.Change) -> bool { change.state == "Completed" || change.state == "Cancelled" }
+
+priv fn place_in(all: [corvi_api.Change], id: str) -> Option<u64> { all.find_index({ it => it.id == id }) }
+
+/// The open ones are these now. One that ended stays known, unless it is open again. An older server says those that ended too.
+priv fn Known.take_open(mut k: Known, move now: Vec<corvi_api.Change>) {
+    let before = std.mem.take(mut k.all)
+    k.left = []
+    k.all = move now
+    for one in before {
+        if place_in(k.all, one.id) is .Some(_) { continue }
+        if !has_ended(one) { k.left.push(one.id.clone()) }
+        k.all.push(one.clone())
+    }
+}
+
+/// These are all changes, and those of them that ended take the place of the ones that were known. Which ones are open is for
+/// `take_open` to say: of two answers, this can be the older one. So one that it has as open can have ended since.
+priv fn Known.take_ended(mut k: Known, now: [corvi_api.Change]) {
+    let left = k.left.clone()
+    k.all.retain({ one =>
+        let said = place_in(now, one.id)
+        if has_ended(one) { said is .Some(at) && !has_ended(now[at]) } else { !(left.contains(one.id) && said is .Some(at) && has_ended(now[at])) }
+    })
+    for one in now { if has_ended(one) && place_in(k.all, one.id) is .None { k.all.push(one.clone()) } }
+    let all = k.all.clone()
+    k.left.retain({ id => all.any({ it => it.id == id && !has_ended(it) }) })
+    k.has_ended = true
+}
+
+/// This one is what is in `now`, or gone when that is empty. One that left the open ones without having ended is of a project that was closed.
+priv fn Known.take_one(mut k: Known, id: str, now: [corvi_api.Change]) {
+    let was_open = place_in(k.all, id) is .Some(at) && !has_ended(k.all[at]) && !k.left.contains(id)
+    if was_open { return }
+    k.left.retain({ one => one != id })
+    k.all.retain({ one => one.id != id })
+    for one in now { if has_ended(one) { k.all.push(one.clone()) } }
+}
+
 /// What another server said last of the workspace it has, with its ids marked.
 pub struct Remote {
     id: str
     /// The workspace's id there: that server can have others, which are not asked for here.
     workspace: str
     generation: str = ""
-    changes: Vec<corvi_api.Change> = []
-    /// They were read: none is then really none.
-    has_changes: bool = false
+    known: Known = Known {}
     windows: Map<str, Vec<corvi_api.Window>> = Map.new()
 }
 
@@ -51,9 +105,7 @@ pub struct Server {
     /// What went wrong, in the user's words; empty when nothing did.
     problem: str = ""
     workspaces: Vec<corvi_api.Workspace> = []
-    changes: Vec<corvi_api.Change> = []
-    /// Those were read: none is then really none.
-    has_changes: bool = false
+    known: Known = Known {}
     windows: Map<str, Vec<corvi_api.Window>> = Map.new()
     remotes: Vec<Remote> = []
     availability: corvi_api.RemoteAvailabilities = corvi_api.RemoteAvailabilities { instance: "", revision: 0, availability: [] }
@@ -62,6 +114,8 @@ pub struct Server {
     reading: Vec<Reading> = []
     /// What another server was asked and did not tell. No news may come that has it read again.
     failed: Vec<(Resource, str)> = []
+    /// What this computer's own server refused to tell. News has it read again.
+    refused: Vec<Resource> = []
     tries: u64 = 0
 }
 
@@ -72,6 +126,7 @@ pub fn Server.start(mut s: Server, mut out: Vec<Command>) { out.push(.Listen { a
 /// Read this, or once more when it is being read already: that answer may be from before the change.
 pub fn Server.read(mut s: Server, what: Resource, of: str, mut out: Vec<Command>) {
     s.failed.retain({ it => it.0 != what || it.1 != of })
+    if of.is_empty() { s.refused.retain({ it => it != what }) }
     for one in mut s.reading {
         if one.what == what && one.of == of {
             one.is_old = true
@@ -156,8 +211,7 @@ priv fn Server.place_remotes(mut s: Server) {
         for one in old {
             let is_same = one.generation == generation || one.generation.is_empty()
             if one.id == w.id && one.workspace == there.workspace && is_same {
-                place.changes = one.changes.clone()
-                place.has_changes = one.has_changes
+                place.known = one.known.clone()
                 place.windows = one.windows.clone()
             }
         }
@@ -187,9 +241,15 @@ pub fn Server.answered(mut s: Server, what: Resource, of: str, status: u64, body
     }
     if status == 200 {
         try { s.store(what, of, body, is_old, mut out)? } catch {
-            std.json.Bad { .. } => s.problem = "Corvi answers in a way this window does not know. Is one of them older?"
+            std.json.Bad { .. } => {
+                s.problem = "Corvi answers in a way this window does not know. Is one of them older?"
+                if of.is_empty() { s.refused.push(what) }
+            }
         }
-    } else if status != 0 && of.is_empty() { s.problem = "Corvi could not say what its ${what.path()[1..what.path().len()]} are ($status)." }
+    } else if status != 0 && of.is_empty() {
+        s.refused.push(what)
+        s.problem = "Corvi could not say what its ${what.name()} are ($status)."
+    }
     if status != 200 && !of.is_empty() { s.failed.push((what, of.clone())) }
     if is_old { s.read(what, of, mut out) }
 }
@@ -208,13 +268,13 @@ priv fn Server.store(mut s: Server, what: Resource, of: str, body: str, is_old: 
         .Changes => {
             let changes = std.json.decode<Vec<corvi_api.Change>>(body)?
             if of.is_empty() {
-                s.changes = move changes
-                if !is_old { s.has_changes = true }
+                s.known.take_open(move changes)
+                if !is_old { s.known.has_open = true }
             } else {
                 for one in mut s.remotes {
                     if one.id != of { continue }
-                    one.changes = one.own(changes.view_of())
-                    if !is_old { one.has_changes = true }
+                    one.known.take_open(one.own(changes.view_of()))
+                    if !is_old { one.known.has_open = true }
                 }
             }
         }
@@ -267,17 +327,46 @@ pub fn Server.heard_windows(mut s: Server, change: str, body: str) {
     }
 }
 
-/// Whether the changes of this server were read; empty is this computer's own.
-pub fn Server.knows_changes(s: Server, source: str) -> bool {
-    if source.is_empty() { return s.has_changes }
-    for one in s.remotes.view_of() { if one.id == source { return one.has_changes } }
-    false
+/// All changes of this server, where those that ended are shown.
+pub fn Server.heard_ended(mut s: Server, source: str, body: str) {
+    let Ok(changes) = try std.json.decode<Vec<corvi_api.Change>>(body) else { return }
+    if source.is_empty() { s.known.take_ended(changes) } else { for one in mut s.remotes { if one.id == source { one.known.take_ended(one.own(changes.view_of())) } } }
 }
 
-/// The changes of every server.
+/// Whether the last read of this failed.
+pub fn Server.has_failed(s: Server, what: Resource, source: str) -> bool { source.is_empty() && s.refused.contains(what) || s.failed.any({ it => it.0 == what && it.1 == source }) }
+
+/// The answer to what became of this change. Any other than that it is there or is gone says nothing of it.
+pub fn Server.heard_change(mut s: Server, change: str, status: u64, body: str) {
+    let source = source_of(change)
+    let found: Vec<corvi_api.Change> = []
+    if status == 200 { found.push((try std.json.decode<corvi_api.Change>(body)).ok() ?? return) } else if status != 404 { return }
+    if source.is_empty() { s.known.take_one(change, found.view_of()) } else { for one in mut s.remotes { if one.id == source { one.known.take_one(change, one.own(found.view_of()).view_of()) } } }
+}
+
+/// Whether the changes of this server that are not finished were read; empty is this computer's own.
+pub fn Server.knows_changes(s: Server, source: str) -> bool {
+    if source.is_empty() { return s.known.has_open }
+    s.remotes.any({ one => one.id == source && one.known.has_open })
+}
+
+/// The same for those that ended.
+pub fn Server.knows_ended(s: Server, source: str) -> bool {
+    if source.is_empty() { return s.known.has_ended }
+    s.remotes.any({ one => one.id == source && one.known.has_ended })
+}
+
+/// The changes of which it is to be asked what became of them.
+pub fn Server.left(s: Server) -> Vec<str> {
+    let out = s.known.left.clone()
+    for one in s.remotes.view_of() { for id in one.known.left { out.push(id.clone()) } }
+    out
+}
+
+/// The changes of every server that are known.
 pub fn Server.all_changes(s: Server) -> Vec<corvi_api.Change> {
-    let out = s.changes.clone()
-    for one in s.remotes.view_of() { for c in one.changes { out.push(c.clone()) } }
+    let out = s.known.all.clone()
+    for one in s.remotes.view_of() { for c in one.known.all { out.push(c.clone()) } }
     out
 }
 

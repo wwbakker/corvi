@@ -22,6 +22,8 @@ fn paths() -> Vec<corvi_web.Path> {
     for (method, path, id) in ORCHESTRATOR_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in LEFTOVER_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in FEEDBACK_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in REVIEW_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in CHECK_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in QUESTION_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in REMOTE_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in CARD_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
@@ -102,6 +104,7 @@ layer Front(table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>): corvi_
             REMOTES => return corvi_remotes.Remotes.relay(mut visit, found.place("source") ?? "", "/${rest_of(found)}")
             NEXT_NOTICE => return attend_agent(mut visit, found)
             AWAIT_SUBAGENTS => return attend_subagents(mut visit, found)
+            AWAIT_CHECKS => return attend_checks(mut visit, found)
             AWAIT_ORCHESTRATOR => return attend_orchestrator(mut visit)
             NEXT_MESSAGE => return attend_subagents(mut visit, found)
             VOICE => return corvi_voice.Voice.listen(mut visit)
@@ -136,6 +139,7 @@ fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     if found.id >= ORCHESTRATOR { return answer_orchestrator(found, ask)? }
     if found.id >= VOICE { return answer_machine(found, ask)? }
     if found.id >= FEEDBACK { return answer_feedback(found, ask)? }
+    if found.id >= REVIEWS { return answer_review_threads(found, ask)? }
     if found.id >= QUESTIONS { return answer_question(found, ask)? }
     if found.id >= WORKFLOW { return answer_workflow(found, ask)? }
     if found.id >= DEVICES { return answer_device(found, ask)? }
@@ -150,7 +154,9 @@ fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     match found.id {
         SETTINGS => corvi_base.answer_json(200, corvi_settings.settings_view(SecondPort.status().view()))
         SAVE_SETTINGS => {
-            corvi_settings.save(corvi_base.object_body(ask)?)?
+            let next = corvi_base.object_body(ask)?
+            corvi_history.check_remotes(next)?
+            corvi_settings.save(next)?
             SecondPort.apply(true)
             corvi_remotes.Remotes.apply()
             corvi_base.answer_json(200, corvi_settings.settings_view(SecondPort.status().view()))

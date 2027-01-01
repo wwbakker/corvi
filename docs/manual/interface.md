@@ -60,8 +60,10 @@ hides it. The arrows at the bottom of the column are Back and Forward, also with
 Resting the pointer on any button that is only an icon says what it is; at the bottom of the column also its keys.
 Coming back to a change lands on the view you last had open there, or on its terminal alone when you had put the view
 away, until the app restarts; with a question open it lands on that first. A question that comes while you are in the
-change moves nothing: the number on **Questions** says it. Leaving a page or exiting Corvi with unsaved edits asks
-first ([saving settings](configuration.md#saving-settings)).
+change moves nothing: the number on **Questions** says it. A restart opens on the page you were on (of Feedback the list), and otherwise Corvi
+opens at the project that you used last. Leaving a page or exiting Corvi with unsaved edits asks
+first ([saving settings](configuration.md#saving-settings)). An idea, feedback or a comment that you began stays while you go to
+other pages, and is asked about when Corvi ends.
 
 Arriving at a change or a dashboard never starts a terminal: only **+**, its leader key, or work you
 started does. A window you open becomes the current one; one opened by background work (a script run,
@@ -76,6 +78,10 @@ Corvi has an icon in the tray of a Linux desktop, and in the menu bar of macOS. 
 your notifications and what you did not save yet go on. A click on the icon brings the window back (on macOS
 it opens the menu), and so does starting Corvi again, a click on a notification, or on macOS a click in the Dock. Where there is no tray to show the icon, closing the window closes Corvi.
 
+**Starting Corvi while its window is open** brings that window to the front. On Linux, **New window** in the menu of Corvi's entry in
+your desktop's launcher opens another one beside it, and so does `corvi start --another`. On a Linux desktop other than Hyprland and
+Sway, Corvi cannot bring a window on screen to the front, and starting it again opens another one.
+
 While a [question](#questions) or an agent waits for you, in any workspace, the icon has a yellow dot. The first row of the menu says how
 many there are, and leads to them.
 
@@ -86,7 +92,7 @@ The menu also has:
 - **Terminal host**, with the number of terminals that are active, and **Restart**. That ends every shell and agent, so it asks first when
   there are any.
 - **Server → Restart**, for Corvi's own server. Terminals and agents go on.
-- **Exit**, which ends Corvi. When terminals are active, you choose between leaving them running and ending them first. `Cmd+Q` on macOS
+- **Exit**, which ends Corvi. It asks first when something you began would be lost. When terminals are active, you choose between leaving them running and ending them first. `Cmd+Q` on macOS
   does the same, and so macOS asks too when it shuts down.
 
 Windows that are open together share one icon. The one that has it stays in the tray when you close it, and is the one that Exit
@@ -297,7 +303,8 @@ with no window always shows a view.
 - **Dashboard** is the notes and the status cards. Cards load independently, so one slow integration
   does not block the rest; a card can show cached data while it refreshes. Its **Subagents** card lists
   the change's [subagents](subagents.md), with **Open** for a closed one, **Close** for a live one and
-  **Continue** for an interrupted turn.
+  **Continue** for an interrupted turn. **Review comments** has the
+  [review threads](integrations.md#review-comments) that wait on its pull requests, to send to the agent.
 - **Files** is described in [integrations](integrations.md#files).
 - **Questions** is what the agent asked you about this change, to answer beside its terminal, as on the
   [Questions page](#questions). The number on it is how many wait for you.
@@ -577,6 +584,7 @@ with its workspace. One that only closed projects cover is not in it. It is filt
 with a search box (text anywhere in the id, description, details, tags or comments, case ignored),
 filters for status (`open`, `done`, `dismissed`, `all`), kind, tag and source (`agent` or `user`),
 and a checkbox that keeps only the entries marked for automated pickup.
+A search of the `open` ones says how many finished entries it did not search; **Search all** searches those too.
 
 Selecting a row opens its detail panel, where every field — including auto-filled metadata
 (machine, change, harness, agent, session), the repositories and attached images — can be edited.
@@ -694,7 +702,8 @@ minutes ends it, with exit 3 and the call that awaits again.
 
 Entries are stored on the machine that hosts the workspace, one JSON file per entry with its images
 in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/feedback/<id>.json` (and
-`<id>/`). A remote workspace's feedback lives on, and is served by, that remote server.
+`<id>/`). A remote workspace's feedback lives on, and is served by, that remote server. An entry you delete stays in the
+[history of the workspace](changes.md#earlier-versions-of-plans-and-answers).
 
 ## Questions
 

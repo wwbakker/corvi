@@ -26,14 +26,17 @@ fn Model.runs(m: Model) -> bool { m.sample is .None }
 
 priv fn Model.pane_look(m: Model) -> PaneLook { PaneLook { palette: m.palette(), cell: m.cell, pt: m.terminal_pt.to_f32(), has_faces: m.faces.len() == 3 } }
 
+/// Whether the server of this terminal is known not to answer.
+priv fn Model.is_cut_off(m: Model, serial: u64) -> bool { m.terminals.any({ t => t.serial == serial && !m.answers(corvi_core.source_of(m.windows_key(t.owner))) }) }
+
 /// Ask Corvi's server for this terminal, in the size it has here.
 priv fn Model.join(mut m: Model, at: u64, rows: u64, cols: u64) {
     let serial = m.consoles[at].serial
-    for t in m.terminals { if t.serial == serial && !m.answers(corvi_core.source_of(m.windows_key(t.owner))) {
-        // Its server does not answer now, which the window says at its top.
+    if m.is_cut_off(serial) {
+        // The window says so at its top.
         m.consoles[at].link = .Lost { again_ns: m.now_ns + 1_000_000_000 }
         return
-    } }
+    }
     m.consoles[at].link = .Joined
     for t in m.terminals {
         if t.serial == serial {
@@ -133,6 +136,13 @@ fn Model.hear(mut m: Model, said: Said) {
     }
 }
 
+/// Take in all of this, after which the page may say something else. What is printed is only in its terminal, and `take_stale`
+/// says whether that one is in front.
+fn Model.hear_all(mut m: Model, all: Vec<Said>) -> Need {
+    for said in all { m.hear(said) }
+    DRAW.when(all.any({ said => !(said is .Printed { .. }) }))
+}
+
 priv fn Model.console_named(m: Model, id: str) -> Option<u64> {
     for at in 0..m.consoles.len() { if session_of(m.consoles[at].serial) == id { return .Some(at) } }
     .None
@@ -144,10 +154,10 @@ fn Model.refresh(mut m: Model) {
     m.paint_marks()
 }
 
-/// Whether the terminal in front looks other than it was drawn, since the last time this was asked.
-fn Model.take_stale(mut m: Model) -> bool {
-    let .Some(at) = m.front() else { return false }
-    std.mem.replace(mut m.consoles[at].pane.dirty, false)
+/// To draw when the terminal in front looks other than it was drawn, since the last time this was asked.
+fn Model.take_stale(mut m: Model) -> Need {
+    let .Some(at) = m.front() else { return NOTHING }
+    DRAW.when(std.mem.replace(mut m.consoles[at].pane.dirty, false))
 }
 
 /// Time went by: a cursor blinks, a new size has settled.
@@ -164,9 +174,15 @@ fn Model.tick(mut m: Model, now_ns: u64) {
     }
 }
 
-/// When the terminal in front wants its next tick.
+/// When the next tick is due: of the terminal in front, or for one out of sight to be connected again.
 fn Model.next_tick(m: Model) -> Option<u64> {
-    if m.front() is .Some(at) { m.consoles[at].next_tick(m.now_ns) } else { .None }
+    let next: Option<u64> = if m.front() is .Some(at) { m.consoles[at].next_tick(m.now_ns) } else { .None }
+    for one in m.consoles {
+        let .Lost { again_ns } = one.link else { continue }
+        // News comes when its server answers again, and wakes the window too.
+        if !(next is .Some(sooner) && sooner < again_ns) && !m.is_cut_off(one.serial) { next = .Some(again_ns) }
+    }
+    next
 }
 
 priv fn Model.perform(mut m: Model, at: u64, wanted: Vec<ui.terminal.PaneAction>) {

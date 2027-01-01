@@ -97,13 +97,13 @@ test "a change that is not ready is completed only when every reason is agreed t
     // Once is enough while it runs.
     assert m.choose("Ending…") && m.sent() == ""
     m.granted(.Ended { change: "a", ending: .Complete }, 409, "{\"error\":\"no\",\"reasons\":[{\"text\":\"not merged\",\"kind\":\"forceable\"},{\"text\":\"not pushed\",\"kind\":\"forceable\"}],\"toMerge\":[]}")
-    assert m.dialog == .Some(.EndChange)
+    assert m.dialog() == .Some(.EndChange)
     m.update(.Agree(0))
     m.update(.EndAnyway)
     assert m.sent() == ""
     m.update(.Agree(1))
     m.update(.EndAnyway)
-    assert m.sent() == "POST /changes/a/complete {\"force\":true}\n" && m.dialog is .None
+    assert m.sent() == "POST /changes/a/complete {\"force\":true}\n" && m.dialog() is .None
     m.granted(.Ended { change: "a", ending: .Complete }, 409, "{\"error\":\"no\",\"reasons\":[{\"text\":\"not committed\",\"kind\":\"hard\"}],\"toMerge\":[]}")
     m.update(.Agree(0))
     m.update(.EndAnyway)
@@ -117,7 +117,7 @@ test "the question before cancelling reads which entries wait for the change, an
     assert d.m.choose("Cancel change…")
     d.m.follow()
     let asked = d.m.sent()
-    assert asked.contains("GET /feedback?workspace=default ") && asked.contains("GET /feedback?workspace=oss ")
+    assert asked.contains("GET /feedback?workspace=default&finished=0 ") && asked.contains("GET /feedback?workspace=oss&finished=0 ")
     d.show()
     assert d.texts().contains("Looking up which feedback entries wait for it…")
     d.m.granted(.Entries { workspace: "default" }, 200, "{\"entries\":[]}")
@@ -137,7 +137,7 @@ test "the question before cancelling reads which entries wait for the change, an
 test "cancelling says what it does first, and asks once more for what only this change has" {
     let m = on_change()
     assert m.choose("Cancel change…")
-    assert m.sent() == "" && m.dialog == .Some(.EndChange)
+    assert m.sent() == "" && m.dialog() == .Some(.EndChange)
     m.update(.EndAnyway)
     assert m.sent() == "POST /changes/a/cancel {}\n"
     m.granted(.Ended { change: "a", ending: .Cancel }, 409, "{\"error\":\"no\",\"needsForce\":[\"web\"],\"reasons\":[{\"repository\":\"web\",\"text\":\"2 commits\"}]}")
@@ -178,12 +178,12 @@ test "editing the repositories keeps how the others take part, and leaves the ne
     m.toggle_repository("/r/idea")
     assert m.choose("Repositories…")
     let _ = m.sent()
-    m.update(.Type { field: .DialogRepositoryPath, text: "/r/api" })
+    m.update(.Disk(.Repository("/r/api")))
     m.update(.TakeRepository)
     m.update(.PlaceRepository { at: 1, place: 2 })
     m.update(.SaveRepositories)
     assert m.sent() == "POST /changes/a/repos {\"checkouts\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"main\"},{\"path\":\"/r/api\",\"location\":\"original\",\"branch\":{\"kind\":\"change\"}}]}\n"
-    assert m.repos[0].len() == 1
+    assert m.idea_repositories.len() == 1
 }
 
 test "an idea starts from the template, and is made with what the form has" {
@@ -216,7 +216,7 @@ test "an idea starts from the template, and is made with what the form has" {
     m.granted(.Provisioned { is_new: true }, 409, "{\"error\":\"That id is taken.\"}")
     assert m.notice == "That id is taken." && m.idea_name() == "Faster lists"
     m.granted(.Provisioned { is_new: true }, 200, "{\"change\":{\"id\":\"faster-lists\",\"createdAt\":\"x\",\"workspace\":\"default\",\"project\":\"web\"},\"provision\":[{\"integration\":\"git\",\"ok\":false,\"error\":\"no main\"}],\"refresh\":[]}")
-    assert m.awaited == "faster-lists" && m.awaited_of == "default/web" && m.idea_name() == "" && m.repos[0].len() == 0 && m.notice.contains("git: no main")
+    assert m.awaited == "faster-lists" && m.awaited_of == "default/web" && m.idea_name() == "" && m.idea_repositories.len() == 0 && m.notice.contains("git: no main")
 }
 
 test "the dashboard reads its cards again as time goes by, and a completion each second" {
@@ -250,9 +250,9 @@ test "a row's action asks first when it says to, and its answer is the row" {
     let _ = m.sent()
     let deed = CardDeed { card: "github", repo: "/r/web", action: corvi_api.CardAction { id: "merge", label: "Merge", arg: "7", confirm: "Merge it?" } }
     m.update(.ActOnCard(deed.clone()))
-    assert m.sent() == "" && m.dialog == .Some(.CardAction)
+    assert m.sent() == "" && m.dialog() == .Some(.CardAction)
     m.update(.ActOnCard(deed.clone()))
-    assert m.sent() == "POST /changes/a/cards/github/actions/merge {\"arg\":\"7\"}\n" && m.dialog is .None
+    assert m.sent() == "POST /changes/a/cards/github/actions/merge {\"arg\":\"7\"}\n" && m.dialog() is .None
     m.granted(.CardRows { key: "a github /r/web" }, 200, "{\"items\":[{\"label\":\"web\",\"state\":\"ok\",\"children\":[{\"label\":\"#7\",\"url\":\"https://example.com\"}]}]}")
     let .Some(rows) = m.shelf.rows.get_view("a github /r/web") else { assert false; return }
     assert rows[0].children[0].label == "#7"
@@ -284,4 +284,24 @@ test "the column shows how the builds of a change do, and opens the window that 
     assert m.busiest(.Change(0)) == .Some(0)
     m.update(.OpenTerminal("w1"))
     assert m.open_change() == .Some(0) && m.terminal == 0
+}
+
+test "repositories that the server asks about are sent again as they were, whatever another dialog picked since" {
+    let m = on_change()
+    assert m.choose("Repositories…")
+    m.update(.ToggleRepository("/r/api"))
+    let _ = m.sent()
+    m.update(.SaveRepositories)
+    let then = m.wishes[m.wishes.len() - 1].then.clone()
+    assert m.sent().contains("/r/api")
+    // Another dialog was open when the server answered.
+    m.update(.Show(.NewProject))
+    m.update(.ToggleRepository("/r/other"))
+    m.granted(then, 409, "{\"error\":\"no\",\"needsForce\":[\"web\"],\"reasons\":[{\"repository\":\"web\",\"text\":\"2 commits\"}]}")
+    assert m.dialog() == .Some(.EndChange)
+    m.update(.Agree(0))
+    let _ = m.sent()
+    m.update(.EndAnyway)
+    let again = m.sent()
+    assert again.starts_with("POST /changes/a/repos ") && again.contains("/r/web") && again.contains("/r/api") && !again.contains("/r/other") && again.contains("\"force\":true")
 }

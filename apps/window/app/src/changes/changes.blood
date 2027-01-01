@@ -11,8 +11,10 @@ fn archive_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
         ended.insert(at, i) ?? continue
     }
     titled(m, mut v, p, "Change archive", { mut v => button(mut v, p, "new", "New change", .Plain, .NewIdeaHere) }) { mut v =>
+        let unread = m.unread_ended()
+        if !unread.is_empty() { prose(mut v, "unread", unread, 13.0, p.muted) }
         if ended.is_empty() {
-            say(mut v, "none", "No change has ended yet.", 13.0, ui.FACE_REGULAR, p.muted)
+            if unread.is_empty() { say(mut v, "none", "No change has ended yet.", 13.0, ui.FACE_REGULAR, p.muted) }
             return
         }
         let all = v.style(ui.Style { pad: ui.Insets.all(6.0), ..card_style(p) })
@@ -40,7 +42,7 @@ fn Model.can_create(m: Model) -> bool { !m.idea_id().is_empty() && !m.is_making 
 
 fn idea_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     page_box(m, mut v) { mut v =>
-        if m.can_create() && m.dialog is .None { confirms(mut v, .CreateIdea) }
+        if m.can_create() && m.dialog() is .None { confirms(mut v, .CreateIdea) }
         title_bar(m, mut v, p, "New idea") { mut v =>
             button(mut v, p, "create", if m.is_making { "Creating…" } else { "Create idea" }, if m.can_create() { .Primary } else { .Off }, .CreateIdea)
             button(mut v, p, "discard", "Discard", .Plain, .DiscardIdea)
@@ -69,7 +71,7 @@ fn Model.title_hint(m: Model) -> str { if m.idea_name().is_empty() { "named by t
 
 /// What is beside the new idea's plan. How many repositories take part is seen from the other tab too.
 fn Model.idea_tabs(m: Model) -> [str; 2] {
-    let count = m.repos[0].len()
+    let count = m.idea_repositories.len()
     ["Idea", if count == 0 { "Repositories" } else { "Repositories · $count" }]
 }
 

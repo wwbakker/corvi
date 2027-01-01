@@ -68,7 +68,7 @@ fn hung_list() -> ui.Id { under("hung/place/panel/list") }
 
 fn hung_item(at: u64) -> ui.Id { hung_list().child("rows").index(at) }
 
-fn choice_key(choice: Choice) -> str { "menu-${choice.slot()}" }
+fn choice_key(choice: Choice) -> str { "$choice" }
 
 // --- Open and close
 

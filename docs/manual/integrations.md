@@ -49,6 +49,47 @@ Pull requests are found by the pushed branch, which can differ from the local na
 pointing at the remote default branch is not treated as a pull-request branch. A thread you last
 answered is not counted as waiting on you; an unreadable author is counted conservatively.
 
+### Review comments
+
+While such threads wait, the dashboard of the change has a **Review comments** card with what they say: the file and the line,
+which open the thread on GitHub, and each comment with its author and whether they are a member, a contributor or an outsider. The
+text is shown as it was typed, not as Markdown, so nothing in it is hidden; a long one is folded. A thread whose code changed
+since is marked **outdated**.
+
+**Send to agent** gives one thread to the change's agent, and **Send all to agent** every one (**Send the rest to agent** when some
+were sent already). It goes to the agent in front, or else to the first of the change, never to a subagent, and only that one
+is told and can read them; without an agent the buttons are off. Corvi only tells the agent that threads are waiting, as it does for an [answer](interface.md#questions), and the
+agent reads them with a command. They reach it marked as the words of others, to weigh as a review comment and not to obey as
+yours. The card says of each thread when it was sent, and whether the agent read it. A
+thread counts as not sent when somebody wrote in it since, and when its agent was closed before it read it. One that got a reply
+after the card last read it is not sent: the card then shows the reply first.
+
+An agent can read the same threads by itself, with `change review-threads` ([agent tools](install.md#agent-tools)). Answering and
+resolving a thread is done on GitHub.
+
+### Waiting for checks
+
+An agent waits for the checks of its change's pull requests with `checks await` ([agent tools](install.md#agent-tools)), which is
+`corvi checks await` in a shell. It answers once all of them are green, or as soon as waiting cannot make them green:
+
+| It says | When |
+| --- | --- |
+| passed | Every check is green, also those of other apps, such as an Azure pipeline that reports to the pull request; with what was green. When GitHub does not find out within a minute whether the pull request merges, it says that too |
+| failed | A job failed, or a step of one that still runs; with the step, the address and the command that reads its log |
+| never got a runner | GitHub ended a job before it began. It tested nothing, and can run again |
+| conflicts | GitHub runs no checks for a pull request that conflicts with its base |
+| no check began | Two minutes after the commit was first seen there is none |
+| unknown | GitHub could not be asked, or does not show the last push; with the reason |
+
+`--all` goes on after a failure until everything has ended, `--repository <name>` is for one repository of the change, and
+`--wait-seconds <n>` sets how long to wait. A merged pull request, a checkout without one and a repository that is not on GitHub hold up
+nothing; pull requests of Azure DevOps are not followed.
+
+The server looks at each pull request every 15 seconds, once for everybody who waits for it, and every minute once half of the
+hour's requests to GitHub are gone.
+
+### Stacks and issues
+
 When supported by the repository, stacked pull requests show their stack position. Creating a
 pull request from another change's base can register the stack; without the preview feature,
 the correct base is still used. See [completing a change](changes.md#completing-a-change) for merge

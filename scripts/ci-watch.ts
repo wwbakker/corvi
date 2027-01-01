@@ -143,7 +143,8 @@ const look = (sha: string): Verdict => {
     `commits/${sha}/check-runs?per_page=100`,
   )
     .flatMap((page) => page.check_runs)
-    .filter(({ app }) => app?.slug !== "github-actions");
+    // A job is told by its run. A check that a workflow made itself, as linters do, is not.
+    .filter(({ app, html_url }) => app?.slug !== "github-actions" || !html_url.includes("/job/"));
   return verdictOf(
     [...ofRuns, ...others.map(checkOf)],
     runs.length > 0 && runs.every(({ status }) => status === "completed"),

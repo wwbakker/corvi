@@ -145,13 +145,13 @@ test "the + keeps an idea that was begun, in its project or with its text to ano
     let first = d.m.idea_project()
     d.m.update(.Type { field: .IdeaTitle, text: "Search" })
     d.m.update(.ToggleRepository("/r/mine"))
-    let repositories = d.m.repos[0].len()
+    let repositories = d.m.idea_repositories.len()
     d.m.update(.Go(.Project { at: 0, view: .Overview }))
     d.show()
     assert d.click_on(rows.index(0).child("new"))
     assert d.m.screen == .NewIdea && d.m.idea_project() == first && d.m.idea_name() == "Search"
     assert d.click_on(rows.index(1).child("new"))
-    assert d.m.idea_workspace() == d.m.workspace_ids[1] && d.m.idea_project() != first && d.m.idea_name() == "Search" && d.m.repos[0].len() == repositories
+    assert d.m.idea_workspace() == d.m.workspace_ids[1] && d.m.idea_project() != first && d.m.idea_name() == "Search" && d.m.idea_repositories.len() == repositories
 }
 
 test "an idea that begins in something folded is in sight, and can be folded away again" {
@@ -441,20 +441,20 @@ test "closing a project asks first when that ends terminals" {
     m.terminals = [Terminal { owner: .Project(1), window: "w1", name: "Shell", agent: false }, Terminal { owner: .Change(2), window: "w2", name: "Claude", agent: true }, Terminal { owner: .Change(1), window: "w3", name: "Another", agent: false }]
     assert m.ends_with(1) == [0, 1]
     m.update(.Project(.AskClose(1)))
-    assert m.dialog == .Some(.CloseProject) && m.wishes.is_empty()
+    assert m.dialog() == .Some(.CloseProject) && m.wishes.is_empty()
     // Who thinks better of it can ask again.
     m.update(.CloseDialog)
     assert m.office.closing.is_empty() && m.wishes.is_empty()
     m.update(.Project(.AskClose(1)))
     m.update(.Project(.EndAndClose))
-    assert m.dialog is .None && m.sent() == "GET /projects/b?workspace=default \n"
+    assert m.dialog() is .None && m.sent() == "GET /projects/b?workspace=default \n"
     let record = "{\"id\":\"b\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"B\",\"repositories\":[],\"archived\":false,\"revision\":\"r1\"}"
     m.granted(.Office(.Read { key: "project/default/b", edit: .Close { can_end: true }, is_again: false }), 200, record)
     assert m.sent() == "PATCH /projects/b?workspace=default {\"revision\":\"r1\",\"archived\":true,\"endTerminals\":true}\n"
     // Without terminals there is nothing to ask.
     m.terminals = []
     m.update(.Project(.AskClose(0)))
-    assert m.dialog is .None && m.sent() == "GET /projects/a?workspace=default \n"
+    assert m.dialog() is .None && m.sent() == "GET /projects/a?workspace=default \n"
     m.update(.Project(.OpenProject(2)))
     m.granted(.Office(.Read { key: "project/default/old", edit: .Open, is_again: false }), 200, record)
     assert m.sent().ends_with("{\"revision\":\"r1\",\"archived\":false}\n")

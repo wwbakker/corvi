@@ -1,0 +1,48 @@
+/// Work that was begun and that only this window has. It stays while you go to other pages, and is asked about before the window ends.
+namespace corvi_desktop
+
+/// What was begun, in words.
+fn Model.drafts(m: Model) -> Vec<str> {
+    let all: Vec<str> = []
+    for (is_begun, name) in [(m.has_idea_begun(), "a new idea"), (m.has_new_entry(), "new feedback"), (!m.unsaved_parts().is_empty(), "changes to a feedback entry"), (m.has_comment_begun(), "a comment")] {
+        if is_begun { all.push(name.clone()) }
+    }
+    all
+}
+
+/// Whether this ends the window. One that only goes to the tray keeps all.
+fn Model.ends_by(m: Model, msg: Msg) -> bool {
+    match msg {
+        .CloseWindow => !m.stays
+        .Quit | .Machine(.BeginAgain | .Exit) => true
+        _ => false
+    }
+}
+
+/// Whether the window would end with work that was begun in it, and you did not say that it may.
+fn Model.would_lose_drafts(m: Model, msg: Msg) -> bool { !m.prefs.leaves_drafts && m.ends_by(msg) && !m.drafts().is_empty() }
+
+/// Goes on without what was begun. It is still there when something else keeps the window open, such as the question about terminals.
+fn Model.leave_drafts(mut m: Model) {
+    m.prefs.leaves_drafts = true
+    m.leave_now()
+    m.prefs.leaves_drafts = false
+}
+
+fn drafts_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Not finished: ${listed_in_words(m.drafts())}")
+    prose(mut v, "help", "What you began is only in this window, and is lost when that closes. Stay to finish it, or leave without it.", 13.0, p.muted)
+    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+        push(mut v)
+        button(mut v, p, "discard", "Leave without it", .Plain, .Setting(.DiscardAndLeave))
+        button(mut v, p, "stay", "Stay", .Primary, .CloseDialog)
+        v.key(.Enter, ui.Mods {}, .CloseDialog)
+    }
+}
+
+/// Such as "a, b and c".
+fn listed_in_words(all: Vec<str>) -> str {
+    if all.len() < 2 { return std.text.join(all, "") }
+    let first = [all[i].clone() for i in 0..all.len() - 1]
+    "${std.text.join(first, ", ")} and ${all[all.len() - 1]}"
+}

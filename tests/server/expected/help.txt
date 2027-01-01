@@ -11,6 +11,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   change complete [--force]           merge and close it
   change cancel [--force]             abandon it, keeping what others can see
   change phase <phase>                move it to Ideation, Implementation, Verification or Blocked
+  change review-threads               the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
   change repository list              the change's repositories, with the names remove takes
   change repository add <path> [--location new|original] [--kind clone|worktree] [--branch change|current|existing] [--branch-name <branch-name>] [--base <base>] [--target <target>] [--force]
                                       add a repository, or set one up again: what is not given stays as the change has it
@@ -50,6 +51,9 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   subagent turn <id> <text> [--in-reply-to <in-reply-to>] [--failed <failed>] [--idempotency-key <idempotency-key>]
                                       the relay: post a settled reply, naming the inbound message it answers (integrations)
   subagent profile list               the subagent profiles this change can run (their keys)
+
+  checks await [<repository>…] [--all] [--wait-seconds <wait-seconds>]
+                                      wait until the checks of the change's pull requests have ended, or one of them went wrong: which jobs failed or never started, and where they are; a timeout lists what still runs
 
   harness list                        the harnesses (the programs a pane runs), the key each is chosen by, and which can run here
   harness profile list                the harness profiles this change can use (their keys)
@@ -105,7 +109,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
                                       turn a feedback entry into an idea change and mark it done
 
   inbox ask [--from <file>]           ask the user questions, each with options and your recommendation, and go on working
-  inbox read                          the user's answers you have not read yet, which this marks read, and how many questions are still open or confirmed
+  inbox read                          the user's answers and the review threads they sent you that you have not read yet, which this marks read, and how many questions are still open or confirmed
   inbox questions                     every question of this change, with what to work on for each
   inbox withdraw <id>                 take back a question that no longer matters
   inbox next                          the extension's long poll: the inbox notice to submit once this pane sits idle (integrations)
@@ -136,7 +140,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   mcp                                 serve the agent operations as an MCP server over stdio
                                       (Corvi's harness integrations start it in every pane)
 
-Each group prints its own usage: corvi change, corvi script, corvi prompt, corvi terminal, corvi subagent, corvi harness, corvi workflow, corvi workspace, corvi setup, corvi events, corvi feedback, corvi inbox, corvi orchestrator, corvi project, corvi status.
+Each group prints its own usage: corvi change, corvi script, corvi prompt, corvi terminal, corvi subagent, corvi checks, corvi harness, corvi workflow, corvi workspace, corvi setup, corvi events, corvi feedback, corvi inbox, corvi orchestrator, corvi project, corvi status.
 
   --json            machine-readable output (one JSON value)
   --change <id>     the change; defaults to CORVI_CHANGE_ID, then the nearest change.json
@@ -158,6 +162,7 @@ usage: corvi change <command> [args]
   complete [--force]                  merge and close it
   cancel [--force]                    abandon it, keeping what others can see
   phase <phase>                       move it to Ideation, Implementation, Verification or Blocked
+  review-threads                      the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
   repository list                     the change's repositories, with the names remove takes
   repository add <path> [--location new|original] [--kind clone|worktree] [--branch change|current|existing] [--branch-name <branch-name>] [--base <base>] [--target <target>] [--force]
                                       add a repository, or set one up again: what is not given stays as the change has it
@@ -300,6 +305,24 @@ A profile file is <name>.subagent.md; a repository's are in the change's checkou
 of a project or a workspace (a checkout's in the change's Files tab), or with your own tools.
 
 
+=== checks
+corvi checks — the checks of this change's pull requests on GitHub, to wait for
+
+usage: corvi checks <command> [args]
+
+  await [<repository>…] [--all] [--wait-seconds <wait-seconds>]
+                                      wait until the checks of the change's pull requests have ended, or one of them went wrong: which jobs failed or never started, and where they are; a timeout lists what still runs
+
+await answers once every pull request of the change is green (exit 0), or once one cannot become so
+by waiting (exit 5): a job failed, never got a runner, the pull request conflicts with its base, or
+no check began. It waits up to --wait-seconds (300 by default, 1800 at most, 0 to check how they stand
+now), then answers timeout (exit 6) with what still runs: await again. With --all it goes on after a
+failure until all have ended, which a job has to wait for before it can run again.
+
+The server asks GitHub, once for everybody who waits, so do not poll with gh beside it. Run a long
+await in a background shell where your harness has one, and unpiped: `| tail` ends with its own exit code.
+
+
 === setup
 corvi setup — the reusable workflow template and workflow step files
 
@@ -363,7 +386,7 @@ corvi inbox — this change's questions for its user, and the answers that come 
 usage: corvi inbox <command> [args]
 
   ask [--from <file>]                 ask the user questions, each with options and your recommendation, and go on working
-  read                                the user's answers you have not read yet, which this marks read, and how many questions are still open or confirmed
+  read                                the user's answers and the review threads they sent you that you have not read yet, which this marks read, and how many questions are still open or confirmed
   questions                           every question of this change, with what to work on for each
   withdraw <id>                       take back a question that no longer matters
   next                                the extension's long poll: the inbox notice to submit once this pane sits idle (integrations)

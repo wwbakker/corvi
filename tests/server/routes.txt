@@ -19,6 +19,7 @@ GET /api/changes/:id/cards/:card
 POST /api/changes/:id/cards/:card/actions/:action
 GET /api/changes/:id/cards/:card/items
 GET /api/changes/:id/checkouts
+GET /api/changes/:id/checks/await
 POST /api/changes/:id/complete
 GET /api/changes/:id/completion
 GET /api/changes/:id/completion/progress
@@ -41,6 +42,8 @@ POST /api/changes/:id/questions/answers
 POST /api/changes/:id/reopen
 GET /api/changes/:id/repos
 POST /api/changes/:id/repos
+GET /api/changes/:id/review-threads
+POST /api/changes/:id/review-threads/send
 GET /api/changes/:id/scripts
 POST /api/changes/:id/scripts
 GET /api/changes/:id/subagent-profiles

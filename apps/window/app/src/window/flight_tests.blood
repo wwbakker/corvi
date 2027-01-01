@@ -288,7 +288,7 @@ test "a key ends the flight and does what it does" {
 test "what the server says does not end the flight" {
     let d = Desk.opening(300)
     let cmds = ui.Cmds.new<Msg>()
-    for msg in [Msg.Listen, .Wake, .TypeHere] { on(mut d.m, msg.clone(), mut cmds) }
+    for msg in [Msg.Wake, .TypeHere] { on(mut d.m, msg.clone(), mut cmds) }
     assert d.m.flight is .Some(_)
 }
 

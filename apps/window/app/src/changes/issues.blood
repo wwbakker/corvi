@@ -134,7 +134,7 @@ priv fn Model.ask_issue(mut m: Model, tracker: str, is_idea: bool) {
         t.workspace = m.idea_workspace()
         t.current = m.idea_issue(tracker)
         t.chosen = t.current.clone()
-        for one in m.repos[0] { repos.push(one.path.clone()) }
+        for one in m.idea_repositories { repos.push(one.path.clone()) }
     } else {
         let Some(at) = m.open_change() else { return }
         t.change = m.changes[at].id.clone()
@@ -150,7 +150,7 @@ priv fn Model.ask_issue(mut m: Model, tracker: str, is_idea: bool) {
     m.settle()
     m.write(.IssueFilter, "")
     m.tracking = move t
-    m.dialog = .Some(.Issues)
+    m.open_dialog(.Issues)
     m.look_up_issues(false)
 }
 
@@ -201,7 +201,7 @@ priv fn Model.use_issue(mut m: Model) {
             m.idea_issues.push(it.clone())
             m.name_idea(it)
         }
-        m.dialog = .None
+        m.close_dialog()
         return
     }
     let Some(it) = m.tracking.chosen.clone() else { return }
@@ -263,7 +263,7 @@ fn Model.issue_heard(mut m: Model, errand: IssueErrand, status: u64, body: str) 
             m.tracking.problem = trouble
             if !is_good { return }
             m.forget("${change_path(change)}/cards/${m.tracking.tracker}")
-            if m.dialog == .Some(.Issues) { m.dialog = .None }
+            if m.dialog() == .Some(.Issues) { m.close_dialog() }
         }
     }
 }

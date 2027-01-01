@@ -47,9 +47,9 @@ there when you open it again. A server that crashes is started again.
 
 An installed Corvi runs by itself, but [updates](#updates) itself from the repository that it was installed from: leave
 that where it is, or install again after moving it. On macOS, `app:install` quits an app that
-runs and opens the new one. On Linux one that runs goes on, and the next start is the new one, also when Corvi was only in the tray (with
-unsaved edits it comes back as it was). The terminal host is left
-running, so your shells survive it.
+runs and opens the new one. On Linux one that runs goes on, and the next start makes it the new one, on the page that you were on. With
+unsaved edits, an open dialog, or an idea or feedback that you began, the window comes to the front as it was, and the
+start after that is the new one. The terminal host is left running, so your shells survive it.
 
 The app takes its environment from your login shell, so it finds the tools and variables that you have there. If an integration
 works in a terminal but not in the app, look at what that shell sets.
@@ -204,8 +204,8 @@ corvi prompt run review --change PROJ-1
 Every command takes `--json` and then prints one JSON value on success or a JSON error envelope
 on failure. The exit code says what happened without reading the text: `0` success, `1` failure,
 `2` usage (also with no server running), `3` no server answered (or none owned the change), `4` the server refused the request,
-`5` an await ended because a window was lost, or a turn was interrupted or failed, `6` an await waited its
-whole `--wait-seconds` with nothing settled — it lists how each subagent stands; await again.
+`5` an await ended because a window was lost, a turn was interrupted or failed, or checks cannot become green by waiting, `6` an
+await waited its whole `--wait-seconds` with nothing settled — it lists how each subagent or pull request stands; await again.
 
 `corvi change list` and `corvi feedback list` give what is still open, newest first: changes that are not completed or
 cancelled, and open entries. `--all` gives the finished ones too, `--limit <n>` only the first `n`, and `--state`,
@@ -260,11 +260,13 @@ An agent running in a Corvi terminal (pi, opencode, Claude Code or agy) has the 
 tools, served by `corvi mcp`, an MCP server over stdio. They are the command line's operations with the
 same checks, each tool with an `operation` field:
 
-- `change`: the change's record, phase and repositories.
+- `change`: the change's record, phase and repositories, and the [review threads](integrations.md#review-comments) that wait on its
+  pull requests (`review-threads`).
 - `workflow`: reading and following the change's workflow, and editing it
   ([workflows](changes.md#workflows)).
 - `subagent`: delegating to [subagents](subagents.md). Not offered in a pane of a change whose workflow
   said `subagents: harness` or `none` when the pane opened ([workflows](changes.md#subagents)).
+- `checks`: [waiting for the checks](integrations.md#waiting-for-checks) of the change's pull requests on GitHub.
 - `script`: list the change's scripts and run one.
 - `prompt`: list the change's prompts and send one.
 - `terminal`: the change's terminal windows, to read — `list` them, and `screen` for what one shows as
@@ -290,7 +292,8 @@ same checks, each tool with an `operation` field:
   returns at once: the agent works on with its recommendations. `wait: true` marks one it must stop for.
   `read` returns the answers that differ from what the agent was working on, and for a
   question it waits for the answer you gave, also one that confirms. `questions` lists them all, and
-  `withdraw` takes one back. While there are unread answers, every other tool result says so. On the
+  `withdraw` takes one back. `read` also returns the [review threads](integrations.md#review-comments) you sent to that agent, and then the
+  text of each is marked as written by others. While something is unread, every other tool result says so. On the
   command line the questions are JSON: `corvi inbox ask --from <file>`, or on stdin.
 
 The panes of a [project](interface.md#projects)'s agents are no change's, and are offered a different,
@@ -338,7 +341,7 @@ tools for it on this computer, it also builds the
 the update with the reason in place of the button: Corvi never merges or rebases its own
 checkout. A run that stops half way says where it stopped, and **Try again** picks up what is left;
 the update icon stays yellow until then. When the steps are done, **Restart now** restarts the app
-to use the new version — the terminals (host sessions) survive the restart. Until then the server
+to use the new version, on the page you were on — the terminals (host sessions) survive the restart. Until then the server
 runs the old code, also for the changes it creates, so the update icon stays yellow and opens the
 dialog with **Restart now** again. The terminal host keeps running the code it
 started with, and is [yours to restart](terminals.md#sessions-and-attachment).

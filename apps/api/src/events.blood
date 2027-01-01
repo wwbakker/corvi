@@ -4,7 +4,7 @@ namespace corvi_api
 /// A kind of event, the name of the group it is listed under, what people call it, and how it tells of itself until a
 /// setting says otherwise: "off" is in the log only, "toast" a message in Corvi, "silent" and "sound" a notification of
 /// the system. Groups are shown in the order that they have here.
-pub const EVENT_KINDS: [(str, str, str, str); 26] = [
+pub const EVENT_KINDS: [(str, str, str, str); 28] = [
     ("agent.working", "Agents", "Agent starts working", "off")
     ("agent.input", "Agents", "Agent needs your input", "sound")
     ("agent.done", "Agents", "Agent is done", "sound")
@@ -24,6 +24,7 @@ pub const EVENT_KINDS: [(str, str, str, str); 26] = [
     ("workflow.halted", "Workflow", "Workflow halted", "off")
     ("question.asked", "Questions", "Agent asked a question", "sound")
     ("question.answered", "Questions", "Questions answered", "off")
+    ("review.sent", "Questions", "Review comments sent to an agent", "off")
     ("feedback.created", "Feedback", "Feedback created", "off")
     ("feedback.converted", "Feedback", "Feedback became a change", "off")
     ("schedule.approval", "Schedules", "Schedule needs your approval", "sound")
@@ -32,6 +33,8 @@ pub const EVENT_KINDS: [(str, str, str, str); 26] = [
     // Nobody was there to see it fail.
     ("schedule.failed", "Schedules", "Scheduled run failed", "silent")
     ("server.started", "Corvi", "Corvi started", "off")
+    // Nothing else shows it, and it is missed only when it is needed.
+    ("history.failed", "Corvi", "Records could not be kept", "silent")
     // While Corvi starts nobody is there to be told.
     ("migration.failed", "Corvi", "Old data could not be converted", "off")
 ]

@@ -29,7 +29,7 @@ priv fn Model.serial_of(mut m: Model, window: str) -> u64 {
 /// What is on screen, by names that outlast the lists it is in.
 priv struct Held { screen: str, workspace: str, owner: str, past: Vec<str>, future: Vec<str>, front: str, was_active: Vec<str>, project: str, picked: Vec<str> }
 
-priv fn Model.called(m: Model, s: Screen) -> str {
+fn Model.called(m: Model, s: Screen) -> str {
     match s {
         .Change { at, .. } => if at < m.changes.len() { m.windows_key(.Change(at)) } else { "" }
         .Project { at, .. } => if at < m.projects.len() { m.windows_key(.Project(at)) } else { "" }
@@ -39,12 +39,13 @@ priv fn Model.called(m: Model, s: Screen) -> str {
 }
 
 /// The menus with the changes or projects of the lists themselves, after a first option that is none of them.
-priv const PICKED_BY_NAME: [Choice; 3] = [.EventChange, .EventProject, .ChangeProject]
+priv const PICKED_BY_NAME: [Choice; 4] = [.EventChange, .EventProject, .ChangeProject, .EntryChange]
 
 priv fn Model.names_in(m: Model, choice: Choice) -> Vec<str> {
     match choice {
         .EventChange => m.event_changes().map({ at => m.changes[at].id.clone() })
         .EventProject => m.event_projects().map({ at => m.project_key(at) })
+        .EntryChange => m.entry_changes().map({ at => m.changes[at].id.clone() })
         _ => m.movable_to().map({ at => m.project_key(at) })
     }
 }
@@ -59,9 +60,9 @@ priv fn Model.name_picked(m: Model, choice: Choice) -> str {
 /// Pick it again where it is now. One that is gone leaves none picked.
 priv fn Model.pick_again(mut m: Model, choice: Choice, name: str) {
     if name.is_empty() { return }
-    m.picks[choice.slot()] = 0
+    m.picks.insert(choice, 0)
     let names = m.names_in(choice)
-    for i in 0..names.len() { if names[i] == name { m.picks[choice.slot()] = i + 1 } }
+    for i in 0..names.len() { if names[i] == name { m.picks.insert(choice, i + 1) } }
 }
 
 priv fn Model.hold(m: Model) -> Held {
@@ -77,7 +78,7 @@ priv fn Model.hold(m: Model) -> Held {
 }
 
 /// The same screen in the lists as they are now; none when what it showed is gone.
-priv fn Model.refind(m: Model, s: Screen, name: str) -> Option<Screen> {
+fn Model.refind(m: Model, s: Screen, name: str) -> Option<Screen> {
     match s {
         .Change { view, .. } => {
             for i in 0..m.changes.len() { if m.changes[i].id == name { return .Some(.Change { at: i, view }) } }
@@ -107,12 +108,16 @@ priv fn Model.refind_all(m: Model, screens: [Screen], names: [str]) -> Vec<Scree
     out
 }
 
-/// Whether it is known what was used last: its project is there, or the projects of every workspace that answers were read.
+/// Whether the window can open at the project that was used last, or at what it has instead.
 priv fn Model.can_arrive(m: Model) -> bool {
-    if m.workspace_ids.is_empty() { return false }
-    if m.project_keyed(m.habits.project) is .Some(_) { return true }
-    !m.workspace_ids.any({ id => m.answers(corvi_core.source_of(id)) && !m.office.read.contains(id) })
+    // The list with the page from before a restart can still come.
+    if m.returns_to is .Some(kept) && m.awaits_list_of(kept) { return false }
+    m.knows_last_project()
 }
+
+fn Model.knows_last_project(m: Model) -> bool { m.project_keyed(m.habits.project) is .Some(_) && !m.workspace_ids.is_empty() || m.has_read_projects() }
+
+priv fn Model.has_read_projects(m: Model) -> bool { !m.workspace_ids.is_empty() && !m.workspace_ids.any({ id => m.answers(corvi_core.source_of(id)) && !m.office.read.contains(id) }) }
 
 priv fn Model.terminals_from(mut m: Model, owner: Owner, mut out: Vec<Terminal>) {
     let windows: Vec<corvi_api.Window> = []
@@ -141,8 +146,11 @@ priv fn Model.resume(mut m: Model, move held: Held) {
     m.past = m.refind_all(m.past.view_of(), held.past.view_of())
     m.future = m.refind_all(m.future.view_of(), held.future.view_of())
     m.screen = m.open_page(m.refind(m.screen, held.screen) ?? m.instead(held))
+    let returns = m.is_arriving && m.page_to_return() is .Some(_)
+    if returns { m.arrive(m.page_to_return() ?? m.screen) }
     if m.is_arriving && m.can_arrive() {
         m.is_arriving = false
+        m.returns_to = .None
         m.screen = m.home()
         m.keep_view()
     }
@@ -153,6 +161,8 @@ priv fn Model.resume(mut m: Model, move held: Held) {
     if !(is_there && own.contains(m.terminal)) && m.front_of(m.screen) is .Some(at) { m.terminal = at }
     // What came to the front on the server does here too: a new terminal, or one picked in another window.
     for one in own { if m.terminals[one].active && !held.was_active.contains(m.terminals[one].window) { m.terminal = one } }
+    // An idea is in a project, which is picked above for one that was begun.
+    if returns && m.screen is .NewIdea { m.begin_idea() }
 }
 
 fn Model.adopt(mut m: Model, server: corvi_core.Server) {
@@ -182,6 +192,9 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
         })
     }
     m.changes = move changes
+    m.left = server.left()
+    m.knows_ended = if server.knows_ended("") { [""] } else { [] }
+    for w in server.workspaces { if server.knows_ended(w.id) { m.knows_ended.push(w.id.clone()) } }
     m.windows = move windows
     m.see_sources(server)
     m.workspaces = []
@@ -196,9 +209,16 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     let kept = m.workspace_ids.clone()
     m.projects.retain({ one => kept.contains(one.workspace) })
     m.shelf.entries.retain({ one => kept.contains(one.metadata.workspace) })
+    m.shelf.all_read.retain({ one => kept.contains(one) })
     // One that comes back is read again, and is not empty until then.
     for id in before { if !kept.contains(id) { m.forget(projects_path(id)) } }
     m.office.read.retain({ one => kept.contains(one) })
+    m.awaits_changes = []
+    for w in server.workspaces {
+        let source = corvi_core.workspace_source(w)
+        if !server.is_lost(w) && !server.knows_changes(source) && !server.has_failed(.Changes, source) { m.awaits_changes.push(corvi_core.workspace_key(w)) }
+    }
+    m.settle_return()
     m.resume(move held)
     m.unshelve()
     if !m.awaited.is_empty() && m.place_of(m.awaited) is .Some(at) {
@@ -211,6 +231,7 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
             m.leave_out(steps, was_passing)
         }
     }
+    m.arrive_at_sought()
     m.sweep()
 }
 

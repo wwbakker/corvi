@@ -431,6 +431,47 @@ A finished change has a **Transcripts** tab: the sessions listed — the change'
 subagent, each checkout — and the selected one shown as a conversation, with thinking, tool calls
 and their results folded away.
 
+## Earlier versions of plans and answers
+
+Corvi keeps the history of what is written in a workspace, so that an overwritten plan can be read back. It is a git
+repository in `~/.local/share/corvi/workspaces/<workspace-id>/history/`, on the computer that hosts the workspace:
+
+- `changes/<change-id>/` has the record, `PLAN.md`, `questions.json`, `workflow.yaml` and your notes, in the same place when the
+  change is finished.
+- `feedback/` has the entries, without their pictures.
+
+Once a minute Corvi copies what is different there, and commits it. What is overwritten within that minute is not kept. Nor are
+transcripts, the messages of subagents, and checkouts: those have a git of their own.
+
+To find an earlier version, read it, and put it back in the change:
+
+```sh
+cd ~/.local/share/corvi/workspaces/<workspace-id>/history
+git log -p -- changes/<change-id>/PLAN.md
+git show <commit>:changes/<change-id>/PLAN.md
+git show <commit>:changes/<change-id>/PLAN.md > ~/corvi/changes/<change-id>/PLAN.md
+```
+
+Edit nothing in that folder: Corvi puts its copies back, and commits anything else it finds there. While you have an older
+commit checked out, it waits, and says so in [Events](interface.md#events). Nothing is ever taken out of the folder, so a
+feedback entry you deleted is still there, and so is a password that was in a plan once. A change stays in the history of its
+workspace when you remove that, or give it another id. Its history then goes on in the same folder, and is pushed nowhere. The
+same holds for the changes from before you added your first workspace: they stay in the history of `default`.
+
+**A backup.** Set **Backup of plans, answers and feedback** under **Settings → Locations** on the page of the workspace
+(`historyRemote`) to the address of an empty repository. Corvi pushes every commit there, and takes nothing in.
+
+- Use a private repository: all of the history goes out, also what you deleted since.
+- Each workspace needs a repository of its own. One with commits of something else is refused, and left as it is.
+- Git cannot ask you for a password: use an SSH key, or a credential helper that has the login.
+- When it fails, [Events](interface.md#events) says so with git's words, and Corvi tells you, the same failure once a day at
+  most. It goes on committing, and tries again every five minutes.
+
+On a new computer, make the workspace with the same id, and quit Corvi. Clone that repository to the `history` folder of the
+workspace; when there is one already, move it away first. Then copy the folders in its `changes/` to `~/corvi/changes-archive/`
+(those you still work on to `~/corvi/changes/`), and its `feedback/` to the folder beside `history`. A change comes back without
+its checkouts.
+
 ## Left behind
 
 The **Leftovers** page lists, with their size:

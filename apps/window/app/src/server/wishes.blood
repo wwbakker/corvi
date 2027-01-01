@@ -9,10 +9,10 @@ pub struct Wish { request: corvi_core.Request, then: Then }
 pub enum Then {
     /// The windows of a change or a project after an action on them, which is not always news.
     Windows { whose: str }
-    /// The harness profiles of a change or a project, for the dialog of a new terminal, by whose they are.
-    Profiles { whose: str }
-    /// Its agent sessions that can go on.
-    Sessions { whose: str }
+    /// The harness profiles of a change or a project, for the dialog of this turn: of a new terminal, or of the profiles of a change.
+    Profiles { turn: u64 }
+    /// The agent sessions that can go on there, for the dialog of a new terminal.
+    Sessions { turn: u64 }
     Plan { change: str }
     /// A text was kept, by the name of its paper.
     Kept { name: str }
@@ -20,8 +20,13 @@ pub enum Then {
     Answers { change: str }
     /// Of the events of a server with this address, the newest or those before them.
     Events { path: str, is_more: bool }
-    /// The feedback of a workspace, and one entry of it that was written.
+    /// The changes of a server that ended too, and what became of one change.
+    EndedChanges { source: str }
+    Sought { change: str }
+    /// The open feedback of a workspace, all of it, one entry as it is now, and one that was written.
     Entries { workspace: str }
+    AllEntries { workspace: str }
+    EntryRead { entry: str }
     Entry
     EntrySaved
     EntryMade { is_picture: bool }
@@ -35,6 +40,8 @@ pub enum Then {
     /// Where every change is in its workflow, one change's workflow, and what a change without one can start with.
     Pointers
     Flow { change: str }
+    /// Something was done to the workflow of a change; the answer is the workflow as it is then.
+    FlowSent { change: str }
     Templates { change: str }
     /// What the menu of a change or a project runs, by whose it is, and what came of it.
     Scripts { whose: str }
@@ -76,6 +83,8 @@ pub enum Then {
     Insights(Insight)
     /// Sessions of agents that ended, and subagents.
     Talks(Talk)
+    /// The review threads of a change, and sending them.
+    Reviews(ReviewNews)
     Machine(Errand)
     Azure(AzureErrand)
     Setting(SettingErrand)
@@ -98,7 +107,7 @@ fn Then.is_of_workspaces(t: Then) -> bool { t is .Setting(.Saved | .Named { .. }
 
 /// What the window has only one of, whatever it is about: the templates of one change, the cards of one change.
 @derive(Copy, Eq, Hash, Show)
-pub enum Single { Templates, Cards, Checkouts, Progress, IdeaProfiles, Shelves, Insights, Runs, Sessions, Session, Subagents, Resolved }
+pub enum Single { Templates, Cards, Checkouts, Progress, IdeaProfiles, Shelves, Insights, Runs, Sessions, Session, Subagents, Reviews, Resolved }
 
 /// Which of those an answer becomes; none when it is kept by what it is about, or added to what is there. Such a `Then` says what it is
 /// about, so that two of them can be told apart.
@@ -115,6 +124,7 @@ fn Then.single(then: Then) -> Option<Single> {
         .Talks(.List { .. }) => .Some(.Sessions)
         .Talks(.One { .. }) => .Some(.Session)
         .Talks(.Subagents { .. }) => .Some(.Subagents)
+        .Reviews(.Read { .. }) => .Some(.Reviews)
         .Config(.Resolved { .. }) => .Some(.Resolved)
         _ => .None
     }
@@ -160,12 +170,12 @@ fn Model.close_window(mut m: Model, at: u64) {
     if m.terminals[at].busy {
         m.settle()
         m.ending = m.terminals[at].window.clone()
-        m.dialog = .Some(.EndTerminal)
+        m.open_dialog(.EndTerminal)
     } else { m.end_window(m.terminals[at].window.clone()) }
 }
 
 fn Model.end_window(mut m: Model, window: str) {
-    m.dialog = .None
+    m.close_dialog()
     for t in m.terminals.clone() {
         if t.window == window { m.act(t.owner, corvi_api.WindowAction { action: "close", window: window.clone() }) }
     }
@@ -209,8 +219,9 @@ fn Model.granted(mut m: Model, then: Then, status: u64, body: str) {
 priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     match then {
-        // Another project was picked since.
-        .Profiles { whose } | .Sessions { whose } => if whose == m.opening.asked { m.offered(then, is_good, body) }
+        // Another dialog was opened since.
+        .Profiles { turn } => if turn == m.over.turn { m.profiles_heard(is_good, body) }
+        .Sessions { turn } => if turn == m.over.turn { m.sessions_heard(is_good, body) }
         .Plan { change } => {
             let Ok(doc) = try std.json.decode<corvi_api.PlanDoc>(body) else {
                 if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
@@ -224,8 +235,10 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Kept { name } => m.kept(name, status, body)
         .Answers { change } => m.answers_sent(change, status, body)
         .Entry | .EntrySaved | .EntryMade { .. } | .EntryMarked | .EntryMerged | .Commented | .Converted | .EntryPicture { .. } => m.entry_heard(then, status, body)
-        .Flow { .. } => {
-            if is_good { m.shelve(then, body) } else {
+        // What could not be read is not old by that: it would be read again without end.
+        .Flow { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
+        .FlowSent { change } => {
+            if is_good { m.shelve(.Flow { change: change.clone() }, body) } else {
                 m.notice = corvi_core.refusal_of(status, body)
                 m.outdate(.Changes)
             }
@@ -246,13 +259,16 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Provisioned { is_new } => m.provisioned(is_new, status, body)
         // What a click on a row did is told; what was only read again fails quietly.
         .Card { .. } | .CardRows { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
-        .Questions | .Events { .. } | .Entries { .. } | .Pointers | .Templates { .. } | .Scripts { .. } | .Prompts { .. } | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
+        .Sought { change } => m.change_sought(change, status, body)
+        .EntryRead { entry } => m.entry_read(entry, status, body)
+        .Questions | .Events { .. } | .Entries { .. } | .AllEntries { .. } | .Pointers | .Templates { .. } | .Scripts { .. } | .Prompts { .. } | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
         | .Summary { .. } | .Wizard { .. } | .Recent { .. } | .IdeaProfiles { .. } | .Branches { .. } => if is_good { m.shelve(then, body) }
         .Listing { .. } | .Opened { .. } | .Local { .. } | .Patch { .. } | .Shelves { .. } | .AllFiles { .. } | .Placed { .. } | .Assessed { .. } | .Removed { .. } | .Committed | .Pushed
         | .ShelvedAway | .ShelfBack { .. } | .ShelfGone { .. } => m.filed(then, status, body)
         .Office(paperwork) => m.office_heard(paperwork, status, body)
         .Insights(what) => m.insight_heard(what, status, body)
         .Talks(talk) => m.talk_heard(talk, status, body)
+        .Reviews(news) => m.reviews_heard(news, status, body)
         .Machine(errand) => m.machine_heard(errand, status, body)
         .Setting(errand) => m.setting_heard(errand, status, body)
         .Disk { of, path, round } => m.disk_heard(of, path, round, status, body)
@@ -262,6 +278,8 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Azure(errand) => m.azure_heard(errand, status, body)
         .Attached { serial } => m.attached(serial, status, body)
         .Told | .Windows { .. } => if !is_good { m.notice = corvi_core.refusal_of(status, body) }
+        // `keep_changes` has them; that it failed is said where they are shown.
+        .EndedChanges { .. } => {}
         .Nothing => {}
     }
 }

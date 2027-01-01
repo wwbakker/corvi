@@ -20,7 +20,7 @@ fn settings_save(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let can_save = m.prefs.is_dirty() && !m.prefs.is_saving
     if m.says_saved() { say(mut v, "saved", SAVED, SAVED_PT, ui.FACE_REGULAR, p.nav_muted) }
     button(mut v, p, "save", m.save_word(), if can_save { .Primary } else { .Off }, .Setting(.Save))
-    if m.dialog is .None { confirm_save(mut v, can_save) }
+    if m.dialog() is .None { confirm_save(mut v, can_save) }
 }
 
 priv const SAVED: str = "saved"
@@ -112,6 +112,8 @@ priv fn settings_page(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
             directory_field(m, p, "changesRoot", "Changes root", "One directory per change: its worktrees and its change.json.", mut v)
             directory_field(m, p, "archiveRoot", "Archive root", "Where completed changes are moved, so the changes root holds the work in flight.", mut v)
             directory_field(m, p, "repositoriesDirectory", "Repositories directory", "Where the repository browser opens. It can walk anywhere on the machine from there.", mut v)
+            // Each workspace has a history of its own, so there is none for all of them.
+            if m.prefs.scope is .Some(_) { setting_field(m, p, ["historyRemote"], "Backup of plans, answers and feedback", "The address of an empty, private repository. Corvi pushes the whole history of these files there, with any password that was ever in one of them.", "Only on this computer", mut v) }
         }
         2 => worktrees_page(m, p, mut v)
         IDEATION => ideation_page(m, p, mut v)
@@ -573,6 +575,7 @@ priv fn devices_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
 
 /// What happens to the edits, asked before a page is left.
 fn unsaved_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    if m.unsaved().is_empty() && !m.drafts().is_empty() { return drafts_dialog(m, p, mut v) }
     title(mut v, p, m.unsaved())
     prose(mut v, "help", "The edits are not in the file yet. Save them on the way out, leave them behind, or stay here.", 13.0, p.muted)
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>

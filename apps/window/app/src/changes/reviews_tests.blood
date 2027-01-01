@@ -1,0 +1,74 @@
+/// The review threads on a dashboard, and sending them.
+namespace corvi_desktop
+
+priv const TWO_THREADS: str = "{\"threads\":[{\"id\":\"T1\",\"repository\":\"shop\",\"pull\":7,\"path\":\"a.ts\",\"line\":4,\"isOutdated\":false,\"url\":\"https://github.com/1\",\"revision\":\"r1\",\"comments\":[{\"author\":\"you\",\"association\":\"outsider\",\"text\":\"Why?\",\"at\":\"2026-01-01T00:00:00Z\"}]},{\"id\":\"T2\",\"repository\":\"shop\",\"pull\":7,\"path\":\"b.ts\",\"isOutdated\":true,\"url\":\"https://github.com/2\",\"revision\":\"r2\",\"comments\":[],\"sent\":{\"at\":\"2026-01-01T00:00:00Z\",\"isRead\":true}}],\"problems\":[]}"
+
+priv fn on_dashboard(cards: str) -> Model {
+    let m = Model.empty()
+    let s = corvi_core.Server {}
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Verification\",\"createdAt\":\"x\"}]", mut out)
+    m.adopt(s)
+    m.update(.Go(.Change { at: 0, view: .Dashboard }))
+    m.follow()
+    m.granted(.Cards { change: "a" }, 200, cards)
+    let _ = m.sent()
+    m.follow()
+    m
+}
+
+test "threads are only asked for where the workspace uses GitHub" {
+    let m = on_dashboard("[{\"name\":\"git\",\"title\":\"Local changes\",\"perRepo\":true}]")
+    assert !m.sent().contains("review-threads")
+    let m = on_dashboard("[{\"name\":\"github\",\"title\":\"GitHub\",\"perRepo\":true}]")
+    assert m.sent().contains("GET /changes/a/review-threads \n")
+}
+
+test "what cannot be read is said, beside what was read before" {
+    let m = on_dashboard("[{\"name\":\"github\",\"title\":\"GitHub\",\"perRepo\":true}]")
+    m.granted(.Reviews(.Read { change: "a" }), 200, TWO_THREADS)
+    assert m.reviews.has.threads.len() == 2
+    m.granted(.Reviews(.Read { change: "a" }), 409, "{\"error\":\"no GitHub\"}")
+    assert m.reviews.has.threads.len() == 2 && m.reviews.has.problems == ["no GitHub"]
+    std.test.assert_eq("its place", place_told(m.reviews.has.threads[0]), "shop #7 · a.ts:4")
+    std.test.assert_eq("a whole file", place_told(m.reviews.has.threads[1]), "shop #7 · b.ts")
+    // Those that no agent got yet go first.
+    assert to_send(m.reviews.has.threads.view_of()) == [corvi_api.ThreadSeen { id: "T1", revision: "r1" }] && to_send(m.reviews.has.threads[1..2]) == [corvi_api.ThreadSeen { id: "T2", revision: "r2" }]
+}
+
+test "the Corvi of another computer that does not know of review threads gives no card" {
+    let m = on_dashboard("[{\"name\":\"github\",\"title\":\"GitHub\",\"perRepo\":true}]")
+    m.granted(.Reviews(.Read { change: "a" }), 404, "{\"error\":\"no such route: /api/changes/a/review-threads\"}")
+    assert m.reviews.has.threads.is_empty() && m.reviews.has.problems.is_empty()
+}
+
+test "nothing is sent without an agent" {
+    let m = on_dashboard("[{\"name\":\"github\",\"title\":\"GitHub\",\"perRepo\":true}]")
+    m.granted(.Reviews(.Read { change: "a" }), 200, TWO_THREADS)
+    let _ = m.sent()
+    m.update(.Reviews(.Send([corvi_api.ThreadSeen { id: "T1", revision: "r1" }])))
+    assert m.sent() == "" && !m.reviews.is_sending
+}
+
+test "a long comment is folded, by its lines or its letters" {
+    assert folded("short") is .None && folded("a\n".repeat(FOLDED_LINES - 1)) is .None
+    std.test.assert_eq("lines", folded("a\n".repeat(FOLDED_LINES + 3)), .Some("${"a\n".repeat(FOLDED_LINES - 1)}a …"))
+    assert (folded("é".repeat(FOLDED_LETTERS + 1)) ?? "").char_count() == FOLDED_LETTERS + 2
+}
+
+const REVIEWS_PLACE: str = "body/page/work/behind/sheet/panes/view/dashboard/cards/reviews"
+
+test "threads are sent from the dashboard, one or all, and the card says so" {
+    let d = Desk.opened([.Go(.Change { at: 3, view: .Dashboard })])
+    assert d.click("$REVIEWS_PLACE/thread T1/head/send")
+    assert d.m.reviews.told == "Sent to Claude Code." && d.m.reviews.has.threads[0].sent is .Some(_) && d.m.reviews.has.threads[1].sent is .None
+    assert d.click("$REVIEWS_PLACE/head/send-all")
+    assert d.m.reviews.has.threads[1].sent is .Some(_)
+    // Nor does a change that ended, which has nothing left to answer.
+    d.m.changes[3].phase = .Completed
+    d.show()
+    assert !d.is_there(REVIEWS_PLACE)
+    // One without threads has no such card.
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Dashboard })])
+    assert !d.is_there(REVIEWS_PLACE)
+}

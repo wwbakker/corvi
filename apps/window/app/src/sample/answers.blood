@@ -14,6 +14,8 @@ pub struct Sample {
     /// Those of its first project.
     schedules: Vec<corvi_api.Schedule> = []
     files: Vec<MadeFile> = []
+    /// The review threads that were sent to an agent.
+    reviews_sent: Vec<str> = []
     /// How many things were made.
     count: u64 = 0
     /// What was read and is not in here.
@@ -28,14 +30,13 @@ const REFUSED: str = "This window shows made-up work: there is nothing to do it 
 fn Sample.made_up() -> Sample {
     let s = Sample { made: sample_changes(), projects: sample_projects(), questions: sample_questions(), entries: sample_entries(), schedules: sample_schedules(), files: sample_configuration() }
     s.server.reach = .Here
-    s.server.has_changes = true
     for (id, name) in [("default", "Default workspace"), ("open-source", "Open source")] { s.server.workspaces.push(corvi_api.Workspace { id: id.clone(), name: name.clone() }) }
     s.server.windows = sample_windows()
     for one in s.made {
-        s.server.changes.push(one.change.clone())
         s.flows.insert(one.change.id.clone(), sample_flow(one.step))
         for file in files_of(one.change, SAMPLE_PLAN) { s.files.push(file.clone()) }
     }
+    s.list_changes()
     for one in s.projects {
         s.files.push(MadeFile { root: folder_of_project(one), path: PROJECT_FILE, text: sample_record(one) })
         s.files.push(MadeFile { root: folder_of_project(one), path: "notes/themes.md", text: "# Themes\n\nEvery page is looked at in each of them.\n" })
@@ -136,7 +137,16 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
             for one in sample_events() { if (kinds.is_empty() || kinds.contains(one.kind)) && (change.is_empty() || one.change == change) && (q.get("project").is_empty() || (one.project == q.get("project") && one.workspace == q.get("workspace"))) { events.push(one.clone()) } }
             .Some(std.json.encode(corvi_api.EventLogPage { events: move events, older: "" }))
         }
-        "feedback" => .Some(std.json.encode(corvi_api.FeedbackList { entries: s.entries.filter({ it => it.metadata.workspace == q.get("workspace") }) }))
+        "feedback" => {
+            let own = s.entries.filter { it => it.metadata.workspace == q.get("workspace") }
+            if !q.part(1).is_empty() {
+                let at = own.find_index({ it => it.id == q.part(1) }) ?? return .None
+                return .Some(std.json.encode(own[at]))
+            }
+            if q.get("finished") != "0" { return .Some(std.json.encode(corvi_api.FeedbackList { entries: own })) }
+            let open = own.filter { it => it.status == "open" }
+            .Some(std.json.encode(corvi_api.FeedbackList { entries: open, left_out: .Some(own.len() - open.len()) }))
+        }
         "pages" => .Some(std.json.encode(corvi_api.ExtensionPages { pages: [
             corvi_api.ExtensionPage { id: "azure-devops", extension: "azure-devops", title: "Azure DevOps", empty: .None }, corvi_api.ExtensionPage { id: "leftovers", extension: "leftovers", title: "Leftovers", empty: .None }
         ] }))
@@ -173,6 +183,7 @@ priv fn Sample.flow_answer(s: Sample, change: str) -> str {
 }
 
 priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
+    if q.part(1).is_empty() { return .Some(std.json.encode(s.made.map { it => it.change.clone() })) }
     let at = s.place(q.part(1)) ?? return .None
     let one = s.made[at].clone()
     let id = one.change.id.clone()
@@ -198,6 +209,7 @@ priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
             if q.part(3) == corvi_core.JIRA { return .Some(std.json.encode(sample_ticket(one))) }
             .Some(std.json.encode(corvi_api.Card { integration: q.part(3), title: "", state: "", summary: "", items: [] }))
         }
+        "review-threads" => .Some(std.json.encode(sample_reviews(one, s.reviews_sent.view_of())))
         "transcripts" => .Some("[]")
         "scripts" => .Some(std.json.encode(sample_scripts()))
         "prompts" => .Some(std.json.encode(sample_prompts()))
@@ -318,6 +330,10 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
                 } else { .None }
                 "plan" => s.keep_file(folder_of(q.part(1), ""), "PLAN.md", ((try std.json.decode<corvi_api.PlanEdit>(body)).ok() ?? return .None).text)
                 "questions/answers" => s.take_answers(q.part(1), body)
+                "review-threads/send" => {
+                    for one in ((try std.json.decode<corvi_api.ReviewThreadsToSend>(body)).ok() ?? return .None).threads { s.reviews_sent.push(one.id.clone()) }
+                    .Some(std.json.encode(corvi_api.ReviewThreadsSent { window: "Claude Code" }))
+                }
                 "workflow/operations" => s.operate(at, body)
                 "terminal/windows" => s.act(q.part(1), body)
                 "harness-window" => s.start_agent(q.part(1), body)
@@ -379,12 +395,12 @@ priv fn Sample.place_files(mut s: Sample, it: corvi_api.FileMove, is_cut: bool) 
     .Some(std.json.encode(corvi_api.FilePlaced { file: it.to.clone() }))
 }
 
-/// The list of changes that the window reads is made of them.
+/// The list of open changes that the window reads is made of them.
 priv fn Sample.list_changes(mut s: Sample) {
-    let all: Vec<corvi_api.Change> = []
-    for one in s.made { all.push(one.change.clone()) }
-    s.server.changes = move all
-    s.server.has_changes = true
+    let open = s.made.map { it => it.change.clone() }
+    open.retain({ it => !corvi_core.has_ended(it) })
+    let out: Vec<corvi_core.Command> = []
+    s.server.answered(.Changes, "", 200, std.json.encode(open), mut out)
 }
 
 priv fn Sample.keep_file(mut s: Sample, root: corvi_api.FileRoot, path: str, text: str) -> Option<str> {
@@ -630,8 +646,9 @@ fn Model.be_answered(mut m: Model) {
         for wish in wishes {
             let .Some(sample) = std.mem.take(mut m.sample) else { return }
             let (status, body) = sample.answer(wish.request)
-            m.sample = .Some(move sample)
             m.granted(wish.then, status, body)
+            keep_changes(mut sample.server, wish.then, status, body)
+            m.sample = .Some(move sample)
             // The news of it.
             if wish.request.method != "GET" { for topic in [corvi_core.Topic.Changes, .Windows, .Projects, .Questions, .Feedback] { m.outdate(topic) } }
         }

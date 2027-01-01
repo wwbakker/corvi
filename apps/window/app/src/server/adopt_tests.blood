@@ -68,11 +68,11 @@ test "the plan of the open change is asked for once, and shown" {
 test "a terminal closes at once, or after a question when something runs in it" {
     let m = at_work()
     m.update(.CloseTerminal(0))
-    assert m.dialog is .None && m.wishes[0].request.body == "{\"action\":\"close\",\"window\":\"w1\"}"
+    assert m.dialog() is .None && m.wishes[0].request.body == "{\"action\":\"close\",\"window\":\"w1\"}"
     m.update(.CloseTerminal(1))
-    assert m.dialog == .Some(.EndTerminal) && m.wishes.len() == 1
+    assert m.dialog() == .Some(.EndTerminal) && m.wishes.len() == 1
     m.update(.EndTerminal)
-    assert m.dialog is .None && m.wishes[1].request.body == "{\"action\":\"close\",\"window\":\"w2\"}"
+    assert m.dialog() is .None && m.wishes[1].request.body == "{\"action\":\"close\",\"window\":\"w2\"}"
     // The tab stays until the server says that it is gone.
     assert m.terminals.len() == 2
 }
@@ -96,7 +96,7 @@ test "the terminal that comes to the front on the server does here too, and a re
 test "a tab gets another name and another place" {
     let m = at_work()
     m.update(.AskName(1))
-    assert m.dialog == .Some(.RenameTerminal) && m.text(.TerminalName) == "L w2"
+    assert m.dialog() == .Some(.RenameTerminal) && m.text(.TerminalName) == "L w2"
     m.update(.Type { field: .TerminalName, text: "" })
     m.update(.RenameTerminal)
     assert m.wishes[0].request.body == "{\"action\":\"rename\",\"window\":\"w2\",\"title\":\"\"}"

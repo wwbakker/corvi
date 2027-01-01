@@ -20,6 +20,9 @@ one program.
 - `event-log/`: what happened, by day, and the notices of it. `migrations/`: what an earlier Corvi left, converted once.
 - `trackers/` (`corvi_trackers`): GitHub (`.github`, with its issues), Jira (`.jira`) and Azure DevOps (`.azure`): their
   cards, the issue of a change, merging and deploying. `Linked` is what completing and cancelling a change ask of them.
+  `github_threads.blood` has the review threads that wait, and takes what cannot be seen out of their text. `github_checks.blood`
+  says how the checks of a pull request stand, by its runs ([why](../../docs/principles/decisions/checks-by-the-server.decision.md)).
+  Its rules are in `scripts/ci-watch.ts` too: change both.
 - `terminals/` (`corvi_terminals`): the windows of changes and projects. `Lead` finds and starts the terminal host
   (`packages/terminal-host`) and asks it things, over one connection; `Board` has the windows and what agents said;
   `Wall` has the screens, each kept up to date by a thread with a connection of its own. `Office` is these together,
@@ -29,7 +32,9 @@ one program.
   starts, and `sessions.blood` finds what was said. What differs per harness is a `match` on its id in these files.
 - `questions/`: what the agents of a change ask and what is answered, in `questions.json` in its folder; `sheet.blood` has
   the rules. An agent hears of an answer through `Bells`: a request that waits for it (`wait_for_notice`), or a turn that
-  is typed into its terminal (`tell`, an errand).
+  is typed into its terminal (`tell`, an errand). Review threads that the user sends go the same way, as items of the
+  inbox; a notice never has a word of theirs
+  ([why](../../docs/principles/decisions/words-of-others-are-quoted.decision.md)).
 - `feedback/`: entries with their pictures, a file each. Everything that writes one does it through `Entries`, one after
   another. `convert.blood` makes a change of one, and asks workflows and agents for the rest through `Starts`. `waiting.blood`
   says how what an entry waits for stands; that is worked out at each look and not stored.
@@ -56,6 +61,9 @@ one program.
   another compares it with bash on random lines.
   `figures.blood` counts for the page, and `queries.blood` runs the query scripts that the user approved. Who wants a look says so to
   `Looks`; the look is an errand on threads of its own.
+- `history/` (`corvi_history`): the history of a workspace's records. `history.blood` copies the files it names to a folder with a
+  repository of its own, where nothing is ever taken out, and commits; `backup.blood` pushes that where the workspace says
+  ([why](../../docs/principles/decisions/records-have-a-history.decision.md)). The history of a project is in `projects/`.
 - `command-line/` (`corvi_command`): the `corvi` command and `corvi mcp`. Each operation is written down once, in the
   table of its group, and the arguments, the help and the tools for agents are made from that.
 - `hooks/` (`corvi_hooks`): what runs inside Claude Code and Antigravity. `corvi hook <agent> <event>` notes what the

@@ -59,7 +59,7 @@ edit the same file.
 The theme is not a setting in this file: it is a preference of this computer's window, chosen in
 **Settings → Appearance & Behavior → Appearance** (see [themes](interface.md#themes)).
 
-Every setting exists at two levels: at the top of the file, for all workspaces, and inside a
+Every setting but `historyRemote` exists at two levels: at the top of the file, for all workspaces, and inside a
 workspace's `settings`, where it overrides the other key by key. A project says two of them for itself, in its
 [`PROJECT.md`](interface.md#projects). Each level has its own [settings page](interface.md#settings). The settings are:
 
@@ -78,7 +78,7 @@ workspace's `settings`, where it overrides the other key by key. A project says 
   `{"agent.done": "toast", "change.completed": "silent"}`. A level is `off`, `toast` (a message
   inside Corvi only), `silent` (a desktop notification without sound) or `sound` (one with sound).
   Absent, `agent.input`, `agent.done`, `script.ended`, `question.asked` and `schedule.approval` are `sound`,
-  `schedule.failed` is `silent` and every other kind is `off`. A
+  `schedule.failed` and `history.failed` are `silent` and every other kind is `off`. A
   workspace overrides the kinds it names and inherits the rest. The names are the ones
   `corvi events list` prints.
 - `contextMenu`: whether right-clicking a link, a terminal, its tab or a text you edit shows a menu. Absent means yes.
@@ -88,6 +88,9 @@ workspace's `settings`, where it overrides the other key by key. A project says 
 - `extensions`: which of the included integrations exist at this level. Absent means all of
   them; an empty list means none. See [integrations](integrations.md).
 - `extensionSettings`: the settings the extensions declare, under their own name.
+- `historyRemote`: the address of the repository that [the history of plans, answers and
+  feedback](changes.md#earlier-versions-of-plans-and-answers) is pushed to. Only in a workspace's `settings`: each needs one of
+  its own. Absent, that history stays on this computer.
 - `env`: environment variables added to every `gh`, `az` and Jira call made at this level.
 - `disabledHarnesses`: the harnesses turned off at this level, by id (`["antigravity"]`). A
   workspace's list replaces the one for all, as `extensions` does: it can turn a harness off for
@@ -759,7 +762,8 @@ where it was, and the server's log names it; a conversion that failed is tried a
 start, and is on the **Events** page.
 
 Leaving the settings page with unsaved edits asks first: **Save and leave**, **Discard and leave**, or
-**Stay**. Closing Corvi and **Restart now** ask the same.
+**Stay**. Closing Corvi and **Restart now** ask the same, and they also ask when you began an idea, feedback or a
+comment and did not send it: then you **Stay**, or **Leave without it**.
 
 The server validates paths, workspace names/IDs, environment names, and worktree-copy names at
 both levels. Relative location paths and entries such as `../.ssh` in `worktreeCopy` are refused.

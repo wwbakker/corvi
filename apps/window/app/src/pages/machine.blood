@@ -86,7 +86,7 @@ fn Model.follow_machine(mut m: Model) {
     m.want("/app/update", .Update, .Machine(.Update))
     m.want("/terminals/host", .Windows, .Machine(.Host))
     // Nothing tells when one is plugged in: they are looked for as the dialog opens, and when you ask.
-    if m.dialog == .Some(.Update) { m.want(PHONES, .Phones, .Machine(.Phones)) }
+    if m.dialog() == .Some(.Update) { m.want(PHONES, .Phones, .Machine(.Phones)) }
     if m.screen is .Leftovers { for id in m.leftover_workspaces() { m.want(in_workspace(id, LEFTOVERS, ""), .Changes, .Machine(.Leftovers)) } }
 }
 
@@ -131,10 +131,10 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
         .AskDelete(name) => {
             m.settle()
             m.machine.leaving = name.clone()
-            m.dialog = .Some(.DeleteLeftover)
+            m.open_dialog(.DeleteLeftover)
         }
         .Delete => {
-            m.dialog = .None
+            m.close_dialog()
             m.machine.deleting = m.machine.leaving.clone()
             m.machine.leftover_problem = ""
             for id in m.leftover_workspaces() {
@@ -153,10 +153,10 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
             m.settle()
             m.see_update()
             m.machine.update_problem = ""
-            m.picks[Choice.Worktree.slot()] = 0
-            if m.machine.update is .Some(it) { for i in 0..it.worktrees.len() { if it.worktrees[i].current { m.picks[Choice.Worktree.slot()] = i } } }
+            m.picks.insert(.Worktree, 0)
+            if m.machine.update is .Some(it) { for i in 0..it.worktrees.len() { if it.worktrees[i].current { m.picks.insert(.Worktree, i) } } }
             m.machine_deed(.LookForPhones)
-            m.dialog = .Some(.Update)
+            m.open_dialog(.Update)
         }
         .DismissUpdate => m.see_update()
         .CheckUpdate => {
@@ -189,7 +189,7 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
         .AskHost => {
             m.settle()
             m.machine.host_problem = ""
-            m.dialog = .Some(.RestartHost)
+            m.open_dialog(.RestartHost)
         }
         .RenewHost => m.machine_deed(if m.live_terminals() == 0 { .RestartHost } else { .AskHost })
         .RestartServer => {
@@ -200,7 +200,7 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
         .Exit => if m.live_terminals() == 0 { m.wants_close = true } else {
             m.settle()
             m.machine.host_problem = ""
-            m.dialog = .Some(.Exit)
+            m.open_dialog(.Exit)
         }
         .ShowWaiting => m.show_waiting()
         .ExitAndLeave => m.wants_close = true
@@ -269,10 +269,10 @@ fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
             // The one that was picked, though another was plugged in or pulled out.
             let picked = m.phone_picked()
             m.machine.phones = .Some(move it)
-            m.picks[Choice.Phone.slot()] = 0
+            m.picks.insert(.Phone, 0)
             if picked is .Some(phone) && m.machine.phones is .Some(now) {
                 let ready = corvi_core.phones_that(now, true)
-                for i in 0..ready.len() { if ready[i].serial == phone.serial { m.picks[Choice.Phone.slot()] = i } }
+                for i in 0..ready.len() { if ready[i].serial == phone.serial { m.picks.insert(.Phone, i) } }
             }
         }
         .SentToPhone => {
@@ -284,8 +284,8 @@ fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
             m.forget(PHONES)
         }
         .Host | .HostRestarted | .HostStopped => {
-            let asks_to_restart = m.dialog == .Some(.RestartHost)
-            let asks_to_exit = m.dialog == .Some(.Exit)
+            let asks_to_restart = m.dialog() == .Some(.RestartHost)
+            let asks_to_exit = m.dialog() == .Some(.Exit)
             if errand is .HostRestarted { m.machine.is_restarting = false }
             if errand is .HostStopped { m.machine.is_stopping = false }
             if !(errand is .Host) {
@@ -298,7 +298,7 @@ fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
             m.machine.host = corvi_core.host_age_in(body)
             m.machine.load = corvi_core.host_load_in(body)
             // There is nothing left to answer.
-            if asks_to_restart && (errand is .HostRestarted || was_other && m.machine.host is .None) { m.dialog = .None }
+            if asks_to_restart && (errand is .HostRestarted || was_other && m.machine.host is .None) { m.close_dialog() }
             // Who put the question away meanwhile stays.
             if errand is .HostStopped && asks_to_exit { m.wants_close = true }
         }
@@ -512,7 +512,7 @@ fn Model.update_told(m: Model) -> (str, bool) {
 /// That there is a new version, once for each.
 fn Model.has_update_notice(m: Model) -> bool {
     let .Some(it) = m.machine.update else { return false }
-    !corvi_core.update_tip(it).is_empty() && corvi_core.update_tip(it) != m.machine.update_seen && m.dialog is .None && m.notice.is_empty() && !(m.reach is .Away)
+    !corvi_core.update_tip(it).is_empty() && corvi_core.update_tip(it) != m.machine.update_seen && m.dialog() is .None && m.notice.is_empty() && !(m.reach is .Away)
 }
 
 fn update_notice(m: Model, p: Palette, mut v: ui.View<Msg>) {

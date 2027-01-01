@@ -27,19 +27,19 @@ test "a repository inside another one is added and taken out with the keyboard a
     d.press([.Right, .Right, .Down, .Right])
     std.test.assert_eq("its rows", d.disk_names(), "0/repositories 1archive 1example-api 1example-web 2apps 2packages 3icons 3themes 2scripts 1example-worker 1tools")
     d.press([.Down, .Enter])
-    assert d.m.repos[0].len() == 1 && d.m.repos[0][0].path == "/repositories/example-web/packages/icons"
+    assert d.m.idea_repositories.len() == 1 && d.m.idea_repositories[0].path == "/repositories/example-web/packages/icons"
     d.press([.Enter])
-    assert d.m.repos[0].is_empty()
+    assert d.m.idea_repositories.is_empty()
     // On a folder that is none, Enter unfolds.
     d.press([.Home, .Down, .Enter])
-    assert d.m.repos[0].is_empty() && d.m.disk(.Page).open.contains("/repositories/archive")
+    assert d.m.idea_repositories.is_empty() && d.m.disk(.Page).open.contains("/repositories/archive")
 }
 
 test "a click unfolds a repository, and two clicks or its button add it" {
     let d = on_repositories()
     let row = tree_rows_in(d.m.disk_keys(d.m.top_layer())).index(3)
     assert d.click_on(row)
-    assert d.m.repos[0].is_empty() && d.m.disk(.Page).open.contains("/repositories/example-web")
+    assert d.m.idea_repositories.is_empty() && d.m.disk(.Page).open.contains("/repositories/example-web")
     assert d.click_on(row.child("take"))
     assert d.m.is_picked(.Page, "/repositories/example-web") && d.m.disk(.Page).open.contains("/repositories/example-web")
     d.m.update(.Disk(.Press("/repositories/example-api")))
@@ -71,24 +71,24 @@ test "what is typed over the tree is a repository only when it is added" {
     for dialog in [Dialog.NewFeedback, .NewProject] {
         d.m.update(.Show(dialog))
         d.show()
-        assert d.m.text(.DialogRepositoryPath).is_empty()
+        assert d.m.finder(.Dialog).typed.is_empty()
         d.m.take_typed_repository()
-        assert d.m.repos[d.m.hand(.Dialog)].is_empty()
+        assert d.m.repositories_in(.Dialog).is_empty()
     }
     d.m.update(.CloseDialog)
     d.show()
-    assert d.m.disk(.Page).typed == .Some("/nowhere") && d.m.repos[0].is_empty()
+    assert d.m.disk(.Page).typed == .Some("/nowhere") && d.m.idea_repositories.is_empty()
     assert d.click("$PICKER/walk/at/add")
     assert d.m.is_picked(.Page, "/nowhere") && d.m.disk(.Page).typed is .None
     // Added twice, it stays.
     d.m.update(.Disk(.Path("/nowhere")))
     d.m.update(.Disk(.AddTyped))
-    assert d.m.repos[0].len() == 1
+    assert d.m.idea_repositories.len() == 1
     // And the idea is made without what was only typed.
     d.m.update(.Disk(.Path("/typed")))
     d.m.update(.Type { field: .IdeaTitle, text: "Better" })
     d.m.post_idea()
-    assert d.m.is_making && d.m.repos[0].len() == 1
+    assert d.m.is_making && d.m.idea_repositories.len() == 1
 }
 
 test "hidden folders are asked for while the first folder is still read, and an old problem goes" {
@@ -217,10 +217,10 @@ test "a pointer that goes away right after a click in the path did not drag over
 
 test "a path that comes while the keyboard is in the field already is selected too" {
     let d = on_repositories()
-    d.m.disks[0].cursor = ""
+    d.m.finder.disk.cursor = ""
     d.show()
     assert d.click("$PICKER/walk/at/path/in/field") && !d.m.disk(.Page).field.is_taken
-    d.m.disks[0].choose("/repositories")
+    d.m.finder.disk.choose("/repositories")
     d.show()
     assert d.selected_all("/repositories")
 }
@@ -260,7 +260,7 @@ test "a path that does not fit shows its last folders, until the keyboard is in 
     let end = place_of("$PICKER/walk/at/path/end")
     assert d.w.rect_of(end) is .None
     let deep = "/repositories/${std.text.repeat("a-long-name/", 12)}last"
-    d.m.disks[0].choose(deep)
+    d.m.finder.disk.choose(deep)
     d.show()
     assert d.w.rect_of(end) is .Some(_) && d.path_field() == deep
     assert d.click("$PICKER/walk/at/path/in/field")
@@ -303,9 +303,9 @@ test "a page and the dialog over it each have a browser, a path and repositories
     d.m.update(.Disk(.Take("/repositories/tools/release")))
     d.m.update(.ToggleRepository("/repositories/example-web"))
     d.show()
-    assert d.m.is_looking(.Dialog) && d.m.disk(.Dialog).top == "/repositories/tools" && d.m.repos[3].len() == 2
+    assert d.m.is_looking(.Dialog) && d.m.disk(.Dialog).top == "/repositories/tools" && d.m.triage.new_repositories.len() == 2
     assert d.disk_names() == was && d.m.disk(.Page).path_shown() == "/typed"
-    assert d.m.repos[0].len() == 1 && d.m.is_picked(.Page, "/repositories/example-api") && !d.m.is_picked(.Page, "/repositories/tools/release") && d.m.suggested(.Page) == suggested
+    assert d.m.idea_repositories.len() == 1 && d.m.is_picked(.Page, "/repositories/example-api") && !d.m.is_picked(.Page, "/repositories/tools/release") && d.m.suggested(.Page) == suggested
     assert d.w.rect_of(place_of("$PICKER/picked-0")) is .Some(_) && d.w.rect_of(place_of("$PICKER/picked-1")) is .None
     // An answer for the one says nothing to the other, whatever its round.
     let round = d.m.disk(.Page).round
@@ -324,17 +324,16 @@ test "an entry and a project keep what they show behind a dialog too" {
     let pages: Vec<Vec<Msg>> = [[Msg.Go(.Feedback), .OpenEntry("halted-row")], [.Go(.Project { at: 1, view: .Overview })]]
     for msgs in pages {
         let d = Desk.opened(msgs)
-        d.m.update(.Type { field: .RepositoryPath, text: "/half" })
-        let hand = d.m.hand(.Page)
-        let picked = d.m.repos[hand].clone()
+        d.m.update(.Disk(.Repository("/half")))
+        let picked = d.m.repositories_in(.Page).to_owned()
         d.m.update(.Show(.NewProject))
-        assert d.m.text(.DialogRepositoryPath).is_empty()
+        assert d.m.finder(.Dialog).typed.is_empty()
         d.m.update(look.clone())
         d.m.update(.Disk(.Take("/repositories/tools/release")))
         d.show()
-        assert d.m.is_looking(.Dialog) && !d.m.is_looking(.Page) && d.m.repos[hand] == picked && d.m.text(.RepositoryPath) == "/half"
+        assert d.m.is_looking(.Dialog) && !d.m.is_looking(.Page) && d.m.repositories_in(.Page) == picked && d.m.finder(.Page).typed == "/half"
         d.m.update(.CloseDialog)
-        assert !d.m.is_looking(.Page) && d.m.repos[hand] == picked && d.m.text(.RepositoryPath) == "/half"
+        assert !d.m.is_looking(.Page) && d.m.repositories_in(.Page) == picked && d.m.finder(.Page).typed == "/half"
         // And with a browser of its own.
         d.m.update(look.clone())
         d.m.update(.Disk(.Press("/repositories/example-web")))
@@ -364,7 +363,7 @@ test "the menu of a row opens with a key, and gives the keyboard back" {
 test "a number with Alt takes a repository that was used lately" {
     let d = on_repositories()
     d.send(.Key { key: .Char { ch: '2' }, mods: ui.Mods { opt: true } })
-    assert d.m.repos[0].len() == 1 && d.m.is_picked(.Page, "/repositories/example-api")
+    assert d.m.idea_repositories.len() == 1 && d.m.is_picked(.Page, "/repositories/example-api")
 }
 
 test "the tree is where its keys are looked for, wherever repositories are picked" {
@@ -377,7 +376,7 @@ test "the tree is where its keys are looked for, wherever repositories are picke
     ]
     for msgs in places {
         let d = Desk.opened(msgs)
-        std.test.assert_eq("${d.m.screen} ${d.m.dialog}", d.w.rect_of(tree_rows_in(d.m.disk_keys(d.m.top_layer())).index(0)) is .Some(_), true)
+        std.test.assert_eq("${d.m.screen} ${d.m.dialog()}", d.w.rect_of(tree_rows_in(d.m.disk_keys(d.m.top_layer())).index(0)) is .Some(_), true)
     }
 }
 
@@ -397,7 +396,7 @@ test "a directory is chosen for a setting, also the one that the tree begins in"
     m.update(.Go(.Settings { page: LOCATIONS }))
     let _ = m.sent()
     m.update(.Disk(.Open { destination: .Setting(["changesRoot"]), from: "~/all", workspace: "" }))
-    assert m.sent().contains("GET /repos?path=~%2Fall") && m.dialog == .Some(.ChooseDirectory)
+    assert m.sent().contains("GET /repos?path=~%2Fall") && m.dialog() == .Some(.ChooseDirectory)
     let round = m.disk(.Dialog).round
     m.granted(.Disk { of: .Dialog, path: "~/all", round }, 200, "{\"path\":\"/home/x/all\",\"entries\":[{\"path\":\"/home/x/all/in\",\"name\":\"in\",\"isRepo\":true}]}")
     assert m.disk(.Dialog).cursor == "/home/x/all" && m.disk(.Dialog).rows().len() == 2
@@ -408,10 +407,10 @@ test "a directory is chosen for a setting, also the one that the tree begins in"
     // A path that is only typed is not what is used, and neither is the folder that it is typed over.
     m.update(.Disk(.Path("/home/y")))
     m.update(.Disk(.Use))
-    assert m.dialog == .Some(.ChooseDirectory)
+    assert m.dialog() == .Some(.ChooseDirectory)
     m.update(.Disk(.Path("/home/x/all/in")))
     m.update(.Disk(.Use))
-    assert m.dialog is .None && words_in(m.prefs.own(["changesRoot"])) == .Some("/home/x/all/in")
+    assert m.dialog() is .None && words_in(m.prefs.own(["changesRoot"])) == .Some("/home/x/all/in")
 }
 
 test "a folder to begin in that is gone leaves the top of the disk, and says so" {
@@ -478,5 +477,49 @@ test "a file of the configuration is found, opened and renamed without the point
     assert d.m.hangs("tree Default workspace/prompts/sharpen-plan.prompt.md")
     d.press([.Escape])
     d.press([.F { n: 2 }])
-    assert d.m.dialog == .Some(.NameFile)
+    assert d.m.dialog() == .Some(.NameFile)
+}
+
+test "dialogs after each other share no browser, path, pick or late answer" {
+    let m = Model.opened()
+    m.sample = .None
+    let look = Msg.Disk(.Open { destination: .Repository, from: "/a", workspace: "default" })
+    m.update(.Show(.NewProject))
+    m.update(.Disk(.Repository("/half")))
+    m.update(.ToggleRepository("/r/web"))
+    m.update(look.clone())
+    let round = m.disk(.Dialog).round
+    for next in [Dialog.NewProject, .Repositories] {
+        m.update(.Show(next))
+        assert m.finder(.Dialog).typed.is_empty() && m.repositories_in(.Dialog).is_empty() && !(m.disk(.Dialog).top == "/a")
+        m.update(look.clone())
+        // The one that was closed asked for the same folder.
+        m.granted(.Disk { of: .Dialog, path: "/a", round }, 200, "{\"path\":\"/a\",\"entries\":[]}")
+        assert m.disk(.Dialog).top.is_empty()
+        m.granted(.Disk { of: .Dialog, path: "/a", round: m.disk(.Dialog).round }, 200, "{\"path\":\"/a\",\"entries\":[]}")
+        assert m.disk(.Dialog).top == "/a"
+    }
+}
+
+test "pages after each other share no browser, path or late answer, and a page keeps what was picked for it" {
+    let m = Model.opened()
+    m.sample = .None
+    let look = Msg.Disk(.Open { destination: .Repository, from: "/a", workspace: "default" })
+    m.update(.Go(.NewIdea))
+    m.idea_repositories = []
+    m.update(.ToggleRepository("/r/web"))
+    m.update(.Disk(.Repository("/half")))
+    m.update(look.clone())
+    m.update(.Disk(.Repository("/half")))
+    let round = m.disk(.Page).round
+    // Two entries are one page to go to, and still each has its own.
+    for to in [Msg.Go(.Project { at: 1, view: .Overview }), .Go(.Feedback), .OpenEntry("halted-row"), .Go(.NewIdea)] {
+        m.update(to.clone())
+        assert m.finder(.Page).typed.is_empty() && !m.is_browsing(.Page)
+        m.update(look.clone())
+        m.granted(.Disk { of: .Page, path: "/a", round }, 200, "{\"path\":\"/a\",\"entries\":[]}")
+        assert m.disk(.Page).top.is_empty()
+        m.update(.Disk(.Repository("/half")))
+    }
+    assert m.idea_repositories == [corvi_api.CheckoutSpec { path: "/r/web" }]
 }

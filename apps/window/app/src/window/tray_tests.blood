@@ -50,7 +50,7 @@ test "every row of the menu has a number of its own" {
 test "Open and a click on the icon only bring the window to the foreground" {
     let m = Model.empty()
     assert m.press_row(OPEN_ROW) && m.comes_forward(.Clicked) && deed_of(.Clicked) is .None
-    assert m.dialog is .None && !m.wants_close && m.wishes.is_empty()
+    assert m.dialog() is .None && !m.wants_close && m.wishes.is_empty()
 }
 
 test "the terminal host is restarted at once when nothing runs in it, and else after a question" {
@@ -58,34 +58,34 @@ test "the terminal host is restarted at once when nothing runs in it, and else a
     m.machine_heard(.Host, 200, host_with(0, 0))
     m.wishes = []
     assert !m.press_row(RESTART_HOST_ROW)
-    assert m.dialog is .None && m.sent().trim() == "POST /terminals/host/restart"
+    assert m.dialog() is .None && m.sent().trim() == "POST /terminals/host/restart"
     m.machine_heard(.HostRestarted, 500, "{\"error\":\"It did not stop.\"}")
     assert m.notice == "It did not stop."
     m.machine_heard(.Host, 200, host_with(2, 1))
     m.wishes = []
     assert m.press_row(RESTART_HOST_ROW)
-    assert m.dialog == .Some(.RestartHost) && m.wishes.is_empty()
+    assert m.dialog() == .Some(.RestartHost) && m.wishes.is_empty()
     // News of the host leaves the question where it is: this one is Corvi's own.
     m.machine_heard(.Host, 200, host_with(3, 1))
-    assert m.dialog == .Some(.RestartHost)
+    assert m.dialog() == .Some(.RestartHost)
     m.update(.Machine(.RestartHost))
     assert m.sent().trim() == "POST /terminals/host/restart"
     m.machine_heard(.HostRestarted, 200, host_with(0, 0))
-    assert m.dialog is .None && m.live_terminals() == 0
+    assert m.dialog() is .None && m.live_terminals() == 0
 }
 
 test "the server is restarted without a question" {
     let m = Model.empty()
     m.machine_heard(.Host, 200, host_with(2, 1))
     assert !m.press_row(RESTART_SERVER_ROW)
-    assert m.wants_new_server && m.dialog is .None && !m.wants_close
+    assert m.wants_new_server && m.dialog() is .None && !m.wants_close
 }
 
 test "Exit closes Corvi at once when no terminal is active" {
     for answer in [NO_HOST.clone(), host_with(0, 0)] {
         let m = Model.empty()
         m.machine_heard(.Host, 200, answer)
-        assert !m.press_row(EXIT_ROW) && m.wants_close && m.dialog is .None
+        assert !m.press_row(EXIT_ROW) && m.wants_close && m.dialog() is .None
     }
 }
 
@@ -94,9 +94,9 @@ test "Exit asks when terminals are active, and leaves them running or ends them 
     m.machine_heard(.Host, 200, host_with(3, 1))
     m.wishes = []
     assert m.press_row(EXIT_ROW)
-    assert m.dialog == .Some(.Exit) && !m.wants_close
+    assert m.dialog() == .Some(.Exit) && !m.wants_close
     m.update(.CloseDialog)
-    assert m.dialog is .None && !m.wants_close
+    assert m.dialog() is .None && !m.wants_close
     let leaves = m.clone()
     let _ = leaves.press_row(EXIT_ROW)
     leaves.update(.Machine(.ExitAndLeave))
@@ -107,7 +107,7 @@ test "Exit asks when terminals are active, and leaves them running or ends them 
     // It is waited for, and one that does not end keeps Corvi open.
     assert m.sent().trim() == "POST /terminals/host/stop" && !m.wants_close
     m.machine_heard(.HostStopped, 500, "{\"error\":\"It does not stop.\"}")
-    assert !m.wants_close && m.machine.host_problem == "It does not stop." && m.dialog == .Some(.Exit)
+    assert !m.wants_close && m.machine.host_problem == "It does not stop." && m.dialog() == .Some(.Exit)
     m.update(.Machine(.ExitAndEnd))
     m.machine_heard(.HostStopped, 200, NO_HOST)
     assert m.wants_close
@@ -135,12 +135,12 @@ test "quitting asks about terminals as Exit does, also when the window is away" 
     m.machine_heard(.Host, 200, host_with(3, 0))
     m.update(.Quit)
     // It can be behind other windows.
-    assert m.dialog == .Some(.Exit) && !m.wants_close && m.wants_front
+    assert m.dialog() == .Some(.Exit) && !m.wants_close && m.wants_front
     m.wants_front = false
     m.update(.CloseWindow)
-    assert m.is_away && m.dialog is .None
+    assert m.is_away && m.dialog() is .None
     m.update(.Quit)
-    assert m.dialog == .Some(.Exit) && !m.wants_close && m.wants_front
+    assert m.dialog() == .Some(.Exit) && !m.wants_close && m.wants_front
     m.update(.Machine(.ExitAndLeave))
     assert m.wants_close
     assert m.asks_to_quit()
@@ -175,8 +175,8 @@ test "the icon and the first row say what waits for you, and lead there" {
     assert m.tray_face("Corvi").wants_you && menu_told(m.tray_rows()).starts_with("1 agent waits for you | - | ")
     assert m.press_row(WAITING_ROW) && m.terminal == at
     // Also when its page is there already, under a dialog.
-    m.dialog = .Some(.Power)
-    assert m.press_row(WAITING_ROW) && m.terminal == at && m.dialog is .None
+    m.open_dialog(.Power)
+    assert m.press_row(WAITING_ROW) && m.terminal == at && m.dialog() is .None
     // With a question: the page of those.
     m.questions[0].sent = false
     m.questions[0].withdrawn = false
@@ -197,24 +197,24 @@ test "a window that is put away keeps its edits without asking, and quitting ask
     m.update(.Go(.Settings { page: 1 }))
     m.update(.Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }))
     m.update(.CloseWindow)
-    assert m.is_away && m.dialog is .None && !m.unsaved().is_empty()
+    assert m.is_away && m.dialog() is .None && !m.unsaved().is_empty()
     m.update(.Quit)
     // It has to be seen.
-    assert m.dialog == .Some(.Unsaved) && !m.wants_close && m.wants_front
+    assert m.dialog() == .Some(.Unsaved) && !m.wants_close && m.wants_front
     m.wants_front = false
     // Without an icon they would be lost.
-    m.dialog = .None
+    m.close_dialog()
     m.is_away = false
     m.stays = false
     m.update(.CloseWindow)
-    assert m.dialog == .Some(.Unsaved) && !m.is_away && !m.wants_close && !m.wants_front
+    assert m.dialog() == .Some(.Unsaved) && !m.is_away && !m.wants_close && !m.wants_front
 }
 
 test "a row brings the window back for a question of its own only" {
     let m = Model.empty()
     m.stays = true
     m.machine_heard(.Host, 200, host_with(0, 0))
-    m.dialog = .Some(.Power)
+    m.open_dialog(.Power)
     m.update(.CloseWindow)
     assert m.is_away && !m.press_row(RESTART_HOST_ROW) && !m.press_row(RESTART_SERVER_ROW)
     m.machine_heard(.Host, 200, host_with(1, 0))
@@ -227,10 +227,10 @@ test "closing the window that asks whether to exit is an answer: Corvi stays" {
     m.machine_heard(.Host, 200, host_with(2, 0))
     m.update(.CloseWindow)
     // It has to be there to ask.
-    assert m.press_row(EXIT_ROW) && m.dialog == .Some(.Exit)
+    assert m.press_row(EXIT_ROW) && m.dialog() == .Some(.Exit)
     m.is_away = false
     m.update(.CloseWindow)
-    assert m.dialog is .None && m.is_away && !m.wants_close
+    assert m.dialog() is .None && m.is_away && !m.wants_close
 }
 
 test "who puts the question away while the terminals end stays in Corvi" {
@@ -249,9 +249,9 @@ test "Exit asks about unsaved edits first, and about the terminals after that" {
     m.update(.Go(.Settings { page: 1 }))
     m.update(.Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }))
     assert m.press_row(EXIT_ROW)
-    assert m.dialog == .Some(.Unsaved)
+    assert m.dialog() == .Some(.Unsaved)
     m.update(.Setting(.DiscardAndLeave))
-    assert m.dialog == .Some(.Exit) && !m.wants_close
+    assert m.dialog() == .Some(.Exit) && !m.wants_close
 }
 
 priv fn desktop_with(name: str) -> corvi_base.Places { corvi_base.places_of([("HOME", "/h"), (name.clone(), "x")]) }
@@ -286,7 +286,47 @@ test "unsaved work is asked about before the row leads to a question elsewhere" 
     m.update(.Go(.Settings { page: 1 }))
     m.update(.Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }))
     assert !m.unsaved().is_empty()
-    assert m.press_row(WAITING_ROW) && m.dialog == .Some(.Unsaved)
+    assert m.press_row(WAITING_ROW) && m.dialog() == .Some(.Unsaved)
     m.update(.Setting(.DiscardAndLeave))
     assert m.screen is .Questions && m.open_questions() == 1
+}
+
+test "starting Corvi again brings the window forward where the desktop can, and always from the tray" {
+    let m = Model.empty()
+    for (is_away, can_come_forward) in [(false, false), (false, true), (true, false), (true, true)] {
+        m.is_away = is_away
+        m.can_come_forward = can_come_forward
+        assert m.tray_face("Corvi").can_come == (is_away || can_come_forward)
+    }
+    assert m.comes_forward(.Recalled)
+}
+
+test "a window begins again as another version only when nothing in it is lost" {
+    let m = at_rest()
+    assert m.loses_nothing()
+    let asks = m.clone()
+    asks.update(.Show(.NewFeedback))
+    assert !asks.loses_nothing()
+    let thinks = m.clone()
+    thinks.update(.Go(.NewIdea))
+    assert thinks.loses_nothing()
+    thinks.update(.Type { field: .IdeaTitle, text: "A plan" })
+    thinks.update(.Go(.Events))
+    assert !thinks.loses_nothing()
+    // Feedback: a new entry whose dialog was closed, and of one that is open a comment and an edit.
+    asks.update(.Type { field: .EntryTitle, text: "It hangs" })
+    asks.update(.CloseDialog)
+    assert asks.dialog() is .None && !asks.loses_nothing()
+    let comments = at_feedback(entry_json("e1", ",\"description\":\"It hangs\"$PLAIN_ORIGIN"))
+    comments.update(.OpenEntry("e1"))
+    assert comments.loses_nothing()
+    let edits = comments.clone()
+    let .Some(at) = comments.paper(ENTRY_COMMENT) else { assert false; return }
+    comments.papers[at].pad.put("I saw it too")
+    assert !comments.loses_nothing()
+    edits.triage.form.insert(.Description, "Another title")
+    assert !edits.unsaved_parts().is_empty() && !edits.loses_nothing()
+    m.update(.Go(.Settings { page: 1 }))
+    m.update(.Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }))
+    assert !m.loses_nothing()
 }

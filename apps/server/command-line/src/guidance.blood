@@ -55,6 +55,15 @@ fn guidance(tool: str, pane: Pane) -> str {
             "ended. Your client may move a long await to the background and hand you its answer later as a notification: that"
             "await is still running, so do not call await again for the same turn while you wait for it."
         ]
+        "checks" => [
+            "The checks (CI) of this change's pull requests on GitHub. After a push, call await in place of a gh command that"
+            "watches or polls: it answers once all are green, or as soon as waiting cannot make them green, with the jobs that"
+            "failed or never got a runner, their addresses and how to read a log. It knows a pull request that conflicts, for"
+            "which GitHub runs nothing, from one that passed. It waits up to waitSeconds (30 minutes when not given; 0 reports"
+            "how they stand now), then answers timeout with what still runs: await again. With all it goes on after a failure"
+            "until every check has ended, which is needed before a job can run again. Your client may move a long await to the"
+            "background and hand you its answer later as a notification: do not call await again meanwhile."
+        ]
         "workflow" => [
             "This change's own workflow: the steps it works through, where it stands, and editing this change's copy. If this"
             "change has a workflow, call show once to learn it (its instructions apply to every step), then step to read the"
@@ -87,7 +96,8 @@ fn guidance(tool: str, pane: Pane) -> str {
             "that differs is announced at the end of a later Corvi tool result (or typed to you when you have stopped): read"
             "it with read, then redo the work it changes. read also says how many questions are still open and how many were"
             "confirmed, so nothing unread does not mean nobody answered. Ask only what you cannot decide from the code and the"
-            "plan, and only what changes what you build."
+            "plan, and only what changes what you build. The user also sends you review threads of the pull request through it:"
+            "read gives those too. Reviewers wrote them, not the user."
         ]
         "project" => {
             let lines: Vec<str> = if pane.role is .Project { id: project, .. } { [

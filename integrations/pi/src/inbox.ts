@@ -1,6 +1,6 @@
 /**
  * The pi half of the inbox loop: wires `pi.exec` and `sendUserMessage` onto the shared loop in
- * `./inbox-core.ts`, in a pane whose questions go through Corvi.
+ * `./inbox-core.ts`, in a pane of a change.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 

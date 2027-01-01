@@ -138,7 +138,8 @@ your report that these were the two halves, and not the agent inside Corvi.
 ## Writing tests that do not flake
 
 CI repeats no test that failed: one that passes the second time hides something. `bun run flakes` says which tests failed in
-the last runs of CI. `bun run ci:watch` waits for the CI of this commit, or of a pull request, and ends with what failed.
+the last runs of CI. In a change of Corvi, `corvi checks await` waits for the CI of
+its pull requests. `bun run ci:watch` does that for this commit or any pull request, and also names the tests that failed.
 
 - **Wait for what you assert**, not for a sign that it is coming. `until(read, want)` and `waitFor(what, read)` fail by
   themselves when it takes too long. `poll` answers the last value either way, so assert that.

@@ -1,0 +1,96 @@
+/// A window that begins again opens on the page that it was on.
+namespace corvi_desktop
+
+/// The pages that there is one of, by the name that is kept of them.
+const SINGLE_PAGES: [(Screen, str); 7] = [
+    (Screen.Archive, "archive"), (.NewIdea, "new-idea"), (.AzureDevops, "azure-devops"), (.Leftovers, "leftovers"), (.Feedback, "feedback"), (.Questions, "questions"), (.Events, "events")
+]
+
+/// What to keep of the window when it begins again.
+fn Model.habits_to_return(m: Model, process: u32) -> corvi_core.Habits {
+    // One that did not get to its page yet still has to.
+    let page = (if m.returns_to is .Some(_) { m.returns_to.clone() } else { m.page_kept() }) ?? return m.habits_now()
+    page.process = .Some(process.to_u64())
+    corvi_core.Habits { page: .Some(page), ..m.habits_now() }
+}
+
+/// Whether the list that the page is in may still come. One that could not be read is not waited for, nor one of a server that is known
+/// not to answer. A server that is still looked for may have it.
+fn Model.awaits_list_of(m: Model, kept: corvi_core.KeptPage) -> bool {
+    let id = kept.workspace.clone()
+    if !m.workspace_ids.contains(id) || m.whereabouts(id) is .Unavailable { return false }
+    match kept.name {
+        "change" => m.awaits_changes.contains(id) || m.change_to_return() is .Some(_)
+        "project" => !m.office.read.contains(id) && !m.office.unread.contains(id)
+        _ => false
+    }
+}
+
+/// The change to go back to when it is not among those that are read at first: it may have ended, and is asked for by its id.
+fn Model.change_to_return(m: Model) -> Option<str> {
+    let .Some(kept) = m.returns_to else { return .None }
+    if kept.name != "change" || !m.knows_changes.contains(kept.workspace) || m.place_of(kept.of) is .Some(_) { return .None }
+    .Some(kept.of.clone())
+}
+
+/// The lists have what its server said of it. When it is still not in them, it is waited for no more.
+fn Model.settle_return(mut m: Model) {
+    let .Some(it) = m.sought.clone() else { return }
+    let .Some(kept) = m.returns_to.clone() else { return }
+    if !it.is_told || kept.name != "change" || it.change != kept.of { return }
+    m.sought = .None
+    if m.place_of(kept.of) is .None { m.returns_to = .None }
+}
+
+/// The views by the names that their tabs have. One with another name in the next version opens as the page does by itself.
+priv fn Model.page_kept(m: Model) -> Option<corvi_core.KeptPage> {
+    let of = m.called(m.screen)
+    let workspace = if of.is_empty() { "" } else { m.workspace_here() }
+    match m.screen {
+        .Change { view, .. } => {
+            for (one, _, name) in CHANGE_VIEWS { if one == view && !of.is_empty() { return .Some(corvi_core.KeptPage { name: "change", of, view: name.clone(), workspace, process: .None }) } }
+        }
+        .Project { view, .. } => {
+            for (one, _, name) in PROJECT_VIEWS { if one == view && !of.is_empty() { return .Some(corvi_core.KeptPage { name: "project", of, view: name.clone(), workspace, process: .None }) } }
+        }
+        .Workspace { view, .. } => {
+            for (one, _, name) in WORKSPACE_VIEWS { if one == view && !of.is_empty() { return .Some(corvi_core.KeptPage { name: "workspace", of, view: name.clone(), workspace, process: .None }) } }
+        }
+        .Settings { page } => return .Some(corvi_core.KeptPage { name: "settings", of: "", view: "$page", workspace, process: .None })
+        _ => { for (one, name) in SINGLE_PAGES { if one == m.screen { return .Some(corvi_core.KeptPage { name: name.clone(), of: "", view: "", workspace, process: .None }) } } }
+    }
+    .None
+}
+
+/// The page to go back to, once it is in the lists.
+fn Model.page_to_return(m: Model) -> Option<Screen> {
+    let .Some(kept) = m.returns_to else { return .None }
+    // What a page is prepared with is of a workspace.
+    if m.workspace_ids.is_empty() { return .None }
+    match kept.name {
+        "change" => {
+            let view = ChangeView.Plan
+            for (one, _, name) in CHANGE_VIEWS { if name == kept.view { view = one } }
+            m.refind(.Change { at: 0, view }, kept.of)
+        }
+        "project" => {
+            let view = ProjectView.Overview
+            for (one, _, name) in PROJECT_VIEWS { if name == kept.view { view = one } }
+            m.refind(.Project { at: 0, view }, kept.of)
+        }
+        "workspace" => {
+            let view = WorkspaceView.Projects
+            for (one, _, name) in WORKSPACE_VIEWS { if name == kept.view { view = one } }
+            m.refind(.Workspace { at: 0, view }, kept.of)
+        }
+        "settings" => {
+            let page = (try std.num.parse_u64(kept.view)).ok() ?? APPEARANCE
+            .Some(.Settings { page: if page < SECTIONS.len() || page >= EXTENSION_PAGES { page } else { APPEARANCE } })
+        }
+        "new-idea" => if m.knows_last_project() { .Some(.NewIdea) } else { .None }
+        name => {
+            for (one, known) in SINGLE_PAGES { if known == name { return .Some(one) } }
+            .None
+        }
+    }
+}

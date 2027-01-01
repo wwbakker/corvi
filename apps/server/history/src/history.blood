@@ -1,0 +1,162 @@
+/// The history of what is written in a workspace: the small text files of its changes and its feedback. Corvi copies them into a folder
+/// with a repository of its own, so that there is a way back from what an agent or a person overwrites while nobody looks. Where it goes
+/// from there is in `backup.blood`.
+namespace corvi_history
+
+/// What is kept of a change, and nothing else: what agents said, and the checkouts, can be large and have secrets in them.
+const OF_A_CHANGE: [str; 5] = ["change.json", corvi_changes.PLAN, "questions.json", "workflow.yaml", "extensions/notes/notes.md"]
+
+/// The same failure is not told again within a day: a laptop without a network would tell it every minute.
+const TOLD_MS: u64 = 86_400_000
+
+bundle Keeping = { corvi_base.Commands, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Fs }
+
+/// A file, and its place in the history.
+struct Kept { from: str, to: str }
+
+fn folder_for(workspace: str) -> str needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+    if !corvi_base.is_path_segment(workspace) { fail corvi_base.wrong("not a workspace id: $workspace") }
+    "${corvi_settings.Settings.places().workspaces_data}/$workspace/history"
+}
+
+/// The workspace whose history a change is in: the one it names, also when that is gone. One that names none stays where it began, and
+/// begins in the first workspace that is here. So the plans of one workspace never go out with the backup of another.
+fn owner_of(change: corvi_changes.Change) -> str needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    if !change.workspace.is_empty() { return change.workspace.clone() }
+    let data = corvi_settings.Settings.places().workspaces_data.clone()
+    let names = match (try corvi_base.names_in(data)) {
+        .Ok(it) => it
+        .Err(error) => fail corvi_base.broken("could not list $data: ${corvi_base.io_failure(error)}")
+    }
+    for name in names {
+        let place = "$data/$name/history/${place_of(change)}"
+        match (try corvi_base.stat_of(place)) {
+            .Ok(_) => return name.clone()
+            // What could not be looked at can be there.
+            .Err(error) => if error.kind != .NotFound && error.kind != .NotDir { fail corvi_base.broken("could not look at $place: ${error.kind.message()}") }
+        }
+    }
+    for one in corvi_settings.Settings.now().workspaces { if one.remote.is_none() { return one.id.clone() } }
+    ""
+}
+
+/// Where a change is in a history, also when it is finished.
+fn place_of(change: corvi_changes.Change) -> str { "changes/${corvi_changes.last_part(change.folder)}" }
+
+/// The workspaces with a history here: those of this computer, and those that are gone and still have changes.
+pub fn workspaces_kept() -> Vec<str> needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+    let (all, far): (Vec<str>, Vec<str>) = ([], [])
+    for one in corvi_settings.Settings.now().workspaces { if one.remote.is_none() { all.push(one.id.clone()) } else { far.push(one.id.clone()) } }
+    for change in corvi_changes.Changes.all() {
+        // Whose it is when that cannot be found out, is told by who keeps the others.
+        let Ok(owner) = try owner_of(change) else { continue }
+        // The server that has a workspace keeps its history.
+        if !owner.is_empty() && !all.contains(owner) && !far.contains(owner) { all.push(owner) }
+    }
+    all
+}
+
+/// The files of a workspace that are kept, whether they are there or not, and what went wrong. A change of which it cannot be found out
+/// whose it is, is left out, and stops no other.
+fn files_of(workspace: str) -> (Vec<Kept>, str) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let (all, problem): (Vec<Kept>, str) = ([], "")
+    for change in corvi_changes.Changes.all() {
+        match (try owner_of(change)) {
+            .Ok(owner) => if owner != workspace { continue }
+            .Err(refusal) => {
+                problem = refusal.message()
+                continue
+            }
+        }
+        for name in OF_A_CHANGE { all.push(Kept { from: "${change.folder}/$name", to: "${place_of(change)}/$name" }) }
+    }
+    let feedback = corvi_feedback.folder_of(workspace)?
+    let names = match (try corvi_base.names_in(feedback)) {
+        .Ok(it) => it
+        .Err(error) => fail corvi_base.broken("could not list $feedback: ${corvi_base.io_failure(error)}")
+    }
+    for name in names { if name.ends_with(".json") { all.push(Kept { from: "$feedback/$name", to: "feedback/$name" }) } }
+    (all, problem)
+}
+
+/// Copies what differs, and answers how the files and their copies looked, so that a copy that somebody edits is put right too.
+/// Nothing is taken out of the history's folder: a file that is not there can be on a disk that is not, and its last version is what
+/// somebody will look for. One that cannot be copied stops no other, and is tried again with the next look.
+fn copy_new(folder: str, files: [Kept], before: str) -> (str, str) needs { std.sys.Fs } {
+    let known: std.Set<str> = std.Set.new()
+    for one in before.split("\n") { known.insert(one.clone()) }
+    let (looks, problem): (Vec<str>, str) = ([], "")
+    for file in files {
+        // Before it is read: what is written meanwhile looks different the next time.
+        let signature = corvi_base.signature_of(file.from)
+        if signature == "absent" { continue }
+        let to = "$folder/${file.to}"
+        if !known.contains("$signature ${corvi_base.signature_of(to)} ${file.to}") {
+            let done: Result<(), std.sys.IoError> = try {
+                let bytes = std.sys.Fs.read(file.from)?
+                if !((try std.sys.Fs.read(to)) is .Ok(there) && there == bytes) {
+                    std.sys.Fs.make_dir_all(std.path.parent(to) ?? folder)?
+                    corvi_base.write_with(to, bytes, 0o600)?
+                }
+            }
+            if done is .Err(error) {
+                // It went away since.
+                if error.kind != .NotFound { problem = "could not copy ${file.from}: ${corvi_base.io_failure(error)}" }
+                continue
+            }
+        }
+        looks.push("$signature ${corvi_base.signature_of(to)} ${file.to}")
+    }
+    (std.text.join(looks, "\n"), problem)
+}
+
+/// Brings the history up to date with the files.
+fn keep(workspace: str, folder: str) needs { Keeping } fails { corvi_base.Refusal } {
+    let name = "history:$workspace"
+    let before = corvi_changes.Changes.remembered(name)
+    let (files, unknown) = files_of(workspace)?
+    // Not before there is something to keep: a backup can still be cloned there.
+    if files.is_empty() && !is_there(folder) { return }
+    if (try std.sys.Fs.make_dir_all(folder)) is .Err(error) { fail corvi_base.broken("could not make $folder: ${corvi_base.io_failure(error)}") }
+    if !corvi_git.is_top(folder)? {
+        corvi_git.ensure_repository(folder)?
+        // Somebody took the folder away, and it begins again.
+        before = ""
+    }
+    corvi_git.ignore_nothing(folder)?
+    // Before anything is copied: it would be in the way of who reads an older version there, and goes back.
+    if corvi_git.branch(folder).is_none() { fail corvi_base.conflict("an older version is checked out in $folder: go back to its branch with git switch") }
+    if corvi_git.in_progress(corvi_git.must_be_repository(folder)?) is .Some(what) { fail corvi_base.conflict("git is in the middle of $what in $folder") }
+    let (looks, problem) = copy_new(folder, files, before)
+    corvi_changes.Changes.remember(name, looks)
+    let changed = corvi_git.uncommitted(folder)?
+    if !changed.is_empty() { let _ = corvi_git.commit_all(folder, corvi_git.message_for(changed), "Corvi", "corvi@localhost")? }
+    for one in [problem, unknown] { if !one.is_empty() { fail corvi_base.broken(one) } }
+}
+
+fn is_there(folder: str) -> bool needs { std.sys.Fs } { (try corvi_base.stat_of(folder)) is .Ok(_) }
+
+/// Keeps what is new in a workspace.
+pub fn keep_records(workspace: str) needs { Keeping } { at_work("keeping", "is not up to date", workspace, { folder => try keep(workspace, folder) }) }
+
+/// Has what was kept go to where the user said. It is asked for once every `pace`, in milliseconds.
+pub fn back_up_records(workspace: str, pace: u64) needs { Keeping } { at_work("backing up", "has no backup", workspace, { folder => try back_up(workspace, folder, pace) }) }
+
+/// Does this with the history of a workspace, and tells when it fails. Not while the last one is still at it: a git that hangs would
+/// else keep one more thread each time.
+fn at_work(what: str, failed: str, workspace: str, work: |str| -> Result<(), corvi_base.Refusal>) needs { Keeping } {
+    let name = "$what the history of $workspace"
+    if !corvi_changes.Changes.begin(name) { return }
+    defer corvi_changes.Changes.done_with(name)
+    let Ok(folder) = try folder_for(workspace) else { return }
+    if work(folder) is .Err(refusal) { tell(workspace, failed, refusal) }
+}
+
+fn tell(workspace: str, failed: str, refusal: corvi_base.Refusal) needs { corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings } {
+    if !corvi_changes.Changes.is_due("$workspace $failed: ${refusal.message()}", TOLD_MS) { return }
+    // One that is gone has no other name.
+    let name = workspace.clone()
+    for one in corvi_settings.Settings.now().workspaces { if one.id == workspace { name = one.name.clone() } }
+    let event = corvi_event_log.Happening { kind: "history.failed", title: "The history of $name $failed", detail: refusal.message(), workspace: workspace.clone() }
+    corvi_event_log.EventLog.record(event)
+}

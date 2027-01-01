@@ -1,0 +1,220 @@
+/// Where the window is after a restart.
+namespace corvi_desktop
+
+/// What the next window does with what this one keeps when it begins again.
+priv fn Model.begun_again(m: Model) -> Model {
+    let next = Model.empty()
+    next.recall(corvi_core.habits_in(std.json.encode(m.habits_to_return(42))))
+    next
+}
+
+/// The lists come in, as from the server.
+priv fn Model.reads_all(mut m: Model) {
+    m.adopt(server(""))
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("api", "Api", "")},${record_of("web", "Web", "")}]}")
+    m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
+}
+
+priv fn with_both() -> Model {
+    let m = Model.empty()
+    m.recall(corvi_core.Habits { last_project: "oss/api", ..corvi_core.Habits.nothing() })
+    m.reads_all()
+    m
+}
+
+test "a window that begins again is on the page that it was on" {
+    let pages: Vec<Screen> = [.Archive, .NewIdea, .AzureDevops, .Leftovers, .Feedback, .Questions, .Events, .Settings { page: 0 }, .Settings { page: VOICE }, .Settings { page: EXTENSION_PAGES + 1 }]
+    let m = with_both()
+    for (view, _, _) in CHANGE_VIEWS { if !(view is .Questions) { pages.push(.Change { at: 0, view }) } }
+    for (view, _, _) in PROJECT_VIEWS { pages.push(.Project { at: 1, view }) }
+    for (view, _, _) in WORKSPACE_VIEWS { pages.push(.Workspace { at: 1, view }) }
+    for page in pages {
+        let before = m.clone()
+        before.update(.Go(page))
+        assert before.screen == page
+        let next = before.begun_again()
+        next.reads_all()
+        std.test.assert_eq("again", next.screen, page)
+        // It is no step back to what was there while the lists were read.
+        assert next.past.is_empty() && next.returns_to is .None && !next.is_arriving
+    }
+}
+
+test "the page is kept for a restart only, and once" {
+    let m = with_both()
+    m.update(.Go(.Events))
+    assert m.habits_now().page is .None
+    let next = m.begun_again()
+    next.reads_all()
+    assert next.screen is .Events && next.habits_now().page is .None
+    // A window that is restarted before it got there still goes there.
+    let early = m.begun_again().begun_again()
+    early.reads_all()
+    assert early.screen is .Events
+}
+
+priv fn api_alone() -> str { "{\"projects\":[${record_of("api", "Api", "")}]}" }
+
+priv fn returning_to(page: str) -> Model {
+    let m = Model.empty()
+    m.recall(corvi_core.habits_in("{\"last_project\":\"oss/api\",\"page\":$page}"))
+    m
+}
+
+test "a page that is gone leaves the window at the project that was used last" {
+    for page in ["{\"name\":\"project\",\"of\":\"project/oss/gone\",\"workspace\":\"oss\"}", "{\"name\":\"workspace\",\"of\":\"gone\",\"workspace\":\"gone\"}", "{\"name\":\"of a later version\"}"] {
+        let m = returning_to(page)
+        m.adopt(server(""))
+        m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
+        assert m.screen == .Project { at: 0, view: .Overview } && m.returns_to is .None
+    }
+}
+
+test "the page is waited for while its list can come, and not after that failed" {
+    // The project that was used last is known before the workspace with the page is read.
+    let m = returning_to("{\"name\":\"project\",\"of\":\"project/home/site\",\"workspace\":\"home\"}")
+    m.adopt(server(""))
+    m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
+    assert m.is_arriving && m.screen is .Archive
+    m.office_heard(.Listed { workspace: "home" }, 500, "{\"error\":\"It cannot be read.\"}")
+    m.adopt(server(""))
+    assert m.screen == .Project { at: 0, view: .Overview }
+    // Changes that were not read yet.
+    let change = returning_to("{\"name\":\"change\",\"of\":\"a\",\"view\":\"Files\",\"workspace\":\"oss\"}")
+    let s = corvi_core.Server {}
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"oss\",\"name\":\"Open\"}]}", mut out)
+    change.adopt(s)
+    change.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
+    assert change.is_arriving && change.screen is .Archive
+    change.adopt(server(""))
+    assert change.screen == .Change { at: 0, view: .Files }
+}
+
+/// What the window hears of the workspace on the other computer.
+priv fn acme_is(status: str, revision: u64) -> str {
+    "{\"instance\":\"j\",\"revision\":$revision,\"availability\":[{\"source\":\"acme\",\"status\":$status,\"generation\":\"g\",\"revision\":$revision}]}"
+}
+
+test "a page on another computer is waited for while that is looked for, and not once it does not answer" {
+    let out: Vec<corvi_core.Command> = []
+    let here = "{\"projects\":[${record_of("api", "Api", "").replace("oss", "default")}]}"
+    for is_change in [true, false] {
+        let m = both()
+        let there = m.workspace_ids[1].clone()
+        m.office_heard(.Listed { workspace: there.clone() }, 200, api_alone())
+        let page: Screen = if is_change { .Change { at: 1, view: .Files } } else { .Project { at: 0, view: .Files } }
+        m.update(.Go(page))
+        assert m.screen == page
+        for does_answer in [true, false] {
+            let next = m.begun_again()
+            let s = corvi_core.Server {}
+            s.answered(.Workspaces, "", 200, PLACES, mut out)
+            s.answered(.Availability, "", 200, acme_is("{\"_tag\":\"checking\"}", 1), mut out)
+            s.answered(.Changes, "", 200, "[]", mut out)
+            next.adopt(s)
+            // What is held back because its server does not answer is no refusal.
+            next.office_heard(.Listed { workspace: there.clone() }, 0, "")
+            next.office_heard(.Listed { workspace: "default" }, 200, here)
+            assert next.is_arriving && next.screen is .Archive
+            if !does_answer {
+                s.heard("", corvi_core.News { name: "availability", data: acme_is("{\"_tag\":\"unavailable\"}", 2) }, mut out)
+                next.adopt(s)
+                assert next.open_project() is .Some(at) && next.projects[at].workspace == "default"
+                continue
+            }
+            s.heard("", corvi_core.News { name: "availability", data: acme_is("{\"_tag\":\"available\"}", 2) }, mut out)
+            next.adopt(s)
+            assert next.is_arriving
+            s.answered(.Changes, "acme", 200, "[{\"id\":\"a\",\"title\":\"There\",\"state\":\"Implementation\",\"createdAt\":\"x\",\"workspace\":\"main\"}]", mut out)
+            next.adopt(s)
+            next.office_heard(.Listed { workspace: there.clone() }, 200, api_alone())
+            assert next.workspace_here() == there && (if is_change { next.screen is .Change { view: .Files, .. } } else { next.screen is .Project { view: .Files, .. } })
+        }
+    }
+}
+
+test "changes that this computer's server refuses to tell, or tells in a way that is not known, are not waited for" {
+    for (status, body) in [(500u64, ""), (200, "{\"of\":\"a later version\"}")] {
+        let m = returning_to("{\"name\":\"change\",\"of\":\"a\",\"view\":\"Files\",\"workspace\":\"oss\"}")
+        let s = corvi_core.Server {}
+        let out: Vec<corvi_core.Command> = []
+        s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"oss\",\"name\":\"Open\"}]}", mut out)
+        s.answered(.Changes, "", status, body, mut out)
+        m.adopt(s)
+        m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
+        assert m.screen == .Project { at: 0, view: .Overview }
+    }
+}
+
+test "a view that the window does not know opens the page as it does by itself" {
+    let m = Model.empty()
+    m.recall(corvi_core.habits_in("{\"page\":{\"name\":\"change\",\"of\":\"a\",\"view\":\"Later\"}}"))
+    m.reads_all()
+    assert m.screen == .Change { at: 0, view: .Plan }
+    let settings = Model.empty()
+    settings.recall(corvi_core.habits_in("{\"page\":{\"name\":\"settings\",\"view\":\"50\"}}"))
+    settings.reads_all()
+    assert settings.screen == .Settings { page: APPEARANCE }
+}
+
+test "who goes somewhere before the page is known stays there" {
+    let m = with_both()
+    m.update(.Go(.Project { at: 1, view: .Files }))
+    let next = m.begun_again()
+    next.adopt(server(""))
+    next.update(.Go(.Events))
+    next.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")}]}")
+    next.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
+    assert next.screen is .Events
+}
+
+test "an idea is in the project that was used last again" {
+    let m = with_both()
+    m.update(.Go(.NewIdea))
+    let next = m.begun_again()
+    next.reads_all()
+    assert next.screen is .NewIdea && next.idea_workspace() == "oss" && next.idea_project() == "api"
+}
+
+test "a change that ended is asked for by its id, and returned to when its server has it" {
+    let ended = "{\"id\":\"done\",\"title\":\"Done\",\"state\":\"Completed\",\"createdAt\":\"x\",\"workspace\":\"oss\"}"
+    for (status, body, is_back) in [(200u64, ended.clone(), true), (200, ended.replace("Completed", "Implementation"), false), (404, "{}", false), (500, "{}", false)] {
+        let m = returning_to("{\"name\":\"change\",\"of\":\"done\",\"view\":\"Files\",\"workspace\":\"oss\"}")
+        let s = server("")
+        m.adopt(s)
+        m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
+        m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
+        m.follow_ended()
+        assert m.is_arriving && m.wishes.any({ one => one.then == (Then.Sought { change: "done" }) })
+        m.granted(.Sought { change: "done" }, status, body)
+        keep_changes(mut s, .Sought { change: "done" }, status, body)
+        m.adopt(s)
+        assert !m.is_arriving && m.returns_to is .None && m.sought is .None && m.past.is_empty() && m.notice.is_empty()
+        if is_back { assert m.screen is .Change { at, view: .Files } && m.changes[at].id == "done" } else { assert m.screen == .Project { at: 0, view: .Overview } }
+    }
+}
+
+/// A window that waits for the change it was on, which ended.
+priv fn waits_for_ended() -> Model {
+    let m = returning_to("{\"name\":\"change\",\"of\":\"done\",\"view\":\"Files\",\"workspace\":\"oss\"}")
+    m.adopt(server(""))
+    m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
+    m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
+    m.follow_ended()
+    m
+}
+
+test "a server that goes away before it says what became of the change is no refusal" {
+    let m = waits_for_ended()
+    m.granted(.Sought { change: "done" }, 0, "")
+    m.adopt(server(""))
+    assert m.is_arriving && m.change_to_return() == .Some("done")
+}
+
+test "a change that you ask for comes before the page from before the restart" {
+    let m = waits_for_ended()
+    m.seek("other")
+    m.granted(.Sought { change: "done" }, 200, "{}")
+    assert m.returns_to is .None && m.sought is .Some(it) && it.change == "other" && !it.is_told
+}

@@ -67,9 +67,9 @@ fn Model.bring(mut m: Model, b: u64, move paths: Vec<str>, into: str, is_cut: bo
 fn Model.bring_next(mut m: Model) {
     while m.browse() is .Some(b) {
         let Some((path, into, is_cut)) = m.cabinet.work.next(m.cabinet.browses[b]) else { return }
-        let (asked, had_dialog) = (m.wishes.len(), m.dialog is .Some(_))
+        let (asked, had_dialog) = (m.wishes.len(), m.dialog() is .Some(_))
         m.bring_file(b, path, into, is_cut)
-        if m.wishes.len() > asked || (!had_dialog && m.dialog is .Some(_)) || m.cabinet.work.is_busy { return }
+        if m.wishes.len() > asked || (!had_dialog && m.dialog() is .Some(_)) || m.cabinet.work.is_busy { return }
     }
 }
 

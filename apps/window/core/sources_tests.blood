@@ -61,6 +61,69 @@ test "the changes of a workspace elsewhere stand beside those that are here" {
     assert s.all_windows().lookup(marked("acme", "a")) == .Some([])
 }
 
+const OPEN_A: str = "{\"id\":\"a\",\"state\":\"Implementation\",\"createdAt\":\"x\",\"workspace\":\"main\"}"
+
+fn ended(id: str) -> str { "{\"id\":\"$id\",\"state\":\"Completed\",\"createdAt\":\"x\",\"workspace\":\"main\"}" }
+
+/// The changes that are known, each with its state, and those of which it is not known what became of them.
+fn Server.told(s: Server) -> str {
+    let out = ""
+    for one in s.all_changes() { out.push("${plain(one.id)} ${one.state}, ") }
+    "$out| ${std.text.join(s.left().map { it => plain(it) }, " ")}"
+}
+
+test "those that ended are known once they were asked for, and the list of the open ones says which are open" {
+    for source in ["", "acme"] {
+        let out: Vec<Command> = []
+        let s = with_acme(mut out)
+        s.answered(.Changes, source, 200, "[$OPEN_A]", mut out)
+        assert s.knows_changes(source) && !s.knows_ended(source)
+        s.heard_ended(source, "[${ended("old")},$OPEN_A]")
+        std.test.assert_eq("both", s.told(), "a Implementation, old Completed, | ")
+        assert s.knows_ended(source) && !s.knows_ended(if source.is_empty() { "acme" } else { "" })
+        // An answer from before it was reopened does not end it again.
+        s.answered(.Changes, source, 200, "[$OPEN_A,${OPEN_A.replace("\"a\"", "\"old\"")}]", mut out)
+        s.heard_ended(source, "[${ended("old")},$OPEN_A]")
+        std.test.assert_eq("reopened", s.told(), "a Implementation, old Implementation, | ")
+        // An older Corvi says all of them each time.
+        s.answered(.Changes, source, 200, "[$OPEN_A,${ended("old")}]", mut out)
+        std.test.assert_eq("all at once", s.told(), "a Implementation, old Completed, | ")
+    }
+}
+
+test "a change that is open no more stays until it is known what became of it" {
+    for source in ["", "acme"] {
+        let out: Vec<Command> = []
+        let id = marked(source, "a")
+        for (what, status, body, told) in [
+            ("ended", 200u64, ended("a"), "a Completed, | "), ("of a closed project", 200, OPEN_A.clone(), "| "), ("gone", 404, "{}", "| ")
+            ("not said", 502, "{}", "a Implementation, | a"), ("no answer", 0, "", "a Implementation, | a")
+        ] {
+            let s = with_acme(mut out)
+            s.answered(.Changes, source, 200, "[$OPEN_A]", mut out)
+            s.answered(.Changes, source, 200, "[]", mut out)
+            std.test.assert_eq("left", s.told(), "a Implementation, | a")
+            assert s.left() == [id.clone()]
+            s.heard_change(id, status, body)
+            std.test.assert_eq(what, s.told(), told)
+        }
+        let s = with_acme(mut out)
+        s.answered(.Changes, source, 200, "[$OPEN_A]", mut out)
+        s.answered(.Changes, source, 200, "[]", mut out)
+        s.heard_ended(source, "[${ended("a")}]")
+        std.test.assert_eq("with all that ended", s.told(), "a Completed, | ")
+        // The list of all changes can be from before it ended.
+        s.heard_ended(source, "[$OPEN_A]")
+        std.test.assert_eq("ended since", s.told(), "a Completed, | ")
+        s.heard_ended(source, "[]")
+        std.test.assert_eq("deleted", s.told(), "| ")
+        // Of one that is open the list says more than what was asked of it before.
+        s.answered(.Changes, source, 200, "[$OPEN_A]", mut out)
+        s.heard_change(id, 200, ended("a"))
+        std.test.assert_eq("open again", s.told(), "a Implementation, | ")
+    }
+}
+
 test "news during a read that breaks off is not lost" {
     let out: Vec<Command> = []
     let s = with_acme(mut out)

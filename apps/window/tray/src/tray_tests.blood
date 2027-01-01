@@ -70,12 +70,12 @@ test "the icon says who it is and where its menu is, and a click on it is heard"
     assert click.kind == .Answer && heard == [.Clicked]
 }
 
-test "a second start brings back a window that is away, and no other" {
+test "a second start brings the window to the user when that can be, and is told when not" {
     let heard: Vec<Heard> = []
     let there = answer_to(call(ITEM_PATH, OURS, "BringBack", []), some_face(), 1, mut heard)
     assert there.body == [.Flag(false)] && heard.is_empty()
     let away = some_face()
-    away.is_away = true
+    away.can_come = true
     let back = answer_to(call(ITEM_PATH, OURS, "BringBack", []), away, 1, mut heard)
     assert back.body == [.Flag(true)] && heard == [.Recalled]
 }
@@ -178,22 +178,22 @@ test "a bar gets the icon, reads its menu, presses a row, and gets it again when
             }
         }
         assert !tray.is_over()
-        // The program is started again: first while its window is there, and then while that is away.
+        // The program is started again: first while its window cannot come to the user, and then while it can.
         let .Some(second) = move Bus.open(address) else { assert false; return }
         defer second.close()
-        for is_away in [false, true] {
+        for can_come in [false, true] {
             let face = some_face()
-            face.is_away = is_away
+            face.can_come = can_come
             tray.show(face)
             heard = []
             let asked = second.send(Message { kind: .Call, path: ITEM_PATH, interface: OURS, member: "BringBack", to: name_of(4242) })
             let .Some(told) = heard_by(mut second, mut tray, mut heard, "", asked) else { assert false; return }
-            assert told.kind == .Answer && told.body == [.Flag(is_away)] && heard.contains(.Recalled) == is_away
+            assert told.kind == .Answer && told.body == [.Flag(can_come)] && heard.contains(.Recalled) == can_come
         }
         // Without a bar there is no icon.
         assert is_let_go(mut tray)
         // No program has this name.
-        assert !bring_back(address, 4243)
+        assert bring_back(address, 4243) is .None
     }
 }
 

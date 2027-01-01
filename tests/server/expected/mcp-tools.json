@@ -4,7 +4,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on (OP-1): its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on (OP-1): its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -17,6 +17,7 @@
                 "complete",
                 "cancel",
                 "phase",
+                "review-threads",
                 "repository.list",
                 "repository.add",
                 "repository.remove"
@@ -358,6 +359,48 @@
         }
       },
       {
+        "name": "checks",
+        "description": "The checks (CI) of this change's pull requests on GitHub. After a push, call await in place of a gh command that watches or polls: it answers once all are green, or as soon as waiting cannot make them green, with the jobs that failed or never got a runner, their addresses and how to read a log. It knows a pull request that conflicts, for which GitHub runs nothing, from one that passed. It waits up to waitSeconds (30 minutes when not given; 0 reports how they stand now), then answers timeout with what still runs: await again. With all it goes on after a failure until every check has ended, which is needed before a job can run again. Your client may move a long await to the background and hand you its answer later as a notification: do not call await again meanwhile.\n\nOperations (required fields in parentheses):\n- await: wait until the checks of the change's pull requests have ended, or one of them went wrong: which jobs failed or never started, and where they are; a timeout lists what still runs",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "await"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "repository": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "description": "the repository's name, as repository list prints it"
+              },
+              "description": "the repositories whose pull requests to wait for (none: every repository of the change) (await)"
+            },
+            "all": {
+              "type": "boolean",
+              "description": "true to wait until all checks have ended, also after one failed: a job can only run again once its run is over (await)"
+            },
+            "waitSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1800,
+              "description": "how long to wait in seconds, 0 to 1800 (0: report how they stand now); 300 on the command line and 1800 as a tool when not given (await)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: this pane's change, OP-1)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
         "name": "script",
         "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts that may run here (their keys)\n- run (key): run one script, optionally in a named window",
         "inputSchema": {
@@ -495,7 +538,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",
@@ -660,7 +703,7 @@
       },
       {
         "name": "inbox",
-        "description": "Your questions for the user, and their answers. In this pane, ask the user through this tool and never in the terminal: nobody is watching it. ask posts your questions, each with a few options and the one you recommend, and returns at once; continue on your recommendations without waiting. The user confirms or changes the answers in Corvi when they get to it. A confirmed recommendation tells you nothing new and is never announced. An answer that differs is announced at the end of a later Corvi tool result (or typed to you when you have stopped): read it with read, then redo the work it changes. read also says how many questions are still open and how many were confirmed, so nothing unread does not mean nobody answered. Ask only what you cannot decide from the code and the plan, and only what changes what you build.\n\nOperations (required fields in parentheses):\n- ask (questions): ask the user questions, each with options and your recommendation, and go on working\n- read: the user's answers you have not read yet, which this marks read, and how many questions are still open or confirmed\n- questions: every question of this change, with what to work on for each\n- withdraw (id): take back a question that no longer matters",
+        "description": "Your questions for the user, and their answers. In this pane, ask the user through this tool and never in the terminal: nobody is watching it. ask posts your questions, each with a few options and the one you recommend, and returns at once; continue on your recommendations without waiting. The user confirms or changes the answers in Corvi when they get to it. A confirmed recommendation tells you nothing new and is never announced. An answer that differs is announced at the end of a later Corvi tool result (or typed to you when you have stopped): read it with read, then redo the work it changes. read also says how many questions are still open and how many were confirmed, so nothing unread does not mean nobody answered. Ask only what you cannot decide from the code and the plan, and only what changes what you build. The user also sends you review threads of the pull request through it: read gives those too. Reviewers wrote them, not the user.\n\nOperations (required fields in parentheses):\n- ask (questions): ask the user questions, each with options and your recommendation, and go on working\n- read: the user's answers and the review threads they sent you that you have not read yet, which this marks read, and how many questions are still open or confirmed\n- questions: every question of this change, with what to work on for each\n- withdraw (id): take back a question that no longer matters",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1135,7 +1178,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on: its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on: its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1148,6 +1191,7 @@
                 "complete",
                 "cancel",
                 "phase",
+                "review-threads",
                 "repository.list",
                 "repository.add",
                 "repository.remove"
@@ -1489,6 +1533,48 @@
         }
       },
       {
+        "name": "checks",
+        "description": "The checks (CI) of this change's pull requests on GitHub. After a push, call await in place of a gh command that watches or polls: it answers once all are green, or as soon as waiting cannot make them green, with the jobs that failed or never got a runner, their addresses and how to read a log. It knows a pull request that conflicts, for which GitHub runs nothing, from one that passed. It waits up to waitSeconds (30 minutes when not given; 0 reports how they stand now), then answers timeout with what still runs: await again. With all it goes on after a failure until every check has ended, which is needed before a job can run again. Your client may move a long await to the background and hand you its answer later as a notification: do not call await again meanwhile.\n\nOperations (required fields in parentheses):\n- await: wait until the checks of the change's pull requests have ended, or one of them went wrong: which jobs failed or never started, and where they are; a timeout lists what still runs",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "await"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "repository": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "description": "the repository's name, as repository list prints it"
+              },
+              "description": "the repositories whose pull requests to wait for (none: every repository of the change) (await)"
+            },
+            "all": {
+              "type": "boolean",
+              "description": "true to wait until all checks have ended, also after one failed: a job can only run again once its run is over (await)"
+            },
+            "waitSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1800,
+              "description": "how long to wait in seconds, 0 to 1800 (0: report how they stand now); 300 on the command line and 1800 as a tool when not given (await)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: the change of the working directory)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
         "name": "script",
         "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts that may run here (their keys)\n- run (key): run one script, optionally in a named window",
         "inputSchema": {
@@ -1626,7 +1712,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",

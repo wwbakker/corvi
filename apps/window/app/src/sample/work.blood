@@ -249,14 +249,14 @@ fn sample_entries() -> Vec<corvi_api.FeedbackEntry> {
         corvi_api.FeedbackEntry {
             pickup: .Some(corvi_api.FeedbackPickup { workflow: "workspace:feature" }), tags: ["git"], waits_for: ["PROJ-117", "halted-row", "done-sound"]
             waits: [
-                corvi_api.FeedbackWait { id: "PROJ-117", title: "Keep the scroll of a long list", state: "finished", why: "is completed" }
-                corvi_api.FeedbackWait { id: "halted-row", title: "Say why a step is halted in the change's row", state: "waiting", why: "is open" }
-                corvi_api.FeedbackWait { id: "done-sound", title: "A sound when an agent is done", state: "stuck", why: "was dismissed" }
+                corvi_api.FeedbackWait { id: "PROJ-117", title: "Keep the scroll of a long list", state: "finished", why: "is completed", kind: "change" }
+                corvi_api.FeedbackWait { id: "halted-row", title: "Say why a step is halted in the change's row", state: "waiting", why: "is open", kind: "entry" }
+                corvi_api.FeedbackWait { id: "done-sound", title: "A sound when an agent is done", state: "stuck", why: "was dismissed", kind: "entry" }
             ]
             ..sample_entry("renamed-branch", "issue", "open", "A renamed branch keeps its old name in the header", "2026-11-19T10:00:00Z")
         }
         corvi_api.FeedbackEntry {
-            source: "agent", waits_for: ["halted-row"], waits: [corvi_api.FeedbackWait { id: "halted-row", title: "Say why a step is halted in the change's row", state: "waiting", why: "is open" }]
+            source: "agent", waits_for: ["halted-row"], waits: [corvi_api.FeedbackWait { id: "halted-row", title: "Say why a step is halted in the change's row", state: "waiting", why: "is open", kind: "entry" }]
             ..sample_entry("diff-plus", "issue", "open", "Copying from the diff takes the plus signs along", "2026-11-18T10:00:00Z")
         }
         corvi_api.FeedbackEntry { converted_to: "PROJ-131", ..sample_entry("remember-view", "idea", "done", "Remember which view was open for each change", "2026-11-13T10:00:00Z") }
@@ -295,6 +295,26 @@ fn sample_rows(card: str, one: MadeChange, repository: str) -> Vec<corvi_api.Car
         "azure-devops" => [row("Accept", if is_red { "20261120.7 failed" } else { "deploying 20261120.7" }, if is_red { "error" } else { "pending" }), row("Production", "20261119.3 · a day ago", "ok")]
         _ => []
     }
+}
+
+/// What reviewers wrote on the pull request of a change: one thread is long, and one is about code that changed since.
+fn sample_reviews(one: MadeChange, sent: [str]) -> corvi_api.ReviewThreads {
+    let all = corvi_api.ReviewThreads { threads: [] }
+    if one.change.id != "PROJ-128" || one.change.checkouts.is_empty() { return all }
+    let repository = last_part(one.change.checkouts[0].path)
+    let long: Vec<str> = ["The retry hides which call failed. What I see in the log:", ""]
+    for i in 1u64..16 { long.push("attempt $i: timeout after 30s") }
+    for (id, path, line, is_outdated, said) in [
+        ("T1", "src/queue/retry.ts", 42u64, false, [("mira", "member", "Does this still stop when the queue is closed halfway?", "2026-11-19T15:10:00Z"), ("jonas-k", "contributor", "I think it does not: `closed` is only read before the loop.", "2026-11-20T07:55:00Z")])
+        ("T2", "src/queue/log.ts", 7, true, [("outside-reader", "outsider", std.text.join(long, "\n"), "2026-11-18T09:30:00Z"), ("mira", "member", "Agreed.", "2026-11-18T10:00:00Z")])
+    ] {
+        let comments: Vec<corvi_api.ReviewComment> = []
+        for (author, association, text, at) in said { comments.push(corvi_api.ReviewComment { author: author.clone(), association: association.clone(), text: text.clone(), at: at.clone() }) }
+        let thread = corvi_api.ReviewThread { id: id.clone(), repository: repository.clone(), pull: 128, path: path.clone(), line: .Some(line), is_outdated, url: "https://github.com/example/$repository/pull/128#$id", revision: "1", comments: move comments }
+        if sent.any({ it => it == id }) { thread.sent = .Some(corvi_api.SentThread { at: SAMPLE_NOW, is_read: false }) }
+        all.threads.push(move thread)
+    }
+    all
 }
 
 fn sample_ticket(one: MadeChange) -> corvi_api.Card {

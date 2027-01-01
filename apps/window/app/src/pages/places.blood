@@ -46,7 +46,7 @@ priv fn project_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
 
 /// Save what is edited on the page.
 priv fn save_keys(m: Model, mut v: ui.View<Msg>) {
-    if m.dialog is .Some(_) || m.edited_here() is .None { return }
+    if m.dialog() is .Some(_) || m.edited_here() is .None { return }
     v.key(.Char { ch: 's' }, ui.Mods { ctrl: true }, .Config(.Save))
     v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .Config(.Save))
 }

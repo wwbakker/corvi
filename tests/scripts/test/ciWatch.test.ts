@@ -158,7 +158,7 @@ const GH = `#!/bin/sh
 case "$*" in
   *"actions/runs?"*) echo '[{"workflow_runs":[]},{"workflow_runs":[{"id":1,"workflow_id":1,"event":"push","status":"'"$RUN_STATUS"'","conclusion":"success"}]}]' ;;
   *"actions/runs/1/jobs"*) echo "$JOBS" ;;
-  *"check-runs"*) echo '[{"check_runs":[{"id":2,"name":"other","status":"completed","conclusion":"success","app":null}]}]' ;;
+  *"check-runs"*) echo '[{"check_runs":[{"id":2,"name":"other","status":"completed","conclusion":"success","app":null},{"id":3,"name":"linter","status":"completed","conclusion":"'"$LINTER"'","html_url":"https://github.com/a/b/runs/3","app":{"slug":"github-actions"}},{"id":4,"name":"told by its run","status":"completed","conclusion":"failure","html_url":"https://github.com/a/b/actions/runs/1/job/4","app":{"slug":"github-actions"}}]}]' ;;
   *"actions/jobs/7/logs"*) printf '##[group]tests/a.test.ts:\\n(fail) stays broken [8.05ms]\\n' ;;
   "pr view 286 "*) echo 0123456789abcdef ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
@@ -179,12 +179,14 @@ const watch = async (
   args: readonly string[],
   runStatus: string,
   jobs: readonly object[],
+  linter = "success",
 ): Promise<{ readonly code: number; readonly output: string }> => {
   const child = Bun.spawn([process.execPath, resolve("scripts/ci-watch.ts"), ...args], {
     env: {
       ...process.env,
       PATH: `${root}:${process.env.PATH ?? ""}`,
       RUN_STATUS: runStatus,
+      LINTER: linter,
       // A page per job.
       JOBS: JSON.stringify(jobs.map((one) => ({ jobs: [one] }))),
     },
@@ -248,6 +250,11 @@ test("the command ends with 0 once everything passed", async () => {
     html_url: "https://example.com/7",
   };
   expect(await watch(["286"], "completed", [job])).toEqual({ code: 0, output: "CI of 01234567\npassed\n" });
+});
+
+test("a check that a workflow made itself counts, though no run tells of it", async () => {
+  const told = await watch(["286"], "completed", [job], "failure");
+  expect([told.code, told.output.includes("FAILED  linter (failure)")]).toEqual([1, true]);
 });
 
 test("an argument it does not know ends with 2", async () => {

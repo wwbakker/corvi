@@ -29,11 +29,11 @@ test "a new entry goes with its change's repositories, and its pictures follow i
     m.update(.Go(.Change { at: 0, view: .Plan }))
     m.update(.Show(.NewFeedback))
     // The change on screen is not picked by itself.
-    assert m.picked(.EntryChange) == 0 && m.repos[3].is_empty()
+    assert m.picked(.EntryChange) == 0 && m.triage.new_repositories.is_empty()
     m.update(.Pick { choice: .EntryChange, option: 1 })
-    assert m.repos[3].len() == 1 && m.repos[3][0].location == "new" && m.repos[3][0].branch.kind == "change"
+    assert m.triage.new_repositories.len() == 1 && m.triage.new_repositories[0].location == "new" && m.triage.new_repositories[0].branch.kind == "change"
     m.update(.Pick { choice: .EntryChange, option: 0 })
-    assert m.repos[3].is_empty()
+    assert m.triage.new_repositories.is_empty()
     m.update(.Pick { choice: .EntryChange, option: 1 })
     m.update(.Triage(.TakeUp(false)))
     m.update(.Type { field: .EntryTitle, text: " Slow " })
@@ -48,20 +48,20 @@ test "a new entry goes with its change's repositories, and its pictures follow i
     std.test.assert_eq("made", m.sent(), "POST /feedback {\"description\":\"Slow\",\"source\":\"user\",\"kind\":\"issue\",\"details\":\"It blinks\",\"tags\":[\"ui\",\"list\"],\"change\":\"a\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"origin/next\"}]}\n")
     // Refused, it stays to be sent again.
     m.granted(.EntryMade { is_picture: false }, 400, "{\"error\":\"no such change\"}")
-    assert m.dialog == .Some(.NewFeedback) && m.triage.problem == "no such change"
+    assert m.dialog() == .Some(.NewFeedback) && m.triage.problem == "no such change"
     m.update(.AddFeedback)
     let _ = m.sent()
     m.granted(.EntryMade { is_picture: false }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
     let wish = m.wishes[0].clone()
     std.test.assert_eq("picture", wish.request.path, "/feedback/e9/images?workspace=default&name=a.png")
-    assert wish.request.data.len() == 2 && m.dialog is .Some(_)
+    assert wish.request.data.len() == 2 && m.dialog() is .Some(_)
     // A picture that was refused is all that is sent once more.
     m.granted(wish.then, 413, "{\"error\":\"too large\"}")
     m.wishes = []
     m.update(.AddFeedback)
     assert m.wishes.len() == 1 && m.wishes[0].request.path == wish.request.path
     m.granted(wish.then, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
-    assert m.dialog is .None && m.text(.EntryTitle).is_empty() && m.repos[3].is_empty() && m.open_change() == .Some(0)
+    assert m.dialog() is .None && m.text(.EntryTitle).is_empty() && m.triage.new_repositories.is_empty() && m.open_change() == .Some(0)
 }
 
 const TWO_WORKFLOWS: str = "{\"plan\":\"\",\"workflows\":[{\"id\":\"feature\",\"key\":\"workspace:feature\",\"label\":\"Feature\"},{\"id\":\"fix\",\"key\":\"workspace:fix\",\"label\":\"Fix\"}]$USUAL_FEATURE}"
@@ -98,11 +98,11 @@ test "a new entry is marked for automated pickup once its pictures are there, on
     std.test.assert_eq("mark", m.sent(), mark)
     // Refused, only the mark is sent once more.
     m.granted(.EntryMarked, 400, "{\"error\":\"no\"}")
-    assert m.dialog == .Some(.NewFeedback) && m.triage.problem == "no"
+    assert m.dialog() == .Some(.NewFeedback) && m.triage.problem == "no"
     m.update(.AddFeedback)
     std.test.assert_eq("again", m.sent(), mark)
     m.granted(.EntryMarked, 200, entry_json("e9", PICKED_UP))
-    assert m.dialog is .None
+    assert m.dialog() is .None
     // The next one proposes it, also in the next window, and is on again.
     let next = at_new_entry(TWO_WORKFLOWS)
     next.recall(m.habits_now())
@@ -115,7 +115,7 @@ test "a new entry that is not to be picked up gets no mark, and the one after it
     m.update(.AddFeedback)
     let _ = m.sent()
     m.granted(.EntryMade { is_picture: false }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
-    assert m.dialog is .None && !m.sent().contains("PATCH")
+    assert m.dialog() is .None && !m.sent().contains("PATCH")
     m.update(.Show(.NewFeedback))
     assert m.triage.takes_up
 }
@@ -151,7 +151,7 @@ test "what was wrong with the mark is gone once the entry is not to be marked" {
     assert m.triage.problem == "no"
     m.update(.Triage(.TakeUp(false)))
     m.update(.AddFeedback)
-    assert m.dialog is .None && m.triage.problem.is_empty()
+    assert m.dialog() is .None && m.triage.problem.is_empty()
 }
 
 test "a new entry without a usual workflow asks for one" {
@@ -236,7 +236,7 @@ test "a mark for pickup needs a workflow and a repository, and remembers the wor
     m.update(.Triage(.Save))
     assert m.triage.problem.contains("needs a repository") && m.sent().is_empty()
     m.update(.ToggleRepository("/r/web"))
-    assert m.repos[2].len() == 1
+    assert m.triage.repositories.len() == 1
     m.update(.Triage(.Save))
     std.test.assert_eq("marked", m.sent(), "PATCH /feedback/e1?workspace=default {\"metadata\":{\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]},\"pickup\":{\"workflow\":\"workspace:feature\"}}\n")
     let marked = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"workspace:feature\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}")
@@ -275,7 +275,7 @@ test "an entry is commented, marked, merged, turned into a change and deleted" {
     m.update(.Triage(.Merge))
     std.test.assert_eq("merge", m.sent(), "POST /feedback/e1/merge?workspace=default {\"sources\":[\"e2\"]}\n")
     m.granted(.EntryMerged, 200, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"merged\":[\"e2\"]}")
-    assert m.dialog is .None
+    assert m.dialog() is .None
     m.update(.Flip(.ConvertAgent))
     m.update(.ConvertEntry)
     std.test.assert_eq("convert", m.sent(), "POST /feedback/e1/convert?workspace=default {\"startAgent\":true}\n")
@@ -325,7 +325,7 @@ test "an entry that became a change stays open over what closing it would lose" 
     let (asking, _) = at_converting()
     asking.update(.Show(.NewFeedback))
     asking.granted(.Converted, 201, started)
-    assert asking.entry == "e1" && asking.dialog == .Some(.NewFeedback)
+    assert asking.entry == "e1" && asking.dialog() == .Some(.NewFeedback)
 }
 
 test "a mark for pickup that you took off does not keep an entry that became a change" {
@@ -364,11 +364,26 @@ test "an entry that nobody picks up can have its repositories put in a project" 
     assert m.sent().is_empty()
     m.update(.Pick { choice: .ChangeProject, option: 1 })
     m.update(.Triage(.Cover))
-    assert m.dialog is .None && m.sent() == "GET /projects/shop?workspace=default \n"
+    assert m.dialog() is .None && m.sent() == "GET /projects/shop?workspace=default \n"
     m.granted(.Office(.Read { key: "project/default/shop", edit: .AddAll(["/r/api"]), is_again: false }), 200, "{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"repositoryInfo\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}")
     std.test.assert_eq("covered", m.sent(), "PATCH /projects/shop?workspace=default {\"revision\":\"r1\",\"repositories\":[\"https://host/web\",\"/r/api\"]}\n")
     m.update(.Triage(.CoverWithNew))
-    assert m.dialog == .Some(.NewProject) && m.repos[1].len() == 2
+    assert m.dialog() == .Some(.NewProject) && m.over.picked.len() == 2
+}
+
+test "the pictures of the open entry all stay, and older ones go" {
+    let names: Vec<str> = []
+    for i in 0..30 { names.push("\"$i.png\"") }
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN").replace("\"images\":[]", "\"images\":[${std.text.join(names, ",")}]"))
+    m.have_picture("/feedback/e0/images/a.png?workspace=default", "AAAA")
+    m.update(.OpenEntry("e1"))
+    for i in 0..30 { m.have_picture("/feedback/e1/images/$i.png?workspace=default", "AAAA") }
+    assert m.picture_too_many() == .Some(0)
+    let _ = m.cabinet.pictures.remove(0)?
+    assert m.picture_too_many() is .None
+    m.update(.Go(.Questions))
+    m.entry = ""
+    assert m.picture_too_many() == .Some(0)
 }
 
 test "its pictures are asked for once, and what is copied goes to what is on screen" {
@@ -399,7 +414,7 @@ test "a picture that is too large is made smaller, each point the mean of those 
 test "the list says what each entry is, and is narrowed by its tags" {
     let d = Desk.opened([.Go(.Feedback)])
     let all = "body/page/behind/sheet/scroll/content"
-    assert d.click("$all/filters/menu-32/button")
+    assert d.click("$all/filters/Choice.FeedbackTag/button")
     assert d.m.menu_open() == .Some(.FeedbackTag)
     d.send(.Key { key: .Escape })
     d.m.update(.Pick { choice: .FeedbackTag, option: 2 })
@@ -420,12 +435,16 @@ test "the list says what each entry is, and is narrowed by its tags" {
 test "a picture is shown large with a click, and Escape closes it" {
     let d = Desk.opened([.Go(.Feedback)])
     d.m.shelf.entries[0].images = ["a.png"]
+    // It is read again when it is opened.
+    let .Some(s) = std.mem.take(mut d.m.sample) else { assert false; return }
+    for one in mut s.entries { one.images = ["a.png"] }
+    d.m.sample = .Some(move s)
     d.m.update(.OpenEntry(d.m.shelf.entries[0].id.clone()))
     d.show()
     assert d.click("body/page/behind/sheet/scroll/content/pictures-0/picture-0/frame")
-    assert d.m.dialog == .Some(.EntryPicture)
+    assert d.m.dialog() == .Some(.EntryPicture)
     d.send(.Key { key: .Escape })
-    assert d.m.dialog is .None
+    assert d.m.dialog() is .None
 }
 
 test "an entry about another clone of a project's repository is that project's" {
@@ -462,7 +481,7 @@ test "the feedback of every workspace is in one list, the newest first" {
     m.workspaces = ["Default", "Open"]
     m.follow()
     let asked = m.sent()
-    assert asked.contains("GET /feedback?workspace=default ") && asked.contains("GET /feedback?workspace=oss ")
+    assert asked.contains("GET /feedback?workspace=default&finished=0 ") && asked.contains("GET /feedback?workspace=oss&finished=0 ")
     let theirs = entry_json("second", ",\"description\":\"Two\",\"metadata\":{\"workspace\":\"oss\",\"repositories\":[]}").replace("\"createdAt\":\"x\"", "\"createdAt\":\"2026-01-02\"")
     m.granted(.Entries { workspace: "oss" }, 200, "{\"entries\":[$theirs]}")
     assert m.shown_ids() == "second first "
@@ -483,7 +502,7 @@ test "what an entry waits for is chosen from open work, and saved with the rest 
     m.update(.OpenEntry("e1"))
     assert corvi_core.is_waiting(m.shelf.entries[0]) && !corvi_core.is_stuck(m.shelf.entries[0])
     m.update(.Triage(.AskWaits))
-    assert m.dialog == .Some(.EntryWaits)
+    assert m.dialog() == .Some(.EntryWaits)
     let names = m.waitable(m.shelf.entries[0], "").map { it => it.0.clone() }
     std.test.assert_eq("open work of its workspace", std.text.join(names, " "), "e2 a")
     std.test.assert_eq("searched", m.waitable(m.shelf.entries[0], "TOO").len(), 1u64)
@@ -525,7 +544,7 @@ priv fn asks_again(entry: str) -> bool {
     let _ = m.sent()
     m.outdate_from("", .Changes)
     m.follow()
-    m.sent().contains("GET /feedback?workspace=default ")
+    m.sent().contains("GET /feedback?workspace=default&finished=0 ")
 }
 
 test "news of changes reads the entries again while one waits" {
@@ -535,17 +554,19 @@ test "news of changes reads the entries again while one waits" {
 test "an entry of another computer names what it waits for as the window does, and its server as it does" {
     let m = at_feedback("")
     m.hearing = "far"
-    let one = (try std.json.decode<corvi_api.FeedbackEntry>(entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN"))).ok() ?? corvi_api.FeedbackEntry { id: "", kind: "", status: "", source: "", description: "", tags: [], images: [], metadata: corvi_api.FeedbackOrigin { workspace: "", repositories: [] }, created_at: "", updated_at: "" }
+    let one = (try std.json.decode<corvi_api.FeedbackEntry>(entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN".replace("\"why\"", "\"leadsTo\":[\"b\"],\"why\"")))).ok() ?? corvi_api.FeedbackEntry { id: "", kind: "", status: "", source: "", description: "", tags: [], images: [], metadata: corvi_api.FeedbackOrigin { workspace: "", repositories: [] }, created_at: "", updated_at: "" }
     m.name_entry(mut one)
     assert one.waits_for == [corvi_core.marked("far", "e2")] && one.waits[0].id == corvi_core.marked("far", "e2")
+    m.shelf.entries = [one.clone()]
+    for id in ["e2", "b"] { std.test.assert_eq("of $id", m.would_be_stuck(corvi_core.marked("far", id)), "This entry waits for it and will be stuck: “Slow”.") }
     let edit = corvi_api.FeedbackPatch { waits_for: .Some([one.waits_for[0].clone(), corvi_core.marked("far", "a")]) }
     let (sent, source) = corvi_core.Request { method: "PATCH", path: "/feedback/${corvi_core.escaped(corvi_core.marked("far", "e1"))}", body: std.json.encode(edit) }.routed()
     std.test.assert_eq("to its server", "$source ${sent.path} ${sent.body}", "far /feedback/e1 {\"waitsFor\":[\"e2\",\"a\"]}")
 }
 
 test "deleting an entry and cancelling its change name the entries that would be stuck" {
-    let first = entry_json("e2", ",\"description\":\"Slow too\",\"convertedTo\":\"b\"$PLAIN_ORIGIN")
-    let m = at_feedback("${entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN")},$first")
+    // The entry that became a change is finished, and not among those that were read.
+    let m = at_feedback(entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN".replace("\"why\"", "\"leadsTo\":[\"b\"],\"why\"")))
     for id in ["e2", "b"] { std.test.assert_eq("of $id", m.would_be_stuck(id), "This entry waits for it and will be stuck: “Slow”.") }
     for id in ["e1", "a"] { std.test.assert_eq("of $id", m.would_be_stuck(id), "") }
 
@@ -573,6 +594,132 @@ test "the filters of a small window are two rows, and work there" {
     d.m.habits.window = Room { w: 760.0, h: 500.0 }
     d.send(.Resize { width: 760.0, height: 500.0 })
     assert d.is_there_at(place_of("$all/menus"))
-    assert d.click("$all/menus/menu-32/button")
+    assert d.click("$all/menus/Choice.FeedbackTag/button")
     assert d.m.menu_open() == .Some(.FeedbackTag)
+}
+
+/// The open entries of the workspace, and how many finished ones were left out.
+priv fn Model.gives_open(mut m: Model, entries: str, left_out: u64) { m.granted(.Entries { workspace: "default" }, 200, "{\"entries\":[$entries],\"leftOut\":$left_out}") }
+
+priv fn finished_entry(id: str, title: str) -> str { entry_json(id, ",\"description\":\"$title\"$PLAIN_ORIGIN").replace("\"open\"", "\"done\"") }
+
+test "the page asks for the open entries, and for all of them once finished ones are to be seen" {
+    let first = entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")
+    let m = at_feedback("")
+    m.outdate(.Feedback)
+    m.follow()
+    let asked = m.sent()
+    assert asked.contains("GET /feedback?workspace=default&finished=0 ") && !asked.contains("GET /feedback?workspace=default ")
+    m.shelf.all_read = []
+    m.gives_open(first, 2)
+    std.test.assert_eq("before", m.entry_counts(), (3u64, 2u64))
+    assert m.unread_finished().is_empty()
+    for state in [Option.Some(EntryState.Done), .Some(.Dismissed), .None] {
+        m.update(.FeedbackState(state))
+        m.follow()
+        std.test.assert_eq("asked once", m.sent().contains("GET /feedback?workspace=default "), state == .Some(.Done))
+    }
+    assert m.unread_finished() == "Reading the finished entries…"
+    m.granted(.AllEntries { workspace: "default" }, 500, "{\"error\":\"no\"}")
+    assert m.unread_finished().starts_with("Could not read the finished entries of ")
+    m.granted(.AllEntries { workspace: "default" }, 200, "{\"entries\":[$first,${finished_entry("e2", "Old and slow")},${finished_entry("e3", "Older")}]}")
+    std.test.assert_eq("after", m.entry_counts(), (3u64, 2u64))
+    assert m.unread_finished().is_empty() && m.shown_ids() == "e1 e2 e3 "
+    m.update(.Type { field: .FeedbackSearch, text: "slow" })
+    assert m.shown_ids() == "e1 e2 "
+    // News of the open ones takes nothing away from the others, and an entry that was deleted goes.
+    m.gives_open("", 2)
+    assert m.shown_ids() == "e2 "
+    std.test.assert_eq("without the open one", m.entry_counts(), (2u64, 2u64))
+}
+
+test "an older server says all entries at once, and nothing is missing then" {
+    let m = at_feedback("${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},${finished_entry("e2", "Old")}")
+    m.update(.FeedbackState(.None))
+    assert m.unread_finished().is_empty() && m.shown_ids() == "e1 e2 "
+    std.test.assert_eq("counted", m.entry_counts(), (2u64, 1u64))
+}
+
+test "a search of the open entries says how many it left out, and searches those with a click" {
+    let d = Desk.opened([.Go(.Feedback), .Type { field: .FeedbackSearch, text: "sound" }])
+    let all = "body/page/behind/sheet/scroll/content"
+    assert d.texts().contains("2 finished entries were not searched.")
+    assert d.click("$all/rest/all")
+    assert d.m.entry_state is .None && d.m.shown_ids() == "done-sound " && !d.is_there_at(place_of("$all/rest"))
+}
+
+test "an entry that is finished while it is open stays on the page, with what you typed" {
+    let slow = entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")
+    let m = at_feedback(slow)
+    m.update(.OpenEntry("e1"))
+    m.follow()
+    assert m.sent().contains("GET /feedback/e1?workspace=default ")
+    m.update(.Triage(.Write { part: .Tags, text: "ui" }))
+    // Somebody else finished it: it is not in the list, until it is read by itself.
+    m.gives_open("", 1)
+    assert m.open_entry() is .Some(_) && m.unsaved_parts() == [.Tags]
+    m.granted(.EntryRead { entry: "e1" }, 200, finished_entry("e1", "Slow"))
+    m.gives_open("", 1)
+    let Some(one) = m.open_entry() else { assert false; return }
+    assert one.status == "done" && m.unsaved_parts() == [.Tags]
+    std.test.assert_eq("counted once", m.entry_counts(), (1u64, 1u64))
+    // A failure says nothing of it, and one that is gone leads back to the list.
+    m.granted(.EntryRead { entry: "e1" }, 502, "")
+    assert m.entry == "e1"
+    m.granted(.EntryRead { entry: "e1" }, 404, "{\"error\":\"no feedback e1\"}")
+    assert m.entry.is_empty() && m.notice == "That entry is no longer here."
+}
+
+test "an entry leads to a finished one that was not read" {
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"mergedInto\":\"e7\"$PLAIN_ORIGIN"))
+    m.update(.OpenEntry("e1"))
+    m.update(.OpenEntry("e7"))
+    m.follow()
+    assert m.entry == "e7" && m.open_entry() is .None && m.sent().contains("GET /feedback/e7?workspace=default ")
+    m.granted(.EntryRead { entry: "e7" }, 200, finished_entry("e7", "Fast"))
+    let Some(one) = m.open_entry() else { assert false; return }
+    assert one.description == "Fast" && m.typed_part(.Description) == "Fast"
+}
+
+test "a search for entries to merge reads the finished ones too" {
+    let m = at_feedback("")
+    m.shelf.all_read = []
+    m.gives_open(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"), 1)
+    m.update(.OpenEntry("e1"))
+    m.update(.Triage(.AskMerge))
+    m.follow()
+    assert !m.sent().contains("GET /feedback?workspace=default ") && m.unread_finished().is_empty()
+    m.update(.Type { field: .OtherSearch, text: "old" })
+    m.follow()
+    assert m.sent().contains("GET /feedback?workspace=default ") && !m.unread_finished().is_empty()
+    m.granted(.AllEntries { workspace: "default" }, 200, "{\"entries\":[${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},${finished_entry("e2", "Old")}]}")
+    assert m.unread_finished().is_empty() && m.mergeable().len() == 1
+}
+
+test "the tag that is picked stays in the menu when no entry that was read has it" {
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    m.triage.tag = "ui"
+    std.test.assert_eq("tags", m.entry_tags(), ["ui"])
+}
+
+test "all entries that come after newer open ones do not open a finished one again" {
+    let first = entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")
+    let m = at_feedback(first)
+    m.update(.FeedbackState(.None))
+    m.follow()
+    m.update(.FeedbackState(.Some(.Open)))
+    m.outdate(.Feedback)
+    m.follow()
+    m.gives_open("", 1)
+    m.granted(.AllEntries { workspace: "default" }, 200, "{\"entries\":[$first]}")
+    std.test.assert_eq("counted", m.entry_counts(), (1u64, 1u64))
+    assert m.shown_ids().is_empty()
+}
+
+test "an entry on a computer that does not answer is not said to be read" {
+    let d = Desk.opened([.Go(.Feedback)])
+    d.m.sources.push(Source { id: "far", name: "Far", is_there: false, why: "" })
+    d.m.entry = corvi_core.marked("far", "e1")
+    d.show()
+    assert d.texts().any({ it => it.ends_with("does not answer, so this entry cannot be read now.") })
 }

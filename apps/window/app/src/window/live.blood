@@ -9,8 +9,9 @@ const OPENS_AT: ui.Size = ui.Size { w: 1280.0, h: 840.0 }
 
 struct Live {
     m: Model
-    /// Something was drawn whose place on screen is not looked at yet.
-    is_unsettled: bool = true
+    /// What the messages since the last turn ask of this one.
+    asked: Need = Need { again: true }
+    /// Something waits to be sent, or is not watched: the loop looks by itself.
     is_behind: bool = false
     measured_pt: u64 = 0
     measured_at: f32 = 0.0
@@ -160,24 +161,22 @@ priv fn Live.show_pictures(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main,
     has_new
 }
 
-/// The window as it is now. True when it has another size: what is in the header, how wide a tab is and whether there is a column
+/// The window as it is now. It is drawn for another size: what is in the header, how wide a tab is and whether there is a column
 /// depend on that, and no message says so.
-fn Live.sees(mut s: Live, window: Option<ui.WindowInfo>) -> bool {
-    if window != s.window {
-        s.window = window
-        s.is_unsettled = true
-    }
-    let Some(it) = window else { return false }
+fn Live.sees(mut s: Live, window: Option<ui.WindowInfo>) -> Need {
+    let need = AGAIN.when(window != s.window)
+    s.window = window
+    let Some(it) = window else { return need }
     s.m.habits.is_focused = it.focused && !s.m.is_away
     let size = Room { w: it.w, h: it.h }
     let is_new = size != s.m.habits.window
     s.m.habits.window = size
-    is_new
+    need.and(DRAW.when(is_new))
 }
 
-/// Look at the window after a turn: the room the terminal got, its pictures, and the clipboard. True when it has to
-/// be drawn again.
-fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost, Buttons } {
+/// Look at the window after a turn: the room the terminal got, its pictures, and the clipboard.
+fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> Need needs { ui.WindowHost, Buttons } {
+    let need = NOTHING
     let is_relaid = false
     if s.scaled != s.m.habits.interface_size {
         let was = s.scaled
@@ -191,7 +190,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
             slot.session.scene.slab.v.vh = h
             is_relaid = true
         }
-        s.is_unsettled = true
+        need = AGAIN
     }
     if s.choose_font(mut slot.sh) { is_relaid = true }
     s.measure(slot.sh.host_handle())
@@ -214,7 +213,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
         let name = std.mem.take(mut s.m.pastes_into)
         is_pasted = s.m.paste_into(name, slot.sh.clipboard_read() ?? "")
         // The picture is looked for in the next turn.
-        if s.m.triage.wants_picture { s.is_unsettled = true }
+        if s.m.triage.wants_picture { need = AGAIN }
     }
     if s.m.clip_field_on(mut slot.session.scene, slot.sh.host_handle()) { is_pasted = true }
     let is_fit = s.fit_pads(slot) || is_relaid || is_pasted
@@ -270,23 +269,25 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
     if s.m.fly(slot.session.scene) { is_fit = true }
     let asked = s.m.asks.len()
     if slot.session.scene.rect_of(s.m.pane_area()) is .Some(room) { s.m.fit(room.w, room.h) }
-    let .Some(at) = s.m.front() else { return is_fit }
+    let .Some(at) = s.m.front() else { return need.and(DRAW_AND_LOOK.when(is_fit)) }
     let has_pictures = s.m.consoles[at].pane.has_pending_media_sync()
     if has_pictures { s.m.consoles[at].pane.sync_gpu_media(mut slot.sh) }
-    is_fit || has_pictures || s.m.asks.len() != asked
+    need.and(DRAW_AND_LOOK.when(is_fit || has_pictures || s.m.asks.len() != asked))
 }
 
-/// Which picture to let go of: files are shown one at a time, and the pictures of feedback several, but smaller.
+/// Which picture to let go of: files are shown one at a time, and the pictures of feedback several, but smaller. Those of the
+/// entry that is open stay, however many: they would be asked for again at once.
 fn Model.picture_too_many(m: Model) -> Option<u64> {
+    let kept: Vec<str> = if m.open_entry() is .Some(one) { one.images.map { name => picture_path(one, name) } } else { [] }
     for (is_small, most) in [(false, 6u64), (true, 24)] {
         let count: u64 = 0
         let first: Option<u64> = .None
         for i in 0..m.cabinet.pictures.len() {
             if m.cabinet.pictures[i].is_of_feedback() != is_small { continue }
             count += 1
-            if first is .None { first = .Some(i) }
+            if first is .None && !kept.contains(m.cabinet.pictures[i].name) { first = .Some(i) }
         }
-        if count > most { return first }
+        if count > most && first is .Some(_) { return first }
     }
     .None
 }

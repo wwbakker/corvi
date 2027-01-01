@@ -2,6 +2,8 @@
 ///
 /// An agent goes on with the option it recommends until it reads an answer. So only an answer that says something else
 /// than what it works on is in its inbox, and any answer to a question that it stopped for, until it read one.
+///
+/// The user can also put review threads in there. They stay as the user saw them, whatever is written on GitHub afterwards.
 namespace corvi_questions
 
 /// A larger number is no question's: the next one has to fit too.
@@ -9,10 +11,16 @@ const LARGEST_NUMBER: u64 = 9_007_199_254_740_991
 
 struct Asked { question: corvi_api.Question, record: std.json.Value }
 
-/// Something for an agent: that the question with this number was answered.
+const ANSWER: str = "answer"
+const REVIEW: str = "review"
+
+/// Something for an agent: that the question with this number was answered, or else review threads.
 struct Item {
     id: u64
-    question: u64
+    question: Option<u64>
+    threads: Vec<corvi_api.ReviewThread>
+    /// Whom the threads are for. An answer is for who asked.
+    asker: Option<corvi_api.Asker>
     /// When it was read, and when the agent was told that there is something to read; empty until then.
     read_at: str
     told_at: str
@@ -33,10 +41,23 @@ fn read_asked(record: std.json.Value) -> Asked fails { corvi_base.Refusal } {
     Asked { question, record: record.clone() }
 }
 
+/// Of an item with threads, what it has more than another.
+@derive(std.Json)
+struct SentReview { asker: corvi_api.Asker, threads: Vec<corvi_api.ReviewThread> }
+
 fn read_item(record: std.json.Value) -> Item fails { corvi_base.Refusal } {
     let id = number_in(record, "id")?
+    let kind = corvi_base.text_field(record, "kind") ?? ""
+    if (kind != ANSWER && kind != REVIEW) || corvi_base.text_field(record, "createdAt").is_none() { fail corvi_base.wrong("item $id of its inbox is none") }
+    let (read_at, told_at) = (corvi_base.text_field(record, "readAt") ?? "", corvi_base.text_field(record, "notifiedAt") ?? "")
+    if kind == REVIEW {
+        let sent = match (try std.json.decode<SentReview>(record.encode())) {
+            .Ok(it) => it
+            .Err(bad) => fail corvi_base.wrong("item $id of its inbox: ${bad.format()}")
+        }
+        return Item { id, question: .None, threads: sent.threads.clone(), asker: .Some(sent.asker.clone()), read_at, told_at, working_on: .None, record: record.clone() }
+    }
     let question = number_in(record, "questionId")?
-    if corvi_base.text_field(record, "kind") != .Some("answer") || corvi_base.text_field(record, "createdAt").is_none() { fail corvi_base.wrong("item $id of its inbox is none") }
     let working_on: Option<corvi_api.Work> = match corvi_base.field(record, "workingOn") {
         .Some(work) => match (try std.json.decode<corvi_api.Work>(work.encode())) {
             .Ok(it) => .Some(it)
@@ -44,7 +65,7 @@ fn read_item(record: std.json.Value) -> Item fails { corvi_base.Refusal } {
         }
         .None => .None
     }
-    Item { id, question, read_at: corvi_base.text_field(record, "readAt") ?? "", told_at: corvi_base.text_field(record, "notifiedAt") ?? "", working_on, record: record.clone() }
+    Item { id, question: .Some(question), threads: [], asker: .None, read_at, told_at, working_on, record: record.clone() }
 }
 
 fn number_in(record: std.json.Value, key: str) -> u64 fails { corvi_base.Refusal } {
@@ -79,10 +100,24 @@ fn Sheet.text(sheet: Sheet) -> str {
 
 fn Sheet.at(sheet: Sheet, id: u64) -> Option<u64> { sheet.questions.find_index({ it => it.question.id == id }) }
 
-/// How many answers were not read yet.
-fn Sheet.unread(sheet: Sheet) -> u64 {
-    let count: u64 = 0
-    for item in sheet.inbox { if item.read_at.is_empty() { count += 1 } }
+/// Things in an inbox, by what they are.
+@derive(Copy, Eq, Show)
+pub struct Count { answers: u64 = 0, threads: u64 = 0 }
+
+fn Count.is_nothing(count: Count) -> bool { count.answers == 0 && count.threads == 0 }
+
+fn Count.with(count: Count, item: Item) -> Count {
+    if item.question.is_some() { Count { answers: count.answers + 1, threads: count.threads } } else { Count { answers: count.answers, threads: count.threads + item.threads.len() } }
+}
+
+/// Whether an agent reads this. Any agent of the change reads the answers, as it may go on with the work of who asked; threads
+/// are for the one that the user sent them to.
+fn Item.is_for(item: Item, reader: Option<corvi_api.Asker>) -> bool { item.question.is_some() || (reader.is_some() && item.asker == reader) }
+
+/// How much there is for this agent that was not read yet; without one, only the answers.
+fn Sheet.unread(sheet: Sheet, reader: Option<corvi_api.Asker>) -> Count {
+    let count = Count {}
+    for item in sheet.inbox { if item.read_at.is_empty() && item.is_for(reader) { count = count.with(item) } }
     count
 }
 
@@ -146,7 +181,7 @@ fn Sheet.waits(sheet: Sheet) -> Vec<Wait> {
         let to = if question.state == "open" { "" } else if question.answer is .Some(given) { given.at.clone() } else { question.updated_at.clone() }
         // The user can answer again when the agent went on long ago. Its first item is the answer that it went on with.
         for item in sheet.inbox {
-            if item.question != question.id { continue }
+            if item.question != .Some(question.id) { continue }
             to = corvi_base.text_field(item.record, "createdAt") ?? to
             break
         }
@@ -204,13 +239,10 @@ fn Sheet.answer(mut sheet: Sheet, answers: [corvi_api.AnswerInput], now: str) ->
         sheet.change(at, [("state", corvi_base.text_value("answered")), ("answer", corvi_base.with_field(work_value(given), "at", corvi_base.text_value(now))), ("updatedAt", corvi_base.text_value(now))])?
     }
     // What the agent did not read yet is replaced: it reads the question as it is then, so two would say the same.
-    sheet.inbox.retain({ it => !it.read_at.is_empty() || !moved.contains(it.question) })
-    let last: u64 = 0
-    for item in sheet.inbox { last = std.num.max(last, item.id) }
+    sheet.inbox.retain({ it => !it.read_at.is_empty() || !(it.question is .Some(question) && moved.contains(question)) })
     for (question, working_on) in news {
-        last += 1
         let record = corvi_base.object_of([
-            ("id", std.json.Value.from_u64(last)), ("kind", corvi_base.text_value("answer")), ("questionId", std.json.Value.from_u64(question)), ("createdAt", corvi_base.text_value(now))
+            ("id", std.json.Value.from_u64(sheet.next_item())), ("kind", corvi_base.text_value(ANSWER)), ("questionId", std.json.Value.from_u64(question)), ("createdAt", corvi_base.text_value(now))
         ])
         if working_on is .Some(work) { record = corvi_base.with_field(record, "workingOn", work_value(work)) }
         sheet.inbox.push(read_item(record)?)
@@ -218,10 +250,52 @@ fn Sheet.answer(mut sheet: Sheet, answers: [corvi_api.AnswerInput], now: str) ->
     news.len()
 }
 
+fn Sheet.next_item(sheet: Sheet) -> u64 {
+    let last: u64 = 0
+    for item in sheet.inbox { last = std.num.max(last, item.id) }
+    last + 1
+}
+
+/// Puts review threads in the inbox for one agent. Those of them that no agent read yet are replaced.
+fn Sheet.send(mut sheet: Sheet, threads: [corvi_api.ReviewThread], asker: corvi_api.Asker, now: str) fails { corvi_base.Refusal } {
+    if threads.is_empty() { fail corvi_base.wrong("no review threads given") }
+    let kept: Vec<Item> = []
+    for item in sheet.inbox {
+        if item.question.is_some() || !item.read_at.is_empty() {
+            kept.push(item.clone())
+            continue
+        }
+        let others = item.threads.filter { it => !threads.any({ one => one.id == it.id }) }
+        if others.is_empty() { continue }
+        kept.push(read_item(corvi_base.with_field(item.record, "threads", threads_value(others)))?)
+    }
+    let id = sheet.next_item()
+    sheet.inbox = kept
+    let record = corvi_base.object_of([
+        ("id", std.json.Value.from_u64(id)), ("kind", corvi_base.text_value(REVIEW)), ("createdAt", corvi_base.text_value(now))
+        ("asker", std.json.Value.parse(std.json.encode(asker)) ?? .Null), ("threads", threads_value(threads))
+    ])
+    sheet.inbox.push(read_item(record)?)
+}
+
+fn threads_value(threads: [corvi_api.ReviewThread]) -> std.json.Value { std.json.Value.parse(std.json.encode(std.slice.to_vec(threads))) ?? .Null }
+
+/// A thread as an agent got it, or will.
+pub struct Sent { thread: corvi_api.ReviewThread, asker: Option<corvi_api.Asker>, sent: corvi_api.SentThread }
+
+/// The threads that were ever sent, by their id, with the last time of each.
+fn Sheet.sent(sheet: Sheet) -> Map<str, Sent> {
+    let all: Map<str, Sent> = Map.new()
+    for item in sheet.inbox {
+        for thread in item.threads { all.insert(thread.id.clone(), Sent { thread: thread.clone(), asker: item.asker.clone(), sent: corvi_api.SentThread { at: corvi_base.text_field(item.record, "createdAt") ?? "", is_read: !item.read_at.is_empty() } }) }
+    }
+    all
+}
+
 /// What the agent works on, whatever the user answered since it last read; none while it is stopped for the answer.
 fn Sheet.working_on(sheet: Sheet, question: corvi_api.Question) -> Option<corvi_api.Work> {
     // Every answer that differed is in the inbox, so without an unread one it has the last answer, or works on the same.
-    for item in sheet.inbox { if item.question == question.id && item.read_at.is_empty() { return item.working_on.clone() } }
+    for item in sheet.inbox { if item.question == .Some(question.id) && item.read_at.is_empty() { return item.working_on.clone() } }
     .Some(works_on(question))
 }
 
@@ -242,24 +316,28 @@ fn Sheet.withdraw(mut sheet: Sheet, id: u64, now: str) -> corvi_api.Question fai
     sheet.questions[at].question.clone()
 }
 
-/// What was not read yet, each with its question as it is now; from here on it is read.
-fn Sheet.read_inbox(mut sheet: Sheet, now: str) -> Vec<corvi_api.InboxItem> {
+/// What there is for this agent that was not read yet, an answer with its question as it is now; from here on it is read.
+fn Sheet.read_inbox(mut sheet: Sheet, reader: Option<corvi_api.Asker>, now: str) -> Vec<corvi_api.InboxItem> {
     let items: Vec<corvi_api.InboxItem> = []
     for i in 0..sheet.inbox.len() {
-        if !sheet.inbox[i].read_at.is_empty() { continue }
+        if !sheet.inbox[i].read_at.is_empty() || !sheet.inbox[i].is_for(reader) { continue }
         let item = sheet.inbox[i].clone()
         sheet.inbox[i].read_at = now.clone()
         sheet.inbox[i].record = corvi_base.with_field(item.record, "readAt", corvi_base.text_value(now))
-        let at = sheet.at(item.question) ?? continue
-        items.push(corvi_api.InboxItem { id: item.id, kind: "answer", question: sheet.questions[at].question.clone(), created_at: corvi_base.text_field(item.record, "createdAt") ?? "", working_on: item.working_on.clone() })
+        let created_at = corvi_base.text_field(item.record, "createdAt") ?? ""
+        if item.question is .Some(question) {
+            let at = sheet.at(question) ?? continue
+            items.push(corvi_api.InboxItem { id: item.id, kind: ANSWER, question: .Some(sheet.questions[at].question.clone()), created_at, working_on: item.working_on.clone() })
+        } else { items.push(corvi_api.InboxItem { id: item.id, kind: REVIEW, threads: item.threads.clone(), created_at }) }
     }
     items
 }
 
-/// Who asked what this item is about, while nobody told them of it and they did not read it.
+/// The agent that this item is for, while nobody told it of it and it was not read.
 fn Sheet.untold(sheet: Sheet, item: Item) -> Option<corvi_api.Asker> {
     if !item.read_at.is_empty() || !item.told_at.is_empty() { return .None }
-    sheet.questions[sheet.at(item.question) ?? return .None].question.asker.clone()
+    let question = item.question ?? return item.asker.clone()
+    sheet.questions[sheet.at(question) ?? return .None].question.asker.clone()
 }
 
 /// The agents that are to be told that there is something to read, each once.
@@ -269,14 +347,14 @@ fn Sheet.untold_askers(sheet: Sheet) -> Vec<corvi_api.Asker> {
     all
 }
 
-/// Takes it upon the caller to tell an agent, and answers of how many answers.
-fn Sheet.claim(mut sheet: Sheet, asker: corvi_api.Asker, now: str) -> u64 {
-    let count: u64 = 0
+/// Takes it upon the caller to tell an agent, and answers of how much.
+fn Sheet.claim(mut sheet: Sheet, asker: corvi_api.Asker, now: str) -> Count {
+    let count = Count {}
     for i in 0..sheet.inbox.len() {
         if sheet.untold(sheet.inbox[i]) != .Some(asker.clone()) { continue }
         sheet.inbox[i].told_at = now.clone()
         sheet.inbox[i].record = corvi_base.with_field(sheet.inbox[i].record, "notifiedAt", corvi_base.text_value(now))
-        count += 1
+        count = count.with(sheet.inbox[i])
     }
     count
 }

@@ -47,8 +47,8 @@ test "two pages that ask the same for something else both get their answer, and 
 }
 
 /// Every place there is one of. A new one goes here too: the compiler asks for it only in `two_of`.
-const SINGLES: [Single; 12] = [
-    .Templates, .Cards, .Checkouts, .Progress, .IdeaProfiles, .Shelves, .Insights, .Runs, .Sessions, .Session, .Subagents, .Resolved
+const SINGLES: [Single; 13] = [
+    .Templates, .Cards, .Checkouts, .Progress, .IdeaProfiles, .Shelves, .Insights, .Runs, .Sessions, .Session, .Subagents, .Reviews, .Resolved
 ]
 
 /// Two answers that take each other's place.
@@ -65,6 +65,7 @@ priv fn two_of(what: Single) -> (Then, Then) {
         .Sessions => (.Talks(.List { change: "a" }), .Talks(.List { change: "b" }))
         .Session => (.Talks(.One { change: "a", id: "1" }), .Talks(.One { change: "a", id: "2" }))
         .Subagents => (.Talks(.Subagents { change: "a" }), .Talks(.Subagents { change: "b" }))
+        .Reviews => (.Reviews(.Read { change: "a" }), .Reviews(.Read { change: "b" }))
         .Resolved => (.Config(.Resolved { change: "a" }), .Config(.Resolved { change: "b" }))
     }
 }
@@ -166,7 +167,7 @@ test "events are asked for by group and change, page by page, and lead to their 
     m.update(.Pick { choice: .EventSource, option: 9 })
     m.update(.Pick { choice: .EventChange, option: 1 })
     m.follow()
-    assert m.sent() == "GET /event-log?limit=200&kind=server.started&kind=migration.failed&change=a \n"
+    assert m.sent() == "GET /event-log?limit=200&kind=server.started&kind=history.failed&kind=migration.failed&change=a \n"
     m.update(.OpenEvent(0))
     assert m.open_change() == .Some(0) && m.terminals[m.terminal].window == "w2"
 }
@@ -188,8 +189,14 @@ test "the step's menu finishes it by each way out, jumps, and puts the workflow 
     m.update(.Pick { choice: .Step, option: 2 })
     m.update(.Pick { choice: .Step, option: 3 })
     assert m.sent() == "POST /changes/a/workflow/operations {\"operation\":{\"op\":\"done\",\"outcome\":\"again\",\"note\":\"Look at the names.\"},\"by\":\"user\"}\nPOST /changes/a/workflow/operations {\"operation\":{\"op\":\"jump\",\"step\":\"plan\"},\"by\":\"user\"}\nPOST /changes/a/workflow/operations {\"operation\":{\"op\":\"active\",\"on\":false},\"by\":\"user\"}\n"
-    m.granted(.Flow { change: "a" }, 409, "{\"error\":\"It moved.\",\"reason\":\"invalid\"}")
+    m.granted(.FlowSent { change: "a" }, 409, "{\"error\":\"It moved.\",\"reason\":\"invalid\"}")
     assert m.notice == "It moved."
+    // It is another by now, so it is read again.
+    m.follow()
+    assert m.sent().contains("GET /changes/a/workflow \n")
+    m.granted(.Flow { change: "a" }, 500, "{\"error\":\"It cannot be read.\"}")
+    m.follow()
+    assert m.notice == "It cannot be read." && m.sent() == ""
 }
 
 test "a change without a workflow offers the templates" {

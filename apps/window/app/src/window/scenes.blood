@@ -63,6 +63,8 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "change-workflow-finish", msgs: [change(.Plan), .Bench(.Ask(.Finish { what: "Finish: approved → the end", outcome: "approved" }))] }
         Scene { name: "change-workflow-save", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Ask(.Save { step: "", steps: [] }))] }
         Scene { name: "change-dashboard", msgs: [change(.Dashboard)] }
+        Scene { name: "change-review-comments", msgs: [.Go(.Change { at: 3, view: .Dashboard })] }
+        Scene { name: "change-review-comments-sent", msgs: [.Go(.Change { at: 3, view: .Dashboard }), .Reviews(.Send([corvi_api.ThreadSeen { id: "T2", revision: "1" }]))] }
         Scene { name: "change-files", msgs: files_with([.Arrange(.ViewOnly)]) }
         Scene { name: "change-files-folder", msgs: files_with([.Files(.Side(true))]) }
         Scene { name: "change-files-new", msgs: files_with([.Files(.Side(true)), .Files(.AskNew { dir: "example-web/docs", is_folder: false })]) }
@@ -105,13 +107,14 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "project-new-terminal", msgs: [.Go(.Project { at: 1, view: .Overview }), .Show(.NewTerminal)] }
         Scene { name: "project-schedules", msgs: [.Go(.Project { at: 1, view: .Schedules })] }
         Scene { name: "schedule", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))] }
-        Scene { name: "schedule-workflow", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Pick { choice: .ScheduleTarget, option: 2 }] }
+        Scene { name: "schedule-workflow", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Schedule(.Target(2))] }
         Scene { name: "schedule-delete", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskDeleteSchedule("update-dependencies"))] }
         Scene { name: "project-feedback", msgs: [.Go(.Project { at: 1, view: .Feedback })] }
         Scene { name: "project-insights", msgs: [.Go(.Project { at: 1, view: .Insights })] }
         Scene { name: "project-insights-runs", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Rank { kind: "command", name: "bun run test" }), .Insight(.Point { chart: "runs", at: .Some(14) })] }
         Scene { name: "project-insights-graph", msgs: [.Go(.Project { at: 2, view: .Insights }), .Insight(.Point { chart: "workspace:time-per-command.query.md", at: .Some(20) })] }
         Scene { name: "feedback", msgs: [.Go(.Feedback)] }
+        Scene { name: "feedback-search", msgs: [.Go(.Feedback), .Type { field: .FeedbackSearch, text: "sound" }] }
         Scene { name: "feedback-entry", msgs: [.Go(.Feedback), .OpenEntry("halted-row")] }
         Scene { name: "feedback-merge", msgs: [.Go(.Feedback), .OpenEntry("diff-plus"), .Triage(.AskMerge), .Triage(.PickMerge("halted-row"))] }
         Scene { name: "feedback-stuck", msgs: [.Go(.Feedback), .OpenEntry("renamed-branch")] }
@@ -135,6 +138,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "settings-remote", msgs: [.Go(.Settings { page: 11 })] }
         Scene { name: "settings-devices", msgs: [.Go(.Settings { page: 12 })] }
         Scene { name: "settings-voice", msgs: [.Go(.Settings { page: 13 })] }
+        Scene { name: "unfinished", msgs: [.Go(.NewIdea), .Type { field: .IdeaTitle, text: "Faster search" }, .Go(.Archive), .Quit] }
         Scene { name: "unsaved", msgs: [.Go(.Settings { page: 1 }), .Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }), .Go(.Archive)] }
         Scene { name: "new-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.NewProject)] }
         Scene { name: "import-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.ImportProject)] }
