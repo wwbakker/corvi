@@ -1,0 +1,396 @@
+/// How the checks of a pull request stand. The runs of its commit say that, and not GitHub's list of checks, which can show a
+/// job of a run that is over as still going on.
+namespace corvi_trackers.github
+
+const AWAITED_FIELDS: str = "state,createdAt,headRefOid,mergeable,statusCheckRollup"
+/// How often is looked, and how often once half of the requests of this hour are gone.
+const PACE_MS: u64 = 15_000
+const SLOW_PACE_MS: u64 = 60_000
+const A_DAY: u64 = 86_400
+
+/// How long is waited for what GitHub may still do, in milliseconds. With a quicker pace all of it goes quicker, which only a
+/// test has.
+@derive(Copy, Eq, Show)
+struct Patience {
+    /// After a push, to start anything, or to show the commit at all.
+    start: u64
+    /// The workflows of a push begin within this time of each other: before that, those there are may not be all.
+    settle: u64
+    /// To find out whether a pull request merges.
+    merge: u64
+    /// To answer again.
+    failing: u64
+}
+
+fn patience_of(pace: u64) -> Patience {
+    Patience { start: std.num.min(pace * 8, 120_000), settle: std.num.min(pace * 2, 30_000), merge: std.num.min(pace * 4, 60_000), failing: std.num.min(pace * 4, 60_000) }
+}
+
+@derive(std.Json, Eq, Show)
+struct StepStands { name: str, conclusion: str }
+
+/// A job, a workflow run that no job speaks for, or a check of another app.
+@derive(std.Json, Eq, Show)
+struct Stands {
+    name: str
+    url: str
+    status: str
+    conclusion: str
+    job: str = ""
+    /// Only a job tells its steps, and its runner.
+    steps: Option<Vec<StepStands>> = .None
+    runner: str = ""
+}
+
+/// A run of a workflow, without its jobs.
+@derive(Eq, Show)
+struct RunStands { id: u64, attempt: u64, workflow: u64, event: str, made: u64, itself: Stands }
+
+/// What one look at a pull request found.
+@derive(std.Json, Eq, Show)
+struct Seen {
+    at: u64
+    state: str
+    head: str
+    mergeable: str
+    checks: Vec<Stands>
+    runs: u64 = 0
+    /// Whether all runs are over. A job that waits for another one is not in the list yet.
+    are_runs_over: bool = true
+    /// When the last of the runs was made, or the pull request: a run from before it is of a push, and more will come.
+    began: u64 = 0
+}
+
+fn is_green(conclusion: str) -> bool { conclusion == "success" || conclusion == "skipped" || conclusion == "neutral" }
+
+fn Stands.is_over(it: Stands) -> bool { it.status == "completed" }
+
+/// Whether it is over without a runner: GitHub cancels a job that got none, and calls its run failed.
+fn Stands.never_started(it: Stands) -> bool {
+    let steps = it.steps ?? return false
+    it.is_over() && !is_green(it.conclusion) && steps.is_empty() && it.runner.is_empty()
+}
+
+/// Why it failed; none when it did not. A job has failed from its first failed step, while it still cleans up.
+fn Stands.failure(it: Stands) -> Option<str> {
+    // Before the steps: one that may fail leaves its job green.
+    if (it.is_over() && is_green(it.conclusion)) || it.never_started() { return .None }
+    for step in it.steps ?? [] { if step.conclusion == "failure" || step.conclusion == "timed_out" { return .Some("step failed: ${step.name}") } }
+    if !it.is_over() { return .None }
+    .Some(if it.conclusion.is_empty() { "no conclusion" } else { it.conclusion.clone() })
+}
+
+/// What the checks say together.
+@derive(Eq, Show)
+struct Verdict { failed: Vec<corvi_api.CheckTold> = [], not_started: Vec<corvi_api.CheckTold> = [], running: Vec<corvi_api.CheckTold> = [] }
+
+fn Stands.told(it: Stands, reason: str) -> corvi_api.CheckTold {
+    corvi_api.CheckTold { name: on_one_line(it.name), url: if it.url.starts_with("https://") { on_one_line(it.url) } else { "" }, reason: on_one_line(reason), job: it.job.clone() }
+}
+
+fn verdict_on(checks: [Stands]) -> Verdict {
+    let verdict = Verdict {}
+    for it in checks {
+        if it.failure() is .Some(why) { verdict.failed.push(it.told(why)) } else if it.never_started() { verdict.not_started.push(it.told("")) } else if !it.is_over() { verdict.running.push(it.told(it.status.replace("_", " "))) }
+    }
+    verdict
+}
+
+/// Of several runs of one workflow for one event the newest, which replaces those before it.
+fn newest_runs(runs: [RunStands]) -> Vec<RunStands> {
+    std.slice.to_vec(runs).filter { it => !runs.any { other => other.workflow == it.workflow && other.event == it.event && other.id > it.id } }
+}
+
+/// The jobs of a run. The run itself is there too when they do not tell how it stands: it has none yet, or it failed without
+/// one, as with a file that GitHub cannot read.
+fn checks_of_run(run: Stands, jobs: [Stands]) -> Vec<Stands> {
+    let all = std.slice.to_vec(jobs)
+    // What the list says of a job of a run that is over is late.
+    if run.is_over() { all = all.filter { it => it.is_over() || it.failure().is_some() } }
+    let is_untold = run.failure().is_some() && !all.any { it => it.failure().is_some() || it.never_started() }
+    if all.is_empty() || is_untold { all.push(run.clone()) }
+    all
+}
+
+/// How a pull request stood when it was looked at. An old look does not ripen: what GitHub did since is not in it. `since` is
+/// when its commit was first seen, and `unsure` since when GitHub does not say whether it merges.
+fn Seen.stands(seen: Seen, patience: Patience, since: u64, unsure: u64) -> str {
+    if seen.state == "MERGED" { return "merged" }
+    if seen.state != "OPEN" { return "none" }
+    // GitHub starts no run for it then, so that what did run says too little.
+    if seen.mergeable == "CONFLICTING" { return "conflicts" }
+    let verdict = verdict_on(seen.checks)
+    if !verdict.failed.is_empty() { return "failed" }
+    let is_late = seen.at.saturating_sub(since) >= patience.start
+    if seen.checks.is_empty() { return if is_late { "no-checks" } else { "running" } }
+    if !seen.are_runs_over || !verdict.running.is_empty() { return "running" }
+    if !verdict.not_started.is_empty() { return "not-started" }
+    let are_all_there = if seen.runs == 0 { is_late } else { seen.at.saturating_sub(seen.began) >= patience.settle }
+    if !are_all_there || (!seen.is_merging_known() && seen.at.saturating_sub(unsure) < patience.merge) { "running" } else { "passed" }
+}
+
+fn Seen.is_merging_known(seen: Seen) -> bool { seen.mergeable == "MERGEABLE" || seen.mergeable == "CONFLICTING" }
+
+/// A pull request for who waits, and whether waiting can still change that.
+pub struct Standing { told: corvi_api.PullChecks, is_over: bool }
+
+/// Whether it does not become green by itself.
+fn Standing.is_bad(it: Standing) -> bool { ["failed", "not-started", "conflicts", "no-checks"].any({ state => state == it.told.state }) || (it.told.state == "unknown" && it.is_over) }
+
+/// How the wait ended; none while it goes on. One that went wrong ends it, unless all have to be over.
+pub fn ending(all: [Standing], waits_for_all: bool) -> Option<str> {
+    let is_bad = all.any { it => it.is_bad() }
+    if !(is_bad && !waits_for_all) && !all.all({ it => it.is_over }) { return .None }
+    .Some(if is_bad { "failed" } else if all.any({ it => it.told.state == "passed" }) { "passed" } else { "none" })
+}
+
+/// A list that has to be in an answer: without it nothing is known, which is not the same as nothing being there.
+fn must_list(value: std.json.Value, key: str) -> Vec<std.json.Value> fails { corvi_base.Refusal } {
+    match corvi_base.field(value, key) {
+        .Some(.List { items }) => corvi_base.items_in(.List { items })
+        _ => fail corvi_base.wrong("GitHub's answer has no $key")
+    }
+}
+
+fn run_stands(item: std.json.Value) -> RunStands fails { corvi_base.Refusal } {
+    let id = corvi_trackers.number_at(item, ["id"]) ?? fail corvi_base.wrong("GitHub told of a run without an id")
+    RunStands {
+        id, attempt: corvi_trackers.number_at(item, ["run_attempt"]) ?? 1, workflow: corvi_trackers.number_at(item, ["workflow_id"]) ?? 0, event: corvi_trackers.text_at(item, ["event"])
+        made: corvi_trackers.moment_ms(corvi_trackers.text_at(item, ["created_at"])) ?? 0, itself: part_stands(item)
+    }
+}
+
+/// What GitHub says of a run and of a job alike.
+fn part_stands(item: std.json.Value) -> Stands {
+    Stands {
+        name: corvi_trackers.text_at(item, ["name"]), url: corvi_trackers.text_at(item, ["html_url"]), status: corvi_trackers.text_at(item, ["status"]), conclusion: corvi_trackers.text_at(item, ["conclusion"])
+    }
+}
+
+fn job_stands(item: std.json.Value) -> Stands {
+    let it = part_stands(item)
+    it.job = if corvi_trackers.number_at(item, ["id"]) is .Some(id) { "$id" } else { "" }
+    it.runner = corvi_trackers.text_at(item, ["runner_name"])
+    if corvi_trackers.at(item, ["steps"]) is .List { .. } {
+        it.steps = .Some(corvi_base.items_field(item, "steps").map { step => StepStands { name: corvi_trackers.text_at(step, ["name"]), conclusion: corvi_trackers.text_at(step, ["conclusion"]) } })
+    }
+    it
+}
+
+/// Whether this address is that of a job, which the run of its workflow tells of. A check that a workflow makes itself, as linters
+/// do to put their findings beside the code, has the name of the workflow too, and no run tells of it.
+fn is_of_job(url: str) -> bool { url.contains("/actions/runs/") && url.contains("/job/") }
+
+/// The checks that no run tells of, and the statuses of commits.
+fn others_in(rollup: [std.json.Value], are_runs_over: bool) -> Vec<Stands> {
+    // A check and a status can have the same name, and so can the checks of two workflows.
+    let all: Vec<(str, str, Stands)> = []
+    for item in rollup {
+        let workflow = corvi_trackers.text_at(item, ["workflowName"])
+        // While a workflow runs again, what it made before is still there.
+        if !workflow.is_empty() && (!are_runs_over || is_of_job(corvi_trackers.text_at(item, ["detailsUrl"]))) { continue }
+        let context = corvi_trackers.text_at(item, ["context"])
+        let source = if context.is_empty() { "check of $workflow" } else { "status" }
+        let it = if context.is_empty() {
+            Stands {
+                name: corvi_trackers.text_at(item, ["name"]), url: corvi_trackers.text_at(item, ["detailsUrl"]), status: corvi_trackers.text_at(item, ["status"]).lower()
+                conclusion: corvi_trackers.text_at(item, ["conclusion"]).lower()
+            }
+        } else {
+            let state = corvi_trackers.text_at(item, ["state"]).lower()
+            let is_over = state != "pending" && state != "expected"
+            Stands { name: context, url: corvi_trackers.text_at(item, ["targetUrl"]), status: if is_over { "completed" } else { "pending" }, conclusion: if is_over { state } else { "" } }
+        }
+        let began = corvi_trackers.text_at(item, ["startedAt"])
+        // One that waits to begin again has no time, or that of the year 1.
+        if began.is_empty() || began.starts_with("0001") { began = "9999" }
+        // One that ran again is there twice, and the last one counts.
+        if all.any({ other => other.0 == source && other.2.name == it.name && other.1 > began }) { continue }
+        all.retain({ other => other.0 != source || other.2.name != it.name })
+        all.push((source, began, it))
+    }
+    all.map { it => it.2.clone() }
+}
+
+/// The jobs of an attempt at a run.
+fn Actions.jobs_now(actions: Actions, run: RunStands) -> Vec<Stands> needs { Asking } fails { corvi_base.Refusal } {
+    let jobs: Vec<Stands> = []
+    let page: u64 = 1
+    loop {
+        let items = must_list(actions.ask(actions.path("/${run.id}/attempts/${run.attempt}/jobs?per_page=$A_PAGE&page=$page"))?, "jobs")?
+        for item in items { jobs.push(job_stands(item)) }
+        if items.len() < A_PAGE { return jobs }
+        page += 1
+    }
+}
+
+/// The checks of a run. Only one that goes on or went wrong is asked for its jobs. What an attempt that is over said stays so, once
+/// the list says of each job that it is over too, and which of them went wrong.
+fn Actions.checks_of(actions: Actions, run: RunStands) -> Vec<Stands> needs { Asking } fails { corvi_base.Refusal } {
+    if !run.itself.is_over() { return checks_of_run(run.itself, actions.jobs_now(run)?) }
+    if is_green(run.itself.conclusion) { return [run.itself.clone()] }
+    let key = "gh:await-jobs:${actions.workspace}:${actions.host}/${actions.name}:${run.id}:${run.attempt}"
+    if corvi_calls.Answers.known(key) is .Some(said) { if (try std.json.decode<Vec<Stands>>(said)) is .Ok(jobs) { return checks_of_run(run.itself, jobs) } }
+    let jobs = actions.jobs_now(run)?
+    if jobs.all({ it => it.is_over() }) && jobs.any({ it => it.failure().is_some() || it.never_started() }) { corvi_calls.Answers.note(key, std.json.encode(jobs), A_DAY) }
+    checks_of_run(run.itself, jobs)
+}
+
+/// Asks GitHub now.
+fn Hub.look_at_checks(hub: Hub, actions: Actions, url: str) -> Seen needs { Asking } fails { corvi_base.Refusal } {
+    // One pull request, as `gh` gives no more than the first hundred checks of those in a list.
+    let view = corvi_trackers.read_json(hub.must(["pr", "view", url.clone(), "--json", AWAITED_FIELDS])?)
+    let head = corvi_trackers.text_at(view, ["headRefOid"])
+    if head.is_empty() { fail corvi_base.wrong("gh pr view did not say which commit $url is at") }
+    let seen = Seen { at: corvi_base.clock_ms(), state: corvi_trackers.text_at(view, ["state"]), head, mergeable: corvi_trackers.text_at(view, ["mergeable"]), checks: [], began: corvi_trackers.moment_ms(corvi_trackers.text_at(view, ["createdAt"])) ?? 0 }
+    if seen.state != "OPEN" { return seen }
+    let all: Vec<RunStands> = []
+    for item in must_list(actions.ask(actions.path("?head_sha=${seen.head}&per_page=$A_PAGE"))?, "workflow_runs")? { all.push(run_stands(item)?) }
+    for run in newest_runs(all) {
+        seen.runs += 1
+        seen.began = std.num.max(seen.began, run.made)
+        if !run.itself.is_over() { seen.are_runs_over = false }
+        seen.checks.append_cloned(actions.checks_of(run)?)
+    }
+    seen.checks.append_cloned(others_in(corvi_base.items_field(view, "statusCheckRollup"), seen.are_runs_over))
+    seen
+}
+
+/// How long is waited between two looks. A test has another pace.
+pub fn checks_pace(workspace: str) -> u64 needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock } {
+    let set = std.num.parse_u64(corvi_settings.Settings.places().set_variable("CORVI_CHECKS_PACE_MS") ?? "") ?? 0
+    if set > 0 { return std.num.min(set, SLOW_PACE_MS) }
+    // Asked for free. A GitHub that does not say it has no limit.
+    let said = corvi_calls.Answers.remember("gh:await-left:$workspace", SLOW_PACE_MS / 1_000, { => try Hub { workspace: workspace.clone() }.must(["api", "rate_limit"]) }) ?? return PACE_MS
+    pace_with(corvi_trackers.read_json(said))
+}
+
+/// The other half of the requests is for the user, and for all else that Corvi asks.
+fn pace_with(limits: std.json.Value) -> u64 {
+    for budget in ["core", "graphql"] {
+        let left = corvi_trackers.number_at(limits, ["resources", budget.clone(), "remaining"]) ?? continue
+        let most = corvi_trackers.number_at(limits, ["resources", budget.clone(), "limit"]) ?? continue
+        if left < most / 2 { return SLOW_PACE_MS }
+    }
+    PACE_MS
+}
+
+/// What a wait keeps of a checkout from one look to the next.
+pub struct Watch {
+    change: corvi_changes.Change
+    checkout: corvi_changes.Checkout
+    found: Option<Found> = .None
+    /// Since when GitHub gives no answer; 0 while it does.
+    failing: u64 = 0
+    is_begun: bool = false
+}
+
+pub fn watch(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Watch { Watch { change: change.clone(), checkout: checkout.clone() } }
+
+/// When something was first seen, which is `at` when it was not before.
+fn first_time(key: str, at: u64) -> u64 needs { corvi_calls.Answers } { std.num.parse_u64(corvi_calls.Answers.remember(key, A_DAY, { => .Ok("$at") }) ?? "") ?? at }
+
+fn Watch.told(watch: Watch, state: str, problem: str) -> corvi_api.PullChecks { corvi_api.PullChecks { repository: watch.checkout.name(), state: state.clone(), problem: on_one_line(problem) } }
+
+/// How the pull request of this checkout stands. What others found a moment ago is good enough, but for the first time: what
+/// was just pushed, opened or run again has to count.
+pub fn Watch.look(mut watch: Watch, pace: u64) -> Standing needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    if !corvi_changes.has_checkout(watch.change, watch.checkout) { return Standing { told: watch.told("none", "no worktree"), is_over: true } }
+    match (try watch.ask(pace)) {
+        .Ok(standing) => {
+            watch.failing = 0
+            standing
+        }
+        .Err(refusal) => {
+            if is_elsewhere(refusal) { return Standing { told: watch.told("none", "not on GitHub"), is_over: true } }
+            let now = corvi_base.clock_ms()
+            if watch.failing == 0 { watch.failing = now }
+            let told = watch.told("unknown", refusal.message())
+            if watch.found is .Some(found) { if found.pull is .Some(pull) { told = watch.about(pull, told) } }
+            // A limit ends by itself.
+            Standing { told, is_over: !is_limit(refusal) && now.saturating_sub(watch.failing) >= patience_of(pace).failing }
+        }
+    }
+}
+
+fn Watch.about(watch: Watch, pull: Pull, told: corvi_api.PullChecks) -> corvi_api.PullChecks {
+    let it = told.clone()
+    it.pull = .Some(pull.number)
+    it.url = pull.url.clone()
+    if repository_in(pull.url) is .Some((host, owner, name)) { it.home = "$host/$owner/$name" }
+    it
+}
+
+fn Watch.ask(mut watch: Watch, pace: u64) -> Standing needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let found = match watch.found {
+        .Some(found) => found.clone()
+        .None => find_pull(watch.change, watch.checkout)?
+    }
+    watch.found = .Some(found.clone())
+    let pull = found.pull ?? return Standing { told: watch.told("none", "no pull request"), is_over: true }
+    let hub = hub_of(watch.change, watch.checkout)
+    let (host, owner, name) = repository_in(pull.url) ?? fail corvi_base.wrong("${pull.url} is no address of a pull request")
+    let actions = Actions { workspace: hub.workspace.clone(), host, name: "$owner/$name" }
+    // All that is known of it begins with this, so that forgetting it forgets the failure too.
+    let key = "gh:await:${hub.workspace}:${pull.url} "
+    if !watch.is_begun { corvi_calls.Answers.forget(key) }
+    watch.is_begun = true
+    let good_for = (pace / 1_000).saturating_sub(1)
+    let said = corvi_calls.Answers.remember(key, good_for, { =>
+        // A failure is everybody's as well.
+        if corvi_calls.Answers.known("${key}failed") is .Some(why) { .Err(corvi_base.wrong(why)) } else {
+            match (try hub.look_at_checks(actions, pull.url)) {
+                .Ok(seen) => .Ok(std.json.encode(seen))
+                .Err(refusal) => {
+                    if !is_limit(refusal) { corvi_calls.Answers.note("${key}failed", refusal.message(), good_for) }
+                    .Err(refusal)
+                }
+            }
+        }
+    })?
+    let seen = (try std.json.decode<Seen>(said)).ok() ?? fail corvi_base.broken("what was known of a pull request cannot be read")
+    // When asking fails, this is what was known before.
+    if corvi_base.clock_ms().saturating_sub(seen.at) > pace + patience_of(pace).failing {
+        fail hub.refusal("core") ?? hub.refusal("graphql") ?? corvi_base.broken(corvi_calls.Answers.known("${key}failed") ?? "GitHub does not answer")
+    }
+    watch.standing(pull, found.head, seen, patience_of(pace))
+}
+
+fn Watch.standing(watch: Watch, pull: Pull, branch: str, seen: Seen, patience: Patience) -> Standing needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings } {
+    let folder = watch.change.place_of(watch.checkout)
+    let pushed = "refs/remotes/origin/$branch"
+    let told = watch.about(pull, watch.told("running", ""))
+    told.commit = seen.head.clone()
+    if corvi_git.counts(folder, "HEAD...$pushed") is .Some((ahead, _)) { if ahead > 0 { told.unpushed = .Some(ahead) } }
+    if seen.state == "OPEN" && is_behind(folder, seen.head, pushed) {
+        let since = first_time("gh:await-push:${pull.url}:${corvi_git.run(folder, ["rev-parse", pushed.clone()]).text()}", seen.at)
+        let is_late = seen.at.saturating_sub(since) >= patience.start
+        told.problem = "GitHub does not show the commit that was pushed last"
+        if is_late { told.state = "unknown" }
+        return Standing { told, is_over: is_late }
+    }
+    let since = first_time("gh:await-since:${pull.url}:${seen.head}", seen.at)
+    // As if GitHub had its time for that: the clock for it starts once it is all that is waited for.
+    let state = seen.stands(patience, since, 0)
+    let unsure = "gh:await-merge:${pull.url}:${seen.head}"
+    if state != "passed" || seen.is_merging_known() { corvi_calls.Answers.forget(unsure) } else {
+        state = seen.stands(patience, since, first_time(unsure, seen.at))
+        told.problem = if state == "passed" { "GitHub does not say whether it merges" } else { "GitHub still finds out whether it merges" }
+    }
+    let verdict = verdict_on(seen.checks)
+    told.state = state.clone()
+    told.failed = verdict.failed.clone()
+    told.not_started = verdict.not_started.clone()
+    told.running = verdict.running.clone()
+    if state == "passed" { told.passed = seen.checks.map { it => on_one_line(if it.conclusion == "success" { it.name.clone() } else { "${it.name} (${it.conclusion})" }) } }
+    if state == "none" { told.problem = "the pull request is closed" }
+    let goes_on = state == "running" || (state == "failed" && (!seen.are_runs_over || !verdict.running.is_empty()))
+    Standing { told, is_over: !goes_on }
+}
+
+/// Whether the checkout pushed something that GitHub does not show yet. A commit that is not known here was pushed by somebody else,
+/// and one that has all that was pushed is newer.
+fn is_behind(folder: str, head: str, pushed: str) -> bool needs { corvi_base.Commands } {
+    let at = corvi_git.run(folder, ["rev-parse", "--verify", "--quiet", pushed.clone()])
+    at.is_ok() && at.text() != head && corvi_git.has_ref(folder, head) && !corvi_git.is_ancestor(folder, pushed, head)
+}

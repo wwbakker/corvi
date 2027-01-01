@@ -19,6 +19,7 @@ GET /api/changes/:id/cards/:card
 POST /api/changes/:id/cards/:card/actions/:action
 GET /api/changes/:id/cards/:card/items
 GET /api/changes/:id/checkouts
+GET /api/changes/:id/checks/await
 POST /api/changes/:id/complete
 GET /api/changes/:id/completion
 GET /api/changes/:id/completion/progress

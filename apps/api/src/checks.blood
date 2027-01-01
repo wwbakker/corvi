@@ -1,0 +1,41 @@
+/// How the checks of a change's pull requests stand, for who waits for them.
+namespace corvi_api
+
+/// A job, a workflow run that no job speaks for, or a check of another app. Its name is what others called it.
+@derive(std.Json, Eq, Show)
+pub struct CheckTold {
+    name: str
+    @std.Json(omit_empty) url: str = ""
+    /// How it went wrong, or what it waits for.
+    @std.Json(omit_empty) reason: str = ""
+    /// The id of a job of GitHub Actions: its log is read with it, and it is run again with it.
+    @std.Json(omit_empty) job: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct PullChecks {
+    /// The name of the repository in the change.
+    repository: str
+    @std.Json(omit_empty) pull: Option<u64> = .None
+    @std.Json(omit_empty) url: str = ""
+    /// Where it is on GitHub: `github.com/acme/shop`.
+    @std.Json(omit_empty) home: str = ""
+    /// "passed", "failed", "not-started", "conflicts", "no-checks", "running", "merged", "none" or "unknown".
+    state: str
+    /// The commit that was looked at.
+    @std.Json(omit_empty) commit: str = ""
+    /// What was green, when it passed: the workflows by their names, then the other checks, and how those ended that only count as green.
+    @std.Json(omit_empty) passed: Vec<str> = []
+    @std.Json(omit_empty) failed: Vec<CheckTold> = []
+    /// Those that never got a runner, and so tested nothing.
+    @std.Json(rename: "notStarted", omit_empty) not_started: Vec<CheckTold> = []
+    @std.Json(omit_empty) running: Vec<CheckTold> = []
+    /// What else there is to say, such as why it is not known.
+    @std.Json(omit_empty) problem: str = ""
+    /// How many commits of the checkout are not pushed.
+    @std.Json(omit_empty) unpushed: Option<u64> = .None
+}
+
+/// "passed", "failed" for anything that does not become green by waiting, "none" without a pull request to wait for, or "timeout".
+@derive(std.Json, Eq, Show)
+pub struct ChecksAwaited { status: str, pulls: Vec<PullChecks> }

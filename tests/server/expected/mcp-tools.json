@@ -359,6 +359,48 @@
         }
       },
       {
+        "name": "checks",
+        "description": "The checks (CI) of this change's pull requests on GitHub. After a push, call await in place of a gh command that watches or polls: it answers once all are green, or as soon as waiting cannot make them green, with the jobs that failed or never got a runner, their addresses and how to read a log. It knows a pull request that conflicts, for which GitHub runs nothing, from one that passed. It waits up to waitSeconds (30 minutes when not given; 0 reports how they stand now), then answers timeout with what still runs: await again. With all it goes on after a failure until every check has ended, which is needed before a job can run again. Your client may move a long await to the background and hand you its answer later as a notification: do not call await again meanwhile.\n\nOperations (required fields in parentheses):\n- await: wait until the checks of the change's pull requests have ended, or one of them went wrong: which jobs failed or never started, and where they are; a timeout lists what still runs",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "await"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "repository": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "description": "the repository's name, as repository list prints it"
+              },
+              "description": "the repositories whose pull requests to wait for (none: every repository of the change) (await)"
+            },
+            "all": {
+              "type": "boolean",
+              "description": "true to wait until all checks have ended, also after one failed: a job can only run again once its run is over (await)"
+            },
+            "waitSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1800,
+              "description": "how long to wait in seconds, 0 to 1800 (0: report how they stand now); 300 on the command line and 1800 as a tool when not given (await)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: this pane's change, OP-1)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
         "name": "script",
         "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts that may run here (their keys)\n- run (key): run one script, optionally in a named window",
         "inputSchema": {
@@ -1473,6 +1515,48 @@
               "maximum": 9007199254740991,
               "exclusiveMinimum": 0,
               "description": "await: the message number of the turn to wait for, with exactly one subagent (a positive integer); result: the message number of the turn whose reply to read (a positive integer)"
+            },
+            "waitSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1800,
+              "description": "how long to wait in seconds, 0 to 1800 (0: report how they stand now); 300 on the command line and 1800 as a tool when not given (await)"
+            },
+            "change": {
+              "type": "string",
+              "description": "the change to act on, by id (default: the change of the working directory)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "checks",
+        "description": "The checks (CI) of this change's pull requests on GitHub. After a push, call await in place of a gh command that watches or polls: it answers once all are green, or as soon as waiting cannot make them green, with the jobs that failed or never got a runner, their addresses and how to read a log. It knows a pull request that conflicts, for which GitHub runs nothing, from one that passed. It waits up to waitSeconds (30 minutes when not given; 0 reports how they stand now), then answers timeout with what still runs: await again. With all it goes on after a failure until every check has ended, which is needed before a job can run again. Your client may move a long await to the background and hand you its answer later as a notification: do not call await again meanwhile.\n\nOperations (required fields in parentheses):\n- await: wait until the checks of the change's pull requests have ended, or one of them went wrong: which jobs failed or never started, and where they are; a timeout lists what still runs",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "await"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "repository": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "description": "the repository's name, as repository list prints it"
+              },
+              "description": "the repositories whose pull requests to wait for (none: every repository of the change) (await)"
+            },
+            "all": {
+              "type": "boolean",
+              "description": "true to wait until all checks have ended, also after one failed: a job can only run again once its run is over (await)"
             },
             "waitSeconds": {
               "type": "integer",

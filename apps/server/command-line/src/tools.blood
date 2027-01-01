@@ -28,7 +28,7 @@ fn Pane.tools(pane: Pane) -> Vec<str> {
     if pane.role is .Project { .. } { return ["project", "orchestrator", "feedback", "change", "script", "prompt"] }
     let all: Vec<str> = ["change", "workflow"]
     if pane.has_subagents() { all.push("subagent") }
-    all.append_cloned(["script", "prompt", "terminal", "setup", "feedback"])
+    all.append_cloned(["checks", "script", "prompt", "terminal", "setup", "feedback"])
     if pane.role is .Change { .. } && pane.asks { all.push("inbox") }
     all
 }

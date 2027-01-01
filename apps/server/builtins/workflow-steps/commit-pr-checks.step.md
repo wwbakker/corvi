@@ -17,30 +17,30 @@ through.
    open pull request `gh` adds a multi-line `gh event listen` hint on stderr that cannot be
    turned off: read the link from stdout (or `gh pr view --json url -q .url`), not from a `tail`
    of both streams.
-3. Before you watch the checks, confirm they can run: the pull request merges (on GitHub,
-   `gh pr view --json mergeable` answers `MERGEABLE`) and the repository's own CI started for the
-   head commit. A pull request that conflicts with the default branch starts no CI, and its checks
-   then list only what runs without a merge, such as a code scanner: that passing is not the
-   checks passing. Merge the default branch, resolve, push, and look again.
-4. Watch the pull requests' checks until they finish, with a limit on each wait. When one stays
-   pending long after the others, look at its run itself (on GitHub,
-   `gh run view <id> --json status,conclusion`): the list can show a finished job as in progress, and
-   `gh pr checks --watch` then never ends. The run's conclusion counts. When a check fails, read its
-   log:
-   - never started (no runner took the job, and it was cancelled or timed out before a step ran:
-     on GitHub, `gh run view <id> --json jobs` shows it with no steps, and the log says something
-     like "The job was not acquired by Runner"): it is no test result, and says nothing about the
-     change. Re-run it, up to three times for that job; these re-runs are not the one a flake
-     gets. Record them in its pull request. When it still has not started after three, ask the user
+3. Wait for the checks. On GitHub, call `await` of Corvi's `checks` tool (`corvi checks await` in a shell)
+   after every push, and again when it answers that the time is up. It looks at the commit that was
+   pushed and says of each pull request how it stands; do not watch or poll the checks with `gh` beside
+   it. Anywhere else, watch the pull request's own checks there, with a limit on each wait. What to do
+   about what it says:
+   - passed: see that the repository's own CI is among what it says was green. A code scanner alone
+     is not the CI passing: find out why the CI did not run. Otherwise this pull request is done;
+   - conflicts: merge the default branch, resolve, push, and wait again. Nothing ran for it, so a
+     check that is green there says nothing;
+   - no check began: find out why the repository's CI does not run for this pull request. That is
+     not passing;
+   - a job never started: it got no runner, so it is no test result and says nothing about the
+     change. Re-run it, up to three times for that job; these re-runs are not the one a flake gets.
+     Record them in its pull request. When it still has not started after three, ask the user
      whether to keep re-running, as a question to wait for (`wait` on the question), and stop;
-   - caused by the change: fix it, push, and watch again;
-   - clearly unrelated (the runner, the network, a test known to be flaky): re-run it once, and
-     record it as a flake in its pull request. If it fails again, treat it as caused by the
-     change.
+   - a job failed: read its log, with the command that the answer gives. Caused by the change: fix it, push,
+     and wait again. Clearly unrelated (the runner, the network, a test known to be flaky): re-run it
+     once, and record it as a flake in its pull request. If it fails again, treat it as caused by
+     the change;
+   - not known: GitHub could not be asked. Solve what it says, or wait again.
 
-   When the checks have passed, ask once more whether the pull request merges: the default branch can
-   move while they run. When it conflicts now, merge the default branch, resolve, push, and watch
-   the new commit's checks.
+   A job can only run again once its whole run is over: wait for that with `all` (`--all` in a shell).
+4. When all have passed, go on at once: the default branch can move, and a pull request that
+   conflicts by then needs its checks again.
 5. Do not merge a pull request.
 
 This step is done when every pull request is open, can be merged, and every check of the

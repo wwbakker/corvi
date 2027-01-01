@@ -20,7 +20,9 @@ one program.
 - `event-log/`: what happened, by day, and the notices of it. `migrations/`: what an earlier Corvi left, converted once.
 - `trackers/` (`corvi_trackers`): GitHub (`.github`, with its issues), Jira (`.jira`) and Azure DevOps (`.azure`): their
   cards, the issue of a change, merging and deploying. `Linked` is what completing and cancelling a change ask of them.
-  `github_threads.blood` has the review threads that wait, and takes what cannot be seen out of their text.
+  `github_threads.blood` has the review threads that wait, and takes what cannot be seen out of their text. `github_checks.blood`
+  says how the checks of a pull request stand, by its runs ([why](../../docs/principles/decisions/checks-by-the-server.decision.md)).
+  Its rules are in `scripts/ci-watch.ts` too: change both.
 - `terminals/` (`corvi_terminals`): the windows of changes and projects. `Lead` finds and starts the terminal host
   (`packages/terminal-host`) and asks it things, over one connection; `Board` has the windows and what agents said;
   `Wall` has the screens, each kept up to date by a thread with a connection of its own. `Office` is these together,
