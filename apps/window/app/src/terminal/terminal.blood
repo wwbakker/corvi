@@ -228,8 +228,25 @@ fn panes_area() -> ui.Id {
 fn running_pane(m: Model, p: Palette, mut v: ui.View<Msg>) {
     v.stack("over", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         pane_heard(m, mut v)
-        if m.front() is .Some(at) { find_bar_over(m, p, at, mut v) }
+        if m.front() is .Some(at) {
+            find_bar_over(m, p, at, mut v)
+            if m.asks_to_paste() { question_heard(m, at, mut v) }
+        }
     }
+}
+
+/// The pointer over the question whether to paste several lines. Blood draws that over the pane with a layer that keeps the pointer for
+/// itself, while it is the pane that knows the buttons. The keys stay with the pane, as this blocks nothing.
+priv fn question_heard(m: Model, at: u64, mut v: ui.View<Msg>) {
+    v.rect("question", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    v.cursor(.Default)
+    // With the keys it would be a second terminal to the leader.
+    v.on_input_masked(ui.InputMask.of(.Down).with(.Up).with(.Move)) { move e =>
+        let .Some(input) = heard_by(m.consoles[at], e) else { return .Pass }
+        .Send(.Press(input))
+    }
+    // Tab comes by it, and there too Enter pastes.
+    v.describe(0, "Whether to paste several lines")
 }
 
 priv fn pane_heard(m: Model, mut v: ui.View<Msg>) {
