@@ -10,9 +10,8 @@
  *   bun run app:try --far [<commit>]         # with a second server, as another computer has: also an older Corvi
  *   bun run app:try --build                  # only build what it needs
  *   bun apps/window/src/build.ts              # only build it, in apps/window/out
- *   bun apps/window/src/build.ts --check      # its types and lints instead, which need no Clang
- *   bun apps/window/src/build.ts --test       # its types and its tests, some of them against a real server
- *   bun run test:window                       # its types, lints and tests
+ *   bun apps/window/src/build.ts --check      # its types instead, which need no Clang
+ *   bun run test:window                       # its types and its tests, some of them against a real server
  *   bun run test:window "a real server" clipboard --show-output
  *                                                    # its types, and the tests with one of these in their name;
  *                                                    # what follows from the first flag on goes to `blood test`
@@ -44,11 +43,6 @@ const TOGETHER = fileURLToPath(new URL("../out/app", import.meta.url));
 const checkTypes = async (): Promise<void> => {
   await fetchPackages();
   await runBlood(["check", OURS], { cwd: APP });
-};
-
-const check = async (): Promise<void> => {
-  await checkTypes();
-  await runBlood(["lint", OURS], { cwd: APP });
 };
 
 /** Runs a command on a bus of its own, whose address the tray's test gets under a name that no desktop sets: on the bus of
@@ -107,12 +101,6 @@ const test = async (args: readonly string[]): Promise<void> => {
   return runBlood(command, { cwd: APP, inside });
 };
 
-/** All that says whether the window is right. The lints take longer than a few tests, so with names they are left out. */
-const verify = async (args: readonly string[]): Promise<void> => {
-  if (chosen(args).names.length === 0) await check();
-  return test(args);
-};
-
 /** Start the window and wait for it to end. */
 const start = async (program: string, args: readonly string[]): Promise<void> => {
   const child = spawn(program, args, { stdio: "inherit" });
@@ -163,9 +151,8 @@ const tryOut = async (given: readonly string[]): Promise<void> => {
 };
 
 const main = async ([mode, ...rest]: readonly string[]): Promise<void> => {
-  if (mode === "--check") return check();
+  if (mode === "--check") return checkTypes();
   if (mode === "--test") return test(rest);
-  if (mode === "--verify") return verify(rest);
   if (mode === "--try") return tryOut(rest);
   // Without a server to start, the window is all there is to build.
   if (mode === "--run" && !rest.includes("--drawn") && !rest.includes("--server")) {

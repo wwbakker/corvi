@@ -8,7 +8,7 @@ anything in the standard library.
 `packages/blood` pins one version, uses it when it is installed, and downloads it otherwise. Run it from `apps/`:
 
 ```sh
-blood check server/changes --slot mine    # types and lints of one package
+blood check server/changes --slot mine    # types of one package
 blood test server/changes --slot mine     # and its tests
 blood map server/changes --slot mine      # its files, with what each has
 blood show corvi_changes.Changes --slot mine   # one thing: a service, a function, a type
@@ -64,5 +64,10 @@ failure, above all where something is removed afterwards.
 ## Tests
 
 Tests of a package's own rules are in `src/<name>_tests.blood`. What the server does as a whole is tested from the outside
-([testing](testing.md)). Lints that fail the build ask that a test asserts something, always, and that nothing is `pub` that
+([testing](testing.md)). The lint asks that a test asserts something, always, and that nothing is `pub` that
 nobody uses.
+
+## The lint
+
+`bun run lint` lints all Blood code, and every finding fails it, also what Blood calls advice. A rule that is not worth following is
+off for everybody, in `apps/blood-lint.json` or the one of the terminal host. `blood lint --help` says what else can be set there.

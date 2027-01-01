@@ -93,7 +93,7 @@ fn checkout_of(change: corvi_changes.Change, repository: str) -> str needs { std
 }
 
 /// The place as it is now.
-pub fn place_of(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn place_of(root: Root) -> Place needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     match root {
         .Change { change } => {
             let change = corvi_changes.must_find(change)?
@@ -135,7 +135,7 @@ fn Place.has_git(place: Place) -> bool needs { corvi_base.Commands, corvi_projec
 }
 
 /// The same for writing in it.
-pub fn place_to_write(root: Root) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn place_to_write(root: Root) -> Place needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let place = place_of(root)?
     if !place.read_only.is_empty() { fail corvi_base.wrong(place.read_only) }
     place

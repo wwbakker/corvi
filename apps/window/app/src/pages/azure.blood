@@ -120,7 +120,7 @@ fn Model.follow_azure(mut m: Model) {
             let of = "$AZURE/${corvi_core.escaped(one.name)}/${if is_main { "main-build" } else { "deployments" }}"
             let errand: AzureErrand = if is_main { .Main { service: one.name.clone() } } else { .Held { service: one.name.clone() } }
             let target = target_query(corvi_core.deploy_target_of(listing, one.name))
-            m.want_azure(in_workspace(m.azure_workspace(), of, "refresh=1$target"), .AzureNow, errand.clone())
+            m.want_azure(in_workspace(m.azure_workspace(), of, "refresh=1$target"), .AzureNow, errand)
             let row = m.azure.rows.get(one.name) ?? AzureRow {}
             // A deploy that runs is what you look at.
             let topic: corvi_core.Topic = if !is_main && row.is_deploying() { .AzureWatch } else { .Azure }

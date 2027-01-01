@@ -4,7 +4,7 @@
 
 ```sh
 bun run typecheck
-bun run lint
+bun run lint               # TypeScript and Blood
 bun run format:check       # `bun run format` rewrites; Markdown and Blood are not formatted
 bun run references         # what guides and comments point at is there
 bun run principles --check
@@ -13,6 +13,9 @@ bun run test tests/server feedback   # only the files whose path has one of thes
 bun run test --not=apps/window       # all but the files whose path has this in it
 bun run test tests/server/test/devices -t "a revoked device" --repeat=10
 ```
+
+`bun apps/server/src/build.ts --test` runs only the types and the Blood tests of the server, and `bun run test:window` those of the
+window. Neither lints.
 
 `bun run test` builds the server and the terminal host first, and takes a minute or two: longer when Blood's libraries are
 not built yet. Its last line is the result, which is also in `.test-run-result` with the counts: a pipeline's exit code is

@@ -37,7 +37,7 @@ fn places_of(changes: Vec<corvi_changes.Change>) -> Vec<corvi_terminals.Place> n
 
 fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.News, corvi_changes.Changes, corvi_insights.Looks, corvi_questions.Bells, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        corvi_changes.Changes, corvi_insights.Looks, corvi_questions.Bells, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs
     } fails { corvi_base.Refusal } {
     match found.id {
         TERMINALS => {

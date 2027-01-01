@@ -37,7 +37,7 @@ fn record_path(memories: str, file: corvi_configuration.ConfigFile) -> str needs
 
 /// Makes records of what this computer runs. The files of other computers stay as they are, to the byte: those can still have an
 /// earlier Corvi, and share the folder.
-fn schedules_apart(project: corvi_changes.ProjectFacts, places: corvi_places.Places, machine: str, mut reports: Vec<Report>) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn schedules_apart(project: corvi_changes.ProjectFacts, places: corvi_places.Places, machine: str, mut reports: Vec<Report>) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let kept = "${places.workspaces_data}/${project.workspace}"
     let memories = "$kept/schedules/${project.id}"
     let there = corvi_configuration.read_folder(corvi_configuration.folder_of_project(project))
@@ -78,7 +78,7 @@ fn schedules_apart(project: corvi_changes.ProjectFacts, places: corvi_places.Pla
         if object_at(approval)? is .Some(given) {
             if corvi_base.text_field(given, "revision") == .Some(corvi_changes.revision_of(file.text)) {
                 let revision = corvi_base.text_value(corvi_changes.revision_of(text))
-                let renewed = corvi_base.with_field(corvi_base.with_field(given, "revision", revision.clone()), "asked", revision)
+                let renewed = corvi_base.with_field(corvi_base.with_field(given, "revision", revision), "asked", revision)
                 corvi_base.write_private(approval, corvi_base.pretty(corvi_base.with_field(renewed, "text", corvi_base.text_value(text))))?
             }
         }

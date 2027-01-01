@@ -66,7 +66,7 @@ fn said_of(file: ConfigFile) -> Said {
         // What it points to is looked at when all files are known.
         .Workflow => {
             let read = corvi_flow.flow_in(file.text, file.id)
-            if !read.reasons.is_empty() { return wrong(read.reasons.clone()) }
+            if !read.reasons.is_empty() { return wrong(read.reasons) }
             let json = corvi_text.yaml_json(file.text) ?? "{}"
             Said { read: .Else, label: read.flow.label.clone(), is_off: corvi_text.json_at(json, ["enabled"]) == .Some("false") }
         }

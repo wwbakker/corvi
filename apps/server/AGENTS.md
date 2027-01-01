@@ -135,6 +135,6 @@ It is one program: `corvi serve` is the server, and anything else is a command f
 
 `test/server.test.ts` has what is this server's own: whom it answers, what it survives, how it starts and stops.
 
-`test/trials.test.ts` runs `bun apps/server/src/build.ts --test` (types, lints and the tests in Blood) and uses
+`test/trials.test.ts` runs `bun apps/server/src/build.ts --test` (types and the tests in Blood) and uses
 the trials. `bun apps/server/src/speech-check.ts <model>` has whisper.cpp hear a real recording, which CI does
 on Linux and macOS.
