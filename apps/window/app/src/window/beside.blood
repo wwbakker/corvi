@@ -80,9 +80,9 @@ priv fn listens(port: u16) -> bool needs { std.sys.Net } {
 
 /// The server of a window that is open already. Two of them would write the same files.
 fn Served.shared(beside: Beside, places: corvi_places.Places) -> Option<Served> needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
-    for (port, _) in corvi_places.servers_in(places) {
-        if !listens(port) { continue }
-        return .Some(Served { beside: beside.clone(), places: places.clone(), is_own: false, host: "127.0.0.1:$port", port })
+    for server in corvi_places.servers_in(places) {
+        if !listens(server.port) { continue }
+        return .Some(Served { beside: beside.clone(), places: places.clone(), is_own: false, host: "127.0.0.1:${server.port}", port: server.port })
     }
     .None
 }
@@ -187,12 +187,12 @@ priv fn Served.begin(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.
 /// Goes on with the server that another window started meanwhile, on a port of its own. One that no window started, as for
 /// development, is not for windows that had another.
 priv fn Served.move_over(mut served: Served) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
-    for (port, pid) in corvi_places.servers_in(served.places) {
-        let keeper = corvi_places.keeper_of(served.places, port)
-        // Without a record it is stopping.
-        if port == served.port || keeper == 0 || keeper == pid || !listens(port) { continue }
-        served.host = "127.0.0.1:$port"
-        served.port = port
+    for server in corvi_places.servers_in(served.places) {
+        if server.port == served.port || server.window == 0 { continue }
+        // Without a record by now it is stopping.
+        if corvi_places.keeper_of(served.places, server.port) == 0 || !listens(server.port) { continue }
+        served.host = "127.0.0.1:${server.port}"
+        served.port = server.port
         served.is_own = false
         served.failures = 0
         served.is_late = false

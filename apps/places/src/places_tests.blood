@@ -28,10 +28,15 @@ test "the servers of a state folder are the ones that run" {
         let places = places_of([("HOME", temp.path().clone()), ("XDG_STATE_HOME", temp.path().clone())])
         std.sys.Fs.make_dir_all(places.state)?
         let own = std.sys.Process.pid().to_u64()
-        for (name, text) in [("corvi-app-4100.json", "{\"url\":\"http://127.0.0.1:4100/\",\"port\":4100,\"pid\":$own,\"later\":{\"a\":null}}"), ("corvi-app-4000.json", "{\"port\":4000,\"pid\":$own,\"window\":null}"), ("corvi-app-1.json", "{\"port\":1,\"pid\":0}"), ("corvi-app-2.json", "no")] {
+        for (name, text) in [("corvi-app-4100.json", "{\"url\":\"http://127.0.0.1:4100/\",\"port\":4100,\"pid\":$own,\"later\":{\"a\":null}}"), ("corvi-app-4000.json", "{\"port\":4000,\"pid\":$own,\"window\":null}"), ("corvi-app-1.json", "{\"port\":1,\"pid\":1073741824}"), ("corvi-app-2.json", "no")] {
             std.sys.Fs.write("${places.state}/$name", std.bytes.of_str(text))?
         }
-        assert servers_in(places) == [(4000, own), (4100, own)]
+        let running = servers_in(places)
+        assert running.map { it => it.port } == [4000, 4100] && running.all({ it => it.pid == own && it.window == 0 })
+        std.test.assert_eq("its address", running[1].url, "http://127.0.0.1:4100/")
+        std.test.assert_eq("without one", running[0].url, "")
+        // One that is gone is known too, and one that does not read is not.
+        assert records_in(places).map { it => it.path.clone() } == [record_path(places, 1), record_path(places, 4000), record_path(places, 4100)]
         std.sys.Fs.write("${places.state}/corvi-app-4200.json", std.bytes.of_str("{\"port\":4200,\"pid\":0,\"window\":7}"))?
         assert keeper_of(places, 4100) == own && keeper_of(places, 4000) == own && keeper_of(places, 4200) == 7 && keeper_of(places, 2) == 0 && keeper_of(places, 5) == 0
     }

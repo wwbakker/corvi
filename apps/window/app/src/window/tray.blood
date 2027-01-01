@@ -124,10 +124,10 @@ fn is_brought_back(places: corvi_places.Places, within_ns: u64) -> bool needs { 
     // One that begins again has no server for a moment, and stays the same process.
     let silent: Vec<u64> = []
     loop {
-        for (port, server) in corvi_places.servers_in(places) {
-            let window = corvi_places.keeper_of(places, port)
+        for server in corvi_places.servers_in(places) {
+            let window = server.window
             // A server without a window, or whose window is closed.
-            if window == 0 || window == server || window > std.u32.MAX.to_u64() || !corvi_places.is_running(window) { continue }
+            if window == 0 || window > std.u32.MAX.to_u64() || !corvi_places.is_running(window) { continue }
             match corvi_tray.bring_back(address, window.to_u32()) {
                 .Some(true) => return true
                 .Some(false) => silent.retain({ one => one != window })

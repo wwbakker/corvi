@@ -17,11 +17,30 @@ fn has_ended(stat: str) -> bool {
     close > 0 && stat[close + 1..stat.len()].trim().starts_with("Z")
 }
 
-/// What a server wrote down for others to find it; `.Null` when that cannot be read.
-fn record_at(path: str) -> std.json.Value needs { std.sys.Fs } { std.json.Value.parse(text_at(path)) ?? .Null }
+/// What a server wrote down for others to find it. `record.blood` of the server writes it; another version can say more or less, so
+/// each field is read by itself, and is 0 or empty when it is not there.
+@derive(Eq, Show)
+pub struct Record {
+    /// The file that says it.
+    path: str
+    url: str
+    port: u16
+    pid: u64
+    /// The window that started it and starts it again, or 0.
+    window: u64
+}
 
-/// A number of a record, each read by itself: another version can say more or less of the rest. 0 when it is not there.
-fn number_in(record: std.json.Value, key: str) -> u64 { (record.get(key) ?? .Null).as_u64() ?? 0 }
+/// Where the server of a port is written down.
+pub fn record_path(places: Places, port: u16) -> str { "${places.state}/corvi-app-$port.json" }
+
+fn record_at(path: str) -> Option<Record> needs { std.sys.Fs } {
+    let said = std.json.Value.parse(text_at(path)) ?? return .None
+    let port = number_in(said, "port")
+    let url = if (said.get("url") ?? .Null) is .Str { value } { value.clone() } else { "" }
+    .Some(Record { path: path.clone(), url, port: if port < 65_536 { port.to_u16() } else { 0 }, pid: number_in(said, "pid"), window: number_in(said, "window") })
+}
+
+fn number_in(said: std.json.Value, key: str) -> u64 { (said.get(key) ?? .Null).as_u64() ?? 0 }
 
 /// The text of a file; empty when it cannot be read. What is no UTF-8 in it, such as the name of a process, is shown as such.
 fn text_at(path: str) -> str needs { std.sys.Fs } {
@@ -31,23 +50,26 @@ fn text_at(path: str) -> str needs { std.sys.Fs } {
     }
 }
 
-/// Which process looks after the server of a port: the window that started it, or itself without one. It is also known
-/// of a server that crashed, and nothing when it ended in good order.
-pub fn keeper_of(places: Places, port: u16) -> u64 needs { std.sys.Fs } {
-    let record = record_at("${places.state}/corvi-app-$port.json")
-    let window = number_in(record, "window")
-    if window > 0 { window } else { number_in(record, "pid") }
-}
-
-/// The port and the process of each server that runs over the same state folder, by what it wrote down there.
-pub fn servers_in(places: Places) -> Vec<(u16, u64)> needs { std.sys.Fs, std.sys.Process } {
-    let found: Vec<(u16, u64)> = []
+/// Every record in the state folder that reads, also of servers that are gone.
+pub fn records_in(places: Places) -> Vec<Record> needs { std.sys.Fs } {
+    let all: Vec<Record> = []
     for entry in std.sys.Fs.list(places.state) ?? [] {
         if !entry.name.starts_with("corvi-app-") || !entry.name.ends_with(".json") { continue }
-        let record = record_at("${places.state}/${entry.name}")
-        let (port, pid) = (number_in(record, "port"), number_in(record, "pid"))
-        if port > 0 && port < 65_536 && is_running(pid) { found.push((port.to_u16(), pid)) }
+        if record_at("${places.state}/${entry.name}") is .Some(record) { all.push(record) }
     }
-    found.sort()
+    all
+}
+
+/// The servers that run over the same state folder, by their ports.
+pub fn servers_in(places: Places) -> Vec<Record> needs { std.sys.Fs, std.sys.Process } {
+    let found = records_in(places).filter { it => it.port > 0 && is_running(it.pid) }
+    found.sort_by_key({ it => it.port })
     found
+}
+
+/// Which process looks after the server of a port: the window that started it, or itself without one. It is also known
+/// of a server that crashed, and 0 when it ended in good order.
+pub fn keeper_of(places: Places, port: u16) -> u64 needs { std.sys.Fs } {
+    let record = record_at(record_path(places, port)) ?? return 0
+    if record.window > 0 { record.window } else { record.pid }
 }

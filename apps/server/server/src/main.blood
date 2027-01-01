@@ -285,7 +285,7 @@ fn run() -> u8
             shop.office.log_ended(is_new_log)
             tend(places, signals, shop)
         }
-        let _ = try std.sys.Fs.remove(record_path(places, port))
+        let _ = try std.sys.Fs.remove(corvi_places.record_path(places, port))
         bell.close()
         shop.runner.close()
         shop.basket.close()
