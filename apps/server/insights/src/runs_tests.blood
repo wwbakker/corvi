@@ -1,0 +1,51 @@
+namespace corvi_insights
+
+/// Corvi stops when the jobs of the second of two runs are asked for.
+layer StopsHalfway(now: str): corvi_base.Commands {
+    fn run(order: corvi_base.Order) -> corvi_base.Ran {
+        let path = order.words[order.words.len() - 1]
+        let run = "\"status\":\"completed\",\"conclusion\":\"success\",\"created_at\":\"$now\""
+        let out = if path == "rate_limit" { "{\"resources\":{\"core\":{\"limit\":5000,\"remaining\":5000}}}" }
+            else if path.contains("/runs?") { "{\"workflow_runs\":[{\"id\":1,$run},{\"id\":2,$run}]}" }
+            else if path.contains("/runs/1/") { "{\"jobs\":[]}" }
+            else { return corvi_base.Ran { code: 143, out: "", err: "gh was cut off, as Corvi stops" } }
+        corvi_base.Ran { code: 0, out, err: "" }
+    }
+}
+
+test "a look at the CI that is cut off because Corvi stops leaves what was known as it was" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-insights")?
+        defer folder.close_quiet()
+        let root = folder.path()
+        let places = corvi_places.places_of([("PATH", "/usr/bin:/bin"), ("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_PROJECTS", "$root/projects"), ("XDG_STATE_HOME", "$root/state")])
+        let keeper = corvi_settings.Keeper.open(places)
+        defer corvi_settings.Keeper.release(move keeper)
+        let runner = corvi_base.Runner.new(places)
+        defer corvi_base.Runner.release(move runner)
+        let books = corvi_changes.Books.new()
+        defer corvi_changes.Books.release(move books)
+        let room = corvi_base.Newsroom.new()
+        defer corvi_base.Newsroom.release(move room)
+        let memory = corvi_calls.Memory.new()
+        defer corvi_calls.Memory.release(move memory)
+        provide { corvi_settings.Kept(keeper), corvi_base.Running(runner), corvi_changes.OnDisk(books), corvi_base.Telling(room), corvi_calls.Remembered(memory) } {
+            let at = "$root/projects/default/shop"
+            std.sys.Fs.make_dir_all(at)?
+            std.sys.Fs.write("$at/PROJECT.md", std.bytes.of_str("---\ntitle: Shop\nrepositories:\n  - https://github.com/acme/known.git\n  - https://github.com/acme/new.git\n---\n"))?
+            std.test.assert_eq("followed", repositories_of(corvi_projects.must_find("default", "shop")?), ["github.com/acme/known", "github.com/acme/new"])
+            let kept = folder_of(places)
+            corvi_base.make_private_folder(kept)?
+            let known = "{\"repositories\":[{\"repository\":\"github.com/acme/known\",\"lookedAt\":\"2026-12-31T12:00:00.000Z\",\"isWhole\":true}]}"
+            corvi_base.write_private("$kept/$RUNS_MEMORY", known)?
+            provide { StopsHalfway(corvi_base.now_text()) } { look_at_runs()? }
+            std.test.assert_eq("known halfway", std.sys.Fs.read_text("$kept/$RUNS_MEMORY")?, known)
+            // What was found before is whole, and the next look passes over it.
+            std.test.assert_eq("found", records_since(kept, CI_RUN, "")?.map({ it => it.id.clone() }), ["github:github.com/acme/known:1:1"])
+            // What a stop does: no program that only reads starts any more, and those that run are cut off.
+            runner.close()
+            look_at_runs()?
+            std.test.assert_eq("known", std.sys.Fs.read_text("$kept/$RUNS_MEMORY")?, known)
+        }
+    }
+}

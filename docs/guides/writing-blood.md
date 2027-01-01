@@ -45,8 +45,9 @@ A test provides others.
 ## Refusing
 
 `corvi_base.Refusal` is the one failure of the server: what is wrong in one sentence, and its status of HTTP. `wrong` is for
-a request that cannot be right, `missing` and `conflict` for the world being otherwise, `broken` for what failed here. Say
-what was wrong with what, and not how the code found out.
+a request that cannot be right, `missing` and `conflict` for the world being otherwise, `broken` for what failed here, and
+`stopping` for what Corvi cut off because it stops: never keep that as an answer. Say what was wrong with what, and not how
+the code found out.
 
 Something that could not be found out is not the same as something that is not there. Never answer an empty list for a
 failure, above all where something is removed afterwards.

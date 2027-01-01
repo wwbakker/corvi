@@ -92,7 +92,7 @@ pub layer Remembered(memory: Memory): Answers needs { std.sys.Clock } {
                 .Some(text) => .Ok(text)
                 .None => memory.settle(key, turn, corvi_base.clock_ms() + seconds * 1_000, ask())
             }
-        }) ?? .Err(corvi_base.broken("Corvi stops"))
+        }) ?? .Err(corvi_base.stopping("Corvi stops"))
         answer?
     }
 

@@ -164,8 +164,8 @@ fn must_store<T>(move done: Result<T, std.sys.IoError>) -> T fails { corvi_base.
     }
 }
 
-/// Looks at one repository, and answers what is known of it now.
-fn follow_repository(folder: str, actions: corvi_trackers.github.Actions, before: Followed, mut count: u64) -> Followed needs { LookingAtRuns } {
+/// Looks at one repository, and answers what is known of it now; none when Corvi stops, which is nothing about the repository.
+fn follow_repository(folder: str, actions: corvi_trackers.github.Actions, before: Followed, mut count: u64) -> Option<Followed> needs { LookingAtRuns } {
     let now = std.time.Timestamp { ns: std.time.wall_ns() }
     let from = days_before(now, PAST_DAYS)
     if before.is_whole { if (try std.time.parse_rfc3339(before.looked_at)) is .Ok(last) { from = days_before(last, AGAIN_DAYS) } }
@@ -178,9 +178,10 @@ fn follow_repository(folder: str, actions: corvi_trackers.github.Actions, before
                 next.looked_at = corvi_base.time_text(now)
             } else { next.problem = "More runs follow later: half of this hour's requests to GitHub are left to you." }
         }
+        .Err(.Stopping { .. }) => return .None
         .Err(refusal) => next.problem = refusal.message()
     }
-    next
+    .Some(next)
 }
 
 /// Makes records of the CI of all repositories of projects since the last look. Another server that shares the folder may
@@ -202,7 +203,9 @@ pub fn look_at_runs() needs { LookingAtRuns } fails { std.sys.IoError } {
                 if seen.contains(repository) { continue }
                 let actions = corvi_trackers.github.actions_of(workspace.id, repository) ?? continue
                 seen.push(repository.clone())
-                memory.keep(follow_repository(folder, actions, memory.of(repository), mut count))
+                // The other repositories cannot be asked about any more either. What was known of them all stays.
+                let followed = follow_repository(folder, actions, memory.of(repository), mut count) ?? return
+                memory.keep(followed)
                 corvi_base.write_private("$folder/$RUNS_MEMORY", std.json.encode(memory))?
             }
         }

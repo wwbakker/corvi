@@ -642,15 +642,15 @@ test("the runs of the CI and their jobs are recorded once, with every attempt", 
   await gh.answers(`${runs}/2/attempts/1 `, { out: run(2, 2, { conclusion: "cancelled" }) });
   await gh.answers(`${runs}/2/attempts/2/jobs`, { out: jobs(2, 1) });
   await gh.answers(`${runs}/1/attempts/1/jobs`, { err: "HTTP 500", code: 1 });
-  await left(5000);
+  // The hour has less than half of its requests left: those are the user's. Said before there is a project, since the server
+  // that runs now can still be looking.
+  await left(2400);
   const made = await api.post("/api/projects?workspace=default", {
     title: "CI",
     repositories: ["https://github.com/acme/ci.git", "https://gitlab.com/acme/ci.git"],
   });
   expect(made.status).toBe(201);
 
-  // The hour has less than half of its requests left: those are the user's.
-  await left(2400);
   await corvi.restart();
   const memory = async (): Promise<any> =>
     // eslint-disable-line @typescript-eslint/no-explicit-any

@@ -257,7 +257,7 @@ pub fn loose_end(change: corvi_changes.Change, checkout: corvi_changes.Checkout)
     if !corvi_changes.has_checkout(change, checkout) { return .None }
     let found = match (try known_pull(change, checkout)) {
         .Ok(found) => found
-        .Err(.TooOften { .. } | .Broken { .. }) => return .Some("the pull request of ${checkout.name()} could not be read, and may still be open")
+        .Err(.TooOften { .. } | .Broken { .. } | .Stopping { .. }) => return .Some("the pull request of ${checkout.name()} could not be read, and may still be open")
         // Not every repository is on GitHub.
         .Err(_) => return .None
     }
