@@ -409,7 +409,7 @@
 
     "lovely-mermaid": ["lovely-mermaid@0.3.3", "", {}, "sha512-EMLJS934qwt2MLO/a5o+T/89HGbuXZPwmCpHIhHO+DVrm+y5tHlEHgpZzlC2o4yW/rFPHRFO9xSMafzqH4wH5A=="],
 
-    "lru-cache": ["lru-cache@11.6.8", "", {}, "sha512-i5hM0ZXY5JtjWdztpdosleuUR+K6aeGoSVFH/Z7lDjIqUnnBtE/2HtDUvlunLvWM1o/iGRUmjzV6mN1iDgtCyA=="],
+    "lru-cache": ["lru-cache@11.6.9", "", {}, "sha512-S9Si6keZAP3+JCmr+SK2GnQlSatozVlPCuiZfo5/afBiDKVBfn1f7m5W2VcAk5IgeztzvsfM7Qe8ndF4f5F+jQ=="],
 
     "marked": ["marked@18.0.11", "", { "bin": { "marked": "bin/marked.js" } }, "sha512-HnslJfsZkRPBDJRHvVtAaWlZHEpSu7u8LgQuJCELjRKuWR+hpq4A7sLq3p8HaI9ypVoXDXxV34CsQJEe1+J5Aw=="],
 

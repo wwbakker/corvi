@@ -6,9 +6,9 @@ from:
   - id: corvi-in-blood
     because: "Corvi is pinned to one released Blood, which every computer downloads. A copy of our own would have to be built and kept for each system."
 context: >
-  Blood 0.0.29, on 2027-01-01. Upstream has an open issue for each gap in the table, and for some a patch by others that is not merged.
+  Blood 0.0.30, on 2027-01-02. Upstream has an open issue for each gap in the table, and for some a patch by others that is not merged.
   Rethink it for a gap that is closed upstream, or that stays open for long and hurts daily.
-reviewed: 2027-01-01
+reviewed: 2027-01-02
 ---
 
 | What the window cannot do | Why | Upstream |

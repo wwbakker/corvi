@@ -6,10 +6,10 @@ from:
   - id: simplicity
     because: "A watch that lasts one turn cannot stay on a connection that was closed, and nothing has to keep account of which one it was for."
 context: >
-  Blood 0.0.29 watches a descriptor by its number, and holds the connection that had it. Each request of the window has a connection of its
+  Blood 0.0.30 watches a descriptor by its number, and holds the connection that had it. Each request of the window has a connection of its
   own, so within seconds a new one had the number of a closed one: the window drew every frame for as long as it was open, and did not
   hear the new one by itself. Rethink it when `Shell.fd` can wake the loop without a message and sees that it is another connection.
-reviewed: 2027-01-01
+reviewed: 2027-01-02
 ---
 
 The watches are in `apps/window/app/src/window/watches.blood`, the loop is in `serve.blood` beside it, and what it does after a turn is decided in

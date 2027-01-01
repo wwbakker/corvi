@@ -9,7 +9,7 @@
 /// - `text`, `flow` and `places`: what the server and the window share, and belongs to neither: JSON and YAML as text, the rules
 ///   and files of a workflow, and where the folders are and which servers run.
 Workspace {
-    toolchain: "0.0.29"
+    toolchain: "0.0.30"
     members: [
         "api", "api/phone", "text", "flow", "places",
         "android/core", "android/app",

@@ -7,9 +7,9 @@ from:
     because: "What is on screen is a function of the time since the first frame, over the window as it is: no splash window, and nothing that is laid out twice."
 context: >
   The window opens at once. On a usual start the server's lists are there 0.32 seconds after the program began, which is during a flight of
-  half a second: they are as good as wholly visible at 0.64 ([measured](corvi-in-blood.decision.md#measured) on 2027-01-01). Blood 0.0.29
+  half a second: they are as good as wholly visible at 0.64 ([measured](corvi-in-blood.decision.md#measured) on 2027-01-01). Blood 0.0.30
   cannot say whether the system asks for less motion: when it can, that should leave the flight out.
-reviewed: 2027-01-01
+reviewed: 2027-01-02
 ---
 
 The column and the page come in from the first frame until the raven has landed, by their opacity alone
