@@ -1,10 +1,11 @@
 /**
- * The inbox loop of a pane whose questions go through Corvi: ask Corvi for the notice
+ * The inbox loop of a pane of a change: ask Corvi for the notice
  * (`corvi inbox next`, a long poll) and submit it as a turn of this session, forever.
  *
- * Corvi answers with a notice only when this pane's agent sits idle with answers from the user it
- * has not been told about, so the agent that stopped is woken to read them; a working agent hears
- * of them at the end of its next Corvi tool call instead. Corvi types that line into the harnesses
+ * Corvi answers with a notice only when this pane's agent sits idle with something in its inbox it has
+ * not been told about, answers from the user or review threads the user sent it, so the agent that
+ * stopped is woken to read them. A working agent whose questions go through Corvi hears of them at the
+ * end of its next Corvi tool call instead. Corvi types that line into the harnesses
  * it types turns into; the others, whose turns come from their extension, run this.
  *
  * Each agent integration is loaded outside Corvi's module graph and carries its own copy of this
@@ -65,11 +66,11 @@ const untilAborted = <T>(promise: Promise<T>, signal: AbortSignal): Promise<T | 
   ]);
 };
 
-/** Whether this pane runs the loop: its questions go through Corvi, it is a Corvi pane, and it is
- * not a subagent's (a subagent's questions are its replies to its orchestrator). */
+/** Whether this pane runs the loop: it is a Corvi pane, of a change, and not a subagent's (a subagent
+ * only hears from who started it). Wherever its questions go, the user can send it review threads. */
 export const inboxOfSession = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  env.CORVI_QUESTIONS === "corvi" &&
   (env.CORVI_SESSION_ID ?? "") !== "" &&
+  (env.CORVI_CHANGE_ID ?? "") !== "" &&
   (env.CORVI_SUBAGENT_ID ?? "").trim() === "";
 
 /** The loop: next -> submit, forever. A failed call backs off (and is logged at most every thirty

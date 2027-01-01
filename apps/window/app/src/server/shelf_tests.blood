@@ -47,8 +47,8 @@ test "two pages that ask the same for something else both get their answer, and 
 }
 
 /// Every place there is one of. A new one goes here too: the compiler asks for it only in `two_of`.
-const SINGLES: [Single; 12] = [
-    .Templates, .Cards, .Checkouts, .Progress, .IdeaProfiles, .Shelves, .Insights, .Runs, .Sessions, .Session, .Subagents, .Resolved
+const SINGLES: [Single; 13] = [
+    .Templates, .Cards, .Checkouts, .Progress, .IdeaProfiles, .Shelves, .Insights, .Runs, .Sessions, .Session, .Subagents, .Reviews, .Resolved
 ]
 
 /// Two answers that take each other's place.
@@ -65,6 +65,7 @@ priv fn two_of(what: Single) -> (Then, Then) {
         .Sessions => (.Talks(.List { change: "a" }), .Talks(.List { change: "b" }))
         .Session => (.Talks(.One { change: "a", id: "1" }), .Talks(.One { change: "a", id: "2" }))
         .Subagents => (.Talks(.Subagents { change: "a" }), .Talks(.Subagents { change: "b" }))
+        .Reviews => (.Reviews(.Read { change: "a" }), .Reviews(.Read { change: "b" }))
         .Resolved => (.Config(.Resolved { change: "a" }), .Config(.Resolved { change: "b" }))
     }
 }

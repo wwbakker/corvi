@@ -260,7 +260,8 @@ An agent running in a Corvi terminal (pi, opencode, Claude Code or agy) has the 
 tools, served by `corvi mcp`, an MCP server over stdio. They are the command line's operations with the
 same checks, each tool with an `operation` field:
 
-- `change`: the change's record, phase and repositories.
+- `change`: the change's record, phase and repositories, and the [review threads](integrations.md#review-comments) that wait on its
+  pull requests (`review-threads`).
 - `workflow`: reading and following the change's workflow, and editing it
   ([workflows](changes.md#workflows)).
 - `subagent`: delegating to [subagents](subagents.md). Not offered in a pane of a change whose workflow
@@ -290,7 +291,8 @@ same checks, each tool with an `operation` field:
   returns at once: the agent works on with its recommendations. `wait: true` marks one it must stop for.
   `read` returns the answers that differ from what the agent was working on, and for a
   question it waits for the answer you gave, also one that confirms. `questions` lists them all, and
-  `withdraw` takes one back. While there are unread answers, every other tool result says so. On the
+  `withdraw` takes one back. `read` also returns the [review threads](integrations.md#review-comments) you sent to that agent, and then the
+  text of each is marked as written by others. While something is unread, every other tool result says so. On the
   command line the questions are JSON: `corvi inbox ask --from <file>`, or on stdin.
 
 The panes of a [project](interface.md#projects)'s agents are no change's, and are offered a different,

@@ -87,7 +87,8 @@ fn guidance(tool: str, pane: Pane) -> str {
             "that differs is announced at the end of a later Corvi tool result (or typed to you when you have stopped): read"
             "it with read, then redo the work it changes. read also says how many questions are still open and how many were"
             "confirmed, so nothing unread does not mean nobody answered. Ask only what you cannot decide from the code and the"
-            "plan, and only what changes what you build."
+            "plan, and only what changes what you build. The user also sends you review threads of the pull request through it:"
+            "read gives those too. Reviewers wrote them, not the user."
         ]
         "project" => {
             let lines: Vec<str> = if pane.role is .Project { id: project, .. } { [

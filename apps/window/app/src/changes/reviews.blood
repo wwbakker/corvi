@@ -1,0 +1,163 @@
+/// The review threads that wait on the pull requests of a change, on its dashboard, and sending them to its agent.
+namespace corvi_desktop
+
+/// How much of a comment is shown until it is unfolded.
+priv const FOLDED_LINES: u64 = 12
+priv const FOLDED_LETTERS: u64 = 1_200
+
+pub struct Reviews {
+    /// The change these are of.
+    change: str = ""
+    has: corvi_api.ReviewThreads = corvi_api.ReviewThreads { threads: [] }
+    is_sending: bool = false
+    /// Why they were not sent, and else who has them now.
+    problem: str = ""
+    told: str = ""
+    /// The comments that are shown whole, by `comment_key`.
+    unfolded: Vec<str> = []
+}
+
+@derive(Eq, Show)
+pub enum ReviewDeed {
+    /// Send these threads to the agent, as they are on screen.
+    Send(Vec<corvi_api.ThreadSeen>)
+    Fold(str)
+}
+
+@derive(Eq, Show)
+pub enum ReviewNews { Read { change: str }, Sent { change: str } }
+
+/// Only where the workspace uses GitHub, which its cards say. A change that ended has nothing left to answer.
+fn Model.follow_reviews(mut m: Model, at: u64) {
+    let id = m.changes[at].id.clone()
+    if m.reviews.change != id {
+        m.reviews = Reviews { change: id.clone() }
+        m.clear(.Reviews)
+    }
+    if m.changes[at].phase.is_over() || !m.shelf.cards.any({ it => it.name == "github" }) { return }
+    m.want("${change_path(id)}/review-threads", .Slow, .Reviews(.Read { change: id.clone() }))
+}
+
+fn Model.review_deed(mut m: Model, deed: ReviewDeed) {
+    match deed {
+        .Fold(key) => if m.reviews.unfolded.contains(key) { m.reviews.unfolded.retain({ one => one != key }) } else { m.reviews.unfolded.push(key.clone()) }
+        .Send(threads) => {
+            let .Some(at) = m.open_change() else { return }
+            let id = m.changes[at].id.clone()
+            if threads.is_empty() || m.reviews.change != id || !m.can_send_reviews(at) { return }
+            m.reviews.is_sending = true
+            m.reviews.problem = ""
+            m.reviews.told = ""
+            let body = std.json.encode(corvi_api.ReviewThreadsToSend { threads: threads.clone() })
+            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "${change_path(id)}/review-threads/send", body }, then: .Reviews(.Sent { change: id }) })
+        }
+    }
+}
+
+priv fn Model.has_agent(m: Model, at: u64) -> bool { m.terminals_of(.Change(at)).any({ it => m.terminals[it].agent }) }
+
+priv fn Model.can_send_reviews(m: Model, at: u64) -> bool { !m.reviews.is_sending && m.has_agent(at) }
+
+fn Model.reviews_heard(mut m: Model, news: ReviewNews, status: u64, body: str) {
+    let is_good = status >= 200 && status < 300
+    match news {
+        .Read { change } => {
+            // An older Corvi has no such question: its card of GitHub says how many there are, and leads to them.
+            if change != m.reviews.change || status == 0 || status == 404 { return }
+            if is_good && (try std.json.decode<corvi_api.ReviewThreads>(body)) is .Ok(it) { m.reviews.has = move it }
+            // What was read before stays, with why it is not of now.
+            else { m.reviews.has.problems = [corvi_core.refusal_of(status, body)] }
+        }
+        .Sent { change } => {
+            if change != m.reviews.change { return }
+            m.reviews.is_sending = false
+            if is_good && (try std.json.decode<corvi_api.ReviewThreadsSent>(body)) is .Ok(it) { m.reviews.told = "Sent to ${it.window}." }
+            else { m.reviews.problem = corvi_core.refusal_of(status, body) }
+            // Also when it was refused: then they are others than are shown.
+            m.forget("${change_path(change)}/review-threads")
+        }
+    }
+}
+
+/// What Send all sends: the threads that no agent got yet, or all of them once each was sent.
+fn to_send(threads: [corvi_api.ReviewThread]) -> Vec<corvi_api.ThreadSeen> {
+    let fresh = std.slice.to_vec(threads).filter { it => it.sent.is_none() }
+    if fresh.is_empty() { threads.map { it => seen(it) } } else { fresh.map { it => seen(it) } }
+}
+
+fn seen(one: corvi_api.ReviewThread) -> corvi_api.ThreadSeen { corvi_api.ThreadSeen { id: one.id.clone(), revision: one.revision.clone() } }
+
+// --- On screen
+
+fn reviews_card(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let id = m.changes[at].id.clone()
+    let has = m.reviews.has.clone()
+    if m.reviews.change != id || m.changes[at].phase.is_over() || (has.threads.is_empty() && has.problems.is_empty()) { return }
+    let can_send = m.can_send_reviews(at)
+    card(mut v, p, "reviews") { mut v =>
+        v.row("head", ui.Box { min_h: 30.0, gap: 9.0, align: .Center }) { mut v =>
+            say(mut v, "title", "Review comments", 14.0, ui.FACE_SEMIBOLD, p.text)
+            push(mut v)
+            if has.threads.len() > 1 {
+                let all = to_send(has.threads.view_of())
+                let label = if all.len() < has.threads.len() { "Send the rest to agent" } else { "Send all to agent" }
+                button(mut v, p, "send-all", label, if can_send { .Plain } else { .Off }, .Reviews(.Send(all)))
+            }
+        }
+        if !has.threads.is_empty() && !m.has_agent(at) { prose(mut v, "no-agent", "Open an agent in this change to send them to it.", 12.5, p.muted) }
+        if !m.reviews.problem.is_empty() { prose(mut v, "problem", m.reviews.problem, 12.5, p.error) }
+        if !m.reviews.told.is_empty() { prose(mut v, "told", m.reviews.told, 12.5, p.muted) }
+        for i in 0..has.problems.len() { prose(mut v, "unread-$i", "Not everything was read: ${has.problems[i]}", 12.5, p.warn) }
+        for one in has.threads { review_thread(m, p, one, can_send, mut v) }
+    }
+}
+
+priv fn review_thread(m: Model, p: Palette, one: corvi_api.ReviewThread, can_send: bool, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 9.0), ..well_style(p) })
+    v.col("thread ${one.id}", ui.Box { gap: 6.0, style: st }) { mut v =>
+        v.row("head", ui.Box { min_h: 30.0, gap: 9.0, align: .Center }) { mut v =>
+            v.row("place", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.on_click(.OpenUrl(one.url.clone()))
+                clipped(mut v, "label", place_told(one), 13.0, ui.FACE_SEMIBOLD, p.info)
+            }
+            on_link(m, mut v, one.url)
+            if one.is_outdated { pill(mut v, "outdated", "outdated", p.muted) }
+            button(mut v, p, "send", if one.sent.is_none() { "Send to agent" } else { "Send again" }, if can_send { .Plain } else { .Off }, .Reviews(.Send([seen(one)])))
+        }
+        if one.sent is .Some(sent) { say(mut v, "sent", "sent ${corvi_core.age(sent.at, m.shelf.now)}, ${if sent.is_read { "read by the agent" } else { "not read yet" }}", 11.5, ui.FACE_REGULAR, p.muted) }
+        if one.earlier is .Some(count) { say(mut v, "earlier", "$count earlier ${if count == 1 { "comment is" } else { "comments are" }} only on GitHub", 11.5, ui.FACE_REGULAR, p.muted) }
+        for i in 0..one.comments.len() { review_comment(m, p, comment_key(one.id, i), one.comments[i], i, mut v) }
+    }
+}
+
+priv fn comment_key(thread: str, at: u64) -> str { "$thread $at" }
+
+fn place_told(one: corvi_api.ReviewThread) -> str { "${one.repository} #${one.pull} · ${one.path}${if one.line is .Some(line) { ":$line" } else { "" }}" }
+
+/// The text is as it was typed, and not read as Markdown: that would hide parts of it, which the agent does get.
+priv fn review_comment(m: Model, p: Palette, key: str, one: corvi_api.ReviewComment, at: u64, mut v: ui.View<Msg>) {
+    let short = folded(one.text)
+    let is_open = m.reviews.unfolded.contains(key)
+    v.col_ix(at, ui.Box { gap: 2.0 }) { mut v =>
+        v.row("who", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            say(mut v, "author", if one.author.is_empty() { "An account that is gone" } else { one.author.clone() }, 12.0, ui.FACE_SEMIBOLD, p.text)
+            say(mut v, "association", one.association, 11.5, ui.FACE_REGULAR, p.muted)
+            say(mut v, "when", corvi_core.age(one.at, m.shelf.now), 11.5, ui.FACE_REGULAR, p.muted)
+        }
+        prose(mut v, "text", if short is .Some(part) && !is_open { part } else { one.text.clone() }, 13.0, p.text)
+        if short.is_some() { button(mut v, p, "fold", if is_open { "Show less" } else { "Show all of it" }, .Quiet, .Reviews(.Fold(key.clone()))) }
+    }
+}
+
+/// The beginning of a long text; none for one that is shown whole.
+fn folded(text: str) -> Option<str> {
+    let out = ""
+    let (lines, letters): (u64, u64) = (1, 0)
+    for c: u32 in text.chars() {
+        if c == 10 { lines += 1 }
+        letters += 1
+        if lines > FOLDED_LINES || letters > FOLDED_LETTERS { return .Some("${out.trim_end()} …") }
+        out.push_scalar(c)
+    }
+    .None
+}

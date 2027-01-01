@@ -11,6 +11,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   change complete [--force]           merge and close it
   change cancel [--force]             abandon it, keeping what others can see
   change phase <phase>                move it to Ideation, Implementation, Verification or Blocked
+  change review-threads               the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
   change repository list              the change's repositories, with the names remove takes
   change repository add <path> [--location new|original] [--kind clone|worktree] [--branch change|current|existing] [--branch-name <branch-name>] [--base <base>] [--target <target>] [--force]
                                       add a repository, or set one up again: what is not given stays as the change has it
@@ -105,7 +106,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
                                       turn a feedback entry into an idea change and mark it done
 
   inbox ask [--from <file>]           ask the user questions, each with options and your recommendation, and go on working
-  inbox read                          the user's answers you have not read yet, which this marks read, and how many questions are still open or confirmed
+  inbox read                          the user's answers and the review threads they sent you that you have not read yet, which this marks read, and how many questions are still open or confirmed
   inbox questions                     every question of this change, with what to work on for each
   inbox withdraw <id>                 take back a question that no longer matters
   inbox next                          the extension's long poll: the inbox notice to submit once this pane sits idle (integrations)
@@ -158,6 +159,7 @@ usage: corvi change <command> [args]
   complete [--force]                  merge and close it
   cancel [--force]                    abandon it, keeping what others can see
   phase <phase>                       move it to Ideation, Implementation, Verification or Blocked
+  review-threads                      the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
   repository list                     the change's repositories, with the names remove takes
   repository add <path> [--location new|original] [--kind clone|worktree] [--branch change|current|existing] [--branch-name <branch-name>] [--base <base>] [--target <target>] [--force]
                                       add a repository, or set one up again: what is not given stays as the change has it
@@ -363,7 +365,7 @@ corvi inbox — this change's questions for its user, and the answers that come 
 usage: corvi inbox <command> [args]
 
   ask [--from <file>]                 ask the user questions, each with options and your recommendation, and go on working
-  read                                the user's answers you have not read yet, which this marks read, and how many questions are still open or confirmed
+  read                                the user's answers and the review threads they sent you that you have not read yet, which this marks read, and how many questions are still open or confirmed
   questions                           every question of this change, with what to work on for each
   withdraw <id>                       take back a question that no longer matters
   next                                the extension's long poll: the inbox notice to submit once this pane sits idle (integrations)

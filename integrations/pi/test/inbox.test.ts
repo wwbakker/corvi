@@ -3,8 +3,7 @@ import { expect, test } from "bun:test";
 import { inboxLoop, inboxOfSession, type InboxExecResult, type InboxHarness } from "../src/inbox.ts";
 
 /**
- * The inbox loop a pi (or opencode) extension runs in a pane whose questions go through Corvi:
- * it asks Corvi for the notice and submits it as a turn. The loop is the same file in both
+ * The inbox loop a pi (or opencode) extension runs in a pane of a change: it asks Corvi for the notice and submits it as a turn. The loop is the same file in both
  * integrations (`tests/integration/app/relayParity.test.ts`), so it is tested once, here.
  */
 
@@ -52,12 +51,14 @@ const scripted = (
   return { harness, calls, submitted, slept, logged };
 };
 
-test("the loop runs only in a Corvi pane whose questions go through Corvi, and never in a subagent's", () => {
-  const pane = { CORVI_QUESTIONS: "corvi", CORVI_SESSION_ID: "pane-1" };
+test("the loop runs in every pane of a change, wherever its questions go, and never in a subagent's", () => {
+  const pane = { CORVI_CHANGE_ID: "PROJ-1", CORVI_SESSION_ID: "pane-1" };
   expect(inboxOfSession(pane)).toBe(true);
+  expect(inboxOfSession({ ...pane, CORVI_QUESTIONS: "corvi" })).toBe(true);
+  expect(inboxOfSession({ ...pane, CORVI_QUESTIONS: "harness" })).toBe(true);
+  // A project has no inbox.
   expect(inboxOfSession({ CORVI_SESSION_ID: "pane-1" })).toBe(false);
-  expect(inboxOfSession({ ...pane, CORVI_QUESTIONS: "harness" })).toBe(false);
-  expect(inboxOfSession({ CORVI_QUESTIONS: "corvi" })).toBe(false);
+  expect(inboxOfSession({ CORVI_CHANGE_ID: "PROJ-1" })).toBe(false);
   expect(inboxOfSession({ ...pane, CORVI_SUBAGENT_ID: "reviewer-1" })).toBe(false);
 });
 

@@ -1,6 +1,6 @@
 /**
  * The opencode half of the inbox loop: wires opencode's sessions onto the shared loop in
- * `./inbox-core.ts`, in a pane whose questions go through Corvi.
+ * `./inbox-core.ts`, in a pane of a change.
  *
  * A prompt needs a session to go to. The pane's session is the one the user talks in: the last
  * session without a parent that a prompt went into.

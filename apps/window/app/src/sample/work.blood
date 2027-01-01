@@ -297,6 +297,26 @@ fn sample_rows(card: str, one: MadeChange, repository: str) -> Vec<corvi_api.Car
     }
 }
 
+/// What reviewers wrote on the pull request of a change: one thread is long, and one is about code that changed since.
+fn sample_reviews(one: MadeChange, sent: [str]) -> corvi_api.ReviewThreads {
+    let all = corvi_api.ReviewThreads { threads: [] }
+    if one.change.id != "PROJ-128" || one.change.checkouts.is_empty() { return all }
+    let repository = last_part(one.change.checkouts[0].path)
+    let long: Vec<str> = ["The retry hides which call failed. What I see in the log:", ""]
+    for i in 1u64..16 { long.push("attempt $i: timeout after 30s") }
+    for (id, path, line, is_outdated, said) in [
+        ("T1", "src/queue/retry.ts", 42u64, false, [("mira", "member", "Does this still stop when the queue is closed halfway?", "2026-11-19T15:10:00Z"), ("jonas-k", "contributor", "I think it does not: `closed` is only read before the loop.", "2026-11-20T07:55:00Z")])
+        ("T2", "src/queue/log.ts", 7, true, [("outside-reader", "outsider", std.text.join(long, "\n"), "2026-11-18T09:30:00Z"), ("mira", "member", "Agreed.", "2026-11-18T10:00:00Z")])
+    ] {
+        let comments: Vec<corvi_api.ReviewComment> = []
+        for (author, association, text, at) in said { comments.push(corvi_api.ReviewComment { author: author.clone(), association: association.clone(), text: text.clone(), at: at.clone() }) }
+        let thread = corvi_api.ReviewThread { id: id.clone(), repository: repository.clone(), pull: 128, path: path.clone(), line: .Some(line), is_outdated, url: "https://github.com/example/$repository/pull/128#$id", revision: "1", comments: move comments }
+        if sent.any({ it => it == id }) { thread.sent = .Some(corvi_api.SentThread { at: SAMPLE_NOW, is_read: false }) }
+        all.threads.push(move thread)
+    }
+    all
+}
+
 fn sample_ticket(one: MadeChange) -> corvi_api.Card {
     corvi_api.Card { integration: corvi_core.JIRA, title: "Jira", state: "ok", summary: "", items: [row(one.change.id, "${one.change.title} · In progress", "ok")] }
 }

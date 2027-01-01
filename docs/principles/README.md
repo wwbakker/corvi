@@ -79,4 +79,5 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [design-principles-tree](decisions/design-principles-tree.decision.md) — Design choices trace back to a few root principles in `*.principle.md` and `*.decision.md` files, each saying what it follows from, why, and, where it matters, what was true when it was made. (also: simplicity)
   - [native-checkers](decisions/native-checkers.decision.md) — Types and lint of the TypeScript run on native tools (TypeScript 7, oxlint); a rule oxlint lacks is a small plugin of our own. (also: simplicity)
   - [short-lists-say-so](decisions/short-lists-say-so.decision.md) — A list of the `corvi` command and the tools gives what is still open, and its last line says what it left out and how to get that. (also: local-reasoning)
+  - [words-of-others-are-quoted](decisions/words-of-others-are-quoted.decision.md) — What others wrote reaches an agent only as the output of a command, marked line by line as theirs; what Corvi types as a turn has none of it. (also: local-reasoning)
 - **[support-human-only-work](support-human-only-work.principle.md)** — Also support human-only development

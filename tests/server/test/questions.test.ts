@@ -238,7 +238,7 @@ test("an agent that waits for news gets an answer once, and only when it sits at
   await agent.report("waiting", { name: "pi" });
   expect((await parked).body).toEqual({
     status: "notice",
-    text: "Inbox: 1 unread answer from the user. Read it with the Corvi inbox tool's read operation (`corvi inbox read`).",
+    text: "Inbox: 1 unread answer from the user. Read it with `corvi inbox read`, or with the read operation of the Corvi inbox tool where you have it.",
   });
   expect(await item()).toHaveProperty("notifiedAt");
   expect(await item()).not.toHaveProperty("readAt");

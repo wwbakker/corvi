@@ -24,9 +24,26 @@ fn edit(change: corvi_changes.Change, edit: |Sheet| -> Result<Sheet, corvi_base.
     corvi_changes.Changes.edit_file(change.id, FILE, { text => try { edit(sheet_in(change.id, text)?)?.text() } })?
 }
 
-fn Sheet.standing(sheet: Sheet) -> corvi_api.ChangeQuestions { corvi_api.ChangeQuestions { questions: sheet.questions.map { it => it.question.clone() }, unread: sheet.unread() } }
+fn Sheet.standing(sheet: Sheet) -> corvi_api.ChangeQuestions { corvi_api.ChangeQuestions { questions: sheet.questions.map { it => it.question.clone() }, unread: sheet.unread(.None).answers } }
 
 pub fn standing(change: corvi_changes.Change) -> corvi_api.ChangeQuestions needs { std.sys.Fs } fails { corvi_base.Refusal } { sheet_of(change)?.standing() }
+
+/// How much there is for this agent of a change that was not read yet; without one, only the answers.
+pub fn unread_in(change: corvi_changes.Change, reader: Option<corvi_api.Asker>) -> Count needs { std.sys.Fs } fails { corvi_base.Refusal } { sheet_of(change)?.unread(reader) }
+
+/// The review threads that were sent to an agent of this change, by their id.
+pub fn sent_threads(change: corvi_changes.Change) -> Map<str, Sent> needs { std.sys.Fs } fails { corvi_base.Refusal } { sheet_of(change)?.sent() }
+
+/// Puts review threads in the inbox for this agent, which is then to be told with `Bells.ring`.
+pub fn send_threads(change: corvi_changes.Change, threads: [corvi_api.ReviewThread], asker: corvi_api.Asker)
+    needs { corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    edit(change, { sheet => try {
+        let next = sheet.clone()
+        next.send(threads, asker, corvi_base.now_text())?
+        next
+    } })?
+    write_down(change, "review.sent", "${corvi_api.threads_counted(threads.len())} sent to an agent", "")
+}
 
 /// When the agents of a change stopped for an answer of the user.
 pub fn waits_in(change: corvi_changes.Change) -> Vec<Wait> needs { std.sys.Fs } fails { corvi_base.Refusal } { sheet_of(change)?.waits() }
@@ -78,24 +95,24 @@ pub fn withdraw(change: corvi_changes.Change, id: u64) -> corvi_api.Question nee
     withdrawn ?? fail no_question(id)
 }
 
-/// What the agent did not read yet, which it does now.
-pub fn read_inbox(change: corvi_changes.Change) -> Vec<corvi_api.InboxItem> needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+/// What there is for this agent that was not read yet, which it does now.
+pub fn read_inbox(change: corvi_changes.Change, reader: Option<corvi_api.Asker>) -> Vec<corvi_api.InboxItem> needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     let items: Vec<corvi_api.InboxItem> = []
     // Agents ask often, and then nothing has to be written.
-    if sheet_of(change)?.unread() == 0 { return items }
+    if sheet_of(change)?.unread(reader).is_nothing() { return items }
     edit(change, { sheet =>
         let next = sheet.clone()
-        items = next.read_inbox(corvi_base.now_text())
+        items = next.read_inbox(reader, corvi_base.now_text())
         .Ok(next)
     })?
     items
 }
 
-/// How many answers there are that this agent did not read and was not told of. Whoever asks tells it: nobody else
+/// How much there is that this agent did not read and was not told of. Whoever asks tells it: nobody else
 /// gets to hear of them.
-fn claim(change: corvi_changes.Change, asker: corvi_api.Asker) -> u64 needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
-    if !sheet_of(change)?.untold_askers().contains(asker) { return 0 }
-    let count: u64 = 0
+fn claim(change: corvi_changes.Change, asker: corvi_api.Asker) -> Count needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    if !sheet_of(change)?.untold_askers().contains(asker) { return Count {} }
+    let count = Count {}
     edit(change, { sheet =>
         let next = sheet.clone()
         count = next.claim(asker, corvi_base.now_text())

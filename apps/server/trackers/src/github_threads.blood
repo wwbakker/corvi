@@ -1,0 +1,119 @@
+/// What reviewers wrote at the lines of a pull request. Others wrote it, on a public repository whoever wants to, and both the
+/// user and an agent read it: it is made plain text here, so that what one sees is what the other gets.
+namespace corvi_trackers.github
+
+/// How much of one comment is read, in characters.
+const LONGEST_COMMENT: u64 = 10_000
+/// What GitHub is asked for at most.
+const MOST_THREADS: u64 = 100
+const MOST_COMMENTS: u64 = 50
+
+fn threads_query() -> str {
+    let comments = "comments(last:$MOST_COMMENTS){totalCount nodes{author{login} authorAssociation body url createdAt}}"
+    "reviewThreads(first:$MOST_THREADS){totalCount nodes{id isResolved isOutdated path line originalLine $comments}}"
+}
+
+fn comments_in(thread: std.json.Value) -> Vec<std.json.Value> { corvi_base.items_in(corvi_trackers.at(thread, ["comments", "nodes"])) }
+
+/// Threads that wait for the user: not resolved, and somebody else had the last word.
+fn waiting_threads(threads: [std.json.Value], me: str) -> Vec<std.json.Value> {
+    std.slice.to_vec(threads).filter { thread =>
+        if corvi_base.flag_field(thread, "isResolved") ?? false { return false }
+        let comments = comments_in(thread)
+        let last = if comments.is_empty() { "" } else { corvi_trackers.text_at(comments[comments.len() - 1], ["author", "login"]) }
+        me.is_empty() || last != me
+    }
+}
+
+/// Characters that are not seen, or that change the order in which others are. What is hidden in them would reach an agent alone.
+fn is_hidden(c: u32) -> bool {
+    for (first, last) in HIDDEN { if c >= first && c <= last { return true } }
+    false
+}
+
+const HIDDEN: [(u32, u32); 21] = [
+    (0x00, 0x08), (0x0b, 0x1f), (0x7f, 0x9f), (0xad, 0xad), (0x034f, 0x034f), (0x061c, 0x061c), (0x115f, 0x1160), (0x17b4, 0x17b5), (0x180b, 0x180f), (0x200b, 0x200b), (0x200e, 0x200f)
+    (0x202a, 0x202e), (0x2060, 0x206f), (0x2800, 0x2800), (0x3164, 0x3164), (0xfe00, 0xfe0e), (0xfeff, 0xfeff), (0xffa0, 0xffa0), (0xfff9, 0xfffb), (0x1d173, 0x1d17a), (0xe0000, 0xe0fff)
+]
+
+/// Those that join or shape the letter before them: emoji are made with them, and so are Persian and the scripts of India.
+fn is_joiner(c: u32) -> bool { c == 0x200c || c == 0x200d || c == 0xfe0f }
+
+/// Whether one means something after this character. In a row, in Latin text or after a dash, they could only hide something.
+fn is_joined_to(c: u32, before: u32) -> bool {
+    if c != 0xfe0f { return before >= 0x0600 && !(before >= 0x2000 && before <= 0x206f) }
+    // What is an emoji only with it: a digit, #, *, ©, ®, and the signs from ‼ on.
+    (before >= 48 && before <= 57) || before == 35 || before == 42 || before == 0xa9 || before == 0xae || (before >= 0x203c && before != 0xfe0f)
+}
+
+/// The text as it is seen, with every end of a line written the same.
+fn plain_text(text: str) -> str {
+    let out = ""
+    let count: u64 = 0
+    let before: u32 = 0
+    for c: u32 in text.replace("\r\n", "\n").chars() {
+        let c: u32 = if c == 13 || c == 0x85 || c == 0x2028 || c == 0x2029 { 10 } else { c }
+        if is_hidden(c) || (is_joiner(c) && !is_joined_to(c, before)) { continue }
+        if count == LONGEST_COMMENT { return "$out\n… (cut off here: the rest is on GitHub)" }
+        out.push_scalar(c)
+        count += 1
+        before = c
+    }
+    out
+}
+
+fn on_one_line(text: str) -> str { plain_text(text).replace("\n", " ").trim().clone() }
+
+/// What somebody is to the repository, for people.
+fn association_words(association: str) -> str {
+    match association {
+        "NONE" | "MANNEQUIN" | "" => "outsider"
+        "FIRST_TIMER" | "FIRST_TIME_CONTRIBUTOR" => "first-time contributor"
+        other => other.lower().replace("_", " ")
+    }
+}
+
+fn comment_in(value: std.json.Value) -> corvi_api.ReviewComment {
+    corvi_api.ReviewComment {
+        author: on_one_line(corvi_trackers.text_at(value, ["author", "login"])), association: association_words(corvi_trackers.text_at(value, ["authorAssociation"]))
+        text: plain_text(corvi_trackers.text_at(value, ["body"])), at: corvi_trackers.text_at(value, ["createdAt"])
+    }
+}
+
+fn thread_in(value: std.json.Value, repository: str, pull: Pull) -> corvi_api.ReviewThread {
+    let comments = comments_in(value)
+    let earlier = std.u64.saturating_sub(corvi_trackers.number_at(value, ["comments", "totalCount"]) ?? 0, comments.len())
+    let url = if comments.is_empty() { "" } else { corvi_trackers.text_at(comments[0], ["url"]) }
+    // Without one on the code of now, GitHub still has that of then.
+    let line: Option<u64> = match corvi_trackers.number_at(value, ["line"]) { .Some(line) => .Some(line), .None => corvi_trackers.number_at(value, ["originalLine"]) }
+    let said = comments.map { it => comment_in(it) }
+    corvi_api.ReviewThread {
+        id: corvi_trackers.text_at(value, ["id"]), repository: repository.clone(), pull: pull.number, path: on_one_line(corvi_trackers.text_at(value, ["path"]))
+        line, is_outdated: corvi_base.flag_field(value, "isOutdated") ?? false
+        url: if url.starts_with("https://") { url } else { pull.url.clone() }, revision: corvi_changes.revision_of("$earlier ${std.json.encode(said)}"), comments: said, earlier: if earlier > 0 { .Some(earlier) } else { .None }
+    }
+}
+
+/// The threads of the open pull request of a checkout that wait, and what is to be said of those that were not read. None
+/// where there is no such pull request; what could not be found out is a refusal.
+pub fn review_threads(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> (Vec<corvi_api.ReviewThread>, str)
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    if !corvi_changes.has_checkout(change, checkout) { return ([], "") }
+    let hub = hub_of(change, checkout)
+    if hub.refusal("graphql") is .Some(refusal) { fail refusal }
+    let found = match (try known_pull(change, checkout)) {
+        .Ok(found) => found
+        .Err(refusal) => { if is_elsewhere(refusal) { return ([], "") } else { fail refusal } }
+    }
+    let pull = found.pull ?? return ([], "")
+    if !pull.is_open() { return ([], "") }
+    let details = hub.known_details(pull)?
+    let more = if details.total > MOST_THREADS { "${checkout.name()} #${pull.number} has ${details.total} review threads, of which the first $MOST_THREADS were read" } else { "" }
+    (details.threads.map { it => thread_in(it, checkout.name(), pull) }, more)
+}
+
+/// Whether `gh` refused because the repository is not on GitHub.
+fn is_elsewhere(refusal: corvi_base.Refusal) -> bool {
+    let said = refusal.message()
+    said.contains("known GitHub host") || said.contains("no git remotes found")
+}
