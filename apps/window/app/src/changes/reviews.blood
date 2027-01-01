@@ -19,8 +19,8 @@ pub struct Reviews {
 
 @derive(Eq, Show)
 pub enum ReviewDeed {
-    /// Send the threads with these ids to the agent.
-    Send(Vec<str>)
+    /// Send these threads to the agent, as they are on screen.
+    Send(Vec<corvi_api.ThreadSeen>)
     Fold(str)
 }
 
@@ -80,10 +80,12 @@ fn Model.reviews_heard(mut m: Model, news: ReviewNews, status: u64, body: str) {
 }
 
 /// What Send all sends: the threads that no agent got yet, or all of them once each was sent.
-fn to_send(threads: [corvi_api.ReviewThread]) -> Vec<str> {
+fn to_send(threads: [corvi_api.ReviewThread]) -> Vec<corvi_api.ThreadSeen> {
     let fresh = std.slice.to_vec(threads).filter { it => it.sent.is_none() }
-    if fresh.is_empty() { threads.map { it => it.id.clone() } } else { fresh.map { it => it.id.clone() } }
+    if fresh.is_empty() { threads.map { it => seen(it) } } else { fresh.map { it => seen(it) } }
 }
+
+fn seen(one: corvi_api.ReviewThread) -> corvi_api.ThreadSeen { corvi_api.ThreadSeen { id: one.id.clone(), revision: one.revision.clone() } }
 
 // --- On screen
 
@@ -120,7 +122,7 @@ priv fn review_thread(m: Model, p: Palette, one: corvi_api.ReviewThread, can_sen
             }
             on_link(m, mut v, one.url)
             if one.is_outdated { pill(mut v, "outdated", "outdated", p.muted) }
-            button(mut v, p, "send", if one.sent.is_none() { "Send to agent" } else { "Send again" }, if can_send { .Plain } else { .Off }, .Reviews(.Send([one.id.clone()])))
+            button(mut v, p, "send", if one.sent.is_none() { "Send to agent" } else { "Send again" }, if can_send { .Plain } else { .Off }, .Reviews(.Send([seen(one)])))
         }
         if one.sent is .Some(sent) { say(mut v, "sent", "sent ${corvi_core.age(sent.at, m.shelf.now)}, ${if sent.is_read { "read by the agent" } else { "not read yet" }}", 11.5, ui.FACE_REGULAR, p.muted) }
         if one.earlier is .Some(count) { say(mut v, "earlier", "$count earlier ${if count == 1 { "comment is" } else { "comments are" }} only on GitHub", 11.5, ui.FACE_REGULAR, p.muted) }

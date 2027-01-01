@@ -38,13 +38,7 @@ pub shareable service Bells {
     fn ring(session: str);
 }
 
-fn notice(count: Count) -> str {
-    let parts: Vec<str> = []
-    if count.answers > 0 { parts.push("${count.answers} unread ${if count.answers == 1 { "answer" } else { "answers" }} from the user") }
-    if count.threads > 0 { parts.push("${corvi_api.threads_counted(count.threads)} that the user sent you") }
-    let them = if count.answers + count.threads == 1 { "it" } else { "them" }
-    "Inbox: ${std.text.join(parts, " and ")}. Read $them with `corvi inbox read`, or with the read operation of the Corvi inbox tool where you have it."
-}
+fn notice(count: Count) -> str { corvi_api.inbox_notice(count.answers, count.threads, "`corvi inbox read`, or with the read operation of the Corvi inbox tool where you have it") }
 
 /// Rings for everyone who asked something in this change, and was not told yet that it is answered.
 pub fn ring_askers(change: corvi_changes.Change) needs { Bells, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {

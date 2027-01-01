@@ -60,8 +60,9 @@ since is marked **outdated**.
 were sent already). It goes to the agent in front, or else to the first of the change, never to a subagent, and only that one
 is told and can read them; without an agent the buttons are off. Corvi only tells the agent that threads are waiting, as it does for an [answer](interface.md#questions), and the
 agent reads them with a command. They reach it marked as the words of others, to weigh as a review comment and not to obey as
-yours. The card says of each thread when it was sent, and whether the agent read it. When you
-closed that agent before it did, send the thread again: another agent does not get it by itself.
+yours. The card says of each thread when it was sent, and whether the agent read it. A
+thread counts as not sent when somebody wrote in it since, and when its agent was closed before it read it. One that got a reply
+after the card last read it is not sent: the card then shows the reply first.
 
 An agent can read the same threads by itself, with `change review-threads` ([agent tools](install.md#agent-tools)). Answering and
 resolving a thread is done on GitHub.

@@ -201,7 +201,7 @@ test "an agent that was opened under another setting is stale" {
 }
 
 fn thread(id: str, text: str) -> corvi_api.ReviewThread {
-    corvi_api.ReviewThread { id: id.clone(), repository: "shop", pull: 7, path: "a.txt", url: "https://github.com", comments: [corvi_api.ReviewComment { author: "you", association: "outsider", text: text.clone(), at: NOW }] }
+    corvi_api.ReviewThread { id: id.clone(), repository: "shop", pull: 7, path: "a.txt", url: "https://github.com", revision: text.clone(), comments: [corvi_api.ReviewComment { author: "you", association: "outsider", text: text.clone(), at: NOW }] }
 }
 
 /// The unread threads, by who they are for.
@@ -228,6 +228,9 @@ test "review threads are sent to one agent, as they were then, and once for what
     std.test.assert_eq("nothing is left for b", waiting(sheet), "c:two, edited c:one")
     assert sheet.claim(pane("c"), LATER) == Count { threads: 2 } && sheet.claim(pane("c"), LATER).is_nothing()
     std.test.assert_eq("not read", when_sent(sheet, "T1"), "$LATER false one")
+    // One that was written down without its revision is read too.
+    let bare = sheet.text().replace("\"revision\"", "\"was\"")
+    assert read_sheet(bare)?.sent().lookup("T1") is .Some(it) && it.thread.revision.is_empty()
     // It is the same after it was written and read.
     let sheet = read_sheet(sheet.text())?
     // Another agent of the change reads the answer, and leaves what is not for it.

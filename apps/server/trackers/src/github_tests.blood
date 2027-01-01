@@ -85,6 +85,8 @@ test "a run and its jobs are read without what was skipped" {
 
 fn pull_seven() -> Pull { Pull { number: 7, title: "A", url: "https://github.com/acme/shop/pull/7", state: "OPEN", review: .None, mergeable: .None, outcomes: .None } }
 
+fn revision_in(text: str) -> str { thread_in(corvi_trackers.read_json(text), "shop", pull_seven()).revision }
+
 test "a thread has its place, and the words of all who wrote in it" {
     let comment = "{\"author\":{\"login\":\"you\"},\"authorAssociation\":\"NONE\",\"body\":\"Why?\",\"url\":\"https://github.com/acme/shop/pull/7#discussion_r1\",\"createdAt\":\"2026-01-01T00:00:00Z\"}"
     let gone = "{\"author\":null,\"authorAssociation\":\"FIRST_TIME_CONTRIBUTOR\",\"body\":\"x\",\"url\":\"javascript:1\",\"createdAt\":\"2026-01-02T00:00:00Z\"}"
@@ -92,6 +94,10 @@ test "a thread has its place, and the words of all who wrote in it" {
     assert one.path == "a b.txt" && one.line == .Some(4) && one.is_outdated && one.earlier == .Some(3)
     std.test.assert_eq("its address", one.url, "https://github.com/acme/shop/pull/7#discussion_r1")
     assert one.comments[0].author == "you" && one.comments[0].association == "outsider" && one.comments[0].text == "Why?"
+    // An edited comment makes another thread of it, and a new line for it does not.
+    let asked = "{\"id\":\"T1\",\"line\":4,\"comments\":{\"totalCount\":1,\"nodes\":[$comment]}}"
+    assert revision_in(asked) == revision_in(asked.replace("\"line\":4", "\"line\":5")) && revision_in(asked) != revision_in(asked.replace("Why?", "Why not?"))
+    assert revision_in(asked) != revision_in(asked.replace("\"totalCount\":1,\"nodes\":[$comment]", "\"totalCount\":2,\"nodes\":[$comment,$gone]"))
     assert one.comments[1].author == "" && one.comments[1].association == "first-time contributor"
     let bare = thread_in(corvi_trackers.read_json("{\"id\":\"T2\",\"path\":\"a\",\"line\":2,\"originalLine\":1,\"comments\":{\"totalCount\":1,\"nodes\":[$gone]}}"), "shop", pull_seven())
     assert bare.line == .Some(2) && !bare.is_outdated && bare.earlier is .None && bare.url == pull_seven().url

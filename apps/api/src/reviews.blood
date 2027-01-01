@@ -32,7 +32,10 @@ pub struct ReviewThread {
     comments: Vec<ReviewComment>
     /// How many comments came before these.
     @std.Json(omit_empty) earlier: Option<u64> = .None
-    /// None as well when somebody wrote in it since it was sent.
+    /// Another one once somebody writes in it, or changes what they wrote. A change keeps the threads that were sent in a file: what
+    /// comes in here later needs a default too, or the questions of that change cannot be read.
+    revision: str = ""
+    /// None as well when it changed since it was sent, and when its agent went away without reading it.
     @std.Json(omit_empty) sent: Option<SentThread> = .None
 }
 
@@ -40,12 +43,23 @@ pub struct ReviewThread {
 @derive(std.Json, Eq, Show)
 pub struct ReviewThreads { threads: Vec<ReviewThread>, problems: Vec<str> = [] }
 
-/// Their ids.
+/// A thread as the user read it.
 @derive(std.Json, Eq, Show)
-pub struct ReviewThreadsToSend { threads: Vec<str> }
+pub struct ThreadSeen { id: str, revision: str }
+
+@derive(std.Json, Eq, Show)
+pub struct ReviewThreadsToSend { threads: Vec<ThreadSeen> }
 
 /// The name of the window whose agent they are for.
 @derive(std.Json, Eq, Show)
 pub struct ReviewThreadsSent { window: str }
+
+/// That an agent has something in its inbox: how much, and `how` it is read, and nothing of what is in there. Empty when there is nothing.
+pub fn inbox_notice(answers: u64, threads: u64, how: str) -> str {
+    let parts: Vec<str> = []
+    if answers > 0 { parts.push("$answers unread ${if answers == 1 { "answer" } else { "answers" }} from the user") }
+    if threads > 0 { parts.push("${threads_counted(threads)} that the user sent you") }
+    if parts.is_empty() { "" } else { "Inbox: ${std.text.join(parts, " and ")}. Read ${if answers + threads == 1 { "it" } else { "them" }} with $how." }
+}
 
 pub fn threads_counted(count: u64) -> str { "$count review thread${if count == 1 { "" } else { "s" }}" }

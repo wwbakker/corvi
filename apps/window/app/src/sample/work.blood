@@ -310,7 +310,7 @@ fn sample_reviews(one: MadeChange, sent: [str]) -> corvi_api.ReviewThreads {
     ] {
         let comments: Vec<corvi_api.ReviewComment> = []
         for (author, association, text, at) in said { comments.push(corvi_api.ReviewComment { author: author.clone(), association: association.clone(), text: text.clone(), at: at.clone() }) }
-        let thread = corvi_api.ReviewThread { id: id.clone(), repository: repository.clone(), pull: 128, path: path.clone(), line: .Some(line), is_outdated, url: "https://github.com/example/$repository/pull/128#$id", comments: move comments }
+        let thread = corvi_api.ReviewThread { id: id.clone(), repository: repository.clone(), pull: 128, path: path.clone(), line: .Some(line), is_outdated, url: "https://github.com/example/$repository/pull/128#$id", revision: "1", comments: move comments }
         if sent.any({ it => it == id }) { thread.sent = .Some(corvi_api.SentThread { at: SAMPLE_NOW, is_read: false }) }
         all.threads.push(move thread)
     }

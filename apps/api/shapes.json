@@ -1438,11 +1438,12 @@
       "url": "string",
       "comments": ["ReviewComment"],
       "earlier?": "number",
+      "revision": "string",
       "sent?": { "at": "string", "isRead": "boolean" }
     },
     "ReviewThreads": { "threads": ["ReviewThread"], "problems": ["string"] },
     "ReviewThreadsSent": { "window": "string" },
-    "ReviewThreadsToSend": { "threads": ["string"] },
+    "ReviewThreadsToSend": { "threads": [{ "id": "string", "revision": "string" }] },
     "RevokeDeviceResponse": { "device": "Device" },
     "RunRequest": { "key": "string", "window?": "string" },
     "RunResult": {

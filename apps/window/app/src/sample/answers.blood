@@ -322,7 +322,7 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
                 "plan" => s.keep_file(folder_of(q.part(1), ""), "PLAN.md", ((try std.json.decode<corvi_api.PlanEdit>(body)).ok() ?? return .None).text)
                 "questions/answers" => s.take_answers(q.part(1), body)
                 "review-threads/send" => {
-                    s.reviews_sent.append_cloned(((try std.json.decode<corvi_api.ReviewThreadsToSend>(body)).ok() ?? return .None).threads)
+                    for one in ((try std.json.decode<corvi_api.ReviewThreadsToSend>(body)).ok() ?? return .None).threads { s.reviews_sent.push(one.id.clone()) }
                     .Some(std.json.encode(corvi_api.ReviewThreadsSent { window: "Claude Code" }))
                 }
                 "workflow/operations" => s.operate(at, body)

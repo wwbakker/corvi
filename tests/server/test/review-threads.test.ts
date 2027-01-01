@@ -68,8 +68,15 @@ const reviewed = async (id: string, host = "github.com"): Promise<string> => {
 /** What a command of this agent knows of its terminal. */
 const inPane = ({ environment }: StandInAgent): Record<string, string> =>
   Object.fromEntries(Object.entries(environment).filter(([name]) => name.startsWith("CORVI_SESSION_")));
-const send = (path: string, ...threads: string[]): Promise<Answer> =>
-  api.post(`${path}/review-threads/send`, { threads });
+type Seen = { readonly id: string; readonly revision: string };
+const onScreen = async (path: string): Promise<readonly Seen[]> =>
+  (await api.get(`${path}/review-threads`)).body.threads;
+/** Send these threads as they are on screen; of one that is not, any revision. */
+const send = async (path: string, ...ids: string[]): Promise<Answer> => {
+  const shown = await onScreen(path);
+  const threads = ids.map((id) => ({ id, revision: shown.find((one) => one.id === id)?.revision ?? "" }));
+  return api.post(`${path}/review-threads/send`, { threads });
+};
 
 beforeAll(async () => {
   shop = await repositoryWithRemote(corvi.root(), "shop");
@@ -188,6 +195,35 @@ test("a thread is sent to the agent, which is told of it without a word of the r
   expect((await reading(inPane(agent))).out).toContain("nothing unread");
   // What waits now can be asked for at any time.
   expect((await run(["change", "review-threads", "--change", "RT-5"])).out).toContain(`  | ${ORDER}`);
+}, 60_000);
+
+test("a thread that changed since it was on screen is not sent, and one whose agent went away was not", async () => {
+  await onGitHub(thread("T1", [said("you", "Why?")]));
+  const path = await reviewed("RT-7");
+  const agent = await openAgent(corvi.root(), api, "RT-7", "harness:claude");
+  await agent.report("working", { name: "claude" });
+  // A revision of another time: that a reply makes another one is in the tests of the server's own rules.
+  const old = [{ id: "T1", revision: "of before the last reply" }];
+  const refused = await api.post(`${path}/review-threads/send`, { threads: old });
+  expect([refused.status, refused.body.error]).toEqual([
+    409,
+    "the thread at src/a.ts changed since you read it: read it again before you send it",
+  ]);
+  const sent = async (): Promise<unknown> => (await api.get(`${path}/review-threads`)).body.threads[0].sent;
+  expect(await sent()).toBeUndefined();
+  expect((await send(path, "T1")).status).toBe(200);
+  expect(await sent()).toMatchObject({ isRead: false });
+  const close = (window: string): Promise<Answer> =>
+    api.post(`${path}/terminal/windows`, { action: "close", window });
+  expect((await close(agent.window)).status).toBe(200);
+  await until(sent, undefined);
+  // What an agent read stays read after it.
+  const next = await openAgent(corvi.root(), api, "RT-7", "harness:claude");
+  await next.report("working", { name: "claude" });
+  expect((await send(path, "T1")).status).toBe(200);
+  expect((await run(["inbox", "read", "--change", "RT-7"], { env: inPane(next) })).out).toContain("  | Why?");
+  expect((await close(next.window)).status).toBe(200);
+  await until(async () => ((await sent()) as { isRead: boolean } | undefined)?.isRead, true);
 }, 60_000);
 
 test("sending is in the log with how many, and not with what was said", async () => {

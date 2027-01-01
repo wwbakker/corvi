@@ -281,13 +281,13 @@ fn Sheet.send(mut sheet: Sheet, threads: [corvi_api.ReviewThread], asker: corvi_
 fn threads_value(threads: [corvi_api.ReviewThread]) -> std.json.Value { std.json.Value.parse(std.json.encode(std.slice.to_vec(threads))) ?? .Null }
 
 /// A thread as an agent got it, or will.
-pub struct Sent { thread: corvi_api.ReviewThread, sent: corvi_api.SentThread }
+pub struct Sent { thread: corvi_api.ReviewThread, asker: Option<corvi_api.Asker>, sent: corvi_api.SentThread }
 
 /// The threads that were ever sent, by their id, with the last time of each.
 fn Sheet.sent(sheet: Sheet) -> Map<str, Sent> {
     let all: Map<str, Sent> = Map.new()
     for item in sheet.inbox {
-        for thread in item.threads { all.insert(thread.id.clone(), Sent { thread: thread.clone(), sent: corvi_api.SentThread { at: corvi_base.text_field(item.record, "createdAt") ?? "", is_read: !item.read_at.is_empty() } }) }
+        for thread in item.threads { all.insert(thread.id.clone(), Sent { thread: thread.clone(), asker: item.asker.clone(), sent: corvi_api.SentThread { at: corvi_base.text_field(item.record, "createdAt") ?? "", is_read: !item.read_at.is_empty() } }) }
     }
     all
 }

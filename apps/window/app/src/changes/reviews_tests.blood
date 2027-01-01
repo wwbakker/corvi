@@ -1,7 +1,7 @@
 /// The review threads on a dashboard, and sending them.
 namespace corvi_desktop
 
-priv const TWO_THREADS: str = "{\"threads\":[{\"id\":\"T1\",\"repository\":\"shop\",\"pull\":7,\"path\":\"a.ts\",\"line\":4,\"isOutdated\":false,\"url\":\"https://github.com/1\",\"comments\":[{\"author\":\"you\",\"association\":\"outsider\",\"text\":\"Why?\",\"at\":\"2026-01-01T00:00:00Z\"}]},{\"id\":\"T2\",\"repository\":\"shop\",\"pull\":7,\"path\":\"b.ts\",\"isOutdated\":true,\"url\":\"https://github.com/2\",\"comments\":[],\"sent\":{\"at\":\"2026-01-01T00:00:00Z\",\"isRead\":true}}],\"problems\":[]}"
+priv const TWO_THREADS: str = "{\"threads\":[{\"id\":\"T1\",\"repository\":\"shop\",\"pull\":7,\"path\":\"a.ts\",\"line\":4,\"isOutdated\":false,\"url\":\"https://github.com/1\",\"revision\":\"r1\",\"comments\":[{\"author\":\"you\",\"association\":\"outsider\",\"text\":\"Why?\",\"at\":\"2026-01-01T00:00:00Z\"}]},{\"id\":\"T2\",\"repository\":\"shop\",\"pull\":7,\"path\":\"b.ts\",\"isOutdated\":true,\"url\":\"https://github.com/2\",\"revision\":\"r2\",\"comments\":[],\"sent\":{\"at\":\"2026-01-01T00:00:00Z\",\"isRead\":true}}],\"problems\":[]}"
 
 priv fn on_dashboard(cards: str) -> Model {
     let m = Model.empty()
@@ -33,7 +33,7 @@ test "what cannot be read is said, beside what was read before" {
     std.test.assert_eq("its place", place_told(m.reviews.has.threads[0]), "shop #7 · a.ts:4")
     std.test.assert_eq("a whole file", place_told(m.reviews.has.threads[1]), "shop #7 · b.ts")
     // Those that no agent got yet go first.
-    assert to_send(m.reviews.has.threads.view_of()) == ["T1"] && to_send(m.reviews.has.threads[1..2]) == ["T2"]
+    assert to_send(m.reviews.has.threads.view_of()) == [corvi_api.ThreadSeen { id: "T1", revision: "r1" }] && to_send(m.reviews.has.threads[1..2]) == [corvi_api.ThreadSeen { id: "T2", revision: "r2" }]
 }
 
 test "the Corvi of another computer that does not know of review threads gives no card" {
@@ -46,7 +46,7 @@ test "nothing is sent without an agent" {
     let m = on_dashboard("[{\"name\":\"github\",\"title\":\"GitHub\",\"perRepo\":true}]")
     m.granted(.Reviews(.Read { change: "a" }), 200, TWO_THREADS)
     let _ = m.sent()
-    m.update(.Reviews(.Send(["T1"])))
+    m.update(.Reviews(.Send([corvi_api.ThreadSeen { id: "T1", revision: "r1" }])))
     assert m.sent() == "" && !m.reviews.is_sending
 }
 

@@ -12,6 +12,6 @@ reviewed: 2027-01-01
 ---
 
 The notice says how many threads there are and which command reads them. There each line of a comment stands behind a bar, so
-nothing in it can pass for its end, and characters that cannot be seen are taken out: the window and the agent get the same text. A reply that
-came since the window last read the thread goes along unseen. This makes an instruction in a comment recognisable. It cannot make an agent ignore it, so the user sees the whole text
+nothing in it can pass for its end, and characters that cannot be seen are taken out: the window and the agent get the same text. A
+thread that changed since the window read it is not sent, so that no reply goes along unseen. This makes an instruction in a comment recognisable. It cannot make an agent ignore it, so the user sees the whole text
 before sending, and how the author relates to the repository.

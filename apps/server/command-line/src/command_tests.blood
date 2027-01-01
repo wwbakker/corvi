@@ -116,7 +116,7 @@ test "no line of a reviewer stands without its bar" {
     let item = object([("kind", str_value("review")), ("threads", corvi_base.list_of([thread]))])
     let text = unread_text([item])
     assert text.starts_with("The user sent you 1 review thread,") && text.contains(OF_OTHERS)
-    std.test.assert_eq("both", unread_notice(1, 2, "read"), "Inbox: 1 unread answer from the user and 2 review threads that the user sent you. Read them with read.")
-    std.test.assert_eq("one", unread_notice(0, 1, "read"), "Inbox: 1 review thread that the user sent you. Read it with read.")
-    std.test.assert_eq("nothing", unread_notice(0, 0, "read"), "")
+    std.test.assert_eq("both", corvi_api.inbox_notice(1, 2, "read"), "Inbox: 1 unread answer from the user and 2 review threads that the user sent you. Read them with read.")
+    std.test.assert_eq("one", corvi_api.inbox_notice(0, 1, "read"), "Inbox: 1 review thread that the user sent you. Read it with read.")
+    std.test.assert_eq("nothing", corvi_api.inbox_notice(0, 0, "read"), "")
 }

@@ -86,10 +86,11 @@ fn thread_in(value: std.json.Value, repository: str, pull: Pull) -> corvi_api.Re
     let url = if comments.is_empty() { "" } else { corvi_trackers.text_at(comments[0], ["url"]) }
     // Without one on the code of now, GitHub still has that of then.
     let line: Option<u64> = match corvi_trackers.number_at(value, ["line"]) { .Some(line) => .Some(line), .None => corvi_trackers.number_at(value, ["originalLine"]) }
+    let said = comments.map { it => comment_in(it) }
     corvi_api.ReviewThread {
         id: corvi_trackers.text_at(value, ["id"]), repository: repository.clone(), pull: pull.number, path: on_one_line(corvi_trackers.text_at(value, ["path"]))
         line, is_outdated: corvi_base.flag_field(value, "isOutdated") ?? false
-        url: if url.starts_with("https://") { url } else { pull.url.clone() }, comments: comments.map { it => comment_in(it) }, earlier: if earlier > 0 { .Some(earlier) } else { .None }
+        url: if url.starts_with("https://") { url } else { pull.url.clone() }, revision: corvi_changes.revision_of("$earlier ${std.json.encode(said)}"), comments: said, earlier: if earlier > 0 { .Some(earlier) } else { .None }
     }
 }
 

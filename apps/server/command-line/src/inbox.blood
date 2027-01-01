@@ -222,12 +222,5 @@ fn inbox_notice(operation: Operation, context: Context) -> str needs { Asking } 
     let own = own_change(context.places) ?? return ""
     if own.is_empty() { return "" }
     let answer = (try context.get("/changes/${encoded(own)}/inbox${reader_query(context.places)}")).ok() ?? return ""
-    unread_notice((corvi_base.field(answer, "unread") ?? .Null).as_u64() ?? 0, (corvi_base.field(answer, "reviewThreads") ?? .Null).as_u64() ?? 0, context.face.call("inbox.read", []))
-}
-
-fn unread_notice(answers: u64, threads: u64, how: str) -> str {
-    let parts: Vec<str> = []
-    if answers > 0 { parts.push("$answers unread ${if answers == 1 { "answer" } else { "answers" }} from the user") }
-    if threads > 0 { parts.push("${corvi_api.threads_counted(threads)} that the user sent you") }
-    if parts.is_empty() { "" } else { "Inbox: ${std.text.join(parts, " and ")}. Read ${if answers + threads == 1 { "it" } else { "them" }} with $how." }
+    corvi_api.inbox_notice((corvi_base.field(answer, "unread") ?? .Null).as_u64() ?? 0, (corvi_base.field(answer, "reviewThreads") ?? .Null).as_u64() ?? 0, context.face.call("inbox.read", []))
 }
