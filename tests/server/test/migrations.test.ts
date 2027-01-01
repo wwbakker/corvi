@@ -311,9 +311,9 @@ test("what could not be converted is told, once", async () => {
     (await api.get("/api/event-log?kind=migration.failed")).body.events;
   await until(async () => (await told()).length, 11);
   expect((await told()).map(({ title }) => title).sort()).toEqual([
-    "A folder of an older Corvi is on the Leftovers page",
     "A project's repository is still a folder",
     "A project's repository is still a folder",
+    "Homes of sandboxes or containers of an older Corvi were deleted",
     "Images of when Corvi ran work in containers can still be on this computer",
     'The harness profile "claude" of Away runs only where it is chosen',
     "The schedule braces has words in braces, which are filled in now",
@@ -383,18 +383,14 @@ test("a job of the CI that got no runner is told from one that was stopped, and 
   ]);
 });
 
-test("what only an older version used is gone, and the home of a sandbox is left over for the user", async () => {
+test("what only an older version used is gone, and the user is told of the homes and the images", async () => {
   const names = await readdir(join(corvi.root(), "state", "corvi"));
   for (const old of ["client", "corvi-app-4100.pid", "sandboxes", "unused-images.json"])
     expect(names).not.toContain(old);
-  expect((await api.get("/api/ext/leftovers/list")).body).toMatchObject([
-    { name: "old-sandbox-shop", entries: [{ name: "home", directory: true }] },
-  ]);
-  expect(await corvi.file("changes/old-sandbox-shop/home/mine.txt")).toBe("x");
   const { events } = (await api.get("/api/event-log?kind=migration.failed")).body;
   const told = events.map(({ detail }: { detail?: string }) => detail ?? "").join("\n");
   expect(told).toContain("podman rmi corvi-environment:a1");
-  expect(told).toContain(join(corvi.root(), "changes", "old-sandbox-shop"));
+  expect(told).toContain(`${join(corvi.root(), "state", "corvi", "sandboxes")} is gone. It had shop.`);
 });
 
 test("each conversion is written down, so that a second start changes nothing", async () => {

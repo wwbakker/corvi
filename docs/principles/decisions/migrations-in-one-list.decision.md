@@ -4,7 +4,7 @@ from:
   - id: migrations-not-shims
     because: "A conversion done on every read is a shim that never ends; one that ran is over, and the readers know one shape."
   - id: plain-files-on-disk
-    because: "The record is a list of names in the config file, next to the data it is about, that a person can read and edit; and a folder that can hold work is one that the user can look into."
+    because: "The record is a list of names in the config file, next to the data it is about, that a person can read and edit."
 context: >
   Five conversions existed, each its own way: a flag in the config file, or code in the path of every
   read. Corvi changes its files often, and several branches add conversions at the same time.
@@ -19,9 +19,8 @@ refuses to open over one file it could not convert is worse than one that does n
 There is no way back, no checksum and no dry run: `config.json.bak` is the config file from before, and
 a migration never discards what it cannot convert.
 
-What only an earlier Corvi read and holds nothing of the user is removed, by its name: no code of today knows it, so nothing
-else ever would. What can hold work of the user is moved to where the Leftovers page finds it, and the user decides. No page or
-format is made for it, which would be code for an old version that stays.
+The exception is what only an earlier Corvi read. It is removed, by its name: no code of today knows it, so nothing else ever
+would. Where it can hold work, the user is asked before such a migration is made, and told on each computer what it deleted.
 
 ## Trade-off
 

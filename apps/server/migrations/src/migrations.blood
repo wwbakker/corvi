@@ -86,7 +86,7 @@ fn run(name: str, file: std.json.Value, places: corvi_base.Places, mut reports: 
             file.clone()
         }
         "2027-01-01-state-of-older-versions" => {
-            clean_state(places.state, config.scope.changes_root, mut reports)?
+            clean_state(places.state, mut reports)?
             file.clone()
         }
         _ => {

@@ -4,6 +4,8 @@ namespace corvi_migrations
 /// What nothing reads any more and holds nothing of the user: the built client of the browser and of Electron, its colour, the screens from before
 /// `terminal-screens`, and what was known of other computers.
 const OF_OLDER_VERSIONS: [str; 6] = ["client", "client-chunks", "app-dev", "theme-bg", "terminal-snapshots.json", "machine-pools.json"]
+/// The homes of sandboxes and of containers. They have copies of logins and can hold work. The user chose that they go unasked.
+const HOMES: [str; 2] = ["sandboxes", "containers"]
 /// The images for containers that were to be removed once.
 const UNUSED_IMAGES: str = "unused-images.json"
 
@@ -14,24 +16,11 @@ fn is_old_record(name: str) -> bool {
     port.is_some()
 }
 
-/// A name in `root` that nothing has. An empty folder that has it would be replaced by what moves there.
-fn free_name(root: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let next = name.clone()
-    let count: u64 = 1
-    while kind_at("$root/$next")?.is_some() {
-        count += 1
-        next = "$name-$count"
-    }
-    next
-}
-
-/// Takes what older versions left out of the state folder. The homes of sandboxes and of containers can hold work, so they
-/// go to the folder of the changes, where they are left over and the user decides. Each is told of at once: what fails after it is
-/// tried again, and then finds only the rest.
-fn clean_state(state: str, root: str, mut reports: Vec<Report>) needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Takes what older versions left out of the state folder. What can hold work is told of.
+fn clean_state(state: str, mut reports: Vec<Report>) needs { std.sys.Fs } fails { std.sys.IoError } {
     for name in OF_OLDER_VERSIONS { std.sys.Fs.remove_tree("$state/$name")? }
     for name in corvi_base.names_in(state)? { if is_old_record(name) { std.sys.Fs.remove_tree("$state/$name")? } }
-    for (folder, kind) in [("sandboxes", "old-sandbox"), ("containers", "old-container")] { move_homes("$state/$folder", root, kind, mut reports)? }
+    for name in HOMES { if kind_at("$state/$name")?.is_some() { reports.push(without_homes("$state/$name")) } }
     let text = corvi_base.read_if_there("$state/$UNUSED_IMAGES")? ?? return
     let images: Vec<str> = corvi_base.fields_of(std.json.Value.parse(text) ?? .Null).map { it => it.0.clone() }
     std.sys.Fs.remove("$state/$UNUSED_IMAGES")?
@@ -42,28 +31,27 @@ fn clean_state(state: str, root: str, mut reports: Vec<Report>) needs { std.sys.
     })
 }
 
-/// Moves the folders in `all` to `root`. What is no folder, or cannot be moved, stays: on another disk it would be the same at each start.
-fn move_homes(all: str, root: str, kind: str, mut reports: Vec<Report>) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let why = ""
-    if kind_at(all)? == .Some(.Dir) {
-        for name in corvi_base.names_in(all)? {
-            if kind_at("$all/$name")? != .Some(.Dir) { continue }
-            std.sys.Fs.make_dir_all(root)?
-            let to = "$root/${free_name(root, "$kind-$name")?}"
-            match (try std.sys.Fs.rename("$all/$name", to)) {
-                .Ok(_) => reports.push(Report {
-                    title: "A folder of an older Corvi is on the Leftovers page"
-                    detail: "$to was the home of a sandbox or a container, which Corvi has no more, and can have copies of your logins. Delete it there, or by hand, when there is nothing in it that you want."
-                })
-                .Err(error) => why = " (${corvi_base.io_failure(error)})"
+/// Deletes the homes in `all`, and says which. What cannot be deleted would fail at each start, and keep later migrations from
+/// running: it stays, for the user. So does what a link leads to.
+fn without_homes(all: str) -> Report needs { std.sys.Fs } {
+    let target = try std.sys.Fs.read_link(all)
+    let names = if target is .Ok(_) { [] } else { corvi_base.names_in(all) ?? [] }
+    let had = "It had ${if names.is_empty() { "nothing" } else { std.text.join(names, ", ") }}"
+    match (try std.sys.Fs.remove_tree(all)) {
+        .Ok(_) => if target is .Ok(it) {
+            Report {
+                title: "A link to homes of sandboxes or containers of an older Corvi was removed"
+                detail: "$all led to $it, which is still there. Corvi has no sandboxes and containers any more, and these homes can have copies of your logins. Delete them by hand."
+            }
+        } else {
+            Report {
+                title: "Homes of sandboxes or containers of an older Corvi were deleted"
+                detail: "$all is gone. $had. Corvi has no sandboxes and containers any more, and these homes could have copies of your logins."
             }
         }
-        // Only when nothing is left in it.
-        let _ = try std.sys.Fs.remove(all)
+        .Err(error) => Report {
+            title: "Homes of sandboxes or containers of an older Corvi could not all be deleted"
+            detail: "$all: ${corvi_base.io_failure(error)}. $had. Left: ${std.text.join(corvi_base.names_in(all) ?? names, ", ")}. Corvi has no sandboxes and containers any more, and what is left can have copies of your logins. Delete it by hand."
+        }
     }
-    if kind_at(all)?.is_none() { return }
-    reports.push(Report {
-        title: "Something of an older Corvi stayed where it is"
-        detail: "$all was for the homes of sandboxes or containers, which Corvi has no more. What is in it now could not be moved to $root$why, and can have copies of your logins. Delete it when there is nothing in it that you want."
-    })
 }
