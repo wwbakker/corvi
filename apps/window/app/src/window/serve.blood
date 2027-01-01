@@ -222,13 +222,13 @@ priv fn Model.hear_clipboard(mut m: Model, mut outside: Outside) -> Need needs {
     if m.triage.is_awaiting && (!copied.is_empty() || std.mem.take(mut outside.is_bare)) {
         m.triage.is_awaiting = false
         let found = picture_files(copied.view_of())
-        if found.is_empty() { m.paste_no_picture() } else { m.triage.unsure = "" }
+        if found.is_empty() { m.paste_no_picture() } else { m.triage.forget_paste() }
         for path in found {
             if (try std.sys.Fs.read(path)) is .Ok(data) { m.take_entry_picture(last_part(path), data) } else { m.triage.problem = "${last_part(path)} could not be read." }
         }
         need = DRAW_AND_LOOK
     }
-    else if !m.triage.is_awaiting { m.paste_found(copied.view_of(), std.mem.take(mut outside.is_bare)) }
+    else if !m.triage.is_awaiting { need = m.paste_found(copied.view_of(), std.mem.take(mut outside.is_bare)) }
     if std.mem.take(mut outside.picture) is .Some(picture) {
         m.attach(picture)
         need = need.and(DRAW)

@@ -192,3 +192,38 @@ test "a dialog over a page with a browser of the disk gives the keyboard back to
     d.settle_caps()
     assert d.m.dialog() is .None && d.m.is_looking(.Page) && d.w.focused() == plan
 }
+
+test "what Corvi tells in the corner is put away, and you go on where you typed, or nowhere when you typed in nothing" {
+    for of in ["terminal", "text", ""] {
+        let d = if of == "terminal" { Desk.with_shell() } else { Desk.opened([.Go(.Change { at: 2, view: .Plan })]) }
+        if of == "terminal" { assert d.click_on(d.m.pane_area()) }
+        if of == "text" { assert d.click_on(d.m.pads_on_screen()[0].1.child("pad")) }
+        d.settle_caps()
+        let was = d.w.focused()
+        assert was.is_none() == of.is_empty()
+        for put_away in ["notice", "called", "update"] {
+            match put_away {
+                "notice" => d.m.notice = "Said."
+                "called" => d.m.habits.called = .Some(corvi_api.Notice { label: "Said.", sound: false })
+                _ => d.m.machine.update_seen = ""
+            }
+            d.show()
+            let Some(r) = d.w.rect_of(under(put_away).child("toast").child("close")) else { assert false; return }
+            let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+            d.send(.Down { x, y })
+            d.settle_caps()
+            d.send(.Up { x, y })
+            assert d.w.rect_of(under(put_away)) is .None && d.w.focused() == was
+        }
+    }
+}
+
+test "the keys stay up when one of them closes a notice and you typed in nothing" {
+    let d = Desk.opened([.Go(.Archive)])
+    d.m.notice = "Said."
+    d.show()
+    d.lead_with(REST_KEY)
+    let items = d.m.numbered() ?? []
+    for i in 0..items.len() { if items[i].deed == .Press(.CloseNotice) { d.keys("${i + 1}") } }
+    assert d.m.notice.is_empty() && d.m.leader.is_on
+}

@@ -21,15 +21,20 @@ test "copied files are pasted as paths, and text that only looks like them as it
     let d = Desk.with_shell()
     let _ = d.sent()
     d.m.unsure = "file:///a/b%20c"
-    d.m.paste_found([], false)
-    assert d.sent().is_empty()
-    d.m.paste_found(["/a/b c"], false)
+    assert d.m.paste_found([], false) == NOTHING && d.sent().is_empty()
+    assert d.m.paste_found(["/a/b c"], false) == NOTHING
     std.test.assert_eq("files", d.sent(), "'/a/b c' ")
-    d.m.paste_found([], true)
-    assert d.sent().is_empty()
     d.m.unsure = "/usr/bin"
-    d.m.paste_found([], true)
+    assert d.m.paste_found([], true) == NOTHING
     std.test.assert_eq("text", d.sent(), "/usr/bin")
+    assert d.m.notice.is_empty()
+}
+
+test "a paste in a terminal that finds nothing says so at once, and not before the clipboard was looked at" {
+    let d = Desk.with_shell()
+    let _ = d.sent()
+    assert d.m.paste_found([], false) == NOTHING && d.m.notice.is_empty()
+    assert d.m.paste_found([], true) == DRAW && d.m.notice == NOTHING_TO_PASTE && d.sent().is_empty()
 }
 
 test "text pasted in feedback stays text when no picture's file was copied" {
@@ -41,4 +46,17 @@ test "text pasted in feedback stays text when no picture's file was copied" {
     assert m.words(NEW_DETAILS) == "/usr/bin" && m.triage.problem.is_empty() && m.triage.unsure.is_empty()
     m.paste_no_picture()
     assert m.words(NEW_DETAILS) == "/usr/bin" && m.triage.problem == "There is no picture on the clipboard."
+    m.triage.unsure_on = NEW_DETAILS
+    m.paste_no_picture()
+    assert m.words(NEW_DETAILS) == "/usr/bin" && m.triage.problem == NOTHING_TO_PASTE
+}
+
+test "the button that pastes a picture says there is none, also after a picture was pasted into a text" {
+    let m = Model.opened()
+    m.lay_out(NEW_DETAILS, "markdown", "")
+    assert !m.paste_into(NEW_DETAILS, "") && m.triage.unsure_on == NEW_DETAILS
+    m.triage.is_awaiting = true
+    m.attach([137, 80, 78, 71])
+    m.paste_no_picture()
+    assert m.triage.problem == "There is no picture on the clipboard."
 }

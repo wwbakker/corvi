@@ -66,6 +66,10 @@ fn answer(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
     move cmds
 }
 
+/// What you are told when a paste found nothing. Blood answers the same for a clipboard that is empty and for a text over its limit:
+/// 4 MiB on Linux, 64 MiB on macOS.
+const NOTHING_TO_PASTE: str = "Nothing on the clipboard can be pasted here, or it is too large."
+
 /// Paste the clipboard's text into the pad that asked for it. In feedback it may stand for a picture, which is looked for first.
 /// True when the window has to be drawn again: what is on screen was drawn before this.
 fn Model.paste_into(mut m: Model, name: str, text: str) -> bool {
@@ -75,7 +79,6 @@ fn Model.paste_into(mut m: Model, name: str, text: str) -> bool {
         m.triage.wants_picture = true
         return false
     }
-    if text.is_empty() { return false }
-    m.write_on(name, .Paste(text.clone()), Room {})
+    if text.is_empty() { m.notice = NOTHING_TO_PASTE } else { m.write_on(name, .Paste(text.clone()), Room {}) }
     true
 }

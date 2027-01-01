@@ -42,6 +42,9 @@ fn Model.find_typed(mut m: Model, scene: ui.Scene<Msg>) {
     if m.dialog() is .None && m.hung is .None && !m.leader.is_on && focused != leader_layer() && focused != hung_keys() && is_typed_in(scene, focused) { m.typed.at = focused }
 }
 
-/// What gets the keyboard when the menu that opens now closes: what you typed in, when only the press on the menu's button took it from
-/// that. What a dialog lies over is not typed in while that is there.
-fn Model.before_menu(m: Model) -> ui.Id { if m.typed.is_taken && m.dialog() is .None && !m.typed.at.is_none() { m.typed.at } else { m.leader.was } }
+/// What you typed in, when only the press on a button took the keyboard from that. What a dialog lies over is not typed in while that is
+/// there.
+fn Model.pressed_from(m: Model) -> Option<ui.Id> { if m.typed.is_taken && m.dialog() is .None && !m.typed.at.is_none() { .Some(m.typed.at) } else { .None } }
+
+/// What gets the keyboard when the menu that opens now closes.
+fn Model.before_menu(m: Model) -> ui.Id { m.pressed_from() ?? m.leader.was }
