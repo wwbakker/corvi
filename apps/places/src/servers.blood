@@ -4,8 +4,10 @@ namespace corvi_places
 /// A process that belongs to somebody else runs too. One that ended, and that its parent did not notice yet, does not.
 pub fn is_running(pid: u64) -> bool needs { std.sys.Fs, std.sys.Process } {
     if pid == 0 { return false }
+    // Read before it is asked for: one that its parent notices in between is then refused. macOS has nothing to read.
+    let stat = text_at("/proc/$pid/stat")
     match (try std.sys.Process.kill(pid, 0)) {
-        .Ok(_) => !has_ended(text_at("/proc/$pid/stat"))
+        .Ok(_) => !has_ended(stat)
         .Err(error) => error.code == std.os.EPERM
     }
 }

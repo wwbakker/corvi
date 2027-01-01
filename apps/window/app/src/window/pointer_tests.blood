@@ -157,15 +157,21 @@ priv const NO_ICONS: str = "|On|no|Your own answer|20261120.7 on main is newer|"
 test "every icon that is a button says what it is, beside itself and inside the window" {
     let wrong: Vec<str> = []
     let names: Vec<str> = []
+    // Most icons are on many screens. What one says follows from its place and its name, so each is pointed at once.
+    let seen: Vec<(ui.Id, ui.Rect, str)> = []
     for scene in scenes() {
         let d = Desk.opened(scene.msgs)
         let (icons, silent) = d.icons()
         for one in silent { if !NO_ICONS.contains("|$one|") { wrong.push("${scene.name}: $one has no mark") } }
         for id in icons {
             let .Some(at) = d.w.rect_of(id) else { continue }
-            d.send(.Move { x: at.x + at.w / 2.0, y: at.y + at.h / 2.0 })
+            let (x, y) = (at.x + at.w / 2.0, at.y + at.h / 2.0)
             // Under a dialog, or scrolled away.
-            if d.w.hovered() != id { continue }
+            if !(d.w.pick(.Control, x, y) is .Some(hit) && hit.target.owner.key == id.bits) { continue }
+            let one = (id, at, said_name(d.w, id))
+            if seen.contains(one) { continue }
+            seen.push(move one)
+            d.send(.Move { x, y })
             d.m.now_ns += TIP_NS
             d.show()
             let .Some(tip) = d.w.rect_of(place_of("tip/box")) else { wrong.push("${scene.name}: nothing said"); continue }
