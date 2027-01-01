@@ -6,8 +6,8 @@ from:
   - id: simplicity
     because: "It is made of the window's own field and buttons, and the library stays as it is."
 context: >
-  Blood 0.0.29 draws a bar of its own that cannot be styled, and drops the highlights when that bar is closed.
-reviewed: 2027-01-01
+  Blood 0.0.30 draws a bar of its own that cannot be styled, and drops the highlights when that bar is closed.
+reviewed: 2027-01-02
 ---
 
 The bar is in `apps/window/app/src/terminal/finding.blood`. The library still does the finding, and its bar is open

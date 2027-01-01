@@ -6,9 +6,9 @@ from:
   - id: simplicity
     because: "Settings that the compiler has are enough: Corvi keeps no cache of its own, and has nothing to keep right."
 context: >
-  Blood 0.0.29 has one cache for each user, that drops its oldest above a limit. A few worktrees in which agents build fill it, and
+  Blood 0.0.30 has one cache for each user, that drops its oldest above a limit. A few worktrees in which agents build fill it, and
   an update then started from nothing.
-reviewed: 2027-01-01
+reviewed: 2027-01-02
 ---
 
 The price is the disk: what worktrees built already is built once more for the install. The settings are `installSettings` in
