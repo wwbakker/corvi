@@ -107,25 +107,38 @@ fn link_to(mut v: ui.View<Msg>, p: Palette, key: str, text: str, move msg: Msg) 
     v.button_box(key, text, .Hug, .Fixed(20.0), st, move msg)
 }
 
-/// The file as its form or its text, with what the fields are for at the right.
+/// From this width on, a file has room enough beside what it is about.
+priv const FILE_BESIDE_W: f32 = 660.0
+
+/// Whether something about the open file is beside it, and not under it. Before the page was measured it is taken to have the room.
+priv fn Model.has_room_beside(m: Model) -> bool { m.shown_room.w <= 0.0 || m.shown_room.w >= FILE_BESIDE_W }
+
+/// How wide that is: this much beside the file, and all there is under it.
+fn Model.beside_width(m: Model, w: f32) -> ui.Sizing { if m.has_room_beside() { .Fixed(w) } else { .Fill } }
+
+/// The file as its form or its text, with what the fields are for beside it, or under it where that is too narrow.
 fn config_body(m: Model, p: Palette, kind: str, name: str, is_locked: bool, mut v: ui.View<Msg>) {
     if m.has_bench() { return bench_view(m, p, mut v) }
-    v.row("panes", ui.Box { w: .Fill, h: .Fill, gap: 14.0 }) { mut v =>
-        v.col("own", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            if kind == "workflow" && !m.has(.FlowAsText) && m.bench.problems.len() > 0 { prose(mut v, "wrong", "This text has no graph to show: ${std.text.join(m.bench.problems, "; ")}.", 12.0, p.error) }
-            if m.has(.AsForm) && kind != "workflow" { form_view(m, p, kind, name, is_locked, mut v) }
-            else if m.has(.PlanAsPage) && !corvi_core.is_code(kind) && kind != "workflow" { markdown_page(m, mut v, p, name, m.shown_path()) }
-            else { paper_view(m, p, name, "", mut v) }
-        }
-        if m.has(.HideDocs) || kind == "workflow" { return }
-        if kind == "harness" && !m.has(.FieldsBeside) { return resolved_beside(m, p, mut v) }
-        if is_reason(kind) && !m.has(.FieldsBeside) { return reasons_beside(m, p, is_locked, mut v) }
-        let lit = if m.has(.AsForm) { m.config.field.clone() } else if m.paper(name) is .Some(at) { field_at_caret(m.papers[at].pad) } else { "" }
-        v.scroll("docs", ui.Box { w: .Fixed(300.0), h: .Fill, style: v.style(list_style(p)) }) { mut v =>
-            v.col("inside", ui.Box { gap: 4.0 }) { mut v =>
-                if is_reason(kind) { beside_switch(m, p, "Reasons", mut v) } else if kind == "harness" { beside_switch(m, p, "Resolved", mut v) }
-                for i in corvi_core.fields_of(kind) { field_doc(p, corvi_core.FIELDS[i], corvi_core.FIELDS[i].name == lit, mut v) }
-            }
+    let room = ui.Box { w: .Fill, h: .Fill, gap: 14.0 }
+    if m.has_room_beside() { v.row("panes", room) { mut v => config_parts(m, p, kind, name, is_locked, mut v) } }
+    else { v.col("panes", room) { mut v => config_parts(m, p, kind, name, is_locked, mut v) } }
+}
+
+priv fn config_parts(m: Model, p: Palette, kind: str, name: str, is_locked: bool, mut v: ui.View<Msg>) {
+    v.col("own", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if kind == "workflow" && !m.has(.FlowAsText) && m.bench.problems.len() > 0 { prose(mut v, "wrong", "This text has no graph to show: ${std.text.join(m.bench.problems, "; ")}.", 12.0, p.error) }
+        if m.has(.AsForm) && kind != "workflow" { form_view(m, p, kind, name, is_locked, mut v) }
+        else if m.has(.PlanAsPage) && !corvi_core.is_code(kind) && kind != "workflow" { markdown_page(m, mut v, p, name, m.shown_path()) }
+        else { paper_view(m, p, name, "", mut v) }
+    }
+    if m.has(.HideDocs) || kind == "workflow" { return }
+    if kind == "harness" && !m.has(.FieldsBeside) { return resolved_beside(m, p, mut v) }
+    if is_reason(kind) && !m.has(.FieldsBeside) { return reasons_beside(m, p, is_locked, mut v) }
+    let lit = if m.has(.AsForm) { m.config.field.clone() } else if m.paper(name) is .Some(at) { field_at_caret(m.papers[at].pad) } else { "" }
+    v.scroll("docs", ui.Box { w: m.beside_width(300.0), h: .Fill, style: v.style(list_style(p)) }) { mut v =>
+        v.col("inside", ui.Box { gap: 4.0 }) { mut v =>
+            if is_reason(kind) { beside_switch(m, p, "Reasons", mut v) } else if kind == "harness" { beside_switch(m, p, "Resolved", mut v) }
+            for i in corvi_core.fields_of(kind) { field_doc(p, corvi_core.FIELDS[i], corvi_core.FIELDS[i].name == lit, mut v) }
         }
     }
 }
@@ -260,7 +273,7 @@ priv fn choice_control(m: Model, p: Palette, key: str, now: str, options: Vec<st
         names.push("$now (not a known value)")
         on = names.len() - 1
     }
-    v.col("chooser", ui.Box { w: .Fixed(340.0), gap: 4.0 }) { mut v =>
+    v.col("chooser", ui.Box { w: .Fill, max_w: 340.0, gap: 4.0 }) { mut v =>
         hung_select(m, mut v, p, "field $key", names.view_of(), .Some(on), p.line, is_locked, names[on]) { at =>
             // What is picked from a closed set is a word of YAML: true is no text there.
             let value: Option<str> = if at == 0 { .None } else if at > options.len() { .Some(std.json.encode(now)) } else if options[at - 1] == "true" || options[at - 1] == "false" { .Some(options[at - 1].clone()) } else { .Some(std.json.encode(options[at - 1])) }
@@ -301,7 +314,7 @@ priv fn list_control(p: Palette, name: str, all: Vec<str>, hint: str, is_locked:
 /// The environment a terminal with the open profile starts in, beside its file.
 priv fn resolved_beside(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let change = m.resolved_change()
-    v.scroll("resolved", ui.Box { w: .Fixed(330.0), h: .Fill, style: v.style(list_style(p)) }) { mut v =>
+    v.scroll("resolved", ui.Box { w: m.beside_width(330.0), h: .Fill, style: v.style(list_style(p)) }) { mut v =>
         v.col("inside", ui.Box { gap: 9.0, pad: ui.Insets.xy(4.0, 2.0) }) { mut v =>
             beside_switch(m, p, "Resolved", mut v)
             if m.open_change() is .None { change_to_resolve(m, p, change, mut v) }

@@ -39,7 +39,7 @@ fn Screen.least_view(s: Screen) -> f32 {
             .Overview | .Changes | .Schedules | .Feedback => 400.0
             .Insights => 700.0
             .Settings => 560.0
-            .Files => LEAST_CONFIGURATION
+            .Files => LEAST_FILES
         }
         // These have no terminal beside them.
         _ => 0.0

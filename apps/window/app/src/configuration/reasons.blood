@@ -149,7 +149,7 @@ fn reasons_beside(m: Model, p: Palette, is_locked: bool, mut v: ui.View<Msg>) {
     let own = m.own_ground()
     let open = if own is .Some(at) { m.config.grounds[at].key.clone() } else { "" }
     let above = if own is .Some(at) { corvi_core.reasons_above(m.config.grounds, at) } else { [] }
-    v.col("reasons", ui.Box { w: .Fixed(330.0), h: .Fill, gap: 7.0, style: v.style(list_style(p)) }) { mut v =>
+    v.col("reasons", ui.Box { w: m.beside_width(330.0), h: .Fill, gap: 7.0, style: v.style(list_style(p)) }) { mut v =>
         beside_switch(m, p, "Reasons", mut v)
         entry(m, mut v, p, .ReasonFilter, "filter", "Filter the principles and decisions", "Filter", .Fixed(30.0))
         if !is_locked { v.row("add", ui.Box {}) { mut v => button(mut v, p, "child", "Add child decision…", .Quiet, .Reason(.AddChild)) } }
