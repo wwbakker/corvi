@@ -17,7 +17,7 @@ priv fn Desk.with_power(mut d: Desk) {
 
 test "what you typed in has the keyboard again after a dialog, however that is closed" {
     // The text of a new idea, a field of one line, a tree of files, the text of a plan, and a field of a workflow.
-    for keys in ["w", "w k1", "", "j", "g2l1"] {
+    for keys in ["w", "w k1", "", "j", "g2k1"] {
         let d = if keys.is_empty() { Desk.at_files() } else { Desk.typing(keys) }
         let typed = d.w.focused()
         for way in 0u64..4 {

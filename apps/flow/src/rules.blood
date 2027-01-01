@@ -40,9 +40,10 @@ pub fn Flow.outcomes_of(f: Flow, step: FlowStep) -> Vec<str> {
     out
 }
 
-/// Every step the start leads to.
+/// Every step the start leads to, or one that every step can go to.
 priv fn Flow.reached(f: Flow) -> Vec<str> {
     let seen: Vec<str> = [f.start.clone()]
+    for step in f.steps { if step.from_any && step.id != f.start { seen.push(step.id.clone()) } }
     let at: u64 = 0
     while at < seen.len() {
         for i in f.ways(seen[at]) { if !f.edges[i].to.is_empty() && !seen.contains(f.edges[i].to) { seen.push(f.edges[i].to.clone()) } }
@@ -144,14 +145,17 @@ priv fn Flow.circle(f: Flow) -> Option<Vec<str>> {
         while (try path.pop()) is .Ok((id, way)) {
             let .Some(at) = f.place(id) else { continue }
             if !f.steps[at].is_run() || f.steps[at].halt { continue }
-            for i in f.ways(id) {
-                let to = f.edges[i].to.clone()
+            let next = f.ways(id).map { it => f.edges[it].to.clone() }
+            // It goes back to whatever led to it.
+            if f.goes_back(f.steps[at]) { for one in f.edges { if one.to == id { next.push(one.from.clone()) } } }
+            for step in next {
+                let to = step.clone()
                 if to == first.id { return .Some(way) }
                 if to.is_empty() || seen.contains(to) { continue }
                 seen.push(to.clone())
                 let longer = way.clone()
                 longer.push(to.clone())
-                path.push((to, longer))
+                path.push((to.clone(), longer))
             }
         }
     }
@@ -326,6 +330,15 @@ pub fn Flow.remove_outcome(mut f: Flow, id: str, outcome: str) {
     f.edges.retain({ one => one.from != id || one.outcome != outcome })
 }
 
+/// Other ids in what happened, for steps that have another one now.
+pub fn Flow.rename_history(mut f: Flow, renames: [(str, str)]) {
+    for i in 0..f.history.len() {
+        for (from, to) in renames { if f.history[i].step == from { f.history[i].step = to.clone(); break } }
+        for (from, to) in renames { if f.history[i].to == from { f.history[i].to = to.clone(); break } }
+        for (from, to) in renames { if f.history[i].from == from { f.history[i].from = to.clone(); break } }
+    }
+}
+
 /// Another id for a step: the ways, the start and where the workflow is go with it.
 pub fn Flow.rename_step(mut f: Flow, from: str, to: str) {
     if f.start == from { f.start = to.clone() }
@@ -360,8 +373,8 @@ pub fn Flow.endings(f: Flow) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for step in f.steps {
         let ways = f.ways(step.id)
-        // A step that lists outcomes ends only by the ones that lead to the end.
-        if ways.is_empty() && (step.is_run() || step.outcomes.is_empty()) { out.push((step.id.clone(), "")) }
+        // A step that lists outcomes ends only by the ones that lead to the end, and one that goes back does not end it.
+        if ways.is_empty() && !step.from_any && (step.is_run() || step.outcomes.is_empty()) { out.push((step.id.clone(), "")) }
         for i in ways { if f.edges[i].to.is_empty() { out.push((step.id.clone(), f.edges[i].outcome.clone())) } }
     }
     out
@@ -482,7 +495,7 @@ priv fn Flow.write_out(f: Flow, step: FlowStep, inner: Flow, own: Map<str, Flow>
             added.push(FlowEdge { from: from.clone(), to, outcome: edge.outcome.clone() })
         }
         // A step that ended its workflow by having no way out leads where the block does.
-        if own_ways.is_empty() && one.outcomes.is_empty() && only is .Some(w) && !f.edges[w].to.is_empty() {
+        if own_ways.is_empty() && !one.from_any && one.outcomes.is_empty() && only is .Some(w) && !f.edges[w].to.is_empty() {
             added.push(FlowEdge { from: from.clone(), to: entry_of_block(own, f.edges[w].to), outcome: "" })
         }
         let copy = one.clone()

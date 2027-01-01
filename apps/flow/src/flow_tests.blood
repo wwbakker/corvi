@@ -261,3 +261,58 @@ test "the workflow of a change is written with where it is, and reads as it was"
     assert corvi_text.json_text(json, ["current"]) == .Some("review") && corvi_text.json_text(json, ["status"]) == .Some("waiting")
     assert corvi_text.json_text(json, ["steps", "0", "instructions"]) == .Some("One\n\n  two \x07 three")
 }
+
+test "a step that every step can go to ends no block, and is nothing to warn about" {
+    let inner = chain(["a", "b"])
+    inner.steps.push(FlowStep { color: "red", from_any: true, ..own_step("blocked", 0.0) })
+    std.test.assert_eq("no warning", inner.check().warnings, [])
+    std.test.assert_eq("how it ends", inner.endings(), [("b", "")])
+    let outer = Flow { steps: [FlowStep { workflow: "inner", ..own_step("x", 0.0) }, own_step("last", 140.0)], edges: [FlowEdge { from: "x", to: "last", outcome: "" }], start: "x", ..chain(["x"]) }
+    let (whole, reasons) = outer.expand(Insides { all: [("inner", inner)] }, "")
+    assert reasons.is_empty() && whole.check().warnings.is_empty()
+    std.test.assert_eq("only the end of it leads on", ways_told(whole), "x.a-->x.b x.b-->last")
+}
+
+test "a step has a colour that there is, and keeps it wherever it is written" {
+    let text = "---\nlabel: A\ncolor: red\nfromAny: true\n---\nDo it.\n"
+    let (step, reasons) = step_in(text)
+    assert reasons.is_empty() && step.color == "red" && step.from_any
+    std.test.assert_eq("a file", step.file_text(), "---\nlabel: A\nkind: agent\ncolor: red\nfromAny: true\n---\nDo it.\n")
+    let flow = flow_in("steps:\n  - { id: a, step: a }\n  - { id: b, color: pink }\n  - { id: c, step: a, color: red }\n", "f")
+    std.test.assert_eq("reasons", flow.reasons, ["steps[1].color: teal, blue, purple, red, yellow, green", "steps[2].color: not allowed with step (it comes from the workflow step \"a\")"])
+    let filled = flow_filled([file("workspace:f", "workflow", ""), file("workspace:a", "step", text)], 0, flow.flow.clone(), [0]).flow
+    assert filled.steps[0].color == "red" && filled.steps[0].from_any
+    let own = filled.clone()
+    for i in 0..own.steps.len() { own.steps[i].step = "" }
+    let whole = flow_in(own.whole_text(), "f").flow
+    assert whole.steps[0].color == "red" && whole.steps[0].from_any
+}
+
+test "the quick moves say where a step that was come to from anywhere leads back to" {
+    let f = chain(["a", "b"])
+    f.steps.push(FlowStep { from_any: true, ..own_step("blocked", 0.0) })
+    f.status = "running"
+    f.current = "a"
+    std.test.assert_eq("first of the steps", f.moves().map { it => it.0.clone() }, ["Finish → b", "Go to blocked", "Go to b", "Disable the workflow"])
+    f.history = [FlowEvent { event: "start", step: "a" }, FlowEvent { event: "jump", step: "blocked", from: "a" }]
+    f.current = "blocked"
+    std.test.assert_eq("back", f.moves()[0].0, "Finish → back to a")
+    f.history = []
+    std.test.assert_eq("not known", f.moves()[0].0, "Go to a")
+    // An outcome that leads nowhere does not lead back.
+    f.steps[2].outcomes = ["good"]
+    assert !f.goes_back(f.steps[2])
+}
+
+test "scripts that go back to what led to them cannot go round without anybody in between" {
+    let f = chain(["one", "two"])
+    for i in 0..2 { f.steps[i].script = "x" }
+    f.steps[1].from_any = true
+    assert f.check().errors.len() == 1 && f.check().errors[0].starts_with("one → two → one would never stop")
+    // Who comes back to a halt has to let it go on again.
+    f.steps[0].halt = true
+    assert f.check().errors.is_empty()
+    f.steps[0].halt = false
+    f.steps[0].script = ""
+    assert f.check().errors.is_empty()
+}

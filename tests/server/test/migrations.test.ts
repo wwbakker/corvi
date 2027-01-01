@@ -493,11 +493,11 @@ test("a change has no phase any more, and the work begins at the step that named
   const gone = await corvi.json("changes-archive", "GONE", "change.json");
   expect(gone).toMatchObject({ state: "Cancelled" });
   expect(gone).not.toHaveProperty("cancelledFrom");
-  const now = PHASED.replace(", phase: Ideation", "");
-  // Its work began, so there is no ticket to move any more.
-  const plain = now.replace("    phase: Implementation\n", "");
-  expect(await corvi.file("changes/PHASED/workflow.yaml")).toBe(plain);
-  expect(await corvi.file("workspaces/home/late.workflow.yaml")).toBe(plain);
+  // A step keeps the colour of its phase. Its work began, so there is no ticket to move any more.
+  const colored = (color: string): string =>
+    PHASED.replace("phase: Ideation", "color: teal").replace("phase: Implementation", `color: ${color}`);
+  expect(await corvi.file("changes/PHASED/workflow.yaml")).toBe(colored("blue"));
+  expect(await corvi.file("workspaces/home/late.workflow.yaml")).toBe(colored("purple"));
   expect(await corvi.file("projects/home/shop/ask.prompt.md")).toBe(
     "---\nlabel: Ask # us\nusableIn:\n  - change\n---\nWell?\n",
   );

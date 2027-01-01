@@ -78,12 +78,12 @@ fn begin_run(change: corvi_changes.Change, step: corvi_flow.FlowStep) -> (Going,
         .Ok(run_begun(now, corvi_base.now_text()))
     })
     if is_moved { return (.Moved, "") }
-    let mark = mark_of(begun?)
-    (run_now(change, step, mark), mark)
+    let flow = begun?
+    (run_now(change, step, flow), mark_of(flow))
 }
 
 /// Has a run begin that is written down.
-fn run_now(change: corvi_changes.Change, step: corvi_flow.FlowStep, mark: str) -> Going needs { Running, std.sys.Clock } {
+fn run_now(change: corvi_changes.Change, step: corvi_flow.FlowStep, flow: corvi_flow.Flow) -> Going needs { Running, std.sys.Clock } {
     if !step.action.is_empty() {
         return match (try Actions.act(change, step.action)) {
             .Ok(said) => .Ended { is_good: true, note: said }
@@ -96,8 +96,18 @@ fn run_now(change: corvi_changes.Change, step: corvi_flow.FlowStep, mark: str) -
         .Err(refusal) => return failed(refusal.message())
     }
     if !found.lacks.is_empty() { return .Held { why: found.lacks.clone() } }
-    if (try corvi_scripts.run_for_step(stage, found, (RUN, mark.clone()))) is .Err(refusal) { return failed(refusal.message()) }
+    close_ended(stage.place, change.id, marks_before(flow, step.id))
+    if (try corvi_scripts.run_for_step(stage, found, (RUN, mark_of(flow)))) is .Err(refusal) { return failed(refusal.message()) }
     .Runs
+}
+
+/// Closes the terminals of these runs that have ended, so that a step has one at most. One that cannot be closed stays, and so does
+/// what the user opened beside it.
+fn close_ended(place: corvi_terminals.Place, change: str, marks: [str]) needs { corvi_terminals.Terminals } {
+    for mark in marks {
+        let session = run_in(corvi_terminals.Terminals.sessions() ?? [], change, mark) ?? continue
+        if !session.is_alive() { let _ = try corvi_terminals.Terminals.act(place, .ClosePane { window: session.window(), pane: session.id.clone() }) }
+    }
 }
 
 /// The terminal of a run.
@@ -106,10 +116,12 @@ fn run_in(sessions: [corvi_terminals.Session], change: str, mark: str) -> Option
     .None
 }
 
-/// The window of the script that the step runs which a workflow is at; empty when none does.
+/// The window of the script of the step that a workflow is at: one that runs, or that failed and whose terminal is still there.
+/// Empty when there is none.
 fn window_of_run(change: str, flow: corvi_flow.Flow) -> str needs { corvi_terminals.Terminals } {
-    if !is_run_begun(flow) { return "" }
-    if run_in(corvi_terminals.Terminals.sessions() ?? [], change, mark_of(flow)) is .Some(session) { session.window() } else { "" }
+    let mark = mark_shown(flow)
+    if mark.is_empty() { return "" }
+    if run_in(corvi_terminals.Terminals.sessions() ?? [], change, mark) is .Some(session) { session.window() } else { "" }
 }
 
 /// How the run is getting on that began before, by what the terminals say.

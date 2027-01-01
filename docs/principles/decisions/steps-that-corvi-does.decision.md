@@ -17,7 +17,7 @@ reviewed: 2027-01-01
 | The run is written in the workflow's history before it begins | A server that stops in between does not run it twice. It can then not have run at all, which is told as a failure. |
 | The ways out are `ok` and `failed`, and no others | They are all that an exit code says. A step that has to choose is one for an agent. |
 | Without a way out for `failed` the workflow waits for the user | Going on would hide it, and trying again by itself could go on for ever. |
-| A script runs in a window of the change | It can be read, answered and stopped there, as every other script. |
+| A script runs in a window of the change | It can be read, answered and stopped there, as every other script. After a failure it stays until the step runs again, as the workflow keeps only how it ended. |
 | A script of the project needs the user's approval | Nobody clicks on it ([approvals](approve-what-runs-by-itself.decision.md)). |
 | A circle of only such steps is refused | Nothing in it would ever stop it. |
 | `start-ticket` is the only action | It is the one that the phases did. Another one comes when a workflow needs what no script can do. |

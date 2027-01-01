@@ -679,7 +679,7 @@ test "a name in the header keeps room in a narrow window, and a long one moves n
 }
 
 test "a menu in the header that has no room for its word says it whole" {
-    let d = Desk.opened([.Go(.Change { at: 2, view: .Dashboard }), .Pick { choice: .Step, option: 3 }])
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Dashboard }), .Pick { choice: .Step, option: 4 }])
     d.m.habits.window = Room { w: NARROW + 1.0, h: 840.0 }
     d.send(.Resize { width: NARROW + 1.0, height: 840.0 })
     let state = place_of("body/page/head/header/${choice_key(.Step)}")

@@ -44,12 +44,12 @@ priv fn agent_waits(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
 
 /// What Corvi runs for the step, or why that failed.
 priv fn run_told(m: Model, p: Palette, at: u64, flow: corvi_flow.Flow, mut v: ui.View<Msg>) {
-    if flow.has_failed() { return prose(mut v, "failed", "It did not go well: ${flow.why_failed()}.", 12.5, p.error) }
-    let .Some(note) = m.shelf.flow_notes.get_view(m.changes[at].id) else { return }
-    if note.run_window.is_empty() { return }
-    v.row("runs", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
-        clipped(mut v, "text", "Corvi runs the script of this step.", 12.5, ui.FACE_REGULAR, p.muted)
-        for one in m.terminals { if one.window == note.run_window { button(mut v, p, "window", "Open its terminal", .Quiet, .Project(.ShowWindow(note.run_window.clone()))) } }
+    let window = if m.shelf.flow_notes.get_view(m.changes[at].id) is .Some(note) { note.run_window.clone() } else { "" }
+    let has_failed = flow.has_failed()
+    if !has_failed && window.is_empty() { return }
+    v.row(if has_failed { "failed" } else { "runs" }, ui.Box { min_h: 30.0, gap: 8.0, align: .Center }) { mut v =>
+        if has_failed { prose(mut v, "text", "It did not go well: ${flow.why_failed()}.", 12.5, p.error) } else { clipped(mut v, "text", "Corvi runs the script of this step.", 12.5, ui.FACE_REGULAR, p.muted) }
+        for one in m.terminals { if one.window == window { button(mut v, p, "window", "Open its terminal", if has_failed { .Plain } else { .Quiet }, .Project(.ShowWindow(window.clone()))) } }
     }
 }
 
@@ -85,9 +85,9 @@ fn flow_history(m: Model, p: Palette, flow: corvi_flow.Flow, mut v: ui.View<Msg>
         let how = if one.outcome.is_empty() { "" } else { ": ${one.outcome}" }
         let what = match one.event { "done" => "$step$how → $to", "jump" => "Jumped to $step", "proceed" => "Continued at $step", "run" => "Corvi began $step", "failed" => "$step failed", _ => "Started at $step" }
         v.col_ix(i, ui.Box { gap: 2.0 }) { mut v =>
-            prose(mut v, "what", what, 12.5, p.text)
+            prose_in(mut v, "what", what, 12.0, p.mono, p.text)
             say(mut v, "when", "${m.shelf.zone.minute(one.at)} · by ${match one.by { "user" => "you", "corvi" => "Corvi", _ => "the agent" }}", 11.0, ui.FACE_REGULAR, p.muted)
-            if !one.note.is_empty() { prose(mut v, "note", one.note, 12.0, p.muted) }
+            if !one.note.is_empty() { prose_in(mut v, "note", one.note, 11.5, p.mono, p.muted) }
         }
     }
 }

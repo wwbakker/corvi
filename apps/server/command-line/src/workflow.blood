@@ -31,8 +31,9 @@ fn workflow_operations() -> Vec<Operation> {
             name: "workflow.jump", words: "workflow jump", tool: "workflow", summary: "move the current step by hand (halts do not apply)"
             takes: [
                 text("step", "a step's id, as workflow show lists it").filled().needed()
+                text("note", "why, for whoever does that step")
             ]
-            places: ["step"]
+            places: ["step", "note"]
         }
         Operation {
             name: "workflow.halt", words: "workflow halt", tool: "workflow", summary: "turn a step's halt (stop before entering it) on or off"
@@ -154,7 +155,7 @@ fn run_workflow(name: str, mut context: Context, given: Given) -> Outcome needs 
             }
         }
         "workflow.proceed" => step_after(context, "halt released", operate(context, "proceed", [])?)?
-        "workflow.jump" => step_after(context, "jumped to $step", operate(context, "jump", [("step", str_value(step))])?)?
+        "workflow.jump" => step_after(context, "jumped to $step", operate(context, "jump", [("step", str_value(step)), ("note", str_value(given.text("note") ?? ""))])?)?
         "workflow.halt" => {
             let halt = given.text("halt") ?? ""
             edited("halt $halt for $step", operate(context, "halt", [("step", str_value(step)), ("on", corvi_base.flag_value(halt == "on"))])?)

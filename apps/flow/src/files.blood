@@ -40,12 +40,14 @@ priv fn step_fields(json: str, at: str, mut step: FlowStep, mut reasons: Vec<str
     step.script = word(json, "script")
     step.action = word(json, "action")
     step.halt = flag(json, "halt", at, mut reasons)
+    step.color = word(json, "color")
+    step.from_any = flag(json, "fromAny", at, mut reasons)
     step.outcomes = step_names(json, at, mut reasons)
     for one in step.misfits(at) { reasons.push(one.clone()) }
     if !step.prompt.is_empty() && !step.instructions.is_empty() { reasons.push("${at}prompt: the instructions are those of the prompt, so the step has none of its own") }
 }
 
-priv const REFERENCED: [str; 8] = ["label", "kind", "prompt", "script", "action", "halt", "outcomes", "instructions"]
+priv const REFERENCED: [str; 10] = ["label", "kind", "prompt", "script", "action", "halt", "color", "fromAny", "outcomes", "instructions"]
 
 priv fn read_step(json: str, i: u64, mut reasons: Vec<str>) -> FlowStep {
     let at = "steps[$i]."
@@ -252,6 +254,8 @@ pub fn flow_filled(files: [FlowFile], at: u64, move flow: Flow, path: [u64]) -> 
         flow.steps[i].label = one.label.clone()
         flow.steps[i].kind = one.kind.clone()
         flow.steps[i].halt = one.halt
+        flow.steps[i].color = one.color.clone()
+        flow.steps[i].from_any = one.from_any
         flow.steps[i].prompt = one.prompt.clone()
         flow.steps[i].script = one.script.clone()
         flow.steps[i].action = one.action.clone()
@@ -328,6 +332,8 @@ priv fn Flow.fields(f: Flow, is_template: bool) -> Vec<(str, str)> {
             own.push(("label", std.json.encode(one.label)))
             own.append_cloned(one.action_fields())
             if one.halt { own.push(("halt", "true")) }
+            put_text(mut own, "color", one.color)
+            if one.from_any { own.push(("fromAny", "true")) }
             if one.outcomes.len() > 0 { own.push(("outcomes", texts_json(one.outcomes))) }
         }
         own.push(("position", corvi_text.json_object([("x", round_json(one.position.x)), ("y", round_json(one.position.y))])))
@@ -468,6 +474,8 @@ pub fn FlowStep.file_text(s: FlowStep) -> str {
     let out = "---\nlabel:${corvi_text.yaml_block(std.json.encode(s.label), 0)}\n"
     for (name, raw) in s.action_fields() { out.push("$name:${corvi_text.yaml_block(raw, 0)}\n") }
     if s.halt { out.push("halt: true\n") }
+    if !s.color.is_empty() { out.push("color: ${s.color}\n") }
+    if s.from_any { out.push("fromAny: true\n") }
     if s.outcomes.len() > 0 { out.push("outcomes:${corvi_text.yaml_block(texts_json(s.outcomes), 0)}\n") }
     let body = if s.prompt.is_empty() { s.instructions.trim() } else { "" }
     "$out---\n${if body.is_empty() { "" } else { "$body\n" }}"

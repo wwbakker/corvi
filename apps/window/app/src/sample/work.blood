@@ -4,15 +4,15 @@ namespace corvi_desktop
 /// The moment at which it is as it is.
 const SAMPLE_NOW: str = "2026-11-20T14:40:00Z"
 
-priv struct Step { name: str, id: str, by_user: bool = false }
+priv struct Step { name: str, id: str, by_user: bool = false, color: str }
 
 /// The workflow every sample change follows.
 const STEPS: [Step; 5] = [
-    Step { name: "Plan", id: "plan" },
-    Step { name: "Implement", id: "implement" },
-    Step { name: "Agent review", id: "review" },
-    Step { name: "Commit, PR, checks", id: "commit-pr-checks" },
-    Step { name: "Human review", id: "human-review", by_user: true },
+    Step { name: "Plan", id: "plan", color: "teal" },
+    Step { name: "Implement", id: "implement", color: "blue" },
+    Step { name: "Agent review", id: "review", color: "purple" },
+    Step { name: "Commit, PR, checks", id: "commit-pr-checks", color: "purple" },
+    Step { name: "Human review", id: "human-review", by_user: true, color: "purple" },
 ]
 
 /// The workflow every sample change follows, at one of its steps.
@@ -21,7 +21,7 @@ fn sample_flow(now: u64) -> corvi_flow.Flow {
     let edges: Vec<corvi_flow.FlowEdge> = []
     for i in 0..STEPS.len() {
         steps.push(corvi_flow.FlowStep {
-            id: STEPS[i].id, label: STEPS[i].name, kind: if STEPS[i].by_user { "user" } else { "agent" }, halt: false
+            id: STEPS[i].id, label: STEPS[i].name, kind: if STEPS[i].by_user { "user" } else { "agent" }, halt: false, color: STEPS[i].color
             outcomes: if STEPS[i].id == "review" { ["approved", "changes-requested"] } else { [] }, position: corvi_flow.Position { x: 0.0, y: i.to_f64() * 130.0 }
             instructions: "Do what the plan of {id} says of this step, and leave a note for the next one."
         })
@@ -30,6 +30,10 @@ fn sample_flow(now: u64) -> corvi_flow.Flow {
         if is_review { edges.push(corvi_flow.FlowEdge { from: "review", to: "implement", outcome: "changes-requested" }) }
     }
     steps[STEPS.len() - 1].halt = true
+    steps.push(corvi_flow.FlowStep {
+        id: "blocked", label: "Blocked", kind: "user", halt: false, color: "red", from_any: true, outcomes: [], position: corvi_flow.Position { x: -260.0, y: 260.0 }
+        instructions: "For work that cannot go on until somebody does something that the agent cannot."
+    })
     let history: Vec<corvi_flow.FlowEvent> = [corvi_flow.FlowEvent { at: "2026-11-20T09:00:00Z", by: "user", event: "attach", step: "plan" }]
     for i in 0..now { history.push(corvi_flow.FlowEvent { at: "2026-11-20T1$i:20:00Z", by: "agent", event: "done", step: STEPS[i].id, to: STEPS[i + 1].id, note: if i == 0 { "The plan is in PLAN.md." } else { "" } }) }
     // One of them has checks that Corvi runs, and they failed.
@@ -60,6 +64,7 @@ fn sample_tools(kind: str) -> Vec<corvi_api.FlowTool> {
             let (step, _) = corvi_flow.step_in(one.text)
             tool.kind = step.kind.clone()
             tool.halt = step.halt
+            tool.color = step.color.clone()
             tool.outcomes = step.outcomes.clone()
         }
         out.push(tool)
@@ -75,7 +80,7 @@ fn sample_scripted(all: [corvi_api.Runnable]) -> Vec<corvi_api.FlowTool> {
     }
 }
 
-fn sample_actions() -> Vec<corvi_api.FlowTool> { corvi_flow.action_steps().map { it => corvi_api.FlowTool { key: it.id.clone(), id: it.id.clone(), label: it.label.clone(), kind: it.kind.clone(), action: it.action.clone(), halt: false, instructions: "" } } }
+fn sample_actions() -> Vec<corvi_api.FlowTool> { corvi_flow.action_steps().map { it => corvi_api.FlowTool { key: it.id.clone(), id: it.id.clone(), label: it.label.clone(), color: it.color.clone(), kind: it.kind.clone(), action: it.action.clone(), halt: false, instructions: "" } } }
 
 const SAMPLE_PLAN: str = "# What this change is for
 
@@ -146,13 +151,16 @@ fn sample_window(id: str, label: str, icon: str, state: str, waits: bool, active
     }
 }
 
+/// The terminal of the checks that failed.
+const FAILED_IN: str = "w7"
+
 /// The terminals, by the change they are of.
 fn sample_windows() -> Map<str, Vec<corvi_api.Window>> {
     let out: Map<str, Vec<corvi_api.Window>> = Map.new()
     out.insert("PROJ-140", [sample_window("w1", "claude", "agent", "", true, true)])
     out.insert("PROJ-131", [sample_window("w2", "claude", "agent", "ok", false, true), sample_window("w3", "tests", "shell", "", false, false)])
     out.insert("PROJ-128", [sample_window("w4", "pi", "agent", "ok", false, true)])
-    out.insert("PROJ-119", [sample_window("w5", "claude", "agent", "", true, true)])
+    out.insert("PROJ-119", [sample_window("w5", "claude", "agent", "", true, true), sample_window(FAILED_IN, "Run the checks", "shell", "", false, false)])
     out.insert("docs-quick-start", [sample_window("w6", "claude", "agent", "", false, true)])
     out
 }

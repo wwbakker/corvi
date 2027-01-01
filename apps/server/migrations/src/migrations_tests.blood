@@ -274,7 +274,7 @@ fn began(step: str) -> bool { phase_of(step, [], .None) == IMPLEMENTATION }
 
 test "a workflow moves the ticket before the step that did so by its phase, and the rest of it stays" {
     let text = "label: Own # mine\nstart: a\nsteps:\n  # first\n  - id: a\n    label: A\n    phase: Ideation\n    instructions: |-\n      phase: Implementation\n  - id: b\n    phase: Implementation # now\n    label: B\n  - { id: c, step: review }\nedges:\n  - { from: a, to: b } # on\n  - { from: c, to: b, outcome: again }\n"
-    let plain = "label: Own # mine\nstart: a\nsteps:\n  # first\n  - id: a\n    label: A\n    instructions: |-\n      phase: Implementation\n  - id: b\n    label: B\n  - { id: c, step: review }\nedges:\n  - { from: a, to: b } # on\n  - { from: c, to: b, outcome: again }\n"
+    let plain = "label: Own # mine\nstart: a\nsteps:\n  # first\n  - id: a\n    label: A\n    instructions: |-\n      phase: Implementation\n    color: teal\n  - id: b\n    label: B\n    color: blue\n  - { id: c, step: review }\nedges:\n  - { from: a, to: b } # on\n  - { from: c, to: b, outcome: again }\n"
     std.test.assert_eq("without tickets", workflow_without_phases(text, { _ => false }), .Some(plain))
     let next = workflow_without_phases(text, { it => began(it) }) ?? ""
     let read = corvi_flow.flow_in(next, "own")
@@ -349,7 +349,8 @@ test "a file that was offered in some phases is offered in every change, and in 
     for (kind, was, now) in [
         (corvi_configuration.Kind.Prompt, "label: A # mine\nphases: [Ideation]\ntarget: new", "label: A # mine\ntarget: new\nusableIn:\n  - change"), (.Script, "label: A\nphases: []", "label: A")
         (.Script, "label: A\nusableIn: [change, project]\nphases:\n  - Blocked", "label: A\nusableIn: [change, project]"), (.Subagent, "label: A\nphases: [ Implementation, Verification ]", "label: A")
-        (.Step, "label: A\nphase: Implementation\nhalt: true", "label: A\nhalt: true"), (.Step, "label: A\nphase: Verification", "label: A"), (.Harness, "label: A\nphases: [x]", "label: A\nphases: [x]")
+        (.Step, "label: A\nphase: Implementation\nhalt: true", "label: A\nhalt: true\ncolor: blue"), (.Step, "label: A\nphase: Verification", "label: A\ncolor: purple")
+        (.Step, "label: A\nphase: Blocked\ncolor: green", "label: A\ncolor: green"), (.Step, "label: A\nphase: Cancelled", "label: A"), (.Harness, "label: A\nphases: [x]", "label: A\nphases: [x]")
     ] {
         let file = corvi_configuration.ConfigFile { kind, id: "a", relative: "a", source: .Workspace, text: "---\n$was\n---\nphase: stays\n" }
         let next = file_without_phases(file) ?? ""

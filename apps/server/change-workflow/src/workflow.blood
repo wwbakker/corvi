@@ -29,7 +29,7 @@ pub fn pointer(change: corvi_changes.Change) -> Option<corvi_api.FlowPointer> ne
     let flow = flow_of(change) ?? return .None
     if !flow.active { return .None }
     let is_yours = flow.status != "finished" && flow.steps.any({ it => it.id == flow.current && it.kind == "user" })
-    .Some(corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone(), is_yours: .Some(is_yours) })
+    .Some(corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone(), is_yours: .Some(is_yours), color: if step_at(flow, flow.current) is .Some(step) { step.color.clone() } else { "" } })
 }
 
 /// Why a workflow is not written: by its rules, or by something else.

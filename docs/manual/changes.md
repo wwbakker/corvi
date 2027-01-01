@@ -191,11 +191,16 @@ step button reads **Workflow disabled**. You can still edit it and jump it to an
 **Enable** (`corvi workflow on`) picks it up where it was.
 
 The **Workflow** tab draws the steps as a graph, the current one outlined: green while it is worked on,
-yellow when the workflow is halted before it, waiting for you. A finished step carries a ✓ and how often.
+yellow when the workflow is halted before it, waiting for you. A finished step carries a ✓ and how often. The stripe at its left is the
+step's colour.
 
-- **Add a step** by dragging one from the **Steps catalogue** onto the drawing; **New** is an empty one. Select a
-  step to edit it under the catalogue, in **Step properties**: its name, id, [action](#what-a-step-does), halt, instructions and
-  outcomes. With nothing selected they are the **Workflow properties**. Drag the line between the two to size them.
+- **+ Add step**, at the top right of the drawing, lists what a step can be: **New** is an empty one, and the others are the workflow steps,
+  prompts and scripts there are, and what Corvi does itself. Choose one to read what is in it. The step comes beside the one that is
+  selected and in its [block](configuration.md#workflow-templates-and-workflow-steps), or else under the others.
+- Select a step to edit it in **Step properties**: its name, id, [action](#what-a-step-does), colour, halt, instructions and
+  outcomes. With nothing selected they are the **Workflow properties**. **History** is under them: who finished which step, which
+  way, and the note they left. Drag the line between the two to size them.
+- **Colour** is the one of the change's label and bar in the list of changes while it is at the step. A step without one is grey.
 - **Connect** by dragging from the dot under a step to another step or to **End**; dragging from
   **Start** sets where the workflow begins. **Delete** removes the selected step or connection, after
   asking. What led to a deleted step leads on to where it led, when that is one place. The step the workflow is at cannot be deleted. Ctrl-, ⌘- or Shift-click steps, or draw a box
@@ -204,20 +209,17 @@ yellow when the workflow is halted before it, waiting for you. A finished step c
   takes one of them, or **any outcome**. An outcome without an arrow is marked, and the step cannot be
   finished with it.
 - **Right-click** a step to jump the workflow there, toggle its halt, make it the start, duplicate it, or
-  **Save to the catalogue…**, which every catalogue then offers.
+  **Save to the workflow steps…**, which **+ Add step** then offers in every change.
 
 Everything stays editable while the workflow runs; an edit made while an agent moved the workflow is
 refused and the tab re-reads. The tab warns about a step nothing leads to, an unconnected outcome and an
-agent step without instructions, at the bottom left of the drawing; its zoom is at the bottom right. **History**, at the
-end of the workflow properties, says who finished which step, which
-way, and the note they left.
+agent step without instructions, at the bottom left of the drawing; its zoom is at the bottom right.
 
 Steps that came from a template inside the template
 ([blocks](configuration.md#workflow-templates-and-workflow-steps)) are drawn in a frame with that
 workflow's name. They are ordinary steps of this change: jump to them, halt before them and edit them
 like the others. Click the frame's name to edit the instructions that apply to all of its steps;
-**Open template** in its properties goes to the template they were copied from, also when it is turned off. A
-step dropped inside a frame joins that block. The tab's status, the history and the step button's
+**Open template** in its properties goes to the template they were copied from, also when it is turned off. The tab's status, the history and the step button's
 jumps name such a step with its block (**Feature › Plan**).
 
 The step button in the title row names the current step. **Follow the workflow** pastes the `workflow`
@@ -231,6 +233,17 @@ on stops the workflow on arrival: the status is *waiting* until you say continue
 button, or tell the agent, which runs `workflow proceed`). Turning a halt off releases the
 workflow if it is waiting there; a jump ignores halts.
 
+### A step that every step can go to
+
+Some work can come up anywhere, such as being blocked. With **Every step can go here** in its properties (`fromAny: true` in its file) a step
+needs no arrow that leads to it. An agent reads at each of its own steps that it can go there, when that is for (the first paragraph of the
+step's instructions), and how: `workflow jump <step> "<why>"`. You go there from the step button or the step's menu, which ask you why. Who does the step reads that.
+
+Without an arrow out of it, finishing the step goes back to the step that was left for it, with the note you give. A halt that
+held there still does, and a workflow that was finished is finished again. When the step that was left is deleted meanwhile, jump to the one to go on with. With an arrow it goes where that leads.
+
+**Blocked**, in the shipped **Feature**, is such a step, and only you can finish it: the work waits there until you have done what it needs.
+
 ### What a step does
 
 A step has one **Action**. Click it in the step's properties to choose another:
@@ -242,7 +255,7 @@ A step has one **Action**. Click it in the step's properties to choose another:
 - **A script** or **Start the ticket**: [Corvi does it](#steps-that-corvi-does).
 
 The prompts and scripts are those of the change's workspace, its project and its repositories (`.corvi/`), the same as in its
-**Actions** menu, and each says where it is from. They are in the catalogue too: drag one onto the drawing for a step that does only that.
+**Actions** menu, and each says where it is from. **+ Add step** has them too, for a step that does only that.
 
 ### Steps that Corvi does
 
@@ -255,7 +268,8 @@ Not every step needs an agent or you. Two [actions](#what-a-step-does) are done 
 
 Corvi runs the step when the workflow comes to it, and goes on by how it ended: an arrow for `ok`, and one for `failed` when you
 draw it. With a note of what went wrong, a failed check can so send the work back to the agent. Without an arrow for `failed`
-the workflow waits for you: **Run it again**, or jump to another step.
+the workflow waits for you: **Run it again**, or jump to another step. **Open its terminal** shows what a script printed: after a failure
+its window stays until the step runs again.
 
 - It runs once each time the workflow comes there. A restart of Corvi does not run it a second time. A workflow that is disabled
   meanwhile does not move; it goes on by how the script ended when you enable it.
@@ -330,8 +344,8 @@ asking, but a step file only with `--overwrite`.
 
 A workspace starts with a copy of these, yours to edit (see
 [configuration](configuration.md#the-built-in-files)). The template **Feature** is Plan → Start the ticket → Implement → Agent review, where a reviewer subagent either sends
-the work back (`changes-requested`) or ends it (`approved`), with no halts. The shipped steps also
-include **Human review** (a user step) and **Commit, PR, checks**, which commits, opens the pull request
+the work back (`changes-requested`) or ends it (`approved`), with no halts. From each of them it can go to
+[**Blocked**](#a-step-that-every-step-can-go-to). The shipped steps also include **Human review** (a user step) and **Commit, PR, checks**, which commits, opens the pull request
 and watches its checks until they pass, and never merges it.
 
 ## Names, state, and ordering

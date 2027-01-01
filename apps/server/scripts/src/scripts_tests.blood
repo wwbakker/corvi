@@ -70,9 +70,11 @@ test "one that is off is not offered and hides others all the same" {
     std.test.assert_eq("off", refusal(all, "test"), "\"Mine\" is turned off")
 }
 
-fn said(text: str) -> str {
+fn said(text: str) -> str { said_of(text, { script => opening_of(script, "workspace:run", "ls") }) }
+
+fn said_of(text: str, opened: |corvi_configuration.Script| -> corvi_terminals.Opening) -> str {
     let Ok(script) = corvi_configuration.read_script("---\nlabel: Run\ntarget: new\n$text---\nls\n") else { return "it does not read" }
-    let opening = opening_of(script, "workspace:run", "ls")
+    let opening = opened(script)
     let facts: Vec<str> = opening.facts.map { it => "${it.0}=${it.1}" }
     "${word_of(opening.stays)} ${word_of(opening.is_told)} ${opening.label} ${std.text.join(facts, " ")}"
 }
@@ -86,6 +88,12 @@ test "a window stays as long as somebody can want to see what went wrong" {
     std.test.assert_eq("told and gone", said("notify: true\nkeepOpen: false\n"), "on-failure always Run script=Run announceEnd=Run")
     std.test.assert_eq("told of failures", said("notify: on-failure\n"), "on-failure on-failure Run script=Run")
     std.test.assert_eq("for a new checkout", said("onCreate: true\n"), "never never  setup=Run setupKey=workspace:run")
+}
+
+test "the window of a step's script stays when it fails, also when its file asks for nothing" {
+    for (text, expected) in [
+        ("", "on-failure never Run "), ("onCreate: true\n", "on-failure never Run "), ("keepOpen: true\n", "always never Run script=Run"), ("notify: on-failure\n", "on-failure on-failure Run script=Run")
+    ] { std.test.assert_eq(text, said_of(text, { script => opening_for_step(script, "workspace:run", "ls") }), expected) }
 }
 
 fn window(id: str, icon: str, is_active: bool) -> corvi_api.Window {

@@ -58,10 +58,10 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "change-workflow", msgs: [change(.Workflow)] }
         Scene { name: "change-workflow-failed", msgs: [.Go(.Change { at: 4, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["commit-pr-checks"])))] }
         Scene { name: "change-workflow-step", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["review"])))] }
-        Scene { name: "change-workflow-action", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["review"]))), .Bench(.Ask(.Action { step: "review" })), .Bench(.PickAction("script workspace:run-the-checks"))] }
-        Scene { name: "change-workflow-add", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Tool("workspace:agent-review")))] }
-        Scene { name: "change-workflow-history", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.History)] }
+        Scene { name: "change-workflow-action", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["review"]))), .Bench(.Ask(.Action { step: "review" })), .Bench(.PickTile("script workspace:run-the-checks"))] }
+        Scene { name: "change-workflow-add", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Ask(.Add)), .Bench(.PickTile("workspace:agent-review"))] }
         Scene { name: "change-workflow-outcome", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Join { from: "implement", to: "human-review" })] }
+        Scene { name: "change-workflow-blocked", msgs: [change(.Workflow), .Bench(.Jump("blocked"))] }
         Scene { name: "change-workflow-finish", msgs: [change(.Plan), .Bench(.Ask(.Finish { what: "Finish: approved → the end", outcome: "approved" }))] }
         Scene { name: "change-workflow-save", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Ask(.Save { step: "", steps: [] }))] }
         Scene { name: "change-dashboard", msgs: [change(.Dashboard)] }

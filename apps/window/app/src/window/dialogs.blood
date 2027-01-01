@@ -70,7 +70,7 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
 }
 
 /// How much wider than the rest a list in the dialog is, by what it leaves around its tiles.
-fn Model.dialog_edge(m: Model) -> f32 { if m.dialog() == .Some(.Bench) && m.bench.ask is .Action { .. } { TILES_EDGE } else { 0.0 } }
+fn Model.dialog_edge(m: Model) -> f32 { if m.dialog() == .Some(.Bench) && m.bench.has_tiles() { TILES_EDGE } else { 0.0 } }
 
 fn title(mut v: ui.View<Msg>, p: Palette, text: str) { say(mut v, "title", text, 16.0, ui.FACE_SEMIBOLD, p.text) }
 

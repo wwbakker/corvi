@@ -65,7 +65,7 @@ fn summary(known: corvi_configuration.Known, at: u64) -> corvi_api.FlowTemplate 
 fn tool(step: corvi_flow.FlowStep, key: str, name: str) -> corvi_api.FlowTool {
     corvi_api.FlowTool {
         key: key.clone(), id: step.id.clone(), name: name.clone(), label: step.label.clone(), kind: step.kind.clone(), prompt: step.prompt.clone(), script: step.script.clone(), action: step.action.clone()
-        halt: step.halt, outcomes: step.outcomes.clone(), instructions: step.instructions.clone()
+        halt: step.halt, color: step.color.clone(), from_any: step.from_any, outcomes: step.outcomes.clone(), instructions: step.instructions.clone()
     }
 }
 

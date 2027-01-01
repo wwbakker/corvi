@@ -8,8 +8,6 @@ pub enum Chosen {
     Way(u64)
     /// The frame around steps that came in together.
     Block(str)
-    /// Something that can be added, by its key.
-    Tool(str)
 }
 
 /// What the pointer holds.
@@ -40,11 +38,15 @@ pub enum BenchAsk {
     Save { step: str, steps: Vec<str> }
     /// What this step does, out of all that a step can do.
     Action { step: str }
+    /// Which step to add, out of all that there are.
+    Add
     /// Finish the step the workflow is at, with a note for the next one; `what` is what that is called.
     Finish { what: str, outcome: str }
+    /// Go to a step that every step can go to, with a note of why.
+    Aside { what: str, step: str }
 }
 
-/// Where something that can be added is in the catalogue.
+/// Which kind of thing it is that can be added.
 @derive(Copy, Eq, Show)
 pub enum Rack { Steps, Actions, Prompts, Scripts, Blocks }
 
@@ -73,8 +75,6 @@ pub struct Bench {
     pub has_tools: bool = false
     priv laid: str = ""
     pub chosen: Chosen = Chosen.Nothing
-    /// What happened to the workflow is unfolded.
-    pub has_history: bool = false
     /// How large it is drawn at most: a wide one is made to fit.
     pub zoom: f32 = 1.0
     pub room: ui.Size = ui.Size { w: 0.0, h: 0.0 }
@@ -82,12 +82,10 @@ pub struct Bench {
     pub width: f32 = 1000.0
     /// The height of what is beside it; nothing until it was measured.
     pub side_h: f32 = 0.0
-    /// Where the drawing is in the window, for what is dragged onto it, and the part of it that is in sight.
+    /// Where the drawing is in the window, and the part of the window that it is seen through.
     pub corner: Spot = Spot { x: 0.0, y: 0.0 }
     pub sight: Area = Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     priv grip: Grip = Grip.Nothing
-    /// A step to add that is dragged, and where it is in the window.
-    priv carried: Option<(str, Spot)> = Option.None
     /// Why the last edit was not made.
     pub refusal: str = ""
     /// The field that is typed in, and what is in it.
@@ -99,7 +97,7 @@ pub struct Bench {
     /// The source and the repository of an open template, which what it names is looked up from.
     pub source: str = ""
     pub origin: str = ""
-    /// What is chosen for the step in the dialog about what it does, by its key.
+    /// The tile that is chosen in the dialog, by the key of what it is.
     pub picked: str = ""
     pub problem: str = ""
     pub is_busy: bool = false
@@ -112,7 +110,7 @@ pub fn Bench.empty() -> Bench { Bench {} }
 
 /// Draw what is of another now: only how large, and what is beside it, stays as it was.
 pub fn Bench.turn_to(mut b: Bench, of: str) {
-    if b.of != of { b = Bench { of: of.clone(), has_history: b.has_history, zoom: b.zoom, room: b.room, width: b.width, side_h: b.side_h } }
+    if b.of != of { b = Bench { of: of.clone(), zoom: b.zoom, room: b.room, width: b.width, side_h: b.side_h } }
 }
 
 /// Whether the template is drawn as it is now, by all that it says; from now on it is.
@@ -149,9 +147,6 @@ pub fn Bench.lay(mut b: Bench, files: Vec<corvi_flow.FlowFile>, at: u64) {
     b.has_tools = true
 }
 
-/// Whether a step to add is on its way to the drawing.
-pub fn Bench.is_carrying(b: Bench) -> bool { b.carried is .Some(_) }
-
 /// Nothing is drawn.
 pub fn Bench.clear(mut b: Bench) {
     b.grip = .Nothing
@@ -182,7 +177,7 @@ pub fn Bench.actions(b: Bench) -> Vec<BenchTool> {
     ]
     for one in b.tools {
         if one.rack is .Steps | .Blocks { continue }
-        out.push(BenchTool { key: one.key.clone(), step: one.step.clone(), inner: .None, rack: one.rack, place: if one.rack == .Actions { "Corvi does it" } else { one.place.clone() } })
+        out.push(one.clone())
     }
     out
 }
@@ -248,13 +243,29 @@ pub fn Bench.with_action(b: Bench, given: corvi_flow.Flow, id: str, key: str) ->
     (flow, std.text.join(lost, " "))
 }
 
+/// What the tiles of the dialog are: all that can be added, or all that a step can do.
+pub fn Bench.choices(b: Bench) -> Vec<BenchTool> { if b.ask is .Add { b.tools.clone() } else { b.actions() } }
+
+/// Whether the dialog is one of tiles.
+pub fn Bench.has_tiles(b: Bench) -> bool { b.ask is .Add | .Action { .. } }
+
+/// The one of those that is chosen; none when that is not among them.
+pub fn Bench.choice(b: Bench) -> Option<BenchTool> {
+    for one in b.choices() { if one.key == b.picked { return .Some(one.clone()) } }
+    .None
+}
+
+pub const EMPTY: str = "new"
+/// Where a step is from that no file has.
+pub const CORVIS: str = "Corvi does it"
+
 /// A step with nothing in it yet, to start from.
 pub fn empty_tool() -> BenchTool {
-    BenchTool { key: "new", inner: .None, step: bare_step("new", "New", "agent") }
+    BenchTool { key: EMPTY, inner: .None, step: bare_step("new", "New", "agent"), place: "with nothing in it yet" }
 }
 
 /// What Corvi can do itself, as steps.
-fn action_tools() -> Vec<BenchTool> { corvi_flow.action_steps().map { it => BenchTool { key: tool_key(.Actions, it.id), inner: .None, rack: .Actions, step: it.clone() } } }
+fn action_tools() -> Vec<BenchTool> { corvi_flow.action_steps().map { it => BenchTool { key: tool_key(.Actions, it.id), inner: .None, rack: .Actions, step: it.clone(), place: CORVIS } } }
 
 /// An empty step, what Corvi does itself, and what a template can point to, by the shortest name each has there.
 priv fn tools_of(files: Vec<corvi_flow.FlowFile>, at: u64) -> Vec<BenchTool> {
@@ -325,11 +336,6 @@ fn Bench.is_chosen(b: Bench, id: str) -> bool { b.chosen is .Steps(ids) && ids.c
 /// The one step that is chosen.
 pub fn Bench.step(b: Bench) -> Option<corvi_flow.FlowStep> {
     if b.chosen is .Steps(ids) && ids.len() == 1 && b.flow is .Some(flow) && flow.place(ids[0]) is .Some(at) { .Some(flow.steps[at].clone()) } else { .None }
-}
-
-pub fn Bench.tool(b: Bench, key: str) -> Option<u64> {
-    for i in 0..b.tools.len() { if b.tools[i].key == key { return .Some(i) } }
-    .None
 }
 
 /// Whether what a step does is said by a file it points to.

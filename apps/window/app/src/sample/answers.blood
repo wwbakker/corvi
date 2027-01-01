@@ -126,7 +126,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
         }
         "workflow-pointers" => {
             let out: Map<str, corvi_api.FlowPointer> = Map.new()
-            for (id, flow) in s.flows.entries() { out.insert(id.clone(), corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone() }) }
+            for (id, flow) in s.flows.entries() { out.insert(id.clone(), corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone(), color: if flow.place(flow.current) is .Some(at) { flow.steps[at].color.clone() } else { "" } }) }
             .Some(std.json.encode(out))
         }
         "questions" => .Some(std.json.encode(s.questions))
@@ -179,7 +179,8 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
 priv fn Sample.flow_answer(s: Sample, change: str) -> str {
     let flow: Option<corvi_flow.Flow> = .None
     if s.flows.get_view(change) is .Some(found) { flow = .Some(found.to_owned()) }
-    std.json.encode(corvi_flow.FlowAnswer { workflow: move flow, revision: "1", problems: [] })
+    let run_window = if flow is .Some(it) && it.has_failed() { FAILED_IN } else { "" }
+    std.json.encode(corvi_flow.FlowAnswer { workflow: move flow, revision: "1", problems: [], run_window })
 }
 
 priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {

@@ -65,7 +65,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   workflow await [--wait-seconds <wait-seconds>]
                                       wait while the workflow is at a script or action step, which Corvi does itself, and read the step that it comes to; a timeout says that it still is
   workflow proceed                    release a halt, once the user said continue
-  workflow jump <step>                move the current step by hand (halts do not apply)
+  workflow jump <step> [<note>]       move the current step by hand (halts do not apply)
   workflow halt <step> <halt>         turn a step's halt (stop before entering it) on or off
   workflow add <template> [--after <after>]
                                       add a step to this workflow, optionally right after another: a copy of a workflow step, an action, or a step of a prompt or a script
@@ -182,7 +182,7 @@ usage: corvi workflow <command> [args]
   await [--wait-seconds <wait-seconds>]
                                       wait while the workflow is at a script or action step, which Corvi does itself, and read the step that it comes to; a timeout says that it still is
   proceed                             release a halt, once the user said continue
-  jump <step>                         move the current step by hand (halts do not apply)
+  jump <step> [<note>]                move the current step by hand (halts do not apply)
   halt <step> <halt>                  turn a step's halt (stop before entering it) on or off
   add <template> [--after <after>]    add a step to this workflow, optionally right after another: a copy of a workflow step, an action, or a step of a prompt or a script
   remove <step>                       take a step out (its ways in reconnect to its one way out; the start moves to the step after it)

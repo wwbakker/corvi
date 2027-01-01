@@ -176,4 +176,6 @@ pub struct FlowPointer {
     status: str
     /// Whether only the user can finish the step that it is at; none from an older Corvi.
     @std.Json(rename: "yours", omit_empty) is_yours: Option<bool> = .None
+    /// The colour that its step has: "teal", "blue", "purple", "red", "yellow" or "green". Empty: none.
+    @std.Json(omit_empty) color: str = ""
 }

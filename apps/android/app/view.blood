@@ -396,7 +396,7 @@ priv fn loose_row(m: corvi.Model, workspace: str, h: f32, space: Space, mut v: u
 priv fn change_row(m: corvi.Model, c: corvi_api.Change, h: f32, space: Space, mut v: ui.View<Tap>) {
     let p = space.colors
     let step = m.step_of(c.id)
-    let color = if m.is_yours(c.id) { p.warn } else if step.is_empty() { p.faint } else if m.is_through(c.id) { p.ok } else { p.info }
+    let color = if step.is_empty() { p.faint } else if m.is_through(c.id) { p.ok } else { p.named(m.step_color(c.id)) }
     let runner = m.busiest(.Change { id: c.id.clone() })
     let waits = m.waits_of_change(c.id)
     let number = m.number_of(c) ?? ""

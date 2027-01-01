@@ -614,7 +614,7 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
         .Step => if at is .Some(i) {
             if m.flow_of(i) is .Some(flow) {
                 let moves = flow.moves()
-                if option < moves.len() { if moves[option].1.op == "done" { m.ask_finish(moves[option].0, moves[option].1.outcome) } else { m.operate(moves[option].1) } }
+                if option < moves.len() { m.ask_move(flow, moves[option].0, moves[option].1) }
             }
         }
         // Its items say themselves what they do.

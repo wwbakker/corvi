@@ -328,7 +328,7 @@ priv fn view_parts(view: ChangeView, mut slots: Vec<Option<KeyCap>>) {
     match view {
         .Plan => slots.append_move([part(["${VIEW_PLACE}/view-head"]), part([VIEW_PLACE])])
         .Workflow => {
-            slots.push(part(["${VIEW_PLACE}/workflow-head", "${VIEW_PLACE}/waits", "${VIEW_PLACE}/none"]))
+            slots.push(part(["${VIEW_PLACE}/workflow-head", "${VIEW_PLACE}/waits", "${VIEW_PLACE}/failed", "${VIEW_PLACE}/runs", "${VIEW_PLACE}/none"]))
             bench_parts_in(VIEW_PLACE, mut slots)
         }
         .Dashboard => slots.append_move([part(["${VIEW_PLACE}/dashboard/cards/notes"]), part(["${VIEW_PLACE}/dashboard"])])
@@ -338,9 +338,9 @@ priv fn view_parts(view: ChangeView, mut slots: Vec<Option<KeyCap>>) {
     }
 }
 
-/// The drawing of a workflow, what is beside that, and the fields of what is chosen.
+/// The drawing of a workflow, the fields of what is chosen, and what happened.
 priv fn bench_parts_in(place: str, mut slots: Vec<Option<KeyCap>>) {
-    for one in ["graph", "side/catalogue", "side/about"] { slots.push(part(["$place/bench/$one"])) }
+    for one in ["graph", "side/about", "side/history"] { slots.push(part(["$place/bench/$one"])) }
 }
 
 /// What is in the open view of a project.

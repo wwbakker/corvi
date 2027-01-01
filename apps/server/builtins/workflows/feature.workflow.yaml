@@ -4,9 +4,17 @@ start: plan
 # itself: `instructions`, or a `prompt`, a `script` or an `action` by its name.
 steps:
   - { id: plan, step: plan, position: { x: 0, y: 0 } }
-  - { id: start-ticket, label: Start the ticket, action: start-ticket, position: { x: 0, y: 160 } }
+  - {
+      id: start-ticket,
+      label: Start the ticket,
+      action: start-ticket,
+      color: blue,
+      position: { x: 0, y: 160 },
+    }
   - { id: implement, step: implement, position: { x: 0, y: 320 } }
   - { id: review, step: agent-review, position: { x: 0, y: 480 } }
+  # Every step can go to this one, and it goes back to the step that it was at.
+  - { id: blocked, step: blocked, position: { x: -280, y: 320 } }
 edges:
   - { from: plan, to: start-ticket }
   - { from: start-ticket, to: implement, outcome: ok }

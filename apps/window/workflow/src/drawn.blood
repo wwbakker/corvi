@@ -19,7 +19,7 @@ pub fn paint_bench<Msg>(b: Bench, p: Palette, flow: corvi_flow.Flow, map: BenchM
             if name.is_empty() { continue }
             let at = map.point(road.name)
             let color = if b.chosen == .Way(way) { p.accent } else if road.is_back { p.warn } else { p.muted }
-            v.col("name-$way", set_at(at.x, at.y)) { mut v => say(mut v, "text", name, 11.5 * map.zoom, ui.FACE_REGULAR, color) }
+            v.col("name-$way", set_at(at.x, at.y)) { mut v => say(mut v, "text", name, 11.0 * map.zoom, p.mono, color) }
         }
         end_box(p, "start", "Start", map.shown(map.start), map.zoom, p.ok, mut v)
         let way = b.way_to_be(flow, map)
@@ -113,6 +113,7 @@ priv fn step_marks(b: Bench, p: Palette, flow: corvi_flow.Flow, step: corvi_flow
         if times > 0 { out.push((if times == 1 { "✓" } else { "✓ ×$times" }, p.ok)) }
     }
     if step.halt { out.push(("halt", p.warn)) }
+    if step.from_any { out.push(("from any step", p.muted)) }
     if !step.workflow.is_empty() { out.push(("workflow ${step.workflow}", p.info)) }
     else if !step.step.is_empty() && b.is_template { out.push(("↗ ${step.step}", p.info)) }
     else if b.is_template && step.prompt.is_empty() { out.push(("copy", p.muted)) }
@@ -136,23 +137,27 @@ priv fn step_box<Msg>(b: Bench, p: Palette, flow: corvi_flow.Flow, map: BenchMap
     let is_on = b.is_chosen(step.id)
     let gap = b.gap(step.id)
     let edge = if is_on { p.accent } else if !gap.is_empty() { p.error } else if is_now { if flow.status == "waiting" { p.warn } else { p.ok } } else { p.line }
-    let st = v.style(ui.Style { bg: .Some(if is_now { ui.Color.over_srgb(p.panel, p.ok, 0.12) } else { p.panel }), border_w: if is_on || is_now { 2.0 } else { 1.0 }, border: .Some(edge), radius: 8.0 * z, pad: ui.Insets.xy(10.0 * z, 7.0 * z), clip_children: true })
+    let st = v.style(ui.Style { bg: .Some(if is_now { ui.Color.over_srgb(p.panel, p.ok, 0.12) } else { p.panel }), border_w: if is_on || is_now { 2.0 } else { 1.0 }, border: .Some(edge), radius: 8.0 * z, pad: ui.Insets { left: if step.color.is_empty() { 10.0 } else { 14.0 } * z, top: 7.0 * z, right: 10.0 * z, bottom: 7.0 * z, specified: true }, clip_children: true })
     v.col("step-${step.id}", set_at(at.x, at.y)) { mut v =>
         v.col("box", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h), gap: 2.0 * z, style: st }) { mut v =>
             v.row("head", ui.Box { h: .Fixed(19.0 * z), gap: 7.0 * z, align: .Center }) { mut v =>
                 glyph(mut v, "icon", step_icon(step), 13.0 * z, if is_now { p.ok } else { p.muted })
-                clipped(mut v, "name", step.label, 13.0 * z, ui.FACE_SEMIBOLD, p.text)
+                clipped(mut v, "name", step.label, 12.0 * z, p.mono, p.text)
             }
             v.row("marks", ui.Box { h: .Fixed(16.0 * z), gap: 8.0 * z, align: .Center }) { mut v =>
                 let marks: Vec<(str, ui.Color)> = [("no such file", p.error)]
                 if gap.is_empty() { marks = step_marks(b, p, flow, step) }
-                for k in 0..marks.len() { v.row_ix(k, ui.Box { w: .Hug }) { mut v => say(mut v, "text", marks[k].0, 10.5 * z, ui.FACE_REGULAR, marks[k].1) } }
+                for k in 0..marks.len() { v.row_ix(k, ui.Box { w: .Hug }) { mut v => say(mut v, "text", marks[k].0, 10.0 * z, p.mono, marks[k].1) } }
             }
             let open = flow.unconnected(step, b.insides.of(step))
             // What fails without a way out waits for you, which is said beside the drawing.
             if step.is_run() { open.retain({ it => it != corvi_flow.FAILED }) }
-            if open.len() > 0 { clipped(mut v, "open", "${std.text.join(open, ", ")} → ?", 10.5 * z, ui.FACE_REGULAR, p.warn) }
+            if open.len() > 0 { clipped(mut v, "open", "${std.text.join(open, ", ")} → ?", 10.0 * z, p.mono, p.warn) }
         }
+    }
+    if !step.color.is_empty() {
+        let bar = v.style(ui.Style { bg: .Some(p.named(step.color)), radius: 2.0 * z })
+        v.col("color-${step.id}", set_at(at.x + 4.0 * z, at.y + 7.0 * z)) { mut v => v.rect("bar", ui.Box { w: .Fixed(3.5 * z), h: .Fixed(at.h - 14.0 * z), style: bar }) }
     }
     if !b.is_locked { v.col("knob-${step.id}", set_at(at.middle() - KNOB / 2.0, at.bottom() - KNOB / 2.0)) { mut v => knob(p, mut v) } }
 }
@@ -163,20 +168,6 @@ priv const KNOB: f32 = 12.0
 priv fn knob<Msg>(p: Palette, mut v: ui.View<Msg>) {
     let dot = v.style(ui.Style { bg: .Some(p.accent), border_w: 2.0, border: .Some(p.panel), radius: KNOB / 2.0 })
     v.rect("dot", ui.Box { w: .Fixed(KNOB), h: .Fixed(KNOB), style: dot })
-}
-
-/// The step that is on its way to the drawing, where it would come.
-pub fn carried_step<Msg>(b: Bench, p: Palette, map: BenchMap, mut v: ui.View<Msg>) {
-    let .Some((key, at)) = b.carried else { return }
-    if !b.sight.holds(at) { return }
-    let .Some(i) = b.tool(key) else { return }
-    let w = NODE_W * map.zoom
-    let h = NODE_H * map.zoom
-    let st = v.style(ui.Style { bg: .Some(tint(p.accent, 0.2)), border_w: 1.0, border: .Some(p.accent), radius: 8.0 * map.zoom, pad: ui.Insets.xy(10.0 * map.zoom, 0.0) })
-    v.col("carried", set_at(at.x - b.corner.x - w / 2.0, at.y - b.corner.y - h / 2.0)) { mut v =>
-        v.decorative()
-        v.row("box", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, style: st }) { mut v => clipped(mut v, "name", b.tools[i].step.label, 13.0 * map.zoom, ui.FACE_SEMIBOLD, p.text) }
-    }
 }
 
 /// What an event on the drawing is read with.

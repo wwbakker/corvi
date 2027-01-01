@@ -7,6 +7,11 @@ const IMPLEMENTATION: str = "Implementation"
 /// The phases that began the work too, when a change came to them first.
 const LATER: [str; 2] = ["Verification", "Blocked"]
 
+/// The colour a step had by its phase, which is its own now.
+fn color_of(phase: str) -> Option<str> {
+    match phase { "Ideation" => .Some("\"teal\""), "Implementation" => .Some("\"blue\""), "Verification" => .Some("\"purple\""), "Blocked" => .Some("\"red\""), "Completed" => .Some("\"green\""), _ => .None }
+}
+
 fn is_over(state: str) -> bool { state == "Completed" || state == "Cancelled" }
 
 /// The record of a change without its phase. One that ended says so, also when it is from before a state said that.
@@ -89,13 +94,15 @@ fn workflow_without_phases(text: str, moves_ticket: |str| -> bool) -> Option<str
     for step in was {
         let id = word(step, "id")
         let next = corvi_text.json_put(step, ["phase"], .None)
+        // One that only names a file has the colour of that.
+        if color_of(word(step, "phase")) is .Some(color) && corvi_text.json_at(step, ["color"]).is_none() { next = corvi_text.json_put(next, ["color"], .Some(color)) }
         // What is below a step that is put in goes down a row.
         if row_of(step) is .Some(y) { if beginnings.any({ it => (row_of(it) ?? y + ROW) <= y }) { next = at_row(next, y + ROW * beginnings.filter({ it => (row_of(it) ?? y + ROW) <= y }).len().to_f64()) } }
         if beginnings.contains(step) {
             let all = was.clone()
             all.append_cloned(now)
             let own = ticket_id(all)
-            let fields: Vec<(str, str)> = [("id", std.json.encode(own)), ("label", "\"Start the ticket\""), ("action", "\"start-ticket\"")]
+            let fields: Vec<(str, str)> = [("id", std.json.encode(own)), ("label", "\"Start the ticket\""), ("action", "\"start-ticket\""), ("color", "\"blue\"")]
             if row_of(next) is .Some(y) { fields.push(("position", corvi_text.json_at(at_row(next, y - ROW), ["position"]) ?? "{}")) }
             now.push(corvi_text.json_object(fields))
             edges = edges.map { it => if word(it, "to") == id { corvi_text.json_put(it, ["to"], .Some(std.json.encode(own))) } else { it.clone() } }
@@ -133,9 +140,17 @@ fn front_without_phases(text: str, can_be_for_projects: bool) -> Option<str> {
     corvi_text.front_put(next, "phases", .None)
 }
 
+fn step_without_phase(text: str) -> Option<str> {
+    let json = corvi_text.front_of(text) ?? return .Some(text.clone())
+    if corvi_text.json_at(json, ["phase"]).is_none() { return .Some(text.clone()) }
+    let next = text.clone()
+    if color_of(word(json, "phase")) is .Some(color) && corvi_text.json_at(json, ["color"]).is_none() { next = corvi_text.front_put(next, "color", .Some(color)) ?? return .None }
+    corvi_text.front_put(next, "phase", .None)
+}
+
 fn file_without_phases(file: corvi_configuration.ConfigFile) -> Option<str> {
     match file.kind {
-        .Step => if corvi_text.front_of(file.text) is .Some(json) && corvi_text.json_at(json, ["phase"]).is_some() { corvi_text.front_put(file.text, "phase", .None) } else { .Some(file.text.clone()) }
+        .Step => step_without_phase(file.text)
         .Script | .Prompt => front_without_phases(file.text, true)
         .Subagent => front_without_phases(file.text, false)
         _ => .Some(file.text.clone())

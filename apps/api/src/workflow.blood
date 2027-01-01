@@ -44,6 +44,8 @@ pub struct FlowTool {
     label: str
     kind: str
     halt: bool
+    @std.Json(omit_empty) color: str = ""
+    @std.Json(rename: "fromAny") from_any: bool = false
     @std.Json(omit_empty) prompt: str = ""
     @std.Json(omit_empty) script: str = ""
     @std.Json(omit_empty) action: str = ""

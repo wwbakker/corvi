@@ -198,6 +198,9 @@ pub fn Model.step_of(m: Model, change: str) -> str {
     if m.pointers.get_view(change) is .Some(it) { if it.status == "finished" { "done" } else { it.label.clone() } } else { "" }
 }
 
+/// The colour that this step has; empty for none.
+pub fn Model.step_color(m: Model, change: str) -> str { if m.pointers.get_view(change) is .Some(it) { it.color.clone() } else { "" } }
+
 /// Whether its workflow came to its end.
 pub fn Model.is_through(m: Model, change: str) -> bool { m.pointers.get_view(change) is .Some(it) && it.status == "finished" }
 

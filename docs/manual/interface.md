@@ -21,8 +21,8 @@ stays in its project; one you had begun in another comes along with its text.
 
 Each change shows how it stands as a coloured bar, an activity icon (a robot when it has an agent window, green while one is working,
 yellow while one waits for you; click it to open that window), its builds (▶), its [workflow](changes.md#workflows) step, and how many of
-its questions are open. The bar and the step are yellow when the change waits for you, blue while its
-workflow goes on, and green when that is finished. Without a workflow, or with one that is turned off, the bar is grey and there is
+its questions are open. The bar and the step have the [colour of that step](changes.md#workflows), and are green when the workflow is
+finished. A step that waits for you counts in the red number. Without a workflow, or with one that is turned off, the bar is grey and there is
 no step.
 
 A project has an icon for its own agents and terminals, as a change has. A click on it opens the one that matters most: an agent before
@@ -148,7 +148,7 @@ On a change's page:
 | View | Its keys |
 | --- | --- |
 | **Plan** | `H` **Edit** or **View**, `J` the text |
-| **Workflow** | `H` the buttons over it, `J` the drawing and its zoom, `K` the steps catalogue, `L` the properties |
+| **Workflow** | `H` the buttons over it, `J` the drawing and its zoom, `K` the properties, `L` the history |
 | **Dashboard** | `H` the notes, `J` the cards |
 | **Files** | `H` the list, with its tabs, buttons, filter and tree; `J` the buttons over the file, `K` the file |
 | **Questions** | `H` the questions |

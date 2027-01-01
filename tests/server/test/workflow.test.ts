@@ -83,6 +83,7 @@ test("a change without a workflow says so, and a template gives it one", async (
     "start-ticket",
     "implement",
     "review",
+    "blocked",
   ]);
   for (const step of own.steps)
     if (step.action === undefined) expect(step.instructions.length).toBeGreaterThan(20);
@@ -143,6 +144,27 @@ test("a step that cannot be finished this way is refused, with a reason an agent
   expect(await refused({ op: "done", outcome: "approved" }, "user")).toBe("finished");
   expect((await operate(path, { op: "dance" })).status).toBe(400);
   expect((await operate(path, { op: "jump", step: "plan" }, "somebody")).status).toBe(400);
+});
+
+test("work that is blocked goes to that step from anywhere, and back to where it was", async () => {
+  const path = await change("WF-3B");
+  expect((await api.post(`${path}/workflow/attach`, { template: "feature" })).status).toBe(200);
+  const at = async (): Promise<unknown> => (await api.get("/api/workflow-pointers")).body["WF-3B"];
+  expect(await at()).toMatchObject({ step: "plan", color: "teal" });
+  await moved(path, { op: "jump", step: "implement" });
+  expect(await at()).toMatchObject({ step: "implement", color: "blue" });
+  await moved(path, { op: "jump", step: "blocked", note: "no access to the registry" }, "agent");
+  expect(await at()).toMatchObject({ step: "blocked", label: "Blocked", color: "red", yours: true });
+  const back = await moved(path, { op: "done", note: "you have it now" });
+  expect(back).toMatchObject({ current: "implement", status: "running" });
+  const { history } = await file("WF-3B");
+  expect(history.at(-2)).toMatchObject({ event: "jump", step: "blocked", note: "no access to the registry" });
+  expect(history.at(-1)).toMatchObject({
+    event: "done",
+    step: "blocked",
+    to: "implement",
+    note: "you have it now",
+  });
 });
 
 test("a halt stops the work before its step until the user says to go on", async () => {
@@ -640,6 +662,31 @@ test("a script that fails without a way out for that waits for the user, who can
   await moved(path, { op: "jump", step: "after" });
   expect(await standing(path)).toBe("after running");
   expect(await runs("RUN-2")).toBe(2);
+}, 60_000);
+
+test("what a script printed can be read after it failed, until the step runs again", async () => {
+  // Without any field its window goes when it ends.
+  await corvi.write("workspaces/alpha/checks.script.md", COUNTED.replace('notify: "false"\n', ""));
+  const path = await following("RUN-14", checked());
+  const windows = async (): Promise<string[]> =>
+    (await api.get(`${path}/terminal/windows`)).body.map(({ id }: { id: string }) => id);
+  const before = await windows();
+  const added = async (): Promise<string[]> => (await windows()).filter((id) => !before.includes(id));
+  await moved(path, { op: "done" }, "agent");
+  const window = await running(path);
+  await endWith("RUN-14", 3);
+  await until(() => standing(path), "checks waiting");
+  expect((await api.get(`${path}/workflow`)).body.runWindow).toBe(window);
+  expect(await added()).toEqual([window]);
+
+  await moved(path, { op: "proceed" });
+  await until(() => runs("RUN-14"), 2);
+  const next = await running(path);
+  expect(next).not.toBe(window);
+  expect(await added()).toEqual([next]);
+  await endWith("RUN-14", 0);
+  await until(() => standing(path), "after running");
+  await until(added, []);
 }, 60_000);
 
 test("a script goes on while the workflow is off or the server is away, and runs once", async () => {

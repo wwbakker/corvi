@@ -2050,6 +2050,8 @@
       "event": { "=": ["start", "done", "proceed", "jump", "run", "failed"] },
       "step": "string",
       "to?": "string",
+      "from?": "string",
+      "left?": { "=": ["waiting", "finished"] },
       "outcome?": "string",
       "note?": "string",
       "by": { "=": ["agent", "user", "corvi"] },
@@ -2068,7 +2070,7 @@
       "|": [
         { "op": { "=": ["done"] }, "outcome?": "string", "note?": "string" },
         { "op": { "=": ["proceed"] } },
-        { "op": { "=": ["jump"] }, "step": "string" },
+        { "op": { "=": ["jump"] }, "step": "string", "note?": "string" },
         { "op": { "=": ["halt"] }, "step": "string", "on": "boolean" },
         { "op": { "=": ["active"] }, "on": "boolean" },
         { "op": { "=": ["add"] }, "template": "string", "after?": "string" },
@@ -2083,7 +2085,8 @@
       "step": "string",
       "label": "string",
       "status": { "=": ["running", "waiting", "finished"] },
-      "yours?": "boolean"
+      "yours?": "boolean",
+      "color?": "string"
     },
     "FlowPointers": { "*": "FlowPointer" },
     "Position": { "x": "number", "y": "number" },
@@ -2107,6 +2110,8 @@
       "script?": "string",
       "action?": "string",
       "halt": "boolean",
+      "color?": "string",
+      "fromAny": "boolean",
       "outcomes?": ["string"],
       "instructions": "string",
       "position": "Position"
@@ -2121,6 +2126,8 @@
       "script?": "string",
       "action?": "string",
       "halt": "boolean",
+      "color?": "string",
+      "fromAny": "boolean",
       "outcomes?": ["string"],
       "instructions": "string",
       "source?": "ConfigFileSource",

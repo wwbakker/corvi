@@ -121,7 +121,7 @@ test "a new change is in no project while there is none" {
 }
 
 test "a step is picked on a change" {
-    let m = after([.Go(.Change { at: 2, view: .Plan }), .Pick { choice: .Step, option: 4 }])
+    let m = after([.Go(.Change { at: 2, view: .Plan }), .Pick { choice: .Step, option: 5 }])
     assert m.changes[2].step_name == "Human review"
 }
 

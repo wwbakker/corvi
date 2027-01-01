@@ -116,6 +116,7 @@ fn Reading.step(mut reading: Reading, raw: std.json.Value, i: u64) -> corvi_flow
     let step = corvi_flow.FlowStep {
         step, block: reading.name(raw, "block", at), label: if label.is_empty() { id.clone() } else { label }, id, kind: if kind.is_empty() { "agent" } else { kind }
         prompt, script: reading.text(raw, "script", at), action: reading.text(raw, "action", at), halt: reading.flag(raw, "halt", at, false)
+        color: reading.text(raw, "color", at), from_any: reading.flag(raw, "fromAny", at, false)
         outcomes: reading.outcomes(raw, at), instructions: reading.text(raw, "instructions", at), position: reading.position(raw, i, at)
     }
     reading.reasons.append_cloned(step.misfits(at))
@@ -151,7 +152,8 @@ const CORVI: str = "corvi"
 fn Reading.event(mut reading: Reading, raw: std.json.Value, i: u64) -> corvi_flow.FlowEvent {
     let at = "history[$i]."
     let event = corvi_flow.FlowEvent {
-        event: reading.choice(raw, "event", at, EVENTS, EVENTS_TOLD), step: reading.text(raw, "step", at), to: reading.text(raw, "to", at)
+        event: reading.choice(raw, "event", at, EVENTS, EVENTS_TOLD), step: reading.text(raw, "step", at), to: reading.text(raw, "to", at), from: reading.text(raw, "from", at)
+        left: reading.choice(raw, "left", at, ["waiting", "finished"], "waiting or finished")
         outcome: reading.text(raw, "outcome", at), note: reading.text(raw, "note", at), by: reading.choice(raw, "by", at, ["agent", "user", CORVI], "agent, user or corvi"), at: reading.text(raw, "at", at)
     }
     if !raw.is_object() { reading.reasons.push("history[$i]: an entry (event, step, by, at)") } else {

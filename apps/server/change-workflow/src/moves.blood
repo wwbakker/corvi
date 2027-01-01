@@ -14,7 +14,7 @@ fn no_step(id: str) -> Stop { stop("unknown-step", "no step \"$id\"") }
 pub enum Operation {
     Done { outcome: str, note: str }
     Proceed
-    Jump { step: str }
+    Jump { step: str, note: str }
     Halt { step: str, is_on: bool }
     Active { is_on: bool }
     /// Copies a workflow step in, which is a file.
@@ -36,7 +36,7 @@ pub fn read_operation(sent: corvi_api.FlowOperation) -> Operation fails { corvi_
     match sent.op {
         "done" => .Done { outcome: outcome.clone(), note: note.clone() }
         "proceed" => .Proceed
-        "jump" => .Jump { step: said(step, "step")? }
+        "jump" => .Jump { step: said(step, "step")?, note: note.clone() }
         "halt" => .Halt { step: said(step, "step")?, is_on: is_on(sent)? }
         "active" => .Active { is_on: is_on(sent)? }
         "add" => .Add { template: said(template, "template")?, after: after.clone() }
@@ -144,14 +144,19 @@ fn finished(flow: corvi_flow.Flow, outcome: str, note: str, actor: Actor) -> cor
     gone(flow, step, way, note, actor)?
 }
 
-/// The workflow after this way out of the step that it is at. Without an edge that is the end.
+/// The workflow after this way out of the step that it is at. Without an edge that is the end, or the step that was left
+/// for one that every step can go to.
 fn gone(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, way: Way, note: str, actor: Actor) -> corvi_flow.Flow fails { Stop } {
-    let to = if way.edge is .Some(at) { flow.edges[at].to.clone() } else { "" }
+    let back = flow.way_back()
+    let to = if way.edge is .Some(at) { flow.edges[at].to.clone() } else if back is .Some(it) { it.step.clone() } else { "" }
+    if flow.goes_back(step) && step_at(flow, to).is_none() && (back.is_some() || step.id != flow.start) {
+        fail stop("invalid", "\"${step.label}\" goes back to the step that was left for it, which is not known or not there any more: jump to the step to go on with")
+    }
     let out = flow.clone()
     if to.is_empty() { out.status = "finished" } else {
         let next = step_at(flow, to) ?? fail stop("invalid", "the edge from \"${step.id}\" goes to \"$to\", which is not a step")
         out.current = to.clone()
-        out.status = if next.halt { "waiting" } else { "running" }
+        out.status = if back is .Some(it) { it.status.clone() } else if next.halt { "waiting" } else { "running" }
     }
     out.history.push(corvi_flow.FlowEvent { event: "done", step: step.id.clone(), to, outcome: way.outcome.clone(), note: note.trim().clone(), by: actor.by.clone(), at: actor.at.clone() })
     out
@@ -167,12 +172,14 @@ fn proceeded(flow: corvi_flow.Flow, actor: Actor) -> corvi_flow.Flow fails { Sto
 }
 
 /// Goes where it is told: a halt does not count for who decided already.
-fn jumped(flow: corvi_flow.Flow, id: str, actor: Actor) -> corvi_flow.Flow fails { Stop } {
+fn jumped(flow: corvi_flow.Flow, id: str, note: str, actor: Actor) -> corvi_flow.Flow fails { Stop } {
     if flow.place(id).is_none() { fail no_step(id) }
     let out = flow.clone()
     out.current = id.clone()
     out.status = "running"
-    out.history.push(corvi_flow.FlowEvent { event: "jump", step: id.clone(), by: actor.by.clone(), at: actor.at.clone() })
+    // What failed is run again by who comes back to it.
+    let left = if flow.status == "running" || flow.has_failed() { "" } else { flow.status.clone() }
+    out.history.push(corvi_flow.FlowEvent { event: "jump", step: id.clone(), from: flow.current.clone(), left, note: note.trim().clone(), by: actor.by.clone(), at: actor.at.clone() })
     out
 }
 
@@ -267,7 +274,7 @@ fn moved(flow: corvi_flow.Flow, operation: Operation, actor: Actor) -> corvi_flo
     match operation {
         .Done { outcome, note } => finished(flow, outcome, note, actor)?
         .Proceed => proceeded(flow, actor)?
-        .Jump { step } => jumped(flow, step, actor)?
+        .Jump { step, note } => jumped(flow, step, note, actor)?
         .Halt { step, is_on } => with_halt(flow, step, is_on, actor)?
         .Active { is_on } => {
             let out = flow.clone()
@@ -282,6 +289,20 @@ fn moved(flow: corvi_flow.Flow, operation: Operation, actor: Actor) -> corvi_flo
     }
 }
 
+/// The steps that have another name in the new text, which does not say so: one that is new where one is gone, as the steps
+/// keep their order. When there are more or fewer steps, only the current one is known.
+fn renamed(before: corvi_flow.Flow, next: corvi_flow.Flow) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    // The text says where the workflow is, so of this one the name is sure.
+    if next.place(before.current).is_none() { out.push((before.current.clone(), next.current.clone())) }
+    if before.steps.len() != next.steps.len() { return out }
+    for i in 0..before.steps.len() {
+        let (from, to) = (before.steps[i].id.clone(), next.steps[i].id.clone())
+        if next.place(from).is_none() && before.place(to).is_none() && !out.any({ it => it.0 == from || it.1 == to }) { out.push((from, to)) }
+    }
+    out
+}
+
 /// A workflow that was edited as a whole. That changes what it says, and not what happened or where it is: only the
 /// operations move it, which know who may do that. A current step that has another name now is found by the new text.
 fn replaced(before: Option<corvi_flow.Flow>, next: corvi_flow.Flow) -> corvi_flow.Flow fails { Stop } {
@@ -293,6 +314,7 @@ fn replaced(before: Option<corvi_flow.Flow>, next: corvi_flow.Flow) -> corvi_flo
     let out = next.clone()
     if is_kept { out.current = before.current.clone() }
     out.history = before.history.clone()
+    out.rename_history(renamed(before, next))
     out.status = before.status.clone()
     out.active = before.active
     checked(out)?
@@ -316,7 +338,23 @@ fn is_run_begun(flow: corvi_flow.Flow) -> bool {
 }
 
 /// What tells this run of a step from every other one of the change.
-fn mark_of(flow: corvi_flow.Flow) -> str { if flow.history.is_empty() { "" } else { "${flow.history[flow.history.len() - 1].at}#${flow.history.len()}" } }
+fn mark_of(flow: corvi_flow.Flow) -> str { if flow.history.is_empty() { "" } else { mark_at(flow, flow.history.len() - 1) } }
+
+priv fn mark_at(flow: corvi_flow.Flow, at: u64) -> str { "${flow.history[at].at}#${at + 1}" }
+
+/// The mark of the run that the workflow is at: one that goes on, or that failed and waits for the user. Empty when it is at none.
+fn mark_shown(flow: corvi_flow.Flow) -> str {
+    if is_run_begun(flow) { return mark_of(flow) }
+    let last = flow.history.len()
+    if flow.has_failed() && last > 1 && flow.history[last - 2].event == "run" { mark_at(flow, last - 2) } else { "" }
+}
+
+/// The marks of the runs of a step before the last thing that happened.
+fn marks_before(flow: corvi_flow.Flow, step: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 1..flow.history.len() { if flow.history[i - 1].event == "run" && flow.history[i - 1].step == step { out.push(mark_at(flow, i - 1)) } }
+    out
+}
 
 /// Writes down that Corvi begins what the step runs, before it does: so it never runs twice.
 fn run_begun(flow: corvi_flow.Flow, at: str) -> corvi_flow.Flow {
@@ -339,7 +377,11 @@ fn run_ended(flow: corvi_flow.Flow, is_good: bool, note: str, at: str) -> corvi_
     let edge = run_way(flow, step, is_good)
     if edge.is_none() && !is_good { return run_held(flow, note, at) }
     if edge.is_none() && !flow.ways(step.id).is_empty() { return run_held(flow, "it went well, but ${corvi_flow.OK} leads nowhere: connect it", at) }
-    gone(flow, step, Way { outcome: if is_good { corvi_flow.OK } else { corvi_flow.FAILED }, edge }, note, Actor { by: CORVI, at: at.clone() })?
+    match (try gone(flow, step, Way { outcome: if is_good { corvi_flow.OK } else { corvi_flow.FAILED }, edge }, note, Actor { by: CORVI, at: at.clone() })) {
+        .Ok(next) => next
+        // The step that was left for it is gone: who looks has to see that.
+        .Err(why) => run_held(flow, "it went well, but ${why.message}", at)
+    }
 }
 
 /// How often a step was finished.
@@ -356,7 +398,7 @@ fn arrival(flow: corvi_flow.Flow) -> Option<corvi_flow.FlowEvent> {
         at -= 1
         let event = flow.history[at].clone()
         if event.step == flow.current && (event.event == "proceed" || event.event == "run" || event.event == "failed") { continue }
-        return if event.event == "done" && event.to == flow.current { .Some(event) } else { .None }
+        return if event.event == "done" && event.to == flow.current || event.event == "jump" && !event.note.is_empty() { .Some(event) } else { .None }
     }
     .None
 }

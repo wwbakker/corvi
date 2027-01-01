@@ -460,11 +460,15 @@ test "closing a project asks first when that ends terminals" {
     assert m.sent().ends_with("{\"revision\":\"r1\",\"archived\":false}\n")
 }
 
-test "a change has the colour of how it stands, and yellow only when it is yours" {
+test "a change has the colour of the step it is at, also when that is yours" {
     let p = with_tree().palette()
     let one = with_tree().changes[0].clone()
-    std.test.assert_eq("its workflow goes on", one.color(p), p.info)
-    std.test.assert_eq("it is yours", Change { is_yours: true, ..one.clone() }.color(p), p.warn)
+    std.test.assert_eq("a step without one", Change { step_color: "", ..one.clone() }.color(p), p.faint)
+    for (name, color) in [("teal", p.ideation), ("blue", p.info), ("purple", p.purple), ("red", p.error), ("yellow", p.warn), ("green", p.ok)] {
+        std.test.assert_eq(name, Change { step_color: name.clone(), ..one.clone() }.color(p), color)
+        std.test.assert_eq("$name and yours", Change { step_color: name.clone(), is_yours: true, ..one.clone() }.color(p), color)
+    }
+    assert corvi_flow.COLORS.all({ it => p.named(it) != p.faint })
     std.test.assert_eq("its workflow ended", Change { step_name: "done", is_through: true, ..one.clone() }.color(p), p.ok)
     std.test.assert_eq("no workflow", Change { step_name: "", ..one.clone() }.color(p), p.faint)
     std.test.assert_eq("cancelled at a step of yours", Change { state: .Cancelled, is_yours: true, ..one.clone() }.color(p), p.faint)

@@ -207,10 +207,21 @@ pub fn script_for_step(stage: Stage, name: str) -> StepScript needs { corvi_chan
     StepScript { lacks, it: it.clone(), file: found.file.clone() }
 }
 
+/// How the window of a step's script is opened: it stays on a failure also when its file asks for nothing. The workflow waits for
+/// the user then, who has to see why.
+fn opening_for_step(script: corvi_configuration.Script, key: str, text: str) -> corvi_terminals.Opening {
+    let opening = opening_of(corvi_configuration.Script { on_create: false, ..script.clone() }, key, text)
+    if opening.stays == .Never {
+        opening.stays = .OnFailure
+        opening.label = script.label.clone()
+    }
+    opening
+}
+
 /// Runs it in a window of its own, behind what is on screen. `fact` is kept with its terminal. Answers the window.
 pub fn run_for_step(stage: Stage, found: StepScript, fact: (str, str)) -> str needs { Terms } fails { corvi_base.Refusal } {
     let text = fill(found.it.body, facts_of(stage.of, stage.of.checkout_of(found.file)), .Shell)
-    let opening = opening_of(corvi_configuration.Script { on_create: false, ..found.it.clone() }, found.file.key(), text)
+    let opening = opening_for_step(found.it, found.file.key(), text)
     opening.facts.push(fact.clone())
     corvi_terminals.Terminals.open(stage.place, dressed(stage.place, opening))?
 }

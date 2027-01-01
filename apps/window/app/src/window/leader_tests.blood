@@ -327,7 +327,7 @@ test "every control has a key, also in a dialog, and every one of a page has a p
             if !reached.any({ it => d.is_within(id, it) }) { missing.push("${scene.name}: ${said_name(d.w, id)}") }
         }
     }
-    std.test.assert_eq("without a key", std.text.join(missing, "\n"), "")
+    std.test.assert_eq("without a key: ${std.text.join(missing, ", ")}", missing.len(), 0)
     assert count > 2000
 }
 

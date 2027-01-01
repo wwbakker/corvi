@@ -310,6 +310,9 @@ A script into a new window closes its window when it ends, unless a field says o
 | `notify: true`, `keepOpen: false` | closes on success, stays on failure | when it ends |
 | `notify: on-failure` | closes on success, stays on failure | only when it fails |
 
+A script that a [workflow step](changes.md#steps-that-corvi-does) runs closes its window on success and keeps it on failure, when none of
+these fields say otherwise.
+
 With `onCreate: true` (and `target: new`) Corvi also runs the script by itself to set up new worktrees:
 when a change is created, gets a repository, is reopened, or a checkout's **Create worktree** retry makes
 one. It runs once for the worktrees made then, from the change's directory, in a window of its own, so
@@ -345,8 +348,8 @@ not offered:
 | --- | --- |
 | Script or prompt | not in the change's menu or `corvi script list` / `corvi prompt list`; running it is refused |
 | Query script | not on the Insights tab |
-| Workflow step | not in the catalogue or `corvi workflow library`; `workflow add` is refused, and workflows that already copied it are unaffected |
-| Workflow template | not offered to attach, or as a block in the catalogue; attaching it by name is refused |
+| Workflow step | not in **+ Add step** or `corvi workflow library`; `workflow add` is refused, and workflows that already copied it are unaffected |
+| Workflow template | not offered to attach, or as a block; attaching it by name is refused |
 | Harness profile | not in the selectors, unless it is the one already selected; it still works as another profile's base |
 | Subagent profile | not offered to create or in `corvi subagent profile list`; `subagent create` is refused |
 
@@ -424,8 +427,8 @@ no more than once a minute.
 ## Workflow templates and workflow steps
 
 A change's [workflow](changes.md#workflows) is copied from a **workflow template**, a YAML file of
-steps and the edges between them, and its catalogue offers **workflow steps**, Markdown files with
-YAML frontmatter (`label`, `kind: agent|user`, `prompt`, `script`, `action`, `halt`, `outcomes`, `enabled`) and the step's instructions as the
+steps and the edges between them. **Workflow steps** to add to one are Markdown files with
+YAML frontmatter (`label`, `kind: agent|user`, `prompt`, `script`, `action`, `halt`, `color`, `fromAny`, `outcomes`, `enabled`) and the step's instructions as the
 body. With `kind: user` only the user finishes it. Instead of instructions a step can name one thing that it does:
 
 | Field | What the step does |
@@ -438,12 +441,17 @@ Corvi does the last two [itself](changes.md#steps-that-corvi-does). Such a step 
 `outcome` takes only `ok`. For any other, `outcomes` (`[approved, changes-requested]`;
 optional) are the results the step can finish with: the instructions say when to pick which, and
 each workflow says where they lead.
+
+`color` is `teal`, `blue`, `purple`, `red`, `yellow` or `green`: the colour of a change's label while it is at the step, and of the step in the
+drawing. Without it the step is grey. With `fromAny: true` the workflow can go to the step
+[from every other](changes.md#a-step-that-every-step-can-go-to), without an edge to it; without an edge out of it, it goes back.
+
 Placeholders such as `{plan}` and `{id}` in instructions are filled when the agent reads them.
 
 A template's step usually points to a workflow step file rather than copying it:
 `{ id: review, step: agent-review, position: { x: 0, y: 320 } }` is the step file `agent-review`,
 under the template's own id `review`. Such a step takes nothing else from the template — its
-label, action, halt, outcomes and instructions are the file's, as the most specific scope has it — so
+label, action, color, halt, outcomes and instructions are the file's, as the most specific scope has it — so
 editing the step file changes every template that points to it. A step written out in full
 (`label`, `instructions` or a `prompt`, … with no `step`) is the template's own. A template whose step
 file or prompt is missing is not offered to changes; attaching it by name, and its editor, say which file.
@@ -481,9 +489,9 @@ missing or cannot be used is not offered either.
 On the graph editor:
 
 - A step that points to a file is read-only, with **Edit step file** and **Make a copy**, which writes it
-  out in this template. A step written out is tagged **copy**; **Save to the catalogue…** writes the step file
+  out in this template. A step written out is tagged **copy**; **Save to the workflow steps…** writes the step file
   and points to it.
-- Drag one of the catalogue's **Whole workflows** onto the canvas to add it as a block. **Open template** opens
+- Under **Whole workflows** in **+ Add step** are the other templates, to add as a block. **Open template** opens
   the inner one, and **Write out here** replaces the block with its steps.
 - To turn steps into a block, select them in a workspace template (Ctrl-, ⌘- or Shift-click, or a box
   drawn with Shift held) and choose **Make a template of these steps…**. The connections into them must

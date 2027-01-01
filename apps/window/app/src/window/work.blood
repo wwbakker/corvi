@@ -21,6 +21,8 @@ pub struct Change {
     state: State = State.Open
     /// What the step of its workflow is called; empty without one. Halted: it waits for you.
     step_name: str = ""
+    /// The colour which that step has; empty for none.
+    step_color: str = ""
     is_halted: bool = false
     /// Its workflow is at a step that waits for you, by a halt or because it is yours to do.
     is_yours: bool = false
@@ -47,11 +49,10 @@ pub struct Change {
     links: corvi_api.ChangeLinks = corvi_api.ChangeLinks {}
 }
 
-/// The colour of a change wherever it is shown, by how it stands: yellow when it waits for you, and grey when it follows no
-/// workflow.
+/// The colour of a change wherever it is shown: the one of the step it is at. Grey when that has none, or it follows no workflow.
 fn Change.color(c: Change, p: Palette) -> ui.Color {
     if c.state.is_over() { return c.state.color(p) }
-    if c.is_yours { p.warn } else if c.step_name.is_empty() { p.faint } else if c.is_through { p.ok } else { p.info }
+    if c.step_name.is_empty() { p.faint } else if c.is_through { p.ok } else { p.named(c.step_color) }
 }
 
 @derive(Eq, Show)

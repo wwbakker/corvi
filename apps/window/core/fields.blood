@@ -2,7 +2,7 @@
 /// `corvi_configuration` and the packages of each kind.
 namespace corvi_core
 
-pub const FIELDS: [FieldSpec; 73] = [
+pub const FIELDS: [FieldSpec; 75] = [
     FieldSpec {
         of: "script", name: "label", kind: "text", is_required: true, note: "free text"
         about: "How the menu names it."
@@ -222,6 +222,14 @@ pub const FIELDS: [FieldSpec; 73] = [
     FieldSpec {
         of: "step", name: "halt", kind: "toggle", fallback: "false"
         about: "Halt before entering: a workflow arriving here waits until the user says continue. Dropping a step copies it, so editing this file changes workflows made afterwards, not running ones."
+    }
+    FieldSpec {
+        of: "step", name: "color", kind: "choice", fallback: "none", choices: "teal blue purple red yellow green"
+        about: "The colour of the step's label in the list of changes, and of the step in the drawing. What it looks like is up to the theme. Without one it is grey."
+    }
+    FieldSpec {
+        of: "step", name: "fromAny", kind: "toggle", fallback: "false"
+        about: "Whether the workflow can go here from every step, without a line that leads here, as to Blocked. Without a way out of its own, finishing it leads back to the step that was left for it."
     }
     FieldSpec {
         of: "step", name: "outcomes", kind: "list", note: "a name, such as approved"

@@ -390,6 +390,7 @@ fn Model.unshelve(mut m: Model) {
     }
     for c in mut m.changes {
         c.step_name = ""
+        c.step_color = ""
         c.notes = m.shelf.notes.get(c.id) ?? ""
         c.pipelines = match m.shelf.builds.get(c.id) ?? "" { "ok" => .Good, "pending" => .Busy, "error" => .Bad, _ => .None }
         c.is_halted = false
@@ -397,6 +398,7 @@ fn Model.unshelve(mut m: Model) {
         c.is_through = false
         if m.shelf.pointers.get_view(c.id) is .Some(pointer) {
             c.step_name = if pointer.status == "finished" { "done" } else { pointer.label.clone() }
+            c.step_color = pointer.color.clone()
             c.is_halted = pointer.status == "waiting"
             c.is_through = pointer.status == "finished"
             c.is_yours = c.is_halted || pointer.is_yours == .Some(true)

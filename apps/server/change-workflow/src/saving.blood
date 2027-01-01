@@ -66,7 +66,7 @@ fn has_same(one: [str], other: [str]) -> bool { one.len() == other.len() && one.
 
 /// Whether a step still says what its file says.
 fn is_as_file(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, file: corvi_flow.FlowStep) -> bool {
-    if step.label != file.label || step.kind != file.kind || step.halt != file.halt || step.prompt != file.prompt || step.script != file.script || step.action != file.action || step.instructions.trim() != file.instructions.trim() { return false }
+    if step.label != file.label || step.kind != file.kind || step.halt != file.halt || step.color != file.color || step.from_any != file.from_any || step.prompt != file.prompt || step.script != file.script || step.action != file.action || step.instructions.trim() != file.instructions.trim() { return false }
     // A file that lists none leaves the names to the ways out.
     if file.outcomes.is_empty() { return step.outcomes.all({ outcome => flow.edges.any({ it => it.from == step.id && it.outcome == outcome }) }) }
     has_same(step.outcomes, file.outcomes)
