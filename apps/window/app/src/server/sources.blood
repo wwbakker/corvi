@@ -39,12 +39,12 @@ fn Model.is_kept_back(mut m: Model, wish: Wish) -> bool {
     true
 }
 
-/// What is wished for and can be sent, and whether something else was held back, which changes the page.
-fn Model.take_wishes(mut m: Model) -> (Vec<Wish>, bool) {
+/// What is wished for and can be sent. The page is drawn when something else was held back, which changes it.
+fn Model.take_wishes(mut m: Model) -> (Vec<Wish>, Need) {
     let sent: Vec<Wish> = []
     let has_held = false
     std.mem.take(mut m.wishes).drain_with({ move wish => if m.is_kept_back(wish) { has_held = true } else { sent.push(move wish) } })
-    (sent, has_held)
+    (sent, DRAW.when(has_held))
 }
 
 fn Model.source_name(m: Model, source: str) -> str {

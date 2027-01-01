@@ -269,27 +269,27 @@ test "what a terminal out of sight prints changes nothing on the page, and is th
     d.m.refresh()
     let _ = d.m.take_stale()
     d.m.asks = []
-    assert !d.m.hear_all([.Printed { id: id.clone(), data: bytes_in(std.bytes.of_str("behind").view_of()) }])
+    assert d.m.hear_all([.Printed { id: id.clone(), data: bytes_in(std.bytes.of_str("behind").view_of()) }]) == NOTHING
     d.m.refresh()
-    assert !d.m.take_stale()
+    assert d.m.take_stale() == NOTHING
     d.m.update(.Terminal(first))
     d.room()
     assert d.row(0) == "behind"
     assert !d.m.asks.any({ ask => ask is .Join { .. } })
     // In front it is another picture, though the page around it stays the same.
     let _ = d.m.take_stale()
-    assert !d.m.hear_all([.Printed { id: id.clone(), data: bytes_in(std.bytes.of_str(" and before").view_of()) }])
+    assert d.m.hear_all([.Printed { id: id.clone(), data: bytes_in(std.bytes.of_str(" and before").view_of()) }]) == NOTHING
     d.m.refresh()
-    assert d.m.take_stale()
+    assert d.m.take_stale() == DRAW
 }
 
 test "what else is heard of a terminal can change the page, also of one out of sight" {
     let d = Desk.with_shell()
     let printed = Said.Printed { id: "elsewhere", data: [] }
     for said in [Said.Ended { id: "elsewhere" }, .Screen { id: "elsewhere", data: "" }, .Detached { id: "elsewhere" }, .Dropped { id: "elsewhere" }] {
-        assert d.m.hear_all([printed.clone(), said.clone(), printed.clone()])
+        assert d.m.hear_all([printed.clone(), said.clone(), printed.clone()]) == DRAW
     }
-    assert !d.m.hear_all([])
+    assert d.m.hear_all([]) == NOTHING
 }
 
 test "without a server the terminals are painted, and nothing is asked" {
