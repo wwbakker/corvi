@@ -97,13 +97,13 @@ fn remark_of(sent: corvi_api.NewComment) -> corvi_feedback.Remark needs { corvi_
 }
 
 fn create_entry(ask: corvi_web.Ask) -> corvi_feedback.Entry
-    needs { corvi_changes.Changes, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
     let sent = corvi_base.read_body<corvi_api.NewFeedback>(ask)?
     // The type fills in what a repository lacks; one that is sent has to say it.
     for one in corvi_base.items_field(corvi_base.object_body(ask)?, "repositories") { let _ = corvi_changes.read_checkout(one)? }
     let named = if sent.change.trim().is_empty() { asked_word(ask, "change") } else { sent.change.trim().clone() }
     let draft = corvi_feedback.Draft {
-        workspace: asked_word(ask, "workspace"), description: sent.description, source: sent.source, kind: sent.kind, details: sent.details, tags: sent.tags, waits_for: sent.waits_for, change: named.clone(), author: author_of(sent.session)
+        workspace: asked_word(ask, "workspace"), description: sent.description, source: sent.source, kind: sent.kind, details: sent.details, tags: sent.tags, waits_for: sent.waits_for, project: sent.project, change: named.clone(), author: author_of(sent.session)
     }
     if named.is_empty() { draft.author.harness = "" } else {
         let change = corvi_changes.must_find(named)?
@@ -116,17 +116,19 @@ fn create_entry(ask: corvi_web.Ask) -> corvi_feedback.Entry
 }
 
 /// The entries of a workspace, or those of them with all that is asked for. With `finished=0` it says how many of those it left out.
-fn list_entries(workspace: str, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_feedback.Entries, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
-    let (status, kind, source, tag, text) = (asked_word(ask, "status"), asked_word(ask, "kind"), asked_word(ask, "source"), asked_word(ask, "tag"), asked_word(ask, "q"))
+fn list_entries(workspace: str, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_feedback.Entries, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let (status, kind, source, tag, project, text) = (asked_word(ask, "status"), asked_word(ask, "kind"), asked_word(ask, "source"), asked_word(ask, "tag"), asked_word(ask, "project"), asked_word(ask, "q"))
     if !status.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackStatus>("status", status)? }
     if !kind.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackKind>("kind", kind)? }
     if !source.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackSource>("source", source)? }
+    // Without this an empty list would say that it has none.
+    if !project.is_empty() { corvi_changes.Projects.check(workspace, project)? }
     let has_finished = with_finished(ask)
     let all: Vec<corvi_api.FeedbackEntry> = []
     let left_out: u64 = 0
     for entry in corvi_orchestrator.without_closed(workspace, corvi_feedback.Entries.all(workspace)?) {
         let is_wanted = (status.is_empty() || status == entry.it.status) && (kind.is_empty() || kind == entry.it.kind) && (source.is_empty() || source == entry.it.source)
-        if !is_wanted || !(tag.is_empty() || entry.it.tags.contains(tag)) || !(text.is_empty() || entry.says(text)) { continue }
+        if !is_wanted || !(project.is_empty() || project == entry.it.project) || !(tag.is_empty() || entry.it.tags.contains(tag)) || !(text.is_empty() || entry.says(text)) { continue }
         if has_finished || entry.it.status == "open" { all.push(entry.view()) } else { left_out += 1 }
     }
     corvi_base.answer_json(200, corvi_api.FeedbackList { entries: all, left_out: if has_finished { .None } else { .Some(left_out) } })

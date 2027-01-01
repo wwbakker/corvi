@@ -414,8 +414,11 @@ test("changes are listed of one project or workspace, and none is not said of wh
 
 test("feedback is listed that is open, and the rest is counted", async () => {
   const about = ["--change", "CLI-1", "feedback"];
-  const write = async (text: string): Promise<string> =>
-    JSON.parse((await run([...about, "create", text, "--tags", "lists", "--json"])).out).id;
+  for (const title of ["Kettle", "Teapot"])
+    expect((await api.post("/api/projects", { title })).status).toBe(201);
+  const write = async (text: string, project = "kettle"): Promise<string> =>
+    JSON.parse((await run([...about, "create", text, "--tags", "lists", "--project", project, "--json"])).out)
+      .id;
   const open = await write("The kettle whistles");
   const done = await write("The kettle leaks");
   expect((await run([...about, "set-status", done, "dismissed"])).code).toBe(EXIT.ok);
@@ -430,6 +433,28 @@ test("feedback is listed that is open, and the rest is counted", async () => {
   expect((await listed(...own, "--all", "--limit", "1")).leftOut).toBe(
     "left out: 1 over the --limit (raise it for more)",
   );
+});
+
+test("feedback is for the project of the pane, or the one that is named", async () => {
+  // This change is in no project, and has no repository that leads to one.
+  const unsaid = await run(["--change", "CLI-1", "feedback", "create", "For whom?"]);
+  expect(unsaid.code).toBe(EXIT.refused);
+  expect(unsaid.err).toMatch(/one of .*kettle.*teapot/);
+  const pane = { env: { CORVI_PROJECT_ID: "teapot", CORVI_PROJECT_WORKSPACE: "main" } };
+  const create = async (...more: string[]): Promise<{ id: string; project: string }> =>
+    JSON.parse(
+      (await run(["feedback", "create", "It drips", "--tags", "drips", "--json", ...more], pane)).out,
+    );
+  const own = await create();
+  const other = await create("--project", "kettle");
+  expect([own.project, other.project]).toEqual(["teapot", "kettle"]);
+  const list = ["feedback", "list", "--tag", "drips"];
+  const ids = async (...more: string[]): Promise<string[]> =>
+    (JSON.parse((await run([...list, "--json", ...more], pane)).out) as { id: string }[]).map(({ id }) => id);
+  expect(await ids()).toEqual([other.id, own.id]);
+  expect(await ids("--project", "teapot")).toEqual([own.id]);
+  expect((await run([...list, "--project", "nothing"], pane)).code).toBe(EXIT.refused);
+  expect((await run([...list], pane)).out).toContain("\tteapot\tIt drips");
 });
 
 test("the server is not started by a mistake in what is typed", async () => {

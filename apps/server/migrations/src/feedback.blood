@@ -1,0 +1,84 @@
+/// Entries of feedback name the project that they are for. Before, a project picked up those about its repositories.
+namespace corvi_migrations
+
+/// A project, by what tells its repositories from others.
+struct Candidate { id: str, repositories: Vec<str> }
+
+/// What tells the repositories in folders from others, each looked up once: hundreds of entries name the same few.
+struct Identities { known: Map<str, str> = Map.new() }
+
+fn Identities.of(mut identities: Identities, written: str) -> str needs { corvi_base.Commands } {
+    if identities.known.get_view(written) is .Some(it) { return it.to_owned() }
+    let address = if written.starts_with("/") { corvi_git.origin_of(written) } else { corvi_git.read_address(written) }
+    let id = if address is .Some(it) { it.id.clone() } else if written.starts_with("/") { std.path.normalize(written) } else { written.clone() }
+    identities.known.insert(written.clone(), id.clone())
+    id
+}
+
+/// Gives each entry without a project the one that it is for, and tells of which open ones that is not known.
+fn projects_for_feedback(config: corvi_settings.Config, places: corvi_places.Places, mut reports: Vec<Report>)
+    needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let identities = Identities {}
+    let homes = projects_of_changes(config)?
+    for workspace in corvi_base.names_in(places.workspaces_data)? {
+        let folder = "${places.workspaces_data}/$workspace/feedback"
+        let entries = corvi_base.names_in(folder)?.filter { it => is_entry(it) }
+        if entries.is_empty() { continue }
+        let projects = candidates("${places.projects}/$workspace", mut identities)?
+        let left: u64 = 0
+        for name in entries {
+            let entry = std.json.Value.parse(std.text.from_utf8_lossy(std.sys.Fs.read("$folder/$name")?)) ?? .Null
+            if !entry.is_object() || corvi_base.text_field(entry, "project") is .Some(_) { continue }
+            let project = project_for(entry, workspace, projects, homes, mut identities)
+            if !project.is_empty() { edit_file("$folder/$name", { it => corvi_base.with_field(it, "project", corvi_base.text_value(project)) })? }
+            else if corvi_base.text_field(entry, "status") == .Some("open") { left += 1 }
+        }
+        if left > 0 {
+            reports.push(Report {
+                title: if left == 1 { "An open entry of feedback is in no project" } else { "$left open entries of feedback are in no project" }
+                detail: "$folder: no project, or more than one, has all repositories of ${if left == 1 { "it" } else { "each of these" }}. On the page Feedback they say \"no project\": give them one there, or they are not picked up."
+            })
+        }
+    }
+}
+
+/// Every project of a workspace, the closed ones too. One whose file does not read has no repositories that are known.
+fn candidates(shelf: str, mut identities: Identities) -> Vec<Candidate> needs { corvi_base.Commands, std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<Candidate> = []
+    for id in corvi_base.names_in(shelf)? {
+        let path = "$shelf/$id/${corvi_configuration.PROJECT}"
+        if id.starts_with(".") || !is_file(path)? { continue }
+        let fields = corvi_configuration.fields_of(std.text.from_utf8_lossy(std.sys.Fs.read(path)?)) ?? .Null
+        let repositories: Vec<str> = []
+        for one in corvi_base.texts_in(corvi_base.field(fields, "repositories") ?? .Null) { repositories.push(identities.of(one.trim())) }
+        all.push(Candidate { id: id.clone(), repositories })
+    }
+    all
+}
+
+/// The project of each change that is in one, with its workspace before it.
+fn projects_of_changes(config: corvi_settings.Config) -> Map<str, str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Map<str, str> = Map.new()
+    for folder in change_folders(config)? {
+        let record = std.json.Value.parse(std.text.from_utf8_lossy(std.sys.Fs.read("$folder/change.json")?)) ?? .Null
+        let project = corvi_base.text_field(record, "project") ?? ""
+        if corvi_base.text_field(record, "id") is .Some(id) && !project.is_empty() { all.insert(id, "${config.workspace(corvi_base.text_field(record, "workspace") ?? "").id}/$project") }
+    }
+    all
+}
+
+/// The only project that has all repositories of an entry, which is the one that picked it up until now. Else the project of the
+/// change it was written in. Empty when that leads to none.
+fn project_for(entry: std.json.Value, workspace: str, projects: [Candidate], homes: Map<str, str>, mut identities: Identities) -> str needs { corvi_base.Commands } {
+    let about = corvi_base.field(entry, "metadata") ?? .Null
+    let named: Vec<str> = []
+    for one in corvi_base.items_field(about, "repositories") { named.push(identities.of(corvi_base.text_field(one, "path") ?? "")) }
+    if !named.is_empty() {
+        let having: Vec<str> = []
+        for it in projects { if !named.any({ one => !it.repositories.contains(one) }) { having.push(it.id.clone()) } }
+        if having.len() == 1 { return having[0].clone() }
+    }
+    let home = homes.get(corvi_base.text_field(about, "changeId") ?? "") ?? return ""
+    for one in projects { if home == "$workspace/${one.id}" { return one.id.clone() } }
+    ""
+}

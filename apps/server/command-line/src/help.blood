@@ -106,7 +106,7 @@ fn groups() -> Vec<Group> {
             "command's output; 'inbox read' prints the unread answers and marks them read."
         ] }
         Group { name: "orchestrator", title: "the feedback orchestrator: the pickup queue, the changes it started, and the cap", notes: [
-            "Each project has its own queue: the entries that are only about its repositories. Any agent of"
+            "Each project has its own queue: the entries that are for it. Any agent of"
             "the project picks them up when asked, and the project's page starts one that does. These are the"
             "operations it works with, and they work from any shell. An entry is queued by marking it for automated pickup on the"
             "Feedback page, which names the workflow its change follows. start turns one into a change, attaches"

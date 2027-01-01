@@ -93,13 +93,13 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   events list [--kind <kind>]… [--limit <limit>] [--everything] [--project <project>] [--workspace <workspace>]
                                       what happened, newest first: agents, terminals, changes, workflows, questions and feedback
 
-  feedback create <description> [--kind issue|improvement|idea] [--details <details>] [--tags <tags>]… [--waits-for <waits-for>]… [--images <images>]…
+  feedback create <description> [--kind issue|improvement|idea] [--details <details>] [--tags <tags>]… [--waits-for <waits-for>]… [--project <project>] [--images <images>]…
                                       log an issue, improvement or idea for this workspace
-  feedback list [--all] [--status open|done|dismissed] [--kind issue|improvement|idea] [--tag <tag>] [--source agent|user] [--search <search>] [--limit <limit>]
+  feedback list [--all] [--status open|done|dismissed] [--kind issue|improvement|idea] [--project <project>] [--tag <tag>] [--source agent|user] [--search <search>] [--limit <limit>]
                                       list the open feedback entries in this workspace, newest first
   feedback get <id>                   show one feedback entry in full
-  feedback update <id> [--description <description>] [--kind issue|improvement|idea] [--details <details>] [--tags <tags>]… [--waits-for <waits-for>]…
-                                      edit a feedback entry's description, kind, details, tags or what it waits for
+  feedback update <id> [--description <description>] [--kind issue|improvement|idea] [--details <details>] [--tags <tags>]… [--project <project>] [--waits-for <waits-for>]…
+                                      edit a feedback entry's description, kind, details, tags, project or what it waits for
   feedback comment <id> <text>        add a comment to a feedback entry: what you found, why it waits for another, a reply
   feedback set-status <id> <status> [--note <note>]
                                       change a feedback entry's status (open, done or dismissed), with an optional note saying why
@@ -365,13 +365,13 @@ corvi feedback — issues, improvements and ideas for this workspace
 
 usage: corvi feedback <command> [args]
 
-  create <description> [--kind issue|improvement|idea] [--details <details>] [--tags <tags>]… [--waits-for <waits-for>]… [--images <images>]…
+  create <description> [--kind issue|improvement|idea] [--details <details>] [--tags <tags>]… [--waits-for <waits-for>]… [--project <project>] [--images <images>]…
                                       log an issue, improvement or idea for this workspace
-  list [--all] [--status open|done|dismissed] [--kind issue|improvement|idea] [--tag <tag>] [--source agent|user] [--search <search>] [--limit <limit>]
+  list [--all] [--status open|done|dismissed] [--kind issue|improvement|idea] [--project <project>] [--tag <tag>] [--source agent|user] [--search <search>] [--limit <limit>]
                                       list the open feedback entries in this workspace, newest first
   get <id>                            show one feedback entry in full
-  update <id> [--description <description>] [--kind issue|improvement|idea] [--details <details>] [--tags <tags>]… [--waits-for <waits-for>]…
-                                      edit a feedback entry's description, kind, details, tags or what it waits for
+  update <id> [--description <description>] [--kind issue|improvement|idea] [--details <details>] [--tags <tags>]… [--project <project>] [--waits-for <waits-for>]…
+                                      edit a feedback entry's description, kind, details, tags, project or what it waits for
   comment <id> <text>                 add a comment to a feedback entry: what you found, why it waits for another, a reply
   set-status <id> <status> [--note <note>]
                                       change a feedback entry's status (open, done or dismissed), with an optional note saying why
@@ -419,7 +419,7 @@ usage: corvi orchestrator <command> [args]
   await [--since <since>] [--project <project>] [--workspace <workspace>]
                                       block until the status changes (a slot frees, a change settles, the queue changes, what an entry waits for is finished); answers timeout after five minutes
 
-Each project has its own queue: the entries that are only about its repositories. Any agent of
+Each project has its own queue: the entries that are for it. Any agent of
 the project picks them up when asked, and the project's page starts one that does. These are the
 operations it works with, and they work from any shell. An entry is queued by marking it for automated pickup on the
 Feedback page, which names the workflow its change follows. start turns one into a change, attaches

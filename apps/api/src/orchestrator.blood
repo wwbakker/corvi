@@ -67,7 +67,7 @@ pub struct OrchestratorOverview {
     open: u64
     @std.Json(rename: "freeSlots") free: u64
     projects: Vec<OrchestratorProject>
-    /// The entries that wait and that no project has all repositories of.
+    /// The entries that wait and name no project, or one that is gone: nobody picks them up.
     uncovered: Vec<str>
 }
 

@@ -535,7 +535,7 @@ priv fn Sample.make_entry(mut s: Sample, body: str) -> Option<str> {
     let it = (try std.json.decode<corvi_api.NewFeedback>(body)).ok() ?? return .None
     s.count += 1
     let one = corvi_api.FeedbackEntry {
-        id: "new-${s.count}", description: it.description.clone(), kind: corvi_text.json_text(body, ["kind"]) ?? "idea", status: "open", source: "user", details: it.details.clone(), tags: it.tags.clone(), images: []
+        id: "new-${s.count}", description: it.description.clone(), kind: corvi_text.json_text(body, ["kind"]) ?? "idea", status: "open", source: "user", details: it.details.clone(), tags: it.tags.clone(), images: [], project: it.project.clone()
         metadata: corvi_api.FeedbackOrigin { workspace: "default", change: it.change.clone(), repositories: it.repositories ?? [] }, created_at: SAMPLE_NOW, updated_at: SAMPLE_NOW
     }
     let all: Vec<corvi_api.FeedbackEntry> = [one.clone()]

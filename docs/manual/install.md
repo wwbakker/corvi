@@ -212,7 +212,7 @@ await waited its whole `--wait-seconds` with nothing settled — it lists how ea
 
 `corvi change list` and `corvi feedback list` give what is still open, newest first: changes that are not completed or
 cancelled, and open entries. `--all` gives the finished ones too, `--limit <n>` only the first `n`, and `--state`,
-`--project` and `--workspace` (changes) or `--status`, `--kind`, `--tag`, `--source` and `--search` (feedback) narrow
+`--project` and `--workspace` (changes) or `--project`, `--status`, `--kind`, `--tag`, `--source` and `--search` (feedback) narrow
 the list. A list that left something out says so in its last line, with the flag that gives it. With `--json` that
 line goes to stderr, and the value has only what is listed: a script that wants the finished ones too passes `--all`.
 The tools for agents do the same. The changes and the feedback of a closed project are in no list, and `--project`
@@ -281,6 +281,7 @@ same checks, each tool with an `operation` field:
   why), merge, delete and convert workspace feedback entries (also on the command line as
   `corvi feedback <create|list|get|update|comment|set-status|merge|delete|convert>`). An entry can
   [wait for](interface.md#entries-that-wait) other entries and changes (`waitsFor`, `--waits-for`).
+  It is for a [project](interface.md#feedback) (`project`, `--project`), which is that of the pane or the change when it is not named.
   Requires a change context (`CORVI_CHANGE_ID`, `--change` or a `change.json`); context metadata
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.

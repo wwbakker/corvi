@@ -564,8 +564,8 @@ As with [schedules](#approval), nothing runs before you approved the file as it 
 **Feedback** is a page of the column, for all of your work. It records issues, improvements and ideas — whether the fix belongs in
 a repository, a tool, the process, a harness or Corvi itself — so they can be triaged later.
 
-Write an entry with the feedback icon in the column's bottom row, or with **New** on the page. Only a short description is required; kind (defaulting to `idea` for people and
-`issue` for agents), Markdown details/examples, comma-separated tags, an optional change, the
+Write an entry with the feedback icon in the column's bottom row, or with **New** on the page. Only a short description and the **Project** it is for are required; kind (defaulting to `idea` for people and
+`issue` for agents), Markdown details/examples, comma-separated tags, a change, the
 repositories and screenshots (pasted) are optional. The kind is at the top: green for an idea,
 yellow for an improvement, red for an issue. **Automated pickup** is on for each new entry, with the
 workflow that was used last in the workspace, or else its default one
@@ -573,21 +573,33 @@ workflow that was used last in the workspace, or else its default one
 turn it off for an entry that only has to be written down. **Add** (or
 `Ctrl+Enter`) saves the entry; **Cancel** (or `Escape`) discards it.
 
-An entry's repositories are the checkouts a change made from it gets. **Recent** adds one used lately,
+The project is the one you are in, or else the one you used last, until you pick another: the menu has the open projects of every
+workspace. It decides where the entry goes and who [picks it up](#automated-pickup-and-the-orchestrator), and the change that is made of the entry is in
+it. Without any project, **New project…** in the dialog makes one; what you wrote stays.
+
+An entry's repositories are the checkouts a change made from it gets. A project with exactly one repository fills that one in, when it is on this
+computer. Of a project with more you pick them yourself, and they are the first that are suggested. **Recent** adds one used lately,
 as a new worktree on the new change's own branch; **Edit…** opens the same repository editor as the
 new-change wizard, with every other choice; its tree is behind **Browse…** there.
-Picking a change fills them in from its repositories — each as a new worktree on the new change's
-own branch, keeping what it starts from and merges into — until you edit them yourself.
+**Change** offers the changes of the project's workspace. Picking one fills in its repositories instead — each as a new worktree on the new change's
+own branch, keeping what it starts from and merges into — and picks the change's project too. What is filled in makes place for that of the next project or
+change you pick, until you edit the repositories yourself.
 
-The page's list shows the entries of every workspace, newest first, each with the open projects that have all of its repositories, or else
-with its workspace. One that only closed projects cover is not in it. It is filtered to `open` by default,
+An agent that writes an entry (`corvi feedback create`) can name the project with `--project`. Without it, the entry is for the project of the agent's pane or its
+change, or else for the only open project that has all of the change's repositories. When that is none or several, the entry is refused and the answer names the projects.
+
+The page's list shows the entries of every workspace, newest first, each with its project, or else
+with its workspace. One of a closed project is not in it. It is filtered to `open` by default,
 with a search box (text anywhere in the id, description, details, tags or comments, case ignored),
-filters for status (`open`, `done`, `dismissed`, `all`), kind, tag and source (`agent` or `user`),
+filters for status (`open`, `done`, `dismissed`, `all`), kind, source (`agent` or `user`), project and tag,
 and a checkbox that keeps only the entries marked for automated pickup.
+**All feedback of this project** on the **Feedback** view of a project opens the list with its open entries and no other filter.
+An open entry tagged **no project** is from before entries had one, or its project is gone: pick one on its page. Until then nobody picks it up.
 A search of the `open` ones says how many finished entries it did not search; **Search all** searches those too.
 
 Selecting a row opens its detail panel, where every field — including auto-filled metadata
 (machine, change, harness, agent, session), the repositories and attached images — can be edited.
+Another **Project** moves the entry there; it fills in the repository of that project when the entry has none, or only the one of the project it leaves.
 **Save changes** writes only the fields you edited, and is off while there are none. What an agent
 or somebody else changes meanwhile shows in the open panel, except in a field you are editing:
 then the panel names the field, and you either save your version over the other one or take the
@@ -601,7 +613,7 @@ part of its change's `PLAN.md`.
 
 **Merge into this…** merges other entries that report the same thing into the one open: pick them
 in the dialog (it lists the open entries; a search reaches the rest). The entry merged into keeps its
-description, kind and status, and takes in each other entry's description and details (as a
+project, description, kind and status, and takes in each other entry's description and details (as a
 "Merged from" section), its tags, the repositories it lacks, copies of its images and its comments;
 when it is not marked for automated pickup itself, it takes the first mark among them. It [waits for](#entries-that-wait) what any
 of them waited for. The entries
@@ -609,12 +621,12 @@ merged in become `done`, say **Merged into** with a link to it, and lose their p
 own files stay. An entry that is already a change, or already merged, takes no part in a merge.
 `corvi feedback merge <target> <source…>` does the same.
 
-**Convert to change** creates a new change in **Ideation** with the entry's title, a `PLAN.md`
+**Convert to change** creates a new change in **Ideation**, in the entry's project, with the entry's title, a `PLAN.md`
 containing the description, details, context and image links, the images copied into the change's
 directory and the entry's repositories carried over as its checkouts, exactly as specified; the
 entry is marked `done` and links to the new change, which opens. The change starts on a
 workflow as one made in the wizard does: the template the entry was marked for pickup with, else
-the workspace's default workflow, else none; a template that cannot be attached does not stop the
+the default workflow of the project or the workspace, else none; a template that cannot be attached does not stop the
 convert (`corvi feedback convert` says why the change has no workflow). With **Start agent**
 ticked beside it (the button then reads **Convert and start agent**; `corvi feedback convert
 --start-agent`), an agent is also opened in the new change on that workflow, as the wizard's
@@ -627,7 +639,7 @@ to keep an entry out of the default view).
 
 An entry that is clear enough to be worked without you can be marked **Automated pickup**: when you
 write it, where that is on by itself, or later in its detail panel. The mark names the workflow template the entry's change will follow — it is required
-— and needs at least one repository, because the change's agent works in its checkout. In the detail panel **Save
+— and needs a project, and at least one repository, because the change's agent works in its checkout. In the detail panel **Save
 changes** applies it. The workflow is remembered for the workspace: the next entry proposes it. Marked entries carry a `pickup` tag in the list. **Convert to change** on a
 marked entry is you taking it yourself: the mark goes, and the change is not the orchestrator's. Once
 the orchestrator has turned an entry into a change, its mark is fixed.
@@ -636,11 +648,8 @@ Marked entries are picked up in a [project](#projects), by any agent of the proj
 the project's **Feedback** view opens a new one for it: an ordinary terminal of the project, on the project's
 default user harness profile or else the workspace's, on the prompt named
 [`orchestrator`](configuration.md#scripts-and-prompts) of the project or its workspace. **Edit prompt** beside it opens that file, and
-**Pick up feedback as orchestrator** in the project's **Actions** menu opens such an agent too. It takes only the entries whose repositories are
-all in the project's list. An entry that no project covers is
-picked up by nobody, and is tagged **no project** in the list, unless a closed project covers it: **Add to a project…** on the entry puts its
-repositories in a project, or in a new one. One
-that two projects cover goes to whichever starts it first, and so does one that two agents of a project want: an
+**Pick up feedback as orchestrator** in the project's **Actions** menu opens such an agent too. It takes the entries of
+its own project only, whatever repositories they name. One that two agents of a project want goes to whichever starts it first: an
 entry becomes one change.
 
 Close the agent's terminal to stop it: the changes it started keep

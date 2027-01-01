@@ -16,30 +16,9 @@ fn see(change: corvi_changes.Change, windows: [corvi_api.Window], party: corvi_s
     }
 }
 
-/// A project with what tells its repositories from others in the place of their addresses.
-fn known(project: corvi_projects.Project) -> corvi_projects.Project needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
-    let next = project.clone()
-    next.repositories = []
-    for one in project.repositories { next.repositories.push(corvi_changes.identity_of(one)) }
-    next
-}
-
-fn known_entry(entry: corvi_feedback.Entry) -> corvi_api.FeedbackEntry needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
-    let next = entry.it.clone()
-    next.metadata.repositories = corvi_feedback.identified(next.metadata.repositories)
-    next
-}
-
-/// The same with how all that it waits for stands.
-fn waiting_entry(entry: corvi_feedback.Entry) -> corvi_api.FeedbackEntry needs { corvi_base.Commands, corvi_changes.Changes, corvi_feedback.Entries, std.sys.Fs } {
-    let next = known_entry(entry)
-    next.waits = entry.waits()
-    next
-}
-
 fn read_workspace(id: str) -> Reading needs { Observing } fails { corvi_base.Refusal } {
     let workspace = corvi_settings.Settings.now().workspace(id)
-    let entries: Vec<corvi_api.FeedbackEntry> = corvi_feedback.Entries.all(workspace.id)?.map { it => waiting_entry(it) }
+    let entries: Vec<corvi_api.FeedbackEntry> = corvi_feedback.Entries.all(workspace.id)?.map { it => it.view() }
     let changes = corvi_changes.Changes.all()
     // One whose record does not read is not among them, and that is not the same as gone.
     for entry in entries {
@@ -66,7 +45,7 @@ fn read_workspace(id: str) -> Reading needs { Observing } fails { corvi_base.Ref
 /// The status of the orchestrator of one project.
 pub fn status(workspace: str, project: str) -> corvi_api.OrchestratorStatus needs { Observing } fails { corvi_base.Refusal } {
     let project = corvi_projects.must_find(workspace, project)?
-    read_workspace(workspace)?.status(known(project), corvi_base.clock_ms())
+    read_workspace(workspace)?.status(project, corvi_base.clock_ms())
 }
 
 /// Whether fewer changes of a workspace are worked on than there may be.
@@ -77,33 +56,27 @@ pub fn has_slot(workspace: str) -> bool needs { Observing } fails { corvi_base.R
 
 /// All projects of a workspace beside each other.
 pub fn overview(workspace: str) -> corvi_api.OrchestratorOverview needs { Observing } fails { corvi_base.Refusal } {
-    let every = corvi_projects.all_in(workspace).map { it => known(it) }
+    let every = corvi_projects.all_in(workspace)
     let projects = every.filter { it => !it.is_closed }
     let reading = read_workspace(workspace)?
     let tally = reading.tally(corvi_base.clock_ms())
     let queue = oldest_first(reading.entries.filter { it => is_queued(it) })
     let all: Vec<corvi_api.OrchestratorProject> = []
     for project in projects {
-        let own = queue.filter { it => covers(project, it) }
+        let own = queue.filter { it => it.project == project.id }
         all.push(corvi_api.OrchestratorProject {
             project: project.id.clone(), title: project.title.clone()
             queued: own.len(), waiting: .Some(own.filter { it => !held_by(it).is_empty() }.len()), open: tally.started.filter { it => it.project == project.id }.len()
         })
     }
-    let uncovered: Vec<str> = queue.filter { it => !every.any({ project => covers(project, it) }) }.map { it => it.id.clone() }
+    let uncovered: Vec<str> = queue.filter { it => !every.any({ project => project.id == it.project }) }.map { it => it.id.clone() }
     corvi_api.OrchestratorOverview { workspace: reading.workspace, most_active: reading.most_active, active: tally.active, most_open: reading.most_open, open: tally.open, free: tally.free, projects: all, uncovered }
 }
 
-/// The entries without those that only closed projects are about.
-pub fn without_closed(workspace: str, entries: Vec<corvi_feedback.Entry>) -> Vec<corvi_feedback.Entry> needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
-    let every = corvi_projects.all_in(workspace)
-    if !every.any({ it => it.is_closed }) { return entries.clone() }
-    let every = every.map { it => known(it) }
-    entries.filter { one =>
-        let entry = known_entry(one)
-        let about = every.filter { it => covers(it, entry) }
-        about.is_empty() || about.any({ it => !it.is_closed })
-    }
+/// The entries without those of closed projects.
+pub fn without_closed(workspace: str, entries: Vec<corvi_feedback.Entry>) -> Vec<corvi_feedback.Entry> needs { corvi_settings.Settings } {
+    let settings = corvi_settings.Settings.now()
+    entries.filter { one => !settings.is_closed(workspace, one.it.project) }
 }
 
 /// Waits until the status is another one than `since`, or than it is now without that. Nothing tells of a change in what

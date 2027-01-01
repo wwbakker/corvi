@@ -523,6 +523,7 @@ priv fn Model.leaves_edits(m: Model, msg: Msg) -> bool {
         .NewIdeaHere | .NewIdeaIn(_) | .NewIdeaOf(_) => m.is_away(.NewIdea)
         .Project(.AskClose(at)) => m.open_project() == .Some(at) && m.is_away(.Archive)
         .Project(.ShowChange(_)) => m.is_away(.Archive)
+        .Triage(.OfProject(_)) => m.is_away(.Feedback)
         .Insight(.OpenRun(id)) => m.change_of_run(id) is .Some(_) && m.is_away(.Archive)
         .Config(.Open { root, .. }) => if m.page_of(root) is .Some(to) { m.is_away(to) } else { false }
         // The terminal of an agent is asked about when it is opened.

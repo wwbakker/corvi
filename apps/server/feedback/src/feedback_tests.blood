@@ -51,13 +51,13 @@ layer Asking(asked: std.sync.Shared<std.sync.Mutex<Vec<str>>>): Starts {
 fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
 
 /// An edit as a client sends it.
-fn sent_edit(workspace: str, id: str, body: str, note: Option<Remark>) -> Entry needs { Entries, corvi_changes.Changes } fails { corvi_base.Refusal } {
+fn sent_edit(workspace: str, id: str, body: str, note: Option<Remark>) -> Entry needs { Entries, corvi_changes.Changes, corvi_changes.Projects } fails { corvi_base.Refusal } {
     edit(workspace, id, corvi_base.read_sent<corvi_api.FeedbackPatch>(body, ["details", "pickup"])?, json(body), note)?
 }
 
 fn why<T>(result: Result<T, corvi_base.Refusal>) -> str { match result { .Ok(_) => "", .Err(it) => it.message() } }
 
-fn said(text: str) -> Draft { Draft { workspace: "alpha", description: text.clone() } }
+fn said(text: str) -> Draft { Draft { workspace: "alpha", project: "shop", description: text.clone() } }
 
 fn repository(path: str) -> std.json.Value { json("{\"path\":\"$path\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}") }
 
@@ -85,7 +85,7 @@ test "entries list in the order they were written, and each write is kept" {
         defer folder.close_quiet()
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
-        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), OnShelf(bench.shelf) } {
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), AnyProject, OnShelf(bench.shelf) } {
             let made: Vec<str> = []
             for i in 0..5 { made.push(Entries.create(said("$i"))?.it.id.clone()) }
             made.reverse()
@@ -122,8 +122,8 @@ test "an edit changes what it names, and a mark for the orchestrator needs what 
         defer folder.close_quiet()
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
-        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), OnShelf(bench.shelf) } {
-            let id = Entries.create(Draft { workspace: "alpha", description: "Before", details: "Long", source: .Agent, author: Author { agent: "pi" } })?.it.id
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), AnyProject, OnShelf(bench.shelf) } {
+            let id = Entries.create(Draft { workspace: "alpha", project: "shop", description: "Before", details: "Long", source: .Agent, author: Author { agent: "pi" } })?.it.id
             let after = sent_edit("alpha", id, "{\"description\":\" After \",\"details\":null,\"tags\":[\"b\",\"b\"],\"metadata\":{\"agent\":\" \",\"machine\":\"other\",\"workspace\":\"beta\"}}", .None)?
             assert after.it.description == "After" && after.it.details.is_empty() && corvi_base.field(after.record, "details") is .None
             assert after.it.tags == ["b"] && after.it.kind == "issue"
@@ -147,6 +147,16 @@ test "an edit changes what it names, and a mark for the orchestrator needs what 
             assert marked.it.pickup == .Some(corvi_api.FeedbackPickup { workflow: "feature" })
             std.test.assert_eq("the last one", why(try sent_edit("alpha", id, "{\"metadata\":{\"repositories\":[]}}", .None)), "automated pickup needs a repository")
             assert sent_edit("alpha", id, "{\"pickup\":null}", .None)?.it.pickup is .None
+            std.test.assert_eq("no project", why(try sent_edit("alpha", id, "{\"project\":\" \"}", .None)), "feedback needs a project")
+            let moved = sent_edit("alpha", id, "{\"project\":\" other \"}", .None)?
+            assert moved.it.project == "other" && corvi_base.text_field(moved.record, "project") == .Some("other")
+
+            // An entry of before they had a project is not marked without one, and keeps the mark that it had.
+            let old = Entries.create(Draft { workspace: "alpha", description: "Old", repositories: [corvi_api.CheckoutSpec { path: "/a" }] })?.it.id
+            std.test.assert_eq("marked", why(try sent_edit("alpha", old, "{\"pickup\":{\"workflow\":\"feature\"}}", .None)), "automated pickup needs a project")
+            let _ = Entries.edit("alpha", old, { it => .Ok(corvi_base.with_field(it.record, "pickup", json("{\"workflow\":\"feature\"}"))) })?
+            assert sent_edit("alpha", old, "{\"status\":\"dismissed\"}", .None)?.it.pickup.is_some()
+            assert sent_edit("alpha", old, "{\"project\":\"shop\"}", .None)?.it.project == "shop"
         }
     }
 }
@@ -157,9 +167,9 @@ test "a merge gathers what the others say, and writes nothing when it is refused
         defer folder.close_quiet()
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
-        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), OnShelf(bench.shelf) } {
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), AnyProject, OnShelf(bench.shelf) } {
             let target = Entries.create(Draft { workspace: "alpha", description: "Slow", tags: ["speed"] })?.it.id
-            let source = Entries.create(Draft { workspace: "alpha", description: "Also slow", details: "In the list.", tags: ["list", "speed"], repositories: [corvi_api.CheckoutSpec { path: "/a" }] })?.it.id
+            let source = Entries.create(Draft { workspace: "alpha", project: "shop", description: "Also slow", details: "In the list.", tags: ["list", "speed"], repositories: [corvi_api.CheckoutSpec { path: "/a" }] })?.it.id
             for id in [target.clone(), source.clone()] { let _ = Entries.add_image("alpha", id, "x/shot.png", .Bytes { bytes: std.slice.to_vec(std.bytes.of_str(id)) })? }
             let _ = sent_edit("alpha", source, "{\"status\":\"open\",\"pickup\":{\"workflow\":\"feature\"}}", .Some(Remark { text: "Me too" }))?
             let _ = Entries.take("alpha", source)?
@@ -170,7 +180,7 @@ test "a merge gathers what the others say, and writes nothing when it is refused
 
             let entry = Entries.merge("alpha", target, [source.clone()])?
             std.test.assert_eq("details", entry.it.details, "### Merged from $source\n\nAlso slow\n\nIn the list.")
-            assert entry.it.tags == ["speed", "list"] && entry.it.images == ["shot.png", "shot-1.png"] && entry.it.metadata.repositories.len() == 1
+            assert entry.it.project == "shop" && entry.it.tags == ["speed", "list"] && entry.it.images == ["shot.png", "shot-1.png"] && entry.it.metadata.repositories.len() == 1
             assert entry.it.comments[0].status.is_empty() && entry.it.pickup == .Some(corvi_api.FeedbackPickup { workflow: "feature" })
             assert corvi_base.read_if_there(image_path("alpha", entry, "shot-1.png")?)? == .Some(source.clone())
             let left = Entries.find("alpha", source)?
@@ -241,7 +251,7 @@ test "an entry becomes one change, which has its workflow, and only the orchestr
             assert corvi_changes.Changes.find("fix-it")?.is_none() && !is_at("$root/changes/fix-it")
             std.sys.Fs.rename("$root/away.png", "$root/data/alpha/feedback/${entry.it.id}/shot.png")?
             let done = convert("alpha", entry.it.id, .User)?
-            assert done.change.id == "fix-it" && done.problem is .None && done.entry.it.status == DONE && done.entry.it.converted_to == "fix-it"
+            assert done.change.id == "fix-it" && done.change.project == "shop" && done.problem is .None && done.entry.it.status == DONE && done.entry.it.converted_to == "fix-it"
             assert is_at("$root/changes/fix-it/feedback-images/shot.png") && corvi_changes.read_file(done.change, corvi_changes.PLAN).starts_with("# Fix it\n")
             assert (try convert("alpha", entry.it.id, .User)) is .Err(.Conflict { .. })
 
@@ -249,8 +259,8 @@ test "an entry becomes one change, which has its workflow, and only the orchestr
             let again = convert("alpha", second, .User)?
             assert again.change.id == "fix-it-2" && again.problem == .Some("no workflow \"gone\"") && again.entry.it.pickup is .None
             let third = marked("!!")?
-            let picked = convert("alpha", third, .Orchestrator { project: "own" })?
-            assert picked.change.id == "feedback" && picked.change.project == "own" && picked.entry.it.pickup.is_some()
+            let picked = convert("alpha", third, .Orchestrator)?
+            assert picked.change.id == "feedback" && picked.change.project == "shop" && picked.entry.it.pickup.is_some()
             assert bench.asked.with_mutex { mut all => all.clone() } == ["fix-it:", "fix-it-2:gone"]
             assert why(try sent_edit("alpha", third, "{\"pickup\":null}", .None)).contains("is already the change feedback")
         }
@@ -294,7 +304,7 @@ test "what an entry waits for is finished, still to be done, or stuck, and never
         let root = folder.path().clone()
         let bench = Bench.open(root)?
         defer Bench.close(move bench)
-        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), OnShelf(bench.shelf) } {
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), AnyProject, OnShelf(bench.shelf) } {
             let other = Entries.create(said("Other"))?.it.id
             let id = Entries.create(Draft { waits_for: [" $other ", other.clone()], ..said("Later") })?.it.id
             std.test.assert_eq("open", waits(id)?, ["waiting: is open"])
@@ -333,7 +343,7 @@ test "a wait that cannot be is refused, and a merge takes all of them along" {
         defer folder.close_quiet()
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
-        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), corvi_changes.InProjects, corvi_event_log.Written(bench.writing), AnyProject, OnShelf(bench.shelf) } {
+        provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), corvi_changes.InProjects, corvi_event_log.Written(bench.writing), corvi_base.Running(bench.runner), AnyProject, OnShelf(bench.shelf) } {
             let all: Vec<str> = []
             for name in ["a", "b", "c", "d", "e"] { all.push(Entries.create(said(name))?.it.id.clone()) }
             let (a, b, c, d, e) = (all[0].clone(), all[1].clone(), all[2].clone(), all[3].clone(), all[4].clone())

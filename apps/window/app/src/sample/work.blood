@@ -256,7 +256,8 @@ fn sample_entries() -> Vec<corvi_api.FeedbackEntry> {
             ..sample_entry("renamed-branch", "issue", "open", "A renamed branch keeps its old name in the header", "2026-11-19T10:00:00Z")
         }
         corvi_api.FeedbackEntry {
-            source: "agent", waits_for: ["halted-row"], waits: [corvi_api.FeedbackWait { id: "halted-row", title: "Say why a step is halted in the change's row", state: "waiting", why: "is open", kind: "entry" }]
+            // From before entries had a project.
+            project: "", source: "agent", waits_for: ["halted-row"], waits: [corvi_api.FeedbackWait { id: "halted-row", title: "Say why a step is halted in the change's row", state: "waiting", why: "is open", kind: "entry" }]
             ..sample_entry("diff-plus", "issue", "open", "Copying from the diff takes the plus signs along", "2026-11-18T10:00:00Z")
         }
         corvi_api.FeedbackEntry { converted_to: "PROJ-131", ..sample_entry("remember-view", "idea", "done", "Remember which view was open for each change", "2026-11-13T10:00:00Z") }
@@ -265,7 +266,7 @@ fn sample_entries() -> Vec<corvi_api.FeedbackEntry> {
 }
 
 priv fn sample_entry(id: str, kind: str, status: str, description: str, created_at: str) -> corvi_api.FeedbackEntry {
-    corvi_api.FeedbackEntry { id: id.clone(), kind: kind.clone(), status: status.clone(), source: "user", description: description.clone(), tags: [], images: [], created_at: created_at.clone(), updated_at: created_at.clone(), metadata: corvi_api.FeedbackOrigin { workspace: "default", repositories: [] } }
+    corvi_api.FeedbackEntry { id: id.clone(), kind: kind.clone(), status: status.clone(), source: "user", description: description.clone(), tags: [], images: [], created_at: created_at.clone(), updated_at: created_at.clone(), project: "the-interface", metadata: corvi_api.FeedbackOrigin { workspace: "default", repositories: [] } }
 }
 
 // --- The cards of a dashboard

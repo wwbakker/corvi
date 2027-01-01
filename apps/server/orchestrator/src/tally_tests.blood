@@ -4,7 +4,7 @@ const NOW: u64 = 1_000_000
 
 fn entry(id: str, change: str, repositories: Vec<str>) -> corvi_api.FeedbackEntry {
     corvi_api.FeedbackEntry {
-        id: id.clone(), kind: "idea", status: if change.is_empty() { corvi_feedback.OPEN } else { corvi_feedback.DONE }, source: "user", description: "About $id", tags: [], images: [], converted_to: change.clone(), pickup: .Some(corvi_api.FeedbackPickup { workflow: "feature" })
+        id: id.clone(), kind: "idea", status: if change.is_empty() { corvi_feedback.OPEN } else { corvi_feedback.DONE }, source: "user", description: "About $id", project: "shop", tags: [], images: [], converted_to: change.clone(), pickup: .Some(corvi_api.FeedbackPickup { workflow: "feature" })
         metadata: corvi_api.FeedbackOrigin { workspace: "alpha", repositories: repositories.map { it => corvi_api.CheckoutSpec { path: it.clone() } } }, created_at: "2026-01-02T03:04:05.000Z", updated_at: "2026-01-02T03:04:05.000Z"
     }
 }
@@ -46,13 +46,20 @@ test "others take a slot while they are worked on, and only what was started cou
     std.test.assert_eq("no start for others", reading([], [mine]).tally(0).active, 0)
 }
 
-test "a project has what is about its repositories only, and the changes of another take a slot in its status" {
-    let entries: Vec<corvi_api.FeedbackEntry> = [entry("web", "", ["/r/web/"]), entry("both", "", ["/r/web", "/r/other"]), entry("none", "", []), entry("a", "A", ["/r/web"]), entry("b", "B", ["/r/other"])]
+fn for_project(one: corvi_api.FeedbackEntry, project: str) -> corvi_api.FeedbackEntry { corvi_api.FeedbackEntry { project: project.clone(), ..one.clone() } }
+
+test "a project has the entries that name it only, and the changes of another take a slot in its status" {
+    // Two projects can have the same repository, and an entry one that its project does not have.
+    let entries: Vec<corvi_api.FeedbackEntry> = [
+        entry("web", "", ["/r/web/"]), for_project(entry("theirs", "", ["/r/web"]), "other"), entry("none", "", []), entry("a", "A", ["/r/web"]), entry("b", "B", ["/r/other"])
+        for_project(entry("old", "", ["/r/web"]), ""), entry("both", "", ["/r/web", "/r/other"])
+    ]
     let status = reading(entries, [sight("A", "shop", true), sight("B", "other", true)]).status(shop(), 0)
-    std.test.assert_eq("queue", status.queue.map { it => it.id.clone() }, ["web"])
+    std.test.assert_eq("queue", status.queue.map { it => it.id.clone() }, ["both", "none", "web"])
     std.test.assert_eq("changes", (status.changes.map { it => it.id.clone() }, status.others.map { it => it.id.clone() }), (["A"], ["B"]))
     std.test.assert_eq("no slot", obstacle(status, shop(), entries[0]), "no free slot: 2 of 2 changes are working (1 not started by this orchestrator)")
-    std.test.assert_eq("foreign", obstacle(status, shop(), entries[1]), "feedback both is also about /r/other, which the project shop does not have")
+    std.test.assert_eq("of another", obstacle(status, shop(), entries[1]), "feedback theirs is for the project other, and not for shop")
+    std.test.assert_eq("of none", obstacle(status, shop(), entries[5]), "feedback old is in no project: give it one first")
     std.test.assert_eq("nothing to work in", obstacle(status, shop(), entries[2]).starts_with("feedback none names no repository"), true)
     std.test.assert_eq("started", obstacle(status, shop(), entries[3]), "feedback a is already the change A")
 }
@@ -67,18 +74,6 @@ test "a change that begins to cool down is no news, and one that stops is" {
     std.test.assert_eq("until when", resting.changes[0].cooling_until, "1970-01-01T00:01:04.000Z")
     std.test.assert_eq("no news", resting.revision, working.revision)
     std.test.assert_eq("news", reading(entries, [sight("A", "shop", false)]).status(shop(), 0).revision == working.revision, false)
-}
-
-fn one(path: str, id: str) -> corvi_api.CheckoutSpec { corvi_api.CheckoutSpec { path: path.clone(), repository: id.clone() } }
-
-test "a repository is the same one wherever it was cloned" {
-    let project = shop()
-    project.repositories = ["github.com/acme/web"]
-    let about = entry("web", "", [])
-    about.metadata.repositories = [one("/elsewhere/web-2", "github.com/acme/web")]
-    std.test.assert_eq("covered", covers(project, about), true)
-    about.metadata.repositories.push(one("/r/web", "github.com/other/web"))
-    std.test.assert_eq("another of that name", foreign(project, about), ["/r/web"])
 }
 
 fn wait(id: str, state: str, why: str) -> corvi_api.FeedbackWait { corvi_api.FeedbackWait { id: id.clone(), title: if why == "is gone" { "" } else { "About $id" }, state: state.clone(), why: why.clone() } }

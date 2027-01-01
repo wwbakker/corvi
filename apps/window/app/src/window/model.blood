@@ -44,12 +44,14 @@ pub enum Choice {
     FeedbackKind
     FeedbackSource
     FeedbackTag
+    FeedbackProject
     IdeaWorkspace
     IdeaProject
     IdeaHarness
     IdeaSubagents
     IdeaWorkflow
     EntryKind
+    EntryProject
     EntryChange
     FlowTemplate
     ProjectWorkspace
@@ -636,6 +638,11 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
             let tags = m.entry_tags()
             m.triage.tag = if option > 0 && option <= tags.len() { tags[option - 1].clone() } else { "" }
         }
+        .FeedbackProject => {
+            let all = m.project_filters()
+            m.triage.project = if option < all.len() { all[option].1.clone() } else { .None }
+        }
+        .EntryProject => m.pick_entry_project(option)
         .EntryChange => m.pick_entry_change(option)
         .NewKind => m.choose_kind(option)
         _ => m.picks.insert(choice, option)

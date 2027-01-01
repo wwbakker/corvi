@@ -8,6 +8,23 @@ import { suite } from "../src/suite.ts";
 
 const createdAt = "2025-01-01T12:00:00.000Z";
 const ENTRY = "20250101-120000-abcd";
+/** An entry of when a project picked up those about its repositories. */
+const entryOf = (id: string, more: object, repositories: string[] = []): Record<string, unknown> => ({
+  id,
+  kind: "issue",
+  status: "done",
+  source: "user",
+  description: "x",
+  tags: [],
+  images: [],
+  metadata: {
+    workspace: "home",
+    repositories: repositories.map((path) => ({ path, location: "new", branch: { kind: "change" } })),
+    ...more,
+  },
+  createdAt,
+  updatedAt: createdAt,
+});
 const FAR = { url: "http://127.0.0.1:9", workspace: "work" };
 const OLD: Record<string, unknown> = {
   // From when a script could wait for a slot: nothing runs it any more, so the user is told.
@@ -186,6 +203,28 @@ const corvi = suite("suite-migrations", {
       `${root}/projects/home/store/PROJECT.md`,
       `---\n# mine\ntitle: Store\nrepositories:\n  - ${shop}\n  - ${again}\n  - ${bare}\n  - /srv/gone\n---\n\nAbout it.\n`,
     );
+    const entries = {
+      // Only the project Store has it, whatever change it was written in and wherever it was cloned.
+      aaaa: entryOf("20250101-120000-aaaa", { changeId: "OLD-2" }, [again]),
+      // No project has both, so it goes by its change.
+      bbbb: entryOf("20250101-120000-bbbb", { changeId: "OLD-2" }, [shop, "/repo"]),
+      // This change is in no project that is still there.
+      cccc: entryOf("20250101-120000-cccc", { changeId: "OLD-3" }),
+      dddd: { ...entryOf("20250101-120000-dddd", {}, [shop]), project: "old" },
+    };
+    for (const [name, entry] of Object.entries(entries))
+      await Bun.write(
+        `${root}/workspaces-data/home/feedback/20250101-120000-${name}.json`,
+        JSON.stringify(entry),
+      );
+    for (const [id, project] of [
+      ["OLD-2", "undone"],
+      ["OLD-3", "deleted"],
+    ])
+      await Bun.write(
+        `${root}/changes/${id}/change.json`,
+        JSON.stringify({ id, branch: id, workspace: "home", project, checkouts: [], createdAt }),
+      );
   },
 });
 const { api } = corvi;
@@ -199,6 +238,7 @@ const FILES = [
   "changes/OLD-1/change.json",
   "changes/OLD-1/extensions/notes/notes.md",
   `workspaces-data/home/feedback/${ENTRY}.json`,
+  "workspaces-data/home/feedback/20250101-120000-aaaa.json",
   "workspaces/home/scripts/lint.script.md",
   "workspaces/home/deep.harness.md",
   "workspaces/home/ours.workflow.yaml",
@@ -220,7 +260,7 @@ test("a server serves what an earlier one left in today's shape", async () => {
     mine: "kept",
   });
   expect((await api.get("/api/ext/notes/changes/OLD-1/notes")).body).toEqual({ text: "remember\n" });
-  const [entry] = (await api.get("/api/feedback?workspace=home")).body.entries;
+  const entry = (await api.get(`/api/feedback/${ENTRY}?workspace=home`)).body;
   expect(entry.description).toBe("Old entry");
   expect(entry.metadata.repositories[0]).toMatchObject({ path: "/repo", location: "new" });
   expect(await corvi.file("workspaces", "home", "scripts", "lint.script.md")).toBe(
@@ -309,10 +349,11 @@ test("the secrets of the config file are in a file of their own, and in no copy 
 test("what could not be converted is told, once", async () => {
   const told = async (): Promise<{ title: string }[]> =>
     (await api.get("/api/event-log?kind=migration.failed")).body.events;
-  await until(async () => (await told()).length, 11);
+  await until(async () => (await told()).length, 12);
   expect((await told()).map(({ title }) => title).sort()).toEqual([
     "A project's repository is still a folder",
     "A project's repository is still a folder",
+    "An open entry of feedback is in no project",
     "Homes of sandboxes or containers of an older Corvi were deleted",
     "Images of when Corvi ran work in containers can still be on this computer",
     'The harness profile "claude" of Away runs only where it is chosen',
@@ -340,6 +381,21 @@ test("a project names its repositories by their address, and one without any sta
   const told = events.map(({ detail }: { detail?: string }) => detail ?? "").join("\n");
   expect(told).toContain(`${bare} has no remote named origin`);
   expect(told).toContain("/srv/gone is not a repository");
+});
+
+test("an entry of feedback is for the project that picked it up, or for that of its change", async () => {
+  const projectOf = async (name: string): Promise<unknown> =>
+    (await corvi.json(`workspaces-data/home/feedback/20250101-120000-${name}.json`)).project;
+  expect(await Promise.all(["aaaa", "bbbb", "cccc", "dddd", "abcd"].map(projectOf))).toEqual([
+    "store",
+    "undone",
+    undefined,
+    "old",
+    undefined,
+  ]);
+  // When it was last edited stays what it was.
+  const moved = await corvi.json("workspaces-data/home/feedback/20250101-120000-aaaa.json");
+  expect(moved.updatedAt).toBe(createdAt);
 });
 
 test("an archived project is closed in its workspace, and its file stays as it was", async () => {
@@ -414,6 +470,7 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-31-schedules-apart",
     "2026-12-31-runs-not-started",
     "2027-01-01-state-of-older-versions",
+    "2027-01-01-feedback-projects",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   // The first look at the schedules can still be to come. It turns off what nobody approved, once.
@@ -423,7 +480,7 @@ test("each conversion is written down, so that a second start changes nothing", 
   expect(await read()).toEqual(converted);
   const { events } = (await api.get("/api/event-log?limit=100")).body;
   const kinds = events.map(({ kind }: { kind: string }) => kind);
-  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(11);
+  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(12);
 });
 
 test("notes are the change's own file", async () => {

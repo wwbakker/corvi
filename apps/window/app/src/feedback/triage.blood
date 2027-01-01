@@ -4,13 +4,13 @@ namespace corvi_desktop
 
 /// What you can edit of an entry.
 @derive(Copy, Eq, Hash, Show)
-pub enum EntryPart { Description, Kind, Tags, Details, Pickup, Machine, Change, Harness, Agent, Session, Repositories, WaitsFor }
+pub enum EntryPart { Description, Kind, Tags, Details, Project, Pickup, Machine, Change, Harness, Agent, Session, Repositories, WaitsFor }
 
-const ENTRY_PARTS: [EntryPart; 12] = [.Description, .Kind, .Tags, .Details, .Pickup, .Machine, .Change, .Harness, .Agent, .Session, .Repositories, .WaitsFor]
+const ENTRY_PARTS: [EntryPart; 13] = [.Description, .Kind, .Tags, .Details, .Project, .Pickup, .Machine, .Change, .Harness, .Agent, .Session, .Repositories, .WaitsFor]
 
 fn EntryPart.label(part: EntryPart) -> str {
     match part {
-        .Description => "Description", .Kind => "Kind", .Tags => "Tags", .Details => "Details", .Pickup => "Automated pickup", .Machine => "Machine", .Change => "Change"
+        .Description => "Description", .Kind => "Kind", .Tags => "Tags", .Details => "Details", .Project => "Project", .Pickup => "Automated pickup", .Machine => "Machine", .Change => "Change"
         .Harness => "Harness", .Agent => "Agent", .Session => "Session", .Repositories => "Repositories", .WaitsFor => "Waits for"
     }
 }
@@ -28,6 +28,8 @@ pub enum TriageDeed {
     TakeTheirs
     /// Only the entries with this tag; empty for all.
     Tag(str)
+    /// The feedback page with only the entries of this project, by its `project_key`.
+    OfProject(str)
     /// Choose what the entry waits for, and add or take out one of those.
     AskWaits
     Wait(str)
@@ -40,10 +42,6 @@ pub enum TriageDeed {
     /// By its name, or by its place in a new entry.
     DropPicture(str)
     ShowPicture(str)
-    /// Put the entry's repositories in a project, so that its orchestrator picks the entry up.
-    AskCover
-    Cover
-    CoverWithNew
     /// Have the new entry picked up, or not, and with which workflow.
     TakeUp(bool)
     TakeUpWith(str)
@@ -65,14 +63,21 @@ pub struct Triage {
     problem: str = ""
     is_busy: bool = false
     tag: str = ""
+    /// Only the entries of this project, by its `project_key`, or with an empty one those without a project.
+    project: Option<str> = .None
     merging: Vec<str> = []
     /// The repositories picked for the entry, and for a new one.
     repositories: Vec<corvi_api.CheckoutSpec> = []
+    /// What the form of the open entry filled in from the project that was picked.
+    filled: Vec<corvi_api.CheckoutSpec> = []
     new_repositories: Vec<corvi_api.CheckoutSpec> = []
-    /// What goes with the new entry; and that entry with its workspace, once it is there and the rest is not.
+    /// Those that the new one got from the project or the change that was picked last.
+    given: Vec<corvi_api.CheckoutSpec> = []
+    /// What goes with the new entry; and that entry with its workspace and project, once it is there and the rest is not.
     enclosed: Vec<Enclosed> = []
     made: str = ""
     made_in: str = ""
+    made_for: str = ""
     /// Whether the new entry gets a mark for automated pickup, and the workflow that was picked for it: empty is the
     /// one that is proposed.
     takes_up: bool = true
@@ -123,6 +128,7 @@ fn value_of(e: corvi_api.FeedbackEntry, part: EntryPart) -> str {
         .Kind => e.kind.clone()
         .Tags => std.text.join(e.tags, ", ")
         .Details => e.details.clone()
+        .Project => e.project.clone()
         .Pickup => if e.pickup is .Some(it) { "+${it.workflow}" } else { "" }
         .Machine => e.metadata.machine.clone()
         .Change => corvi_core.plain(e.metadata.change)
@@ -158,6 +164,7 @@ fn Triage.begin(mut t: Triage, one: corvi_api.FeedbackEntry) {
     t.base = Map.new()
     t.sent = []
     t.repositories = one.metadata.repositories.clone()
+    t.filled = []
     t.workflow = if one.pickup is .Some(it) { it.workflow.clone() } else { "" }
     for part in ENTRY_PARTS {
         t.form.insert(part, value_of(one, part))
@@ -218,6 +225,13 @@ fn Triage.mark(mut t: Triage, on: bool, last: str, workflows: [corvi_api.Workflo
 
 fn has_workflow(workflows: [corvi_api.WorkflowChoice], key: str) -> bool { workflows.any({ it => it.key == key }) }
 
+/// A new entry has these repositories now, unless you chose some.
+fn Triage.give(mut t: Triage, move specs: Vec<corvi_api.CheckoutSpec>) {
+    if !t.new_repositories.is_empty() && t.new_repositories != t.given { return }
+    t.new_repositories = specs.clone()
+    t.given = move specs
+}
+
 /// Why an entry cannot be marked for automated pickup; empty when it can.
 fn pickup_problem(workflow: str, has_repository: bool) -> str {
     if workflow.is_empty() { "Automated pickup needs a workflow: pick the one the change should follow, or turn it off." }
@@ -228,10 +242,12 @@ fn pickup_problem(workflow: str, has_repository: bool) -> str {
 priv fn or_out(text: str) -> Option<Option<str>> { if text.is_empty() { .Some(.None) } else { .Some(.Some(text.clone())) } }
 
 /// Why it cannot be saved as it is; empty when it can.
-priv fn save_problem(typed: Map<EntryPart, str>, has_repository: bool) -> str {
+priv fn save_problem(typed: Map<EntryPart, str>, unsaved: Vec<EntryPart>, has_repository: bool) -> str {
     let pickup = part_in(typed, .Pickup).to_owned()
     if part_in(typed, .Description).trim().is_empty() { "An entry needs a description." }
     else if pickup.is_empty() { "" }
+    // One that was marked before entries had a project can still be edited.
+    else if part_in(typed, .Project).is_empty() && unsaved.contains(.Pickup) { "Automated pickup needs a project: pick the one this is for, or turn it off." }
     else { pickup_problem(pickup[1..pickup.len()], has_repository) }
 }
 
@@ -239,7 +255,7 @@ priv fn save_problem(typed: Map<EntryPart, str>, has_repository: bool) -> str {
 fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart, str>, mut out: Vec<WindowAsk>) {
     let unsaved = t.unsaved(one, typed)
     if unsaved.is_empty() || t.is_busy { return }
-    t.problem = save_problem(typed, !t.repositories.is_empty())
+    t.problem = save_problem(typed, unsaved, !t.repositories.is_empty())
     if !t.problem.is_empty() { return }
     let edit = corvi_api.FeedbackPatch {}
     let origin = corvi_api.FeedbackOriginPatch {}
@@ -252,6 +268,7 @@ fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart
             .Kind => edit.kind = .Some(text.clone())
             .Tags => edit.tags = .Some(corvi_core.tags_in(text))
             .Details => edit.details = or_out(text)
+            .Project => edit.project = .Some(text.clone())
             .Pickup => edit.pickup = if text.is_empty() { .Some(.None) } else { .Some(.Some(corvi_api.FeedbackPickup { workflow: text[1..text.len()].clone() })) }
             .Machine => origin.machine = or_out(text)
             .Change => origin.change = or_out(text)

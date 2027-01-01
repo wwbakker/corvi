@@ -52,8 +52,9 @@ beforeAll(async () => {
   ];
   expect((await api.post("/api/changes/IN/questions", { questions })).status).toBe(201);
   const about = { repositories: [{ path: shop, location: "new", branch: { kind: "change" } }] };
-  entry = (await api.post("/api/feedback", { description: "Fix the cart", ...about })).body.id;
-  await api.post("/api/feedback", { description: "About nothing" });
+  entry = (await api.post("/api/feedback", { description: "Fix the cart", project: "shop", ...about })).body
+    .id;
+  await api.post("/api/feedback", { description: "About nothing", project: "open" });
 });
 
 const patch = (body: object, id = "shop"): Promise<Answer> => api.patch(`/api/projects/${id}`, body);

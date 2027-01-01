@@ -39,26 +39,28 @@ fn Model.called(m: Model, s: Screen) -> str {
 }
 
 /// The menus with the changes or projects of the lists themselves, after a first option that is none of them.
-priv const PICKED_BY_NAME: [Choice; 4] = [.EventChange, .EventProject, .ChangeProject, .EntryChange]
+/// The changes offered for an entry are those of its project, which is picked again first.
+priv const PICKED_BY_NAME: [Choice; 5] = [.EventChange, .EventProject, .ChangeProject, .EntryProject, .EntryChange]
 
 priv fn Model.names_in(m: Model, choice: Choice) -> Vec<str> {
     match choice {
         .EventChange => m.event_changes().map({ at => m.changes[at].id.clone() })
         .EventProject => m.event_projects().map({ at => m.project_key(at) })
+        .EntryProject => m.open_projects().map({ at => m.project_key(at) })
         .EntryChange => m.entry_changes().map({ at => m.changes[at].id.clone() })
         _ => m.movable_to().map({ at => m.project_key(at) })
     }
 }
 
 /// What is picked there, by a name that outlasts the lists.
-priv fn Model.name_picked(m: Model, choice: Choice) -> str {
+fn Model.name_picked(m: Model, choice: Choice) -> str {
     let names = m.names_in(choice)
     let n = m.picked(choice)
     if n > 0 && n <= names.len() { names[n - 1].clone() } else { "" }
 }
 
 /// Pick it again where it is now. One that is gone leaves none picked.
-priv fn Model.pick_again(mut m: Model, choice: Choice, name: str) {
+fn Model.pick_again(mut m: Model, choice: Choice, name: str) {
     if name.is_empty() { return }
     m.picks.insert(choice, 0)
     let names = m.names_in(choice)

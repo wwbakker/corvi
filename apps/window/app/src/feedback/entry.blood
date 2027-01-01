@@ -12,6 +12,10 @@ pub fn Model.shows_entry(m: Model, e: corvi_api.FeedbackEntry) -> bool {
     let source = m.picked(.FeedbackSource)
     if source != 0 && e.source != FEEDBACK_SOURCES[source] { return false }
     if !m.triage.tag.is_empty() && !e.tags.contains(m.triage.tag) { return false }
+    if m.listed_project() is .Some(key) {
+        let own = if m.project_of_entry(e) is .Some(at) { m.project_key(at) } else { "" }
+        if own != key { return false }
+    }
     corvi_core.entry_says(e, m.text(.FeedbackSearch))
 }
 
@@ -30,17 +34,21 @@ fn Model.open_entry(m: Model) -> Option<corvi_api.FeedbackEntry> {
     .None
 }
 
-/// Whether it is marked, and no project has all of its repositories: then nobody picks it up.
-fn Model.is_uncovered(m: Model, e: corvi_api.FeedbackEntry) -> bool {
-    if m.office.overviews.get_view(e.metadata.workspace) is .Some(it) { it.uncovered.contains(corvi_core.plain(e.id)) } else { false }
+/// The open project that it is for, when it is there.
+fn Model.project_of_entry(m: Model, e: corvi_api.FeedbackEntry) -> Option<u64> {
+    let at = m.project_at(e.metadata.workspace, e.project)?
+    if m.projects[at].is_closed { .None } else { .Some(at) }
 }
 
-/// The open projects that can pick an entry up: they have all of its repositories.
-fn Model.entry_projects(m: Model, e: corvi_api.FeedbackEntry) -> Vec<u64> {
-    if e.metadata.repositories.is_empty() { return [] }
-    let out = m.projects_in(e.metadata.workspace)
-    out.retain({ at => !e.metadata.repositories.any({ one => !m.projects[at].repositories.any({ it => corvi_core.is_repository_in(it, one.path, one.repository) }) }) })
-    out
+/// Whether it is open work that nobody picks up, for it names no project that is there.
+fn Model.lacks_project(m: Model, e: corvi_api.FeedbackEntry) -> bool {
+    e.status == "open" && corvi_core.can_merge_entry(e) && (e.project.is_empty() || m.office.read.contains(e.metadata.workspace) && m.project_of_entry(e) is .None)
+}
+
+/// The project whose entries are listed alone. One that is closed or gone meanwhile leaves them all.
+fn Model.listed_project(m: Model) -> Option<str> {
+    let key = m.triage.project.clone()?
+    if key.is_empty() || m.open_projects().any({ at => m.project_key(at) == key }) { .Some(key) } else { .None }
 }
 
 /// What else an entry can wait for: the open entries of its workspace, and the changes on its server that are not finished, each
@@ -67,10 +75,9 @@ fn Model.wait_shown(m: Model, e: corvi_api.FeedbackEntry, id: str) -> corvi_api.
     corvi_api.FeedbackWait { id: id.clone(), title, state: "", why: "is not saved yet" }
 }
 
-/// Whose an entry is, where the list has those of everything: its projects, or its workspace when there are several of those.
+/// Whose an entry is, where the list has those of everything: its project, or its workspace when there are several of those.
 fn Model.entry_owner(m: Model, e: corvi_api.FeedbackEntry) -> str {
-    let names = m.entry_projects(e).map { at => m.project_name(at) }
-    if !names.is_empty() { return std.text.join(names, ", ") }
+    if m.project_of_entry(e) is .Some(at) { return m.project_name(at) }
     if m.workspace_ids.len() > 1 { m.workspace_name(e.metadata.workspace) } else { "" }
 }
 
@@ -128,12 +135,11 @@ fn Model.follow_feedback(mut m: Model) {
     let with_finished = m.shows_finished_of()
     for id in m.workspace_ids.clone() {
         if with_finished.contains(id) { m.want("/feedback?workspace=${corvi_core.escaped(id)}", .Feedback, .AllEntries { workspace: id.clone() }) } else { m.want_entries(id) }
-        m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() }))
     }
     // It is not among the open ones once it is finished.
     if !m.entry.is_empty() { m.want(entry_path(m.entry, m.entry_in, "", ""), .Feedback, .EntryRead { entry: m.entry.clone() }) }
     let Some(one) = m.open_entry() else { return }
-    m.want_wizard(one.metadata.workspace, "")
+    m.want_wizard(one.metadata.workspace, m.form_project())
     for name in one.images {
         let path = picture_path(one, name)
         m.want(path, .Never, .EntryPicture { path: path.clone() })
@@ -162,6 +168,32 @@ priv fn Model.typed_parts(m: Model) -> Map<EntryPart, str> {
     let out: Map<EntryPart, str> = Map.new()
     for part in ENTRY_PARTS { out.insert(part, m.typed_part(part)) }
     out
+}
+
+/// The project that the form of the open entry names, by its id; empty when that is none that is open.
+fn Model.form_project(m: Model) -> str {
+    let Some(one) = m.open_entry() else { return "" }
+    let id = m.typed_part(.Project)
+    if m.projects_in(one.metadata.workspace).any({ at => m.projects[at].id == id }) { id } else { "" }
+}
+
+/// The open entry is for another project. That fills in its one repository when the entry has none, or the one of the project it
+/// is for on the server. What was filled in goes again with the next project.
+priv fn Model.move_entry(mut m: Model, id: str) {
+    let Some(one) = m.open_entry() else { return }
+    m.triage.write(.Project, id.clone())
+    let now = m.triage.repositories.map { it => corvi_api.CheckoutSpec { repository: "", ..it.clone() } }
+    let is_filled = !now.is_empty() && now == m.triage.filled
+    if !now.is_empty() && !is_filled && now != m.only_repository(m.project_at(one.metadata.workspace, one.project)) { return }
+    let to = if id == one.project { [] } else { m.only_repository(m.project_at(one.metadata.workspace, id)) }
+    if !to.is_empty() { m.triage.repositories = to.clone() } else if is_filled { m.triage.repositories = one.metadata.repositories.clone() }
+    m.triage.filled = move to
+}
+
+/// The repository of a project, as work in it starts with it. None when it has several, for then you pick, or when this computer does not have it.
+priv fn Model.only_repository(m: Model, project: Option<u64>) -> Vec<corvi_api.CheckoutSpec> {
+    let Some(at) = project else { return [] }
+    if m.projects[at].repositories.len() == 1 { idea_specs(m.projects[at]) } else { [] }
 }
 
 /// These parts say what the entry says.
@@ -237,10 +269,10 @@ priv fn Model.turn_to_entry(mut m: Model, id: str) {
 
 fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
     match move deed {
-        .Write { part, text } => m.triage.write(part, move text)
+        .Write { part, text } => if part is .Project { m.move_entry(text) } else { m.triage.write(part, move text) }
         .Mark(on) => {
             let Some(one) = m.open_entry() else { return }
-            m.triage.mark(on, m.habits.pickup_workflow.get(one.metadata.workspace) ?? "", m.workflows_in(one.metadata.workspace).view_of())
+            m.triage.mark(on, m.habits.pickup_workflow.get(one.metadata.workspace) ?? "", m.workflows_in(one.metadata.workspace, m.form_project()).view_of())
         }
         .Save => m.save_open_entry()
         .TakeTheirs => {
@@ -251,6 +283,16 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
         }
         .Tag(tag) => {
             m.triage.tag = move tag
+        }
+        .OfProject(key) => {
+            m.triage.project = .Some(move key)
+            m.triage.tag = ""
+            m.write(.FeedbackSearch, "")
+            for c in [Choice.FeedbackKind, .FeedbackSource] { m.picks.insert(c, 0) }
+            m.flags.insert(.PickupOnly, false)
+            m.entry_state = .Some(.Open)
+            m.go(.Feedback)
+            m.look_at_entry("")
         }
         .AskWaits => {
             m.settle()
@@ -275,23 +317,6 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
             m.triage.shown = move path
             m.open_dialog(.EntryPicture)
         }
-        .AskCover => {
-            m.settle()
-            m.picks.insert(.ChangeProject, 0)
-            m.open_dialog(.CoverEntry)
-        }
-        .Cover => {
-            let Some(at) = m.covering() else { return }
-            let missing = m.uncovered_by(at)
-            m.settle()
-            if !missing.is_empty() { m.edit_project(m.windows_key(.Project(at)), .AddAll(missing), false) }
-        }
-        .CoverWithNew => {
-            let Some(one) = m.open_entry() else { return }
-            m.update(.Show(.NewProject))
-            for repo in one.metadata.repositories { m.over.picked.push(corvi_api.CheckoutSpec { path: repo.path.clone() }) }
-            for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == one.metadata.workspace { m.picks.insert(.ProjectWorkspace, i) } }
-        }
         .TakeUp(on) => {
             m.triage.takes_up = on
             m.triage.problem = ""
@@ -303,23 +328,8 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
     }
 }
 
-/// The workflows a change in this workspace can follow; none while they were not read.
-fn Model.workflows_in(m: Model, workspace: str) -> Vec<corvi_api.WorkflowChoice> { if m.shelf.wizards.get_view(workspace) is .Some(it) { it.workflows.clone() } else { [] } }
-
-/// The project that is picked to take the entry's repositories.
-fn Model.covering(m: Model) -> Option<u64> {
-    let Some(one) = m.open_entry() else { return .None }
-    let own = m.projects_in(one.metadata.workspace)
-    let n = m.picked(.ChangeProject)
-    if n > 0 && n <= own.len() { .Some(own[n - 1]) } else { .None }
-}
-
-/// Which of the entry's repositories this project does not have.
-fn Model.uncovered_by(m: Model, project: u64) -> Vec<str> {
-    let out: Vec<str> = []
-    if m.open_entry() is .Some(one) { for repo in one.metadata.repositories { if !m.projects[project].repositories.any({ it => corvi_core.is_repository_in(it, repo.path, repo.repository) }) { out.push(repo.path.clone()) } } }
-    out
-}
+/// The workflows a change in this project can follow, or with an empty one in its workspace; none while they were not read.
+fn Model.workflows_in(m: Model, workspace: str, project: str) -> Vec<corvi_api.WorkflowChoice> { if m.shelf.wizards.get_view(wizard_key(workspace, project)) is .Some(it) { it.workflows.clone() } else { [] } }
 
 fn Model.mark_entry(mut m: Model, status: str) { m.ask_of_entry("PATCH", "", std.json.encode(corvi_api.FeedbackPatch { status: .Some(status.clone()) }), .Entry) }
 
@@ -352,73 +362,117 @@ fn Model.remember_convert(mut m: Model) { if m.open_entry() is .Some(one) { m.ha
 
 // --- A new one
 
-/// The changes it can be about.
+/// The project it is for, of the open ones of all workspaces.
+fn Model.entry_project(m: Model) -> Option<u64> {
+    let (n, all) = (m.picked(.EntryProject), m.open_projects())
+    if n > 0 && n <= all.len() { .Some(all[n - 1]) } else { .None }
+}
+
+/// The changes it can be about: those of its project's workspace, or all while there is none.
 fn Model.entry_changes(m: Model) -> Vec<u64> {
+    let project = m.entry_project()
     let out: Vec<u64> = []
-    for i in 0..m.changes.len() { if m.shows_change(i) || m.open_change() == .Some(i) { out.push(i) } }
+    for i in 0..m.changes.len() {
+        if project is .Some(at) && m.workspace_id(m.changes[i].workspace) != m.projects[at].workspace { continue }
+        if m.shows_change(i) || m.open_change() == .Some(i) { out.push(i) }
+    }
     out
 }
 
-/// The repositories an entry has from this change: each as a new checkout on the branch of the change it becomes.
-fn Model.repositories_from(m: Model, option: u64) -> Vec<corvi_api.CheckoutSpec> {
+fn Model.entry_change(m: Model) -> Option<u64> {
+    let (n, all) = (m.picked(.EntryChange), m.entry_changes())
+    if n > 0 && n <= all.len() { .Some(all[n - 1]) } else { .None }
+}
+
+/// The repositories it starts with: those of its change, each as a new checkout on the branch of the change it becomes, or else the
+/// one of its project.
+priv fn Model.give_entry_repositories(mut m: Model) {
     let out: Vec<corvi_api.CheckoutSpec> = []
-    let all = m.entry_changes()
-    if option == 0 || option > all.len() { return out }
-    for one in m.changes[all[option - 1]].specs { out.push(corvi_api.CheckoutSpec { path: one.path.clone(), base: one.base.clone(), target: one.target.clone() }) }
-    out
+    if m.entry_change() is .Some(at) { for one in m.changes[at].specs { out.push(corvi_api.CheckoutSpec { path: one.path.clone(), base: one.base.clone(), target: one.target.clone() }) } }
+    m.triage.give(if out.is_empty() { m.only_repository(m.entry_project()) } else { out })
 }
 
-/// The repositories go along with the change that is picked, until you edit them.
+/// Another project. The change that was picked stays while it is offered there.
+priv fn Model.put_entry_project(mut m: Model, option: u64) {
+    let change = m.name_picked(.EntryChange)
+    m.picks.insert(.EntryProject, option)
+    m.pick_again(.EntryChange, change)
+}
+
+fn Model.pick_entry_project(mut m: Model, option: u64) {
+    if option == m.picked(.EntryProject) { return }
+    m.put_entry_project(option)
+    m.triage.give(m.only_repository(m.entry_project()))
+}
+
+/// A change says what the entry is for too, when its project is open.
 fn Model.pick_entry_change(mut m: Model, option: u64) {
-    if m.triage.new_repositories == m.repositories_from(m.picked(.EntryChange)) { m.triage.new_repositories = m.repositories_from(option) }
     m.picks.insert(.EntryChange, option)
+    if m.entry_change() is .Some(at) && m.project_of(at) is .Some(project) {
+        let all = m.open_projects()
+        for i in 0..all.len() { if all[i] == project { m.put_entry_project(i + 1) } }
+    }
+    m.give_entry_repositories()
 }
 
-/// The workspace a new entry goes to: the one it is in already, else that of its change, else that of what is open.
+/// The workspace a new entry goes to: the one it is in already, else that of its project, else that of what is open.
 fn Model.new_entry_workspace(m: Model) -> str {
     if !m.triage.made_in.is_empty() { return m.triage.made_in.clone() }
-    let all = m.entry_changes()
-    let change = m.picked(.EntryChange)
-    if change > 0 && change <= all.len() { return m.workspace_id(m.changes[all[change - 1]].workspace) }
-    m.workspace_here()
+    if m.entry_project() is .Some(at) { m.projects[at].workspace.clone() } else { m.workspace_here() }
+}
+
+/// The project it is for, by its id.
+fn Model.new_entry_project(m: Model) -> str {
+    if !m.triage.made_in.is_empty() { return m.triage.made_for.clone() }
+    if m.entry_project() is .Some(at) { m.projects[at].id.clone() } else { "" }
 }
 
 /// The workflow a new entry is picked up with: what you picked, else that of the last time, else the usual one of its
 /// workspace. Empty when none of them is there.
 fn Model.new_entry_workflow(m: Model) -> str {
     let workspace = m.new_entry_workspace()
-    let Some(wizard) = m.shelf.wizards.get_view(workspace) else { return "" }
+    let Some(wizard) = m.shelf.wizards.get_view(wizard_key(workspace, m.new_entry_project())) else { return "" }
     for key in [m.triage.workflow_picked.clone(), m.habits.pickup_workflow.get(workspace) ?? ""] { if has_workflow(wizard.workflows.view_of(), key) { return key.clone() } }
     let usual = usual_workflow(wizard)
     if usual > 0 { wizard.workflows[usual - 1].key.clone() } else { "" }
 }
 
-/// The dialog of a new entry: an empty one, unless one was begun before.
+/// The dialog of a new entry: an empty one for the project you are in or used last, unless one was begun before.
 fn Model.begin_feedback(mut m: Model) {
     m.triage.problem = ""
     m.triage.is_busy = false
     m.lay_out(NEW_DETAILS, "markdown", "")
-    if m.has_new_entry() { return }
-    m.clear_entry()
-    m.lay_out(NEW_DETAILS, "markdown", "")
+    if !m.has_new_entry() {
+        m.clear_entry()
+        m.lay_out(NEW_DETAILS, "markdown", "")
+    }
+    if m.entry_project() is .Some(_) { return }
+    let Some(here) = m.project_here() else { return }
+    let all = m.open_projects()
+    for i in 0..all.len() { if all[i] == here { m.pick_entry_project(i + 1) } }
 }
 
 fn Model.clear_entry(mut m: Model) {
     for f in [Field.EntryTitle, .EntryTags] { m.write(f, "") }
     m.papers.retain({ one => one.pad.name != NEW_DETAILS })
-    for c in [Choice.EntryKind, .EntryChange] { m.picks.insert(c, 0) }
+    for c in [Choice.EntryKind, .EntryProject, .EntryChange] { m.picks.insert(c, 0) }
     m.triage.new_repositories = []
+    m.triage.given = []
     m.triage.enclosed = []
     m.triage.made = ""
     m.triage.made_in = ""
+    m.triage.made_for = ""
     m.triage.problem = ""
     m.triage.takes_up = true
     m.triage.workflow_picked = ""
 }
 
+/// Whether the new entry names a project, as it has to. One that is there already was taken as it is.
+fn Model.has_entry_project(m: Model) -> bool { !m.triage.made.is_empty() || m.entry_project() is .Some(_) }
+
 fn Model.save_entry(mut m: Model) {
     let title = m.text(.EntryTitle).trim()
-    if title.is_empty() || m.triage.is_busy { return }
+    if title.is_empty() || m.triage.is_busy || !m.has_entry_project() { return }
     m.take_typed_repository()
     if m.triage.takes_up {
         m.triage.problem = pickup_problem(m.new_entry_workflow(), !m.triage.new_repositories.is_empty())
@@ -426,16 +480,13 @@ fn Model.save_entry(mut m: Model) {
     }
     // It is there already, and a picture or the mark was refused: only the rest is sent.
     if !m.triage.made.is_empty() { return m.send_rest() }
-    let all = m.entry_changes()
-    let change = m.picked(.EntryChange)
-    let about = if change > 0 && change <= all.len() { m.changes[all[change - 1]].id.clone() } else { "" }
+    let about = if m.entry_change() is .Some(at) { m.changes[at].id.clone() } else { "" }
     let entry = corvi_api.NewFeedback {
-        description: title.clone(), kind: .Some(NEW_ENTRY_KINDS[m.picked(.EntryKind)]), details: m.words(NEW_DETAILS).trim(), tags: corvi_core.tags_in(m.text(.EntryTags)), change: about.clone(), repositories: .Some(m.triage.new_repositories.clone())
+        description: title.clone(), kind: .Some(NEW_ENTRY_KINDS[m.picked(.EntryKind)]), details: m.words(NEW_DETAILS).trim(), tags: corvi_core.tags_in(m.text(.EntryTags)), project: m.new_entry_project(), change: about.clone(), repositories: .Some(m.triage.new_repositories.clone())
     }
     m.triage.is_busy = true
     m.triage.problem = ""
-    // Its change says which workspace it is of.
-    let path = if about.is_empty() { "/feedback?workspace=${corvi_core.escaped(m.workspace_here())}" } else { corvi_core.asked_of(corvi_core.source_of(about), "/feedback") }
+    let path = "/feedback?workspace=${corvi_core.escaped(m.new_entry_workspace())}"
     m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path, body: std.json.encode(entry) }, then: .EntryMade { is_picture: false } })
 }
 
@@ -557,6 +608,8 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
         .EntryMade { is_picture } => {
             if is_picture { if !m.triage.enclosed.is_empty() { let _ = m.triage.enclosed.remove(0) ?? return } }
             else if saved is .Some(one) {
+                // A server of before entries had a project does not say it.
+                m.triage.made_for = if one.project.is_empty() { m.new_entry_project() } else { one.project.clone() }
                 m.triage.made = one.id.clone()
                 m.triage.made_in = one.metadata.workspace.clone()
             }

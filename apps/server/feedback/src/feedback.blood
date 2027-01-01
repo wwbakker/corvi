@@ -2,9 +2,11 @@
 namespace corvi_feedback
 
 /// Keeps a new entry, with copies of these pictures or not at all.
-pub fn create(draft: Draft, images: [str]) -> Entry needs { Entries, corvi_changes.Changes, corvi_event_log.EventLog, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn create(draft: Draft, images: [str]) -> Entry
+    needs { Entries, corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     for path in images { must_be_file(path)? }
     must_be_something(draft.workspace, clean_words(draft.waits_for))?
+    let draft = Draft { project: project_for(draft)?, ..draft.clone() }
     let entry = Entries.create(draft)?
     for path in images {
         match (try Entries.add_image(draft.workspace, entry.it.id, path, .File { path: path.clone() })) {
@@ -17,7 +19,7 @@ pub fn create(draft: Draft, images: [str]) -> Entry needs { Entries, corvi_chang
     }
     let who = if entry.it.source == "user" { "you" } else if entry.it.metadata.agent.is_empty() { "an agent" } else { entry.it.metadata.agent.clone() }
     corvi_event_log.EventLog.record(corvi_event_log.Happening {
-        kind: "feedback.created", title: "Feedback from $who", detail: entry.it.description.clone(), workspace: draft.workspace.clone(), change: entry.it.metadata.change.clone()
+        kind: "feedback.created", title: "Feedback from $who", detail: entry.it.description.clone(), workspace: draft.workspace.clone(), project: entry.it.project.clone(), change: entry.it.metadata.change.clone()
     })
     entry
 }
@@ -29,7 +31,14 @@ fn must_be_file(path: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
 }
 
 /// Changes what `body` names. With a note, which says why, the entry has to get a status too.
-pub fn edit(workspace: str, id: str, sent: corvi_api.FeedbackPatch, body: std.json.Value, note: Option<Remark>) -> Entry needs { Entries, corvi_changes.Changes } fails { corvi_base.Refusal } {
+pub fn edit(workspace: str, id: str, sent: corvi_api.FeedbackPatch, body: std.json.Value, note: Option<Remark>) -> Entry
+    needs { Entries, corvi_changes.Changes, corvi_changes.Projects } fails { corvi_base.Refusal } {
+    if sent.project is .Some(project) {
+        let project = project.trim().clone()
+        if project.is_empty() { fail corvi_base.wrong("feedback needs a project") }
+        // One that is closed or gone may stay where it is.
+        if project != Entries.find(workspace, id)?.it.project { must_take_work(workspace, project)? }
+    }
     if sent.waits_for is .Some(ids) {
         // One that is gone may stay in the list while another is added or taken out.
         let known = Entries.find(workspace, id)?.it.waits_for

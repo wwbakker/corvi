@@ -46,10 +46,11 @@ const start = (entry: string): Promise<Answer> => api.post(`/api/orchestrator/st
 const settings = (patch: object): Promise<Answer> =>
   api.patch("/api/orchestrator/settings?workspace=main", patch);
 
-/** Write feedback about a repository down, marked for pickup unless said otherwise. */
-const feedback = async (description: string, about = shop, marked = true): Promise<string> => {
+/** Write feedback of a project down, marked for pickup unless said otherwise. */
+const feedback = async (description: string, of = "shop", marked = true, about = shop): Promise<string> => {
   const { body } = await api.post("/api/feedback", {
     description,
+    project: of,
     repositories: [{ path: about, location: "new", branch: { kind: "change" } }],
   });
   if (marked)
@@ -69,12 +70,18 @@ const agentOf = async (owner: string, program = "pi"): Promise<AgentRun & { read
 let cart = "";
 let search = "";
 
-test("the queue holds the marked feedback about the project's repositories, oldest first", async () => {
+test("the queue holds the marked feedback of the project, oldest first", async () => {
   expect(await status()).toMatchObject({ queue: [], changes: [], active: 0, open: 0 });
   cart = await feedback("Fix the cart");
-  search = await feedback("Fix the search");
-  await feedback("Not marked", shop, false);
-  const other = await feedback("Fix it elsewhere", elsewhere);
+  // A repository that its project does not have keeps no entry out.
+  search = await feedback("Fix the search", "shop", true, elsewhere);
+  await feedback("Not marked", "shop", false);
+  // Of another project with the same repository, and of none: one from before they had a project.
+  const other = await feedback("Fix it elsewhere", "empty");
+  const lost = await feedback("Fix it for nobody");
+  const file = `workspaces-data/main/feedback/${lost}.json`;
+  const { project: _, ...old } = await corvi.json(file);
+  await corvi.write(file, old);
   const { queue, ...rest } = await status();
   expect(queue.map((entry: { id: string }) => entry.id)).toEqual([cart, search]);
   expect(rest).toMatchObject({
@@ -88,7 +95,7 @@ test("the queue holds the marked feedback about the project's repositories, olde
     others: [],
   });
   const overview = (await api.get("/api/orchestrator/overview?workspace=main")).body;
-  expect(overview).toMatchObject({ workspace: "main", maxActive: 1, freeSlots: 1, uncovered: [other] });
+  expect(overview).toMatchObject({ workspace: "main", maxActive: 1, freeSlots: 1, uncovered: [lost] });
   expect(overview.projects).toContainEqual({
     project: "shop",
     title: "Shop",
@@ -98,11 +105,19 @@ test("the queue holds the marked feedback about the project's repositories, olde
     waiting: 0,
     open: 0,
   });
+  expect(overview.projects).toContainEqual(expect.objectContaining({ project: "empty", queued: 1 }));
+  for (const [id, why] of [
+    [other, "for the project empty"],
+    [lost, "in no project"],
+  ] as const) {
+    const refused = await start(id);
+    expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining(why)]);
+  }
 });
 
 test("an entry that is not the project's to start is refused, and stays as it was", async () => {
-  const unmarked = await feedback("Not marked either", shop, false);
-  const other = await feedback("Also elsewhere", elsewhere);
+  const unmarked = await feedback("Not marked either", "shop", false);
+  const other = await feedback("Also elsewhere", "empty");
   expect((await start("none")).status).toBe(404);
   expect((await start(unmarked)).status).toBe(409);
   expect((await start(other)).status).toBe(409);

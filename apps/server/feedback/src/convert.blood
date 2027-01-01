@@ -7,7 +7,7 @@ const LONGEST_TITLE: u64 = 80
 
 /// What others do for a change that is made here.
 pub shareable service Starts {
-    /// Gives a change this workflow, or the usual one of its workspace for `""`. Answers why not, when that fails.
+    /// Gives a change this workflow, or the usual one of its project or workspace for `""`. Answers why not, when that fails.
     fn attach(change: corvi_changes.Change, workflow: str) -> Option<str>;
     /// Runs what the user wants done in checkouts that are new.
     fn set_up(change: corvi_changes.Change, repositories: [str]);
@@ -15,12 +15,12 @@ pub shareable service Starts {
     fn start_agent(change: corvi_changes.Change) -> Option<str>;
 }
 
-@derive(Eq, Show)
+@derive(Copy, Eq, Show)
 pub enum Converter {
     User
-    /// The orchestrator of this project, or of none. It attaches the workflow itself, and the entry keeps its mark: by
-    /// that the change is known as one that the orchestrator started.
-    Orchestrator { project: str }
+    /// It attaches the workflow itself, and the entry keeps its mark: by that the change is known as one that the orchestrator
+    /// started.
+    Orchestrator
 }
 
 pub struct Converted { entry: Entry, change: corvi_changes.Change, problem: Option<str> }
@@ -40,7 +40,7 @@ fn plan_of(entry: Entry) -> str {
     if !it.details.is_empty() { text.push("## Details\n\n${it.details}\n\n") }
     text.push("## Context\n\n")
     for (name, value) in [
-        ("Kind", it.kind.clone()), ("Reported by", it.source.clone()), ("Reported at", it.created_at.clone()), ("Workspace", from.workspace), ("Machine", from.machine), ("Change", from.change)
+        ("Kind", it.kind.clone()), ("Reported by", it.source.clone()), ("Reported at", it.created_at.clone()), ("Workspace", from.workspace), ("Project", it.project.clone()), ("Machine", from.machine), ("Change", from.change)
         ("Repositories", std.text.join(paths, ", ")), ("Harness", from.harness), ("Agent", from.agent), ("Session", from.session), ("Tags", std.text.join(it.tags, ", ")), ("Waited for", std.text.join(it.waits_for, ", ")), ("Feedback entry", it.id.clone())
     ] { if !value.is_empty() { text.push("- $name: $value\n") } }
     if !it.comments.is_empty() {
@@ -75,13 +75,13 @@ fn each_once(repositories: [std.json.Value]) -> Vec<std.json.Value> needs { corv
     all
 }
 
-/// Makes the change, which is an idea.
-fn create_change(entry: Entry, repositories: [std.json.Value], workspace: str, project: str) -> corvi_changes.Change
+/// Makes the change, which is an idea in the project of the entry.
+fn create_change(entry: Entry, repositories: [std.json.Value], workspace: str) -> corvi_changes.Change
     needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let title = title_of(entry)
     let slug = corvi_changes.slug(title, 60)
     let suggested = corvi_api.SuggestedNames { id: if slug.is_empty() { "feedback" } else { slug } }
-    corvi_changes.create(corvi_api.NewChange { title, suggested: .Some(suggested), workspace: workspace.clone(), project: project.clone(), state: "Ideation" }, repositories)?
+    corvi_changes.create(corvi_api.NewChange { title, suggested: .Some(suggested), workspace: workspace.clone(), project: entry.it.project.clone(), state: "Ideation" }, repositories)?
 }
 
 /// Puts the pictures into the folder of the change, and the plan that shows them.
@@ -104,7 +104,7 @@ pub fn convert(workspace: str, id: str, by: Converter) -> Converted
     } fails { corvi_base.Refusal } {
     let entry = Entries.take(workspace, id)?
     defer Entries.let_go(workspace, id)
-    let change = create_change(entry, each_once(repositories_in(entry.record)), workspace, if by is .Orchestrator { project } { project.clone() } else { "" })?
+    let change = create_change(entry, each_once(repositories_in(entry.record)), workspace)?
     if (try write_into(change, workspace, entry)) is .Err(refusal) {
         // There is nothing but this folder yet, so it goes, and the entry can be converted again.
         if (try std.sys.Fs.remove_tree(change.folder)) is .Err(error) { complain(entry, change, corvi_base.io_failure(error)) }
@@ -132,7 +132,7 @@ pub fn convert(workspace: str, id: str, by: Converter) -> Converted
         .Err(refusal) => fail corvi_base.broken("feedback $id became the change ${change.id}, but could not be marked as converted: ${refusal.message()}")
     }
     corvi_base.News.announce("feedback")
-    corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: "feedback.converted", title: "Feedback became the change ${title_of(entry)}", workspace: workspace.clone(), change: change.id.clone() })
+    corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: "feedback.converted", title: "Feedback became the change ${title_of(entry)}", workspace: workspace.clone(), project: entry.it.project.clone(), change: change.id.clone() })
     Converted { entry: done, change, problem }
 }
 

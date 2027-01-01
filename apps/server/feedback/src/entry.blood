@@ -23,6 +23,8 @@ pub struct Draft {
     details: str = ""
     tags: Vec<str> = []
     waits_for: Vec<str> = []
+    /// Empty when it was not said.
+    project: str = ""
     change: str = ""
     repositories: Vec<corvi_api.CheckoutSpec> = []
     author: Author = Author {}
@@ -153,7 +155,7 @@ fn record_of(draft: Draft, machine: str, id: str, now: str) -> std.json.Value fa
             workspace: draft.workspace.clone(), machine: machine.clone(), change: draft.change.clone(), repositories: []
             harness: draft.author.harness.clone(), agent: draft.author.agent.clone(), session: draft.author.session.clone()
         }
-        waits_for: clean_words(draft.waits_for), created_at: now.clone(), updated_at: now.clone()
+        project: draft.project.clone(), waits_for: clean_words(draft.waits_for), created_at: now.clone(), updated_at: now.clone()
     })
     with_repositories(record, clean_repositories(draft.repositories.map { it => value_of(it) })?)
 }
@@ -206,6 +208,7 @@ fn edited(entry: Entry, sent: corvi_api.FeedbackPatch, body: std.json.Value) -> 
         ] { if corvi_base.cleared(text, said, key) is .Some(text) { origin = with_text(origin, key, text) } }
         record = corvi_base.with_field(record, "metadata", origin)
     }
+    if sent.project is .Some(project) { record = with_text(record, "project", project.trim()) }
     if sent.waits_for is .Some(ids) {
         if !entry.it.converted_to.is_empty() { fail corvi_base.wrong(already_change(entry)) }
         if !entry.it.merged_into.is_empty() { fail corvi_base.wrong("feedback ${entry.it.id} was merged into ${entry.it.merged_into}: have that one wait instead") }
@@ -221,7 +224,8 @@ fn with_waits(record: std.json.Value, ids: [str]) -> std.json.Value {
 fn already_change(entry: Entry) -> str { "feedback ${entry.it.id} is already the change ${entry.it.converted_to}" }
 
 /// Marks an entry for the orchestrator, or takes that back. A mark needs a workflow, and a repository for the agent to
-/// work in, at every edit: an entry that waits without them could never be started.
+/// work in, at every edit: an entry that waits without them could never be started. It needs a project too, but only one that
+/// is marked now: a marked entry of before they had one can still be edited.
 fn with_pickup(entry: Entry, record: std.json.Value, sent: Option<std.json.Value>) -> std.json.Value fails { corvi_base.Refusal } {
     let is_marking = if sent is .Some(value) { !value.is_null() } else { false }
     if is_marking && !entry.it.merged_into.is_empty() { fail corvi_base.wrong("feedback ${entry.it.id} was merged into ${entry.it.merged_into}: mark that one instead") }
@@ -235,6 +239,7 @@ fn with_pickup(entry: Entry, record: std.json.Value, sent: Option<std.json.Value
     let workflow = (corvi_base.text_field(mark, "workflow") ?? "").trim().clone()
     if workflow.is_empty() { fail corvi_base.wrong("automated pickup needs a workflow") }
     if repositories_in(record).is_empty() { fail corvi_base.wrong("automated pickup needs a repository") }
+    if is_marking && corvi_base.text_field(record, "project") is .None { fail corvi_base.wrong("automated pickup needs a project") }
     corvi_base.with_field(record, "pickup", corvi_base.with_field(mark, "workflow", corvi_base.text_value(workflow)))
 }
 
@@ -251,7 +256,7 @@ fn merged_section(entry: Entry) -> str {
     "### Merged from ${entry.it.id}\n\n${entry.it.description}$more"
 }
 
-/// The target with what the sources say. It keeps its own description, kind and status. `images` are all it has then, and
+/// The target with what the sources say. It keeps its own description, kind and status, and its project when it has one. `images` are all it has then, and
 /// `waits_for` is all it waits for.
 fn merged(target: Entry, sources: [Entry], images: [str], waits_for: [str]) -> std.json.Value fails { corvi_base.Refusal } {
     let details: Vec<str> = if target.it.details.is_empty() { [] } else { [target.it.details.clone()] }
@@ -259,7 +264,9 @@ fn merged(target: Entry, sources: [Entry], images: [str], waits_for: [str]) -> s
     let repositories = repositories_in(target.record)
     let comments = corvi_base.items_field(target.record, "comments")
     let pickup = corvi_base.field(target.record, "pickup")
+    let project = target.it.project.clone()
     for source in sources {
+        if project.is_empty() { project = source.it.project.clone() }
         details.push(merged_section(source))
         tags.append_cloned(source.it.tags)
         for one in repositories_in(source.record) { if !repositories.any({ it => path_of(it) == path_of(one) }) { repositories.push(one.clone()) } }
@@ -273,6 +280,6 @@ fn merged(target: Entry, sources: [Entry], images: [str], waits_for: [str]) -> s
     record = corvi_base.with_field(record, "tags", corvi_base.texts_value(clean_words(tags)))
     record = corvi_base.with_field(record, "images", corvi_base.texts_value(images))
     record = corvi_base.with_field(record, "comments", corvi_base.list_of(comments))
-    record = with_waits(with_repositories(record, repositories), waits_for)
+    record = with_text(with_waits(with_repositories(record, repositories), waits_for), "project", project)
     if pickup is .Some(mark) { corvi_base.with_field(record, "pickup", mark) } else { record }
 }

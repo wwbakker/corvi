@@ -81,6 +81,8 @@ pub struct FeedbackEntry {
     /// The oldest first.
     comments: Vec<FeedbackComment> = []
     metadata: FeedbackOrigin
+    /// The project that it is for, by its id in the workspace. Empty for an entry of before they had one, and from an older server.
+    @std.Json(omit_empty) project: str = ""
     /// The change it became, and the entry it was merged into.
     @std.Json(rename: "convertedTo", omit_empty) converted_to: str = ""
     @std.Json(omit_empty) pickup: Option<FeedbackPickup> = .None
@@ -103,6 +105,9 @@ pub struct NewFeedback {
     @std.Json(omit_empty) details: str = ""
     @std.Json(omit_empty) tags: Vec<str> = []
     @std.Json(rename: "waitsFor", omit_empty) waits_for: Vec<str> = []
+    /// The project that it is for, by its id. When it is not said, the server goes by the change and the repositories, and
+    /// refuses an entry for which that leads to none.
+    @std.Json(omit_empty) project: str = ""
     /// The change it was written in, which has the workspace and the repositories.
     @std.Json(omit_empty) change: str = ""
     /// In place of those of the change.
@@ -147,6 +152,8 @@ pub struct FeedbackPatch {
     @std.Json(omit_empty) details: Option<Option<str>> = .None
     @std.Json(omit_empty) tags: Option<Vec<str>> = .None
     @std.Json(omit_empty) metadata: Option<FeedbackOriginPatch> = .None
+    /// Another project. An entry has one from then on: it cannot be taken out.
+    @std.Json(omit_empty) project: Option<str> = .None
     @std.Json(omit_empty) pickup: Option<Option<FeedbackPickup>> = .None
     /// All that it waits for from now on; nothing with an empty list.
     @std.Json(rename: "waitsFor", omit_empty) waits_for: Option<Vec<str>> = .None
