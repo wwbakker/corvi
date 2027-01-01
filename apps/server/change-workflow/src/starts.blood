@@ -21,8 +21,12 @@ pub enum Work {
     Script { it: corvi_configuration.Script, key: str }
 }
 
-/// The agents and scripts that wait. A change has one at most.
+/// The agents and scripts that wait, of which a change has one at most, and the workflows that Corvi has something to do in.
 pub shareable service Starts {
+    /// The workflow of a change is at a step that Corvi does. One thread does them all, one after the other.
+    fn see_to(change: str);
+    /// Whether something is still to be done or to end there.
+    fn is_seen_to(change: str) -> bool;
     fn hold(change: str, work: Work, is_behind: bool) fails { corvi_base.Refusal };
     /// Whether something is about to work in the change: until its window is open.
     fn is_held(change: str) -> bool;
@@ -42,10 +46,20 @@ struct Held {
     is_opening: bool = false
 }
 
+/// A change whose workflow is at a step that Corvi does, since this moment.
+@derive(Eq, Show)
+struct Busy {
+    change: str
+    since: u64
+    /// Something moved it again since it was looked at.
+    is_told: bool = true
+}
+
 /// What the threads of the server share. Whoever waits is gone when the server stops, and the change is there to start
 /// an agent in by hand.
 pub struct Lounge {
     held: std.sync.Shared<std.sync.Mutex<Vec<Held>>>
+    busy: std.sync.Shared<std.sync.Mutex<Vec<Busy>>>
     /// Says that there is something to look at.
     calls: std.sync.Shared<std.sync.Channel<u64>>
     longest: u64
@@ -53,14 +67,16 @@ pub struct Lounge {
 
 pub fn Lounge.new(places: corvi_places.Places) -> Lounge {
     let none: Vec<Held> = []
-    Lounge { held: std.sync.Shared.new_mutex(none), calls: std.sync.Shared.new(std.sync.Channel.unbounded<u64>()), longest: std.num.parse_u64(places.set_variable("CORVI_SETUP_WAIT_MS") ?? "") ?? LONGEST_MS }
+    let idle: Vec<Busy> = []
+    Lounge { held: std.sync.Shared.new_mutex(none), busy: std.sync.Shared.new_mutex(idle), calls: std.sync.Shared.new(std.sync.Channel.unbounded<u64>()), longest: std.num.parse_u64(places.set_variable("CORVI_SETUP_WAIT_MS") ?? "") ?? LONGEST_MS }
 }
 
-pub fn Lounge.share(lounge: Lounge) -> Lounge { Lounge { held: lounge.held.share(), calls: lounge.calls.share(), longest: lounge.longest } }
+pub fn Lounge.share(lounge: Lounge) -> Lounge { Lounge { held: lounge.held.share(), busy: lounge.busy.share(), calls: lounge.calls.share(), longest: lounge.longest } }
 
 pub fn Lounge.release(move lounge: Lounge) {
-    let Lounge { held, calls, .. } = move lounge
+    let Lounge { held, busy, calls, .. } = move lounge
     std.sync.Shared.release_mutex(move held)
+    std.sync.Shared.release_mutex(move busy)
     std.sync.Shared.release_with(move calls) { move all => std.sync.Channel.release(move all) }
 }
 
@@ -74,6 +90,18 @@ pub fn Lounge.close(lounge: Lounge) {
 fn Lounge.call(lounge: Lounge) -> bool { lounge.calls.with { all => all.send(0).is_ok() } }
 
 pub layer InLounge(lounge: Lounge): Starts needs { corvi_base.News, std.sys.Clock } {
+    fn see_to(change: str) {
+        let since = corvi_web.now_ms()
+        lounge.busy.with_mutex { mut busy =>
+            busy.retain({ it => it.change != change })
+            busy.push(Busy { change: change.clone(), since })
+        }
+        // When nobody looks any more, the next server finds it in the workflow.
+        let _ = lounge.call()
+    }
+
+    fn is_seen_to(change: str) -> bool { lounge.busy.with_mutex { mut busy => busy.any({ it => it.change == change }) } }
+
     fn hold(change: str, work: Work, is_behind: bool) fails { corvi_base.Refusal } {
         let since = corvi_web.now_ms()
         lounge.held.with_mutex { mut held =>
@@ -102,10 +130,23 @@ pub layer InLounge(lounge: Lounge): Starts needs { corvi_base.News, std.sys.Cloc
     }
 }
 
-/// Looks now and then whether whoever waits can start, until the server stops. It has a thread of its own.
-pub fn Lounge.attend(lounge: Lounge) needs { Opening, corvi_base.News, std.sys.Clock, std.sys.Stdio } {
+/// Looks now and then whether whoever waits can start, and sees to the steps that Corvi does, until the server stops. It has
+/// a thread of its own.
+pub fn Lounge.attend(lounge: Lounge) needs { Running, corvi_base.News, std.sys.Clock, std.sys.Stdio } {
+    for change in corvi_changes.Changes.all() {
+        if change.is_finished() { continue }
+        let has_work = match read_of(change) {
+            .AFlow { flow } => is_corvis(flow)
+            .Nothing => false
+            // It can be at such a step, and is known once somebody put it right.
+            .Unreadable { .. } => true
+        }
+        if has_work { lounge.busy.with_mutex { mut busy => busy.push(Busy { change: change.id.clone(), since: corvi_web.now_ms() }) } }
+    }
+    let _ = lounge.call()
     while (lounge.calls.with { all => try all.recv() }) is .Ok(_) {
-        while !lounge.held.with_mutex({ mut held => held.is_empty() }) {
+        while !lounge.held.with_mutex({ mut held => held.is_empty() }) || !lounge.busy.with_mutex({ mut busy => busy.is_empty() }) {
+            lounge.see_to_steps()
             lounge.look({ change => is_set_up(change) }, { change, held => try open(change, held.work, held.is_behind) })
             if (lounge.calls.with { all => all.recv_timeout(LOOK_NS) }) is .Err(.Closed) { return }
         }

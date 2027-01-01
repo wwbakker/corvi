@@ -47,7 +47,7 @@ test "a screen stops asking when its questions fail, and without an answer asks 
 test "what the made-up work cannot do is said" {
     let m = Model.opened()
     m.update(.Go(.Change { at: 2, view: .Dashboard }))
-    m.update(.Pick { choice: .Phase, option: 1 })
+    m.update(.Pick { choice: .Step, option: 1 })
     assert m.notice.is_empty()
     let s = Sample.made_up()
     let (status, body) = s.answer(corvi_core.Request { method: "POST", path: "/changes/PROJ-131/completion", body: "{}" })

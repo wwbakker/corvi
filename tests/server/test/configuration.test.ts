@@ -398,7 +398,7 @@ test("a project is a place for configuration, between its changes' repositories 
     "title: Shop # ours\nharnessProfileDefaults:\n  user: project:shared\n  subagents: workspace:shared",
   );
   await Bun.write(record, text);
-  const made = { id: "IN-SHOP", project: "shop", workflow: "", state: "Ideation" };
+  const made = { id: "IN-SHOP", project: "shop", workflow: "" };
   expect((await api.post("/api/changes", made)).status).toBe(201);
   const chosen = { userHarnessProfile: "project:shared" };
   expect((await api.patch("/api/changes/IN-SHOP", chosen)).status).toBe(200);
@@ -447,7 +447,6 @@ test("a project's template can name a step by its key, and a change that gets it
     id: "KEYED",
     project: "keys",
     workflow: "project:keyed",
-    state: "Ideation",
   });
   expect(made.status).toBe(201);
   const { workflow } = (await api.get("/api/changes/KEYED/workflow")).body;

@@ -108,12 +108,14 @@ fn Reading.step(mut reading: Reading, raw: std.json.Value, i: u64) -> corvi_flow
         reading.reasons.push("steps[$i]: a change's workflow holds the whole step (label, instructions): \"step: $step\" alone is a template's reference")
     }
     let label = reading.text(raw, "label", at)
-    let kind = reading.choice(raw, "kind", at, ["agent", "user"], "agent or user")
-    corvi_flow.FlowStep {
+    let kind = reading.choice(raw, "kind", at, corvi_flow.KINDS, corvi_flow.KINDS_TOLD)
+    let step = corvi_flow.FlowStep {
         step, block: reading.name(raw, "block", at), label: if label.is_empty() { id.clone() } else { label }, id, kind: if kind.is_empty() { "agent" } else { kind }
-        halt: reading.flag(raw, "halt", at, false), phase: reading.choice(raw, "phase", at, corvi_flow.FLOW_PHASES, "Ideation, Implementation, Verification, Blocked or none")
+        run: reading.text(raw, "run", at), halt: reading.flag(raw, "halt", at, false)
         outcomes: reading.outcomes(raw, at), instructions: reading.text(raw, "instructions", at), position: reading.position(raw, i, at)
     }
+    reading.reasons.append_cloned(step.misfits(at))
+    step
 }
 
 fn Reading.edge(mut reading: Reading, raw: std.json.Value, i: u64) -> corvi_flow.FlowEdge {
@@ -135,15 +137,22 @@ fn Reading.block(mut reading: Reading, raw: std.json.Value, i: u64) -> corvi_flo
     corvi_flow.FlowBlock { workflow, label: if label.is_empty() { id.clone() } else { label }, instructions: reading.text(raw, "instructions", at), block: reading.name(raw, "block", at), id }
 }
 
+/// What can have happened. `run` is that Corvi began what the step runs, and `failed` that it waits for the user after that.
+const EVENTS: [str; 6] = ["start", "done", "proceed", "jump", "run", "failed"]
+const EVENTS_TOLD: str = "start, done, proceed, jump, run or failed"
+
+/// Who does the steps of kind script and action, in the history.
+const CORVI: str = "corvi"
+
 fn Reading.event(mut reading: Reading, raw: std.json.Value, i: u64) -> corvi_flow.FlowEvent {
     let at = "history[$i]."
     let event = corvi_flow.FlowEvent {
-        event: reading.choice(raw, "event", at, ["start", "done", "proceed", "jump"], "start, done, proceed or jump"), step: reading.text(raw, "step", at), to: reading.text(raw, "to", at)
-        outcome: reading.text(raw, "outcome", at), note: reading.text(raw, "note", at), by: reading.choice(raw, "by", at, ["agent", "user"], "agent or user"), at: reading.text(raw, "at", at)
+        event: reading.choice(raw, "event", at, EVENTS, EVENTS_TOLD), step: reading.text(raw, "step", at), to: reading.text(raw, "to", at)
+        outcome: reading.text(raw, "outcome", at), note: reading.text(raw, "note", at), by: reading.choice(raw, "by", at, ["agent", "user", CORVI], "agent, user or corvi"), at: reading.text(raw, "at", at)
     }
     if !raw.is_object() { reading.reasons.push("history[$i]: an entry (event, step, by, at)") } else {
-        if !is_there(raw, "event") { reading.reasons.push("${at}event: start, done, proceed or jump") }
-        if !is_there(raw, "by") { reading.reasons.push("${at}by: agent or user") }
+        if !is_there(raw, "event") { reading.reasons.push("${at}event: $EVENTS_TOLD") }
+        if !is_there(raw, "by") { reading.reasons.push("${at}by: agent, user or corvi") }
     }
     event
 }

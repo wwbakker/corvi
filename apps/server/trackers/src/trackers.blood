@@ -53,17 +53,18 @@ pub fn assign(change: corvi_changes.Change) -> Vec<corvi_api.Provision> needs { 
     }
 }
 
-/// Moves the ticket along because the work on the change begins. That this fails is no reason not to begin.
-pub fn start(change: corvi_changes.Change)
-    needs { corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Stdio } {
-    if !has_ticket(change) { return }
-    if (try corvi_trackers.jira.start_ticket(change)) is .Err(refusal) { corvi_base.complain("could not move the ticket for ${change.id}: ${refusal.message()}") }
+/// Moves the ticket of a change along because the work on it begins. Answers what became of it; empty when it has none.
+pub fn start(change: corvi_changes.Change) -> str
+    needs { corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Stdio } fails { corvi_base.Refusal } {
+    if !has_ticket(change) { return "" }
+    let said = corvi_trackers.jira.start_ticket(change)?
     // It can have ended meanwhile, and then the ticket was put back to work after it was done.
-    let now = (try corvi_changes.Changes.find(change.id)).ok() ?? return
-    let now = now ?? return
-    if now.phase == .Completed {
+    let now = (try corvi_changes.Changes.find(change.id)).ok() ?? return said
+    let now = now ?? return said
+    if now.state == .Completed {
         if (try corvi_trackers.jira.finish_ticket(now)) is .Err(refusal) { corvi_base.complain("could not move the ticket for ${change.id} back to done: ${refusal.message()}") }
     } else if now.is_finished() { corvi_base.complain("the ticket for ${change.id} was moved after the change was cancelled: correct it in Jira") }
+    said
 }
 
 /// Names the changes after their issues, unless the user named them, and answers the names of all that have one. What

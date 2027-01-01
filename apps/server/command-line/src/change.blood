@@ -1,14 +1,15 @@
 /// The record of a change, and what happens to it.
 namespace corvi_command
 
-const OPEN_STATES: [str; 4] = ["Ideation", "Implementation", "Verification", "Blocked"]
-const FINISHED_STATES: [str; 2] = ["Completed", "Cancelled"]
+const OPEN: str = "Open"
 
 /// Every state that a change can be in.
-fn states() -> Vec<str> {
-    let all = std.slice.to_vec(OPEN_STATES[..])
-    for it in FINISHED_STATES { all.push(it.clone()) }
-    all
+const STATES: [str; 3] = ["Open", "Completed", "Cancelled"]
+
+/// The state of a change, as people read it: its record says none while it is open.
+fn state_of(change: std.json.Value) -> str {
+    let said = corvi_base.text_field(change, "state") ?? ""
+    if STATES.any({ it => it == said }) { said } else { OPEN }
 }
 
 fn change_operations() -> Vec<Operation> {
@@ -17,14 +18,14 @@ fn change_operations() -> Vec<Operation> {
             name: "change.list", words: "change list", tool: "change", is_of_change: false, summary: "the changes that are not completed or cancelled, newest first"
             takes: [
                 flag("all", "true to list the completed and cancelled ones too")
-                text("state", "only the changes in this state, also a finished one: ${std.text.join(states(), ", ")}").one_of(states())
+                text("state", "only the changes in this state, also a finished one: Open, Completed, Cancelled").one_of(["Open", "Completed", "Cancelled"])
                 text("project", "only the changes of this project, by its id").filled()
                 text("workspace", "only the changes of this workspace, by its id (default for a project: this pane's own, else the default workspace)").filled()
                 limit_field("changes")
             ]
         }
         Operation {
-            name: "change.create", words: "change create", tool: "change", is_of_change: false, summary: "make a new idea, then print the next steps"
+            name: "change.create", words: "change create", tool: "change", is_of_change: false, summary: "make a new change, then print the next steps"
             takes: [
                 text("id", "the new change's id, e.g. PROJ-123").filled().needed()
                 text("title", "the change's title").filled().needed()
@@ -54,11 +55,7 @@ fn change_operations() -> Vec<Operation> {
             ]
         }
         Operation {
-            name: "change.phase", words: "change phase", tool: "change", is_for_projects: false, summary: "move it to Ideation, Implementation, Verification or Blocked"
-            takes: [
-                text("phase", "the phase to move to: Ideation, Implementation, Verification, Blocked").one_of(["Ideation", "Implementation", "Verification", "Blocked"]).needed()
-            ]
-            places: ["phase"]
+            name: "change.start", words: "change start", tool: "change", is_for_projects: false, summary: "say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too"
         }
         Operation {
             name: "change.review-threads", words: "change review-threads", tool: "change", is_for_projects: false, summary: "the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote"
@@ -106,11 +103,10 @@ fn run_change(name: str, mut context: Context, given: Given) -> Outcome needs { 
             let lines = lines_of(["cancelled $id"], corvi_base.texts_in(corvi_base.field(answer, "notes") ?? .Null))
             done(answer, "${std.text.join(lines, "\n")}${left_stuck_anywhere(context, id)}")
         }
-        "change.phase" => {
+        "change.start" => {
             let id = context.change()?
-            let phase = given.text("phase") ?? ""
-            let answer = context.send("PATCH", context.of_change("")?, .Some(object([("state", str_value(phase))])), "")?
-            done(answer, "$id is now ${corvi_base.text_field(answer, "state") ?? phase}")
+            let answer = context.post(context.of_change("/start")?, object([]))?
+            done(answer, "the work on $id began at ${shown(answer, "startedAt")}")
         }
         "change.review-threads" => review_threads(context)?
         "change.repository.list" => {
@@ -127,7 +123,7 @@ fn run_change(name: str, mut context: Context, given: Given) -> Outcome needs { 
 fn list_changes(context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
     let (state, project) = (given.text("state"), given.set_text("project"))
     let fitting = corvi_base.items_in(context.get("/changes")?).filter { it =>
-        (state.is_none() || corvi_base.text_field(it, "state") == state) && (project.is_none() || corvi_base.text_field(it, "project") == project)
+        (state.is_none() || state == Option.Some(state_of(it))) && (project.is_none() || corvi_base.text_field(it, "project") == project)
     }
     if project.is_some() || given.set_text("workspace").is_some() {
         let all = corvi_base.items_field(context.get("/workspaces")?, "workspaces")
@@ -163,10 +159,10 @@ fn home_of(change: std.json.Value, workspaces: [str]) -> str {
     if has(workspaces, own) || workspaces.is_empty() { own } else { workspaces[0].clone() }
 }
 
-fn is_finished(change: std.json.Value) -> bool { has(FINISHED_STATES[..], corvi_base.text_field(change, "state") ?? "") }
+fn is_finished(change: std.json.Value) -> bool { state_of(change) != OPEN }
 
 fn listed(change: std.json.Value) -> str {
-    "${shown(change, "id")}\t${corvi_base.text_field(change, "state") ?? "-"}\t${shown(change, "title")}"
+    "${shown(change, "id")}\t${state_of(change)}\t${shown(change, "title")}"
 }
 
 fn lines_of(first: Vec<str>, more: Vec<str>) -> Vec<str> {
@@ -183,7 +179,7 @@ fn create_change(context: Context, given: Given) -> Outcome needs { Asking } fai
     let project = if given.has("project") { given.set_text("project") } else { context.role.project_in(workspace) }
     let repositories = given.words("repositories")
     let plan = given.set_text("plan")
-    let body: Vec<(str, std.json.Value)> = [("id", str_value(id)), ("title", str_value(given.text("title") ?? "")), ("state", str_value("Ideation"))]
+    let body: Vec<(str, std.json.Value)> = [("id", str_value(id)), ("title", str_value(given.text("title") ?? ""))]
     put_text(mut body, "branch", given.set_text("branch"))
     put_text(mut body, "workspace", workspace)
     put_text(mut body, "project", project)
@@ -198,7 +194,7 @@ fn create_change(context: Context, given: Given) -> Outcome needs { Asking } fai
     put_text(mut body, "session", context.places.set_variable("CORVI_SESSION_ID"))
     let answer = context.post("/changes", object(body))?
     let made = corvi_base.text_field(corvi_base.field(answer, "change") ?? .Null, "id") ?? id
-    let lines: Vec<str> = ["created $made (Ideation)"]
+    let lines: Vec<str> = ["created $made"]
     let agent: Vec<str> = []
     let has_checkouts = !repositories.is_empty()
     for part in corvi_base.items_field(answer, "provision") {
@@ -217,7 +213,6 @@ fn create_change(context: Context, given: Given) -> Outcome needs { Asking } fai
     if plan.is_none() { next.push("write ${corvi_base.text_field(answer, "changeDir") ?? "the change's directory"}/PLAN.md — the change's plan document") }
     // With the new change in it: whoever makes one usually works in another.
     if !has_checkouts { next.push(context.face.call("change.repository.add", [("path", str_value("<path>")), ("change", str_value(made))])) }
-    next.push(context.face.call("change.phase", [("phase", str_value("Implementation")), ("change", str_value(made))]))
     lines.append_cloned(agent)
     lines.push("next:")
     for line in next { lines.push("  $line") }
@@ -228,7 +223,7 @@ fn show_change(context: Context) -> Outcome needs { Asking } fails { Failure } {
     let change = context.get(context.of_change("")?)?
     let workflow = corvi_base.field(context.get(context.of_change("/workflow")?)?, "workflow") ?? .Null
     let lines: Vec<str> = [
-        "id:      ${shown(change, "id")}", "title:   ${shown(change, "title")}", "state:   ${corvi_base.text_field(change, "state") ?? "-"}"
+        "id:      ${shown(change, "id")}", "title:   ${shown(change, "title")}", "state:   ${state_of(change)}"
         "branch:  ${shown(change, "branch")}", "created: ${shown(change, "createdAt")}"
     ]
     if corvi_base.text_field(change, "project") is .Some(project) {

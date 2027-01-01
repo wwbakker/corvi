@@ -22,7 +22,6 @@ const CONFIGURATION: [ConfigText; 15] = [
     ConfigText { path: "Built-in/agent-review.step.md", text: "---
 label: Agent review
 kind: agent
-phase: Verification
 outcomes: [approved, changes-requested]
 ---
 Have a subagent review the work done in this change, so the review
@@ -44,7 +43,6 @@ edges:
     ConfigText { path: "Built-in/implement.step.md", text: "---
 label: Implement
 kind: agent
-phase: Implementation
 ---
 Make the change the plan describes, and run the project's checks
 until they pass." },
@@ -75,7 +73,7 @@ Leave the files as they are." },
 start: notes
 # The feature workflow, with what a release needs around it.
 steps:
-  - { id: notes, label: Write the release notes, kind: agent, phase: Implementation, instructions: Say what is new for who uses it., position: { x: 0, y: 0 } }
+  - { id: notes, label: Write the release notes, kind: agent, instructions: Say what is new for who uses it., position: { x: 0, y: 0 } }
   - { id: feature, workflow: feature, position: { x: 0, y: 150 } }
   - { id: sign, label: Read it once more, kind: user, halt: true, outcomes: [ship, wait], position: { x: 0, y: 300 } }
 edges:
@@ -97,7 +95,7 @@ Say in five lines what changed since yesterday." },
     ConfigText { path: "Default workspace/prompts/half-written.prompt.md", text: "---
 label: Say what is left
 target: agnt
-phases: [Ideation, Review]
+usableIn: [change, review]
 colour: blue
 ---
 Say what is left to do before {id} can be merged." },

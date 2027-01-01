@@ -116,8 +116,14 @@ priv fn step_marks(b: Bench, p: Palette, flow: corvi_flow.Flow, step: corvi_flow
     if !step.workflow.is_empty() { out.push(("workflow ${step.workflow}", p.info)) }
     else if !step.step.is_empty() && b.is_template { out.push(("↗ ${step.step}", p.info)) }
     else if b.is_template { out.push(("copy", p.muted)) }
-    if !step.phase.is_empty() { out.push((step.phase.clone(), p.muted)) }
+    if step.is_run() { out.push((step.run.clone(), p.muted)) }
     out
+}
+
+/// Who does a step, as an icon.
+pub fn step_icon(step: corvi_flow.FlowStep) -> Icon {
+    if !step.workflow.is_empty() { return .Workflow }
+    match step.kind { "user" => .User, "script" => .Script, "action" => .Ci, _ => .Agent }
 }
 
 priv fn step_box<Msg>(b: Bench, p: Palette, flow: corvi_flow.Flow, map: BenchMap, i: u64, mut v: ui.View<Msg>) {
@@ -132,7 +138,7 @@ priv fn step_box<Msg>(b: Bench, p: Palette, flow: corvi_flow.Flow, map: BenchMap
     v.col("step-${step.id}", set_at(at.x, at.y)) { mut v =>
         v.col("box", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h), gap: 2.0 * z, style: st }) { mut v =>
             v.row("head", ui.Box { h: .Fixed(19.0 * z), gap: 7.0 * z, align: .Center }) { mut v =>
-                glyph(mut v, "icon", if !step.workflow.is_empty() { .Workflow } else if step.kind == "user" { .User } else { .Agent }, 13.0 * z, if is_now { p.ok } else { p.muted })
+                glyph(mut v, "icon", step_icon(step), 13.0 * z, if is_now { p.ok } else { p.muted })
                 clipped(mut v, "name", step.label, 13.0 * z, ui.FACE_SEMIBOLD, p.text)
             }
             v.row("marks", ui.Box { h: .Fixed(16.0 * z), gap: 8.0 * z, align: .Center }) { mut v =>
@@ -141,6 +147,8 @@ priv fn step_box<Msg>(b: Bench, p: Palette, flow: corvi_flow.Flow, map: BenchMap
                 for k in 0..marks.len() { v.row_ix(k, ui.Box { w: .Hug }) { mut v => say(mut v, "text", marks[k].0, 10.5 * z, ui.FACE_REGULAR, marks[k].1) } }
             }
             let open = flow.unconnected(step, b.insides.of(step))
+            // What fails without a way out waits for you, which is said beside the drawing.
+            if step.is_run() { open.retain({ it => it != corvi_flow.FAILED }) }
             if open.len() > 0 { clipped(mut v, "open", "${std.text.join(open, ", ")} → ?", 10.5 * z, ui.FACE_REGULAR, p.warn) }
         }
     }

@@ -1,0 +1,240 @@
+/// A change was in a phase, which its workflow moved along. Now it is open until it ends, its ticket moves by a step that does
+/// that, and what was offered in some phases is offered in every change.
+namespace corvi_migrations
+
+const IMPLEMENTATION: str = "Implementation"
+
+/// The phases that began the work too, when a change came to them first.
+const LATER: [str; 2] = ["Verification", "Blocked"]
+
+fn is_over(state: str) -> bool { state == "Completed" || state == "Cancelled" }
+
+/// The record of a change without its phase. One that ended says so, also when it is from before a state said that.
+fn record_without_phase(record: std.json.Value) -> std.json.Value {
+    if is_newer(record) { return record.clone() }
+    let next = without(record, ["cancelledFrom"])
+    if is_over(corvi_base.text_field(record, "state") ?? "") { return next }
+    if corvi_base.text_field(record, "completedAt") is .Some(_) { return corvi_base.with_field(next, "state", corvi_base.text_value("Completed")) }
+    without(next, ["state"])
+}
+
+/// How far apart steps are, below each other.
+const ROW: f64 = 140.0
+
+fn items_in(text: str, name: str) -> Vec<str> {
+    let json = corvi_text.yaml_json(text) ?? return []
+    corvi_text.json_members(corvi_text.json_at(json, [name.clone()]) ?? "[]").map { it => it.1.clone() }
+}
+
+fn word(item: str, name: str) -> str { corvi_text.json_text(item, [name.clone()]) ?? "" }
+
+/// How far down a step is; none when it does not say.
+fn row_of(step: str) -> Option<f64> { (try std.num.parse_f64(corvi_text.json_at(step, ["position", "y"]) ?? "")).ok() }
+
+fn at_row(step: str, y: f64) -> str { corvi_text.json_put(step, ["position", "y"], .Some("${y.round().to_i64()}")) }
+
+fn edge(from: str, to: str, outcome: str) -> str { corvi_text.json_object([("from", std.json.encode(from)), ("to", std.json.encode(to)), ("outcome", std.json.encode(outcome))]) }
+
+/// The name of a step that moves the ticket, which no step has.
+fn ticket_id(steps: [str]) -> str {
+    let id = "start-ticket"
+    let n: u64 = 2
+    while steps.any({ it => word(it, "id") == id }) {
+        id = "start-ticket-$n"
+        n += 1
+    }
+    id
+}
+
+/// A list of a file with other items in it: as it was written where it stays, and else anew.
+fn items_put(text: str, name: str, was: [str], now: [str]) -> Option<str> {
+    if corvi_text.yaml_put_items(text, name, was, now) is .Some(next) { return .Some(next) }
+    corvi_text.yaml_put(text, name, .Some(corvi_text.json_list(now.to_vec())), false)
+}
+
+/// Those of `beginnings` that a workflow can come to before any other of them, by the ids of the steps: the work begins once.
+fn first_of(beginnings: [str], start: str, ways: [str]) -> Vec<str> {
+    let seen: Vec<str> = [start.clone()]
+    let first: Vec<str> = []
+    let at: u64 = 0
+    while at < seen.len() {
+        let id = seen[at].clone()
+        at += 1
+        if beginnings.any({ it => it == id }) {
+            first.push(id)
+            continue
+        }
+        for way in ways {
+            let to = word(way, "to")
+            if word(way, "from") == id && !to.is_empty() && !seen.contains(to) { seen.push(to) }
+        }
+    }
+    // Nothing leads to them, so each is only jumped to.
+    if first.is_empty() { beginnings.to_vec() } else { first }
+}
+
+/// A workflow without phases. `moves_ticket` says of a step, as JSON, whether the ticket moved with it: then a step that does
+/// that comes before the first of those. One that has such a step already gets no other: this was done before. None when it cannot be written so that the rest of it stays.
+fn workflow_without_phases(text: str, moves_ticket: |str| -> bool) -> Option<str> {
+    let was = items_in(text, "steps")
+    let ways = items_in(text, "edges")
+    let now: Vec<str> = []
+    let edges = ways.clone()
+    let old_start = corvi_text.json_text(corvi_text.yaml_json(text) ?? "{}", ["start"]) ?? ""
+    let start = old_start.clone()
+    let first = if old_start.is_empty() && !was.is_empty() { word(was[0], "id") } else { old_start.clone() }
+    let all = was.filter { it => !word(it, "id").is_empty() && moves_ticket(it) }
+    let ids = if was.any({ it => word(it, "run") == "start-ticket" }) { [] } else { first_of(all.map { it => word(it, "id") }, first, ways) }
+    let beginnings = all.filter { it => ids.contains(word(it, "id")) }
+    for step in was {
+        let id = word(step, "id")
+        let next = corvi_text.json_put(step, ["phase"], .None)
+        // What is below a step that is put in goes down a row.
+        if row_of(step) is .Some(y) { if beginnings.any({ it => (row_of(it) ?? y + ROW) <= y }) { next = at_row(next, y + ROW * beginnings.filter({ it => (row_of(it) ?? y + ROW) <= y }).len().to_f64()) } }
+        if beginnings.contains(step) {
+            let all = was.clone()
+            all.append_cloned(now)
+            let own = ticket_id(all)
+            let fields: Vec<(str, str)> = [("id", std.json.encode(own)), ("label", "\"Start the ticket\""), ("kind", "\"action\""), ("run", "\"start-ticket\"")]
+            if row_of(next) is .Some(y) { fields.push(("position", corvi_text.json_at(at_row(next, y - ROW), ["position"]) ?? "{}")) }
+            now.push(corvi_text.json_object(fields))
+            edges = edges.map { it => if word(it, "to") == id { corvi_text.json_put(it, ["to"], .Some(std.json.encode(own))) } else { it.clone() } }
+            // The work went on when the ticket could not be moved.
+            edges.append_cloned([edge(own, id, corvi_flow.OK), edge(own, id, corvi_flow.FAILED)])
+            if start == id { start = own }
+        }
+        now.push(next)
+    }
+    if now == was { return .Some(text.clone()) }
+    let next = items_put(text, "steps", was, now) ?? return .None
+    if edges != ways { next = items_put(next, "edges", ways, edges) ?? return .None }
+    if start != old_start { next = corvi_text.yaml_put(next, "start", .Some(std.json.encode(start)), false) ?? return .None }
+    if items_in(next, "steps") == now && items_in(next, "edges") == edges { .Some(next) } else { .None }
+}
+
+/// The phase that a step named, also when it is a file that says what it does. `files` are the ones that it can name.
+fn phase_of(step: str, files: [corvi_configuration.ConfigFile], viewer: Option<corvi_configuration.Viewer>) -> str {
+    if corvi_text.json_at(step, ["phase"]).is_some() || corvi_text.json_at(step, ["label"]).is_some() { return word(step, "phase") }
+    let name = word(step, "step")
+    if name.is_empty() { return "" }
+    let .One { at } = corvi_configuration.match_in(files, name, viewer, { it => files[it].kind == .Step }) else { return "" }
+    corvi_text.json_text(corvi_text.front_of(files[at].text) ?? "{}", ["phase"]) ?? ""
+}
+
+/// Whether a ticket moved only by a phase that does so no more.
+fn loses_its_beginning(phases: [str]) -> bool { !phases.any({ it => it == IMPLEMENTATION }) && phases.any({ it => LATER.any({ one => one == it }) }) }
+
+/// A file that was offered in some phases. With that it was for changes alone, and a script or a prompt has to say so itself.
+fn front_without_phases(text: str, can_be_for_projects: bool) -> Option<str> {
+    let json = corvi_text.front_of(text) ?? return .Some(text.clone())
+    let phases = corvi_text.json_at(json, ["phases"]) ?? return .Some(text.clone())
+    let next = text.clone()
+    if can_be_for_projects && !corvi_text.json_members(phases).is_empty() && corvi_text.json_at(json, ["usableIn"]).is_none() { next = corvi_text.front_put(next, "usableIn", .Some("[\"change\"]")) ?? return .None }
+    corvi_text.front_put(next, "phases", .None)
+}
+
+fn file_without_phases(file: corvi_configuration.ConfigFile) -> Option<str> {
+    match file.kind {
+        .Step => if corvi_text.front_of(file.text) is .Some(json) && corvi_text.json_at(json, ["phase"]).is_some() { corvi_text.front_put(file.text, "phase", .None) } else { .Some(file.text.clone()) }
+        .Script | .Prompt => front_without_phases(file.text, true)
+        .Subagent => front_without_phases(file.text, false)
+        _ => .Some(file.text.clone())
+    }
+}
+
+/// What Corvi could not take the phases out of, for who has to do it by hand.
+fn left(path: str, why: str) -> Report {
+    Report { title: "A file still names phases, which do nothing any more", detail: "$path was left as it is: $why. Take `phase` and `phases` out of it. Where a ticket has to move along, add a step with `kind: action` and `run: start-ticket`." }
+}
+
+/// What Corvi could not look into.
+fn unread(path: str, why: str) -> Report { Report { title: "A file could not be searched for phases, which do nothing any more", detail: "$path: $why. When it has `phase` or `phases` in it, take them out." } }
+
+/// Writes a file as it is without phases. One that cannot be read whole or written is told, and holds up nothing.
+fn write_without_phases(path: str, next: |str| -> Option<str>, mut reports: Vec<Report>) needs { std.sys.Clock, std.sys.Fs } {
+    let bytes = match (try std.sys.Fs.read(path)) {
+        .Ok(bytes) => bytes
+        .Err(error) => {
+            if error.kind != .NotFound && error.kind != .NotDir { reports.push(unread(path, corvi_base.io_failure(error))) }
+            return
+        }
+    }
+    let done: Result<(), std.sys.IoError> = try {
+        let text = std.text.from_utf8_lossy(bytes)
+        let next = next(text) ?? {
+            reports.push(left(path, "it could not be rewritten"))
+            return
+        }
+        if next == text { return }
+        // Something else would be lost with it.
+        if std.bytes.of_str(text) != bytes {
+            reports.push(left(path, "it is not all text"))
+            return
+        }
+        // A link to a file stays one.
+        let real = std.sys.Fs.resolve(path)?
+        corvi_base.write_with(real, next, std.sys.Fs.lstat(real)?.mode.to_u32() & 0o777)?
+    }
+    if done is .Err(error) { reports.push(left(path, corvi_base.io_failure(error))) }
+}
+
+/// Takes the phases out of a workflow, and has it move the ticket where a phase did.
+fn rewrite_workflow(path: str, files: [corvi_configuration.ConfigFile], viewer: Option<corvi_configuration.Viewer>, has_tickets: bool, mut reports: Vec<Report>) needs { std.sys.Clock, std.sys.Fs } {
+    let is_told = false
+    write_without_phases(path, { text =>
+        let phases = items_in(text, "steps").map { it => phase_of(it, files, viewer) }
+        is_told = has_tickets && loses_its_beginning(phases)
+        workflow_without_phases(text, { it => has_tickets && phase_of(it, files, viewer) == IMPLEMENTATION })
+    }, mut reports)
+    if is_told {
+        reports.push(Report {
+            title: "A workflow no longer moves the ticket of its change"
+            detail: "$path: none of its steps had the phase Implementation. Add a step with `kind: action` and `run: start-ticket` where the work begins."
+        })
+    }
+}
+
+/// Takes the phases out of every change, and out of the files of the workspaces and projects on this computer. The files of a
+/// repository are in its git, and whoever works there changes them: what they still say of phases is passed over.
+fn without_phases(config: corvi_settings.Config, places: corvi_places.Places, mut reports: Vec<Report>)
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    for workspace in config.workspaces {
+        if workspace.remote.is_some() { continue }
+        let has_tickets = workspace.scope.has_extension("jira")
+        let own = corvi_configuration.read_folder(folder_of(workspace, places))
+        // What a workflow names is read before any of it is rewritten.
+        let all: Vec<(corvi_configuration.Contents, Vec<corvi_configuration.ConfigFile>)> = [(own.clone(), own.files.clone())]
+        for project in corvi_base.names_in("${places.projects}/${workspace.id}") ?? [] {
+            let there = corvi_configuration.read_folder(corvi_configuration.Folder { source: .Project, origin: project.clone(), origin_label: project.clone(), path: "${places.projects}/${workspace.id}/$project" })
+            let seen = own.files.clone()
+            seen.append_cloned(there.files)
+            all.push((there, seen))
+        }
+        for (there, seen) in all {
+            if !there.gap.is_empty() { reports.push(unread("A file of ${workspace.name}", there.gap)) }
+            for file in there.files {
+                if !file.is_readable { reports.push(unread(file.path, "it cannot be read")) }
+                else if file.kind == .Workflow { rewrite_workflow(file.path, seen, .Some(file.viewer()), has_tickets, mut reports) }
+                else { write_without_phases(file.path, { text => file_without_phases(corvi_configuration.ConfigFile { text: text.clone(), ..file.clone() }) }, mut reports) }
+            }
+        }
+    }
+    let problem: Option<std.sys.IoError> = .None
+    for folder in change_folders(config)? {
+        let done: Result<(), std.sys.IoError> = try {
+            let record = json_in("$folder/change.json")?
+            // A change that was cancelled can be opened again. The workflow comes first: a second try knows by the record that
+            // there is something to do.
+            if !is_newer(record) && corvi_base.text_field(record, "state") != .Some("Completed") {
+                let workspace = corvi_base.text_field(record, "workspace") ?? corvi_base.text_field(corvi_base.field(record, "metadata") ?? .Null, "workspace") ?? ""
+                let has_begun = corvi_base.text_field(record, "startedAt").is_some()
+                let has_tickets = !has_begun && config.workspaces.any({ it => it.id == workspace && it.scope.has_extension("jira") })
+                rewrite_workflow("$folder/workflow.yaml", [], .None, has_tickets, mut reports)
+            }
+            edit_file("$folder/change.json", { it => record_without_phase(it) })?
+        }
+        // The others are not held up by it. It is tried again at the next start.
+        if done is .Err(error) { problem = .Some(error.clone()) }
+    }
+    if problem is .Some(error) { fail error }
+}

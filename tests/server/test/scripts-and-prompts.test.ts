@@ -33,7 +33,7 @@ const mine = (name: string, fields: string, text: string): Promise<string> =>
   corvi.write(`workspaces/alpha/${name}.md`, `---\n${fields}\n---\n${text}\n`);
 
 const change = async (id: string, more: object = {}): Promise<string> => {
-  const made = await api.post("/api/changes", { id, title: "It's one", state: "Ideation", ...more });
+  const made = await api.post("/api/changes", { id, title: "It's one", ...more });
   expect(made.status).toBe(201);
   return `/api/changes/${id}`;
 };
@@ -66,7 +66,7 @@ test("the lists have the files of the workspace and of the checkouts, as they ar
   expect(await keys("prompts")).toContain("workspace:brief");
 
   await mine("tools/lint.script", "label: Lint\ntarget: new", "true");
-  await mine("later.script", "label: Later\ntarget: new\nphases: [Verification]", "true");
+  await mine("later.script", "label: Later\ntarget: new\nusableIn: [project]", "true");
   await mine("off.script", "label: Off\ntarget: new\nenabled: false", "true");
   await mine("broken.script", "target: nowhere", "true");
   await mine("ask.prompt", "label: Ask\ntarget: active", "Well?");
@@ -88,10 +88,7 @@ test("the lists have the files of the workspace and of the checkouts, as they ar
   expect(scripts).toContainEqual(expect.objectContaining({ key: "repository:shop:build", label: "Build" }));
   expect(await keys("prompts")).toContain("workspace:ask");
 
-  // The phase says what is offered, and a file edited by hand is read again.
-  await api.patch(path, { state: "Verification" });
-  expect(await keys("scripts")).toContain("workspace:later");
-  expect(await keys("prompts")).not.toContain("workspace:brief");
+  // A file edited by hand is read again.
   await mine("off.script", "label: On\ntarget: new", "true");
   expect(await keys("scripts")).toContain("workspace:off");
 });
@@ -278,7 +275,7 @@ test("a text names the change and the project it runs for, and what there is non
   const about = [project, "Bob's shop", folder, url];
   const change_ = (id: string): string[] => {
     const at = join(corvi.root(), "changes", id);
-    return [id, "It's one", id, join(at, "PLAN.md"), "Ideation", at, "", at];
+    return [id, "It's one", id, join(at, "PLAN.md"), "Open", at, "", at];
   };
   const inProject = await change("SP-IN", { project });
   const at = (id: string): string => join(corvi.root(), "changes", id);
@@ -289,10 +286,10 @@ test("a text names the change and the project it runs for, and what there is non
   expect(await all(`/api/projects/${project}`, folder)).toEqual([...PLACES.map(() => ""), ...about, folder]);
 }, 60_000);
 
-test("a project has its own files and its workspace's, but for what belongs to a phase or a workflow", async () => {
+test("a project has its own files and its workspace's, but for what belongs to a change or a workflow", async () => {
   const path = "/api/projects/bob-s-shop";
   const { path: folder } = (await api.get(path)).body;
-  await mine("phased.script", "label: Phased\ntarget: new\nphases: [Ideation]", "true");
+  await mine("changes.script", "label: For changes\ntarget: new\nusableIn: [change]", "true");
   await mine("both.script", "label: The workspace's\ntarget: new", "true");
   await writeFile(join(folder, "both.script.md"), "---\nlabel: The project's\ntarget: new\n---\ntrue\n");
   await writeFile(join(folder, "own.prompt.md"), "---\nlabel: Own\ntarget: active\n---\nWell?\n");
@@ -301,11 +298,11 @@ test("a project has its own files and its workspace's, but for what belongs to a
   const scripts = await keys(path, "scripts");
   expect(scripts).toContain("project:both");
   expect(scripts).not.toContain("workspace:both");
-  expect(scripts).not.toContain("workspace:phased");
+  expect(scripts).not.toContain("workspace:changes");
   const prompts = await keys(path, "prompts");
   expect(prompts).toContain("project:own");
   expect(prompts).not.toContain("workspace:workflow");
-  expect((await run(path, "scripts", "workspace:phased")).status).toBe(400);
+  expect((await run(path, "scripts", "workspace:changes")).status).toBe(400);
   expect((await run(path, "prompts", "workspace:workflow")).status).toBe(400);
   // A file can say itself which of the two it is for.
   await mine("there.prompt", "label: There\nusableIn: [project]", "Well?");

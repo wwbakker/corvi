@@ -56,6 +56,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "change-plan", msgs: [change(.Plan)] }
         Scene { name: "change-plan-page", msgs: [change(.Plan), .Flip(.PlanAsPage), .Arrange(.ViewOnly)] }
         Scene { name: "change-workflow", msgs: [change(.Workflow)] }
+        Scene { name: "change-workflow-failed", msgs: [.Go(.Change { at: 4, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["commit-pr-checks"])))] }
         Scene { name: "change-workflow-step", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["review"])))] }
         Scene { name: "change-workflow-add", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Tool("workspace:agent-review")))] }
         Scene { name: "change-workflow-history", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.History)] }

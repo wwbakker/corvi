@@ -40,6 +40,7 @@ POST /api/changes/:id/questions
 POST /api/changes/:id/questions/:question/withdraw
 POST /api/changes/:id/questions/answers
 POST /api/changes/:id/reopen
+POST /api/changes/:id/start
 GET /api/changes/:id/repos
 POST /api/changes/:id/repos
 GET /api/changes/:id/review-threads
@@ -74,6 +75,7 @@ GET /api/changes/:id/workflow
 PUT /api/changes/:id/workflow
 POST /api/changes/:id/workflow/agent
 POST /api/changes/:id/workflow/attach
+GET /api/changes/:id/workflow/await
 GET /api/changes/:id/workflow/guide
 GET /api/changes/:id/workflow/library
 POST /api/changes/:id/workflow/operations

@@ -137,6 +137,35 @@ test "what is typed beside the drawing is sent when the typing stops" {
     assert m.sent().contains("X Do a.") && m.words(name) == "X Do a."
 }
 
+test "who does a step is chosen, and its ways out are then those of Corvi" {
+    let m = on_flow()
+    m.update(.Bench(.Choose(.Steps(["b"]))))
+    m.bench.scripts = [("test", "Test")]
+    let .Some(step) = m.bench.step() else { assert false; return }
+    std.test.assert_eq("offered", m.bench.doers(step).map { it => it.0.clone() }, ["agent", "user", "action start-ticket", "script test"])
+    m.update(.Bench(.Set { name: "doer", value: "script test" }))
+    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
+    assert flow.steps[1].kind == "script" && flow.steps[1].run == "test" && flow.steps[1].outcomes.is_empty()
+    for edge in flow.edges { if edge.from == "b" { assert edge.outcome.is_empty() || edge.outcome == "ok" || edge.outcome == "failed" } }
+    m.now_ns += KEEP_NS
+    m.poll()
+    assert m.sent().contains("\\\"run\\\":\\\"test\\\"")
+    // A script that is not here stays what the step has, and can be read.
+    m.bench.scripts = []
+    let .Some(now) = m.bench.step() else { assert false; return }
+    assert m.bench.doers(now).any { it => it.0 == "script test" && it.1.contains("not here") }
+    m.update(.Bench(.Set { name: "doer", value: "user" }))
+    assert m.bench.flow is .Some(flow) && flow.steps[1].kind == "user" && flow.steps[1].run.is_empty()
+}
+
+test "a script that failed is told over the drawing, and runs again with a click" {
+    let d = Desk.opened([.Go(.Change { at: 4, view: .Workflow }), .Arrange(.ViewOnly)])
+    let view = "body/page/work/behind/sheet/panes/view"
+    assert d.w.rect_of(place_of("$view/failed")) is .Some(_)
+    d.click("$view/workflow-head/continue")
+    assert d.w.rect_of(place_of("$view/failed")) is .None && d.w.rect_of(place_of("$view/workflow-head/continue")) is .None
+}
+
 test "a file that does not read is told, and can be let go of" {
     let m = on_flow()
     m.granted(.Flow { change: "a" }, 200, "{\"workflow\":null,\"text\":\"x\",\"revision\":\"r9\",\"problems\":[\"steps: required\"],\"agentWaits\":true}")
@@ -542,7 +571,7 @@ test "the catalogue stays over the properties, and the edge between them is drag
 
 test "of a workflow that cannot be changed there is no catalogue" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
-    d.m.changes[2].phase = .Completed
+    d.m.changes[2].state = .Completed
     d.m.lay_form()
     d.show()
     assert d.w.rect_of(place_of("$SIDE/catalogue")) is .None && d.w.rect_of(place_of("$SIDE/about")) is .Some(_)

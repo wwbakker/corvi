@@ -63,7 +63,6 @@
       "id": "late",
       "createdAt": "2026-12-20T10:00:00.000Z",
       "title": "Late",
-      "state": "Implementation",
       "branch": "late",
       "workspace": "personal",
       "project": "zebra"
@@ -72,7 +71,6 @@
       "id": "second",
       "createdAt": "2026-12-01T10:00:50.000Z",
       "title": "Second of a minute",
-      "state": "Verification",
       "branch": "second",
       "workspace": "personal",
       "project": "zebra"
@@ -81,7 +79,6 @@
       "id": "first",
       "createdAt": "2026-12-01T10:00:10.000Z",
       "title": "First of a minute",
-      "state": "Blocked",
       "branch": "first",
       "workspace": "personal",
       "project": "zebra"
@@ -90,7 +87,6 @@
       "id": "idea",
       "createdAt": "2026-12-05T10:00:00.000Z",
       "title": "An idea",
-      "state": "Ideation",
       "branch": "idea",
       "workspace": "personal",
       "project": "notes"
@@ -109,7 +105,6 @@
       "id": "put-away",
       "createdAt": "2026-12-02T10:00:00.000Z",
       "title": "Of a closed project",
-      "state": "Implementation",
       "branch": "put-away",
       "workspace": "personal",
       "project": "old"
@@ -118,7 +113,6 @@
       "id": "astray",
       "createdAt": "2026-12-04T10:00:00.000Z",
       "title": "Of a project that is gone",
-      "state": "Implementation",
       "branch": "astray",
       "workspace": "personal",
       "project": "gone"
@@ -128,7 +122,6 @@
       "id": "elsewhere",
       "createdAt": "2026-12-06T10:00:00.000Z",
       "title": "With the same project id",
-      "state": "Implementation",
       "branch": "elsewhere",
       "workspace": "work",
       "project": "notes"
@@ -137,7 +130,6 @@
       "id": "elsewhere-2",
       "createdAt": "2026-12-07T10:00:00.000Z",
       "title": "With the same project id",
-      "state": "Implementation",
       "branch": "elsewhere-2",
       "workspace": "work",
       "project": "notes"
@@ -347,19 +339,19 @@
   "unfolded": [
     "Personal",
     "- a notebook, 2 stopped",
-    "-- An idea, Ideation",
+    "-- An idea",
     "- Zebra, agent waiting, 1 stopped",
     "-- Second of a minute, agent resting, Look at it, 1 stopped",
     "-- First of a minute, Build",
     "-- Late, agent waiting, Plan, 1 stopped, 1 asked",
     "- no project",
-    "-- untitled, Implementation, 1 asked",
-    "-- Of a project that is gone, Implementation",
+    "-- untitled, 1 asked",
+    "-- Of a project that is gone",
     "- 1 closed",
     "Work",
     "- Notes of work",
     "-- With the same project id, done",
-    "-- With the same project id (2), terminal working, Implementation",
+    "-- With the same project id (2), terminal working",
     "- Quiet, nothing in it",
     "Later, nothing in it"
   ],

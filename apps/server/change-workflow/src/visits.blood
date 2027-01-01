@@ -34,6 +34,8 @@ pub fn visits_of(flow: corvi_flow.Flow) -> Vec<Visit> {
     let all: Vec<Visit> = []
     let now: Option<Visit> = .None
     for event in flow.history {
+        // Corvi runs the step that the workflow is at already.
+        if event.event == "run" || event.event == "failed" { continue }
         if event.event == "proceed" {
             if now is .Some(visit) {
                 if visit.released.is_empty() { now = .Some(Visit { released: event.at.clone(), ..visit.clone() }) }

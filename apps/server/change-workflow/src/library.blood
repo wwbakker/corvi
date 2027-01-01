@@ -53,7 +53,7 @@ fn library_in(known: corvi_configuration.Known, workspace: str) -> corvi_api.Flo
         let step = step_in(known, at)
         let it = summary(known, at)
         steps.push(corvi_api.FlowTool {
-            key: it.key, id: it.id, name: name_of_step(known, at), label: it.label, kind: step.kind, halt: step.halt, phase: step.phase, outcomes: step.outcomes, instructions: step.instructions
+            key: it.key, id: it.id, name: name_of_step(known, at), label: it.label, kind: step.kind, run: step.run, halt: step.halt, outcomes: step.outcomes, instructions: step.instructions
             source: it.source, source_label: it.source_label
         })
     }
@@ -65,7 +65,11 @@ fn library_in(known: corvi_configuration.Known, workspace: str) -> corvi_api.Flo
 fn workspace_of(change: corvi_changes.Change) -> corvi_settings.Workspace needs { corvi_settings.Settings } { corvi_settings.Settings.now().workspace(change.workspace).clone() }
 
 /// What a change can attach, and the steps that it can add.
-pub fn library(change: corvi_changes.Change) -> corvi_api.FlowLibrary needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } { library_in(library_of(change), workspace_of(change).id) }
+pub fn library(change: corvi_changes.Change) -> corvi_api.FlowLibrary needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    let library = library_in(library_of(change), workspace_of(change).id)
+    library.scripts = corvi_scripts.offers(corvi_scripts.subject_of_change(change), .Script)
+    library
+}
 
 /// What a new change of a workspace, and maybe of a project in it, can start with. Its checkouts are not there yet, so they
 /// add nothing.

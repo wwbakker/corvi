@@ -1,7 +1,7 @@
 namespace corvi_event_log
 
 fn event(id: str, at: str, change: str) -> corvi_api.LoggedEvent {
-    corvi_api.LoggedEvent { id: id.clone(), at: at.clone(), kind: "change.phase", change: change.clone(), title: "T $id" }
+    corvi_api.LoggedEvent { id: id.clone(), at: at.clone(), kind: "change.started", change: change.clone(), title: "T $id" }
 }
 
 fn ids(page: corvi_api.EventLogPage) -> str { std.text.join(page.events.map { it => it.id.clone() }, " ") }
@@ -56,7 +56,7 @@ test "a notice about a terminal is one, whatever it says" {
     assert subject_of(one) == subject_of(two)
     two.window = "v"
     assert subject_of(one) != subject_of(two)
-    assert subject_of(corvi_api.Notice { kind: "change.phase", label: "x", sound: false }) != subject_of(corvi_api.Notice { kind: "change.phase", label: "y", sound: false })
+    assert subject_of(corvi_api.Notice { kind: "change.started", label: "x", sound: false }) != subject_of(corvi_api.Notice { kind: "change.started", label: "y", sound: false })
 }
 
 /// A log with these events, the newest first.

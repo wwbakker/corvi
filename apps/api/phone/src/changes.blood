@@ -37,8 +37,13 @@ pub struct CheckoutSpec {
 @derive(std.Json, Eq, Show)
 pub struct SuggestedNames { @std.Json(omit_empty) id: str = "", @std.Json(omit_empty) branch: str = "" }
 
+/// The state that a new change is sent with. This Corvi passes it over. One of before 2027, on another computer, takes a change
+/// without it for work that began, which its ticket then never hears of.
+pub const BEFORE_WORK: str = "Ideation"
+
 @derive(std.Json, Eq, Show)
 pub struct NewChange {
+    @std.Json(omit_empty) state: str = ""
     /// Refused when it is taken. When it is not said, it is the suggested one or made of the title, with a number when that is taken.
     @std.Json(omit_empty) id: Option<str> = .None
     @std.Json(omit_empty) title: str = ""
@@ -48,8 +53,6 @@ pub struct NewChange {
     checkouts: Vec<CheckoutSpec> = []
     @std.Json(omit_empty) workspace: str = ""
     @std.Json(omit_empty) project: str = ""
-    /// "Ideation" or "Implementation", which it is when this is not said.
-    @std.Json(omit_empty) state: str = ""
     @std.Json(rename: "userHarnessProfile", omit_empty) user_harness: str = ""
     @std.Json(rename: "subagentHarnessProfile", omit_empty) subagent_harness: str = ""
     plan: str = ""
@@ -135,6 +138,7 @@ pub struct Workspaces {
 pub struct Change {
     id: str
     @std.Json(omit_empty) title: str = ""
+    /// "Completed" or "Cancelled"; anything else is open.
     @std.Json(omit_empty) state: str = ""
     branch: str = ""
     @std.Json(omit_empty) workspace: str = ""
@@ -148,8 +152,7 @@ pub struct Change {
     @std.Json(omit_empty) extensions: Option<ChangeLinks> = .None
     /// The user gave it its title, so its issue does not any more.
     @std.Json(rename: "titleEdited", omit_empty) title_edited: Option<bool> = .None
-    /// The phase it was in when it was cancelled.
-    @std.Json(rename: "cancelledFrom", omit_empty) cancelled_from: str = ""
+    /// When its work began, which moved its ticket.
     @std.Json(rename: "startedAt", omit_empty) started_at: str = ""
     /// Another one after each edit.
     @std.Json(omit_empty) revision: Option<u64> = .None

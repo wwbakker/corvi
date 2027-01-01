@@ -39,7 +39,7 @@ beforeAll(async () => {
     // A project of this name in another workspace is another one.
     { id: "THERE", workspace: "side" },
   ])
-    expect((await api.post("/api/changes", { ...change, state: "Ideation" })).status).toBe(201);
+    expect((await api.post("/api/changes", { ...change })).status).toBe(201);
   const questions = [
     {
       question: "Which?",
@@ -127,7 +127,7 @@ test("nothing new begins in a closed project", async () => {
     ["/api/changes/IN/harness-window", { harness: "pi" }],
     ["/api/changes/IN/subagents", { from: "user", profile: "workspace:reviewer", prompt: "x" }],
     ["/api/changes/IN/prompts", { key: "workspace:x" }],
-    ["/api/changes", { id: "NEW", state: "Ideation", project: "shop" }],
+    ["/api/changes", { id: "NEW", project: "shop" }],
   ];
   for (const [path, body] of refused) {
     const { status, body: answer } = await api.post(path, body);
@@ -207,7 +207,7 @@ test("a change that is still being made starts nothing once its project is close
     "---\nlabel: Slow\ntarget: new\nonCreate: true\n---\nsleep 60\n",
   );
   const checkouts = [{ path: shop, location: "new", branch: { kind: "change" } }];
-  const making = api.post("/api/changes", { id: "LATE", state: "Ideation", project: "shop", checkouts });
+  const making = api.post("/api/changes", { id: "LATE", project: "shop", checkouts });
   await until(async () => existsSync(join(corvi.root(), "changes", "LATE", "change.json")), true);
   expect((await close({ endTerminals: true })).status).toBe(200);
   // Its setup script did not run, and the answer says so.

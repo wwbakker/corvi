@@ -41,7 +41,7 @@ const profile = (answer: Answer, key: string): Named =>
   (answer.body.harnessProfiles as Named[]).find((one) => one.key === key) as Named;
 
 const change = async (id: string, extra: object = {}): Promise<string> => {
-  const made = await api.post("/api/changes", { id, state: "Ideation", ...extra });
+  const made = await api.post("/api/changes", { id, ...extra });
   expect(made.status).toBe(201);
   return made.body.changeDir as string;
 };
@@ -451,9 +451,7 @@ test("a project can choose its own profiles, for itself, its changes and those s
   const record = join(path, "PROJECT.md");
   const chosen = "title: Chooses\nharnessProfileDefaults:\n  user: project:mine";
   await Bun.write(record, (await Bun.file(record).text()).replace("title: Chooses", chosen));
-  expect(
-    (await api.post("/api/changes", { id: "HP-CH", project: "chooses", state: "Ideation" })).status,
-  ).toBe(201);
+  expect((await api.post("/api/changes", { id: "HP-CH", project: "chooses" })).status).toBe(201);
   const workspace = (await api.get("/api/projects/chooses")).body.workspace;
   for (const where of [
     "/api/projects/chooses/harness-profiles",

@@ -39,7 +39,7 @@ pub fn subject_of_project(project: corvi_changes.ProjectFacts) -> Subject needs 
     Subject { project: .Some(project.clone()), repositories: repositories_of(.Some(project.clone())) }
 }
 
-fn Subject.phase(subject: Subject) -> Option<corvi_changes.Phase> { if subject.change is .Some(it) { .Some(it.phase) } else { .None } }
+fn Subject.is_change(subject: Subject) -> bool { subject.change.is_some() }
 
 fn Subject.folders(subject: Subject) -> Vec<corvi_configuration.Folder> needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
     if subject.change is .Some(it) { return corvi_configuration.change_folders(it) }
@@ -55,7 +55,7 @@ pub fn facts_of(subject: Subject, checkout: str) -> Vec<(str, str)> {
         let names: Vec<str> = change.checkouts.map { it => it.name() }
         let title: str = if !change.title.is_empty() { change.title.clone() } else if !change.branch.is_empty() { change.branch.clone() } else { change.id.clone() }
         facts = [
-            ("id", change.id.clone()), ("title", title), ("branch", change.branch.clone()), ("plan", "${change.folder}/${corvi_changes.PLAN}"), ("state", change.phase.name())
+            ("id", change.id.clone()), ("title", title), ("branch", change.branch.clone()), ("plan", "${change.folder}/${corvi_changes.PLAN}"), ("state", change.state.name())
             ("dir", change.folder.clone()), ("repos", std.text.join(names, ", ")), ("checkout", if checkout.is_empty() { change.folder.clone() } else { checkout.clone() })
         ]
     }

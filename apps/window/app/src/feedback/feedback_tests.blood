@@ -760,7 +760,7 @@ test "what an entry waits for is chosen from open work, and saved with the rest 
     let others = "${entry_json("e2", ",\"description\":\"Slow too\"$PLAIN_ORIGIN")},${entry_json("e3", ",\"description\":\"Old\"$PLAIN_ORIGIN").replace("\"open\"", "\"done\"")},${entry_json("e4", ",\"description\":\"There\"$PLAIN_ORIGIN")}"
     let m = at_feedback("${entry_json("e1", "$WAITING_ORIGIN$PLAIN_ORIGIN")},$others")
     for one in mut m.shelf.entries { if one.id == "e4" { one.metadata.workspace = "oss" } }
-    m.changes[1].phase = .Completed
+    m.changes[1].state = .Completed
     m.update(.OpenEntry("e1"))
     assert corvi_core.is_waiting(m.shelf.entries[0]) && !corvi_core.is_stuck(m.shelf.entries[0])
     m.update(.Triage(.AskWaits))

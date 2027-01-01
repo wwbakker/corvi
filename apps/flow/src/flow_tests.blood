@@ -10,7 +10,7 @@ priv fn file(key: str, kind: str, text: str) -> FlowFile {
 
 /// A step written out in full.
 priv fn own_step(id: str, y: f64) -> FlowStep {
-    FlowStep { id: id.clone(), label: id.clone(), kind: "agent", halt: false, phase: "", outcomes: [], instructions: "Do it.", position: Position { x: 0.0, y } }
+    FlowStep { id: id.clone(), label: id.clone(), kind: "agent", halt: false, outcomes: [], instructions: "Do it.", position: Position { x: 0.0, y } }
 }
 
 priv fn chain(ids: [str]) -> Flow {
@@ -34,7 +34,7 @@ test "a template reads, and what does not read is told" {
     assert read.flow.label == "Feature" && read.flow.start == "plan" && read.flow.steps[1].step == "review" && read.flow.steps[1].position.y == 160.0
     assert ways_told(read.flow) == "plan-->review review-again->plan review-good->"
     let bad = flow_in("steps:\n  - label: x\n    kind: robot\n  - id: b\n    step: plan\n    label: Mine\nsubagents: many\n", "b").reasons
-    assert std.text.join(bad, "\n") == "subagents: corvi, harness or none\nsteps[0].id: required\nsteps[0].kind: agent or user\nsteps[1].label: not allowed with step (it comes from the workflow step \"plan\")"
+    assert std.text.join(bad, "\n") == "subagents: corvi, harness or none\nsteps[0].id: required\nsteps[0].kind: agent, user, script or action\nsteps[1].label: not allowed with step (it comes from the workflow step \"plan\")"
     assert flow_in("- a\n", "b").reasons.len() == 1
 }
 
@@ -151,9 +151,42 @@ test "an edit writes only what changed, and the whole of it reads the same" {
     let again = flow_in(more, "feature")
     assert again.reasons.is_empty() && again.flow == f
     assert flow_in(f.template_text(), "x").flow == f
-    let step = FlowStep { id: "", label: "Look: well", kind: "user", halt: true, phase: "Verification", outcomes: ["good", "bad"], instructions: "Look.", position: Position { x: 0.0, y: 0.0 } }
+    let step = FlowStep { id: "", label: "Look: well", kind: "user", halt: true, outcomes: ["good", "bad"], instructions: "Look.", position: Position { x: 0.0, y: 0.0 } }
     let (back, reasons) = step_in(step.file_text())
     assert reasons.is_empty() && back == step
+    let run = FlowStep { kind: "script", run: "team/tests", outcomes: [], instructions: "", ..step.clone() }
+    let (back, reasons) = step_in(run.file_text())
+    assert reasons.is_empty() && back == run
+}
+
+test "a step that Corvi does says what it runs, and ends ok or failed" {
+    let bad = flow_in("steps:\n  - { id: a, kind: script }\n  - { id: b, kind: action, run: fly }\n  - { id: c, run: tests }\n  - { id: d, kind: script, run: tests, outcomes: [good] }\n", "b").reasons
+    std.test.assert_eq("refused", std.text.join(bad, "\n"), "steps[0].run: required, the name of a script\nsteps[1].run: no action \"fly\" (there is start-ticket)\nsteps[2].run: only a step of kind script or action runs something\nsteps[3].outcomes: Corvi ends this step itself, with ok or failed")
+    let f = chain(["work", "tests", "done"])
+    f.steps[1].kind = "script"
+    f.steps[1].run = "tests"
+    f.steps[1].instructions = ""
+    assert f.check().errors.is_empty() && f.check().warnings.is_empty()
+    std.test.assert_eq("without a way", f.unconnected(f.steps[1], .None), ["failed"])
+    std.test.assert_eq("a second way", f.joining(f.steps[1], .None), Joining.Ask { outcomes: ["ok", "failed"], any: false, existing: true })
+    f.join("tests", "work", "failed", "ok", true)
+    assert f.check().errors.is_empty() && f.steps[1].outcomes.is_empty()
+    f.edges[1].outcome = "fine"
+    std.test.assert_eq("another name", f.check().errors, ["\"tests\" has no outcome \"fine\" (it has ok, failed)"])
+}
+
+test "steps that Corvi does cannot go round without anybody in between" {
+    let f = chain(["a", "b", "work"])
+    for i in 0..2 {
+        f.steps[i].kind = "script"
+        f.steps[i].run = "tests"
+    }
+    f.edges[1].outcome = "ok"
+    f.edges.push(FlowEdge { from: "b", to: "a", outcome: "failed" })
+    f.edges.push(FlowEdge { from: "work", to: "a", outcome: "" })
+    std.test.assert_eq("round", f.check().errors, ["a → b → a would never stop: Corvi does each of these steps itself. Put a step of an agent or the user in between, or have one halt"])
+    f.steps[1].halt = true
+    assert f.check().errors.is_empty()
 }
 
 test "a block that says what its template says folds back, and an edited one does not" {

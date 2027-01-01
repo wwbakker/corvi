@@ -198,11 +198,10 @@ fn offered_with(kind: Kind, fields: str) -> str {
     match read { .Ok(it) => match it { .Both => "both", .Change => "change", .Project => "project" }, .Err(all) => std.text.join(all, "; ") }
 }
 
-test "a script and a prompt say where they are offered, and one with phases is for changes unless it says otherwise" {
+test "a script and a prompt say where they are offered" {
     for kind in [Kind.Script, .Prompt] {
         for (fields, told) in [
-            ("", "both"), ("phases: [Ideation]\n", "change"), ("usableIn: [change, project]\n", "both"), ("usableIn: [change]\n", "change"), ("usableIn: [project]\n", "project"), ("usableIn: [change, project]\nphases: [Ideation]\n", "both")
-            ("usableIn: [change]\nphases: [Ideation]\n", "change"), ("usableIn: [project]\nphases: [Ideation]\n", "phases: a project is in no phase, and usableIn names only project")
+            ("", "both"), ("usableIn: [change, project]\n", "both"), ("usableIn: [change]\n", "change"), ("usableIn: [project]\n", "project")
             ("usableIn: [project, change]\n", "both"), ("usableIn: [nowhere]\n", NO_PLACES), ("usableIn: [change, 1]\n", NO_PLACES), ("usableIn: []\n", NO_PLACES), ("usableIn: project\n", NO_PLACES)
         ] { std.test.assert_eq(fields, offered_with(kind, fields), told) }
     }

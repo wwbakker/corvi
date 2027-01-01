@@ -19,6 +19,6 @@ test "a file that says when it runs still reads, and is told that this does noth
     let old = "---\nlabel: Daily\ncron: \"0 9 * * *\"\ncronRunner: desk-1a2b\nwaitForSlot: true\n---\nLook around.\n"
     std.test.assert_eq("a prompt and a script", (warned(.Prompt, old), warned(.Script, old)), (["cron", "cronRunner", "waitForSlot"], ["cron", "cronRunner", "waitForSlot"]))
     // Whatever they say, for nothing looks at it.
-    std.test.assert_eq("nonsense", warned(.Script, "---\nlabel: A\ncron: 3\nphases: [Verification]\n---\nls\n"), ["cron"])
+    std.test.assert_eq("nonsense", warned(.Script, "---\nlabel: A\ncron: 3\n---\nls\n"), ["cron"])
     std.test.assert_eq("none", warned(.Prompt, "---\nlabel: A\n---\nx"), [])
 }

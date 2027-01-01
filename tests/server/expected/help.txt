@@ -3,14 +3,14 @@ corvi — control a change from the command line
 
 usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
 
-  change list [--all] [--state Ideation|Implementation|Verification|Blocked|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
+  change list [--all] [--state Open|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
                                       the changes that are not completed or cancelled, newest first
   change create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--start-agent]
-                                      make a new idea, then print the next steps
+                                      make a new change, then print the next steps
   change show                         this change's record
   change complete [--force]           merge and close it
   change cancel [--force]             abandon it, keeping what others can see
-  change phase <phase>                move it to Ideation, Implementation, Verification or Blocked
+  change start                        say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too
   change review-threads               the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
   change repository list              the change's repositories, with the names remove takes
   change repository add <path> [--location new|original] [--kind clone|worktree] [--branch change|current|existing] [--branch-name <branch-name>] [--base <base>] [--target <target>] [--force]
@@ -62,6 +62,8 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   workflow show                       the whole workflow, read once: its instructions, every step and its ways out, where it stands
   workflow step                       the current step: its instructions, its ways out, and the note that led here
   workflow done [<outcome>] [<note>]  finish the current step, through one of its outcomes when it has several
+  workflow await [--wait-seconds <wait-seconds>]
+                                      wait while the workflow is at a script or action step, which Corvi does itself, and read the step that it comes to; a timeout says that it still is
   workflow proceed                    release a halt, once the user said continue
   workflow jump <step>                move the current step by hand (halts do not apply)
   workflow halt <step> <halt>         turn a step's halt (stop before entering it) on or off
@@ -154,14 +156,14 @@ corvi change — this change's record and lifecycle
 
 usage: corvi change <command> [args]
 
-  list [--all] [--state Ideation|Implementation|Verification|Blocked|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
+  list [--all] [--state Open|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
                                       the changes that are not completed or cancelled, newest first
   create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--start-agent]
-                                      make a new idea, then print the next steps
+                                      make a new change, then print the next steps
   show                                this change's record
   complete [--force]                  merge and close it
   cancel [--force]                    abandon it, keeping what others can see
-  phase <phase>                       move it to Ideation, Implementation, Verification or Blocked
+  start                               say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too
   review-threads                      the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
   repository list                     the change's repositories, with the names remove takes
   repository add <path> [--location new|original] [--kind clone|worktree] [--branch change|current|existing] [--branch-name <branch-name>] [--base <base>] [--target <target>] [--force]
@@ -177,6 +179,8 @@ usage: corvi workflow <command> [args]
   show                                the whole workflow, read once: its instructions, every step and its ways out, where it stands
   step                                the current step: its instructions, its ways out, and the note that led here
   done [<outcome>] [<note>]           finish the current step, through one of its outcomes when it has several
+  await [--wait-seconds <wait-seconds>]
+                                      wait while the workflow is at a script or action step, which Corvi does itself, and read the step that it comes to; a timeout says that it still is
   proceed                             release a halt, once the user said continue
   jump <step>                         move the current step by hand (halts do not apply)
   halt <step> <halt>                  turn a step's halt (stop before entering it) on or off

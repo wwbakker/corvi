@@ -57,7 +57,7 @@ fn ways_out(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, by: str) -> str {
     if ways.is_empty() { return "$by(end: finishing it finishes the workflow)" }
     let lines: Vec<str> = []
     for way in ways {
-        let goal = "(not connected: the step cannot be finished this way)"
+        let goal = if step.is_run() && way.outcome == corvi_flow.FAILED { "(waits for the user)" } else { "(not connected: the step cannot be finished this way)" }
         if way.edge is .Some(at) {
             let to = flow.edges[at].to.clone()
             goal = if to.is_empty() { "(end of the workflow)" } else { "${flow.name_of(to)} ($to)" }
@@ -67,11 +67,18 @@ fn ways_out(flow: corvi_flow.Flow, step: corvi_flow.FlowStep, by: str) -> str {
     std.text.join(lines, "\n")
 }
 
+/// What an agent does about the steps that are not its own.
+const CORVI_DOES: [str; 3] = [
+    "A script step and an action step are done by Corvi, as soon as the workflow is there: do not do"
+    "them yourself. Call `workflow await`: it answers with the next step that is yours, or says what"
+    "the user has to look at."
+]
+
 fn status_line(flow: corvi_flow.Flow) -> str {
     let name = flow.name_of(flow.current)
     if !flow.active { return "Off, at \"$name\" (${flow.current}, ${flow.status})." }
     match flow.status {
-        "waiting" => "Halted before \"$name\" (${flow.current}): waiting for the user to say continue."
+        "waiting" => if flow.has_failed() { "Waiting for the user at \"$name\" (${flow.current}): ${flow.why_failed()}." } else { "Halted before \"$name\" (${flow.current}): waiting for the user to say continue." }
         "finished" => "Finished (last step \"$name\")."
         _ => "At \"$name\" (${flow.current}), running."
     }
@@ -99,12 +106,13 @@ fn overview(flow: corvi_flow.Flow, facts: [(str, str)]) -> str {
         if !step.block.is_empty() { marks.push("in block ${step.block}") }
         if step.id == flow.start { marks.push("start") }
         if step.halt { marks.push("halts before entering") }
-        if !step.phase.is_empty() { marks.push("puts the change in ${step.phase}") }
+        if step.is_run() { marks.push("done by Corvi: ${step.run}") }
         let count = visits(flow, step.id)
         lines.push("${if step.id == flow.current { "> " } else { "  " }}${step.id}: \"${step.label}\" (${std.text.join(marks, ", ")})${if count > 0 { " — done $count×" } else { "" }}")
         lines.push(ways_out(flow, step, "      "))
     }
     for line in HOW_TO { lines.push(line.clone()) }
+    if flow.steps.any({ it => it.is_run() }) { for line in CORVI_DOES { lines.push(line.clone()) } }
     if flow.questions == "corvi" { for line in ASK_IN_CORVI { lines.push(line.clone()) } }
     let whom = delegation(flow)
     if !whom.is_empty() { lines.push(whom) }
@@ -150,7 +158,7 @@ fn setup_lines(runs: [corvi_scripts.SetupRun], mut lines: Vec<str>) {
 }
 
 /// The step the workflow is at: what it says, its ways out, and the note that led to it.
-fn step_guide(flow: corvi_flow.Flow, facts: [(str, str)], runs: [corvi_scripts.SetupRun]) -> str {
+fn step_guide(flow: corvi_flow.Flow, facts: [(str, str)], runs: [corvi_scripts.SetupRun], window: str) -> str {
     let step = step_at(flow, flow.current) ?? return "The current step \"${flow.current}\" is not in the workflow."
     let lines: Vec<str> = []
     if !flow.active { for line in IS_OFF { lines.push(line.clone()) } }
@@ -160,8 +168,18 @@ fn step_guide(flow: corvi_flow.Flow, facts: [(str, str)], runs: [corvi_scripts.S
         lines.push("Arrived from \"${flow.name_of(event.step)}\"${if event.outcome.is_empty() { "" } else { " via ${event.outcome}" }}${if event.note.is_empty() { "." } else { ": ${event.note}" }}")
     }
     if flow.status == "finished" { return "${std.text.join(lines, "\n")}\n\nThe workflow is finished. Nothing more to do in it." }
+    if flow.has_failed() {
+        return "${std.text.join(lines, "\n")}\n\nWAITING FOR THE USER: Corvi did this step, and ${flow.why_failed()}\nStop and wait for the user. When they say continue, call `workflow proceed`: it runs the step again."
+    }
     if flow.status == "waiting" {
         return "${std.text.join(lines, "\n")}\n\nHALTED: the workflow stops before this step. Stop and wait for the user. When they say\ncontinue, call `workflow proceed`: it answers with this step's instructions."
+    }
+    if step.is_run() {
+        let what = if step.kind == "action" { "the action ${step.run}" } else { "the script ${step.run}${if window.is_empty() { "" } else { " in window $window" }}" }
+        lines.append_cloned(["", "Corvi does this step itself: it runs $what. Do not do it yourself."])
+        if !step.instructions.is_empty() { lines.append_cloned(["", "About this step:", indented(corvi_scripts.fill(step.instructions, facts, .Person), "  ")]) }
+        lines.append_cloned(["", "Ways out:", ways_out(flow, step, "  "), "", "Call `workflow await`: it answers with the next step that is yours."])
+        return std.text.join(lines, "\n")
     }
     setup_lines(runs, mut lines)
     for at in flow.blocks_around(step.id) {

@@ -43,7 +43,7 @@ test "a request that says no more than it has to is read" {
 
 test "what is not said is not made up" {
     let change = std.json.decode<NewChange>("{}")?
-    assert change.state.is_empty() && change.workflow is .None && std.json.decode<NewChange>("{\"workflow\":\"\"}")?.workflow == .Some("")
+    assert change.workflow is .None && std.json.decode<NewChange>("{\"workflow\":\"\"}")?.workflow == .Some("")
     assert std.json.decode<PlanEdit>("{\"text\":\"t\",\"baseRevision\":\"\"}")?.base == .Some("") && std.json.decode<PlanEdit>("{\"text\":\"t\"}")?.base is .None
 }
 

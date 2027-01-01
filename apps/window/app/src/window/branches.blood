@@ -30,7 +30,7 @@ fn Model.shows_change(m: Model, at: u64) -> bool { if m.project_of(at) is .Some(
 fn Model.listed(m: Model) -> Vec<u64> {
     let rows: Vec<u64> = []
     for i in 0..m.changes.len() {
-        if m.changes[i].phase.is_over() || !m.shows_change(i) { continue }
+        if m.changes[i].state.is_over() || !m.shows_change(i) { continue }
         // Those that began in the same minute stay as the server has them.
         let at = rows.len()
         while at > 0 && m.changes[rows[at - 1]].created > m.changes[i].created { at -= 1 }
@@ -381,12 +381,9 @@ priv fn draft(m: Model, p: Palette, h: f32, mut v: ui.View<Msg>) {
 /// What tells a change from another that is not finished either and has its title.
 fn Model.number_of_change(m: Model, at: u64) -> Option<str> {
     let twins: Vec<str> = []
-    for i in 0..m.changes.len() { if i != at && !m.changes[i].phase.is_over() && m.changes[i].title == m.changes[at].title { twins.push(m.changes[i].id.clone()) } }
+    for i in 0..m.changes.len() { if i != at && !m.changes[i].state.is_over() && m.changes[i].title == m.changes[at].title { twins.push(m.changes[i].id.clone()) } }
     corvi_core.number_behind(m.changes[at].id, twins)
 }
-
-/// What its step is called, or its state when it follows no workflow.
-fn Change.step_or_state(c: Change) -> str { if c.step_name.is_empty() { c.phase.name() } else { c.step_name.clone() } }
 
 priv fn change_row(m: Model, p: Palette, at: u64, h: f32, mut v: ui.View<Msg>) {
     let on = m.open_change() == .Some(at)
@@ -394,7 +391,7 @@ priv fn change_row(m: Model, p: Palette, at: u64, h: f32, mut v: ui.View<Msg>) {
         v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
         let number = m.number_of_change(at) ?? ""
         v.describe(if on { ui.SELECTED } else { 0 }, if number.is_empty() { m.changes[at].title.clone() } else { "${m.changes[at].title} $number" })
-        state_line(m.changes[at].phase.color(p), mut v)
+        state_line(m.changes[at].color(p), mut v)
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
             v.row("name", ui.Box { h: .Hug, gap: 5.0, align: .Center }) { mut v =>
                 clipped(mut v, "title", m.changes[at].title, 12.5, ui.FACE_REGULAR, p.nav_text)
@@ -403,8 +400,8 @@ priv fn change_row(m: Model, p: Palette, at: u64, h: f32, mut v: ui.View<Msg>) {
             v.row("state", ui.Box { h: .Hug, gap: 7.0, align: .Center }) { mut v =>
                 if m.busiest(.Change(at)) is .Some(one) { terminal_icon(m, p, one, m.changes[at].agent, mut v) } else if !(m.changes[at].agent is .None) { glyph(mut v, "agent", .Agent, 12.0, m.changes[at].agent.color(p)) }
                 glyph(mut v, "builds", .Ci, 9.0, m.changes[at].pipelines.color(p))
-                let (step, color) = (m.changes[at].step_or_state(), m.changes[at].step_color(p))
-                if on { pill_on_selection(mut v, "step", step, color) } else { pill(mut v, "step", step, color) }
+                let (step, color) = (m.changes[at].step_name.clone(), m.changes[at].color(p))
+                if !step.is_empty() { if on { pill_on_selection(mut v, "step", step, color) } else { pill(mut v, "step", step, color) } }
             }
         }
         // Its agent and its step say already that they wait.

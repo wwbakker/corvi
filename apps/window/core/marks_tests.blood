@@ -20,9 +20,9 @@ test "a value that a field does not take is marked where it stands" {
         ("label: A\nnotify: true", "")
         ("label: A\nnotify: 'true'", "'true' | Write true without quotes.")
         ("label: A\ntarget:", "")
-        ("label: A\nphases: Blocked", "Blocked | phases is a list, such as [Ideation].")
-        ("label: A\nphases: [Blocked, blocked, Done]", "blocked | blocked is not one of Ideation, Implementation, Verification, Blocked, Completed, Cancelled.\nDone | Done is not one of Ideation, Implementation, Verification, Blocked, Completed, Cancelled.")
-        ("label: A\nphases:\n  - Ideation\n  - Idea\nenabled: true", "Idea | Idea is not one of Ideation, Implementation, Verification, Blocked, Completed, Cancelled.")
+        ("label: A\nusableIn: project", "project | usableIn is a list, such as [change].")
+        ("label: A\nusableIn: [project, Project, all]", "Project | Project is not one of change, project.\nall | all is not one of change, project.")
+        ("label: A\nusableIn:\n  - change\n  - idea\nenabled: true", "idea | idea is not one of change, project.")
     ] { std.test.assert_eq(fields, told("script", "---\n$fields\n---\nls\n"), said) }
 }
 
@@ -113,19 +113,19 @@ test "names of fields are offered at the start of a line, and their values after
         ("label: A\ntarget: n|ew", "-")
         ("label: a|", "-")
         ("label: A\nenabled: f|", "f>false")
-        ("label: A\nphases: Bl|", "Bl>[Blocked]")
-        ("label: A\nphases:|", "> [Ideation]; [Implementation]; [Verification]; [Blocked]; [Completed]; [Cancelled]")
+        ("label: A\nusableIn: pr|", "pr>[project]")
+        ("label: A\nusableIn:|", "> [change]; [project]")
         ("label: A\nusableIn: |", ">[change];[project]")
-        ("label: A\nphases: [Bl|]", "Bl>Blocked")
-        ("label: A\nphases: [Ideation, Bl|]", "Bl>Blocked")
-        ("label: A\nphases: [Ideation Bl|]", "-")
-        ("label: A\nphases:\n  - Ideation\n  - Bl|", "Bl>Blocked")
+        ("label: A\nusableIn: [pr|]", "pr>project")
+        ("label: A\nusableIn: [change, pr|]", "pr>project")
+        ("label: A\nusableIn: [change pr|]", "-")
+        ("label: A\nusableIn:\n  - change\n  - pr|", "pr>project")
         ("label: A\ntarget:\n  - n|", "-")
     ] { std.test.assert_eq(fields, offers_at("script", fields, false), said) }
 }
 
 test "on an empty line only what is asked for is offered, and outside the fields nothing" {
-    assert offers_at("script", "label: A\n|", true).starts_with(">target: ;phases: ;")
+    assert offers_at("script", "label: A\n|", true).starts_with(">target: ;usableIn: ;")
     let text = "---\nlabel: A\n---\ntar\n"
     assert field_offers("script", text, text.len() - 1, true) is .None && field_offers("script", text, 1, true) is .None
     assert field_offers("workflow", "lab", 3, true) is .None && field_offers("script", "---\ntar", 7, true) is .None

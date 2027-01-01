@@ -62,6 +62,8 @@ pub struct Bench {
     pub problems: Vec<str> = []
     pub warnings: Vec<str> = []
     pub tools: Vec<BenchTool> = []
+    /// The scripts that a step can run: what it calls each, and what you call it.
+    pub scripts: Vec<(str, str)> = []
     priv laid: str = ""
     pub chosen: Chosen = Chosen.Nothing
     /// What happened to the workflow is unfolded.
@@ -142,9 +144,31 @@ pub fn Bench.clear(mut b: Bench) {
     b.of = ""
 }
 
+/// The scripts with these keys and labels, each by the shortest name that means no other.
+pub fn scripts_named(all: [(str, str)]) -> Vec<(str, str)> {
+    let keys: Vec<str> = []
+    for (key, _) in all { keys.push(key.clone()) }
+    let out: Vec<(str, str)> = []
+    for i in 0..all.len() { out.push((corvi_flow.shortest_to(i, keys, ("", "")) ?? keys[i].clone(), all[i].1.clone())) }
+    out
+}
+
+/// Who can do a step, and what Corvi can: each with what stands for it. What the step has now is always among them.
+pub fn Bench.doers(b: Bench, step: corvi_flow.FlowStep) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [("agent", "The agent, or you"), ("user", "Only you")]
+    for (name, label) in corvi_flow.ACTIONS { out.push(("action $name", "Corvi: ${label.lower()}")) }
+    for (name, label) in b.scripts { out.push(("script $name", "Corvi: the script $label")) }
+    let now = doer_of(step)
+    if !out.any({ it => it.0 == now }) { out.push((now, "Corvi: the ${step.kind} ${step.run}, which is not here")) }
+    out
+}
+
+/// What stands for who does a step now.
+pub fn doer_of(step: corvi_flow.FlowStep) -> str { if step.is_run() { "${step.kind} ${step.run}" } else { step.kind.clone() } }
+
 /// A step with nothing in it yet, to start from.
 pub fn empty_tool() -> BenchTool {
-    BenchTool { key: "new", inner: .None, step: corvi_flow.FlowStep { id: "new", label: "New", kind: "agent", halt: false, phase: "", outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 } } }
+    BenchTool { key: "new", inner: .None, step: corvi_flow.FlowStep { id: "new", label: "New", kind: "agent", halt: false, outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 } } }
 }
 
 /// An empty step, and what a template can point to, by the shortest name each has there.
@@ -167,7 +191,7 @@ priv fn tools_of(files: Vec<corvi_flow.FlowFile>, at: u64) -> Vec<BenchTool> {
         let (inner, wrong) = corvi_flow.flow_inside(files, at, reference, [at])
         if wrong.len() > 0 { continue }
         out.push(BenchTool { key: files[i].key.clone(), inner: .Some(inner.clone()), step: corvi_flow.FlowStep {
-            id: reference.clone(), workflow: reference, label: inner.label.clone(), kind: "agent", halt: false, phase: "", outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 }
+            id: reference.clone(), workflow: reference, label: inner.label.clone(), kind: "agent", halt: false, outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 }
         } })
     }
     out

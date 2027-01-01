@@ -198,7 +198,7 @@ corvi change list
 corvi change create PROJ-2 --title "A new idea"
 corvi change repository list --change PROJ-1
 corvi change show --change PROJ-1
-corvi change phase Implementation --change PROJ-1
+corvi change start --change PROJ-1
 corvi script list --change PROJ-1
 corvi script run test --change PROJ-1
 corvi prompt run review --change PROJ-1
@@ -225,10 +225,10 @@ last one counts.
 session — and then to the nearest `change.json` at or above the working directory.
 
 `corvi change create <id> --title <title> [--branch <name>] [--workspace <id>] [--workflow <template>]`
-makes an `Ideation` change, with the title required; `--workspace` picks the workspace whose
+makes a change, with the title required; `--workspace` picks the workspace whose
 changes root the recipe's `PLAN.md` path names, and `--workflow` the workflow template it starts on
 (`""` for none; without it, the `defaultWorkflow` setting's). Its response prints the next steps: write the change's
-`PLAN.md`, add repositories, then `change phase Implementation`. Every `corvi` command in that
+`PLAN.md`, add repositories, then build it. Every `corvi` command in that
 recipe carries
 `--change <id>`, because the creating session usually belongs to a different change. `corvi change
 repository` gives a change its checkouts: `repository list` shows them and the names `remove`
@@ -263,7 +263,7 @@ An agent running in a Corvi terminal (pi, opencode, Claude Code or agy) has the 
 tools, served by `corvi mcp`, an MCP server over stdio. They are the command line's operations with the
 same checks, each tool with an `operation` field:
 
-- `change`: the change's record, phase and repositories, and the [review threads](integrations.md#review-comments) that wait on its
+- `change`: the change's record and repositories, and the [review threads](integrations.md#review-comments) that wait on its
   pull requests (`review-threads`).
 - `workflow`: reading and following the change's workflow, and editing it
   ([workflows](changes.md#workflows)).

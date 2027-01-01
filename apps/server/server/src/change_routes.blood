@@ -33,13 +33,15 @@ const SAVE_NOTES: u32 = 128
 const WIDGETS: u32 = 129
 const TABS: u32 = 134
 const CHANGE_CONFIGURATION: u32 = 135
+const START_WORK: u32 = 136
 
-const CHANGE_PATHS: [(str, str, u32); 32] = [
+const CHANGE_PATHS: [(str, str, u32); 33] = [
     ("GET", "/api/changes", CHANGES), ("POST", "/api/changes", CREATE_CHANGE), ("GET", "/api/changes/:id", CHANGE), ("PATCH", "/api/changes/:id", EDIT_CHANGE)
     ("GET", "/api/changes/:id/plan", PLAN), ("PUT", "/api/changes/:id/plan", SAVE_PLAN)
     ("GET", "/api/changes/:id/repos", CHECKOUTS), ("POST", "/api/changes/:id/repos", SET_CHECKOUTS), ("GET", "/api/changes/:id/checkouts", ON_DISK)
     ("GET", "/api/changes/:id/completion", COMPLETION), ("GET", "/api/changes/:id/completion/progress", PROGRESS)
     ("POST", "/api/changes/:id/complete", COMPLETE), ("POST", "/api/changes/:id/cancel", CANCEL), ("POST", "/api/changes/:id/reopen", REOPEN)
+    ("POST", "/api/changes/:id/start", START_WORK)
     ("GET", "/api/ext/review/changes/:id/local", LOCAL), ("GET", "/api/ext/review/changes/:id/local/diff", LOCAL_DIFF)
     ("POST", "/api/ext/review/changes/:id/commit", COMMIT), ("POST", "/api/ext/review/changes/:id/push", PUSH)
     ("GET", "/api/ext/review/changes/:id/shelves", SHELVES), ("POST", "/api/ext/review/changes/:id/shelves", SHELVE)
@@ -97,10 +99,23 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     }
 }
 
+/// Begins the work on a change: its ticket moves along, and then it is written down. That happens once, so a ticket that
+/// somebody moved on is not pulled back, and one that could not be moved can be tried again. Answers the change as it is then,
+/// and what became of the ticket.
+fn begin_work(change: corvi_changes.Change) -> (corvi_changes.Change, str)
+    needs { corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Stdio } fails { corvi_base.Refusal } {
+    corvi_changes.must_be_open(change)?
+    if !change.started_at.is_empty() { return (change.clone(), "") }
+    let said = corvi_trackers.start(change)?
+    let begun = corvi_changes.begin_work(change.id)? ?? return (change.clone(), said)
+    corvi_base.News.announce("changes")
+    (begun, said)
+}
+
 /// `checkouts` are those of `sent` as they came.
 fn create_change(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_calls.Calls, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects
         corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     let change = corvi_changes.create(sent, checkouts)?
@@ -112,9 +127,10 @@ fn create_change(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> corv
     let made = corvi_changes.provision(change, .None)?
     let results = made.results.clone()
     results.append_cloned(corvi_trackers.assign(change))
+    // Before its workflow: a script that a step runs waits for these.
+    results.append_cloned(corvi_scripts.set_up(corvi_change_workflow.stage_of(change), made.checked_out))
     let problem = corvi_change_workflow.attach_first(change, sent.workflow)
     if !problem.is_empty() { results.push(corvi_changes.result_of("workflow", problem)) }
-    results.append_cloned(corvi_scripts.set_up(corvi_change_workflow.stage_of(change), made.checked_out))
     if sent.start_agent ?? false {
         let started = try corvi_change_workflow.start_agent(change, false)
         let result = corvi_changes.result_of("agent", if started is .Err(refusal) { refusal.message() } else { "" })
@@ -122,7 +138,10 @@ fn create_change(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> corv
         results.push(result)
     }
     corvi_base.News.announce("changes")
-    corvi_base.answer_json(201, corvi_api.Provisioned { change: change.view(), provision: results, refresh: made.refresh, folder: change.folder.clone() })
+    corvi_change_workflow.wait_for_actions(change)
+    // Its workflow can have begun the work on it.
+    let now = ((try corvi_changes.Changes.find(change.id)).ok() ?? .None) ?? change
+    corvi_base.answer_json(201, corvi_api.Provisioned { change: now.view(), provision: results, refresh: made.refresh, folder: change.folder.clone() })
 }
 
 /// Makes the new checkouts ready. Answers what there is to say about them.
@@ -134,7 +153,7 @@ fn set_up_after(change: corvi_changes.Change, made: corvi_changes.Provision) -> 
 
 fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
         corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     match id {
@@ -142,9 +161,12 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
         EDIT_CHANGE => {
             let (sent, body) = corvi_base.read_edit<corvi_api.ChangePatch>(ask, ["project", "userHarnessProfile", "subagentHarnessProfile"])?
             let edited = corvi_changes.edit(change, sent, body)?
-            if edited.has_started { corvi_trackers.start(edited.change) }
-            if edited.change.revision != change.revision { corvi_base.News.announce("changes") }
-            corvi_base.answer_json(200, edited.change.view())
+            if edited.revision != change.revision { corvi_base.News.announce("changes") }
+            corvi_base.answer_json(200, edited.view())
+        }
+        START_WORK => {
+            // Asking for it again is no mistake: it began, and the ticket is where somebody put it since.
+            corvi_base.answer_json(200, begin_work(change)?.0.view())
         }
         PLAN => plan_answer(corvi_changes.read_file(change, corvi_changes.PLAN))
         SAVE_PLAN => {
@@ -206,10 +228,20 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
         }
         _ => {
             must_run(change)?
-            let reopened = corvi_changes.reopen(change)?
+            let reopened = match (try corvi_changes.reopen(change)) {
+                .Ok(reopened) => reopened
+                .Err(refusal) => {
+                    // It can be open all the same, without all that was put aside.
+                    if corvi_changes.Changes.find(change.id)? is .Some(now) { if !now.is_finished() { corvi_change_workflow.resume(now) } }
+                    fail refusal
+                }
+            }
             corvi_base.News.announce("changes")
+            let provision = set_up_after(reopened.change, reopened.provision)
+            // After what makes the checkouts ready: a script that a step runs waits for that.
+            corvi_change_workflow.resume(reopened.change)
             corvi_base.answer_json(200, corvi_api.ChangeReopened {
-                change: reopened.change.view(), provision: set_up_after(reopened.change, reopened.provision), refresh: reopened.provision.refresh.clone(), restored: reopened.restored.clone()
+                change: reopened.change.view(), provision, refresh: reopened.provision.refresh.clone(), restored: reopened.restored.clone()
             })
         }
     }

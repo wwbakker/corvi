@@ -219,13 +219,12 @@ priv fn step_fields(m: Model, p: Palette, flow: corvi_flow.Flow, step: corvi_flo
     labelled(mut v, p, "id", "Id", "") { mut v => kept_entry(m, p, flow, "id", "Id of the step", "", step.id, mut v) }
     if is_block { if m.bench.insides.of(step) is .Some(inner) { flow_contents(p, inner, mut v) } }
     else {
-        labelled(mut v, p, "kind", "Who finishes it", "") { mut v => bench_select(m, p, "kind", step.kind, [("agent", "the agent or the user"), ("user", "only the user")], is_locked, mut v) }
+        labelled(mut v, p, "kind", "Who does it", if step.is_run() { "Corvi runs it when the workflow comes here. ok and failed are its ways out. Without one for failed, the workflow waits for you then." } else { "" }) { mut v =>
+            bench_select(m, p, "doer", doer_of(step), m.bench.doers(step), is_locked, mut v)
+        }
         check(mut v, p, "halt", "Halt before it until you say continue", step.halt, if is_locked { .CloseMenu } else { .Bench(.Halt(step.id.clone())) })
-        let phases: Vec<(str, str)> = [("", "leave the phase as it is")]
-        for one in corvi_flow.FLOW_PHASES { phases.push((one.clone(), one.clone())) }
-        labelled(mut v, p, "phase", "Change phase on arrival", "") { mut v => bench_select(m, p, "phase", step.phase, phases, is_locked, mut v) }
-        step_outcomes(m, p, flow, step, points, is_locked, mut v)
-        words_field(m, p, "Instructions", "What to do, and when it is done.", 280.0, mut v)
+        if !step.is_run() { step_outcomes(m, p, flow, step, points, is_locked, mut v) }
+        words_field(m, p, if step.is_run() { "What it is for" } else { "Instructions" }, if step.is_run() { "For who reads the workflow." } else { "What to do, and when it is done." }, 280.0, mut v)
     }
     ways_out(m, p, flow, step, mut v)
 }
@@ -261,7 +260,10 @@ priv fn ways_out(m: Model, p: Palette, flow: corvi_flow.Flow, step: corvi_flow.F
                 if !m.bench.is_locked { icon_button(mut v, p, "delete", .Close, "Delete this way out", p.muted, false, .Bench(.Ask(.Cut(.Way(i))))) }
             }
         }
-        for one in open { say(mut v, "open-$one", "$one → not connected yet", 12.5, ui.FACE_REGULAR, p.warn) }
+        for one in open {
+            let waits = step.is_run() && one == corvi_flow.FAILED
+            say(mut v, "open-$one", if waits { "$one → waits for you" } else { "$one → not connected yet" }, 12.5, ui.FACE_REGULAR, if waits { p.muted } else { p.warn })
+        }
     }
 }
 
@@ -335,7 +337,7 @@ priv fn tool_row(p: Palette, step: corvi_flow.FlowStep, key: str, is_block: bool
     v.row("tool-$i", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center, style: st }) { mut v =>
         // For the keyboard: the pointer lifts it.
         v.on_click(.Bench(.Choose(.Tool(key.clone()))))
-        glyph(mut v, "icon", if is_block { .Workflow } else if step.kind == "user" { .User } else { .Agent }, 13.0, p.muted)
+        glyph(mut v, "icon", if is_block { .Workflow } else { step_icon(step) }, 13.0, p.muted)
         clipped(mut v, "name", step.label, 13.0, ui.FACE_REGULAR, p.text)
         v.on_input { move e =>
             let at = Spot { x: e.rect.x + e.x, y: e.rect.y + e.y }
@@ -357,9 +359,8 @@ priv fn tool_shown(m: Model, p: Palette, i: u64, mut v: ui.View<Msg>) {
     say(mut v, "tool-key", m.bench.tools[i].key, 11.0, p.mono, p.muted)
     v.row("tool-add", ui.Box {}) { mut v => button(mut v, p, "add", "Add to the workflow", .Primary, .Bench(.Add(m.bench.tools[i].key.clone()))) }
     if m.bench.tools[i].inner is .Some(inner) { return flow_contents(p, inner, mut v) }
-    let facts: Vec<str> = ["Finished by ${if step.kind == "user" { "only the user" } else { "the agent or the user" }}"]
+    let facts: Vec<str> = [if step.is_run() { "Done by Corvi: the ${step.kind} ${step.run}" } else { "Finished by ${if step.kind == "user" { "only the user" } else { "the agent or the user" }}" }]
     if step.halt { facts.push("halts before it") }
-    if !step.phase.is_empty() { facts.push("moves the change to ${step.phase}") }
     if step.outcomes.len() > 0 { facts.push("outcomes ${std.text.join(step.outcomes, ", ")}") }
     prose(mut v, "tool-facts", "${std.text.join(facts, "; ")}.", 12.0, p.muted)
     words_field(m, p, "Instructions", "", 280.0, mut v)
@@ -434,7 +435,7 @@ priv fn save_dialog(m: Model, p: Palette, step: str, steps: Vec<str>, mut v: ui.
     let kind = if step.is_empty() { "workflow" } else { "step" }
     let place = if m.bench.is_template { "the same place as this template" } else { "this change's workspace" }
     title(mut v, p, if !step.is_empty() { "Save to the workflow steps" } else if steps.len() > 0 { "Make a template of these steps" } else { "Save as a workflow template" })
-    prose(mut v, "help", if !step.is_empty() { "Its name, who finishes it, its halt, its phase, its outcomes and its instructions become a workflow step in $place, which every workflow can have." }
+    prose(mut v, "help", if !step.is_empty() { "Its name, who does it, its halt, its outcomes and its instructions become a workflow step in $place, which every workflow can have." }
         else if steps.len() > 0 { "The ${steps.len()} steps become a workflow template in $place, and one block here that points to it." }
         else { "The steps and the lines between them are saved in $place; where this change is in them is not." }, 13.0, p.muted)
     labelled(mut v, p, "id", if step.is_empty() { "Template id" } else { "Workflow step id" }, "") { mut v => entry(m, mut v, p, .FlowId, "entry", "Id", "", .Fixed(34.0)) }

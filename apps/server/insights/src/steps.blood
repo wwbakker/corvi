@@ -89,7 +89,7 @@ fn look_at_workflows(before: Vec<SeenWorkflow>, mut done: Vec<Record>) -> Vec<Se
     for change in corvi_changes.Changes.all() {
         let stat = (try corvi_base.stat_of("${change.folder}/${corvi_change_workflow.FILE}")).ok() ?? continue
         // A cancelled change can be opened again, and then goes on where it was.
-        let completed_at = if change.phase == .Completed { change.completed_at.clone() } else { "" }
+        let completed_at = if change.state == .Completed { change.completed_at.clone() } else { "" }
         let seen = "${stat.modified.ns} ${stat.len} $completed_at"
         // One that could not be read is not seen, so the next look tries again.
         if (known.get(change.id) ?? "") == seen || take_workflow(change, completed_at, now, mut done) { all.push(SeenWorkflow { change: change.id.clone(), seen }) }

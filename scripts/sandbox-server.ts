@@ -19,7 +19,7 @@
  * What it does: makes a root (a fresh `sandbox-XXXXXX` under the test temp base, or `--root`),
  * and starts this checkout's `corvi serve` with every path it writes pointed into the
  * root — the same list the server tests use (`serverEnv`, `@corvi/test-support/server`). Unless
- * `--empty`, it seeds one change out of Ideation over a scratch repository, so the pages of a
+ * `--empty`, it seeds one change over a scratch repository, so the pages of a
  * change have something to show; `--agents` also opens a window on that change per state
  * named and reports it as an agent's, so the tabs and the sidebar show agent states with no agent
  * running (the windows hold plain shells). A kept root that already has the change is not seeded
@@ -476,7 +476,7 @@ const createChange = async (url: string, body: object): Promise<void> => {
   if (failed !== undefined) throw new Error(`${failed.integration} failed: ${failed.error ?? ""}`);
 };
 
-/** One change out of Ideation over a scratch repository with one commit, created through the API
+/** One change over a scratch repository with one commit, created through the API
  * the way the app creates one. */
 const seed = async (url: string, root: string): Promise<void> => {
   const repo = join(root, "repositories", "example");
@@ -668,7 +668,7 @@ const main = async (): Promise<void> => {
       ? `change: ${SEEDED} (kept from an earlier run)`
       : args.empty
         ? "no change seeded (--empty)"
-        : `change: ${SEEDED} (feature workflow, out of Ideation)`;
+        : `change: ${SEEDED} (feature workflow)`;
     const repeat = await seedAgents(url, socket, args.agents);
     setInterval(() => void repeat(), REPEAT_MS).unref();
     const remote = args.remote ? await openRemote(url) : undefined;

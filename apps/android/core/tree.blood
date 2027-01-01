@@ -171,12 +171,6 @@ pub fn Model.busiest(m: Model, owner: Owner) -> Option<Runner> {
     best
 }
 
-/// What its step is called, or its state when it follows no workflow.
-pub fn Model.step_or_state(m: Model, c: corvi_api.Change) -> str {
-    let step = m.step_of(c.id)
-    if step.is_empty() { phase_of(c) } else { step }
-}
-
 /// What tells a change from an earlier one with its title: the number that the server put behind its id. None when no other has that title.
 pub fn Model.number_of(m: Model, c: corvi_api.Change) -> Option<str> {
     let (name, number) = parted(c.id)?
@@ -200,9 +194,12 @@ priv fn parted(id: str) -> Option<(str, str)> {
 pub fn Model.is_yours(m: Model, change: str) -> bool { m.pointers.get_view(change) is .Some(it) && (it.status == "waiting" || it.is_yours == .Some(true)) }
 
 /// What the step of its workflow is called; empty without one.
-priv fn Model.step_of(m: Model, change: str) -> str {
+pub fn Model.step_of(m: Model, change: str) -> str {
     if m.pointers.get_view(change) is .Some(it) { if it.status == "finished" { "done" } else { it.label.clone() } } else { "" }
 }
+
+/// Whether its workflow came to its end.
+pub fn Model.is_through(m: Model, change: str) -> bool { m.pointers.get_view(change) is .Some(it) && it.status == "finished" }
 
 /// How many agents of it wait for you.
 priv fn Model.agents_waiting(m: Model, key: str) -> u64 {

@@ -1,7 +1,6 @@
 ---
 label: Agent review
 kind: agent
-phase: Verification
 outcomes: [approved, changes-requested]
 ---
 Have a subagent review the work done in this change, so the review comes from fresh eyes rather

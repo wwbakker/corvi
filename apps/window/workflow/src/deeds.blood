@@ -349,8 +349,17 @@ priv fn Bench.set_part(mut b: Bench, flow: corvi_flow.Flow, name: str, value: st
             let .Some(at) = next.place(step.id) else { return .Nothing }
             match name {
                 "step label" => next.steps[at].label = value.clone()
-                "kind" => next.steps[at].kind = value.clone()
-                "phase" => next.steps[at].phase = value.clone()
+                "doer" => {
+                    let cut = value.find(" ") ?? value.len()
+                    next.steps[at].kind = value[0..cut].clone()
+                    next.steps[at].run = value[cut..value.len()].trim().clone()
+                    // Those have outcomes of their own, and what led out of it by another name does not fit them.
+                    if next.steps[at].is_run() {
+                        next.steps[at].outcomes = []
+                        let id = next.steps[at].id.clone()
+                        next.edges.retain({ it => it.from != id || it.outcome.is_empty() || next.steps[at].listed().contains(it.outcome) })
+                    }
+                }
                 _ => return .Nothing
             }
         }

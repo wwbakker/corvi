@@ -40,14 +40,13 @@ test("change create makes an idea, and says what comes next", async () => {
     id: "CLI-1",
     title: "A new idea",
     branch: "work",
-    state: "Ideation",
   });
   expect(answer.changeDir).toBe(folder);
-  expect(answer.next).toHaveLength(3);
+  expect(answer.next).toHaveLength(2);
   expect(answer.next[0]).toContain(`${folder}/PLAN.md`);
   expect(answer.next[1]).toStartWith("corvi change repository add <path> --change CLI-1");
   const human = await run(["change", "create", "CLI-2", "--title", "For people", "--plan", "# Do it"]);
-  expect(human.out).toContain("created CLI-2 (Ideation)");
+  expect(human.out).toContain("created CLI-2");
   expect(human.out).toContain("next:");
   expect(await corvi.file("changes", "CLI-2", "PLAN.md")).toContain("# Do it");
 });
@@ -192,7 +191,7 @@ test("of two servers, the one that has the change is asked", async () => {
   await mkdir(other, { recursive: true });
   const second = await startServer(other, { XDG_STATE_HOME: join(corvi.root(), "state") });
   try {
-    const body = JSON.stringify({ id: "CLI-OTHER", title: "Over there", state: "Ideation" });
+    const body = JSON.stringify({ id: "CLI-OTHER", title: "Over there" });
     const headers = { "content-type": "application/json" };
     expect((await fetch(`${second.url}/api/changes`, { method: "POST", headers, body })).status).toBe(201);
     for (const id of ["CLI-OTHER", "CLI-1"]) {
@@ -206,12 +205,9 @@ test("of two servers, the one that has the change is asked", async () => {
   }
 });
 
-test("a phase is moved, but a change is not finished by naming the phase", async () => {
-  expect((await run(["--change", "CLI-1", "change", "phase", "Verification"])).code).toBe(EXIT.ok);
-  expect((await api.get("/api/changes/CLI-1")).body.state).toBe("Verification");
-  const finished = await run(["--change", "CLI-1", "change", "phase", "Completed"]);
-  expect([EXIT.usage, EXIT.refused]).toContain(finished.code);
-  expect((await api.get("/api/changes/CLI-1")).body.state).toBe("Verification");
+test("the work on a change is started, also when it was already", async () => {
+  for (const _ of [1, 2]) expect((await run(["--change", "CLI-1", "change", "start"])).code).toBe(EXIT.ok);
+  expect((await api.get("/api/changes/CLI-1")).body.startedAt).toEqual(expect.any(String));
 });
 
 test("a repository is added, listed and removed, and asks first when work would be lost", async () => {
@@ -383,7 +379,8 @@ test("changes are listed that are not finished, and the others are counted", asy
   });
   // Those of no project, or of another, are there without the filter.
   expect((await listed("change", "list")).ids).toEqual(expect.arrayContaining(["LIST-1", "CLI-1"]));
-  expect((await run([...own, "--state", "Blocked"])).out).toBe("no changes\n");
+  expect(await listed(...own, "--state", "Open")).toEqual({ ids: ["LIST-3", "LIST-1"], leftOut: "" });
+  expect((await run([...own, "--state", "Completed"])).out).toBe("no changes\n");
   // A program reads one value, and what is left out is said beside it.
   const json = await run([...own, "--json"]);
   expect(JSON.parse(json.out).map((change: { id: string }) => change.id)).toEqual(["LIST-3", "LIST-1"]);

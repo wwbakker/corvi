@@ -4,15 +4,15 @@ namespace corvi_desktop
 /// The moment at which it is as it is.
 const SAMPLE_NOW: str = "2026-11-20T14:40:00Z"
 
-priv struct Step { name: str, id: str, phase: Phase, by_user: bool = false }
+priv struct Step { name: str, id: str, by_user: bool = false }
 
 /// The workflow every sample change follows.
 const STEPS: [Step; 5] = [
-    Step { name: "Plan", id: "plan", phase: .Ideation },
-    Step { name: "Implement", id: "implement", phase: .Implementation },
-    Step { name: "Agent review", id: "review", phase: .Verification },
-    Step { name: "Commit, PR, checks", id: "commit-pr-checks", phase: .Verification },
-    Step { name: "Human review", id: "human-review", phase: .Verification, by_user: true },
+    Step { name: "Plan", id: "plan" },
+    Step { name: "Implement", id: "implement" },
+    Step { name: "Agent review", id: "review" },
+    Step { name: "Commit, PR, checks", id: "commit-pr-checks" },
+    Step { name: "Human review", id: "human-review", by_user: true },
 ]
 
 /// The workflow every sample change follows, at one of its steps.
@@ -21,7 +21,7 @@ fn sample_flow(now: u64) -> corvi_flow.Flow {
     let edges: Vec<corvi_flow.FlowEdge> = []
     for i in 0..STEPS.len() {
         steps.push(corvi_flow.FlowStep {
-            id: STEPS[i].id, label: STEPS[i].name, kind: if STEPS[i].by_user { "user" } else { "agent" }, halt: false, phase: STEPS[i].phase.name()
+            id: STEPS[i].id, label: STEPS[i].name, kind: if STEPS[i].by_user { "user" } else { "agent" }, halt: false
             outcomes: if STEPS[i].id == "review" { ["approved", "changes-requested"] } else { [] }, position: corvi_flow.Position { x: 0.0, y: i.to_f64() * 130.0 }
             instructions: "Do what the plan of {id} says of this step, and leave a note for the next one."
         })
@@ -32,8 +32,18 @@ fn sample_flow(now: u64) -> corvi_flow.Flow {
     steps[STEPS.len() - 1].halt = true
     let history: Vec<corvi_flow.FlowEvent> = [corvi_flow.FlowEvent { at: "2026-11-20T09:00:00Z", by: "user", event: "attach", step: "plan" }]
     for i in 0..now { history.push(corvi_flow.FlowEvent { at: "2026-11-20T1$i:20:00Z", by: "agent", event: "done", step: STEPS[i].id, to: STEPS[i + 1].id, note: if i == 0 { "The plan is in PLAN.md." } else { "" } }) }
+    // One of them has checks that Corvi runs, and they failed.
+    let is_failed = STEPS[now].id == "commit-pr-checks"
+    if is_failed {
+        steps[now].kind = "script"
+        steps[now].label = "Run the checks"
+        steps[now].run = "run-the-checks"
+        steps[now].instructions = "What the pull request is checked with."
+        history.push(corvi_flow.FlowEvent { at: "2026-11-20T14:30:00Z", by: "corvi", event: "run", step: STEPS[now].id })
+        history.push(corvi_flow.FlowEvent { at: "2026-11-20T14:36:00Z", by: "corvi", event: "failed", step: STEPS[now].id, note: "it ended with exit code 1" })
+    }
     corvi_flow.Flow {
-        label: "Feature", start: "plan", steps: move steps, edges: move edges, current: STEPS[now].id, status: "running", active: true, history: move history, template: "workspace:feature"
+        label: "Feature", start: "plan", steps: move steps, edges: move edges, current: STEPS[now].id, status: if is_failed { "waiting" } else { "running" }, active: true, history: move history, template: "workspace:feature"
         instructions: "Commit your changes between steps."
     }
 }
@@ -45,7 +55,7 @@ fn sample_tools() -> Vec<corvi_api.FlowTool> {
         if corvi_core.kind_of(one.path) != "step" { continue }
         let (step, _) = corvi_flow.step_in(one.text)
         let id = corvi_core.identity_of(last_part(one.path))
-        out.push(corvi_api.FlowTool { key: "workspace:$id", id, label: step.label.clone(), kind: step.kind.clone(), halt: step.halt, phase: step.phase.clone(), outcomes: step.outcomes.clone(), instructions: step.instructions.clone() })
+        out.push(corvi_api.FlowTool { key: "workspace:$id", id, label: step.label.clone(), kind: step.kind.clone(), run: step.run.clone(), halt: step.halt, outcomes: step.outcomes.clone(), instructions: step.instructions.clone() })
     }
     out
 }
@@ -69,14 +79,14 @@ struct MadeChange { change: corvi_api.Change, step: u64, says: Vec<corvi_api.Sum
 
 priv const PR: str = "pr"
 
-priv fn made(id: str, title: str, branch: str, phase: Phase, created: str, more: MadeMore) -> MadeChange {
+priv fn made(id: str, title: str, branch: str, state: State, created: str, more: MadeMore) -> MadeChange {
     let checkouts: Vec<corvi_api.CheckoutSpec> = []
     for one in more.repositories { checkouts.push(corvi_api.CheckoutSpec { path: "/repositories/$one" }) }
     let says: Vec<corvi_api.SummaryFact> = []
     for (label, state) in more.says { says.push(corvi_api.SummaryFact { id: "fact-${says.len()}", label: label.clone(), state: state.clone() }) }
     MadeChange {
         change: corvi_api.Change {
-            id: id.clone(), title: title.clone(), state: phase.name(), branch: "$id-$branch", workspace: more.workspace.clone(), project: more.project.clone(), created_at: created.clone()
+            id: id.clone(), title: title.clone(), state: if state is .Open { "" } else { state.name() }, branch: "$id-$branch", workspace: more.workspace.clone(), project: more.project.clone(), created_at: created.clone()
             completed_at: "", shell_profile: "", subagent_profile: "", checkouts: move checkouts, extensions: .None
         }
         step: more.step, says: move says, builds: more.builds.clone()
@@ -91,18 +101,18 @@ priv fn ended(move one: MadeChange, at: str) -> MadeChange {
 priv struct MadeMore { step: u64 = 0, repositories: Vec<str> = ["example-web"], workspace: str = "default", project: str = "", says: Vec<(str, str)> = [], builds: str = "" }
 
 fn sample_changes() -> Vec<MadeChange> {
-    let docs = made("docs-quick-start", "A quick start of one page", "", .Verification, "2026-11-23T08:15:00Z", MadeMore { step: 4, workspace: "open-source", says: [("agent idle", ""), ("1 pull request · checks green", "ok")] })
+    let docs = made("docs-quick-start", "A quick start of one page", "", .Open, "2026-11-23T08:15:00Z", MadeMore { step: 4, workspace: "open-source", says: [("agent idle", ""), ("1 pull request · checks green", "ok")] })
     docs.change.branch = "docs-quick-start"
     [
-        made("PROJ-140", "A visual check for the whole interface", "visual-check", .Ideation, "2026-11-20T10:30:00Z", MadeMore { repositories: [], project: "the-interface", says: [("agent waits for you", "warn"), ("no pull request", "")] })
-        made("PROJ-152", "Offer dark and light screenshots", "both-schemes", .Ideation, "2026-11-24T14:05:00Z", MadeMore { repositories: [], workspace: "open-source", says: [("no agent", ""), ("no pull request", "")] })
-        made("PROJ-131", "Screenshot every page", "screenshot-every-page", .Implementation, "2026-11-20T09:00:00Z", MadeMore {
+        made("PROJ-140", "A visual check for the whole interface", "visual-check", .Open, "2026-11-20T10:30:00Z", MadeMore { repositories: [], project: "the-interface", says: [("agent waits for you", "warn"), ("no pull request", "")] })
+        made("PROJ-152", "Offer dark and light screenshots", "both-schemes", .Open, "2026-11-24T14:05:00Z", MadeMore { repositories: [], workspace: "open-source", says: [("no agent", ""), ("no pull request", "")] })
+        made("PROJ-131", "Screenshot every page", "screenshot-every-page", .Open, "2026-11-20T09:00:00Z", MadeMore {
             step: 1, project: "the-interface", says: [("agent working", "ok"), ("1 pull request · checks green", "ok"), ("2 pipelines · 1 deploying", "pending")], builds: "pending"
         })
-        made("PROJ-128", "Retry the webhook when it times out", "webhook-retry", .Verification, "2026-11-18T16:42:00Z", MadeMore {
+        made("PROJ-128", "Retry the webhook when it times out", "webhook-retry", .Open, "2026-11-18T16:42:00Z", MadeMore {
             step: 2, repositories: ["example-api", "example-worker"], project: "reliable-deliveries", says: [("agent working", "ok"), ("1 pull request · checks running", "pending"), ("2 pipelines", "ok")], builds: "ok"
         })
-        made("PROJ-119", "Show the build that is live", "live-build", .Blocked, "2026-11-12T11:20:00Z", MadeMore {
+        made("PROJ-119", "Show the build that is live", "live-build", .Open, "2026-11-12T11:20:00Z", MadeMore {
             step: 3, says: [("agent waits for you", "warn"), ("1 pull request · checks failed", "error"), ("1 pipeline · failed", "error")], builds: "error"
         })
         docs
@@ -216,7 +226,7 @@ fn sample_events() -> Vec<corvi_api.LoggedEvent> {
         ("14:32:10", "workflow.step", "Agent review started", "Retry the webhook when it times out", "PROJ-128")
         ("14:21:48", "question.asked", "1 question asked", "Source", "PROJ-119")
         ("13:58:03", "workflow.step", "Implement finished: 214 tests pass", "", "PROJ-128")
-        ("13:40:31", "change.phase", "Show the build that is live is blocked", "", "PROJ-119")
+        ("13:40:31", "change.started", "Show the build that is live began", "", "PROJ-119")
         ("11:12:09", "question.asked", "1 question asked", "Scope", "PROJ-140")
         ("10:47:55", "workflow.step", "Plan finished", "", "PROJ-131")
         ("10:30:00", "change.created", "A visual check for the whole interface was created", "", "PROJ-140")

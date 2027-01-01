@@ -21,7 +21,6 @@ import {
 const profiles: Readonly<Record<string, readonly [fields: readonly string[], body: string]>> = {
   checker: [["label: Checker", "harness: pi"], "Check {id}, {title}.\n\n{prompt}"],
   fixed: [["label: Fixed", "harness: pi"], "Be brief."],
-  later: [["label: Later", "harness: pi", "phases: [Implementation]"], "Later."],
   resting: [["label: Resting", "harness: pi", "enabled: false"], "Rest."],
   typed: [["label: Typed", "harness: claude", "model: opus", "effort: high"], "Be brief."],
   wrong: [["harness: pi"], "It has no label."],
@@ -74,7 +73,7 @@ type Change = {
 
 /** A change of the test's own, and the calls about its subagents. */
 const change = async (id: string): Promise<Change> => {
-  const made = await api.post("/api/changes", { id, title: `About ${id}`, state: "Ideation" });
+  const made = await api.post("/api/changes", { id, title: `About ${id}` });
   expect(made.status).toBe(201);
   const path = `/api/changes/${id}/subagents`;
   const of = (subagent: string): Calls => {
@@ -116,7 +115,7 @@ const change = async (id: string): Promise<Change> => {
   };
 };
 
-test("profiles are files with a body; one that is off, not for this phase or wrong is not offered", async () => {
+test("profiles are files with a body; one that is off or wrong is not offered", async () => {
   await change("PROFILES");
   const { body } = await api.get("/api/changes/PROFILES/subagent-profiles");
   expect(body.profiles).toMatchObject([

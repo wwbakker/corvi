@@ -231,7 +231,9 @@ priv fn change_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.Vi
                 .None => v.text("gone", if m.is_settled() { "This change has ended, or its project is closed." } else { "Connecting…" }, quiet)
                 .Some(c) => {
                     v.text("title", corvi.change_name(c), title)
-                    v.text("detail", if c.title.is_empty() { corvi.phase_of(c) } else { "${corvi.phase_of(c)} · ${c.id}" }, quiet)
+                    let step = m.step_of(c.id)
+                    let detail = if step.is_empty() { c.id.clone() } else if c.title.is_empty() { step } else { "$step · ${c.id}" }
+                    v.text("detail", detail, quiet)
                     if m.project_of(c) is .Some(p) { v.text("project", "In ${p.title}", quiet) }
                     if m.setup.change == c.id {
                         for i in 0..m.setup.problems.len() { warning(mut v, space, "setup-$i", m.setup.problems[i]) }
@@ -390,11 +392,11 @@ priv fn loose_row(m: corvi.Model, workspace: str, h: f32, space: Space, mut v: u
     }
 }
 
-/// A change: the line of its state, its title, and under that what runs in it and its step.
+/// A change: the line that says how it stands, its title, and under that what runs in it and its step.
 priv fn change_row(m: corvi.Model, c: corvi_api.Change, h: f32, space: Space, mut v: ui.View<Tap>) {
     let p = space.colors
-    let phase = corvi.phase_of(c)
-    let step = m.step_or_state(c)
+    let step = m.step_of(c.id)
+    let color = if m.is_yours(c.id) { p.warn } else if step.is_empty() { p.faint } else if m.is_through(c.id) { p.ok } else { p.info }
     let runner = m.busiest(.Change { id: c.id.clone() })
     let waits = m.waits_of_change(c.id)
     let number = m.number_of(c) ?? ""
@@ -402,8 +404,8 @@ priv fn change_row(m: corvi.Model, c: corvi_api.Change, h: f32, space: Space, mu
     v.row("change-${c.id}", ui.Box { w: .Fill, h: .Fixed(h), pad: inward(INWARD) }) { mut v =>
         v.row("row", ui.Box { w: .Fill, h: .Fill, gap: 9.0, align: .Center, style: pressed }) { mut v =>
             v.on_click(.Do(.OpenChange(c.id.clone())))
-            v.describe_label("${corvi.change_name(c)}${if number.is_empty() { "" } else { " $number" }}, $phase${if step == phase { "" } else { ", $step" }}${runner_said(runner, waits)}${waits_said(waits)}")
-            let bar = v.style(ui.Style { bg: .Some(phase_color(phase, p)), radius: 2.0 })
+            v.describe_label("${corvi.change_name(c)}${if number.is_empty() { "" } else { " $number" }}${if step.is_empty() { "" } else { ", $step" }}${runner_said(runner, waits)}${waits_said(waits)}")
+            let bar = v.style(ui.Style { bg: .Some(color), radius: 2.0 })
             v.col("state-line", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.rect("bar", ui.Box { w: .Fixed(4.0), h: .Fill, style: bar }) }
             v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
                 v.decorative()
@@ -413,7 +415,7 @@ priv fn change_row(m: corvi.Model, c: corvi_api.Change, h: f32, space: Space, mu
                 }
                 v.row("state", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     if runner is .Some(it) { runner_icon(it, 16.0, p.nav_faint, p, mut v) }
-                    pill("step", step, if m.is_yours(c.id) { p.warn } else { phase_color(phase, p) }, space, mut v)
+                    if !step.is_empty() { pill("step", step, color, space, mut v) }
                 }
             }
             // Its agent and its step say already that they wait.
@@ -774,9 +776,4 @@ priv fn warning(mut v: ui.View<Tap>, space: Space, key: str, words: str) {
     let text = v.style(space.type_of(14.0, ui.FACE_REGULAR, space.colors.warn))
     let notice = v.style(ui.Style { bg: .Some(space.colors.surface), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) })
     v.col(key, ui.Box { style: notice }) { mut v => v.text("text", words, text) }
-}
-
-/// The colours of the states as the window has them (`apps/window/app/src/look/chosen.blood`).
-priv fn phase_color(phase: str, p: corvi_desktop.Palette) -> ui.Color {
-    match phase { "Ideation" => p.ideation, "Implementation" => p.info, "Verification" => p.purple, "Blocked" => p.error, "Completed" => p.ok, _ => p.faint }
 }

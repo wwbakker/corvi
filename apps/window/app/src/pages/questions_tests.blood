@@ -89,7 +89,7 @@ test "a card opens with its questions, its options and the plan" {
 test "a change says why it gets no questions, and which agents go by the setting before" {
     let d = Desk.opened([.Go(.Questions)])
     for i in 0..d.m.changes.len() {
-        if d.m.changes[i].phase.is_over() { continue }
+        if d.m.changes[i].state.is_over() { continue }
         let id = d.m.changes[i].id.clone()
         d.m.asked.card = .Some(id.clone())
         d.show()
@@ -128,7 +128,7 @@ test "a change that ends while its questions are on screen goes on with another 
     let at = m.place_of("a") ?? 9
     m.update(.Go(.Change { at, view: .Workflow }))
     m.update(.Go(.Change { at, view: .Questions }))
-    m.changes[at].phase = .Completed
+    m.changes[at].state = .Completed
     assert m.open_page(m.screen) == .Change { at, view: .Workflow }
     m.update(.Go(.Archive))
     m.update(.Go(.Change { at, view: .Questions }))
@@ -158,8 +158,8 @@ test "the strip of a change has its questions, with how many are open" {
     for i in 0..d.m.changes.len() {
         d.m.update(.Go(.Change { at: i, view: .Plan }))
         d.show()
-        assert d.is_there("body/page/work/views/Questions") == !d.m.changes[i].phase.is_over()
-        assert d.is_there("body/page/work/views/Transcripts") == d.m.changes[i].phase.is_over()
+        assert d.is_there("body/page/work/views/Questions") == !d.m.changes[i].state.is_over()
+        assert d.is_there("body/page/work/views/Transcripts") == d.m.changes[i].state.is_over()
     }
 }
 

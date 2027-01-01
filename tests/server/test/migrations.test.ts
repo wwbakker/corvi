@@ -25,6 +25,17 @@ const entryOf = (id: string, more: object, repositories: string[] = []): Record<
   createdAt,
   updatedAt: createdAt,
 });
+/** A workflow of when its steps moved a change from phase to phase. */
+const PHASED = `label: Phased # ours
+start: a
+steps:
+  - { id: a, label: A, phase: Ideation }
+  - id: b
+    label: B
+    phase: Implementation
+edges:
+  - { from: a, to: b }
+`;
 const FAR = { url: "http://127.0.0.1:9", workspace: "work" };
 const OLD: Record<string, unknown> = {
   // From when a script could wait for a slot: nothing runs it any more, so the user is told.
@@ -46,6 +57,25 @@ const OLD: Record<string, unknown> = {
     createdAt,
     userHarness: "builtin:claude",
     mine: "kept",
+  },
+  "changes/PHASED/change.json": {
+    id: "PHASED",
+    branch: "PHASED",
+    workspace: "home",
+    checkouts: [],
+    createdAt,
+    startedAt: createdAt,
+    state: "Verification",
+  },
+  "changes-archive/GONE/change.json": {
+    id: "GONE",
+    branch: "GONE",
+    workspace: "home",
+    checkouts: [],
+    createdAt,
+    completedAt: createdAt,
+    state: "Cancelled",
+    cancelledFrom: "Blocked",
   },
   [`workspaces-data/home/feedback/${ENTRY}.json`]: {
     id: ENTRY,
@@ -139,6 +169,12 @@ const corvi = suite("suite-migrations", {
     await Bun.write(
       `${own}/ours.workflow.yaml`,
       "label: Ours\nstart: a\nsteps:\n  - { id: a, step: builtin:plan } # first\n  - { id: b, step: builtin:new }\n",
+    );
+    await Bun.write(`${root}/changes/PHASED/workflow.yaml`, PHASED);
+    await Bun.write(`${own}/late.workflow.yaml`, PHASED.replace("Implementation", "Verification"));
+    await Bun.write(
+      `${root}/projects/home/shop/ask.prompt.md`,
+      "---\nlabel: Ask # us\nphases: [Blocked]\n---\nWell?\n",
     );
     // Another plan than Corvi's, where nothing chose that by its key.
     const away = `${root}/workspaces/away`;
@@ -349,10 +385,11 @@ test("the secrets of the config file are in a file of their own, and in no copy 
 test("what could not be converted is told, once", async () => {
   const told = async (): Promise<{ title: string }[]> =>
     (await api.get("/api/event-log?kind=migration.failed")).body.events;
-  await until(async () => (await told()).length, 12);
+  await until(async () => (await told()).length, 13);
   expect((await told()).map(({ title }) => title).sort()).toEqual([
     "A project's repository is still a folder",
     "A project's repository is still a folder",
+    "A workflow no longer moves the ticket of its change",
     "An open entry of feedback is in no project",
     "Homes of sandboxes or containers of an older Corvi were deleted",
     "Images of when Corvi ran work in containers can still be on this computer",
@@ -449,6 +486,29 @@ test("what only an older version used is gone, and the user is told of the homes
   expect(told).toContain(`${join(corvi.root(), "state", "corvi", "sandboxes")} is gone. It had shop.`);
 });
 
+test("a change has no phase any more, and the work begins at the step that named that phase", async () => {
+  const record = await corvi.json("changes", "PHASED", "change.json");
+  expect(record).toMatchObject({ startedAt: createdAt });
+  expect(record).not.toHaveProperty("state");
+  const gone = await corvi.json("changes-archive", "GONE", "change.json");
+  expect(gone).toMatchObject({ state: "Cancelled" });
+  expect(gone).not.toHaveProperty("cancelledFrom");
+  const now = PHASED.replace(", phase: Ideation", "");
+  // Its work began, so there is no ticket to move any more.
+  const plain = now.replace("    phase: Implementation\n", "");
+  expect(await corvi.file("changes/PHASED/workflow.yaml")).toBe(plain);
+  expect(await corvi.file("workspaces/home/late.workflow.yaml")).toBe(plain);
+  expect(await corvi.file("projects/home/shop/ask.prompt.md")).toBe(
+    "---\nlabel: Ask # us\nusableIn:\n  - change\n---\nWell?\n",
+  );
+  const { events } = (await api.get("/api/event-log?kind=migration.failed&limit=100")).body;
+  const told = events.filter(({ detail }: { detail: string }) => detail.includes("start-ticket"));
+  expect(told.map(({ title }: { title: string }) => title)).toEqual([
+    "A workflow no longer moves the ticket of its change",
+  ]);
+  expect(told[0].detail).toContain("late.workflow.yaml");
+});
+
 test("each conversion is written down, so that a second start changes nothing", async () => {
   const config = await corvi.json("config.json");
   expect(config.ownKey).toEqual({ kept: true });
@@ -471,6 +531,7 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-31-runs-not-started",
     "2027-01-01-state-of-older-versions",
     "2027-01-01-feedback-projects",
+    "2027-01-01-without-phases",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   // The first look at the schedules can still be to come. It turns off what nobody approved, once.
@@ -480,7 +541,7 @@ test("each conversion is written down, so that a second start changes nothing", 
   expect(await read()).toEqual(converted);
   const { events } = (await api.get("/api/event-log?limit=100")).body;
   const kinds = events.map(({ kind }: { kind: string }) => kind);
-  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(12);
+  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(13);
 });
 
 test("notes are the change's own file", async () => {

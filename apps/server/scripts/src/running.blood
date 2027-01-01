@@ -133,7 +133,7 @@ pub fn run(stage: Stage, kind: corvi_configuration.Kind, name: str, window: str)
     let Reading { all, gap, .. } = look_for(stage.of.folders(), kind)
     let noun = if kind == .Script { "script" } else { "prompt" }
     if !gap.is_empty() && corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) is .None { fail corvi_base.broken("the $noun $name was not found, and not everything was read: $gap") }
-    run_found(stage, named(all, name, noun, stage.of.phase())?, window)?
+    run_found(stage, named(all, name, noun, stage.of.is_change())?, window)?
 }
 
 /// The prompts of a name, by their places among those that read and then those that do not: one with a mistake in it is there,
@@ -185,6 +185,35 @@ pub fn prompt_text(subject: Subject, name: str) -> str needs { corvi_changes.Pro
 
 /// The text of a prompt of a project, to start an agent with.
 pub fn text_for(subject: Subject, prompt: corvi_configuration.Prompt) -> str { fill(prompt.body, facts_of(subject, ""), .Person) }
+
+/// The script that a step of a workflow runs.
+pub struct StepScript {
+    it: corvi_configuration.Script
+    file: corvi_configuration.ConfigFile
+    /// Why it may not run yet; empty when it may.
+    lacks: str
+}
+
+/// The script of this name, as its file is now. Nobody clicks on it, and a project can come from somebody else.
+pub fn script_for_step(stage: Stage, name: str) -> StepScript needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let Reading { all, gap, .. } = look_for(stage.of.folders(), .Script)
+    let found = match (try named(all, name, "script", stage.of.is_change())) {
+        .Ok(found) => found
+        .Err(refusal) => if gap.is_empty() { fail refusal } else { fail corvi_base.broken("${refusal.message()}; not everything was read: $gap") }
+    }
+    let .Script { it } = found.does else { fail corvi_base.wrong("no such script: $name") }
+    let lacks = lacks_approval(stage.of, found)
+    if !lacks.is_empty() { if stage.of.project is .Some(project) { note_step(project, found.file.relative)? } }
+    StepScript { lacks, it: it.clone(), file: found.file.clone() }
+}
+
+/// Runs it in a window of its own, behind what is on screen. `fact` is kept with its terminal. Answers the window.
+pub fn run_for_step(stage: Stage, found: StepScript, fact: (str, str)) -> str needs { Terms } fails { corvi_base.Refusal } {
+    let text = fill(found.it.body, facts_of(stage.of, stage.of.checkout_of(found.file)), .Shell)
+    let opening = opening_of(corvi_configuration.Script { on_create: false, ..found.it.clone() }, found.file.key(), text)
+    opening.facts.push(fact.clone())
+    corvi_terminals.Terminals.open(stage.place, dressed(stage.place, opening))?
+}
 
 /// Runs a script of a project that nobody asked for now, in a terminal behind what is on screen. Answers its window.
 pub fn run_behind(stage: Stage, script: corvi_configuration.Script, key: str) -> str needs { Terms } fails { corvi_base.Refusal } {

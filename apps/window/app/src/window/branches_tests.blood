@@ -29,7 +29,7 @@ fn with_tree() -> Model {
     for i in 0..5 {
         let one = ["one", "two", "three", "four", "gone"][i].clone()
         m.changes[i] = Change { id: one.clone(), title: one.clone(), created: "$i", project: ["b", "a", "b", "", "old"][i].clone(), workspace: if i == 3 { 1 } else { 0 }, ..m.changes[i].clone() }
-        m.changes[i].phase = .Implementation
+        m.changes[i].state = .Open
         m.changes[i].agent = .None
         m.changes[i].is_yours = false
     }
@@ -39,14 +39,14 @@ fn with_tree() -> Model {
 test "each project has its own changes under it, and what is in none or closed is told apart" {
     let m = with_tree()
     std.test.assert_eq("tree", m.tree_told(), "Default workspace: [a] two [b] one three +1 Open source: [none] four")
-    m.changes[0].phase = .Completed
+    m.changes[0].state = .Completed
     std.test.assert_eq("one ended", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source: [none] four")
     m.idea_in(0)
     std.test.assert_eq("a new idea", m.tree_told(), "Default workspace: [a] draft two [b] three +1 Open source: [none] four")
     m.update(.Pick { choice: .IdeaWorkspace, option: 1 })
     std.test.assert_eq("in no project", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source: [none] draft four")
     // "Projectless" is there for a change or an idea, and goes with the last one.
-    m.changes[3].phase = .Completed
+    m.changes[3].state = .Completed
     std.test.assert_eq("an idea alone", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source: [none] draft")
     m.update(.DiscardIdea)
     std.test.assert_eq("nothing in no project", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source:")
@@ -216,7 +216,7 @@ test "a project with something under it is set apart, and folded ones stay close
     m.update(.Habit(.FoldInTree("default/a")))
     std.test.assert_eq("both folded", m.distances(), "6 2 2 2 32 2 0")
     // So do those without changes, whether they were folded before or not.
-    for at in [0u64, 1, 2] { m.changes[at].phase = .Completed }
+    for at in [0u64, 1, 2] { m.changes[at].state = .Completed }
     std.test.assert_eq("folded and empty", m.distances(), "6 2 2 2 32 2 0")
     m.update(.Habit(.FoldInTree("default/a")))
     m.update(.Habit(.FoldInTree("default/b")))
@@ -226,7 +226,7 @@ test "a project with something under it is set apart, and folded ones stay close
 test "folding something moves nothing that is above it" {
     let m = with_tree()
     // Project A has no changes, and one is in no project beside it.
-    m.changes[1].phase = .Completed
+    m.changes[1].state = .Completed
     m.changes[3].workspace = 0
     for a_folded in [true, false] {
         if m.is_folded("default/a") != a_folded { m.fold_in_tree("default/a") }
@@ -251,7 +251,7 @@ test "folding something moves nothing that is above it" {
 
 test "a project is empty when it has no changes, once those were read" {
     let m = with_tree()
-    m.changes[1].phase = .Completed
+    m.changes[1].state = .Completed
     std.test.assert_eq("none", m.tree_told(), "Default workspace: [a] nothing [b] one three +1 Open source: [none] four")
     m.knows_changes = ["open-source"]
     std.test.assert_eq("not read yet", m.tree_told(), "Default workspace: [a] [b] one three +1 Open source: [none] four")
@@ -295,7 +295,7 @@ test "a workspace is empty without projects, changes and an idea, once those wer
     m.office.read = m.workspace_ids.clone()
     let other = Branch.Workspace(1)
     assert !m.is_empty(.Workspace(0)) && !m.is_empty(other) && !m.is_empty(.Loose(1))
-    m.changes[3].phase = .Completed
+    m.changes[3].state = .Completed
     assert m.is_empty(other)
     // Its projects or its changes were not read, or one that was just made is on its way.
     assert !Model { knows_changes: ["default"], ..m.clone() }.is_empty(other)
@@ -316,8 +316,8 @@ test "what is empty has no arrow, its name stays in line, and a click on its ico
     let d = Desk.opened([])
     d.m = with_tree()
     d.m.office.read = d.m.workspace_ids.clone()
-    d.m.changes[1].phase = .Completed
-    d.m.changes[3].phase = .Completed
+    d.m.changes[1].state = .Completed
+    d.m.changes[3].state = .Completed
     d.show()
     let tree = "body/column/list/inside/tree"
     for (name, full, empty) in [("project", 1u64, 0u64), ("workspace", 0, 1)] {
@@ -338,7 +338,7 @@ test "what is empty has no arrow, its name stays in line, and a click on its ico
 test "a fold that cannot be seen does not light the row of what is empty" {
     let d = Desk.opened([])
     d.m = with_tree()
-    d.m.changes[1].phase = .Completed
+    d.m.changes[1].state = .Completed
     d.m.update(.Go(.Change { at: 1, view: .Plan }))
     let row = under("body/column/list/inside/tree/project").index(0).child("row")
     for _ in 0..2u64 {
@@ -460,16 +460,14 @@ test "closing a project asks first when that ends terminals" {
     assert m.sent().ends_with("{\"revision\":\"r1\",\"archived\":false}\n")
 }
 
-test "a step has the colour of its state, and yellow only when it is yours" {
-    let m = with_tree()
-    let p = m.palette()
-    for phase in PHASES { assert phase.color(p) != p.warn }
-    assert m.changes[0].step_color(p) == p.info
-    m.changes[0].is_yours = true
-    assert m.changes[0].step_color(p) == p.warn
-    // What follows no workflow has its state there.
-    m.changes[0].step_name = ""
-    assert m.changes[0].step_or_state() == Phase.Implementation.name()
+test "a change has the colour of how it stands, and yellow only when it is yours" {
+    let p = with_tree().palette()
+    let one = with_tree().changes[0].clone()
+    std.test.assert_eq("its workflow goes on", one.color(p), p.info)
+    std.test.assert_eq("it is yours", Change { is_yours: true, ..one.clone() }.color(p), p.warn)
+    std.test.assert_eq("its workflow ended", Change { step_name: "done", is_through: true, ..one.clone() }.color(p), p.ok)
+    std.test.assert_eq("no workflow", Change { step_name: "", ..one.clone() }.color(p), p.faint)
+    std.test.assert_eq("cancelled at a step of yours", Change { state: .Cancelled, is_yours: true, ..one.clone() }.color(p), p.faint)
 }
 
 /// The projects `a` and `b` as the server lists them, one of them closed.
@@ -538,7 +536,7 @@ priv fn Model.runner_told(m: Model, owner: Owner) -> str {
 }
 
 priv fn Model.change_told(m: Model, at: u64) -> str {
-    "${m.changes[at].title}${if m.number_of_change(at) is .Some(number) { " ($number)" } else { "" }}${m.runner_told(.Change(at))}, ${m.changes[at].step_or_state()}"
+    "${m.changes[at].title}${if m.number_of_change(at) is .Some(number) { " ($number)" } else { "" }}${m.runner_told(.Change(at))}${if m.changes[at].step_name.is_empty() { "" } else { ", ${m.changes[at].step_name}" }}"
 }
 
 priv fn row_told(name: str, is_empty: bool, waits: Waits) -> str {

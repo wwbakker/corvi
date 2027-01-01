@@ -289,13 +289,7 @@ pub struct Model {
     update: Update = Update {}
 }
 
-pub fn phase_of(c: corvi_api.Change) -> str { if c.state.is_empty() { "Implementation" } else { c.state.clone() } }
-
-pub fn is_idea(c: corvi_api.Change) -> bool { phase_of(c) == "Ideation" }
-
-pub fn is_finished(c: corvi_api.Change) -> bool {
-    !c.completed_at.is_empty() || phase_of(c) == "Completed" || phase_of(c) == "Cancelled"
-}
+pub fn is_finished(c: corvi_api.Change) -> bool { !c.completed_at.is_empty() || c.state == "Completed" || c.state == "Cancelled" }
 
 pub fn change_name(c: corvi_api.Change) -> str { if c.title.is_empty() { c.id.clone() } else { c.title.clone() } }
 

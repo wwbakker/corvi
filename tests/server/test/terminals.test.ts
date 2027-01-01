@@ -50,7 +50,7 @@ const change = async (
   id: string,
   extra: object = {},
 ): Promise<Windows & { readonly owner: string; readonly dir: string }> => {
-  const made = await api.post("/api/changes", { id, state: "Ideation", ...extra });
+  const made = await api.post("/api/changes", { id, ...extra });
   expect(made.status).toBe(201);
   return { ...windowsOf(api, `changes/${id}`), owner: `changes/${id}`, dir: made.body.changeDir as string };
 };

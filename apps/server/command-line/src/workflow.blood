@@ -19,6 +19,12 @@ fn workflow_operations() -> Vec<Operation> {
             places: ["outcome", "note"]
         }
         Operation {
+            name: "workflow.await", words: "workflow await", tool: "workflow", summary: "wait while the workflow is at a script or action step, which Corvi does itself, and read the step that it comes to; a timeout says that it still is"
+            takes: [
+                whole("waitSeconds", "how long to wait in seconds, 0 to 1800 (0: look how it stands now); 300 on the command line and 1800 as a tool when not given", 0, 1800)
+            ]
+        }
+        Operation {
             name: "workflow.proceed", words: "workflow proceed", tool: "workflow", summary: "release a halt, once the user said continue"
         }
         Operation {
@@ -134,6 +140,19 @@ fn run_workflow(name: str, mut context: Context, given: Given) -> Outcome needs 
             done(corvi_base.field(guide, "workflow") ?? .Null, shown(guide, "text"))
         }
         "workflow.done" => finish_step(context, given)?
+        "workflow.await" => {
+            let wait = wait_asked(context, given)
+            let more: Vec<(str, std.json.Value)> = []
+            if (given.whole("waitSeconds") ?? 0) > 0 { more.push(("waitSeconds", given.value("waitSeconds") ?? .Null)) }
+            let again = context.face.call("workflow.await", more)
+            let waited = context.wait_for(context.of_change("/workflow/await")?, "?", wait, "how the step stands; Corvi goes on with it", again, { it => shown(it, "status") == "timeout" })?
+            let is_late = shown(waited.answer, "status") == "timeout"
+            let text = shown(waited.answer, "text")
+            Outcome {
+                value: corvi_base.field(waited.answer, "workflow") ?? .Null, code: if is_late { TIMEOUT } else { 0 }
+                text: if is_late { "${waited.how_long()}: Corvi still does this step. Call $again again to keep waiting${longer_hint(context, wait)}.\n\n$text" } else { text }
+            }
+        }
         "workflow.proceed" => step_after(context, "halt released", operate(context, "proceed", [])?)?
         "workflow.jump" => step_after(context, "jumped to $step", operate(context, "jump", [("step", str_value(step))])?)?
         "workflow.halt" => {

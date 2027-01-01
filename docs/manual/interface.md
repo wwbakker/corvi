@@ -19,10 +19,11 @@ workspace leads to where you [open them again](#open-and-close-a-project).
 The green **+** on a workspace starts a new change in it, in the project you used last there. A change you had begun in that workspace
 stays in its project; one you had begun in another comes along with its text.
 
-Each change shows its state as a coloured bar, an activity icon (a robot when it has an agent window, green while one is working,
+Each change shows how it stands as a coloured bar, an activity icon (a robot when it has an agent window, green while one is working,
 yellow while one waits for you; click it to open that window), its builds (▶), its [workflow](changes.md#workflows) step, and how many of
-its questions are open. The step has the colour of the state, and is yellow when it waits for you. Without a workflow the state is there
-by its name.
+its questions are open. The bar and the step are yellow when the change waits for you, blue while its
+workflow goes on, and green when that is finished. Without a workflow, or with one that is turned off, the bar is grey and there is
+no step.
 
 A project has an icon for its own agents and terminals, as a change has. A click on it opens the one that matters most: an agent before
 a shell, and one that waits for you before one that works.
@@ -503,8 +504,8 @@ shows all that would run, or what changed since you approved it last. You get a 
 - The [editor](configuration.md#the-configuration-files) has **Save** and **Save and approve** for a prompt or a script of the
   project that runs by itself. The second is there when you approved the file before, or have its whole text in front of
   you, under **Text**. `Ctrl+S` only saves.
-- A script of the project with [`onCreate`](configuration.md#scripts-and-prompts) needs an approval too, and is on the
-  same tab, under **For new checkouts**.
+- A script of the project with [`onCreate`](configuration.md#scripts-and-prompts), or that a
+  [step of a workflow](changes.md#steps-that-corvi-does) runs, needs an approval too, and is on the same tab, under **Without a click**.
 - You can approve from another computer, through a [remote workspace](configuration.md#workspaces), which is
   paired. No command and no tool of an agent approves.
 
@@ -624,7 +625,7 @@ merged in become `done`, say **Merged into** with a link to it, and lose their p
 own files stay. An entry that is already a change, or already merged, takes no part in a merge.
 `corvi feedback merge <target> <source…>` does the same.
 
-**Convert to change** creates a new change in **Ideation**, in the entry's project, with the entry's title, a `PLAN.md`
+**Convert to change** creates a new change, in the entry's project, with the entry's title, a `PLAN.md`
 containing the description, details, context and image links, the images copied into the change's
 directory and the entry's repositories carried over as its checkouts, exactly as specified; the
 entry is marked `done` and links to the new change, which opens. The change starts on a

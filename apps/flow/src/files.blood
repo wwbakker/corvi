@@ -24,30 +24,30 @@ priv fn step_names(json: str, at: str, mut reasons: Vec<str>) -> Vec<str> {
     out
 }
 
-priv fn is_phase(name: str) -> bool {
-    for one in FLOW_PHASES { if one == name { return true } }
-    false
+/// A field that is `true` or `false`, and false when it is not there.
+priv fn flag(json: str, name: str, at: str, mut reasons: Vec<str>) -> bool {
+    let said = word(json, name)
+    if !said.is_empty() && said != "true" && said != "false" { reasons.push("$at$name: true or false") }
+    said == "true"
 }
 
 /// What a step says of itself, in a template or in a file of its own.
 priv fn step_fields(json: str, at: str, mut step: FlowStep, mut reasons: Vec<str>) {
     step.kind = word(json, "kind")
     if step.kind.is_empty() { step.kind = "agent" }
-    if step.kind != "agent" && step.kind != "user" { reasons.push("${at}kind: agent or user") }
-    let halt = word(json, "halt")
-    if !halt.is_empty() && halt != "true" && halt != "false" { reasons.push("${at}halt: true or false") }
-    step.halt = halt == "true"
-    step.phase = word(json, "phase")
-    if !step.phase.is_empty() && !is_phase(step.phase) { reasons.push("${at}phase: Ideation, Implementation, Verification, Blocked or none") }
+    if !KINDS.any({ it => it == step.kind }) { reasons.push("${at}kind: $KINDS_TOLD") }
+    step.run = word(json, "run")
+    step.halt = flag(json, "halt", at, mut reasons)
     step.outcomes = step_names(json, at, mut reasons)
+    for one in step.misfits(at) { reasons.push(one.clone()) }
 }
 
-priv const REFERENCED: [str; 6] = ["label", "kind", "halt", "phase", "outcomes", "instructions"]
+priv const REFERENCED: [str; 6] = ["label", "kind", "run", "halt", "outcomes", "instructions"]
 
 priv fn read_step(json: str, i: u64, mut reasons: Vec<str>) -> FlowStep {
     let at = "steps[$i]."
     let step = FlowStep {
-        id: word(json, "id"), step: word(json, "step"), workflow: word(json, "workflow"), block: word(json, "block"), label: "", kind: "agent", halt: false, phase: ""
+        id: word(json, "id"), step: word(json, "step"), workflow: word(json, "workflow"), block: word(json, "block"), label: "", kind: "agent", halt: false
         outcomes: [], instructions: "", position: Position { x: 0.0, y: i.to_f64() * 140.0 }
     }
     if step.id.is_empty() { reasons.push("${at}id: required") }
@@ -111,7 +111,7 @@ pub fn flow_in(text: str, id: str) -> FlowRead {
 
 /// Read a workflow step file, and why it does not read.
 pub fn step_in(text: str) -> (FlowStep, Vec<str>) {
-    let step = FlowStep { id: "", label: "", kind: "agent", halt: false, phase: "", outcomes: [], instructions: corvi_text.body_of(text), position: Position { x: 0.0, y: 0.0 } }
+    let step = FlowStep { id: "", label: "", kind: "agent", halt: false, outcomes: [], instructions: corvi_text.body_of(text), position: Position { x: 0.0, y: 0.0 } }
     let reasons: Vec<str> = []
     let fields: Option<str> = if text.starts_with("---") { corvi_text.front_of(text) } else { .None }
     let .Some(json) = fields else { return (step, ["the fields at the top are missing, or do not read"]) }
@@ -211,7 +211,7 @@ pub fn flow_filled(files: [FlowFile], at: u64, move flow: Flow, path: [u64]) -> 
         flow.steps[i].label = one.label.clone()
         flow.steps[i].kind = one.kind.clone()
         flow.steps[i].halt = one.halt
-        flow.steps[i].phase = one.phase.clone()
+        flow.steps[i].run = one.run.clone()
         flow.steps[i].outcomes = one.outcomes.clone()
         flow.steps[i].instructions = one.instructions.clone()
     }
@@ -275,8 +275,8 @@ priv fn Flow.fields(f: Flow, is_template: bool) -> Vec<(str, str)> {
         if !points {
             own.push(("label", std.json.encode(one.label)))
             own.push(("kind", std.json.encode(one.kind)))
+            put_text(mut own, "run", one.run)
             if one.halt { own.push(("halt", "true")) }
-            put_text(mut own, "phase", one.phase)
             if one.outcomes.len() > 0 { own.push(("outcomes", texts_json(one.outcomes))) }
         }
         own.push(("position", corvi_text.json_object([("x", round_json(one.position.x)), ("y", round_json(one.position.y))])))
@@ -413,8 +413,8 @@ pub fn Flow.put_in(f: Flow, text: str, id: str) -> str {
 /// A workflow step file's text.
 pub fn FlowStep.file_text(s: FlowStep) -> str {
     let out = "---\nlabel:${corvi_text.yaml_block(std.json.encode(s.label), 0)}\nkind: ${s.kind}\n"
+    if !s.run.is_empty() { out.push("run:${corvi_text.yaml_block(std.json.encode(s.run), 0)}\n") }
     if s.halt { out.push("halt: true\n") }
-    if !s.phase.is_empty() { out.push("phase: ${s.phase}\n") }
     if s.outcomes.len() > 0 { out.push("outcomes:${corvi_text.yaml_block(texts_json(s.outcomes), 0)}\n") }
     let body = s.instructions.trim()
     "$out---\n${if body.is_empty() { "" } else { "$body\n" }}"

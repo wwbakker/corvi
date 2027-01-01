@@ -198,11 +198,6 @@ fn Model.rename_window(mut m: Model) {
     }
 }
 
-fn Model.set_phase(mut m: Model, at: u64, phase: Phase) {
-    let body = std.json.encode(corvi_api.ChangePatch { state: .Some(phase.name()) })
-    m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: "/changes/${corvi_core.escaped(m.changes[at].id)}", body }, then: .Told })
-}
-
 /// The answer to a wish. `status` is 0 when none came.
 fn Model.granted(mut m: Model, then: Then, status: u64, body: str) {
     for one in mut m.shelf.asked {

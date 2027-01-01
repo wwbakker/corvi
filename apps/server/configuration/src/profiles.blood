@@ -27,8 +27,7 @@ pub struct Profile {
     is_on: bool
     based_on: str
     fields: ProfileFields
-    /// Of a subagent: in which phases it is offered, and what the agent is told first.
-    phases: Vec<str> = []
+    /// Of a subagent: what the agent is told first.
     body: str = ""
 }
 
@@ -78,11 +77,10 @@ pub fn read_profile(text: str, is_subagent: bool) -> Result<Profile, Vec<str>> {
     let skills = reading.section("skills", ["all", "harness", "corvi", "none"], "all, harness, corvi or none")
     let packages = reading.section("packages", modes, "all or none")
     let mcp = reading.section("mcp", modes, "all or none")
-    let phases: Vec<str> = if is_subagent { reading.phases() } else { [] }
     let is_on = reading.flag("enabled", true)
     if !reading.reasons.is_empty() { return .Err(reading.reasons) }
     let fields = ProfileFields { harness, model, effort, enabled_models, instructions, extensions, skills, packages, mcp }
-    .Ok(Profile { label, is_on, based_on, fields, phases, body: if is_subagent { body_of(text) } else { "" } })
+    .Ok(Profile { label, is_on, based_on, fields, body: if is_subagent { body_of(text) } else { "" } })
 }
 
 fn merged_section(base: Section, own: Section) -> Section {

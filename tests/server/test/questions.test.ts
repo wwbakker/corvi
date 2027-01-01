@@ -39,7 +39,7 @@ const NAME = {
 const NOTICE = "Inbox: 1 unread answer from the user.";
 
 const change = async (id: string, workspace = "alpha"): Promise<string> => {
-  expect((await api.post("/api/changes", { id, state: "Ideation", workspace })).status).toBe(201);
+  expect((await api.post("/api/changes", { id, workspace })).status).toBe(201);
   return `/api/changes/${id}`;
 };
 const ask = async (path: string, ...questions: object[]): Promise<void> => {

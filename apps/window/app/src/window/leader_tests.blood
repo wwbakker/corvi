@@ -156,20 +156,20 @@ test "a number picks from a group, and the arrows do" {
 
 test "a menu that a key opens is numbered" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
-    d.lead_with("a4")
-    assert d.m.menu_open() == .Some(.Phase) && d.m.leader.is_on
+    d.lead_with("a3")
+    assert d.m.menu_open() == .Some(.Step) && d.m.leader.is_on
     let .Some(items) = d.m.numbered() else {
         assert false
         return
     }
     for item in items { assert d.w.rect_of(item.id) is .Some(_) }
     d.keys("1")
-    assert d.m.hung is .None && d.m.changes[2].phase == PHASES[0]
+    assert d.m.hung is .None && d.m.dialog() is .Some(_)
 }
 
 test "Escape leaves the keys altogether, also from a menu or numbers, and what is not a key does nothing" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
-    d.lead_with("a5")
+    d.lead_with("a4")
     assert d.m.menu_open() == .Some(.Actions)
     d.send(.Key { key: .Escape, mods: ui.Mods {} })
     assert d.m.hung is .None && !d.m.leader.is_on

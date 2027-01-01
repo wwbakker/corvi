@@ -1,4 +1,5 @@
-/// The scripts of a project that set up new checkouts. They run at no set time, but by themselves, so they need an approval too.
+/// The scripts of a project that set up new checkouts, and those that a step of a workflow runs. They run at no set time, but by
+/// themselves, so they need an approval too.
 namespace corvi_schedules
 
 /// Such a script, or what was meant to be one, with why it does not read.
@@ -18,11 +19,33 @@ fn setup_file(file: corvi_configuration.ConfigFile) -> Option<SetupFile> {
     }
 }
 
-fn setup_files_of(project: corvi_projects.Project) -> SetupFiles needs { std.sys.Fs } {
+/// The scripts that the workflows and steps among these files run, by their places.
+fn run_by_steps(files: [corvi_configuration.ConfigFile]) -> Vec<u64> {
+    let found: Vec<u64> = []
+    for file in files {
+        let steps: Vec<corvi_flow.FlowStep> = match file.kind {
+            .Workflow => corvi_flow.flow_in(file.text, file.id).flow.steps
+            .Step => [corvi_flow.step_in(file.text).0]
+            _ => []
+        }
+        for step in steps {
+            if step.kind != "script" { continue }
+            if corvi_configuration.match_in(files, step.run, .None, { it => files[it].kind == .Script }) is .One { at } { if !found.contains(at) { found.push(at) } }
+        }
+    }
+    found
+}
+
+fn setup_files_of(project: corvi_projects.Project) -> SetupFiles needs { corvi_settings.Settings, std.sys.Fs } {
     let there = corvi_configuration.read_folder(corvi_configuration.folder_of_project(project.facts()))
     let found = SetupFiles { all: [], gap: there.gap.clone() }
-    for file in there.files {
+    let by_steps = run_by_steps(there.files)
+    for at in 0..there.files.len() {
+        let file = there.files[at].clone()
         if setup_file(file) is .Some(one) { found.all.push(one) }
+        else if file.kind == .Script && file.is_readable && (by_steps.contains(at) || corvi_scripts.is_for_step(project.facts(), file.relative)) {
+            if corvi_configuration.read_script(file.text) is .Ok(it) { found.all.push(SetupFile { script: .Some(it), file: file.clone() }) }
+        }
         else if !file.is_readable && file.kind == .Script && found.gap.is_empty() { found.gap = "${file.path} could not be read" }
     }
     found

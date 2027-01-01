@@ -28,7 +28,7 @@ priv fn runner_told(runner: Option<Runner>) -> str {
 }
 
 priv fn change_told(m: Model, c: corvi_api.Change) -> str {
-    "${change_name(c)}${if m.number_of(c) is .Some(number) { " ($number)" } else { "" }}${runner_told(m.busiest(.Change { id: c.id.clone() }))}, ${m.step_or_state(c)}"
+    "${change_name(c)}${if m.number_of(c) is .Some(number) { " ($number)" } else { "" }}${runner_told(m.busiest(.Change { id: c.id.clone() }))}${if m.step_of(c.id).is_empty() { "" } else { ", ${m.step_of(c.id)}" }}"
 }
 
 priv fn row_told(name: str, is_empty: bool, waits: Waits) -> str {

@@ -28,8 +28,6 @@ const READERS = {
   skill: ["server/configuration/src/skills.blood", "read_skill"],
 } as const;
 
-const PHASES = "Ideation Implementation Verification Blocked";
-
 const bodyOf = (path: string, name: string): string => {
   const body = new RegExp(`^(?:pub )?fn (?:Reading\\.)?${name}\\(.*?^\\}`, "ms").exec(read(path))?.[0];
   if (body === undefined) throw new Error(`${path} has no ${name}`);
@@ -45,10 +43,9 @@ const asked = (kind: keyof typeof READERS): Fields => {
     ? own + bodyOf("server/configuration/src/parts.blood", "usable_in")
     : own;
   const found: Record<string, string> = {};
-  for (const [, called] of body.matchAll(/reading\.(label|phases)\(\)/g))
-    found[called!] = called === "phases" ? `${PHASES} Completed Cancelled` : "";
+  if (body.includes("reading.label()")) found.label = "";
   for (const [, field, list] of body.matchAll(
-    /(?:reading\.(?:text|flag|choices?|section|has|programs)|corvi_base\.(?:field|text_field|flag_field))\((?:reading\.fields, |fields, |raw, )?"(\w+)"(?:, at)?(?:, (\[[^\]]*\]|modes|corvi_flow\.FLOW_PHASES))?/g,
+    /(?:reading\.(?:text|flag|choices?|section|has|programs)|corvi_base\.(?:field|text_field|flag_field))\((?:reading\.fields, |fields, |raw, )?"(\w+)"(?:, at)?(?:, (\[[^\]]*\]|modes))?/g,
   )) {
     const choices =
       list === "modes"
@@ -58,9 +55,7 @@ const asked = (kind: keyof typeof READERS): Fields => {
               .replace(/[[\]",]+/g, " ")
               .replace(/\s+/g, " ")
               .trim()
-          : list === undefined
-            ? ""
-            : PHASES;
+          : "";
     found[field!] = choices || (found[field!] ?? "");
   }
   return found;
@@ -78,7 +73,7 @@ test("a form has every field and every choice that the server reads", () => {
   // Which efforts there are is the harness's.
   const effort = "off minimal low medium high xhigh max";
   const profile: Fields = { ...asked("harness"), effort };
-  expect(without(profile, "phases")).toEqual(shown("harness"));
+  expect(profile).toEqual(shown("harness"));
   expect(profile).toEqual(shown("subagent"));
   // A step's file is read by the window and the server with the same code.
   const step = [...read("flow/src/files.blood").matchAll(/^priv fn step_(?:fields|names)\(.*?^\}/gms)].join();

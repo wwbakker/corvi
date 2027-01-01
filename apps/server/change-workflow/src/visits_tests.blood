@@ -4,7 +4,7 @@ fn an_event(event: str, step: str, to: str, outcome: str, at: str) -> corvi_flow
     corvi_flow.FlowEvent { event: event.clone(), step: step.clone(), to: to.clone(), outcome: outcome.clone(), by: "agent", at: at.clone() }
 }
 
-fn a_step(id: str, kind: str) -> corvi_flow.FlowStep { corvi_flow.FlowStep { id: id.clone(), label: id.upper(), kind: kind.clone(), halt: false, phase: "", outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 } } }
+fn a_step(id: str, kind: str) -> corvi_flow.FlowStep { corvi_flow.FlowStep { id: id.clone(), label: id.upper(), kind: kind.clone(), halt: false, outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 } } }
 
 /// The visits in a history, one short text for each.
 fn visited(history: Vec<corvi_flow.FlowEvent>) -> str {

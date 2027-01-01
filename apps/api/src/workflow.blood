@@ -44,7 +44,7 @@ pub struct FlowTool {
     label: str
     kind: str
     halt: bool
-    @std.Json(omit_empty) phase: str = ""
+    @std.Json(omit_empty) run: str = ""
     @std.Json(omit_empty) outcomes: Vec<str> = []
     instructions: str
     source: str = ""
@@ -57,6 +57,8 @@ pub struct FlowLibrary {
     steps: Vec<FlowTool> = []
     /// The keys of every template a block can name.
     @std.Json(omit_empty) nameable: Vec<str> = []
+    /// What a step of the change can run.
+    @std.Json(omit_empty) scripts: Vec<Runnable> = []
     workspace: str = ""
 }
 

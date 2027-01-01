@@ -192,7 +192,7 @@ test("issues are listed and made for the wizard, and a change is called after it
   const made = await api.post("/api/ext/github-issues/issues", { repo: shop, title: "New" });
   expect(made.status).toBe(201);
   expect((await api.post("/api/ext/github-issues/issues", { repo: shop, title: " " })).status).toBe(400);
-  await api.post("/api/changes", { id: "GH-6", state: "Ideation" });
+  await api.post("/api/changes", { id: "GH-6" });
   await api.put("/api/ext/github-issues/changes/GH-6/link", { repo: shop, number: 3 });
   await api.get("/api/titles");
   expect((await api.get("/api/changes/GH-6")).body.title).toBe("It breaks");

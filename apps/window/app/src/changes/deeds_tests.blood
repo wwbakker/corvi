@@ -12,7 +12,7 @@ priv fn one_change(state: str) -> corvi_core.Server {
 
 priv fn on_change() -> Model {
     let m = Model.empty()
-    m.adopt(one_change("Implementation"))
+    m.adopt(one_change(""))
     m.update(.Go(.Change { at: 0, view: .Dashboard }))
     m
 }
@@ -28,13 +28,12 @@ priv fn Model.choose(mut m: Model, name: str) -> bool {
     false
 }
 
-test "a change in a state from a newer Corvi leaves it unknown whether there are others" {
-    let m = Model.empty()
-    m.adopt(one_change("Implementation"))
-    assert m.changes.len() == 1 && m.knows_changes == ["default", "oss"]
-    // It names no workspace, so it is in the first.
-    m.adopt(one_change("Pondering"))
-    assert m.changes.is_empty() && m.knows_changes == ["oss"]
+test "a change in a state of another Corvi goes on" {
+    for state in ["", "Ideation", "Pondering"] {
+        let m = Model.empty()
+        m.adopt(one_change(state))
+        assert m.changes.len() == 1 && m.changes[0].state is .Open && m.knows_changes == ["default", "oss"]
+    }
 }
 
 test "the menu runs scripts and prompts that fit the terminal in front" {
@@ -153,7 +152,7 @@ test "cancelling says what it does first, and asks once more for what only this 
 test "a change that ended stays to be read, and one that was cancelled can be reopened" {
     let m = on_change()
     m.adopt(one_change("Cancelled"))
-    assert m.open_change() == .Some(0) && m.changes[0].phase is .Cancelled
+    assert m.open_change() == .Some(0) && m.changes[0].state is .Cancelled
     assert !m.choose("Complete change")
     // Its menu was drawn before it ended.
     m.update(.Carry(.Complete))
@@ -203,7 +202,7 @@ test "an idea starts from the template, and is made with what the form has" {
     m.update(.Flip(.StartAgent))
     m.update(.CreateIdea)
     m.update(.CreateIdea)
-    assert m.sent() == "POST /changes {\"title\":\"Faster lists\",\"checkouts\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}],\"workspace\":\"default\",\"state\":\"Ideation\",\"plan\":\"# Faster lists\\n\\nWhy:\",\"workflow\":\"workspace:feature\",\"startAgent\":true,\"extensions\":{}}\n"
+    assert m.sent() == "POST /changes {\"state\":\"Ideation\",\"title\":\"Faster lists\",\"checkouts\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}],\"workspace\":\"default\",\"plan\":\"# Faster lists\\n\\nWhy:\",\"workflow\":\"workspace:feature\",\"startAgent\":true,\"extensions\":{}}\n"
     // An answer that was lost does not say that nothing was made.
     for (status, body) in [(0u64, ""), (502, "the remote server could not be reached")] {
         m.notice = ""
@@ -212,7 +211,7 @@ test "an idea starts from the template, and is made with what the form has" {
     }
     m.update(.Type { field: .IdeaId, text: "mine" })
     m.update(.CreateIdea)
-    assert m.sent().starts_with("POST /changes {\"id\":\"mine\",\"title\":\"Faster lists\"")
+    assert m.sent().starts_with("POST /changes {\"state\":\"Ideation\",\"id\":\"mine\",\"title\":\"Faster lists\"")
     m.granted(.Provisioned { is_new: true }, 409, "{\"error\":\"That id is taken.\"}")
     assert m.notice == "That id is taken." && m.idea_name() == "Faster lists"
     m.granted(.Provisioned { is_new: true }, 200, "{\"change\":{\"id\":\"faster-lists\",\"createdAt\":\"x\",\"workspace\":\"default\",\"project\":\"web\"},\"provision\":[{\"integration\":\"git\",\"ok\":false,\"error\":\"no main\"}],\"refresh\":[]}")

@@ -48,7 +48,7 @@ fn losses(change: Change, checkout: Checkout, is_captured: bool) -> Option<Vec<R
 fn assess(change: Change, is_fresh: bool) -> Assessment needs { Trackers, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let found = Assessment {}
     if change.is_finished() {
-        found.reasons.push(Reason { text: "already ${std.text.ascii_lower_str(change.phase.name())}", is_hard: true, facts: "finished" })
+        found.reasons.push(Reason { text: "already ${std.text.ascii_lower_str(change.state.name())}", is_hard: true, facts: "finished" })
         return found
     }
     let is_told = false
@@ -195,10 +195,10 @@ fn keep_transcripts(change: Change) needs { Journal, Sessions } fails { corvi_ba
 
 /// Puts the change into the archive with all that is still in its folder, and says so of what does not belong there: a
 /// checkout of which git took only a part away, or that the change did not know any more.
-fn archive(change: Change, phase: Phase, mut notes: Vec<str>) -> Change needs { Changes, Journal, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+fn archive(change: Change, state: State, mut notes: Vec<str>) -> Change needs { Changes, Journal, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     note("archive", ARCHIVE, .Running, "")?
     let left = told_of_strays(change)
-    match (try Changes.move_to(change.id, phase, change.revision)) {
+    match (try Changes.move_to(change.id, state, change.revision)) {
         .Ok(archived) => {
             forget_sizes(archived)
             note("archive", ARCHIVE, .Done, left)?
@@ -221,7 +221,7 @@ pub fn cancel(seen: Change, can_force: bool) -> Ended
     defer Changes.done_with(ending)
     let change = must_find(seen.id)?
     check_format(change)?
-    if change.is_finished() { fail corvi_base.wrong("already ${std.text.ascii_lower_str(change.phase.name())}") }
+    if change.is_finished() { fail corvi_base.wrong("already ${std.text.ascii_lower_str(change.state.name())}") }
     let lock = checkouts_of(change)
     wait_for(lock)
     defer Changes.done_with(lock)
@@ -290,7 +290,7 @@ fn remove_cancelled(change: Change, checkout: Checkout, accepted: [Reason], mut 
 
 pub struct Reopened { change: Change, provision: Provision, restored: Vec<corvi_api.Restored> }
 
-/// Takes a cancelled change back to the phase it was in, with its checkouts and what was put aside of them.
+/// Makes a cancelled change open again, with its checkouts and what was put aside of them.
 pub fn reopen(seen: Change) -> Reopened
     needs {
         Changes, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
@@ -298,20 +298,18 @@ pub fn reopen(seen: Change) -> Reopened
     let ending = begin_ending(seen)?
     defer Changes.done_with(ending)
     let change = must_find(seen.id)?
-    if change.phase != .Cancelled {
-        fail corvi_base.conflict(if change.phase == .Completed { "change ${change.id} is completed: only a cancelled change can be reopened" } else {
-            "change ${change.id} is not cancelled (${change.phase.name()}): there is nothing to reopen"
+    if change.state != .Cancelled {
+        fail corvi_base.conflict(if change.state == .Completed { "change ${change.id} is completed: only a cancelled change can be reopened" } else {
+            "change ${change.id} is open: there is nothing to reopen"
         })
     }
-    let before = phase_named(change.cancelled_from) ?? Phase.Implementation
-    let phase = if before.is_finished() { Phase.Implementation } else { before }
     let lock = checkouts_of(change)
     wait_for(lock)
     defer Changes.done_with(lock)
-    let reopened = Changes.move_to(change.id, phase, change.revision)?
+    let reopened = Changes.move_to(change.id, .Open, change.revision)?
     tell(reopened, "change.reopened", "${reopened.name()} was reopened")
     let provision = provide { Operations(change.id) } {
-        note("reopen", "reopen as ${phase.name()}", .Done, "")?
+        note("reopen", "reopen the change", .Done, "")?
         provision_now(reopened, .None)?
     }
     let restored = restore(reopened)?

@@ -389,7 +389,7 @@ test("the projects of all workspaces are listed together, and made in one", asyn
 
 test("a change goes into a project, and out of it with null", async () => {
   const made = await api.post("/api/projects", { title: "Holds a change" });
-  await api.post("/api/changes", { id: "IN-OUT", state: "Ideation" });
+  await api.post("/api/changes", { id: "IN-OUT" });
   const edit = async (body: object): Promise<unknown> =>
     (await api.patch("/api/changes/IN-OUT", body)).body.project;
   expect(await edit({ project: made.body.id })).toBe(made.body.id);

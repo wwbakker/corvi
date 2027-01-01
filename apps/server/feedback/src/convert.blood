@@ -75,13 +75,13 @@ fn each_once(repositories: [std.json.Value]) -> Vec<std.json.Value> needs { corv
     all
 }
 
-/// Makes the change, which is an idea in the project of the entry.
+/// Makes the change, which is in the project of the entry.
 fn create_change(entry: Entry, repositories: [std.json.Value], workspace: str) -> corvi_changes.Change
     needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let title = title_of(entry)
     let slug = corvi_changes.slug(title, 60)
     let suggested = corvi_api.SuggestedNames { id: if slug.is_empty() { "feedback" } else { slug } }
-    corvi_changes.create(corvi_api.NewChange { title, suggested: .Some(suggested), workspace: workspace.clone(), project: entry.it.project.clone(), state: "Ideation" }, repositories)?
+    corvi_changes.create(corvi_api.NewChange { title, suggested: .Some(suggested), workspace: workspace.clone(), project: entry.it.project.clone() }, repositories)?
 }
 
 /// Puts the pictures into the folder of the change, and the plan that shows them.
@@ -118,10 +118,11 @@ pub fn convert(workspace: str, id: str, by: Converter) -> Converted
             []
         }
     }
+    // Before its workflow: a script that a step runs waits for these.
+    Starts.set_up(change, checked_out)
     // After the checkouts, which can bring a workflow of their own.
     let problem: Option<str> = if by == .User { Starts.attach(change, if entry.it.pickup is .Some(mark) { mark.workflow.clone() } else { "" }) } else { .None }
     if problem is .Some(why) { complain(entry, change, why) }
-    Starts.set_up(change, checked_out)
     corvi_base.News.announce("changes")
     let marked = try Entries.edit(workspace, id, { now =>
         let record = if by == .User { corvi_base.without_field(now.record, "pickup") } else { now.record.clone() }

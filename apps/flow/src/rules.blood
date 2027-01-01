@@ -3,8 +3,6 @@
 /// the same rules.
 namespace corvi_flow
 
-pub const FLOW_PHASES: [str; 4] = ["Ideation", "Implementation", "Verification", "Blocked"]
-
 /// A step's name in the graph: letters, digits, dots, dashes and underscores.
 pub fn is_step_id(id: str) -> bool {
     if id.is_empty() { return false }
@@ -36,7 +34,7 @@ pub fn Flow.only_way(f: Flow, id: str) -> Option<u64> {
 
 /// The names a step's ways out can have now: the ones it lists, or the ones its ways out were given.
 pub fn Flow.outcomes_of(f: Flow, step: FlowStep) -> Vec<str> {
-    if step.outcomes.len() > 0 { return step.outcomes.clone() }
+    if step.listed().len() > 0 { return step.listed() }
     let out: Vec<str> = []
     for i in f.ways(step.id) { if !f.edges[i].outcome.is_empty() { out.push(f.edges[i].outcome.clone()) } }
     out
@@ -100,8 +98,8 @@ pub fn Flow.check(f: Flow) -> FlowCheck {
         let ways = f.ways(step.id)
         for i in ways {
             let outcome = f.edges[i].outcome.clone()
-            if !outcome.is_empty() && step.outcomes.len() > 0 && !step.outcomes.contains(outcome) {
-                errors.push("\"${step.id}\" has no outcome \"$outcome\" (it has ${std.text.join(step.outcomes, ", ")})")
+            if !outcome.is_empty() && step.listed().len() > 0 && !step.listed().contains(outcome) {
+                errors.push("\"${step.id}\" has no outcome \"$outcome\" (it has ${std.text.join(step.listed(), ", ")})")
             }
         }
         if ways.len() < 2 { continue }
@@ -116,19 +114,48 @@ pub fn Flow.check(f: Flow) -> FlowCheck {
         }
     }
     f.check_blocks(mut errors)
+    if f.circle() is .Some(round) { errors.push("${std.text.join(round, " → ")} → ${round[0]} would never stop: Corvi does each of these steps itself. Put a step of an agent or the user in between, or have one halt") }
     if errors.len() > 0 { return FlowCheck { errors, warnings } }
     let reached = f.reached()
     for step in f.steps { if !reached.contains(step.id) { warnings.push("nothing leads to \"${step.id}\" from the start") } }
-    for step in f.steps { for outcome in f.unconnected(step, .None) { warnings.push("the outcome \"$outcome\" of \"${step.id}\" is not connected") } }
-    for step in f.steps { if step.workflow.is_empty() && step.kind != "user" && step.instructions.is_empty() { warnings.push("\"${step.id}\" is an agent step with no instructions") } }
+    for step in f.steps {
+        for outcome in f.unconnected(step, .None) {
+            // It waits for the user then, which is a way to go on too.
+            if step.is_run() && outcome == FAILED { continue }
+            warnings.push("the outcome \"$outcome\" of \"${step.id}\" is not connected")
+        }
+    }
+    for step in f.steps { if step.workflow.is_empty() && step.kind == "agent" && step.instructions.is_empty() { warnings.push("\"${step.id}\" is an agent step with no instructions") } }
     if f.subagents == "none" {
         for step in f.steps {
-            if step.kind != "user" && delegates(step.instructions) {
+            if step.kind == "agent" && delegates(step.instructions) {
                 warnings.push("\"${step.id}\" delegates to a Corvi subagent, but the workflow says subagents: none: the agent does that part itself")
             }
         }
     }
     FlowCheck { errors, warnings }
+}
+
+/// Steps that Corvi does one after the other, round and round, without anybody to stop it.
+priv fn Flow.circle(f: Flow) -> Option<Vec<str>> {
+    for first in f.steps {
+        let path: Vec<(str, Vec<str>)> = [(first.id.clone(), [first.id.clone()])]
+        let seen: Vec<str> = []
+        while (try path.pop()) is .Ok((id, way)) {
+            let .Some(at) = f.place(id) else { continue }
+            if !f.steps[at].is_run() || f.steps[at].halt { continue }
+            for i in f.ways(id) {
+                let to = f.edges[i].to.clone()
+                if to == first.id { return .Some(way) }
+                if to.is_empty() || seen.contains(to) { continue }
+                seen.push(to.clone())
+                let longer = way.clone()
+                longer.push(to.clone())
+                path.push((to, longer))
+            }
+        }
+    }
+    .None
 }
 
 priv fn Flow.block(f: Flow, id: str) -> Option<u64> {
@@ -186,7 +213,7 @@ pub fn Flow.remove_steps(mut f: Flow, ids: Vec<str>) {
 /// The outcomes a step's ways out choose from: the ones it lists or, for a block, the ones its workflow ends with. None
 /// for a step that lists none: its ways out are named as they are made.
 pub fn Flow.choices_of(_f: Flow, step: FlowStep, inner: Option<Flow>) -> Option<Vec<str>> {
-    let .Some(within) = inner else { return if step.outcomes.is_empty() { .None } else { .Some(step.outcomes.clone()) } }
+    let .Some(within) = inner else { return if step.listed().is_empty() { .None } else { .Some(step.listed()) } }
     let out: Vec<str> = []
     for (_, outcome) in within.endings() {
         // Only a way out without a name takes an ending without one.
@@ -199,6 +226,8 @@ pub fn Flow.choices_of(_f: Flow, step: FlowStep, inner: Option<Flow>) -> Option<
 /// The outcomes of a step that no way out takes.
 pub fn Flow.unconnected(f: Flow, step: FlowStep, inner: Option<Flow>) -> Vec<str> {
     let ways = f.ways(step.id)
+    // Without any it is the end, and the one way without a name is for when it went well.
+    if step.is_run() && (ways.is_empty() || f.only_way(step.id) is .Some(_)) { return [FAILED] }
     if f.only_way(step.id) is .Some(_) || (!step.workflow.is_empty() && ways.is_empty()) { return [] }
     let out = f.choices_of(step, inner) ?? []
     for i in ways { out.retain({ one => one != f.edges[i].outcome }) }
@@ -233,11 +262,12 @@ pub fn Flow.join(mut f: Flow, from: str, to: str, outcome: str, existing: str, l
     for i in 0..f.edges.len() { if f.edges[i].from == from && f.edges[i].outcome.is_empty() && !existing.trim().is_empty() { f.edges[i].outcome = existing.trim() } }
     f.edges.push(FlowEdge { from: from.clone(), to: to.clone(), outcome: outcome.trim() })
     let .Some(at) = f.place(from) else { return }
-    if lists && !outcome.trim().is_empty() && f.steps[at].outcomes.is_empty() { f.steps[at].outcomes = f.outcomes_of(f.steps[at]) }
+    if lists && !outcome.trim().is_empty() && f.steps[at].listed().is_empty() { f.steps[at].outcomes = f.outcomes_of(f.steps[at]) }
 }
 
 pub fn Flow.add_outcome(mut f: Flow, id: str, outcome: str) {
     let .Some(at) = f.place(id) else { return }
+    if f.steps[at].is_run() { return }
     let all = f.outcomes_of(f.steps[at])
     all.push(outcome.clone())
     f.steps[at].outcomes = all
@@ -246,6 +276,7 @@ pub fn Flow.add_outcome(mut f: Flow, id: str, outcome: str) {
 /// Another name for an outcome of a step: its way out goes with it.
 pub fn Flow.rename_outcome(mut f: Flow, id: str, from: str, to: str) {
     let .Some(at) = f.place(id) else { return }
+    if f.steps[at].is_run() { return }
     let all: Vec<str> = []
     for one in f.outcomes_of(f.steps[at]) { all.push(if one == from { to.clone() } else { one.clone() }) }
     f.steps[at].outcomes = all
@@ -255,9 +286,11 @@ pub fn Flow.rename_outcome(mut f: Flow, id: str, from: str, to: str) {
 /// Take an outcome from a step, with its way out.
 pub fn Flow.remove_outcome(mut f: Flow, id: str, outcome: str) {
     let .Some(at) = f.place(id) else { return }
-    let all = f.outcomes_of(f.steps[at])
-    all.retain({ one => one != outcome })
-    f.steps[at].outcomes = all
+    if !f.steps[at].is_run() {
+        let all = f.outcomes_of(f.steps[at])
+        all.retain({ one => one != outcome })
+        f.steps[at].outcomes = all
+    }
     f.edges.retain({ one => one.from != id || one.outcome != outcome })
 }
 
@@ -296,7 +329,7 @@ pub fn Flow.endings(f: Flow) -> Vec<(str, str)> {
     for step in f.steps {
         let ways = f.ways(step.id)
         // A step that lists outcomes ends only by the ones that lead to the end.
-        if ways.is_empty() && step.outcomes.is_empty() { out.push((step.id.clone(), "")) }
+        if ways.is_empty() && (step.is_run() || step.outcomes.is_empty()) { out.push((step.id.clone(), "")) }
         for i in ways { if f.edges[i].to.is_empty() { out.push((step.id.clone(), f.edges[i].outcome.clone())) } }
     }
     out
@@ -421,7 +454,7 @@ priv fn Flow.write_out(f: Flow, step: FlowStep, inner: Flow, own: Map<str, Flow>
             added.push(FlowEdge { from: from.clone(), to: entry_of_block(own, f.edges[w].to), outcome: "" })
         }
         let copy = one.clone()
-        if is_open { copy.outcomes = inner.outcomes_of(one) }
+        if is_open && !one.is_run() { copy.outcomes = inner.outcomes_of(one) }
         copy.id = from
         copy.block = if one.block.is_empty() { step.id.clone() } else { "${step.id}.${one.block}" }
         copy.position = Position { x: step.position.x + one.position.x - start_x, y: y + FRAME_TOP + one.position.y - inner.top() }
@@ -485,7 +518,7 @@ priv fn Flow.fold(f: Flow, block: FlowBlock, inner: Flow) -> Flow {
         if members.contains(one.id) {
             if !is_placed {
                 out.steps.push(FlowStep {
-                    id: block.id.clone(), workflow: block.workflow.clone(), block: block.block.clone(), label: block.label.clone(), kind: "agent", halt: false, phase: ""
+                    id: block.id.clone(), workflow: block.workflow.clone(), block: block.block.clone(), label: block.label.clone(), kind: "agent", halt: false
                     outcomes: [], instructions: "", position: Position { x: first.x, y }
                 })
             }

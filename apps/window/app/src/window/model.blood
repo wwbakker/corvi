@@ -36,7 +36,6 @@ const LAYERS: [Layer; 2] = [.Page, .Dialog]
 pub enum Choice {
     AzureWorkspace
     Step
-    Phase
     Actions
     EventSource
     EventChange
@@ -546,7 +545,7 @@ fn Model.go(mut m: Model, to: Screen) {
 fn Model.open_page(m: Model, to: Screen) -> Screen {
     if to is .Project { at, .. } && at < m.projects.len() && m.projects[at].is_closed { return m.projects_page(m.projects[at].workspace) }
     // A change that ended is asked nothing more, and has no such view.
-    if to is .Change { at, view: .Questions } && at < m.changes.len() && m.changes[at].phase.is_over() { return .Change { at, view: m.habits.views.get(m.changes[at].id) ?? .Plan } }
+    if to is .Change { at, view: .Questions } && at < m.changes.len() && m.changes[at].state.is_over() { return .Change { at, view: m.habits.views.get(m.changes[at].id) ?? .Plan } }
     to
 }
 
@@ -618,7 +617,6 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
                 if option < moves.len() { if moves[option].1.op == "done" { m.ask_finish(moves[option].0, moves[option].1.outcome) } else { m.operate(moves[option].1) } }
             }
         }
-        .Phase => if at is .Some(i) { m.set_phase(i, PHASES[option]) }
         // Its items say themselves what they do.
         .Actions => {}
         .AzureWorkspace => m.pick_azure(option)

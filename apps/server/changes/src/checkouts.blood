@@ -289,7 +289,7 @@ pub fn checkouts_view(change: Change) -> Vec<corvi_api.CheckoutState> needs { co
 
 /// The checkouts of a change as they are on disk.
 pub fn repositories_view(change: Change) -> Vec<corvi_api.CheckoutFacts> needs { corvi_base.Commands, std.sys.Fs } {
-    let state = if change.phase == .Ideation { "Concept" } else if change.phase.is_finished() { "Archived" } else { "Active" }
+    let state = if change.is_finished() { "Archived" } else { "Active" }
     let all: Vec<corvi_api.CheckoutFacts> = []
     for checkout in change.checkouts {
         let place = change.place_of(checkout)

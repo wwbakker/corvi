@@ -1,7 +1,6 @@
 ---
 label: Commit, PR, checks
 kind: agent
-phase: Verification
 ---
 Commit, push and open a pull request for the work in each checkout ({repos}), then see its checks
 through.

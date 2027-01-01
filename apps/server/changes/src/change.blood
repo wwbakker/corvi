@@ -4,25 +4,23 @@ namespace corvi_changes
 /// The version of the record that this Corvi writes. A newer one is read, and never written.
 pub const FORMAT: u64 = 3
 
+/// Whether its work goes on. How far that is, its workflow says.
 @derive(Copy, Eq, Show)
-pub enum Phase { Ideation, Implementation, Verification, Blocked, Completed, Cancelled }
+pub enum State { Open, Completed, Cancelled }
 
-const PHASES: [(str, Phase); 6] = [
-    ("Ideation", .Ideation), ("Implementation", .Implementation), ("Verification", .Verification), ("Blocked", .Blocked), ("Completed", .Completed)
-    ("Cancelled", .Cancelled)
-]
+pub fn State.name(state: State) -> str { match state { .Open => "Open", .Completed => "Completed", .Cancelled => "Cancelled" } }
 
-pub fn phase_named(name: str) -> Option<Phase> {
-    for (known, phase) in PHASES { if known == name { return .Some(phase) } }
-    .None
+/// As a record says it, which says nothing of a change that is open.
+fn State.word(state: State) -> str { if state == .Open { "" } else { state.name() } }
+
+fn read_state(word: str) -> State fails { corvi_base.Refusal } {
+    match word {
+        "" => .Open
+        "Completed" => .Completed
+        "Cancelled" => .Cancelled
+        other => fail corvi_base.wrong("no state \"$other\"")
+    }
 }
-
-pub fn Phase.name(phase: Phase) -> str {
-    for (name, known) in PHASES { if known == phase { return name.clone() } }
-    ""
-}
-
-pub fn Phase.is_finished(phase: Phase) -> bool { phase == .Completed || phase == .Cancelled }
 
 /// Which branch a checkout is on.
 @derive(Eq, Show)
@@ -74,7 +72,7 @@ pub struct Change {
     id: str
     /// The branch that Corvi makes for it.
     branch: str
-    phase: Phase
+    state: State
     created_at: str
     /// Empty where nothing is said.
     title: str = ""
@@ -82,9 +80,9 @@ pub struct Change {
     is_title_edited: bool = false
     workspace: str = ""
     project: str = ""
+    /// When its work began; empty while it did not.
     started_at: str = ""
     completed_at: str = ""
-    cancelled_from: str = ""
     checkouts: Vec<Checkout> = []
     revision: u64 = 0
     format: u64 = 1
@@ -94,7 +92,7 @@ pub struct Change {
     folder: str = ""
 }
 
-pub fn Change.is_finished(change: Change) -> bool { !change.completed_at.is_empty() || change.phase.is_finished() }
+pub fn Change.is_finished(change: Change) -> bool { !change.completed_at.is_empty() || change.state != .Open }
 
 /// What people see of it.
 pub fn Change.name(change: Change) -> str { if change.title.is_empty() { change.id.clone() } else { change.title.clone() } }
@@ -136,9 +134,9 @@ fn Change.links(change: Change) -> corvi_api.ChangeLinks {
 /// A change as clients see it.
 pub fn Change.view(change: Change) -> corvi_api.Change {
     corvi_api.Change {
-        id: change.id.clone(), branch: change.branch.clone(), created_at: change.created_at.clone(), state: corvi_base.text_field(change.record, "state") ?? ""
+        id: change.id.clone(), branch: change.branch.clone(), created_at: change.created_at.clone(), state: change.state.word()
         title: change.title.clone(), title_edited: if change.is_title_edited { .Some(true) } else { .None }, workspace: change.workspace.clone(), project: change.project.clone()
-        started_at: change.started_at.clone(), completed_at: change.completed_at.clone(), cancelled_from: change.cancelled_from.clone()
+        started_at: change.started_at.clone(), completed_at: change.completed_at.clone()
         shell_profile: corvi_base.text_field(change.record, "userHarnessProfile") ?? "", subagent_profile: corvi_base.text_field(change.record, "subagentHarnessProfile") ?? ""
         checkouts: change.checkouts.map { it => it.view() }, extensions: .Some(change.links()), revision: .Some(change.revision), format_version: .Some(change.format)
     }
@@ -216,15 +214,14 @@ pub fn read_checkouts(values: [std.json.Value]) -> Vec<Checkout> fails { corvi_b
 /// The change that a record says, or what is wrong with it.
 pub fn read_change(record: std.json.Value, folder: str) -> Change fails { corvi_base.Refusal } {
     if !record.is_object() { fail corvi_base.wrong("no object") }
-    let state = text_at(record, "state")?
     let checkouts: Vec<Checkout> = []
     for value in corvi_base.items_field(record, "checkouts") { checkouts.push(read_checkout(value)?) }
     Change {
         id: needed_text(record, "id")?, branch: needed_text(record, "branch")?, created_at: needed_text(record, "createdAt")?
-        phase: if state.is_empty() { .Implementation } else { phase_named(state) ?? fail corvi_base.wrong("no state \"$state\"") }
+        state: read_state(text_at(record, "state")?)?
         title: text_at(record, "title")?, is_title_edited: corvi_base.flag_field(record, "titleEdited") ?? false
         workspace: text_at(record, "workspace")?, project: text_at(record, "project")?
-        started_at: text_at(record, "startedAt")?, completed_at: text_at(record, "completedAt")?, cancelled_from: text_at(record, "cancelledFrom")?
+        started_at: text_at(record, "startedAt")?, completed_at: text_at(record, "completedAt")?
         checkouts, revision: number_at(record, "revision", 0)?, format: number_at(record, "formatVersion", 1)?
         record: record.clone(), folder: folder.clone()
     }

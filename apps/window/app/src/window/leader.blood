@@ -114,7 +114,7 @@ fn Model.menu_button(m: Model, choice: Choice) -> ui.Id { under(m.menu_place(cho
 /// Where the menu that is open is drawn, for those whose options `options_of` lists.
 priv fn Model.menu_place(m: Model, choice: Choice) -> str {
     match choice {
-        .Step | .Phase | .Actions => "body/page/head/header"
+        .Step | .Actions => "body/page/head/header"
         .IdeaWorkspace => "$FIELDS_OF_IDEA/workspace"
         .IdeaHarness => "$FIELDS_OF_IDEA/harnesses/left/harness"
         .IdeaSubagents => "$FIELDS_OF_IDEA/harnesses/right/subagents"
@@ -135,7 +135,6 @@ fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
         .Step => {
             if m.open_change() is .Some(at) { if m.flow_of(at) is .Some(flow) { for (name, _) in flow.moves() { names.push(name.clone()) } } }
         }
-        .Phase => for one in PHASES { names.push(one.name()) }
         .IdeaWorkspace => for name in m.workspaces { names.push(name.clone()) }
         .IdeaHarness | .IdeaSubagents => {
             names.push("Default (settings default)")

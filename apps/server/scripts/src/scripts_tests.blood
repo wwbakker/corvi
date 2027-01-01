@@ -2,7 +2,7 @@
 namespace corvi_scripts
 
 fn change_with(checkouts: Vec<corvi_changes.Checkout>) -> corvi_changes.Change {
-    corvi_changes.Change { id: "CH-1", branch: "fix-it", phase: .Implementation, created_at: "", title: "It's broken", checkouts: checkouts.clone(), folder: "/c/CH-1" }
+    corvi_changes.Change { id: "CH-1", branch: "fix-it", state: .Open, created_at: "", title: "It's broken", checkouts: checkouts.clone(), folder: "/c/CH-1" }
 }
 
 /// A change in no project.
@@ -11,7 +11,7 @@ fn only(change: corvi_changes.Change) -> Subject { Subject { change: .Some(chang
 fn file(kind: corvi_configuration.Kind, source: corvi_configuration.Source, origin: str, id: str, text: str) -> Found {
     let file = corvi_configuration.ConfigFile { kind, id: id.clone(), relative: "$id.md", source, origin: origin.clone(), origin_label: origin.clone(), text: text.clone() }
     // One that does not read would be offered nowhere, and fail its test.
-    let unread = Found { file: file.clone(), does: .Prompt { it: corvi_configuration.Prompt { label: "", target: "", start: "", is_submitted: false, phases: [], is_on: false, body: "" } }, label: "$id does not read", target: "", phases: [], is_on: false }
+    let unread = Found { file: file.clone(), does: .Prompt { it: corvi_configuration.Prompt { label: "", target: "", start: "", is_submitted: false, is_on: false, body: "" } }, label: "$id does not read", target: "", is_on: false }
     read_file(file) ?? unread
 }
 
@@ -23,12 +23,12 @@ fn keys(all: [Found]) -> str {
     std.text.join(out, " ")
 }
 
-fn refusal(all: [Found], name: str, phase: corvi_changes.Phase) -> str { match (try named(all, name, "script", .Some(phase))) { .Ok(it) => it.file.key(), .Err(it) => it.message() } }
+fn refusal(all: [Found], name: str) -> str { match (try named(all, name, "script", true)) { .Ok(it) => it.file.key(), .Err(it) => it.message() } }
 
 test "every name between braces is filled in, and quoted for a shell" {
     let change = change_with([corvi_changes.Checkout { path: "/r/api", is_new: true }, corvi_changes.Checkout { path: "/r/web", is_new: false }])
     let facts = facts_of(only(change), "")
-    std.test.assert_eq("for a person", fill("{id} {title} {branch} {plan} {state} {repos} {checkout}", facts, .Person), "CH-1 It's broken fix-it /c/CH-1/PLAN.md Implementation api, web /c/CH-1")
+    std.test.assert_eq("for a person", fill("{id} {title} {branch} {plan} {state} {repos} {checkout}", facts, .Person), "CH-1 It's broken fix-it /c/CH-1/PLAN.md Open api, web /c/CH-1")
     std.test.assert_eq("for a shell", fill("echo {title} && cd {dir}", facts, .Shell), "echo 'It'\\''s broken' && cd '/c/CH-1'")
     std.test.assert_eq("a checkout", fill("cd {checkout}", facts_of(only(change), "/c/CH-1/api"), .Person), "cd /c/CH-1/api")
     std.test.assert_eq("the rest stays", fill("{ {nothing} {{id}} {prompt} $${HOME} {id", facts, .Person), "{ {nothing} {CH-1} {prompt} $${HOME} {id")
@@ -56,21 +56,18 @@ test "a file hides those of its id that are less specific, but not another repos
     let all = [
         script(.Workspace, "main", "test"), script(.Repository, "orders", "test"), script(.Repository, "billing", "test"), script(.Workspace, "main", "solo")
     ]
-    std.test.assert_eq("offered", keys(offered(all, .Some(.Implementation))), "repository:orders:test repository:billing:test workspace:solo")
-    std.test.assert_eq("a hidden one has its key", refusal(all, "workspace:test", .Ideation), "workspace:test")
-    std.test.assert_eq("two of one name", refusal(all, "test", .Ideation), "\"test\" names several scripts: repository:orders:test, repository:billing:test")
-    std.test.assert_eq("none", refusal(all, "nope", .Ideation), "no such script: nope")
+    std.test.assert_eq("offered", keys(offered(all, true)), "repository:orders:test repository:billing:test workspace:solo")
+    std.test.assert_eq("a hidden one has its key", refusal(all, "workspace:test"), "workspace:test")
+    std.test.assert_eq("two of one name", refusal(all, "test"), "\"test\" names several scripts: repository:orders:test, repository:billing:test")
+    std.test.assert_eq("none", refusal(all, "nope"), "no such script: nope")
 }
 
-test "one that is off, or of another phase, is not offered and hides others all the same" {
+test "one that is off is not offered and hides others all the same" {
     let all = [
         script(.Workspace, "main", "test"), file(.Script, .Repository, "orders", "test", "---\nlabel: Mine\nenabled: false\n---\nls\n")
-        file(.Script, .Workspace, "main", "late", "---\nlabel: Late\nphases: [Verification]\n---\nls\n")
     ]
-    std.test.assert_eq("offered", keys(offered(all, .Some(.Implementation))), "")
-    std.test.assert_eq("later", keys(offered(all, .Some(.Verification))), "workspace:late")
-    std.test.assert_eq("off", refusal(all, "test", .Implementation), "\"Mine\" is turned off")
-    std.test.assert_eq("too early", refusal(all, "late", .Implementation), "\"Late\" is not offered in Implementation")
+    std.test.assert_eq("offered", keys(offered(all, true)), "")
+    std.test.assert_eq("off", refusal(all, "test"), "\"Mine\" is turned off")
 }
 
 fn said(text: str) -> str {
@@ -140,7 +137,7 @@ test "a text can name the project, and what there is none of is empty" {
     let project = corvi_changes.ProjectFacts { id: "shop", workspace: "main", title: "Bob's shop", folder: "/p/shop" }
     let repositories: Vec<str> = ["/code/web", "https://github.com/acme/api"]
     let change = change_with([corvi_changes.Checkout { path: "/r/api", is_new: true }])
-    let of_change = "CH-1|It's broken|fix-it|/c/CH-1/PLAN.md|Implementation|/c/CH-1|api|/c/CH-1"
+    let of_change = "CH-1|It's broken|fix-it|/c/CH-1/PLAN.md|Open|/c/CH-1|api|/c/CH-1"
     let of_project = "shop|Bob's shop|/p/shop|/code/web, https://github.com/acme/api"
     let both = Subject { change: .Some(change.clone()), project: .Some(project.clone()), repositories: repositories.clone() }
     std.test.assert_eq("a change in a project", fill(PLACEHOLDERS, facts_of(both, ""), .Person), "$of_change|$of_project")
@@ -150,15 +147,15 @@ test "a text can name the project, and what there is none of is empty" {
     std.test.assert_eq("a shell gets one word each", fill("run {id} {project_title} {project_repos}", facts_of(alone, ""), .Shell), "run '' 'Bob'\\''s shop' '/code/web, https://github.com/acme/api'")
 }
 
-test "a project is offered what is for no phase, and not the prompt of a workflow" {
-    let late = "---\nlabel: Late\ntarget: new\nphases: [Verification]\n---\nls\n"
+test "a project is offered what is not for changes alone, and not the prompt of a workflow" {
+    let late = "---\nlabel: Late\ntarget: new\nusableIn: [change]\n---\nls\n"
     let prompt = "---\nlabel: Ask\ntarget: agent\n---\nWell?\n"
     let all = [
         script(.Workspace, "main", "test"), script(.Project, "shop", "test"), file(.Script, .Project, "shop", "late", late), file(.Prompt, .Workspace, "main", "in/workflow", prompt), file(.Prompt, .Workspace, "main", "ask", prompt)
     ]
-    std.test.assert_eq("offered", keys(offered(all, .None)), "project:test workspace:ask")
-    std.test.assert_eq("in a change", keys(offered(all, .Some(.Verification))), "project:test project:late workspace:in/workflow workspace:ask")
-    let why = match (try named(all, "workspace:in/workflow", "prompt", .None)) { .Ok(_) => "", .Err(it) => it.message() }
+    std.test.assert_eq("offered", keys(offered(all, false)), "project:test workspace:ask")
+    std.test.assert_eq("in a change", keys(offered(all, true)), "project:test project:late workspace:in/workflow workspace:ask")
+    let why = match (try named(all, "workspace:in/workflow", "prompt", false)) { .Ok(_) => "", .Err(it) => it.message() }
     std.test.assert_eq("why", why, "\"Ask\" is for changes, and not for a project")
 }
 
@@ -167,12 +164,11 @@ fn offered_with(source: corvi_configuration.Source, id: str, fields: str) -> Fou
 test "a file says whether it is for changes, for projects or for both, and hides others where it is not offered" {
     let all = [
         offered_with(.Workspace, "both", ""), offered_with(.Workspace, "change", "usableIn: [change]\n"), offered_with(.Workspace, "project", "usableIn: [project]\n")
-        offered_with(.Workspace, "late", "usableIn: [change, project]\nphases: [Verification]\n"), offered_with(.Project, "both", "usableIn: [project]\n")
+        offered_with(.Workspace, "late", "usableIn: [change, project]\n"), offered_with(.Project, "both", "usableIn: [project]\n")
     ]
-    std.test.assert_eq("in a project", keys(offered(all, .None)), "workspace:project workspace:late project:both")
-    std.test.assert_eq("in a change", keys(offered(all, .Some(.Ideation))), "workspace:change")
-    std.test.assert_eq("later", keys(offered(all, .Some(.Verification))), "workspace:change workspace:late")
-    std.test.assert_eq("not for a change", refusal(all, "workspace:project", .Ideation), "\"Run\" is for projects, and not for a change")
-    let why = match (try named(all, "workspace:change", "script", .None)) { .Ok(_) => "", .Err(it) => it.message() }
+    std.test.assert_eq("in a project", keys(offered(all, false)), "workspace:project workspace:late project:both")
+    std.test.assert_eq("in a change", keys(offered(all, true)), "workspace:change workspace:late")
+    std.test.assert_eq("not for a change", refusal(all, "workspace:project"), "\"Run\" is for projects, and not for a change")
+    let why = match (try named(all, "workspace:change", "script", false)) { .Ok(_) => "", .Err(it) => it.message() }
     std.test.assert_eq("not for a project", why, "\"Run\" is for changes, and not for a project")
 }

@@ -25,7 +25,7 @@ pub enum BenchErrand {
 }
 
 /// What the workflow of a change was read with.
-struct FlowNote { revision: str, problems: Vec<str>, warnings: Vec<str>, waits: bool }
+struct FlowNote { revision: str, problems: Vec<str>, warnings: Vec<str>, waits: bool, run_window: str = "" }
 
 // --- What is on it
 
@@ -51,7 +51,7 @@ fn bench_part(what: str, of: str) -> str { "bench $what\n$of" }
 fn Model.lay_bench(mut m: Model) {
     if m.screen is .Change { at, view: .Workflow } && m.flow_of(at) is .Some(flow) {
         let id = m.changes[at].id.clone()
-        m.bench_for(id, "", false, m.changes[at].phase.is_over())
+        m.bench_for(id, "", false, m.changes[at].state.is_over())
         m.bench.warnings = if m.shelf.flow_notes.get_view(id) is .Some(note) { note.warnings.clone() } else { [] }
         m.bench.problems = []
         m.bench.gaps = []
@@ -59,9 +59,10 @@ fn Model.lay_bench(mut m: Model) {
         m.bench.flow = .Some(flow)
         m.bench.tools = [empty_tool()]
         let steps = if m.library_of(id) is .Some(library) { library.steps } else { [] }
+        m.bench.scripts = if m.library_of(id) is .Some(library) { scripts_named(library.scripts.map { it => (it.key.clone(), it.label.clone()) }) } else { [] }
         for one in steps {
             m.bench.tools.push(BenchTool { key: one.key.clone(), inner: .None, step: corvi_flow.FlowStep {
-                id: one.id.clone(), step: if one.name.is_empty() { one.id.clone() } else { one.name.clone() }, label: one.label.clone(), kind: one.kind.clone(), halt: one.halt, phase: one.phase.clone(), outcomes: one.outcomes.clone()
+                id: one.id.clone(), step: if one.name.is_empty() { one.id.clone() } else { one.name.clone() }, label: one.label.clone(), kind: one.kind.clone(), run: one.run.clone(), halt: one.halt, outcomes: one.outcomes.clone()
                 instructions: one.instructions.clone(), position: corvi_flow.Position { x: 0.0, y: 0.0 }
             } })
         }
@@ -71,6 +72,7 @@ fn Model.lay_bench(mut m: Model) {
         if !m.bench.is_laid(says) {
             let (files, at) = m.template_files(b, path)
             if files.len() > 0 { m.bench.lay(files, at) }
+            m.bench.scripts = m.scripts_seen(b, path)
         }
     } else {
         m.papers.retain({ one => !one.pad.name.starts_with("bench ") })
@@ -86,6 +88,17 @@ priv fn Model.bench_for(mut m: Model, of: str, path: str, is_template: bool, is_
     m.bench.path = path.clone()
     m.bench.is_template = is_template
     m.bench.is_locked = is_locked
+}
+
+/// The scripts that a step of an open template can run.
+priv fn Model.scripts_seen(m: Model, b: u64, path: str) -> Vec<(str, str)> {
+    let .Some((i, _)) = m.cabinet.browses[b].spot(path) else { return [] }
+    let all: Vec<(str, str)> = []
+    for from in m.seen_from(b, i) {
+        let .Some(index) = m.config.indexes.get_view(from) else { continue }
+        for one in index.files { if one.kind == "script" && one.enabled != .Some(false) && one.problems.is_empty() { all.push((one.key.clone(), one.label.clone())) } }
+    }
+    scripts_named(all)
 }
 
 /// The files an open template sees, and its own place among them, with the text as it is written now.

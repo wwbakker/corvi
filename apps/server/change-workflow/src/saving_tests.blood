@@ -211,7 +211,7 @@ fn Bench.open(root: str, wait: str) -> Bench needs { std.sys.Clock, std.sys.Fs, 
     let places = corvi_places.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_SETUP_WAIT_MS", wait.clone())])
     std.sys.Fs.make_dir_all("$root/config")?
     std.sys.Fs.write("$root/config/config.json", std.bytes.of_str("{\"changesRoot\":\"$root/changes\",\"archiveRoot\":\"$root/archive\"}"))?
-    for (id, state) in [("A", "Ideation"), ("B", "Ideation"), ("C", "Cancelled")] {
+    for (id, state) in [("A", ""), ("B", ""), ("C", "Cancelled")] {
         std.sys.Fs.make_dir_all("$root/changes/$id")?
         std.sys.Fs.write("$root/changes/$id/change.json", std.bytes.of_str("{\"id\":\"$id\",\"branch\":\"$id\",\"state\":\"$state\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"}"))?
     }
@@ -260,7 +260,7 @@ test "an agent that is told to go does not wait, and nobody is held once the ser
         let path = "${folder.path()}/notes"
         provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), InLounge(bench.lounge) } {
             Starts.hold("A", .Agent { prompt: "go" }, true)?
-            Starts.hold("B", .Script { it: corvi_configuration.Script { label: "Tidy", target: "new", phases: [], notify: "false", keeps_open: false, on_create: false, is_on: true, body: "ls" }, key: "project:tidy" }, true)?
+            Starts.hold("B", .Script { it: corvi_configuration.Script { label: "Tidy", target: "new", notify: "false", keeps_open: false, on_create: false, is_on: true, body: "ls" }, key: "project:tidy" }, true)?
             Starts.start_now("A")
             assert !Starts.is_waiting("A") && Starts.is_held("A")
             // Too late to be dropped.
