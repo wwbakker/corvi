@@ -66,6 +66,10 @@ const environmentOf = async (viewer: Viewer, name: string): Promise<Record<strin
   );
 };
 
+/** What a viewer was told that makes it stay away. Without any it connects again by itself. */
+const lastWords = (viewer: Viewer): readonly Frame[] =>
+  viewer.frames().filter(({ type }) => type === "detached" || type === "exit");
+
 const ids = (windows: readonly Window[]): string[] => windows.map((window) => window.id);
 const statusOf = (window: Window | undefined): object => ({
   working: window?.working,
@@ -539,6 +543,21 @@ test("a terminal, its place in the row and its session outlive the server", asyn
   expect((await report("working", "--name", "pi")).code).toBe(0);
 });
 
+test("a server that stops tells no viewer that another one took over", async () => {
+  // Whether a word still arrives before the server is gone is a race: with more of them it shows sooner.
+  const watching: Viewer[] = [];
+  for (const id of ["GOES-1", "GOES-2", "GOES-3", "GOES-4", "GOES-5", "GOES-6"]) {
+    const { open: openWindow, owner } = await change(id);
+    await openWindow();
+    watching.push(await open(owner));
+  }
+  await corvi.restart();
+  for (const viewer of watching) {
+    await viewer.closed;
+    expect(lastWords(viewer)).toEqual([]);
+  }
+});
+
 test("a finished change opens no terminal", async () => {
   await change("DONE");
   expect((await api.post("/api/changes/DONE/cancel", {})).status).toBe(200);
@@ -550,7 +569,17 @@ test("a finished change opens no terminal", async () => {
   expect((await api.post("/api/changes/DONE/terminal/attachments?name=a", "x")).status).toBe(400);
 });
 
-// Last, these two: they end every terminal of this file.
+// Last, these three: they end every terminal of this file.
+test("a viewer whose terminal host is gone is not told that another one took over", async () => {
+  const { open: openWindow, owner } = await change("CRASH");
+  await openWindow();
+  const viewer = await open(owner);
+  const { pid } = await corvi.json("state", "corvi", "host.sock.owner.json");
+  process.kill(pid, "SIGKILL");
+  await viewer.closed;
+  expect(lastWords(viewer)).toEqual([]);
+});
+
 test("starting the terminal host again ends all terminals", async () => {
   const { list, open: openWindow, owner } = await change("HOST");
   await openWindow();
